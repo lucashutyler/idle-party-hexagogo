@@ -131,6 +131,17 @@ Enforced by `zoneMapConflict` (`shared/src/hex/MapSchema.ts`) at **every** tile 
 
 It is deliberately **not retroactive**. Content authored before the constraint may already span maps, and refusing those writes would make the rooms uneditable — so a write is refused only when it would *add* a map to a zone that is not already on it. Existing violations stay editable and are reported by `findZonesSpanningMaps`, surfaced through `validate_draft`, so an author can split the zone deliberately rather than discovering the ambiguity through misrouted zone chat.
 
+## Merging zones
+
+`mergeZonesInSnapshot` (`server/src/game/ZoneMerge.ts`), run by `DraftEditor.mergeZones` inside one locked draft write and exposed as the MCP `merge_zones` tool, folds one or more `from` zones into an `into` zone and deletes them. `into.id` may be an existing zone (kept, with any given fields updated) or a new one (`displayName` required). What a zone drives decides the rules:
+
+- **One map.** Every room of every zone involved must sit on one map (the [zone / map constraint](#zone--map-constraint)), else the merge is refused, naming the zones per map.
+- **Starter status.** `starterZone` changes XP shares, so every zone involved must carry the same flag, and a given `into.starterZone` must match it; otherwise the merge is refused, naming the starter and non-starter zones.
+- **Fights.** A room with no encounter table of its own (absent or empty) fights its zone's table. With `pinEncounterTables` (default true), every walkable room (by its tile type's `traversable`; an unknown type counts as walkable) with no table of its own whose zone table differs from the merged table gets its old zone table copied onto it, before any room is repointed. Rooms that keep the same table stay unpinned, and non-walkable rooms are only repointed. A dungeon floor with an empty table rolls its entrance room's zone table, so those floors are pinned the same way; a dungeon whose entrances' zone tables differ, and a zone with an empty table (its rooms fight the fallback pack, which no table copy can keep), refuse the merge instead. With pinning off, rooms are only repointed.
+- **Defaults.** The merged `levelRange` is the union of every zone involved (lowest minimum, highest maximum); its `encounterTable` is the existing target's, else the first absorbed zone's.
+
+Nothing else in a `ContentSnapshot` references a zone id (rooms carry it; quests, dungeons, encounters and NPCs reference rooms, encounters or each other), so deleting the absorbed zones leaves nothing dangling. The Codex groups rooms by `codexTableKey`, so a pinned room moves from its zone's group to its own. Artwork is not in the snapshot and is not moved: zone, `combat-bg` and `room-bg` art filed under an absorbed zone id, and legacy per-room art filed as `{zoneId}-{col}-{row}`, stop resolving for the repointed rooms. Players in the merged zone's rooms share one zone chat and see each other. The result is the merged zone, the removed ids and the counts of rooms repointed, rooms pinned and dungeon floors pinned.
+
 ## Henchman system
 
 `HenchmanTypes.ts` defines `HenchmanDefinition` with `id`, `name`, optional `description`, `className`, `level`, `maxHp`, `baseDamage`, optional `damageType`, `skillIds`, `emoji` (required), and optional `artworkUrl`. Definitions live in `data/henchmen.json`, managed by `ContentStore`. **Dev-only seed**: `SEED_HENCHMEN` is only seeded when `NODE_ENV !== 'production'`.

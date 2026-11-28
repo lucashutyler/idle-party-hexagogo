@@ -21,6 +21,10 @@ import type {
   WorldMapMeta,
 } from '@idle-party-rpg/shared';
 import { migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { mergeZonesInSnapshot } from './ZoneMerge.js';
+import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
+import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
+import type { ReplaceTextType, TextChange } from './TextReplace.js';
 
 /** Content types editable through the generic (MCP) draft-write surface. Single source of truth — derive z.enum(...) lists from this array, don't hand-copy the literals. */
 export const DRAFT_CONTENT_TYPES = [
@@ -44,6 +48,19 @@ export type DraftSkillSlotsResult =
   | { success: false; status: 404 | 400; error: string };
 
 type DraftLoadFailure = { success: false; status: 404 | 400; error: string };
+
+export type DraftMergeZonesResult = ({ success: true } & MergeZonesSummary) | DraftLoadFailure;
+
+export interface ReplaceTextInput {
+  find: string;
+  replace: string;
+  types: readonly ReplaceTextType[];
+  dryRun: boolean;
+}
+
+export type DraftReplaceTextResult =
+  | { success: true; totalMatches: number; changes: TextChange[]; applied: boolean }
+  | DraftLoadFailure;
 
 type DraftSeedSkillsResult =
   | { success: true; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[] }
@@ -842,6 +859,52 @@ export class DraftEditor {
       await this.persist(versionId, snapshot);
       return { success: true, world: snapshot.world };
     });
+  }
+
+  // --- Zone merge and text replace (MCP write tools) ---
+
+  /** Folds zones into one, keeping every room's fights, starter status and map. See docs/architecture/content.md → Merging zones. */
+  mergeZones(versionId: string, input: MergeZonesInput): Promise<DraftMergeZonesResult> {
+    return this.editDraft<DraftMergeZonesResult>(versionId, async snapshot => {
+      const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(this.liveContent().getAllTileTypes());
+      const outcome = mergeZonesInSnapshot(snapshot, input, tileTypes);
+      if (typeof outcome === 'string') return { success: false, status: 400, error: outcome };
+      await this.persist(versionId, snapshot);
+      return { success: true, ...outcome };
+    });
+  }
+
+  /** Exact, case-sensitive replace across player-facing text. Persists only when `dryRun` is false. */
+  replaceText(versionId: string, input: ReplaceTextInput): Promise<DraftReplaceTextResult> {
+    return this.editDraft<DraftReplaceTextResult>(versionId, async snapshot => {
+      const { find, replace, types, dryRun } = input;
+      if (find.length < REPLACE_TEXT_MIN_FIND_LENGTH) {
+        return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
+      }
+      if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
+      const plan = planTextReplace(snapshot, find, replace, types);
+      if (dryRun || plan.changes.length === 0) {
+        return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
+      }
+      plan.apply();
+      const skillErr = this.changedSkillProblems(snapshot, plan.changes);
+      if (skillErr) return { success: false, status: 400, error: skillErr };
+      await this.persist(versionId, snapshot);
+      return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
+    });
+  }
+
+  private changedSkillProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'skills').map(c => c.id));
+    if (changedIds.size === 0) return null;
+    const skills = snapshot.skills ?? [];
+    const content = { skills: Object.fromEntries(skills.map(s => [s.id, s])), slotSchedules: {} };
+    for (const skill of skills) {
+      if (!changedIds.has(skill.id)) continue;
+      const errors = validateSkillDefinition(migrateLegacySkill(skill), content);
+      if (errors.length > 0) return `Skill "${skill.id}" would fail validation: ${errors.join(' ')}`;
+    }
+    return null;
   }
 
   // --- Generic dispatch (MCP write tools) ---

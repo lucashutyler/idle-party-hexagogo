@@ -6,6 +6,17 @@ import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
 import { toolResult, errorMessage } from './mcpResult.js';
+import type { MergeZonesInput } from '../../game/ZoneMerge.js';
+import {
+  describeReplaceTextFields,
+  REPLACE_TEXT_DEFAULT_TYPES,
+  REPLACE_TEXT_LISTED_CHANGES,
+  REPLACE_TEXT_MIN_FIND_LENGTH,
+  REPLACE_TEXT_TYPES,
+} from '../../game/TextReplace.js';
+import type { ReplaceTextType } from '../../game/TextReplace.js';
+
+const ENCOUNTER_TABLE_SCHEMA = z.array(z.object({ encounterId: z.string(), weight: z.number() }));
 
 const DRAFT_CONTENT_TYPE_ENUM = z.enum(DRAFT_CONTENT_TYPES);
 
@@ -29,7 +40,7 @@ const TILE_INPUT_SHAPE = {
   type: z.string(),
   zone: z.string(),
   name: z.string(),
-  encounterTable: z.array(z.object({ encounterId: z.string(), weight: z.number() })).optional(),
+  encounterTable: ENCOUNTER_TABLE_SCHEMA.optional(),
   shopId: z.string().optional(),
   npcId: z.string().optional(),
   dungeonId: z.string().optional(),
@@ -190,6 +201,47 @@ export async function setStartTile(deps: McpToolDeps, versionId: string, mapId: 
   }
 }
 
+export async function mergeZones(deps: McpToolDeps, versionId: string, input: MergeZonesInput) {
+  try {
+    const result = await deps.draftEditor.mergeZones(versionId, input);
+    if (!result.success) return { error: result.error };
+    const { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned } = result;
+    return { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+interface ReplaceTextToolInput {
+  find: string;
+  replace: string;
+  types?: ReplaceTextType[];
+  dryRun?: boolean;
+}
+
+export async function replaceText(deps: McpToolDeps, versionId: string, input: ReplaceTextToolInput) {
+  try {
+    const result = await deps.draftEditor.replaceText(versionId, {
+      find: input.find,
+      replace: input.replace,
+      types: input.types ?? REPLACE_TEXT_DEFAULT_TYPES,
+      dryRun: input.dryRun ?? true,
+    });
+    if (!result.success) return { error: result.error };
+    const listed = result.changes.slice(0, REPLACE_TEXT_LISTED_CHANGES);
+    return {
+      success: true,
+      applied: result.applied,
+      totalMatches: result.totalMatches,
+      fieldsMatched: result.changes.length,
+      changes: listed,
+      ...(listed.length < result.changes.length ? { unlistedFields: result.changes.length - listed.length } : {}),
+    };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
 interface SetSkillSlotsInput {
   type: SkillSlotType;
   unlocksAtLevel: number;
@@ -337,6 +389,51 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
     },
     async (args) => {
       const result = await setStartTile(deps, args.versionId, args.mapId, args.col, args.row);
+      return toolResult(result);
+    },
+  );
+
+  server.registerTool(
+    'merge_zones',
+    {
+      description: 'Fold one or more zones into one in a draft version, in one atomic save. Every `from` zone is absorbed and deleted and its rooms are repointed to `into.id`. `into.id` may be an existing zone (kept; given fields update it) or a new one (then displayName is required). All zones involved must sit on one map and share one starterZone flag, or the merge is refused. Fights never change: with pinEncounterTables (default true) every walkable room with no encounter table of its own whose zone table would differ gets its old zone table copied onto it, and dungeon floors with no table of their own get their entrance zone table. The merged zone defaults to the union level range and to the existing target\'s table, else the first absorbed zone\'s. Zone artwork (zone, combat-bg and room-bg art filed under a zone id, and legacy per-room art filed as zoneId-col-row) is not moved: re-upload it under the merged zone or room ids. Players in rooms of the merged zone share one zone chat and see each other. Returns the merged zone, removed ids and counts only.',
+      inputSchema: {
+        versionId: z.string(),
+        into: z.object({
+          id: z.string().min(1),
+          displayName: z.string().min(1).optional(),
+          levelRange: z.tuple([z.number().int().min(1), z.number().int().min(1)]).optional(),
+          encounterTable: ENCOUNTER_TABLE_SCHEMA.optional(),
+          starterZone: z.boolean().optional(),
+        }),
+        from: z.array(z.string().min(1)).min(1),
+        pinEncounterTables: z.boolean().optional(),
+      },
+    },
+    async (args) => {
+      const result = await mergeZones(deps, args.versionId, {
+        into: args.into,
+        from: args.from,
+        pinEncounterTables: args.pinEncounterTables,
+      });
+      return toolResult(result);
+    },
+  );
+
+  server.registerTool(
+    'replace_text',
+    {
+      description: `Replace an exact, case-sensitive phrase in player-facing text across a draft version, e.g. to rename a place everywhere it is named. Searches only these fields, never ids or references: ${describeReplaceTextFields()}. types defaults to ${REPLACE_TEXT_DEFAULT_TYPES.join(' and ')}. dryRun defaults to TRUE and only reports; pass dryRun:false to write every reported change in one save. find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters and differ from replace. Returns totalMatches and up to ${REPLACE_TEXT_LISTED_CHANGES} changed fields as {type, id, field, matches, before, after} snippets.`,
+      inputSchema: {
+        versionId: z.string(),
+        find: z.string(),
+        replace: z.string(),
+        types: z.array(z.enum(REPLACE_TEXT_TYPES)).min(1).optional(),
+        dryRun: z.boolean().optional(),
+      },
+    },
+    async (args) => {
+      const result = await replaceText(deps, args.versionId, args);
       return toolResult(result);
     },
   );
