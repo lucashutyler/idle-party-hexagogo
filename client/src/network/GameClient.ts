@@ -160,12 +160,8 @@ export class GameClient {
         }
         if (this.ws?.readyState === WebSocket.OPEN) {
           this.sendRaw({ type: 'request_state' });
-        } else if (this.connected && !this.destroyed) {
-          // WebSocket died while in background — reconnect immediately
-          if (this.reconnectTimer) {
-            clearTimeout(this.reconnectTimer);
-            this.reconnectTimer = undefined;
-          }
+        } else if (this.connected && !this.destroyed && this.ws?.readyState !== WebSocket.CONNECTING) {
+          this.clearReconnectTimer();
           this.doConnect();
         }
       }
@@ -223,6 +219,7 @@ export class GameClient {
   private doConnect(): void {
     if (this.destroyed) return;
 
+    this.retireSocket();
     this.ws = new WebSocket(this.url);
 
     this.ws.onopen = () => {
@@ -518,12 +515,32 @@ export class GameClient {
     }
   }
 
+  /** A replaced socket that kept its handlers would go on feeding every message in a second time. */
+  private retireSocket(): void {
+    const old = this.ws;
+    if (!old) return;
+    old.onopen = null;
+    old.onmessage = null;
+    old.onclose = null;
+    old.onerror = null;
+    if (old.readyState === WebSocket.CONNECTING || old.readyState === WebSocket.OPEN) old.close();
+    this.ws = null;
+  }
+
+  private clearReconnectTimer(): void {
+    if (!this.reconnectTimer) return;
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+  }
+
   private scheduleReconnect(): void {
     if (this.destroyed) return;
     // Only auto-reconnect if we've connected at least once
     if (!this.connected) return;
 
+    this.clearReconnectTimer();
     this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
       console.log('[GameClient] reconnecting...');
       this.doConnect();
     }, RECONNECT_DELAY);
@@ -1024,11 +1041,8 @@ export class GameClient {
 
   destroy(): void {
     this.destroyed = true;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-    }
-    this.ws?.close();
-    this.ws = null;
+    this.clearReconnectTimer();
+    this.retireSocket();
     this.stateListeners.clear();
     this.connectionListeners.clear();
     this.chatListeners.clear();

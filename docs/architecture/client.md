@@ -566,6 +566,8 @@ The kinds themselves live in `ASSET_KIND_INFO` (`shared/src/assets/AssetKinds.ts
 
 On `visibilitychange` → visible, the client restores its `combat_view` value (see Combat screen) and sends `request_state` for an immediate server response (no waiting for the next battle cycle); the server answers with a state message plus a combat resync when a fight is live. The party token snaps instantly, and the camera re-centres on it unless the player has panned away.
 
+When the socket is not open on resume, `GameClient` reconnects at once unless a socket is still connecting. `GameClient` holds exactly one socket: `doConnect` first retires the previous one (handlers detached, closed if still open), and one reconnect timer is pending at most. Phones often deliver a dead socket's `close` only after `visibilitychange`, so a retired socket that kept its handlers would schedule another reconnect and stay connected beside the new one. The server writes to every socket it holds for a player, so each extra socket fed every state, combat, chat and notification message in again, which showed as battle-log lines repeated once per extra socket. Those orphans never got `combat_view` or `presence` either, because those go to the current socket only.
+
 ## Event-driven systems
 
 Systems use callback properties (`onTileReached`, `onBattleEnd`, `onTilesUnlocked`) — scenes/screens subscribe for state sync.
