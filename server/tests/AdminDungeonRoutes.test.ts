@@ -94,6 +94,20 @@ describe('live dungeon routes', () => {
     expect(dungeons.has('hall')).toBe(false);
   });
 
+  it('saves a distinct-class rule and refuses one out of range or inverted', async () => {
+    const withRule = (entryRequirements: object) => put({ id: 'hall', name: 'Hall', floors: [floor({})], entryRequirements });
+
+    for (const bad of [{ minDistinctClasses: 0 }, { maxDistinctClasses: 6 }, { maxDistinctClasses: 1.5 }, { minDistinctClasses: 4, maxDistinctClasses: 2 }]) {
+      const res = await withRule(bad);
+      expect(res.status).toBe(400);
+      expect((await res.json() as { error: string }).error).toContain('DistinctClasses');
+    }
+    expect(dungeons.has('hall')).toBe(false);
+
+    expect((await withRule({ minDistinctClasses: 2, maxDistinctClasses: 3 })).status).toBe(200);
+    expect(dungeons.get('hall')!.entryRequirements).toEqual({ minDistinctClasses: 2, maxDistinctClasses: 3 });
+  });
+
   it('refuses a starter zone flag that is not a boolean, and saves one that is', async () => {
     const zone = { id: 'isle', displayName: 'Isle', levelRange: [1, 2], encounterTable: [] };
     const putZone = (body: object) => fetch(`${base}/zones/isle`, {

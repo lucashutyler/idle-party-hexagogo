@@ -1,8 +1,8 @@
 import { resolveActionOrder } from '../SkillTypes.js';
 import type { ActiveEffect, SkillDefinition } from '../SkillTypes.js';
-import { MONSTER_SKILL_CATALOG } from '../MonsterSkills.js';
+import { MONSTER_BUFF_MAX_STACKS, MONSTER_DAMAGE_BUFF_TYPE, MONSTER_SKILL_CATALOG } from '../MonsterSkills.js';
 import type { MonsterSkillDefinition } from '../MonsterSkills.js';
-import type { EffectContext, InFlightAttack, PartyCombatant, PartyCombatState } from '../CombatEngine.js';
+import type { CombatMonster, EffectContext, InFlightAttack, PartyCombatant, PartyCombatState } from '../CombatEngine.js';
 import { WAR_SONG_MAX_STACKS } from '../CombatScaling.js';
 import { COMBAT_STEP_MS } from '../CombatTiming.js';
 import {
@@ -90,20 +90,27 @@ export function redirectAllowed(reactor: PartyCombatant, attack: InFlightAttack,
 export function monsterSkillWouldHaveEffect(
   def: MonsterSkillDefinition,
   state: PartyCombatState,
+  monster: CombatMonster,
 ): boolean {
   const anyPlayer = state.players.some(isAlive);
   switch (def.effect) {
     case 'damage':
-      return anyPlayer && (def.targeting === 'aoe_all' || def.targeting === 'lowest_hp_enemy');
+      return anyPlayer && (def.targeting === 'aoe_all' || def.targeting === 'lowest_hp_enemy' || def.targeting === 'standard');
     case 'dot':
-      return anyPlayer && (def.targeting === 'standard' || def.targeting === 'lowest_hp_enemy');
+      return anyPlayer && (def.targeting === 'standard' || def.targeting === 'lowest_hp_enemy' || def.targeting === 'aoe_all');
     case 'stun':
       return def.targeting === 'all_class' && !!def.targetClasses
         && state.players.some(p => isAlive(p) && def.targetClasses!.includes(p.className));
     case 'heal':
-      return def.targeting === 'lowest_hp_ally' && monsterHealTarget(state.monsters) !== null;
+      return (def.targeting === 'lowest_hp_ally' || def.targeting === 'all_allies') && monsterHealTarget(state.monsters) !== null;
+    case 'buff':
+      return def.targeting === 'self' && anyPlayer && monsterBuffStacks(monster) < MONSTER_BUFF_MAX_STACKS;
     default:
       return false;
   }
+}
+
+export function monsterBuffStacks(monster: CombatMonster): number {
+  return monster.buffs.find(b => b.type === MONSTER_DAMAGE_BUFF_TYPE)?.stacks ?? 0;
 }
 

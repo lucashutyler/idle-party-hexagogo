@@ -118,6 +118,16 @@ describe('DungeonEntryPopup', () => {
     expect(button.hasAttribute('aria-describedby')).toBe(false);
   });
 
+  it('lists a class-mix rule and blocks a party that breaks it', () => {
+    const t = setup(makeState());
+    t.popup.show(dungeon({ minDistinctClasses: 5 }), ENTRANCE.col, ENTRANCE.row);
+
+    const reqs = [...document.querySelectorAll('.dungeon-entry-req')].map(el => el.textContent);
+    expect(reqs).toContain('• One of each class');
+    expect(t.enter().disabled).toBe(true);
+    expect(t.blocked()!.textContent).toBe('⚠ The party needs one of each class to enter.');
+  });
+
   it('tells the player their henchmen will wait, without blocking entry', () => {
     const t = setup(makeState({ henchmen: [{ instanceId: 'h1', henchmanId: 'squire' }] }));
     t.popup.show(dungeon({ maxPartySize: 1 }), ENTRANCE.col, ENTRANCE.row);

@@ -21,6 +21,10 @@ import type {
   WorldMapMeta,
 } from '@idle-party-rpg/shared';
 import { migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { mergeZonesInSnapshot } from './ZoneMerge.js';
+import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
+import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
+import type { ReplaceTextType, TextChange } from './TextReplace.js';
 
 /** Content types editable through the generic (MCP) draft-write surface. Single source of truth — derive z.enum(...) lists from this array, don't hand-copy the literals. */
 export const DRAFT_CONTENT_TYPES = [
@@ -43,6 +47,43 @@ export type DraftSkillSlotsResult =
   | { success: true; skillSlotSchedules: { className: string; slots: SkillSlot[] }[] }
   | { success: false; status: 404 | 400; error: string };
 
+type DraftLoadFailure = { success: false; status: 404 | 400; error: string };
+
+export type DraftMergeZonesResult = ({ success: true } & MergeZonesSummary) | DraftLoadFailure;
+
+export interface ReplaceTextInput {
+  find: string;
+  replace: string;
+  types: readonly ReplaceTextType[];
+  dryRun: boolean;
+}
+
+export type DraftReplaceTextResult =
+  | { success: true; totalMatches: number; changes: TextChange[]; applied: boolean }
+  | DraftLoadFailure;
+
+type DraftSeedSkillsResult =
+  | { success: true; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[] }
+  | DraftLoadFailure;
+
+const draftWriteQueues = new WeakMap<VersionStore, Map<string, Promise<void>>>();
+
+/** Serializes draft writes per version id across every `DraftEditor` sharing a `VersionStore`. */
+export function withDraftWriteLock<R>(versions: VersionStore, versionId: string, task: () => Promise<R>): Promise<R> {
+  let queues = draftWriteQueues.get(versions);
+  if (!queues) {
+    queues = new Map();
+    draftWriteQueues.set(versions, queues);
+  }
+  const run = (queues.get(versionId) ?? Promise.resolve()).then(task);
+  const tail = run.then(() => undefined, () => undefined);
+  queues.set(versionId, tail);
+  void tail.then(() => {
+    if (queues.get(versionId) === tail) queues.delete(versionId);
+  });
+  return run;
+}
+
 /**
  * Build a `Record<id, entry>` from an array — the shape every admin route responds with.
  * Uses a null-prototype object so a caller-supplied id of "__proto__" (or "constructor"/
@@ -61,7 +102,8 @@ export function toRecord<T extends { id: string }>(arr: T[]): Record<string, T> 
  * guard → validate → mutate → save" plumbing and the referential-integrity guards live
  * in one place instead of being duplicated per surface (see docs/architecture/mcp.md).
  *
- * Every public method loads the draft once and persists once. Bulk operations
+ * Every public method loads the draft once and persists once, holding the draft's write
+ * lock (`withDraftWriteLock`) from load to save. Bulk operations
  * (`upsertContentBulk`, `upsertTilesBulk`, `deleteTilesBulk`) load ONCE, apply every
  * entry to the in-memory snapshot, and persist ONCE at the end — a failure partway
  * through aborts without persisting anything (all-or-nothing), rather than the N
@@ -84,6 +126,15 @@ export class DraftEditor {
     return { snapshot };
   }
 
+  /** Runs one load → mutate → save with the draft's write lock held. Every mutating method goes through here. */
+  private editDraft<R>(versionId: string, edit: (snapshot: ContentSnapshot) => Promise<R>): Promise<R | DraftLoadFailure> {
+    return withDraftWriteLock(this.versions, versionId, async () => {
+      const draft = await this.loadDraft(versionId);
+      if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
+      return edit(draft.snapshot);
+    });
+  }
+
   private async persist(versionId: string, snapshot: ContentSnapshot): Promise<void> {
     await this.versions.saveSnapshot(versionId, snapshot);
   }
@@ -96,13 +147,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertMonster(versionId: string, monster: MonsterDefinition): Promise<DraftResult<MonsterDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertMonsterCore(snapshot, monster);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.monsters };
+  upsertMonster(versionId: string, monster: MonsterDefinition): Promise<DraftResult<MonsterDefinition>> {
+    return this.editDraft<DraftResult<MonsterDefinition>>(versionId, async snapshot => {
+      this.upsertMonsterCore(snapshot, monster);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.monsters };
+    });
   }
 
   // No referential guard on delete — mirrors ContentStore.deleteMonster (nothing in the
@@ -115,14 +165,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteMonster(versionId: string, id: string): Promise<DraftResult<MonsterDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteMonsterCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.monsters };
+  deleteMonster(versionId: string, id: string): Promise<DraftResult<MonsterDefinition>> {
+    return this.editDraft<DraftResult<MonsterDefinition>>(versionId, async snapshot => {
+      const err = this.deleteMonsterCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.monsters };
+    });
   }
 
   // --- Item CRUD ---
@@ -146,14 +195,13 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertItem(versionId: string, item: ItemDefinition): Promise<DraftResult<ItemDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.upsertItemCore(snapshot, item);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.items };
+  upsertItem(versionId: string, item: ItemDefinition): Promise<DraftResult<ItemDefinition>> {
+    return this.editDraft<DraftResult<ItemDefinition>>(versionId, async snapshot => {
+      const err = this.upsertItemCore(snapshot, item);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.items };
+    });
   }
 
   private deleteItemCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -165,14 +213,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteItem(versionId: string, id: string): Promise<DraftResult<ItemDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteItemCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.items };
+  deleteItem(versionId: string, id: string): Promise<DraftResult<ItemDefinition>> {
+    return this.editDraft<DraftResult<ItemDefinition>>(versionId, async snapshot => {
+      const err = this.deleteItemCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.items };
+    });
   }
 
   // --- Set CRUD ---
@@ -207,14 +254,13 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertSet(versionId: string, raw: SetDefinition): Promise<DraftResult<SetDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.upsertSetCore(snapshot, raw);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.sets ?? [] };
+  upsertSet(versionId: string, raw: SetDefinition): Promise<DraftResult<SetDefinition>> {
+    return this.editDraft<DraftResult<SetDefinition>>(versionId, async snapshot => {
+      const err = this.upsertSetCore(snapshot, raw);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.sets ?? [] };
+    });
   }
 
   // No referential guard on delete — mirrors ContentStore.deleteSet.
@@ -226,14 +272,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteSet(versionId: string, id: string): Promise<DraftResult<SetDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteSetCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.sets ?? [] };
+  deleteSet(versionId: string, id: string): Promise<DraftResult<SetDefinition>> {
+    return this.editDraft<DraftResult<SetDefinition>>(versionId, async snapshot => {
+      const err = this.deleteSetCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.sets ?? [] };
+    });
   }
 
   // --- Shop CRUD ---
@@ -245,13 +290,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertShop(versionId: string, shop: ShopDefinition): Promise<DraftResult<ShopDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertShopCore(snapshot, shop);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.shops ?? [] };
+  upsertShop(versionId: string, shop: ShopDefinition): Promise<DraftResult<ShopDefinition>> {
+    return this.editDraft<DraftResult<ShopDefinition>>(versionId, async snapshot => {
+      this.upsertShopCore(snapshot, shop);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.shops ?? [] };
+    });
   }
 
   private deleteShopCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -265,14 +309,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteShop(versionId: string, id: string): Promise<DraftResult<ShopDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteShopCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.shops ?? [] };
+  deleteShop(versionId: string, id: string): Promise<DraftResult<ShopDefinition>> {
+    return this.editDraft<DraftResult<ShopDefinition>>(versionId, async snapshot => {
+      const err = this.deleteShopCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.shops ?? [] };
+    });
   }
 
   // --- Henchman CRUD ---
@@ -286,13 +329,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertHenchman(versionId: string, henchman: HenchmanDefinition): Promise<DraftResult<HenchmanDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertHenchmanCore(snapshot, henchman);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.henchmen ?? [] };
+  upsertHenchman(versionId: string, henchman: HenchmanDefinition): Promise<DraftResult<HenchmanDefinition>> {
+    return this.editDraft<DraftResult<HenchmanDefinition>>(versionId, async snapshot => {
+      this.upsertHenchmanCore(snapshot, henchman);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.henchmen ?? [] };
+    });
   }
 
   private deleteHenchmanCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -308,14 +350,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteHenchman(versionId: string, id: string): Promise<DraftResult<HenchmanDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteHenchmanCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.henchmen ?? [] };
+  deleteHenchman(versionId: string, id: string): Promise<DraftResult<HenchmanDefinition>> {
+    return this.editDraft<DraftResult<HenchmanDefinition>>(versionId, async snapshot => {
+      const err = this.deleteHenchmanCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.henchmen ?? [] };
+    });
   }
 
   // --- Recipe CRUD ---
@@ -327,13 +368,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertRecipe(versionId: string, recipe: RecipeDefinition): Promise<DraftResult<RecipeDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertRecipeCore(snapshot, recipe);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.recipes ?? [] };
+  upsertRecipe(versionId: string, recipe: RecipeDefinition): Promise<DraftResult<RecipeDefinition>> {
+    return this.editDraft<DraftResult<RecipeDefinition>>(versionId, async snapshot => {
+      this.upsertRecipeCore(snapshot, recipe);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.recipes ?? [] };
+    });
   }
 
   // No referential guard on delete — mirrors ContentStore.deleteRecipe.
@@ -345,14 +385,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteRecipe(versionId: string, id: string): Promise<DraftResult<RecipeDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteRecipeCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.recipes ?? [] };
+  deleteRecipe(versionId: string, id: string): Promise<DraftResult<RecipeDefinition>> {
+    return this.editDraft<DraftResult<RecipeDefinition>>(versionId, async snapshot => {
+      const err = this.deleteRecipeCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.recipes ?? [] };
+    });
   }
 
   // --- NPC CRUD ---
@@ -364,13 +403,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertNpc(versionId: string, npc: NpcDefinition): Promise<DraftResult<NpcDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertNpcCore(snapshot, npc);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.npcs ?? [] };
+  upsertNpc(versionId: string, npc: NpcDefinition): Promise<DraftResult<NpcDefinition>> {
+    return this.editDraft<DraftResult<NpcDefinition>>(versionId, async snapshot => {
+      this.upsertNpcCore(snapshot, npc);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.npcs ?? [] };
+    });
   }
 
   private deleteNpcCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -383,14 +421,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteNpc(versionId: string, id: string): Promise<DraftResult<NpcDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteNpcCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.npcs ?? [] };
+  deleteNpc(versionId: string, id: string): Promise<DraftResult<NpcDefinition>> {
+    return this.editDraft<DraftResult<NpcDefinition>>(versionId, async snapshot => {
+      const err = this.deleteNpcCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.npcs ?? [] };
+    });
   }
 
   // --- Quest CRUD ---
@@ -402,13 +439,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertQuest(versionId: string, quest: QuestDefinition): Promise<DraftResult<QuestDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertQuestCore(snapshot, quest);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.quests ?? [] };
+  upsertQuest(versionId: string, quest: QuestDefinition): Promise<DraftResult<QuestDefinition>> {
+    return this.editDraft<DraftResult<QuestDefinition>>(versionId, async snapshot => {
+      this.upsertQuestCore(snapshot, quest);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.quests ?? [] };
+    });
   }
 
   private deleteQuestCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -423,14 +459,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteQuest(versionId: string, id: string): Promise<DraftResult<QuestDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteQuestCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.quests ?? [] };
+  deleteQuest(versionId: string, id: string): Promise<DraftResult<QuestDefinition>> {
+    return this.editDraft<DraftResult<QuestDefinition>>(versionId, async snapshot => {
+      const err = this.deleteQuestCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.quests ?? [] };
+    });
   }
 
   // --- Dungeon CRUD ---
@@ -442,13 +477,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertDungeon(versionId: string, dungeon: DungeonDefinition): Promise<DraftResult<DungeonDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertDungeonCore(snapshot, dungeon);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.dungeons ?? [] };
+  upsertDungeon(versionId: string, dungeon: DungeonDefinition): Promise<DraftResult<DungeonDefinition>> {
+    return this.editDraft<DraftResult<DungeonDefinition>>(versionId, async snapshot => {
+      this.upsertDungeonCore(snapshot, dungeon);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.dungeons ?? [] };
+    });
   }
 
   // No referential guard on delete — mirrors ContentStore.deleteDungeon.
@@ -460,14 +494,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteDungeon(versionId: string, id: string): Promise<DraftResult<DungeonDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteDungeonCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.dungeons ?? [] };
+  deleteDungeon(versionId: string, id: string): Promise<DraftResult<DungeonDefinition>> {
+    return this.editDraft<DraftResult<DungeonDefinition>>(versionId, async snapshot => {
+      const err = this.deleteDungeonCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.dungeons ?? [] };
+    });
   }
 
   // --- Zone CRUD ---
@@ -478,13 +511,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertZone(versionId: string, zone: ZoneDefinition): Promise<DraftResult<ZoneDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertZoneCore(snapshot, zone);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.zones };
+  upsertZone(versionId: string, zone: ZoneDefinition): Promise<DraftResult<ZoneDefinition>> {
+    return this.editDraft<DraftResult<ZoneDefinition>>(versionId, async snapshot => {
+      this.upsertZoneCore(snapshot, zone);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.zones };
+    });
   }
 
   private deleteZoneCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -496,14 +528,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteZone(versionId: string, id: string): Promise<DraftResult<ZoneDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteZoneCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.zones };
+  deleteZone(versionId: string, id: string): Promise<DraftResult<ZoneDefinition>> {
+    return this.editDraft<DraftResult<ZoneDefinition>>(versionId, async snapshot => {
+      const err = this.deleteZoneCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.zones };
+    });
   }
 
   // --- Encounter CRUD ---
@@ -515,13 +546,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertEncounter(versionId: string, encounter: EncounterDefinition): Promise<DraftResult<EncounterDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertEncounterCore(snapshot, encounter);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.encounters ?? [] };
+  upsertEncounter(versionId: string, encounter: EncounterDefinition): Promise<DraftResult<EncounterDefinition>> {
+    return this.editDraft<DraftResult<EncounterDefinition>>(versionId, async snapshot => {
+      this.upsertEncounterCore(snapshot, encounter);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.encounters ?? [] };
+    });
   }
 
   private deleteEncounterCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -540,14 +570,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteEncounter(versionId: string, id: string): Promise<DraftResult<EncounterDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteEncounterCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.encounters ?? [] };
+  deleteEncounter(versionId: string, id: string): Promise<DraftResult<EncounterDefinition>> {
+    return this.editDraft<DraftResult<EncounterDefinition>>(versionId, async snapshot => {
+      const err = this.deleteEncounterCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.encounters ?? [] };
+    });
   }
 
   // --- Tile Type CRUD ---
@@ -562,13 +591,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertTileType(versionId: string, tileType: TileTypeDefinition): Promise<DraftResult<TileTypeDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertTileTypeCore(snapshot, tileType);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.tileTypes ?? [] };
+  upsertTileType(versionId: string, tileType: TileTypeDefinition): Promise<DraftResult<TileTypeDefinition>> {
+    return this.editDraft<DraftResult<TileTypeDefinition>>(versionId, async snapshot => {
+      this.upsertTileTypeCore(snapshot, tileType);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.tileTypes ?? [] };
+    });
   }
 
   private deleteTileTypeCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -581,28 +609,26 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteTileType(versionId: string, id: string): Promise<DraftResult<TileTypeDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteTileTypeCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.tileTypes ?? [] };
+  deleteTileType(versionId: string, id: string): Promise<DraftResult<TileTypeDefinition>> {
+    return this.editDraft<DraftResult<TileTypeDefinition>>(versionId, async snapshot => {
+      const err = this.deleteTileTypeCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.tileTypes ?? [] };
+    });
   }
 
   /** Restore seed tile types (adds any missing defaults; never removes custom ones). */
-  async seedTileTypes(versionId: string): Promise<DraftResult<TileTypeDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    if (!snapshot.tileTypes) snapshot.tileTypes = [];
-    const existingIds = new Set(snapshot.tileTypes.map(t => t.id));
-    for (const seed of SEED_TILE_TYPES) {
-      if (!existingIds.has(seed.id)) snapshot.tileTypes.push(seed);
-    }
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.tileTypes };
+  seedTileTypes(versionId: string): Promise<DraftResult<TileTypeDefinition>> {
+    return this.editDraft<DraftResult<TileTypeDefinition>>(versionId, async snapshot => {
+      if (!snapshot.tileTypes) snapshot.tileTypes = [];
+      const existingIds = new Set(snapshot.tileTypes.map(t => t.id));
+      for (const seed of SEED_TILE_TYPES) {
+        if (!existingIds.has(seed.id)) snapshot.tileTypes.push(seed);
+      }
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.tileTypes };
+    });
   }
 
   // --- Skill CRUD ---
@@ -622,14 +648,13 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertSkill(versionId: string, raw: SkillDefinition): Promise<DraftResult<SkillDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.upsertSkillCore(snapshot, raw);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.skills ?? [] };
+  upsertSkill(versionId: string, raw: SkillDefinition): Promise<DraftResult<SkillDefinition>> {
+    return this.editDraft<DraftResult<SkillDefinition>>(versionId, async snapshot => {
+      const err = this.upsertSkillCore(snapshot, raw);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.skills ?? [] };
+    });
   }
 
   private deleteSkillCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -648,49 +673,46 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteSkill(versionId: string, id: string): Promise<DraftResult<SkillDefinition>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteSkillCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.skills ?? [] };
+  deleteSkill(versionId: string, id: string): Promise<DraftResult<SkillDefinition>> {
+    return this.editDraft<DraftResult<SkillDefinition>>(versionId, async snapshot => {
+      const err = this.deleteSkillCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.skills ?? [] };
+    });
   }
 
-  async setSkillSlotSchedule(versionId: string, className: string, slots: SkillSlot[]): Promise<DraftSkillSlotsResult> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    if (snapshot.skillSlotSchedules === undefined) {
-      snapshot.skillSlotSchedules = Object.entries(this.liveContent().getAllSkillSlotSchedules()).map(([cn, sl]) => ({ className: cn, slots: sl }));
-    }
-    const idx = snapshot.skillSlotSchedules.findIndex(e => e.className === className);
-    if (idx >= 0) snapshot.skillSlotSchedules[idx] = { className, slots };
-    else snapshot.skillSlotSchedules.push({ className, slots });
-    await this.persist(versionId, snapshot);
-    return { success: true, skillSlotSchedules: snapshot.skillSlotSchedules };
+  setSkillSlotSchedule(versionId: string, className: string, slots: SkillSlot[]): Promise<DraftSkillSlotsResult> {
+    return this.editDraft<DraftSkillSlotsResult>(versionId, async snapshot => {
+      if (snapshot.skillSlotSchedules === undefined) {
+        snapshot.skillSlotSchedules = Object.entries(this.liveContent().getAllSkillSlotSchedules()).map(([cn, sl]) => ({ className: cn, slots: sl }));
+      }
+      const idx = snapshot.skillSlotSchedules.findIndex(e => e.className === className);
+      if (idx >= 0) snapshot.skillSlotSchedules[idx] = { className, slots };
+      else snapshot.skillSlotSchedules.push({ className, slots });
+      await this.persist(versionId, snapshot);
+      return { success: true, skillSlotSchedules: snapshot.skillSlotSchedules };
+    });
   }
 
   /** Restore seed skills + slot schedules (overwrites seed ids, keeps custom skills except an attack the seed's replaces). */
-  async seedSkills(versionId: string): Promise<{ success: true; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[] } | { success: false; status: 404 | 400; error: string }> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    if (snapshot.skills === undefined) {
-      snapshot.skills = Object.values(this.liveContent().getAllSkills());
-    }
-    for (const id of attackSkillsReplacedBySeed(snapshot.skills, SEED_SKILLS)) {
-      const err = this.deleteSkillCore(snapshot, id);
-      if (err) return { success: false, status: 400, error: err };
-    }
-    for (const seed of Object.values(SEED_SKILLS)) {
-      const idx = snapshot.skills.findIndex(s => s.id === seed.id);
-      if (idx >= 0) snapshot.skills[idx] = seed; else snapshot.skills.push(seed);
-    }
-    snapshot.skillSlotSchedules = Object.entries(SEED_SKILL_SLOT_SCHEDULES).map(([className, slots]) => ({ className, slots }));
-    await this.persist(versionId, snapshot);
-    return { success: true, skills: snapshot.skills, skillSlotSchedules: snapshot.skillSlotSchedules };
+  seedSkills(versionId: string): Promise<DraftSeedSkillsResult> {
+    return this.editDraft<DraftSeedSkillsResult>(versionId, async snapshot => {
+      if (snapshot.skills === undefined) {
+        snapshot.skills = Object.values(this.liveContent().getAllSkills());
+      }
+      for (const id of attackSkillsReplacedBySeed(snapshot.skills, SEED_SKILLS)) {
+        const err = this.deleteSkillCore(snapshot, id);
+        if (err) return { success: false, status: 400, error: err };
+      }
+      for (const seed of Object.values(SEED_SKILLS)) {
+        const idx = snapshot.skills.findIndex(s => s.id === seed.id);
+        if (idx >= 0) snapshot.skills[idx] = seed; else snapshot.skills.push(seed);
+      }
+      snapshot.skillSlotSchedules = Object.entries(SEED_SKILL_SLOT_SCHEDULES).map(([className, slots]) => ({ className, slots }));
+      await this.persist(versionId, snapshot);
+      return { success: true, skills: snapshot.skills, skillSlotSchedules: snapshot.skillSlotSchedules };
+    });
   }
 
   // --- Design Note CRUD ---
@@ -702,13 +724,12 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertDesignNote(versionId: string, note: DesignNote): Promise<DraftResult<DesignNote>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    this.upsertDesignNoteCore(snapshot, note);
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.designNotes ?? [] };
+  upsertDesignNote(versionId: string, note: DesignNote): Promise<DraftResult<DesignNote>> {
+    return this.editDraft<DraftResult<DesignNote>>(versionId, async snapshot => {
+      this.upsertDesignNoteCore(snapshot, note);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.designNotes ?? [] };
+    });
   }
 
   private deleteDesignNoteCore(snapshot: ContentSnapshot, id: string): string | null {
@@ -719,14 +740,13 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteDesignNote(versionId: string, id: string): Promise<DraftResult<DesignNote>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteDesignNoteCore(snapshot, id);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: snapshot.designNotes ?? [] };
+  deleteDesignNote(versionId: string, id: string): Promise<DraftResult<DesignNote>> {
+    return this.editDraft<DraftResult<DesignNote>>(versionId, async snapshot => {
+      const err = this.deleteDesignNoteCore(snapshot, id);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.designNotes ?? [] };
+    });
   }
 
   // --- World: tiles ---
@@ -745,27 +765,25 @@ export class DraftEditor {
     return null;
   }
 
-  async upsertTile(versionId: string, input: Omit<WorldTileDefinition, 'id'> & { id?: string }): Promise<DraftWorldResult> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.upsertTileCore(snapshot, input);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, world: snapshot.world };
+  upsertTile(versionId: string, input: Omit<WorldTileDefinition, 'id'> & { id?: string }): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      const err = this.upsertTileCore(snapshot, input);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
   }
 
   /** Create-or-update several tiles in one load+save. Used by the MCP `upsert_tiles` tool. */
-  async upsertTilesBulk(versionId: string, inputs: (Omit<WorldTileDefinition, 'id'> & { id?: string })[]): Promise<DraftWorldResult> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    for (const input of inputs) {
-      const err = this.upsertTileCore(snapshot, input);
-      if (err) return { success: false, status: 400, error: err };
-    }
-    await this.persist(versionId, snapshot);
-    return { success: true, world: snapshot.world };
+  upsertTilesBulk(versionId: string, inputs: (Omit<WorldTileDefinition, 'id'> & { id?: string })[]): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      for (const input of inputs) {
+        const err = this.upsertTileCore(snapshot, input);
+        if (err) return { success: false, status: 400, error: err };
+      }
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
   }
 
   private deleteTileCore(snapshot: ContentSnapshot, mapId: string, col: number, row: number): string | null {
@@ -781,71 +799,112 @@ export class DraftEditor {
     return null;
   }
 
-  async deleteTile(versionId: string, mapId: string, col: number, row: number): Promise<DraftWorldResult> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.deleteTileCore(snapshot, mapId, col, row);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, world: snapshot.world };
+  deleteTile(versionId: string, mapId: string, col: number, row: number): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      const err = this.deleteTileCore(snapshot, mapId, col, row);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
   }
 
   /**
    * Delete several tiles in one load+save. Used by the MCP `delete_tiles` tool.
    * All-or-nothing: aborts without persisting on the first tile that can't be deleted.
    */
-  async deleteTilesBulk(versionId: string, refs: { mapId: string; col: number; row: number }[]): Promise<DraftWorldResult> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    for (const ref of refs) {
-      const err = this.deleteTileCore(snapshot, ref.mapId, ref.col, ref.row);
-      if (err) return { success: false, status: 400, error: err };
-    }
-    await this.persist(versionId, snapshot);
-    return { success: true, world: snapshot.world };
+  deleteTilesBulk(versionId: string, refs: { mapId: string; col: number; row: number }[]): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      for (const ref of refs) {
+        const err = this.deleteTileCore(snapshot, ref.mapId, ref.col, ref.row);
+        if (err) return { success: false, status: 400, error: err };
+      }
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
   }
 
   /** `mapId` defaults to the draft's own default map when omitted (mirrors the live route). */
-  async setStartTile(versionId: string, mapId: string | undefined, col: number, row: number): Promise<DraftWorldResult> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    mapId = mapId || snapshot.world.defaultMapId;
-    const tile = snapshot.world.tiles.find(t => t.mapId === mapId && t.col === col && t.row === row);
-    if (!tile) return { success: false, status: 400, error: 'Tile not found.' };
-    const meta = snapshot.world.maps.find(m => m.id === mapId);
-    if (meta) meta.startTile = { col, row };
-    if (mapId === snapshot.world.defaultMapId) snapshot.world.startTile = { col, row };
-    await this.persist(versionId, snapshot);
-    return { success: true, world: snapshot.world };
+  setStartTile(versionId: string, mapId: string | undefined, col: number, row: number): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      mapId = mapId || snapshot.world.defaultMapId;
+      const tile = snapshot.world.tiles.find(t => t.mapId === mapId && t.col === col && t.row === row);
+      if (!tile) return { success: false, status: 400, error: 'Tile not found.' };
+      const meta = snapshot.world.maps.find(m => m.id === mapId);
+      if (meta) meta.startTile = { col, row };
+      if (mapId === snapshot.world.defaultMapId) snapshot.world.startTile = { col, row };
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
   }
 
   // --- World: maps ---
 
-  async upsertMap(versionId: string, meta: WorldMapMeta): Promise<DraftWorldResult> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const idx = snapshot.world.maps.findIndex(m => m.id === meta.id);
-    if (idx >= 0) snapshot.world.maps[idx] = { ...snapshot.world.maps[idx], name: meta.name };
-    else snapshot.world.maps.push(meta);
-    await this.persist(versionId, snapshot);
-    return { success: true, world: snapshot.world };
+  upsertMap(versionId: string, meta: WorldMapMeta): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      const idx = snapshot.world.maps.findIndex(m => m.id === meta.id);
+      if (idx >= 0) snapshot.world.maps[idx] = { ...snapshot.world.maps[idx], name: meta.name };
+      else snapshot.world.maps.push(meta);
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
   }
 
-  async deleteMap(versionId: string, mapId: string): Promise<DraftWorldResult> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    if (mapId === snapshot.world.defaultMapId) return { success: false, status: 400, error: 'Cannot delete the default map.' };
-    if (snapshot.world.tiles.some(t => t.mapId === mapId)) return { success: false, status: 400, error: "Delete or move this map's rooms first." };
-    const inbound = snapshot.world.tiles.find(t => t.transitions?.some(tr => tr.mapId === mapId));
-    if (inbound) return { success: false, status: 400, error: `A transition in "${inbound.name}" still leads to this map. Remove it first.` };
-    snapshot.world.maps = snapshot.world.maps.filter(m => m.id !== mapId);
-    await this.persist(versionId, snapshot);
-    return { success: true, world: snapshot.world };
+  deleteMap(versionId: string, mapId: string): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      if (mapId === snapshot.world.defaultMapId) return { success: false, status: 400, error: 'Cannot delete the default map.' };
+      if (snapshot.world.tiles.some(t => t.mapId === mapId)) return { success: false, status: 400, error: "Delete or move this map's rooms first." };
+      const inbound = snapshot.world.tiles.find(t => t.transitions?.some(tr => tr.mapId === mapId));
+      if (inbound) return { success: false, status: 400, error: `A transition in "${inbound.name}" still leads to this map. Remove it first.` };
+      snapshot.world.maps = snapshot.world.maps.filter(m => m.id !== mapId);
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
+  }
+
+  // --- Zone merge and text replace (MCP write tools) ---
+
+  /** Folds zones into one, keeping every room's fights, starter status and map. See docs/architecture/content.md → Merging zones. */
+  mergeZones(versionId: string, input: MergeZonesInput): Promise<DraftMergeZonesResult> {
+    return this.editDraft<DraftMergeZonesResult>(versionId, async snapshot => {
+      const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(this.liveContent().getAllTileTypes());
+      const outcome = mergeZonesInSnapshot(snapshot, input, tileTypes);
+      if (typeof outcome === 'string') return { success: false, status: 400, error: outcome };
+      await this.persist(versionId, snapshot);
+      return { success: true, ...outcome };
+    });
+  }
+
+  /** Exact, case-sensitive replace across player-facing text. Persists only when `dryRun` is false. */
+  replaceText(versionId: string, input: ReplaceTextInput): Promise<DraftReplaceTextResult> {
+    return this.editDraft<DraftReplaceTextResult>(versionId, async snapshot => {
+      const { find, replace, types, dryRun } = input;
+      if (find.length < REPLACE_TEXT_MIN_FIND_LENGTH) {
+        return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
+      }
+      if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
+      const plan = planTextReplace(snapshot, find, replace, types);
+      if (dryRun || plan.changes.length === 0) {
+        return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
+      }
+      plan.apply();
+      const skillErr = this.changedSkillProblems(snapshot, plan.changes);
+      if (skillErr) return { success: false, status: 400, error: skillErr };
+      await this.persist(versionId, snapshot);
+      return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
+    });
+  }
+
+  private changedSkillProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'skills').map(c => c.id));
+    if (changedIds.size === 0) return null;
+    const skills = snapshot.skills ?? [];
+    const content = { skills: Object.fromEntries(skills.map(s => [s.id, s])), slotSchedules: {} };
+    for (const skill of skills) {
+      if (!changedIds.has(skill.id)) continue;
+      const errors = validateSkillDefinition(migrateLegacySkill(skill), content);
+      if (errors.length > 0) return `Skill "${skill.id}" would fail validation: ${errors.join(' ')}`;
+    }
+    return null;
   }
 
   // --- Generic dispatch (MCP write tools) ---
@@ -895,14 +954,13 @@ export class DraftEditor {
   }
 
   /** Create-or-update one entry of `type` in a draft. Used by the MCP `upsert_content` tool. */
-  async upsertContent(type: DraftContentType, versionId: string, entry: unknown): Promise<DraftResult<unknown>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    const err = this.upsertCoreByType(type, snapshot, entry);
-    if (err) return { success: false, status: 400, error: err };
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: this.getContentArray(type, snapshot) };
+  upsertContent(type: DraftContentType, versionId: string, entry: unknown): Promise<DraftResult<unknown>> {
+    return this.editDraft<DraftResult<unknown>>(versionId, async snapshot => {
+      const err = this.upsertCoreByType(type, snapshot, entry);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: this.getContentArray(type, snapshot) };
+    });
   }
 
   /**
@@ -911,16 +969,15 @@ export class DraftEditor {
    * fails validation, nothing is persisted — fix the bad entry and resubmit the whole
    * batch (upserts are idempotent by id, so re-submitting already-applied entries is safe).
    */
-  async upsertContentBulk(type: DraftContentType, versionId: string, entries: unknown[]): Promise<DraftResult<unknown>> {
-    const draft = await this.loadDraft(versionId);
-    if ('error' in draft) return { success: false, status: draft.status, error: draft.error };
-    const { snapshot } = draft;
-    for (const entry of entries) {
-      const err = this.upsertCoreByType(type, snapshot, entry);
-      if (err) return { success: false, status: 400, error: err };
-    }
-    await this.persist(versionId, snapshot);
-    return { success: true, snapshot, entries: this.getContentArray(type, snapshot) };
+  upsertContentBulk(type: DraftContentType, versionId: string, entries: unknown[]): Promise<DraftResult<unknown>> {
+    return this.editDraft<DraftResult<unknown>>(versionId, async snapshot => {
+      for (const entry of entries) {
+        const err = this.upsertCoreByType(type, snapshot, entry);
+        if (err) return { success: false, status: 400, error: err };
+      }
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: this.getContentArray(type, snapshot) };
+    });
   }
 
   /** Delete one entry of `type` from a draft by id. Used by the MCP `delete_content` tool. */

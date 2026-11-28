@@ -33,6 +33,8 @@ let getWorld: typeof import('../src/mcp/tools/readTools.js').getWorld;
 let getSkillSlots: typeof import('../src/mcp/tools/readTools.js').getSkillSlots;
 let upsertContent: typeof import('../src/mcp/tools/writeTools.js').upsertContent;
 let upsertTiles: typeof import('../src/mcp/tools/writeTools.js').upsertTiles;
+let mergeZones: typeof import('../src/mcp/tools/writeTools.js').mergeZones;
+let replaceText: typeof import('../src/mcp/tools/writeTools.js').replaceText;
 let createDraft: typeof import('../src/mcp/tools/notesTools.js').createDraft;
 let saveNote: typeof import('../src/mcp/tools/notesTools.js').saveNote;
 
@@ -55,7 +57,7 @@ beforeAll(async () => {
   ({ AssetStore } = await import('../src/game/AssetStore.js'));
   ({ validateDraft } = await import('../src/mcp/tools/validateTools.js'));
   ({ getOverview, getContentSchema, getSkillSlots, getWorld } = await import('../src/mcp/tools/readTools.js'));
-  ({ upsertContent, upsertTiles } = await import('../src/mcp/tools/writeTools.js'));
+  ({ upsertContent, upsertTiles, mergeZones, replaceText } = await import('../src/mcp/tools/writeTools.js'));
   ({ createDraft, saveNote } = await import('../src/mcp/tools/notesTools.js'));
 });
 
@@ -498,6 +500,52 @@ describe('upsertTiles (writeTools)', () => {
     const result = await upsertTiles(deps, version.id, [{ ...room, name: 'Renamed', requiredItemId: 'key' }]);
     if ('error' in result) throw new Error(result.error);
     expect('clearedFields' in result).toBe(false);
+  });
+});
+
+describe('merge_zones and replace_text (writeTools)', () => {
+  it('merge_zones returns the merged zone and counts, not the world', async () => {
+    const { deps, contentStore, versionStore } = await setupDeps();
+    const snapshot = contentStore.toSnapshot();
+    snapshot.zones.push({ id: 'z_probe', displayName: 'Probe', levelRange: [2, 9], encounterTable: [{ encounterId: 'darkwood_wolves', weight: 1 }] });
+    snapshot.world.tiles.push({ id: 'r_probe', mapId: DEFAULT_MAP_ID, col: 80, row: 80, type: TileType.Plains, zone: 'z_probe', name: 'Probe Room' });
+    const version = await versionStore.createDraft('merge', null, snapshot);
+    const target = snapshot.zones.find(z => z.id === 'darkwood');
+    if (!target) throw new Error('seed has no darkwood zone');
+
+    const result = await mergeZones(deps, version.id, { into: { id: 'darkwood' }, from: ['z_probe'] });
+    if ('error' in result) throw new Error(result.error);
+    expect(Object.keys(result).sort()).toEqual(['dungeonFloorsPinned', 'removedZoneIds', 'roomsPinned', 'roomsRepointed', 'success', 'zone']);
+    expect(result).toMatchObject({ removedZoneIds: ['z_probe'], roomsRepointed: 1, roomsPinned: 1 });
+    expect(result.zone.levelRange).toEqual([Math.min(2, target.levelRange[0]), Math.max(9, target.levelRange[1])]);
+    const after = await versionStore.loadSnapshot(version.id);
+    expect(after.world.tiles.find(t => t.id === 'r_probe')).toMatchObject({ zone: 'darkwood', encounterTable: [{ encounterId: 'darkwood_wolves', weight: 1 }] });
+  });
+
+  it('replace_text defaults to a dry run over quests and npcs', async () => {
+    const { deps, contentStore, versionStore } = await setupDeps();
+    const snapshot = contentStore.toSnapshot();
+    snapshot.quests = [makeQuest('q_probe', { description: 'Find the Probe Harbor.' })];
+    const version = await versionStore.createDraft('replace', null, snapshot);
+
+    const dry = await replaceText(deps, version.id, { find: 'Probe Harbor', replace: 'Calm Bay' });
+    if ('error' in dry) throw new Error(dry.error);
+    expect(dry).toMatchObject({ applied: false, totalMatches: 1, fieldsMatched: 1 });
+    expect((await versionStore.loadSnapshot(version.id)).quests?.[0].description).toBe('Find the Probe Harbor.');
+
+    const real = await replaceText(deps, version.id, { find: 'Probe Harbor', replace: 'Calm Bay', dryRun: false });
+    if ('error' in real) throw new Error(real.error);
+    expect(real.applied).toBe(true);
+    expect((await versionStore.loadSnapshot(version.id)).quests?.[0].description).toBe('Find the Calm Bay.');
+    expect(await replaceText(deps, version.id, { find: 'Bay', replace: 'Cove' })).toHaveProperty('error');
+  });
+});
+
+describe('replace_text field table', () => {
+  it('is the list docs/architecture/mcp.md gives', async () => {
+    const { describeReplaceTextFields } = await import('../src/game/TextReplace.js');
+    const doc = await fs.readFile(new URL('../../docs/architecture/mcp.md', import.meta.url), 'utf8');
+    expect(doc).toContain(describeReplaceTextFields());
   });
 });
 

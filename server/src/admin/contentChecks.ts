@@ -1,4 +1,4 @@
-import { MONSTER_TIERS, isValidFloorFactor } from '@idle-party-rpg/shared';
+import { MONSTER_TIERS, distinctClassProblems, isValidFloorFactor } from '@idle-party-rpg/shared';
 import type { DungeonDefinition, MonsterDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
 
 /** Range checks for level/tier/enrage, shared by the admin routes and validate_draft. */
@@ -41,6 +41,10 @@ export function dungeonFactorProblems(dungeon: DungeonDefinition): string[] {
     }
   });
   return problems;
+}
+
+export function dungeonEntryProblems(dungeon: DungeonDefinition): string[] {
+  return distinctClassProblems(dungeon.entryRequirements).map(problem => `Dungeon '${dungeon.id}' ${problem}`);
 }
 
 function enrageProblems(enrage: unknown, label: string): string[] {

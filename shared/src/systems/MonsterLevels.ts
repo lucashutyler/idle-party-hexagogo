@@ -46,7 +46,7 @@ export function clampMonsterLevel(level: number): number {
   return Math.min(MAX_MONSTER_LEVEL, Math.max(MIN_MONSTER_LEVEL, Math.round(level)));
 }
 
-/** Autos plus skill damage per (cooldown + cast + interval), DoTs at their full duration. Heals and stuns count 0. */
+/** Autos plus skill damage per (cooldown + cast + interval), DoTs at their full duration. Heals, stuns and buffs count 0. */
 export function monsterDamagePerSecond(def: MonsterDefinition): number {
   if (def.passive) return 0;
   const intervalMs = Math.max(MIN_MONSTER_ACTION_INTERVAL_MS, (def.attackInterval ?? 1) * 1000);

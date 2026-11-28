@@ -141,6 +141,39 @@ describe('DraftEditor', () => {
     expect(result.status).toBe(404);
   });
 
+  describe('concurrent writes', () => {
+    it('loses no upsert when many editors write one draft at once', async () => {
+      const { contentStore, versionStore, versionId } = await setupDraft();
+      const ids = Array.from({ length: 25 }, (_, i) => `racer_${i}`);
+      const results = await Promise.all(ids.map(id =>
+        new DraftEditor(versionStore, () => contentStore).upsertMonster(versionId, makeMonster(id))));
+      expect(results.every(r => r.success)).toBe(true);
+      const saved = await versionStore.loadSnapshot(versionId);
+      expect(ids.filter(id => !saved.monsters.some(m => m.id === id))).toEqual([]);
+    });
+
+    it('a failed write releases the lock for the next one', async () => {
+      const { contentStore, versionStore, versionId } = await setupDraft();
+      const realSave = versionStore.saveSnapshot.bind(versionStore);
+      let failNext = true;
+      versionStore.saveSnapshot = async (id, snapshot) => {
+        if (failNext) {
+          failNext = false;
+          throw new Error('disk full');
+        }
+        return realSave(id, snapshot);
+      };
+      const editor = new DraftEditor(versionStore, () => contentStore);
+      const failed = editor.upsertMonster(versionId, makeMonster('lost'));
+      const next = new DraftEditor(versionStore, () => contentStore).upsertMonster(versionId, makeMonster('kept'));
+      await expect(failed).rejects.toThrow('disk full');
+      expect((await next).success).toBe(true);
+      const saved = await versionStore.loadSnapshot(versionId);
+      expect(saved.monsters.some(m => m.id === 'kept')).toBe(true);
+      expect(saved.monsters.some(m => m.id === 'lost')).toBe(false);
+    });
+  });
+
   describe('shops delete-guard parity', () => {
     it('rejects deleting a shop referenced by a room (tile.shopId)', async () => {
       const { draftEditor, versionId } = await setupDraft();

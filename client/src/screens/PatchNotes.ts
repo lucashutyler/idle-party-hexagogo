@@ -1,5 +1,13 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.11.28.1',
+    notes: [
+      'Fixed the battle log repeating the same hits over and over after switching away from the game and back, mostly on phones. Notifications no longer pop up more than once either, and the game uses less battery over a long session.',
+      'Groundwork for new areas: monsters can now be given new abilities, such as blows and blasts that hit the whole party, bleeds and venoms, stuns aimed at particular classes, group heals, and a frenzy that makes them hit harder until it is dispelled. You will meet them as new areas open.',
+      'Dungeons can now ask for a class mix, such as everyone the same class or one of each class. When one does, its entry window lists the rule and tells you when your party doesn\'t meet it.',
+    ],
+  },
+  {
     version: '2026.11.26.7',
     notes: [
       'New: the Codex. Open it from Settings to look up the monsters, items, rooms and shops you\'ve discovered.',

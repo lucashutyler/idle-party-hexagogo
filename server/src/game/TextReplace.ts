@@ -1,0 +1,99 @@
+import type { ContentSnapshot } from './VersionStore.js';
+
+/** The player-facing text fields `replace_text` searches, per kind. Ids and references are never searched. */
+export const REPLACE_TEXT_FIELDS = {
+  quests: ['name', 'description', 'completionText'],
+  npcs: ['name', 'greeting'],
+  monsters: ['name', 'description'],
+  items: ['name'],
+  dungeons: ['name', 'description'],
+  recipes: ['name', 'description'],
+  henchmen: ['name', 'description'],
+  skills: ['name', 'description'],
+  shops: ['name'],
+  zones: ['displayName'],
+  encounters: ['name'],
+  rooms: ['name'],
+} as const;
+
+export type ReplaceTextType = keyof typeof REPLACE_TEXT_FIELDS;
+
+export const REPLACE_TEXT_TYPES = Object.keys(REPLACE_TEXT_FIELDS) as [ReplaceTextType, ...ReplaceTextType[]];
+
+export const REPLACE_TEXT_DEFAULT_TYPES: ReplaceTextType[] = ['quests', 'npcs'];
+
+export const REPLACE_TEXT_MIN_FIND_LENGTH = 4;
+
+export const REPLACE_TEXT_LISTED_CHANGES = 60;
+
+const SNIPPET_CONTEXT = 30;
+
+/** `quests: name, description, completionText; npcs: name, greeting; …`, shared by the tool description and docs/architecture/mcp.md. */
+export function describeReplaceTextFields(): string {
+  return REPLACE_TEXT_TYPES.map(type => `${type}: ${REPLACE_TEXT_FIELDS[type].join(', ')}`).join('; ');
+}
+
+export interface TextChange {
+  type: ReplaceTextType;
+  id: string;
+  field: string;
+  matches: number;
+  before: string;
+  after: string;
+}
+
+export interface TextReplacePlan {
+  totalMatches: number;
+  changes: TextChange[];
+  /** Applies the plan to the entries it was built from. */
+  apply: () => void;
+}
+
+function entriesOf(snapshot: ContentSnapshot, type: ReplaceTextType): Record<string, unknown>[] {
+  const entries: unknown[] = type === 'rooms' ? snapshot.world.tiles : (snapshot[type] ?? []);
+  return entries as Record<string, unknown>[];
+}
+
+function countMatches(text: string, find: string): number {
+  let count = 0;
+  for (let at = text.indexOf(find); at >= 0; at = text.indexOf(find, at + find.length)) count++;
+  return count;
+}
+
+function snippet(text: string, start: number, end: number): string {
+  const from = Math.max(0, start - SNIPPET_CONTEXT);
+  const to = Math.min(text.length, end + SNIPPET_CONTEXT);
+  return `${from > 0 ? '…' : ''}${text.slice(from, to)}${to < text.length ? '…' : ''}`;
+}
+
+/** Every exact, case-sensitive hit of `find` in the searched fields of `types`, and how to write the replacement. */
+export function planTextReplace(snapshot: ContentSnapshot, find: string, replace: string, types: readonly ReplaceTextType[]): TextReplacePlan {
+  const changes: TextChange[] = [];
+  const writes: (() => void)[] = [];
+  let totalMatches = 0;
+  for (const type of new Set(types)) {
+    for (const entry of entriesOf(snapshot, type)) {
+      for (const field of REPLACE_TEXT_FIELDS[type]) {
+        const text = entry[field];
+        if (typeof text !== 'string') continue;
+        const matches = countMatches(text, find);
+        if (matches === 0) continue;
+        const updated = text.split(find).join(replace);
+        const first = text.indexOf(find);
+        const last = text.lastIndexOf(find);
+        const shift = (matches - 1) * (replace.length - find.length);
+        changes.push({
+          type,
+          id: String(entry.id),
+          field,
+          matches,
+          before: snippet(text, first, last + find.length),
+          after: snippet(updated, first, last + shift + replace.length),
+        });
+        writes.push(() => { entry[field] = updated; });
+        totalMatches += matches;
+      }
+    }
+  }
+  return { totalMatches, changes, apply: () => writes.forEach(write => write()) };
+}

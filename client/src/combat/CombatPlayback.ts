@@ -155,9 +155,10 @@ export function guessStatusKind(name: string): ClientCombatStatus['kind'] {
   if (n.includes('sunder')) return 'mark';
   if (n.includes('chaos')) return 'chaos';
   if (n.includes('scorch')) return 'scorch';
-  if (n.includes('war song') || n.includes('rally')) return 'buff';
+  if (n.includes('war song') || n.includes('rally') || n.includes('frenzy')) return 'buff';
   if (n.includes('mending') || n.includes('renew') || n.includes('regen')) return 'hot';
-  if (n.includes('ignite') || n.includes('bleed') || n.includes('rot') || n.includes('burn') || n.includes('poison')) return 'dot';
+  if (n.includes('ignite') || n.includes('bleed') || n.includes('rot') || n.includes('burn') || n.includes('poison')
+    || n.includes('venom') || n.includes('plague')) return 'dot';
   return 'debuff';
 }
 

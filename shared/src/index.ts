@@ -215,6 +215,7 @@ export type {
 
 // Monster skills
 export {
+  MONSTER_BUFF_MAX_STACKS,
   MONSTER_SKILL_CATALOG,
   getMonsterSkillCastTimeMs,
 } from './systems/MonsterSkills.js';
@@ -558,6 +559,9 @@ export {
   SEED_DUNGEONS,
   getDungeon,
   isValidFloorFactor,
+  DISTINCT_CLASS_LIMITS,
+  distinctClassProblems,
+  distinctClassRuleText,
   validateDungeonEntry,
   rollDungeonRewards,
   rewardAppliesToClass,

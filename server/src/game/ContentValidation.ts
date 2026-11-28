@@ -10,6 +10,7 @@ import {
 } from '@idle-party-rpg/shared';
 import type { RoomEntryRequirements } from '@idle-party-rpg/shared';
 import {
+  dungeonEntryProblems,
   dungeonFactorProblems,
   monsterScalingProblems,
   zoneProblems,
@@ -171,7 +172,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Dungeons ---
   for (const dungeon of snapshot.dungeons ?? []) {
-    problems.push(...dungeonFactorProblems(dungeon));
+    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon));
     dungeon.floors.forEach((floor, floorIndex) => {
       floor.encounterTable.forEach((entry, entryIndex) => {
         if (!encounterIds.has(entry.encounterId)) {

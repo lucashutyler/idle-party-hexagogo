@@ -2675,6 +2675,8 @@ function doorText(requirements: Record<string, any> | undefined): string {
     req.minPartySize !== undefined ? `at least ${req.minPartySize}` : '',
     req.maxPartySize !== undefined ? `at most ${req.maxPartySize}` : '',
     req.requiredClasses?.length ? `${req.requiredClasses.join(', ')} only` : '',
+    req.minDistinctClasses !== undefined ? `${req.minDistinctClasses}+ classes` : '',
+    req.maxDistinctClasses !== undefined ? `at most ${req.maxDistinctClasses} classes` : '',
     req.requiredItemId ? 'a key' : '',
   ].filter(Boolean);
   return parts.length ? parts.join(', ') : 'open';

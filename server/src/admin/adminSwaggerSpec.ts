@@ -95,7 +95,7 @@ const sharedComponents = {
             type: 'object',
             required: ['skillId', 'value', 'cooldown'],
             properties: {
-              skillId: { type: 'string', example: 'fireball', description: 'Key of MONSTER_SKILL_CATALOG (fireball, fear, rot, heal, assassinate at time of writing); unknown ids are skipped' },
+              skillId: { type: 'string', example: 'fireball', description: 'Key of MONSTER_SKILL_CATALOG (the MCP get_content_schema monsterSkillCatalog lists them all); unknown ids are skipped' },
               value: { type: 'number', description: 'Damage / heal / DoT amount' },
               cooldown: { type: 'number', description: 'Seconds after use (>= 0; 0 = every action)' },
               castTime: { type: 'number', description: 'Seconds of telegraphed wind-up; overrides the catalog default' },
@@ -151,6 +151,8 @@ const sharedComponents = {
             requiredClasses: { type: 'array', items: { type: 'string' } },
             minPartySize: { type: 'number' },
             maxPartySize: { type: 'number' },
+            minDistinctClasses: { type: 'integer', minimum: 1, maximum: 5, description: 'Fewest different classes among the players entering (5 = one of each)' },
+            maxDistinctClasses: { type: 'integer', minimum: 1, maximum: 5, description: 'Most different classes among the players entering (1 = everyone the same class)' },
           },
         },
         firstClearRewards: { type: 'array', items: { $ref: '#/components/schemas/DungeonReward' } },

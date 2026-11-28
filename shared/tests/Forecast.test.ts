@@ -387,6 +387,20 @@ describe('room forecasts', () => {
     expect(unrated.enemyLevels).toBeUndefined();
     expect(unrated.someUnrated).toBeUndefined();
   });
+
+  it('models a monster self-buff the way the fight plays it', () => {
+    const brute = monsterDef({ id: 'brute', name: 'Brute', hp: 3000, damage: 20 });
+    const forecast = (def: MonsterDefinition) => runForecast({
+      ...room([entry('brute_room')]),
+      monsters: { brute: def },
+      encounters: { brute_room: { id: 'brute_room', name: 'Brutes', type: 'explicit', placements: [{ monsterId: 'brute', gridPosition: 4 }] } },
+    }, { key: 'k', maxSims: 30 });
+    const plain = forecast(brute);
+    const frenzied = forecast({ ...brute, skills: [{ skillId: 'frenzy', value: 100, cooldown: 0 }] });
+    expect(plain.winPct).toBe(100);
+    expect(frenzied.winPct).toBe(0);
+    expect(frenzied.reasons.map(x => x.code)).toContain('no_interrupt');
+  });
 });
 
 describe('dungeon forecasts', () => {
