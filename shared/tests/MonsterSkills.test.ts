@@ -1,11 +1,12 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createPartyCombatState, applyMonsterResistance } from '../src/systems/CombatEngine';
-import type { Resistance } from '../src/systems/MonsterTypes';
+import type { MonsterSkillEntry, Resistance } from '../src/systems/MonsterTypes';
+import type { CombatEvent } from '../src/systems/CombatEvents';
 import { createMonsterInstance, SEED_MONSTERS } from '../src/systems/MonsterTypes';
-import { MONSTER_SKILL_CATALOG, getMonsterSkillCastTimeMs } from '../src/systems/MonsterSkills';
+import { MONSTER_BUFF_MAX_STACKS, MONSTER_SKILL_CATALOG, getMonsterSkillCastTimeMs } from '../src/systems/MonsterSkills';
 import { SEED_SKILLS } from '../src/systems/SkillTypes';
 import type { SkillDefinition } from '../src/systems/SkillTypes';
-import { makeMonster, makePlayer, monsterAt, ofKind, pinRandom, player, runTo } from './combatTestUtils';
+import { activeSkill, makeMonster, makePlayer, monsterAt, ofKind, pinRandom, player, runTo, runUntilEvent } from './combatTestUtils';
 import type { PlayerOptions } from './combatTestUtils';
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -90,7 +91,11 @@ describe('Monster Resistances', () => {
 describe('MONSTER_SKILL_CATALOG timing', () => {
   it('has the telegraphed cast times from the spec', () => {
     const castTimes = Object.fromEntries(Object.values(MONSTER_SKILL_CATALOG).map(d => [d.id, d.castTime ?? 0]));
-    expect(castTimes).toEqual({ fireball: 1.5, fear: 1.0, rot: 0, heal: 1.0, assassinate: 1.0 });
+    expect(castTimes).toEqual({
+      fireball: 1.5, fear: 1.0, rot: 0, heal: 1.0, assassinate: 1.0,
+      cleave: 1.5, holy_nova: 1.5, arcane_bolt: 1.0, crush: 1.5, bleed: 0, venom: 0, plague: 1.0,
+      silence: 1.0, shackle: 1.0, thunderclap: 2.0, mass_heal: 1.5, frenzy: 1.0,
+    });
     expect(MONSTER_SKILL_CATALOG.fear.description).toBe('Stuns all archers and mages for 1 second');
   });
 
@@ -329,4 +334,142 @@ describe('seed monsters', () => {
     expect(b.skillCooldowns).toEqual({ fireball: 0, heal: 0 });
     expect(b).not.toHaveProperty('stunTurns');
   });
+});
+
+describe('monster skill catalog additions', () => {
+  const skill = (skillId: string, value = 10, extra: Partial<MonsterSkillEntry> = {}): MonsterSkillEntry => ({ skillId, value, cooldown: 100, ...extra });
+  const hitsBy = (events: CombatEvent[], name: string) =>
+    ofKind(events, 'damage').filter(e => e.skill === name).map(e => [e.dst!.pos, e.dmgType]);
+  const stunnedBy = (events: CombatEvent[]) => ofKind(events, 'stun').map(e => e.dst!.pos).sort();
+
+  it('Cleave and Holy Nova are telegraphed hits on every player in their damage type', () => {
+    for (const [id, name, type] of [['cleave', 'Cleave', 'physical'], ['holy_nova', 'Holy Nova', 'holy']] as const) {
+      const state = createPartyCombatState([knight('A', 4), knight('B', 1)], [makeMonster(4, { skills: [skill(id, 20)] })]);
+      const r = runTo(state, 2900);
+      expect(ofKind(r.events, 'cast_start')).toEqual([expect.objectContaining({ t: 1400, skillId: id, durationMs: 1500 })]);
+      expect(hitsBy(r.events, name)).toEqual([[1, type], [4, type]]);
+    }
+  });
+
+  it('Arcane Bolt aims at the lowest-HP player and deals magical damage to them', () => {
+    const state = createPartyCombatState([knight('A', 4), knight('B', 1, { hp: 50 })], [makeMonster(4, { skills: [skill('arcane_bolt', 20)] })]);
+    const r = runTo(state, 2400);
+    expect(ofKind(r.events, 'cast_start')[0].dst).toEqual({ side: 'player', pos: 1 });
+    expect(hitsBy(r.events, 'Arcane Bolt')).toEqual([[1, 'magical']]);
+  });
+
+  it('Crush locks onto the grid target at cast start, and Intercept takes it', () => {
+    const state = createPartyCombatState([
+      makePlayer('R', 4, { className: 'Archer', baseDamage: 0, hp: 50 }),
+      knight('K', 1, { baseDamage: 0, hp: 200, skills: seed('knight_intercept') }),
+    ], [makeMonster(4, { skills: [skill('crush', 30)] })]);
+    const r = runTo(state, 2900);
+    expect(ofKind(r.events, 'cast_start')).toEqual([expect.objectContaining({ t: 1400, dst: { side: 'player', pos: 4 }, skillId: 'crush' })]);
+    expect(r.log.some(l => l.includes('intercepts'))).toBe(true);
+    expect(hitsBy(r.events, 'Crush')).toEqual([[1, 'physical']]);
+    expect(player(state, 'R').currentHp).toBe(50);
+  });
+
+  it('Bleed puts a physical DoT on the grid target only', () => {
+    const state = createPartyCombatState([knight('A', 4), knight('B', 1)], [makeMonster(4, { skills: [skill('bleed', 5)] })]);
+    runTo(state, 1400);
+    expect(player(state, 'A').dots).toEqual([expect.objectContaining({ label: 'Bleed', damageType: 'physical', ticksRemaining: 3, damagePerTick: 5 })]);
+    expect(player(state, 'B').dots).toEqual([]);
+  });
+
+  it('Venom puts a long magical DoT on the lowest-HP player', () => {
+    const state = createPartyCombatState([knight('A', 4), knight('B', 1, { hp: 50 })], [makeMonster(4, { skills: [skill('venom', 5)] })]);
+    runTo(state, 1400);
+    expect(player(state, 'B').dots).toEqual([expect.objectContaining({ label: 'Venom', damageType: 'magical', ticksRemaining: 6 })]);
+    expect(player(state, 'A').dots).toEqual([]);
+  });
+
+  it('Plague is telegraphed, then afflicts every player, each rolling dodge', () => {
+    const state = createPartyCombatState([knight('A', 4), knight('B', 1)], [makeMonster(4, { skills: [skill('plague', 5)] })]);
+    const r = runTo(state, 2400);
+    expect(ofKind(r.events, 'cast_start')).toEqual([expect.objectContaining({ t: 1400, skillId: 'plague' })]);
+    for (const name of ['A', 'B']) {
+      expect(player(state, name).dots).toEqual([expect.objectContaining({ label: 'Plague', damageType: 'magical' })]);
+    }
+    pinRandom(0);
+    const dodgy = createPartyCombatState([knight('A', 4), knight('B', 1)], [makeMonster(4, { skills: [skill('plague', 5)] })]);
+    dodgy.nimbleDodge = 1;
+    const d = runTo(dodgy, 2400);
+    expect(ofKind(d.events, 'dodge').filter(e => e.skill === 'Plague')).toHaveLength(2);
+    expect(player(dodgy, 'A').dots).toEqual([]);
+  });
+
+  it('Silence stuns Priests and Bards, Shackle stuns Knights, Thunderclap stuns everyone', () => {
+    const party = () => [
+      knight('K', 4),
+      makePlayer('P', 1, { className: 'Priest' }),
+      makePlayer('B', 7, { className: 'Bard' }),
+      makePlayer('M', 3, { className: 'Mage' }),
+    ];
+    const stuns = (id: string, untilMs: number) => {
+      const state = createPartyCombatState(party(), [makeMonster(4, { skills: [skill(id, 0)] })]);
+      return stunnedBy(runTo(state, untilMs).events);
+    };
+    expect(stuns('silence', 2400)).toEqual([1, 7]);
+    expect(stuns('shackle', 2400)).toEqual([4]);
+    expect(stuns('thunderclap', 3400)).toEqual([1, 3, 4, 7]);
+  });
+
+  it('Mass Heal heals every wounded monster after its cast', () => {
+    const healer = makeMonster(4, { name: 'Healer', hp: 100, skills: [skill('mass_heal', 30)] });
+    const a = makeMonster(1, { name: 'Ally A', hp: 100 });
+    const b = makeMonster(7, { name: 'Ally B', hp: 100 });
+    const state = createPartyCombatState([knight('K', 4, { baseDamage: 0 })], [healer, a, b]);
+    monsterAt(state, 4).currentHp = 20;
+    monsterAt(state, 1).currentHp = 50;
+    monsterAt(state, 7).currentHp = 50;
+    const r = runTo(state, 3000);
+    expect(ofKind(r.events, 'cast_start')).toEqual([expect.objectContaining({ skillId: 'mass_heal', durationMs: 1500 })]);
+    expect(ofKind(r.events, 'heal').map(e => [e.dst!.pos, e.amount])).toEqual([[1, 30], [4, 30], [7, 30]]);
+    expect(r.log).toContain('Mass Heal heals Ally A for 30 HP');
+  });
+
+  it('Frenzy raises the monster\'s damage per stack, up to the cap', () => {
+    const state = createPartyCombatState([knight('K', 4, { baseDamage: 0, hp: 100000 })], [
+      makeMonster(4, { damage: 10, skills: [skill('frenzy', 50, { cooldown: 0, castTime: 0 })] }),
+    ]);
+    const r = runTo(state, 2400);
+    expect(ofKind(r.events, 'damage').filter(e => e.src?.side === 'monster')).toHaveLength(0);
+    expect(monsterAt(state, 4).buffs).toEqual([expect.objectContaining({ name: 'Frenzy', stacks: 2, value: 1, remainingMs: -1 })]);
+    runTo(state, 20000, r);
+    expect(monsterAt(state, 4).buffs[0].stacks).toBe(MONSTER_BUFF_MAX_STACKS);
+    const autos = ofKind(r.events, 'damage').filter(e => e.src?.side === 'monster' && !e.skill);
+    expect(autos.length).toBeGreaterThan(0);
+    expect(autos.every(e => e.amount === 10 * (1 + 0.5 * MONSTER_BUFF_MAX_STACKS))).toBe(true);
+  });
+
+  it('a buff-stripping skill removes Frenzy', () => {
+    const dispel = { ...SEED_SKILLS.knight_dispel, warmup: 0 };
+    const state = createPartyCombatState([knight('K', 4, { baseDamage: 1, skills: [dispel] })], [
+      makeMonster(4, { damage: 10, skills: [skill('frenzy', 50, { castTime: 0 }), skill('fireball', 5)] }),
+    ]);
+    const r = runTo(state, 1400);
+    expect(monsterAt(state, 4).buffs).toHaveLength(1);
+    runUntilEvent(state, e => e.kind === 'cleanse', 10000, r);
+    expect(monsterAt(state, 4).buffs).toEqual([]);
+    expect(ofKind(r.events, 'cleanse')).toEqual([expect.objectContaining({ dst: { side: 'monster', pos: 4 } })]);
+  });
+
+  it.each(['cleave', 'holy_nova', 'arcane_bolt', 'crush', 'plague', 'silence', 'shackle', 'thunderclap', 'mass_heal', 'frenzy'])(
+    'a telegraphed %s can be interrupted',
+    id => {
+      expect(getMonsterSkillCastTimeMs(skill(id))).toBeGreaterThan(0);
+      const interrupter = activeSkill({
+        id: 'stop', name: 'Stop', trigger: 'enemy_cast', cooldown: 100, warmup: 0, activeEffects: [{ kind: 'remove_buffs' }],
+      });
+      const state = createPartyCombatState([
+        knight('K', 4, { baseDamage: 1, skills: [interrupter] }),
+        makePlayer('P', 1, { className: 'Priest' }),
+      ], [makeMonster(4, { skills: [skill(id)] }), makeMonster(1, { name: 'Wounded', hp: 100 })]);
+      monsterAt(state, 1).currentHp = 50;
+      const r = runTo(state, 4000);
+      expect(ofKind(r.events, 'interrupt')).toEqual([expect.objectContaining({ skillId: id, countered: true })]);
+      expect(ofKind(r.events, 'cast_end')).toHaveLength(0);
+    },
+  );
 });

@@ -44,3 +44,23 @@ describe('zone and floor pay fields', () => {
     expect(problems([zone({ starterZone: 1 })], []).join()).toMatch(/starterZone must be true or false/);
   });
 });
+
+describe('dungeon distinct-class rule', () => {
+  const problems = (entryRequirements: object) => findContentProblems({
+    monsters: [], items: [], zones: [], encounters: [], skills: [],
+    dungeons: [{ id: 'den', name: 'Den', floors: [], entryRequirements }],
+    world: { tiles: [], startTile: { col: 0, row: 0 }, ...fakeWorldMeta() },
+  } as unknown as ContentSnapshot).filter(p => p.includes('DistinctClasses'));
+
+  it('accepts whole numbers 1-5 with min <= max', () => {
+    expect(problems({ minDistinctClasses: 1, maxDistinctClasses: 5 })).toEqual([]);
+    expect(problems({ maxDistinctClasses: 1 })).toEqual([]);
+  });
+
+  it('flags out-of-range values and min above max', () => {
+    expect(problems({ minDistinctClasses: 7 })).toEqual([
+      "Dungeon 'den' entryRequirements.minDistinctClasses must be a whole number from 1 to 5, or omitted (got 7).",
+    ]);
+    expect(problems({ minDistinctClasses: 3, maxDistinctClasses: 2 }).join()).toMatch(/must not be above maxDistinctClasses/);
+  });
+});

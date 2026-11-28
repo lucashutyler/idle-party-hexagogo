@@ -205,6 +205,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Loot/rewards system (item drops, inventory, equipment with combat bonuses)
 - [x] Level-relative scaling (armour/resist ratings against the attacker's level, level-gap multiplier, every hit ≥ 1, ramp caps) — only for monsters with an authored level
 - [x] Monster levels and tiers (trash / elite / boss / raid), boss enrage, level-difference XP, stat templates (`suggestMonsterStats`)
+- [x] Monster skill catalog: area hits in every damage type, telegraphed single-target hits, bleeds, venoms and plagues, class-targeted stuns, group heals and a stacking self-buff that Dispel strips
 - [x] XP pay rule in one shared function: party share by bodies, level gap read on the member and the highest human, starter zones, dungeon floor XP and coin factors, and only the roster in a fight is paid
 - [x] Party buffs that count different classes or the strongest copy, and same-class damage skills
 - [x] Win forecasts (Monte Carlo sims on the server, time-sliced; rooms, dungeons and live boss fights, with reasons)
@@ -298,7 +299,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 ### Dungeons
 - [x] Dungeon data model + admin CRUD (floors, grid shape, encounter tables, entry requirements, rewards)
 - [x] Dungeon instance runtime (one private instance per party, floor progression, exit/bail-out, eject-on-wipe, offline-persistent)
-- [x] Entry requirements enforcement (level, required/consumable item, classes, party size — clear rejection messages)
+- [x] Entry requirements enforcement (level, required/consumable item, classes, party size, class mix such as all one class or one of each — clear rejection messages)
 - [x] Entry preview (the Enter button is disabled with the reason shown when the party can't go in; refusals are always shown)
 - [x] Dungeon-specific loot (per-floor bonus rewards + one-time first-clear rewards per player)
 - [ ] Non-3×3 grid shapes (arbitrary combat rectangles)

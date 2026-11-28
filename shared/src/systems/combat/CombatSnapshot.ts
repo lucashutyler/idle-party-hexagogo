@@ -294,6 +294,7 @@ function monsterStatuses(monster: CombatMonster, real: RealMs): ClientCombatStat
   for (const buff of monster.buffs) {
     const status: ClientCombatStatus = { kind: 'buff', name: buff.name ?? buff.type };
     if (buff.remainingMs >= 0) status.remainingMs = real(buff.remainingMs);
+    if (buff.stacks && buff.stacks > 1) status.stacks = Math.round(buff.stacks);
     statuses.push(status);
   }
   if (monster.sunderMark && monster.sunderMark.stacks > 0) {

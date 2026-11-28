@@ -16,6 +16,7 @@ import { openModal, type ModalHandle } from '../components/Modal';
 
 const ENTRY_REQUIREMENT_KEYS: readonly (keyof DungeonEntryRequirements)[] = [
   'minLevel', 'maxLevel', 'requiredItemId', 'consumeRequiredItem', 'requiredClasses', 'minPartySize', 'maxPartySize',
+  'minDistinctClasses', 'maxDistinctClasses',
 ];
 
 function parseFloorFactor(input: HTMLInputElement): number | undefined {
@@ -88,6 +89,8 @@ export class DungeonsTab implements Tab {
     if (reqs.requiredClasses?.length) parts.push(`class:${reqs.requiredClasses.join('/')}`);
     if (reqs.minPartySize != null) parts.push(`party≥${reqs.minPartySize}`);
     if (reqs.maxPartySize != null) parts.push(`party≤${reqs.maxPartySize}`);
+    if (reqs.minDistinctClasses != null) parts.push(`classes≥${reqs.minDistinctClasses}`);
+    if (reqs.maxDistinctClasses != null) parts.push(`classes≤${reqs.maxDistinctClasses}`);
     return parts.length ? parts.join(', ') : '—';
   }
 
@@ -146,6 +149,8 @@ export class DungeonsTab implements Tab {
           <label>Max Level<input type="number" id="df-req-max-level" value="${escapeValue(reqs.maxLevel)}" min="1"></label>
           <label>Min Party Size<input type="number" id="df-req-min-party" value="${escapeValue(reqs.minPartySize)}" min="1"></label>
           <label>Max Party Size<input type="number" id="df-req-max-party" value="${escapeValue(reqs.maxPartySize)}" min="1"></label>
+          <label title="Fewest different classes among the players entering; 5 = one of each">Min Distinct Classes<input type="number" id="df-req-min-classes" value="${escapeValue(reqs.minDistinctClasses)}" min="1" max="5"></label>
+          <label title="Most different classes among the players entering; 1 = everyone the same class">Max Distinct Classes<input type="number" id="df-req-max-classes" value="${escapeValue(reqs.maxDistinctClasses)}" min="1" max="5"></label>
         </div>
         <div class="admin-form-grid">
           <label>Required Item
@@ -460,6 +465,10 @@ export class DungeonsTab implements Tab {
     if (Number.isFinite(maxLevel) && maxLevel > 0) reqs.maxLevel = maxLevel;
     if (Number.isFinite(minParty) && minParty > 0) reqs.minPartySize = minParty;
     if (Number.isFinite(maxParty) && maxParty > 0) reqs.maxPartySize = maxParty;
+    const minClasses = parseInt((root.querySelector('#df-req-min-classes') as HTMLInputElement).value);
+    const maxClasses = parseInt((root.querySelector('#df-req-max-classes') as HTMLInputElement).value);
+    if (Number.isFinite(minClasses)) reqs.minDistinctClasses = minClasses;
+    if (Number.isFinite(maxClasses)) reqs.maxDistinctClasses = maxClasses;
     const requiredItemId = (root.querySelector('#df-req-item') as HTMLSelectElement).value;
     if (requiredItemId) {
       reqs.requiredItemId = requiredItemId;

@@ -17,7 +17,7 @@ import { findContentProblems, formatPublishRefusal } from '../game/ContentValida
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
-import { dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
+import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
 
 /**
  * Coerce an untrusted room/transition entry gate from a request body, dropping
@@ -1057,7 +1057,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         return;
       }
     }
-    const factorProblems = dungeonFactorProblems(dungeon);
+    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon)];
     if (factorProblems.length > 0) {
       res.status(400).json({ error: factorProblems.join(' ') });
       return;

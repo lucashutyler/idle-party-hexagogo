@@ -1,5 +1,6 @@
 import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
 import type { DungeonDefinition, ForecastResult, ServerForecastMessage, ServerStateMessage } from '@idle-party-rpg/shared';
+import { distinctClassRuleText } from '@idle-party-rpg/shared';
 import { dungeonItemName, previewDungeonEntry } from './DungeonEntryCheck';
 import { renderForecastRing } from './ForecastChip';
 import { escapeHtml } from './ItemIcon';
@@ -318,6 +319,8 @@ export class DungeonEntryPopup {
     if (req.requiredClasses && req.requiredClasses.length > 0) {
       lines.push(`Classes: ${req.requiredClasses.join(', ')}`);
     }
+    const classMix = distinctClassRuleText(req);
+    if (classMix) lines.push(classMix);
 
     const itemName = dungeonItemName(dungeon, state);
     if (itemName) {

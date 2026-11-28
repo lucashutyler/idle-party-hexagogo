@@ -1,7 +1,7 @@
 import type { ClassName, DamageType } from './CharacterStats.js';
 import type { EquipmentBonuses } from './ItemTypes.js';
 import type { MonsterInstance, MonsterSkillEntry, Resistance } from './MonsterTypes.js';
-import { MONSTER_SKILL_CATALOG, getMonsterSkillCastTimeMs } from './MonsterSkills.js';
+import { MONSTER_BUFF_MAX_STACKS, MONSTER_DAMAGE_BUFF_TYPE, MONSTER_SKILL_CATALOG, getMonsterSkillCastTimeMs } from './MonsterSkills.js';
 import type { MonsterSkillDefinition } from './MonsterSkills.js';
 import type { SetBonuses } from './SetTypes.js';
 import type { PartyGridPosition } from './SocialTypes.js';
@@ -69,6 +69,7 @@ import {
   computeUnnerveReduction,
   sameClassHumanAllies,
   enrageMultiplier,
+  monsterPowerMultiplier,
   getCritChance,
   getCritMultiplier,
   getHealPowerMultiplier,
@@ -90,6 +91,7 @@ import {
   useCooldownMs,
 } from './combat/CombatPassives.js';
 import {
+  monsterBuffStacks,
   monsterSkillWouldHaveEffect,
   nextActionWaitMs,
   partyBuffStacks,
@@ -143,6 +145,7 @@ export interface CombatBuff {
   /** -1 = permanent (rest of combat). */
   remainingMs: number;
   name?: string;
+  stacks?: number;
 }
 
 export interface CombatDebuff {
@@ -1870,7 +1873,7 @@ function monsterAct(step: Step, monster: CombatMonster): number {
     const def = MONSTER_SKILL_CATALOG[entry.skillId];
     if (!def) continue;
     if ((monster.skillCooldowns[entry.skillId] ?? 0) > 0) continue;
-    if (!monsterSkillWouldHaveEffect(def, step.state)) continue;
+    if (!monsterSkillWouldHaveEffect(def, step.state, monster)) continue;
 
     startMonsterCooldown(step, monster, entry);
     const castMs = getMonsterSkillCastTimeMs(entry, def);
@@ -1895,14 +1898,15 @@ function startMonsterCooldown(step: Step, monster: CombatMonster, entry: Monster
 }
 
 function monsterCastTarget(state: PartyCombatState, monster: CombatMonster, def: MonsterSkillDefinition): CombatRef | undefined {
-  if (def.effect === 'heal') {
+  if (def.effect === 'heal' && def.targeting === 'lowest_hp_ally') {
     const ally = monsterHealTarget(state.monsters);
     return ally ? monsterRef(ally) : undefined;
   }
+  if (def.effect === 'buff') return monsterRef(monster);
   let target: PartyCombatant | null = null;
   if ((def.effect === 'damage' || def.effect === 'dot') && def.targeting === 'lowest_hp_enemy') {
     target = assassinateTarget(state.players);
-  } else if (def.effect === 'dot' && def.targeting === 'standard') {
+  } else if ((def.effect === 'damage' || def.effect === 'dot') && def.targeting === 'standard') {
     target = monsterGridTarget(monster, state.players);
   }
   return target ? playerRef(target) : undefined;
@@ -1958,7 +1962,7 @@ function resolveMonsterSkill(
   switch (def.effect) {
     case 'damage': {
       const damageType = def.damageType ?? 'physical';
-      const value = scaleDamage(Math.max(1, finiteOr0(entry.value)), enrageMultiplier(monster));
+      const value = scaleDamage(Math.max(1, finiteOr0(entry.value)), monsterPowerMultiplier(monster));
       if (def.targeting === 'aoe_all') {
         const targets = state.players.filter(isAlive);
         if (targets.length === 0) return false;
@@ -1975,8 +1979,10 @@ function resolveMonsterSkill(
         }
         return true;
       }
-      if (def.targeting === 'lowest_hp_enemy') {
-        const target = assassinateTarget(state.players, locked);
+      if (def.targeting === 'lowest_hp_enemy' || def.targeting === 'standard') {
+        const target = def.targeting === 'standard'
+          ? monsterGridTarget(monster, state.players, locked)
+          : assassinateTarget(state.players, locked);
         if (!target) return false;
         monsterSingleTargetAttack(step, monster, target, {
           flatDamage: value, damageType, lockedCast: fromCast, skillName: def.name, skillId: entry.skillId,
@@ -2003,41 +2009,98 @@ function resolveMonsterSkill(
     }
 
     case 'dot': {
+      const pulses = def.dotDuration ?? 3;
+      const damageType = def.damageType ?? 'magical';
+      const perPulse = scaleDamage(Math.max(1, finiteOr0(entry.value)), monsterPowerMultiplier(monster));
+      const afflict = (target: PartyCombatant): void => {
+        target.dots.push({
+          sourceUsername: monster.name,
+          name: def.name.toLowerCase(),
+          label: def.name,
+          source: src,
+          damagePerTick: perPulse,
+          ticksRemaining: pulses,
+          damageType,
+        });
+        emit(step, 'status', { src, dst: playerRef(target), name: def.name });
+      };
+      if (def.targeting === 'aoe_all') {
+        const targets = state.players.filter(isAlive);
+        if (targets.length === 0) return false;
+        emit(step, 'attack', { src, skill: def.name, skillId: entry.skillId });
+        step.log.push(`${monster.name} casts ${def.name}! (${perPulse} ${damageType} damage ${pulseText(state, pulses)})`);
+        for (const p of targets) {
+          if (rollDodge(state, step.rng)) {
+            emit(step, 'dodge', { src, dst: playerRef(p), skill: def.name });
+            step.log.push(`${p.username} dodges ${def.name}!`);
+            continue;
+          }
+          afflict(p);
+        }
+        return true;
+      }
       let target: PartyCombatant | null = null;
       if (def.targeting === 'standard') target = monsterGridTarget(monster, state.players, locked);
       else if (def.targeting === 'lowest_hp_enemy') target = assassinateTarget(state.players, locked);
       if (!target) return false;
-      const pulses = def.dotDuration ?? 3;
-      const damageType = def.damageType ?? 'magical';
-      const perPulse = scaleDamage(Math.max(1, finiteOr0(entry.value)), enrageMultiplier(monster));
-      target.dots.push({
-        sourceUsername: monster.name,
-        name: def.name.toLowerCase(),
-        label: def.name,
-        source: src,
-        damagePerTick: perPulse,
-        ticksRemaining: pulses,
-        damageType,
-      });
       emit(step, 'attack', { src, dst: playerRef(target), skill: def.name, skillId: entry.skillId });
-      emit(step, 'status', { src, dst: playerRef(target), name: def.name });
+      afflict(target);
       step.log.push(`${monster.name} casts ${def.name} on ${target.username}! (${perPulse} ${damageType} damage ${pulseText(state, pulses)})`);
       return true;
     }
 
     case 'heal': {
+      if (def.targeting === 'all_allies') {
+        const wounded = state.monsters.filter(m => !m.passive && isAlive(m) && m.currentHp < m.maxHp);
+        if (wounded.length === 0) return false;
+        emit(step, 'attack', { src, skill: def.name, skillId: entry.skillId });
+        step.log.push(`${monster.name} casts ${def.name}!`);
+        for (const target of wounded) {
+          step.log.push(`${def.name} heals ${target.name} for ${healMonster(step, monster, target, entry, def)} HP`);
+        }
+        return true;
+      }
       if (def.targeting !== 'lowest_hp_ally') return false;
       const target = monsterHealTarget(state.monsters);
       if (!target) return false;
-      const amount = Math.max(0, Math.min(finiteOr0(entry.value), target.maxHp - target.currentHp));
-      target.currentHp += amount;
       emit(step, 'attack', { src, dst: monsterRef(target), skill: def.name, skillId: entry.skillId });
-      emit(step, 'heal', { src, dst: monsterRef(target), amount, skill: def.name });
+      const amount = healMonster(step, monster, target, entry, def);
       step.log.push(`${monster.name} casts ${def.name} on ${target.name} for ${amount} HP!`);
+      return true;
+    }
+
+    case 'buff': {
+      if (def.targeting !== 'self' || monsterBuffStacks(monster) >= MONSTER_BUFF_MAX_STACKS) return false;
+      const percent = Math.max(0, finiteOr0(entry.value)) / 100;
+      const existing = monster.buffs.find(b => b.type === MONSTER_DAMAGE_BUFF_TYPE);
+      if (existing) {
+        existing.value += percent;
+        existing.stacks = (existing.stacks ?? 1) + 1;
+        existing.name = def.name;
+      } else {
+        monster.buffs.push({ type: MONSTER_DAMAGE_BUFF_TYPE, value: percent, remainingMs: -1, name: def.name, stacks: 1 });
+      }
+      const total = monster.buffs.find(b => b.type === MONSTER_DAMAGE_BUFF_TYPE)!.value;
+      emit(step, 'attack', { src, dst: src, skill: def.name, skillId: entry.skillId });
+      emit(step, 'status', { src, dst: src, name: def.name });
+      step.log.push(`${monster.name} casts ${def.name}! (+${Math.round(total * 100)}% damage)`);
       return true;
     }
   }
   return false;
+}
+
+function healMonster(
+  step: Step,
+  caster: CombatMonster,
+  target: CombatMonster,
+  entry: MonsterSkillEntry,
+  def: MonsterSkillDefinition,
+): number {
+  const amount = Math.max(0, Math.min(finiteOr0(entry.value), target.maxHp - target.currentHp));
+  target.currentHp += amount;
+  emit(step, 'heal', { src: monsterRef(caster), dst: monsterRef(target), amount, skill: def.name });
+  return amount;
 }
 
 function monsterAutoAttack(step: Step, monster: CombatMonster): void {

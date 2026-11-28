@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   SEED_DUNGEONS,
+  distinctClassProblems,
+  distinctClassRuleText,
   getDungeon,
   validateDungeonEntry,
   rollDungeonRewards,
@@ -139,6 +141,59 @@ describe('DungeonTypes', () => {
       const msg = validateDungeonEntry(d, [member({ username: 'Carol', hasRequiredItem: false })], 'Cave Sigil');
       expect(msg).toMatch(/Carol needs Cave Sigil/i);
       expect(validateDungeonEntry(d, [member({ hasRequiredItem: true })], 'Cave Sigil')).toBeNull();
+    });
+
+    const party = (...classes: ClassName[]) => classes.map((className, i) => member({ username: `P${i}`, className }));
+
+    it('maxDistinctClasses 1 means everyone the same class', () => {
+      const d = dungeon({ entryRequirements: { maxDistinctClasses: 1 } });
+      expect(validateDungeonEntry(d, party('Knight', 'Knight', 'Knight'))).toBeNull();
+      expect(validateDungeonEntry(d, party('Knight', 'Mage'))).toBe('Everyone in the party must be the same class to enter.');
+    });
+
+    it('maxDistinctClasses above 1 caps the class mix', () => {
+      const d = dungeon({ entryRequirements: { maxDistinctClasses: 2 } });
+      expect(validateDungeonEntry(d, party('Knight', 'Mage', 'Knight'))).toBeNull();
+      expect(validateDungeonEntry(d, party('Knight', 'Mage', 'Bard'))).toMatch(/at most 2/i);
+    });
+
+    it('minDistinctClasses 5 means one of each class', () => {
+      const d = dungeon({ entryRequirements: { minDistinctClasses: 5 } });
+      expect(validateDungeonEntry(d, party('Knight', 'Archer', 'Priest', 'Mage', 'Bard'))).toBeNull();
+      expect(validateDungeonEntry(d, party('Knight', 'Archer', 'Priest', 'Mage', 'Mage'))).toBe('The party needs one of each class to enter.');
+    });
+
+    it('minDistinctClasses below 5 counts different classes, not members', () => {
+      const d = dungeon({ entryRequirements: { minDistinctClasses: 3 } });
+      expect(validateDungeonEntry(d, party('Knight', 'Knight', 'Mage', 'Mage'))).toMatch(/at least 3 different classes/i);
+      expect(validateDungeonEntry(d, party('Knight', 'Priest', 'Mage'))).toBeNull();
+    });
+  });
+
+  describe('distinct-class rules', () => {
+    it('accepts whole numbers 1-5 with min <= max', () => {
+      expect(distinctClassProblems({ minDistinctClasses: 2, maxDistinctClasses: 4 })).toEqual([]);
+      expect(distinctClassProblems({ minDistinctClasses: 5 })).toEqual([]);
+      expect(distinctClassProblems(undefined)).toEqual([]);
+    });
+
+    it('rejects out-of-range, fractional and inverted values', () => {
+      expect(distinctClassProblems({ minDistinctClasses: 0 })).toHaveLength(1);
+      expect(distinctClassProblems({ maxDistinctClasses: 6 })).toHaveLength(1);
+      expect(distinctClassProblems({ maxDistinctClasses: 2.5 })).toHaveLength(1);
+      expect(distinctClassProblems({ minDistinctClasses: 4, maxDistinctClasses: 2 })).toEqual([
+        'entryRequirements.minDistinctClasses (4) must not be above maxDistinctClasses (2).',
+      ]);
+    });
+
+    it('describes the rule for players', () => {
+      expect(distinctClassRuleText({})).toBeNull();
+      expect(distinctClassRuleText({ maxDistinctClasses: 1 })).toBe('Everyone the same class');
+      expect(distinctClassRuleText({ minDistinctClasses: 5 })).toBe('One of each class');
+      expect(distinctClassRuleText({ minDistinctClasses: 2, maxDistinctClasses: 3 })).toBe('2–3 different classes');
+      expect(distinctClassRuleText({ minDistinctClasses: 1, maxDistinctClasses: 3 })).toBe('At most 3 different classes');
+      expect(distinctClassRuleText({ minDistinctClasses: 3 })).toBe('At least 3 different classes');
+      expect(distinctClassRuleText({ minDistinctClasses: 1, maxDistinctClasses: 5 })).toBeNull();
     });
   });
 

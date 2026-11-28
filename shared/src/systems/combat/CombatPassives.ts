@@ -1,6 +1,7 @@
 import type { DamageType } from '../CharacterStats.js';
 import type { EquipmentBonuses } from '../ItemTypes.js';
 import type { Resistance } from '../MonsterTypes.js';
+import { MONSTER_DAMAGE_BUFF_TYPE } from '../MonsterSkills.js';
 import type { ActiveEffect, PassiveEffect, PassiveEffectKind, SkillDefinition } from '../SkillTypes.js';
 import { getSkillTrigger, isTimedSkill } from '../SkillTypes.js';
 import type { CombatMonster, PartyCombatant, PartyCombatState } from '../CombatEngine.js';
@@ -361,9 +362,18 @@ export function enemyDebuffFactor(monster: CombatMonster, state: PartyCombatStat
   return Math.max(1 - MAX_ENEMY_DAMAGE_REDUCTION, factor);
 }
 
-/** Monster auto-attack / chaos damage after enemy debuffs and enrage. Skills ignore the debuffs. */
+/** Enrage times the monster's own damage buffs; applies to its autos and skills alike. */
+export function monsterPowerMultiplier(monster: CombatMonster): number {
+  let bonus = 0;
+  for (const buff of monster.buffs) {
+    if (buff.type === MONSTER_DAMAGE_BUFF_TYPE && Number.isFinite(buff.value)) bonus += Math.max(0, buff.value);
+  }
+  return enrageMultiplier(monster) * (1 + bonus);
+}
+
+/** Monster auto-attack / chaos damage after enemy debuffs, enrage and buffs. Skills ignore the debuffs. */
 export function getMonsterDamage(monster: CombatMonster, state: PartyCombatState): number {
-  return scaleDamage(monster.damage, enemyDebuffFactor(monster, state) * enrageMultiplier(monster));
+  return scaleDamage(monster.damage, enemyDebuffFactor(monster, state) * monsterPowerMultiplier(monster));
 }
 
 function clamp01(value: number): number {

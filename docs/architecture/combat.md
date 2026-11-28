@@ -148,7 +148,7 @@ End check: all non-passive monsters dead → victory (in a fight with only walls
 
 ### Actions
 
-A player's action walks equipped skills in slot order and uses the first usable active that is off cooldown and passes the **needed check** (`wouldHaveEffect`); with none, it auto-attacks. Reaction skills are skipped. With [charge and recovery](#charge-and-recovery) the walk follows the player's priority list and includes Attack, and a player with nothing ready stays idle and rechecks next step. A monster's action uses the first skill in its array that is off cooldown **and** would do something (heal: a wounded living non-passive monster, the caster included — lowest HP first, never a wall; fear: a living player of a target class; damage/dot: a living target), else auto-attacks — a monster skill with nothing to do does not burn its cooldown. A monster flagged by Chaos spends its next action hitting a random monster instead.
+A player's action walks equipped skills in slot order and uses the first usable active that is off cooldown and passes the **needed check** (`wouldHaveEffect`); with none, it auto-attacks. Reaction skills are skipped. With [charge and recovery](#charge-and-recovery) the walk follows the player's priority list and includes Attack, and a player with nothing ready stays idle and rechecks next step. A monster's action uses the first skill in its array that is off cooldown **and** would do something (heal: a wounded living non-passive monster, the caster included — lowest HP first, never a wall; stun: a living player of a target class; damage/dot: a living target; buff: below its stack cap), else auto-attacks — a monster skill with nothing to do does not burn its cooldown. A monster flagged by Chaos spends its next action hitting a random monster instead.
 
 Player damage = `baseDamage + variance(-2..+2) + equipBonus` (min 1), then Intensify, Rally, War Song and set `damagePercent`, then conditional bonuses (Marksman/Brave/Exploit Weakness/War Cry), Focus stacks (≤ 5), Sunder marks (≤ 3) and Scorch; crit (Archer Pierce, chance capped at 1) last; the result is then multiplied by the action's [kit](#combat-pace), rounded, and goes through the monster's resistance, the level gap and mastery (see [Level-relative scaling](#level-relative-scaling)). At combat start Mage Burn (`bonus_damage`) adds per-level damage and `max_hp_percent` scales max HP; the Rally multiplier is precomputed (see [Party buffs across copies](#party-buffs-across-copies)). Damage to players is mitigated by rating (gear DR + Knight Guard for physical, gear MR + Priest Bless for magical, Bless alone for holy). Unnerve, Lullaby and Crippling Shot reduce monster auto-attacks only (combined, capped); monster skill values ignore them.
 
@@ -271,6 +271,23 @@ Advanced mechanics include: DoTs (Bleed, Ignite), HoTs (Mending), damage shields
 - `MonsterDefinition.attackInterval` (seconds, default 1, clamped ≥ 0.3). `createMonsterInstance` copies it and clones `skills`/`resistances` per instance.
 - Monster skills come from the hardcoded `MONSTER_SKILL_CATALOG` (`MonsterSkills.ts`). Each entry's `cooldown` is seconds (0 = every action); cast time is `MonsterSkillEntry.castTime` if set, else the catalog default — fireball 1.5 s, fear 1 s, heal 1 s, assassinate 1 s (target locked and telegraphed), rot 0 (`getMonsterSkillCastTimeMs`). Unknown skill ids are skipped.
 - Cast-time monster skills follow the cast lifecycle above and raise `enemy_cast`.
+- A catalog entry is an `effect` × `targeting` pair; `resolveMonsterSkill` and `monsterSkillWouldHaveEffect` (`CombatNeeds.ts`) support:
+
+  | effect | targeting | target | catalog entries |
+  |---|---|---|---|
+  | `damage` | `aoe_all` | every living player, each rolling dodge | fireball (magical), cleave (physical), holy_nova (holy) |
+  | `damage` | `lowest_hp_enemy` | lowest-HP player, locked at cast start | assassinate (physical), arcane_bolt (magical) |
+  | `damage` | `standard` | the monster's grid target, locked at cast start | crush (physical) |
+  | `dot` | `standard` | grid target | rot (magical), bleed (physical) |
+  | `dot` | `lowest_hp_enemy` | lowest-HP player | venom (magical, 6 pulses) |
+  | `dot` | `aoe_all` | every living player, each rolling dodge | plague (magical) |
+  | `stun` | `all_class` | living players of `targetClasses` | fear (Archer, Mage), silence (Priest, Bard), shackle (Knight), thunderclap (every class) |
+  | `heal` | `lowest_hp_ally` | most wounded monster | heal |
+  | `heal` | `all_allies` | every wounded living non-passive monster | mass_heal |
+  | `buff` | `self` | the caster | frenzy |
+
+  Single-target damage goes through `monsterSingleTargetAttack` (Intercept, dodge, armor as for an auto-attack). Telegraphed defaults: cleave, holy_nova and crush 1.5 s, arcane_bolt, plague, silence, shackle and frenzy 1 s, thunderclap 2 s, mass_heal 1.5 s; bleed and venom are instant.
+- **Monster damage buff** (`buff`/`self`, frenzy): each use adds the entry's `value` percent to one `damage_up` entry in `monster.buffs` (permanent, `stacks` counted, at most `MONSTER_BUFF_MAX_STACKS` = 5; at the cap the skill is no longer needed). `monsterPowerMultiplier` = enrage × (1 + summed buff) scales the monster's autos and every skill value. A player `remove_buffs` hit (Dispel) clears `monster.buffs`, buff included. The snapshot shows it as a `buff` status with its stacks.
 - Walls (`passive: true`) never act or cast, still take DoT pulses, are never flagged by Chaos, never healed by monster Heal, and don't count toward victory.
 - Seed casters: `goblin_shaman` (Fireball + Heal) in the Darkwood and Crystal Caves goblin pools, `bandit_cutthroat` (elite, Assassinate) in the Darkwood bandit pool, `goblin_chieftain` (boss, Fireball + Fear) on the Crystal Caves Trial's last floor. Seed wolves attack every 0.8 s, bandits every 1.25 s. See `content.md` → Monster system.
 - `createMonsterInstance` also fills `level`, `levelSource`, `tier` and `enrage` (see below).
@@ -497,7 +514,7 @@ Every direct monster hit on a player goes through `applyMonsterDirectDamage` in 
 
 ### Monster skill direct damage
 
-All direct-damage monster skills (Fireball AoE, Assassinate single-target) use the same pipeline as a normal monster attack: damage-type reductions, damage shields, Shield Bash retaliation, Martyr, resurrection and `self_hit` (Shield Slam). **Nimble dodge** applies to any direct-damage skill — for AoE, each player rolls dodge independently. **Intercept** redirects single-target skills the same way it redirects normal attacks. Stuns and DoT applications are not "direct damage" and bypass dodge.
+All direct-damage monster skills (the `aoe_all` hits such as Fireball, the single-target Assassinate, Arcane Bolt and Crush) use the same pipeline as a normal monster attack: damage-type reductions, damage shields, Shield Bash retaliation, Martyr, resurrection and `self_hit` (Shield Slam). **Nimble dodge** applies to any direct-damage skill — for AoE, each player rolls dodge independently. **Intercept** redirects single-target skills the same way it redirects normal attacks. Stuns and DoT applications are not "direct damage" and bypass dodge.
 
 ### Shield Slam / Shield Bash physical-only rule
 

@@ -60,6 +60,44 @@ export interface DungeonEntryRequirements {
   minPartySize?: number;
   /** Maximum party size (inclusive); overrides global party cap when set. */
   maxPartySize?: number;
+  /** Fewest different classes among the members entering (1-5); 5 = one of each. */
+  minDistinctClasses?: number;
+  /** Most different classes among the members entering (1-5); 1 = everyone the same class. */
+  maxDistinctClasses?: number;
+}
+
+export const DISTINCT_CLASS_LIMITS = { min: 1, max: 5 } as const;
+
+/** Problems with a Trial's distinct-class rule: whole numbers 1-5, min <= max. */
+export function distinctClassProblems(req: DungeonEntryRequirements | undefined): string[] {
+  if (!req) return [];
+  const problems: string[] = [];
+  for (const key of ['minDistinctClasses', 'maxDistinctClasses'] as const) {
+    const value: unknown = req[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < DISTINCT_CLASS_LIMITS.min || value > DISTINCT_CLASS_LIMITS.max) {
+      problems.push(`entryRequirements.${key} must be a whole number from ${DISTINCT_CLASS_LIMITS.min} to ${DISTINCT_CLASS_LIMITS.max}, or omitted (got ${String(value)}).`);
+    }
+  }
+  const { minDistinctClasses: min, maxDistinctClasses: max } = req;
+  if (problems.length === 0 && min !== undefined && max !== undefined && min > max) {
+    problems.push(`entryRequirements.minDistinctClasses (${min}) must not be above maxDistinctClasses (${max}).`);
+  }
+  return problems;
+}
+
+/** Player-facing line for a Trial's distinct-class rule, or null when it has none. */
+export function distinctClassRuleText(req: DungeonEntryRequirements | undefined): string | null {
+  const min = req?.minDistinctClasses === DISTINCT_CLASS_LIMITS.min ? undefined : req?.minDistinctClasses;
+  const max = req?.maxDistinctClasses === DISTINCT_CLASS_LIMITS.max ? undefined : req?.maxDistinctClasses;
+  if (min === undefined && max === undefined) return null;
+  if (max === 1) return 'Everyone the same class';
+  if (min === DISTINCT_CLASS_LIMITS.max) return 'One of each class';
+  if (min !== undefined && max !== undefined) {
+    return min === max ? `Exactly ${min} different classes` : `${min}–${max} different classes`;
+  }
+  if (min !== undefined) return `At least ${min} different classes`;
+  return `At most ${max} different classes`;
 }
 
 export interface DungeonDefinition {
@@ -189,6 +227,17 @@ export function validateDungeonEntry(
   }
   if (req.maxPartySize !== undefined && partySize > req.maxPartySize) {
     return `Party too large — this dungeon allows at most ${req.maxPartySize}.`;
+  }
+  const distinctClasses = new Set(members.map(m => m.className)).size;
+  if (req.maxDistinctClasses !== undefined && distinctClasses > req.maxDistinctClasses) {
+    return req.maxDistinctClasses === 1
+      ? 'Everyone in the party must be the same class to enter.'
+      : `Too many different classes — this dungeon allows at most ${req.maxDistinctClasses}.`;
+  }
+  if (req.minDistinctClasses !== undefined && distinctClasses < req.minDistinctClasses) {
+    return req.minDistinctClasses >= DISTINCT_CLASS_LIMITS.max
+      ? 'The party needs one of each class to enter.'
+      : `The party needs at least ${req.minDistinctClasses} different classes to enter.`;
   }
 
   for (const m of members) {

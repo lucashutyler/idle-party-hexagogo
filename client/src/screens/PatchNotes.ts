@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.11.28.1',
+    notes: [
+      'Monsters can now use new abilities: cleaving blows and holy blasts that hit the whole party, aimed bolts and crushing strikes, bleeds, venoms and plagues, stuns aimed at particular classes, group heals, and a frenzy that makes them hit harder until it is dispelled.',
+      'Some Trials can now ask for a class mix, such as everyone the same class or one of each class. The entry window lists the rule and tells you when your party doesn\'t meet it.',
+    ],
+  },
+  {
     version: '2026.11.26.7',
     notes: [
       'New: the Codex. Open it from Settings to look up the monsters, items, rooms and shops you\'ve discovered.',
