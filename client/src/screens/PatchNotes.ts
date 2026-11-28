@@ -1,5 +1,11 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.11.28.1',
+    notes: [
+      'Fixed the battle log repeating the same hits over and over after switching away from the game and back, mostly on phones. Notifications no longer pop up more than once either, and the game uses less battery over a long session.',
+    ],
+  },
+  {
     version: '2026.11.26.7',
     notes: [
       'New: the Codex. Open it from Settings to look up the monsters, items, rooms and shops you\'ve discovered.',
