@@ -2,8 +2,8 @@ export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
     version: '2026.11.28.1',
     notes: [
-      'Monsters can now use new abilities: cleaving blows and holy blasts that hit the whole party, aimed bolts and crushing strikes, bleeds, venoms and plagues, stuns aimed at particular classes, group heals, and a frenzy that makes them hit harder until it is dispelled.',
-      'Some Trials can now ask for a class mix, such as everyone the same class or one of each class. The entry window lists the rule and tells you when your party doesn\'t meet it.',
+      'Groundwork for new areas: monsters can now be given new abilities, such as blows and blasts that hit the whole party, bleeds and venoms, stuns aimed at particular classes, group heals, and a frenzy that makes them hit harder until it is dispelled. You will meet them as new areas open.',
+      'Dungeons can now ask for a class mix, such as everyone the same class or one of each class. When one does, its entry window lists the rule and tells you when your party doesn\'t meet it.',
     ],
   },
   {

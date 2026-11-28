@@ -186,6 +186,17 @@ describe('DungeonTypes', () => {
       ]);
     });
 
+    it('rejects a rule no party could meet', () => {
+      expect(distinctClassProblems({ minDistinctClasses: 4, maxPartySize: 3 })).toEqual([
+        'entryRequirements.minDistinctClasses (4) must not be above maxPartySize (3): no party could enter.',
+      ]);
+      expect(distinctClassProblems({ minDistinctClasses: 3, requiredClasses: ['Knight', 'Priest'] })).toEqual([
+        'entryRequirements.minDistinctClasses (3) must not be above the 2 allowed in requiredClasses: no party could enter.',
+      ]);
+      expect(distinctClassProblems({ minDistinctClasses: 2, maxPartySize: 2, requiredClasses: ['Knight', 'Priest'] })).toEqual([]);
+      expect(distinctClassProblems({ maxDistinctClasses: 1, requiredClasses: ['Bard'] })).toEqual([]);
+    });
+
     it('describes the rule for players', () => {
       expect(distinctClassRuleText({})).toBeNull();
       expect(distinctClassRuleText({ maxDistinctClasses: 1 })).toBe('Everyone the same class');

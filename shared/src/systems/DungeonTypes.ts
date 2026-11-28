@@ -68,7 +68,7 @@ export interface DungeonEntryRequirements {
 
 export const DISTINCT_CLASS_LIMITS = { min: 1, max: 5 } as const;
 
-/** Problems with a Trial's distinct-class rule: whole numbers 1-5, min <= max. */
+/** Problems with a Trial's distinct-class rule: whole numbers 1-5, min <= max, and a party that can meet it. */
 export function distinctClassProblems(req: DungeonEntryRequirements | undefined): string[] {
   if (!req) return [];
   const problems: string[] = [];
@@ -79,9 +79,18 @@ export function distinctClassProblems(req: DungeonEntryRequirements | undefined)
       problems.push(`entryRequirements.${key} must be a whole number from ${DISTINCT_CLASS_LIMITS.min} to ${DISTINCT_CLASS_LIMITS.max}, or omitted (got ${String(value)}).`);
     }
   }
-  const { minDistinctClasses: min, maxDistinctClasses: max } = req;
-  if (problems.length === 0 && min !== undefined && max !== undefined && min > max) {
+  if (problems.length > 0) return problems;
+  const { minDistinctClasses: min, maxDistinctClasses: max, maxPartySize, requiredClasses } = req;
+  if (min === undefined) return problems;
+  if (max !== undefined && min > max) {
     problems.push(`entryRequirements.minDistinctClasses (${min}) must not be above maxDistinctClasses (${max}).`);
+  }
+  if (typeof maxPartySize === 'number' && min > maxPartySize) {
+    problems.push(`entryRequirements.minDistinctClasses (${min}) must not be above maxPartySize (${maxPartySize}): no party could enter.`);
+  }
+  const allowedClasses = new Set(requiredClasses ?? []).size;
+  if (allowedClasses > 0 && min > allowedClasses) {
+    problems.push(`entryRequirements.minDistinctClasses (${min}) must not be above the ${allowedClasses} allowed in requiredClasses: no party could enter.`);
   }
   return problems;
 }
