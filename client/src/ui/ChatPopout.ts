@@ -202,7 +202,7 @@ export class ChatPopout {
     this.isOpen = true;
     this.window.style.display = '';
     document.body.dataset.chatOpen = '1';
-    this.applyLayout();
+    this.applyLayout(true);
     this.refreshTabDots();
     this.markViewSeen();
     this.markAllSeen();
@@ -240,10 +240,11 @@ export class ChatPopout {
     this.paintPreview();
   }
 
-  /** Whether chat should open at boot: remembered, and on the docked column open unless closed before. */
+  /** Whether chat should open at boot: only the docked column, open unless closed before. A phone opens it when asked. */
   wasOpen(): boolean {
+    if (!this.columnQuery?.matches) return false;
     const stored = readStorage(STORAGE_KEY_OPEN);
-    return stored === '1' || (stored === null && !!this.columnQuery?.matches);
+    return stored === '1' || stored === null;
   }
 
   toggle(): void {
@@ -340,6 +341,9 @@ export class ChatPopout {
       if (tab) this.setTab(tab);
     });
     this.window.querySelector('.chat-popout-close')!.addEventListener('click', () => this.close());
+    this.root.addEventListener('click', (e) => {
+      if (e.target === this.root && this.currentLayout() === 'sheet') this.close();
+    });
     this.layoutBtn.addEventListener('click', () => this.setMobileLayout(this.mobileLayout === 'full' ? 'sheet' : 'full'));
     wireVerticalSwipe(this.tabsRow, {
       onSwipeDown: () => this.close(),
@@ -370,13 +374,13 @@ export class ChatPopout {
   }
 
   /**
-   * Only `full` and typing need a z-index, and a flow item with one would trap the sheet under the nav.
+   * Every phone layout floats over the app and needs a z-index; the docked column is a flow item and must not have one.
    * `promote` is for when the player just acted on chat: anything else keeps its place, so a popup opened since stays on top.
    */
   private syncStack(promote = false): void {
     if (!this.isOpen) return;
     const layout = this.currentLayout();
-    const raised = this.typing || layout === 'full';
+    const raised = this.typing || layout !== 'column';
     if (promote && raised) bringToFront(this.root, () => this.close(), { holdFocus: false });
     else if (layout === 'column' && !this.typing) suspendDismiss(this.root);
     else registerDismiss(this.root, () => this.close());

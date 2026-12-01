@@ -1,5 +1,5 @@
 import type { GameClient } from '../network/GameClient';
-import type { NotificationEntry, NotificationNavigationTarget, PartyInvite } from '@idle-party-rpg/shared';
+import type { NotificationEntry, NotificationNavigationTarget, PartyInvite, PartyJoinRequest } from '@idle-party-rpg/shared';
 import { resolveNotificationNavigation } from '@idle-party-rpg/shared';
 import { confirmDialog } from './ConfirmDialog';
 import { bringToFront, dismissModals, release, wireFocusOnInteract } from './ModalStack';
@@ -8,13 +8,30 @@ import { deferWhilePressed, setHtml } from './render';
 
 const TOAST_LIFETIME_MS = 6000;
 const PARTY_INVITE_EVENT = 'party_invite_received';
+const PARTY_JOIN_REQUEST_EVENT = 'party_join_request';
+/** These show as party cards rather than toasts. */
+const CARD_EVENTS = new Set([PARTY_INVITE_EVENT, PARTY_JOIN_REQUEST_EVENT]);
 
-/** An invite notification with nothing pending from its party or its inviter (a restart gives a solo party a new id). */
-function isEndedInvite(entry: NotificationEntry, live: readonly PartyInvite[]): boolean {
-  if (entry.eventKey !== PARTY_INVITE_EVENT) return false;
-  const partyId = entry.payload?.partyId;
-  const inviter = entry.payload?.inviterUsername;
-  return !live.some(i => i.partyId === partyId || i.inviterUsername === inviter);
+interface LiveParty {
+  invites: readonly PartyInvite[];
+  requests: readonly PartyJoinRequest[];
+}
+
+/**
+ * An invite notification with nothing pending from its party or its inviter (a restart gives a solo party a new id),
+ * or a request to join that is no longer open. Its row says so and goes nowhere.
+ */
+function endedNote(entry: NotificationEntry, live: LiveParty): string | null {
+  if (entry.eventKey === PARTY_INVITE_EVENT) {
+    const partyId = entry.payload?.partyId;
+    const inviter = entry.payload?.inviterUsername;
+    return live.invites.some(i => i.partyId === partyId || i.inviterUsername === inviter) ? null : 'This invite has ended.';
+  }
+  if (entry.eventKey === PARTY_JOIN_REQUEST_EVENT) {
+    const requester = entry.payload?.requesterUsername;
+    return live.requests.some(r => r.requesterUsername === requester) ? null : 'This request has been answered.';
+  }
+  return null;
 }
 
 function relativeTime(ms: number): string {
@@ -44,7 +61,7 @@ export class NotificationCenter {
   private inviteCard: PartyInviteCard;
   private dropdown: HTMLElement | null = null;
   private notifications: NotificationEntry[] = [];
-  private pendingInvites: PartyInvite[] = [];
+  private live: LiveParty = { invites: [], requests: [] };
 
   constructor(
     private gameClient: GameClient,
@@ -80,7 +97,7 @@ export class NotificationCenter {
 
     this.gameClient.subscribe((state) => {
       this.notifications = state.social?.notifications ?? [];
-      this.pendingInvites = state.social?.pendingInvites ?? [];
+      this.live = { invites: state.social?.pendingInvites ?? [], requests: state.social?.joinRequests ?? [] };
       this.updateBadge();
       if (this.dropdown) deferWhilePressed(this.dropdown, () => this.renderDropdownList());
     }, { replay: true });
@@ -181,14 +198,14 @@ export class NotificationCenter {
 
     const sorted = [...this.notifications].sort((a, b) => b.createdAt - a.createdAt);
     setHtml(list, sorted.map(n => {
-      const ended = isEndedInvite(n, this.pendingInvites);
+      const ended = endedNote(n, this.live);
       return `
       <div class="notif-row${n.readAt === null ? ' notif-row-unread' : ''}${ended ? ' notif-row-ended' : ''}">
         <button class="notif-row-main" data-id="${n.id}">
           <span class="notif-row-dot"></span>
           <span class="notif-row-body">
             <span class="notif-row-title">${escapeHtml(n.title)}</span>
-            <span class="notif-row-text">${escapeHtml(n.body)}${ended ? ' <span class="notif-row-ended-note">This invite has ended.</span>' : ''}</span>
+            <span class="notif-row-text">${escapeHtml(n.body)}${ended ? ` <span class="notif-row-ended-note">${ended}</span>` : ''}</span>
             <span class="notif-row-time">${relativeTime(n.createdAt)}</span>
           </span>
         </button>
@@ -216,7 +233,7 @@ export class NotificationCenter {
   /** Resolves and applies the click-to-navigate target for a notification, closing the dropdown if it navigates. */
   private navigateFor(id: string): void {
     const entry = this.notifications.find(n => n.id === id);
-    if (!entry || isEndedInvite(entry, this.pendingInvites)) return;
+    if (!entry || endedNote(entry, this.live)) return;
     const target = resolveNotificationNavigation(entry);
     if (target.kind === 'none') return;
     this.onNavigate(target);
@@ -224,7 +241,7 @@ export class NotificationCenter {
   }
 
   private showToast(notification: NotificationEntry): void {
-    if (notification.eventKey === PARTY_INVITE_EVENT && this.inviteCard.root.isConnected) return;
+    if (CARD_EVENTS.has(notification.eventKey) && this.inviteCard.root.isConnected) return;
     const toast = document.createElement('div');
     toast.className = 'notif-toast';
     toast.innerHTML = `

@@ -40,6 +40,7 @@ import {
   readRoomGauge,
   roundToTwoFigures,
   usualFightMs,
+  ROUTE_WARNING_KINDS,
 } from '@idle-party-rpg/shared';
 import type {
   ClientXpGauge,
@@ -457,32 +458,30 @@ export class PartyBattleManager {
   }
 
   /**
-   * Why `username` could not walk from `fromPos` on `fromMapId` to this party's room by themselves, or null
-   * when every room on the way is open to them. Gates are checked as `handleMove` checks them; any doubt refuses.
+   * What would stop `username` alone, from `fromPartyId`'s room, travelling to `toPartyId`'s room: a gate, no way at all, or null.
+   * Changes nothing. See docs/architecture/social.md → Travelling to join.
    */
-  walkRouteFailure(
-    username: string,
-    fromMapId: string,
-    fromPos: { col: number; row: number },
-    partyId: string,
-    inviterName: string,
-  ): string | null {
-    const unreachable = `You can't walk to ${inviterName}'s room from here.`;
-    const entry = this.entries.get(partyId);
-    if (!entry) return unreachable;
-    if (entry.serverParty.currentMapId !== fromMapId) return `${inviterName} is on another map. Travel there to join.`;
+  tripFailure(username: string, fromPartyId: string, toPartyId: string): RoomEntryFailure | 'unreachable' | null {
+    const from = this.entries.get(fromPartyId);
+    const to = this.entries.get(toPartyId);
+    if (!from || !to) return 'unreachable';
+    if (from.serverParty.tile.id === to.serverParty.tile.id) return null;
+    return this.roomTargetFailure({ ...from, members: new Set([username]) }, to.serverParty.tile.id);
+  }
 
-    const grid = this.grids.get(fromMapId);
-    const path = grid ? new HexPathfinder(grid).findPath(offsetToCube(fromPos), entry.serverParty.position) : null;
-    if (!path) return unreachable;
+  /** Send a party to another party's room, saying yes to every route warning. */
+  travelToParty(partyId: string, toPartyId: string): RoomMoveResult {
+    const target = this.entries.get(toPartyId)?.serverParty.tile;
+    if (!target) return { success: false, reason: 'gone' };
+    return this.handleMoveToRoom(partyId, target.id, ROUTE_WARNING_KINDS);
+  }
 
-    const infos = this.buildMemberInfos(new Set([username]));
-    const labels = this.roomLabels();
-    for (const tile of path.slice(1)) {
-      const failure = validateRoomEntry(tile.entryRequirements, infos, labels);
-      if (failure) return `You can't reach ${inviterName}'s room yet: ${failure.reason}`;
-    }
-    return null;
+  /** The room a party is heading for, or null when it has nowhere to go. */
+  getDestinationId(partyId: string): string | null {
+    const party = this.entries.get(partyId)?.serverParty;
+    if (!party) return null;
+    const path = party.remainingPath;
+    return party.plannedRoute?.destinationId ?? path[path.length - 1]?.id ?? null;
   }
 
   /**
@@ -749,6 +748,7 @@ export class PartyBattleManager {
       session.addLogEntry(`Traveled to ${destName}.`, 'move');
       session.quests.applyVisit(destTile.id, quests);
     }
+    this.onMembersMoved?.(entry.members);
   }
 
   private announceHenchmenLeft(entry: PartyBattleEntry, dismissed: HiredHenchman[]): void {
@@ -1195,6 +1195,13 @@ export class PartyBattleManager {
   /** Get the map the party is currently on. */
   getMapId(partyId: string): string | null {
     return this.entries.get(partyId)?.serverParty.currentMapId ?? null;
+  }
+
+  /** Whether two parties stand in the same room, on the same map. */
+  isSameRoom(partyIdA: string, partyIdB: string): boolean {
+    const a = this.entries.get(partyIdA)?.serverParty;
+    const b = this.entries.get(partyIdB)?.serverParty;
+    return !!a && !!b && a.currentMapId === b.currentMapId && a.tile.id === b.tile.id;
   }
 
   /** Check if two parties are at the same tile. */

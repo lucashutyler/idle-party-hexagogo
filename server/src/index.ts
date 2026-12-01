@@ -421,7 +421,10 @@ wss.on('connection', (ws, req) => {
         const result = byRoomId
           ? playerManager.handleMoveToRoom(username, msg.tileId, Array.isArray(msg.accept) ? ROUTE_WARNING_KINDS.filter(kind => msg.accept.includes(kind)) : [])
           : playerManager.partyBattles.handleMove(partyId, msg.col, msg.row);
-        if (result.success) return;
+        if (result.success) {
+          playerManager.noteOwnTravelOrder(username);
+          return;
+        }
         if ('confirm' in result) {
           const confirm: ServerRouteConfirmMessage = { type: 'route_confirm', tileId: msg.tileId, warnings: result.confirm };
           ws.send(JSON.stringify(confirm));
@@ -451,6 +454,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify(travelRefusal(LEADERS_ONLY.move)));
           return;
         }
+        playerManager.noteOwnTravelOrder(username);
         playerManager.partyBattles.stopTravel(partyId);
         return;
       }
@@ -527,6 +531,7 @@ wss.on('connection', (ws, req) => {
         }
 
         const transitionResult = playerManager.handleEnterTransition(username, msg.tileId);
+        if (transitionResult.success) playerManager.noteOwnTravelOrder(username);
         if (!transitionResult.success) {
           if (transitionResult.blocked) {
             const lock = playerManager.lockForRefusal(username, transitionResult.blocked);
@@ -1225,6 +1230,52 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'decline_party_invite' && typeof msg.partyId === 'string') {
         const error = playerManager.declinePartyInvite(username, msg.partyId);
         if (error) ws.send(JSON.stringify(partyRefusal(error)));
+        return;
+      }
+
+      if (msg.type === 'revoke_party_invite' && typeof msg.username === 'string') {
+        const error = playerManager.revokePartyInvite(username, msg.username);
+        if (error) {
+          ws.send(JSON.stringify(partyRefusal(error)));
+          playerManager.sendStateToPlayer(username);
+        }
+        return;
+      }
+
+      if (msg.type === 'stop_party_trip') {
+        const error = playerManager.stopPartyTrip(username);
+        if (error) ws.send(JSON.stringify(partyRefusal(error)));
+        return;
+      }
+
+      if (msg.type === 'request_party_join' && typeof msg.username === 'string') {
+        const error = playerManager.requestPartyJoin(username, msg.username);
+        if (error) ws.send(JSON.stringify(partyRefusal(error)));
+        return;
+      }
+
+      if (msg.type === 'withdraw_party_join_request') {
+        const error = playerManager.withdrawJoinRequest(username);
+        if (error) {
+          ws.send(JSON.stringify(partyRefusal(error)));
+          playerManager.sendStateToPlayer(username);
+        }
+        return;
+      }
+
+      if ((msg.type === 'accept_party_join_request' || msg.type === 'decline_party_join_request') && typeof msg.username === 'string') {
+        const error = msg.type === 'accept_party_join_request'
+          ? playerManager.acceptJoinRequest(username, msg.username)
+          : playerManager.declineJoinRequest(username, msg.username);
+        if (error) {
+          ws.send(JSON.stringify(partyRefusal(error)));
+          playerManager.sendStateToPlayer(username);
+        }
+        return;
+      }
+
+      if (msg.type === 'set_party_auto_accept') {
+        playerManager.setPartyAutoAccept(username, msg.autoAccept);
         return;
       }
 

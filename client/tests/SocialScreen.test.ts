@@ -22,7 +22,7 @@ function makeState(inviters: string[], social: SocialPatch = {}, top: SocialPatc
         members: [{ username: 'alice', role: 'owner', gridPosition: 4 }],
         henchmen: [],
       },
-      pendingInvites: inviters.map(name => ({ partyId: `party_${name}`, inviterUsername: name })),
+      pendingInvites: inviters.map(name => ({ partyId: `party_${name}`, inviterUsername: name, sameRoom: true })),
       outgoingPartyInvites: [],
       onlinePlayers: ['alice'],
       ...social,
@@ -188,8 +188,9 @@ describe('SocialScreen segments', () => {
   it('reaches every sub-view from its segments and saves the choice', () => {
     const t = setup();
     expect(t.tab('party').getAttribute('aria-selected')).toBe('true');
+    expect([...document.querySelectorAll('[data-seg]')].map(b => b.getAttribute('data-seg'))).toEqual(['party', 'people', 'guild']);
 
-    for (const id of ['guild', 'friends', 'ranks']) {
+    for (const id of ['people', 'guild']) {
       t.tab(id).click();
       expect(t.tab(id).getAttribute('aria-selected')).toBe('true');
       expect(sessionStorage.getItem('socialSubTab')).toBe(id);
@@ -197,18 +198,20 @@ describe('SocialScreen segments', () => {
     t.screen.onDeactivate();
   });
 
-  it('opens friends directly, including from the old saved view and notification target', () => {
+  it('opens People on Friends from the old Friends and Ranks views and notification targets', () => {
     const t = setup();
     t.screen.setSubTab('friends');
-    expect(sessionStorage.getItem('socialSubTab')).toBe('friends');
+    expect(sessionStorage.getItem('socialSubTab')).toBe('people');
+    expect(sessionStorage.getItem('socialPeopleFilter')).toBe('friends');
 
     t.screen.setSubTab('party');
-    t.screen.setSubTab('friend_requests');
-    expect(sessionStorage.getItem('socialSubTab')).toBe('friends');
+    t.screen.setSubTab('ranks');
+    expect(sessionStorage.getItem('socialSubTab')).toBe('people');
+    expect(sessionStorage.getItem('socialPeopleFilter')).toBe('all');
 
     sessionStorage.setItem('socialSubTab', 'users');
     const reloaded = setup();
-    expect(reloaded.tab('friends').getAttribute('aria-selected')).toBe('true');
+    expect(reloaded.tab('people').getAttribute('aria-selected')).toBe('true');
   });
 
   it('ignores unknown sub-views', () => {
@@ -222,15 +225,15 @@ describe('SocialScreen segments', () => {
     t.push(['bob']);
     t.screen.onActivate();
     expect(t.badge('party')).toBe('1');
-    expect(t.badge('friends')).toBeNull();
+    expect(t.badge('people')).toBeNull();
 
-    t.push(['bob', 'carol'], { incomingFriendRequests: [{ fromUsername: 'dave' }] });
-    expect(t.badge('party')).toBe('2');
-    expect(t.badge('friends')).toBe('1');
+    t.push(['bob', 'carol'], { incomingFriendRequests: [{ fromUsername: 'dave' }], joinRequests: [{ requesterUsername: 'erin', partyId: 'p0', targetUsername: 'alice', timestamp: 1, expiresAt: 2 }] });
+    expect(t.badge('party')).toBe('3');
+    expect(t.badge('people')).toBe('1');
 
-    t.push([]);
+    t.push([], { pendingInvites: [{ partyId: 'party_bob', inviterUsername: 'bob', accepted: true }] });
     expect(t.badge('party')).toBeNull();
-    expect(t.badge('friends')).toBeNull();
+    expect(t.badge('people')).toBeNull();
     t.screen.onDeactivate();
   });
 });
@@ -543,29 +546,14 @@ describe('SocialScreen guild creation', () => {
   });
 });
 
-describe('SocialScreen party room list', () => {
+describe('SocialScreen party hub', () => {
   const owner = { id: 'p', members: [{ username: 'alice', role: 'owner', gridPosition: 4 }] };
   const bobHere = { otherPlayers: [{ username: 'bob', col: 0, row: 0 }] };
-  const invite = () => document.querySelector('.social-nearby-invite') as HTMLButtonElement;
+  const click = (selector: string) => (document.querySelector(selector) as HTMLButtonElement).click();
 
   afterEach(() => {
     document.body.innerHTML = '';
     sessionStorage.clear();
-  });
-
-  it('paints an invite only from what the server says went out', () => {
-    const t = setup();
-    t.push([], { party: { ...owner, henchmen: [] } }, bobHere);
-    t.screen.onActivate();
-
-    invite().click();
-    expect(t.send('sendInviteParty')).toHaveBeenCalledWith('bob');
-    expect(invite().disabled).toBe(false);
-    expect(invite().textContent).toBe('Invite');
-
-    t.push([], { party: { ...owner, henchmen: [] }, outgoingPartyInvites: ['bob'] }, bobHere);
-    expect(invite().disabled).toBe(true);
-    expect(invite().textContent).toBe('Invited');
   });
 
   it('says under a plain member that they can\'t move the party', () => {
@@ -581,38 +569,107 @@ describe('SocialScreen party room list', () => {
     expect(note('alice')).toBeNull();
   });
 
-  it('points a leader with no one in the room to friends, wherever they are', () => {
+  it('tells a lone player how to grow the party, and sends them to People', () => {
     const t = setup();
-    t.push([], { party: { ...owner, henchmen: [] } });
+    t.push([], { party: { ...owner, henchmen: [] } }, bobHere);
     t.screen.onActivate();
 
-    const roster = document.querySelector('.social-party-roster')!.textContent!;
-    expect(roster).toContain('You can invite a friend from anywhere');
-    expect(roster).not.toContain('Walk to');
+    expect(document.querySelector('.party-hero-title')!.textContent).toBe('Adventuring alone');
+    expect(document.querySelector('.party-hero')!.textContent).toContain('Invite anyone, from anywhere');
+    expect(document.querySelector('.party-seat-count')!.textContent).toBe('1/5');
+    expect(t.panel().textContent).toContain('Invites out 0/1');
+
+    click('.party-hero-find');
+    expect(t.tab('people').getAttribute('aria-selected')).toBe('true');
+    expect(sessionStorage.getItem('socialPeopleFilter')).toBe('here');
+    t.screen.onDeactivate();
   });
 
-  it('says where each invite is from', () => {
+  it('says where each invite is from, and that a far one means travel', () => {
     const t = setup();
     t.push([], {
       pendingInvites: [
         { partyId: 'party_bob', inviterUsername: 'bob', roomName: 'Camp', zoneName: 'Test Vale', sameMap: true },
         { partyId: 'party_carol', inviterUsername: 'carol', sameMap: false },
+        { partyId: 'party_dave', inviterUsername: 'dave', sameMap: true, sameRoom: true },
       ],
     });
     t.screen.onActivate();
 
-    const subs = [...document.querySelectorAll('.social-user-row[data-party-id] .social-user-sub')].map(s => s.textContent);
-    expect(subs).toEqual(['In Camp, Test Vale', 'On another map']);
+    const subs = [...document.querySelectorAll('.party-need-invite .party-need-sub')].map(el => el.textContent);
+    expect(subs).toEqual(['In Camp, Test Vale', 'On another map', 'In your room']);
+    expect(t.acceptBtn('bob')!.textContent).toBe('Travel');
+    expect(t.acceptBtn('dave')!.textContent).toBe('Join');
   });
 
-  it('turns the invite off with a reason when the party is full', () => {
+  it('asks before setting off to a party elsewhere, and says what the trip means', async () => {
     const t = setup();
-    const henchmen = [0, 1, 2, 3].map(i => ({ instanceId: `h${i}`, gridPosition: i }));
-    t.push([], { party: { ...owner, henchmen } }, bobHere);
+    t.push([], { pendingInvites: [{ partyId: 'party_bob', inviterUsername: 'bob', roomName: 'Camp', zoneName: 'Vale', sameMap: true }] });
     t.screen.onActivate();
 
-    expect(invite().disabled).toBe(true);
-    expect(document.querySelector('.social-party-roster')!.textContent).toContain('Your party is full (5/5)');
+    t.acceptBtn('bob')!.click();
+    expect(document.querySelector('.confirm-title')!.textContent).toBe('Travel to bob\'s party?');
+    expect(document.querySelector('.confirm-body')!.textContent).toContain('bob\'s party is in Camp, Vale. Your party sets off now, and you join them when you reach their room.');
+    expect(t.send('sendAcceptPartyInvite')).not.toHaveBeenCalled();
+    await answerConfirm(true);
+    expect(t.send('sendAcceptPartyInvite')).toHaveBeenCalledWith('party_bob');
+    t.screen.onDeactivate();
+  });
+
+  it('shows the trip under way, with Stop', () => {
+    const t = setup();
+    t.push([], { pendingInvites: [{ partyId: 'party_bob', inviterUsername: 'bob', accepted: true, roomName: 'Camp', sameMap: true }] });
+    t.screen.onActivate();
+
+    expect(document.querySelector('.party-need-trip')!.textContent).toContain('On your way to bob\'s party');
+    click('.social-trip-stop');
+    expect(t.send('sendStopPartyTrip')).toHaveBeenCalled();
+  });
+
+  it('lets an owner answer requests to join, and anyone withdraw their own', () => {
+    const t = setup();
+    t.push([], {
+      party: { ...owner, henchmen: [] },
+      joinRequests: [{ requesterUsername: 'bob', partyId: 'p', targetUsername: 'alice', timestamp: 1, expiresAt: 2 }],
+      outgoingJoinRequest: { requesterUsername: 'alice', partyId: 'p_carol', targetUsername: 'carol', timestamp: 1, expiresAt: 2, sameMap: false },
+    });
+    t.screen.onActivate();
+
+    click('.social-request-accept[data-username="bob"]');
+    expect(t.send('sendAnswerPartyJoinRequest')).toHaveBeenCalledWith('bob', true);
+    click('.social-request-decline[data-username="bob"]');
+    expect(t.send('sendAnswerPartyJoinRequest')).toHaveBeenCalledWith('bob', false);
+    expect(document.querySelector('.party-need-asked')!.textContent).toContain('You asked to join carol\'s party');
+    click('.social-request-withdraw');
+    expect(t.send('sendWithdrawPartyJoinRequest')).toHaveBeenCalled();
+  });
+
+  it('lists the party\'s invites out with Take back for owners and leaders only', () => {
+    const t = setup();
+    const out = [{ partyId: 'p0', inviterUsername: 'carol', targetUsername: 'dave', timestamp: 1, accepted: true }];
+    t.push([], { ...partyOfThree, partyOutgoingInvites: out });
+    t.screen.onActivate();
+
+    expect(t.panel().textContent).toContain('Invites out 1/3');
+    expect(document.querySelector('.social-user-row[data-username="dave"]')!.textContent).toContain('On the way');
+    click('.social-revoke-invite[data-username="dave"]');
+    expect(t.send('sendRevokePartyInvite')).toHaveBeenCalledWith('dave');
+
+    t.push([], { party: { ...partyOfThree.party, members: partyOfThree.party.members.map(m => (m.username === 'alice' ? { ...m, role: 'member' } : m)) }, partyOutgoingInvites: out });
+    expect(document.querySelector('.social-revoke-invite')).toBeNull();
+  });
+
+  it('toggles auto-accept rules and drops a listed player', () => {
+    const t = setup();
+    t.push([], { partyAutoAccept: { invites: { users: ['bob'] }, requests: {} } });
+    t.screen.onActivate();
+
+    click('.party-rule-chip[data-kind="invites"][data-scope="friends"]');
+    expect(t.send('sendSetPartyAutoAccept')).toHaveBeenLastCalledWith({ invites: { users: ['bob'], friends: true }, requests: {} });
+    click('.party-rule-chip[data-kind="requests"][data-scope="everyone"]');
+    expect(t.send('sendSetPartyAutoAccept')).toHaveBeenLastCalledWith({ invites: { users: ['bob'] }, requests: { everyone: true } });
+    click('.party-rule-user-remove[data-username="bob"]');
+    expect(t.send('sendSetPartyAutoAccept')).toHaveBeenLastCalledWith({ invites: { users: [] }, requests: {} });
   });
 
   it('keeps keyboard focus on the same grid cell across a repaint', () => {
@@ -625,6 +682,130 @@ describe('SocialScreen party room list', () => {
     const active = document.activeElement as HTMLElement;
     expect(active.getAttribute('data-pos')).toBe('1');
     expect(active.classList.contains('self')).toBe(true);
+  });
+});
+
+describe('SocialScreen people', () => {
+  const owner = { id: 'p', members: [{ username: 'alice', role: 'owner', gridPosition: 4 }], henchmen: [] };
+  const allPlayers = [
+    { username: 'low', className: 'Knight', level: 5 },
+    { username: 'top', className: 'Mage', level: 50 },
+    { username: 'alice', className: 'Knight', level: 30 },
+    { username: 'pal', className: 'Bard', level: 20 },
+  ];
+  const open = (t: ReturnType<typeof setup>, filter: string) => {
+    t.screen.setSubTab('people');
+    t.screen.onActivate();
+    (document.querySelector(`.social-people-filter[data-filter="${filter}"]`) as HTMLButtonElement).click();
+  };
+  const names = () => [...document.querySelectorAll('.social-people-list .social-user-row')].map(r => r.getAttribute('data-username'));
+  const invite = (name: string) => document.querySelector(`.social-user-row[data-username="${name}"] .social-action-btn`) as HTMLButtonElement;
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+    sessionStorage.clear();
+  });
+
+  it('lists who is here, online first, each with one Invite', () => {
+    const t = setup();
+    t.push([], { party: owner, allPlayers, onlinePlayers: ['alice', 'pal'] }, { otherPlayers: [{ username: 'low', col: 0, row: 0 }, { username: 'pal', col: 0, row: 0 }, { username: 'top', col: 3, row: 3 }] });
+    open(t, 'here');
+
+    expect(names()).toEqual(['pal', 'low']);
+    invite('pal').click();
+    expect(t.send('sendInviteParty')).toHaveBeenCalledWith('pal');
+    expect(document.querySelector('.social-people-filter[data-filter="here"]')!.textContent).toBe('Here 2');
+  });
+
+  it('paints Invited only from what the server says went out', () => {
+    const t = setup();
+    t.push([], { party: owner, allPlayers }, { otherPlayers: [{ username: 'pal', col: 0, row: 0 }] });
+    open(t, 'here');
+
+    invite('pal').click();
+    expect(invite('pal').disabled).toBe(false);
+
+    t.push([], { party: owner, allPlayers, partyOutgoingInvites: [{ partyId: 'p', inviterUsername: 'alice', targetUsername: 'pal', timestamp: 1 }] }, { otherPlayers: [{ username: 'pal', col: 0, row: 0 }] });
+    expect(invite('pal').disabled).toBe(true);
+    expect(invite('pal').textContent).toBe('Invited');
+  });
+
+  it('turns Invite off with a reason when the party is full or its invites are all out', () => {
+    const t = setup();
+    const henchmen = [0, 1, 2, 3].map(i => ({ instanceId: `h${i}`, gridPosition: i }));
+    t.push([], { party: { ...owner, henchmen }, allPlayers }, { otherPlayers: [{ username: 'pal', col: 0, row: 0 }] });
+    open(t, 'here');
+    expect(invite('pal').disabled).toBe(true);
+    expect(invite('pal').title).toContain('Your party is full (5/5)');
+
+    t.push([], { party: owner, allPlayers, partyOutgoingInvites: [{ partyId: 'p', inviterUsername: 'alice', targetUsername: 'top', timestamp: 1 }] }, { otherPlayers: [{ username: 'pal', col: 0, row: 0 }] });
+    expect(invite('pal').title).toContain('one invite out at a time');
+  });
+
+  it('offers a plain member Ask to join, behind a confirm', async () => {
+    const t = setup();
+    t.push([], { ...partyOfThree, allPlayers, onlinePlayers: ['alice', 'top'] });
+    open(t, 'online');
+
+    expect(invite('top').textContent).toBe('Invite');
+    t.push([], { party: { ...partyOfThree.party, members: partyOfThree.party.members.map(m => (m.username === 'alice' ? { ...m, role: 'member' } : m)) }, allPlayers, onlinePlayers: ['alice', 'top'] });
+    expect(invite('top').textContent).toBe('Ask to join');
+    invite('top').click();
+    expect(document.querySelector('.confirm-title')!.textContent).toBe('Ask to join top\'s party?');
+    await answerConfirm(true);
+    expect(t.send('sendRequestPartyJoin')).toHaveBeenCalledWith('top');
+  });
+
+  it('keeps friend requests on top, and adds friends from Friends', () => {
+    const t = setup();
+    t.push([], { party: owner, allPlayers, friends: ['top'], onlinePlayers: ['alice', 'top'], incomingFriendRequests: [{ fromUsername: 'low' }], outgoingFriendRequests: [], blockedUsers: {} });
+    open(t, 'friends');
+
+    expect(t.panel().textContent).toContain('Friend requests');
+    (document.querySelector('[data-action="accept_friend_request"]') as HTMLButtonElement).click();
+    expect(t.send('sendAcceptFriendRequest')).toHaveBeenCalledWith('low');
+
+    const input = document.querySelector('[data-search="people"]') as HTMLInputElement;
+    input.value = 'pa';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(200);
+    expect(names()).toEqual(['pal']);
+    (document.querySelector('[data-action="add_friend"][data-username="pal"]') as HTMLButtonElement).click();
+    expect(t.send('sendFriendRequest')).toHaveBeenCalledWith('pal');
+
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(200);
+    expect(t.panel().textContent).toContain('No players match');
+  });
+
+  it('only walks status dots when someone came or went', () => {
+    const t = setup();
+    t.push([], { party: owner, allPlayers });
+    open(t, 'all');
+    t.push([], { party: owner, allPlayers, onlinePlayers: ['alice'] });
+    const walk = vi.spyOn(t.panel(), 'querySelectorAll');
+
+    t.push([], { party: owner, allPlayers, onlinePlayers: ['alice'] });
+    expect(walk).not.toHaveBeenCalledWith('[data-username]');
+
+    t.push([], { party: owner, allPlayers, onlinePlayers: ['alice', 'pal'] });
+    expect(walk).toHaveBeenCalledWith('[data-username]');
+    expect(document.querySelector('.social-user-row[data-username="pal"] .social-status-dot')!.classList.contains('online')).toBe(true);
+    walk.mockRestore();
+  });
+
+  it('opens the leaderboard from its trophy button', () => {
+    const t = setup();
+    t.push([], { party: owner, allPlayers });
+    open(t, 'all');
+
+    (document.querySelector('.social-leaderboard-btn') as HTMLButtonElement).click();
+    expect(document.querySelector('.leaderboard-modal')).not.toBeNull();
+    expect(dismissTop()).toBe(true);
+    expect(document.querySelector('.leaderboard-modal')).toBeNull();
   });
 });
 
@@ -833,22 +1014,25 @@ describe('SocialScreen guild invites and members', () => {
   });
 });
 
-describe('SocialScreen long ranks', () => {
+describe('Leaderboard', () => {
   const players = Array.from({ length: 250 }, (_, i) => ({
     username: `p${String(i).padStart(3, '0')}`,
     className: 'Knight',
     level: 1000 - i,
   }));
-  const open = (self: string) => {
+  const open = (self: string, list = players, top: SocialPatch = {}) => {
     const t = setup();
-    t.push([], { allPlayers: players, party: { id: 'p', members: [{ username: self, role: 'owner', gridPosition: 4 }], henchmen: [] } }, { username: self });
-    t.screen.onActivate();
-    t.screen.setSubTab('ranks');
+    t.push([], { allPlayers: list, party: { id: 'p', members: [{ username: self, role: 'owner', gridPosition: 4 }], henchmen: [] } }, { username: self, ...top });
+    t.screen.openLeaderboard();
     return t;
   };
   const rows = () => [...document.querySelectorAll<HTMLElement>('.social-rank-row')];
+  const rowNames = () => rows().map(r => r.getAttribute('data-username'));
 
+  beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => {
+    while (dismissTop());
+    vi.useRealTimers();
     document.body.innerHTML = '';
     sessionStorage.clear();
   });
@@ -892,72 +1076,44 @@ describe('SocialScreen long ranks', () => {
     expect(after[3].querySelector('.social-rank-num')!.textContent).toBe('4');
   });
 
-  it('empties the list while away and rebuilds it on return', () => {
+  it('closes through Back, and starts from the top again when reopened', () => {
     const t = open('p000');
-    t.screen.onDeactivate();
+    (document.querySelector('.social-rank-more') as HTMLButtonElement).click();
+    expect(dismissTop()).toBe(true);
     expect(rows()).toHaveLength(0);
-    t.screen.onActivate();
+    t.screen.openLeaderboard();
     expect(rows()).toHaveLength(100);
-    expect(rows()[0].getAttribute('data-username')).toBe('p000');
   });
-});
 
-describe('SocialScreen friends and ranks', () => {
-  const allPlayers = [
+  const few = [
     { username: 'low', className: 'Knight', level: 5 },
     { username: 'top', className: 'Mage', level: 50 },
     { username: 'alice', className: 'Knight', level: 30 },
     { username: 'pal', className: 'Bard', level: 20 },
   ];
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    document.body.innerHTML = '';
-    sessionStorage.clear();
-  });
-
-  const rowNames = (selector: string) =>
-    [...document.querySelectorAll(selector)].map(r => r.getAttribute('data-username'));
-
   it('numbers ranks by level and points to the player\'s own row', () => {
-    const t = setup();
-    t.push([], { allPlayers });
-    t.screen.setSubTab('ranks');
-    t.screen.onActivate();
-
-    expect(rowNames('.social-rank-row')).toEqual(['top', 'alice', 'pal', 'low']);
+    open('alice', few);
+    expect(rowNames()).toEqual(['top', 'alice', 'pal', 'low']);
     expect([...document.querySelectorAll('.social-rank-num')].map(n => n.textContent)).toEqual(['1', '2', '3', '4']);
-    expect(document.querySelector('.social-rank-row.self')!.getAttribute('data-username')).toBe('alice');
     expect(document.querySelector('.social-rank-you')!.textContent).toBe('You: #2');
-    t.screen.onDeactivate();
   });
 
-  it('debounces ranks search and keeps real rank numbers when filtered', () => {
-    const t = setup();
-    t.push([], { allPlayers });
-    t.screen.setSubTab('ranks');
-    t.screen.onActivate();
-
-    const input = document.querySelector('[data-search="ranks"]') as HTMLInputElement;
+  it('debounces search and keeps real rank numbers when filtered', () => {
+    open('alice', few);
+    const input = document.querySelector('.leaderboard-body .social-search') as HTMLInputElement;
     input.value = 'pal';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(rowNames('.social-rank-row')).toHaveLength(4);
+    expect(rowNames()).toHaveLength(4);
 
     vi.advanceTimersByTime(200);
-    expect(rowNames('.social-rank-row')).toEqual(['pal']);
+    expect(rowNames()).toEqual(['pal']);
     expect(document.querySelector('.social-rank-num')!.textContent).toBe('3');
-    expect(document.querySelector('[data-search="ranks"]')).toBe(input);
     expect((document.querySelector('.social-rank-you') as HTMLElement).hidden).toBe(true);
-    t.screen.onDeactivate();
   });
 
   it('filters by zone using the raw zone key, not the display name', () => {
-    const t = setup();
-    t.push([], { allPlayers }, {
+    open('alice', few, {
       zoneName: 'Display Name',
       currentMapId: 'm',
       otherPlayers: [
@@ -965,75 +1121,8 @@ describe('SocialScreen friends and ranks', () => {
         { username: 'low', col: 9, row: 9, zone: 'elsewhere' },
       ],
     });
-    t.screen.setSubTab('ranks');
-    t.screen.onActivate();
-    (document.querySelector('.social-filter-btn[data-filter="zone"]') as HTMLButtonElement).click();
-    expect(rowNames('.social-rank-row')).toEqual(['pal']);
-    t.screen.onDeactivate();
-  });
-
-  it('only walks status dots when someone came or went', () => {
-    const t = setup();
-    t.push([], { allPlayers });
-    t.screen.setSubTab('ranks');
-    t.screen.onActivate();
-    t.push([], { allPlayers, onlinePlayers: ['alice'] });
-    const walk = vi.spyOn(t.panel(), 'querySelectorAll');
-
-    t.push([], { allPlayers, onlinePlayers: ['alice'] });
-    expect(walk).not.toHaveBeenCalledWith('[data-username]');
-
-    t.push([], { allPlayers, onlinePlayers: ['alice', 'pal'] });
-    expect(walk).toHaveBeenCalledWith('[data-username]');
-    expect(document.querySelector('.social-user-row[data-username="pal"] .social-status-dot')!.classList.contains('online')).toBe(true);
-    walk.mockRestore();
-    t.screen.onDeactivate();
-  });
-
-  it('groups friends and moves requests to the friends view', () => {
-    const t = setup();
-    t.push([], {
-      allPlayers,
-      friends: ['top', 'pal'],
-      onlinePlayers: ['alice', 'top'],
-      incomingFriendRequests: [{ fromUsername: 'low' }],
-      outgoingFriendRequests: [],
-      blockedUsers: {},
-    });
-    t.screen.setSubTab('friends');
-    t.screen.onActivate();
-
-    const text = t.panel().textContent ?? '';
-    expect(text).toContain('Friend requests');
-    expect(text).toContain('Online');
-    expect(text).toContain('Offline');
-
-    (document.querySelector('[data-action="accept_friend_request"]') as HTMLButtonElement).click();
-    expect(t.send('sendAcceptFriendRequest')).toHaveBeenCalledWith('low');
-    (document.querySelector('[data-action="friend_chat"][data-username="top"]') as HTMLButtonElement).click();
-    expect(t.send('sendSetChatPreferences')).toHaveBeenCalledWith('dm', 'top');
-    t.screen.onDeactivate();
-  });
-
-  it('offers to add players found by search, and says so when nothing matches', () => {
-    const t = setup();
-    t.push([], { allPlayers, friends: [] });
-    t.screen.setSubTab('friends');
-    t.screen.onActivate();
-    expect(t.panel().textContent).toContain('No friends yet');
-
-    const input = document.querySelector('[data-search="friends"]') as HTMLInputElement;
-    input.value = 'to';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    vi.advanceTimersByTime(200);
-    (document.querySelector('[data-action="add_friend"][data-username="top"]') as HTMLButtonElement).click();
-    expect(t.send('sendFriendRequest')).toHaveBeenCalledWith('top');
-
-    input.value = 'zzz';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    vi.advanceTimersByTime(200);
-    expect(t.panel().textContent).toContain('No players match');
-    t.screen.onDeactivate();
+    (document.querySelector('.leaderboard-modal .social-filter-btn[data-filter="zone"]') as HTMLButtonElement).click();
+    expect(rowNames()).toEqual(['pal']);
   });
 });
 
@@ -1075,9 +1164,8 @@ describe('user popup', () => {
   });
 
   it.each([
-    ['not in the room', {}, 'You must be in the same room'],
-    ['already invited', { outgoingPartyInvites: ['bob'] }, 'Waiting for their answer'],
     ['not a leader', { party: { id: 'p', members: [{ username: 'alice', role: 'member', gridPosition: 4 }], henchmen: [] } }, 'Only the party owner or a leader'],
+    ['every invite out', { partyOutgoingInvites: [{ partyId: 'p0', inviterUsername: 'alice', targetUsername: 'carol', timestamp: 1 }] }, 'one invite out at a time'],
     ['party full', {
       party: {
         id: 'p',
@@ -1124,23 +1212,54 @@ describe('user popup', () => {
     expect(document.querySelector('.user-popup-menu')).toBeNull();
   });
 
-  it('enables the invite for a friend in another room, and says what happens', () => {
+  it('enables the invite for anyone in another room, and says what happens', () => {
     const t = setup();
-    t.push([], { friends: ['bob'] }, { otherPlayers: [{ username: 'bob', col: 5, row: 5 }] });
+    t.push([], {}, { otherPlayers: [{ username: 'bob', col: 5, row: 5 }] });
     t.screen.showUserPopup('bob', anchor());
     const invite = item('Invite to Party')!;
     expect(invite.disabled).toBe(false);
-    expect(invite.querySelector('.user-popup-note')?.textContent).toBe('They join you where you are, if they can walk here.');
+    expect(invite.querySelector('.user-popup-note')?.textContent).toBe('They travel to your room to join');
 
     invite.click();
     expect(t.send('sendInviteParty')).toHaveBeenCalledWith('bob');
   });
 
-  it('keeps the invite off for a stranger in another room', () => {
+  it('offers to take back an invite still waiting', () => {
     const t = setup();
-    t.push([], { friends: ['carol'] }, { otherPlayers: [{ username: 'bob', col: 5, row: 5 }] });
+    t.push([], { partyOutgoingInvites: [{ partyId: 'p0', inviterUsername: 'alice', targetUsername: 'bob', timestamp: 1 }] });
     t.screen.showUserPopup('bob', anchor());
-    expect(item('Invite to Party')!.disabled).toBe(true);
+    item('Take Back Invite')!.click();
+    expect(t.send('sendRevokePartyInvite')).toHaveBeenCalledWith('bob');
+  });
+
+  it('offers to ask to join their party, or to withdraw the request', async () => {
+    const t = setup();
+    t.push([]);
+    t.screen.showUserPopup('bob', anchor());
+    item('Ask to Join Their Party')!.click();
+    await answerConfirm(true);
+    expect(t.send('sendRequestPartyJoin')).toHaveBeenCalledWith('bob');
+
+    t.push([], { outgoingJoinRequest: { requesterUsername: 'alice', partyId: 'p_bob', targetUsername: 'bob', timestamp: 1, expiresAt: 2 } });
+    t.screen.showUserPopup('bob', anchor());
+    item('Withdraw Request to Join')!.click();
+    expect(t.send('sendWithdrawPartyJoinRequest')).toHaveBeenCalled();
+  });
+
+  it('turns auto-accept on and off for one player', () => {
+    const t = setup();
+    t.push([]);
+    t.screen.showUserPopup('bob', anchor());
+    item('Always Join Their Invites')!.click();
+    expect(t.send('sendSetPartyAutoAccept')).toHaveBeenLastCalledWith({ invites: { users: ['bob'] }, requests: {} });
+
+    t.push([], { partyAutoAccept: { invites: { users: ['bob'] }, requests: {} } });
+    t.screen.showUserPopup('bob', anchor());
+    item('✓ Always Join Their Invites')!.click();
+    expect(t.send('sendSetPartyAutoAccept')).toHaveBeenLastCalledWith({ invites: { users: [] }, requests: {} });
+    t.screen.showUserPopup('bob', anchor());
+    item('Always Let Them Join')!.click();
+    expect(t.send('sendSetPartyAutoAccept')).toHaveBeenLastCalledWith({ invites: { users: ['bob'] }, requests: { users: ['bob'] } });
   });
 
   it('closes through Back and Escape, the X and the backdrop', () => {

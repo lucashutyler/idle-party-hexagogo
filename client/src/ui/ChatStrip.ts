@@ -1,11 +1,14 @@
 import type { ChatMessage } from '@idle-party-rpg/shared';
-import { escapeChatHtml } from './chatModel';
+import { CHANNEL_LABELS, escapeChatHtml } from './chatModel';
 import type { ChatPreview } from './chatModel';
 import { reducedMotion } from './motion';
 import { deferWhilePressed, setHtml } from './render';
 
 const SWIPE_MIN_PX = 28;
 const CLICK_AFTER_SWIPE_MS = 350;
+const PEEK_MS = 6000;
+/** These pop up in full over the strip when they arrive, since one line hides most of a message. */
+const PEEK_CHANNELS = new Set(['dm', 'party', 'guild']);
 
 export interface SwipeHandlers {
   onSwipeUp?: () => void;
@@ -42,15 +45,38 @@ export function wireVerticalSwipe(el: HTMLElement, handlers: SwipeHandlers): voi
   }, true);
 }
 
+/** "now", "5m", "2h", "3d". */
+export function shortAge(timestamp: number, now: number = Date.now()): string {
+  const mins = Math.floor((now - timestamp) / 60_000);
+  if (mins < 1) return 'now';
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+function senderName(preview: Pick<ChatPreview, 'own'>, message: ChatMessage): string {
+  return preview.own ? 'You' : message.senderUsername || 'Server';
+}
+
+/** Two lines: who and where above, the message below, each cut only at the strip's full width. */
 function previewHtml(preview: ChatPreview, message: ChatMessage, arriving: boolean): string {
   const channel = escapeChatHtml(message.channelType);
-  const sender = preview.own ? 'You' : message.senderUsername || 'Server';
   const lineClass = `chat-strip-line${message.channelType === 'server' ? ' chat-strip-dim' : ''}${arriving ? ' chat-strip-arrive' : ''}`;
   return `<span class="chat-strip-dot" data-ch="${channel}"></span>`
     + `<span class="${lineClass}">`
-    + `<span class="chat-strip-sender" data-ch="${channel}">${escapeChatHtml(sender)}</span> `
+    + '<span class="chat-strip-head">'
+    + `<span class="chat-strip-sender" data-ch="${channel}">${escapeChatHtml(senderName(preview, message))}</span>`
+    + `<span class="chat-strip-where">${escapeChatHtml(CHANNEL_LABELS[message.channelType] ?? '')} · ${shortAge(message.timestamp)}</span>`
+    + '</span>'
     + `<span class="chat-strip-text">${escapeChatHtml(message.text)}</span>`
     + '</span>';
+}
+
+function peekHtml(preview: ChatPreview, message: ChatMessage): string {
+  const channel = escapeChatHtml(message.channelType);
+  return `<span class="chat-peek-head"><span class="chat-strip-sender" data-ch="${channel}">${escapeChatHtml(senderName(preview, message))}</span>`
+    + `<span class="chat-strip-where">${escapeChatHtml(CHANNEL_LABELS[message.channelType] ?? '')}${preview.mention ? ' · mentioned you' : ''}</span></span>`
+    + `<span class="chat-peek-text">${escapeChatHtml(message.text)}</span>`;
 }
 
 /** The cue class goes once it has played, or a strip hidden and shown again (rotation, resize) would replay it. */
@@ -61,10 +87,15 @@ function settleArrival(line: Element | null): void {
   line.addEventListener('animationcancel', settle, { once: true });
 }
 
-/** The phone's one-line chat preview, painted inside the strip's existing button. */
+/**
+ * The phone's chat preview, painted inside the strip's existing button: two lines, plus a bubble with the whole
+ * message when a DM, a party or guild line, or a mention arrives. See docs/architecture/client.md → Chat.
+ */
 export class ChatStrip {
   private labelEl: HTMLElement | null;
   private slot: HTMLElement;
+  private peekEl: HTMLButtonElement;
+  private peekTimer: ReturnType<typeof setTimeout> | undefined;
   /** The log's newest timestamp at the last paint; null until there is one, so what is there at load never animates. */
   private knownAt: number | null = null;
 
@@ -73,6 +104,15 @@ export class ChatStrip {
     this.labelEl = slot.querySelector('.chat-strip-open-label');
     const button = slot.querySelector<HTMLElement>('.chat-strip-open');
     if (button) wireVerticalSwipe(button, { onSwipeUp: onOpen });
+    this.peekEl = document.createElement('button');
+    this.peekEl.type = 'button';
+    this.peekEl.className = 'chat-peek';
+    this.peekEl.hidden = true;
+    this.peekEl.addEventListener('click', () => {
+      this.hidePeek();
+      onOpen();
+    });
+    slot.appendChild(this.peekEl);
   }
 
   render(preview: ChatPreview): void {
@@ -89,6 +129,26 @@ export class ChatStrip {
       setHtml(label, message ? previewHtml(preview, message, arriving) : 'Chat');
       if (arriving) settleArrival(label.querySelector('.chat-strip-arrive'));
     });
+    if (!preview.unread) this.hidePeek();
+    else if (arriving && message && (preview.mention || PEEK_CHANNELS.has(message.channelType))) this.showPeek(preview, message);
+  }
+
+  private showPeek(preview: ChatPreview, message: ChatMessage): void {
+    this.peekEl.innerHTML = peekHtml(preview, message);
+    this.peekEl.dataset.ch = preview.mention ? 'mention' : message.channelType;
+    this.peekEl.setAttribute('aria-label', `${senderName(preview, message)}: ${message.text}. Open chat`);
+    this.peekEl.hidden = false;
+    this.peekEl.classList.remove('chat-peek-in');
+    void this.peekEl.offsetWidth;
+    if (!reducedMotion()) this.peekEl.classList.add('chat-peek-in');
+    clearTimeout(this.peekTimer);
+    this.peekTimer = setTimeout(() => this.hidePeek(), PEEK_MS);
+  }
+
+  private hidePeek(): void {
+    clearTimeout(this.peekTimer);
+    this.peekTimer = undefined;
+    this.peekEl.hidden = true;
   }
 
   /** Only a line newer than anything in the log at the last paint arrives, so a block or unblock never replays one. */

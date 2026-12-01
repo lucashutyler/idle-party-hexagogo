@@ -54,7 +54,7 @@ const NAV_TABS: readonly NavTabConfig[] = [
   { id: 'items', label: 'Hero', glyph: '🎒' },
   { id: 'combat', label: 'Battle', glyph: '⚔️' },
   { id: 'craft', label: 'Craft', glyph: '🔨' },
-  { id: 'social', label: 'Social', glyph: '👥' },
+  { id: 'social', label: 'Party', glyph: '👥' },
   { id: 'quests', label: 'Quests', glyph: '📜', railOnly: true },
   { id: 'chat', label: 'Chat', glyph: '💬', railOnly: true },
   { id: 'settings', label: 'Settings', glyph: '⚙️', railOnly: true },
@@ -409,6 +409,8 @@ export class App {
     const socialScreen = new SocialScreen('screen-social', this.gameClient, this.worldCache);
     const craftingScreen = new CraftingScreen('screen-craft', this.gameClient, this.worldCache);
     const settingsScreen = new SettingsScreen('screen-settings', this.gameClient);
+
+    settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
 
     // Wire map username click to social screen popup
     mapScreen.setOnUserClick((username, anchor, tileCol, tileRow) => {

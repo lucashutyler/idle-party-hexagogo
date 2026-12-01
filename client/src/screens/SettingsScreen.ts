@@ -32,6 +32,8 @@ export class SettingsScreen implements Screen {
   private patchNotesLoading = false;
   private rowsUnsubscribe?: () => void;
 
+  private onOpenLeaderboard?: () => void;
+
   constructor(containerId: string, private gameClient: GameClient) {
     const el = document.getElementById(containerId);
     if (!el) throw new Error(`Screen container #${containerId} not found`);
@@ -44,6 +46,7 @@ export class SettingsScreen implements Screen {
           <div class="ui-section-label">Game</div>
           <div class="settings-group">
             ${settingsRow('btn-codex', '📖', 'Codex', "Monsters, items and rooms you've discovered", '', 'data-codex="home" hidden')}
+            ${settingsRow('btn-leaderboard', '🏆', 'Leaderboard', 'Every player, ranked by level')}
             ${settingsRow('btn-player-options', '⚔️', 'Player Options', '')}
             ${settingsRow('btn-notifications', '🔔', 'Notifications', 'Choose what reaches you, and how')}
           </div>
@@ -59,6 +62,7 @@ export class SettingsScreen implements Screen {
       </div>
     `;
 
+    this.container.querySelector('#btn-leaderboard')!.addEventListener('click', () => this.onOpenLeaderboard?.());
     this.container.querySelector('#btn-player-options')!.addEventListener('click', () => this.openPlayerOptions());
     this.container.querySelector('#btn-notifications')!.addEventListener('click', () => this.openNotificationPreferences());
     this.container.querySelector('#btn-patch-notes')!.addEventListener('click', () => void this.openPatchNotes());
@@ -74,6 +78,10 @@ export class SettingsScreen implements Screen {
         window.location.reload();
       }
     });
+  }
+
+  setOnOpenLeaderboard(open: () => void): void {
+    this.onOpenLeaderboard = open;
   }
 
   openPlayerOptions(): void {

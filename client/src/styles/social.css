@@ -832,3 +832,286 @@ button.social-modal-close,
     animation-duration: 1ms;
   }
 }
+
+/* ── Party hub: who, where, seats, what waits on you ───────── */
+.party-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.party-hero {
+  position: relative;
+  margin-top: 10px;
+  padding: 12px 14px;
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(255, 203, 61, 0.16) 0%, rgba(255, 203, 61, 0) 55%),
+    var(--grad-panel);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 var(--stroke-hi), var(--shadow-1);
+}
+.party-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.party-hero-id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.party-hero-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  line-height: 1.1;
+  color: var(--gold);
+  text-shadow: 0 2px 0 var(--outline);
+  overflow-wrap: anywhere;
+}
+.party-hero-where {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.party-hero-seats {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.party-seat-row {
+  display: flex;
+  gap: 4px;
+}
+.party-seat {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px dashed var(--text-3);
+  opacity: 0.7;
+}
+.party-seat.filled {
+  border: 2px solid var(--outline);
+  background: var(--grad-primary);
+  opacity: 1;
+}
+.party-seat.filled.self {
+  box-shadow: 0 0 0 2px rgba(255, 203, 61, 0.45);
+}
+.party-seat.hire {
+  border: 2px solid var(--outline);
+  background: var(--surface-3);
+  opacity: 1;
+}
+.party-seat-count {
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.party-hero-pitch {
+  margin: 8px 0 0;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.party-hero-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.party-hero-actions .party-hero-find {
+  flex: 1 1 auto;
+  min-height: 44px;
+  font-size: var(--fs-md);
+}
+.party-hero.solo .party-hero-find {
+  animation: party-find-glow 2.6s ease-in-out 2;
+}
+@keyframes party-find-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 203, 61, 0); }
+  50% { box-shadow: 0 0 0 6px rgba(255, 203, 61, 0.22); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .party-hero.solo .party-hero-find { animation: none; }
+}
+
+.party-needs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.party-need {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  background: var(--surface-1);
+  border: 2px solid var(--gold);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-1);
+}
+.party-need-trip {
+  border-color: var(--ch-party, #6fec9b);
+  background: linear-gradient(90deg, rgba(111, 236, 155, 0.14) 0%, var(--surface-1) 70%);
+}
+.party-need-asked {
+  border-style: dashed;
+  border-color: var(--text-3);
+}
+.party-need-icon {
+  flex: none;
+  font-size: 22px;
+  line-height: 1;
+}
+.party-need-text {
+  flex: 1 1 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.party-need-title {
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.party-need-title strong {
+  font-family: var(--font-display);
+  font-weight: 400;
+  color: var(--gold);
+}
+.party-need-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.party-need-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.party-invite-travelling {
+  box-shadow: inset 3px 0 0 var(--ch-party, #6fec9b);
+}
+
+/* ── Auto-accept rules ──────────────────────────────────── */
+.party-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.party-rule {
+  padding: 10px 12px;
+  background: var(--surface-1);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+}
+.party-rule-title {
+  font-size: var(--fs-md);
+  color: var(--text-1);
+}
+.party-rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+button.party-rule-chip {
+  min-height: 36px;
+  padding: 4px 14px;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button.party-rule-chip.on {
+  color: #2b1a00;
+  background: var(--grad-primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+button.party-rule-chip:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.party-rule-users {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.party-rule-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 10px;
+  font-size: var(--fs-sm);
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+}
+button.party-rule-user-remove {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--text-2);
+  background: none;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.party-rule-note {
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  color: var(--text-3);
+}
+
+/* ── People ─────────────────────────────────────────────── */
+.social-people-toolbar .social-leaderboard-btn {
+  font-size: 18px;
+}
+.social-toolbar-search .social-leaderboard-btn::before {
+  content: none;
+}
+.social-people-list:empty {
+  display: none;
+}
+.social-people-list > .social-group-header,
+.social-people-list > .social-list-note,
+.social-people-list > .ui-empty {
+  border-bottom: 1px solid var(--stroke);
+}
+.social-people-list > .social-group-header {
+  padding: 10px 10px 4px;
+  background: var(--surface-2);
+}
+.social-people-list > .social-list-note {
+  padding: 8px 10px;
+}
+.social-people-more {
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* ── Leaderboard window ─────────────────────────────────── */
+.leaderboard-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  height: min(86dvh, 860px);
+  overflow: hidden;
+}
+.leaderboard-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 0 12px 16px;
+}

@@ -24,6 +24,46 @@ export interface BringToFrontOptions {
 
 const tracked = new Map<HTMLElement, StackEntry>();
 
+/** The browser's CloseWatcher, not yet in TypeScript's DOM types. */
+interface CloseWatcherLike {
+  addEventListener(type: 'close', listener: () => void): void;
+  destroy(): void;
+}
+type CloseWatcherConstructor = new () => CloseWatcherLike;
+
+let closeWatcher: CloseWatcherLike | null = null;
+
+function hasDismissable(): boolean {
+  for (const [el, entry] of tracked) {
+    if (entry.dismiss && el.isConnected) return true;
+  }
+  return false;
+}
+
+/**
+ * While anything can be dismissed, hold one CloseWatcher, so Android's back gesture and button close the top overlay
+ * without a history step or the browser's page animation. One at a time: a watcher made outside a tap joins a group that
+ * a single Back closes whole. Browsers without CloseWatcher fall back to the history guard in navigate.ts.
+ */
+function syncCloseWatcher(): void {
+  const Watcher = (globalThis as { CloseWatcher?: CloseWatcherConstructor }).CloseWatcher;
+  if (!Watcher) return;
+  const wanted = hasDismissable();
+  if (wanted && !closeWatcher) {
+    const watcher = new Watcher();
+    watcher.addEventListener('close', () => {
+      if (closeWatcher === watcher) closeWatcher = null;
+      dismissTop();
+      syncCloseWatcher();
+    });
+    closeWatcher = watcher;
+  } else if (!wanted && closeWatcher) {
+    const watcher = closeWatcher;
+    closeWatcher = null;
+    watcher.destroy();
+  }
+}
+
 function pruneDetached(keep?: HTMLElement): void {
   for (const el of tracked.keys()) {
     if (el !== keep && !el.isConnected) tracked.delete(el);
@@ -99,6 +139,7 @@ export function bringToFront(el: HTMLElement, dismiss?: () => void, options: Bri
   });
   // A microtask: callers often append or reveal `el` after this call, and it can't take focus until then.
   if (opensModal) queueMicrotask(() => focusModal(el));
+  if (dismiss) queueMicrotask(syncCloseWatcher);
 }
 
 /** Make Back and Escape close `el` without touching its z-index, for panels docked inside a screen. Undo with `release`. */
@@ -106,10 +147,11 @@ export function registerDismiss(el: HTMLElement, dismiss: () => void): void {
   const entry = tracked.get(el);
   if (entry) {
     entry.dismiss = dismiss;
-    return;
+  } else {
+    counter++;
+    tracked.set(el, { order: counter, dismiss, holdsFocus: false, returnFocus: null });
   }
-  counter++;
-  tracked.set(el, { order: counter, dismiss, holdsFocus: false, returnFocus: null });
+  syncCloseWatcher();
 }
 
 /** Back and Escape skip `el`, but it holds its place in the order until `registerDismiss` gives it a dismiss again. */
@@ -117,10 +159,11 @@ export function suspendDismiss(el: HTMLElement): void {
   const entry = tracked.get(el);
   if (entry) {
     entry.dismiss = undefined;
-    return;
+  } else {
+    counter++;
+    tracked.set(el, { order: counter, holdsFocus: false, returnFocus: null });
   }
-  counter++;
-  tracked.set(el, { order: counter, holdsFocus: false, returnFocus: null });
+  syncCloseWatcher();
 }
 
 /** Lift `el` to the z-index of its place in the order, or drop it back into the page, without moving it in that order. */
@@ -136,6 +179,7 @@ export function release(el: HTMLElement): void {
   const entry = tracked.get(el);
   tracked.delete(el);
   if (entry?.holdsFocus) restoreFocus(el, entry.returnFocus);
+  syncCloseWatcher();
 }
 
 /** Step back inside, or else dismiss, the most recently promoted overlay that can be dismissed. Returns whether there was one. */
@@ -145,7 +189,10 @@ export function dismissTop(): boolean {
   for (const entry of tracked.values()) {
     if (entry.dismiss && (!top || entry.order > top.order)) top = entry;
   }
-  if (!top?.dismiss) return false;
+  if (!top?.dismiss) {
+    syncCloseWatcher();
+    return false;
+  }
   if (top.back?.()) return true;
   top.dismiss();
   return true;

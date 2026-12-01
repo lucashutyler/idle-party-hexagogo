@@ -75,6 +75,9 @@ export interface GamePartyInfo {
 /** How long a party invite stays open. */
 export const PARTY_INVITE_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** A party may have this many invites out for each player in it; henchmen don't count. */
+export const PARTY_INVITES_PER_MEMBER = 1;
+
 export interface PartyInvite {
   partyId: string;
   inviterUsername: string;
@@ -82,14 +85,89 @@ export interface PartyInvite {
   timestamp: number;
   /** Absent → `timestamp + PARTY_INVITE_TTL_MS`. */
   expiresAt?: number;
+  /** It answers the target's own request to join, so they set off as soon as nothing would be lost. */
+  requested?: boolean;
+  /** The target accepted and is travelling to the party; they join when they reach its room. */
+  accepted?: boolean;
   /** Where the inviting party is, filled per viewer at send time and never stored. Absent when unknown. */
+  roomName?: string;
+  zoneName?: string;
+  sameMap?: boolean;
+  sameRoom?: boolean;
+}
+
+export function partyInviteExpiresAt(invite: Pick<PartyInvite, 'timestamp' | 'expiresAt'>): number {
+  return invite.expiresAt ?? invite.timestamp + PARTY_INVITE_TTL_MS;
+}
+
+/** How long a request to join a party stays open. */
+export const PARTY_JOIN_REQUEST_TTL_MS = PARTY_INVITE_TTL_MS;
+
+/** A player asking a party for an invite. A player has at most one open. */
+export interface PartyJoinRequest {
+  partyId: string;
+  requesterUsername: string;
+  /** The member they asked. */
+  targetUsername: string;
+  timestamp: number;
+  expiresAt: number;
+  /** Where the party is, filled for the requester at send time. */
   roomName?: string;
   zoneName?: string;
   sameMap?: boolean;
 }
 
-export function partyInviteExpiresAt(invite: Pick<PartyInvite, 'timestamp' | 'expiresAt'>): number {
-  return invite.expiresAt ?? invite.timestamp + PARTY_INVITE_TTL_MS;
+/** Whose invites, or requests to join, a player accepts without being asked. */
+export interface AutoAcceptRule {
+  everyone?: boolean;
+  friends?: boolean;
+  guild?: boolean;
+  users?: string[];
+}
+
+export interface PartyAutoAccept {
+  invites: AutoAcceptRule;
+  requests: AutoAcceptRule;
+}
+
+export type AutoAcceptKind = keyof PartyAutoAccept;
+
+export const MAX_AUTO_ACCEPT_USERS = 50;
+const MAX_USERNAME_CHARS = 40;
+
+function sanitizeRule(value: unknown): AutoAcceptRule {
+  const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const users = Array.isArray(v.users)
+    ? [...new Set(v.users.filter((u): u is string => typeof u === 'string' && u.length > 0 && u.length <= MAX_USERNAME_CHARS))].slice(0, MAX_AUTO_ACCEPT_USERS)
+    : [];
+  return {
+    ...(v.everyone === true ? { everyone: true } : {}),
+    ...(v.friends === true ? { friends: true } : {}),
+    ...(v.guild === true ? { guild: true } : {}),
+    ...(users.length > 0 ? { users } : {}),
+  };
+}
+
+/** Anything unreadable means "ask me". */
+export function sanitizePartyAutoAccept(value: unknown): PartyAutoAccept {
+  const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  return { invites: sanitizeRule(v.invites), requests: sanitizeRule(v.requests) };
+}
+
+export interface AutoAcceptFacts {
+  isFriend: boolean;
+  isGuildmate: boolean;
+}
+
+export function autoAcceptMatches(rule: AutoAcceptRule, username: string, facts: AutoAcceptFacts): boolean {
+  if (rule.everyone) return true;
+  if (rule.friends && facts.isFriend) return true;
+  if (rule.guild && facts.isGuildmate) return true;
+  return (rule.users ?? []).includes(username);
+}
+
+export function isAutoAcceptOn(rule: AutoAcceptRule): boolean {
+  return !!(rule.everyone || rule.friends || rule.guild || rule.users?.length);
 }
 
 // --- Trade System ---
@@ -237,8 +315,17 @@ export interface ClientSocialState {
   /** Players with an open invite to this player's guild. */
   outgoingGuildInvites?: string[];
   party: GamePartyInfo | null;
+  /** Invites to this player, including the one they are travelling to answer (`accepted`). */
   pendingInvites: PartyInvite[];
+  /** Players this player has invited. */
   outgoingPartyInvites: string[];
+  /** Every open invite from this player's party, whoever sent it. */
+  partyOutgoingInvites?: PartyInvite[];
+  /** Requests to join this player's party; only sent to its owner and leaders. */
+  joinRequests?: PartyJoinRequest[];
+  /** This player's own open request to join a party. */
+  outgoingJoinRequest?: PartyJoinRequest | null;
+  partyAutoAccept?: PartyAutoAccept;
   onlinePlayers: string[];
   allPlayers: PlayerListEntry[];
   blockedUsers: Record<string, BlockLevel>;
@@ -374,6 +461,40 @@ export interface ClientDeclinePartyInviteMessage {
   partyId: string;
 }
 
+export interface ClientRevokePartyInviteMessage {
+  type: 'revoke_party_invite';
+  username: string;
+}
+
+/** Stop travelling to the party whose invite this player accepted; the invite stays open. */
+export interface ClientStopPartyTripMessage {
+  type: 'stop_party_trip';
+}
+
+export interface ClientRequestPartyJoinMessage {
+  type: 'request_party_join';
+  username: string;
+}
+
+export interface ClientWithdrawPartyJoinRequestMessage {
+  type: 'withdraw_party_join_request';
+}
+
+export interface ClientAcceptPartyJoinRequestMessage {
+  type: 'accept_party_join_request';
+  username: string;
+}
+
+export interface ClientDeclinePartyJoinRequestMessage {
+  type: 'decline_party_join_request';
+  username: string;
+}
+
+export interface ClientSetPartyAutoAcceptMessage {
+  type: 'set_party_auto_accept';
+  autoAccept: PartyAutoAccept;
+}
+
 export interface ClientSendChatMessage {
   type: 'send_chat';
   channelType: ChatChannelType;
@@ -468,6 +589,13 @@ export type ClientSocialMessage =
   | ClientTransferPartyOwnershipMessage
   | ClientAcceptPartyInviteMessage
   | ClientDeclinePartyInviteMessage
+  | ClientRevokePartyInviteMessage
+  | ClientStopPartyTripMessage
+  | ClientRequestPartyJoinMessage
+  | ClientWithdrawPartyJoinRequestMessage
+  | ClientAcceptPartyJoinRequestMessage
+  | ClientDeclinePartyJoinRequestMessage
+  | ClientSetPartyAutoAcceptMessage
   | ClientSendChatMessage
   | ClientSyncChatMessage
   | ClientBlockUserMessage

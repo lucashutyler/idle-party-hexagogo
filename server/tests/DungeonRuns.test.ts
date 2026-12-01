@@ -969,23 +969,24 @@ describe('A run lasts only while the party stays together', () => {
     expect(full[0].battleId).toBe(w.entry().battleTimer.battleId);
   });
 
-  it('refuses a join while a run stands, even with its dungeon missing, and keeps the invite for after', async () => {
+  it('holds a joiner at the entrance while a run stands, even with its dungeon missing, and joins them after', async () => {
     const w = await setupDuo(makeDungeon(), ['carol']);
     const carol = w.extras[0];
     const carolParty = carol.getPartyId();
     w.invite('alice', 'carol');
     w.enter();
-    expect(w.pm.acceptPartyInvite('carol', w.partyId)).toBe('That party is in a dungeon right now.');
+    expect(w.pm.acceptPartyInvite('carol', w.partyId)).toBeNull();
+    expect(w.pm.parties.getAcceptedInvite('carol')?.partyId).toBe(w.partyId);
 
     w.holder.current = { ...makeDungeon(), id: 'another' };
     expect(w.runOf(w.partyId)).toBeNull();
     expect(w.pm.partyBattles.isInDungeonRun(w.partyId)).toBe(true);
-    expect(w.pm.acceptPartyInvite('carol', w.partyId)).toBe('That party is in a dungeon right now.');
+    w.pm.tickPartyTrips();
     expect(w.entry().members.has('carol')).toBe(false);
     expect(carol.getPartyId()).toBe(carolParty);
 
     w.pm.partyBattles.endOrphanedRuns();
-    expect(w.pm.acceptPartyInvite('carol', w.partyId)).toBeNull();
+    w.pm.tickPartyTrips();
     expect(carol.getPartyId()).toBe(w.partyId);
     expect(w.entry().members.has('carol')).toBe(true);
   });

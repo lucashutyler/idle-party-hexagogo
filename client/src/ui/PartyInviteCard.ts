@@ -1,4 +1,4 @@
-import type { PartyInvite, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { PartyInvite, PartyJoinRequest, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { escapeHtml } from './ItemIcon';
 import { PartyPrompts } from './PartyPrompts';
@@ -7,16 +7,34 @@ import { deferWhilePressed, setHtml } from './render';
 
 const MAX_CARDS = 2;
 
+type PartyCard =
+  | { kind: 'trip'; key: string; at: number; invite: PartyInvite }
+  | { kind: 'invite'; key: string; at: number; invite: PartyInvite }
+  | { kind: 'request'; key: string; at: number; request: PartyJoinRequest };
+
+/** Everything waiting on the player, newest first; the trip under way always leads. */
+export function partyCards(state: ServerStateMessage): PartyCard[] {
+  const social = state.social;
+  const invites = social?.pendingInvites ?? [];
+  const trip = invites.find(i => i.accepted);
+  const cards: PartyCard[] = [
+    ...invites.filter(i => !i.accepted).map((invite): PartyCard => ({ kind: 'invite', key: `invite:${invite.partyId}`, at: invite.timestamp, invite })),
+    ...(social?.joinRequests ?? []).map((request): PartyCard => ({ kind: 'request', key: `request:${request.requesterUsername}`, at: request.timestamp, request })),
+  ].sort((a, b) => b.at - a.at);
+  return trip ? [{ kind: 'trip', key: `trip:${trip.partyId}`, at: trip.timestamp, invite: trip }, ...cards] : cards;
+}
+
 /**
- * Pending party invites as cards over every screen, with the party prompts under them.
+ * Party invites, requests to join and the trip under way as cards over every screen, with the party prompts under them.
  * See docs/architecture/client.md → Party invite cards.
  */
 export class PartyInviteCard {
   readonly root: HTMLElement;
   private invitesEl: HTMLElement;
-  /** Party ids the player put off with Later, for this page only. */
+  /** Card keys the player put off with Later, for this page only. */
   private later = new Set<string>();
   private onScreen = new Set<string>();
+  private shown: PartyCard[] = [];
 
   constructor(private gameClient: GameClient, private openParty: () => void) {
     this.root = document.createElement('div');
@@ -33,39 +51,75 @@ export class PartyInviteCard {
   }
 
   private render(state: ServerStateMessage): void {
-    const invites = state.social?.pendingInvites;
-    if (!invites) return;
-    const live = new Set(invites.map(i => i.partyId));
-    for (const partyId of this.later) {
-      if (!live.has(partyId)) this.later.delete(partyId);
+    if (!state.social) return;
+    const all = partyCards(state);
+    const live = new Set(all.map(c => c.key));
+    for (const key of this.later) {
+      if (!live.has(key)) this.later.delete(key);
     }
-    const shown = invites.filter(i => !this.later.has(i.partyId)).sort((a, b) => b.timestamp - a.timestamp);
-    const cards = shown.slice(0, MAX_CARDS);
-    const more = shown.length - MAX_CARDS;
-    const rebuilt = setHtml(this.invitesEl, cards.map(invite => this.cardHtml(invite)).join('')
+    const waiting = all.filter(c => !this.later.has(c.key));
+    const cards = waiting.slice(0, MAX_CARDS);
+    const more = waiting.length - MAX_CARDS;
+    const rebuilt = setHtml(this.invitesEl, cards.map(card => this.cardHtml(card)).join('')
       + (more > 0 ? `<button type="button" class="party-invite-more">+${more} more</button>` : ''));
     this.invitesEl.querySelectorAll<HTMLElement>('.party-invite-card').forEach((el, i) => {
+      const card = cards[i];
       const where = el.querySelector('.party-invite-where');
-      if (where) where.textContent = inviteWhereText(cards[i]);
-      if (rebuilt && !this.onScreen.has(cards[i].partyId)) el.classList.add('party-invite-card-enter');
+      if (where && card.kind !== 'request') where.textContent = inviteWhereText(card.invite);
+      if (rebuilt && !this.onScreen.has(card.key)) el.classList.add('party-invite-card-enter');
     });
-    this.onScreen = new Set(cards.map(i => i.partyId));
+    this.onScreen = new Set(cards.map(c => c.key));
+    this.shown = cards;
   }
 
   /** The location line is filled in after, so a party on the move updates its card in place. */
-  private cardHtml(invite: PartyInvite): string {
-    const inviter = escapeHtml(invite.inviterUsername);
-    const partyId = escapeHtml(invite.partyId);
+  private cardHtml(card: PartyCard): string {
+    const key = escapeHtml(card.key);
+    const later = `<button type="button" class="party-invite-later" data-card="${key}">Later</button>`;
+    if (card.kind === 'request') {
+      const name = escapeHtml(card.request.requesterUsername);
+      return `
+        <div class="party-invite-card party-request-card" role="group" aria-label="${name} asked to join your party" data-card="${key}">
+          <div class="party-invite-body">
+            <span class="party-invite-title"><strong>${name}</strong> asked to join your party</span>
+          </div>
+          <div class="party-invite-actions">
+            <button type="button" class="party-invite-btn party-invite-join" data-card="${key}">Accept</button>
+            <button type="button" class="party-invite-btn party-invite-decline" data-card="${key}">Decline</button>
+            ${later}
+          </div>
+        </div>
+      `;
+    }
+    const inviter = escapeHtml(card.invite.inviterUsername);
+    const where = inviteWhereText(card.invite) ? '<span class="party-invite-where"></span>' : '';
+    if (card.kind === 'trip') {
+      return `
+        <div class="party-invite-card party-trip-card" role="group" aria-label="On your way to ${inviter}'s party" data-card="${key}">
+          <div class="party-invite-body">
+            <span class="party-invite-title"><span class="party-trip-icon" aria-hidden="true">🧭</span> On your way to <strong>${inviter}</strong>'s party</span>
+            ${where}
+          </div>
+          <div class="party-invite-actions">
+            <button type="button" class="party-invite-btn party-invite-decline party-trip-stop" data-card="${key}">Stop</button>
+            ${later}
+          </div>
+        </div>
+      `;
+    }
+    const title = card.invite.requested
+      ? `<strong>${inviter}</strong> said yes: join their party`
+      : `<strong>${inviter}</strong> invited you to their party`;
     return `
-      <div class="party-invite-card" role="group" aria-label="Party invite from ${inviter}" data-party-id="${partyId}">
+      <div class="party-invite-card" role="group" aria-label="Party invite from ${inviter}" data-card="${key}">
         <div class="party-invite-body">
-          <span class="party-invite-title"><strong>${inviter}</strong> invited you to their party</span>
-          ${inviteWhereText(invite) ? '<span class="party-invite-where"></span>' : ''}
+          <span class="party-invite-title">${title}</span>
+          ${where}
         </div>
         <div class="party-invite-actions">
-          <button type="button" class="party-invite-btn party-invite-join" data-party-id="${partyId}">Join</button>
-          <button type="button" class="party-invite-btn party-invite-decline" data-party-id="${partyId}">Decline</button>
-          <button type="button" class="party-invite-later" data-party-id="${partyId}">Later</button>
+          <button type="button" class="party-invite-btn party-invite-join" data-card="${key}">${card.invite.sameRoom ? 'Join' : 'Travel'}</button>
+          <button type="button" class="party-invite-btn party-invite-decline" data-card="${key}">Decline</button>
+          ${later}
         </div>
       </div>
     `;
@@ -78,16 +132,24 @@ export class PartyInviteCard {
       this.openParty();
       return;
     }
-    const partyId = btn.dataset.partyId;
-    if (!partyId) return;
-    if (btn.matches('.party-invite-join')) {
-      void acceptInviteWithConfirm(this.gameClient, partyId, this.gameClient.lastState);
-    } else if (btn.matches('.party-invite-decline')) {
-      this.gameClient.sendDeclinePartyInvite(partyId);
-    } else if (btn.matches('.party-invite-later')) {
-      this.later.add(partyId);
+    const card = this.shown.find(c => c.key === btn.dataset.card);
+    if (!card) return;
+    if (btn.matches('.party-invite-later')) {
+      this.later.add(card.key);
       const state = this.gameClient.lastState;
       if (state) this.render(state);
+      return;
+    }
+    const accept = btn.matches('.party-invite-join');
+    if (!accept && !btn.matches('.party-invite-decline')) return;
+    if (card.kind === 'request') {
+      this.gameClient.sendAnswerPartyJoinRequest(card.request.requesterUsername, accept);
+    } else if (card.kind === 'trip') {
+      this.gameClient.sendStopPartyTrip();
+    } else if (accept) {
+      void acceptInviteWithConfirm(this.gameClient, card.invite.partyId, this.gameClient.lastState);
+    } else {
+      this.gameClient.sendDeclinePartyInvite(card.invite.partyId);
     }
   }
 }

@@ -1,7 +1,15 @@
-import type { GamePartyInfo, HiredHenchman, PartyGridPosition, PartyInvite, PartyRole } from '@idle-party-rpg/shared';
-import { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, partyInviteExpiresAt } from '@idle-party-rpg/shared';
+import type { GamePartyInfo, HiredHenchman, PartyGridPosition, PartyInvite, PartyJoinRequest, PartyRole } from '@idle-party-rpg/shared';
+import { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, PARTY_INVITES_PER_MEMBER, PARTY_JOIN_REQUEST_TTL_MS, partyInviteExpiresAt } from '@idle-party-rpg/shared';
 
 export const INVITE_NO_LONGER_VALID = 'That invite is no longer valid';
+export const INVITE_NOT_FOUND = 'Invite not found or expired';
+export const JOIN_REQUEST_NOT_FOUND = 'That request is no longer open.';
+
+export function inviteCapRefusal(cap: number): string {
+  return cap === 1
+    ? 'Your party can have one invite out at a time, one per member. Revoke it or wait for an answer.'
+    : `Your party can have ${cap} invites out at a time, one per member. Revoke one or wait for an answer.`;
+}
 
 /** Why `inviter` may not invite `target` from wherever they are, or true. */
 export type InvitePolicy = (inviter: string, target: string) => true | string;
@@ -65,6 +73,10 @@ function partyBodyCount(party: GamePartyInfo): number {
   return party.members.length + (party.henchmen?.length ?? 0);
 }
 
+function inviteCap(party: GamePartyInfo): number {
+  return party.members.length * PARTY_INVITES_PER_MEMBER;
+}
+
 /**
  * PartySystem manages game parties (groups of players): solo parties, owner > leader > member roles,
  * the 3x3 formation and pending invites. See docs/architecture/social.md → Party.
@@ -74,6 +86,9 @@ export class PartySystem {
 
   /** Pending invites keyed by target username → list of invites. Expired ones linger until `pruneExpired`. */
   private pendingInvites = new Map<string, PartyInvite[]>();
+
+  /** Open requests to join, keyed by requester: a player has at most one. */
+  private joinRequests = new Map<string, PartyJoinRequest>();
 
   /** Create a party with the given player as owner. Returns party or error string. */
   createParty(
@@ -107,6 +122,7 @@ export class PartySystem {
     getPlayerPartyId: (u: string) => string | null,
     mayInvite: InvitePolicy,
     now: number = Date.now(),
+    requested = false,
   ): true | string {
     const partyId = getPlayerPartyId(inviterUsername);
     if (!partyId) return 'You are not in a party';
@@ -135,12 +151,16 @@ export class PartySystem {
       return 'Already invited';
     }
 
+    const cap = inviteCap(party);
+    if (this.getPartyInvites(partyId, now).length >= cap) return inviteCapRefusal(cap);
+
     existing.push({
       partyId,
       inviterUsername,
       targetUsername,
       timestamp: now,
       expiresAt: now + PARTY_INVITE_TTL_MS,
+      ...(requested ? { requested: true } : {}),
     });
     this.pendingInvites.set(targetUsername, existing);
     return true;
@@ -157,7 +177,7 @@ export class PartySystem {
   ): { joined: GamePartyInfo; leftPartyId: string | null } | string {
     const invite = (this.pendingInvites.get(username) ?? [])
       .find(inv => inv.partyId === partyId && partyInviteExpiresAt(inv) > now);
-    if (!invite) return 'Invite not found or expired';
+    if (!invite) return INVITE_NOT_FOUND;
 
     const party = this.parties.get(partyId);
     if (!party) {
@@ -190,10 +210,138 @@ export class PartySystem {
     });
     setPlayerPartyId(username, partyId);
 
-    // Clear all pending invites for this user
     this.pendingInvites.delete(username);
+    if (this.joinRequests.get(username)?.partyId === partyId) this.joinRequests.delete(username);
 
     return { joined: party, leftPartyId: oldPartyId };
+  }
+
+  /**
+   * Mark the live invite from `partyId` as the one `username` is travelling to answer, or put it back to pending.
+   * Only one invite per player is accepted at a time, and accepting restarts its clock. Returns false when there is no such invite.
+   */
+  setInviteAccepted(username: string, partyId: string, accepted: boolean, now: number = Date.now()): boolean {
+    const invites = this.pendingInvites.get(username) ?? [];
+    const invite = invites.find(inv => inv.partyId === partyId && this.isLive(inv, now));
+    if (!invite) return false;
+    for (const other of invites) {
+      if (other !== invite) delete other.accepted;
+    }
+    if (accepted) {
+      invite.accepted = true;
+      invite.expiresAt = now + PARTY_INVITE_TTL_MS;
+    } else {
+      delete invite.accepted;
+    }
+    return true;
+  }
+
+  /** The invite `username` is travelling to answer, while it is still live. */
+  getAcceptedInvite(username: string, now: number = Date.now()): PartyInvite | undefined {
+    return this.getPendingInvites(username, now).find(inv => inv.accepted);
+  }
+
+  /** Mark an existing invite as answering the target's own request. */
+  markInviteRequested(username: string, partyId: string, now: number = Date.now()): PartyInvite | undefined {
+    const invite = this.getPendingInvites(username, now).find(inv => inv.partyId === partyId);
+    if (invite) invite.requested = true;
+    return invite;
+  }
+
+  /** Every live invite out from a party, whoever sent it. */
+  getPartyInvites(partyId: string, now: number = Date.now()): PartyInvite[] {
+    const result: PartyInvite[] = [];
+    for (const invites of this.pendingInvites.values()) {
+      for (const inv of invites) {
+        if (inv.partyId === partyId && this.isLive(inv, now)) result.push(inv);
+      }
+    }
+    return result.sort((a, b) => a.timestamp - b.timestamp);
+  }
+
+  /** An owner or leader takes back their party's invite to `targetUsername`. Returns the invite or why not. */
+  revokeInvite(
+    revokerUsername: string,
+    targetUsername: string,
+    getPlayerPartyId: (u: string) => string | null,
+    now: number = Date.now(),
+  ): PartyInvite | string {
+    const partyId = getPlayerPartyId(revokerUsername);
+    const party = partyId ? this.parties.get(partyId) : undefined;
+    if (!partyId || !party) return 'You are not in a party';
+    const revoker = party.members.find(m => m.username === revokerUsername);
+    if (!revoker || !canInvite(revoker.role)) return 'Only owners and leaders can take back an invite';
+    const invite = this.getPendingInvites(targetUsername, now).find(inv => inv.partyId === partyId);
+    if (!invite) return 'That invite has already ended.';
+    this.removeInvite(targetUsername, partyId);
+    return invite;
+  }
+
+  /** Ask `targetUsername`'s party for an invite, replacing any request `requesterUsername` had open. Returns the request or why not. */
+  requestToJoin(
+    requesterUsername: string,
+    targetUsername: string,
+    getPlayerPartyId: (u: string) => string | null,
+    now: number = Date.now(),
+  ): { request: PartyJoinRequest; replaced?: PartyJoinRequest } | string {
+    const partyId = getPlayerPartyId(targetUsername);
+    const party = partyId ? this.parties.get(partyId) : undefined;
+    if (!partyId || !party) return 'That player has no party to join.';
+    if (party.members.some(m => m.username === requesterUsername)) return 'You are already in that party.';
+    if (this.getPendingInvites(requesterUsername, now).some(inv => inv.partyId === partyId)) {
+      return 'They already invited you. Answer their invite instead.';
+    }
+    if (partyBodyCount(party) >= MAX_PARTY_SIZE) return 'Their party is full.';
+
+    const previous = this.getJoinRequestBy(requesterUsername, now);
+    if (previous?.partyId === partyId) return 'You already asked to join that party.';
+    const request: PartyJoinRequest = {
+      partyId,
+      requesterUsername,
+      targetUsername,
+      timestamp: now,
+      expiresAt: now + PARTY_JOIN_REQUEST_TTL_MS,
+    };
+    this.joinRequests.set(requesterUsername, request);
+    return previous ? { request, replaced: previous } : { request };
+  }
+
+  /** The open request a player has made, while its party still exists and they are not in it. */
+  getJoinRequestBy(requesterUsername: string, now: number = Date.now()): PartyJoinRequest | undefined {
+    const request = this.joinRequests.get(requesterUsername);
+    return request && this.isLiveRequest(request, now) ? request : undefined;
+  }
+
+  /** Open requests to join a party, oldest first. */
+  getJoinRequests(partyId: string, now: number = Date.now()): PartyJoinRequest[] {
+    return [...this.joinRequests.values()]
+      .filter(r => r.partyId === partyId && this.isLiveRequest(r, now))
+      .sort((a, b) => a.timestamp - b.timestamp);
+  }
+
+  /** Close a player's request. Returns it, or undefined when there was none open. */
+  removeJoinRequest(requesterUsername: string, now: number = Date.now()): PartyJoinRequest | undefined {
+    const request = this.getJoinRequestBy(requesterUsername, now);
+    this.joinRequests.delete(requesterUsername);
+    return request;
+  }
+
+  /** Whether `username` may answer requests to join `partyId`. */
+  canAnswerRequests(username: string, partyId: string): boolean {
+    const member = this.parties.get(partyId)?.members.find(m => m.username === username);
+    return !!member && canInvite(member.role);
+  }
+
+  /** Put back a saved request (server restart) onto `partyId`, the party its target is in now. */
+  restoreJoinRequest(request: PartyJoinRequest, now: number = Date.now()): boolean {
+    if (request.expiresAt <= now || !this.isLiveRequest(request, now)) return false;
+    this.joinRequests.set(request.requesterUsername, { ...request });
+    return true;
+  }
+
+  private isLiveRequest(request: PartyJoinRequest, now: number): boolean {
+    const party = this.parties.get(request.partyId);
+    return request.expiresAt > now && !!party && !party.members.some(m => m.username === request.requesterUsername);
   }
 
   /** Decline a pending invite. */
@@ -225,9 +373,15 @@ export class PartySystem {
     return result;
   }
 
-  /** Drop expired invites. Returns the usernames whose invite lists changed. */
+  /** Drop expired invites and requests. Returns the usernames whose lists changed. */
   pruneExpired(now: number = Date.now()): Set<string> {
     const affected = new Set<string>();
+    for (const [requester, request] of Array.from(this.joinRequests.entries())) {
+      if (this.isLiveRequest(request, now)) continue;
+      this.joinRequests.delete(requester);
+      affected.add(requester);
+      for (const m of this.parties.get(request.partyId)?.members ?? []) affected.add(m.username);
+    }
     for (const [targetUsername, invites] of Array.from(this.pendingInvites.entries())) {
       const kept = invites.filter(inv => partyInviteExpiresAt(inv) > now);
       if (kept.length === invites.length) continue;
@@ -258,6 +412,8 @@ export class PartySystem {
       targetUsername: invite.targetUsername,
       timestamp: invite.timestamp,
       expiresAt: partyInviteExpiresAt(invite),
+      ...(invite.requested ? { requested: true } : {}),
+      ...(invite.accepted && !existing.some(inv => inv.accepted) ? { accepted: true } : {}),
     });
     this.pendingInvites.set(invite.targetUsername, existing);
     return true;
@@ -310,6 +466,20 @@ export class PartySystem {
     return affected;
   }
 
+  /** Cancel the invites a player sent. Invites to them stay: they can still answer from wherever they go. */
+  cancelInvitesFrom(inviterUsername: string): Set<string> {
+    const affected = new Set<string>();
+    for (const [targetUsername, invites] of Array.from(this.pendingInvites.entries())) {
+      const kept = invites.filter(inv => inv.inviterUsername !== inviterUsername);
+      if (kept.length === invites.length) continue;
+      affected.add(inviterUsername);
+      affected.add(targetUsername);
+      if (kept.length === 0) this.pendingInvites.delete(targetUsername);
+      else this.pendingInvites.set(targetUsername, kept);
+    }
+    return affected;
+  }
+
   /** Leave a party. If last member, party is deleted. */
   leaveParty(
     username: string,
@@ -327,7 +497,7 @@ export class PartySystem {
 
     party.members = party.members.filter(m => m.username !== username);
     setPlayerPartyId(username, null);
-    this.cancelInvitesInvolving(new Set([username]));
+    this.cancelInvitesFrom(username);
 
     if (party.members.length === 0) {
       this.parties.delete(partyId);
@@ -372,7 +542,7 @@ export class PartySystem {
 
     party.members = party.members.filter(m => m.username !== targetUsername);
     setPlayerPartyId(targetUsername, null);
-    this.cancelInvitesInvolving(new Set([targetUsername]));
+    this.cancelInvitesFrom(targetUsername);
     return true;
   }
 
@@ -673,5 +843,6 @@ export class PartySystem {
   disbandAll(): void {
     this.parties.clear();
     this.pendingInvites.clear();
+    this.joinRequests.clear();
   }
 }

@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PARTY_INVITE_TTL_MS } from '@idle-party-rpg/shared';
-import { ROOM, SEAL_QUEST, setupRouteWorld, tileAt } from './partyRouteFixture.js';
+import { ROOM, setupRouteWorld, tileAt } from './partyRouteFixture.js';
 import type { RouteWorld } from './partyRouteFixture.js';
 
-/** Friends can invite from anywhere; these accept from wherever the joiner stands. */
+/** Two friends; the tests place their parties. */
 async function friendsApart(opts: Parameters<typeof setupRouteWorld>[1] = {}): Promise<RouteWorld> {
   const w = await setupRouteWorld(['alice', 'bob'], opts);
   w.befriend('alice', 'bob');
@@ -15,88 +15,9 @@ function invite(w: RouteWorld, inviter: string, target: string): void {
   if (refused) throw new Error(refused);
 }
 
-describe('joining a party from another room', () => {
+describe('joining a party in the same room', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
-
-  it('brings a joiner three rooms away to the party and re-seats their fog there', async () => {
-    const w = await friendsApart();
-    w.placeParty('alice', 'camp');
-    const camp = tileAt(w.grids, 'camp');
-    expect(w.sessions.bob.isTileUnlocked(camp)).toBe(false);
-    invite(w, 'alice', 'bob');
-
-    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toBeNull();
-
-    expect(w.partyOf('bob')).toBe(w.partyOf('alice'));
-    expect(w.sessions.bob.getPosition()).toEqual(w.sessions.alice.getPosition());
-    expect(w.roomOf('bob')).toBe(ROOM.camp);
-    expect(w.sessions.bob.isTileUnlocked(camp)).toBe(true);
-    expect(w.sessions.bob.isTileUnlocked(tileAt(w.grids, 'ridge'))).toBe(true);
-  });
-
-  it('refuses when a room on the only way there needs a higher level', async () => {
-    const w = await friendsApart({ gates: { bend: { minLevel: 5 } } });
-    w.placeParty('alice', 'camp');
-    invite(w, 'alice', 'bob');
-
-    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice')))
-      .toBe('You can\'t reach alice\'s room yet: Level 5 is required to enter this room.');
-
-    w.levelTo('bob', 5);
-    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toBeNull();
-    expect(w.roomOf('bob')).toBe(ROOM.camp);
-  });
-
-  it('refuses when the party\'s own room is gated for the joiner', async () => {
-    const w = await friendsApart({ gates: { camp: { minLevel: 5 } } });
-    w.placeParty('alice', 'camp');
-    invite(w, 'alice', 'bob');
-
-    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toContain('Level 5 is required');
-  });
-
-  it('refuses when a quest-gated room is on the only way there', async () => {
-    const w = await friendsApart({ gates: { lane: { requiredQuestIds: [SEAL_QUEST.id] } } });
-    w.placeParty('alice', 'camp');
-    invite(w, 'alice', 'bob');
-
-    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice')))
-      .toBe('You can\'t reach alice\'s room yet: "Break the Seal" must be completed to enter this room.');
-  });
-
-  it('refuses across a wall, with no way through', async () => {
-    const w = await friendsApart({ walls: ['bend'] });
-    w.placeParty('alice', 'camp');
-    invite(w, 'alice', 'bob');
-
-    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toBe('You can\'t walk to alice\'s room from here.');
-  });
-
-  it('refuses across maps', async () => {
-    const w = await friendsApart();
-    w.placeParty('alice', 'isle');
-    invite(w, 'alice', 'bob');
-
-    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toBe('alice is on another map. Travel there to join.');
-  });
-
-  it('leaves the old party and the invite untouched when it refuses', async () => {
-    const w = await setupRouteWorld(['alice', 'bob', 'carol'], { gates: { bend: { minLevel: 5 } } });
-    w.befriend('alice', 'bob');
-    const oldParty = w.partyOf('bob');
-    invite(w, 'bob', 'carol');
-    expect(w.pm.acceptPartyInvite('carol', oldParty)).toBeNull();
-    w.placeParty('alice', 'camp');
-    invite(w, 'alice', 'bob');
-
-    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toContain('Level 5 is required');
-
-    expect(w.partyOf('bob')).toBe(oldParty);
-    expect(w.pm.parties.getParty(oldParty)?.members.map(m => m.username).sort()).toEqual(['bob', 'carol']);
-    expect(w.roomOf('bob')).toBe(ROOM.home);
-    expect(w.pm.parties.getPendingInvites('bob').map(i => i.inviterUsername)).toEqual(['alice']);
-  });
 
   it('joins at once from the same room, whatever the rooms around it need', async () => {
     const w = await setupRouteWorld(['alice', 'bob'], { gates: { lane: { minLevel: 50 } } });
@@ -110,6 +31,7 @@ describe('joining a party from another room', () => {
     const w = await friendsApart({ gates: { ridge: { minLevel: 5 } } });
     w.levelTo('alice', 5);
     w.placeParty('alice', 'camp');
+    w.placeParty('bob', 'camp');
     const summit = tileAt(w.grids, 'summit');
     expect(w.pm.partyBattles.handleMove(w.partyOf('alice'), 5, 2)).toEqual({ success: true });
     expect(w.pm.partyBattles.getPath(w.partyOf('alice')).map(t => t.id)).toEqual([ROOM.ridge, summit.id]);
@@ -126,6 +48,7 @@ describe('joining a party from another room', () => {
   it('keeps a queued route the joiner can walk', async () => {
     const w = await friendsApart();
     w.placeParty('alice', 'camp');
+    w.placeParty('bob', 'camp');
     expect(w.pm.partyBattles.handleMove(w.partyOf('alice'), 5, 2)).toEqual({ success: true });
     invite(w, 'alice', 'bob');
 
