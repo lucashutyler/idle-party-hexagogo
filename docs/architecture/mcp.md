@@ -50,6 +50,8 @@ Referential-integrity guards mirror `ContentStore`'s live-delete guards (item re
 
 ## Tool catalog
 
+**Schemas must be valid JSON Schema 2020-12.** ChatGPT validates every tool's `inputSchema` and, if any one fails, shows no tools at all, while Claude tolerates it. The usual trap is `z.tuple`, which emits the old array-form `items`; use `z.array(...).length(n)` instead. `McpToolSchemas.test.ts` lists the tools through a real MCP client and fails on such shapes.
+
 27 tools across five files, each registered via `server.registerTool(name, { description, inputSchema }, handler)`. Every tool's core logic is also exported as a plain async function (e.g. `getOverview(deps)`) so it's unit-testable without going through the MCP protocol layer — the registered handler is a thin wrapper that JSON-stringifies the result (compact, no indentation — whitespace is pure token cost) into `{ content: [{ type: 'text', text }] }`.
 
 **Context budget.** Read tools return whatever the caller asked for — that context is the point — but large ones offer filters/projection so the caller can ask for less (see `get_world`). Field names stay human-readable: no minified keys, since the AI must read and write the same names and reason about them as design data. Write tools never echo collections back: they return only what the call touched (ids written, the rooms upserted with their GUIDs, the one map or schedule changed) plus small counts. Re-read with a get tool if the full state is needed. Don't regress this when adding a tool — a write that returns `world` or every entry of a type costs thousands of tokens per call on a real server.

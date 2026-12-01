@@ -402,7 +402,8 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
         into: z.object({
           id: z.string().min(1),
           displayName: z.string().min(1).optional(),
-          levelRange: z.tuple([z.number().int().min(1), z.number().int().min(1)]).optional(),
+          // not z.tuple: its array-form `items` fails JSON Schema 2020-12, and ChatGPT then lists no tools at all
+          levelRange: z.array(z.number().int().min(1)).length(2).optional(),
           encounterTable: ENCOUNTER_TABLE_SCHEMA.optional(),
           starterZone: z.boolean().optional(),
         }),
@@ -412,7 +413,7 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
     },
     async (args) => {
       const result = await mergeZones(deps, args.versionId, {
-        into: args.into,
+        into: { ...args.into, levelRange: args.into.levelRange as [number, number] | undefined },
         from: args.from,
         pinEncounterTables: args.pinEncounterTables,
       });
