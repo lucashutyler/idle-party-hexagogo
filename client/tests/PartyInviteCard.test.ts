@@ -28,6 +28,8 @@ function setup(initial?: ServerStateMessage) {
   const sendAcceptPartyInvite = vi.fn();
   const sendDeclinePartyInvite = vi.fn();
   const sendPromotePartyLeader = vi.fn();
+  const sendStopPartyTrip = vi.fn();
+  const sendAnswerPartyJoinRequest = vi.fn();
   const gameClient = {
     get lastState() { return lastState; },
     subscribe: (l: StateListener, opts?: { replay?: boolean }) => {
@@ -38,6 +40,8 @@ function setup(initial?: ServerStateMessage) {
     sendAcceptPartyInvite,
     sendDeclinePartyInvite,
     sendPromotePartyLeader,
+    sendStopPartyTrip,
+    sendAnswerPartyJoinRequest,
   } as unknown as GameClient;
   const openParty = vi.fn();
   const card = new PartyInviteCard(gameClient, openParty);
@@ -50,9 +54,9 @@ function setup(initial?: ServerStateMessage) {
   const cards = () => [...document.querySelectorAll<HTMLElement>('.party-invite-list .party-invite-card')];
   const inviters = () => cards().map(c => c.querySelector('strong')!.textContent);
   const button = (inviter: string, cls: string) =>
-    document.querySelector<HTMLButtonElement>(`.party-invite-card[data-party-id="party_${inviter}"] .${cls}`);
+    document.querySelector<HTMLButtonElement>(`.party-invite-card[data-card="invite:party_${inviter}"] .${cls}`);
 
-  return { push, cards, inviters, button, openParty, sendAcceptPartyInvite, sendDeclinePartyInvite };
+  return { push, cards, inviters, button, openParty, sendAcceptPartyInvite, sendDeclinePartyInvite, sendStopPartyTrip, sendAnswerPartyJoinRequest };
 }
 
 function press(target: Element): void {
@@ -124,14 +128,48 @@ describe('PartyInviteCard', () => {
     expect(bobCard.querySelector('.party-invite-where')?.textContent).toBe('In Camp, Test Vale');
   });
 
-  it('joins at once from a solo party with no hires', () => {
+  it('joins at once from a solo party with no hires in the same room', () => {
     const t = setup();
-    t.push([invite('bob', 1)]);
+    t.push([invite('bob', 1, { sameRoom: true })]);
 
+    expect(t.button('bob', 'party-invite-join')!.textContent).toBe('Join');
     t.button('bob', 'party-invite-join')!.click();
 
     expect(t.sendAcceptPartyInvite).toHaveBeenCalledWith('party_bob');
     expect(document.querySelector('.confirm-ok')).toBeNull();
+  });
+
+  it('asks before travelling to a party in another room', async () => {
+    const t = setup();
+    t.push([invite('bob', 1, { roomName: 'Camp', zoneName: 'Vale', sameMap: true })]);
+
+    expect(t.button('bob', 'party-invite-join')!.textContent).toBe('Travel');
+    t.button('bob', 'party-invite-join')!.click();
+    expect(document.querySelector('.confirm-title')?.textContent).toBe('Travel to bob\'s party?');
+    expect(document.querySelector('.confirm-body')?.textContent).toContain('in Camp, Vale');
+    await answerConfirm(true);
+    expect(t.sendAcceptPartyInvite).toHaveBeenCalledWith('party_bob');
+  });
+
+  it('leads with the trip under way, which Stop ends', () => {
+    const t = setup();
+    t.push([invite('carol', 5), invite('bob', 1, { accepted: true })]);
+
+    expect(t.cards()[0].classList.contains('party-trip-card')).toBe(true);
+    expect(t.cards()[0].textContent).toContain('On your way to bob\'s party');
+    (document.querySelector('.party-trip-stop') as HTMLButtonElement).click();
+    expect(t.sendStopPartyTrip).toHaveBeenCalled();
+  });
+
+  it('shows a request to join with Accept and Decline', () => {
+    const t = setup();
+    t.push([], { joinRequests: [{ requesterUsername: 'dave', partyId: 'p_alice', targetUsername: 'alice', timestamp: 3, expiresAt: 4 }] });
+
+    expect(t.cards()[0].textContent).toContain('dave asked to join your party');
+    (document.querySelector('.party-request-card .party-invite-join') as HTMLButtonElement).click();
+    expect(t.sendAnswerPartyJoinRequest).toHaveBeenCalledWith('dave', true);
+    (document.querySelector('.party-request-card .party-invite-decline') as HTMLButtonElement).click();
+    expect(t.sendAnswerPartyJoinRequest).toHaveBeenCalledWith('dave', false);
   });
 
   it.each([
@@ -142,7 +180,7 @@ describe('PartyInviteCard', () => {
     ['with hires', { party: { ...solo, henchmen: [{ instanceId: 'h1', henchmanId: 'hm', gridPosition: 0, mapId: 'm' }] } }, {}, 'Your hired fighters will leave.'],
   ])('asks before joining %s', async (_label, social, top, line) => {
     const t = setup();
-    t.push([invite('bob', 1)], social, top);
+    t.push([invite('bob', 1, { sameRoom: true })], social, top);
 
     t.button('bob', 'party-invite-join')!.click();
     expect(document.querySelector('.confirm-title')?.textContent).toBe('Join bob\'s party?');
@@ -194,11 +232,11 @@ describe('PartyInviteCard', () => {
     vi.useFakeTimers();
     try {
       const t = setup();
-      t.push([invite('bob', 1)]);
+      t.push([invite('bob', 1, { sameRoom: true })]);
       const join = t.button('bob', 'party-invite-join')!;
 
       press(join);
-      t.push([invite('carol', 2), invite('bob', 1)]);
+      t.push([invite('carol', 2), invite('bob', 1, { sameRoom: true })]);
       expect(t.button('bob', 'party-invite-join')).toBe(join);
       expect(t.inviters()).toEqual(['bob']);
 

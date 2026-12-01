@@ -235,8 +235,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Party combat rewards (XP, gold, loot per member on victory)
 
 ### Social
-- [x] Social tab with segments (Party / Guild / Friends / Ranks); chat is docked in the shell, not part of Social
-- [x] Ranks: all players with rank numbers, search, sort, filter
+- [x] Party tab with segments (Party / People / Guild): a party hub with seats, location and everything waiting on you; chat is docked in the shell, not part of it
+- [x] People: one directory with search and Here / Online / Friends / Guild / All, one-tap Invite or Ask to join
+- [x] Leaderboard (Settings, or the trophy in People): all players with rank numbers, search, sort, filter
 - [x] Friends system (request-based two-way: send/accept/decline/revoke, auto-accept cross-requests)
 - [x] Guild system (create at level 5+, leave, invites the target accepts or declines and that last 7 days, leaders can remove members)
 - [x] Chat system (unified timeline, 7 channels: Room/Zone/Party/Guild/Global/DM/Server, per-user persistent history, timestamps, clickable senders + channel tags, All/Party/Guild/DMs tabs, channel filters, DM threads)
@@ -248,7 +249,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Chat strip keeps an unread line from another player over server notices, shows your own message after you send one, and marks mentions of your name in gold
 - [x] Social badge notifications (nav dot + segment counts for friend requests, party invites and guild invites; unread count on the chat strip and rail)
 - [x] User popup menu (click username → Chat, Guild Invite, Friend, Party Invite, Trade, Gift, Block; a bottom sheet on phones)
-- [x] Party invites anywhere: an on-screen invite card with Join / Decline / Later, friends invitable from any room, invites that survive moving and restarts and last 24 hours, and Accept brings you to your friend when you could walk there yourself
+- [x] Party invites anywhere: an on-screen invite card with Join / Decline / Later, anyone invitable from any room, invites that survive moving and restarts and last 24 hours
+- [x] Travel to join: accepting from another room sends your party to the inviting party, following it if it moves, and you join on arrival; one invite out per member; owners and leaders take invites back
+- [x] Ask to join a party; auto-accept invites and requests to join, by player, friends, guild or everyone
 - [x] Leader prompt: the owner and leaders are asked once per joiner whether they may move the party too
 - [x] Class icons next to usernames everywhere
 - [x] XP gauge on Hero › Stats: XP/hr in the current room from what its fights pay and the room forecast blended with fights seen, time to the next level, "this run so far" in a dungeon, plus the reset counter
@@ -326,7 +329,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Map tab with hex rendering (three.js WebGL canvas + HTML overlay, loaded on first Map visit)
 - [x] Other players visible on map (per-room flags within same zone, readable +N/×N counts that scale with zoom, party token)
 - [x] Browser tab resume (instant state request, party snaps, camera re-centres while following)
-- [x] Tab bar on phones: Map, Hero, a Battle disc inside the bar, Craft, Social; emoji icon fallbacks
+- [x] Tab bar on phones: Map, Hero, a Battle disc inside the bar, Craft, Party; emoji icon fallbacks
 - [x] Desktop rail with the same tabs plus Quests, Chat and Settings, and an icon rail on short landscape screens
 - [x] Top HUD (class avatar + level for Settings, room and route status for Map, gold for Hero, notification bell)
 - [x] Utility strip on phones (chat preview + Quests button)

@@ -75,10 +75,13 @@ export function installBackHandler(closeChat: () => boolean): () => void {
   };
 }
 
-/** Escape closes the top overlay unless a handler that owns the key already acted and called `preventDefault`. */
+/**
+ * Escape closes the top overlay unless a handler that owns the key already acted and called `preventDefault`.
+ * Handling it cancels the key, or the browser would also close the next overlay through ModalStack's CloseWatcher.
+ */
 export function installEscapeHandler(): () => void {
   const onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && !e.defaultPrevented) dismissTop();
+    if (e.key === 'Escape' && !e.defaultPrevented && dismissTop()) e.preventDefault();
   };
   window.addEventListener('keydown', onKeyDown);
   return () => window.removeEventListener('keydown', onKeyDown);

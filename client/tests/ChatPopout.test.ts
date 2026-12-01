@@ -652,7 +652,8 @@ describe('chat.css', () => {
   it('runs nothing forever, and drops the arrival cue for reduced motion', () => {
     expect(css).not.toMatch(/\binfinite\b/);
     const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
-    expect(reduced).toMatch(/\.chat-strip-arrive\s*\{\s*animation: none;/);
+    expect(reduced).toMatch(/\.chat-strip-arrive[^{]*\{\s*animation: none;/);
+    expect(reduced).toMatch(/\.chat-peek-in\s*\{\s*animation: none;/);
   });
 });
 
@@ -1198,11 +1199,30 @@ describe('ChatPopout layouts', () => {
     expect(document.getElementById('chat-popout-root')!.style.zIndex).not.toBe('');
   });
 
-  it('gives the docked sheet no z-index', () => {
+  it('raises the phone dialog over the nav, and gives the docked column no z-index', () => {
     mockMedia({ coarse: true, fine: false });
     const t = setup();
     t.chat.open();
+    expect(document.getElementById('chat-popout-root')!.style.zIndex).not.toBe('');
+    t.chat.close();
     expect(document.getElementById('chat-popout-root')!.style.zIndex).toBe('');
+  });
+
+  it('closes the phone dialog from a tap on the scrim, but not from inside it', () => {
+    mockMedia({ coarse: true, fine: false });
+    const t = setup();
+    t.chat.open();
+    document.querySelector('.chat-popout-timeline')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(t.chat.isVisible()).toBe(true);
+    document.getElementById('chat-popout-root')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(t.chat.isVisible()).toBe(false);
+  });
+
+  it('never reopens a phone dialog on its own at boot', () => {
+    mockMedia({ coarse: true, fine: false });
+    localStorage.setItem('chatPopoutOpen', '1');
+    const t = setup();
+    expect(t.chat.wasOpen()).toBe(false);
   });
 
   it('closes on Back or Escape through the stack, as a sheet', () => {
@@ -1292,7 +1312,7 @@ describe('ChatPopout keyboard', () => {
     vi.advanceTimersByTime(200);
     expect(document.body.dataset.chatTyping).toBeUndefined();
     expect(t.screen.style.height).toBe('');
-    expect(document.getElementById('chat-popout-root')!.style.zIndex).toBe('');
+    expect(document.getElementById('chat-popout-root')!.style.zIndex).not.toBe('');
   });
 
   it('stays typing when focus moves within the composer', () => {

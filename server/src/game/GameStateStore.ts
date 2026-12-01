@@ -1,8 +1,19 @@
-import type { HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData } from '@idle-party-rpg/shared';
+import type { PartyAutoAccept, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData } from '@idle-party-rpg/shared';
 
 /** A party invite this player received. Restored onto the inviter's party as it is after the restart. */
 export interface SavedPartyInvite {
   inviterUsername: string;
+  timestamp: number;
+  expiresAt: number;
+  /** It answers this player's request to join. */
+  requested?: boolean;
+  /** This player accepted it and is travelling to the inviter's party. */
+  accepted?: boolean;
+}
+
+/** This player's open request to join a party. Restored onto the party its target is in after the restart. */
+export interface SavedPartyJoinRequest {
+  targetUsername: string;
   timestamp: number;
   expiresAt: number;
 }
@@ -79,6 +90,10 @@ export interface PlayerSaveData {
   partyAutoRun?: boolean;
   /** Party invites this player has received and not answered. Absent → none. */
   partyInvites?: SavedPartyInvite[];
+  /** Absent → none. */
+  partyJoinRequest?: SavedPartyJoinRequest;
+  /** Whose party invites and requests to join this player accepts without asking. Absent → nobody's. */
+  partyAutoAccept?: PartyAutoAccept;
   /** Capped notification inbox (most recent last). */
   notifications?: NotificationEntry[];
   /** Per-category/channel notification opt-ins. Absent → registry defaults apply. */

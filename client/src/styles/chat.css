@@ -45,10 +45,27 @@
 .chat-strip-line {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 18px;
+}
+.chat-strip-head,
+.chat-strip-text {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  line-height: 18px;
+}
+.chat-strip-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs-xs);
+}
+.chat-strip-where {
+  flex: none;
+  color: var(--text-3);
+  font-weight: 700;
 }
 .chat-strip-sender {
   color: var(--ch-color, var(--text-1));
@@ -91,6 +108,73 @@
 .chat-strip-arrive {
   animation: chat-strip-arrive 500ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
+
+/* ── Peek bubble: a DM, party or guild line, or a mention, shown whole over the strip ── */
+#chat-strip-slot {
+  position: relative;
+}
+.chat-peek {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 8px 12px 10px;
+  text-align: left;
+  font-family: var(--font-body);
+  color: var(--text-1);
+  background: var(--grad-panel);
+  border: 2px solid var(--ch-color, var(--gold));
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) 4px;
+  box-shadow: var(--shadow-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.chat-peek[data-ch="mention"] {
+  --ch-color: var(--gold);
+}
+.chat-peek[hidden] {
+  display: none;
+}
+.chat-peek::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 100%;
+  border: 8px solid transparent;
+  border-top-color: var(--ch-color, var(--gold));
+}
+.chat-peek-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--fs-xs);
+}
+.chat-peek-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.chat-peek-in {
+  animation: chat-peek-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+@keyframes chat-peek-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+body[data-chat-open="1"] .chat-peek {
+  display: none;
+}
 @keyframes chat-strip-arrive {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
@@ -103,6 +187,43 @@
 }
 body[data-chat-layout="sheet"] #chat-popout-root .chat-popout {
   animation: chat-sheet-in 180ms ease-out;
+}
+
+/* Phones: chat pops up as a dialog over the screen, which never resizes for it. Tapping the scrim closes it. */
+body[data-chat-open="1"][data-chat-layout="sheet"] #chat-popout-root {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: min(82dvh, 720px);
+  grid-area: auto;
+}
+body[data-chat-open="1"][data-chat-layout="sheet"] #chat-popout-root::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 100dvh;
+  background: rgba(4, 7, 20, 0.6);
+}
+body[data-chat-layout="sheet"] #chat-popout-root .chat-popout {
+  padding: 10px var(--safe-right) var(--safe-bottom) var(--safe-left);
+  border: 2px solid var(--outline);
+  border-bottom: none;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  box-shadow: var(--shadow-3);
+}
+body[data-chat-layout="sheet"] #chat-popout-root .chat-popout::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--stroke-hi);
+  transform: translateX(-50%);
 }
 @keyframes chat-sheet-in {
   from { transform: translateY(100%); }
@@ -739,7 +860,8 @@ body[data-chat-layout="column"] .chat-popout-composer .chat-popout-dm-target {
   body[data-chat-layout="sheet"] #chat-popout-root .chat-popout {
     animation: none;
   }
-  .chat-strip-arrive {
+  .chat-strip-arrive,
+  .chat-peek-in {
     animation: none;
   }
   .chat-tab::after {

@@ -48,6 +48,7 @@ export interface NotificationEventDefinition {
 /** Every notification the server can currently emit. Add an entry here + a notify() call to add a new type. */
 export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'party_invite_received', category: 'party', label: 'Party invite received', defaultChannels: ['in_app'] },
+  { eventKey: 'party_join_request', category: 'party', label: 'Someone asked to join your party', defaultChannels: ['in_app'] },
   { eventKey: 'party_kicked', category: 'party', label: 'Removed from party', defaultChannels: ['in_app'] },
   { eventKey: 'party_promoted', category: 'party', label: 'Promoted to party leader', defaultChannels: ['in_app'] },
   { eventKey: 'party_demoted', category: 'party', label: 'Demoted from party leader', defaultChannels: ['in_app'] },

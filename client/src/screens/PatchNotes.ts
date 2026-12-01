@@ -1,5 +1,19 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.01.1',
+    notes: [
+      'The Social tab is now Party. It opens on your party: who is in it, where it is, free seats, and everything waiting on you.',
+      'Invite anyone, from anywhere. Accepting an invite from another room sends you to that party: you travel there, following them if they move on, and join when you reach their room. Giving your party an order of your own calls the trip off, and the invite stays open.',
+      'Ask to join someone else\'s party from their name. Its owner or a leader says yes or no, and on a yes you set off to join them.',
+      'Auto-accept: choose to join parties that invite you, and to say yes to players who ask to join, from friends, your guild, everyone, or players you pick. Invites are only accepted for you while you have no other players with you and aren\'t in a dungeon.',
+      'A party can have one invite out for each player in it. Owners and leaders can take an invite back, and it disappears from the other player\'s notifications.',
+      'New People view: find anyone by name, or see who is in your room, online, your friends or your guild, and invite them with one tap. Friend requests live here now.',
+      'The leaderboard moved to Settings, and to the trophy button in People.',
+      'On phones, chat now opens as a pop-up window over the game. The chat line shows who wrote, where and when, then the message, and party, guild and direct messages, and messages that mention you, pop up in full for a few seconds.',
+      'On Android, Back now closes the open window without the browser\'s back animation, and no longer leaves the game by mistake.',
+    ],
+  },
+  {
     version: '2026.11.28.1',
     notes: [
       'Fixed the battle log repeating the same hits over and over after switching away from the game and back, mostly on phones. Notifications no longer pop up more than once either, and the game uses less battery over a long session.',

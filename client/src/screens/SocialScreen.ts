@@ -1,6 +1,6 @@
 import type { GameClient } from '../network/GameClient';
-import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo } from '@idle-party-rpg/shared';
-import { MAX_PARTY_SIZE, MIN_GUILD_LEVEL, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
+import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
+import { MAX_PARTY_SIZE, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import type { WorldCache } from '../network/WorldCache';
 import { RARITY_COLORS, RARITY_ORDER, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
@@ -14,51 +14,59 @@ import { classAttackSkill, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { partyGridCell } from '../ui/partyGridLayout';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { renderSegments, wireSegments } from '../ui/Segments';
-import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, runEndsWarning } from '../ui/partyInviteActions';
+import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
+import { LeaderboardModal } from '../ui/LeaderboardModal';
+import { patchRows, playerRowHtml } from '../ui/playerRow';
+import type { PlayerRowOptions } from '../ui/playerRow';
 
-type SubTab = 'party' | 'guild' | 'friends' | 'ranks';
+type SubTab = 'party' | 'people' | 'guild';
+type PeopleFilter = 'here' | 'online' | 'friends' | 'guild' | 'all';
+type AutoAcceptScope = keyof Pick<AutoAcceptRule, 'everyone' | 'friends' | 'guild'>;
 
 const SUB_TABS: { id: SubTab; label: string }[] = [
   { id: 'party', label: 'Party' },
+  { id: 'people', label: 'People' },
   { id: 'guild', label: 'Guild' },
-  { id: 'friends', label: 'Friends' },
-  { id: 'ranks', label: 'Ranks' },
 ];
 
-const LEGACY_SUB_TABS: Record<string, SubTab> = { users: 'friends', friend_requests: 'friends' };
+/** Old segment ids, and the People filter each opens on. */
+const LEGACY_SUB_TABS: Record<string, { tab: SubTab; filter?: PeopleFilter }> = {
+  friends: { tab: 'people', filter: 'friends' },
+  users: { tab: 'people', filter: 'friends' },
+  friend_requests: { tab: 'people', filter: 'friends' },
+  ranks: { tab: 'people', filter: 'all' },
+};
+
+const PEOPLE_FILTERS: readonly PeopleFilter[] = ['here', 'online', 'friends', 'guild', 'all'];
+const PEOPLE_FILTER_TITLES: Record<PeopleFilter, string> = {
+  here: 'In this room',
+  online: 'Online now',
+  friends: 'Friends',
+  guild: 'Guild',
+  all: 'Everyone',
+};
+const PEOPLE_ROWS_STEP = 100;
 
 const SHEET_QUERY = '(max-width: 767px), (max-height: 520px)';
 const SEARCH_DEBOUNCE_MS = 120;
-const FRIEND_SEARCH_LIMIT = 30;
 const GRID_MOVE_MS = 200;
 const GRID_RESYNC_MS = 1500;
 const POPUP_MARGIN = 8;
-const RANK_ROWS_STEP = 100;
-const RANK_GROW_MARGIN_PX = 600;
-const OFF_ROOM_INVITE_NOTE = 'They join you where you are, if they can walk here.';
+const OFF_ROOM_INVITE_NOTE = 'They travel to your room to join';
 
 function resolveSubTab(requested: string | null): SubTab | null {
   if (!requested) return null;
   if (SUB_TABS.some(t => t.id === requested)) return requested as SubTab;
-  return LEGACY_SUB_TABS[requested] ?? null;
+  return LEGACY_SUB_TABS[requested]?.tab ?? null;
+}
+
+function savedPeopleFilter(): PeopleFilter {
+  const saved = sessionStorage.getItem('socialPeopleFilter');
+  return PEOPLE_FILTERS.includes(saved as PeopleFilter) ? saved as PeopleFilter : 'online';
 }
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
-
-interface PlayerRowOptions {
-  username: string;
-  online: boolean;
-  className?: string;
-  /** Escaped HTML for the line under the name. */
-  sub?: string;
-  /** Plain text for a second line under the name. */
-  note?: string;
-  lead?: string;
-  trail?: string;
-  actions?: string;
-  rowClass?: string;
 }
 
 interface PopupItemOptions {
@@ -80,14 +88,13 @@ export class SocialScreen implements Screen {
   private segmentsContainer!: HTMLElement;
   private lastSocial: ClientSocialState | null = null;
   private lastState: ServerStateMessage | null = null;
-  private rankSearch = '';
-  private rankRowLimit = RANK_ROWS_STEP;
-  private rankRowsHtmlShown: string[] = [];
-  private friendSearch = '';
+  private peopleSearch = '';
+  private peopleFilter: PeopleFilter = savedPeopleFilter();
+  private peopleRowLimit = PEOPLE_ROWS_STEP;
+  private peopleRowsShown: string[] = [];
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private guildNameDraft = '';
-  private sortBy: 'name' | 'status' | 'level' = 'level';
-  private filterBy: 'all' | 'friends' | 'guild' | 'room' | 'zone' = 'all';
+  private readonly leaderboard: LeaderboardModal;
 
   private popupOverlay: HTMLElement | null = null;
   private popupEl: HTMLElement | null = null;
@@ -151,8 +158,6 @@ export class SocialScreen implements Screen {
   private canManageHenchmen = false;
 
   // Structural change detection keys: panels re-render only when these change.
-  private lastRenderedFriendsKey = '';
-  private lastRenderedRanksKey = '';
   private lastRenderedGuildKey = '';
   private lastRenderedPartyKey = '';
   private lastOnlineKey = '';
@@ -170,6 +175,7 @@ export class SocialScreen implements Screen {
     this.container = el;
     this.gameClient = gameClient;
     this.worldCache = worldCache;
+    this.leaderboard = new LeaderboardModal(gameClient, worldCache, (username, anchor) => this.showUserPopup(username, anchor));
     this.buildDOM();
 
     // A confirm rejected on a stale nonce means the partner's offer moved. The
@@ -213,10 +219,15 @@ export class SocialScreen implements Screen {
     this.dismissPopup();
     this.dismissTradeModal();
     this.dismissGiftModal();
-    if (this.activeTab === 'ranks') {
-      this.rankRowLimit = RANK_ROWS_STEP;
+    if (this.activeTab === 'people') {
+      this.peopleRowLimit = PEOPLE_ROWS_STEP;
+      this.peopleRowsShown = [];
       setHtml(this.panelContainer, '');
     }
+  }
+
+  openLeaderboard(): void {
+    this.leaderboard.open();
   }
 
   private buildDOM(): void {
@@ -236,9 +247,9 @@ export class SocialScreen implements Screen {
   private renderSegmentBar(): void {
     const social = this.gameClient.lastState?.social;
     const badges: Partial<Record<SubTab, number>> = {
-      party: social?.pendingInvites?.length ?? 0,
+      party: (social?.pendingInvites ?? []).filter(i => !i.accepted).length + (social?.joinRequests?.length ?? 0),
+      people: social?.incomingFriendRequests?.length ?? 0,
       guild: social?.guildInvites?.length ?? 0,
-      friends: social?.incomingFriendRequests?.length ?? 0,
     };
     const items = SUB_TABS.map(t => ({ ...t, badge: badges[t.id] }));
     setHtml(this.segmentsContainer, renderSegments(items, this.activeTab));
@@ -247,17 +258,20 @@ export class SocialScreen implements Screen {
   /** Switch sub-view, from the segments or a navigation target. */
   setSubTab(requested: string): void {
     const tab = resolveSubTab(requested);
+    const filter = LEGACY_SUB_TABS[requested]?.filter;
+    if (filter && filter !== this.peopleFilter) {
+      this.setPeopleFilter(filter);
+      if (this.activeTab === tab && this.isActive) this.renderPanel();
+    }
     if (!tab || this.activeTab === tab) return;
     this.cancelGridDrag();
     this.gridMoveFinish?.();
     this.activeTab = tab;
     sessionStorage.setItem('socialSubTab', this.activeTab);
     this.renderSegmentBar();
-    this.lastRenderedFriendsKey = '';
-    this.lastRenderedRanksKey = '';
     this.lastRenderedGuildKey = '';
     this.lastRenderedPartyKey = '';
-    this.rankRowLimit = RANK_ROWS_STEP;
+    this.peopleRowLimit = PEOPLE_ROWS_STEP;
     if (this.isActive) {
       this.renderPanel();
       this.panelContainer.scrollTop = 0;
@@ -331,7 +345,43 @@ export class SocialScreen implements Screen {
         return;
       }
       if (btn.matches('.social-decline-invite') && partyId) { this.gameClient.sendDeclinePartyInvite(partyId); return; }
-      if (btn.matches('.social-nearby-invite') && username) { this.gameClient.sendInviteParty(username); return; }
+      if (btn.matches('.social-trip-stop')) { this.gameClient.sendStopPartyTrip(); return; }
+      if (btn.matches('.social-revoke-invite') && username) { this.gameClient.sendRevokePartyInvite(username); return; }
+      if (btn.matches('.social-request-accept') && username) { this.gameClient.sendAnswerPartyJoinRequest(username, true); return; }
+      if (btn.matches('.social-request-decline') && username) { this.gameClient.sendAnswerPartyJoinRequest(username, false); return; }
+      if (btn.matches('.social-request-withdraw')) { this.gameClient.sendWithdrawPartyJoinRequest(); return; }
+      if (btn.matches('.social-people-invite') && username) { this.gameClient.sendInviteParty(username); return; }
+      if (btn.matches('.social-people-ask') && username) { void requestJoinWithConfirm(this.gameClient, username, this.gameClient.lastState); return; }
+      if (btn.matches('.party-hero-find')) {
+        const here = this.playersHere().length > 0;
+        this.setPeopleFilter(here ? 'here' : 'online');
+        this.setSubTab('people');
+        return;
+      }
+      if (btn.matches('.party-hero-friends')) { this.setSubTab('friends'); return; }
+      if (btn.matches('.party-rule-chip')) {
+        this.toggleAutoAccept(btn.dataset.kind as AutoAcceptKind, btn.dataset.scope as AutoAcceptScope);
+        return;
+      }
+      if (btn.matches('.party-rule-user-remove') && username) {
+        this.setAutoAcceptUser(btn.dataset.kind as AutoAcceptKind, username, false);
+        return;
+      }
+      if (btn.matches('.social-leaderboard-btn')) { this.openLeaderboard(); return; }
+      if (btn.matches('.social-people-filter')) {
+        this.setPeopleFilter(btn.getAttribute('data-filter') as PeopleFilter);
+        this.peopleSearch = '';
+        const search = this.panelContainer.querySelector<HTMLInputElement>('.social-search');
+        if (search) search.value = '';
+        this.updatePeoplePanel();
+        this.panelContainer.scrollTop = 0;
+        return;
+      }
+      if (btn.matches('.social-people-more')) {
+        this.peopleRowLimit += PEOPLE_ROWS_STEP;
+        this.updatePeoplePanel();
+        return;
+      }
 
       if (btn.matches('.social-guild-leave-btn')) {
         this.confirmThen({
@@ -357,33 +407,6 @@ export class SocialScreen implements Screen {
           confirmLabel: 'Remove',
           danger: true,
         }, () => this.gameClient.sendKickGuildMember(username));
-        return;
-      }
-
-      if (btn.matches('.social-filter-btn')) {
-        this.filterBy = btn.getAttribute('data-filter') as typeof this.filterBy;
-        this.rankRowLimit = RANK_ROWS_STEP;
-        for (const b of this.panelContainer.querySelectorAll('.social-filter-btn')) {
-          const active = b.getAttribute('data-filter') === this.filterBy;
-          b.classList.toggle('active', active);
-          b.setAttribute('aria-pressed', String(active));
-        }
-        this.renderRankRows();
-        return;
-      }
-      if (btn.matches('.social-sort-btn')) {
-        this.sortBy = this.sortBy === 'level' ? 'status' : this.sortBy === 'status' ? 'name' : 'level';
-        btn.textContent = SocialScreen.sortLabel(this.sortBy);
-        this.rankRowLimit = RANK_ROWS_STEP;
-        this.renderRankRows();
-        return;
-      }
-      if (btn.matches('.social-rank-you')) {
-        this.panelContainer.querySelector('.social-rank-row.self')?.scrollIntoView({ block: 'center' });
-        return;
-      }
-      if (btn.matches('.social-rank-more')) {
-        this.growRankRows();
         return;
       }
 
@@ -445,18 +468,12 @@ export class SocialScreen implements Screen {
         this.syncGuildCreateButton();
         return;
       }
-      const kind = input.getAttribute('data-search');
-      if (kind === 'ranks') this.rankSearch = input.value;
-      else if (kind === 'friends') this.friendSearch = input.value;
-      else return;
+      if (input.getAttribute('data-search') !== 'people') return;
+      this.peopleSearch = input.value;
       clearTimeout(this.searchTimer);
       this.searchTimer = setTimeout(() => {
-        if (kind === 'ranks') {
-          this.rankRowLimit = RANK_ROWS_STEP;
-          this.renderRankRows();
-        } else {
-          this.renderFriendRows();
-        }
+        this.peopleRowLimit = PEOPLE_ROWS_STEP;
+        this.updatePeoplePanel();
       }, SEARCH_DEBOUNCE_MS);
     });
 
@@ -464,11 +481,12 @@ export class SocialScreen implements Screen {
     this.panelContainer.addEventListener('mousedown', (e) => this.onGridDragStart(e));
     this.panelContainer.addEventListener('touchstart', (e) => this.onGridDragStart(e), { passive: false });
 
-    this.panelContainer.addEventListener('scroll', () => {
-      if (this.activeTab !== 'ranks') return;
-      const el = this.panelContainer;
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < RANK_GROW_MARGIN_PX) this.growRankRows();
-    }, { passive: true });
+  }
+
+  private setPeopleFilter(filter: PeopleFilter): void {
+    this.peopleFilter = filter;
+    this.peopleRowLimit = PEOPLE_ROWS_STEP;
+    sessionStorage.setItem('socialPeopleFilter', filter);
   }
 
   /** Adds the warning while in a dungeon. */
@@ -490,8 +508,7 @@ export class SocialScreen implements Screen {
 
     this.syncStatusDots();
     switch (this.activeTab) {
-      case 'friends': this.updateFriendsPanel(); break;
-      case 'ranks': this.updateRanksPanel(); break;
+      case 'people': this.updatePeoplePanel(); break;
       case 'guild': this.updateGuildPanel(); break;
       case 'party': this.updatePartyPanel(); break;
     }
@@ -499,8 +516,7 @@ export class SocialScreen implements Screen {
 
   private renderPanel(): void {
     switch (this.activeTab) {
-      case 'friends': this.renderFriendsPanel(); break;
-      case 'ranks': this.renderRanksPanel(); break;
+      case 'people': this.renderPeoplePanel(); break;
       case 'guild': this.renderGuildPanel(); break;
       case 'party': this.renderPartyPanel(); break;
     }
@@ -520,41 +536,6 @@ export class SocialScreen implements Screen {
       dot.classList.toggle('online', isOnline);
       dot.classList.toggle('offline', !isOnline);
     }
-  }
-
-  private friendsPanelKey(social: ClientSocialState): string {
-    const onlineSet = new Set(social.onlinePlayers ?? []);
-    const friends = social.friends ?? [];
-    return JSON.stringify({
-      friends: friends.map(f => `${f}:${onlineSet.has(f) ? 1 : 0}:${this.playerEntry(f)?.level ?? ''}`),
-      inReq: (social.incomingFriendRequests ?? []).map(r => r.fromUsername),
-      outReq: (social.outgoingFriendRequests ?? []).map(r => r.toUsername),
-      blocked: Object.keys(social.blockedUsers ?? {}),
-    });
-  }
-
-  private updateFriendsPanel(): void {
-    const social = this.lastSocial;
-    if (!social) return;
-    const key = this.friendsPanelKey(social);
-    if (key === this.lastRenderedFriendsKey) return;
-    this.lastRenderedFriendsKey = key;
-    this.renderFriendRows();
-  }
-
-  private updateRanksPanel(): void {
-    const social = this.lastSocial;
-    if (!social) return;
-    const key = JSON.stringify({
-      players: (social.allPlayers ?? []).map(p => `${p.username}:${p.level ?? ''}`),
-      friends: social.friends ?? [],
-      inReq: (social.incomingFriendRequests ?? []).map(r => r.fromUsername),
-      outReq: (social.outgoingFriendRequests ?? []).map(r => r.toUsername),
-      blocked: Object.keys(social.blockedUsers ?? {}),
-    });
-    if (key === this.lastRenderedRanksKey) return;
-    this.lastRenderedRanksKey = key;
-    this.renderRankRows();
   }
 
   private guildPanelKey(social: ClientSocialState): string {
@@ -591,8 +572,15 @@ export class SocialScreen implements Screen {
       partyId: party?.id ?? null,
       members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}`),
       henchmen: (party?.henchmen ?? []).map(h => `${h.instanceId}:${h.name ?? ''}:${h.gridPosition}`),
-      pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}`),
-      outgoing: social.outgoingPartyInvites ?? [],
+      pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}`),
+      outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}`),
+      requests: (social.joinRequests ?? []).map(r => r.requesterUsername),
+      asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
+      rules: social.partyAutoAccept ?? null,
+      guild: !!social.guild,
+      friends: (social.friends ?? []).length > 0,
+      where: `${this.lastState?.currentMapId}:${this.lastState?.party?.col}:${this.lastState?.party?.row}`,
+      online: (party?.members ?? []).map(m => (social.onlinePlayers ?? []).includes(m.username) ? 1 : 0).join(''),
       sameTile,
     });
     if (key !== this.lastRenderedPartyKey) {
@@ -606,7 +594,7 @@ export class SocialScreen implements Screen {
   /** Same room means same map too; `mapId` is optional on the wire, so absent counts as ours. */
   private isInMyRoom(p: OtherPlayerState): boolean {
     const state = this.lastState;
-    if (!state) return false;
+    if (!state?.party) return false;
     return p.col === state.party.col
       && p.row === state.party.row
       && (!p.mapId || p.mapId === state.currentMapId);
@@ -647,20 +635,7 @@ export class SocialScreen implements Screen {
   }
 
   private playerRowHtml(o: PlayerRowOptions): string {
-    const name = this.escapeHtml(o.username);
-    return `<div class="social-user-row${o.rowClass ? ` ${o.rowClass}` : ''}" data-username="${name}">
-      ${o.lead ?? ''}
-      <button type="button" class="social-user-name-clickable" data-username="${name}">
-        <span class="social-user-media">${this.classIcon(o.className)}<span class="social-status-dot ${o.online ? 'online' : 'offline'}"></span></span>
-        <span class="social-user-text">
-          <span class="social-user-title">${name}</span>
-          ${o.sub ? `<span class="social-user-sub">${o.sub}</span>` : ''}
-          ${o.note ? `<span class="social-user-sub social-user-note">${this.escapeHtml(o.note)}</span>` : ''}
-        </span>
-      </button>
-      ${o.trail ?? ''}
-      ${o.actions ? `<div class="social-user-actions">${o.actions}</div>` : ''}
-    </div>`;
+    return playerRowHtml(o);
   }
 
   private sectionLabel(text: string, count?: number): string {
@@ -718,7 +693,7 @@ export class SocialScreen implements Screen {
 
     const relations: string[] = [];
     relations.push(...this.friendPopupItems(username, isFriend));
-    if (!isPartyMember) relations.push(this.partyInviteItem(username, tileCol, tileRow));
+    if (!isPartyMember) relations.push(...this.partyPopupItems(username, tileCol, tileRow));
     if (social.guild && !isGuildMember) relations.push(this.guildInviteItem(username));
 
     const safety = isBlocked
@@ -761,6 +736,22 @@ export class SocialScreen implements Screen {
         }, () => this.gameClient.sendRemoveFriend(username));
         break;
       case 'party_invite': this.gameClient.sendInviteParty(username); break;
+      case 'party_revoke': this.gameClient.sendRevokePartyInvite(username); break;
+      case 'party_ask': void requestJoinWithConfirm(this.gameClient, username, this.gameClient.lastState); break;
+      case 'party_ask_withdraw': this.gameClient.sendWithdrawPartyJoinRequest(); break;
+      case 'party_trip_stop': this.gameClient.sendStopPartyTrip(); break;
+      case 'party_join': {
+        const invite = (this.lastSocial?.pendingInvites ?? []).find(i => i.inviterUsername === username && !i.accepted);
+        if (invite) void acceptInviteWithConfirm(this.gameClient, invite.partyId, this.gameClient.lastState);
+        break;
+      }
+      case 'auto_invites':
+      case 'auto_requests': {
+        const kind: AutoAcceptKind = action === 'auto_invites' ? 'invites' : 'requests';
+        const on = (this.lastSocial?.partyAutoAccept?.[kind].users ?? []).includes(username);
+        this.setAutoAcceptUser(kind, username, !on);
+        break;
+      }
       case 'block':
         this.confirmThen({
           title: `Block ${username}?`,
@@ -794,30 +785,58 @@ export class SocialScreen implements Screen {
     return this.popupItem('guild_invite', 'Invite to Guild');
   }
 
+  /** Invite, take back, join their party, or ask to: whichever fits, plus the auto-accept toggles for this player. */
+  private partyPopupItems(username: string, tileCol?: number, tileRow?: number): string[] {
+    const social = this.lastSocial;
+    if (!social) return [];
+    const items: string[] = [];
+    const theirInvite = (social.pendingInvites ?? []).find(i => i.inviterUsername === username && !i.accepted);
+    const trip = (social.pendingInvites ?? []).find(i => i.inviterUsername === username && i.accepted);
+    if (trip) {
+      items.push(this.popupItem('party_trip_stop', 'Stop Heading to Their Party', { note: 'You are on your way to join them' }));
+    } else if (theirInvite) {
+      items.push(this.popupItem('party_join', 'Join Their Party', { note: theirInvite.sameRoom ? 'They invited you' : 'They invited you. You travel to their room to join' }));
+    }
+    items.push(this.partyInviteItem(username, tileCol, tileRow));
+    if (!theirInvite && !trip) items.push(this.askToJoinItem(username));
+
+    const rules = social.partyAutoAccept;
+    const always = (kind: AutoAcceptKind): boolean => (rules?.[kind].users ?? []).includes(username);
+    items.push(this.popupItem('auto_invites', always('invites') ? '✓ Always Join Their Invites' : 'Always Join Their Invites',
+      { note: always('invites') ? 'On. Choose again to turn it off' : 'Set off at once when they invite you' }));
+    if (this.canInvite(social)) {
+      items.push(this.popupItem('auto_requests', always('requests') ? '✓ Always Let Them Join' : 'Always Let Them Join',
+        { note: always('requests') ? 'On. Choose again to turn it off' : 'Say yes at once when they ask to join' }));
+    }
+    return items;
+  }
+
   private partyInviteItem(username: string, tileCol?: number, tileRow?: number): string {
     const social = this.lastSocial;
-    const selfMember = social?.party?.members.find(m => m.username === this.lastState?.username);
-    const seatsUsed = this.partySeatsUsed(social?.party ?? null);
-    const invited = (social?.outgoingPartyInvites ?? []).includes(username);
+    if (!social) return '';
     // A room view passes its own coordinates, which beat the player list.
     const sameRoom = tileCol !== undefined && tileRow !== undefined
       ? this.lastState?.party.col === tileCol && this.lastState?.party.row === tileRow
       : (this.lastState?.otherPlayers ?? []).some(p => p.username === username && this.isInMyRoom(p));
 
-    if (selfMember?.role !== 'owner' && selfMember?.role !== 'leader') {
+    if (!this.canInvite(social)) {
       return this.popupItem('party_invite', 'Invite to Party', { disabled: true, note: 'Only the party owner or a leader can invite' });
     }
-    if (seatsUsed >= MAX_PARTY_SIZE) {
-      return this.popupItem('party_invite', 'Invite to Party', { disabled: true, note: `Your party is full (${seatsUsed}/${MAX_PARTY_SIZE}). Henchmen take a seat too` });
+    const block = this.inviteBlock(social, username);
+    if (block === 'invited') return this.popupItem('party_revoke', 'Take Back Invite', { note: 'They haven\'t answered yet' });
+    if (block) return this.popupItem('party_invite', 'Invite to Party', { disabled: true, note: block });
+    return this.popupItem('party_invite', 'Invite to Party', sameRoom ? {} : { note: OFF_ROOM_INVITE_NOTE });
+  }
+
+  private askToJoinItem(username: string): string {
+    const social = this.lastSocial;
+    const request = social?.outgoingJoinRequest;
+    if (this.askedToJoin(username)) {
+      return this.popupItem('party_ask_withdraw', 'Withdraw Request to Join', { note: 'Waiting for their owner or a leader' });
     }
-    if (invited) {
-      return this.popupItem('party_invite', 'Invited to Party', { disabled: true, note: 'Waiting for their answer' });
-    }
-    if (sameRoom) return this.popupItem('party_invite', 'Invite to Party');
-    if ((social?.friends ?? []).includes(username)) {
-      return this.popupItem('party_invite', 'Invite to Party', { note: OFF_ROOM_INVITE_NOTE });
-    }
-    return this.popupItem('party_invite', 'Invite to Party', { disabled: true, note: 'You must be in the same room to invite them, unless they are your friend' });
+    return this.popupItem('party_ask', 'Ask to Join Their Party', {
+      note: request ? `Replaces your request to ${request.targetUsername}` : 'On a yes, you travel to their room to join',
+    });
   }
 
   private popupItem(action: string, label: string, opts: PopupItemOptions = {}): string {
@@ -927,283 +946,216 @@ export class SocialScreen implements Screen {
     }
   }
 
-  // ── Friends panel ────────────────────────────────────────────
+  // ── People panel ─────────────────────────────────────────────
 
-  private renderFriendsPanel(): void {
+  /** The toolbar is built once so the search field keeps its text and focus; chips and rows are patched in place. */
+  private renderPeoplePanel(): void {
     if (!this.lastSocial) {
       setHtml(this.panelContainer, '<div class="social-placeholder">Loading...</div>');
       return;
     }
+    this.peopleRowsShown = [];
     setHtml(this.panelContainer, `
-      <div class="social-users-toolbar">
-        <input class="social-search" type="search" data-search="friends" placeholder="Find a player..." aria-label="Find a player" autocomplete="off" value="${this.escapeHtml(this.friendSearch)}" />
-      </div>
-      <div class="social-friends-body"></div>
-    `);
-    this.lastRenderedFriendsKey = this.friendsPanelKey(this.lastSocial);
-    this.renderFriendRows();
-  }
-
-  private renderFriendRows(): void {
-    const body = this.panelContainer.querySelector('.social-friends-body');
-    const social = this.lastSocial;
-    if (!body || !social) return;
-    setHtml(body, this.friendsBodyHtml(social));
-  }
-
-  private friendsBodyHtml(social: ClientSocialState): string {
-    const onlineSet = new Set(social.onlinePlayers ?? []);
-    const query = this.friendSearch.trim().toLowerCase();
-    const matches = (name: string): boolean => !query || name.toLowerCase().includes(query);
-    const list = (rows: string[]): string => `<div class="social-user-list">${rows.join('')}</div>`;
-    const row = (username: string, actions: string): string => this.playerRowHtml({
-      username,
-      online: onlineSet.has(username),
-      className: this.getPlayerClassName(username),
-      sub: this.playerSub(username),
-      actions,
-      rowClass: 'social-inline-actions',
-    });
-    const action = (name: string, action: string, label: string, tone = ''): string =>
-      `<button type="button" class="social-action-btn${tone ? ` ${tone}` : ''}" data-action="${action}" data-username="${this.escapeHtml(name)}">${label}</button>`;
-
-    const friends = [...(social.friends ?? [])].filter(matches).sort((a, b) => a.localeCompare(b));
-    const friendSet = new Set(social.friends ?? []);
-    const incoming = (social.incomingFriendRequests ?? []).map(r => r.fromUsername).filter(matches);
-    const outgoing = (social.outgoingFriendRequests ?? []).map(r => r.toUsername).filter(matches);
-    const blocked = Object.keys(social.blockedUsers ?? {}).filter(matches);
-    const onlineFriends = friends.filter(f => onlineSet.has(f));
-    const offlineFriends = friends.filter(f => !onlineSet.has(f));
-    const chat = (name: string): string => action(name, 'friend_chat', 'Chat');
-
-    const sections: string[] = [];
-    if (incoming.length > 0) {
-      sections.push(this.sectionLabel('Friend requests', incoming.length) + list(incoming.map(name =>
-        row(name, action(name, 'accept_friend_request', 'Accept', 'add-friend') + action(name, 'decline_friend_request', 'Decline')))));
-    }
-    if (onlineFriends.length > 0) {
-      sections.push(this.sectionLabel('Online', onlineFriends.length) + list(onlineFriends.map(name => row(name, chat(name)))));
-    }
-    if (offlineFriends.length > 0) {
-      sections.push(this.sectionLabel('Offline', offlineFriends.length) + list(offlineFriends.map(name => row(name, chat(name)))));
-    }
-
-    if (query) {
-      const known = new Set([...friendSet, ...incoming, ...outgoing, ...blocked, this.lastState?.username ?? '']);
-      const others = (social.allPlayers ?? []).filter(p => !known.has(p.username) && matches(p.username));
-      const shown = others.slice(0, FRIEND_SEARCH_LIMIT);
-      if (shown.length > 0) {
-        const more = others.length > shown.length
-          ? `<div class="social-list-note">${others.length - shown.length} more. Keep typing to narrow it down.</div>`
-          : '';
-        sections.push(this.sectionLabel('Players', others.length) + list(shown.map(p =>
-          row(p.username, action(p.username, 'add_friend', 'Add', 'add-friend')))) + more);
-      }
-    }
-
-    if (outgoing.length > 0) {
-      sections.push(this.sectionLabel('Requests sent', outgoing.length) + list(outgoing.map(name =>
-        row(name, action(name, 'revoke_friend_request', 'Revoke')))));
-    }
-    if (blocked.length > 0) {
-      sections.push(this.sectionLabel('Blocked', blocked.length) + list(blocked.map(name =>
-        row(name, action(name, 'unblock', 'Unblock')))));
-    }
-
-    if (sections.length > 0) return sections.join('');
-    return query
-      ? '<div class="ui-empty">No players match that name.</div>'
-      : '<div class="ui-empty">No friends yet. Find a player above, or choose any name in the game to add them.</div>';
-  }
-
-  // ── Ranks panel ──────────────────────────────────────────────
-
-  private getRanksData() {
-    const social = this.lastSocial;
-    if (!social) return null;
-
-    const onlineSet = new Set(social.onlinePlayers ?? []);
-    const friends = new Set(social.friends ?? []);
-    const byLevel = [...(social.allPlayers ?? [])].sort((a, b) => {
-      const diff = (b.level ?? 0) - (a.level ?? 0);
-      return diff !== 0 ? diff : a.username.localeCompare(b.username);
-    });
-    const ranks = new Map(byLevel.map((p, i) => [p.username, i + 1]));
-
-    let players = byLevel;
-    if (this.rankSearch) {
-      const q = this.rankSearch.trim().toLowerCase();
-      players = players.filter(p => p.username.toLowerCase().includes(q));
-    }
-    players = this.applyRankFilter(players, friends, new Set((social.guildMembers ?? []).map(m => m.username)));
-
-    if (this.sortBy === 'name') {
-      players = [...players].sort((a, b) => a.username.localeCompare(b.username));
-    } else if (this.sortBy === 'status') {
-      players = [...players].sort((a, b) => {
-        const online = Number(onlineSet.has(b.username)) - Number(onlineSet.has(a.username));
-        if (online !== 0) return online;
-        const friend = Number(friends.has(b.username)) - Number(friends.has(a.username));
-        return friend !== 0 ? friend : a.username.localeCompare(b.username);
-      });
-    }
-
-    return { players, ranks, onlineSet, friends };
-  }
-
-  private applyRankFilter(players: PlayerListEntry[], friends: Set<string>, guild: Set<string>): PlayerListEntry[] {
-    const others = this.lastState?.otherPlayers ?? [];
-    switch (this.filterBy) {
-      case 'friends': return players.filter(p => friends.has(p.username));
-      case 'guild': return players.filter(p => guild.has(p.username));
-      case 'room': {
-        const room = new Set(others.filter(p => this.isInMyRoom(p)).map(p => p.username));
-        return players.filter(p => room.has(p.username));
-      }
-      case 'zone': {
-        const zone = this.currentZoneId();
-        const inZone = new Set(others.filter(p => p.zone === zone).map(p => p.username));
-        return players.filter(p => inZone.has(p.username));
-      }
-      default: return players;
-    }
-  }
-
-  /** `otherPlayers[].zone` holds the raw zone key, while `state.zoneName` is its display name. */
-  private currentZoneId(): string | undefined {
-    const state = this.lastState;
-    if (!state) return undefined;
-    return this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row)?.zone ?? state.zoneName;
-  }
-
-  private renderRanksPanel(): void {
-    if (!this.lastSocial) {
-      setHtml(this.panelContainer, '<div class="social-placeholder">Loading...</div>');
-      return;
-    }
-    const filters: { id: string; label: string }[] = [
-      { id: 'all', label: 'All' },
-      { id: 'room', label: 'Room' },
-      { id: 'zone', label: 'Zone' },
-      { id: 'friends', label: 'Friends' },
-      { id: 'guild', label: 'Guild' },
-    ];
-    setHtml(this.panelContainer, `
-      <div class="social-users-toolbar">
+      <div class="social-users-toolbar social-people-toolbar">
         <div class="social-toolbar-search">
-          <input class="social-search" type="search" data-search="ranks" placeholder="Search..." aria-label="Search players" autocomplete="off" value="${this.escapeHtml(this.rankSearch)}" />
-          <button type="button" class="social-sort-btn" title="Change the order">${SocialScreen.sortLabel(this.sortBy)}</button>
+          <input class="social-search" type="search" data-search="people" placeholder="Find a player..." aria-label="Find a player" autocomplete="off" value="${this.escapeHtml(this.peopleSearch)}" />
+          <button type="button" class="social-sort-btn social-leaderboard-btn" title="Leaderboard" aria-label="Open the leaderboard">🏆</button>
         </div>
-        <div class="social-toolbar-btns">
-          ${filters.map(f => `<button type="button" class="social-filter-btn${this.filterBy === f.id ? ' active' : ''}" aria-pressed="${this.filterBy === f.id}" data-filter="${f.id}">${f.label}</button>`).join('')}
-        </div>
-        <div class="social-rank-summary">
-          <span class="social-user-count"></span>
-          <button type="button" class="social-rank-you"></button>
-        </div>
+        <div class="social-toolbar-btns social-people-chips"></div>
       </div>
-      <div class="social-user-list social-rank-list"></div>
-      <button type="button" class="social-action-btn social-rank-more" hidden></button>
+      <div class="social-user-list social-people-list"></div>
+      <button type="button" class="social-action-btn social-people-more" hidden></button>
     `);
-    this.renderRankRows();
+    this.updatePeoplePanel();
   }
 
-  private renderRankRows(): void {
-    const data = this.getRanksData();
-    const list = this.panelContainer.querySelector('.social-rank-list');
-    if (!data || !list) return;
-    this.patchRankRows(list, this.rankRowsHtml(data.players, data.ranks, data.onlineSet, data.friends));
-
-    const remaining = data.players.length - this.rankRowLimit;
-    const more = this.panelContainer.querySelector<HTMLElement>('.social-rank-more');
+  private updatePeoplePanel(): void {
+    const social = this.lastSocial;
+    const chips = this.panelContainer.querySelector('.social-people-chips');
+    const list = this.panelContainer.querySelector('.social-people-list');
+    if (!social || !chips || !list) return;
+    setHtml(chips, this.peopleChipsHtml(social));
+    const { rows, remaining } = this.peopleRows(social);
+    this.peopleRowsShown = patchRows(list, this.peopleRowsShown, rows);
+    const more = this.panelContainer.querySelector<HTMLElement>('.social-people-more');
     if (more) {
       more.hidden = remaining <= 0;
       more.textContent = remaining > 0 ? `Show more (${remaining.toLocaleString()} left)` : '';
     }
-
-    const count = this.panelContainer.querySelector('.social-user-count');
-    if (count) count.textContent = plural(data.players.length, 'player');
-
-    const selfUsername = this.lastState?.username ?? '';
-    const you = this.panelContainer.querySelector<HTMLElement>('.social-rank-you');
-    if (you) {
-      const listed = data.players.some(p => p.username === selfUsername);
-      you.hidden = !listed;
-      you.textContent = listed ? `You: #${data.ranks.get(selfUsername)}` : '';
-    }
   }
 
-  private growRankRows(): void {
-    const total = this.getRanksData()?.players.length ?? 0;
-    if (this.rankRowLimit >= total) return;
-    this.rankRowLimit += RANK_ROWS_STEP;
-    this.renderRankRows();
+  private peopleChipsHtml(social: ClientSocialState): string {
+    const here = this.playersHere().length;
+    const chips: { id: PeopleFilter; label: string }[] = [
+      { id: 'here', label: here > 0 ? `Here ${here}` : 'Here' },
+      { id: 'online', label: 'Online' },
+      { id: 'friends', label: (social.incomingFriendRequests?.length ?? 0) > 0 ? `Friends •` : 'Friends' },
+      ...(social.guild ? [{ id: 'guild' as const, label: 'Guild' }] : []),
+      { id: 'all', label: 'All' },
+    ];
+    const active = this.activePeopleFilter(social);
+    return chips.map(c => `<button type="button" class="social-filter-btn social-people-filter${c.id === active ? ' active' : ''}" aria-pressed="${c.id === active}" data-filter="${c.id}">${this.escapeHtml(c.label)}</button>`).join('');
   }
 
-  /** Writes only the rows whose markup changed: a level-up elsewhere in a long list must not rebuild it. Each entry is one element. */
-  private patchRankRows(list: Element, rows: string[]): void {
-    if (list.children.length !== this.rankRowsHtmlShown.length) {
-      list.innerHTML = '';
-      this.rankRowsHtmlShown = [];
-    }
-    const shown = this.rankRowsHtmlShown;
-    const changed = rows.flatMap((html, i) => (html === shown[i] ? [] : [i]));
-    const parsed = document.createElement('template');
-    parsed.innerHTML = changed.map(i => rows[i]).join('');
-    const replacements = [...parsed.content.children];
-    changed.forEach((rowIndex, i) => {
-      const current = list.children[rowIndex];
-      if (current) current.replaceWith(replacements[i]);
-      else list.appendChild(replacements[i]);
-    });
-    while (list.children.length > rows.length) list.lastElementChild!.remove();
-    this.rankRowsHtmlShown = rows;
+  private activePeopleFilter(social: ClientSocialState): PeopleFilter {
+    return this.peopleFilter === 'guild' && !social.guild ? 'online' : this.peopleFilter;
   }
 
-  /** The first `rankRowLimit` players, plus the player's own row if that cuts it off. */
-  private rankRowsHtml(players: PlayerListEntry[], ranks: Map<string, number>, onlineSet: Set<string>, friends: Set<string>): string[] {
-    if (players.length === 0) return ['<div class="ui-empty">No players found.</div>'];
-    const row = (p: PlayerListEntry): string => this.rankRowHtml(p, ranks.get(p.username) ?? 0, onlineSet, friends);
-    const group = (label: string, count: number): string => `<div class="social-rank-group">${label} <span class="social-group-count">${count}</span></div>`;
-    const shown = players.slice(0, this.rankRowLimit);
+  private playersHere(): string[] {
+    const self = this.lastState?.username;
+    return (this.lastState?.otherPlayers ?? [])
+      .filter(p => p.username !== self && this.isInMyRoom(p))
+      .map(p => p.username);
+  }
+
+  /** Every entry is one element, for `patchRows`: section headers, notes and rows alike. */
+  private peopleRows(social: ClientSocialState): { rows: string[]; remaining: number } {
+    const self = this.lastState?.username ?? '';
+    const online = new Set(social.onlinePlayers ?? []);
+    const friends = new Set(social.friends ?? []);
+    const query = this.peopleSearch.trim().toLowerCase();
     const rows: string[] = [];
-    const onlineCount = this.sortBy === 'status' ? players.filter(p => onlineSet.has(p.username)).length : -1;
-    shown.forEach((p, i) => {
-      if (i === 0 && onlineCount > 0) rows.push(group('Online', onlineCount));
-      if (i === onlineCount) rows.push(group('Offline', players.length - onlineCount));
-      rows.push(row(p));
-    });
-    const selfUsername = this.lastState?.username;
-    const self = players.slice(this.rankRowLimit).find(p => p.username === selfUsername);
-    if (self) rows.push(row(self));
-    return rows;
+    const header = (text: string, count?: number): string => this.sectionLabel(text, count);
+    const note = (text: string): string => `<div class="social-list-note">${this.escapeHtml(text)}</div>`;
+
+    const incoming = (social.incomingFriendRequests ?? []).map(r => r.fromUsername)
+      .filter(name => !query || name.toLowerCase().includes(query));
+    if (incoming.length > 0) {
+      rows.push(header('Friend requests', incoming.length));
+      for (const name of incoming) {
+        rows.push(this.peopleRowHtml(name, online, friends,
+          this.actionButton(name, 'accept_friend_request', 'Accept', 'add-friend') + this.actionButton(name, 'decline_friend_request', 'Decline')));
+      }
+    }
+
+    const byOnlineThenLevel = (a: string, b: string): number =>
+      Number(online.has(b)) - Number(online.has(a))
+      || (this.playerEntry(b)?.level ?? 0) - (this.playerEntry(a)?.level ?? 0)
+      || a.localeCompare(b);
+    const filter = this.activePeopleFilter(social);
+    let names: string[];
+    let empty: string;
+    if (query) {
+      names = (social.allPlayers ?? []).map(p => p.username).filter(name => name.toLowerCase().includes(query));
+      empty = 'No players match that name.';
+    } else if (filter === 'here') {
+      names = this.playersHere();
+      empty = 'No one else is in this room. Try Online, or find a player by name: anyone can be invited from anywhere.';
+    } else if (filter === 'online') {
+      names = [...online];
+      empty = 'No one else is online right now. Players who are away can still be invited.';
+    } else if (filter === 'friends') {
+      names = [...friends];
+      empty = 'No friends yet. Tap any name in the game to add them.';
+    } else if (filter === 'guild') {
+      names = (social.guildMembers ?? []).map(m => m.username);
+      empty = 'No one else is in your guild yet.';
+    } else {
+      names = (social.allPlayers ?? []).map(p => p.username);
+      empty = 'No players yet.';
+    }
+    names = names.filter(name => name !== self && !incoming.includes(name)).sort(byOnlineThenLevel);
+
+    if (names.length === 0) {
+      rows.push(`<div class="ui-empty">${this.escapeHtml(empty)}</div>`);
+    } else {
+      rows.push(header(query ? 'Players' : PEOPLE_FILTER_TITLES[filter], names.length));
+      const outgoingFriend = new Set((social.outgoingFriendRequests ?? []).map(r => r.toUsername));
+      const addFriend = (name: string): string | undefined => filter === 'friends' && !friends.has(name) && !outgoingFriend.has(name)
+        ? this.actionButton(name, 'add_friend', 'Add', 'add-friend')
+        : undefined;
+      for (const name of names.slice(0, this.peopleRowLimit)) rows.push(this.peopleRowHtml(name, online, friends, addFriend(name)));
+    }
+
+    if (filter === 'friends' && !query) {
+      const outgoing = (social.outgoingFriendRequests ?? []).map(r => r.toUsername);
+      if (outgoing.length > 0) {
+        rows.push(header('Friend requests sent', outgoing.length));
+        for (const name of outgoing) rows.push(this.peopleRowHtml(name, online, friends, this.actionButton(name, 'revoke_friend_request', 'Revoke')));
+      }
+      const blocked = Object.keys(social.blockedUsers ?? {});
+      if (blocked.length > 0) {
+        rows.push(header('Blocked', blocked.length));
+        for (const name of blocked) rows.push(this.peopleRowHtml(name, online, friends, this.actionButton(name, 'unblock', 'Unblock')));
+      }
+    }
+    if (filter === 'here' && names.length > 0 && !this.canInvite(social) && !query) {
+      rows.push(note('Only the party owner or a leader can invite. You can still ask to join another party.'));
+    }
+    return { rows, remaining: names.length - this.peopleRowLimit };
   }
 
-  private rankRowHtml(p: PlayerListEntry, rank: number, onlineSet: Set<string>, friends: Set<string>): string {
+  private peopleRowHtml(username: string, online: Set<string>, friends: Set<string>, actions?: string): string {
     const social = this.lastSocial;
-    const isSelf = p.username === (this.lastState?.username ?? '');
-    const notes: string[] = [];
-    if (p.className) notes.push(this.escapeHtml(p.className));
-    if (isSelf) notes.push('You');
-    else if (friends.has(p.username)) notes.push('Friend');
-    else if ((social?.incomingFriendRequests ?? []).some(r => r.fromUsername === p.username)) notes.push('Wants to be friends');
-    else if ((social?.outgoingFriendRequests ?? []).some(r => r.toUsername === p.username)) notes.push('Request sent');
-    if (isBlockedUser(p.username, social?.blockedUsers ?? {})) notes.push('Blocked');
+    const tags: string[] = [];
+    const sub = this.playerSub(username);
+    if (sub) tags.push(sub);
+    const inMyParty = (social?.party?.members ?? []).some(m => m.username === username);
+    if (inMyParty) tags.push('In your party');
+    else {
+      const other = (this.lastState?.otherPlayers ?? []).find(p => p.username === username);
+      if (other && this.isInMyRoom(other)) tags.push('In your room');
+      const size = other?.partyId ? (this.lastState?.otherPlayers ?? []).filter(p => p.partyId === other.partyId).length : 0;
+      if (size > 1) tags.push(`Party of ${size}`);
+    }
+    if (friends.has(username)) tags.push('Friend');
     return this.playerRowHtml({
-      username: p.username,
-      online: onlineSet.has(p.username),
-      className: p.className,
-      sub: notes.join(' · '),
-      lead: `<span class="social-rank-num${rank <= 3 ? ` social-rank-top social-rank-${rank}` : ''}">${rank}</span>`,
-      trail: p.level !== undefined && p.level !== null ? `<span class="social-user-level">Lv ${p.level}</span>` : '',
-      rowClass: `social-rank-row${isSelf ? ' self' : ''}`,
+      username,
+      online: online.has(username),
+      className: this.getPlayerClassName(username),
+      sub: tags.map(t => this.escapeHtml(t)).join(' · '),
+      actions: actions ?? (inMyParty ? '' : this.peoplePartyAction(username)),
+      rowClass: 'social-inline-actions',
     });
   }
 
-  private static sortLabel(mode: 'name' | 'status' | 'level'): string {
-    if (mode === 'level') return 'Top';
-    if (mode === 'status') return 'Status';
-    return 'A-Z';
+  /** One button per row: invite when the player may, else ask to join theirs. The name opens everything else. */
+  private peoplePartyAction(username: string): string {
+    const social = this.lastSocial;
+    if (!social || isBlockedUser(username, social.blockedUsers ?? {})) return '';
+    const name = this.escapeHtml(username);
+    if (this.canInvite(social)) {
+      const block = this.inviteBlock(social, username);
+      if (block === 'invited') return `<button type="button" class="social-action-btn" disabled>Invited</button>`;
+      if (block) return `<button type="button" class="social-action-btn" disabled title="${this.escapeHtml(block)}">Invite</button>`;
+      return `<button type="button" class="social-action-btn add-friend social-people-invite" data-username="${name}">Invite</button>`;
+    }
+    if (this.askedToJoin(username)) return `<button type="button" class="social-action-btn" disabled>Asked</button>`;
+    return `<button type="button" class="social-action-btn social-people-ask" data-username="${name}">Ask to join</button>`;
+  }
+
+  private actionButton(name: string, action: string, label: string, tone = ''): string {
+    return `<button type="button" class="social-action-btn${tone ? ` ${tone}` : ''}" data-action="${action}" data-username="${this.escapeHtml(name)}">${label}</button>`;
+  }
+
+  private canInvite(social: ClientSocialState): boolean {
+    const role = social.party?.members.find(m => m.username === this.lastState?.username)?.role;
+    return role === 'owner' || role === 'leader';
+  }
+
+  /** Why the player's party can't invite `username` now: 'invited', a reason, or null. */
+  private inviteBlock(social: ClientSocialState, username: string): string | null {
+    const party = social.party;
+    if (!party) return 'You have no party';
+    if ((social.partyOutgoingInvites ?? []).some(i => i.targetUsername === username)) return 'invited';
+    const seats = this.partySeatsUsed(party);
+    if (seats >= MAX_PARTY_SIZE) return `Your party is full (${seats}/${MAX_PARTY_SIZE}). Henchmen take a seat too`;
+    const cap = party.members.length * PARTY_INVITES_PER_MEMBER;
+    if ((social.partyOutgoingInvites ?? []).length >= cap) {
+      return cap === 1
+        ? 'Your party can have one invite out at a time. Take it back or wait for an answer'
+        : `Your party can have ${cap} invites out at a time, one per member`;
+    }
+    return null;
+  }
+
+  /** The player's open request is to the party `username` is in. */
+  private askedToJoin(username: string): boolean {
+    const request = this.lastSocial?.outgoingJoinRequest;
+    if (!request) return false;
+    if (request.targetUsername === username) return true;
+    const theirParty = (this.lastState?.otherPlayers ?? []).find(p => p.username === username)?.partyId;
+    return !!theirParty && theirParty === request.partyId;
   }
 
   // ── Guild panel ──────────────────────────────────────────────
@@ -1395,55 +1347,7 @@ export class SocialScreen implements Screen {
     this.canManageHenchmen = isLeaderOrOwner;
     const isSolo = party.members.length === 1;
     const onlineSet = new Set(social.onlinePlayers ?? []);
-    const partyMembers = new Set(party.members.map(m => m.username));
     const henchmen = party.henchmen ?? [];
-
-    const pendingInvites = social.pendingInvites ?? [];
-    const invitesHtml = pendingInvites.length > 0 ? `
-      ${this.sectionLabel('Party invites', pendingInvites.length)}
-      <div class="social-user-list">
-        ${pendingInvites.map(inv => {
-          const where = inviteWhereText(inv);
-          return `
-          <div class="social-user-row social-inline-actions" data-party-id="${this.escapeHtml(inv.partyId)}">
-            <span class="social-user-text">
-              <span class="social-user-name">${this.escapeHtml(inv.inviterUsername)}'s party</span>
-              ${where ? `<span class="social-user-sub">${this.escapeHtml(where)}</span>` : ''}
-            </span>
-            <div class="social-user-actions">
-              <button type="button" class="social-action-btn add-friend social-accept-invite" data-party-id="${this.escapeHtml(inv.partyId)}">Accept</button>
-              <button type="button" class="social-action-btn social-decline-invite" data-party-id="${this.escapeHtml(inv.partyId)}">Decline</button>
-            </div>
-          </div>
-        `;
-        }).join('')}
-      </div>
-    ` : '';
-
-    const sameTilePlayers = (this.lastState?.otherPlayers ?? [])
-      .filter(p => this.isInMyRoom(p) && !partyMembers.has(p.username))
-      .map(p => p.username)
-      .sort();
-    const outgoingInvites = new Set(social.outgoingPartyInvites ?? []);
-    const seatsUsed = this.partySeatsUsed(party);
-    const partyFull = seatsUsed >= MAX_PARTY_SIZE;
-    const nearbyRows = sameTilePlayers.map(p => {
-      const invited = outgoingInvites.has(p);
-      return this.playerRowHtml({
-        username: p,
-        online: true,
-        className: this.getPlayerClassName(p),
-        sub: this.playerSub(p),
-        actions: `<button type="button" class="social-action-btn add-friend social-nearby-invite" data-username="${this.escapeHtml(p)}"${invited || partyFull ? ' disabled' : ''}>${invited ? 'Invited' : 'Invite'}</button>`,
-        rowClass: 'social-inline-actions',
-      });
-    }).join('');
-    const nearbyHtml = isLeaderOrOwner ? `
-      ${this.sectionLabel('In this room', sameTilePlayers.length)}
-      ${sameTilePlayers.length === 0
-        ? '<div class="social-list-note">No one else is here. You can invite a friend from anywhere: tap their name in Friends.</div>'
-        : `<div class="social-user-list">${nearbyRows}</div>${partyFull ? `<div class="social-list-note">Your party is full (${seatsUsed}/${MAX_PARTY_SIZE}). Henchmen take a seat too.</div>` : ''}`}
-    ` : '';
 
     const memberRows = party.members.map(m => this.playerRowHtml({
       username: m.username,
@@ -1481,28 +1385,32 @@ export class SocialScreen implements Screen {
       setHtml(this.panelContainer, '');
     }
     setHtml(this.panelContainer, `
-      ${invitesHtml}
-      <div class="social-party-layout">
-        <div class="social-party-formation">
-          <div class="social-party-formation-head">
-            ${this.sectionLabel('Formation')}
-            <div class="social-party-front-label" aria-hidden="true">
-              <span class="social-party-front-label-wide">FRONT ▶</span><span class="social-party-front-label-tall">FRONT ▲</span>
-            </div>
+      <div class="party-hub">
+        ${this.partyHeroHtml(social, party, selfRole)}
+        ${this.partyNeedsHtml(social, isLeaderOrOwner)}
+        <div class="social-party-layout">
+          <div class="social-party-roster">
+            ${this.sectionLabel('Members', party.members.length)}
+            <div class="social-user-list">${memberRows}${henchmenRows}</div>
+            ${this.invitesOutHtml(social, isLeaderOrOwner)}
+            ${!isSolo ? `
+              <div class="social-leave-row">
+                <button type="button" class="social-action-btn social-leave-btn social-party-leave-btn">Leave Party</button>
+              </div>
+            ` : ''}
           </div>
-          ${this.partyGridHtml(party, onlineSet)}
-          <div class="social-list-note social-party-hint">${hint}</div>
-        </div>
-        <div class="social-party-roster">
-          ${this.sectionLabel(`Party ${seatsUsed}/${MAX_PARTY_SIZE}`)}
-          <div class="social-user-list">${memberRows}${henchmenRows}</div>
-          ${nearbyHtml}
-          ${!isSolo ? `
-            <div class="social-leave-row">
-              <button type="button" class="social-action-btn social-leave-btn social-party-leave-btn">Leave Party</button>
+          <div class="social-party-formation">
+            <div class="social-party-formation-head">
+              ${this.sectionLabel('Formation')}
+              <div class="social-party-front-label" aria-hidden="true">
+                <span class="social-party-front-label-wide">FRONT ▶</span><span class="social-party-front-label-tall">FRONT ▲</span>
+              </div>
             </div>
-          ` : ''}
+            ${this.partyGridHtml(party, onlineSet)}
+            <div class="social-list-note social-party-hint">${hint}</div>
+          </div>
         </div>
+        ${this.joinRulesHtml(social, isLeaderOrOwner)}
       </div>
     `);
 
@@ -1513,6 +1421,166 @@ export class SocialScreen implements Screen {
     if (focusedPos !== null) {
       this.panelContainer.querySelector<HTMLElement>(`.social-party-cell[data-pos="${focusedPos}"]`)?.focus({ preventScroll: true });
     }
+  }
+
+  /** Who the party is, where it stands, its seats, and the way to grow it. */
+  private partyHeroHtml(social: ClientSocialState, party: NonNullable<ClientSocialState['party']>, selfRole: string): string {
+    const state = this.lastState;
+    const self = state?.username ?? '';
+    const owner = party.members.find(m => m.role === 'owner')?.username ?? self;
+    const isSolo = party.members.length === 1;
+    const title = isSolo ? 'Adventuring alone' : owner === self ? 'Your party' : `${owner}'s party`;
+    const room = state?.party ? this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row)?.name : undefined;
+    const where = [room, state?.zoneName].filter(Boolean).join(' · ');
+    const seats: string[] = [];
+    for (const m of party.members) seats.push(`<span class="party-seat filled${m.username === self ? ' self' : ''}" title="${this.escapeHtml(m.username)}"></span>`);
+    for (const h of party.henchmen ?? []) seats.push(`<span class="party-seat hire" title="${this.henchmanName(h)}"></span>`);
+    while (seats.length < MAX_PARTY_SIZE) seats.push('<span class="party-seat"></span>');
+    const used = this.partySeatsUsed(party);
+    const canInvite = selfRole === 'owner' || selfRole === 'leader';
+    const pitch = isSolo
+      ? 'Every class is weak alone and strong together. Invite anyone, from anywhere: they travel to your room to join.'
+      : used < MAX_PARTY_SIZE && canInvite ? `${MAX_PARTY_SIZE - used} seat${MAX_PARTY_SIZE - used === 1 ? '' : 's'} free.` : '';
+    const findLabel = canInvite ? 'Find players' : isSolo ? 'Find a party' : 'Who\'s online';
+    return `
+      <section class="party-hero${isSolo ? ' solo' : ''}" aria-label="Your party">
+        <div class="party-hero-top">
+          <div class="party-hero-id">
+            <span class="party-hero-title">${this.escapeHtml(title)}</span>
+            ${where ? `<span class="party-hero-where">📍 ${this.escapeHtml(where)}</span>` : ''}
+          </div>
+          <div class="party-hero-seats" role="img" aria-label="${used} of ${MAX_PARTY_SIZE} seats taken">
+            <span class="party-seat-row">${seats.join('')}</span>
+            <span class="party-seat-count">${used}/${MAX_PARTY_SIZE}</span>
+          </div>
+        </div>
+        ${pitch ? `<p class="party-hero-pitch">${this.escapeHtml(pitch)}</p>` : ''}
+        <div class="party-hero-actions">
+          <button type="button" class="social-action-btn add-friend party-hero-find">${findLabel}</button>
+          ${social.friends?.length ? '<button type="button" class="social-action-btn party-hero-friends">Friends</button>' : ''}
+        </div>
+      </section>
+    `;
+  }
+
+  /** Everything that waits on the player: the trip under way, invites, requests to join, their own request. */
+  private partyNeedsHtml(social: ClientSocialState, isLeaderOrOwner: boolean): string {
+    const cards: string[] = [];
+    const invites = social.pendingInvites ?? [];
+    const trip = invites.find(i => i.accepted);
+    const button = (cls: string, label: string, attrs: string, tone = ''): string =>
+      `<button type="button" class="social-action-btn${tone ? ` ${tone}` : ''} ${cls}" ${attrs}>${label}</button>`;
+    const card = (cls: string, icon: string, title: string, subHtml: string | null, actions: string): string => `
+      <div class="party-need ${cls}">
+        <span class="party-need-icon" aria-hidden="true">${icon}</span>
+        <span class="party-need-text">
+          <span class="party-need-title">${title}</span>
+          ${subHtml ? `<span class="party-need-sub">${subHtml}</span>` : ''}
+        </span>
+        <span class="party-need-actions">${actions}</span>
+      </div>`;
+
+    if (trip) {
+      const who = this.escapeHtml(trip.inviterUsername);
+      cards.push(card('party-need-trip', '🧭', `On your way to <strong>${who}</strong>'s party`,
+        this.escapeHtml([inviteWhereText(trip), 'You join when you reach their room.'].filter(Boolean).join(' · ')),
+        button('social-trip-stop', 'Stop', '')));
+    }
+    for (const inv of invites.filter(i => !i.accepted)) {
+      const who = this.escapeHtml(inv.inviterUsername);
+      const partyId = `data-party-id="${this.escapeHtml(inv.partyId)}"`;
+      cards.push(card('party-need-invite', '✉️',
+        inv.requested ? `<strong>${who}</strong> said yes to your request` : `<strong>${who}</strong> invited you`,
+        this.escapeHtml(inviteWhereText(inv) ?? '') || null,
+        button('social-accept-invite', inv.sameRoom ? 'Join' : 'Travel', partyId, 'add-friend') + button('social-decline-invite', 'Decline', partyId)));
+    }
+    if (isLeaderOrOwner) {
+      for (const req of social.joinRequests ?? []) {
+        const who = this.escapeHtml(req.requesterUsername);
+        const user = `data-username="${who}"`;
+        cards.push(card('party-need-request', '🙋', `<strong>${who}</strong> wants to join`,
+          this.playerSub(req.requesterUsername) || null,
+          button('social-request-accept', 'Accept', user, 'add-friend') + button('social-request-decline', 'Decline', user)));
+      }
+    }
+    const asked = social.outgoingJoinRequest;
+    if (asked) {
+      const who = this.escapeHtml(asked.targetUsername);
+      cards.push(card('party-need-asked', '⏳', `You asked to join <strong>${who}</strong>'s party`,
+        this.escapeHtml(inviteWhereText(asked) ?? 'Waiting for their owner or a leader'),
+        button('social-request-withdraw', 'Withdraw', '')));
+    }
+    if (cards.length === 0) return '';
+    return `<section class="party-needs" aria-label="Waiting on you">${this.sectionLabel('Waiting on you', cards.length)}${cards.join('')}</section>`;
+  }
+
+  /** The party's invites out, whoever sent them, with how many it may have. */
+  private invitesOutHtml(social: ClientSocialState, isLeaderOrOwner: boolean): string {
+    const party = social.party;
+    const out = social.partyOutgoingInvites ?? [];
+    if (!party || (out.length === 0 && !isLeaderOrOwner)) return '';
+    const cap = party.members.length * PARTY_INVITES_PER_MEMBER;
+    const online = new Set(social.onlinePlayers ?? []);
+    const rows = out.map(inv => this.playerRowHtml({
+      username: inv.targetUsername,
+      online: online.has(inv.targetUsername),
+      className: this.getPlayerClassName(inv.targetUsername),
+      sub: this.escapeHtml(inv.accepted ? 'On the way' : inv.requested ? 'Said yes to their request' : `Waiting for an answer · sent by ${inv.inviterUsername}`),
+      actions: isLeaderOrOwner ? `<button type="button" class="social-action-btn social-revoke-invite" data-username="${this.escapeHtml(inv.targetUsername)}">Take back</button>` : '',
+      rowClass: `social-inline-actions${inv.accepted ? ' party-invite-travelling' : ''}`,
+    })).join('');
+    const empty = out.length === 0
+      ? `<div class="social-list-note">Your party can have ${cap === 1 ? 'one invite' : `${cap} invites`} out at a time, one per member.</div>`
+      : '';
+    return `${this.sectionLabel(`Invites out ${out.length}/${cap}`)}${rows ? `<div class="social-user-list">${rows}</div>` : ''}${empty}`;
+  }
+
+  /** Auto-accept: whose invites the player takes, and whose requests to join they say yes to. */
+  private joinRulesHtml(social: ClientSocialState, isLeaderOrOwner: boolean): string {
+    const rules = social.partyAutoAccept ?? { invites: {}, requests: {} };
+    const rule = (kind: AutoAcceptKind, title: string, explain: string): string => {
+      const r = rules[kind];
+      const chip = (scope: AutoAcceptScope, label: string): string => {
+        const on = !!r[scope];
+        return `<button type="button" class="party-rule-chip${on ? ' on' : ''}" aria-pressed="${on}" data-kind="${kind}" data-scope="${scope}">${on ? '✓ ' : ''}${label}</button>`;
+      };
+      const users = (r.users ?? []).map(u => `<span class="party-rule-user">${this.escapeHtml(u)}<button type="button" class="party-rule-user-remove" data-kind="${kind}" data-username="${this.escapeHtml(u)}" aria-label="Stop auto-accepting ${this.escapeHtml(u)}">×</button></span>`).join('');
+      return `
+        <div class="party-rule">
+          <div class="party-rule-title">${title}</div>
+          <div class="party-rule-chips">
+            ${chip('friends', 'Friends')}
+            ${social.guild || r.guild ? chip('guild', 'Guild') : ''}
+            ${chip('everyone', 'Everyone')}
+          </div>
+          ${users ? `<div class="party-rule-users">${users}</div>` : ''}
+          <div class="party-rule-note">${explain}</div>
+        </div>`;
+    };
+    return `
+      <section class="party-rules" aria-label="Joining rules">
+        ${this.sectionLabel('Auto-accept')}
+        ${rule('invites', 'Join parties that invite me', 'Only while you have no other players with you and aren\'t in a dungeon. You set off for their room at once, and hired fighters leave when you join. Add a player from their name: tap it, then Always join their invites.')}
+        ${rule('requests', 'Say yes when players ask to join', isLeaderOrOwner
+          ? 'Used while you are the party\'s owner or a leader, as far as your invites allow.'
+          : 'Used once you are a party\'s owner or a leader.')}
+      </section>
+    `;
+  }
+
+  private toggleAutoAccept(kind: AutoAcceptKind, scope: AutoAcceptScope): void {
+    const current = this.lastSocial?.partyAutoAccept ?? { invites: {}, requests: {} };
+    const next: PartyAutoAccept = { invites: { ...current.invites }, requests: { ...current.requests } };
+    next[kind] = { ...next[kind], [scope]: !next[kind][scope] };
+    this.gameClient.sendSetPartyAutoAccept(next);
+  }
+
+  private setAutoAcceptUser(kind: AutoAcceptKind, username: string, on: boolean): void {
+    const current = this.lastSocial?.partyAutoAccept ?? { invites: {}, requests: {} };
+    const next: PartyAutoAccept = { invites: { ...current.invites }, requests: { ...current.requests } };
+    const users = (next[kind].users ?? []).filter(u => u !== username);
+    next[kind] = { ...next[kind], users: on ? [...users, username] : users };
+    this.gameClient.sendSetPartyAutoAccept(next);
   }
 
   /**

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { PartyGridPosition } from '@idle-party-rpg/shared';
 import { PARTY_INVITE_TTL_MS } from '@idle-party-rpg/shared';
 import { PartySystem, INVITE_NO_LONGER_VALID } from '../src/game/social/PartySystem.js';
-import { INVITE_REFUSED, NOT_INVITABLE_FROM_HERE } from '../src/game/PlayerManager.js';
+import { INVITE_REFUSED } from '../src/game/PlayerManager.js';
 import { fakeWs, setupRouteWorld } from './partyRouteFixture.js';
 
 // Simple helpers to simulate player state
@@ -636,7 +636,7 @@ describe('PartySystem invite lifetime', () => {
     expect(system.getPendingInvites('carol')).toHaveLength(0);
   });
 
-  it('cancels invites addressed to a player who leaves', () => {
+  it('keeps invites addressed to a player who leaves', () => {
     const party = system.createParty('alice', state.getPartyId, state.setPartyId);
     if (typeof party === 'string') throw new Error(party);
     system.inviteToParty('alice', 'bob', state.getPartyId, state.canInvite);
@@ -649,7 +649,7 @@ describe('PartySystem invite lifetime', () => {
 
     system.leaveParty('bob', state.getPartyId, state.setPartyId);
 
-    expect(system.getPendingInvites('bob')).toHaveLength(0);
+    expect(system.getPendingInvites('bob')).toHaveLength(1);
   });
 
   it('still lets a normal invite be accepted', () => {
@@ -703,8 +703,11 @@ describe('PartySystem invite expiry and validity', () => {
 
   it('prunes expired invites and names who they concerned', () => {
     aliceParty();
+    state.setPosition('dave', 0, 0);
+    const dave = system.createParty('dave', state.getPartyId, state.setPartyId);
+    if (typeof dave === 'string') throw new Error(dave);
     system.inviteToParty('alice', 'bob', state.getPartyId, state.canInvite, T0);
-    system.inviteToParty('alice', 'carol', state.getPartyId, state.canInvite, T0 + 10);
+    system.inviteToParty('dave', 'carol', state.getPartyId, state.canInvite, T0 + 10);
 
     expect([...system.pruneExpired(T0 + PARTY_INVITE_TTL_MS)].sort()).toEqual(['alice', 'bob']);
     expect(system.getPendingInvites('bob', T0)).toEqual([]);
@@ -745,16 +748,12 @@ describe('PlayerManager invite policy', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it('lets a mutual friend be invited from another room, but not a stranger', async () => {
-    const w = await setupRouteWorld(['alice', 'bob', 'carol']);
+  it('lets anyone be invited from another room, friend or not', async () => {
+    const w = await setupRouteWorld(['alice', 'carol']);
     w.placeParty('alice', 'camp');
 
-    expect(w.pm.inviteToParty('alice', 'carol')).toBe(NOT_INVITABLE_FROM_HERE);
-    expect(w.pm.inviteToParty('alice', 'bob')).toBe(NOT_INVITABLE_FROM_HERE);
-
-    w.befriend('alice', 'bob');
-    expect(w.pm.inviteToParty('alice', 'bob')).toBeNull();
-    expect(w.pm.parties.getPendingInvites('bob').map(i => i.inviterUsername)).toEqual(['alice']);
+    expect(w.pm.inviteToParty('alice', 'carol')).toBeNull();
+    expect(w.pm.parties.getPendingInvites('carol').map(i => i.inviterUsername)).toEqual(['alice']);
   });
 
   it('still lets anyone in the same room be invited', async () => {
@@ -779,13 +778,12 @@ describe('PlayerManager invite policy', () => {
     expect(w.pm.inviteToParty('alice', 'newcomer')).toBe(INVITE_REFUSED);
   });
 
-  it('answers for a stranger in another room the same way whether or not they blocked the inviter', async () => {
-    const w = await setupRouteWorld(['alice', 'carol', 'dave']);
+  it('answers a block in another room with the same refusal', async () => {
+    const w = await setupRouteWorld(['alice', 'dave']);
     w.placeParty('alice', 'camp');
     w.sessions.dave.blockUser('alice', 'all');
 
-    expect(w.pm.inviteToParty('alice', 'carol')).toBe(NOT_INVITABLE_FROM_HERE);
-    expect(w.pm.inviteToParty('alice', 'dave')).toBe(NOT_INVITABLE_FROM_HERE);
+    expect(w.pm.inviteToParty('alice', 'dave')).toBe(INVITE_REFUSED);
   });
 
   it('stops showing an invite once the target blocks its sender', async () => {
@@ -833,7 +831,7 @@ describe('PlayerManager invite policy', () => {
     expect(entry?.payload).toEqual({ inviterUsername: 'alice', partyId: w.partyOf('alice') });
   });
 
-  it('cancels invites on leave and kick', async () => {
+  it('cancels the invites a player sent when they leave or are kicked', async () => {
     const w = await setupRouteWorld(['alice', 'bob', 'carol', 'dave']);
     expect(w.pm.inviteToParty('alice', 'bob')).toBeNull();
     expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toBeNull();
@@ -844,8 +842,10 @@ describe('PlayerManager invite policy', () => {
     expect(w.pm.kickPartyMember('alice', 'bob')).toBeNull();
     expect(w.pm.parties.getPendingInvites('carol')).toEqual([]);
 
+    expect(w.pm.revokePartyInvite('alice', 'dave')).toBeNull();
     expect(w.pm.inviteToParty('alice', 'bob')).toBeNull();
     expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toBeNull();
+    expect(w.pm.inviteToParty('alice', 'dave')).toBeNull();
     expect(w.pm.leaveParty('alice')).toBeNull();
     expect(w.pm.parties.getPendingInvites('dave')).toEqual([]);
   });

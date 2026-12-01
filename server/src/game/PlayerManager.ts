@@ -1,15 +1,16 @@
 import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
-import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS } from '@idle-party-rpg/shared';
+import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS, autoAcceptMatches } from '@idle-party-rpg/shared';
+import type { AutoAcceptFacts, PartyJoinRequest } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
-import type { GameStateStore, PlayerSaveData, SavedPartyInvite } from './GameStateStore.js';
+import type { GameStateStore, PlayerSaveData, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
 import { FriendsSystem } from './social/FriendsSystem.js';
 import { GuildSystem, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED } from './social/GuildSystem.js';
 import type { GuildStore } from './social/GuildStore.js';
 import { ChatSystem } from './social/ChatSystem.js';
-import { PartySystem, INVITE_NO_LONGER_VALID, canMove } from './social/PartySystem.js';
+import { PartySystem, INVITE_NO_LONGER_VALID, INVITE_NOT_FOUND, JOIN_REQUEST_NOT_FOUND, canMove } from './social/PartySystem.js';
 import { TradeSystem, INVALID_TRADE_ITEMS, parseOfferItems } from './social/TradeSystem.js';
 import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
@@ -29,7 +30,7 @@ import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
 import { chatBucket } from '@idle-party-rpg/shared';
-import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
+import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
 export const COMBAT_BACKPRESSURE_BYTES = 256 * 1024;
@@ -71,12 +72,27 @@ function isSavedPartyInvite(value: unknown): value is SavedPartyInvite {
     && Number.isFinite(v.expiresAt);
 }
 
+function isSavedJoinRequest(value: unknown): value is SavedPartyJoinRequest {
+  const v = value as Partial<SavedPartyJoinRequest> | null;
+  return typeof v?.targetUsername === 'string'
+    && Number.isFinite(v.timestamp)
+    && Number.isFinite(v.expiresAt);
+}
+
 /** What a double tap gets once the first tap has gone through. */
 export const GIFT_NOT_FOUND = 'Gift not found';
 export const LONE_LEAVE_REFUSAL = 'You can\'t leave: you\'re the only player in your party.';
 /** One message for a block and a missing character, so a refusal doesn't reveal a block. */
 export const INVITE_REFUSED = 'That player can\'t be invited.';
-export const NOT_INVITABLE_FROM_HERE = 'You can invite friends from anywhere, and anyone else in your room.';
+/** One message for a block and a missing character, as with INVITE_REFUSED. */
+export const JOIN_REQUEST_REFUSED = 'You can\'t ask that player.';
+
+/** A player on their way to the party whose invite they accepted. `targetTileId` is the room they were last sent to. */
+interface PartyTrip {
+  partyId: string;
+  inviter: string;
+  targetTileId: string;
+}
 
 export interface PartyDeparture {
   partyId: string;
@@ -102,6 +118,8 @@ export class PlayerManager {
   private rosters = new SharedRosters(() => this.rosterSnapshot());
   private readonly chatLimits = new ChatRateLimiter();
   private readonly guildInviteLimits = new RequestLimiter(GUILD_INVITE_LIMIT);
+  private readonly joinRequestLimits = new RequestLimiter(JOIN_REQUEST_LIMIT);
+  private trips = new Map<string, PartyTrip>();
   private grids: WorldGrids;
   private content: ContentStore;
   private accountStore: AccountStore;
@@ -152,7 +170,7 @@ export class PlayerManager {
       content,
       (username) => this.sessions.get(username),
       (username) => this.sendStateToPlayer(username),
-      () => {},
+      (members) => this.onPartyMoved(members),
     );
     this.partyBattles.setHenchmenCallbacks(
       (partyId) => this.parties.getHenchmen(partyId),
@@ -310,6 +328,13 @@ export class PlayerManager {
       );
       this.partyBattles.removeMember(partyId, username);
     }
+
+    for (const affected of this.parties.cancelInvitesInvolving(new Set([username]))) {
+      if (affected !== username) this.sendStateToPlayer(affected);
+    }
+    const request = this.parties.getJoinRequestBy(username);
+    if (request) this.closeJoinRequest(request);
+    this.trips.delete(username);
 
     // Remove from friends system
     this.friends.removePlayer(username);
@@ -915,8 +940,16 @@ export class PlayerManager {
       },
       pendingInvites: this.parties.getPendingInvites(username)
         .filter(invite => !this.isTradeBlocked(username, invite.inviterUsername))
-        .map(invite => this.inviteWithPlace(invite, session)),
+        .map(invite => ({ ...invite, ...this.placeOfParty(invite.partyId, session) })),
       outgoingPartyInvites: this.parties.getOutgoingInvites(username),
+      partyOutgoingInvites: partyData ? this.parties.getPartyInvites(partyData.id).map(invite => ({ ...invite })) : [],
+      joinRequests: partyData && this.parties.canAnswerRequests(username, partyData.id)
+        ? this.parties.getJoinRequests(partyData.id)
+          .filter(request => !this.isTradeBlocked(username, request.requesterUsername))
+          .map(request => ({ ...request }))
+        : [],
+      outgoingJoinRequest: this.ownJoinRequest(username, session),
+      partyAutoAccept: session?.getPartyAutoAccept(),
       onlinePlayers: withRosters ? this.getOnlinePlayers() : [],
       allPlayers: withRosters ? this.listedPlayers() : [],
       blockedUsers: session?.getBlockedUsers() ?? {},
@@ -931,20 +964,28 @@ export class PlayerManager {
     };
   }
 
-  /** A copy of the invite carrying where the inviting party is, as `viewer` would read it. */
-  private inviteWithPlace(invite: PartyInvite, viewer: PlayerSession | undefined): PartyInvite {
-    const tile = this.partyBattles.getTile(invite.partyId);
-    const mapId = this.partyBattles.getMapId(invite.partyId);
-    if (!tile || !mapId || !viewer) return { ...invite };
-    if (mapId !== viewer.getMapId()) return { ...invite, sameMap: false };
+  /** Where a party is, as `viewer` would read it: room and zone on the viewer's map, else only that it is elsewhere. */
+  private placeOfParty(partyId: string, viewer: PlayerSession | undefined): Pick<PartyInvite, 'roomName' | 'zoneName' | 'sameMap' | 'sameRoom'> {
+    const tile = this.partyBattles.getTile(partyId);
+    const mapId = this.partyBattles.getMapId(partyId);
+    if (!tile || !mapId || !viewer) return {};
+    if (mapId !== viewer.getMapId()) return { sameMap: false };
     const zoneName = getZone(tile.zone, this.content.getAllZones())?.displayName;
     const roomName = this.content.getTileById(tile.id)?.name;
+    const viewerParty = viewer.getPartyId();
     return {
-      ...invite,
       sameMap: true,
+      ...(viewerParty && this.partyBattles.isSameRoom(viewerParty, partyId) ? { sameRoom: true } : {}),
       ...(roomName ? { roomName } : {}),
       ...(zoneName ? { zoneName } : {}),
     };
+  }
+
+  private ownJoinRequest(username: string, session: PlayerSession | undefined): PartyJoinRequest | null {
+    const request = this.parties.getJoinRequestBy(username);
+    if (!request) return null;
+    const { sameRoom: _sameRoom, ...place } = this.placeOfParty(request.partyId, session);
+    return { ...request, ...place };
   }
 
   private listedPlayers(): PlayerListEntry[] {
@@ -1121,85 +1162,355 @@ export class PlayerManager {
     }
   }
 
-  /** Invite `target` to the player's party. Returns why it was refused, or null. */
-  inviteToParty(username: string, target: string): string | null {
+  /** Invite `target` to the player's party, from anywhere. Returns why it was refused, or null. */
+  inviteToParty(username: string, target: string, requested = false): string | null {
     if (!this.sessions.has(target)) return 'Player not found';
-    const getPartyId = (u: string) => this.sessions.get(u)?.getPartyId() ?? null;
-    const result = this.parties.inviteToParty(username, target, getPartyId, (a, b) => this.invitePolicy(a, b));
+    const result = this.parties.inviteToParty(username, target, this.partyIdOf, (a, b) => this.invitePolicy(a, b), Date.now(), requested);
     if (result !== true) return result;
-
-    this.sendStateToPlayer(target);
-    this.sendStateToPlayer(username);
-    this.notify.notify(target, 'party_invite_received', {
-      title: 'Party invite',
-      body: `${username} invited you to their party.`,
-      payload: { inviterUsername: username, partyId: getPartyId(username) },
-    }, { dedupeKey: username, withinMs: PARTY_INVITE_NOTICE_WINDOW_MS });
+    const partyId = this.partyIdOf(username);
+    if (partyId) this.afterInvite(username, target, partyId, requested);
     return null;
   }
 
-  /** Anyone in the inviter's room, or a friend anywhere; never across a block, nor before the target has a character. */
+  /** Never across a block, nor before the target has a character. */
   invitePolicy(inviter: string, target: string): true | string {
     if (!this.sessions.get(target)?.hasCharacter()) return INVITE_REFUSED;
-    // Reach before block: a stranger elsewhere who blocked you must get the same answer as any stranger elsewhere.
-    if (!this.areSameTile(inviter, target) && !this.areMutualFriends(inviter, target)) return NOT_INVITABLE_FROM_HERE;
     return this.isTradeBlocked(inviter, target) ? INVITE_REFUSED : true;
   }
 
-  /** A joiner from another room must be able to walk to the party by themselves. */
+  /** Joining happens in the party's room: a joiner from elsewhere travels there first. */
   joinPolicy(username: string, partyId: string): true | string {
-    return this.joinRouteFailure(username, partyId) ?? true;
-  }
-
-  /** Why `username` can't reach `partyId`'s room to join it, or null when they are there or could walk there. */
-  joinRouteFailure(username: string, partyId: string): string | null {
-    const inviter = this.parties.getPendingInvites(username).find(invite => invite.partyId === partyId)?.inviterUsername;
-    if (!inviter) return INVITE_NO_LONGER_VALID;
-    if (this.areSameTile(username, inviter)) return null;
-
-    const fromPartyId = this.sessions.get(username)?.getPartyId();
-    const fromMapId = fromPartyId ? this.partyBattles.getMapId(fromPartyId) : null;
-    const fromPos = fromPartyId ? this.partyBattles.getPosition(fromPartyId) : null;
-    if (!fromMapId || !fromPos) return `You can't walk to ${inviter}'s room from here.`;
-    return this.partyBattles.walkRouteFailure(username, fromMapId, fromPos, partyId, inviter);
+    const from = this.partyIdOf(username);
+    return from && this.partyBattles.isSameRoom(from, partyId) ? true : 'You need to reach the party\'s room to join it.';
   }
 
   areMutualFriends(a: string, b: string): boolean {
     return this.friends.areMutualFriends(a, b) && this.friends.areMutualFriends(b, a);
   }
 
-  /** Decline a party invite. Returns why it was refused, or null. */
+  /** Decline a party invite, stopping any trip to answer it. Returns why it was refused, or null. */
   declinePartyInvite(username: string, partyId: string): string | null {
-    const inviter = this.parties.getPendingInvites(username).find(invite => invite.partyId === partyId)?.inviterUsername;
+    const invite = this.parties.getPendingInvites(username).find(i => i.partyId === partyId);
+    if (invite?.accepted) this.endTrip(username, null, { keepInvite: true, stop: true });
     const result = this.parties.declineInvite(username, partyId);
     this.sendStateToPlayer(username);
     if (result !== true) return result;
-    if (inviter) this.sendStateToPlayer(inviter);
+    this.sendStateToPartyMembers(partyId);
     return null;
   }
 
-  /** Drop expired party invites, telling everyone whose invite lists changed. */
+  /** An owner or leader takes back an invite. It leaves the target's notifications too, and a trip to answer it stops. */
+  revokePartyInvite(username: string, target: string): string | null {
+    const invite = this.parties.revokeInvite(username, target, this.partyIdOf);
+    if (typeof invite === 'string') return invite;
+    if (this.trips.has(target)) {
+      this.endTrip(target, `${invite.inviterUsername}'s party called off its invite, so you stopped.`, { keepInvite: false, stop: true });
+    }
+    this.removeNotices(target, n => n.eventKey === 'party_invite_received'
+      && (n.payload?.partyId === invite.partyId || n.payload?.inviterUsername === invite.inviterUsername));
+    this.sendStateToPlayer(target);
+    this.sendStateToPartyMembers(invite.partyId);
+    return null;
+  }
+
+  /** Drop expired party invites and requests, telling everyone whose lists changed. */
   pruneExpiredInvites(now: number = Date.now()): void {
     for (const username of this.parties.pruneExpired(now)) this.sendStateToPlayer(username);
   }
 
-  /** Accept a party invite, leaving the current party. Returns why it was refused, or null. */
+  /**
+   * Accept a party invite. In the party's room the player joins at once; from anywhere else they set off to the party
+   * and join when they reach its room. Returns why it was refused, or null. See docs/architecture/social.md → Travelling to join.
+   */
   acceptPartyInvite(username: string, partyId: string): string | null {
-    const oldPartyId = this.sessions.get(username)?.getPartyId() ?? null;
-    if (oldPartyId === partyId) return null;
-    if (this.partyBattles.isInDungeonRun(partyId)) return 'That party is in a dungeon right now.';
+    const fromPartyId = this.partyIdOf(username);
+    if (fromPartyId === partyId) return null;
     const invite = this.parties.getPendingInvites(username).find(i => i.partyId === partyId);
-    if (invite && this.isTradeBlocked(username, invite.inviterUsername)) return INVITE_NO_LONGER_VALID;
+    if (!invite) return INVITE_NOT_FOUND;
+    if (!fromPartyId) return INVITE_NO_LONGER_VALID;
+    if (this.isTradeBlocked(username, invite.inviterUsername)) return INVITE_NO_LONGER_VALID;
+    if (this.partyBattles.isSameRoom(fromPartyId, partyId) && !this.partyBattles.isInDungeonRun(partyId)) {
+      return this.joinParty(username, partyId);
+    }
+    return this.startTrip(username, invite);
+  }
 
+  /** Stop travelling to the party whose invite the player accepted; the invite stays open. */
+  stopPartyTrip(username: string): string | null {
+    if (!this.parties.getAcceptedInvite(username)) return 'You aren\'t on your way to a party.';
+    this.endTrip(username, null, { keepInvite: true, stop: true });
+    return null;
+  }
+
+  /** The player gave their party an order of their own, which ends a trip to join another party. */
+  noteOwnTravelOrder(username: string): void {
+    const trip = this.trips.get(username);
+    if (!trip) return;
+    this.endTrip(username, `You stopped heading to ${trip.inviter}'s party. Their invite is still open.`, { keepInvite: true, stop: false });
+  }
+
+  /** Follow, re-route or finish every trip; the movement hook covers most of this, this catches the rest. */
+  tickPartyTrips(): void {
+    for (const username of [...this.trips.keys()]) this.checkTrip(username);
+  }
+
+  /** Ask `target`'s party for an invite, replacing any request the player had open. Returns why it was refused, or null. */
+  requestPartyJoin(username: string, target: string): string | null {
+    if (username === target) return JOIN_REQUEST_REFUSED;
+    if (!this.sessions.get(target)?.hasCharacter() || this.isTradeBlocked(username, target)) return JOIN_REQUEST_REFUSED;
+    if (!this.joinRequestLimits.allows(username)) return JOIN_REQUEST_LIMIT_REFUSAL;
+    const result = this.parties.requestToJoin(username, target, this.partyIdOf);
+    if (typeof result === 'string') return result;
+    this.joinRequestLimits.take(username);
+    if (result.replaced) this.closeJoinRequest(result.replaced);
+
+    const { request } = result;
+    this.sendStateToPlayer(username);
+    if (this.autoAcceptRequest(request)) return null;
+    for (const answerer of this.requestAnswerers(request.partyId)) {
+      if (this.isTradeBlocked(answerer, username)) continue;
+      this.sendStateToPlayer(answerer);
+      this.notify.notify(answerer, 'party_join_request', {
+        title: 'Party',
+        body: `${username} asked to join your party.`,
+        payload: { requesterUsername: username, partyId: request.partyId },
+      }, { dedupeKey: username, withinMs: PARTY_INVITE_NOTICE_WINDOW_MS });
+    }
+    return null;
+  }
+
+  /** Close the player's own request; it leaves the party's notifications. */
+  withdrawJoinRequest(username: string): string | null {
+    const request = this.parties.getJoinRequestBy(username);
+    if (!request) return JOIN_REQUEST_NOT_FOUND;
+    this.closeJoinRequest(request);
+    this.sendStateToPlayer(username);
+    return null;
+  }
+
+  /** An owner or leader says yes: the requester gets an invite, and sets off at once when nothing would be lost. */
+  acceptJoinRequest(username: string, requester: string): string | null {
+    const partyId = this.partyIdOf(username);
+    const request = this.parties.getJoinRequestBy(requester);
+    if (!partyId || !request || request.partyId !== partyId || this.isTradeBlocked(username, requester)) return JOIN_REQUEST_NOT_FOUND;
+    if (!this.parties.canAnswerRequests(username, partyId)) return 'Only owners and leaders can answer requests to join.';
+
+    if (this.parties.markInviteRequested(requester, partyId)) {
+      this.afterInvite(username, requester, partyId, true);
+    } else {
+      const refused = this.inviteToParty(username, requester, true);
+      if (refused) return refused;
+    }
+    this.parties.removeJoinRequest(requester);
+    this.sendStateToPartyMembers(partyId);
+    return null;
+  }
+
+  declineJoinRequest(username: string, requester: string): string | null {
+    const partyId = this.partyIdOf(username);
+    const request = this.parties.getJoinRequestBy(requester);
+    if (!partyId || !request || request.partyId !== partyId) return JOIN_REQUEST_NOT_FOUND;
+    if (!this.parties.canAnswerRequests(username, partyId)) return 'Only owners and leaders can answer requests to join.';
+    this.parties.removeJoinRequest(requester);
+    this.sendStateToPlayer(requester);
+    this.sendStateToPartyMembers(partyId);
+    return null;
+  }
+
+  /** Save the player's auto-accept rules, then apply them to what is already waiting. */
+  setPartyAutoAccept(username: string, value: unknown): void {
+    const session = this.sessions.get(username);
+    if (!session) return;
+    session.setPartyAutoAccept(value);
+    for (const invite of this.parties.getPendingInvites(username)) {
+      if (this.autoAcceptInvite(username, invite.partyId)) break;
+    }
+    const partyId = session.getPartyId();
+    if (partyId && this.parties.canAnswerRequests(username, partyId)) {
+      for (const request of this.parties.getJoinRequests(partyId)) this.autoAcceptRequest(request);
+    }
+    this.sendStateToPlayer(username);
+  }
+
+  private readonly partyIdOf = (username: string): string | null => this.sessions.get(username)?.getPartyId() ?? null;
+
+  private afterInvite(inviter: string, target: string, partyId: string, requested: boolean): void {
+    this.sendStateToPartyMembers(partyId);
+    this.sendStateToPlayer(target);
+    const auto = this.autoAcceptInvite(target, partyId, requested);
+    const trip = this.parties.getAcceptedInvite(target)?.partyId === partyId;
+    let body = requested ? `${inviter} accepted your request to join their party.` : `${inviter} invited you to their party.`;
+    if (auto && trip) body = requested ? `${inviter} said yes, so you set off to join their party.` : `${inviter} invited you, so you set off to join their party.`;
+    else if (auto) body = `You joined ${inviter}'s party.`;
+    this.notify.notify(target, 'party_invite_received', {
+      title: 'Party invite',
+      body,
+      payload: { inviterUsername: inviter, partyId },
+    }, auto || requested ? undefined : { dedupeKey: inviter, withinMs: PARTY_INVITE_NOTICE_WINDOW_MS });
+  }
+
+  /** Accept an invite on the target's behalf when their rules say so, or they asked for it, and nothing would be lost. */
+  private autoAcceptInvite(target: string, partyId: string, requested = false): boolean {
+    const session = this.sessions.get(target);
+    const invite = this.parties.getPendingInvites(target).find(i => i.partyId === partyId);
+    if (!session || !invite || invite.accepted || this.parties.getAcceptedInvite(target)) return false;
+    if (!requested && !invite.requested) {
+      const rule = session.getPartyAutoAccept().invites;
+      if (!autoAcceptMatches(rule, invite.inviterUsername, this.autoAcceptFacts(target, invite.inviterUsername))) return false;
+    }
+    if (!this.isFreeToGo(target)) return false;
+    return this.acceptPartyInvite(target, partyId) === null;
+  }
+
+  /** The first owner or leader whose rules take this requester answers yes for the party. */
+  private autoAcceptRequest(request: PartyJoinRequest): boolean {
+    for (const answerer of this.requestAnswerers(request.partyId)) {
+      const rule = this.sessions.get(answerer)?.getPartyAutoAccept().requests;
+      if (!rule || !autoAcceptMatches(rule, request.requesterUsername, this.autoAcceptFacts(answerer, request.requesterUsername))) continue;
+      if (this.acceptJoinRequest(answerer, request.requesterUsername) === null) return true;
+    }
+    return false;
+  }
+
+  private autoAcceptFacts(username: string, other: string): AutoAcceptFacts {
+    const guild = this.guilds.getPlayerGuild(username)?.info.id;
+    return {
+      isFriend: this.areMutualFriends(username, other),
+      isGuildmate: !!guild && this.guilds.getPlayerGuild(other)?.info.id === guild,
+    };
+  }
+
+  /** No other player in their party and no dungeon run to end: leaving costs nothing but hires. */
+  private isFreeToGo(username: string): boolean {
+    const partyId = this.partyIdOf(username);
+    if (!partyId) return true;
+    if (this.partyBattles.isInDungeonRun(partyId)) return false;
+    return (this.parties.getParty(partyId)?.members.length ?? 1) <= 1;
+  }
+
+  private requestAnswerers(partyId: string): string[] {
+    return (this.parties.getParty(partyId)?.members ?? [])
+      .filter(m => this.parties.canAnswerRequests(m.username, partyId))
+      .map(m => m.username);
+  }
+
+  private closeJoinRequest(request: PartyJoinRequest): void {
+    if (this.parties.getJoinRequestBy(request.requesterUsername)?.partyId === request.partyId) {
+      this.parties.removeJoinRequest(request.requesterUsername);
+    }
+    for (const m of this.parties.getParty(request.partyId)?.members ?? []) {
+      this.removeNotices(m.username, n => n.eventKey === 'party_join_request'
+        && n.payload?.requesterUsername === request.requesterUsername && n.payload?.partyId === request.partyId);
+    }
+    this.sendStateToPartyMembers(request.partyId);
+  }
+
+  private removeNotices(username: string, matches: (entry: NotificationEntry) => boolean): void {
+    for (const entry of this.notifications.getInbox(username).filter(matches)) this.notifications.removeEntry(username, entry.id);
+  }
+
+  private sendStateToPartyMembers(partyId: string): void {
+    for (const m of this.parties.getParty(partyId)?.members ?? []) this.sendStateToPlayer(m.username);
+  }
+
+  /** Leave whatever would hold the player back, then head for the inviting party. */
+  private startTrip(username: string, invite: PartyInvite): string | null {
+    const fromPartyId = this.partyIdOf(username);
+    if (!fromPartyId) return INVITE_NO_LONGER_VALID;
+    const failure = this.partyBattles.tripFailure(username, fromPartyId, invite.partyId);
+    if (failure === 'unreachable') return `You can't find a way to ${invite.inviterUsername}'s party from here.`;
+    if (failure) return `You can't reach ${invite.inviterUsername}'s party yet: ${failure.reason}`;
+
+    const previous = this.trips.get(username);
+    if (previous && previous.partyId !== invite.partyId) this.sendStateToPartyMembers(previous.partyId);
+    this.trips.delete(username);
+    if ((this.parties.getParty(fromPartyId)?.members.length ?? 1) > 1) {
+      this.leaveParty(username);
+    } else {
+      this.partyBattles.leaveDungeon(fromPartyId);
+    }
+    this.parties.setInviteAccepted(username, invite.partyId, true);
+    this.trips.set(username, { partyId: invite.partyId, inviter: invite.inviterUsername, targetTileId: '' });
+
+    const refused = this.routeTrip(username);
+    if (refused) {
+      this.endTrip(username, null, { keepInvite: true, stop: true });
+      return refused;
+    }
+    this.getSessionByUsername(username)?.addLogEntry(`You set off to join ${invite.inviterUsername}'s party.`, 'move');
+    this.broadcastPartyEvent(invite.partyId, username, `You set off to join ${invite.inviterUsername}'s party.`, `${username} is on the way to join the party.`);
+    this.sendStateToPlayer(username);
+    this.sendStateToPartyMembers(invite.partyId);
+    return null;
+  }
+
+  /** Point the traveller's party at the room the party they are joining stands in. Returns why it can't go, or null. */
+  private routeTrip(username: string): string | null {
+    const trip = this.trips.get(username);
+    const fromPartyId = this.partyIdOf(username);
+    const targetTileId = trip ? this.partyBattles.getTile(trip.partyId)?.id : undefined;
+    if (!trip || !fromPartyId || !targetTileId) return INVITE_NO_LONGER_VALID;
+    trip.targetTileId = targetTileId;
+    if (this.partyBattles.isSameRoom(fromPartyId, trip.partyId)) return null;
+    const result = this.partyBattles.travelToParty(fromPartyId, trip.partyId);
+    if (result.success) return null;
+    if ('blocked' in result && result.blocked) return `You can't reach ${trip.inviter}'s party yet: ${result.blocked.reason}`;
+    return `You can't find a way to ${trip.inviter}'s party from here.`;
+  }
+
+  /** Join on arrival; otherwise follow a party that moved, and give up when the way there stopped. */
+  private checkTrip(username: string): void {
+    const trip = this.trips.get(username);
+    if (!trip) return;
+    const fromPartyId = this.partyIdOf(username);
+    const invite = this.parties.getAcceptedInvite(username);
+    if (!fromPartyId || !invite || invite.partyId !== trip.partyId || this.isTradeBlocked(username, invite.inviterUsername)) {
+      this.endTrip(username, `${trip.inviter}'s invite ended, so you stopped.`, { keepInvite: false, stop: true });
+      return;
+    }
+    if (this.partyBattles.isSameRoom(fromPartyId, trip.partyId)) {
+      if (this.partyBattles.isInDungeonRun(trip.partyId)) return;
+      const refused = this.joinParty(username, trip.partyId);
+      if (refused) this.endTrip(username, `You reached ${trip.inviter}'s party but couldn't join: ${refused}`, { keepInvite: true, stop: false });
+      return;
+    }
+    const targetTileId = this.partyBattles.getTile(trip.partyId)?.id;
+    if (targetTileId !== trip.targetTileId) {
+      const refused = this.routeTrip(username);
+      if (refused) this.endTrip(username, `${refused} Their invite is still open.`, { keepInvite: true, stop: true });
+      return;
+    }
+    if (!this.partyBattles.getDestinationId(fromPartyId)) {
+      this.endTrip(username, `Your party stopped on the way to ${trip.inviter}'s party. Their invite is still open.`, { keepInvite: true, stop: false });
+    }
+  }
+
+  private endTrip(username: string, line: string | null, opts: { keepInvite: boolean; stop: boolean }): void {
+    const trip = this.trips.get(username);
+    this.trips.delete(username);
+    const invite = this.parties.getAcceptedInvite(username);
+    if (invite && opts.keepInvite) this.parties.setInviteAccepted(username, invite.partyId, false);
+    else if (invite) this.parties.declineInvite(username, invite.partyId);
+    const fromPartyId = this.partyIdOf(username);
+    if (opts.stop && fromPartyId) this.partyBattles.stopTravel(fromPartyId);
+    if (line) this.getSessionByUsername(username)?.addLogEntry(line, 'move');
+    this.sendStateToPlayer(username);
+    if (trip) this.sendStateToPartyMembers(trip.partyId);
+  }
+
+  /** The player is in the party's room: join now. Returns why they can't, or null. */
+  private joinParty(username: string, partyId: string): string | null {
+    const oldPartyId = this.partyIdOf(username);
     const departure = this.partyDeparture(username);
     const result = this.parties.acceptInvite(
       username,
       partyId,
-      (u) => this.sessions.get(u)?.getPartyId() ?? null,
+      this.partyIdOf,
       (u, id) => this.sessions.get(u)?.setPartyId(id),
       (u, id) => this.joinPolicy(u, id),
     );
     if (typeof result === 'string') return result;
+    this.trips.delete(username);
 
     this.handlePartyJoin(username, partyId, oldPartyId);
     this.broadcastPartyEvent(partyId, username, 'You joined the party.', `${username} joined the party.`);
@@ -1217,6 +1528,18 @@ export class PlayerManager {
     for (const ws of this.playerConnections.get(username) ?? []) this.sendCombatResync(ws);
     if (departure) this.announcePartyDeparture(username, departure);
     return null;
+  }
+
+  /** Movement hook: runs after the battle loop's own step has finished, since a join can tear down the mover's entry. */
+  private onPartyMoved(members: ReadonlySet<string>): void {
+    if (this.trips.size === 0) return;
+    const moved = [...members];
+    queueMicrotask(() => {
+      for (const [username, trip] of [...this.trips]) {
+        const targetMembers = this.parties.getParty(trip.partyId)?.members ?? [];
+        if (moved.includes(username) || targetMembers.some(m => moved.includes(m.username))) this.checkTrip(username);
+      }
+    });
   }
 
   /** Leave the party for a new solo one. Returns why it was refused, or null. */
@@ -1486,8 +1809,12 @@ export class PlayerManager {
       inviterUsername: invite.inviterUsername,
       timestamp: invite.timestamp,
       expiresAt: partyInviteExpiresAt(invite),
+      ...(invite.requested ? { requested: true } : {}),
+      ...(invite.accepted ? { accepted: true } : {}),
     }));
     if (invites.length > 0) data.partyInvites = invites;
+    const request = this.parties.getJoinRequestBy(session.username);
+    if (request) data.partyJoinRequest = { targetUsername: request.targetUsername, timestamp: request.timestamp, expiresAt: request.expiresAt };
     return data;
   }
 
@@ -1699,14 +2026,33 @@ export class PlayerManager {
         const inviter = this.sessions.get(saved.inviterUsername);
         const partyId = inviter?.hasCharacter() ? inviter.getPartyId() : null;
         if (!partyId || this.isTradeBlocked(saved.inviterUsername, data.username)) continue;
-        this.parties.restoreInvite({
+        const accepted = saved.accepted === true;
+        const restored = this.parties.restoreInvite({
           partyId,
           inviterUsername: saved.inviterUsername,
           targetUsername: data.username,
           timestamp: saved.timestamp,
-          expiresAt: Math.min(saved.expiresAt, saved.timestamp + PARTY_INVITE_TTL_MS),
+          expiresAt: accepted ? Math.min(saved.expiresAt, now + PARTY_INVITE_TTL_MS) : Math.min(saved.expiresAt, saved.timestamp + PARTY_INVITE_TTL_MS),
+          ...(saved.requested === true ? { requested: true } : {}),
+          ...(accepted ? { accepted: true } : {}),
         }, now);
+        if (restored && this.parties.getAcceptedInvite(data.username, now)?.partyId === partyId) {
+          this.trips.set(data.username, { partyId, inviter: saved.inviterUsername, targetTileId: '' });
+        }
       }
+    }
+    for (const data of saves) {
+      const saved = data.partyJoinRequest;
+      if (!isSavedJoinRequest(saved) || !this.sessions.get(data.username)?.hasCharacter()) continue;
+      const partyId = this.sessions.get(saved.targetUsername)?.getPartyId();
+      if (!partyId || this.isTradeBlocked(saved.targetUsername, data.username)) continue;
+      this.parties.restoreJoinRequest({
+        partyId,
+        requesterUsername: data.username,
+        targetUsername: saved.targetUsername,
+        timestamp: saved.timestamp,
+        expiresAt: Math.min(saved.expiresAt, saved.timestamp + PARTY_INVITE_TTL_MS),
+      }, now);
     }
   }
 

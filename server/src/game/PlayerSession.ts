@@ -52,6 +52,8 @@ import {
   STATE_LOG_TAIL,
   DEFAULT_COMBAT_PREFS,
   sanitizeCombatPrefs,
+  sanitizePartyAutoAccept,
+  isAutoAcceptOn,
   masteryRank,
   masteryRanks,
   masteryBonus,
@@ -90,6 +92,7 @@ import { COMBAT_PACE, hireLevelLimitText, isHireWithinLevelLimit, paceHitDamage 
 import type {
   ClientXpGauge,
   CombatPrefs,
+  PartyAutoAccept,
   DungeonRunState,
   AwayLedger,
   AwayMoment,
@@ -206,6 +209,7 @@ export class PlayerSession {
   private recentKills: string[] = [];
   private codex = new CodexKnowledge();
   private combatPrefs: CombatPrefs = { ...DEFAULT_COMBAT_PREFS };
+  private partyAutoAccept: PartyAutoAccept = sanitizePartyAutoAccept(undefined);
   private autoRetreatNotified = false;
   private awayLedger: AwayLedger | null = null;
   private pendingRecap: AwayLedger | null = null;
@@ -1471,6 +1475,12 @@ export class PlayerSession {
     return changed;
   }
 
+  getPartyAutoAccept(): PartyAutoAccept { return sanitizePartyAutoAccept(this.partyAutoAccept); }
+
+  setPartyAutoAccept(value: unknown): void {
+    this.partyAutoAccept = sanitizePartyAutoAccept(value);
+  }
+
   // ── While you were away ──────────────────────────────────────
 
   isAway(): boolean { return this.awayLedger !== null; }
@@ -1796,6 +1806,9 @@ export class PlayerSession {
       monsterKills: { ...this.monsterKills },
       codex: this.codex.toSave(),
       combatPrefs: { ...this.combatPrefs },
+      partyAutoAccept: isAutoAcceptOn(this.partyAutoAccept.invites) || isAutoAcceptOn(this.partyAutoAccept.requests)
+        ? this.getPartyAutoAccept()
+        : undefined,
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
@@ -1904,6 +1917,7 @@ export class PlayerSession {
     session['codex'] = CodexKnowledge.fromSave(data.codex);
     session['codex'].mergeBackfill(session.codexBackfill(data.dungeonRun?.dungeonId));
     session['combatPrefs'] = sanitizeCombatPrefs(data.combatPrefs);
+    session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;
     const level = data.character?.level ?? 0;
     session['awayLedger'] = sanitizeLedger(data.awayLedger, level);

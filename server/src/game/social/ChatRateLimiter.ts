@@ -21,6 +21,8 @@ export interface RequestLimit {
 
 export const FRIEND_REQUEST_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
 export const GUILD_INVITE_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
+export const JOIN_REQUEST_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const JOIN_REQUEST_LIMIT_REFUSAL = 'You\'ve asked to join a lot of parties. Try again in a few minutes.';
 
 const PRUNE_EVERY_MS = 60_000;
 

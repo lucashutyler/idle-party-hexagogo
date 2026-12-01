@@ -1,4 +1,4 @@
-import type { ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
+import type { PartyAutoAccept, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage } from '@idle-party-rpg/shared';
@@ -950,6 +950,30 @@ export class GameClient {
 
   sendDeclinePartyInvite(partyId: string): void {
     this.sendRaw({ type: 'decline_party_invite', partyId });
+  }
+
+  sendRevokePartyInvite(username: string): void {
+    this.sendRaw({ type: 'revoke_party_invite', username });
+  }
+
+  sendStopPartyTrip(): void {
+    this.sendRaw({ type: 'stop_party_trip' });
+  }
+
+  sendRequestPartyJoin(username: string): void {
+    this.sendRaw({ type: 'request_party_join', username });
+  }
+
+  sendWithdrawPartyJoinRequest(): void {
+    this.sendRaw({ type: 'withdraw_party_join_request' });
+  }
+
+  sendAnswerPartyJoinRequest(username: string, accept: boolean): void {
+    this.sendRaw({ type: accept ? 'accept_party_join_request' : 'decline_party_join_request', username });
+  }
+
+  sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): void {
+    this.sendRaw({ type: 'set_party_auto_accept', autoAccept });
   }
 
   // --- Henchmen ---
