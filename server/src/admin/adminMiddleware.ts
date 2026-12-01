@@ -2,6 +2,8 @@ import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { AccountStore } from '../auth/AccountStore.js';
 import type { ApiTokenStore } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
+import type { McpOAuthStore } from '../auth/McpOAuthStore.js';
+import { isExpiredAt } from '../auth/McpOAuthStore.js';
 import type { AdminRole } from '../auth/AdminRoles.js';
 import { resolveAdminRole } from '../auth/AdminRoles.js';
 
@@ -28,6 +30,8 @@ declare global {
 export interface AdminAuthOptions {
   accountStore: AccountStore;
   apiTokenStore: ApiTokenStore;
+  /** OAuth access tokens issued to MCP clients are accepted wherever an API token is. */
+  oauthStore?: McpOAuthStore;
 }
 
 export interface AdminAuth {
@@ -55,14 +59,14 @@ export function readBearerToken(req: Request): string | null {
   return presented ? presented : null;
 }
 
-export function createAdminAuth({ accountStore, apiTokenStore }: AdminAuthOptions): AdminAuth {
+export function createAdminAuth({ accountStore, apiTokenStore, oauthStore }: AdminAuthOptions): AdminAuth {
   const labelFor = (email: string): string => accountStore.findByEmail(email)?.username ?? email;
 
   const resolvePrincipal = (req: Request): PrincipalResult => {
     const bearer = readBearerToken(req);
     if (bearer) {
       const record = apiTokenStore.findByToken(bearer);
-      if (!record) return { ok: false, status: 401, error: 'Invalid API token.' };
+      if (!record) return resolveOAuthBearer(bearer);
       if (isApiTokenExpired(record)) return { ok: false, status: 401, error: 'API token has expired.' };
       // Roles are checked at time of use, so a revoked admin's token stops working on its own.
       const role = resolveAdminRole(record.email, accountStore);
@@ -76,6 +80,16 @@ export function createAdminAuth({ accountStore, apiTokenStore }: AdminAuthOption
     const role = resolveAdminRole(email, accountStore);
     if (!role) return { ok: false, status: 403, error: 'Not authorized' };
     return { ok: true, principal: { email: email.toLowerCase(), role, via: 'session', label: labelFor(email) } };
+  };
+
+  const resolveOAuthBearer = (bearer: string): PrincipalResult => {
+    const grant = oauthStore?.findByAccessToken(bearer);
+    if (!grant) return { ok: false, status: 401, error: 'Invalid API token.' };
+    if (isExpiredAt(grant.accessExpiresAt)) return { ok: false, status: 401, error: 'Access token has expired.' };
+    const role = resolveAdminRole(grant.email, accountStore);
+    if (!role) return { ok: false, status: 403, error: 'Access token owner is not an admin.' };
+    oauthStore!.markUsed(grant.id);
+    return { ok: true, principal: { email: grant.email, role, via: 'token', label: labelFor(grant.email), tokenId: grant.id } };
   };
 
   const requireAdmin: RequestHandler = (req: Request, res: Response, next: NextFunction) => {

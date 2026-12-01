@@ -11,6 +11,7 @@ import type { ClassName, SkillDefinition, SkillSlot, SkillSlotType, RoomEntryReq
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
+import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { findContentProblems, formatPublishRefusal } from '../game/ContentValidation.js';
@@ -45,6 +46,7 @@ interface AdminRouteOptions {
   accountStore: AccountStore;
   inviteListStore: InviteListStore;
   apiTokenStore: ApiTokenStore;
+  mcpOAuthStore: McpOAuthStore;
   adminAuth: AdminAuth;
   contentStore: () => ContentStore;
   versionStore: () => VersionStore;
@@ -66,6 +68,16 @@ function toPublicToken(record: ApiTokenRecord) {
   };
 }
 
+function toPublicOAuthGrant(grant: McpOAuthGrant) {
+  return {
+    id: grant.id,
+    clientName: grant.clientName,
+    createdAt: grant.createdAt,
+    lastUsedAt: grant.lastUsedAt,
+    expiresAt: grant.refreshExpiresAt,
+  };
+}
+
 /**
  * Normalizes an expiry from the dashboard's date picker (`YYYY-MM-DD`, taken to mean "through the
  * end of that day") or a full ISO timestamp. Returns an error message for anything unusable.
@@ -82,7 +94,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
   const router = Router();
   router.use(adminAuth.requireAdmin);
   const draftEditor = new DraftEditor(getVersionStore(), getContentStore);
@@ -184,6 +196,20 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     res.json({ success: true, tokens: apiTokenStore.listForEmail(email).map(toPublicToken) });
+  });
+
+  router.get('/oauth-grants', adminAuth.requireSession, (req, res) => {
+    res.json({ grants: mcpOAuthStore.listForEmail(req.adminPrincipal!.email).map(toPublicOAuthGrant) });
+  });
+
+  router.delete('/oauth-grants/:id', adminAuth.requireSession, async (req, res) => {
+    const email = req.adminPrincipal!.email;
+    const revoked = await mcpOAuthStore.revoke(req.params.id, email);
+    if (!revoked) {
+      res.status(404).json({ error: 'Connection not found' });
+      return;
+    }
+    res.json({ success: true, grants: mcpOAuthStore.listForEmail(email).map(toPublicOAuthGrant) });
   });
 
   router.get('/overview', (_req, res) => {

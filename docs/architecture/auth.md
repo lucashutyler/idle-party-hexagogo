@@ -68,9 +68,11 @@ Bearer credentials an admin generates for themselves, used by the MCP content-au
 - Optional expiry (`YYYY-MM-DD` from the dashboard's date picker means "through the end of that day"; a full ISO timestamp also works). An unparseable `expiresAt` counts as expired, so a corrupt record fails closed.
 - `lastUsedAt` is stamped in memory on each authenticated request and flushed to disk on a 60-second timer rather than writing the file per request. `startFlush()`/`stopFlush()` are wired in `server/src/index.ts` next to `TokenStore`; `stopFlush()` is awaited on shutdown and persists whatever the last tick missed.
 
+MCP clients can also get a bearer credential through OAuth instead of a pasted token — see `docs/architecture/mcp.md` → OAuth. Those access tokens (`ipoa_…`) resolve through the same principal path below and follow the same rules: role re-checked on every request, `via: 'token'`, so they can't manage tokens or roles either.
+
 ## Unified admin auth
 
-`createAdminAuth({ accountStore, apiTokenStore })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
+`createAdminAuth({ accountStore, apiTokenStore, oauthStore? })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
 
 - `requireAdmin` — applied router-wide to `/api/admin/*` and to the `/api-docs/admin` Swagger UI. 401 unauthenticated / invalid or expired token, 403 authenticated-but-not-an-admin.
 - `requireSuperAdmin` — the extra check on role granting.

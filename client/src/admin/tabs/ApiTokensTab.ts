@@ -1,6 +1,6 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import type { ApiTokenData } from '../types';
+import type { ApiTokenData, OAuthGrantData } from '../types';
 import { escapeHtml, fetchAdmin, postAdmin, deleteAdmin, formatRelativeTime } from '../api';
 import { openModal } from '../components/Modal';
 
@@ -11,6 +11,7 @@ import { openModal } from '../components/Modal';
  */
 export class ApiTokensTab implements Tab {
   private tokens: ApiTokenData[] = [];
+  private grants: OAuthGrantData[] = [];
   private loaded = false;
 
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -29,6 +30,15 @@ export class ApiTokensTab implements Tab {
         </tr>
       `;
     }).join('');
+
+    const grantRows = this.grants.map(g => `
+      <tr>
+        <td>${escapeHtml(g.clientName)}</td>
+        <td title="${new Date(g.createdAt).toLocaleString()}">${new Date(g.createdAt).toLocaleDateString()}</td>
+        <td title="${g.lastUsedAt ? new Date(g.lastUsedAt).toLocaleString() : ''}">${formatRelativeTime(g.lastUsedAt)}</td>
+        <td><button class="admin-btn admin-btn-sm admin-btn-danger grant-revoke-btn" data-id="${escapeHtml(g.id)}" data-label="${escapeHtml(g.clientName)}">Disconnect</button></td>
+      </tr>
+    `).join('');
 
     container.innerHTML = `
       <div class="admin-page">
@@ -61,10 +71,25 @@ export class ApiTokensTab implements Tab {
             <tbody>${rows || '<tr><td colspan="6"><em>No API tokens yet</em></td></tr>'}</tbody>
           </table>
         </div>
+        <h3>Connected apps <span class="admin-count-badge">${this.grants.length}</span></h3>
+        <p class="admin-page-subtitle">
+          MCP clients can also sign in with OAuth instead of a token: add the server URL
+          <code>${escapeHtml(window.location.origin)}/mcp</code> to your client with no headers, and it
+          opens a page where you approve it while signed in here. Each approval is listed below.
+        </p>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr><th>App</th><th>Connected</th><th>Last used</th><th></th></tr>
+            </thead>
+            <tbody>${grantRows || '<tr><td colspan="4"><em>No connected apps</em></td></tr>'}</tbody>
+          </table>
+        </div>
       </div>
     `;
 
     this.wire(container, ctx);
+    this.wireGrants(container, ctx);
 
     if (!this.loaded) {
       this.refresh(ctx);
@@ -112,6 +137,22 @@ export class ApiTokensTab implements Tab {
           ctx.rerenderTab();
         } catch (err) {
           alert(err instanceof Error ? err.message : 'Failed to revoke token');
+        }
+      });
+    });
+  }
+
+  private wireGrants(container: HTMLElement, ctx: AdminContext): void {
+    container.querySelectorAll<HTMLButtonElement>('.grant-revoke-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const { id, label } = btn.dataset;
+        if (!confirm(`Disconnect "${label}"? It stops working immediately and has to be approved again.`)) return;
+        try {
+          const res = await deleteAdmin<{ grants: OAuthGrantData[] }>(`/api/admin/oauth-grants/${encodeURIComponent(id!)}`);
+          this.grants = res.grants;
+          ctx.rerenderTab();
+        } catch (err) {
+          alert(err instanceof Error ? err.message : 'Failed to disconnect');
         }
       });
     });
@@ -181,8 +222,12 @@ export class ApiTokensTab implements Tab {
 
   private async refresh(ctx: AdminContext): Promise<void> {
     try {
-      const data = await fetchAdmin<{ tokens: ApiTokenData[] }>('/api/admin/api-tokens');
+      const [data, grantData] = await Promise.all([
+        fetchAdmin<{ tokens: ApiTokenData[] }>('/api/admin/api-tokens'),
+        fetchAdmin<{ grants: OAuthGrantData[] }>('/api/admin/oauth-grants'),
+      ]);
       this.tokens = data.tokens;
+      this.grants = grantData.grants;
       this.loaded = true;
       ctx.rerenderTab();
     } catch {

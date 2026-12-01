@@ -55,6 +55,15 @@ export interface ApiTokenData {
   expired: boolean;
 }
 
+/** An MCP client an admin approved through the OAuth consent page. */
+export interface OAuthGrantData {
+  id: string;
+  clientName: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string;
+}
+
 export interface AccountData {
   email: string;
   username: string | null;

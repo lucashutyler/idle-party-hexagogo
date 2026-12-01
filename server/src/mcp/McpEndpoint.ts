@@ -25,12 +25,14 @@ export interface McpEndpointOptions {
   assetStore: AssetStore;
   /** Shared with the REST admin API — MCP tokens are ordinary admin API tokens. */
   adminAuth: AdminAuth;
+  /** Set when OAuth is enabled; advertised on 401s. */
+  resourceMetadataUrl?: string;
 }
 
 /** Stateless MCP transport: a fresh McpServer + DraftEditor + StreamableHTTPServerTransport per request. */
 export function createMcpRouter(opts: McpEndpointOptions): Router {
   const router = Router();
-  const mcpAuthMiddleware = createMcpAuthMiddleware(opts.adminAuth);
+  const mcpAuthMiddleware = createMcpAuthMiddleware(opts.adminAuth, opts.resourceMetadataUrl);
 
   router.post('/', mcpAuthMiddleware, async (req, res) => {
     const server = new McpServer({ name: 'idle-party-rpg', version: '1.0.0' }, { instructions: MCP_SERVER_INSTRUCTIONS });
