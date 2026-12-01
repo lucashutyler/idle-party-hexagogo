@@ -6,6 +6,7 @@ import { computeAssetCoverage } from '../../game/AssetCoverage.js';
 import { describeAssetKinds } from '../../admin/assetRoutes.js';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { toolResult, errorMessage } from './mcpResult.js';
+import { fetchRemoteImage } from './fetchImage.js';
 
 /**
  * Imagery tools — the MCP half of the `/api/admin/assets` surface.
@@ -23,6 +24,14 @@ const ASSET_ID_SCHEMA = z.string();
 
 /** Base64 payload, tolerating the whitespace an encoder may have wrapped it with. */
 const BASE64_PATTERN = /^[A-Za-z0-9+/\s]*={0,2}$/;
+
+/** The file object ChatGPT fills for a field named in `openai/fileParams`; all four properties must be declared. */
+const OPENAI_FILE_SCHEMA = z.object({
+  download_url: z.string().describe('Where the server downloads the image from (https).'),
+  file_id: z.string().describe('The host file id.'),
+  mime_type: z.string().optional(),
+  file_name: z.string().optional(),
+});
 
 export async function listAssetKinds() {
   try {
@@ -68,6 +77,19 @@ export async function upsertAsset(deps: McpToolDeps, args: { kind: ManagedAssetK
     }
     const png = Buffer.from(args.pngBase64, 'base64');
     if (png.length === 0) return { error: 'pngBase64 decoded to zero bytes — check the encoding.' };
+    const asset = await deps.assetStore.write(args.kind, args.id, png);
+    return { success: true, asset, uploadedBy: deps.callerLabel };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+export async function uploadAssetFile(
+  deps: McpToolDeps,
+  args: { kind: ManagedAssetKind; id: string; file: { download_url: string } }
+) {
+  try {
+    const png = await fetchRemoteImage(args.file.download_url);
     const asset = await deps.assetStore.write(args.kind, args.id, png);
     return { success: true, asset, uploadedBy: deps.callerLabel };
   } catch (err) {
@@ -131,7 +153,7 @@ export function registerAssetTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'upsert_asset',
     {
-      description: 'Upload or replace one PNG. Writes to live artwork immediately — artwork is not part of draft versions, so this does not need and does not accept a versionId. Most kinds require a square image; call list_asset_kinds for the per-kind shape rule and id format.',
+      description: 'Upload or replace one PNG. Writes to live artwork immediately — artwork is not part of draft versions, so this does not need and does not accept a versionId. To pass an image file instead of base64, use upload_asset_file. Most kinds require a square image; call list_asset_kinds for the per-kind shape rule and id format.',
       inputSchema: {
         kind: ASSET_KIND_ENUM.describe('Which asset kind the image belongs to.'),
         id: ASSET_ID_SCHEMA.describe('Entity id the artwork is keyed by — see list_asset_kinds for the format of each kind.'),
@@ -140,6 +162,23 @@ export function registerAssetTools(server: McpServer, deps: McpToolDeps): void {
     },
     async (args) => {
       const result = await upsertAsset(deps, args);
+      return toolResult(result);
+    }
+  );
+
+  server.registerTool(
+    'upload_asset_file',
+    {
+      description: 'Upload or replace one PNG from a file instead of base64: pass an image file from the conversation (for example one you just generated) as `file`, and the server downloads it. Without a host file, pass any public https URL as file.download_url and anything as file.file_id. Same rules as upsert_asset: writes live artwork, max 512 KB, PNG only, most kinds square. Downscale large images (e.g. to 512x512) before passing them.',
+      inputSchema: {
+        kind: ASSET_KIND_ENUM.describe('Which asset kind the image belongs to.'),
+        id: ASSET_ID_SCHEMA.describe('Entity id the artwork is keyed by. See list_asset_kinds for the format of each kind.'),
+        file: OPENAI_FILE_SCHEMA.describe('The PNG image file.'),
+      },
+      _meta: { 'openai/fileParams': ['file'] },
+    },
+    async (args) => {
+      const result = await uploadAssetFile(deps, args);
       return toolResult(result);
     }
   );

@@ -49,4 +49,13 @@ describe('MCP tool input schemas', () => {
     });
     expect(problems).toEqual([]);
   });
+
+  it('route ChatGPT files into upload_asset_file with the file object it expects', async () => {
+    const tool = (await listTools()).find(t => t.name === 'upload_asset_file')!;
+    expect(tool._meta?.['openai/fileParams']).toEqual(['file']);
+    const file = tool.inputSchema.properties!.file as { properties: Record<string, unknown>; required: string[] };
+    expect(Object.keys(file.properties).sort()).toEqual(['download_url', 'file_id', 'file_name', 'mime_type']);
+    expect(file.required.sort()).toEqual(['download_url', 'file_id']);
+    expect(tool.inputSchema.required).toContain('file');
+  });
 });
