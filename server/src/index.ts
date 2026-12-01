@@ -25,9 +25,11 @@ import { isStoreFileName } from './auth/reservedUsernames.js';
 import { TokenStore } from './auth/TokenStore.js';
 import { InviteListStore } from './auth/InviteListStore.js';
 import { ApiTokenStore } from './auth/ApiTokenStore.js';
+import { McpOAuthStore } from './auth/McpOAuthStore.js';
 import { createAuthRoutes } from './auth/authRoutes.js';
 import { createAdminRoutes } from './admin/adminRoutes.js';
 import { createMcpRouter } from './mcp/McpEndpoint.js';
+import { createMcpOAuth, resolveMcpPublicUrl } from './mcp/oauth/mcpOAuth.js';
 import { TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, swapTradeItems } from './game/social/TradeSystem.js';
 import { AssetStore } from './game/AssetStore.js';
 import { mountAssetDirs } from './assetMounts.js';
@@ -111,6 +113,7 @@ const accountStore = new AccountStore();
 const tokenStore = new TokenStore();
 const inviteListStore = new InviteListStore();
 const apiTokenStore = new ApiTokenStore();
+const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
 const gameLoop = new GameLoop(store);
 // playerManager is set during init(), use gameLoop.playerManager after init
@@ -167,7 +170,7 @@ app.use(sessionMiddleware);
 
 // --- Admin auth (session cookie or API token, both resolved to an admin role) ---
 import { createAdminAuth } from './admin/adminMiddleware.js';
-const adminAuth = createAdminAuth({ accountStore, apiTokenStore });
+const adminAuth = createAdminAuth({ accountStore, apiTokenStore, oauthStore: mcpOAuthStore });
 
 // --- Swagger ---
 app.use('/api-docs/admin', adminAuth.requireAdmin, swaggerUi.serveFiles(adminSwaggerSpec), swaggerUi.setup(adminSwaggerSpec));
@@ -239,6 +242,7 @@ app.use('/api/admin', createAdminRoutes({
   accountStore,
   inviteListStore,
   apiTokenStore,
+  mcpOAuthStore,
   adminAuth,
   contentStore: () => gameLoop.contentStore,
   versionStore: () => gameLoop.versionStore,
@@ -247,11 +251,20 @@ app.use('/api/admin', createAdminRoutes({
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
 }));
 
+const mcpOAuth = createMcpOAuth({
+  store: mcpOAuthStore,
+  accountStore,
+  publicUrl: resolveMcpPublicUrl(),
+  appUrl: process.env.APP_URL ?? 'http://localhost:3000',
+});
+if (mcpOAuth) app.use(mcpOAuth.router);
+
 app.use('/mcp', createMcpRouter({
   contentStore: () => gameLoop.contentStore,
   versionStore: () => gameLoop.versionStore,
   assetStore,
   adminAuth,
+  resourceMetadataUrl: mcpOAuth?.resourceMetadataUrl,
 }));
 
 app.get('/health', (_req, res) => {
@@ -1602,9 +1615,11 @@ async function start() {
 
   await inviteListStore.load();
   await apiTokenStore.load();
+  await mcpOAuthStore.load();
 
   tokenStore.start();
   apiTokenStore.startFlush();
+  mcpOAuthStore.startFlush();
   sessionStore.startReap();
 
   const t1 = performance.now();
@@ -1622,6 +1637,7 @@ async function shutdown(signal: string) {
   console.log(`\n${signal} received — shutting down...`);
   tokenStore.stop();
   await apiTokenStore.stopFlush();
+  await mcpOAuthStore.stopFlush();
   sessionStore.stopReap();
   await gameLoop.shutdown();
   process.exit(0);

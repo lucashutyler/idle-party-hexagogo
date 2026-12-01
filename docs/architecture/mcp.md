@@ -19,6 +19,21 @@ Bearer-token auth against the **same API tokens as the REST admin API** — an a
 
 `GET`/`DELETE /mcp` run the same middleware before their 405, so an unauthenticated probe can't distinguish them from `POST`.
 
+Every 401 carries `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp"` (plus `error="invalid_token"` when a bad token was presented) whenever OAuth is enabled — that header is what makes an MCP client start the OAuth flow below.
+
+## OAuth (`server/src/mcp/oauth/`)
+
+An alternative to pasting an API token: the client is given only the URL `<origin>/mcp`, and signs in through the MCP authorization spec (OAuth 2.1 with PKCE, RFC 8414 metadata, RFC 9728 protected-resource metadata, RFC 7591 dynamic client registration, RFC 7009 revocation). The game is its own authorization server; identity comes from the game's browser session — there is no separate password.
+
+- **Endpoints.** `createMcpOAuth` (`mcpOAuth.ts`) mounts the SDK's `mcpAuthRouter` at the app root: `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`, `/authorize`, `/token`, `/register`, `/revoke`, each rate limited by the SDK. Plus `POST /mcp-oauth/consent`, the consent form's target.
+- **Issuer.** `resolveMcpPublicUrl`: `MCP_PUBLIC_URL` if set, else `APP_URL` in production (one origin serves client and server there), else `http://localhost:$PORT` in dev. The SDK requires https off localhost; if the URL doesn't qualify, OAuth is disabled with a startup error and API tokens keep working.
+- **Authorize → consent.** `McpOAuthProvider.authorize` reads the session on the same request. Signed out → a page asking them to sign in to the game in this browser and reload. Signed in without an admin role → 403. Admin → a consent page naming the client, the account, what it can do and where it redirects to. The page is `frame-ancestors 'none'`. The pending request is held in memory (10 min) under a random id carried in the form, and the POST must come from the same session email that saw the page, still an admin. Deny redirects with `error=access_denied`.
+- **Codes.** Memory-only, single use, 5 minutes, bound to client, redirect URI and PKCE challenge (verified by the SDK's token handler). A `resource` parameter, when sent, must name this server's `/mcp`.
+- **Tokens.** `McpOAuthStore` (`server/src/auth/McpOAuthStore.ts`, `data/mcp-oauth.json`) keeps one grant per approval: access token `ipoa_…` (1 hour) and refresh token `ipor_…` (30 days), both stored as sha256 hashes. Refreshing rotates both in place — the old pair stops working at once. Expired grants are pruned on the next write.
+- **Authorization.** An access token resolves through `createAdminAuth`'s bearer path (falling through from the API-token lookup), so it works on `/mcp` and `/api/admin/*` exactly like an API token: owner's role re-checked on every request, `via: 'token'` (so never enough for token or role management), username as `callerLabel`. Code exchange and refresh also refuse an owner who lost admin.
+- **Clients.** Registration is open, as the spec requires; the list is capped at 500, evicting the oldest clients nobody has a grant for.
+- **Revoking.** The World Manager's API Tokens tab lists the admin's own grants under "Connected apps" (`GET`/`DELETE /api/admin/oauth-grants`, session-only, owner-scoped). Clients can also revoke through `/revoke`.
+
 ## `DraftEditor` (`server/src/game/DraftEditor.ts`)
 
 The single place both admin routes (`server/src/admin/adminRoutes.ts`, every `?versionId=` branch) and every MCP write tool go through to mutate a draft's content snapshot — "load draft → guard it's actually a draft → validate → mutate → save" lives here once instead of being duplicated per surface. Live (non-draft) edits are untouched by this — those still go straight through `ContentStore` from `adminRoutes.ts`.

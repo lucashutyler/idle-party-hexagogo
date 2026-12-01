@@ -11,6 +11,7 @@ import type { VersionStore } from '../src/game/VersionStore.js';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import type { AccountStore } from '../src/auth/AccountStore.js';
 import type { ApiTokenStore } from '../src/auth/ApiTokenStore.js';
+import type { McpOAuthStore } from '../src/auth/McpOAuthStore.js';
 import type { InviteListStore } from '../src/auth/InviteListStore.js';
 import type { AssetStore } from '../src/game/AssetStore.js';
 
@@ -49,6 +50,7 @@ describe('live dungeon routes', () => {
       accountStore: {} as AccountStore,
       inviteListStore: {} as InviteListStore,
       apiTokenStore: {} as ApiTokenStore,
+      mcpOAuthStore: {} as McpOAuthStore,
       adminAuth: { requireAdmin: allow, requireSuperAdmin: allow, requireSession: allow } as unknown as AdminAuth,
       contentStore: () => content,
       versionStore: () => ({}) as VersionStore,

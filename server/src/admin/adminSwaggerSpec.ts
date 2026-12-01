@@ -555,6 +555,32 @@ export const adminSwaggerSpec = {
         },
       },
     },
+    '/api/admin/oauth-grants': {
+      get: {
+        tags: ['Access'],
+        summary: 'MCP clients you connected with OAuth',
+        description: 'Scoped to the caller. Each entry is one approval on the OAuth consent page; `expiresAt` is when it lapses unless the client refreshes it first.',
+        security: [{ sessionCookie: [] }],
+        responses: {
+          200: { description: 'Your connected apps: `{ grants: [{ id, clientName, createdAt, lastUsedAt, expiresAt }] }`' },
+          403: { description: 'Authenticated with a token rather than a session' },
+        },
+      },
+    },
+    '/api/admin/oauth-grants/{id}': {
+      delete: {
+        tags: ['Access'],
+        summary: 'Disconnect an OAuth-connected MCP client',
+        description: 'Revokes its access and refresh tokens at once. Scoped to the caller.',
+        security: [{ sessionCookie: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Disconnected, returns your remaining connections' },
+          403: { description: 'Authenticated with a token rather than a session' },
+          404: { description: 'No such connection owned by you' },
+        },
+      },
+    },
     '/api/admin/accounts': {
       get: {
         tags: ['Overview'],

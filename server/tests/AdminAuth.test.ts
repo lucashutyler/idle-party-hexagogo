@@ -59,6 +59,7 @@ function makeReqRes(opts: { authorization?: string; sessionEmail?: string } = {}
   const res = {
     status: vi.fn().mockReturnThis(),
     json: vi.fn().mockReturnThis(),
+    set: vi.fn().mockReturnThis(),
     end: vi.fn().mockReturnThis(),
   } as unknown as Response;
   const next = vi.fn() as unknown as NextFunction;
