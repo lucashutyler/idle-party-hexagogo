@@ -296,6 +296,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Quest discovery (green `!` on NPCs with a quest you can take, quest destinations outlined on the map, objectives name rooms instead of coordinates)
 - [x] Quest popup feedback (Accept / Turn In show progress and the reason for any refusal)
 - [x] Main story guide (main-story quests pinned in gold in the Quest Log with the next step even before it can be taken, a goal line under the battle, a Quests dot when someone in your room has a quest; a visit counts when you accept a quest in its room)
+- [x] Party fog on the map: rooms you've explored and someone in your party hasn't are crosshatched, said in the tooltip and room sheet, and flagged on the Autorun button when Autorun waits on one
 - [x] Gold main-story markers on the map, through fog, with a gold star on the NPCs who give the next step and an arrow at the screen edge for the current goal
 - [ ] Quest chains / storylines
 
@@ -344,6 +345,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Map controls (recentre and +/- buttons, 2-finger pinch zoom, keyboard pan and zoom)
 - [x] RoomView — current room (background art, one button per room action, Stop here while travelling), or another explored room behind the room sheet's Details (the room's actions, Go button)
 - [x] Dungeon entry popup + in-combat dungeon header (floor / BOSS badge + Leave); entry popup shows the run forecast and per-floor strip
+- [x] Dungeon runs as an event: Enter goes to Battle, entrance and floor title cards, a floor track under the header, a banner for party members elsewhere, and a result card (run loot, first-clear bonus, floors and time) after a clear or a wipe
 - [x] Boss fight UI (pooled boss HP bar with enrage timer; banner queue with a screen-reader live region; level badges and tier frames on cards)
 - [x] Forecast chips (rooms, dungeons, live elite/boss fights) with verdict, likely range and reasons
 - [x] Docked chat (strip preview and in-flow sheet with a full layout on phones, collapsible column on desktop)

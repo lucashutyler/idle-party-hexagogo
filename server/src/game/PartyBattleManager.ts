@@ -59,6 +59,9 @@ import type {
   DungeonDefinition,
   DungeonFloor,
   DungeonRunInfo,
+  DungeonRunResult,
+  DungeonRunOutcome,
+  DungeonLoot,
   DungeonRunState,
   DungeonEntryMemberInfo,
   DungeonReward,
@@ -87,6 +90,7 @@ import type {
   RoomLockInfo,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
+import { randomUUID } from 'crypto';
 import { ServerParty } from './ServerParty.js';
 import { lockRequirements } from './LockInfo.js';
 import type { LockMemberFacts } from './LockInfo.js';
@@ -213,8 +217,24 @@ interface GaugeRoster {
 
 interface RunGauge {
   startedAt: number;
+  /** The server restarted during the run, so the tally only covers what came after. */
+  restored?: true;
   floorsCleared: number;
   xp: Map<string, number>;
+  loot: Map<string, MemberRunLoot>;
+}
+
+interface LootTally {
+  xp: number;
+  gold: number;
+  items: Map<string, number>;
+}
+
+/** XP for the run lives in `RunGauge.xp`, which the gauge reads too. */
+interface MemberRunLoot {
+  gold: number;
+  items: Map<string, number>;
+  firstClear?: LootTally;
 }
 
 interface PartyBattleEntry {
@@ -242,6 +262,12 @@ interface PartyBattleEntry {
   tally?: { key: string; fights: RoomTally };
   gauge?: GaugeContext;
   runGauge?: RunGauge;
+  partyFog?: PartyFogCache;
+}
+
+interface PartyFogCache {
+  key: string;
+  byMember: Map<string, string[]>;
 }
 
 type Notifier = (username: string, eventKey: string, vars: { title: string; body: string }) => void;
@@ -319,6 +345,21 @@ export class PartyBattleManager {
     if (!entry?.members.has(username)) return null;
     const gauge = this.guardForecast('XP gauge', () => (entry.dungeonRun ? runGaugeOf(entry, username) : this.roomGaugeOf(entry, username)));
     return gauge ?? null;
+  }
+
+  /**
+   * Rooms on the party's map that `username` has explored and some other member has not: the party
+   * fights before walking into them. Null for a party of one. See docs/architecture/client.md → Party fog.
+   */
+  getPartyFog(partyId: string, username: string): string[] | null {
+    const entry = this.entries.get(partyId);
+    if (!entry?.members.has(username) || entry.members.size < 2) return null;
+    const mapId = entry.serverParty.currentMapId;
+    const sessions = [...entry.members].sort().map(m => ({ username: m, session: this.getSession(m) }));
+    const key = `${mapId}|${this.content.contentEpoch}|${sessions.map(m => `${m.username}:${m.session?.exploredCount() ?? -1}`).join(',')}`;
+    if (entry.partyFog?.key !== key) entry.partyFog = { key, byMember: this.computePartyFog(mapId, sessions) };
+    const rooms = entry.partyFog.byMember.get(username);
+    return rooms && rooms.length > 0 ? rooms : null;
   }
 
   /** Wire the forecaster. Without one, forecasts are unavailable and auto-retreat never acts. */
@@ -809,6 +850,22 @@ export class PartyBattleManager {
   private checkRoomEntry(members: ReadonlySet<string>, reqs: RoomEntryRequirements | undefined): RoomEntryFailure | null {
     if (!reqs) return null;
     return validateRoomEntry(reqs, this.buildMemberInfos(members), this.roomLabels());
+  }
+
+  private computePartyFog(
+    mapId: string,
+    members: readonly { username: string; session: PlayerSession | undefined }[],
+  ): Map<string, string[]> {
+    const byMember = new Map<string, string[]>(members.map(m => [m.username, []]));
+    const grid = this.grids.get(mapId);
+    if (!grid) return byMember;
+    for (const tile of grid.getAllTiles()) {
+      if (!tile.isTraversable) continue;
+      const found = members.filter(m => m.session?.isTileIdUnlocked(tile.id));
+      if (found.length === 0 || found.length === members.length) continue;
+      for (const m of found) byMember.get(m.username)!.push(tile.id);
+    }
+    return byMember;
   }
 
   /** Whether every member, offline ones included, has found the room: a party walks into fog only by winning first. */
@@ -1539,12 +1596,17 @@ export class PartyBattleManager {
       });
       const run = entry.runGauge;
       if (run) run.xp.set(fighter.username, (run.xp.get(fighter.username) ?? 0) + xp);
-      session.handleVictory(
+      const kept = session.handleVictory(
         { xp, gold: splitGold, items: memberItems.get(fighter.username)!, itemSources: memberSources.get(fighter.username)! },
         entry.serverParty.tile,
         // Dungeon floors aren't overworld tiles — don't unlock neighbours mid-run.
         { unlockTiles: !entry.dungeonRun, kills: killed.length },
       );
+      const loot = this.runLoot(entry, fighter.username);
+      if (loot) {
+        loot.gold += kept.gold;
+        for (const itemId of kept.items) addItem(loot.items, itemId);
+      }
       session.recordKills(killed.map(m => ({ id: m.id, name: m.name, tier: m.tier })));
       if (closeCall) session.recordCloseCall(closeCall);
     }
@@ -2364,7 +2426,7 @@ export class PartyBattleManager {
     const entry = this.entries.get(partyId);
     if (!entry) return;
     entry.dungeonRun = copyRun(run);
-    entry.runGauge = newRunGauge();
+    entry.runGauge = { ...newRunGauge(), restored: true };
     if (!this.currentDungeonFloor(entry)) return;
     entry.serverParty.clearDestination();
     if (entry.battleTimer.isStarted) entry.battleTimer.restartBattle();
@@ -2449,12 +2511,17 @@ export class PartyBattleManager {
         if (!session.hasDungeonCleared(dungeon.id)) {
           session.markDungeonCleared(dungeon.id);
           session.addAwayMoment('first_clear', `First clear of ${dungeon.name}`);
+          const firstClear: LootTally = { xp: 0, gold: 0, items: new Map() };
+          const loot = this.runLoot(entry, username);
+          if (loot) loot.firstClear = firstClear;
           if (dungeon.firstClearGold && dungeon.firstClearGold > 0) {
             session.grantRewardGold(dungeon.firstClearGold);
+            firstClear.gold = dungeon.firstClearGold;
             session.addLogEntry(`First-clear bonus: +${dungeon.firstClearGold} Gold!`, 'victory');
           }
           if (dungeon.firstClearXp && dungeon.firstClearXp > 0) {
             session.grantRewardXp(dungeon.firstClearXp, `First-clear bonus: +${dungeon.firstClearXp} XP!`);
+            firstClear.xp = dungeon.firstClearXp;
           }
           const eligibleFirstClear = (dungeon.firstClearRewards ?? []).filter(r => rewardAppliesToClass(r, session.getClassName()));
           const drops = rollDungeonRewards(eligibleFirstClear);
@@ -2464,12 +2531,14 @@ export class PartyBattleManager {
             for (let i = 0; i < quantity; i++) {
               if (session.grantRewardItem(itemId)) {
                 session.addLogEntry(`First-clear reward: ${itemDef.name}!`, 'victory');
+                addItem(firstClear.items, itemId);
               }
             }
           }
         }
       }
       this.recordDungeonOutcome(entry, dungeon, 'cleared');
+      this.publishRunResults(entry, dungeon, 'cleared', run.currentFloorIndex);
       this.exitDungeon(entry, this.resolveEntranceTile(entry));
     } else {
       const nextFloor = run.currentFloorIndex + 1;
@@ -2490,6 +2559,8 @@ export class PartyBattleManager {
       session.addLogEntry(`Wiped in ${name} — driven back to the entrance.`, 'defeat');
       session.addAwayMoment('eject', `Driven out of ${name}`);
     }
+    const dungeon = this.content.getDungeon(run.dungeonId);
+    if (dungeon) this.publishRunResults(entry, dungeon, 'ejected', run.currentFloorIndex);
     this.exitDungeon(entry, this.resolveEntranceTile(entry));
   }
 
@@ -2523,6 +2594,48 @@ export class PartyBattleManager {
     for (const username of entry.members) this.getSession(username)?.recordAway(l => recordAwayDungeon(l, record));
   }
 
+  /** The member's tally for the run under way; null outside a dungeon. */
+  private runLoot(entry: PartyBattleEntry, username: string): MemberRunLoot | null {
+    const run = entry.runGauge;
+    if (!run) return null;
+    let loot = run.loot.get(username);
+    if (!loot) {
+      loot = { gold: 0, items: new Map() };
+      run.loot.set(username, loot);
+    }
+    return loot;
+  }
+
+  /** Every member gets a card for the run, offline ones too: it waits in their state until they ack it. */
+  private publishRunResults(entry: PartyBattleEntry, dungeon: DungeonDefinition, outcome: DungeonRunOutcome, floorsCleared: number): void {
+    const run = entry.runGauge;
+    for (const username of entry.members) {
+      const session = this.getSession(username);
+      if (!session) continue;
+      const loot = run?.loot.get(username);
+      const result: DungeonRunResult = {
+        id: randomUUID(),
+        dungeonId: dungeon.id,
+        name: dungeon.name,
+        outcome,
+        floorsCleared,
+        totalFloors: dungeon.floors.length,
+        ...(run && !run.restored ? { durationMs: Date.now() - run.startedAt } : {}),
+        loot: this.lootOf({ xp: run?.xp.get(username) ?? 0, gold: loot?.gold ?? 0, items: loot?.items ?? new Map() }),
+        ...(loot?.firstClear ? { firstClear: this.lootOf(loot.firstClear) } : {}),
+      };
+      session.setDungeonResult(result);
+    }
+  }
+
+  private lootOf(tally: LootTally): DungeonLoot {
+    const items = [...tally.items].flatMap(([itemId, quantity]) => {
+      const def = this.content.getItem(itemId);
+      return def ? [{ itemId, name: def.name, rarity: def.rarity, quantity }] : [];
+    });
+    return { xp: tally.xp, gold: tally.gold, items };
+  }
+
   /** Roll a reward table once per member (respecting per-reward class restrictions) and grant the results. */
   private grantDungeonRewards(entry: PartyBattleEntry, rewards: DungeonReward[], label: string): void {
     for (const username of entry.members) {
@@ -2537,6 +2650,8 @@ export class PartyBattleManager {
         for (let i = 0; i < quantity; i++) {
           if (session.grantRewardItem(itemId)) {
             session.addLogEntry(`${label}: ${itemDef.name}!`, 'victory');
+            const loot = this.runLoot(entry, username);
+            if (loot) addItem(loot.items, itemId);
           }
         }
       }
@@ -2545,7 +2660,11 @@ export class PartyBattleManager {
 }
 
 function newRunGauge(): RunGauge {
-  return { startedAt: Date.now(), floorsCleared: 0, xp: new Map() };
+  return { startedAt: Date.now(), floorsCleared: 0, xp: new Map(), loot: new Map() };
+}
+
+function addItem(items: Map<string, number>, itemId: string): void {
+  items.set(itemId, (items.get(itemId) ?? 0) + 1);
 }
 
 /** Inside a dungeon the gauge is the XP per hour this run has paid so far. */

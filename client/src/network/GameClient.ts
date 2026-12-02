@@ -714,6 +714,10 @@ export class GameClient {
     this.sendRaw({ type: 'leave_dungeon' });
   }
 
+  sendAckDungeonResult(id: string): void {
+    this.sendRaw({ type: 'ack_dungeon_result', id });
+  }
+
   /** Travel through the current room's transition to the target room (by GUID). */
   sendEnterTransition(tileId: string): boolean {
     return this.sendRaw({ type: 'enter_transition', tileId });

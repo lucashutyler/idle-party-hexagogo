@@ -1032,6 +1032,11 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'ack_dungeon_result' && typeof msg.id === 'string') {
+        playerManager.handleAckDungeonResult(username, msg.id);
+        return;
+      }
+
       if (msg.type === 'request_bestiary') {
         const bestiary = playerManager.buildBestiary(username);
         if (bestiary) ws.send(JSON.stringify(bestiary));

@@ -61,7 +61,7 @@ Use `Glob`/`Grep`/`ls` to navigate the source tree — no point duplicating it h
 - [`docs/architecture/mcp.md`](docs/architecture/mcp.md) — MCP content-authoring server: transport, bearer-token auth, `DraftEditor`, tool catalog (read/notes/write/assets/validate), design notes, guardrails.
 - [`docs/architecture/persistence.md`](docs/architecture/persistence.md) — `PlayerSaveData` schema, `GameStateStore`/`JsonFileStore`, swappable-store data folder convention.
 
-For game design background see `ideas/skill-trees.md`, `ideas/encounters.md`, `ideas/equipment_update_v1.md`, `ideas/backlog-2026-april.md`, `ideas/ui-overhaul-may-2026.md`.
+For game design background see `ideas/skill-trees.md`, `ideas/encounters.md`, `ideas/equipment_update_v1.md`, `ideas/backlog-2026-april.md`, `ideas/ui-overhaul-may-2026.md`, `ideas/party-quests.md` (party members' quests while someone is away; undecided).
 
 ## Maintenance Rules
 

@@ -793,6 +793,7 @@ export class MapScreen implements Screen {
       paysNoXp: !!tileDef?.noXp,
       levels: band ? { text: levelBandText(band), danger: isLevelDanger(band, partyBestLevel(state)) } : null,
       mainStory: info.mainStory?.[0] ?? null,
+      partyFog: !!info.partyFog,
       lock: this.roomLock(tileDef, state),
       route,
       routeLines: routePreviewLines(route, state),

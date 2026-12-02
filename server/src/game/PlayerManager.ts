@@ -800,6 +800,14 @@ export class PlayerManager {
     return true;
   }
 
+  /** Clear the player's run result once the client has shown it; state goes to every socket. */
+  handleAckDungeonResult(username: string, id: string): boolean {
+    const session = this.sessions.get(username);
+    if (!session?.ackDungeonResult(id)) return false;
+    this.sendStateToPlayer(username);
+    return true;
+  }
+
   /** Change the player's auto-retreat threshold. Party members see the owner's setting, so they all get state. */
   handleSetCombatPrefs(username: string, autoRetreatBelowPct: AutoRetreatPct): boolean {
     const session = this.sessions.get(username);
@@ -1093,6 +1101,10 @@ export class PlayerManager {
     session.getXpGauge = () => {
       const partyId = session.getPartyId();
       return partyId ? this.partyBattles.getXpGauge(partyId, session.username) : null;
+    };
+    session.getPartyFog = () => {
+      const partyId = session.getPartyId();
+      return partyId ? this.partyBattles.getPartyFog(partyId, session.username) : null;
     };
   }
 

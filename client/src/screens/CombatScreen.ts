@@ -2,6 +2,7 @@ import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import type {
   CombatEvent,
+  DungeonRunInfo,
   ForecastResult,
   MasteryEntry,
   ServerCombatMessage,
@@ -29,6 +30,9 @@ import { codexLinkHtml } from '../ui/codexLinks';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { discoveredRoomName } from '../ui/routeSummary';
 import { autoRunTitle } from '../ui/autoRunText';
+import { DUNGEON_INTRO_WINDOW_MS, dungeonStageCard, dungeonStageCardHtml, dungeonTrackHtml } from '../combat/DungeonRun';
+import type { DungeonStageCard } from '../combat/DungeonRun';
+import { AUTO_RUN_FOG_HINT, nextStepInPartyFog } from '../ui/partyFog';
 import { AUTO_RUN_FILL_HTML, AutoRunFill } from '../ui/AutoRunFill';
 import { CombatPlayback, enrageDisplay, guessCooldownMs, skillDisplayState, timedSkillMs, unitKey } from '../combat/CombatPlayback';
 import type { PlaybackUnit, UnitStatics } from '../combat/CombatPlayback';
@@ -69,6 +73,7 @@ type Axis = 'x' | 'y';
 const TEXT_INTERVAL_MS = 100;
 const CHARGE_REDUCED_MIN_MS = 50;
 const RUN_HINT_MS = 3000;
+const DUNGEON_CARD_MS = 2800;
 const POP_IN_STAGGER_MS = 45;
 const CAST_LABEL_EDGE_PX = 70;
 const SHORT_SCREEN_QUERY = '(max-height: 480px)';
@@ -154,6 +159,14 @@ export class CombatScreen implements Screen {
   private header!: HTMLElement;
   private locationLabel!: HTMLElement;
   private floorBadge!: HTMLElement;
+  private dungeonTrack!: HTMLElement;
+  private dungeonTrackKey = '';
+  /** The run the header last showed, so a new floor gets its title card. */
+  private shownDungeon: DungeonRunInfo | null = null;
+  /** When this client saw the party's run begin; 0 once its title card has shown. */
+  private dungeonEnteredAt = 0;
+  private dungeonCard: HTMLElement | null = null;
+  private dungeonCardTimer?: ReturnType<typeof setTimeout>;
   private clockEl!: HTMLElement;
   private runBtn!: HTMLButtonElement;
   private autoRunBtn!: HTMLButtonElement;
@@ -217,6 +230,7 @@ export class CombatScreen implements Screen {
   private rewards: string[] = [];
   private rewardsCounted = false;
   private wonBattleId: number | null = null;
+  private fogAheadFor: { state: ServerStateMessage; ahead: boolean } | null = null;
 
   private onUserClick?: (username: string, anchor: HTMLElement) => void;
 
@@ -278,6 +292,7 @@ export class CombatScreen implements Screen {
     this.closePopover();
     this.closeForecastPopover();
     this.closeLeaveConfirm();
+    this.clearDungeonCard();
     this.fx.clearAll();
   }
 
@@ -294,6 +309,7 @@ export class CombatScreen implements Screen {
         <span class="combat-run-hint" style="display:none"></span>
       </div>
       <div class="combat-quest-tracker"></div>
+      <div class="combat-dungeon-track" hidden></div>
       <div class="combat-stage">
         <div class="combat-stage-bg"></div>
         <div class="combat-stage-scrim"></div>
@@ -328,6 +344,7 @@ export class CombatScreen implements Screen {
     this.header = this.container.querySelector('.combat-header')!;
     this.locationLabel = this.container.querySelector('.combat-run-location')!;
     this.floorBadge = this.container.querySelector('.combat-dungeon-floor')!;
+    this.dungeonTrack = this.container.querySelector('.combat-dungeon-track')!;
     this.clockEl = this.container.querySelector('.combat-clock')!;
     this.runBtn = this.container.querySelector('.combat-run-btn')!;
     this.autoRunBtn = this.container.querySelector('.combat-auto-run')!;
@@ -430,6 +447,7 @@ export class CombatScreen implements Screen {
   }
 
   private handleState(state: ServerStateMessage): void {
+    if (this.lastState && !this.lastState.dungeon && state.dungeon) this.dungeonEnteredAt = performance.now();
     this.lastState = state;
     this.regroupEndsAt = state.battle.regroupMs ? performance.now() + state.battle.regroupMs : 0;
     this.playback.ingestState(state.battle.combat, performance.now());
@@ -1422,6 +1440,7 @@ export class CombatScreen implements Screen {
     if (!latest.dungeon) this.closeLeaveConfirm();
     const state = this.headerSource(latest);
     const d = state.dungeon;
+    this.updateDungeonRun(d ?? null);
     if (d) {
       this.locationLabel.textContent = d.name;
       this.floorBadge.style.display = '';
@@ -1452,6 +1471,44 @@ export class CombatScreen implements Screen {
     this.updateRunButton(state);
   }
 
+  /** The floor track under the header, the stage's dungeon look, and a title card for a new run or floor. */
+  private updateDungeonRun(run: DungeonRunInfo | null): void {
+    this.container.toggleAttribute('data-dungeon', !!run);
+    const floors = run ? this.worldCache.getDungeon(run.dungeonId)?.floors : undefined;
+    const trackKey = run ? `${run.dungeonId}|${run.name}|${run.floor}|${run.totalFloors}|${run.isBossFloor}|${floors?.length ?? 0}` : '';
+    if (trackKey !== this.dungeonTrackKey) {
+      this.dungeonTrackKey = trackKey;
+      this.dungeonTrack.hidden = !run;
+      setHtml(this.dungeonTrack, run ? dungeonTrackHtml(run, floors) : '');
+    }
+    const entering = this.dungeonEnteredAt > 0 && performance.now() - this.dungeonEnteredAt < DUNGEON_INTRO_WINDOW_MS;
+    const bossFloor = (floors?.findIndex(floor => floor.isBoss) ?? -1) + 1;
+    const card = dungeonStageCard(this.shownDungeon, run, entering, bossFloor || undefined);
+    if (run) this.dungeonEnteredAt = 0;
+    this.shownDungeon = run;
+    if (card) this.showDungeonCard(card);
+    else if (!run) this.clearDungeonCard();
+  }
+
+  private showDungeonCard(card: DungeonStageCard): void {
+    this.clearDungeonCard();
+    const holder = document.createElement('div');
+    holder.innerHTML = dungeonStageCardHtml(card);
+    const el = holder.firstElementChild as HTMLElement | null;
+    if (!el) return;
+    this.stage.appendChild(el);
+    this.dungeonCard = el;
+    this.dungeonCardTimer = setTimeout(() => this.clearDungeonCard(), DUNGEON_CARD_MS);
+    this.announce(`${card.eyebrow}: ${card.title}. ${card.sub}`);
+  }
+
+  private clearDungeonCard(): void {
+    if (this.dungeonCardTimer) clearTimeout(this.dungeonCardTimer);
+    this.dungeonCardTimer = undefined;
+    this.dungeonCard?.remove();
+    this.dungeonCard = null;
+  }
+
   /** Auto-retreat only acts in the overworld, so the flag rides on Run and never on Leave. */
   private updateAutoRetreatFlag(state: ServerStateMessage): void {
     const below = state.dungeon ? 0 : state.social?.party?.autoRetreat?.belowPct ?? 0;
@@ -1470,12 +1527,23 @@ export class CombatScreen implements Screen {
     const role = party?.members.find(m => m.username === state.username)?.role;
     const canToggle = role === 'owner' || role === 'leader';
     const on = party?.autoRun === true;
+    const fogAhead = on && this.partyFogAhead(state);
     this.autoRunBtn.setAttribute('aria-pressed', String(on));
     this.autoRunBtn.classList.toggle('on', on);
     this.autoRunBtn.classList.toggle('locked', !canToggle);
-    this.autoRunBtn.title = !canToggle
-      ? 'Only the party owner or a leader can change Autorun'
-      : autoRunTitle(on);
+    this.autoRunBtn.classList.toggle('fog-ahead', fogAhead);
+    this.autoRunBtn.title = fogAhead
+      ? AUTO_RUN_FOG_HINT
+      : !canToggle ? 'Only the party owner or a leader can change Autorun' : autoRunTitle(on);
+  }
+
+  /** Autorun stands down before a room only some of the party has explored; the party wins a fight first. */
+  private partyFogAhead(state: ServerStateMessage): boolean {
+    if (this.fogAheadFor?.state === state) return this.fogAheadFor.ahead;
+    const ahead = !state.dungeon && state.battle.autoRunWalking !== true
+      && nextStepInPartyFog(state, (mapId, col, row) => this.worldCache.getTileOn(mapId, col, row));
+    this.fogAheadFor = { state, ahead };
+    return ahead;
   }
 
   private updateRunButton(state: ServerStateMessage): void {
@@ -1492,11 +1560,13 @@ export class CombatScreen implements Screen {
     const below = state.social?.party?.autoRetreat?.belowPct ?? 0;
     const retreatNote = below > 0 ? `Auto-retreat is on (below ${below} %)` : '';
     const regrouping = this.regroupEndsAt > performance.now();
+    const fogAhead = state.social?.party?.autoRun === true && this.partyFogAhead(state);
     const lockedHint = !canRun
       ? 'Only the party owner or a leader can run'
       : regrouping ? 'The party is regrouping'
         : walking ? 'Autorun is walking the party on'
-          : fighting ? `Run becomes available ${RUN_AVAILABLE_MS / 1000} seconds into a fight` : 'The next fight is about to start';
+          : fogAhead ? AUTO_RUN_FOG_HINT
+            : fighting ? `Run becomes available ${RUN_AVAILABLE_MS / 1000} seconds into a fight` : 'The next fight is about to start';
     const hint = [lockedHint, retreatNote].filter(Boolean).join('. ');
     const key = `${available}|${progress.toFixed(2)}|${hint}`;
     if (key === this.lastRunKey) return;

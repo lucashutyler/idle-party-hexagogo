@@ -7,6 +7,7 @@ import { lockCardAction, renderLockCard } from './LockCard';
 import type { LockCardAction, LockCardContext } from './LockCard';
 import { registerDismiss, release } from './ModalStack';
 import { escapeHtml } from './ItemIcon';
+import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, PARTY_FOG_NOTE } from './partyFog';
 import { deferWhilePressed, setHtml } from './render';
 import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, questPipClass } from './RoomActions';
 import type { RoomAction } from './RoomActions';
@@ -38,6 +39,8 @@ export interface RoomSheetModel {
   levels: LevelNote | null;
   /** Main-story quest the map marks the room in gold for; shown while the room is unexplored. */
   mainStory: string | null;
+  /** Explored by the viewer but not by everyone in the party. */
+  partyFog?: boolean;
   /** Why the party can't go in, one line per unmet requirement; null when nothing the client can see stops it. */
   lock: string[] | null;
   /** How the party would get there; null when the client can't tell. */
@@ -360,6 +363,9 @@ export class RoomSheet {
     const note = this.lock ? null : routeNote(model);
     const route = note ? `<span class="room-sheet-sub-route">${escapeHtml(note)}</span>` : '';
     const noXp = paysNoXp ? '<span class="room-sheet-sub-noxp">Fights here pay no XP</span>' : '';
+    const partyFog = model.partyFog
+      ? `<span class="room-sheet-sub-party-fog" title="${escapeHtml(PARTY_FOG_NOTE)}">${PARTY_FOG_ICON} ${PARTY_FOG_DETAIL}</span>`
+      : '';
     const icons = actions.map(action => {
       const pip = questPipClass(action);
       const detail = action.locked ? ` · ${LOCKED_DETAIL}` : action.detail ? ` · ${action.detail}` : '';
@@ -369,7 +375,7 @@ export class RoomSheet {
         + `<span class="room-sheet-action-name">${escapeHtml(action.name)}</span></span>`;
     }).join('');
     return this.nameHtml(info.roomName || 'Unnamed Room', this.roomLocked(model))
-      + `<div class="room-sheet-sub">${levelHtml(model)}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}</div>`
+      + `<div class="room-sheet-sub">${levelHtml(model)}${partyFog}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}</div>`
       + (icons ? `<div class="room-sheet-actions">${icons}</div>` : '');
   }
 

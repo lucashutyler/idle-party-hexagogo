@@ -24,6 +24,7 @@ const ALICE: ClientCombatUnit = { side: 'player', pos: 4, hp: 10, maxHp: 10, act
 const GOBLIN: ClientCombatUnit = { side: 'monster', pos: 1, hp: 5, maxHp: 5, actionMs: 600, actionTotalMs: 1000, name: 'Goblin', id: 'goblin' };
 const WOLF: ClientCombatUnit = { ...GOBLIN, pos: 2, name: 'Wolf', id: 'wolf' };
 const FRAME_MS = 16;
+const PIT = { id: 'pit', name: 'Pit', floors: [{ floorNumber: 1 }, { floorNumber: 2 }, { floorNumber: 3, isBoss: true }] };
 const PLAYBACK_DUE_MS = 400;
 const LOG_REPAINT_MS = 300;
 
@@ -72,6 +73,7 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
     getSkill: (id: string) => skills[id],
     getSkillContent: () => ({ skills }),
     getSlotSchedule: () => [],
+    getDungeon: (id: string) => (id === 'pit' ? PIT : undefined),
   } as unknown as WorldCache;
 
   const screen = new CombatScreen('combat', gameClient, worldCache);
@@ -139,7 +141,7 @@ describe('CombatScreen', () => {
   it('puts the quest line between the header and the stage, hidden until it has a goal, and hands its taps on', () => {
     const t = start();
     const order = [...document.querySelector('#combat')!.children].map(el => el.classList[0]);
-    expect(order.slice(0, 3)).toEqual(['combat-header', 'combat-quest-tracker', 'combat-stage']);
+    expect(order.slice(0, 4)).toEqual(['combat-header', 'combat-quest-tracker', 'combat-dungeon-track', 'combat-stage']);
     const line = document.querySelector<HTMLElement>('.combat-quest-tracker')!;
     expect(line.hidden).toBe(true);
 
@@ -1064,6 +1066,59 @@ describe('CombatScreen', () => {
         vi.advanceTimersByTime(PLAYBACK_DUE_MS);
         expect(statusText()).toContain('Back to the entrance');
       });
+    });
+  });
+
+  describe('a dungeon run', () => {
+    const onFloor = (floor: number, battleId = floor): ServerStateMessage => withBattle(makeState(battleId, GOBLIN, []), { visual: 'fighting' }, {
+      dungeon: { dungeonId: 'pit', name: 'Pit', floor, totalFloors: 3, isBossFloor: floor === 3 },
+    });
+    const track = () => document.querySelector<HTMLElement>('.combat-dungeon-track')!;
+    const pips = () => [...track().querySelectorAll<HTMLElement>('.dungeon-track-pip')].map(p => `${p.dataset.state}${p.dataset.boss ? ':boss' : ''}`);
+    const card = () => document.querySelector<HTMLElement>('.combat-dungeon-card');
+
+    it('shows the floors under the header in place of the quest line, and drops them when the run ends', () => {
+      const t = start(onFloor(2));
+      vi.advanceTimersByTime(FRAME_MS);
+
+      expect(track().hidden).toBe(false);
+      expect(track().textContent).toContain('Floor 2 of 3');
+      expect(pips()).toEqual(['cleared', 'current', 'ahead:boss']);
+      expect(document.querySelector('#combat')!.hasAttribute('data-dungeon')).toBe(true);
+      expect(card()).toBeNull();
+
+      t.push(makeState(9, GOBLIN, []));
+      vi.advanceTimersByTime(FRAME_MS);
+      expect(track().hidden).toBe(true);
+      expect(document.querySelector('#combat')!.hasAttribute('data-dungeon')).toBe(false);
+    });
+
+    it('opens a run it saw begin with its title card, then gives each new floor one', () => {
+      const t = start(makeState(1, GOBLIN, []));
+      vi.advanceTimersByTime(FRAME_MS);
+
+      t.push(onFloor(1, 2));
+      vi.advanceTimersByTime(FRAME_MS);
+      expect(card()!.dataset.kind).toBe('enter');
+      expect(card()!.textContent).toBe('EnteringPit3 floors · boss on floor 3');
+      vi.advanceTimersByTime(3000);
+      expect(card()).toBeNull();
+
+      t.push(onFloor(2, 3));
+      vi.advanceTimersByTime(FRAME_MS);
+      expect(card()!.dataset.kind).toBe('floor');
+      expect(card()!.textContent).toContain('Floor 2 of 3');
+
+      t.push(onFloor(3, 4));
+      vi.advanceTimersByTime(FRAME_MS);
+      expect(card()!.dataset.kind).toBe('boss');
+      expect(pips()).toEqual(['cleared', 'cleared', 'current:boss']);
+    });
+
+    it('shows no title card when the screen opens on a run already under way', () => {
+      start(onFloor(2));
+      vi.advanceTimersByTime(FRAME_MS);
+      expect(card()).toBeNull();
     });
   });
 

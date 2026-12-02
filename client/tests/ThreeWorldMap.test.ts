@@ -561,6 +561,21 @@ describe('ThreeWorldMap overlays', () => {
     expect(map.getTileInfo(9, 9)).toBeNull();
   });
 
+  it('crosshatches rooms on this map only the viewer has explored, says so, and clears them', async () => {
+    const map = new ThreeWorldMap(container, await makeCache());
+    map.applyServerState(makeState({ partyFog: ['t-shop', 't-cellar'] }));
+    const layer = container.querySelector('.three-map-party-fog')!;
+    expect(layer.querySelector('svg > path')!.getAttribute('d')!.match(/M/g)).toHaveLength(1);
+    expect(map.getTileInfo(1, 0)!.partyFog).toBe(true);
+    expect(map.getTileInfo(0, 0)!.partyFog).toBeUndefined();
+    expect(hoverRoom(container, 1, 0)).toContain('▨ Not explored by your whole party');
+    expect(hoverRoom(container, 0, 0)).not.toContain('▨ Not explored by your whole party');
+
+    map.applyServerState(makeState());
+    expect(layer.innerHTML).toBe('');
+    expect(map.getTileInfo(1, 0)!.partyFog).toBeUndefined();
+  });
+
   it('tooltip lists actions and a player count, never names', async () => {
     const map = new ThreeWorldMap(container, await makeCache());
     map.applyServerState(makeState());

@@ -16,7 +16,7 @@ import type {
   ServerTradeCompletedMessage,
 } from './SocialTypes.js';
 import type { SkillLoadout } from './SkillTypes.js';
-import type { DungeonRunInfo } from './DungeonTypes.js';
+import type { DungeonRunInfo, DungeonRunResult } from './DungeonTypes.js';
 import type { ClientNotificationMessage, ServerNotificationMessage } from './NotificationTypes.js';
 import type { RoomEntryFailureKind } from './RoomRequirements.js';
 import type { CombatPrefs, ForecastRequestTarget, ForecastResult, ForecastStatus, ForecastTarget } from './ForecastTypes.js';
@@ -31,7 +31,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.01.2'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.02.1'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -222,6 +222,10 @@ export interface ServerStateMessage {
   };
   /** Active dungeon run state (floor progress) — present only while the party is inside a dungeon. */
   dungeon?: DungeonRunInfo;
+  /** Rooms on `currentMapId` this player has explored and another party member hasn't. Absent when there are none. */
+  partyFog?: string[];
+  /** The last finished run, sent until the client acks it with `ack_dungeon_result`. In memory only. */
+  dungeonResult?: DungeonRunResult;
   /** In memory only: a restart starts it over. */
   xpGauge?: ClientXpGauge;
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
@@ -594,6 +598,11 @@ export interface ClientAckRecapMessage {
   id: string;
 }
 
+export interface ClientAckDungeonResultMessage {
+  type: 'ack_dungeon_result';
+  id: string;
+}
+
 /** Page visibility, separate from `combat_view`; a socket that never sends it counts as visible. */
 export interface ClientPresenceMessage {
   type: 'presence';
@@ -632,6 +641,7 @@ export type ClientMessage =
   | ClientRequestBestiaryMessage
   | ClientRequestCodexMessage
   | ClientAckRecapMessage
+  | ClientAckDungeonResultMessage
   | ClientPresenceMessage
   | ClientSocialMessage
   | ClientNotificationMessage;

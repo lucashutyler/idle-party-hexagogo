@@ -40,8 +40,23 @@
 .three-map-overlay {
   will-change: auto;
 }
+.three-map-party-fog { position: absolute; top: 0; left: 0; z-index: 0; pointer-events: none; }
 .three-map-hover { z-index: 1; }
 .three-map-selected { z-index: 2; }
+
+/* Rooms only some of the party has explored: a faint ink wash under an ivory crosshatch. */
+.three-map-party-fog-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+}
+.three-map-party-fog-tint { fill: rgba(6, 9, 24, 0.22); }
+.three-map-party-fog-line {
+  fill: none;
+  stroke: rgba(255, 246, 224, 0.5);
+  stroke-width: 1.6;
+}
 .three-map-path { position: absolute; top: 0; left: 0; z-index: 3; }
 .three-map-quest-targets { position: absolute; top: 0; left: 0; z-index: 4; }
 .three-map-locks { position: absolute; top: 0; left: 0; z-index: 4; }
@@ -741,6 +756,7 @@ button.map-status-retry {
   color: var(--text-2);
 }
 .room-sheet-sub-action::after,
+.room-sheet-sub-party-fog:not(:last-child)::after,
 .room-sheet-sub-level:not(:last-child)::after,
 .room-sheet-sub > :not(.room-sheet-sub-level) + .room-sheet-sub-route::before,
 .room-sheet-sub-noxp::before {
@@ -763,7 +779,8 @@ button.map-status-retry {
 .room-view-action-level[data-danger="1"]::before {
   content: '⚠ ';
 }
-.room-sheet-sub-noxp {
+.room-sheet-sub-noxp,
+.room-sheet-sub-party-fog {
   color: var(--text-1);
 }
 .room-sheet-actions {

@@ -16,6 +16,7 @@ import type {
   OtherPlayerState,
   WorldTileDefinition,
   MapTransitionLink,
+  PixelCoord,
 } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
 import type { WorldCache } from '../network/WorldCache';
@@ -32,6 +33,7 @@ import type { QuestMarks, RoomAction } from './RoomActions';
 import { mainBeaconRooms, pendingVisitTargets, questMarkerKey } from './QuestTargets';
 import type { VisitTarget } from './QuestTargets';
 import { lockPreviewKey } from './RoomEntryCheck';
+import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, partyFogPath, sameRoomIds } from './partyFog';
 import { edgeArrowPlacement } from './mapEdgeArrow';
 import type { ScreenRect } from './mapEdgeArrow';
 
@@ -54,6 +56,8 @@ export interface TileClickInfo {
   dungeonId?: string;
   /** Titles of the main-story quests the room is marked in gold for. */
   mainStory?: string[];
+  /** Explored by the viewer but not by everyone in the party. */
+  partyFog?: boolean;
 }
 
 /** Whether the party would be refused, as far as the client can tell. Asked again only when `lockPreviewKey` moves. */
@@ -139,6 +143,14 @@ function revealNudge(pos: number, span: number, margin: number): number {
   return pos < margin ? pos - margin : 0;
 }
 
+/** Pattern units are world units, so the hatch runs on unbroken from room to room. */
+function partyFogSvg(path: string): string {
+  return '<svg class="three-map-party-fog-svg" width="1" height="1">'
+    + '<defs><pattern id="three-map-party-fog-hatch" patternUnits="userSpaceOnUse" width="14" height="14" patternTransform="rotate(45)">'
+    + '<rect class="three-map-party-fog-tint" width="14" height="14"/><path class="three-map-party-fog-line" d="M7 0V14M0 7H14"/></pattern></defs>'
+    + `<path d="${path}" fill="url(#three-map-party-fog-hatch)"/></svg>`;
+}
+
 function hexOutlineSvg(strokeAttrs = ''): string {
   return `<svg viewBox="-40 -35 80 70" width="80" height="70" preserveAspectRatio="xMidYMid meet">
     <polygon points="40,0 20,34.64 -20,34.64 -40,0 -20,-34.64 20,-34.64" fill="none" stroke="currentColor" stroke-width="3"${strokeAttrs} />
@@ -153,6 +165,7 @@ export class ThreeWorldMap {
   private overlay: HTMLDivElement;
   private partyEl: HTMLDivElement;
   private partyInnerEl: HTMLDivElement;
+  private partyFogEl: HTMLDivElement;
   private hoverEl: HTMLDivElement;
   private selectedEl: HTMLDivElement;
   private pathEl: HTMLDivElement;
@@ -261,6 +274,10 @@ export class ThreeWorldMap {
   private locksDirty = true;
   /** Rooms with a padlock drawn, keyed by "col,row". */
   private lockedRooms = new Set<string>();
+  private partyFogIds: readonly string[] = [];
+  private partyFogGrid: HexGrid | null = null;
+  /** Rooms shaded as explored by the viewer but not by the whole party, keyed by "col,row". */
+  private partyFogRooms = new Set<string>();
   private zoneAnchors: ZoneLabelAnchor[] = [];
   private markerSpots: { x: number; y: number; icons: number }[] = [];
 
@@ -320,6 +337,9 @@ export class ThreeWorldMap {
     this.overlay = document.createElement('div');
     this.overlay.className = 'three-map-overlay';
     this.container.appendChild(this.overlay);
+
+    this.partyFogEl = this.addOverlayLayer('three-map-party-fog');
+    this.partyFogEl.setAttribute('aria-hidden', 'true');
 
     this.hoverEl = this.addOverlayLayer('three-map-hover');
     this.hoverEl.innerHTML = hexOutlineSvg();
@@ -619,6 +639,7 @@ export class ThreeWorldMap {
     this.updatePartyOverlay();
     this.updatePathOverlay();
     if (this.locksDirty) this.updateLocksOverlay(state);
+    this.updatePartyFogOverlay(onPartyMap ? state.partyFog ?? [] : []);
     const markersRebuilt = this.markersDirty;
     if (markersRebuilt) this.updateMarkersOverlay(state);
     if (markersRebuilt || zoneChanged || partyMoved) this.refreshZoneLabels();
@@ -649,6 +670,7 @@ export class ThreeWorldMap {
         .map(p => ({ username: p.username, className: p.className, partyId: p.partyId, dungeonName: p.dungeonName }))
       : [];
     const mainStory = this.beaconsByRoom.get(`${col},${row}`);
+    const partyFog = this.partyFogRooms.has(`${col},${row}`);
 
     return {
       mapId: this.gridMapId,
@@ -667,6 +689,7 @@ export class ThreeWorldMap {
       partyMemberUsernames: this.partyMemberUsernames,
       dungeonId: def?.dungeonId,
       ...(mainStory ? { mainStory } : {}),
+      ...(partyFog ? { partyFog } : {}),
     };
   }
 
@@ -1279,11 +1302,12 @@ export class ThreeWorldMap {
     const def = this.worldTileDefs.get(key);
     const zoneName = def?.zoneName ?? def?.zone ?? tile.zone;
     const lockLine = this.lockedRooms.has(key) ? [`${ROOM_ICONS.lock} ${LOCKED_DETAIL}`] : [];
+    const partyFogLine = this.partyFogRooms.has(key) ? [`${PARTY_FOG_ICON} ${PARTY_FOG_DETAIL}`] : [];
     const mainLines = (this.beaconsByRoom.get(key) ?? []).map(title => `${MAIN_STORY_ICON} ${title}`);
     if (!this.worldCache.isUnlocked(off.col, off.row)) return [`${zoneName}: Unexplored Room`, ...lockLine, ...mainLines];
 
     const questLines = [...mainLines, ...(this.questTargetsByRoom.get(key) ?? []).map(name => `${QUEST_TARGET_ICON} ${name}`)];
-    const lines = [`${zoneName}: ${def?.name || 'Unexplored Room'}`, ...lockLine];
+    const lines = [`${zoneName}: ${def?.name || 'Unexplored Room'}`, ...lockLine, ...partyFogLine];
     for (const action of this.roomActions.get(key) ?? []) {
       const detail = action.locked ? LOCKED_DETAIL : action.detail;
       lines.push(`${action.icon} ${action.name}${detail ? ` · ${detail}` : ''}`);
@@ -1858,6 +1882,22 @@ export class ThreeWorldMap {
       }
     }
     this.locksEl.replaceChildren(padlocks);
+  }
+
+  /** One crosshatched shape over every room only some of the party has explored. See docs/architecture/client.md → Party fog. */
+  private updatePartyFogOverlay(ids: readonly string[]): void {
+    if (sameRoomIds(ids, this.partyFogIds) && this.partyFogGrid === this.grid) return;
+    this.partyFogIds = ids;
+    this.partyFogGrid = this.grid;
+    this.partyFogRooms.clear();
+    const centres: PixelCoord[] = [];
+    for (const id of ids) {
+      const def = this.worldCache.getTileByGuid(id);
+      if (!def || def.mapId !== this.gridMapId) continue;
+      this.partyFogRooms.add(`${def.col},${def.row}`);
+      centres.push(cubeToPixel(offsetToCube(def)));
+    }
+    setHtml(this.partyFogEl, centres.length === 0 ? '' : partyFogSvg(partyFogPath(centres)));
   }
 
   private buildPadlock(tile: HexTile): HTMLElement {

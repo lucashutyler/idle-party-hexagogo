@@ -1,5 +1,6 @@
 import type { EncounterTableEntry } from './ZoneTypes.js';
 import type { ClassName } from './CharacterStats.js';
+import type { ItemRarity } from './ItemTypes.js';
 
 // --- Types ---
 
@@ -175,6 +176,38 @@ export interface DungeonRunInfo {
   totalFloors: number;
   /** Whether the current floor is flagged as a boss floor. */
   isBossFloor: boolean;
+}
+
+/** How a run ended, for the run's result card. A run the party walked out of gets none. */
+export type DungeonRunOutcome = 'cleared' | 'ejected';
+
+export interface DungeonLootItem {
+  itemId: string;
+  name: string;
+  rarity: ItemRarity;
+  quantity: number;
+}
+
+export interface DungeonLoot {
+  xp: number;
+  gold: number;
+  items: DungeonLootItem[];
+}
+
+/** What one member got from a finished run. See docs/architecture/client.md → Dungeons (client). */
+export interface DungeonRunResult {
+  id: string;
+  dungeonId: string;
+  name: string;
+  outcome: DungeonRunOutcome;
+  floorsCleared: number;
+  totalFloors: number;
+  /** Absent when the server restarted during the run; `loot` then counts only from the restart. */
+  durationMs?: number;
+  /** Monster drops, fight pay and floor rewards. */
+  loot: DungeonLoot;
+  /** Present only on this player's first clear of the dungeon. */
+  firstClear?: DungeonLoot;
 }
 
 /** A party's run through a dungeon; mirrored onto every member's save. */
