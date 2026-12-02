@@ -972,8 +972,18 @@ export class GameClient {
     this.sendRaw({ type: 'withdraw_party_join_request' });
   }
 
-  sendAnswerPartyJoinRequest(username: string, accept: boolean): void {
-    this.sendRaw({ type: accept ? 'accept_party_join_request' : 'decline_party_join_request', username });
+  sendAnswerPartyJoinRequest(username: string, accept: boolean, pickUp = false): void {
+    this.sendRaw({ type: accept ? 'accept_party_join_request' : 'decline_party_join_request', username, ...(accept && pickUp ? { pickUp: true } : {}) });
+  }
+
+  /** Send the party to a player's room; with `pickUp`, to bring in a player holding the party's invite. */
+  sendGoToPlayer(username: string, opts: { pickUp?: boolean; accept?: readonly RouteWarningKind[] } = {}): boolean {
+    return this.sendRaw({
+      type: 'go_to_player',
+      username,
+      ...(opts.pickUp ? { pickUp: true } : {}),
+      ...(opts.accept?.length ? { accept: [...opts.accept] } : {}),
+    });
   }
 
   sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): void {

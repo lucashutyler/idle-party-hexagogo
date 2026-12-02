@@ -509,11 +509,20 @@ export class PartyBattleManager {
     return this.roomTargetFailure({ ...from, members: new Set([username]) }, to.serverParty.tile.id, { throughFog: true });
   }
 
-  /** Send a party to another party's room, saying yes to every route warning. */
-  travelToParty(partyId: string, toPartyId: string): RoomMoveResult {
+  /** What would stop a whole party travelling to `toPartyId`'s room, as {@link tripFailure} reads it for one player. */
+  partyTripFailure(fromPartyId: string, toPartyId: string): RoomEntryFailure | 'unreachable' | null {
+    const from = this.entries.get(fromPartyId);
+    const to = this.entries.get(toPartyId);
+    if (!from || !to) return 'unreachable';
+    if (from.serverParty.tile.id === to.serverParty.tile.id) return null;
+    return this.roomTargetFailure(from, to.serverParty.tile.id, { throughFog: true });
+  }
+
+  /** Send a party to another party's room, through fog, saying yes to the route warnings in `accept`. */
+  travelToParty(partyId: string, toPartyId: string, accept: readonly RouteWarningKind[] = ROUTE_WARNING_KINDS): RoomMoveResult {
     const target = this.entries.get(toPartyId)?.serverParty.tile;
     if (!target) return { success: false, reason: 'gone' };
-    return this.handleMoveToRoom(partyId, target.id, ROUTE_WARNING_KINDS, { throughFog: true });
+    return this.handleMoveToRoom(partyId, target.id, accept, { throughFog: true });
   }
 
   /** The room a party is heading for, or null when it has nowhere to go. */

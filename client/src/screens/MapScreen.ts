@@ -369,9 +369,15 @@ export class MapScreen implements Screen {
     try {
       const go = await confirmDialog({ title: 'Set off?', body: routeConfirmBody(msg.warnings), confirmLabel: 'Go' });
       if (!go) return;
+      const accept = msg.warnings.map(w => w.kind);
+      if (msg.toPlayer) {
+        const { username, pickUp } = msg.toPlayer;
+        this.sendOrder(() => this.gameClient.sendGoToPlayer(username, { pickUp, accept }));
+        return;
+      }
       const def = this.worldCache.getTileByGuid(msg.tileId);
       const coords = def ? this.coordsOnPartyMap(def.mapId, def) : undefined;
-      this.sendOrder(() => this.gameClient.sendMoveTo(msg.tileId, coords, msg.warnings.map(w => w.kind)));
+      this.sendOrder(() => this.gameClient.sendMoveTo(msg.tileId, coords, accept));
     } finally {
       this.confirmingRoute = false;
     }

@@ -1,7 +1,7 @@
 import { classIconHtml, codexRefKey } from '@idle-party-rpg/shared';
 import type { RoomLockInfo } from '@idle-party-rpg/shared';
 import { forecastHeadline, forecastVerdict } from '../combat/ForecastFormat';
-import { artworkUrl, placeholderUrl } from './assets';
+import { artworkUrl, placeholderUrl, roomBackdropUrls } from './assets';
 import { renderForecastRing } from './ForecastChip';
 import { lockCardAction, renderLockCard } from './LockCard';
 import type { LockCardAction, LockCardContext } from './LockCard';
@@ -395,7 +395,7 @@ export class RoomSheet {
     }
     const url = (href: string) => `url("${href}")`;
     const layers = [
-      roomId ? url(artworkUrl('room-bg', roomId)) : '',
+      ...roomBackdropUrls(roomId, info.zoneId, info.col, info.row).map(url),
       roomId ? url(artworkUrl('tile', roomId)) : '',
       typeId ? url(artworkUrl('tile-type', typeId)) : '',
       url(placeholderUrl(info.zoneName, { w: 640, h: 360 })),

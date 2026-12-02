@@ -1764,6 +1764,25 @@ button:is(.trade-qty-dec, .trade-qty-inc, .gift-qty-dec, .gift-qty-inc) {
   color: var(--text-2);
 }
 
+.profile-goto {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0 2px;
+}
+.profile-goto-btn {
+  min-height: 44px;
+  padding: 0 18px;
+}
+.profile-goto-note {
+  max-width: 32ch;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-2);
+  text-align: center;
+}
+
 .profile-portrait-img {
   image-rendering: var(--art-rendering);
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5));

@@ -1,5 +1,15 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.02.2',
+    notes: [
+      'Pick players up: when someone asks to join your party, Pick up says yes and takes your party to them. They join as soon as you reach them. Invites you\'ve sent have Pick up too.',
+      'A request to join now says where the player is, and if your party can\'t reach them yet, it says why before you tap.',
+      'Go to a player from their profile. Your party heads for their room, follows them if they move, and stops when it gets there. If they can\'t be reached yet, the profile says why.',
+      'While your party is on its way to someone, the map and your party screen show who, with a Stop button.',
+      'The room card on the map now shows the area\'s picture when a room has none of its own, and on phones the room card shows it behind the room\'s name.',
+    ],
+  },
+  {
     version: '2026.12.02.1',
     notes: [
       'Dungeons feel like an event now. Tapping Enter takes you straight to the battle, which opens with the dungeon\'s name, and every new floor gets its own title, in red for a boss floor.',

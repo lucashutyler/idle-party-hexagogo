@@ -729,6 +729,11 @@ body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+.party-invite-note {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--gold);
+}
 .party-invite-blocked {
   font-size: var(--fs-sm);
   font-weight: 700;

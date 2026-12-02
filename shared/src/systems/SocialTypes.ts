@@ -96,6 +96,17 @@ export interface PartyInvite {
   sameRoom?: boolean;
   /** Why the target can't travel to the party from where they stand; filled per viewer at send time, never stored. */
   tripBlocked?: string;
+  /** For the party's owner and leaders: why the party can't go and pick the target up. Never stored. */
+  pickUpBlocked?: string;
+  /** For the target: the inviting party is on its way to pick them up. Never stored. */
+  comingForYou?: true;
+}
+
+/** Where a party is heading: another player's room, following them until it gets there. */
+export interface PartyHeadingInfo {
+  username: string;
+  /** Joining them on arrival: they hold an invite from the party. */
+  pickUp?: true;
 }
 
 export function partyInviteExpiresAt(invite: Pick<PartyInvite, 'timestamp' | 'expiresAt'>): number {
@@ -113,10 +124,14 @@ export interface PartyJoinRequest {
   targetUsername: string;
   timestamp: number;
   expiresAt: number;
-  /** Where the party is, filled for the requester at send time. */
+  /** Filled per viewer at send time: where the party is for the requester, where the requester is for the party. */
   roomName?: string;
   zoneName?: string;
   sameMap?: boolean;
+  /** For the party's owner and leaders: the requester stands in the party's room. */
+  sameRoom?: boolean;
+  /** For the party's owner and leaders: why the party can't go and pick the requester up. */
+  pickUpBlocked?: string;
 }
 
 /** Whose invites, or requests to join, a player accepts without being asked. */
@@ -327,6 +342,8 @@ export interface ClientSocialState {
   joinRequests?: PartyJoinRequest[];
   /** This player's own open request to join a party. */
   outgoingJoinRequest?: PartyJoinRequest | null;
+  /** The player the party is on its way to, if any. */
+  partyHeadingTo?: PartyHeadingInfo | null;
   partyAutoAccept?: PartyAutoAccept;
   onlinePlayers: string[];
   allPlayers: PlayerListEntry[];
@@ -485,6 +502,8 @@ export interface ClientWithdrawPartyJoinRequestMessage {
 export interface ClientAcceptPartyJoinRequestMessage {
   type: 'accept_party_join_request';
   username: string;
+  /** Send the party to the requester as well, to pick them up. */
+  pickUp?: boolean;
 }
 
 export interface ClientDeclinePartyJoinRequestMessage {

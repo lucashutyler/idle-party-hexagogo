@@ -14,8 +14,10 @@ export function isTravelling(party: Pick<ServerPartyState, 'path' | 'route'>): b
   return (party.path?.length ?? 0) > 0 || !!party.route;
 }
 
-/** Where the party is headed, once explored: a route's destination, else the walk's last room. */
+/** Where the party is headed: the player it is going to, else, once explored, a route's destination or the walk's last room. */
 export function destinationName(state: ServerStateMessage, worldCache: TileLookup): string | null {
+  const heading = state.social?.partyHeadingTo;
+  if (heading) return heading.pickUp ? `Pick up ${heading.username}` : heading.username;
   const { path, route } = state.party;
   if (route) {
     const tile = worldCache.getTileByGuid(route.destinationId);

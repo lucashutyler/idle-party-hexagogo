@@ -6,7 +6,7 @@ import type { RoomAction } from './RoomActions';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderForecastPopover, renderForecastRing } from './ForecastChip';
 import { forecastHeadline } from '../combat/ForecastFormat';
-import { renderAssetImg } from './assets';
+import { renderAssetImg, roomBackdropUrls } from './assets';
 import { deferWhilePressed, setHtml } from './render';
 
 export type RoomForecastState =
@@ -132,13 +132,7 @@ export class RoomView {
   private renderCurrentRoom(info: TileClickInfo): void {
     this.modal.className = 'room-view room-view-current';
 
-    const enc = encodeURIComponent;
-    // Layered background, first found wins: room GUID → legacy zone+coords → zone default.
-    const layers: string[] = [];
-    if (this.roomId) layers.push(`/room-bg-artwork/${enc(this.roomId)}.png`);
-    layers.push(`/room-bg-artwork/${enc(info.zoneId)}-${info.col}-${info.row}.png`);
-    layers.push(`/room-bg-artwork/${enc(info.zoneId)}.png`);
-    const bgLayers = layers.map(u => `url('${u}')`).join(', ');
+    const bgLayers = roomBackdropUrls(this.roomId, info.zoneId, info.col, info.row).map(u => `url('${u}')`).join(', ');
     const bgStyle = `background-image: ${bgLayers}; background-size: cover; background-position: center;`;
 
     const grouped = this.groupPlayersByParty(info.playersHere, info.partyMemberUsernames);

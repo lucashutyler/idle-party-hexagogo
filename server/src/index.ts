@@ -19,6 +19,7 @@ import { WS_SERVER_OPTIONS } from './wsServerOptions.js';
 import { clientAcceptsPartialState } from './game/StatePush.js';
 import { GameLoop } from './game/GameLoop.js';
 import { COMBAT_BACKPRESSURE_BYTES, GIFT_NOT_FOUND } from './game/PlayerManager.js';
+import type { GoToPlayerResult } from './game/PlayerManager.js';
 import { JsonFileStore } from './game/JsonFileStore.js';
 import { AccountStore } from './auth/AccountStore.js';
 import { isStoreFileName } from './auth/reservedUsernames.js';
@@ -81,6 +82,13 @@ function partyRefusal(message: string): ServerErrorMessage {
 
 function travelRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'travel_refused' };
+}
+
+/** A refusal is a toast; a route with warnings asks first, and saying yes resends go_to_player. */
+function goToPlayerReply(result: GoToPlayerResult, username: string, pickUp: boolean): ServerErrorMessage | ServerRouteConfirmMessage | null {
+  if (result.ok) return null;
+  if ('refusal' in result) return partyRefusal(result.refusal);
+  return { type: 'route_confirm', tileId: result.tileId, warnings: result.confirm, toPlayer: { username, ...(pickUp ? { pickUp: true } : {}) } };
 }
 
 function chatRefusal(message: string): ServerErrorMessage {
@@ -892,7 +900,16 @@ wss.on('connection', (ws, req) => {
           itemDefinitions: itemDefs,
           setDefinitions: profileSetDefs,
           partyMembers,
+          goTo: playerManager.goToView(username, msg.username),
         }));
+        return;
+      }
+
+      if (msg.type === 'go_to_player' && typeof msg.username === 'string') {
+        const pickUp = msg.pickUp === true;
+        const accept = Array.isArray(msg.accept) ? msg.accept : [];
+        const reply = goToPlayerReply(playerManager.goToPlayer(username, msg.username, { pickUp, accept }), msg.username, pickUp);
+        if (reply) ws.send(JSON.stringify(reply));
         return;
       }
 
@@ -1265,6 +1282,14 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify(partyRefusal(error)));
           playerManager.sendStateToPlayer(username);
         }
+        return;
+      }
+
+      if (msg.type === 'accept_party_join_request' && msg.pickUp === true && typeof msg.username === 'string') {
+        const result = playerManager.acceptJoinRequestAndPickUp(username, msg.username);
+        const reply = goToPlayerReply(result, msg.username, true);
+        if (reply) ws.send(JSON.stringify(reply));
+        if (reply?.type === 'error') playerManager.sendStateToPlayer(username);
         return;
       }
 
