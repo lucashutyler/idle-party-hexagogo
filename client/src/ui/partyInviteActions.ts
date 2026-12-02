@@ -82,6 +82,7 @@ export function joinConfirmOptions(partyId: string, state: ServerStateMessage | 
 
 /** Accept an invite, asking first when it means travelling or costs something. Resolves whether the accept was sent. */
 export async function acceptInviteWithConfirm(gameClient: GameClient, partyId: string, state: ServerStateMessage | null): Promise<boolean> {
+  if (state?.social?.pendingInvites?.find(i => i.partyId === partyId)?.tripBlocked) return false;
   const confirm = joinConfirmOptions(partyId, state);
   if (confirm && !await confirmDialog(confirm)) return false;
   gameClient.sendAcceptPartyInvite(partyId);

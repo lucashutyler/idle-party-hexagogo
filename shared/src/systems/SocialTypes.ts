@@ -94,6 +94,8 @@ export interface PartyInvite {
   zoneName?: string;
   sameMap?: boolean;
   sameRoom?: boolean;
+  /** Why the target can't travel to the party from where they stand; filled per viewer at send time, never stored. */
+  tripBlocked?: string;
 }
 
 export function partyInviteExpiresAt(invite: Pick<PartyInvite, 'timestamp' | 'expiresAt'>): number {

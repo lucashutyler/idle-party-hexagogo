@@ -109,6 +109,34 @@ describe('travelling to join a party', () => {
     expect(apart.pm.acceptPartyInvite('bob', apart.partyOf('alice'))).toBe('You can\'t find a way to alice\'s party from here.');
   });
 
+  it('sets off through a door the traveller has never found', async () => {
+    const w = await setupRouteWorld(['alice', 'bob'], { doors: [{ from: 'summit', to: 'isle' }] });
+    w.placeParty('alice', 'isle');
+    invite(w, 'alice', 'bob');
+    expect(w.sessions.bob.isTileIdUnlocked(ROOM.summit)).toBe(false);
+    expect(w.pm.getSocialState('bob').pendingInvites[0].tripBlocked).toBeUndefined();
+
+    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toBeNull();
+
+    expect(w.pm.partyBattles.getDestinationId(w.partyOf('bob'))).toBe(ROOM.isle);
+  });
+
+  it('says on the invite, before any answer, what would stop the trip', async () => {
+    const w = await setupRouteWorld(['alice', 'bob'], { gates: { bend: { minLevel: 5 } } });
+    w.placeParty('alice', 'camp');
+    invite(w, 'alice', 'bob');
+    const blocked = () => w.pm.getSocialState('bob').pendingInvites[0].tripBlocked;
+
+    expect(blocked()).toBe('You can\'t travel there yet. The way there passes a room on the way. Level 5 is required to enter this room.');
+    w.levelTo('bob', 5);
+    expect(blocked()).toBeUndefined();
+
+    const apart = await setupRouteWorld(['alice', 'bob']);
+    apart.placeParty('alice', 'isle');
+    invite(apart, 'alice', 'bob');
+    expect(apart.pm.getSocialState('bob').pendingInvites[0].tripBlocked).toBe('There is no way from here to their room.');
+  });
+
   it('leaves a party with other players when it sets off, keeping the invite', async () => {
     const w = await setupRouteWorld(['alice', 'bob', 'carol']);
     join(w, 'bob', 'carol');

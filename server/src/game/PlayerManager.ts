@@ -94,6 +94,14 @@ interface PartyTrip {
   targetTileId: string;
 }
 
+const TRIP_NO_WAY = 'There is no way from here to their room.';
+
+/** A remote invite's trip check, kept until the rooms, content or the player's level, quests or gear change. */
+interface TripCheck {
+  key: string;
+  blocked?: string;
+}
+
 export interface PartyDeparture {
   partyId: string;
   others: string[];
@@ -105,6 +113,7 @@ export class PlayerManager {
   private lastRouteMoveAt = new WeakMap<PlayerSession, number>();
   private lockInspectBudget = new WeakMap<PlayerSession, TokenBucket>();
   private codexBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private tripChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
   private connections = new Map<WebSocket, string>();
   private playerConnections = new Map<string, Set<WebSocket>>();
   private combatViewHidden = new WeakSet<WebSocket>();
@@ -938,9 +947,7 @@ export class PlayerManager {
         autoRetreat: this.autoRetreatPolicy(partyData.id) ?? undefined,
         forecastKey: this.partyBattles.forecastKey(partyData.id),
       },
-      pendingInvites: this.parties.getPendingInvites(username)
-        .filter(invite => !this.isTradeBlocked(username, invite.inviterUsername))
-        .map(invite => ({ ...invite, ...this.placeOfParty(invite.partyId, session) })),
+      pendingInvites: this.pendingInviteViews(username, session),
       outgoingPartyInvites: this.parties.getOutgoingInvites(username),
       partyOutgoingInvites: partyData ? this.parties.getPartyInvites(partyData.id).map(invite => ({ ...invite })) : [],
       joinRequests: partyData && this.parties.canAnswerRequests(username, partyData.id)
@@ -962,6 +969,40 @@ export class PlayerManager {
       notifications: this.notifications.getInbox(username),
       notificationPreferences: session?.getNotificationPreferences(),
     };
+  }
+
+  /** The player's invites as they see them: where each party is and, for one a trip would answer, what would stop the trip. */
+  private pendingInviteViews(username: string, session: PlayerSession | undefined): PartyInvite[] {
+    const previous = session ? this.tripChecks.get(session) : undefined;
+    const checks = new Map<string, TripCheck>();
+    const views = this.parties.getPendingInvites(username)
+      .filter(invite => !this.isTradeBlocked(username, invite.inviterUsername))
+      .map((invite): PartyInvite => {
+        const view = { ...invite, ...this.placeOfParty(invite.partyId, session) };
+        if (!session || view.sameRoom || view.accepted) return view;
+        const check = this.tripCheck(session, invite.partyId, previous?.get(invite.partyId));
+        if (!check) return view;
+        checks.set(invite.partyId, check);
+        return check.blocked ? { ...view, tripBlocked: check.blocked } : view;
+      });
+    if (session) this.tripChecks.set(session, checks);
+    return views;
+  }
+
+  /** Every state push asks, so a check is reused until something it depends on changes. */
+  private tripCheck(session: PlayerSession, toPartyId: string, cached: TripCheck | undefined): TripCheck | null {
+    const fromPartyId = session.getPartyId();
+    const from = fromPartyId ? this.partyBattles.getTile(fromPartyId) : null;
+    const to = this.partyBattles.getTile(toPartyId);
+    if (!fromPartyId || !from || !to) return null;
+    const key = [
+      this.content.contentEpoch, from.id, to.id, session.getLevel(),
+      session.quests.getCompletedQuestIds().size, [...session.getEquippedItemIds()].sort().join(','),
+    ].join('|');
+    if (cached?.key === key) return cached;
+    const failure = this.partyBattles.tripFailure(session.username, fromPartyId, toPartyId);
+    if (!failure) return { key };
+    return { key, blocked: failure === 'unreachable' ? TRIP_NO_WAY : `You can't travel there yet. ${failure.reason}` };
   }
 
   /** Where a party is, as `viewer` would read it: room and zone on the viewer's map, else only that it is elsewhere. */
@@ -1603,15 +1644,10 @@ export class PlayerManager {
     return result;
   }
 
-  /** Handle a player joining a party (after accept invite). */
+  /** Handle a player joining a party (after accept invite). They are already in its room, so their fog stays as it is. */
   handlePartyJoin(username: string, partyId: string, oldPartyId: string | null): void {
     if (oldPartyId) this.partyBattles.removeMember(oldPartyId, username);
-
     this.partyBattles.addMember(partyId, username);
-
-    const joiner = this.sessions.get(username);
-    const tile = this.partyBattles.getTile(partyId);
-    if (joiner && tile) joiner.switchMapGrid(tile);
   }
 
   /** Handle a player leaving/being kicked from a party. Creates new solo party at current position. */

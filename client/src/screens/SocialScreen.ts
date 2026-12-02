@@ -572,7 +572,7 @@ export class SocialScreen implements Screen {
       partyId: party?.id ?? null,
       members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}`),
       henchmen: (party?.henchmen ?? []).map(h => `${h.instanceId}:${h.name ?? ''}:${h.gridPosition}`),
-      pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}`),
+      pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}:${i.tripBlocked ?? ''}`),
       outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}`),
       requests: (social.joinRequests ?? []).map(r => r.requesterUsername),
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
@@ -794,6 +794,8 @@ export class SocialScreen implements Screen {
     const trip = (social.pendingInvites ?? []).find(i => i.inviterUsername === username && i.accepted);
     if (trip) {
       items.push(this.popupItem('party_trip_stop', 'Stop Heading to Their Party', { note: 'You are on your way to join them' }));
+    } else if (theirInvite?.tripBlocked) {
+      items.push(this.popupItem('party_join', 'Join Their Party', { disabled: true, note: theirInvite.tripBlocked }));
     } else if (theirInvite) {
       items.push(this.popupItem('party_join', 'Join Their Party', { note: theirInvite.sameRoom ? 'They invited you' : 'They invited you. You travel to their room to join' }));
     }
@@ -1489,10 +1491,14 @@ export class SocialScreen implements Screen {
     for (const inv of invites.filter(i => !i.accepted)) {
       const who = this.escapeHtml(inv.inviterUsername);
       const partyId = `data-party-id="${this.escapeHtml(inv.partyId)}"`;
+      const blocked = inv.tripBlocked
+        ? `<span class="party-invite-blocked"><span aria-hidden="true">🔒</span> ${this.escapeHtml(inv.tripBlocked)}</span>`
+        : '';
       cards.push(card('party-need-invite', '✉️',
         inv.requested ? `<strong>${who}</strong> said yes to your request` : `<strong>${who}</strong> invited you`,
-        this.escapeHtml(inviteWhereText(inv) ?? '') || null,
-        button('social-accept-invite', inv.sameRoom ? 'Join' : 'Travel', partyId, 'add-friend') + button('social-decline-invite', 'Decline', partyId)));
+        this.escapeHtml(inviteWhereText(inv) ?? '') + blocked || null,
+        button('social-accept-invite', inv.sameRoom ? 'Join' : 'Travel', inv.tripBlocked ? `${partyId} disabled` : partyId, 'add-friend')
+          + button('social-decline-invite', 'Decline', partyId)));
     }
     if (isLeaderOrOwner) {
       for (const req of social.joinRequests ?? []) {

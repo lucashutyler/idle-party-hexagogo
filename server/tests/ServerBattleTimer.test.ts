@@ -286,7 +286,8 @@ describe('ServerBattleTimer', () => {
 
   describe('battle end sequencing', () => {
     it('flushes the finish at once, then kill beat → result → move → next battle', () => {
-      const h = harness('win', { hasDestination: true });
+      // The win's rewards reveal the next room before the move check.
+      const h: Harness = harness('win', { hasDestination: true, callbacks: { canMoveToNextTile: () => h.ends.length > 0 } });
       h.timer.start();
       const firstId = h.timer.battleId;
 
@@ -332,6 +333,17 @@ describe('ServerBattleTimer', () => {
       vi.advanceTimersByTime(RESULT_PAUSE + MOVE_DURATION - 1);
       expect(h.createCombat).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(1);
+      expect(h.createCombat).toHaveBeenCalledTimes(2);
+      expect(h.moves).toHaveLength(0);
+      h.timer.destroy();
+    });
+
+    it('fights again where it stands after a win when the next room is still fogged for someone', () => {
+      const h = harness('win', { hasDestination: true });
+      h.timer.start();
+      vi.advanceTimersByTime(1000 + KILL_BEAT_MS);
+      expect(h.ends).toEqual([{ result: 'victory', at: 1000 + KILL_BEAT_MS }]);
+      vi.advanceTimersByTime(RESULT_PAUSE + MOVE_DURATION);
       expect(h.createCombat).toHaveBeenCalledTimes(2);
       expect(h.moves).toHaveLength(0);
       h.timer.destroy();

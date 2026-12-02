@@ -488,11 +488,7 @@ export class ServerBattleTimer {
     if (!alreadySettled) this.onBattleEnd?.(result);
     this.consecutiveFailures = 0;
 
-    const canMove = this.party.hasDestination && (
-      result === 'victory' ||
-      (this.canMoveToNextTile?.() ?? false)
-    );
-    this.continueAfterResult(canMove, walkPauseMs);
+    this.continueAfterResult(this.walksOn, walkPauseMs);
   }
 
   /** Show the result, then walk on or fight again in this room. */

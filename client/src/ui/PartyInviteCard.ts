@@ -110,14 +110,16 @@ export class PartyInviteCard {
     const title = card.invite.requested
       ? `<strong>${inviter}</strong> said yes: join their party`
       : `<strong>${inviter}</strong> invited you to their party`;
+    const blocked = card.invite.tripBlocked;
     return `
       <div class="party-invite-card" role="group" aria-label="Party invite from ${inviter}" data-card="${key}">
         <div class="party-invite-body">
           <span class="party-invite-title">${title}</span>
           ${where}
+          ${blocked ? `<span class="party-invite-blocked"><span aria-hidden="true">🔒</span> ${escapeHtml(blocked)}</span>` : ''}
         </div>
         <div class="party-invite-actions">
-          <button type="button" class="party-invite-btn party-invite-join" data-card="${key}">${card.invite.sameRoom ? 'Join' : 'Travel'}</button>
+          <button type="button" class="party-invite-btn party-invite-join" data-card="${key}"${blocked ? ' disabled' : ''}>${card.invite.sameRoom ? 'Join' : 'Travel'}</button>
           <button type="button" class="party-invite-btn party-invite-decline" data-card="${key}">Decline</button>
           ${later}
         </div>

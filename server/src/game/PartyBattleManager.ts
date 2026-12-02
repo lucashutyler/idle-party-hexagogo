@@ -125,6 +125,11 @@ export type MoveResult =
 
 export type RoomMoveResult = MoveResult | { success: false; confirm: RouteWarning[] };
 
+/** `throughFog`: every door counts, found or not, as on a trip to join a party. */
+interface RouteOptions {
+  throughFog?: boolean;
+}
+
 type RoutePlan =
   | { ok: true; firstLeg: HexTile[]; route: PartyRoute; warnings: RouteWarning[] }
   | { ok: false; refusal: { blocked?: RoomEntryFailure; reason?: RouteRefusal } };
@@ -392,14 +397,8 @@ export class PartyBattleManager {
         canMoveToNextTile: () => {
           const nextTile = serverParty.nextTile;
           if (!nextTile) return serverParty.doorStepDue;
-          // Fog of war only. Entry requirements are checked when the move is
-          // requested (handleMove validates every room in the path), so there
-          // is nothing to re-decide per step.
-          for (const m of members) {
-            const s = this.getSession(m);
-            if (s && s.isTileUnlocked(nextTile)) return true;
-          }
-          return false;
+          // Fog only: entry requirements were checked when the move was ordered.
+          return this.foundByAll(members, nextTile.id);
         },
       },
       partyId,
@@ -459,21 +458,21 @@ export class PartyBattleManager {
 
   /**
    * What would stop `username` alone, from `fromPartyId`'s room, travelling to `toPartyId`'s room: a gate, no way at all, or null.
-   * Changes nothing. See docs/architecture/social.md → Travelling to join.
+   * Fog never stops a trip. Changes nothing. See docs/architecture/social.md → Travelling to join.
    */
   tripFailure(username: string, fromPartyId: string, toPartyId: string): RoomEntryFailure | 'unreachable' | null {
     const from = this.entries.get(fromPartyId);
     const to = this.entries.get(toPartyId);
     if (!from || !to) return 'unreachable';
     if (from.serverParty.tile.id === to.serverParty.tile.id) return null;
-    return this.roomTargetFailure({ ...from, members: new Set([username]) }, to.serverParty.tile.id);
+    return this.roomTargetFailure({ ...from, members: new Set([username]) }, to.serverParty.tile.id, { throughFog: true });
   }
 
   /** Send a party to another party's room, saying yes to every route warning. */
   travelToParty(partyId: string, toPartyId: string): RoomMoveResult {
     const target = this.entries.get(toPartyId)?.serverParty.tile;
     if (!target) return { success: false, reason: 'gone' };
-    return this.handleMoveToRoom(partyId, target.id, ROUTE_WARNING_KINDS);
+    return this.handleMoveToRoom(partyId, target.id, ROUTE_WARNING_KINDS, { throughFog: true });
   }
 
   /** The room a party is heading for, or null when it has nowhere to go. */
@@ -628,7 +627,7 @@ export class PartyBattleManager {
    * Send the party to any room by id: a walk within its area, else a route through doors, maybe across maps.
    * A route with a warning not in `accept` changes nothing and asks first. See docs/architecture/content.md → Routes through doors.
    */
-  handleMoveToRoom(partyId: string, tileId: string, accept: readonly RouteWarningKind[] = []): RoomMoveResult {
+  handleMoveToRoom(partyId: string, tileId: string, accept: readonly RouteWarningKind[] = [], opts: RouteOptions = {}): RoomMoveResult {
     const entry = this.entries.get(partyId);
     if (!entry) return { success: false, reason: 'no_party' };
     if (entry.dungeonRun) return { success: false, reason: 'in_dungeon' };
@@ -646,7 +645,7 @@ export class PartyBattleManager {
       return this.walkTo(entry, target);
     }
 
-    const plan = this.planRoute(entry, target);
+    const plan = this.planRoute(entry, target, opts);
     if (!plan.ok) return { success: false, ...plan.refusal };
     if (plan.warnings.some(w => !accept.includes(w.kind))) return { success: false, confirm: plan.warnings };
     party.setRoute(plan.firstLeg, plan.route);
@@ -812,6 +811,14 @@ export class PartyBattleManager {
     return validateRoomEntry(reqs, this.buildMemberInfos(members), this.roomLabels());
   }
 
+  /** Whether every member, offline ones included, has found the room: a party walks into fog only by winning first. */
+  private foundByAll(members: ReadonlySet<string>, tileId: string): boolean {
+    for (const m of members) {
+      if (!this.getSession(m)?.isTileIdUnlocked(tileId)) return false;
+    }
+    return true;
+  }
+
   /**
    * Check every room in the party's queued path against its entry
    * requirements. All members must satisfy every gate. Member info is built
@@ -852,9 +859,9 @@ export class PartyBattleManager {
 
   /**
    * The doors and legs from the party's room to `target`, with what to ask first, or why there is no way. Changes nothing.
-   * Doors count once some member has found their room; offline members count, as they do for room steps.
+   * Doors count once some member, offline ones included, has found their room.
    */
-  private planRoute(entry: PartyBattleEntry, target: HexTile): RoutePlan {
+  private planRoute(entry: PartyBattleEntry, target: HexTile, opts: RouteOptions = {}): RoutePlan {
     const index = routeIndexOf(this.content);
     const party = entry.serverParty;
     const here = party.tile;
@@ -871,12 +878,12 @@ export class PartyBattleManager {
       if (!linkFailure && door.toTileId === target.id) return { ...failure, roomId: target.id };
       return { ...failure, roomId: door.fromTileId, onRoute: true, door: true, doorTileId: door.toTileId };
     };
-    const usable = (door: RouteDoor) => found(door.fromTileId) && !!arrival(door);
+    const usable = (door: RouteDoor) => (opts.throughFog || found(door.fromTileId)) && !!arrival(door);
     const noRoute: RoutePlan = { ok: false, refusal: { reason: 'no_route' } };
     if (!targetMapId) return noRoute;
 
     const doors = planRouteDoors(index, here.id, target.id, door => usable(door) && !doorFailure(door));
-    if (!doors) return this.lockedDoorOnTheWay(planRouteDoors(index, here.id, target.id, usable), doorFailure) ?? noRoute;
+    if (!doors) return this.lockedDoorOnTheWay(planRouteDoors(index, here.id, target.id, usable), doorFailure, found) ?? noRoute;
 
     const legs: HexTile[][] = [];
     let from = here;
@@ -930,19 +937,24 @@ export class PartyBattleManager {
   }
 
   /** The first door on the only route that is locked, as a refusal naming its room. */
-  private lockedDoorOnTheWay(doors: RouteDoor[] | null, doorFailure: (door: RouteDoor) => RoomEntryFailure | null): RoutePlan | null {
+  private lockedDoorOnTheWay(
+    doors: RouteDoor[] | null,
+    doorFailure: (door: RouteDoor) => RoomEntryFailure | null,
+    found: (tileId: string) => boolean,
+  ): RoutePlan | null {
     for (const door of doors ?? []) {
       const failure = doorFailure(door);
       if (!failure) continue;
       if (!failure.onRoute) return { ok: false, refusal: { blocked: failure } };
-      const reason = `The way there passes a locked door in ${this.roomNameById(door.fromTileId)}. ${failure.reason}`;
+      const where = found(door.fromTileId) ? ` in ${this.roomNameById(door.fromTileId)}` : '';
+      const reason = `The way there passes a locked door${where}. ${failure.reason}`;
       return { ok: false, refusal: { blocked: { ...failure, reason } } };
     }
     return null;
   }
 
   /** A dry run of the order a move by room id would give: its gate refusal, no way there at all, or null. */
-  private roomTargetFailure(entry: PartyBattleEntry, tileId: string): RoomEntryFailure | 'unreachable' | null {
+  private roomTargetFailure(entry: PartyBattleEntry, tileId: string, opts: RouteOptions = {}): RoomEntryFailure | 'unreachable' | null {
     const index = routeIndexOf(this.content);
     const target = this.tileById(tileId);
     if (!target?.isTraversable) return null;
@@ -955,11 +967,15 @@ export class PartyBattleManager {
       const labels = this.roomLabels();
       for (const tile of path.slice(1)) {
         const failure = validateRoomEntry(tile.entryRequirements, infos, labels);
-        if (failure) return { ...failure, roomId: tile.id, ...(tile.id === tileId ? {} : { onRoute: true as const }) };
+        if (!failure) continue;
+        if (tile.id === tileId) return { ...failure, roomId: tile.id };
+        const found = [...entry.members].some(m => this.getSession(m)?.isTileIdUnlocked(tile.id));
+        const reason = `The way there passes ${found ? this.roomName(tile) : 'a room on the way'}. ${failure.reason}`;
+        return { ...failure, reason, roomId: tile.id, onRoute: true };
       }
       return null;
     }
-    const plan = this.planRoute(entry, target);
+    const plan = this.planRoute(entry, target, opts);
     if (plan.ok) return null;
     return plan.refusal.blocked ?? 'unreachable';
   }
@@ -1926,7 +1942,7 @@ export class PartyBattleManager {
     const candidates: RetreatCandidate[] = [];
     for (const tile of grid.getAllNeighbors(here.coord)) {
       if (!tile.isTraversable || tile.id === here.id) continue;
-      if (![...entry.members].some(u => this.getSession(u)?.isTileUnlocked(tile))) continue;
+      if (!this.foundByAll(entry.members, tile.id)) continue;
       if (this.checkRoomEntry(entry.members, tile.entryRequirements)) continue;
       candidates.push({ tile, forecast: svc.get(roomForecastKey(epoch, pk, tile.id)), previous: tile.id === previousId });
     }
@@ -1969,7 +1985,7 @@ export class PartyBattleManager {
     const candidates: RetreatCandidate[] = [];
     for (const door of doors) {
       const tile = this.grids.get(door.toMapId)?.getTileById(door.toTileId);
-      if (!tile || tile.id === here.id || !found(tile.id) || !open(door, tile)) continue;
+      if (!tile || tile.id === here.id || !this.foundByAll(entry.members, tile.id) || !open(door, tile)) continue;
       if (!planRouteDoors(index, tile.id, here.id, usableBack)) continue;
       candidates.push({ tile, door: door.link, forecast: svc.get(roomForecastKey(epoch, pk, tile.id)), previous: tile.id === arrival?.fromTileId });
     }
