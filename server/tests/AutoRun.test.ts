@@ -233,6 +233,7 @@ describe('auto run', () => {
 
   it('keeps the usual pauses after a quick win when the next room is still under fog', () => {
     const h = harness({ autoRun: true, destination: true, walkable: false }, quickKill);
+    h.onBattleEnd.mockImplementation((result: string) => { if (result === 'victory') h.state.walkable = true; });
     h.timer.start();
     vi.advanceTimersByTime(1700);
     expect(h.moves).toHaveLength(0);
@@ -477,6 +478,23 @@ describe('auto run through the party battle manager', () => {
 
     expect(w.entry().serverParty.tile.id).toBe(tileId(3, 1));
     expect(w.pm.getSessionByUsername('bob')!.isTileIdUnlocked(tileId(3, 1))).toBe(true);
+    w.pm.partyBattles.destroyEntry(w.partyId);
+    vi.restoreAllMocks();
+  });
+
+  it('waits for a joiner who sat out the win to see the next room before walking on', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const w = await forecastWorld({ encounters: { '1,1': 'gnats' } });
+    await joinAlice(w, 'bob', 'Priest');
+    exploredOnly(w, 'bob', [tileId(1, 1)]);
+    expect(w.pm.partyBattles.handleMove(w.partyId, 3, 1).success).toBe(true);
+    const first = w.entry().serverParty.remainingPath[0].id;
+
+    vi.advanceTimersByTime(RUN_AVAILABLE_MS * 6);
+
+    expect(w.entry().serverParty.tile.id).toBe(first);
+    expect(w.pm.getSessionByUsername('bob')!.isTileIdUnlocked(first)).toBe(true);
+    expect(w.journal().filter(l => l === 'Victory!').length).toBeGreaterThanOrEqual(2);
     w.pm.partyBattles.destroyEntry(w.partyId);
     vi.restoreAllMocks();
   });

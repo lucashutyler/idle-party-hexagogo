@@ -1644,15 +1644,10 @@ export class PlayerManager {
     return result;
   }
 
-  /** Handle a player joining a party (after accept invite). */
+  /** Handle a player joining a party (after accept invite). They are already in its room, so their fog stays as it is. */
   handlePartyJoin(username: string, partyId: string, oldPartyId: string | null): void {
     if (oldPartyId) this.partyBattles.removeMember(oldPartyId, username);
-
     this.partyBattles.addMember(partyId, username);
-
-    const joiner = this.sessions.get(username);
-    const tile = this.partyBattles.getTile(partyId);
-    if (joiner && tile) joiner.switchMapGrid(tile);
   }
 
   /** Handle a player leaving/being kicked from a party. Creates new solo party at current position. */
