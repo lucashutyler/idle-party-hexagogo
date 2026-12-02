@@ -348,6 +348,9 @@ export class SocialScreen implements Screen {
       if (btn.matches('.social-trip-stop')) { this.gameClient.sendStopPartyTrip(); return; }
       if (btn.matches('.social-revoke-invite') && username) { this.gameClient.sendRevokePartyInvite(username); return; }
       if (btn.matches('.social-request-accept') && username) { this.gameClient.sendAnswerPartyJoinRequest(username, true); return; }
+      if (btn.matches('.social-request-pickup') && username) { this.gameClient.sendAnswerPartyJoinRequest(username, true, true); return; }
+      if (btn.matches('.social-invite-pickup') && username) { this.gameClient.sendGoToPlayer(username, { pickUp: true }); return; }
+      if (btn.matches('.social-heading-stop')) { this.gameClient.sendStopTravel(); return; }
       if (btn.matches('.social-request-decline') && username) { this.gameClient.sendAnswerPartyJoinRequest(username, false); return; }
       if (btn.matches('.social-request-withdraw')) { this.gameClient.sendWithdrawPartyJoinRequest(); return; }
       if (btn.matches('.social-people-invite') && username) { this.gameClient.sendInviteParty(username); return; }
@@ -572,9 +575,10 @@ export class SocialScreen implements Screen {
       partyId: party?.id ?? null,
       members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}`),
       henchmen: (party?.henchmen ?? []).map(h => `${h.instanceId}:${h.name ?? ''}:${h.gridPosition}`),
-      pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}:${i.tripBlocked ?? ''}`),
-      outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}`),
-      requests: (social.joinRequests ?? []).map(r => r.requesterUsername),
+      pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}:${i.tripBlocked ?? ''}:${i.comingForYou ? 1 : 0}`),
+      outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}:${i.sameRoom ? 1 : 0}:${i.pickUpBlocked ?? ''}`),
+      requests: (social.joinRequests ?? []).map(r => `${r.requesterUsername}:${inviteWhereText(r) ?? ''}:${r.pickUpBlocked ?? ''}`),
+      heading: social.partyHeadingTo ? `${social.partyHeadingTo.username}:${social.partyHeadingTo.pickUp ? 1 : 0}` : null,
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
       rules: social.partyAutoAccept ?? null,
       guild: !!social.guild,
@@ -1488,6 +1492,14 @@ export class SocialScreen implements Screen {
         this.escapeHtml([inviteWhereText(trip), 'You join when you reach their room.'].filter(Boolean).join(' · ')),
         button('social-trip-stop', 'Stop', '')));
     }
+    const heading = social.partyHeadingTo;
+    if (heading) {
+      const who = this.escapeHtml(heading.username);
+      cards.push(card('party-need-trip', '🧭',
+        heading.pickUp ? `On the way to pick up <strong>${who}</strong>` : `On the way to <strong>${who}</strong>`,
+        heading.pickUp ? 'They join when your party reaches them.' : 'Your party stops when it reaches their room.',
+        isLeaderOrOwner ? button('social-heading-stop', 'Stop', '') : ''));
+    }
     for (const inv of invites.filter(i => !i.accepted)) {
       const who = this.escapeHtml(inv.inviterUsername);
       const partyId = `data-party-id="${this.escapeHtml(inv.partyId)}"`;
@@ -1496,7 +1508,7 @@ export class SocialScreen implements Screen {
         : '';
       cards.push(card('party-need-invite', '✉️',
         inv.requested ? `<strong>${who}</strong> said yes to your request` : `<strong>${who}</strong> invited you`,
-        this.escapeHtml(inviteWhereText(inv) ?? '') + blocked || null,
+        this.escapeHtml([inviteWhereText(inv), inv.comingForYou ? 'They\'re coming to pick you up.' : null].filter(Boolean).join(' · ')) + blocked || null,
         button('social-accept-invite', inv.sameRoom ? 'Join' : 'Travel', inv.tripBlocked ? `${partyId} disabled` : partyId, 'add-friend')
           + button('social-decline-invite', 'Decline', partyId)));
     }
@@ -1504,9 +1516,14 @@ export class SocialScreen implements Screen {
       for (const req of social.joinRequests ?? []) {
         const who = this.escapeHtml(req.requesterUsername);
         const user = `data-username="${who}"`;
+        const sub = [this.playerSub(req.requesterUsername), this.escapeHtml(inviteWhereText(req) ?? '')].filter(Boolean).join(' · ');
+        const pickUp = req.sameRoom
+          ? ''
+          : button('social-request-pickup', 'Pick up', req.pickUpBlocked ? `${user} disabled` : `${user} title="Say yes and take your party to them"`);
         cards.push(card('party-need-request', '🙋', `<strong>${who}</strong> wants to join`,
-          this.playerSub(req.requesterUsername) || null,
-          button('social-request-accept', 'Accept', user, 'add-friend') + button('social-request-decline', 'Decline', user)));
+          sub + this.blockedLineHtml(req.pickUpBlocked) || null,
+          button('social-request-accept', 'Accept', `${user} title="Say yes: they travel to you"`, 'add-friend')
+            + pickUp + button('social-request-decline', 'Decline', user)));
       }
     }
     const asked = social.outgoingJoinRequest;
@@ -1520,6 +1537,10 @@ export class SocialScreen implements Screen {
     return `<section class="party-needs" aria-label="Waiting on you">${this.sectionLabel('Waiting on you', cards.length)}${cards.join('')}</section>`;
   }
 
+  private blockedLineHtml(reason: string | undefined): string {
+    return reason ? `<span class="party-invite-blocked"><span aria-hidden="true">🔒</span> ${this.escapeHtml(reason)}</span>` : '';
+  }
+
   /** The party's invites out, whoever sent them, with how many it may have. */
   private invitesOutHtml(social: ClientSocialState, isLeaderOrOwner: boolean): string {
     const party = social.party;
@@ -1527,14 +1548,26 @@ export class SocialScreen implements Screen {
     if (!party || (out.length === 0 && !isLeaderOrOwner)) return '';
     const cap = party.members.length * PARTY_INVITES_PER_MEMBER;
     const online = new Set(social.onlinePlayers ?? []);
-    const rows = out.map(inv => this.playerRowHtml({
-      username: inv.targetUsername,
-      online: online.has(inv.targetUsername),
-      className: this.getPlayerClassName(inv.targetUsername),
-      sub: this.escapeHtml(inv.accepted ? 'On the way' : inv.requested ? 'Said yes to their request' : `Waiting for an answer · sent by ${inv.inviterUsername}`),
-      actions: isLeaderOrOwner ? `<button type="button" class="social-action-btn social-revoke-invite" data-username="${this.escapeHtml(inv.targetUsername)}">Take back</button>` : '',
-      rowClass: `social-inline-actions${inv.accepted ? ' party-invite-travelling' : ''}`,
-    })).join('');
+    const heading = social.partyHeadingTo;
+    const rows = out.map(inv => {
+      const user = `data-username="${this.escapeHtml(inv.targetUsername)}"`;
+      const fetching = !!heading?.pickUp && heading.username === inv.targetUsername;
+      const status = inv.accepted ? 'On the way'
+        : fetching ? 'Your party is on its way to them'
+          : inv.requested ? 'Said yes to their request' : `Waiting for an answer · sent by ${inv.inviterUsername}`;
+      const canFetch = isLeaderOrOwner && !inv.accepted && !inv.sameRoom;
+      let fetchButton = '';
+      if (canFetch && fetching) fetchButton = '<button type="button" class="social-action-btn social-heading-stop">Stop</button>';
+      else if (canFetch) fetchButton = `<button type="button" class="social-action-btn add-friend social-invite-pickup" ${user}${inv.pickUpBlocked ? ' disabled' : ' title="Take your party to them"'}>Pick up</button>`;
+      return this.playerRowHtml({
+        username: inv.targetUsername,
+        online: online.has(inv.targetUsername),
+        className: this.getPlayerClassName(inv.targetUsername),
+        sub: this.escapeHtml(status) + (canFetch && !fetching ? this.blockedLineHtml(inv.pickUpBlocked) : ''),
+        actions: isLeaderOrOwner ? `${fetchButton}<button type="button" class="social-action-btn social-revoke-invite" ${user}>Take back</button>` : '',
+        rowClass: `social-inline-actions${inv.accepted || fetching ? ' party-invite-travelling' : ''}`,
+      });
+    }).join('');
     const empty = out.length === 0
       ? `<div class="social-list-note">Your party can have ${cap === 1 ? 'one invite' : `${cap} invites`} out at a time, one per member.</div>`
       : '';
@@ -2376,6 +2409,22 @@ export class SocialScreen implements Screen {
     });
   }
 
+  /** Go to the player's room, following them until the party gets there; off with the reason when it can't. */
+  private profileGoToHtml(profile: PlayerProfileMessage): string {
+    const goTo = profile.goTo;
+    if (!goTo) return '';
+    const who = this.escapeHtml(profile.username);
+    if (goTo.heading) {
+      return `<div class="profile-goto"><button type="button" class="social-action-btn profile-goto-btn">Stop going to ${who}</button>`
+        + '<div class="profile-goto-note">Your party is on its way to them.</div></div>';
+    }
+    const note = goTo.blocked
+      ? `<span aria-hidden="true">🔒</span> ${this.escapeHtml(goTo.blocked)}`
+      : 'Your party follows them if they move, and stops in their room.';
+    return `<div class="profile-goto"><button type="button" class="social-action-btn add-friend profile-goto-btn"${goTo.blocked ? ' disabled' : ''}>`
+      + `<span aria-hidden="true">🧭</span> Go to ${who}</button><div class="profile-goto-note">${note}</div></div>`;
+  }
+
   private renderPlayerProfileModal(profile: PlayerProfileMessage): void {
     // Dismiss any existing profile modal
     const existing = document.querySelector('.player-profile-overlay') as HTMLElement | null;
@@ -2499,6 +2548,7 @@ export class SocialScreen implements Screen {
       <div class="player-profile-body">
         <div class="profile-class">${this.escapeHtml(profile.className)}</div>
         <div class="profile-guild">${profile.guildName ? this.escapeHtml(profile.guildName) : 'No Guild'}</div>
+        ${this.profileGoToHtml(profile)}
         <div class="profile-section-label">Equipment</div>
         ${equipHtml}
         <div class="profile-section-label">Skills</div>
@@ -2509,6 +2559,10 @@ export class SocialScreen implements Screen {
     `;
 
     modal.querySelector('.profile-close-btn')!.addEventListener('click', dismiss);
+    modal.querySelector('.profile-goto-btn')?.addEventListener('click', () => {
+      const sent = profile.goTo?.heading ? this.gameClient.sendStopTravel() : this.gameClient.sendGoToPlayer(profile.username);
+      if (sent) dismiss();
+    });
 
     // Wire equipment square clicks to show read-only item popup
     const setDefs = profile.setDefinitions ?? {};

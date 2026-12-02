@@ -31,7 +31,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.02.1'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.02.2'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -344,6 +344,8 @@ export interface ServerRouteConfirmMessage {
   type: 'route_confirm';
   tileId: string;
   warnings: RouteWarning[];
+  /** The order was to go to this player: saying yes resends `go_to_player`, not `move`. */
+  toPlayer?: { username: string; pickUp?: true };
 }
 
 export interface ClientRequestStateMessage {
@@ -507,6 +509,19 @@ export interface PlayerProfileMessage {
   itemDefinitions: Record<string, ItemDefinition>;
   setDefinitions?: Record<string, SetDefinition>;
   partyMembers: { username: string; className?: string; level?: number }[];
+  /** Whether the viewer can send their party to this player; absent when it makes no sense (themself, a party mate). */
+  goTo?: { blocked?: string; heading?: true };
+}
+
+/**
+ * Owners and leaders send the party to another player's room, following them until it gets there.
+ * With `pickUp`, the player holds an invite from the party and joins on arrival.
+ */
+export interface ClientGoToPlayerMessage {
+  type: 'go_to_player';
+  username: string;
+  pickUp?: boolean;
+  accept?: RouteWarningKind[];
 }
 
 export interface ClientRunMessage {
@@ -626,6 +641,7 @@ export type ClientMessage =
   | ClientStopTravelMessage
   | ClientSetAutoRunMessage
   | ClientViewPlayerMessage
+  | ClientGoToPlayerMessage
   | ClientShopBuyMessage
   | ClientShopSellMessage
   | ClientCraftQueueMessage

@@ -77,14 +77,23 @@ export class PartyInviteCard {
     const key = escapeHtml(card.key);
     const later = `<button type="button" class="party-invite-later" data-card="${key}">Later</button>`;
     if (card.kind === 'request') {
-      const name = escapeHtml(card.request.requesterUsername);
+      const { request } = card;
+      const name = escapeHtml(request.requesterUsername);
+      const place = inviteWhereText(request);
+      const blocked = request.pickUpBlocked;
+      const pickUp = request.sameRoom
+        ? ''
+        : `<button type="button" class="party-invite-btn party-invite-pickup" data-card="${key}" title="Say yes and take your party to them"${blocked ? ' disabled' : ''}>Pick up</button>`;
       return `
         <div class="party-invite-card party-request-card" role="group" aria-label="${name} asked to join your party" data-card="${key}">
           <div class="party-invite-body">
             <span class="party-invite-title"><strong>${name}</strong> asked to join your party</span>
+            ${place ? `<span class="party-invite-where">${escapeHtml(place)}</span>` : ''}
+            ${blocked ? `<span class="party-invite-blocked"><span aria-hidden="true">🔒</span> ${escapeHtml(blocked)}</span>` : ''}
           </div>
           <div class="party-invite-actions">
-            <button type="button" class="party-invite-btn party-invite-join" data-card="${key}">Accept</button>
+            <button type="button" class="party-invite-btn party-invite-join" data-card="${key}" title="Say yes: they travel to you">Accept</button>
+            ${pickUp}
             <button type="button" class="party-invite-btn party-invite-decline" data-card="${key}">Decline</button>
             ${later}
           </div>
@@ -116,6 +125,7 @@ export class PartyInviteCard {
         <div class="party-invite-body">
           <span class="party-invite-title">${title}</span>
           ${where}
+          ${card.invite.comingForYou ? '<span class="party-invite-note">They\'re coming to pick you up.</span>' : ''}
           ${blocked ? `<span class="party-invite-blocked"><span aria-hidden="true">🔒</span> ${escapeHtml(blocked)}</span>` : ''}
         </div>
         <div class="party-invite-actions">
@@ -140,6 +150,10 @@ export class PartyInviteCard {
       this.later.add(card.key);
       const state = this.gameClient.lastState;
       if (state) this.render(state);
+      return;
+    }
+    if (btn.matches('.party-invite-pickup') && card.kind === 'request') {
+      this.gameClient.sendAnswerPartyJoinRequest(card.request.requesterUsername, true, true);
       return;
     }
     const accept = btn.matches('.party-invite-join');

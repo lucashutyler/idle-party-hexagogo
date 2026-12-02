@@ -40,6 +40,15 @@ describe('route summary', () => {
     expect(routeCountText(state([], fogged).party)).toBe('1 room · 1 door');
   });
 
+  it('names the player the party is going to, even through fog', () => {
+    const going = (pickUp: boolean): ServerStateMessage => ({
+      ...state([{ col: 3, row: 0 }]),
+      social: { partyHeadingTo: { username: 'Bob', ...(pickUp ? { pickUp: true } : {}) } },
+    } as unknown as ServerStateMessage);
+    expect(routeSummary(going(false), world)).toBe('Bob · 1 room');
+    expect(destinationName(going(true), world)).toBe('Pick up Bob');
+  });
+
   it('is travelling in a door room with the leg already walked', () => {
     expect(isTravelling(state([]).party)).toBe(false);
     expect(isTravelling(state([], ROUTE).party)).toBe(true);

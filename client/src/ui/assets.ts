@@ -23,6 +23,14 @@ export function artworkUrl(kind: AssetKind, id: string): string {
   return assetPublicPath(kind, id);
 }
 
+/** A room's backdrop candidates, first found wins: the room's own, the legacy zone+coords override, the zone's. */
+export function roomBackdropUrls(roomId: string | null, zoneId: string, col: number, row: number): string[] {
+  const urls: string[] = [];
+  if (roomId) urls.push(artworkUrl('room-bg', roomId));
+  if (zoneId) urls.push(artworkUrl('room-bg', `${zoneId}-${col}-${row}`), artworkUrl('room-bg', zoneId));
+  return urls;
+}
+
 export interface PlaceholderOpts {
   w?: number;
   h?: number;

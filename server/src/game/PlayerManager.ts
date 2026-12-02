@@ -1,11 +1,11 @@
 import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
-import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS, autoAcceptMatches } from '@idle-party-rpg/shared';
-import type { AutoAcceptFacts, PartyJoinRequest } from '@idle-party-rpg/shared';
+import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
+import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
-import type { GameStateStore, PlayerSaveData, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
+import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
 import { FriendsSystem } from './social/FriendsSystem.js';
 import { GuildSystem, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED } from './social/GuildSystem.js';
 import type { GuildStore } from './social/GuildStore.js';
@@ -21,7 +21,7 @@ import { BrowserPushNotificationDriver } from './social/BrowserPushNotificationD
 import { EmailNotificationDriver } from './social/EmailNotificationDriver.js';
 import { PartyBattleManager } from './PartyBattleManager.js';
 import type { CombatSendOptions, RoomMoveResult } from './PartyBattleManager.js';
-import { moveRefusalText } from './MoveRefusals.js';
+import { LEADERS_ONLY, moveRefusalText } from './MoveRefusals.js';
 import { routeIndexOf } from './RouteIndexCache.js';
 import type { ContentStore } from './ContentStore.js';
 import type { AccountStore } from '../auth/AccountStore.js';
@@ -79,6 +79,11 @@ function isSavedJoinRequest(value: unknown): value is SavedPartyJoinRequest {
     && Number.isFinite(v.expiresAt);
 }
 
+function isSavedPartyHeading(value: unknown): value is SavedPartyHeading {
+  const v = value as Partial<SavedPartyHeading> | null;
+  return typeof v?.target === 'string' && typeof v.orderedBy === 'string' && (v.accept === undefined || Array.isArray(v.accept));
+}
+
 /** What a double tap gets once the first tap has gone through. */
 export const GIFT_NOT_FOUND = 'Gift not found';
 export const LONE_LEAVE_REFUSAL = 'You can\'t leave: you\'re the only player in your party.';
@@ -95,6 +100,31 @@ interface PartyTrip {
 }
 
 const TRIP_NO_WAY = 'There is no way from here to their room.';
+/** One message for a block and a missing character, as with INVITE_REFUSED. */
+export const GO_TO_REFUSED = 'You can\'t go to that player.';
+/** Profiles viewed whose route checks a player keeps before starting over. */
+const GO_TO_CHECKS_KEPT = 20;
+
+/**
+ * A party on its way to another player's room, following them until it gets there. `targetTileId` is the room it was
+ * last sent to. See docs/architecture/social.md → Going to a player.
+ */
+interface PartyHeading {
+  target: string;
+  orderedBy: string;
+  pickUp: boolean;
+  accept: RouteWarningKind[];
+  targetTileId: string;
+}
+
+export type GoToPlayerResult =
+  | { ok: true }
+  | { ok: false; refusal: string }
+  | { ok: false; confirm: RouteWarning[]; tileId: string };
+
+function tripBlockedText(failure: RoomEntryFailure | 'unreachable'): string {
+  return failure === 'unreachable' ? TRIP_NO_WAY : `You can't travel there yet. ${failure.reason}`;
+}
 
 /** A remote invite's trip check, kept until the rooms, content or the player's level, quests or gear change. */
 interface TripCheck {
@@ -114,6 +144,10 @@ export class PlayerManager {
   private lockInspectBudget = new WeakMap<PlayerSession, TokenBucket>();
   private codexBudget = new WeakMap<PlayerSession, TokenBucket>();
   private tripChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
+  /** Per viewer, by target player: whether their party could go and pick them up, rebuilt on every state push. */
+  private pickUpChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
+  /** Per viewer, by target player: whether their party could go to them, for the profile. */
+  private goToChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
   private connections = new Map<WebSocket, string>();
   private playerConnections = new Map<string, Set<WebSocket>>();
   private combatViewHidden = new WeakSet<WebSocket>();
@@ -129,6 +163,8 @@ export class PlayerManager {
   private readonly guildInviteLimits = new RequestLimiter(GUILD_INVITE_LIMIT);
   private readonly joinRequestLimits = new RequestLimiter(JOIN_REQUEST_LIMIT);
   private trips = new Map<string, PartyTrip>();
+  /** By party id. */
+  private headings = new Map<string, PartyHeading>();
   private grids: WorldGrids;
   private content: ContentStore;
   private accountStore: AccountStore;
@@ -957,13 +993,9 @@ export class PlayerManager {
       },
       pendingInvites: this.pendingInviteViews(username, session),
       outgoingPartyInvites: this.parties.getOutgoingInvites(username),
-      partyOutgoingInvites: partyData ? this.parties.getPartyInvites(partyData.id).map(invite => ({ ...invite })) : [],
-      joinRequests: partyData && this.parties.canAnswerRequests(username, partyData.id)
-        ? this.parties.getJoinRequests(partyData.id)
-          .filter(request => !this.isTradeBlocked(username, request.requesterUsername))
-          .map(request => ({ ...request }))
-        : [],
+      ...this.partyPickUpViews(username, session, partyData?.id ?? null),
       outgoingJoinRequest: this.ownJoinRequest(username, session),
+      partyHeadingTo: partyData ? this.headingInfo(partyData.id) : null,
       partyAutoAccept: session?.getPartyAutoAccept(),
       onlinePlayers: withRosters ? this.getOnlinePlayers() : [],
       allPlayers: withRosters ? this.listedPlayers() : [],
@@ -986,7 +1018,12 @@ export class PlayerManager {
     const views = this.parties.getPendingInvites(username)
       .filter(invite => !this.isTradeBlocked(username, invite.inviterUsername))
       .map((invite): PartyInvite => {
-        const view = { ...invite, ...this.placeOfParty(invite.partyId, session) };
+        const heading = this.headings.get(invite.partyId);
+        const view: PartyInvite = {
+          ...invite,
+          ...this.placeOfParty(invite.partyId, session),
+          ...(heading?.pickUp && heading.target === username ? { comingForYou: true as const } : {}),
+        };
         if (!session || view.sameRoom || view.accepted) return view;
         const check = this.tripCheck(session, invite.partyId, previous?.get(invite.partyId));
         if (!check) return view;
@@ -1009,8 +1046,92 @@ export class PlayerManager {
     ].join('|');
     if (cached?.key === key) return cached;
     const failure = this.partyBattles.tripFailure(session.username, fromPartyId, toPartyId);
-    if (!failure) return { key };
-    return { key, blocked: failure === 'unreachable' ? TRIP_NO_WAY : `You can't travel there yet. ${failure.reason}` };
+    return failure ? { key, blocked: tripBlockedText(failure) } : { key };
+  }
+
+  /**
+   * The party's invites out and, for its owner and leaders, the requests to join it, each with whether the party
+   * could go and pick that player up from where it stands.
+   */
+  private partyPickUpViews(username: string, session: PlayerSession | undefined, partyId: string | null): Pick<ClientSocialState, 'partyOutgoingInvites' | 'joinRequests'> {
+    if (!partyId) return { partyOutgoingInvites: [], joinRequests: [] };
+    const answers = this.parties.canAnswerRequests(username, partyId);
+    const previous = session ? this.pickUpChecks.get(session) : undefined;
+    const checks = new Map<string, TripCheck>();
+    const pickUp = (target: string): Pick<PartyInvite, 'sameRoom' | 'pickUpBlocked'> => {
+      const targetPartyId = this.partyIdOf(target);
+      if (targetPartyId && this.partyBattles.isSameRoom(partyId, targetPartyId)) return { sameRoom: true };
+      if (!answers) return {};
+      const blocked = this.goToBlocked(username, target, true, previous, checks);
+      return blocked ? { pickUpBlocked: blocked } : {};
+    };
+    const partyOutgoingInvites = this.parties.getPartyInvites(partyId)
+      .map((invite): PartyInvite => (invite.accepted ? { ...invite } : { ...invite, ...pickUp(invite.targetUsername) }));
+    const joinRequests = answers
+      ? this.parties.getJoinRequests(partyId)
+        .filter(request => !this.isTradeBlocked(username, request.requesterUsername))
+        .map((request): PartyJoinRequest => {
+          const requesterPartyId = this.partyIdOf(request.requesterUsername);
+          const place = requesterPartyId ? this.placeOfParty(requesterPartyId, session) : {};
+          const blocked = place.sameRoom ? undefined : this.goToBlocked(username, request.requesterUsername, false, previous, checks);
+          return { ...request, ...place, ...(blocked ? { pickUpBlocked: blocked } : {}) };
+        })
+      : [];
+    if (session) this.pickUpChecks.set(session, checks);
+    return { partyOutgoingInvites, joinRequests };
+  }
+
+  private headingInfo(partyId: string): PartyHeadingInfo | null {
+    const heading = this.headings.get(partyId);
+    if (!heading) return null;
+    return { username: heading.target, ...(heading.pickUp ? { pickUp: true as const } : {}) };
+  }
+
+  /**
+   * Why the player can't send their party to `target` from where it stands, or null. The route part is planned once
+   * and reused from `previous` until the rooms, content or any member's level, quests or gear change.
+   */
+  private goToBlocked(username: string, target: string, pickUp: boolean, previous: Map<string, TripCheck> | undefined, checks: Map<string, TripCheck>): string | undefined {
+    const refusal = this.goToRefusal(username, target, pickUp);
+    if (refusal) return refusal;
+    const partyId = this.partyIdOf(username);
+    const targetPartyId = this.partyIdOf(target);
+    if (!partyId || !targetPartyId) return GO_TO_REFUSED;
+    if (this.partyBattles.isSameRoom(partyId, targetPartyId)) return undefined;
+    const key = this.partyRouteKey(partyId, targetPartyId);
+    const cached = previous?.get(target);
+    let check: TripCheck;
+    if (cached?.key === key) {
+      check = cached;
+    } else {
+      const failure = this.partyBattles.partyTripFailure(partyId, targetPartyId);
+      check = failure ? { key, blocked: tripBlockedText(failure) } : { key };
+    }
+    checks.set(target, check);
+    return check.blocked;
+  }
+
+  private partyRouteKey(partyId: string, toPartyId: string): string {
+    const members = (this.parties.getParty(partyId)?.members ?? []).map(m => {
+      const s = this.sessions.get(m.username);
+      return s ? [m.username, s.getLevel(), s.quests.getCompletedQuestIds().size, [...s.getEquippedItemIds()].sort().join(',')].join(':') : m.username;
+    }).sort();
+    return [this.content.contentEpoch, this.partyBattles.getTile(partyId)?.id, this.partyBattles.getTile(toPartyId)?.id, ...members].join('|');
+  }
+
+  /** Why the player can't send their party to `target` at all, whatever the way there. Plans no route. */
+  private goToRefusal(username: string, target: string, pickUp: boolean): string | null {
+    if (username === target) return GO_TO_REFUSED;
+    const partyId = this.partyIdOf(username);
+    const targetPartyId = this.partyIdOf(target);
+    if (!this.sessions.get(target)?.hasCharacter() || !targetPartyId || this.isTradeBlocked(username, target)) return GO_TO_REFUSED;
+    if (!partyId) return moveRefusalText('no_party');
+    if (targetPartyId === partyId) return 'They\'re already in your party.';
+    const role = this.parties.getParty(partyId)?.members.find(m => m.username === username)?.role;
+    if (!role || !canMove(role)) return LEADERS_ONLY.move;
+    if (this.partyBattles.isInDungeonRun(partyId)) return moveRefusalText('in_dungeon');
+    if (pickUp && !this.parties.getPartyInvites(partyId).some(i => i.targetUsername === target)) return 'Invite them first.';
+    return null;
   }
 
   /** Where a party is, as `viewer` would read it: room and zone on the viewer's map, else only that it is elsewhere. */
@@ -1249,6 +1370,7 @@ export class PlayerManager {
     this.sendStateToPlayer(username);
     if (result !== true) return result;
     this.sendStateToPartyMembers(partyId);
+    this.checkHeading(partyId);
     return null;
   }
 
@@ -1263,6 +1385,7 @@ export class PlayerManager {
       && (n.payload?.partyId === invite.partyId || n.payload?.inviterUsername === invite.inviterUsername));
     this.sendStateToPlayer(target);
     this.sendStateToPartyMembers(invite.partyId);
+    this.checkHeading(invite.partyId);
     return null;
   }
 
@@ -1295,16 +1418,85 @@ export class PlayerManager {
     return null;
   }
 
-  /** The player gave their party an order of their own, which ends a trip to join another party. */
+  /** The player gave their party an order of their own, which ends a trip to join another party and the party's way to a player. */
   noteOwnTravelOrder(username: string): void {
-    const trip = this.trips.get(username);
-    if (!trip) return;
-    this.endTrip(username, `You stopped heading to ${trip.inviter}'s party. Their invite is still open.`, { keepInvite: true, stop: false });
+    this.endOwnTrip(username);
+    const partyId = this.partyIdOf(username);
+    const heading = partyId ? this.headings.get(partyId) : undefined;
+    if (partyId && heading) this.endHeading(partyId, `The party stopped heading to ${heading.target}.`, false);
   }
 
-  /** Follow, re-route or finish every trip; the movement hook covers most of this, this catches the rest. */
+  /** Follow, re-route or finish every trip and every party's way to a player; the movement hook covers most of this, this catches the rest. */
   tickPartyTrips(): void {
     for (const username of [...this.trips.keys()]) this.checkTrip(username);
+    for (const partyId of [...this.headings.keys()]) this.checkHeading(partyId);
+  }
+
+  /**
+   * Send the player's party to `target`'s room, following them until it gets there, then stop. With `pickUp` the target
+   * holds an invite from the party and joins on arrival when they asked to, or their rules say yes. A route with a
+   * warning not in `accept` changes nothing and asks first. See docs/architecture/social.md → Going to a player.
+   */
+  goToPlayer(username: string, target: string, opts: { pickUp?: boolean; accept?: readonly unknown[] } = {}, now = Date.now()): GoToPlayerResult {
+    const pickUp = opts.pickUp === true;
+    const refusal = this.goToRefusal(username, target, pickUp);
+    if (refusal) return { ok: false, refusal };
+    const session = this.sessions.get(username);
+    const partyId = this.partyIdOf(username);
+    const targetPartyId = this.partyIdOf(target);
+    if (!session || !partyId || !targetPartyId) return { ok: false, refusal: GO_TO_REFUSED };
+    if (this.partyBattles.isSameRoom(partyId, targetPartyId)) {
+      if (pickUp && this.pickUpHere(partyId, target)) return { ok: true };
+      return { ok: false, refusal: pickUp ? `${target} is in your room: they join once they accept your invite.` : 'You\'re already in their room.' };
+    }
+    const last = this.lastRouteMoveAt.get(session);
+    if (last !== undefined && now - last < ROUTE_MOVE_GAP_MS) return { ok: false, refusal: moveRefusalText('too_soon') };
+    this.lastRouteMoveAt.set(session, now);
+
+    const accept = ROUTE_WARNING_KINDS.filter(kind => opts.accept?.includes(kind));
+    const targetTileId = this.partyBattles.getTile(targetPartyId)?.id ?? '';
+    const result = this.partyBattles.travelToParty(partyId, targetPartyId, accept);
+    if (!result.success) {
+      if ('confirm' in result) return { ok: false, confirm: result.confirm, tileId: targetTileId };
+      if (result.blocked) return { ok: false, refusal: `You can't reach ${target} yet: ${result.blocked.reason}` };
+      return { ok: false, refusal: `You can't find a way to ${target} from here.` };
+    }
+
+    this.endOwnTrip(username);
+    const previous = this.headings.get(partyId);
+    this.headings.set(partyId, { target, orderedBy: username, pickUp, accept, targetTileId });
+    if (previous?.pickUp && previous.target !== target) this.sendStateToPlayer(previous.target);
+    this.logToParty(partyId, pickUp ? `The party sets off to pick up ${target}.` : `The party sets off for ${target}'s room.`);
+    this.sendStateToPartyMembers(partyId);
+    if (pickUp) {
+      this.getSessionByUsername(target)?.addLogEntry(`${username}'s party set off to pick you up.`, 'move');
+      this.sendStateToPlayer(target);
+    }
+    return { ok: true };
+  }
+
+  /** Say yes to a request to join and go and get the requester, unless saying yes already brought them in. */
+  acceptJoinRequestAndPickUp(username: string, requester: string, accept: readonly unknown[] = []): GoToPlayerResult {
+    const refused = this.acceptJoinRequest(username, requester);
+    if (refused) return { ok: false, refusal: refused };
+    if (this.partyIdOf(requester) === this.partyIdOf(username)) return { ok: true };
+    return this.goToPlayer(username, requester, { pickUp: true, accept });
+  }
+
+  /** Whether the viewer could send their party to `target`, for the profile; undefined when the question makes no sense. */
+  goToView(username: string, target: string): { blocked?: string; heading?: true } | undefined {
+    const session = this.sessions.get(username);
+    const partyId = this.partyIdOf(username);
+    if (!session || !partyId || username === target || this.partyIdOf(target) === partyId) return undefined;
+    if (this.headings.get(partyId)?.target === target) return { heading: true };
+    const targetPartyId = this.partyIdOf(target);
+    if (targetPartyId && this.partyBattles.isSameRoom(partyId, targetPartyId)) return { blocked: 'You\'re in their room.' };
+    if (!takeToken(this.lockInspectBudget, session, Date.now(), LOCK_INSPECT_BURST, LOCK_INSPECT_GAP_MS)) return {};
+    const kept = this.goToChecks.get(session);
+    const checks = kept && kept.size < GO_TO_CHECKS_KEPT ? kept : new Map<string, TripCheck>();
+    const blocked = this.goToBlocked(username, target, false, checks, checks);
+    this.goToChecks.set(session, checks);
+    return blocked ? { blocked } : {};
   }
 
   /** Ask `target`'s party for an invite, replacing any request the player had open. Returns why it was refused, or null. */
@@ -1551,6 +1743,103 @@ export class PlayerManager {
     if (trip) this.sendStateToPartyMembers(trip.partyId);
   }
 
+  private endOwnTrip(username: string): void {
+    const trip = this.trips.get(username);
+    if (!trip) return;
+    this.endTrip(username, `You stopped heading to ${trip.inviter}'s party. Their invite is still open.`, { keepInvite: true, stop: false });
+  }
+
+  /** Arrive, follow a target who moved, or give up when the way stopped. */
+  private checkHeading(partyId: string): void {
+    const heading = this.headings.get(partyId);
+    if (!heading) return;
+    if (!this.parties.getParty(partyId) || !this.partyBattles.getTile(partyId)) {
+      this.headings.delete(partyId);
+      return;
+    }
+    if (this.partyBattles.isInDungeonRun(partyId)) {
+      this.endHeading(partyId, null, false);
+      return;
+    }
+    const { target } = heading;
+    const targetPartyId = this.partyIdOf(target);
+    if (targetPartyId === partyId) {
+      this.endHeading(partyId, null, true);
+      return;
+    }
+    if (!targetPartyId || !this.partyBattles.getTile(targetPartyId) || this.isTradeBlocked(heading.orderedBy, target)) {
+      this.endHeading(partyId, `The party lost track of ${target} and stopped.`, true);
+      return;
+    }
+    if (heading.pickUp && !this.parties.getPartyInvites(partyId).some(i => i.targetUsername === target)) {
+      this.endHeading(partyId, `${target}'s invite ended, so the party stopped.`, true);
+      return;
+    }
+    if (this.partyBattles.isSameRoom(partyId, targetPartyId)) {
+      this.arriveAtPlayer(partyId, heading);
+      return;
+    }
+    if (this.partyBattles.getTile(targetPartyId)?.id !== heading.targetTileId) {
+      const refused = this.routeHeading(partyId, heading, targetPartyId);
+      if (refused) this.endHeading(partyId, refused, true);
+      return;
+    }
+    if (!this.partyBattles.getDestinationId(partyId)) {
+      this.endHeading(partyId, `The party stopped on the way to ${target}.`, false);
+    }
+  }
+
+  /** Point the party at the room its target stands in now. Returns why it can't go, or null. */
+  private routeHeading(partyId: string, heading: PartyHeading, targetPartyId: string): string | null {
+    heading.targetTileId = this.partyBattles.getTile(targetPartyId)?.id ?? '';
+    const result = this.partyBattles.travelToParty(partyId, targetPartyId, heading.accept);
+    if (result.success) return null;
+    if ('confirm' in result) return `The way to ${heading.target} changed, so the party stopped. Send it again to see what's ahead.`;
+    if (result.blocked) return `${heading.target} went where the party can't follow yet, so it stopped: ${result.blocked.reason}`;
+    return `The party can't find a way to ${heading.target} from here, so it stopped.`;
+  }
+
+  /** In the target's room: stop there, and on a pick-up bring them in when they asked to come or their rules say yes. */
+  private arriveAtPlayer(partyId: string, heading: PartyHeading): void {
+    this.headings.delete(partyId);
+    this.partyBattles.stopTravel(partyId);
+    if (!heading.pickUp) {
+      this.logToParty(partyId, `The party reached ${heading.target}'s room.`);
+      this.sendStateToPartyMembers(partyId);
+      return;
+    }
+    if (this.pickUpHere(partyId, heading.target)) return;
+    this.logToParty(partyId, `The party reached ${heading.target}. They join once they accept your invite.`);
+    this.sendStateToPartyMembers(partyId);
+    this.sendStateToPlayer(heading.target);
+    this.notify.notify(heading.target, 'party_invite_received', {
+      title: 'Party invite',
+      body: `${heading.orderedBy}'s party is in your room to pick you up. Accept their invite to join.`,
+      payload: { inviterUsername: heading.orderedBy, partyId },
+    });
+  }
+
+  /** `target` stands in the party's room: they join when they are already on their way to it, asked to, or their rules say yes. */
+  private pickUpHere(partyId: string, target: string): boolean {
+    if (this.trips.get(target)?.partyId === partyId) this.checkTrip(target);
+    else this.autoAcceptInvite(target, partyId);
+    return this.partyIdOf(target) === partyId;
+  }
+
+  private endHeading(partyId: string, line: string | null, stop: boolean): void {
+    const heading = this.headings.get(partyId);
+    if (!heading) return;
+    this.headings.delete(partyId);
+    if (stop) this.partyBattles.stopTravel(partyId);
+    if (line) this.logToParty(partyId, line);
+    this.sendStateToPartyMembers(partyId);
+    if (heading.pickUp) this.sendStateToPlayer(heading.target);
+  }
+
+  private logToParty(partyId: string, line: string): void {
+    for (const m of this.parties.getParty(partyId)?.members ?? []) this.getSessionByUsername(m.username)?.addLogEntry(line, 'move');
+  }
+
   /** The player is in the party's room: join now. Returns why they can't, or null. */
   private joinParty(username: string, partyId: string): string | null {
     const oldPartyId = this.partyIdOf(username);
@@ -1585,12 +1874,16 @@ export class PlayerManager {
 
   /** Movement hook: runs after the battle loop's own step has finished, since a join can tear down the mover's entry. */
   private onPartyMoved(members: ReadonlySet<string>): void {
-    if (this.trips.size === 0) return;
+    if (this.trips.size === 0 && this.headings.size === 0) return;
     const moved = [...members];
     queueMicrotask(() => {
       for (const [username, trip] of [...this.trips]) {
         const targetMembers = this.parties.getParty(trip.partyId)?.members ?? [];
         if (moved.includes(username) || targetMembers.some(m => moved.includes(m.username))) this.checkTrip(username);
+      }
+      for (const [partyId, heading] of [...this.headings]) {
+        const ownMembers = this.parties.getParty(partyId)?.members ?? [];
+        if (moved.includes(heading.target) || ownMembers.some(m => moved.includes(m.username))) this.checkHeading(partyId);
       }
     });
   }
@@ -1863,6 +2156,15 @@ export class PlayerManager {
     if (invites.length > 0) data.partyInvites = invites;
     const request = this.parties.getJoinRequestBy(session.username);
     if (request) data.partyJoinRequest = { targetUsername: request.targetUsername, timestamp: request.timestamp, expiresAt: request.expiresAt };
+    const heading = partyId ? this.headings.get(partyId) : undefined;
+    if (heading) {
+      data.partyHeading = {
+        target: heading.target,
+        orderedBy: heading.orderedBy,
+        ...(heading.pickUp ? { pickUp: true } : {}),
+        ...(heading.accept.length > 0 ? { accept: [...heading.accept] } : {}),
+      };
+    }
     return data;
   }
 
@@ -2063,6 +2365,24 @@ export class PlayerManager {
     }
 
     this.restorePartyInvites(validSaves);
+    this.restorePartyHeadings(validSaves);
+  }
+
+  /** The first member's save that holds one sets it; the first check re-routes, since the target may have moved. */
+  private restorePartyHeadings(saves: PlayerSaveData[]): void {
+    for (const data of saves) {
+      const saved = data.partyHeading;
+      if (!isSavedPartyHeading(saved)) continue;
+      const partyId = this.partyIdOf(data.username);
+      if (!partyId || this.headings.has(partyId)) continue;
+      this.headings.set(partyId, {
+        target: saved.target,
+        orderedBy: saved.orderedBy,
+        pickUp: saved.pickUp === true,
+        accept: ROUTE_WARNING_KINDS.filter(kind => saved.accept?.includes(kind)),
+        targetTileId: '',
+      });
+    }
   }
 
   /** Solo parties get new ids on restore, so each saved invite is pointed at its inviter's party as it is now. */

@@ -855,6 +855,26 @@ button.map-status-retry {
   color: var(--gold);
 }
 
+/* The sheet is a stacking context (z-index 130), so -1 keeps the art over its gradient and under every child. */
+#screen-map:not([data-sheet="side"]) .room-sheet[data-explored="1"] .room-sheet-art {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+}
+#screen-map:not([data-sheet="side"]) .room-sheet[data-explored="1"] .room-sheet-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(19, 27, 69, 0.82) 0%, rgba(19, 27, 69, 0.55) 55%, rgba(19, 27, 69, 0.35) 100%);
+}
+#screen-map:not([data-sheet="side"]) .room-sheet[data-explored="1"] :is(.room-sheet-name, .room-sheet-sub, .room-sheet-forecast-word) {
+  text-shadow: 0 1px 3px rgba(6, 9, 24, 0.9);
+}
+
 /* A lock card or a refusal grows the bottom sheet; MapScreen reads its height for the controls above it. */
 #screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"]) {
   height: auto;
