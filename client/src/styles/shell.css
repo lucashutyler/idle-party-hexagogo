@@ -729,6 +729,16 @@ body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+.party-invite-blocked {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.party-invite-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .party-invite-actions {
   display: flex;
   align-items: center;

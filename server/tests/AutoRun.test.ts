@@ -5,8 +5,14 @@ import { ServerBattleTimer } from '../src/game/ServerBattleTimer.js';
 import type { ServerParty } from '../src/game/ServerParty.js';
 import { PartySystem } from '../src/game/social/PartySystem.js';
 import { DEADLY, forecastWorld, joinAlice, tileId } from './forecastFixture.js';
+import type { ForecastWorld } from './forecastFixture.js';
 
 const LEAVE_MS = AUTO_RUN_ROOM_MS - MOVE_DURATION;
+
+function exploredOnly(w: ForecastWorld, username: string, tileIds: string[]): void {
+  const session = w.pm.getSessionByUsername(username) as unknown as { unlockSystem: UnlockSystem };
+  session.unlockSystem = UnlockSystem.fromKeys(w.grid, tileIds);
+}
 
 function fight(className: 'Knight' | 'Archer', monsterHp: number) {
   const monster = createMonsterInstance(
@@ -408,17 +414,18 @@ describe('auto run through the party battle manager', () => {
     vi.restoreAllMocks();
   });
 
-  it('says nothing about walking when a join opens the next room mid-fight', async () => {
+  it('says nothing about walking when a leaver opens the next room mid-fight', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const w = await forecastWorld({ defaultEncounter: 'brutes' });
-    // Alice has explored only the room she stands in, so the next one is fogged.
-    (w.session as unknown as { unlockSystem: UnlockSystem }).unlockSystem = UnlockSystem.fromKeys(w.grid, [tileId(1, 1)]);
+    await joinAlice(w, 'bob', 'Priest');
+    // Bob has explored only the room he stands in, so the next one is fogged.
+    exploredOnly(w, 'bob', [tileId(1, 1)]);
     w.pm.handleSetAutoRun('alice', true);
     expect(w.pm.partyBattles.handleMove(w.partyId, 2, 1).success).toBe(true);
     expect(w.pm.partyBattles.getBattleState(w.partyId)?.autoRunWalking).toBeUndefined();
     const battleId = w.entry().battleTimer.battleId;
 
-    await joinAlice(w, 'bob', 'Priest');
+    expect(w.pm.leaveParty('bob')).toBeNull();
 
     expect(w.pm.partyBattles.getBattleState(w.partyId)?.autoRunWalking).toBeUndefined();
     w.pm.partyBattles.setForecaster(w.svc);
@@ -428,6 +435,48 @@ describe('auto run through the party battle manager', () => {
 
     w.pm.partyBattles.handleMove(w.partyId, 2, 1);
     expect(w.pm.partyBattles.getBattleState(w.partyId)?.autoRunWalking).toBe(true);
+    w.pm.partyBattles.destroyEntry(w.partyId);
+    vi.restoreAllMocks();
+  });
+
+  it('stops at a room one member has not explored, however far the others have been', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const w = await forecastWorld();
+    const unlock = (w.session as unknown as { forceUnlockTileArea(t: unknown): void });
+    unlock.forceUnlockTileArea(w.tileAt(1, 1));
+    unlock.forceUnlockTileArea(w.tileAt(2, 1));
+    await joinAlice(w, 'bob', 'Priest');
+    w.pm.handleSetAutoRun('alice', true);
+    expect(w.pm.partyBattles.handleMove(w.partyId, 3, 1).success).toBe(true);
+    const [first, second] = w.entry().serverParty.remainingPath.map(t => t.id);
+    expect(second).toBe(tileId(3, 1));
+    exploredOnly(w, 'bob', [tileId(1, 1), first]);
+
+    vi.advanceTimersByTime(AUTO_RUN_ROOM_MS * 4);
+
+    expect(w.entry().serverParty.tile.id).toBe(first);
+    expect(w.entry().serverParty.remainingPath.map(t => t.id)).toEqual([second]);
+    expect(w.pm.partyBattles.getBattleState(w.partyId)?.autoRunWalking).toBeUndefined();
+    w.pm.partyBattles.destroyEntry(w.partyId);
+    vi.restoreAllMocks();
+  });
+
+  it('walks on into that room once a win there has shown it to everyone', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const w = await forecastWorld({ encounters: { '2,0': 'gnats', '2,1': 'gnats', '2,2': 'gnats' } });
+    const unlock = (w.session as unknown as { forceUnlockTileArea(t: unknown): void });
+    unlock.forceUnlockTileArea(w.tileAt(1, 1));
+    unlock.forceUnlockTileArea(w.tileAt(2, 1));
+    await joinAlice(w, 'bob', 'Priest');
+    w.pm.handleSetAutoRun('alice', true);
+    expect(w.pm.partyBattles.handleMove(w.partyId, 3, 1).success).toBe(true);
+    const [first] = w.entry().serverParty.remainingPath.map(t => t.id);
+    exploredOnly(w, 'bob', [tileId(1, 1), first]);
+
+    vi.advanceTimersByTime(RUN_AVAILABLE_MS * 4);
+
+    expect(w.entry().serverParty.tile.id).toBe(tileId(3, 1));
+    expect(w.pm.getSessionByUsername('bob')!.isTileIdUnlocked(tileId(3, 1))).toBe(true);
     w.pm.partyBattles.destroyEntry(w.partyId);
     vi.restoreAllMocks();
   });

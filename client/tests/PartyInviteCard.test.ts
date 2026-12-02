@@ -151,6 +151,23 @@ describe('PartyInviteCard', () => {
     expect(t.sendAcceptPartyInvite).toHaveBeenCalledWith('party_bob');
   });
 
+  it('says up front why a party can\'t be reached, with Travel off, and opens it again once it can', () => {
+    const t = setup();
+    const blocked = 'You can\'t travel there yet. Level 5 is required to enter this room.';
+    t.push([invite('bob', 1, { roomName: 'Camp', zoneName: 'Vale', sameMap: true, tripBlocked: blocked })]);
+
+    expect(t.cards()[0].querySelector('.party-invite-blocked')?.textContent).toContain(blocked);
+    expect(t.button('bob', 'party-invite-join')!.disabled).toBe(true);
+    t.button('bob', 'party-invite-join')!.click();
+    expect(document.querySelector('.confirm-title')).toBeNull();
+    expect(t.sendAcceptPartyInvite).not.toHaveBeenCalled();
+    expect(t.button('bob', 'party-invite-decline')!.disabled).toBe(false);
+
+    t.push([invite('bob', 1, { roomName: 'Camp', zoneName: 'Vale', sameMap: true })]);
+    expect(t.cards()[0].querySelector('.party-invite-blocked')).toBeNull();
+    expect(t.button('bob', 'party-invite-join')!.disabled).toBe(false);
+  });
+
   it('leads with the trip under way, which Stop ends', () => {
     const t = setup();
     t.push([invite('carol', 5), invite('bob', 1, { accepted: true })]);

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { HexGrid, HexTile, offsetToCube, cubeToOffset, COMBAT_PACE, COMBAT_STEP_MS, DEFAULT_MAP_ID, RESULT_PAUSE, MOVE_DURATION, RUN_AVAILABLE_MS, paceRealMs } from '@idle-party-rpg/shared';
+import { HexGrid, HexTile, offsetToCube, cubeToOffset, COMBAT_PACE, COMBAT_STEP_MS, DEFAULT_MAP_ID, RESULT_PAUSE, MOVE_DURATION, RUN_AVAILABLE_MS, UnlockSystem, paceRealMs } from '@idle-party-rpg/shared';
 import type { DungeonDefinition, ForecastResult, ForecastStratum } from '@idle-party-rpg/shared';
 import type WebSocket from 'ws';
 import { ServerParty } from '../src/game/ServerParty.js';
@@ -12,7 +12,7 @@ import {
   pickRetreatTarget,
   stratumUpperPct,
 } from '../src/game/AutoRetreat.js';
-import { DEADLY, SAFE, START, badPack, forecastWorld, tileId } from './forecastFixture.js';
+import { DEADLY, SAFE, START, badPack, forecastWorld, joinAlice, tileId } from './forecastFixture.js';
 
 function room(winPct: number, ci: [number, number], strata?: ForecastStratum[], sims = 200): ForecastResult {
   return {
@@ -304,6 +304,27 @@ describe('auto-retreat in the overworld', () => {
     expect(w.journal().filter(l => l.startsWith('Auto-retreat moved'))).toEqual([
       `Auto-retreat moved your party from Room ${START.col}-${START.row} to ${safeName} (lost-cause fights kept coming up)`,
     ]);
+  });
+
+  it('retreats only into a room every member has explored', async () => {
+    const w = await forecastWorld();
+    await joinAlice(w, 'bob', 'Priest');
+    const here = tileId(START.col, START.row);
+    const neighbours = w.grid.getAllNeighbors(w.tileAt(START.col, START.row).coord).map(t => t.id);
+    const bob = w.pm.getSessionByUsername('bob') as unknown as { unlockSystem: UnlockSystem };
+    bob.unlockSystem = UnlockSystem.fromKeys(w.grid, [here, ...neighbours.slice(1)]);
+    w.pm.partyBattles.setForecaster(w.svc);
+    w.stub.verdicts.set(here, badPack('ogres'));
+    for (const id of neighbours) w.stub.verdicts.set(id, DEADLY);
+    w.stub.verdicts.set(neighbours[0], SAFE);
+    w.prefill(neighbours);
+
+    w.entry().battleTimer.restartBattle();
+    vi.advanceTimersByTime(3 * RETREAT_CYCLE_MS);
+
+    expect(w.journal().some(l => l.startsWith('Nowhere safer'))).toBe(true);
+    expect(w.journal().some(l => l.startsWith('Auto-retreat moved'))).toBe(false);
+    expect(w.entry().serverParty.tile.id).toBe(here);
   });
 
   it('a relocation clears the queued route', async () => {

@@ -59,18 +59,25 @@ const ZONE: ZoneDefinition = { id: ZONE_ID, displayName: 'Test Vale', encounterT
 export interface RouteWorldOptions {
   gates?: Partial<Record<RoomKey, RoomEntryRequirements>>;
   walls?: RoomKey[];
+  /** One-way doors, from a room to another, on any map. */
+  doors?: { from: RoomKey; to: RoomKey }[];
 }
 
 function makeWorld(opts: RouteWorldOptions): WorldData {
-  const room = (key: RoomKey, name: string, mapId = MAIN_MAP): WorldTileDefinition => ({
-    id: ROOM[key],
-    mapId,
-    ...POS[key],
-    type: opts.walls?.includes(key) ? 'cliff' : 'plains',
-    zone: ZONE_ID,
-    name,
-    ...(opts.gates?.[key] ? { entryRequirements: opts.gates[key] } : {}),
-  });
+  const mapOf = (key: RoomKey) => (key === 'isle' ? ISLE_MAP : MAIN_MAP);
+  const room = (key: RoomKey, name: string, mapId = MAIN_MAP): WorldTileDefinition => {
+    const transitions = (opts.doors ?? []).filter(d => d.from === key).map(d => ({ mapId: mapOf(d.to), tileId: ROOM[d.to] }));
+    return {
+      id: ROOM[key],
+      mapId,
+      ...POS[key],
+      type: opts.walls?.includes(key) ? 'cliff' : 'plains',
+      zone: ZONE_ID,
+      name,
+      ...(opts.gates?.[key] ? { entryRequirements: opts.gates[key] } : {}),
+      ...(transitions.length > 0 ? { transitions } : {}),
+    };
+  };
   return {
     startTile: POS.home,
     defaultMapId: MAIN_MAP,

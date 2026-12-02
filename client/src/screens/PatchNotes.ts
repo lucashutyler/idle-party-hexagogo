@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.01.2',
+    notes: [
+      'Fixed a party racing through rooms some of its members had never explored. Autorun, auto-retreat and walking on after a lost fight now only go into rooms everyone in the party has explored. Anywhere else the party has to win the fight first, and that win explores the rooms around it for everyone.',
+      'A party invite from far away now tells you up front, on the invite, if you can\'t reach that party yet and why, instead of turning you down after you tap Travel. Rooms you haven\'t explored never stop the trip: you fight your way through them.',
+    ],
+  },
+  {
     version: '2026.12.01.1',
     notes: [
       'The Social tab is now Party. It opens on your party: who is in it, where it is, free seats, and everything waiting on you.',
