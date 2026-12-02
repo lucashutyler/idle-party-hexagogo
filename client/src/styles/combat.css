@@ -95,6 +95,13 @@
 .combat-auto-run.locked {
   opacity: 0.6;
 }
+.combat-auto-run.on.fog-ahead {
+  background: linear-gradient(180deg, #3a4680 0%, #273262 100%);
+  box-shadow: 0 2px 0 #151c3f, inset 0 1px 0 var(--stroke-hi);
+}
+.combat-auto-run.on.fog-ahead::after {
+  content: ' ▨';
+}
 .combat-run-btn,
 .combat-dungeon-leave {
   position: relative;
@@ -2918,5 +2925,194 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   .combat-boss-fill,
   .combat-run-btn.combat-run-locked::before {
     transition: none;
+  }
+}
+
+/* ── Dungeon run ─────────────────────────────────────────── */
+.combat-dungeon-track {
+  position: relative;
+  z-index: 5;
+  flex: 0 0 30px;
+  height: 30px;
+  min-width: 0;
+  background: linear-gradient(90deg, rgba(74, 38, 150, 0.96) 0%, rgba(26, 16, 58, 0.94) 60%, rgba(6, 9, 24, 0.92) 100%);
+  border-bottom: 1px solid rgba(166, 124, 255, 0.55);
+}
+.combat-dungeon-track[hidden],
+#screen-combat[data-dungeon] .combat-quest-tracker {
+  display: none;
+}
+.dungeon-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 0 calc(12px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.dungeon-track-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-synthesis: none;
+  font-size: var(--fs-sm);
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+.dungeon-track-pips {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.dungeon-track-pip {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 246, 224, 0.45);
+  border-radius: 50%;
+  color: var(--text-1);
+  font-size: 9px;
+  line-height: 1;
+}
+.dungeon-track-pip + .dungeon-track-pip {
+  margin-left: 12px;
+}
+.dungeon-track-pip + .dungeon-track-pip::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 2px);
+  width: 12px;
+  height: 2px;
+  background: rgba(255, 246, 224, 0.3);
+  transform: translateY(-50%);
+}
+.dungeon-track-pip[data-state="cleared"] {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.dungeon-track-pip[data-state="cleared"] + .dungeon-track-pip::before {
+  background: var(--gold);
+}
+.dungeon-track-pip[data-state="current"] {
+  width: 20px;
+  height: 20px;
+  border-color: #fff6e0;
+  background: #8f5bff;
+  box-shadow: 0 0 10px rgba(166, 124, 255, 0.85);
+  font-size: 11px;
+}
+.dungeon-track-pip[data-boss="1"] {
+  border-color: rgba(255, 77, 109, 0.85);
+  color: #ff8fa3;
+}
+.dungeon-track-pip[data-boss="1"][data-state="current"] {
+  background: var(--grad-danger);
+  border-color: #fff6e0;
+  color: #fff;
+  box-shadow: 0 0 10px rgba(255, 77, 109, 0.8);
+}
+@media (max-height: 500px) {
+  .combat-dungeon-track {
+    display: none;
+  }
+}
+/* The track says it louder; on short screens it hides and the header badge stays. */
+@media not all and (max-height: 500px) {
+  #screen-combat[data-dungeon] .combat-dungeon-floor {
+    display: none;
+  }
+  #screen-combat[data-dungeon] .combat-header .combat-dungeon-leave::after,
+  #screen-combat[data-dungeon] .combat-header .combat-forecast::after {
+    bottom: -4px;
+  }
+}
+@media (min-width: 1500px) {
+  .combat-dungeon-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+#screen-combat[data-dungeon] .combat-stage-scrim {
+  box-shadow: inset 0 0 90px 18px rgba(40, 14, 92, 0.7);
+}
+
+.combat-dungeon-card {
+  position: absolute;
+  top: 14%;
+  left: 50%;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: min(260px, 80%);
+  max-width: 90%;
+  padding: 10px 26px 12px;
+  border: 2px solid rgba(166, 124, 255, 0.85);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(48, 22, 104, 0.95) 0%, rgba(14, 10, 34, 0.95) 100%);
+  box-shadow: 0 0 24px rgba(143, 91, 255, 0.55), var(--shadow-2);
+  text-align: center;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: combat-dungeon-card 2800ms ease-out both;
+}
+.combat-dungeon-card[data-kind="boss"] {
+  border-color: rgba(255, 77, 109, 0.9);
+  background: linear-gradient(180deg, rgba(96, 18, 40, 0.95) 0%, rgba(24, 8, 16, 0.95) 100%);
+  box-shadow: 0 0 24px rgba(255, 77, 109, 0.55), var(--shadow-2);
+}
+.combat-dungeon-card-eyebrow {
+  font-size: var(--fs-2xs);
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #c9b2ff;
+}
+.combat-dungeon-card[data-kind="boss"] .combat-dungeon-card-eyebrow {
+  color: #ff8fa3;
+}
+.combat-dungeon-card-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-synthesis: none;
+  font-size: var(--fs-xl);
+  color: var(--gold);
+  text-shadow: 0 2px 0 var(--outline);
+}
+.combat-dungeon-card-sub {
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  color: var(--text-2);
+}
+@keyframes combat-dungeon-card {
+  0% { opacity: 0; transform: translate(-50%, -10px) scale(0.94); }
+  12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  82% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -6px) scale(1); }
+}
+@keyframes combat-dungeon-card-fade {
+  0% { opacity: 0; }
+  10% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .combat-dungeon-card {
+    animation-name: combat-dungeon-card-fade;
   }
 }

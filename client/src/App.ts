@@ -28,6 +28,8 @@ import { TopHud } from './ui/TopHud';
 import { NotificationCenter } from './ui/NotificationCenter';
 import { RecapModal } from './ui/RecapModal';
 import { OpenedBanner } from './ui/OpenedBanner';
+import { DungeonResultModal } from './ui/DungeonResultModal';
+import { DungeonRunBanner } from './ui/DungeonRunBanner';
 import { BestiaryModal, MasteryToasts } from './ui/BestiaryModal';
 import { OPEN_OPTIONS_ATTR } from './ui/ForecastChip';
 import { chatFocusTracker } from './network/ChatFocusTracker';
@@ -85,6 +87,8 @@ export class App {
   });
   private recapModal?: RecapModal;
   private openedBanner?: OpenedBanner;
+  private dungeonResultModal?: DungeonResultModal;
+  private dungeonRunBanner?: DungeonRunBanner;
   private masteryToasts?: MasteryToasts;
   private codexModal?: CodexModal;
   private openOptionsDelegate?: (e: MouseEvent) => void;
@@ -596,5 +600,14 @@ export class App {
 
     this.openedBanner?.destroy();
     this.openedBanner = new OpenedBanner(this.gameClient, this.worldCache, { showRoom, showMap: () => navigate('map') });
+
+    this.dungeonResultModal?.destroy();
+    this.dungeonResultModal = new DungeonResultModal(this.gameClient, { onOpenHero: () => navigate('items') });
+    this.dungeonRunBanner?.destroy();
+    this.dungeonRunBanner = new DungeonRunBanner(
+      this.gameClient,
+      () => this.screenManager.getActiveScreenId() === 'combat',
+      () => navigate('combat'),
+    );
   }
 }

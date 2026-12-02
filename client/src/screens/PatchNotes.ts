@@ -1,5 +1,16 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.02.1',
+    notes: [
+      'Dungeons feel like an event now. Tapping Enter takes you straight to the battle, which opens with the dungeon\'s name, and every new floor gets its own title, in red for a boss floor.',
+      'While you\'re in a dungeon, a bar under the battle header shows every floor: the ones you\'ve cleared, the one you\'re on and the boss ahead. The battle also takes on a darker, dungeon look.',
+      'Clearing a dungeon shows what the run earned you: XP, gold and every item, with your first-clear bonus on its own. Being driven out shows how far you got and what you kept. If you were away when it happened, it\'s waiting for you when you come back.',
+      'When your party enters a dungeon while you\'re on another screen, a banner tells you and takes you to the fight.',
+      'The map now crosshatches rooms you\'ve explored but someone in your party hasn\'t. Your party stops to win a fight before walking into them, so that\'s where Autorun slows down. Hovering or tapping such a room says so too.',
+      'In battle, the Autorun button shows ▨ while Autorun is waiting on a room the whole party hasn\'t explored yet.',
+    ],
+  },
+  {
     version: '2026.12.01.2',
     notes: [
       'Fixed a party racing through rooms some of its members had never explored. Autorun, auto-retreat and walking on after a lost fight now only go into rooms everyone in the party has explored. Anywhere else the party has to win the fight first, and that win explores the rooms around it for everyone.',

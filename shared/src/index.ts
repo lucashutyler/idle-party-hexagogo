@@ -573,6 +573,10 @@ export type {
   DungeonEntryRequirements,
   DungeonDefinition,
   DungeonRunInfo,
+  DungeonRunOutcome,
+  DungeonRunResult,
+  DungeonLoot,
+  DungeonLootItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
 
@@ -887,6 +891,7 @@ export type {
   ClientStopTravelMessage,
   ClientRequestBestiaryMessage,
   ClientAckRecapMessage,
+  ClientAckDungeonResultMessage,
   ClientPresenceMessage,
 } from './systems/BattleTypes.js';
 export type {

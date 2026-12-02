@@ -9,7 +9,10 @@ import type {
   ServerStateMessage,
 } from '@idle-party-rpg/shared';
 import { DungeonEntryPopup } from '../src/ui/DungeonEntryPopup';
+import { navigate } from '../src/ui/navigate';
 import { OFFLINE_NOTICE, type GameClient } from '../src/network/GameClient';
+
+vi.mock('../src/ui/navigate', () => ({ navigate: vi.fn() }));
 
 type StateListener = (state: ServerStateMessage) => void;
 type ErrorListener = (message: string, code?: ServerErrorCode) => void;
@@ -224,7 +227,8 @@ describe('DungeonEntryPopup', () => {
     expect(t.enter().textContent).toBe('Enter');
   });
 
-  it('closes once the party is inside the dungeon', () => {
+  it('closes once the party is inside the dungeon, and takes the player who entered to Battle', () => {
+    vi.mocked(navigate).mockClear();
     const t = setup(makeState());
     t.popup.show(dungeon(), ENTRANCE.col, ENTRANCE.row);
     t.enter().click();
@@ -234,6 +238,18 @@ describe('DungeonEntryPopup', () => {
     expect(t.popup.isOpen).toBe(false);
     expect(t.overlay().style.display).toBe('none');
     expect(t.listenerCount()).toBe(0);
+    expect(navigate).toHaveBeenCalledWith('combat');
+  });
+
+  it('leaves the screen alone when the run starts without this player tapping Enter', () => {
+    vi.mocked(navigate).mockClear();
+    const t = setup(makeState());
+    t.popup.show(dungeon(), ENTRANCE.col, ENTRANCE.row);
+
+    t.push(makeState({ inDungeon: true }));
+
+    expect(t.popup.isOpen).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('closes when the party leaves the entrance room', () => {

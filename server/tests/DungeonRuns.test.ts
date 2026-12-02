@@ -1240,3 +1240,88 @@ describe('Old data keeps working', () => {
     expect(log()).toContain(WIPED);
   });
 });
+
+describe('A finished run leaves a result card until the player acks it', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  const resultOf = (player: PlayerSession) => player.getState([]).dungeonResult;
+
+  it('sums a clear\'s fight pay and floor rewards, with the first-clear bonus apart', async () => {
+    const dungeon = makeDungeon({
+      firstClearGold: 7,
+      firstClearXp: 20,
+      firstClearRewards: [{ itemId: 'crown', chance: 1 }],
+      floors: [bossFloor(1, 'court', { rewards: [{ itemId: 'gem', chance: 1, minQty: 2, maxQty: 2 }] }), goblinFloor(2)],
+    });
+    const { session, enter, winFight, nextFight } = await setup(dungeon);
+    const before = earned(session);
+    enter();
+    winFight();
+    expect(resultOf(session)).toBeUndefined();
+    nextFight();
+    winFight();
+
+    const result = resultOf(session)!;
+    expect(result).toMatchObject({ dungeonId: DUNGEON_ID, name: 'Chief Hall', outcome: 'cleared', floorsCleared: 2, totalFloors: 2 });
+    expect(result.durationMs).toBeGreaterThan(0);
+    expect(result.loot.items).toEqual([{ itemId: 'gem', name: 'gem', rarity: undefined, quantity: 2 }]);
+    expect(result.loot.xp).toBeGreaterThan(0);
+    expect(result.loot.gold + 7).toBe(earned(session).gold - before.gold);
+    expect(result.firstClear).toEqual({ xp: 20, gold: 7, items: [{ itemId: 'crown', name: 'crown', rarity: undefined, quantity: 1 }] });
+  });
+
+  it('gives a second clear no first-clear section', async () => {
+    const { session, partyId, pm, enter, winFight, nextFight } = await setup(makeDungeon({ firstClearGold: 7 }));
+    session.markDungeonCleared(DUNGEON_ID);
+    enter();
+    winFight();
+    nextFight();
+    winFight();
+    expect(pm.partyBattles.getDungeonRunInfo(partyId)).toBeNull();
+    expect(resultOf(session)).not.toHaveProperty('firstClear');
+  });
+
+  it('says how far a wiped party got, for every member', async () => {
+    const w = await setupDuo();
+    w.enter();
+    w.beatFloor();
+    w.pbm.handleDungeonDefeat(w.entry());
+    for (const player of [w.session, w.bob]) {
+      expect(resultOf(player)).toMatchObject({ outcome: 'ejected', floorsCleared: 1, totalFloors: 2 });
+      expect(resultOf(player)).not.toHaveProperty('firstClear');
+    }
+    expect(resultOf(w.session)!.id).not.toBe(resultOf(w.bob)!.id);
+  });
+
+  it('leaves no card when the party walks out', async () => {
+    const { pm, session, partyId, enter } = await setup();
+    enter();
+    pm.partyBattles.leaveDungeon(partyId);
+    expect(resultOf(session)).toBeUndefined();
+  });
+
+  it('clears on an ack of its own id and nothing else', async () => {
+    const { pm, pbm, session, entry, enter } = await setup();
+    enter();
+    pbm.handleDungeonDefeat(entry());
+    const { id } = resultOf(session)!;
+    expect(pm.handleAckDungeonResult('alice', 'stale')).toBe(false);
+    expect(resultOf(session)!.id).toBe(id);
+    expect(pm.handleAckDungeonResult('alice', id)).toBe(true);
+    expect(resultOf(session)).toBeUndefined();
+  });
+
+  it('gives no time for a run restored after a restart', async () => {
+    const w = await setupDuo();
+    w.enter();
+    w.beatFloor();
+    const restarted = w.newManager();
+    restarted.restoreFromSaveData(JSON.parse(JSON.stringify(w.pm.getAllSaveData())) as PlayerSaveData[]);
+    const alice = restarted.getSessionByUsername('alice')!;
+    const pbm = restarted.partyBattles as unknown as PbmInternals;
+    pbm.handleDungeonDefeat(pbm.entries.get(alice.getPartyId()!)!);
+    expect(resultOf(alice)).toMatchObject({ outcome: 'ejected', floorsCleared: 1 });
+    expect(resultOf(alice)).not.toHaveProperty('durationMs');
+  });
+});

@@ -94,6 +94,7 @@ import type {
   CombatPrefs,
   PartyAutoAccept,
   DungeonRunState,
+  DungeonRunResult,
   AwayLedger,
   AwayMoment,
   AwayMomentKind,
@@ -213,6 +214,7 @@ export class PlayerSession {
   private autoRetreatNotified = false;
   private awayLedger: AwayLedger | null = null;
   private pendingRecap: AwayLedger | null = null;
+  private dungeonResult: DungeonRunResult | null = null;
   private chatSendChannel: ChatChannelType = 'zone';
   private chatDmTarget = '';
   private craftQueue: CraftQueueState = emptyCraftQueue();
@@ -268,6 +270,9 @@ export class PlayerSession {
 
   /** Callback to get this member's XP gauge — set by PlayerManager. */
   getXpGauge?: () => ClientXpGauge | null;
+
+  /** Callback to get the rooms this member has explored and the rest of the party hasn't — set by PlayerManager. */
+  getPartyFog?: () => string[] | null;
 
   constructor(username: string, grids: WorldGrids, content: ContentStore, onQuestEvent?: (event: QuestEvent) => void) {
     this.username = username;
@@ -371,8 +376,8 @@ export class PlayerSession {
     rewards: { xp: number; gold: number; items: string[]; itemSources?: readonly string[] },
     tile: HexTile,
     options?: { unlockTiles?: boolean; kills?: number },
-  ): void {
-    if (!this.character) return;
+  ): { gold: number; items: string[] } {
+    if (!this.character) return { gold: 0, items: [] };
     this.addLogEntry('Victory!', 'victory');
 
     if (options?.unlockTiles !== false) {
@@ -388,13 +393,13 @@ export class PlayerSession {
       this.addLogEntry(`+${rewards.gold} Gold`, 'victory');
     }
 
-    let stored = 0;
+    const stored: string[] = [];
     let leftBehind = 0;
     for (const [i, itemId] of rewards.items.entries()) {
       const reward = this.storeRewardItem(itemId);
       if (!reward) continue;
       if (reward.stored) {
-        stored++;
+        stored.push(itemId);
         const source = rewards.itemSources?.[i];
         if (source !== undefined) this.codex.noteDrop(source, itemId);
         this.addLogEntry(`Found ${reward.def.name}!`, 'victory');
@@ -403,13 +408,14 @@ export class PlayerSession {
       }
     }
     this.noteItemsLeftBehind(leftBehind);
-    if (stored > 0) this.refreshCollectQuests();
+    if (stored.length > 0) this.refreshCollectQuests();
 
     const { levelsGained } = addXp(this.character, rewards.xp);
     this.xpRateXpTotal += rewards.xp;
     if (rewards.xp > 0) this.addLogEntry(`+${rewards.xp} XP`, 'victory');
     this.announceLevelUps(levelsGained);
     this.updateAway(l => recordAwayBattle(l, { won: true, xp: rewards.xp, gold: goldAdded, kills: options?.kills ?? 0 }));
+    return { gold: goldAdded, items: stored };
   }
 
   /** Level-up lines, then any lock the new level opens. */
@@ -1004,6 +1010,8 @@ export class PlayerSession {
       questGuide: questBlock.questGuide,
       questResolutions: questBlock.questResolutions,
       dungeon: this.getDungeonState?.() ?? undefined,
+      partyFog: this.getPartyFog?.() ?? undefined,
+      dungeonResult: this.dungeonResult ?? undefined,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
     };
   }
@@ -1510,6 +1518,18 @@ export class PlayerSession {
     return true;
   }
 
+  /** The card for a run that just ended; replaces any the client hasn't acked. */
+  setDungeonResult(result: DungeonRunResult): void {
+    this.dungeonResult = result;
+  }
+
+  /** Clears the pending run result when `id` matches it. */
+  ackDungeonResult(id: string): boolean {
+    if (this.dungeonResult?.id !== id) return false;
+    this.dungeonResult = null;
+    return true;
+  }
+
   /** Clears the pending recap when `id` matches it. */
   ackRecap(id: string): boolean {
     if (!this.pendingRecap || this.pendingRecap.id !== id) return false;
@@ -1750,6 +1770,10 @@ export class PlayerSession {
 
   getUnlockedKeys(): string[] {
     return this.unlockSystem.getUnlockedKeys();
+  }
+
+  exploredCount(): number {
+    return this.unlockSystem.unlockedCount;
   }
 
   toSaveData(movementData?: {

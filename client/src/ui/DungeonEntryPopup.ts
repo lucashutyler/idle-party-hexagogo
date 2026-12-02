@@ -6,6 +6,7 @@ import { renderForecastRing } from './ForecastChip';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { deferWhilePressed, setHtml } from './render';
+import { navigate } from './navigate';
 import {
   forecastBand,
   forecastHeadline,
@@ -158,7 +159,9 @@ export class DungeonEntryPopup {
     if (!entrance) return;
     const state = this.gameClient.lastState;
     if (state && (state.dungeon || state.party.col !== entrance.col || state.party.row !== entrance.row)) {
+      const entered = this.pending && !!state.dungeon;
       this.hide();
+      if (entered) navigate('combat');
       return;
     }
 

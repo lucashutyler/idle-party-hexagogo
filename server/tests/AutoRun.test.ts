@@ -462,6 +462,29 @@ describe('auto run through the party battle manager', () => {
     vi.restoreAllMocks();
   });
 
+  it('tells each member which rooms only they have explored, and nothing to a party of one', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const w = await forecastWorld();
+    const unlock = (w.session as unknown as { forceUnlockTileArea(t: unknown): void });
+    unlock.forceUnlockTileArea(w.tileAt(1, 1));
+    unlock.forceUnlockTileArea(w.tileAt(2, 1));
+    expect(w.pm.partyBattles.getPartyFog(w.partyId, 'alice')).toBeNull();
+
+    await joinAlice(w, 'bob', 'Priest');
+    exploredOnly(w, 'bob', [tileId(1, 1)]);
+    const fog = w.pm.partyBattles.getPartyFog(w.partyId, 'alice')!;
+    expect(fog).toContain(tileId(2, 1));
+    expect(fog).not.toContain(tileId(1, 1));
+    expect(w.pm.partyBattles.getPartyFog(w.partyId, 'bob')).toBeNull();
+    expect(w.session.getState([]).partyFog).toEqual(fog);
+
+    exploredOnly(w, 'bob', w.session.getUnlockedKeys());
+    expect(w.pm.partyBattles.getPartyFog(w.partyId, 'alice')).toBeNull();
+    expect(w.session.getState([])).not.toHaveProperty('partyFog', expect.anything());
+    w.pm.partyBattles.destroyEntry(w.partyId);
+    vi.restoreAllMocks();
+  });
+
   it('walks on into that room once a win there has shown it to everyone', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const w = await forecastWorld({ encounters: { '2,0': 'gnats', '2,1': 'gnats', '2,2': 'gnats' } });
