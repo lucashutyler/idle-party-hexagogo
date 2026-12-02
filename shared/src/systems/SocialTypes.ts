@@ -96,7 +96,9 @@ export interface PartyInvite {
   sameRoom?: boolean;
   /** Why the target can't travel to the party from where they stand; filled per viewer at send time, never stored. */
   tripBlocked?: string;
-  /** For the party's owner and leaders: why the party can't go and pick the target up. Never stored. */
+  /** For the party's owner and leaders: the target would join when the party reaches them, so Pick up is offered. Never stored. */
+  canPickUp?: true;
+  /** With `canPickUp`: why the party can't go there from where it stands. Never stored. */
   pickUpBlocked?: string;
   /** For the target: the inviting party is on its way to pick them up. Never stored. */
   comingForYou?: true;
@@ -130,7 +132,9 @@ export interface PartyJoinRequest {
   sameMap?: boolean;
   /** For the party's owner and leaders: the requester stands in the party's room. */
   sameRoom?: boolean;
-  /** For the party's owner and leaders: why the party can't go and pick the requester up. */
+  /** For the party's owner and leaders: told yes, the requester would join when the party reaches them, so Pick up is offered. */
+  canPickUp?: true;
+  /** With `canPickUp`: why the party can't go there from where it stands. */
   pickUpBlocked?: string;
 }
 
