@@ -81,9 +81,9 @@ export class PartyInviteCard {
       const name = escapeHtml(request.requesterUsername);
       const place = inviteWhereText(request);
       const blocked = request.pickUpBlocked;
-      const pickUp = request.sameRoom
-        ? ''
-        : `<button type="button" class="party-invite-btn party-invite-pickup" data-card="${key}" title="Say yes and take your party to them"${blocked ? ' disabled' : ''}>Pick up</button>`;
+      const pickUp = request.canPickUp
+        ? `<button type="button" class="party-invite-btn party-invite-pickup" data-card="${key}" title="Say yes and take your party to them"${blocked ? ' disabled' : ''}>Pick up</button>`
+        : '';
       return `
         <div class="party-invite-card party-request-card" role="group" aria-label="${name} asked to join your party" data-card="${key}">
           <div class="party-invite-body">

@@ -576,8 +576,8 @@ export class SocialScreen implements Screen {
       members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}`),
       henchmen: (party?.henchmen ?? []).map(h => `${h.instanceId}:${h.name ?? ''}:${h.gridPosition}`),
       pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}:${i.tripBlocked ?? ''}:${i.comingForYou ? 1 : 0}`),
-      outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}:${i.sameRoom ? 1 : 0}:${i.pickUpBlocked ?? ''}`),
-      requests: (social.joinRequests ?? []).map(r => `${r.requesterUsername}:${inviteWhereText(r) ?? ''}:${r.pickUpBlocked ?? ''}`),
+      outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}:${i.canPickUp ? 1 : 0}:${i.pickUpBlocked ?? ''}`),
+      requests: (social.joinRequests ?? []).map(r => `${r.requesterUsername}:${inviteWhereText(r) ?? ''}:${r.canPickUp ? 1 : 0}:${r.pickUpBlocked ?? ''}`),
       heading: social.partyHeadingTo ? `${social.partyHeadingTo.username}:${social.partyHeadingTo.pickUp ? 1 : 0}` : null,
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
       rules: social.partyAutoAccept ?? null,
@@ -1517,9 +1517,9 @@ export class SocialScreen implements Screen {
         const who = this.escapeHtml(req.requesterUsername);
         const user = `data-username="${who}"`;
         const sub = [this.playerSub(req.requesterUsername), this.escapeHtml(inviteWhereText(req) ?? '')].filter(Boolean).join(' · ');
-        const pickUp = req.sameRoom
-          ? ''
-          : button('social-request-pickup', 'Pick up', req.pickUpBlocked ? `${user} disabled` : `${user} title="Say yes and take your party to them"`);
+        const pickUp = req.canPickUp
+          ? button('social-request-pickup', 'Pick up', req.pickUpBlocked ? `${user} disabled` : `${user} title="Say yes and take your party to them"`)
+          : '';
         cards.push(card('party-need-request', '🙋', `<strong>${who}</strong> wants to join`,
           sub + this.blockedLineHtml(req.pickUpBlocked) || null,
           button('social-request-accept', 'Accept', `${user} title="Say yes: they travel to you"`, 'add-friend')
@@ -1555,15 +1555,16 @@ export class SocialScreen implements Screen {
       const status = inv.accepted ? 'On the way'
         : fetching ? 'Your party is on its way to them'
           : inv.requested ? 'Said yes to their request' : `Waiting for an answer · sent by ${inv.inviterUsername}`;
-      const canFetch = isLeaderOrOwner && !inv.accepted && !inv.sameRoom;
+      const canStop = isLeaderOrOwner && fetching && !inv.accepted;
+      const canFetch = isLeaderOrOwner && !fetching && !!inv.canPickUp;
       let fetchButton = '';
-      if (canFetch && fetching) fetchButton = '<button type="button" class="social-action-btn social-heading-stop">Stop</button>';
+      if (canStop) fetchButton = '<button type="button" class="social-action-btn social-heading-stop">Stop</button>';
       else if (canFetch) fetchButton = `<button type="button" class="social-action-btn add-friend social-invite-pickup" ${user}${inv.pickUpBlocked ? ' disabled' : ' title="Take your party to them"'}>Pick up</button>`;
       return this.playerRowHtml({
         username: inv.targetUsername,
         online: online.has(inv.targetUsername),
         className: this.getPlayerClassName(inv.targetUsername),
-        sub: this.escapeHtml(status) + (canFetch && !fetching ? this.blockedLineHtml(inv.pickUpBlocked) : ''),
+        sub: this.escapeHtml(status) + (canFetch ? this.blockedLineHtml(inv.pickUpBlocked) : ''),
         actions: isLeaderOrOwner ? `${fetchButton}<button type="button" class="social-action-btn social-revoke-invite" ${user}>Take back</button>` : '',
         rowClass: `social-inline-actions${inv.accepted || fetching ? ' party-invite-travelling' : ''}`,
       });
@@ -2409,20 +2410,19 @@ export class SocialScreen implements Screen {
     });
   }
 
-  /** Go to the player's room, following them until the party gets there; off with the reason when it can't. */
+  /** Go to the player's room; off with the reason when the party can't. */
   private profileGoToHtml(profile: PlayerProfileMessage): string {
     const goTo = profile.goTo;
     if (!goTo) return '';
     const who = this.escapeHtml(profile.username);
     if (goTo.heading) {
-      return `<div class="profile-goto"><button type="button" class="social-action-btn profile-goto-btn">Stop going to ${who}</button>`
-        + '<div class="profile-goto-note">Your party is on its way to them.</div></div>';
+      return `<div class="profile-goto"><button type="button" class="social-action-btn profile-goto-btn">Stop going to ${who}</button></div>`;
     }
     const note = goTo.blocked
-      ? `<span aria-hidden="true">🔒</span> ${this.escapeHtml(goTo.blocked)}`
-      : 'Your party follows them if they move, and stops in their room.';
+      ? `<div class="profile-goto-note"><span aria-hidden="true">🔒</span> ${this.escapeHtml(goTo.blocked)}</div>`
+      : '';
     return `<div class="profile-goto"><button type="button" class="social-action-btn add-friend profile-goto-btn"${goTo.blocked ? ' disabled' : ''}>`
-      + `<span aria-hidden="true">🧭</span> Go to ${who}</button><div class="profile-goto-note">${note}</div></div>`;
+      + `<span aria-hidden="true">🧭</span> Go to ${who}</button>${note}</div>`;
   }
 
   private renderPlayerProfileModal(profile: PlayerProfileMessage): void {

@@ -252,7 +252,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Party invites anywhere: an on-screen invite card with Join / Decline / Later, anyone invitable from any room, invites that survive moving and restarts and last 24 hours
 - [x] Travel to join: accepting from another room sends your party to the inviting party, following it if it moves, and you join on arrival; one invite out per member; owners and leaders take invites back
 - [x] Ask to join a party; auto-accept invites and requests to join, by player, friends, guild or everyone
-- [x] Pick up: say yes to a request (or use an invite out) and take the party to the player, who joins on arrival; Go to a player from their profile, following them until the party reaches their room
+- [x] Pick up: say yes to a request (or use an invite out they'll take) and take the party to the player, who joins on arrival; Go to a player from their profile, following them until the party reaches their room
 - [x] Leader prompt: the owner and leaders are asked once per joiner whether they may move the party too
 - [x] Class icons next to usernames everywhere
 - [x] XP gauge on Hero › Stats: XP/hr in the current room from what its fights pay and the room forecast blended with fights seen, time to the next level, "this run so far" in a dungeon, plus the reset counter

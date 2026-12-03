@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ROOM, setupRouteWorld } from './partyRouteFixture.js';
 import type { RouteWorld } from './partyRouteFixture.js';
-import { GO_TO_REFUSED } from '../src/game/PlayerManager.js';
+import { GO_TO_REFUSED, PICK_UP_NOT_YET } from '../src/game/PlayerManager.js';
 
 function invite(w: RouteWorld, inviter: string, target: string): void {
   const refused = w.pm.inviteToParty(inviter, target);
@@ -169,6 +169,7 @@ describe('picking a player up', () => {
     expect(w.pm.requestPartyJoin('bob', 'alice')).toBeNull();
     expect(w.pm.acceptJoinRequest('alice', 'bob')).toBeNull();
     expect(w.pm.getSocialState('bob').pendingInvites[0].tripBlocked).toBeDefined();
+    expect(w.pm.getSocialState('alice').partyOutgoingInvites?.[0]).toMatchObject({ canPickUp: true });
     expect(w.pm.getSocialState('alice').partyOutgoingInvites?.[0].pickUpBlocked).toBeUndefined();
 
     expect(w.pm.goToPlayer('alice', 'bob', { pickUp: true })).toEqual({ ok: true });
@@ -192,13 +193,40 @@ describe('picking a player up', () => {
     expect(w.pm.getSocialState('alice').partyHeadingTo).toBeNull();
   });
 
-  it('stops in the room of a player who has others with them, and they join with one tap', async () => {
-    const w = await setupRouteWorld(['alice', 'bob', 'carol']);
-    join(w, 'bob', 'carol');
+  it('offers Pick up only for a player who would join when the party gets there', async () => {
+    const w = await setupRouteWorld(['alice', 'bob'], { gates: { lane: { minLevel: 5 } } });
+    w.levelTo('alice', 5);
     w.placeParty('bob', 'camp');
     invite(w, 'alice', 'bob');
 
+    expect(w.pm.getSocialState('alice').partyOutgoingInvites?.[0].canPickUp).toBeUndefined();
+    expect(w.pm.goToPlayer('alice', 'bob', { pickUp: true })).toEqual({ ok: false, refusal: PICK_UP_NOT_YET });
+
+    w.pm.setPartyAutoAccept('bob', { invites: { users: ['alice'] }, requests: {} });
+    expect(w.pm.parties.getAcceptedInvite('bob')).toBeUndefined();
+    expect(w.pm.getSocialState('alice').partyOutgoingInvites?.[0]).toMatchObject({ canPickUp: true });
     expect(w.pm.goToPlayer('alice', 'bob', { pickUp: true })).toEqual({ ok: true });
+
+    const grouped = await setupRouteWorld(['alice', 'bob', 'carol']);
+    join(grouped, 'bob', 'carol');
+    grouped.placeParty('bob', 'camp');
+    expect(grouped.pm.requestPartyJoin('bob', 'alice')).toBeNull();
+
+    expect(grouped.pm.getSocialState('alice').joinRequests?.[0]).toMatchObject({ requesterUsername: 'bob', roomName: 'Camp' });
+    expect(grouped.pm.getSocialState('alice').joinRequests?.[0].canPickUp).toBeUndefined();
+    expect(grouped.pm.acceptJoinRequestAndPickUp('alice', 'bob')).toEqual({ ok: false, refusal: PICK_UP_NOT_YET });
+    expect(grouped.pm.getSocialState('alice').joinRequests).toHaveLength(1);
+  });
+
+  it('waits in the room of a player who took others in on the way, and they join with one tap', async () => {
+    const w = await setupRouteWorld(['alice', 'bob', 'carol'], { gates: { lane: { minLevel: 5 } } });
+    w.levelTo('alice', 5);
+    w.placeParty('bob', 'camp');
+    w.placeParty('carol', 'camp');
+    expect(w.pm.requestPartyJoin('bob', 'alice')).toBeNull();
+    expect(w.pm.acceptJoinRequestAndPickUp('alice', 'bob')).toEqual({ ok: true });
+
+    join(w, 'bob', 'carol');
     w.placeParty('alice', 'camp');
     w.pm.tickPartyTrips();
 
@@ -213,13 +241,13 @@ describe('picking a player up', () => {
   });
 
   it('needs an invite out, and stops when it is taken back', async () => {
-    const w = await setupRouteWorld(['alice', 'bob']);
+    const w = await setupRouteWorld(['alice', 'bob'], { gates: { lane: { minLevel: 5 } } });
+    w.levelTo('alice', 5);
     w.placeParty('bob', 'camp');
     expect(w.pm.goToPlayer('alice', 'bob', { pickUp: true })).toEqual({ ok: false, refusal: 'Invite them first.' });
 
-    invite(w, 'alice', 'bob');
-    w.pm.revokePartyInvite('alice', 'bob');
-    invite(w, 'alice', 'bob');
+    expect(w.pm.requestPartyJoin('bob', 'alice')).toBeNull();
+    expect(w.pm.acceptJoinRequest('alice', 'bob')).toBeNull();
     expect(w.pm.goToPlayer('alice', 'bob', { pickUp: true })).toEqual({ ok: true });
 
     expect(w.pm.revokePartyInvite('alice', 'bob')).toBeNull();
@@ -236,11 +264,14 @@ describe('picking a player up', () => {
     w.placeParty('bob', 'camp');
     expect(w.pm.requestPartyJoin('bob', 'alice')).toBeNull();
 
+    expect(w.pm.getSocialState('alice').joinRequests?.[0]).toMatchObject({ canPickUp: true });
     expect(w.pm.getSocialState('alice').joinRequests?.[0].pickUpBlocked).toContain('You can\'t travel there yet.');
     expect(w.pm.getSocialState('carol').joinRequests).toEqual([]);
 
     expect(w.pm.acceptJoinRequest('alice', 'bob')).toBeNull();
+    expect(w.pm.getSocialState('alice').partyOutgoingInvites?.[0]).toMatchObject({ canPickUp: true });
     expect(w.pm.getSocialState('alice').partyOutgoingInvites?.[0].pickUpBlocked).toContain('You can\'t travel there yet.');
+    expect(w.pm.getSocialState('carol').partyOutgoingInvites?.[0].canPickUp).toBeUndefined();
     expect(w.pm.getSocialState('carol').partyOutgoingInvites?.[0].pickUpBlocked).toBeUndefined();
   });
 });
@@ -250,11 +281,13 @@ describe('a party\'s way to a player across a restart', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('is saved with every member and taken up again', async () => {
-    const w = await setupRouteWorld(['alice', 'bob', 'carol']);
+    const w = await setupRouteWorld(['alice', 'bob', 'carol'], { gates: { lane: { minLevel: 5 } } });
     join(w, 'alice', 'carol');
+    w.levelTo('alice', 5);
+    w.levelTo('carol', 5);
     w.placeParty('bob', 'camp');
-    invite(w, 'alice', 'bob');
-    expect(w.pm.goToPlayer('alice', 'bob', { pickUp: true })).toEqual({ ok: true });
+    expect(w.pm.requestPartyJoin('bob', 'alice')).toBeNull();
+    expect(w.pm.acceptJoinRequestAndPickUp('alice', 'bob')).toEqual({ ok: true });
     const saves = w.pm.getAllSaveData();
     expect(saves.find(s => s.username === 'carol')?.partyHeading).toEqual({ target: 'bob', orderedBy: 'alice', pickUp: true });
     expect(saves.find(s => s.username === 'bob')?.partyHeading).toBeUndefined();

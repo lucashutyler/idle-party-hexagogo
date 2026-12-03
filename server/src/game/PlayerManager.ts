@@ -102,6 +102,7 @@ interface PartyTrip {
 const TRIP_NO_WAY = 'There is no way from here to their room.';
 /** One message for a block and a missing character, as with INVITE_REFUSED. */
 export const GO_TO_REFUSED = 'You can\'t go to that player.';
+export const PICK_UP_NOT_YET = 'They won\'t join when your party gets there.';
 /** Profiles viewed whose route checks a player keeps before starting over. */
 const GO_TO_CHECKS_KEPT = 20;
 
@@ -1050,31 +1051,33 @@ export class PlayerManager {
   }
 
   /**
-   * The party's invites out and, for its owner and leaders, the requests to join it, each with whether the party
-   * could go and pick that player up from where it stands.
+   * The party's invites out and, for its owner and leaders, the requests to join it. Pick up is offered only for a
+   * player who'd join when the party reaches them, with why the party can't go there from where it stands.
    */
   private partyPickUpViews(username: string, session: PlayerSession | undefined, partyId: string | null): Pick<ClientSocialState, 'partyOutgoingInvites' | 'joinRequests'> {
     if (!partyId) return { partyOutgoingInvites: [], joinRequests: [] };
     const answers = this.parties.canAnswerRequests(username, partyId);
     const previous = session ? this.pickUpChecks.get(session) : undefined;
     const checks = new Map<string, TripCheck>();
-    const pickUp = (target: string): Pick<PartyInvite, 'sameRoom' | 'pickUpBlocked'> => {
-      const targetPartyId = this.partyIdOf(target);
-      if (targetPartyId && this.partyBattles.isSameRoom(partyId, targetPartyId)) return { sameRoom: true };
-      if (!answers) return {};
-      const blocked = this.goToBlocked(username, target, true, previous, checks);
-      return blocked ? { pickUpBlocked: blocked } : {};
+    const pickUp = (target: string, holdsInvite: boolean): Pick<PartyInvite, 'canPickUp' | 'pickUpBlocked'> => {
+      const blocked = this.goToBlocked(username, target, holdsInvite, previous, checks);
+      return blocked ? { canPickUp: true, pickUpBlocked: blocked } : { canPickUp: true };
     };
-    const partyOutgoingInvites = this.parties.getPartyInvites(partyId)
-      .map((invite): PartyInvite => (invite.accepted ? { ...invite } : { ...invite, ...pickUp(invite.targetUsername) }));
+    const partyOutgoingInvites = this.parties.getPartyInvites(partyId).map((invite): PartyInvite => {
+      if (invite.accepted) return { ...invite };
+      const targetPartyId = this.partyIdOf(invite.targetUsername);
+      if (targetPartyId && this.partyBattles.isSameRoom(partyId, targetPartyId)) return { ...invite, sameRoom: true };
+      if (!answers || !this.joinsOnArrival(invite.targetUsername, partyId)) return { ...invite };
+      return { ...invite, ...pickUp(invite.targetUsername, true) };
+    });
     const joinRequests = answers
       ? this.parties.getJoinRequests(partyId)
         .filter(request => !this.isTradeBlocked(username, request.requesterUsername))
         .map((request): PartyJoinRequest => {
           const requesterPartyId = this.partyIdOf(request.requesterUsername);
           const place = requesterPartyId ? this.placeOfParty(requesterPartyId, session) : {};
-          const blocked = place.sameRoom ? undefined : this.goToBlocked(username, request.requesterUsername, false, previous, checks);
-          return { ...request, ...place, ...(blocked ? { pickUpBlocked: blocked } : {}) };
+          if (place.sameRoom || !this.wouldComeOnYes(request.requesterUsername)) return { ...request, ...place };
+          return { ...request, ...place, ...pickUp(request.requesterUsername, false) };
         })
       : [];
     if (session) this.pickUpChecks.set(session, checks);
@@ -1131,6 +1134,7 @@ export class PlayerManager {
     if (!role || !canMove(role)) return LEADERS_ONLY.move;
     if (this.partyBattles.isInDungeonRun(partyId)) return moveRefusalText('in_dungeon');
     if (pickUp && !this.parties.getPartyInvites(partyId).some(i => i.targetUsername === target)) return 'Invite them first.';
+    if (pickUp && !this.joinsOnArrival(target, partyId)) return PICK_UP_NOT_YET;
     return null;
   }
 
@@ -1477,6 +1481,7 @@ export class PlayerManager {
 
   /** Say yes to a request to join and go and get the requester, unless saying yes already brought them in. */
   acceptJoinRequestAndPickUp(username: string, requester: string, accept: readonly unknown[] = []): GoToPlayerResult {
+    if (this.parties.getJoinRequestBy(requester) && !this.wouldComeOnYes(requester)) return { ok: false, refusal: PICK_UP_NOT_YET };
     const refused = this.acceptJoinRequest(username, requester);
     if (refused) return { ok: false, refusal: refused };
     if (this.partyIdOf(requester) === this.partyIdOf(username)) return { ok: true };
@@ -1596,15 +1601,31 @@ export class PlayerManager {
 
   /** Accept an invite on the target's behalf when their rules say so, or they asked for it, and nothing would be lost. */
   private autoAcceptInvite(target: string, partyId: string, requested = false): boolean {
-    const session = this.sessions.get(target);
     const invite = this.parties.getPendingInvites(target).find(i => i.partyId === partyId);
-    if (!session || !invite || invite.accepted || this.parties.getAcceptedInvite(target)) return false;
+    if (!invite || !this.wouldAutoAccept(target, invite, requested)) return false;
+    return this.acceptPartyInvite(target, partyId) === null;
+  }
+
+  private wouldAutoAccept(target: string, invite: Pick<PartyInvite, 'inviterUsername' | 'requested' | 'accepted'>, requested = false): boolean {
+    const session = this.sessions.get(target);
+    if (!session || invite.accepted || this.parties.getAcceptedInvite(target)) return false;
     if (!requested && !invite.requested) {
       const rule = session.getPartyAutoAccept().invites;
       if (!autoAcceptMatches(rule, invite.inviterUsername, this.autoAcceptFacts(target, invite.inviterUsername))) return false;
     }
-    if (!this.isFreeToGo(target)) return false;
-    return this.acceptPartyInvite(target, partyId) === null;
+    return this.isFreeToGo(target);
+  }
+
+  /** A requester told yes takes the invite on the spot. */
+  private wouldComeOnYes(requester: string): boolean {
+    return this.wouldAutoAccept(requester, { inviterUsername: '', requested: true });
+  }
+
+  /** `target` joins the moment the party reaches them: already on their way to it, or they'd take its invite on the spot. */
+  private joinsOnArrival(target: string, partyId: string): boolean {
+    if (this.trips.get(target)?.partyId === partyId) return true;
+    const invite = this.parties.getPendingInvites(target).find(i => i.partyId === partyId);
+    return !!invite && this.wouldAutoAccept(target, invite);
   }
 
   /** The first owner or leader whose rules take this requester answers yes for the party. */
