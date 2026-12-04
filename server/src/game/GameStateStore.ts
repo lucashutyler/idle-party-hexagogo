@@ -66,6 +66,8 @@ export interface PlayerSaveData {
   chatHistory?: ChatMessage[];
   chatSendChannel?: string;
   chatDmTarget?: string;
+  /** Timestamp of the newest chat line the player has seen on any device. */
+  chatSeenAt?: number;
   /** Only in saves from before MailboxStore. Read on load, never written. */
   mailbox?: MailboxEntry[];
   /** Per-player FIFO craft queue. Materials are reserved (already deducted from inventory). */

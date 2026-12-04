@@ -1076,6 +1076,11 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'set_chat_seen' && typeof msg.seenAt === 'number') {
+        playerManager.markChatSeen(username, msg.seenAt, ws);
+        return;
+      }
+
       // --- Notification messages ---
 
       if (msg.type === 'set_chat_focus') {

@@ -16,6 +16,7 @@ const FORECAST_CACHE_MAX = 200;
 type StateListener = (state: ServerStateMessage) => void;
 type ChatListener = (message: ChatMessage) => void;
 type SyncChatListener = (messages: ChatMessage[], full: boolean) => void;
+type ChatSeenListener = (seenAt: number) => void;
 type ConnectionListener = (connected: boolean) => void;
 type WorldUpdateListener = () => void;
 type EquipBlockedListener = (msg: ServerEquipBlockedMessage) => void;
@@ -73,6 +74,7 @@ export class GameClient {
   private connectionListeners = new Set<ConnectionListener>();
   private chatListeners = new Set<ChatListener>();
   private syncChatListeners = new Set<SyncChatListener>();
+  private chatSeenListeners = new Set<ChatSeenListener>();
   private worldUpdateListeners = new Set<WorldUpdateListener>();
   private equipBlockedListeners = new Set<EquipBlockedListener>();
   private moveBlockedListeners = new Set<MoveBlockedListener>();
@@ -295,6 +297,14 @@ export class GameClient {
             listener(msg.messages, msg.full);
           } catch (err) {
             console.error('[GameClient] error in sync_chat listener:', err);
+          }
+        }
+      } else if (msg.type === 'chat_seen' && typeof msg.seenAt === 'number') {
+        for (const listener of this.chatSeenListeners) {
+          try {
+            listener(msg.seenAt);
+          } catch (err) {
+            console.error('[GameClient] error in chat_seen listener:', err);
           }
         }
       } else if (msg.type === 'world_update') {
@@ -1016,6 +1026,11 @@ export class GameClient {
     this.sendRaw({ type: 'set_chat_preferences', sendChannel, dmTarget });
   }
 
+  /** False when the socket isn't open and nothing was sent. */
+  sendSetChatSeen(seenAt: number): boolean {
+    return this.sendRaw({ type: 'set_chat_seen', seenAt });
+  }
+
   /** Subscribe to incoming chat messages. Returns an unsubscribe function. */
   onChat(listener: ChatListener): () => void {
     this.chatListeners.add(listener);
@@ -1026,6 +1041,12 @@ export class GameClient {
   onSyncChat(listener: SyncChatListener): () => void {
     this.syncChatListeners.add(listener);
     return () => { this.syncChatListeners.delete(listener); };
+  }
+
+  /** Subscribe to the chat read point moving on another of the player's devices. */
+  onChatSeen(listener: ChatSeenListener): () => void {
+    this.chatSeenListeners.add(listener);
+    return () => { this.chatSeenListeners.delete(listener); };
   }
 
   /** Subscribe to world update notifications. Returns an unsubscribe function. */
@@ -1085,6 +1106,7 @@ export class GameClient {
     this.connectionListeners.clear();
     this.chatListeners.clear();
     this.syncChatListeners.clear();
+    this.chatSeenListeners.clear();
     this.worldUpdateListeners.clear();
     this.resumeListeners.clear();
     this.notificationListeners.clear();

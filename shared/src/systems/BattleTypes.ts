@@ -31,7 +31,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.02.2'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.03.1'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -228,6 +228,8 @@ export interface ServerStateMessage {
   dungeonResult?: DungeonRunResult;
   /** In memory only: a restart starts it over. */
   xpGauge?: ClientXpGauge;
+  /** Timestamp of the newest chat line the player has seen on any device; 0 until one says. */
+  chatSeenAt?: number;
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */

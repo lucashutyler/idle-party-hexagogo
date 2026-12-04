@@ -43,6 +43,7 @@ const COARSE_POINTER_QUERY = '(pointer: coarse)';
 const FINE_POINTER_QUERY = '(pointer: fine)';
 
 const PREVIEW_MIN_INTERVAL_MS = 1000;
+const SEEN_SYNC_MIN_INTERVAL_MS = 2000;
 const STATUS_VISIBLE_MS = 6000;
 const AT_BOTTOM_SLOP_PX = 24;
 /** A send still unanswered after this long is forgotten, so a lost reply can't pair a later refusal with it. */
@@ -127,6 +128,12 @@ export class ChatPopout {
   private threadBaseline: number;
   private threadSeenAt = new Map<string, number>();
   private unreadTabs = new Set<ChatTab>();
+  /** The read point the server holds, as far as this device knows. */
+  private serverSeenAt = 0;
+  /** False from a (re)connect until its first state, which brings the read point other devices left. */
+  private serverSeenKnown = false;
+  private seenSyncTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastSeenSyncAt = 0;
 
   private timelineStale = true;
   private unrenderedRows: ChatMessage[] = [];
@@ -170,11 +177,16 @@ export class ChatPopout {
 
     gameClient.onChat((msg) => this.ingest([msg], false));
     gameClient.onSyncChat((messages) => this.ingest(messages, true));
+    gameClient.onChatSeen((seenAt) => this.adoptOtherDeviceSeen(seenAt));
     gameClient.subscribe((state) => this.handleState(state), { replay: true });
     gameClient.onResume(() => gameClient.sendSyncChat(this.log.latestId()));
     gameClient.onConnection((connected) => {
       this.pendingSends = [];
+      this.serverSeenKnown = false;
       if (connected) gameClient.sendSyncChat(this.log.latestId());
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.flushSeen();
     });
     gameClient.onServerError((message, code, detail) => this.handleServerError(message, code, detail?.sendLimited === true));
   }
@@ -229,6 +241,7 @@ export class ChatPopout {
     this.exitTyping();
     this.setFilterPopOpen(false);
     this.markAllSeen();
+    this.flushSeen();
     this.isOpen = false;
     this.window.style.display = 'none';
     release(this.root);
@@ -750,10 +763,12 @@ export class ChatPopout {
   }
 
   private handleState(state: ServerStateMessage): void {
-    if (!this.syncedOnce) {
+    const firstState = !this.syncedOnce;
+    if (firstState) {
       this.syncedOnce = true;
       this.gameClient.sendSyncChat(this.log.latestId());
     }
+    this.adoptServerSeen(state.chatSeenAt ?? 0, firstState);
     if (!state.social) return;
     this.syncMembership(state);
     this.restorePreferences(state);
@@ -874,6 +889,7 @@ export class ChatPopout {
     this.lastSeenAt = newest;
     this.threadBaseline = newest;
     writeStorage(STORAGE_KEY_LAST_SEEN, String(newest));
+    this.queueSeenSync();
   }
 
   private markAllSeen(): void {
@@ -881,6 +897,57 @@ export class ChatPopout {
     if (newest <= this.lastSeenAt) return;
     this.lastSeenAt = newest;
     writeStorage(STORAGE_KEY_LAST_SEEN, String(newest));
+    this.queueSeenSync();
+  }
+
+  /** A state carries the server's own read point, so it replaces what this device thought the server held. */
+  private adoptServerSeen(seenAt: number, firstState: boolean): void {
+    this.serverSeenAt = seenAt;
+    const wasKnown = this.serverSeenKnown;
+    this.serverSeenKnown = true;
+    const moved = this.readUpTo(seenAt);
+    if (firstState) this.threadBaseline = Math.max(this.threadBaseline, this.lastSeenAt);
+    if (moved || !wasKnown) this.schedulePreview();
+    this.queueSeenSync();
+  }
+
+  private adoptOtherDeviceSeen(seenAt: number): void {
+    this.serverSeenAt = Math.max(this.serverSeenAt, seenAt);
+    if (this.readUpTo(seenAt)) this.schedulePreview();
+  }
+
+  /** False when this device had already read that far. A first run takes the account's read point over its backlog seed. */
+  private readUpTo(seenAt: number): boolean {
+    if (seenAt <= 0) return false;
+    if (this.seedLastSeenFromBacklog) {
+      this.seedLastSeenFromBacklog = false;
+      this.threadBaseline = seenAt;
+    } else if (seenAt <= this.lastSeenAt) {
+      return false;
+    }
+    this.lastSeenAt = seenAt;
+    writeStorage(STORAGE_KEY_LAST_SEEN, String(seenAt));
+    return true;
+  }
+
+  private queueSeenSync(): void {
+    if (!this.hasUnsentSeen() || this.seenSyncTimer !== undefined) return;
+    const wait = SEEN_SYNC_MIN_INTERVAL_MS - (Date.now() - this.lastSeenSyncAt);
+    if (wait <= 0) this.flushSeen();
+    else this.seenSyncTimer = setTimeout(() => this.flushSeen(), wait);
+  }
+
+  private flushSeen(): void {
+    clearTimeout(this.seenSyncTimer);
+    this.seenSyncTimer = undefined;
+    if (!this.hasUnsentSeen() || !this.gameClient.sendSetChatSeen(this.lastSeenAt)) return;
+    this.lastSeenSyncAt = Date.now();
+    this.serverSeenAt = this.lastSeenAt;
+  }
+
+  /** Before its backlog seed, a first run's read point is only this device's clock. */
+  private hasUnsentSeen(): boolean {
+    return this.serverSeenKnown && !this.seedLastSeenFromBacklog && this.lastSeenAt > this.serverSeenAt;
   }
 
   private markViewSeen(): void {
@@ -1017,8 +1084,9 @@ export class ChatPopout {
     });
   }
 
+  /** Waits for the read point after a (re)connect, or lines another device has read would count and pop up first. */
   private schedulePreview(): void {
-    if (this.isOpen || this.previewTimer !== undefined) return;
+    if (this.isOpen || this.previewTimer !== undefined || !this.serverSeenKnown) return;
     const wait = PREVIEW_MIN_INTERVAL_MS - (Date.now() - this.lastPreviewAt);
     if (wait <= 0) {
       this.paintPreview();

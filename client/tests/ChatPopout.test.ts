@@ -115,11 +115,13 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
   const stateListeners = new Set<StateListener>();
   const connectionListeners = new Set<ConnectionListener>();
   const errorListeners = new Set<ErrorListener>();
+  const seenListeners = new Set<(seenAt: number) => void>();
 
   const gameClient = {
     lastState: initialState,
     onChat: (l: ChatListener) => { chatListeners.add(l); return () => chatListeners.delete(l); },
     onSyncChat: (l: SyncListener) => { syncListeners.add(l); return () => syncListeners.delete(l); },
+    onChatSeen: (l: (seenAt: number) => void) => { seenListeners.add(l); return () => seenListeners.delete(l); },
     subscribe: (l: StateListener, opts?: { replay?: boolean }) => {
       stateListeners.add(l);
       if (opts?.replay && gameClient.lastState) l(gameClient.lastState);
@@ -131,6 +133,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
     sendSyncChat: vi.fn(),
     sendChat: vi.fn(() => true),
     sendSetChatPreferences: vi.fn(),
+    sendSetChatSeen: vi.fn((_seenAt: number) => true),
   };
 
   const chat = new ChatPopout(gameClient as unknown as GameClient);
@@ -144,6 +147,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
     for (const l of stateListeners) l(state);
   };
   const connect = () => { for (const l of connectionListeners) l(true); };
+  const seenElsewhere = (seenAt: number) => { for (const l of seenListeners) l(seenAt); };
   const serverError = (text: string, code?: ServerErrorCode, detail?: { sendLimited?: boolean }) => {
     for (const l of errorListeners) l(text, code, detail);
   };
@@ -159,7 +163,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
   const timeline = () => document.querySelector('.chat-popout-timeline') as HTMLElement;
 
   return {
-    chat, gameClient, receive, sync, pushState, connect, serverError, senderBtn, texts,
+    chat, gameClient, receive, sync, pushState, connect, seenElsewhere, serverError, senderBtn, texts,
     onUserClick, tab, input, select, dmTarget, clickSend, status, pill, timeline,
   };
 }
@@ -464,6 +468,114 @@ describe('ChatPopout unread and preview', () => {
     t.receive(message('m1', 'bob'));
     t.connect();
     expect(t.gameClient.sendSyncChat).toHaveBeenLastCalledWith('m1');
+  });
+});
+
+describe('ChatPopout read point across devices', () => {
+  function withPreview(initialState: ServerStateMessage = stateWith()) {
+    const t = setup(initialState);
+    const previews: ChatPreview[] = [];
+    const counts: number[] = [];
+    t.chat.setOnPreviewChange(p => previews.push(p));
+    t.chat.setOnUnreadChange(c => counts.push(c));
+    return { ...t, previews, counts, sent: t.gameClient.sendSetChatSeen };
+  }
+
+  it('takes the read point another device left', () => {
+    localStorage.setItem('chatLastSeenAt', '1000');
+    const t = withPreview(stateWith({ chatSeenAt: 3000 }));
+    t.sync([message('m1', 'bob', 'read elsewhere', { timestamp: 2000 }), message('m2', 'bob', 'new', { timestamp: 4000 })]);
+    vi.advanceTimersByTime(1000);
+    expect(t.counts.at(-1)).toBe(1);
+    expect(localStorage.getItem('chatLastSeenAt')).toBe('3000');
+    expect(t.sent).not.toHaveBeenCalled();
+  });
+
+  it('counts what the account has not read on a device used for the first time', () => {
+    const t = withPreview(stateWith({ chatSeenAt: 2000 }));
+    t.sync([message('m1', 'bob', 'read', { timestamp: 1000 }), message('m2', 'bob', 'unread', { timestamp: 3000 })]);
+    vi.advanceTimersByTime(1000);
+    expect(t.counts.at(-1)).toBe(1);
+  });
+
+  it('clears the count when another device reads', () => {
+    localStorage.setItem('chatLastSeenAt', '1000');
+    const t = withPreview(stateWith({ chatSeenAt: 1000 }));
+    t.receive(message('m1', 'bob', 'hi', { timestamp: 2000, channelType: 'dm', channelId: 'me' }));
+    vi.advanceTimersByTime(1000);
+    expect(t.counts.at(-1)).toBe(1);
+
+    t.seenElsewhere(2000);
+    vi.advanceTimersByTime(1000);
+    expect(t.counts.at(-1)).toBe(0);
+    expect(t.previews.at(-1)).toMatchObject({ unread: false });
+  });
+
+  it('waits after a reconnect for the read point before counting the backlog', () => {
+    localStorage.setItem('chatLastSeenAt', '1000');
+    const t = withPreview(stateWith({ chatSeenAt: 1000 }));
+    vi.advanceTimersByTime(1000);
+    t.connect();
+    t.sync([
+      message('m1', 'bob', 'read on the phone', { timestamp: 2000, channelType: 'dm', channelId: 'me' }),
+      message('m2', 'bob', 'new', { timestamp: 3000 }),
+    ]);
+    vi.advanceTimersByTime(1000);
+    expect(t.previews.some(p => p.unread && p.message?.text === 'read on the phone')).toBe(false);
+    expect(t.counts.at(-1)).toBe(0);
+
+    t.pushState(stateWith({ chatSeenAt: 2000 }));
+    vi.advanceTimersByTime(1000);
+    expect(t.counts.at(-1)).toBe(1);
+    expect(t.previews.at(-1)?.message?.text).toBe('new');
+  });
+
+  it('tells the server how far it has read, at most every two seconds and at once on close', () => {
+    localStorage.setItem('chatLastSeenAt', '1000');
+    const t = withPreview(stateWith({ chatSeenAt: 1000 }));
+    t.chat.open();
+    t.receive(message('m1', 'bob', 'a', { timestamp: 2000 }));
+    expect(t.sent).toHaveBeenLastCalledWith(2000);
+
+    t.receive(message('m2', 'bob', 'b', { timestamp: 3000 }));
+    expect(t.sent).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2000);
+    expect(t.sent).toHaveBeenLastCalledWith(3000);
+
+    t.receive(message('m3', 'bob', 'c', { timestamp: 4000 }));
+    t.chat.close();
+    expect(t.sent).toHaveBeenCalledTimes(3);
+    expect(t.sent).toHaveBeenLastCalledWith(4000);
+  });
+
+  it('sends only what the server does not already hold', () => {
+    localStorage.setItem('chatLastSeenAt', '3000');
+    const t = withPreview(stateWith({ chatSeenAt: 3000 }));
+    expect(t.sent).not.toHaveBeenCalled();
+
+    t.pushState(stateWith({ chatSeenAt: 2000 }));
+    expect(t.sent).toHaveBeenLastCalledWith(3000);
+  });
+
+  it('sends nothing on a first run until the backlog seeds the read point', () => {
+    const t = withPreview(stateWith({ chatSeenAt: 0 }));
+    expect(t.sent).not.toHaveBeenCalled();
+    t.sync([message('m1', 'bob', 'old', { timestamp: 5000 })]);
+    expect(t.sent).toHaveBeenLastCalledWith(5000);
+  });
+
+  it('tries again after a send the socket dropped', () => {
+    localStorage.setItem('chatLastSeenAt', '1000');
+    const t = withPreview(stateWith({ chatSeenAt: 1000 }));
+    t.sent.mockReturnValueOnce(false);
+    t.chat.open();
+    t.receive(message('m1', 'bob', 'a', { timestamp: 2000 }));
+    expect(t.sent).toHaveBeenCalledTimes(1);
+
+    t.connect();
+    t.pushState(stateWith({ chatSeenAt: 1000 }));
+    expect(t.sent).toHaveBeenCalledTimes(2);
+    expect(t.sent).toHaveBeenLastCalledWith(2000);
   });
 });
 
