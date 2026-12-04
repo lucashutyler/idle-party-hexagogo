@@ -549,6 +549,12 @@ export interface ClientSetChatPreferencesMessage {
   dmTarget: string;
 }
 
+/** The newest chat line this device has shown the player. The server keeps the newest it has been told. */
+export interface ClientSetChatSeenMessage {
+  type: 'set_chat_seen';
+  seenAt: number;
+}
+
 export interface ClientProposeTradeMessage {
   type: 'propose_trade';
   targetUsername: string;
@@ -626,6 +632,7 @@ export type ClientSocialMessage =
   | ClientBlockUserMessage
   | ClientUnblockUserMessage
   | ClientSetChatPreferencesMessage
+  | ClientSetChatSeenMessage
   | ClientProposeTradeMessage
   | ClientCounterTradeMessage
   | ClientConfirmTradeMessage
@@ -649,6 +656,12 @@ export interface ServerSyncChatMessage {
   type: 'sync_chat';
   messages: ChatMessage[];
   full: boolean;
+}
+
+/** Sent to the player's other connections when one of them has read further. */
+export interface ServerChatSeenMessage {
+  type: 'chat_seen';
+  seenAt: number;
 }
 
 export interface ServerTradeProposedMessage {

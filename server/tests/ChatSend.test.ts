@@ -757,3 +757,63 @@ describe('chat text', () => {
     expect(t.notify).toHaveBeenCalledWith('bob', 'dm_received', expect.objectContaining({ body: 'hello' }));
   });
 });
+
+describe('chat read point', () => {
+  const chatSeenSends = (ws: WebSocket) => vi.mocked(ws.send).mock.calls
+    .map(([data]) => JSON.parse(String(data)))
+    .filter(msg => msg.type === 'chat_seen');
+
+  it('only moves forward, and never past now', async () => {
+    const t = await setup('alice');
+    const session = t.pm.getSessionByUsername('alice')!;
+
+    expect(session.markChatSeen(5000, 10_000)).toBe(true);
+    expect(session.markChatSeen(4000, 10_000)).toBe(false);
+    expect(session.markChatSeen(5000, 10_000)).toBe(false);
+    expect(session.markChatSeen(Number.NaN, 10_000)).toBe(false);
+    expect(session.markChatSeen(99_999, 10_000)).toBe(true);
+    expect(session.getChatSeenAt()).toBe(10_000);
+  });
+
+  it('tells the player\'s other connections, and not the one that read or anyone else', async () => {
+    const t = await setup('alice', 'bob');
+    const phone = t.sockets.get('alice')!;
+    const desktop = createFakeWs();
+    await t.pm.login(desktop, 'alice');
+
+    t.pm.markChatSeen('alice', 5000, desktop);
+
+    expect(chatSeenSends(phone)).toEqual([{ type: 'chat_seen', seenAt: 5000 }]);
+    expect(chatSeenSends(desktop)).toEqual([]);
+    expect(chatSeenSends(t.sockets.get('bob')!)).toEqual([]);
+  });
+
+  it('tells nobody when it does not move', async () => {
+    const t = await setup('alice');
+    const desktop = createFakeWs();
+    await t.pm.login(desktop, 'alice');
+    t.pm.markChatSeen('alice', 5000, desktop);
+
+    t.pm.markChatSeen('alice', 4000, desktop);
+
+    expect(chatSeenSends(t.sockets.get('alice')!)).toHaveLength(1);
+  });
+
+  it('rides in the state and survives a save and restore', async () => {
+    const t = await setup('alice');
+    const session = t.pm.getSessionByUsername('alice')!;
+    expect(session.getState([]).chatSeenAt).toBe(0);
+    expect(session.toSaveData().chatSeenAt).toBeUndefined();
+
+    session.markChatSeen(5000);
+    const saved = session.toSaveData();
+    expect(saved.chatSeenAt).toBe(5000);
+    expect(session.getState([]).chatSeenAt).toBe(5000);
+
+    t.pm.restoreFromSaveData([{ ...saved, username: 'carol' }]);
+    expect(t.pm.getSessionByUsername('carol')!.getChatSeenAt()).toBe(5000);
+
+    t.pm.restoreFromSaveData([{ ...saved, username: 'dana', chatSeenAt: 'soon' as unknown as number }]);
+    expect(t.pm.getSessionByUsername('dana')!.getChatSeenAt()).toBe(0);
+  });
+});

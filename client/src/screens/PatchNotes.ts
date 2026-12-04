@@ -1,5 +1,11 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.03.1',
+    notes: [
+      'Fixed the Chat unread count showing messages you\'d already read on another device. Chat now remembers what you\'ve read across all your devices, and the count clears on your other devices as you read.',
+    ],
+  },
+  {
     version: '2026.12.02.2',
     notes: [
       'Pick players up: when someone asks to join your party, Pick up says yes and takes your party to them. They join as soon as you reach them. Invites you\'ve sent have Pick up too.',

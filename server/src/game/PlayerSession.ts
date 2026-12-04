@@ -217,6 +217,7 @@ export class PlayerSession {
   private dungeonResult: DungeonRunResult | null = null;
   private chatSendChannel: ChatChannelType = 'zone';
   private chatDmTarget = '';
+  private chatSeenAt = 0;
   private craftQueue: CraftQueueState = emptyCraftQueue();
   /** Mailbox entries from a save written before MailboxStore existed. */
   private initialMailbox: MailboxEntry[] = [];
@@ -1013,6 +1014,7 @@ export class PlayerSession {
       partyFog: this.getPartyFog?.() ?? undefined,
       dungeonResult: this.dungeonResult ?? undefined,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
+      chatSeenAt: this.chatSeenAt,
     };
   }
 
@@ -1170,6 +1172,15 @@ export class PlayerSession {
   setChatSendChannel(channel: ChatChannelType): void { this.chatSendChannel = channel; }
   getChatDmTarget(): string { return this.chatDmTarget; }
   setChatDmTarget(target: string): void { this.chatDmTarget = target; }
+  getChatSeenAt(): number { return this.chatSeenAt; }
+
+  /** Only ever moves forward, and never past `now`. False when nothing changed. */
+  markChatSeen(seenAt: number, now: number = Date.now()): boolean {
+    const at = Math.min(Math.floor(seenAt), now);
+    if (!Number.isFinite(at) || at <= this.chatSeenAt) return false;
+    this.chatSeenAt = at;
+    return true;
+  }
 
   /** Mailbox entries from an old save file, to be taken into MailboxSystem once. */
   consumeInitialMailbox(): MailboxEntry[] {
@@ -1819,6 +1830,7 @@ export class PlayerSession {
       chatHistory: [...this.chatHistory],
       chatSendChannel: this.chatSendChannel,
       chatDmTarget: this.chatDmTarget,
+      chatSeenAt: this.chatSeenAt || undefined,
       craftQueue: { activeStartedAtMs: this.craftQueue.activeStartedAtMs, jobs: [...this.craftQueue.jobs] },
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -1950,6 +1962,8 @@ export class PlayerSession {
     session['chatBucketCounts'] = countChatBuckets(session['chatHistory']);
     session['chatSendChannel'] = (data.chatSendChannel as ChatChannelType) ?? 'zone';
     session['chatDmTarget'] = data.chatDmTarget ?? '';
+    session['chatSeenAt'] = 0;
+    if (typeof data.chatSeenAt === 'number') session.markChatSeen(data.chatSeenAt);
     session['initialMailbox'] = data.mailbox ? [...data.mailbox] : [];
     session['initialNotifications'] = data.notifications ? [...data.notifications] : [];
     session['notificationPreferences'] = data.notificationPreferences ?? emptyNotificationPreferences();
