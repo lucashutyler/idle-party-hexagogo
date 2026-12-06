@@ -1,5 +1,13 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.06.1',
+    notes: [
+      'You can now abandon a quest from the Quest Log. It asks first, the quest\'s progress is lost, and you can take the quest again from whoever gave it.',
+      'Bigger quests are coming. Quests can now run over several steps, count any monster of a kind or in an area, ask for a real party, or send you to clear a dungeon. You\'ll start seeing them as quests are reworked.',
+      'The quest line on the Battle screen always shows your progress count, even when the text is too long to fit.',
+    ],
+  },
+  {
     version: '2026.12.03.1',
     notes: [
       'Fixed the Chat unread count showing messages you\'d already read on another device. Chat now remembers what you\'ve read across all your devices, and the count clears on your other devices as you read.',

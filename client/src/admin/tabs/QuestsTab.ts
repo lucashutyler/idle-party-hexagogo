@@ -1,12 +1,15 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import type {
+  MonsterTier,
   QuestDefinition,
   QuestObjective,
+  QuestPartyRule,
   QuestReward,
   QuestScope,
   QuestRepeat,
 } from '@idle-party-rpg/shared';
+import { MAX_PARTY_SIZE, MONSTER_TIERS, objectiveStage, questStageCount } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
@@ -30,11 +33,8 @@ export class QuestsTab implements Tab {
           <button class="admin-btn admin-btn-sm admin-btn-danger quest-delete-btn" data-id="${q.id}">Del</button>
         </td>
       `;
-      const objectiveSummary = q.objectives.map(o => {
-        if (o.kind === 'kill') return `kill ${o.count}× ${o.monsterId}`;
-        if (o.kind === 'collect') return `collect ${o.count}× ${o.itemId}`;
-        return `visit ${o.tileId}`;
-      }).join(', ');
+      const staged = questStageCount(q) > 1;
+      const objectiveSummary = q.objectives.map(o => (staged ? `${objectiveStage(o)}: ` : '') + objectiveSummaryText(o)).join(', ');
       const rewardSummary = q.rewards.map(r => {
         if (r.kind === 'xp') return `${r.amount} XP`;
         if (r.kind === 'gold') return `${r.amount}g`;
@@ -112,7 +112,14 @@ export class QuestsTab implements Tab {
       else if (target.id === 'qf-cancel') modal.close();
       else if (target.classList.contains('qf-add-objective')) this.addObjective(target.dataset.kind as QuestObjective['kind'], root, ctx);
       else if (target.classList.contains('qf-add-reward')) this.addReward(target.dataset.kind as QuestReward['kind'], root, ctx);
-      else if (target.classList.contains('qf-remove-objective')) {
+      else if (target.classList.contains('qf-hunt-remove')) {
+        const obj = this.working?.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
+        if (obj?.kind === 'hunt') {
+          const ids = (obj.monsterIds ?? []).filter(id => id !== target.dataset.monster);
+          obj.monsterIds = ids.length > 0 ? ids : undefined;
+          this.renderForm(root, ctx);
+        }
+      } else if (target.classList.contains('qf-remove-objective')) {
         const idx = parseInt(target.dataset.idx ?? '-1', 10);
         if (idx >= 0 && this.working) {
           this.working.objectives.splice(idx, 1);
@@ -127,8 +134,11 @@ export class QuestsTab implements Tab {
       }
     });
 
-    root.addEventListener('input', (e) => this.handleFieldInput(e, ctx));
-    root.addEventListener('change', (e) => this.handleFieldInput(e, ctx));
+    root.addEventListener('input', (e) => this.handleFieldInput(e));
+    root.addEventListener('change', (e) => {
+      this.handleFieldInput(e);
+      if (this.handleStructureChange(e)) this.renderForm(root, ctx);
+    });
   }
 
   private renderForm(root: HTMLElement, ctx: AdminContext): void {
@@ -142,12 +152,36 @@ export class QuestsTab implements Tab {
       `<option value="${escapeHtml(i.id)}">${escapeHtml(i.name)}</option>`).join('');
     const tileOpts = content.world.tiles.map(t =>
       `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)} (${t.col},${t.row})</option>`).join('');
+    const zoneOpts = Object.values(content.zones).map(z =>
+      `<option value="${escapeHtml(z.id)}">${escapeHtml(z.displayName)}</option>`).join('');
+    const dungeonOpts = Object.values(content.dungeons).map(d =>
+      `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name)}</option>`).join('');
     const objectiveRows = w.objectives.map((obj, i) => {
       let body = '';
       if (obj.kind === 'kill') {
         body = `
           <select class="qf-obj-monster" data-idx="${i}"><option value="">(monster…)</option>${monsterOpts.replace(`value="${obj.monsterId}"`, `value="${obj.monsterId}" selected`)}</select>
           <label>Count <input type="number" class="qf-obj-count" data-idx="${i}" min="1" value="${obj.count}"></label>
+          ${partyRuleFields(obj.party, i)}
+        `;
+      } else if (obj.kind === 'hunt') {
+        const chosen = (obj.monsterIds ?? []).map(id => `
+          <span class="admin-form-coords">${escapeHtml(content.monsters[id]?.name ?? id)}
+            <button class="admin-btn admin-btn-sm admin-btn-danger qf-hunt-remove" data-idx="${i}" data-monster="${escapeHtml(id)}" type="button">×</button>
+          </span>`).join('');
+        const tierOpts = MONSTER_TIERS.map(tier => `<option value="${tier}" ${obj.tier === tier ? 'selected' : ''}>${tier}</option>`).join('');
+        body = `
+          <label>Count <input type="number" class="qf-obj-count" data-idx="${i}" min="1" value="${obj.count}"></label>
+          <select class="qf-hunt-tier" data-idx="${i}"><option value="">(any tier)</option>${tierOpts}</select>
+          <select class="qf-hunt-zone" data-idx="${i}"><option value="">(any zone)</option>${zoneOpts.replace(`value="${obj.zoneId}"`, `value="${obj.zoneId}" selected`)}</select>
+          ${partyRuleFields(obj.party, i)}
+          ${chosen}
+          <select class="qf-hunt-add" data-idx="${i}"><option value="">(add a monster…)</option>${monsterOpts}</select>
+        `;
+      } else if (obj.kind === 'clear') {
+        body = `
+          <select class="qf-obj-dungeon" data-idx="${i}"><option value="">(dungeon…)</option>${dungeonOpts.replace(`value="${obj.dungeonId}"`, `value="${obj.dungeonId}" selected`)}</select>
+          <label>Runs <input type="number" class="qf-obj-count" data-idx="${i}" min="1" value="${obj.count}"></label>
         `;
       } else if (obj.kind === 'collect') {
         body = `
@@ -160,13 +194,20 @@ export class QuestsTab implements Tab {
         `;
       }
       return `
-        <div class="admin-form-row">
+        <div class="admin-form-row qf-objective">
           <span class="admin-form-coords">${obj.kind}</span>
+          <label>Step <input type="number" class="qf-obj-stage" data-idx="${i}" min="1" value="${objectiveStage(obj)}"></label>
           ${body}
           <button class="admin-btn admin-btn-sm admin-btn-danger qf-remove-objective" data-idx="${i}" type="button">×</button>
         </div>
       `;
     }).join('');
+
+    const steps = questStageCount(w);
+    const stageTextRows = steps <= 1 ? '' : Array.from({ length: steps }, (_, i) => `
+      <label>Step ${i + 1} text
+        <input type="text" class="qf-stage-text" data-idx="${i}" value="${escapeHtml(w.stageTexts?.[i] ?? '')}" placeholder="(shown in the Quest Log under this step)">
+      </label>`).join('');
 
     const rewardRows = w.rewards.map((r, i) => {
       let body = '';
@@ -228,9 +269,13 @@ export class QuestsTab implements Tab {
           ${objectiveRows || '<div class="admin-form-hint">No objectives yet.</div>'}
           <div class="admin-form-row">
             <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="kill" type="button">+ Kill</button>
+            <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="hunt" type="button">+ Hunt</button>
+            <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="clear" type="button">+ Clear dungeon</button>
             <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="collect" type="button">+ Collect</button>
             <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="visit" type="button">+ Visit</button>
           </div>
+          <div class="admin-form-hint">A step opens once every earlier step is done. A hunt counts kills that pass every filter set; it needs at least one. Party rules: kills count only in a fight with that many players, or with no hired fighter.</div>
+          ${stageTextRows}
         </fieldset>
         <fieldset class="admin-form-fieldset">
           <legend>Rewards</legend>
@@ -256,6 +301,8 @@ export class QuestsTab implements Tab {
   private addObjective(kind: QuestObjective['kind'], root: HTMLElement, ctx: AdminContext): void {
     if (!this.working) return;
     if (kind === 'kill') this.working.objectives.push({ kind: 'kill', monsterId: '', count: 1 });
+    else if (kind === 'hunt') this.working.objectives.push({ kind: 'hunt', count: 1 });
+    else if (kind === 'clear') this.working.objectives.push({ kind: 'clear', dungeonId: '', count: 1 });
     else if (kind === 'collect') this.working.objectives.push({ kind: 'collect', itemId: '', count: 1 });
     else this.working.objectives.push({ kind: 'visit', tileId: '' });
     this.renderForm(root, ctx);
@@ -269,7 +316,18 @@ export class QuestsTab implements Tab {
     this.renderForm(root, ctx);
   }
 
-  private handleFieldInput(e: Event, _ctx: AdminContext): void {
+  /** Changes that add or remove form rows. Returns whether the form must be redrawn. */
+  private handleStructureChange(e: Event): boolean {
+    if (!this.working) return false;
+    const target = e.target as HTMLInputElement | HTMLSelectElement;
+    const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
+    if (target.classList.contains('qf-obj-stage')) return true;
+    if (!target.classList.contains('qf-hunt-add') || obj?.kind !== 'hunt' || !target.value) return false;
+    obj.monsterIds = [...new Set([...(obj.monsterIds ?? []), target.value])];
+    return true;
+  }
+
+  private handleFieldInput(e: Event): void {
     if (!this.working) return;
     const target = e.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -302,7 +360,35 @@ export class QuestsTab implements Tab {
     } else if (target.classList.contains('qf-obj-count')) {
       const idx = parseInt(target.dataset.idx ?? '-1', 10);
       const obj = this.working.objectives[idx];
-      if (obj && (obj.kind === 'kill' || obj.kind === 'collect')) obj.count = Math.max(1, parseInt(target.value, 10) || 1);
+      if (obj && obj.kind !== 'visit') obj.count = Math.max(1, parseInt(target.value, 10) || 1);
+    } else if (target.classList.contains('qf-obj-stage')) {
+      const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
+      const stage = Math.max(1, parseInt(target.value, 10) || 1);
+      if (obj) obj.stage = stage > 1 ? stage : undefined;
+    } else if (target.classList.contains('qf-stage-text')) {
+      const texts = [...(this.working.stageTexts ?? [])];
+      texts[parseInt(target.dataset.idx ?? '0', 10)] = target.value;
+      this.working.stageTexts = texts;
+    } else if (target.classList.contains('qf-obj-dungeon')) {
+      const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
+      if (obj?.kind === 'clear') obj.dungeonId = target.value;
+    } else if (target.classList.contains('qf-hunt-tier')) {
+      const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
+      if (obj?.kind === 'hunt') obj.tier = (target.value || undefined) as MonsterTier | undefined;
+    } else if (target.classList.contains('qf-hunt-zone')) {
+      const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
+      if (obj?.kind === 'hunt') obj.zoneId = target.value || undefined;
+    } else if (target.classList.contains('qf-party-min') || target.classList.contains('qf-party-nohires')) {
+      const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
+      if (obj?.kind !== 'kill' && obj?.kind !== 'hunt') return;
+      const rule: QuestPartyRule = { ...obj.party };
+      if (target.classList.contains('qf-party-min')) {
+        const min = Math.min(MAX_PARTY_SIZE, parseInt(target.value, 10) || 0);
+        rule.minPlayers = min > 1 ? min : undefined;
+      } else {
+        rule.noHires = (target as HTMLInputElement).checked || undefined;
+      }
+      obj.party = rule.minPlayers || rule.noHires ? rule : undefined;
     } else if (target.classList.contains('qf-rwd-amount')) {
       const idx = parseInt(target.dataset.idx ?? '-1', 10);
       const r = this.working.rewards[idx];
@@ -327,7 +413,15 @@ export class QuestsTab implements Tab {
       if (o.kind === 'kill' && !o.monsterId) { alert('Each kill objective needs a monster.'); return; }
       if (o.kind === 'collect' && !o.itemId) { alert('Each collect objective needs an item.'); return; }
       if (o.kind === 'visit' && !o.tileId) { alert('Each visit objective needs a room.'); return; }
+      if (o.kind === 'clear' && !o.dungeonId) { alert('Each clear objective needs a dungeon.'); return; }
+      if (o.kind === 'hunt' && !o.monsterIds?.length && !o.tier && !o.zoneId) { alert('Each hunt objective needs a monster, a tier or a zone.'); return; }
     }
+    const steps = questStageCount(w);
+    for (let step = 1; step <= steps; step++) {
+      if (!w.objectives.some(o => objectiveStage(o) === step)) { alert(`Step ${step} has no objective. Number the steps 1, 2, 3 without gaps.`); return; }
+    }
+    const stageTexts = steps > 1 ? Array.from({ length: steps }, (_, i) => w.stageTexts?.[i]?.trim() ?? '') : [];
+    w.stageTexts = stageTexts.some(Boolean) ? stageTexts : undefined;
     for (const r of w.rewards) {
       if (r.kind === 'item' && !r.itemId) { alert('Each item reward needs an item.'); return; }
     }
@@ -359,4 +453,25 @@ export class QuestsTab implements Tab {
       alert(err instanceof Error ? err.message : 'Network error');
     }
   }
+}
+
+function objectiveSummaryText(o: QuestObjective): string {
+  if (o.kind === 'kill') return `kill ${o.count}× ${o.monsterId}${partyRuleSummary(o.party)}`;
+  if (o.kind === 'collect') return `collect ${o.count}× ${o.itemId}`;
+  if (o.kind === 'clear') return `clear ${o.count}× ${o.dungeonId}`;
+  if (o.kind === 'visit') return `visit ${o.tileId}`;
+  const filters = [o.monsterIds?.join('|'), o.tier, o.zoneId ? `in ${o.zoneId}` : ''].filter(Boolean).join(' ');
+  return `hunt ${o.count}× ${filters}${partyRuleSummary(o.party)}`;
+}
+
+function partyRuleSummary(rule: QuestPartyRule | undefined): string {
+  const parts = [rule?.minPlayers ? `${rule.minPlayers}+ players` : '', rule?.noHires ? 'no hires' : ''].filter(Boolean);
+  return parts.length > 0 ? ` [${parts.join(', ')}]` : '';
+}
+
+function partyRuleFields(rule: QuestPartyRule | undefined, idx: number): string {
+  return `
+    <label>Min players <input type="number" class="qf-party-min" data-idx="${idx}" min="1" max="${MAX_PARTY_SIZE}" value="${rule?.minPlayers ?? ''}" placeholder="(any)"></label>
+    <label class="admin-checkbox"><input type="checkbox" class="qf-party-nohires" data-idx="${idx}" ${rule?.noHires ? 'checked' : ''}> No hires</label>
+  `;
 }

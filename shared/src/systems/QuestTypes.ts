@@ -1,3 +1,5 @@
+import type { MonsterTier } from './MonsterTypes.js';
+
 // --- Quest types ---
 
 export type QuestStatus = 'accepted' | 'in_progress' | 'ready' | 'completed';
@@ -7,27 +9,71 @@ export type QuestScope = 'solo' | 'party_shared';
 
 export type QuestRepeat = 'once' | 'weekly';
 
+/** Who must be in the fight for a kill to count. */
+export interface QuestPartyRule {
+  /** At least this many players; hired fighters don't count. */
+  minPlayers?: number;
+  /** No hired fighter may be in the fight. */
+  noHires?: boolean;
+}
+
+interface ObjectiveStep {
+  /** 1-based step of a staged quest. It counts only once every earlier step is done. Default 1. */
+  stage?: number;
+}
+
 /** Kill objective — kill `count` of `monsterId`. */
-export interface KillObjective {
+export interface KillObjective extends ObjectiveStep {
   kind: 'kill';
   monsterId: string;
   count: number;
+  party?: QuestPartyRule;
+}
+
+/** Hunt objective — kill `count` monsters that pass every filter given. Needs at least one filter. */
+export interface HuntObjective extends ObjectiveStep {
+  kind: 'hunt';
+  count: number;
+  /** Any of these monsters. A prop counts only when it is named here. */
+  monsterIds?: string[];
+  tier?: MonsterTier;
+  /** Only kills in a room of this zone; never on a dungeon floor. */
+  zoneId?: string;
+  party?: QuestPartyRule;
 }
 
 /** Collect objective — own `count` of `itemId` (checked dynamically against inventory). */
-export interface CollectObjective {
+export interface CollectObjective extends ObjectiveStep {
   kind: 'collect';
   itemId: string;
   count: number;
 }
 
 /** Visit objective — set foot on `tileId`. Always count: 1. */
-export interface VisitObjective {
+export interface VisitObjective extends ObjectiveStep {
   kind: 'visit';
   tileId: string;
 }
 
-export type QuestObjective = KillObjective | CollectObjective | VisitObjective;
+/** Clear objective — finish `count` runs of `dungeonId`. */
+export interface ClearObjective extends ObjectiveStep {
+  kind: 'clear';
+  dungeonId: string;
+  count: number;
+}
+
+export type QuestObjective = KillObjective | HuntObjective | CollectObjective | VisitObjective | ClearObjective;
+
+/** One monster of a won fight, as quests see it. */
+export interface QuestKill {
+  monsterId: string;
+  tier: MonsterTier;
+  passive?: boolean;
+  /** The room's zone; absent on a dungeon floor. */
+  zoneId?: string;
+  players: number;
+  hires: number;
+}
 
 export interface XpReward { kind: 'xp'; amount: number; }
 export interface GoldReward { kind: 'gold'; amount: number; }
@@ -50,6 +96,8 @@ export interface QuestDefinition {
   repeat?: QuestRepeat;
   /** NPC speech shown to the player after they turn in this quest. */
   completionText?: string;
+  /** What the log says under each step of a staged quest; index 0 is step 1. */
+  stageTexts?: string[];
 }
 
 /**
@@ -106,7 +154,7 @@ export function questTitle(quest: Pick<QuestDefinition, 'name'>): string {
   return isMainQuest(quest) ? quest.name.slice(MAIN_QUEST_PREFIX.length).trim() : quest.name;
 }
 
-/** Get the target count for an objective (1 for visit, N for kill/collect). */
+/** Get the target count for an objective (1 for visit, N for the rest). */
 export function getObjectiveTarget(obj: QuestObjective): number {
   return obj.kind === 'visit' ? 1 : obj.count;
 }
@@ -118,6 +166,57 @@ export function objectivesComplete(quest: QuestDefinition, progress: number[]): 
     if (progress[i] < getObjectiveTarget(quest.objectives[i])) return false;
   }
   return true;
+}
+
+export function objectiveStage(obj: QuestObjective): number {
+  const stage = obj.stage;
+  return typeof stage === 'number' && Number.isFinite(stage) && stage >= 1 ? Math.floor(stage) : 1;
+}
+
+/** How many steps the quest has; 1 for a quest without stages. */
+export function questStageCount(quest: Pick<QuestDefinition, 'objectives'>): number {
+  let count = 1;
+  for (const obj of quest.objectives) count = Math.max(count, objectiveStage(obj));
+  return count;
+}
+
+/** The step being worked on: the lowest with an unfinished objective, or the last once all are done. */
+export function currentStage(quest: Pick<QuestDefinition, 'objectives'>, progress: readonly number[]): number {
+  let lowest = Infinity;
+  quest.objectives.forEach((obj, i) => {
+    if ((progress[i] ?? 0) < getObjectiveTarget(obj)) lowest = Math.min(lowest, objectiveStage(obj));
+  });
+  return Number.isFinite(lowest) ? lowest : questStageCount(quest);
+}
+
+/** Whether objective `index` can gain progress now: its step is the current one or an earlier one. */
+export function isObjectiveOpen(quest: Pick<QuestDefinition, 'objectives'>, progress: readonly number[], index: number): boolean {
+  const obj = quest.objectives[index];
+  return !!obj && objectiveStage(obj) <= currentStage(quest, progress);
+}
+
+/** The first unfinished objective of the current step, or -1 once all are done. */
+export function nextObjectiveIndex(quest: Pick<QuestDefinition, 'objectives'>, progress: readonly number[]): number {
+  const stage = currentStage(quest, progress);
+  return quest.objectives.findIndex((obj, i) => objectiveStage(obj) === stage && (progress[i] ?? 0) < getObjectiveTarget(obj));
+}
+
+export function partyRuleMet(rule: QuestPartyRule | undefined, kill: Pick<QuestKill, 'players' | 'hires'>): boolean {
+  if (!rule) return true;
+  if (rule.minPlayers !== undefined && kill.players < rule.minPlayers) return false;
+  return !(rule.noHires && kill.hires > 0);
+}
+
+/** Whether this kill counts toward a kill or hunt objective. */
+export function killCounts(obj: KillObjective | HuntObjective, kill: QuestKill): boolean {
+  if (!partyRuleMet(obj.party, kill)) return false;
+  if (obj.kind === 'kill') return obj.monsterId === kill.monsterId;
+  const named = obj.monsterIds?.length ? obj.monsterIds.includes(kill.monsterId) : undefined;
+  if (named === false) return false;
+  if (kill.passive && !named) return false;
+  if (obj.tier !== undefined && obj.tier !== kill.tier) return false;
+  if (obj.zoneId !== undefined && obj.zoneId !== kill.zoneId) return false;
+  return named === true || obj.tier !== undefined || obj.zoneId !== undefined;
 }
 
 /** Compute the status from progress numbers. */

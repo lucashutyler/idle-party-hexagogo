@@ -4,11 +4,12 @@ import type {
   NpcDefinition,
   QuestDefinition,
   QuestGuide,
+  QuestObjective,
   QuestProgressEntry,
   ServerStateMessage,
   WorldMapMeta,
 } from '@idle-party-rpg/shared';
-import { objectiveShortText, trackerLine, type TrackerLookups } from '../src/ui/QuestTrackerModel';
+import { objectiveShort, trackerLine, type TrackerLookups } from '../src/ui/QuestTrackerModel';
 import type { NpcRoom } from '../src/ui/QuestLogModel';
 
 const MAPS: WorldMapMeta[] = [
@@ -56,6 +57,8 @@ function state(parts: Parts): ServerStateMessage {
       monsters: { 'm-rat': 'Rat' },
       items: { 'i-pelt': 'Pelt' },
       tiles: { 'r-mill': { name: 'Mill', zoneName: 'Vale' }, 'r-deep': { name: 'Deep Hall', zoneName: 'Under' } },
+      zones: { vale: 'Vale' },
+      dungeons: { 'd-sump': 'The Sump' },
     },
     ...parts,
   } as unknown as ServerStateMessage;
@@ -116,7 +119,7 @@ describe('trackerLine', () => {
       },
       questGuide: guide([step('m1', { status: 'active' }), step('m2', { status: 'active' })], ['m1', 'm2']),
     });
-    expect(trackerLine(s, LOOKUPS)).toEqual({ kind: 'main', title: 'Title m1', detail: 'Pelt 0/1', action: { type: 'log' } });
+    expect(trackerLine(s, LOOKUPS)).toEqual({ kind: 'main', title: 'Title m1', detail: 'Pelt', count: '0/1', action: { type: 'log' } });
   });
 
   it('opens an explored visit room on this map, and names the map of one elsewhere', () => {
@@ -158,13 +161,31 @@ describe('trackerLine', () => {
       .toEqual({ kind: 'main', title: 'Title m1', detail: 'Visit Deep Hall on the Cellar map', action: { type: 'room', roomId: 'r-deep' } });
   });
 
+  it('shows the current step of a staged quest, not a later one left undone', () => {
+    const staged = quest('m1', {
+      objectives: [
+        { kind: 'collect', itemId: 'i-pelt', count: 1, stage: 2 },
+        { kind: 'kill', monsterId: 'm-rat', count: 15 },
+        { kind: 'clear', dungeonId: 'd-sump', count: 1, stage: 3 },
+      ],
+    });
+    const at = (progress: number[]) => trackerLine(state({
+      activeQuests: [active('m1', 'in_progress', progress)],
+      questDefinitions: { m1: staged },
+      questGuide: guide([step('m1', { status: 'active' })], ['m1']),
+    }), LOOKUPS);
+    expect(at([0, 4, 0])).toMatchObject({ detail: 'Rat', count: '4/15' });
+    expect(at([0, 15, 0])).toMatchObject({ detail: 'Pelt', count: '0/1' });
+    expect(at([1, 15, 0])).toMatchObject({ detail: 'Clear The Sump', count: '0/1' });
+  });
+
   it('skips a main quest whose definition is missing', () => {
     const s = state({
       activeQuests: [active('gone', 'ready', [1]), active('m2', 'in_progress', [9])],
       questDefinitions: { m2: quest('m2') },
       questGuide: guide([step('gone', { status: 'active' }), step('m2', { status: 'active' })], ['gone', 'm2']),
     });
-    expect(trackerLine(s, LOOKUPS)).toEqual({ kind: 'main', title: 'Title m2', detail: 'Rat 9/15', action: { type: 'log' } });
+    expect(trackerLine(s, LOOKUPS)).toEqual({ kind: 'main', title: 'Title m2', detail: 'Rat', count: '9/15', action: { type: 'log' } });
   });
 
   it('points an available step at its giver: here, then a room on this map, then the log', () => {
@@ -192,7 +213,7 @@ describe('trackerLine', () => {
       questDefinitions: { m1: quest('m1') },
     };
     const both = state({ ...base, activeQuests: [active('m1', 'in_progress', [2])], questGuide: guide([step('m1', { status: 'active' }), step('m-next', { giverNpcIds: ['orla'] })], ['m1', 'm-next']) });
-    expect(trackerLine(both, LOOKUPS)?.detail).toBe('Rat 2/15');
+    expect(trackerLine(both, LOOKUPS)).toMatchObject({ detail: 'Rat', count: '2/15' });
     const next = state({ ...base, questGuide: guide([step('m-next', { giverNpcIds: ['orla'] })], ['m-next']) });
     expect(trackerLine(next, LOOKUPS)?.detail).toBe('Talk to Orla');
   });
@@ -217,19 +238,35 @@ describe('trackerLine', () => {
   });
 });
 
-describe('objectiveShortText', () => {
+describe('objectiveShort', () => {
   const s = state({});
+  const objectiveShortText = (objective: QuestObjective, progress: number): string => {
+    const { detail, count } = objectiveShort(objective, progress, s);
+    return count ? `${detail} ${count}` : detail;
+  };
 
   it('keeps kills, items and visits short', () => {
-    expect(objectiveShortText({ kind: 'kill', monsterId: 'm-rat', count: 15 }, 9, s)).toBe('Rat 9/15');
-    expect(objectiveShortText({ kind: 'kill', monsterId: 'm-rat', count: 15 }, 99, s)).toBe('Rat 15/15');
-    expect(objectiveShortText({ kind: 'collect', itemId: 'i-pelt', count: 1 }, 0, s)).toBe('Pelt 0/1');
-    expect(objectiveShortText({ kind: 'visit', tileId: 'r-mill' }, 0, s)).toBe('Visit Mill');
+    expect(objectiveShortText({ kind: 'kill', monsterId: 'm-rat', count: 15 }, 9)).toBe('Rat 9/15');
+    expect(objectiveShortText({ kind: 'kill', monsterId: 'm-rat', count: 15 }, 99)).toBe('Rat 15/15');
+    expect(objectiveShortText({ kind: 'collect', itemId: 'i-pelt', count: 1 }, 0)).toBe('Pelt 0/1');
+    expect(objectiveShortText({ kind: 'visit', tileId: 'r-mill' }, 0)).toBe('Visit Mill');
+  });
+
+  it('keeps hunts and dungeon clears short too', () => {
+    expect(objectiveShortText({ kind: 'hunt', count: 40, monsterIds: ['m-rat'] }, 3)).toBe('Rat 3/40');
+    expect(objectiveShortText({ kind: 'hunt', count: 40, tier: 'elite', zoneId: 'vale' }, 3)).toBe('elite monsters in Vale 3/40');
+    expect(objectiveShortText({ kind: 'clear', dungeonId: 'd-sump', count: 2 }, 1)).toBe('Clear The Sump 1/2');
+    expect(objectiveShortText({ kind: 'clear', dungeonId: 'd-unknown', count: 1 }, 0)).toBe('Clear a dungeon 0/1');
+  });
+
+  it('gives the count apart from the name, and none for a visit', () => {
+    expect(objectiveShort({ kind: 'hunt', count: 40, tier: 'elite', zoneId: 'vale' }, 3, s)).toEqual({ detail: 'elite monsters in Vale', count: '3/40' });
+    expect(objectiveShort({ kind: 'visit', tileId: 'r-mill' }, 0, s)).toEqual({ detail: 'Visit Mill' });
   });
 
   it('never shows an id', () => {
-    expect(objectiveShortText({ kind: 'kill', monsterId: 'm-unknown', count: 2 }, 1, s)).toBe('Monster 1/2');
-    expect(objectiveShortText({ kind: 'collect', itemId: 'i-unknown', count: 2 }, 1, s)).toBe('Item 1/2');
-    expect(objectiveShortText({ kind: 'visit', tileId: 'r-unknown' }, 0, s)).toBe('Visit a room');
+    expect(objectiveShortText({ kind: 'kill', monsterId: 'm-unknown', count: 2 }, 1)).toBe('Monster 1/2');
+    expect(objectiveShortText({ kind: 'collect', itemId: 'i-unknown', count: 2 }, 1)).toBe('Item 1/2');
+    expect(objectiveShortText({ kind: 'visit', tileId: 'r-unknown' }, 0)).toBe('Visit a room');
   });
 });

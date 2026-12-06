@@ -334,7 +334,7 @@ describe('Codex items from every way into the bags', () => {
     expect(alice.addOneToInventory('rope')).toBe(true);
 
     expect(alice.handleAcceptQuest('delivery', 1)).toEqual({ success: true });
-    alice.quests.applyKill('goblin', content.getQuestCatalog());
+    alice.quests.applyKill({ monsterId: 'goblin', tier: 'trash', players: 1, hires: 0 }, content.getQuestCatalog());
     expect(alice.handleTurnInQuest('delivery')).toEqual({ success: true });
 
     const gift = pm.mailboxes.addEntry('alice', 'bob', 'lamp', 1);

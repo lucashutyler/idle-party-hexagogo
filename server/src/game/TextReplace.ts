@@ -2,7 +2,7 @@ import type { ContentSnapshot } from './VersionStore.js';
 
 /** The player-facing text fields `replace_text` searches, per kind. Ids and references are never searched. */
 export const REPLACE_TEXT_FIELDS = {
-  quests: ['name', 'description', 'completionText'],
+  quests: ['name', 'description', 'completionText', 'stageTexts'],
   npcs: ['name', 'greeting'],
   monsters: ['name', 'description'],
   items: ['name'],
@@ -28,7 +28,7 @@ export const REPLACE_TEXT_LISTED_CHANGES = 60;
 
 const SNIPPET_CONTEXT = 30;
 
-/** `quests: name, description, completionText; npcs: name, greeting; …`, shared by the tool description and docs/architecture/mcp.md. */
+/** `quests: name, description, completionText, stageTexts; npcs: name, greeting; …`, shared by the tool description and docs/architecture/mcp.md. */
 export function describeReplaceTextFields(): string {
   return REPLACE_TEXT_TYPES.map(type => `${type}: ${REPLACE_TEXT_FIELDS[type].join(', ')}`).join('; ');
 }
@@ -54,6 +54,20 @@ function entriesOf(snapshot: ContentSnapshot, type: ReplaceTextType): Record<str
   return entries as Record<string, unknown>[];
 }
 
+interface TextSlot {
+  label: string;
+  text: string;
+  write: (text: string) => void;
+}
+
+/** The strings of a field: the field itself, or each string of a list field as `field[i]`. */
+function textSlots(entry: Record<string, unknown>, field: string): TextSlot[] {
+  const value = entry[field];
+  if (typeof value === 'string') return [{ label: field, text: value, write: text => { entry[field] = text; } }];
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((text, i) => (typeof text === 'string' ? [{ label: `${field}[${i}]`, text, write: (next: string) => { value[i] = next; } }] : []));
+}
+
 function countMatches(text: string, find: string): number {
   let count = 0;
   for (let at = text.indexOf(find); at >= 0; at = text.indexOf(find, at + find.length)) count++;
@@ -73,9 +87,7 @@ export function planTextReplace(snapshot: ContentSnapshot, find: string, replace
   let totalMatches = 0;
   for (const type of new Set(types)) {
     for (const entry of entriesOf(snapshot, type)) {
-      for (const field of REPLACE_TEXT_FIELDS[type]) {
-        const text = entry[field];
-        if (typeof text !== 'string') continue;
+      for (const { label, text, write } of REPLACE_TEXT_FIELDS[type].flatMap(field => textSlots(entry, field))) {
         const matches = countMatches(text, find);
         if (matches === 0) continue;
         const updated = text.split(find).join(replace);
@@ -85,12 +97,12 @@ export function planTextReplace(snapshot: ContentSnapshot, find: string, replace
         changes.push({
           type,
           id: String(entry.id),
-          field,
+          field: label,
           matches,
           before: snippet(text, first, last + find.length),
           after: snippet(updated, first, last + shift + replace.length),
         });
-        writes.push(() => { entry[field] = updated; });
+        writes.push(() => write(updated));
         totalMatches += matches;
       }
     }

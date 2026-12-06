@@ -12,12 +12,13 @@ import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
-import { objectiveHtml, rewardsText, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
+import { objectiveHtml, questStepHtml, rewardsText, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
 import {
   giverLocations,
   nextStoryStep,
   splitMainQuests,
   stepGiverLocations,
+  stepObjectives,
   summarizeCompletedQuests,
   turnInLocations,
   weeklyAvailableAgainAt,
@@ -57,6 +58,7 @@ export class QuestLog {
   private unsubscribe: (() => void) | null = null;
   private showCompleted = false;
   private showOtherMapGivers = false;
+  private confirmAbandonId: string | null = null;
   private currentMapId: string | undefined;
   /** Maps a row can open besides the party's: those with a found room. */
   private viewableMapIds: ReadonlySet<string> = new Set();
@@ -71,6 +73,7 @@ export class QuestLog {
     if (this.overlay) return;
     this.showCompleted = false;
     this.showOtherMapGivers = false;
+    this.confirmAbandonId = null;
 
     const overlay = document.createElement('div');
     overlay.className = 'player-options-overlay';
@@ -97,6 +100,11 @@ export class QuestLog {
       if (roomId) {
         this.close();
         this.onGoToRoom?.(roomId);
+        return;
+      }
+      const abandon = e.target.closest<HTMLElement>('[data-abandon]');
+      if (abandon) {
+        this.handleAbandon(abandon.dataset.abandon, abandon.dataset.questId);
         return;
       }
       if (e.target.closest('.quest-log-givers-more')) {
@@ -226,8 +234,8 @@ export class QuestLog {
     style: CardStyle = {},
   ): string {
     const ready = entry.status === 'ready';
-    const objectives = (def?.objectives ?? []).map((obj, i) => {
-      const progress = entry.progress[i] ?? 0;
+    const objectives = (def ? stepObjectives(def, entry.progress) : []).map(({ obj, index }) => {
+      const progress = entry.progress[index] ?? 0;
       const done = progress >= getObjectiveTarget(obj);
       return `<div class="quest-objective${done ? ' quest-objective-done' : ''}">${done ? '✓' : '•'} ${objectiveHtml(obj, progress, resolutions, unlocked)}${objectiveBarHtml(obj, progress)}</div>`;
     }).join('');
@@ -245,11 +253,35 @@ export class QuestLog {
         </div>
         ${style.leadsTo ? `<div class="quest-card-leads">Needed for the main story (${escapeHtml(questTitle({ name: style.leadsTo }))})</div>` : ''}
         ${def?.description ? `<div class="quest-card-desc">${escapeHtml(def.description)}</div>` : ''}
+        ${def ? questStepHtml(def, entry.progress) : ''}
         ${objectives ? `<div class="quest-card-objectives">${objectives}</div>` : ''}
         ${def ? `<div class="quest-card-rewards">Rewards: ${rewardsText(def.rewards, resolutions)}</div>` : ''}
         ${this.renderTurnIn(entry.questId, ready, unlocked)}
+        ${this.renderAbandon(entry.questId)}
       </div>
     `;
+  }
+
+  private renderAbandon(questId: string): string {
+    const id = escapeHtml(questId);
+    if (this.confirmAbandonId !== questId) {
+      return `<div class="quest-log-abandon"><button type="button" class="quest-log-abandon-btn" data-abandon="ask" data-quest-id="${id}">Abandon</button></div>`;
+    }
+    return `
+      <div class="quest-log-abandon quest-log-abandon-confirm" role="group" aria-label="Abandon quest">
+        <span class="quest-log-abandon-ask">Abandon this quest? Its progress will be lost.</span>
+        <span class="quest-log-abandon-choices">
+          <button type="button" class="quest-log-abandon-btn quest-log-abandon-yes" data-abandon="confirm" data-quest-id="${id}">Abandon</button>
+          <button type="button" class="quest-log-abandon-btn" data-abandon="cancel">Keep</button>
+        </span>
+      </div>
+    `;
+  }
+
+  private handleAbandon(action: string | undefined, questId: string | undefined): void {
+    if (action === 'confirm' && questId) this.gameClient.sendAbandonQuest(questId);
+    this.confirmAbandonId = action === 'ask' ? questId ?? null : null;
+    this.render(this.gameClient.lastState);
   }
 
   private renderTurnIn(questId: string, ready: boolean, unlocked: ReadonlySet<string>): string {

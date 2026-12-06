@@ -42,6 +42,21 @@ describe('pendingVisitTargets', () => {
     expect([...targets.keys()]).toEqual(['well']);
   });
 
+  it('leaves out a room that belongs to a step not yet open', () => {
+    const staged: QuestDefinition = {
+      ...quest('q1', []),
+      objectives: [
+        { kind: 'visit', tileId: 'mill' },
+        { kind: 'visit', tileId: 'well', stage: 2 },
+        { kind: 'visit', tileId: 'tower', stage: 3 },
+      ],
+    };
+    const rooms = (progress: number[]) => [...pendingVisitTargets([entry('q1', 'in_progress', progress)], { q1: staged }).keys()];
+    expect(rooms([0, 0, 0])).toEqual(['mill']);
+    expect(rooms([1, 0, 0])).toEqual(['well']);
+    expect(rooms([1, 1, 0])).toEqual(['tower']);
+  });
+
   it('skips quests whose definition is unknown and lists a quest once per room', () => {
     const targets = pendingVisitTargets(
       [entry('gone', 'accepted', [0, 0]), entry('q1', 'accepted', [0, 0, 0])],

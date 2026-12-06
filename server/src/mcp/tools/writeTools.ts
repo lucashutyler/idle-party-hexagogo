@@ -205,8 +205,8 @@ export async function mergeZones(deps: McpToolDeps, versionId: string, input: Me
   try {
     const result = await deps.draftEditor.mergeZones(versionId, input);
     if (!result.success) return { error: result.error };
-    const { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned } = result;
-    return { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned };
+    const { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned, huntsRepointed } = result;
+    return { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned, huntsRepointed };
   } catch (err) {
     return { error: errorMessage(err) };
   }

@@ -89,6 +89,20 @@ describe('QuestTracker', () => {
     expect(t.button()!.dataset.kind).toBe('main');
   });
 
+  it('keeps the count out of the part that can be cut short', () => {
+    const t = setup({ activeQuests: [active('m1', [2])], questDefinitions: { m1: quest('m1') }, questGuide: mainGuide('m1') });
+    expect(t.button()!.querySelector('.quest-tracker-detail')!.textContent).toBe('Rat');
+    expect(t.button()!.querySelector('.quest-tracker-count')!.textContent).toBe('2/5');
+
+    const visit = setup({
+      activeQuests: [active('m1', [0])],
+      questDefinitions: { m1: quest('m1', { objectives: [{ kind: 'visit', tileId: 'r-mill' }] }) },
+      questGuide: mainGuide('m1'),
+      unlocked: ['r-mill'],
+    });
+    expect(visit.button()!.querySelector('.quest-tracker-count')).toBeNull();
+  });
+
   it('opens the Quest Log for a goal without a room', () => {
     const t = setup({ activeQuests: [active('m1', [2])], questDefinitions: { m1: quest('m1') }, questGuide: mainGuide('m1') });
     t.button()!.click();

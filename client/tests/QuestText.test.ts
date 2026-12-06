@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { QuestObjective } from '@idle-party-rpg/shared';
-import { objectiveHtml, objectiveText } from '../src/ui/QuestText';
+import { objectiveHtml, objectiveText, questStepHtml } from '../src/ui/QuestText';
 import type { QuestResolutions } from '../src/ui/QuestText';
 
 const resolutions: QuestResolutions = {
   monsters: { goblin: 'Goblin <Chief>' },
   items: { pelt: 'Wolf Pelt' },
   tiles: { dock: { name: 'Dock', zoneName: 'Shore' } },
+  zones: { shore: 'Shore <East>' },
+  dungeons: { crypt: 'Crypt & Co' },
 };
 
 function render(html: string): HTMLElement {
@@ -54,5 +56,56 @@ describe('objectiveHtml', () => {
       expect(plain.querySelector('[data-codex]')).toBeNull();
       expect(render(objectiveHtml(obj, 1, resolutions, new Set(['dock']))).textContent).toBe(plain.textContent);
     }
+  });
+});
+
+describe('hunts, dungeon clears and party rules', () => {
+  const text = (obj: QuestObjective, progress: number) => render(objectiveText(obj, progress, resolutions)).textContent;
+
+  it('words a hunt by what it counts, capped at its target', () => {
+    expect(text({ kind: 'hunt', count: 50, monsterIds: ['goblin'] }, 7)).toBe('Kill Goblin <Chief> (7/50)');
+    expect(text({ kind: 'hunt', count: 50, tier: 'elite', zoneId: 'shore' }, 99)).toBe('Kill elite monsters in Shore <East> (50/50)');
+  });
+
+  it('words a dungeon clear, with or without a known name', () => {
+    expect(text({ kind: 'clear', dungeonId: 'crypt', count: 2 }, 1)).toBe('Clear Crypt & Co (1/2)');
+    expect(text({ kind: 'clear', dungeonId: 'gone', count: 1 }, 0)).toBe('Clear a dungeon (0/1)');
+  });
+
+  it('adds the party rule to kills and hunts', () => {
+    expect(text({ kind: 'kill', monsterId: 'goblin', count: 5, party: { minPlayers: 3 } }, 0)).toBe('Kill Goblin <Chief> (0/5) — 3+ players');
+    expect(text({ kind: 'hunt', count: 5, tier: 'boss', party: { noHires: true } }, 0)).toBe('Kill bosses (0/5) — no hired fighters');
+  });
+
+  it('reads the same in the log, where the kill target stays a link', () => {
+    const objectives: QuestObjective[] = [
+      { kind: 'kill', monsterId: 'goblin', count: 5, party: { minPlayers: 2, noHires: true } },
+      { kind: 'hunt', count: 9, monsterIds: ['goblin'], zoneId: 'shore' },
+      { kind: 'clear', dungeonId: 'crypt', count: 1 },
+    ];
+    for (const obj of objectives) {
+      expect(render(objectiveHtml(obj, 1, resolutions, new Set())).textContent).toBe(text(obj, 1));
+    }
+    expect(render(objectiveHtml(objectives[0], 1, resolutions, new Set())).querySelector('[data-codex]')).not.toBeNull();
+  });
+});
+
+describe('questStepHtml', () => {
+  const staged = {
+    objectives: [{ kind: 'visit', tileId: 'dock' }, { kind: 'kill', monsterId: 'goblin', count: 1, stage: 2 }] as QuestObjective[],
+    stageTexts: ['Find <the> dock.'],
+  };
+
+  it('is empty for a quest with one step', () => {
+    expect(questStepHtml({ objectives: [{ kind: 'visit', tileId: 'dock' }] }, [0])).toBe('');
+  });
+
+  it('shows the step count and escapes the step text', () => {
+    const first = render(questStepHtml(staged, [0, 0]));
+    expect(first.querySelector('.quest-card-step-count')!.textContent).toBe('Step 1 of 2');
+    expect(first.querySelector('.quest-card-step-text')!.textContent).toBe('Find <the> dock.');
+
+    const second = render(questStepHtml(staged, [1, 0]));
+    expect(second.textContent).toBe('Step 2 of 2');
   });
 });

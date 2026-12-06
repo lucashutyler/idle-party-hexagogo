@@ -391,6 +391,12 @@
   content: '· ';
   color: var(--text-3);
 }
+.quest-tracker-count {
+  flex: none;
+  margin-left: -2px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
 @media (max-height: 500px) {
   .combat-quest-tracker {
     display: none;

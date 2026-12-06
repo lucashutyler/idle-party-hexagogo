@@ -7,8 +7,8 @@ import type {
   ServerStateMessage,
   WorldMapMeta,
 } from '@idle-party-rpg/shared';
-import { getObjectiveTarget, questTitle } from '@idle-party-rpg/shared';
-import { splitMainQuests, stepGiverLocations, turnInLocations, type NpcRoom } from './QuestLogModel';
+import { getObjectiveTarget, nextObjectiveIndex, questTitle } from '@idle-party-rpg/shared';
+import { huntTargetText, splitMainQuests, stepGiverLocations, turnInLocations, type NpcRoom } from './QuestLogModel';
 
 export type TrackerAction =
   | { type: 'room'; roomId: string }
@@ -20,6 +20,8 @@ export interface TrackerLine {
   kind: 'main' | 'here';
   title: string;
   detail: string;
+  /** Progress such as "9/15"; kept whole when the detail is cut short. */
+  count?: string;
   action: TrackerAction;
 }
 
@@ -88,12 +90,12 @@ function objectiveLine(
   state: TrackerState,
   lookups: TrackerLookups,
 ): TrackerLine | null {
-  const index = def.objectives.findIndex((obj, i) => (entry.progress[i] ?? 0) < getObjectiveTarget(obj));
+  const index = nextObjectiveIndex(def, entry.progress);
   if (index < 0) return null;
   const objective = def.objectives[index];
   const title = questTitle(def);
-  const detail = objectiveShortText(objective, entry.progress[index] ?? 0, state);
-  if (objective.kind !== 'visit') return { kind: 'main', title, detail, action: { type: 'log' } };
+  const { detail, count } = objectiveShort(objective, entry.progress[index] ?? 0, state);
+  if (objective.kind !== 'visit') return { kind: 'main', title, detail, count, action: { type: 'log' } };
 
   const room = lookups.getTileByGuid(objective.tileId);
   const action: TrackerAction = { type: 'room', roomId: objective.tileId };
@@ -125,14 +127,23 @@ function hereLine(state: TrackerState, lookups: TrackerLookups): TrackerLine | n
   return { kind: 'here', title: `${npc.name} has work for you`, detail: '', action: { type: 'npc', npcId: npc.id } };
 }
 
-/** Short enough for one line: "Goblin 9/15", "Visit Old Mill", "Pelt 0/1". */
-export function objectiveShortText(objective: QuestObjective, progress: number, state: Pick<TrackerState, 'questResolutions'>): string {
+/** One line's worth: "Goblin" + "9/15", "elite monsters in Vale" + "3/50", "Pelt" + "0/1", "Visit Old Mill". */
+export function objectiveShort(
+  objective: QuestObjective,
+  progress: number,
+  state: Pick<TrackerState, 'questResolutions'>,
+): { detail: string; count?: string } {
   const resolutions = state.questResolutions;
-  const shown = `${Math.min(progress, getObjectiveTarget(objective))}/${getObjectiveTarget(objective)}`;
-  if (objective.kind === 'kill') return `${resolutions?.monsters[objective.monsterId] ?? 'Monster'} ${shown}`;
-  if (objective.kind === 'collect') return `${resolutions?.items[objective.itemId] ?? 'Item'} ${shown}`;
-  const tile = resolutions?.tiles[objective.tileId];
-  return `Visit ${tile?.name || (tile?.zoneName ? `a room in ${tile.zoneName}` : 'a room')}`;
+  if (objective.kind === 'visit') {
+    const tile = resolutions?.tiles[objective.tileId];
+    return { detail: `Visit ${tile?.name || (tile?.zoneName ? `a room in ${tile.zoneName}` : 'a room')}` };
+  }
+  const target = getObjectiveTarget(objective);
+  const count = `${Math.min(progress, target)}/${target}`;
+  if (objective.kind === 'kill') return { detail: resolutions?.monsters[objective.monsterId] ?? 'Monster', count };
+  if (objective.kind === 'hunt') return { detail: huntTargetText(objective, resolutions), count };
+  if (objective.kind === 'clear') return { detail: `Clear ${resolutions?.dungeons?.[objective.dungeonId] ?? 'a dungeon'}`, count };
+  return { detail: resolutions?.items[objective.itemId] ?? 'Item', count };
 }
 
 function onMapText(mapId: string | undefined, lookups: TrackerLookups): string {

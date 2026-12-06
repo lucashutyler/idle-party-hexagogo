@@ -1,7 +1,17 @@
-import type { QuestObjective, QuestReward, QuestScope, QuestStatus, ServerStateMessage } from '@idle-party-rpg/shared';
+import type {
+  ClearObjective,
+  HuntObjective,
+  QuestDefinition,
+  QuestObjective,
+  QuestReward,
+  QuestScope,
+  QuestStatus,
+  ServerStateMessage,
+} from '@idle-party-rpg/shared';
 import { getObjectiveTarget } from '@idle-party-rpg/shared';
 import { escapeHtml } from './ItemIcon';
 import { codexLinkHtml } from './codexLinks';
+import { huntTargetText, partyRuleText, questStepView } from './QuestLogModel';
 
 export type QuestResolutions = ServerStateMessage['questResolutions'];
 
@@ -10,8 +20,9 @@ export function objectiveText(obj: QuestObjective, progress: number, resolutions
   const target = getObjectiveTarget(obj);
   const cap = Math.min(progress, target);
   if (obj.kind === 'kill') {
-    return `Kill ${escapeHtml(resolutions?.monsters[obj.monsterId] ?? 'unknown monster')} (${cap}/${target})`;
+    return `Kill ${escapeHtml(resolutions?.monsters[obj.monsterId] ?? 'unknown monster')} (${cap}/${target})${escapeHtml(partyRuleText(obj.party))}`;
   }
+  if (obj.kind === 'hunt' || obj.kind === 'clear') return countedText(obj, cap, target, resolutions);
   if (obj.kind === 'collect') {
     return `Collect ${escapeHtml(resolutions?.items[obj.itemId] ?? 'unknown item')} (${cap}/${target})`;
   }
@@ -25,8 +36,9 @@ export function objectiveHtml(obj: QuestObjective, progress: number, resolutions
   const cap = Math.min(progress, target);
   if (obj.kind === 'kill') {
     const name = resolutions?.monsters[obj.monsterId];
-    return `Kill ${name ? codexLinkHtml({ kind: 'monster', id: obj.monsterId }, name) : 'unknown monster'} (${cap}/${target})`;
+    return `Kill ${name ? codexLinkHtml({ kind: 'monster', id: obj.monsterId }, name) : 'unknown monster'} (${cap}/${target})${escapeHtml(partyRuleText(obj.party))}`;
   }
+  if (obj.kind === 'hunt' || obj.kind === 'clear') return countedText(obj, cap, target, resolutions);
   if (obj.kind === 'collect') {
     const name = resolutions?.items[obj.itemId];
     return `Collect ${name ? codexLinkHtml({ kind: 'item', id: obj.itemId }, name) : 'unknown item'} (${cap}/${target})`;
@@ -54,6 +66,20 @@ export function scopeBadgeHtml(scope: QuestScope): string {
   return scope === 'solo'
     ? `<span class="quest-pill quest-scope-solo">Solo</span>`
     : `<span class="quest-pill quest-scope-party">Party</span>`;
+}
+
+/** "Step 2 of 4" and the step's own line; '' for a quest with one step. */
+export function questStepHtml(def: Pick<QuestDefinition, 'objectives' | 'stageTexts'>, progress: readonly number[]): string {
+  const view = questStepView(def, progress);
+  if (!view) return '';
+  const text = view.text ? ` <span class="quest-card-step-text">${escapeHtml(view.text)}</span>` : '';
+  return `<div class="quest-card-step"><span class="quest-card-step-count">Step ${view.step} of ${view.steps}</span>${text}</div>`;
+}
+
+/** HTML-safe "Kill elite monsters in the Dig (3/50) — 3+ players" or "Clear the Night Shift (0/1)". */
+function countedText(obj: HuntObjective | ClearObjective, cap: number, target: number, resolutions: QuestResolutions): string {
+  if (obj.kind === 'clear') return `Clear ${escapeHtml(resolutions?.dungeons?.[obj.dungeonId] ?? 'a dungeon')} (${cap}/${target})`;
+  return `Kill ${escapeHtml(huntTargetText(obj, resolutions))} (${cap}/${target})${escapeHtml(partyRuleText(obj.party))}`;
 }
 
 function rewardText(reward: QuestReward, resolutions: QuestResolutions): string {

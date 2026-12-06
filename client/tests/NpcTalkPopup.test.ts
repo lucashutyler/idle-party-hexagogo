@@ -651,6 +651,24 @@ describe('NPC popup closing', () => {
     expect(overlay().style.display).toBe('none');
   });
 
+  it('shows a staged quest one step at a time', () => {
+    const staged = quest('q1', {
+      objectives: [
+        { kind: 'kill', monsterId: 'm-goblin', count: 3 },
+        { kind: 'clear', dungeonId: 'd-crypt', count: 1, stage: 2 },
+      ],
+      stageTexts: ['Thin them out.'],
+    });
+    const t = setup({ offeredQuestIds: ['q1'], questDefinitions: { q1: staged } });
+    t.popup.show(GIVER);
+    expect(card('q1')!.querySelector('.quest-card-step')!.textContent).toBe('Step 1 of 2 Thin them out.');
+    expect([...card('q1')!.querySelectorAll('.quest-objective')].map(el => el.textContent)).toEqual(['• Kill Goblin (0/3)']);
+
+    t.push({ offeredQuestIds: ['q1'], questDefinitions: { q1: staged }, activeQuests: [active('q1', 'in_progress', [3, 0])] });
+    expect(card('q1')!.querySelector('.quest-card-step')!.textContent).toBe('Step 2 of 2');
+    expect([...card('q1')!.querySelectorAll('.quest-objective')].map(el => el.textContent!.trim())).toEqual(['• Clear a dungeon (0/1)']);
+  });
+
   it('closes with Back', () => {
     open();
     expect(dismissTop()).toBe(true);

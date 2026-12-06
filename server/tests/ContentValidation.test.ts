@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { DungeonDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, QuestDefinition, QuestObjective, ZoneDefinition } from '@idle-party-rpg/shared';
 import { findContentProblems, formatPublishRefusal } from '../src/game/ContentValidation.js';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 import { fakeWorldMeta } from './testGrids.js';
@@ -62,5 +62,64 @@ describe('dungeon distinct-class rule', () => {
       "Dungeon 'den' entryRequirements.minDistinctClasses must be a whole number from 1 to 5, or omitted (got 7).",
     ]);
     expect(problems({ minDistinctClasses: 3, maxDistinctClasses: 2 }).join()).toMatch(/must not be above maxDistinctClasses/);
+  });
+});
+
+describe('quest objectives', () => {
+  const problems = (objectives: object[], extra: Partial<QuestDefinition> = {}) => findContentProblems({
+    monsters: [{ id: 'goblin' }],
+    items: [],
+    zones: [{ id: 'wood', displayName: 'Wood', levelRange: [1, 2], encounterTable: [] }],
+    encounters: [],
+    skills: [],
+    dungeons: [{ id: 'crypt', name: 'Crypt', floors: [] }],
+    quests: [{ id: 'q', name: 'Q', description: '', scope: 'party_shared', objectives: objectives as QuestObjective[], rewards: [], ...extra }],
+    world: { tiles: [{ id: 'well', mapId: 'main', col: 0, row: 0, type: 'plains', zone: 'wood', name: 'Well' }], startTile: { col: 0, row: 0 }, ...fakeWorldMeta() },
+  } as unknown as ContentSnapshot).filter(p => p.startsWith("Quest 'q'"));
+
+  it('accepts hunts, clears, party rules and gapless stages', () => {
+    expect(problems([
+      { kind: 'hunt', count: 50, monsterIds: ['goblin'], zoneId: 'wood', party: { minPlayers: 3, noHires: true } },
+      { kind: 'hunt', count: 5, tier: 'elite', stage: 2 },
+      { kind: 'clear', dungeonId: 'crypt', count: 1, stage: 3 },
+      { kind: 'kill', monsterId: 'goblin', count: 1, stage: 3, party: { noHires: true } },
+    ], { stageTexts: ['Thin them out.', 'Now the big ones.', 'Finish it.'] })).toEqual([]);
+  });
+
+  it('leaves a quest with no objectives alone', () => {
+    expect(problems([])).toEqual([]);
+  });
+
+  it('flags unknown monsters, zones and dungeons', () => {
+    expect(problems([
+      { kind: 'hunt', count: 1, monsterIds: ['goblin', 'ghost'] },
+      { kind: 'hunt', count: 1, zoneId: 'nowhere' },
+      { kind: 'clear', dungeonId: 'vault', count: 1 },
+    ])).toEqual([
+      "Quest 'q' objective 0 (hunt) references unknown monster 'ghost'.",
+      "Quest 'q' objective 1 (hunt) references unknown zone 'nowhere'.",
+      "Quest 'q' objective 2 (clear) references unknown dungeon 'vault'.",
+    ]);
+  });
+
+  it('flags a hunt with no filter, a bad tier and bad counts', () => {
+    expect(problems([{ kind: 'hunt', count: 1 }]).join()).toMatch(/needs monsterIds, tier or zoneId/);
+    expect(problems([{ kind: 'hunt', count: 1, tier: 'huge' }]).join()).toMatch(/tier must be one of trash, elite, boss, raid/);
+    expect(problems([{ kind: 'hunt', count: 0, tier: 'boss' }]).join()).toMatch(/count must be a whole number of 1 or more/);
+    expect(problems([{ kind: 'clear', dungeonId: 'crypt' }]).join()).toMatch(/count must be a whole number of 1 or more/);
+  });
+
+  it.each([0, 6, 2.5, 'two'])('flags party.minPlayers of %s', (minPlayers) => {
+    expect(problems([{ kind: 'kill', monsterId: 'goblin', count: 1, party: { minPlayers } }]).join()).toMatch(/party\.minPlayers must be a whole number from 1 to 5/);
+  });
+
+  it('flags a bad stage, a gap in the stages and too many stage texts', () => {
+    expect(problems([{ kind: 'visit', tileId: 'well', stage: 1.5 }]).join()).toMatch(/stage must be a whole number of 1 or more/);
+    expect(problems([{ kind: 'visit', tileId: 'well' }, { kind: 'visit', tileId: 'well', stage: 3 }])).toEqual([
+      "Quest 'q' has no objective for step 2 of 3; number stages 1, 2, 3 without gaps.",
+    ]);
+    expect(problems([{ kind: 'visit', tileId: 'well' }], { stageTexts: ['One.', 'Two.'] })).toEqual([
+      "Quest 'q' has 2 stageTexts for 1 step(s).",
+    ]);
   });
 });

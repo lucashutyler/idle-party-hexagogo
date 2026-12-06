@@ -67,9 +67,11 @@ function setup(npcs: NpcDefinition[] = [], rooms: Record<string, WorldTileDefini
   const listeners = new Set<StateListener>();
   let lastState: ServerStateMessage | null = null;
 
+  const sendAbandonQuest = vi.fn((_questId: string) => true);
   const gameClient = {
     get lastState() { return lastState; },
     subscribe: (l: StateListener) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    sendAbandonQuest,
   } as unknown as GameClient;
 
   const worldCache = {
@@ -88,7 +90,7 @@ function setup(npcs: NpcDefinition[] = [], rooms: Record<string, WorldTileDefini
   const toggle = () => document.querySelector('.quest-log-completed-toggle') as HTMLButtonElement | null;
   const completedRows = () => document.querySelectorAll('.quest-log-completed-row');
 
-  return { gameClient, worldCache, push, cardIds, body, toggle, completedRows, listenerCount: () => listeners.size };
+  return { gameClient, worldCache, push, cardIds, body, toggle, completedRows, sendAbandonQuest, listenerCount: () => listeners.size };
 }
 
 describe('QuestLog', () => {
@@ -588,5 +590,91 @@ describe('Quest log main story', () => {
     expect(document.querySelector('.quest-log-givers-more')).toBeNull();
     expect(t.body()!.firstElementChild!.classList.contains('quest-log-givers')).toBe(true);
     expect(document.querySelector('[data-quest-id="m-now"] .quest-card-name')!.textContent).toBe('Progress: Title m-now');
+  });
+});
+
+describe('Quest log steps', () => {
+  const staged = quest('q1', {
+    objectives: [
+      { kind: 'kill', monsterId: 'm-goblin', count: 3 },
+      { kind: 'visit', tileId: 'g-mill', stage: 2 },
+      { kind: 'kill', monsterId: 'm-goblin', count: 9, stage: 2 },
+    ],
+    stageTexts: ['Clear the road.', 'Then press on.'],
+  });
+  const objectives = () => [...document.querySelectorAll('.quest-objective')].map(el => el.textContent!.trim());
+  const stepLine = () => document.querySelector('.quest-card-step')?.textContent ?? null;
+
+  it('shows the step under way with its own objectives, and moves on with the quest', () => {
+    const t = setup();
+    const at = (progress: number[]) => t.push({
+      activeQuests: [active('q1', 'in_progress', progress)],
+      questDefinitions: { q1: staged },
+      tiles: { 'g-mill': { name: 'Old Mill', zoneName: 'Vale' } },
+    });
+    at([1, 0, 0]);
+    new QuestLog(t.gameClient, t.worldCache).open();
+    expect(stepLine()).toBe('Step 1 of 2 Clear the road.');
+    expect(objectives()).toEqual(['• Kill Goblin (1/3)']);
+
+    at([3, 1, 4]);
+    expect(stepLine()).toBe('Step 2 of 2 Then press on.');
+    expect(objectives()).toEqual(['✓ Visit Old Mill, Vale — done', '• Kill Goblin (4/9)']);
+  });
+
+  it('has no step line on a quest with one step', () => {
+    const t = setup();
+    t.push({ activeQuests: [active('q1', 'accepted', [0])], questDefinitions: { q1: quest('q1') } });
+    new QuestLog(t.gameClient, t.worldCache).open();
+    expect(stepLine()).toBeNull();
+  });
+});
+
+describe('Quest log abandon', () => {
+  const button = (action: string) => document.querySelector<HTMLButtonElement>(`[data-abandon="${action}"]`);
+  const twoQuests = {
+    activeQuests: [active('q1', 'in_progress', [1]), active('q2', 'accepted', [0])],
+    questDefinitions: { q1: quest('q1'), q2: quest('q2') },
+  };
+
+  it('asks first, and sends nothing when the player keeps the quest', () => {
+    const t = setup();
+    t.push(twoQuests);
+    new QuestLog(t.gameClient, t.worldCache).open();
+    expect(document.querySelectorAll('[data-abandon="ask"]')).toHaveLength(2);
+
+    document.querySelector<HTMLButtonElement>('[data-abandon="ask"][data-quest-id="q2"]')!.click();
+    expect(document.querySelector('.quest-log-abandon-ask')!.textContent).toBe('Abandon this quest? Its progress will be lost.');
+    expect(document.querySelectorAll('[data-abandon="ask"]')).toHaveLength(1);
+    expect(t.sendAbandonQuest).not.toHaveBeenCalled();
+
+    button('cancel')!.click();
+    expect(document.querySelector('.quest-log-abandon-ask')).toBeNull();
+    expect(t.sendAbandonQuest).not.toHaveBeenCalled();
+  });
+
+  it('sends the quest once the player confirms, and keeps the question through a state push', () => {
+    const t = setup();
+    t.push(twoQuests);
+    new QuestLog(t.gameClient, t.worldCache).open();
+    document.querySelector<HTMLButtonElement>('[data-abandon="ask"][data-quest-id="q1"]')!.click();
+
+    t.push({ ...twoQuests, activeQuests: [active('q1', 'in_progress', [2]), active('q2', 'accepted', [0])] });
+    expect(button('confirm')!.dataset.questId).toBe('q1');
+
+    button('confirm')!.click();
+    expect(t.sendAbandonQuest).toHaveBeenCalledExactlyOnceWith('q1');
+    expect(document.querySelector('.quest-log-abandon-ask')).toBeNull();
+  });
+
+  it('forgets the question when the log is closed', () => {
+    const t = setup();
+    t.push(twoQuests);
+    const log = new QuestLog(t.gameClient, t.worldCache);
+    log.open();
+    button('ask')!.click();
+    log.close();
+    log.open();
+    expect(document.querySelector('.quest-log-abandon-ask')).toBeNull();
   });
 });
