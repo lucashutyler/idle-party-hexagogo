@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { CompletedQuestEntry, MainStoryStep, NpcDefinition, QuestGuide, QuestProgressEntry, QuestStatus } from '@idle-party-rpg/shared';
+import type { CompletedQuestEntry, MainStoryStep, NpcDefinition, QuestDefinition, QuestGuide, QuestProgressEntry, QuestStatus } from '@idle-party-rpg/shared';
 import {
   giverLocations,
+  huntTargetText,
   nextStoryStep,
+  partyRuleText,
+  questStepView,
+  stepObjectives,
   questOfferedHere,
   sortActiveQuests,
   splitMainQuests,
@@ -260,5 +264,74 @@ describe('questOfferedHere', () => {
     expect(questOfferedHere({ offeredQuestIds: ['a'], availableQuestIds: ['c'] })).toBe(false);
     expect(questOfferedHere({})).toBe(false);
     expect(questOfferedHere(null)).toBe(false);
+  });
+});
+
+describe('hunt targets and party rules in words', () => {
+  const resolutions = {
+    monsters: { a: 'Ash Wolf', b: 'Bog Rat', c: 'Crow', d: 'Drake' },
+    items: {},
+    tiles: {},
+    zones: { wood: 'Darkwood' },
+    dungeons: {},
+  };
+  const hunt = (filters: object) => huntTargetText({ kind: 'hunt', count: 1, ...filters }, resolutions);
+
+  it('names up to three monsters, then counts the rest', () => {
+    expect(hunt({ monsterIds: ['a'] })).toBe('Ash Wolf');
+    expect(hunt({ monsterIds: ['a', 'b'] })).toBe('Ash Wolf or Bog Rat');
+    expect(hunt({ monsterIds: ['a', 'b', 'c'] })).toBe('Ash Wolf, Bog Rat or Crow');
+    expect(hunt({ monsterIds: ['a', 'b', 'c', 'd'] })).toBe('Ash Wolf, Bog Rat or 2 more');
+  });
+
+  it('falls back to the tier, then to plain monsters, and adds a known zone', () => {
+    expect(hunt({ tier: 'trash' })).toBe('common monsters');
+    expect(hunt({ tier: 'elite', zoneId: 'wood' })).toBe('elite monsters in Darkwood');
+    expect(hunt({ tier: 'boss' })).toBe('bosses');
+    expect(hunt({ zoneId: 'wood' })).toBe('monsters in Darkwood');
+    expect(hunt({ zoneId: 'gone' })).toBe('monsters');
+    expect(hunt({ monsterIds: ['a'], tier: 'elite', zoneId: 'wood' })).toBe('Ash Wolf in Darkwood');
+  });
+
+  it('never shows an id, and works without any names sent', () => {
+    expect(hunt({ monsterIds: ['ghost'], tier: 'raid' })).toBe('raid bosses');
+    expect(huntTargetText({ kind: 'hunt', count: 1, monsterIds: ['a'], zoneId: 'wood' }, undefined)).toBe('monsters');
+  });
+
+  it('spells out a party rule, and says nothing without one', () => {
+    expect(partyRuleText(undefined)).toBe('');
+    expect(partyRuleText({ minPlayers: 1 })).toBe('');
+    expect(partyRuleText({ minPlayers: 3 })).toBe(' — 3+ players');
+    expect(partyRuleText({ noHires: true })).toBe(' — no hired fighters');
+    expect(partyRuleText({ minPlayers: 2, noHires: true })).toBe(' — 2+ players, no hired fighters');
+  });
+});
+
+describe('quest steps on a card', () => {
+  const staged: Pick<QuestDefinition, 'objectives' | 'stageTexts'> = {
+    objectives: [
+      { kind: 'kill', monsterId: 'a', count: 2 },
+      { kind: 'visit', tileId: 'well', stage: 2 },
+      { kind: 'collect', itemId: 'pelt', count: 3, stage: 2 },
+      { kind: 'clear', dungeonId: 'crypt', count: 1, stage: 3 },
+    ],
+    stageTexts: ['Thin the pack.', '  ', 'End it.'],
+  };
+
+  it('has no step line for a quest with one step', () => {
+    expect(questStepView({ objectives: [{ kind: 'visit', tileId: 'well' }] }, [0])).toBeNull();
+  });
+
+  it('says which step is under way and gives its text when there is one', () => {
+    expect(questStepView(staged, [])).toEqual({ step: 1, steps: 3, text: 'Thin the pack.' });
+    expect(questStepView(staged, [2, 1, 0, 0])).toEqual({ step: 2, steps: 3 });
+    expect(questStepView(staged, [2, 1, 3, 1])).toEqual({ step: 3, steps: 3, text: 'End it.' });
+  });
+
+  it('lists the current step only, keeping each objective its place in the quest', () => {
+    expect(stepObjectives(staged, [0, 0, 0, 0]).map(o => o.index)).toEqual([0]);
+    expect(stepObjectives(staged, [2, 0, 1, 0]).map(o => o.index)).toEqual([1, 2]);
+    expect(stepObjectives(staged, [2, 1, 3, 1]).map(o => o.index)).toEqual([3]);
+    expect(stepObjectives({ objectives: [{ kind: 'visit', tileId: 'a' }, { kind: 'visit', tileId: 'b' }] }, [1, 0]).map(o => o.index)).toEqual([0, 1]);
   });
 });

@@ -3,9 +3,16 @@ import {
   objectivesComplete,
   canAcceptQuest,
   getObjectiveTarget,
+  objectiveStage,
+  questStageCount,
+  currentStage,
+  isObjectiveOpen,
+  killCounts,
 } from '@idle-party-rpg/shared';
 import type {
   QuestDefinition,
+  QuestObjective,
+  QuestKill,
   QuestProgressEntry,
   CompletedQuestEntry,
   QuestStatus,
@@ -18,9 +25,11 @@ import type {
  *  - 'party_shared': acceptable any time.
  *  After acceptance, both scopes credit the player for kills/visits in any combat or
  *  movement they participate in. The scope is enforced at accept time, not at progress time.
+ *  Staged quests: see docs/architecture/content.md → Quest system.
  */
 export interface QuestEvent {
-  type: 'accepted' | 'progress' | 'ready' | 'turned_in';
+  /** `stage`: a step of a staged quest was finished and the next one opened. */
+  type: 'accepted' | 'progress' | 'stage' | 'ready' | 'turned_in' | 'abandoned';
   questId: string;
   username: string;
 }
@@ -44,10 +53,20 @@ export class QuestSystem {
   private revision = 0;
   private username: string;
   private onEvent?: (event: QuestEvent) => void;
+  private currentTileId?: () => string | undefined;
+  private inventoryCount?: (itemId: string) => number;
 
-  constructor(username: string, onEvent?: (event: QuestEvent) => void) {
+  /** `currentTileId` and `inventoryCount`: a step that opens onto the party's own room, or onto items already carried, counts at once. */
+  constructor(
+    username: string,
+    onEvent?: (event: QuestEvent) => void,
+    currentTileId?: () => string | undefined,
+    inventoryCount?: (itemId: string) => number,
+  ) {
     this.username = username;
     this.onEvent = onEvent;
+    this.currentTileId = currentTileId;
+    this.inventoryCount = inventoryCount;
   }
 
   // --- Accessors ---
@@ -105,7 +124,8 @@ export class QuestSystem {
     });
     if (reason) return reason;
 
-    const progress = quest.objectives.map(obj => (obj.kind === 'visit' && obj.tileId === ctx.currentTileId ? 1 : 0));
+    const progress = quest.objectives.map(() => 0);
+    creditRoom(quest, progress, ctx.currentTileId ?? this.currentTileId?.());
     const entry: QuestProgressEntry = {
       questId: quest.id,
       status: computeStatus(quest, progress),
@@ -119,74 +139,27 @@ export class QuestSystem {
     return null;
   }
 
-  /**
-   * Apply a kill event to all matching active kill objectives.
-   * Returns the list of quest IDs whose status changed (e.g., entered 'ready').
-   */
-  applyKill(monsterId: string, quests: Record<string, QuestDefinition>): string[] {
-    const transitioned: string[] = [];
-    for (const entry of this.active.values()) {
-      const def = quests[entry.questId];
-      if (!def) continue;
-      reconcileEntry(entry, def);
-      if (entry.status === 'ready') continue;
-      let changed = false;
-      for (let i = 0; i < def.objectives.length; i++) {
-        const obj = def.objectives[i];
-        if (obj.kind !== 'kill') continue;
-        if (obj.monsterId !== monsterId) continue;
-        if (entry.progress[i] >= obj.count) continue;
-        entry.progress[i] = Math.min(obj.count, entry.progress[i] + 1);
-        changed = true;
-      }
-      if (changed) {
-        const before = entry.status;
-        entry.status = computeStatus(def, entry.progress);
-        if (entry.status !== before) {
-          transitioned.push(entry.questId);
-          if (entry.status === 'ready') {
-            this.fire({ type: 'ready', questId: entry.questId, username: this.username });
-          }
-        }
-        this.fire({ type: 'progress', questId: entry.questId, username: this.username });
-      }
-    }
-    return transitioned;
+  /** Drops an accepted quest and its progress. Returns false when it wasn't active. */
+  abandon(questId: string): boolean {
+    if (!this.active.delete(questId)) return false;
+    this.revision++;
+    this.fire({ type: 'abandoned', questId, username: this.username });
+    return true;
   }
 
-  /**
-   * Apply a tile-visit event to all matching active visit objectives.
-   * Returns the list of quest IDs whose status changed.
-   */
+  /** Counts one monster of a won fight. Returns the quest IDs whose status changed (e.g., entered 'ready'). */
+  applyKill(kill: QuestKill, quests: Record<string, QuestDefinition>): string[] {
+    return this.advance(quests, obj => (obj.kind === 'kill' || obj.kind === 'hunt') && killCounts(obj, kill));
+  }
+
+  /** Counts a room the party set foot in. Returns the quest IDs whose status changed. */
   applyVisit(tileId: string, quests: Record<string, QuestDefinition>): string[] {
-    const transitioned: string[] = [];
-    for (const entry of this.active.values()) {
-      const def = quests[entry.questId];
-      if (!def) continue;
-      reconcileEntry(entry, def);
-      if (entry.status === 'ready') continue;
-      let changed = false;
-      for (let i = 0; i < def.objectives.length; i++) {
-        const obj = def.objectives[i];
-        if (obj.kind !== 'visit') continue;
-        if (obj.tileId !== tileId) continue;
-        if (entry.progress[i] >= 1) continue;
-        entry.progress[i] = 1;
-        changed = true;
-      }
-      if (changed) {
-        const before = entry.status;
-        entry.status = computeStatus(def, entry.progress);
-        if (entry.status !== before) {
-          transitioned.push(entry.questId);
-          if (entry.status === 'ready') {
-            this.fire({ type: 'ready', questId: entry.questId, username: this.username });
-          }
-        }
-        this.fire({ type: 'progress', questId: entry.questId, username: this.username });
-      }
-    }
-    return transitioned;
+    return this.advance(quests, obj => obj.kind === 'visit' && obj.tileId === tileId);
+  }
+
+  /** Counts one finished run of a dungeon. Returns the quest IDs whose status changed. */
+  applyClear(dungeonId: string, quests: Record<string, QuestDefinition>): string[] {
+    return this.advance(quests, obj => obj.kind === 'clear' && obj.dungeonId === dungeonId);
   }
 
   /**
@@ -203,15 +176,9 @@ export class QuestSystem {
       if (!def) continue;
       const before = entry.status;
       fitProgress(entry, def);
-      for (let i = 0; i < def.objectives.length; i++) {
-        const obj = def.objectives[i];
-        if (obj.kind !== 'collect') continue;
-        entry.progress[i] = Math.min(obj.count, getInventoryCount(obj.itemId));
-      }
-      entry.status = computeStatus(def, entry.progress);
-      if (entry.status === 'ready' && before !== 'ready') {
-        this.fire({ type: 'ready', questId: entry.questId, username: this.username });
-      }
+      const stageBefore = currentStage(def, entry.progress);
+      syncCollect(def, entry.progress, getInventoryCount);
+      this.settle(entry, def, stageBefore, before);
     }
   }
 
@@ -241,11 +208,7 @@ export class QuestSystem {
     if (!def) return { success: false, error: 'Quest definition missing.' };
 
     fitProgress(entry, def);
-    for (let i = 0; i < def.objectives.length; i++) {
-      const obj = def.objectives[i];
-      if (obj.kind !== 'collect') continue;
-      entry.progress[i] = Math.min(obj.count, getInventoryCount(obj.itemId));
-    }
+    syncCollect(def, entry.progress, getInventoryCount);
     entry.status = computeStatus(def, entry.progress);
 
     if (!objectivesComplete(def, entry.progress)) {
@@ -323,8 +286,83 @@ export class QuestSystem {
 
   // --- Private ---
 
+  /** Adds one to every unfinished objective of the current step that `counts` accepts. */
+  private advance(quests: Record<string, QuestDefinition>, counts: (obj: QuestObjective) => boolean): string[] {
+    const transitioned: string[] = [];
+    for (const entry of this.active.values()) {
+      const def = quests[entry.questId];
+      if (!def) continue;
+      reconcileEntry(entry, def);
+      if (entry.status === 'ready') continue;
+      const before = entry.status;
+      const stageBefore = currentStage(def, entry.progress);
+      this.openSteps(def, entry.progress);
+      const stage = currentStage(def, entry.progress);
+      let counted = false;
+      def.objectives.forEach((obj, i) => {
+        if (entry.progress[i] >= getObjectiveTarget(obj) || objectiveStage(obj) > stage || !counts(obj)) return;
+        entry.progress[i] += 1;
+        counted = true;
+      });
+      if (this.settle(entry, def, stageBefore, before)) transitioned.push(entry.questId);
+      if (counted) this.fire({ type: 'progress', questId: entry.questId, username: this.username });
+    }
+    return transitioned;
+  }
+
+  /** Sets the status after a progress change and fires `ready` or `stage`. Returns whether the status changed. */
+  private settle(entry: QuestProgressEntry, def: QuestDefinition, stageBefore: number, statusBefore: QuestStatus): boolean {
+    this.openSteps(def, entry.progress);
+    entry.status = computeStatus(def, entry.progress);
+    if (entry.status === 'ready') {
+      if (statusBefore !== 'ready') this.fire({ type: 'ready', questId: entry.questId, username: this.username });
+    } else if (currentStage(def, entry.progress) > stageBefore) {
+      this.fire({ type: 'stage', questId: entry.questId, username: this.username });
+    }
+    return entry.status !== statusBefore;
+  }
+
+  private openSteps(def: QuestDefinition, progress: number[]): void {
+    for (let pass = questStageCount(def); pass > 0; pass--) {
+      const stage = currentStage(def, progress);
+      creditRoom(def, progress, this.currentTileId?.());
+      if (this.inventoryCount) syncCollect(def, progress, this.inventoryCount);
+      if (currentStage(def, progress) === stage) return;
+    }
+  }
+
   private fire(event: QuestEvent): void {
     this.onEvent?.(event);
+  }
+}
+
+/** Ticks open visit objectives for the room the party stands in; a step it finishes can open the next. */
+function creditRoom(def: QuestDefinition, progress: number[], tileId: string | undefined): void {
+  if (!tileId) return;
+  for (let pass = questStageCount(def); pass > 0; pass--) {
+    let credited = false;
+    def.objectives.forEach((obj, i) => {
+      if (obj.kind !== 'visit' || obj.tileId !== tileId || progress[i] >= 1 || !isObjectiveOpen(def, progress, i)) return;
+      progress[i] = 1;
+      credited = true;
+    });
+    if (!credited) return;
+  }
+}
+
+/** Collect progress follows the inventory, but only for steps that are open; a later step shows 0 until then. */
+function syncCollect(def: QuestDefinition, progress: number[], getInventoryCount: (itemId: string) => number): void {
+  for (let pass = questStageCount(def); pass > 0; pass--) {
+    const stage = currentStage(def, progress);
+    let changed = false;
+    def.objectives.forEach((obj, i) => {
+      if (obj.kind !== 'collect') return;
+      const value = objectiveStage(obj) <= stage ? Math.min(obj.count, getInventoryCount(obj.itemId)) : 0;
+      if (progress[i] === value) return;
+      progress[i] = value;
+      changed = true;
+    });
+    if (!changed) return;
   }
 }
 

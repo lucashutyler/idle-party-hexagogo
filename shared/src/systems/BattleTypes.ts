@@ -31,7 +31,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.03.1'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.06.1'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -219,6 +219,9 @@ export interface ServerStateMessage {
     monsters: Record<string, string>;
     items: Record<string, string>;
     tiles: Record<string, { name: string; zoneName: string }>;
+    /** Zone names for hunt objectives and dungeon names for clear objectives. */
+    zones?: Record<string, string>;
+    dungeons?: Record<string, string>;
   };
   /** Active dungeon run state (floor progress) — present only while the party is inside a dungeon. */
   dungeon?: DungeonRunInfo;
@@ -572,6 +575,11 @@ export interface ClientTurnInQuestMessage {
   questId: string;
 }
 
+export interface ClientAbandonQuestMessage {
+  type: 'abandon_quest';
+  questId: string;
+}
+
 export interface ClientSetClassMessage {
   type: 'set_class';
   className: string;
@@ -650,6 +658,7 @@ export type ClientMessage =
   | ClientCraftCancelMessage
   | ClientAcceptQuestMessage
   | ClientTurnInQuestMessage
+  | ClientAbandonQuestMessage
   | ClientEnterDungeonMessage
   | ClientLeaveDungeonMessage
   | ClientEnterTransitionMessage

@@ -571,6 +571,67 @@ button.login-resend {
   line-height: 1.5;
   color: var(--gold);
 }
+.quest-card-step {
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.quest-card-step-count {
+  margin-right: 4px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+.quest-log-abandon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 18px;
+  margin-right: -8px;
+}
+.quest-log-abandon-ask {
+  flex: 1 1 12em;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.quest-log-abandon-choices {
+  display: flex;
+  flex: none;
+  gap: 18px;
+}
+.quest-log-abandon-btn {
+  appearance: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 8px;
+  background: transparent;
+  border: none;
+  color: var(--text-3);
+  font-family: var(--font-body);
+  font-weight: 800;
+  font-size: var(--fs-xs);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.quest-log-abandon-confirm .quest-log-abandon-btn {
+  color: var(--text-1);
+}
+.quest-log-abandon-btn.quest-log-abandon-yes {
+  color: var(--accent-orange);
+}
+.quest-log-abandon-btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
 .quest-log-step {
   font-family: var(--font-body);
   font-size: var(--fs-sm);

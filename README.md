@@ -290,7 +290,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 
 ### Quests
 - [x] Quest system framework (NPC-offered, accept/turn-in flow, server-tracked progress, save/restore)
-- [x] Quest types (kill, collect, visit)
+- [x] Quest types (kill, collect, visit, hunt by monster list, tier or zone, dungeon clear)
+- [x] Staged quests (ordered steps behind one accept and one turn-in), party rules on kills (minimum players, no hired fighters), abandon a quest
 - [x] Quest rewards (XP, gold, item)
 - [x] Quest scope (solo party only OR party-shared), prerequisites, weekly-repeatable
 - [x] Quest log (utility strip or rail: who has new quests for you, active quests with ready-to-turn-in first and where to turn them in, rows that take you to the room, progress bars; completed quests behind a toggle)

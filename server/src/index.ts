@@ -820,6 +820,17 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'abandon_quest' && typeof msg.questId === 'string') {
+        const session = playerManager.getSessionByUsername(username);
+        const result = session ? session.handleAbandonQuest(msg.questId) : { success: false, error: 'No session' };
+        if (!result.success) {
+          ws.send(JSON.stringify(questRefusal(result.error ?? 'Cannot abandon quest', msg.questId)));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
       if (msg.type === 'turn_in_quest' && typeof msg.questId === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) {

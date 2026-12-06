@@ -89,6 +89,7 @@ import type {
   LockTarget,
   RoomLockInfo,
   WorldTileDefinition,
+  QuestKill,
 } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { ServerParty } from './ServerParty.js';
@@ -1621,9 +1622,11 @@ export class PartyBattleManager {
     }
 
     const allQuests = this.content.getQuestCatalog();
+    const zoneId = entry.dungeonRun ? undefined : entry.serverParty.tile.zone;
     for (const m of combat.monsters) {
+      const kill: QuestKill = { monsterId: m.id, tier: m.tier ?? 'trash', passive: m.passive, zoneId, players: humans.length, hires: hires.length };
       for (const { username } of humans) {
-        this.getSession(username)?.quests.applyKill(m.id, allQuests);
+        this.getSession(username)?.quests.applyKill(kill, allQuests);
       }
     }
 
@@ -2516,6 +2519,7 @@ export class PartyBattleManager {
         const session = this.getSession(username);
         if (!session) continue;
         session.addLogEntry(`Cleared ${dungeon.name}!`, 'victory');
+        session.quests.applyClear(dungeon.id, this.content.getQuestCatalog());
         // One-time first-clear rewards, per player.
         if (!session.hasDungeonCleared(dungeon.id)) {
           session.markDungeonCleared(dungeon.id);

@@ -164,7 +164,7 @@ import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
-import { SERVER_CHAT_CAPS, chatBucket, countChatBuckets, trimChatHistory } from '@idle-party-rpg/shared';
+import { SERVER_CHAT_CAPS, chatBucket, countChatBuckets, currentStage, questStageCount, trimChatHistory } from '@idle-party-rpg/shared';
 
 const MAX_LOG_ENTRIES = 1000;
 const MAX_SAVE_LOG_ENTRIES = 1000;
@@ -279,7 +279,12 @@ export class PlayerSession {
     this.username = username;
     this.grids = grids;
     this.content = content;
-    this.quests = new QuestSystem(username, event => this.handleQuestEvent(event, onQuestEvent));
+    this.quests = new QuestSystem(
+      username,
+      event => this.handleQuestEvent(event, onQuestEvent),
+      () => this.getCurrentTile?.()?.id,
+      itemId => this.getInventoryCount(itemId),
+    );
 
     const startPos = content.getStartTile();
     const startCoord = offsetToCube(startPos);
@@ -467,7 +472,16 @@ export class PlayerSession {
   /** A quest ready the moment it is accepted is announced after the "Accepted quest" line instead. */
   private handleQuestEvent(event: QuestEvent, forward?: (event: QuestEvent) => void): void {
     if (event.type === 'ready' && event.questId !== this.acceptingQuestId) this.announceQuestReady(event.questId);
+    if (event.type === 'stage') this.announceQuestStage(event.questId);
     forward?.(event);
+  }
+
+  private announceQuestStage(questId: string): void {
+    const def = this.content.getQuestCatalog()[questId];
+    const entry = this.quests.getProgress(questId);
+    if (!def || !entry) return;
+    const step = currentStage(def, entry.progress);
+    this.addLogEntry(`${def.name}: step ${step} of ${questStageCount(def)}`, 'unlock');
   }
 
   private announceQuestReady(questId: string): void {
@@ -782,6 +796,8 @@ export class PlayerSession {
       monsters: Record<string, string>;
       items: Record<string, string>;
       tiles: Record<string, { name: string; zoneName: string }>;
+      zones: Record<string, string>;
+      dungeons: Record<string, string>;
     };
   } {
     const allQuests = this.content.getQuestCatalog();
@@ -815,11 +831,23 @@ export class PlayerSession {
     const monsterNames: Record<string, string> = {};
     const itemNames: Record<string, string> = {};
     const tileLookups: Record<string, { name: string; zoneName: string }> = {};
+    const zoneNames: Record<string, string> = {};
+    const dungeonNames: Record<string, string> = {};
     for (const def of Object.values(defs)) {
       for (const obj of def.objectives) {
         if (obj.kind === 'kill') {
           const m = this.content.getMonster(obj.monsterId);
           if (m) monsterNames[obj.monsterId] = m.name;
+        } else if (obj.kind === 'hunt') {
+          for (const monsterId of obj.monsterIds ?? []) {
+            const m = this.content.getMonster(monsterId);
+            if (m) monsterNames[monsterId] = m.name;
+          }
+          const zone = obj.zoneId ? this.content.getZone(obj.zoneId) : undefined;
+          if (zone) zoneNames[zone.id] = zone.displayName;
+        } else if (obj.kind === 'clear') {
+          const dungeon = this.content.getDungeon(obj.dungeonId);
+          if (dungeon) dungeonNames[obj.dungeonId] = dungeon.name;
         } else if (obj.kind === 'collect') {
           const it = this.content.getItem(obj.itemId);
           if (it) itemNames[obj.itemId] = it.name;
@@ -847,7 +875,7 @@ export class PlayerSession {
       questGiverNpcId: npc?.id,
       availableQuestIds,
       questGuide: this.getQuestGuide(allQuests, weeklyCompletions, availableQuestIds),
-      questResolutions: { monsters: monsterNames, items: itemNames, tiles: tileLookups },
+      questResolutions: { monsters: monsterNames, items: itemNames, tiles: tileLookups, zones: zoneNames, dungeons: dungeonNames },
     };
   }
 
@@ -876,6 +904,13 @@ export class PlayerSession {
     if (reason) return { success: false, error: reason };
     this.addLogEntry(`Accepted quest: ${def.name}`, 'battle');
     if (this.quests.isStatus(questId, 'ready')) this.announceQuestReady(questId);
+    return { success: true };
+  }
+
+  handleAbandonQuest(questId: string): { success: boolean; error?: string } {
+    const def = this.content.getQuest(questId);
+    if (!this.quests.abandon(questId)) return { success: false, error: 'Quest not accepted.' };
+    this.addLogEntry(`Abandoned quest: ${def?.name ?? 'a quest'}`, 'battle');
     return { success: true };
   }
 
@@ -1872,7 +1907,12 @@ export class PlayerSession {
     // Resolve the grid for the saved map (legacy saves → default map) for unlock seeding.
     const grid = grids.get(data.mapId ?? content.getWorld().defaultMapId) ?? grids.getOrThrow(content.getWorld().defaultMapId);
     session['battleCount'] = data.battleCount;
-    session.quests = new QuestSystem(data.username, event => session.handleQuestEvent(event, onQuestEvent));
+    session.quests = new QuestSystem(
+      data.username,
+      event => session.handleQuestEvent(event, onQuestEvent),
+      () => session.getCurrentTile?.()?.id,
+      itemId => session.getInventoryCount(itemId),
+    );
     session.quests.loadFromSaveData({
       active: data.activeQuests ?? [],
       completed: data.completedQuests ?? [],

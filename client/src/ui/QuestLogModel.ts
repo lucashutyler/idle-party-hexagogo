@@ -1,12 +1,19 @@
 import type {
   CompletedQuestEntry,
+  HuntObjective,
   MainStoryStep,
+  MonsterTier,
   NpcDefinition,
+  QuestDefinition,
   QuestGuide,
+  QuestObjective,
+  QuestPartyRule,
   QuestProgressEntry,
   QuestStatus,
+  ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
+import { currentStage, objectiveStage, questStageCount } from '@idle-party-rpg/shared';
 
 export interface CompletedQuestSummary {
   questId: string;
@@ -31,6 +38,20 @@ export interface SplitQuests {
 }
 
 export type NpcRoom = Pick<WorldTileDefinition, 'id' | 'mapId' | 'name' | 'zoneName'>;
+
+/** A staged quest's current step, as the cards show it. */
+export interface QuestStepView {
+  step: number;
+  steps: number;
+  text?: string;
+}
+
+const TIER_TEXT: Record<MonsterTier, string> = {
+  trash: 'common monsters',
+  elite: 'elite monsters',
+  boss: 'bosses',
+  raid: 'raid bosses',
+};
 
 // must match the weekly cooldown in canAcceptQuest (shared QuestTypes.ts)
 export const WEEKLY_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
@@ -169,12 +190,51 @@ export function nextStoryStep(
   return onThisMap ?? upcoming[0];
 }
 
+/** What a hunt objective counts, in words: "Goblin or Rat", "elite monsters in the Dig", "monsters in the Dig". */
+export function huntTargetText(obj: HuntObjective, resolutions: ServerStateMessage['questResolutions']): string {
+  const names = (obj.monsterIds ?? []).map(id => resolutions?.monsters[id]).filter((name): name is string => !!name);
+  const what = names.length > 0 ? orList(names) : obj.tier ? TIER_TEXT[obj.tier] : 'monsters';
+  const zone = obj.zoneId ? resolutions?.zones?.[obj.zoneId] : undefined;
+  return zone ? `${what} in ${zone}` : what;
+}
+
+/** " — 3+ players, no hired fighters", or '' without a rule. */
+export function partyRuleText(rule: QuestPartyRule | undefined): string {
+  const parts: string[] = [];
+  if (rule?.minPlayers && rule.minPlayers > 1) parts.push(`${rule.minPlayers}+ players`);
+  if (rule?.noHires) parts.push('no hired fighters');
+  return parts.length > 0 ? ` — ${parts.join(', ')}` : '';
+}
+
+/** The current step of a staged quest, or null for a quest with one step. */
+export function questStepView(def: Pick<QuestDefinition, 'objectives' | 'stageTexts'>, progress: readonly number[]): QuestStepView | null {
+  const steps = questStageCount(def);
+  if (steps <= 1) return null;
+  const step = currentStage(def, progress);
+  const text = def.stageTexts?.[step - 1]?.trim();
+  return { step, steps, ...(text ? { text } : {}) };
+}
+
+/** The objectives a card lists, each with its index into the quest's own list: the current step's only. */
+export function stepObjectives(def: Pick<QuestDefinition, 'objectives'>, progress: readonly number[]): { obj: QuestObjective; index: number }[] {
+  const step = currentStage(def, progress);
+  return def.objectives.map((obj, index) => ({ obj, index })).filter(({ obj }) => objectiveStage(obj) === step);
+}
+
 /** Someone in this room has a quest the player can take now. */
 export function questOfferedHere(
   state: { offeredQuestIds?: readonly string[]; availableQuestIds?: readonly string[] } | null | undefined,
 ): boolean {
   const available = new Set(state?.availableQuestIds ?? []);
   return (state?.offeredQuestIds ?? []).some(id => available.has(id));
+}
+
+/** "A", "A or B", "A, B or C"; past three names, "A, B or 3 more". */
+function orList(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  const long = names.length > 3;
+  const lead = names.slice(0, long ? 2 : names.length - 1);
+  return `${lead.join(', ')} or ${long ? `${names.length - 2} more` : names[names.length - 1]}`;
 }
 
 function locationIn(npc: NpcDefinition, room: NpcRoom): NpcLocation {

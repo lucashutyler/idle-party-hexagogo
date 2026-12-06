@@ -70,7 +70,9 @@ export class QuestTracker {
 function trackerHtml(line: TrackerLine): string {
   const label = line.kind === 'main' ? `<span class="quest-tracker-label">Main</span>` : '';
   const detail = line.detail ? `<span class="quest-tracker-detail">${escapeHtml(line.detail)}</span>` : '';
-  const spoken = [line.kind === 'main' ? 'Main story' : '', line.title, line.detail].filter(Boolean).join(': ');
+  const count = line.count ? ` <span class="quest-tracker-count">${escapeHtml(line.count)}</span>` : '';
+  const goal = [line.detail, line.count].filter(Boolean).join(' ');
+  const spoken = [line.kind === 'main' ? 'Main story' : '', line.title, goal].filter(Boolean).join(': ');
   return `<button type="button" class="quest-tracker" data-kind="${line.kind}" aria-label="${escapeHtml(spoken)}">`
-    + `${label}<span class="quest-tracker-title">${escapeHtml(line.title)}</span>${detail}</button>`;
+    + `${label}<span class="quest-tracker-title">${escapeHtml(line.title)}</span>${detail}${count}</button>`;
 }

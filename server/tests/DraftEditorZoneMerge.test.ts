@@ -78,8 +78,9 @@ async function setupDraft(edit: (snapshot: ContentSnapshot) => void) {
   return { versionStore, draftEditor, versionId: version.id };
 }
 
-function setupZoneDraft() {
+function setupZoneDraft(extra: (snapshot: ContentSnapshot) => void = () => undefined) {
   return setupDraft(snapshot => {
+    extra(snapshot);
     snapshot.zones.push(...zoneFixtures());
     snapshot.world.tiles.push(...roomFixtures());
     snapshot.world.maps.push({ id: SECOND_MAP, name: 'Second', startTile: { col: 95, row: 90 } });
@@ -105,6 +106,27 @@ function fightsByRoom(snapshot: ContentSnapshot): Record<string, unknown> {
 }
 
 describe('DraftEditor.mergeZones', () => {
+  it('points hunts at the merged zone when theirs is absorbed', async () => {
+    const hunt = (zoneId: string) => ({ kind: 'hunt' as const, count: 20, zoneId });
+    const { draftEditor, versionStore, versionId } = await setupZoneDraft(snapshot => {
+      snapshot.quests = [{
+        id: 'q_hunts',
+        name: 'Hunts',
+        description: '',
+        scope: 'party_shared',
+        objectives: [hunt('z_field'), hunt('z_wood'), hunt('z_town'), { kind: 'hunt', count: 5, tier: 'elite' }],
+        rewards: [],
+      }];
+    });
+
+    const result = await draftEditor.mergeZones(versionId, { into: { id: 'z_wood' }, from: ['z_field'] });
+    if (!result.success) throw new Error(result.error);
+    expect(result.huntsRepointed).toBe(1);
+
+    const after = await versionStore.loadSnapshot(versionId);
+    expect(after.quests?.[0].objectives).toEqual([hunt('z_wood'), hunt('z_wood'), hunt('z_town'), { kind: 'hunt', count: 5, tier: 'elite' }]);
+  });
+
   it('creates a new zone and keeps every walkable room fighting what it fought before', async () => {
     const { draftEditor, versionStore, versionId } = await setupZoneDraft();
     const before = await versionStore.loadSnapshot(versionId);
@@ -219,6 +241,20 @@ describe('DraftEditor.replaceText', () => {
     expect(after.quests?.[1].description).toBe('Nobody says mossport in lower case.');
     expect(after.npcs?.[0]).toEqual({ ...keeper, greeting: 'Fernhaven is lovely.' });
     expect(after.world.tiles.find(t => t.id === 'r_dock')).toEqual({ ...dock, name: 'Fernhaven Dock' });
+  });
+
+  it('replaces inside each step text of a staged quest', async () => {
+    const { draftEditor, versionStore, versionId } = await setupDraft(snapshot => {
+      snapshot.quests = [{
+        id: 'q_steps', name: 'Steps', description: '', scope: 'solo', objectives: [], rewards: [],
+        stageTexts: ['Leave Mossport.', '', 'Return to Mossport from Mossport Deep.'],
+      }];
+    });
+    const result = await draftEditor.replaceText(versionId, { find: 'Mossport', replace: 'Fernhaven', types: ['quests'], dryRun: false });
+    if (!result.success) throw new Error(result.error);
+    expect(result.changes.map(c => [c.field, c.matches])).toEqual([['stageTexts[0]', 1], ['stageTexts[2]', 2]]);
+    expect((await versionStore.loadSnapshot(versionId)).quests?.[0].stageTexts)
+      .toEqual(['Leave Fernhaven.', '', 'Return to Fernhaven from Fernhaven Deep.']);
   });
 
   it('keeps skills valid when renaming them', async () => {

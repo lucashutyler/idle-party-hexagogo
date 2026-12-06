@@ -811,6 +811,10 @@ export class GameClient {
     return this.sendRaw({ type: 'turn_in_quest', questId });
   }
 
+  sendAbandonQuest(questId: string): boolean {
+    return this.sendRaw({ type: 'abandon_quest', questId });
+  }
+
   // --- View Player ---
 
   sendViewPlayer(username: string): void {

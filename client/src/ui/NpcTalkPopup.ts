@@ -11,7 +11,8 @@ import { renderTrackedImg } from './assets';
 import { escapeHtml } from './ItemIcon';
 import { objectiveBarHtml } from './QuestLog';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
-import { objectiveText, rewardsText, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
+import { stepObjectives } from './QuestLogModel';
+import { objectiveText, questStepHtml, rewardsText, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
 import { deferWhilePressed, setHtml } from './render';
 
 export const QUEST_REPLY_TIMEOUT_MS = 5000;
@@ -376,8 +377,9 @@ export class NpcTalkPopup {
           ${pills}
         </div>
         <div class="quest-card-desc">${escapeHtml(def.description)}</div>
+        ${questStepHtml(def, [])}
         <div class="quest-card-objectives">
-          ${def.objectives.map(o => `<div class="quest-objective">• ${objectiveText(o, 0, resolutions)}</div>`).join('')}
+          ${stepObjectives(def, []).map(({ obj }) => `<div class="quest-objective">• ${objectiveText(obj, 0, resolutions)}</div>`).join('')}
         </div>
         <div class="quest-card-rewards">Rewards: ${rewardsText(def.rewards, resolutions)}</div>
         <div class="quest-card-actions">${action}</div>
@@ -392,8 +394,9 @@ export class NpcTalkPopup {
           <span class="quest-card-name">${escapeHtml(def.name)}</span>
           <span class="quest-pill quest-status-${progress.status}">${statusLabel(progress.status)}</span>
         </div>
+        ${questStepHtml(def, progress.progress)}
         <div class="quest-card-objectives">
-          ${def.objectives.map((o, i) => `<div class="quest-objective">• ${objectiveText(o, progress.progress[i] ?? 0, resolutions)}${objectiveBarHtml(o, progress.progress[i] ?? 0)}</div>`).join('')}
+          ${stepObjectives(def, progress.progress).map(({ obj, index }) => `<div class="quest-objective">• ${objectiveText(obj, progress.progress[index] ?? 0, resolutions)}${objectiveBarHtml(obj, progress.progress[index] ?? 0)}</div>`).join('')}
         </div>
         <div class="quest-card-rewards">Rewards: ${rewardsText(def.rewards, resolutions)}</div>
       </div>

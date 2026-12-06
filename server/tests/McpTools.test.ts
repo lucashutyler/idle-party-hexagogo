@@ -515,7 +515,7 @@ describe('merge_zones and replace_text (writeTools)', () => {
 
     const result = await mergeZones(deps, version.id, { into: { id: 'darkwood' }, from: ['z_probe'] });
     if ('error' in result) throw new Error(result.error);
-    expect(Object.keys(result).sort()).toEqual(['dungeonFloorsPinned', 'removedZoneIds', 'roomsPinned', 'roomsRepointed', 'success', 'zone']);
+    expect(Object.keys(result).sort()).toEqual(['dungeonFloorsPinned', 'huntsRepointed', 'removedZoneIds', 'roomsPinned', 'roomsRepointed', 'success', 'zone']);
     expect(result).toMatchObject({ removedZoneIds: ['z_probe'], roomsRepointed: 1, roomsPinned: 1 });
     expect(result.zone.levelRange).toEqual([Math.min(2, target.levelRange[0]), Math.max(9, target.levelRange[1])]);
     const after = await versionStore.loadSnapshot(version.id);

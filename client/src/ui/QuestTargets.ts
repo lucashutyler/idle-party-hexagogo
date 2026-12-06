@@ -1,4 +1,4 @@
-import { isMainQuest, questTitle } from '@idle-party-rpg/shared';
+import { isMainQuest, isObjectiveOpen, questTitle } from '@idle-party-rpg/shared';
 import type { QuestDefinition, QuestGuide, QuestProgressEntry } from '@idle-party-rpg/shared';
 import type { QuestMarks } from './RoomActions';
 
@@ -10,8 +10,8 @@ export interface VisitTarget {
 }
 
 /**
- * Rooms (by GUID) an active quest still needs the party to visit. A quest counts as main when it is a main-story
- * quest or among `storyIds` (see `QuestMarks.main`).
+ * Rooms (by GUID) an active quest still needs the party to visit, for the step it is on. A quest counts as main
+ * when it is a main-story quest or among `storyIds` (see `QuestMarks.main`).
  */
 export function pendingVisitTargets(
   active: readonly QuestProgressEntry[] = [],
@@ -26,7 +26,7 @@ export function pendingVisitTargets(
     const main = isMainQuest(def) || storyIds.has(def.id);
     const title = questTitle(def);
     def.objectives.forEach((obj, i) => {
-      if (obj.kind !== 'visit' || (entry.progress[i] ?? 0) >= 1) return;
+      if (obj.kind !== 'visit' || (entry.progress[i] ?? 0) >= 1 || !isObjectiveOpen(def, entry.progress, i)) return;
       const target = targets.get(obj.tileId) ?? { names: [], mainNames: [] };
       if (!target.names.includes(title)) target.names.push(title);
       if (main && !target.mainNames.includes(title)) target.mainNames.push(title);

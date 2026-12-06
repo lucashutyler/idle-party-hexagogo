@@ -20,6 +20,8 @@ export interface MergeZonesSummary {
   roomsRepointed: number;
   roomsPinned: number;
   dungeonFloorsPinned: number;
+  /** Hunt objectives that named an absorbed zone and now cover the whole merged zone. */
+  huntsRepointed: number;
 }
 
 function sameTable(a: readonly EncounterTableEntry[], b: readonly EncounterTableEntry[]): boolean {
@@ -159,9 +161,17 @@ export function mergeZonesInSnapshot(
 
   const removedZoneIds = absorbed.map(z => z.id);
   const removed = new Set(removedZoneIds);
+  let huntsRepointed = 0;
+  for (const quest of snapshot.quests ?? []) {
+    for (const objective of quest.objectives) {
+      if (objective.kind !== 'hunt' || !objective.zoneId || !removed.has(objective.zoneId)) continue;
+      objective.zoneId = zone.id;
+      huntsRepointed++;
+    }
+  }
   const targetIndex = snapshot.zones.findIndex(z => z.id === zone.id);
   if (targetIndex >= 0) snapshot.zones[targetIndex] = zone; else snapshot.zones.push(zone);
   snapshot.zones = snapshot.zones.filter(z => !removed.has(z.id));
 
-  return { zone, removedZoneIds, roomsRepointed, roomsPinned: roomsToPin.length, dungeonFloorsPinned };
+  return { zone, removedZoneIds, roomsRepointed, roomsPinned: roomsToPin.length, dungeonFloorsPinned, huntsRepointed };
 }

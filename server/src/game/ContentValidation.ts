@@ -1,14 +1,18 @@
 import {
+  MAX_PARTY_SIZE,
   MIN_MONSTER_ACTION_INTERVAL_MS,
   MONSTER_SKILL_CATALOG,
+  MONSTER_TIERS,
   findZonesSpanningMaps,
   isAuthoredMonsterLevel,
   suggestTierFromHp,
   migrateLegacySet,
   migrateLegacySkill,
+  objectiveStage,
+  questStageCount,
   validateSkillDefinition,
 } from '@idle-party-rpg/shared';
-import type { RoomEntryRequirements } from '@idle-party-rpg/shared';
+import type { QuestDefinition, QuestObjective, RoomEntryRequirements } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
@@ -25,6 +29,37 @@ export function formatPublishRefusal(problems: readonly string[]): string {
   const hidden = problems.length - PUBLISH_PROBLEMS_SHOWN;
   const more = hidden > 0 ? ` (+${hidden} more)` : '';
   return `Can't publish: the draft has ${problems.length} problem(s). ${shown}${more}`;
+}
+
+function isCount(value: unknown): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+}
+
+/** Checks only the fields staged quests, hunts, clears and party rules added. */
+function objectiveShapeProblems(obj: QuestObjective): string[] {
+  const problems: string[] = [];
+  if (obj.stage !== undefined && !isCount(obj.stage)) problems.push('stage must be a whole number of 1 or more.');
+  if ((obj.kind === 'hunt' || obj.kind === 'clear') && !isCount(obj.count)) problems.push('count must be a whole number of 1 or more.');
+  if (obj.kind === 'hunt') {
+    if (obj.tier !== undefined && !MONSTER_TIERS.includes(obj.tier)) problems.push(`tier must be one of ${MONSTER_TIERS.join(', ')}.`);
+    if (!obj.monsterIds?.length && obj.tier === undefined && obj.zoneId === undefined) problems.push('needs monsterIds, tier or zoneId.');
+  }
+  const minPlayers = obj.kind === 'kill' || obj.kind === 'hunt' ? obj.party?.minPlayers : undefined;
+  if (minPlayers !== undefined && (!isCount(minPlayers) || minPlayers > MAX_PARTY_SIZE)) {
+    problems.push(`party.minPlayers must be a whole number from 1 to ${MAX_PARTY_SIZE}.`);
+  }
+  return problems;
+}
+
+function questStageProblems(quest: QuestDefinition): string[] {
+  const problems: string[] = [];
+  const steps = questStageCount(quest);
+  const used = new Set(quest.objectives.map(objectiveStage));
+  for (let step = 1; steps > 1 && step <= steps; step++) {
+    if (!used.has(step)) problems.push(`has no objective for step ${step} of ${steps}; number stages 1, 2, 3 without gaps.`);
+  }
+  if ((quest.stageTexts?.length ?? 0) > steps) problems.push(`has ${quest.stageTexts?.length} stageTexts for ${steps} step(s).`);
+  return problems;
 }
 
 /**
@@ -257,8 +292,19 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
         problems.push(`Quest '${quest.id}' objective ${index} (kill) references unknown monster '${obj.monsterId}'.`);
       } else if (obj.kind === 'visit' && !tileById.has(obj.tileId)) {
         problems.push(`Quest '${quest.id}' objective ${index} (visit) references unknown room '${obj.tileId}'.`);
+      } else if (obj.kind === 'clear' && !dungeonIds.has(obj.dungeonId)) {
+        problems.push(`Quest '${quest.id}' objective ${index} (clear) references unknown dungeon '${obj.dungeonId}'.`);
+      } else if (obj.kind === 'hunt') {
+        for (const monsterId of obj.monsterIds ?? []) {
+          if (!monsterIds.has(monsterId)) problems.push(`Quest '${quest.id}' objective ${index} (hunt) references unknown monster '${monsterId}'.`);
+        }
+        if (obj.zoneId !== undefined && !zoneIds.has(obj.zoneId)) {
+          problems.push(`Quest '${quest.id}' objective ${index} (hunt) references unknown zone '${obj.zoneId}'.`);
+        }
       }
+      for (const problem of objectiveShapeProblems(obj)) problems.push(`Quest '${quest.id}' objective ${index} (${obj.kind}) ${problem}`);
     });
+    for (const problem of questStageProblems(quest)) problems.push(`Quest '${quest.id}' ${problem}`);
     quest.rewards.forEach((reward, index) => {
       if (reward.kind === 'item' && !itemIds.has(reward.itemId)) {
         problems.push(`Quest '${quest.id}' reward ${index} (item) references unknown item '${reward.itemId}'.`);
