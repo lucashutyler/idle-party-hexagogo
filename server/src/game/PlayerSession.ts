@@ -840,18 +840,13 @@ export class PlayerSession {
     const weeklyCompletions = this.quests.getWeeklyCompletions();
     const availableQuestIds = this.getAvailableQuestIds(allQuests, weeklyCompletions);
 
-    const activeProgress = this.quests.getActiveProgress();
+    // A quest removed from the content stays in the save but is not shown.
+    const activeProgress = this.quests.getActiveProgress().filter(entry => allQuests[entry.questId]);
+    const completedQuests = this.quests.getCompleted().filter(entry => allQuests[entry.questId]);
 
-    // Build a definitions record containing every quest the player has accepted, completed, or is being offered
     const defs: Record<string, QuestDefinition> = {};
-    for (const entry of activeProgress) {
-      const def = allQuests[entry.questId];
-      if (def) defs[entry.questId] = def;
-    }
-    for (const c of this.quests.getCompleted()) {
-      const def = allQuests[c.questId];
-      if (def) defs[c.questId] = def;
-    }
+    for (const entry of activeProgress) defs[entry.questId] = allQuests[entry.questId];
+    for (const entry of completedQuests) defs[entry.questId] = allQuests[entry.questId];
     for (const qid of offeredQuestIds) {
       const def = allQuests[qid];
       if (def) defs[qid] = def;
@@ -898,7 +893,7 @@ export class PlayerSession {
 
     return {
       activeQuests: activeProgress,
-      completedQuests: this.quests.getCompleted(),
+      completedQuests,
       weeklyCompletions,
       questDefinitions: defs,
       offeredQuestIds,
