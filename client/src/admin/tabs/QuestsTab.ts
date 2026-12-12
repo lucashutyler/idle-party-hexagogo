@@ -9,7 +9,7 @@ import type {
   QuestScope,
   QuestRepeat,
 } from '@idle-party-rpg/shared';
-import { MAX_PARTY_SIZE, MONSTER_TIERS, objectiveStage, questStageCount } from '@idle-party-rpg/shared';
+import { MAX_PARTY_SIZE, MONSTER_TIERS, QUEST_SCREENS, isQuestScreen, objectiveStage, questStageCount } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
@@ -188,6 +188,9 @@ export class QuestsTab implements Tab {
           <select class="qf-obj-item" data-idx="${i}"><option value="">(item…)</option>${itemOpts.replace(`value="${obj.itemId}"`, `value="${obj.itemId}" selected`)}</select>
           <label>Count <input type="number" class="qf-obj-count" data-idx="${i}" min="1" value="${obj.count}"></label>
         `;
+      } else if (obj.kind === 'open') {
+        const screenOpts = QUEST_SCREENS.map(screen => `<option value="${screen}" ${obj.screen === screen ? 'selected' : ''}>${screen}</option>`).join('');
+        body = `<select class="qf-obj-screen" data-idx="${i}">${screenOpts}</select>`;
       } else {
         body = `
           <select class="qf-obj-tile" data-idx="${i}"><option value="">(room…)</option>${tileOpts.replace(`value="${obj.tileId}"`, `value="${obj.tileId}" selected`)}</select>
@@ -257,7 +260,9 @@ export class QuestsTab implements Tab {
               <option value="weekly" ${w.repeat === 'weekly' ? 'selected' : ''}>Weekly</option>
             </select>
           </label>
+          <label>Level limit <input type="number" id="qf-level-cap" min="2" value="${w.levelCap ?? ''}" placeholder="(none)"></label>
         </div>
+        <div class="admin-form-hint">Level limit: players gain no XP once they reach this level, until they turn this quest in. Use it on a main-story quest they can finish before that level.</div>
         <label>Description
           <textarea id="qf-description" rows="3">${escapeHtml(w.description)}</textarea>
         </label>
@@ -273,8 +278,9 @@ export class QuestsTab implements Tab {
             <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="clear" type="button">+ Clear dungeon</button>
             <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="collect" type="button">+ Collect</button>
             <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="visit" type="button">+ Visit</button>
+            <button class="admin-btn admin-btn-sm qf-add-objective" data-kind="open" type="button">+ Open a screen</button>
           </div>
-          <div class="admin-form-hint">A step opens once every earlier step is done. A hunt counts kills that pass every filter set; it needs at least one. Party rules: kills count only in a fight with that many players, or with no hired fighter.</div>
+          <div class="admin-form-hint">A step opens once every earlier step is done. Open a screen counts only when the player opens it themselves, so it never finishes while they are away. A hunt counts kills that pass every filter set; it needs at least one. Party rules: kills count only in a fight with that many players, or with no hired fighter.</div>
           ${stageTextRows}
         </fieldset>
         <fieldset class="admin-form-fieldset">
@@ -304,6 +310,7 @@ export class QuestsTab implements Tab {
     else if (kind === 'hunt') this.working.objectives.push({ kind: 'hunt', count: 1 });
     else if (kind === 'clear') this.working.objectives.push({ kind: 'clear', dungeonId: '', count: 1 });
     else if (kind === 'collect') this.working.objectives.push({ kind: 'collect', itemId: '', count: 1 });
+    else if (kind === 'open') this.working.objectives.push({ kind: 'open', screen: 'help' });
     else this.working.objectives.push({ kind: 'visit', tileId: '' });
     this.renderForm(root, ctx);
   }
@@ -339,6 +346,12 @@ export class QuestsTab implements Tab {
     else if (target.id === 'qf-required-level') {
       const v = parseInt(target.value, 10);
       this.working.requiredLevel = isNaN(v) || v <= 0 ? undefined : v;
+    } else if (target.id === 'qf-level-cap') {
+      const v = parseInt(target.value, 10);
+      this.working.levelCap = isNaN(v) || v <= 0 ? undefined : v;
+    } else if (target.classList.contains('qf-obj-screen')) {
+      const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
+      if (obj?.kind === 'open' && isQuestScreen(target.value)) obj.screen = target.value;
     } else if (target.classList.contains('qf-prereq')) {
       const checkbox = target as HTMLInputElement;
       const ids = new Set(this.working.prerequisiteQuestIds ?? []);
@@ -360,7 +373,7 @@ export class QuestsTab implements Tab {
     } else if (target.classList.contains('qf-obj-count')) {
       const idx = parseInt(target.dataset.idx ?? '-1', 10);
       const obj = this.working.objectives[idx];
-      if (obj && obj.kind !== 'visit') obj.count = Math.max(1, parseInt(target.value, 10) || 1);
+      if (obj && obj.kind !== 'visit' && obj.kind !== 'open') obj.count = Math.max(1, parseInt(target.value, 10) || 1);
     } else if (target.classList.contains('qf-obj-stage')) {
       const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
       const stage = Math.max(1, parseInt(target.value, 10) || 1);
@@ -460,6 +473,7 @@ function objectiveSummaryText(o: QuestObjective): string {
   if (o.kind === 'collect') return `collect ${o.count}× ${o.itemId}`;
   if (o.kind === 'clear') return `clear ${o.count}× ${o.dungeonId}`;
   if (o.kind === 'visit') return `visit ${o.tileId}`;
+  if (o.kind === 'open') return `open ${o.screen}`;
   const filters = [o.monsterIds?.join('|'), o.tier, o.zoneId ? `in ${o.zoneId}` : ''].filter(Boolean).join(' ');
   return `hunt ${o.count}× ${filters}${partyRuleSummary(o.party)}`;
 }

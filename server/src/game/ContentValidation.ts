@@ -1,10 +1,14 @@
 import {
+  MAIN_QUEST_PREFIX,
   MAX_PARTY_SIZE,
   MIN_MONSTER_ACTION_INTERVAL_MS,
   MONSTER_SKILL_CATALOG,
   MONSTER_TIERS,
+  QUEST_SCREENS,
   findZonesSpanningMaps,
   isAuthoredMonsterLevel,
+  isMainQuest,
+  isQuestScreen,
   suggestTierFromHp,
   migrateLegacySet,
   migrateLegacySkill,
@@ -35,10 +39,11 @@ function isCount(value: unknown): boolean {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1;
 }
 
-/** Checks only the fields staged quests, hunts, clears and party rules added. */
+/** Checks only the fields staged quests, hunts, clears, open steps and party rules added. */
 function objectiveShapeProblems(obj: QuestObjective): string[] {
   const problems: string[] = [];
   if (obj.stage !== undefined && !isCount(obj.stage)) problems.push('stage must be a whole number of 1 or more.');
+  if (obj.kind === 'open' && !isQuestScreen(obj.screen)) problems.push(`screen must be one of ${QUEST_SCREENS.join(', ')}.`);
   if ((obj.kind === 'hunt' || obj.kind === 'clear') && !isCount(obj.count)) problems.push('count must be a whole number of 1 or more.');
   if (obj.kind === 'hunt') {
     if (obj.tier !== undefined && !MONSTER_TIERS.includes(obj.tier)) problems.push(`tier must be one of ${MONSTER_TIERS.join(', ')}.`);
@@ -59,6 +64,37 @@ function questStageProblems(quest: QuestDefinition): string[] {
     if (!used.has(step)) problems.push(`has no objective for step ${step} of ${steps}; number stages 1, 2, 3 without gaps.`);
   }
   if ((quest.stageTexts?.length ?? 0) > steps) problems.push(`has ${quest.stageTexts?.length} stageTexts for ${steps} step(s).`);
+  return problems;
+}
+
+/** A level limit must sit on a quest every player can find and finish before the limit stops them. */
+function questLevelCapProblems(
+  quest: QuestDefinition,
+  questsById: ReadonlyMap<string, QuestDefinition>,
+  offeredIds: ReadonlySet<string>,
+): string[] {
+  const cap = quest.levelCap;
+  if (cap === undefined) return [];
+  if (!isCount(cap) || cap < 2) return ['levelCap must be a whole number of 2 or more.'];
+  const problems: string[] = [];
+  if ((quest.repeat ?? 'once') !== 'once') problems.push('has a levelCap, so it must be a one-time quest.');
+  if (!isMainQuest(quest)) problems.push(`has a levelCap, so its name must start with '${MAIN_QUEST_PREFIX}': players are pointed to it as a main-story quest.`);
+  if (!offeredIds.has(quest.id)) problems.push('has a levelCap but no NPC standing in a room offers it.');
+  const seen = new Set<string>();
+  const queue = [quest];
+  for (let i = 0; i < queue.length; i++) {
+    const needed = queue[i];
+    if (seen.has(needed.id)) continue;
+    seen.add(needed.id);
+    if ((needed.requiredLevel ?? 0) > cap) {
+      const which = needed === quest ? 'requires' : `needs quest '${needed.id}', which requires`;
+      problems.push(`has levelCap ${cap} but ${which} level ${needed.requiredLevel}: a player stopped at ${cap} could never finish it.`);
+    }
+    for (const preId of needed.prerequisiteQuestIds ?? []) {
+      const pre = questsById.get(preId);
+      if (pre) queue.push(pre);
+    }
+  }
   return problems;
 }
 
@@ -329,6 +365,11 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
         problems.push(`Quest '${quest.id}' prerequisiteQuestIds references unknown quest '${preId}' (index ${index}).`);
       }
     });
+  }
+  const placedNpcIds = new Set((snapshot.world?.tiles ?? []).map(tile => tile.npcId));
+  const offeredIds = new Set((snapshot.npcs ?? []).filter(npc => placedNpcIds.has(npc.id)).flatMap(npc => npc.questIds ?? []));
+  for (const quest of snapshot.quests ?? []) {
+    for (const problem of questLevelCapProblems(quest, questsById, offeredIds)) problems.push(`Quest '${quest.id}' ${problem}`);
   }
   const cycleReports = new Set<string>();
   for (const startQuest of snapshot.quests ?? []) {

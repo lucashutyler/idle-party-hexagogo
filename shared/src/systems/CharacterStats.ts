@@ -214,16 +214,27 @@ export function addCraftXp(char: CharacterState, amount: number): { leveledUp: b
  * Add XP to a character, leveling up as needed.
  * Mutates `char` in place. Returns info about level-ups.
  * Skills auto-unlock at their level milestones (handled by the server).
+ * With `levelCap`, levelling stops on reaching that level and a character already there gains nothing;
+ * `gained` is the XP that was kept.
  */
-export function addXp(char: CharacterState, amount: number): { leveledUp: boolean; levelsGained: number } {
+export function addXp(
+  char: CharacterState,
+  amount: number,
+  levelCap?: number,
+): { leveledUp: boolean; levelsGained: number; gained: number } {
+  if (levelCap !== undefined && char.level >= levelCap) return { leveledUp: false, levelsGained: 0, gained: 0 };
   char.xp += amount;
+  let gained = amount;
   let levelsGained = 0;
-
   while (char.xp >= xpForNextLevel(char.level)) {
     char.xp -= xpForNextLevel(char.level);
     char.level++;
     levelsGained++;
+    if (char.level === levelCap) {
+      gained -= char.xp;
+      char.xp = 0;
+      break;
+    }
   }
-
-  return { leveledUp: levelsGained > 0, levelsGained };
+  return { leveledUp: levelsGained > 0, levelsGained, gained };
 }

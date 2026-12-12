@@ -38,7 +38,7 @@ import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
 import { JsonSessionStore } from './auth/JsonSessionStore.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, isQuestScreen, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
 import { LEADERS_ONLY, moveRefusalText } from './game/MoveRefusals.js';
 import { canMove } from './game/social/PartySystem.js';
 import { parseForecastRequestTarget } from './game/ForecastService.js';
@@ -827,6 +827,14 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify(questRefusal(result.error ?? 'Cannot abandon quest', msg.questId)));
           return;
         }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'quest_screen_opened' && isQuestScreen(msg.screen)) {
+        const session = playerManager.getSessionByUsername(username);
+        if (!session) return;
+        session.quests.applyOpen(msg.screen, gameLoop.contentStore.getQuestCatalog());
         playerManager.sendStateToPlayer(username);
         return;
       }

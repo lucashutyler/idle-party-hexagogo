@@ -1,4 +1,5 @@
 import type {
+  LevelLimit,
   MainStoryStep,
   NpcDefinition,
   QuestDefinition,
@@ -8,7 +9,16 @@ import type {
   WorldMapMeta,
 } from '@idle-party-rpg/shared';
 import { getObjectiveTarget, nextObjectiveIndex, questTitle } from '@idle-party-rpg/shared';
-import { huntTargetText, splitMainQuests, stepGiverLocations, turnInLocations, type NpcRoom } from './QuestLogModel';
+import {
+  huntTargetText,
+  openScreenText,
+  pausedLimit,
+  pausedLimitText,
+  splitMainQuests,
+  stepGiverLocations,
+  turnInLocations,
+  type NpcRoom,
+} from './QuestLogModel';
 
 export type TrackerAction =
   | { type: 'room'; roomId: string }
@@ -17,7 +27,8 @@ export type TrackerAction =
 
 /** The one goal shown under the Battle header. See docs/architecture/client.md → Battle tracker. */
 export interface TrackerLine {
-  kind: 'main' | 'here';
+  /** `paused`: XP is paused, and this is the quest that lifts it. */
+  kind: 'main' | 'here' | 'paused';
   title: string;
   detail: string;
   /** Progress such as "9/15"; kept whole when the detail is cut short. */
@@ -39,13 +50,16 @@ type TrackerState = Pick<
   ServerStateMessage,
   'activeQuests' | 'questDefinitions' | 'questResolutions' | 'questGuide' | 'offeredQuestIds' | 'availableQuestIds'
   | 'questGiverNpcId' | 'currentMapId' | 'unlocked'
->;
+> & { character?: { level: number; levelLimit?: LevelLimit } | null };
 
-/** The player's most pressing main-story goal, else a quest someone in this room offers; null when there's neither. */
+/** The quest that lifts a pause on XP, else the player's most pressing main-story goal, else a quest someone in this room offers; null when there's none. */
 export function trackerLine(state: TrackerState | null | undefined, lookups: TrackerLookups): TrackerLine | null {
   if (!state) return null;
   const guide = state.questGuide;
   const defs = state.questDefinitions ?? {};
+  const paused = pausedLimit(state.character);
+  if (paused) return pausedLine(paused, state, lookups);
+
   const main = splitMainQuests(state.activeQuests ?? [], guide).main.filter(entry => defs[entry.questId]);
 
   const ready = main.find(entry => entry.status === 'ready');
@@ -66,6 +80,19 @@ export function trackerLine(state: TrackerState | null | undefined, lookups: Tra
   }
 
   return hereLine(state, lookups);
+}
+
+function pausedLine(limit: LevelLimit, state: TrackerState, lookups: TrackerLookups): TrackerLine {
+  const defs = state.questDefinitions ?? {};
+  for (const step of (state.questGuide?.steps ?? []).filter(s => s.liftsLimit)) {
+    const entry = (state.activeQuests ?? []).find(active => active.questId === step.questId);
+    const def = defs[step.questId];
+    let line: TrackerLine | null = null;
+    if (entry && def) line = entry.status === 'ready' ? turnInLine(def, state, lookups) : objectiveLine(entry, def, state, lookups);
+    else if (step.status === 'available') line = talkLine(step, state, lookups);
+    if (line) return { ...line, kind: 'paused' };
+  }
+  return { kind: 'paused', title: questTitle({ name: limit.questName }), detail: pausedLimitText(limit).title, action: { type: 'log' } };
 }
 
 function turnInLine(def: QuestDefinition, state: TrackerState, lookups: TrackerLookups): TrackerLine {
@@ -138,6 +165,7 @@ export function objectiveShort(
     const tile = resolutions?.tiles[objective.tileId];
     return { detail: `Visit ${tile?.name || (tile?.zoneName ? `a room in ${tile.zoneName}` : 'a room')}` };
   }
+  if (objective.kind === 'open') return { detail: openScreenText(objective.screen) };
   const target = getObjectiveTarget(objective);
   const count = `${Math.min(progress, target)}/${target}`;
   if (objective.kind === 'kill') return { detail: resolutions?.monsters[objective.monsterId] ?? 'Monster', count };

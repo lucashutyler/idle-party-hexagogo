@@ -4,6 +4,7 @@ import type {
   AwayMomentKind,
   ItemDefinition,
   ItemRarity,
+  LevelLimit,
   QuestDefinition,
   QuestProgressEntry,
   ServerStateMessage,
@@ -23,6 +24,7 @@ import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderItemIcon } from './ItemIcon';
 import { reducedMotion } from './motion';
 import { OPEN_OPTIONS_ATTR } from './ForecastChip';
+import { pausedLimit, pausedLimitText } from './QuestLogModel';
 import { objectiveText } from './QuestText';
 
 export const RECAP_TIMELINE_MAX = 6;
@@ -34,6 +36,7 @@ const PCT = ' %';
 const MAX_AUTO_RETREAT_PCT = Math.max(...AUTO_RETREAT_OPTIONS);
 
 const MOMENT_ICONS: Record<AwayMomentKind, string> = {
+  xp_paused: '⏸️',
   level_up: '⬆️',
   first_clear: '🏆',
   rare_item: '💎',
@@ -56,10 +59,10 @@ export interface RecapLevelProgress {
   fillFrac: number;
 }
 
-export type RecapWarningAction = 'options' | 'map' | 'hero';
+export type RecapWarningAction = 'options' | 'map' | 'hero' | 'quests';
 
 export interface RecapWarning {
-  kind: 'losses' | 'route' | 'ejected' | 'left' | 'items_lost';
+  kind: 'xp_paused' | 'losses' | 'route' | 'ejected' | 'left' | 'items_lost';
   text: string;
   action?: RecapWarningAction;
 }
@@ -120,6 +123,8 @@ function lowerFirst(s: string): string {
 
 function momentPhrase(moment: AwayMoment, ledger: AwayLedger, item: RecapItemLookup): string {
   switch (moment.kind) {
+    case 'xp_paused':
+      return `reached the level ${ledger.levelTo} limit`;
     case 'level_up':
       return `reached Level ${ledger.levelTo}`;
     case 'first_clear': {
@@ -180,13 +185,21 @@ export function commonItemCount(ledger: Pick<AwayLedger, 'items'>): number {
   return total;
 }
 
-/** `autoRetreatPct` is the setting in effect now; the nudge only suggests raising it while it can go higher. */
+/**
+ * `autoRetreatPct` is the setting in effect now; the nudge only suggests raising it while it can go higher.
+ * `paused` is the level limit holding the player's XP now, when one does.
+ */
 export function recapWarnings(
   ledger: AwayLedger,
   formatTime: (at: number) => string = formatMomentTime,
   autoRetreatPct = 0,
+  paused: LevelLimit | null = null,
 ): RecapWarning[] {
   const warnings: RecapWarning[] = [];
+  if (paused) {
+    const text = pausedLimitText(paused);
+    warnings.push({ kind: 'xp_paused', text: `${text.title}. ${text.fix}.`, action: 'quests' });
+  }
   if (ledger.battles > 0 && ledger.losses / ledger.battles >= RECAP_LOSS_NUDGE_FRACTION) {
     warnings.push(lossWarning(ledger, autoRetreatPct));
   }
@@ -380,7 +393,7 @@ export class RecapModal {
     const timeline = recapTimeline(recap);
     const state = this.gameClient.lastState;
     const warnings = recapWarnings(recap, formatMomentTime, state?.social?.party?.autoRetreat?.belowPct
-      ?? state?.character?.combatPrefs?.autoRetreatBelowPct ?? 0);
+      ?? state?.character?.combatPrefs?.autoRetreatBelowPct ?? 0, pausedLimit(state?.character));
     const loot = recap.notableItems
       .map(n => ({ n, def: item(n.itemId) }))
       .filter((x): x is { n: typeof x.n; def: ItemDefinition } => !!x.def);
@@ -405,6 +418,7 @@ export class RecapModal {
         + (w.action === 'options' ? `<button type="button" class="pixel-btn recap-warning-action" ${OPEN_OPTIONS_ATTR}>Options</button>` : '')
         + (w.action === 'map' && this.opts.onOpenMap ? '<button type="button" class="pixel-btn recap-warning-action" data-recap-action="map">Map</button>' : '')
         + (w.action === 'hero' && this.opts.onOpenHero ? '<button type="button" class="pixel-btn recap-warning-action" data-recap-action="hero">Hero</button>' : '')
+        + (w.action === 'quests' && this.opts.onOpenQuests ? '<button type="button" class="pixel-btn recap-warning-action" data-recap-action="quests">Quests</button>' : '')
         + '</li>').join('')}</ul>`
       : '';
     const questsHtml = this.questsHtml(state);

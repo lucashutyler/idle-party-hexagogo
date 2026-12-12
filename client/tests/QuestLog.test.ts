@@ -678,3 +678,50 @@ describe('Quest log abandon', () => {
     expect(document.querySelector('.quest-log-abandon-ask')).toBeNull();
   });
 });
+
+describe('QuestLog while XP is limited', () => {
+  const LIMIT = { level: 3, questId: 'leave', questName: 'Progress: Off the Island' };
+  const ELDER: NpcDefinition = { id: 'elder', name: 'Elder', emoji: '', greeting: '', questIds: ['leave', 'errand'] };
+
+  function open(level: number, parts: StateParts) {
+    const t = setup([ELDER]);
+    t.push(parts);
+    (t.gameClient.lastState as unknown as { character: object }).character = { level, levelLimit: LIMIT };
+    new QuestLog(t.gameClient, t.worldCache).open();
+    return t;
+  }
+
+  const limitStep: MainStoryStep = { questId: 'leave', name: LIMIT.questName, status: 'available', giverNpcIds: ['elder'], levelCap: 3, liftsLimit: true };
+
+  it('opens with a banner naming the quest that lifts the pause', () => {
+    const t = open(3, { questGuide: { steps: [limitStep], mainQuestIds: [] } });
+    const banner = t.body()!.firstElementChild!;
+    expect(banner.className).toBe('quest-log-paused');
+    expect(banner.getAttribute('role')).toBe('status');
+    expect(banner.textContent).toBe('XP paused at level 3. Turn in "Off the Island" to level up again.');
+    expect(t.body()!.querySelector('.quest-log-step-limit')!.textContent).toBe('Your XP is paused until you turn this in.');
+  });
+
+  it('has no banner below the limit, but says where XP will stop', () => {
+    const t = open(2, { questGuide: { steps: [limitStep], mainQuestIds: [] } });
+    expect(t.body()!.querySelector('.quest-log-paused')).toBeNull();
+    expect(t.body()!.querySelector('.quest-log-step-limit')!.textContent).toBe('Your XP stops at level 3 until you turn this in.');
+  });
+
+  it('marks the limit on the quest once taken, and warns on other cards that their XP would be lost', () => {
+    const t = open(3, {
+      activeQuests: [active('leave', 'in_progress', [1]), active('errand', 'ready', [3])],
+      questDefinitions: {
+        leave: quest('leave', { name: LIMIT.questName, levelCap: 3, rewards: [{ kind: 'xp', amount: 500 }] }),
+        errand: quest('errand', { rewards: [{ kind: 'xp', amount: 400 }] }),
+      },
+      questGuide: { steps: [{ ...limitStep, status: 'active' }], mainQuestIds: ['leave'] },
+    });
+    const leave = t.body()!.querySelector('[data-quest-id="leave"]')!;
+    expect(leave.querySelector('.quest-card-limit')!.textContent).toBe('Your XP is paused until you turn this in.');
+    expect(leave.querySelector('.quest-card-rewards-lost')).toBeNull();
+    const errand = t.body()!.querySelector('[data-quest-id="errand"]')!;
+    expect(errand.querySelector('.quest-card-limit')).toBeNull();
+    expect(errand.querySelector('.quest-card-rewards-lost')!.textContent).toBe('XP is paused: the XP would be lost.');
+  });
+});

@@ -213,6 +213,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Autorun (party-wide toggle: walks a room every second while traveling; owners and leaders switch it)
 - [x] Kill mastery + bestiary (per-monster ranks, up to +10 % against that monster)
 - [x] Codex (each player's record of the monsters, items, rooms and shops they've discovered, with drops seen, where monsters live, fights known per room, links between entries and travel to a room; opened from Settings and from item, monster, room and quest links)
+- [x] Help (Settings: a short guide to how the game works, one topic open at a time)
 - [x] "While you were away" recap (toast or story modal of what happened while the game was hidden, with quests ready to turn in, the next main-story step and how many items full bags left behind)
 - [x] "Now open" journal lines, recap moments and banner when a quest turn-in or level-up opens a locked room or door the player has found
 - [x] Room level labels (the room sheet and travel buttons show the monsters' authored level band, red with ⚠ when it is far above the party, and a door to such a room asks first)
@@ -292,6 +293,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Quest system framework (NPC-offered, accept/turn-in flow, server-tracked progress, save/restore)
 - [x] Quest types (kill, collect, visit, hunt by monster list, tier or zone, dungeon clear)
 - [x] Staged quests (ordered steps behind one accept and one turn-in), party rules on kills (minimum players, no hired fighters), abandon a quest
+- [x] Open-a-screen quest steps (Help, the Codex, the Quest Log and the main screens; they count only when the player opens the screen)
+- [x] Level limits (XP pauses at a level until a main-story quest is turned in; the Battle screen, Quest Log, Hero screen and away recap name the quest)
 - [x] Quest rewards (XP, gold, item)
 - [x] Quest scope (solo party only OR party-shared), prerequisites, weekly-repeatable
 - [x] Quest log (utility strip or rail: who has new quests for you, active quests with ready-to-turn-in first and where to turn them in, rows that take you to the room, progress bars; completed quests behind a toggle)

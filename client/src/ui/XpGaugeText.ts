@@ -1,5 +1,6 @@
 import { roundToTwoFigures } from '@idle-party-rpg/shared';
-import type { ClientXpGauge } from '@idle-party-rpg/shared';
+import type { ClientXpGauge, LevelLimit } from '@idle-party-rpg/shared';
+import { pausedLimitText } from './QuestLogModel';
 
 export interface XpGaugeLines {
   rate: string;
@@ -33,11 +34,17 @@ export function levelEtaText(seconds: number | null): string {
   return 'over a month';
 }
 
+/** `paused`: the level limit holding this player's XP, when one does. */
 export function xpGaugeLines(
   gauge: ClientXpGauge | undefined,
   char: { level: number; xp: number; xpForNextLevel: number },
   longFight: boolean,
+  paused: LevelLimit | null = null,
 ): XpGaugeLines {
+  if (paused) {
+    const text = pausedLimitText(paused);
+    return { rate: text.title, level: text.fix };
+  }
   const next = `Level ${char.level + 1}`;
   if (gauge?.noXp) return { rate: '0 XP/hr: this room pays no XP', level: `${next}: not from here` };
   if (gauge?.basis === 'run') {

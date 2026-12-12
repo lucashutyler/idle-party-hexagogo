@@ -1604,14 +1604,14 @@ export class PartyBattleManager {
         xpBonus,
         rewardMultiplier: COMBAT_PACE.rewardMultiplier,
       });
-      const run = entry.runGauge;
-      if (run) run.xp.set(fighter.username, (run.xp.get(fighter.username) ?? 0) + xp);
       const kept = session.handleVictory(
         { xp, gold: splitGold, items: memberItems.get(fighter.username)!, itemSources: memberSources.get(fighter.username)! },
         entry.serverParty.tile,
         // Dungeon floors aren't overworld tiles — don't unlock neighbours mid-run.
         { unlockTiles: !entry.dungeonRun, kills: killed.length },
       );
+      const run = entry.runGauge;
+      if (run) run.xp.set(fighter.username, (run.xp.get(fighter.username) ?? 0) + kept.xp);
       const loot = this.runLoot(entry, fighter.username);
       if (loot) {
         loot.gold += kept.gold;
@@ -2533,8 +2533,7 @@ export class PartyBattleManager {
             session.addLogEntry(`First-clear bonus: +${dungeon.firstClearGold} Gold!`, 'victory');
           }
           if (dungeon.firstClearXp && dungeon.firstClearXp > 0) {
-            session.grantRewardXp(dungeon.firstClearXp, `First-clear bonus: +${dungeon.firstClearXp} XP!`);
-            firstClear.xp = dungeon.firstClearXp;
+            firstClear.xp = session.grantRewardXp(dungeon.firstClearXp, 'First-clear bonus');
           }
           const eligibleFirstClear = (dungeon.firstClearRewards ?? []).filter(r => rewardAppliesToClass(r, session.getClassName()));
           const drops = rollDungeonRewards(eligibleFirstClear);

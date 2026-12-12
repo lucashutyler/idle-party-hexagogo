@@ -545,6 +545,10 @@
   line-height: 1.3;
   color: var(--text-2);
 }
+.charitems-xp-bar[data-paused] {
+  outline: 2px solid var(--orange);
+  outline-offset: 1px;
+}
 .charitems-xp-fill {
   width: 100%;
   border-radius: 0;

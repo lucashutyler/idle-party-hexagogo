@@ -190,3 +190,24 @@ describe('quest line hit areas', () => {
     expect(insetBottom(slop!.body)).toBeLessThanOrEqual(-10);
   });
 });
+
+describe('QuestTracker while XP is paused', () => {
+  it('labels the line XP paused and points at the quest that lifts it', () => {
+    const t = setup({
+      activeQuests: [active('m1', [2])],
+      questDefinitions: { m1: quest('m1') },
+      questGuide: {
+        steps: [
+          { questId: 'm1', name: 'Progress: Title m1', status: 'active' },
+          { questId: 'm-next', name: 'Progress: Off the Island', status: 'available', giverNpcIds: ['orla'], levelCap: 3, liftsLimit: true },
+        ],
+        mainQuestIds: ['m1'],
+      },
+      character: { level: 3, levelLimit: { level: 3, questId: 'm-next', questName: 'Progress: Off the Island' } },
+    } as unknown as Partial<ServerStateMessage>);
+    expect(t.button()!.dataset.kind).toBe('paused');
+    expect(t.button()!.querySelector('.quest-tracker-label')!.textContent).toBe('XP paused');
+    expect(t.button()!.querySelector('.quest-tracker-title')!.textContent).toBe('Off the Island');
+    expect(t.button()!.getAttribute('aria-label')).toBe('XP paused: Off the Island: Talk to Orla');
+  });
+});
