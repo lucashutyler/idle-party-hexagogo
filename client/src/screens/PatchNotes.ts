@@ -1,5 +1,11 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.12.2',
+    notes: [
+      'Quests that have been retired from the game no longer sit in your Quest Log as "Unknown quest". They are simply gone from the list.',
+    ],
+  },
+  {
     version: '2026.12.12.1',
     notes: [
       'New Help section in Settings: a short guide to fights, moving around, quests, levels, gear, parties, dungeons and crafting.',

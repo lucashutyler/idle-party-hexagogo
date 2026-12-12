@@ -395,3 +395,26 @@ describe('Accepting a quest in the room it sends you to', () => {
     expect(session.getState([]).activeQuests).toEqual([expect.objectContaining({ questId: 'p_below', status: 'accepted', progress: [0] })]);
   });
 });
+
+describe('Quests removed from the content', () => {
+  it('are left out of the state push and kept in the save', async () => {
+    const { session } = await setup();
+    const at = NOW.toISOString();
+    session.quests.loadFromSaveData({
+      active: [
+        { questId: 'q_gone', status: 'ready', progress: [1], acceptedAt: at },
+        { questId: 'q_far', status: 'accepted', progress: [], acceptedAt: at },
+      ],
+      completed: [{ questId: 'q_gone_too', completedAt: at }, { questId: 'q_open', completedAt: at }],
+      weeklyCompletions: {},
+    });
+
+    const state = session.getState([]);
+
+    expect(state.activeQuests?.map(q => q.questId)).toEqual(['q_far']);
+    expect(state.completedQuests?.map(q => q.questId)).toEqual(['q_open']);
+    const save = session.quests.toSaveData();
+    expect(save.active.map(q => q.questId)).toEqual(['q_gone', 'q_far']);
+    expect(save.completed.map(q => q.questId)).toEqual(['q_gone_too', 'q_open']);
+  });
+});
