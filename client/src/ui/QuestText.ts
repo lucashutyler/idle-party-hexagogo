@@ -1,17 +1,19 @@
 import type {
   ClearObjective,
   HuntObjective,
+  LevelLimit,
   QuestDefinition,
   QuestObjective,
   QuestReward,
   QuestScope,
+  QuestScreen,
   QuestStatus,
   ServerStateMessage,
 } from '@idle-party-rpg/shared';
 import { getObjectiveTarget } from '@idle-party-rpg/shared';
 import { escapeHtml } from './ItemIcon';
 import { codexLinkHtml } from './codexLinks';
-import { huntTargetText, partyRuleText, questStepView } from './QuestLogModel';
+import { huntTargetText, levelLimitText, openScreenText, partyRuleText, questStepView, xpRewardLost } from './QuestLogModel';
 
 export type QuestResolutions = ServerStateMessage['questResolutions'];
 
@@ -26,6 +28,7 @@ export function objectiveText(obj: QuestObjective, progress: number, resolutions
   if (obj.kind === 'collect') {
     return `Collect ${escapeHtml(resolutions?.items[obj.itemId] ?? 'unknown item')} (${cap}/${target})`;
   }
+  if (obj.kind === 'open') return openText(obj.screen, cap);
   const place = escapeHtml(roomText(obj.tileId, resolutions));
   return cap >= 1 ? `Visit ${place} — done` : `Visit ${place}`;
 }
@@ -43,6 +46,7 @@ export function objectiveHtml(obj: QuestObjective, progress: number, resolutions
     const name = resolutions?.items[obj.itemId];
     return `Collect ${name ? codexLinkHtml({ kind: 'item', id: obj.itemId }, name) : 'unknown item'} (${cap}/${target})`;
   }
+  if (obj.kind === 'open') return openText(obj.screen, cap);
   const label = roomText(obj.tileId, resolutions);
   const place = found.has(obj.tileId) ? codexLinkHtml({ kind: 'room', id: obj.tileId }, label) : escapeHtml(label);
   return cap >= 1 ? `Visit ${place} — done` : `Visit ${place}`;
@@ -51,6 +55,22 @@ export function objectiveHtml(obj: QuestObjective, progress: number, resolutions
 /** HTML-safe comma-separated reward list, or "none". */
 export function rewardsText(rewards: readonly QuestReward[], resolutions: QuestResolutions): string {
   return rewards.map(r => rewardText(r, resolutions)).join(', ') || 'none';
+}
+
+/** A card's "Rewards:" line; while XP is paused it says an XP reward would be lost. */
+export function rewardsLineHtml(
+  quest: Pick<QuestDefinition, 'id' | 'rewards'>,
+  resolutions: QuestResolutions,
+  paused: LevelLimit | null = null,
+): string {
+  const lost = xpRewardLost(quest, paused) ? ' <span class="quest-card-rewards-lost">XP is paused: the XP would be lost.</span>' : '';
+  return `<div class="quest-card-rewards">Rewards: ${rewardsText(quest.rewards, resolutions)}${lost}</div>`;
+}
+
+/** A card's level-limit line; '' when the quest holds no limit over a player of `level`. */
+export function levelLimitHtml(quest: Pick<QuestDefinition, 'levelCap' | 'repeat'>, level: number | undefined): string {
+  const text = levelLimitText(quest, level);
+  return text ? `<div class="quest-card-limit">${escapeHtml(text)}</div>` : '';
 }
 
 export function statusLabel(status: QuestStatus): string {
@@ -80,6 +100,10 @@ export function questStepHtml(def: Pick<QuestDefinition, 'objectives' | 'stageTe
 function countedText(obj: HuntObjective | ClearObjective, cap: number, target: number, resolutions: QuestResolutions): string {
   if (obj.kind === 'clear') return `Clear ${escapeHtml(resolutions?.dungeons?.[obj.dungeonId] ?? 'a dungeon')} (${cap}/${target})`;
   return `Kill ${escapeHtml(huntTargetText(obj, resolutions))} (${cap}/${target})${escapeHtml(partyRuleText(obj.party))}`;
+}
+
+function openText(screen: QuestScreen, cap: number): string {
+  return cap >= 1 ? `${escapeHtml(openScreenText(screen))} — done` : escapeHtml(openScreenText(screen, true));
 }
 
 function rewardText(reward: QuestReward, resolutions: QuestResolutions): string {

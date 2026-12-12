@@ -1,4 +1,4 @@
-import { canAcceptQuest, isMainQuest } from '@idle-party-rpg/shared';
+import { canAcceptQuest, isMainQuest, levelCapBinds } from '@idle-party-rpg/shared';
 import type {
   MainStoryStep,
   MainStoryStepStatus,
@@ -28,13 +28,17 @@ export interface MainStoryInput {
   now: Date;
   givers: ReadonlyMap<string, QuestGivers>;
   currentMapId: string;
+  /** The quest holding the player's level limit; it and the quests it waits on stay in the steps and lead their group. */
+  limitQuestId?: string;
 }
 
 type GiverContent = Pick<ContentStore, 'contentEpoch' | 'getQuestRevision' | 'getAllNpcs' | 'getWorld'>;
+type QuestContent = Pick<ContentStore, 'getQuestRevision' | 'getQuestCatalog'>;
 
 const STATUS_RANK: Record<MainStoryStepStatus, number> = { active: 0, available: 1, needs_level: 2 };
 
 const giverIndexes = new WeakMap<GiverContent, { epoch: number; revision: number; givers: ReadonlyMap<string, QuestGivers> }>();
+const limitQuestLists = new WeakMap<QuestContent, { revision: number; quests: readonly QuestDefinition[] }>();
 
 /** The guide for the state push. See docs/architecture/content.md → Main story. */
 export function buildQuestGuide(input: MainStoryInput, availableIds: Iterable<string>): QuestGuide {
@@ -48,7 +52,8 @@ export function buildQuestGuide(input: MainStoryInput, availableIds: Iterable<st
 
 /** What the player can work on next to move the main story along, best first. */
 export function mainStorySteps(input: MainStoryInput): MainStoryStep[] {
-  const ranked: { step: MainStoryStep; onThisMap: boolean; level: number }[] = [];
+  const ranked: { step: MainStoryStep; onThisMap: boolean; level: number; limit: boolean }[] = [];
+  const limitChain = unfinishedChain(input.limitQuestId, input.catalog, input.completedIds);
   for (const [questId, leadsTo] of unfinishedStoryQuests(input.catalog, input.completedIds)) {
     const quest = input.catalog[questId];
     const status = stepStatus(quest, input);
@@ -60,19 +65,37 @@ export function mainStorySteps(input: MainStoryInput): MainStoryStep[] {
     if (quest.requiredLevel != null) step.requiredLevel = quest.requiredLevel;
     if (leadsTo !== undefined) step.leadsTo = leadsTo;
     if (givers?.npcIds.length) step.giverNpcIds = [...givers.npcIds];
-    ranked.push({ step, onThisMap: givers?.mapIds.has(input.currentMapId) ?? false, level: quest.requiredLevel ?? 0 });
+    if (levelCapBinds(quest, input.level)) step.levelCap = quest.levelCap;
+    const limit = limitChain.has(questId);
+    if (limit) step.liftsLimit = true;
+    ranked.push({
+      step,
+      onThisMap: givers?.mapIds.has(input.currentMapId) ?? false,
+      level: quest.requiredLevel ?? 0,
+      limit,
+    });
   }
 
   ranked.sort((a, b) =>
     STATUS_RANK[a.step.status] - STATUS_RANK[b.step.status]
+    || Number(b.limit) - Number(a.limit)
     || Number(b.onThisMap) - Number(a.onThisMap)
     || a.level - b.level
     || (a.step.questId < b.step.questId ? -1 : 1));
 
   let upcoming = 0;
   return ranked
-    .filter(({ step }) => step.status === 'active' || upcoming++ < MAIN_STORY_UPCOMING_STEPS)
+    .filter(({ step, limit }) => step.status === 'active' || limit || upcoming++ < MAIN_STORY_UPCOMING_STEPS)
     .map(({ step }) => step);
+}
+
+/** Every quest with a level limit; rebuilt once per quest change. */
+export function levelLimitQuests(content: QuestContent): readonly QuestDefinition[] {
+  const known = limitQuestLists.get(content);
+  if (known && known.revision === content.getQuestRevision()) return known.quests;
+  const quests = Object.values(content.getQuestCatalog()).filter(quest => quest.levelCap != null);
+  limitQuestLists.set(content, { revision: content.getQuestRevision(), quests });
+  return quests;
 }
 
 /** Who offers each quest from a room, and on which maps; rebuilt once per content change. */
@@ -137,6 +160,23 @@ function unfinishedStoryQuests(
     }
   }
   return found;
+}
+
+/** `questId` and every unfinished quest it waits on. */
+function unfinishedChain(
+  questId: string | undefined,
+  catalog: Readonly<Record<string, QuestDefinition>>,
+  completedIds: ReadonlySet<string>,
+): Set<string> {
+  const chain = new Set<string>();
+  const queue = questId === undefined ? [] : [questId];
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i];
+    if (chain.has(id) || completedIds.has(id) || !catalog[id]) continue;
+    chain.add(id);
+    queue.push(...catalog[id].prerequisiteQuestIds ?? []);
+  }
+  return chain;
 }
 
 /** Null when the player can't take the quest now and levelling up wouldn't change that. */

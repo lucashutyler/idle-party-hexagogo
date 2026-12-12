@@ -1,5 +1,6 @@
 import type { Screen } from '../screens/ScreenManager';
 import { dismissTop } from './ModalStack';
+import { noteScreenOpened, questScreenOf } from './screenOpened';
 
 export const DEFAULT_SCREEN = 'combat';
 export const ACTIVE_SCREEN_KEY = 'activeScreen';
@@ -31,6 +32,8 @@ export function navigate(screenId: string, sub?: string): void {
   host.switchTo(id);
   host.setActiveTab(id);
   sessionStorage.setItem(ACTIVE_SCREEN_KEY, id);
+  const questScreen = questScreenOf(id);
+  if (questScreen) noteScreenOpened(questScreen);
 }
 
 /** Makes any `[data-nav="screen:sub"]` element navigate on click, so screens can cross-link without touching App. */

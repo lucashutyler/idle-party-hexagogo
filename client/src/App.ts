@@ -23,6 +23,8 @@ import { UtilityStrip } from './ui/UtilityStrip';
 import { ChatPopout } from './ui/ChatPopout';
 import { ChatStrip } from './ui/ChatStrip';
 import { QuestLog } from './ui/QuestLog';
+import { QuestScreenSteps } from './ui/QuestScreenSteps';
+import { noteScreenOpened, onScreenOpened, questScreenOf } from './ui/screenOpened';
 import { PersistentXpBar } from './ui/PersistentXpBar';
 import { TopHud } from './ui/TopHud';
 import { NotificationCenter } from './ui/NotificationCenter';
@@ -557,9 +559,18 @@ export class App {
     });
 
     this.removeShellListeners?.();
+    const screenSteps = new QuestScreenSteps(this.gameClient, () => questScreenOf(this.screenManager.getActiveScreenId()));
+    onScreenOpened(screen => screenSteps.opened(screen));
     const shellListeners = [
+      () => {
+        onScreenOpened(null);
+        screenSteps.destroy();
+      },
       installNavDelegate(),
-      installCodexDelegate((target) => { void openCodex(target); }),
+      installCodexDelegate((target) => {
+        noteScreenOpened('codex');
+        void openCodex(target);
+      }),
       installEscapeHandler(),
       installBackHandler(() => {
         if (!chatPopout.isLandscapeColumn()) return false;

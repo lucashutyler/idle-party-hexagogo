@@ -1,6 +1,7 @@
 import type { ItemRarity } from './ItemTypes.js';
 
 export type AwayMomentKind =
+  | 'xp_paused'
   | 'level_up'
   | 'first_clear'
   | 'rare_item'
@@ -100,6 +101,7 @@ export const AWAY_MAX_RETREATS = 10;
 export const AWAY_NOTABLE_MIN_RARITY: ItemRarity = 'rare';
 
 export const AWAY_MOMENT_PRIORITY: Record<AwayMomentKind, number> = {
+  xp_paused: 8,
   level_up: 7,
   first_clear: 6,
   opened: 6,

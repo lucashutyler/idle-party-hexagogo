@@ -133,6 +133,76 @@
   contain-intrinsic-size: auto 160px;
 }
 
+/* ── Help ────────────────────────────────────────────────── */
+.help-modal {
+  max-width: 560px;
+  overflow: hidden;
+}
+.help-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+}
+.help-topic {
+  flex: none;
+  background: var(--surface-2);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+}
+.help-topic[open] {
+  border-color: var(--gold-deep);
+}
+.help-topic-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  color: var(--text-1);
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.help-topic-title::-webkit-details-marker {
+  display: none;
+}
+.help-topic-title::after {
+  content: '▸';
+  margin-left: auto;
+  color: var(--gold);
+}
+.help-topic[open] > .help-topic-title::after {
+  content: '▾';
+}
+.help-topic-title:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.help-topic-body {
+  padding: 0 12px 10px;
+}
+.help-topic-body p {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.help-topic-body p + p {
+  margin-top: 8px;
+}
+
 /* ── Notification preferences ────────────────────────────── */
 .player-options-modal.notif-prefs-modal {
   overflow: hidden;
@@ -570,6 +640,36 @@ button.login-resend {
   font-weight: 800;
   line-height: 1.5;
   color: var(--gold);
+}
+.quest-card-limit,
+.quest-log-step-limit,
+.quest-card-rewards-lost {
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  line-height: 1.5;
+  color: var(--orange);
+  overflow-wrap: anywhere;
+}
+.quest-log-step-limit,
+.quest-card-rewards-lost {
+  display: block;
+}
+.quest-log-paused {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 2px solid var(--orange);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.quest-log-paused strong {
+  color: var(--orange);
+  font-weight: 800;
 }
 .quest-card-step {
   font-family: var(--font-body);

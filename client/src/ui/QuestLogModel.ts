@@ -1,6 +1,7 @@
 import type {
   CompletedQuestEntry,
   HuntObjective,
+  LevelLimit,
   MainStoryStep,
   MonsterTier,
   NpcDefinition,
@@ -9,11 +10,13 @@ import type {
   QuestObjective,
   QuestPartyRule,
   QuestProgressEntry,
+  QuestReward,
+  QuestScreen,
   QuestStatus,
   ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { currentStage, objectiveStage, questStageCount } from '@idle-party-rpg/shared';
+import { currentStage, levelCapBinds, objectiveStage, questStageCount, questTitle, xpPaused } from '@idle-party-rpg/shared';
 
 export interface CompletedQuestSummary {
   questId: string;
@@ -178,16 +181,59 @@ export function stepGiverLocations(
   return locations.sort((a, b) => explored(b) - explored(a) || onMap(b, currentMapId) - onMap(a, currentMapId));
 }
 
-/** The one upcoming step worth showing: the first whose giver stands on `currentMapId`, else the first anywhere. */
+/** The one upcoming step worth showing: one that lifts a level limit, else the first whose giver stands on `currentMapId`, else the first anywhere. */
 export function nextStoryStep(
   guide: QuestGuide | undefined,
   roomsWithNpc: (npcId: string) => readonly NpcRoom[],
   currentMapId?: string,
 ): MainStoryStep | undefined {
   const upcoming = (guide?.steps ?? []).filter(step => step.status !== 'active');
+  const limit = upcoming.find(step => step.status === 'available' && step.liftsLimit);
   const onThisMap = upcoming.find(step =>
     (step.giverNpcIds ?? []).some(npcId => roomsWithNpc(npcId).some(room => room.mapId === currentMapId)));
-  return onThisMap ?? upcoming[0];
+  return limit ?? onThisMap ?? upcoming[0];
+}
+
+const SCREEN_TEXT: Record<QuestScreen, { name: string; where?: string }> = {
+  help: { name: 'Help', where: 'in Settings: tap your portrait' },
+  codex: { name: 'the Codex', where: 'in Settings: tap your portrait' },
+  quests: { name: 'the Quest Log' },
+  hero: { name: 'the Hero screen' },
+  map: { name: 'the Map' },
+  craft: { name: 'the Craft screen' },
+  party: { name: 'the Party screen' },
+  settings: { name: 'Settings', where: 'tap your portrait' },
+};
+
+/** "Open Help", and with `where` "Open Help (in Settings: tap your portrait)". */
+export function openScreenText(screen: QuestScreen, where = false): string {
+  const text = SCREEN_TEXT[screen];
+  if (!text) return 'Open a screen';
+  return where && text.where ? `Open ${text.name} (${text.where})` : `Open ${text.name}`;
+}
+
+/** What a quest's level limit means for a player of `level`; '' when it holds nothing over them. */
+export function levelLimitText(quest: Pick<QuestDefinition, 'levelCap' | 'repeat'>, level: number | undefined): string {
+  if (level === undefined || !levelCapBinds(quest, level)) return '';
+  return level >= quest.levelCap
+    ? 'Your XP is paused until you turn this in.'
+    : `Your XP stops at level ${quest.levelCap} until you turn this in.`;
+}
+
+/** The limit while it has XP paused, else null. */
+export function pausedLimit(character: { level: number; levelLimit?: LevelLimit } | null | undefined): LevelLimit | null {
+  const limit = character?.levelLimit;
+  return limit && character && xpPaused(limit, character.level) ? limit : null;
+}
+
+/** "XP paused at level 3" and what lifts it. */
+export function pausedLimitText(limit: LevelLimit): { title: string; fix: string } {
+  return { title: `XP paused at level ${limit.level}`, fix: `Turn in "${questTitle({ name: limit.questName })}" to level up again` };
+}
+
+/** Whether turning `quest` in now would waste its XP reward. */
+export function xpRewardLost(quest: { id: string; rewards: readonly QuestReward[] }, paused: LevelLimit | null): boolean {
+  return !!paused && paused.questId !== quest.id && quest.rewards.some(reward => reward.kind === 'xp' && reward.amount > 0);
 }
 
 /** What a hunt objective counts, in words: "Goblin or Rat", "elite monsters in the Dig", "monsters in the Dig". */

@@ -9,6 +9,8 @@ import type { AutoRetreatPct } from '@idle-party-rpg/shared';
 import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, GAME_VERSION } from '@idle-party-rpg/shared';
 import { autoRetreatLine, formatPct } from '../combat/ForecastFormat';
 import { confirmDialog } from '../ui/ConfirmDialog';
+import { helpHtml } from '../ui/HelpTopics';
+import { noteScreenOpened } from '../ui/screenOpened';
 
 function settingsRow(id: string, glyph: string, title: string, sub: string, extraClass = '', attrs = ''): string {
   return `
@@ -30,6 +32,7 @@ export class SettingsScreen implements Screen {
   private notifPrefsOverlay: HTMLElement | null = null;
   private patchNotesOverlay: HTMLElement | null = null;
   private patchNotesLoading = false;
+  private helpOverlay: HTMLElement | null = null;
   private rowsUnsubscribe?: () => void;
 
   private onOpenLeaderboard?: () => void;
@@ -45,6 +48,7 @@ export class SettingsScreen implements Screen {
           <h2 class="settings-title">Settings</h2>
           <div class="ui-section-label">Game</div>
           <div class="settings-group">
+            ${settingsRow('btn-help', '❓', 'Help', 'How the game works, in short')}
             ${settingsRow('btn-codex', '📖', 'Codex', "Monsters, items and rooms you've discovered", '', 'data-codex="home" hidden')}
             ${settingsRow('btn-leaderboard', '🏆', 'Leaderboard', 'Every player, ranked by level')}
             ${settingsRow('btn-player-options', '⚔️', 'Player Options', '')}
@@ -62,6 +66,7 @@ export class SettingsScreen implements Screen {
       </div>
     `;
 
+    this.container.querySelector('#btn-help')!.addEventListener('click', () => this.openHelp());
     this.container.querySelector('#btn-leaderboard')!.addEventListener('click', () => this.onOpenLeaderboard?.());
     this.container.querySelector('#btn-player-options')!.addEventListener('click', () => this.openPlayerOptions());
     this.container.querySelector('#btn-notifications')!.addEventListener('click', () => this.openNotificationPreferences());
@@ -82,6 +87,19 @@ export class SettingsScreen implements Screen {
 
   setOnOpenLeaderboard(open: () => void): void {
     this.onOpenLeaderboard = open;
+  }
+
+  openHelp(): void {
+    if (this.helpOverlay) bringToFront(this.helpOverlay);
+    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(), () => this.closeHelp());
+    noteScreenOpened('help');
+  }
+
+  private closeHelp(): void {
+    if (!this.helpOverlay) return;
+    release(this.helpOverlay);
+    this.helpOverlay.remove();
+    this.helpOverlay = null;
   }
 
   openPlayerOptions(): void {
@@ -301,5 +319,6 @@ export class SettingsScreen implements Screen {
     this.patchNotesLoading = false;
     this.closePatchNotes();
     this.closePlayerOptions();
+    this.closeHelp();
   }
 }

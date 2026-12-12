@@ -1,5 +1,6 @@
 import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
 import type {
+  LevelLimit,
   NpcDefinition,
   QuestDefinition,
   QuestProgressEntry,
@@ -11,8 +12,8 @@ import { renderTrackedImg } from './assets';
 import { escapeHtml } from './ItemIcon';
 import { objectiveBarHtml } from './QuestLog';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
-import { stepObjectives } from './QuestLogModel';
-import { objectiveText, questStepHtml, rewardsText, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
+import { pausedLimit, stepObjectives } from './QuestLogModel';
+import { levelLimitHtml, objectiveText, questStepHtml, rewardsLineHtml, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
 import { deferWhilePressed, setHtml } from './render';
 
 export const QUEST_REPLY_TIMEOUT_MS = 5000;
@@ -75,6 +76,8 @@ export class NpcTalkPopup {
   private refusal: Refusal | null = null;
   private refusalTimer: ReturnType<typeof setTimeout> | null = null;
   private pressStartedOnBackdrop = false;
+  private level: number | undefined;
+  private paused: LevelLimit | null = null;
 
   constructor(gameClient: GameClient) {
     this.gameClient = gameClient;
@@ -314,6 +317,8 @@ export class NpcTalkPopup {
     const acceptable = new Set(state.availableQuestIds ?? []);
     const main = new Set(state.questGuide?.mainQuestIds ?? []);
     const partySize = state.social?.party?.members.length ?? 1;
+    this.level = state.character?.level;
+    this.paused = pausedLimit(state.character);
 
     const ready: string[] = [];
     const progress: string[] = [];
@@ -376,12 +381,13 @@ export class NpcTalkPopup {
           <span class="quest-card-name">${escapeHtml(def.name)}</span>
           ${pills}
         </div>
+        ${levelLimitHtml(def, this.level)}
         <div class="quest-card-desc">${escapeHtml(def.description)}</div>
         ${questStepHtml(def, [])}
         <div class="quest-card-objectives">
           ${stepObjectives(def, []).map(({ obj }) => `<div class="quest-objective">• ${objectiveText(obj, 0, resolutions)}</div>`).join('')}
         </div>
-        <div class="quest-card-rewards">Rewards: ${rewardsText(def.rewards, resolutions)}</div>
+        ${rewardsLineHtml(def, resolutions)}
         <div class="quest-card-actions">${action}</div>
       </div>
     `;
@@ -394,11 +400,12 @@ export class NpcTalkPopup {
           <span class="quest-card-name">${escapeHtml(def.name)}</span>
           <span class="quest-pill quest-status-${progress.status}">${statusLabel(progress.status)}</span>
         </div>
+        ${levelLimitHtml(def, this.level)}
         ${questStepHtml(def, progress.progress)}
         <div class="quest-card-objectives">
           ${stepObjectives(def, progress.progress).map(({ obj, index }) => `<div class="quest-objective">• ${objectiveText(obj, progress.progress[index] ?? 0, resolutions)}${objectiveBarHtml(obj, progress.progress[index] ?? 0)}</div>`).join('')}
         </div>
-        <div class="quest-card-rewards">Rewards: ${rewardsText(def.rewards, resolutions)}</div>
+        ${rewardsLineHtml(def, resolutions, this.paused)}
       </div>
     `;
   }
@@ -410,7 +417,8 @@ export class NpcTalkPopup {
           <span class="quest-card-name">${escapeHtml(def.name)}</span>
           <span class="quest-pill quest-status-ready">Ready</span>
         </div>
-        <div class="quest-card-rewards">Rewards: ${rewardsText(def.rewards, resolutions)}</div>
+        ${levelLimitHtml(def, this.level)}
+        ${rewardsLineHtml(def, resolutions, this.paused)}
         <div class="quest-card-actions">${this.refusalHtml(def.id)}${this.requestButtonHtml('turnin', def.id)}</div>
       </div>
     `;

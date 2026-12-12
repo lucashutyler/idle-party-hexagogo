@@ -156,15 +156,25 @@ import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
-import { buildQuestGuide, questGivers } from './QuestGuide.js';
+import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
 import { gateIndex, gatesOpenedByLevel } from './GateIndexCache.js';
 import { roomLevelBands } from './RoomLevels.js';
 import type { LevelBand } from './RoomLevels.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
-import type { QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
-import { SERVER_CHAT_CAPS, chatBucket, countChatBuckets, currentStage, questStageCount, trimChatHistory } from '@idle-party-rpg/shared';
+import type { LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
+import {
+  SERVER_CHAT_CAPS,
+  chatBucket,
+  countChatBuckets,
+  currentStage,
+  pendingLevelLimit,
+  questStageCount,
+  questTitle,
+  trimChatHistory,
+  xpPaused,
+} from '@idle-party-rpg/shared';
 
 const MAX_LOG_ENTRIES = 1000;
 const MAX_SAVE_LOG_ENTRIES = 1000;
@@ -382,8 +392,8 @@ export class PlayerSession {
     rewards: { xp: number; gold: number; items: string[]; itemSources?: readonly string[] },
     tile: HexTile,
     options?: { unlockTiles?: boolean; kills?: number },
-  ): { gold: number; items: string[] } {
-    if (!this.character) return { gold: 0, items: [] };
+  ): { gold: number; items: string[]; xp: number } {
+    if (!this.character) return { gold: 0, items: [], xp: 0 };
     this.addLogEntry('Victory!', 'victory');
 
     if (options?.unlockTiles !== false) {
@@ -416,12 +426,25 @@ export class PlayerSession {
     this.noteItemsLeftBehind(leftBehind);
     if (stored.length > 0) this.refreshCollectQuests();
 
-    const { levelsGained } = addXp(this.character, rewards.xp);
-    this.xpRateXpTotal += rewards.xp;
-    if (rewards.xp > 0) this.addLogEntry(`+${rewards.xp} XP`, 'victory');
+    const { gained, levelsGained } = this.gainXp(rewards.xp);
+    if (gained > 0) this.addLogEntry(`+${gained} XP`, 'victory');
     this.announceLevelUps(levelsGained);
-    this.updateAway(l => recordAwayBattle(l, { won: true, xp: rewards.xp, gold: goldAdded, kills: options?.kills ?? 0 }));
-    return { gold: goldAdded, items: stored };
+    this.updateAway(l => recordAwayBattle(l, { won: true, xp: gained, gold: goldAdded, kills: options?.kills ?? 0 }));
+    return { gold: goldAdded, items: stored, xp: gained };
+  }
+
+  /** The level this player can't pass until they turn a quest in. See docs/architecture/content.md → Level limits. */
+  private levelLimit(): LevelLimit | null {
+    if (!this.character) return null;
+    return pendingLevelLimit(levelLimitQuests(this.content), this.quests.getCompletedQuestIds(), this.character.level);
+  }
+
+  /** Every XP gain goes through here; `gained` is what the level limit let the player keep. */
+  private gainXp(amount: number): { gained: number; levelsGained: number } {
+    if (!this.character || !(amount > 0)) return { gained: 0, levelsGained: 0 };
+    const { gained, levelsGained } = addXp(this.character, amount, this.levelLimit()?.level);
+    this.xpRateXpTotal += gained;
+    return { gained, levelsGained };
   }
 
   /** Level-up lines, then any lock the new level opens. */
@@ -439,6 +462,12 @@ export class PlayerSession {
     }
     this.addAwayMoment('level_up', `Reached level ${this.character.level}`);
     this.autoUnlockSkills();
+    const limit = this.levelLimit();
+    if (limit && xpPaused(limit, this.character.level)) {
+      const text = `XP paused at level ${limit.level}. Turn in "${questTitle({ name: limit.questName })}" to level up again.`;
+      this.addLogEntry(text, 'levelup');
+      this.addAwayMoment('xp_paused', text);
+    }
   }
 
   /** Add a combat reward item; a full stack leaves it behind. Null for an unknown item. */
@@ -777,6 +806,7 @@ export class PlayerSession {
       now: new Date(now),
       givers: questGivers(this.content),
       currentMapId: mapId,
+      limitQuestId: this.levelLimit()?.questId,
     }, availableQuestIds);
     this.questGuide = { key, guide, computedAt: now, staleAt: nextWeeklyReopening(weeklyCompletions, now) };
     return guide;
@@ -957,9 +987,8 @@ export class PlayerSession {
     }
     this.noteItemsLeftBehind(leftBehind, leftBehind === 1 ? '1 quest reward' : `${leftBehind} quest rewards`);
     if (totalXp > 0) {
-      const { levelsGained } = addXp(this.character, totalXp);
-      this.xpRateXpTotal += totalXp;
-      this.addLogEntry(`+${totalXp} XP (quest reward)`, 'victory');
+      const { gained, levelsGained } = this.gainXp(totalXp);
+      this.addLogEntry(gained > 0 ? `+${gained} XP (quest reward)` : 'Quest reward XP lost: XP is paused', 'victory');
       this.logLevelUps(levelsGained);
     }
     this.addLogEntry(`Completed quest: ${def.name}`, 'victory');
@@ -1001,6 +1030,8 @@ export class PlayerSession {
         mastery: this.getMasterySummary(),
         codexVersion: this.codexVersion(unlocked.length),
       };
+      const levelLimit = this.levelLimit();
+      if (levelLimit) charState.levelLimit = levelLimit;
       const inventory = this.character.inventory;
       const questKeptItemIds = this.questKeptItemIds().filter(itemId => hasOwn(inventory, itemId));
       if (questKeptItemIds.length > 0) charState.questKeptItemIds = questKeptItemIds;
@@ -1344,20 +1375,19 @@ export class PlayerSession {
    */
   grantXp(amount: number, logText?: string): void {
     if (!this.character || amount <= 0) return;
-    const { levelsGained } = addXp(this.character, amount);
-    this.xpRateXpTotal += amount;
+    const { levelsGained } = this.gainXp(amount);
     if (logText) this.addLogEntry(logText, 'victory');
     this.announceLevelUps(levelsGained);
   }
 
-  /** {@link grantXp} for combat and dungeon rewards, which also count toward the away recap. */
-  grantRewardXp(amount: number, logText?: string): void {
-    if (!this.character || amount <= 0) return;
-    const { levelsGained } = addXp(this.character, amount);
-    this.xpRateXpTotal += amount;
-    if (logText) this.addLogEntry(logText, 'victory');
+  /** XP from a dungeon reward, counted in the away recap. Logs "{label}: +N XP!" and returns what was kept. */
+  grantRewardXp(amount: number, label?: string): number {
+    if (!this.character || amount <= 0) return 0;
+    const { gained, levelsGained } = this.gainXp(amount);
+    if (label) this.addLogEntry(gained > 0 ? `${label}: +${gained} XP!` : `${label}: no XP while XP is paused`, 'victory');
     this.announceLevelUps(levelsGained);
-    this.updateAway(l => ({ ...l, xp: l.xp + amount }));
+    this.updateAway(l => ({ ...l, xp: l.xp + gained }));
+    return gained;
   }
 
   /** Gold from combat and dungeon rewards; the recap counts what was actually added (capped at MAX_GOLD). */

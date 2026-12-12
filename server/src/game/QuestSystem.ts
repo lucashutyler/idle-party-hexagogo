@@ -13,6 +13,7 @@ import type {
   QuestDefinition,
   QuestObjective,
   QuestKill,
+  QuestScreen,
   QuestProgressEntry,
   CompletedQuestEntry,
   QuestStatus,
@@ -160,6 +161,11 @@ export class QuestSystem {
   /** Counts one finished run of a dungeon. Returns the quest IDs whose status changed. */
   applyClear(dungeonId: string, quests: Record<string, QuestDefinition>): string[] {
     return this.advance(quests, obj => obj.kind === 'clear' && obj.dungeonId === dungeonId);
+  }
+
+  /** Counts a screen the player opened. Returns the quest IDs whose status changed. */
+  applyOpen(screen: QuestScreen, quests: Record<string, QuestDefinition>): string[] {
+    return this.advance(quests, obj => obj.kind === 'open' && obj.screen === screen);
   }
 
   /**

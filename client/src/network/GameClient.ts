@@ -1,4 +1,4 @@
-import type { PartyAutoAccept, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
+import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage } from '@idle-party-rpg/shared';
@@ -813,6 +813,10 @@ export class GameClient {
 
   sendAbandonQuest(questId: string): boolean {
     return this.sendRaw({ type: 'abandon_quest', questId });
+  }
+
+  sendQuestScreenOpened(screen: QuestScreen): boolean {
+    return this.sendRaw({ type: 'quest_screen_opened', screen });
   }
 
   // --- View Player ---

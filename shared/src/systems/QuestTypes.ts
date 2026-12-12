@@ -62,7 +62,17 @@ export interface ClearObjective extends ObjectiveStep {
   count: number;
 }
 
-export type QuestObjective = KillObjective | HuntObjective | CollectObjective | VisitObjective | ClearObjective;
+/** The screens a quest can ask a player to open. */
+export const QUEST_SCREENS = ['help', 'codex', 'quests', 'hero', 'map', 'craft', 'party', 'settings'] as const;
+export type QuestScreen = typeof QUEST_SCREENS[number];
+
+/** Open objective — open `screen` once. Only the player, at the game, can do it. Always count: 1. */
+export interface OpenObjective extends ObjectiveStep {
+  kind: 'open';
+  screen: QuestScreen;
+}
+
+export type QuestObjective = KillObjective | HuntObjective | CollectObjective | VisitObjective | ClearObjective | OpenObjective;
 
 /** One monster of a won fight, as quests see it. */
 export interface QuestKill {
@@ -98,6 +108,15 @@ export interface QuestDefinition {
   completionText?: string;
   /** What the log says under each step of a staged quest; index 0 is step 1. */
   stageTexts?: string[];
+  /** A player who hasn't turned this quest in gains no XP once they reach this level. */
+  levelCap?: number;
+}
+
+/** The level a player can't pass yet, and the quest that lifts it. */
+export interface LevelLimit {
+  level: number;
+  questId: string;
+  questName: string;
 }
 
 /**
@@ -134,6 +153,10 @@ export interface MainStoryStep {
   leadsTo?: string;
   /** NPCs standing in some room who offer this quest. */
   giverNpcIds?: string[];
+  /** Set while the quest's level limit still binds this player. */
+  levelCap?: number;
+  /** The quest holding the player's level limit, or one it waits on. */
+  liftsLimit?: true;
 }
 
 export interface QuestGuide {
@@ -154,9 +177,55 @@ export function questTitle(quest: Pick<QuestDefinition, 'name'>): string {
   return isMainQuest(quest) ? quest.name.slice(MAIN_QUEST_PREFIX.length).trim() : quest.name;
 }
 
-/** Get the target count for an objective (1 for visit, N for the rest). */
+/** Whether the quest holds a level limit over a player of this level; one they've already passed doesn't bind. */
+export function levelCapBinds(quest: Pick<QuestDefinition, 'levelCap' | 'repeat'>, playerLevel: number): quest is { levelCap: number } {
+  const cap = quest.levelCap;
+  return typeof cap === 'number' && Number.isFinite(cap) && cap >= playerLevel && (quest.repeat ?? 'once') === 'once';
+}
+
+/** The lowest limit among quests this player hasn't turned in, or null when nothing holds them back. */
+export function pendingLevelLimit(
+  quests: Iterable<QuestDefinition>,
+  completedQuestIds: ReadonlySet<string>,
+  playerLevel: number,
+): LevelLimit | null {
+  let limit: LevelLimit | null = null;
+  for (const quest of quests) {
+    if (!levelCapBinds(quest, playerLevel) || completedQuestIds.has(quest.id)) continue;
+    if (!limit || quest.levelCap < limit.level || (quest.levelCap === limit.level && quest.id < limit.questId)) {
+      limit = { level: quest.levelCap, questId: quest.id, questName: quest.name };
+    }
+  }
+  return limit;
+}
+
+/** Whether XP is paused for a player of this level under `limit`. */
+export function xpPaused(limit: Pick<LevelLimit, 'level'> | null | undefined, playerLevel: number): boolean {
+  return !!limit && playerLevel >= limit.level;
+}
+
+/** Get the target count for an objective (1 for visit and open, N for the rest). */
 export function getObjectiveTarget(obj: QuestObjective): number {
-  return obj.kind === 'visit' ? 1 : obj.count;
+  return obj.kind === 'visit' || obj.kind === 'open' ? 1 : obj.count;
+}
+
+export function isQuestScreen(value: unknown): value is QuestScreen {
+  return (QUEST_SCREENS as readonly unknown[]).includes(value);
+}
+
+/** The screens this player's quests are waiting for them to open. */
+export function questScreensWanted(
+  active: readonly QuestProgressEntry[],
+  quests: Readonly<Record<string, QuestDefinition>>,
+): Set<QuestScreen> {
+  const wanted = new Set<QuestScreen>();
+  for (const entry of active) {
+    const def = quests[entry.questId];
+    def?.objectives.forEach((obj, i) => {
+      if (obj.kind === 'open' && (entry.progress[i] ?? 0) < 1 && isObjectiveOpen(def, entry.progress, i)) wanted.add(obj.screen);
+    });
+  }
+  return wanted;
 }
 
 /** True if every objective hits its target. */

@@ -383,6 +383,10 @@
 .quest-tracker[data-kind="here"] .quest-tracker-title {
   color: var(--green);
 }
+.quest-tracker[data-kind="paused"] .quest-tracker-label {
+  background: var(--orange);
+  color: #3a1c00;
+}
 .quest-tracker-detail {
   max-width: 60%;
   color: var(--text-2);

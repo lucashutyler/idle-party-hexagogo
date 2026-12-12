@@ -1,5 +1,6 @@
 import type {
   CompletedQuestEntry,
+  LevelLimit,
   MainStoryStep,
   QuestDefinition,
   QuestGuide,
@@ -12,10 +13,13 @@ import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
-import { objectiveHtml, questStepHtml, rewardsText, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
+import { levelLimitHtml, objectiveHtml, questStepHtml, rewardsLineHtml, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
 import {
   giverLocations,
+  levelLimitText,
   nextStoryStep,
+  pausedLimit,
+  pausedLimitText,
   splitMainQuests,
   stepGiverLocations,
   stepObjectives,
@@ -26,6 +30,7 @@ import {
   type NpcLocation,
 } from './QuestLogModel';
 import { deferWhilePressed, setHtml } from './render';
+import { noteScreenOpened } from './screenOpened';
 
 const UNKNOWN_QUEST = 'Unknown quest';
 const NO_ACTIVE_QUESTS = `<div class="quest-log-empty">No active quests. Talk to the people you meet to find work.</div>`;
@@ -60,6 +65,8 @@ export class QuestLog {
   private showOtherMapGivers = false;
   private confirmAbandonId: string | null = null;
   private currentMapId: string | undefined;
+  private level: number | undefined;
+  private paused: LevelLimit | null = null;
   /** Maps a row can open besides the party's: those with a found room. */
   private viewableMapIds: ReadonlySet<string> = new Set();
 
@@ -124,6 +131,7 @@ export class QuestLog {
     this.unsubscribe = this.gameClient.subscribe(() => {
       if (this.body) deferWhilePressed(this.body, () => this.render(this.gameClient.lastState));
     });
+    noteScreenOpened('quests');
   }
 
   close(): void {
@@ -149,6 +157,8 @@ export class QuestLog {
     const guide = state?.questGuide;
     const { main, other } = splitMainQuests(state?.activeQuests ?? [], guide);
     this.currentMapId = state?.currentMapId;
+    this.level = state?.character?.level;
+    this.paused = pausedLimit(state?.character);
     this.viewableMapIds = this.worldCache.viewableMapIds(state?.unlocked ?? []);
 
     const otherHtml = other.map(entry => this.renderActive(entry, defs[entry.questId], resolutions, unlocked)).join('');
@@ -156,8 +166,14 @@ export class QuestLog {
     const giversHtml = this.renderGivers(state?.availableQuestIds ?? [], unlocked, guide);
     const completedHtml = this.renderCompleted(state?.completedQuests ?? [], defs, state?.weeklyCompletions ?? {});
 
-    if (!guide) return giversHtml + otherHtml + emptyHtml + completedHtml;
-    return this.renderMainStory(main, guide, defs, resolutions, unlocked) + otherHtml + emptyHtml + giversHtml + completedHtml;
+    if (!guide) return this.renderPaused() + giversHtml + otherHtml + emptyHtml + completedHtml;
+    return this.renderPaused() + this.renderMainStory(main, guide, defs, resolutions, unlocked) + otherHtml + emptyHtml + giversHtml + completedHtml;
+  }
+
+  private renderPaused(): string {
+    if (!this.paused) return '';
+    const text = pausedLimitText(this.paused);
+    return `<div class="quest-log-paused" role="status"><strong>${escapeHtml(text.title)}.</strong> ${escapeHtml(text.fix)}.</div>`;
   }
 
   private renderMainStory(
@@ -183,16 +199,19 @@ export class QuestLog {
   }
 
   private renderStoryStep(step: MainStoryStep, unlocked: ReadonlySet<string>): string {
+    const limitText = levelLimitText(step, this.level);
+    const limit = limitText ? ` <span class="quest-log-step-limit">${escapeHtml(limitText)}</span>` : '';
     const lead = escapeHtml(storyStepLead(step));
-    if (step.status !== 'available') return `<div class="quest-log-step">${lead}</div>`;
+    if (step.status !== 'available') return `<div class="quest-log-step">${lead}${limit}</div>`;
 
     const npcs = this.worldCache.getAllNpcs();
     const where = stepGiverLocations(step, npcs, npcId => this.worldCache.getRoomsWithNpc(npcId), unlocked, this.currentMapId)[0];
     const npcName = where?.npcName ?? npcs.find(npc => step.giverNpcIds?.includes(npc.id))?.name;
-    if (!npcName) return `<div class="quest-log-step">${lead}</div>`;
+    if (!npcName) return `<div class="quest-log-step">${lead}${limit}</div>`;
 
     const place = where ? [where.roomName, where.zoneName].filter(Boolean).join(', ') : '';
-    const text = `${lead}: talk to ${escapeHtml(place ? `${npcName}, ${place}` : npcName)}`;
+    const talk = `${lead}: talk to ${escapeHtml(place ? `${npcName}, ${place}` : npcName)}`;
+    const text = limit ? `<span class="quest-log-step-text">${talk}${limit}</span>` : talk;
     if (!this.onGoToRoom || !where?.roomId || !this.canOpenMap(where.mapId)) return `<div class="quest-log-step">${text}</div>`;
     return `<button type="button" class="quest-log-go quest-log-step" data-room-id="${escapeHtml(where.roomId)}">${text}</button>`;
   }
@@ -252,10 +271,11 @@ export class QuestLog {
           </span>
         </div>
         ${style.leadsTo ? `<div class="quest-card-leads">Needed for the main story (${escapeHtml(questTitle({ name: style.leadsTo }))})</div>` : ''}
+        ${def ? levelLimitHtml(def, this.level) : ''}
         ${def?.description ? `<div class="quest-card-desc">${escapeHtml(def.description)}</div>` : ''}
         ${def ? questStepHtml(def, entry.progress) : ''}
         ${objectives ? `<div class="quest-card-objectives">${objectives}</div>` : ''}
-        ${def ? `<div class="quest-card-rewards">Rewards: ${rewardsText(def.rewards, resolutions)}</div>` : ''}
+        ${def ? rewardsLineHtml(def, resolutions, this.paused) : ''}
         ${this.renderTurnIn(entry.questId, ready, unlocked)}
         ${this.renderAbandon(entry.questId)}
       </div>

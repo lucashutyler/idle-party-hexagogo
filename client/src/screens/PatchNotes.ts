@@ -1,5 +1,13 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.12.1',
+    notes: [
+      'New Help section in Settings: a short guide to fights, moving around, quests, levels, gear, parties, dungeons and crafting.',
+      'The main story can now hold your level at a couple of points until you turn in one quest. Your XP pauses there, and the Battle screen, the Quest Log, your Hero screen and the away summary all name the quest. You can finish that quest before you reach the level, and heroes already past it aren\'t affected. This arrives with the reworked starting quests.',
+      'Quests can now ask you to open a screen, such as Help or the Codex.',
+    ],
+  },
+  {
     version: '2026.12.06.1',
     notes: [
       'You can now abandon a quest from the Quest Log. It asks first, the quest\'s progress is lost, and you can take the quest again from whoever gave it.',

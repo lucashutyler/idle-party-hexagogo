@@ -46,6 +46,7 @@ import { BestiaryCard, BestiaryModal } from '../ui/BestiaryModal';
 import { explorationCardHtml } from '../ui/ExplorationCard';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { renderSegments, wireSegments } from '../ui/Segments';
+import { pausedLimit } from '../ui/QuestLogModel';
 import { xpGaugeLines, xpSinceLine } from '../ui/XpGaugeText';
 
 /** First row of the gear grid. */
@@ -544,6 +545,7 @@ export class CharItemsScreen implements Screen {
       this.renderSkillStrip(state);
     }
 
+    const paused = pausedLimit(char);
     const statKey = JSON.stringify({
       d: char.baseDamage,
       hp: char.maxHp,
@@ -552,6 +554,7 @@ export class CharItemsScreen implements Screen {
       gold: char.gold,
       xp: char.xp,
       xpNext: char.xpForNextLevel,
+      paused: paused?.questId,
       defs: this.itemDefsVersion,
     });
     if (statKey !== this.lastStatKey) {
@@ -559,7 +562,7 @@ export class CharItemsScreen implements Screen {
       this.renderStatCard(state);
       this.renderBannerTitle(char.className, char.level);
       this.renderMetaRow(char.className, char.level, char.gold);
-      this.renderXpBar(char.xp, char.xpForNextLevel);
+      this.renderXpBar(char.xp, char.xpForNextLevel, !!paused);
     }
 
     this.renderXpGauge(state);
@@ -936,13 +939,15 @@ export class CharItemsScreen implements Screen {
     `);
   }
 
-  private renderXpBar(xp: number, xpForNextLevel: number): void {
-    const numbers = `${xp.toLocaleString()} / ${xpForNextLevel.toLocaleString()}`;
+  private renderXpBar(xp: number, xpForNextLevel: number, paused: boolean): void {
+    const numbers = paused ? 'XP paused' : `${xp.toLocaleString()} / ${xpForNextLevel.toLocaleString()}`;
     this.xpLabelEl.textContent = numbers;
     this.summaryXpLabelEl.textContent = numbers;
     const ratio = xpForNextLevel > 0 ? Math.min(1, xp / xpForNextLevel) : 0;
-    this.xpFill.style.transform = `scaleX(${ratio})`;
-    this.summaryXpFill.style.transform = `scaleX(${ratio})`;
+    for (const fill of [this.xpFill, this.summaryXpFill]) {
+      fill.style.transform = `scaleX(${ratio})`;
+      fill.parentElement?.toggleAttribute('data-paused', paused);
+    }
   }
 
   private renderXpGauge(state: ServerStateMessage): void {
@@ -960,7 +965,7 @@ export class CharItemsScreen implements Screen {
         });
       }, longAt - Date.now());
     }
-    const lines = xpGaugeLines(gauge, char, longFight);
+    const lines = xpGaugeLines(gauge, char, longFight, pausedLimit(char));
     setHtml(this.xpGaugeEl, `<div class="charitems-xp-gauge-rate">${escapeHtml(lines.rate)}</div>`
       + (lines.level === null ? '' : `<div class="charitems-xp-gauge-level">${escapeHtml(lines.level)}</div>`));
     setHtml(this.xpSinceEl, escapeHtml(xpSinceLine(char.xpRate.startTime, char.xpRate.totalXp)));

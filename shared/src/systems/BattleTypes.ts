@@ -31,7 +31,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.06.1'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.12.1'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -118,6 +118,8 @@ export interface ClientCharacterState {
   questKeptItemIds?: string[];
   /** Moves whenever this player's Codex reply would change; clients refetch while the Codex is open. */
   codexVersion?: string;
+  /** The level this player can't pass until they turn a quest in; XP is paused once they are at it. */
+  levelLimit?: import('./QuestTypes.js').LevelLimit;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -580,6 +582,12 @@ export interface ClientAbandonQuestMessage {
   questId: string;
 }
 
+/** The player opened a screen one of their quests asks for. */
+export interface ClientQuestScreenOpenedMessage {
+  type: 'quest_screen_opened';
+  screen: import('./QuestTypes.js').QuestScreen;
+}
+
 export interface ClientSetClassMessage {
   type: 'set_class';
   className: string;
@@ -659,6 +667,7 @@ export type ClientMessage =
   | ClientAcceptQuestMessage
   | ClientTurnInQuestMessage
   | ClientAbandonQuestMessage
+  | ClientQuestScreenOpenedMessage
   | ClientEnterDungeonMessage
   | ClientLeaveDungeonMessage
   | ClientEnterTransitionMessage

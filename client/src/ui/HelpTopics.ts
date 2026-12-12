@@ -1,0 +1,105 @@
+import { escapeHtml } from './ItemIcon';
+
+export interface HelpTopic {
+  id: string;
+  title: string;
+  body: readonly string[];
+}
+
+/** How the game works, not what the world holds: nothing here may name content. See docs/architecture/client.md → Help. */
+export const HELP_TOPICS: readonly HelpTopic[] = [
+  {
+    id: 'basics',
+    title: 'How the game works',
+    body: [
+      'Your hero fights on their own, day and night, whether you are signed in or not.',
+      'You decide where they fight, what they wear, which skills they use and who they travel with.',
+      'When you come back, a summary shows what happened while you were away. Tap your portrait for Settings, Help and the Codex.',
+    ],
+  },
+  {
+    id: 'fights',
+    title: 'Fights',
+    body: [
+      'Every room has monsters, and your party fights them again and again. A win pays XP and gold, and sometimes items.',
+      'Lose a fight in the open world and your party rests for a minute before the next one.',
+      'Run, on the Battle screen, leaves a fight. Auto-retreat, in Settings under Player Options, leaves fights your party is likely to lose.',
+    ],
+  },
+  {
+    id: 'map',
+    title: 'Moving around',
+    body: [
+      'Open the Map, tap a room, then Go. Your party walks there between fights.',
+      'Winning a fight uncovers the rooms next to it.',
+      'A padlock means a room needs a level, an item or a finished quest. Tap it to see which.',
+    ],
+  },
+  {
+    id: 'quests',
+    title: 'Quests',
+    body: [
+      'People in rooms hand out quests. Walk to their room, tap it on the Map and choose Talk.',
+      'Steps finish on their own, even while you are away. Turning a quest in is up to you: go back to someone who offers it.',
+      'Gold marks the main story. The line under the Battle header shows your next main-story step, and the Quest Log lists every quest you have taken.',
+    ],
+  },
+  {
+    id: 'levels',
+    title: 'Levels and XP',
+    body: [
+      'XP comes from fights and quests. Hero, then Stats, shows how fast you are earning it and how long the next level will take.',
+      'At some points in the main story your XP pauses at a level until you turn in one quest. The Battle screen and the Quest Log say which. You can do that quest early, before you reach the level.',
+    ],
+  },
+  {
+    id: 'hero',
+    title: 'Gear and skills',
+    body: [
+      'Hero, then Gear: tap an item in your bag and choose Equip, or tap an empty slot to see what fits.',
+      'Hero, then Skills: new skills unlock as you level. Put them in your slots and set the order your hero uses them in.',
+    ],
+  },
+  {
+    id: 'party',
+    title: 'Parties',
+    body: [
+      'Every class is far stronger with others. The Party screen lets you invite players, join them and choose where everyone stands.',
+      'Monsters go for the front row first, so put your toughest heroes there.',
+      'Nobody around? Some shops hire out fighters to fill the gaps.',
+    ],
+  },
+  {
+    id: 'dungeons',
+    title: 'Dungeons',
+    body: [
+      'A key on the Map marks a dungeon entrance. Inside, your party fights floor after floor.',
+      'One lost fight ends the run, and the next visit starts from the first floor. A first clear can pay a bonus.',
+    ],
+  },
+  {
+    id: 'craft',
+    title: 'Crafting',
+    body: [
+      'The Craft screen turns materials from fights into items. Jobs wait in a queue and finish on their own.',
+    ],
+  },
+  {
+    id: 'codex',
+    title: 'The Codex',
+    body: [
+      'Settings, then Codex, keeps a record of every monster, item, room and shop you have found, and what you have learned about each.',
+    ],
+  },
+];
+
+/** One closed-by-default section per topic; the first starts open. */
+export function helpHtml(topics: readonly HelpTopic[] = HELP_TOPICS): string {
+  const sections = topics.map((topic, index) => `
+    <details class="help-topic" name="help-topic" data-topic="${escapeHtml(topic.id)}"${index === 0 ? ' open' : ''}>
+      <summary class="help-topic-title">${escapeHtml(topic.title)}</summary>
+      <div class="help-topic-body">${topic.body.map(line => `<p>${escapeHtml(line)}</p>`).join('')}</div>
+    </details>
+  `).join('');
+  return `<div class="help-list">${sections}</div>`;
+}

@@ -263,6 +263,9 @@ body[data-active-screen="combat"] #top-hud:not([data-offline]) .top-hud-name {
   transform-origin: left center;
   transition: transform 200ms ease-out;
 }
+#persistent-xp-bar[data-paused] {
+  background: var(--orange);
+}
 
 /* ── Utility strip ───────────────────────────────────────── */
 #utility-strip {
