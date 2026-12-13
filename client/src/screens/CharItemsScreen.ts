@@ -10,8 +10,9 @@ import type {
   ItemDefinition,
   SetDefinition,
   SkillDefinition,
+  ActiveElixir,
 } from '@idle-party-rpg/shared';
-import { COMBAT_PACE, MAX_STACK, itemSellValue, paceHitDamage } from '@idle-party-rpg/shared';
+import { COMBAT_PACE, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
 import {
   computeEquipmentBonuses,
   classIconHtml,
@@ -129,6 +130,10 @@ export class CharItemsScreen implements Screen {
   private lastExplorationKey = '';
 
   private inventoryGrid!: HTMLElement;
+  private consumablesEl!: HTMLElement;
+  private lastBelt: (string | null)[] = [];
+  private lastElixir: ActiveElixir | null = null;
+  private lastConsumablesKey = '';
   private inventoryCountEl!: HTMLElement;
   private mailboxContainer!: HTMLElement;
   private tradesContainer!: HTMLElement;
@@ -276,6 +281,7 @@ export class CharItemsScreen implements Screen {
           </div>
 
           <div class="hero-inventory">
+            <div class="hero-consumables"></div>
             <div class="items-search-sort">
               <div class="items-section-label">Inventory <span class="items-section-count"></span></div>
               <input type="text" class="items-search-input" placeholder="Search..." aria-label="Search items" enterkeyhint="search" />
@@ -360,6 +366,12 @@ export class CharItemsScreen implements Screen {
     this.explorationEl = this.container.querySelector('.hero-exploration')!;
 
     this.inventoryGrid = this.container.querySelector('.items-inv-grid')!;
+    this.consumablesEl = this.container.querySelector('.hero-consumables')!;
+    this.consumablesEl.addEventListener('click', (e) => {
+      const itemId = (e.target as HTMLElement).closest<HTMLElement>('[data-consumable-item]')?.dataset.consumableItem;
+      if (itemId && this.itemDefs[itemId]) this.showItemPopup(itemId, 'inventory', undefined);
+    });
+    wireRoleButtons(this.consumablesEl);
     this.inventoryCountEl = this.container.querySelector('.hero-inventory .items-section-count')!;
     this.mailboxContainer = this.container.querySelector('.items-mailbox')!;
     this.tradesContainer = this.container.querySelector('.items-trades')!;
@@ -508,6 +520,8 @@ export class CharItemsScreen implements Screen {
     this.lastMailbox = state.social?.mailbox ?? [];
     this.lastProposedTrades = state.social?.proposedTrades ?? [];
     this.lastUsername = state.username ?? '';
+    this.lastBelt = char.potionBelt ?? [];
+    this.lastElixir = isElixirActive(char.activeElixir, Date.now()) ? char.activeElixir : null;
 
     if (!this.sortPrefLoaded && this.lastUsername) {
       this.sortPrefLoaded = true;
@@ -535,6 +549,12 @@ export class CharItemsScreen implements Screen {
     if (invKey !== this.lastInvKey) {
       this.lastInvKey = invKey;
       this.renderInventory();
+    }
+
+    const consumablesKey = this.consumablesKey();
+    if (consumablesKey !== this.lastConsumablesKey) {
+      this.lastConsumablesKey = consumablesKey;
+      this.renderConsumables();
     }
 
     const skillKey = JSON.stringify(char.skillLoadout) + '|' + char.level
@@ -570,7 +590,7 @@ export class CharItemsScreen implements Screen {
     this.bestiaryCard.update(char.mastery, this.gameClient.lastBestiary?.entries ?? [], char.level);
     this.renderExploration(state.unlocked ?? []);
 
-    const mailboxKey = this.itemDefsVersion + '|' + JSON.stringify(this.lastMailbox.map(e => [e.id, e.itemId, e.quantity, e.fromUsername, e.returned ?? false, this.lastInventory[e.itemId] ?? 0]));
+    const mailboxKey = this.itemDefsVersion + '|' + JSON.stringify(this.lastMailbox.map(e => [e.id, e.itemId, e.quantity, e.fromUsername, e.returned ?? false, e.commission ?? false, this.lastInventory[e.itemId] ?? 0]));
     if (mailboxKey !== this.lastMailboxKey) {
       this.lastMailboxKey = mailboxKey;
       this.renderMailbox();
@@ -1143,6 +1163,52 @@ export class CharItemsScreen implements Screen {
     return key.charAt(0).toUpperCase() + key.slice(1);
   }
 
+  private ownsAnyPotion(): boolean {
+    return Object.entries(this.lastInventory).some(([id, count]) => count > 0 && !!this.itemDefs[id]?.potion);
+  }
+
+  private consumablesKey(): string {
+    const elixirMinutes = this.lastElixir ? Math.ceil((this.lastElixir.expiresAtMs - Date.now()) / 60_000) : 0;
+    const belt = this.lastBelt.map(id => (id ? [id, this.lastInventory[id] ?? 0] : null));
+    return JSON.stringify([belt, this.lastElixir?.itemId ?? null, elixirMinutes, this.ownsAnyPotion(), this.itemDefsVersion]);
+  }
+
+  private renderConsumables(): void {
+    const beltIds = this.lastBelt.filter((id): id is string => !!id);
+    if (beltIds.length === 0 && !this.lastElixir && !this.ownsAnyPotion()) {
+      setHtml(this.consumablesEl, '');
+      return;
+    }
+    const slots = this.lastBelt.map(id => {
+      const def = id ? this.itemDefs[id] : undefined;
+      const count = id ? this.lastInventory[id] ?? 0 : 0;
+      if (!id || !def?.potion) {
+        return `<div class="hero-consumable hero-consumable-empty">
+          <div class="item-square item-square-empty hero-row-icon"></div>
+          <div class="hero-consumable-text"><div class="hero-consumable-label">Potion belt</div><div class="hero-consumable-sub">Empty. Tap a potion in your bags to wear it.</div></div>
+        </div>`;
+      }
+      const sub = count > 0 ? `×${count} · ${describePotion(def.potion)}` : 'None left in your bags';
+      return `<div class="hero-consumable" role="button" tabindex="0" data-consumable-item="${escapeHtml(id)}">
+        ${renderItemIcon(id, def, { extraClass: 'hero-row-icon' })}
+        <div class="hero-consumable-text"><div class="hero-consumable-label">Potion belt</div><div class="hero-consumable-sub${count > 0 ? '' : ' hero-consumable-warn'}">${escapeHtml(def.name)} ${escapeHtml(sub)}</div></div>
+      </div>`;
+    }).join('');
+    let elixirHtml = '';
+    const elixir = this.lastElixir;
+    const elixirDef = elixir ? this.itemDefs[elixir.itemId] : undefined;
+    if (elixir && elixirDef) {
+      const minutes = Math.max(1, Math.ceil((elixir.expiresAtMs - Date.now()) / 60_000));
+      const left = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+      const buff = elixirDef.elixir ? describeElixirBonuses(elixirDef.elixir.bonuses) : '';
+      elixirHtml = `<div class="hero-consumable" role="button" tabindex="0" data-consumable-item="${escapeHtml(elixir.itemId)}">
+        ${renderItemIcon(elixir.itemId, elixirDef, { extraClass: 'hero-row-icon' })}
+        <div class="hero-consumable-text"><div class="hero-consumable-label">${escapeHtml(elixirDef.name)} · ${left} left</div><div class="hero-consumable-sub">${escapeHtml(buff)}</div></div>
+      </div>`;
+    }
+    setHtml(this.consumablesEl, `${slots}${elixirHtml}`);
+  }
+
   private renderMailbox(): void {
     if (this.lastMailbox.length === 0) {
       setHtml(this.mailboxContainer, '');
@@ -1154,7 +1220,9 @@ export class CharItemsScreen implements Screen {
       const name = def?.name ?? entry.itemId;
       const fullCount = (this.lastInventory[entry.itemId] ?? 0) + entry.quantity;
       const willOverflow = fullCount > MAX_STACK;
-      const note = entry.returned ? '<span class="mailbox-note">(returned)</span>' : '';
+      const note = entry.commission
+        ? '<span class="mailbox-note">(back from a commission)</span>'
+        : entry.returned ? '<span class="mailbox-note">(returned)</span>' : '';
       const overflow = willOverflow
         ? `<div class="mailbox-warn">Inventory full: would exceed ${MAX_STACK} (${this.lastInventory[entry.itemId] ?? 0} + ${entry.quantity})</div>`
         : '';
@@ -1171,7 +1239,7 @@ export class CharItemsScreen implements Screen {
         </div>
         <div class="mailbox-actions">
           <button class="social-action-btn add-friend" data-mb-action="accept" data-entry-id="${escapeHtml(entry.id)}"${willOverflow ? ' disabled' : ''}>Accept</button>
-          <button class="social-action-btn remove-friend" data-mb-action="deny" data-entry-id="${escapeHtml(entry.id)}">Decline</button>
+          ${entry.commission ? '' : `<button class="social-action-btn remove-friend" data-mb-action="deny" data-entry-id="${escapeHtml(entry.id)}">Decline</button>`}
         </div>
       </div>`;
     }).join('');
@@ -1331,6 +1399,16 @@ export class CharItemsScreen implements Screen {
           actionsHtml += `<button class="popup-action-equip${blocked}" data-item="${escapeHtml(itemId)}">Equip</button>`;
         }
       }
+      if (def.potion && count > 0) {
+        const belted = this.lastBelt.includes(itemId);
+        actionsHtml += belted
+          ? '<button class="popup-action-belt" data-belt="off">Take off belt</button>'
+          : '<button class="popup-action-belt" data-belt="on">Put on belt</button>';
+      }
+      if (def.elixir && count > 0) {
+        const blocked = this.canUse(def) ? '' : ' popup-action-blocked';
+        actionsHtml += `<button class="popup-action-drink${blocked}">Drink</button>`;
+      }
       if (this.questKeptItemIds.has(itemId)) {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
@@ -1383,6 +1461,15 @@ export class CharItemsScreen implements Screen {
 
     const backToItem = () => this.showItemPopup(itemId, 'inventory', undefined);
 
+    this.modalOverlay.querySelector<HTMLElement>('.popup-action-belt')?.addEventListener('click', (e) => {
+      const on = (e.currentTarget as HTMLElement).dataset.belt === 'on';
+      const slot = on ? Math.max(0, this.lastBelt.indexOf(null)) : this.lastBelt.indexOf(itemId);
+      if (slot >= 0) this.gameClient.sendSetPotionBelt(slot, on ? itemId : null);
+      this.hideModal();
+    });
+
+    this.modalOverlay.querySelector('.popup-action-drink')?.addEventListener('click', () => void this.drinkElixir(itemId, def));
+
     this.modalOverlay.querySelector('.popup-action-sell')?.addEventListener('click', () => {
       this.showCountModal({
         itemName: def.name,
@@ -1418,6 +1505,25 @@ export class CharItemsScreen implements Screen {
         }
       });
     }
+  }
+
+  private async drinkElixir(itemId: string, def: ItemDefinition): Promise<void> {
+    if (!this.canUse(def)) {
+      this.pulseClassRestriction();
+      return;
+    }
+    const active = this.lastElixir ? this.itemDefs[this.lastElixir.itemId] : undefined;
+    if (active) {
+      this.hideModal();
+      const go = await confirmDialog({
+        title: `Drink ${def.name}?`,
+        body: `Your ${active.name} ends early: only one elixir works at a time.`,
+        confirmLabel: 'Drink',
+      });
+      if (!go) return;
+    }
+    this.gameClient.sendDrinkElixir(itemId);
+    this.hideModal();
   }
 
   /** A push may have marked the item as needed for a quest while a prompt was open; its popup then says so. */

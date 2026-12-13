@@ -1,9 +1,18 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import type { RecipeDefinition, RecipeIngredient } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES } from '@idle-party-rpg/shared';
+import type { EnhanceAction, EnhanceSpec, ItemDefinition, ItemMaterial, RecipeDefinition, RecipeIngredient } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, ENHANCE_ACTIONS, ENHANCE_ACTION_LABELS, ITEM_MATERIALS, MAX_UPGRADE_LEVEL } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+
+function recipeOutcomeText(r: RecipeDefinition, items: Record<string, ItemDefinition>): string {
+  if (r.result) return `${items[r.result.itemId]?.name ?? r.result.itemId} ×${r.result.quantity}`;
+  if (!r.enhance) return '—';
+  const label = ENHANCE_ACTION_LABELS[r.enhance.action] ?? r.enhance.action;
+  const level = r.enhance.action === 'upgrade' && r.enhance.toLevel ? ` to +${r.enhance.toLevel}` : '';
+  const mats = r.enhance.materials?.length ? ` (${r.enhance.materials.join(', ')})` : '';
+  return `${label}${level}${mats}`;
+}
 
 export class RecipesTab implements Tab {
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -17,7 +26,6 @@ export class RecipesTab implements Tab {
     const readOnly = ctx.isReadOnly();
 
     const rows = recipes.map(r => {
-      const resultName = items[r.result.itemId]?.name ?? r.result.itemId;
       const cls = r.classRestriction && r.classRestriction.length > 0
         ? r.classRestriction.join(', ') : '<span class="admin-form-hint">any</span>';
       const ings = r.ingredients.map(i => {
@@ -33,8 +41,9 @@ export class RecipesTab implements Tab {
       return `<tr>
         <td>${escapeHtml(r.name)}</td>
         <td>${cls}</td>
-        <td>${escapeHtml(resultName)} ×${r.result.quantity}</td>
-        <td>${ings}</td>
+        <td>${escapeHtml(recipeOutcomeText(r, items))}</td>
+        <td>${ings || '<span class="admin-form-hint">none</span>'}</td>
+        <td>${r.requiredCraftLevel ?? '—'}</td>
         <td>${r.durationSeconds}s</td>
         <td>${r.xpReward ?? 0}</td>
         ${actions}
@@ -52,7 +61,7 @@ export class RecipesTab implements Tab {
         </div>
         <div class="admin-table-wrap">
           <table class="admin-table">
-            <thead><tr><th>Name</th><th>Class</th><th>Result</th><th>Ingredients</th><th>Duration</th><th>XP</th>${actionsHeader}</tr></thead>
+            <thead><tr><th>Name</th><th>Class</th><th>Result</th><th>Ingredients</th><th>Craft Lv</th><th>Duration</th><th>XP</th>${actionsHeader}</tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -108,6 +117,15 @@ export class RecipesTab implements Tab {
     `;
 
     const ingredientsHtml = r.ingredients.map((ing, i) => ingredientRow(i, ing)).join('');
+    const result = r.result ?? { itemId: '', quantity: 1 };
+    const enhance: EnhanceSpec = r.enhance ?? { action: 'upgrade', toLevel: 1 };
+    const isEnhance = !!r.enhance;
+    const actionOptions = ENHANCE_ACTIONS.map(a =>
+      `<option value="${a}" ${a === enhance.action ? 'selected' : ''}>${escapeHtml(ENHANCE_ACTION_LABELS[a])}</option>`).join('');
+    const materialChecks = ITEM_MATERIALS.map(m => {
+      const checked = (enhance.materials ?? []).includes(m) ? 'checked' : '';
+      return `<label class="admin-checkbox"><input type="checkbox" class="rcf-material" value="${m}" ${checked}> ${m}</label>`;
+    }).join('');
 
     const bodyHtml = `
       <input type="hidden" id="rcf-id" value="${escapeHtml(r.id)}">
@@ -116,7 +134,13 @@ export class RecipesTab implements Tab {
         <label>Duration (sec)<input type="number" id="rcf-duration" value="${r.durationSeconds}" min="1"></label>
         <label>Required Level<input type="number" id="rcf-required-level" value="${r.requiredLevel ?? ''}" min="1" placeholder="None"></label>
         <label>XP Reward<input type="number" id="rcf-xp" value="${r.xpReward ?? 0}" min="0"></label>
+        <label>Required Craft Level<input type="number" id="rcf-craft-level" value="${r.requiredCraftLevel ?? ''}" min="1" placeholder="Always succeeds"></label>
+        <label>Kind<select id="rcf-kind">
+          <option value="make" ${isEnhance ? '' : 'selected'}>Makes an item</option>
+          <option value="enhance" ${isEnhance ? 'selected' : ''}>Works on an item</option>
+        </select></label>
       </div>
+      <p class="admin-form-hint">Success chance from the worker's craft level: equal 10%, +1 25%, +2 50%, +3 or more 100%. A failure uses up the materials, never the gear.</p>
       <label>Description<textarea id="rcf-description" rows="2" placeholder="Flavor text shown on the recipe card.">${escapeHtml(r.description ?? '')}</textarea></label>
       <fieldset class="admin-form-fieldset">
         <legend>Class restriction <span class="admin-form-hint">(none = anyone can craft)</span></legend>
@@ -127,12 +151,20 @@ export class RecipesTab implements Tab {
         <div id="rcf-ings">${ingredientsHtml}</div>
         <button type="button" class="admin-btn admin-btn-sm" id="rcf-ing-add">+ Add ingredient</button>
       </fieldset>
-      <fieldset class="admin-form-fieldset">
+      <fieldset class="admin-form-fieldset" id="rcf-result-set" ${isEnhance ? 'hidden' : ''}>
         <legend>Result</legend>
         <div class="admin-form-row">
-          <select id="rcf-result-item" style="flex:1">${itemOption(r.result.itemId)}</select>
-          <label>Qty <input type="number" id="rcf-result-qty" value="${r.result.quantity}" min="1" style="width:70px"></label>
+          <select id="rcf-result-item" style="flex:1">${itemOption(result.itemId)}</select>
+          <label>Qty <input type="number" id="rcf-result-qty" value="${result.quantity}" min="1" style="width:70px"></label>
         </div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset" id="rcf-enhance-set" ${isEnhance ? '' : 'hidden'}>
+        <legend>Enhancement <span class="admin-form-hint">(works on an item the player picks from their bags)</span></legend>
+        <div class="admin-form-row">
+          <label>Action <select id="rcf-enhance-action">${actionOptions}</select></label>
+          <label class="rcf-upgrade-only">Upgrades to + <input type="number" id="rcf-enhance-level" value="${enhance.toLevel ?? 1}" min="1" max="${MAX_UPGRADE_LEVEL}" style="width:60px"></label>
+        </div>
+        <div class="admin-checkbox-row rcf-upgrade-only"><span class="admin-form-hint">Materials (none = any):</span> ${materialChecks}</div>
       </fieldset>
       <div class="admin-modal-actions">
         <button class="admin-btn" id="rcf-save" type="button">${isNew ? 'Add' : 'Save'}</button>
@@ -152,10 +184,6 @@ export class RecipesTab implements Tab {
     };
     const wireRowRemove = (row: HTMLElement) => {
       row.querySelector<HTMLButtonElement>('.rcf-ing-remove')?.addEventListener('click', () => {
-        if (ingsContainer.querySelectorAll('.rcf-ing-row').length <= 1) {
-          alert('At least one ingredient is required.');
-          return;
-        }
         row.remove();
         renumber();
       });
@@ -171,6 +199,18 @@ export class RecipesTab implements Tab {
       wireRowRemove(newRow);
     });
 
+    const kindSelect = root.querySelector<HTMLSelectElement>('#rcf-kind')!;
+    const actionSelect = root.querySelector<HTMLSelectElement>('#rcf-enhance-action')!;
+    const syncKind = () => {
+      const enhancing = kindSelect.value === 'enhance';
+      root.querySelector<HTMLElement>('#rcf-result-set')!.hidden = enhancing;
+      root.querySelector<HTMLElement>('#rcf-enhance-set')!.hidden = !enhancing;
+      root.querySelectorAll<HTMLElement>('.rcf-upgrade-only').forEach(el => { el.hidden = actionSelect.value !== 'upgrade'; });
+    };
+    kindSelect.addEventListener('change', syncKind);
+    actionSelect.addEventListener('change', syncKind);
+    syncKind();
+
     root.querySelector('#rcf-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#rcf-save')?.addEventListener('click', () => this.saveForm(root, ctx, modal.close));
   }
@@ -182,13 +222,32 @@ export class RecipesTab implements Tab {
     const durationSeconds = parseInt((root.querySelector('#rcf-duration') as HTMLInputElement).value);
     const requiredLevel = parseInt((root.querySelector('#rcf-required-level') as HTMLInputElement).value);
     const xpReward = parseInt((root.querySelector('#rcf-xp') as HTMLInputElement).value) || 0;
+    const requiredCraftLevel = parseInt((root.querySelector('#rcf-craft-level') as HTMLInputElement).value);
     const resultItemId = (root.querySelector('#rcf-result-item') as HTMLSelectElement).value;
     const resultQty = parseInt((root.querySelector('#rcf-result-qty') as HTMLInputElement).value);
+    const enhancing = (root.querySelector('#rcf-kind') as HTMLSelectElement).value === 'enhance';
 
     if (!name) { alert('Name is required.'); return; }
     if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) { alert('Duration must be > 0.'); return; }
-    if (!resultItemId) { alert('Result item is required.'); return; }
-    if (!Number.isFinite(resultQty) || resultQty <= 0) { alert('Result quantity must be > 0.'); return; }
+    if (!enhancing && !resultItemId) { alert('Result item is required.'); return; }
+    if (!enhancing && (!Number.isFinite(resultQty) || resultQty <= 0)) { alert('Result quantity must be > 0.'); return; }
+
+    let enhance: EnhanceSpec | undefined;
+    if (enhancing) {
+      const action = (root.querySelector('#rcf-enhance-action') as HTMLSelectElement).value as EnhanceAction;
+      enhance = { action };
+      if (action === 'upgrade') {
+        const toLevel = parseInt((root.querySelector('#rcf-enhance-level') as HTMLInputElement).value);
+        if (!Number.isInteger(toLevel) || toLevel < 1 || toLevel > MAX_UPGRADE_LEVEL) {
+          alert(`Upgrade level must be 1 to ${MAX_UPGRADE_LEVEL}.`);
+          return;
+        }
+        enhance.toLevel = toLevel;
+        const materials: ItemMaterial[] = [];
+        root.querySelectorAll<HTMLInputElement>('.rcf-material:checked').forEach(cb => materials.push(cb.value as ItemMaterial));
+        if (materials.length > 0) enhance.materials = materials;
+      }
+    }
 
     const ingredients: RecipeIngredient[] = [];
     root.querySelectorAll<HTMLElement>('.rcf-ing-row').forEach(row => {
@@ -198,7 +257,7 @@ export class RecipesTab implements Tab {
         ingredients.push({ itemId, quantity: qty });
       }
     });
-    if (ingredients.length === 0) { alert('At least one ingredient is required.'); return; }
+    if (!enhancing && ingredients.length === 0) { alert('At least one ingredient is required.'); return; }
 
     const classRestriction: string[] = [];
     root.querySelectorAll<HTMLInputElement>('.rcf-class:checked').forEach(cb => classRestriction.push(cb.value));
@@ -210,10 +269,11 @@ export class RecipesTab implements Tab {
       description: description || undefined,
       classRestriction: classRestriction.length > 0 ? classRestriction : undefined,
       requiredLevel: Number.isFinite(requiredLevel) && requiredLevel > 1 ? requiredLevel : undefined,
+      requiredCraftLevel: Number.isFinite(requiredCraftLevel) && requiredCraftLevel >= 1 ? requiredCraftLevel : undefined,
       durationSeconds,
       xpReward,
       ingredients,
-      result: { itemId: resultItemId, quantity: resultQty },
+      ...(enhance ? { enhance } : { result: { itemId: resultItemId, quantity: resultQty } }),
     };
 
     try {

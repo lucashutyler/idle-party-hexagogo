@@ -1,7 +1,7 @@
 import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
-import type { ShopDefinition, ItemDefinition, HenchmanOffer, HiredHenchman } from '@idle-party-rpg/shared';
+import type { ShopDefinition, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
 import {
   getUnequippedCount,
   listUnequippedEntries,
@@ -12,6 +12,9 @@ import {
   MAX_PARTY_SIZE,
   MAX_HENCHMEN_PER_PARTY,
   MAX_STACK,
+  ARTISAN_MAX_UPGRADE,
+  ARTISAN_SUCCESS_CHANCE,
+  ENHANCE_ACTION_LABELS,
 } from '@idle-party-rpg/shared';
 import { RARITY_COLORS, renderItemIcon, escapeHtml } from './ItemIcon';
 import { renderItemPopupContent } from './ItemPopup';
@@ -21,6 +24,9 @@ import { deferWhilePressed } from './render';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { confirmDialog } from './ConfirmDialog';
 import { hireLeftBehindText, routeLeavesMap } from './travelWarnings';
+import { ENHANCE_ACTION_GLYPHS, formatDuration, openEnhancePicker, percentText } from './EnhancePicker';
+
+type ShopMode = 'buy' | 'sell' | 'hire' | 'services';
 
 const UNKNOWN_ITEM = 'Unknown item';
 
@@ -54,8 +60,8 @@ export class ShopPopup {
   private overlay: HTMLElement;
   private gameClient: GameClient;
   private worldCache: WorldCache;
-  /** `hire` only exists while the room's shop offers henchmen. */
-  private mode: 'buy' | 'sell' | 'hire' = 'buy';
+  /** `hire` only exists while the room's shop offers henchmen, `services` while it has an artisan. */
+  private mode: ShopMode = 'buy';
   private view: ShopView = { kind: 'grid' };
   private notice: string | null = null;
   private noticeTimer: number | null = null;
@@ -64,6 +70,9 @@ export class ShopPopup {
   private pendingHireId: string | null = null;
   private pendingBuy: PendingBuy | null = null;
   private pendingSell: PendingSell | null = null;
+  /** Craft queue length when an artisan order went out; a longer queue means the artisan took it. */
+  private pendingOrderQueue: number | null = null;
+  private closePicker: (() => void) | null = null;
   private unsubscribeError: (() => void) | null = null;
   /** Inputs of the most recent render; a push with the same inputs only patches gold in place. */
   private lastRenderKey = '';
@@ -90,7 +99,8 @@ export class ShopPopup {
     const shop = state.shopDefinition;
     if (!shop) return;
     const hasOffers = (state.henchmanOffers?.length ?? 0) > 0;
-    this.mode = shop.inventory.length === 0 && hasOffers ? 'hire' : 'buy';
+    const hasServices = (shop.services?.length ?? 0) > 0;
+    this.mode = shop.inventory.length > 0 ? 'buy' : hasOffers ? 'hire' : hasServices ? 'services' : 'buy';
     this.view = { kind: 'grid' };
     this.notice = null;
     this.lastRenderKey = '';
@@ -104,6 +114,7 @@ export class ShopPopup {
       this.settleHire();
       this.settleBuy();
       this.settleSell();
+      this.settleOrder();
       deferWhilePressed(this.overlay, () => this.refresh());
     });
 
@@ -125,6 +136,9 @@ export class ShopPopup {
         this.settleBuy();
       } else if (this.pendingSell) {
         this.pendingSell = null;
+        this.setNotice(message);
+      } else if (this.pendingOrderQueue !== null) {
+        this.pendingOrderQueue = null;
         this.setNotice(message);
       } else {
         return;
@@ -148,6 +162,9 @@ export class ShopPopup {
     this.pendingHireId = null;
     this.pendingBuy = null;
     this.pendingSell = null;
+    this.pendingOrderQueue = null;
+    this.closePicker?.();
+    this.closePicker = null;
     if (this.noticeTimer !== null) {
       window.clearTimeout(this.noticeTimer);
       this.noticeTimer = null;
@@ -212,6 +229,7 @@ export class ShopPopup {
 
     const offers = state.henchmanOffers ?? [];
     if (this.mode === 'hire' && offers.length === 0) this.mode = 'buy';
+    if (this.mode === 'services' && !(shop.services?.length)) this.mode = 'buy';
     this.dropStaleView(state, offers);
 
     const key = this.renderKey(state, shop, offers);
@@ -287,6 +305,7 @@ export class ShopPopup {
       inv: this.mode === 'sell' || view.kind === 'sell' ? char?.inventory ?? {} : null,
       kept: this.mode === 'sell' || view.kind === 'sell' ? char?.questKeptItemIds ?? [] : null,
       sets: view.kind === 'buy' || view.kind === 'sell' ? ShopPopup.setProgress(view.itemId, state) : null,
+      services: this.mode === 'services' ? { list: shop.services ?? [], gold: char?.gold ?? 0, recipes: Object.keys(state.shopServiceRecipes ?? {}) } : null,
     });
   }
 
@@ -371,6 +390,13 @@ export class ShopPopup {
     else this.setNotice(success ? `${pending.refusal}. ${success}` : pending.refusal);
   }
 
+  private settleOrder(): void {
+    const queued = this.gameClient.lastState?.crafting?.queue.jobs.length;
+    if (this.pendingOrderQueue === null || queued === undefined || queued <= this.pendingOrderQueue) return;
+    this.pendingOrderQueue = null;
+    this.setNotice('The artisan is at work. Follow it in your craft queue.');
+  }
+
   private settleSell(): void {
     const pending = this.pendingSell;
     const char = this.gameClient.lastState?.character;
@@ -409,12 +435,17 @@ export class ShopPopup {
 
     const listHtml = this.mode === 'hire'
       ? `<div class="shop-hire-list">${this.renderHireList(offers, state)}</div>`
-      : `<div class="shop-items-grid">${this.mode === 'buy'
+      : this.mode === 'services'
+        ? `<div class="shop-hire-list">${this.renderServices(shop, state)}</div>`
+        : `<div class="shop-items-grid">${this.mode === 'buy'
           ? this.renderBuyItems(shop, itemDefs, char.className, char.gold)
           : this.renderSellItems(char.inventory, itemDefs, new Set(char.questKeptItemIds ?? []))}</div>`;
 
     const hireToggle = offers.length > 0
       ? `<button class="shop-toggle-btn${hireActive}" data-mode="hire" data-focus-key="mode:hire">Hire</button>`
+      : '';
+    const servicesToggle = (shop.services?.length ?? 0) > 0
+      ? `<button class="shop-toggle-btn${this.mode === 'services' ? ' active' : ''}" data-mode="services" data-focus-key="mode:services">Services</button>`
       : '';
 
     this.overlay.innerHTML = `
@@ -425,6 +456,7 @@ export class ShopPopup {
           <button class="shop-toggle-btn${buyActive}" data-mode="buy" data-focus-key="mode:buy">Buy</button>
           <button class="shop-toggle-btn${sellActive}" data-mode="sell" data-focus-key="mode:sell">Sell</button>
           ${hireToggle}
+          ${servicesToggle}
         </div>
         ${listHtml}
       </div>
@@ -432,9 +464,17 @@ export class ShopPopup {
 
     for (const btn of this.overlay.querySelectorAll<HTMLElement>('.shop-toggle-btn')) {
       btn.addEventListener('click', () => {
-        this.mode = btn.dataset.mode as 'buy' | 'sell' | 'hire';
+        this.mode = btn.dataset.mode as ShopMode;
         this.view = { kind: 'grid' };
         this.rerender();
+      });
+    }
+
+    for (const btn of this.overlay.querySelectorAll<HTMLElement>('.shop-service-btn')) {
+      btn.addEventListener('click', () => {
+        const recipe = btn.dataset.recipeId ? state.shopServiceRecipes?.[btn.dataset.recipeId] : undefined;
+        const service = shop.services?.find(sv => sv.recipeId === btn.dataset.recipeId);
+        if (recipe && service) this.openServicePicker(shop, recipe, service.price);
       });
     }
 
@@ -531,6 +571,59 @@ export class ShopPopup {
       });
       return ShopPopup.itemCell(itemId, html.replace(/<\/div>$/, `<span class="shop-item-price">${value}g</span></div>`), def.name, def.rarity);
     }).join('');
+  }
+
+  private renderServices(shop: ShopDefinition, state: ServerStateMessage): string {
+    const gold = state.character?.gold ?? 0;
+    const rows = (shop.services ?? []).map(service => {
+      const recipe = state.shopServiceRecipes?.[service.recipeId];
+      if (!recipe) return '';
+      const action = recipe.enhance?.action ?? 'upgrade';
+      const chance = recipe.requiredCraftLevel == null ? 1 : ARTISAN_SUCCESS_CHANCE;
+      const cap = action === 'upgrade' ? `up to +${ARTISAN_MAX_UPGRADE}` : action === 'open_socket' ? 'first socket only' : '';
+      const facts = [
+        ENHANCE_ACTION_LABELS[action],
+        cap,
+        formatDuration(recipe.durationSeconds),
+        `${percentText(chance)} success`,
+      ].filter(Boolean).join(' · ');
+      const tooPoor = service.price > gold;
+      return `
+        <div class="shop-hire-row shop-service-row">
+          <div class="shop-hire-portrait shop-service-glyph" aria-hidden="true">${ENHANCE_ACTION_GLYPHS[action] ?? '🛠️'}</div>
+          <div class="shop-hire-info">
+            <div class="shop-hire-name">${escapeHtml(recipe.name)}</div>
+            ${recipe.description ? `<div class="shop-hire-desc">${escapeHtml(recipe.description)}</div>` : ''}
+            <div class="shop-hire-stats">${escapeHtml(facts)}</div>
+          </div>
+          <button class="item-popup-btn item-popup-btn-primary shop-service-btn" data-recipe-id="${escapeHtml(recipe.id)}" data-focus-key="service:${escapeHtml(recipe.id)}"${tooPoor ? ' disabled' : ''}>${service.price}g</button>
+        </div>
+      `;
+    }).join('');
+    return rows || '<div class="shop-empty">The artisan has nothing to offer right now</div>';
+  }
+
+  private openServicePicker(shop: ShopDefinition, recipe: RecipeDefinition, price: number): void {
+    const state = this.gameClient.lastState;
+    const char = state?.character;
+    if (!state || !char) return;
+    this.closePicker?.();
+    this.closePicker = openEnhancePicker({
+      recipe,
+      mode: {
+        kind: 'artisan',
+        shopId: shop.id,
+        price,
+        gold: char.gold,
+        queue: state.crafting?.queue ?? { activeStartedAtMs: null, jobs: [] },
+      },
+      inventory: char.inventory,
+      itemDefs: state.itemDefinitions ?? {},
+      onConfirm: ({ choice }) => {
+        this.pendingOrderQueue = this.gameClient.lastState?.crafting?.queue.jobs.length ?? 0;
+        this.gameClient.sendArtisanOrder(recipe.id, choice);
+      },
+    });
   }
 
   /** A hire the party's route would leave behind on this map is asked about first. */

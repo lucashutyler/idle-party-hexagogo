@@ -1,5 +1,7 @@
 import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
+import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
+import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
@@ -13,6 +15,7 @@ import { ChatSystem } from './social/ChatSystem.js';
 import { PartySystem, INVITE_NO_LONGER_VALID, INVITE_NOT_FOUND, JOIN_REQUEST_NOT_FOUND, canMove } from './social/PartySystem.js';
 import { TradeSystem, INVALID_TRADE_ITEMS, parseOfferItems } from './social/TradeSystem.js';
 import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
+import { CommissionSystem } from './social/CommissionSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
 import { NotificationSystem } from './social/NotificationSystem.js';
 import { NotificationService, GUILD_INVITE_NOTICE_WINDOW_MS, PARTY_INVITE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
@@ -180,6 +183,7 @@ export class PlayerManager {
   readonly parties: PartySystem;
   readonly trades: TradeSystem;
   readonly mailboxes: MailboxSystem;
+  readonly commissions = new CommissionSystem();
   readonly notifications: NotificationSystem;
   readonly notify: NotificationService;
   readonly partyBattles: PartyBattleManager;
@@ -424,6 +428,7 @@ export class PlayerManager {
    */
   renamePlayer(oldUsername: string, newUsername: string): boolean {
     this.mailboxes.rename(oldUsername, newUsername);
+    this.commissions.rename(oldUsername, newUsername);
 
     const session = this.sessions.get(oldUsername);
     if (session) this.rekeySession(session, oldUsername, newUsername);
@@ -1018,6 +1023,8 @@ export class PlayerManager {
       },
       proposedTrades: this.trades.getPlayerTrades(username),
       mailbox: this.mailboxes.getMailbox(username),
+      commissions: this.commissions.involving(username).map(c => this.commissionView(c)),
+      commissionCrafters: this.commissionCrafters(username),
       notifications: this.notifications.getInbox(username),
       notificationPreferences: session?.getNotificationPreferences(),
     };
@@ -1192,6 +1199,7 @@ export class PlayerManager {
   /** Wire all callbacks onto a session (social state, battle state, position). */
   private wireCallbacks(session: PlayerSession): void {
     session.getSocialState = () => this.getSocialState(session.username, false);
+    session.onCommissionEnded = (job, items, outcome) => this.endCommission(session.username, job, items, outcome);
     session.getNotifications = () => this.notifications.getInbox(session.username);
     session.getBattleState = () => {
       const partyId = session.getPartyId();
@@ -2134,6 +2142,7 @@ export class PlayerManager {
    * (only if currently online — otherwise the next reconnect will push state anyway).
    */
   tickAllCrafting(now: number = Date.now()): void {
+    this.expireCommissions(now);
     for (const [username, session] of this.sessions) {
       if (session.processCraftCompletions(now)) {
         if (this.playerConnections.has(username)) {
@@ -2688,6 +2697,214 @@ export class PlayerManager {
     return null;
   }
 
+  // --- Commissions ---
+
+  /** Party members, friends and guildmates `username` could ask for work. */
+  commissionCrafters(username: string): CommissionCrafter[] {
+    const names = new Set<string>(this.friends.getFriends(username));
+    const partyId = this.sessions.get(username)?.getPartyId();
+    for (const member of (partyId ? this.parties.getParty(partyId)?.members : undefined) ?? []) names.add(member.username);
+    for (const member of this.guilds.getPlayerGuild(username)?.members ?? []) names.add(member.username);
+    names.delete(username);
+    const crafters: CommissionCrafter[] = [];
+    for (const name of names) {
+      const session = this.sessions.get(name);
+      const className = session?.getClassName();
+      if (!session || !className || this.isTradeBlocked(username, name)) continue;
+      if (this.accountStore.findByUsername(name)?.deactivated) continue;
+      crafters.push({ username: name, className, level: session.getLevel(), craftLevel: session.getCraftLevel() });
+    }
+    return crafters.sort((a, b) => a.username.localeCompare(b.username));
+  }
+
+  private commissionView(c: Commission): ClientCommission {
+    const recipe = this.content.getRecipe(c.recipeId);
+    const crafterLevel = this.sessions.get(c.crafter)?.getCraftLevel() ?? 1;
+    return {
+      id: c.id,
+      owner: c.owner,
+      crafter: c.crafter,
+      recipeId: c.recipeId,
+      recipeName: recipe?.name ?? c.recipeId,
+      targetKey: c.choice.targetKey,
+      ...(c.choice.insertItemId ? { insertItemId: c.choice.insertItemId } : {}),
+      tipGold: c.tipGold,
+      createdAt: c.createdAt,
+      expiresAt: c.createdAt + COMMISSION_EXPIRY_MS,
+      accepted: c.acceptedAt !== undefined,
+      successChance: recipe ? craftSuccessChance(crafterLevel, recipe.requiredCraftLevel) : 0,
+    };
+  }
+
+  private itemName(itemId: string): string {
+    return this.content.getItem(itemId)?.name ?? itemId;
+  }
+
+  /** Returns why the request can't be sent, or null once the item and materials are in escrow. */
+  requestCommission(owner: string, crafterName: string, recipeId: string, choice: EnhanceChoice, tipGold: number, now: number = Date.now()): string | null {
+    const ownerSession = this.sessions.get(owner);
+    if (!ownerSession?.getClassName()) return ENQUEUE_ERROR_TEXT.no_character;
+    const crafter = this.commissionCrafters(owner).find(c => c.username.toLowerCase() === crafterName.toLowerCase());
+    if (!crafter) return 'You can ask party members, friends and guildmates.';
+    const recipe = this.content.getRecipe(recipeId);
+    if (!recipe?.enhance) return ENQUEUE_ERROR_TEXT.unknown_recipe;
+    if (!Number.isInteger(tipGold) || tipGold < 0 || tipGold > MAX_COMMISSION_TIP) return 'Invalid tip.';
+    if (this.commissions.sentBy(owner).length >= MAX_COMMISSIONS_OUT) return `You can have ${MAX_COMMISSIONS_OUT} requests out at once.`;
+    if (this.commissions.waitingOn(crafter.username).length >= MAX_COMMISSIONS_IN) return `${crafter.username} has too many requests waiting.`;
+    const check = canQueueRecipe(
+      recipe, ownerSession.getInventory(), emptyCraftQueue(), crafter.className, crafter.level,
+      { craftLevel: crafter.craftLevel, lookup: id => this.content.getItem(id) }, choice,
+    );
+    if (!check.ok) {
+      if (check.reason === 'class_restricted') return `${crafter.username} can't do that work.`;
+      if (check.reason === 'craft_level_too_low') return `${crafter.username}'s craft level is too low for that work.`;
+      if (check.reason === 'level_too_low') return `${crafter.username} isn't high enough level for that work.`;
+      return ENQUEUE_ERROR_TEXT[check.reason];
+    }
+    if (ownerSession.getGold() < tipGold) return 'Not enough gold for that tip.';
+    const escrow = ownerSession.takeEscrow(recipe, choice);
+    if (!escrow) return ENQUEUE_ERROR_TEXT.missing_ingredients;
+    if (tipGold > 0) ownerSession.deductGold(tipGold);
+    const job = buildJob(recipe, choice);
+    const commission = this.commissions.add({
+      owner,
+      crafter: crafter.username,
+      recipeId,
+      choice: {
+        targetKey: choice.targetKey,
+        ...(job.insertItemId ? { insertItemId: job.insertItemId } : {}),
+        ...(job.socketIndex !== undefined ? { socketIndex: job.socketIndex } : {}),
+      },
+      escrow,
+      tipGold,
+      createdAt: now,
+    });
+    const itemName = this.itemName(choice.targetKey);
+    ownerSession.addLogEntry(`Asked ${crafter.username} to do ${recipe.name} on your ${itemName}.`, 'unlock');
+    this.notify.notify(crafter.username, 'commission_received', {
+      title: 'Work request',
+      body: `${owner} asks you to do ${recipe.name} on their ${itemName}${tipGold > 0 ? ` for a ${tipGold} gold tip` : ''}.`,
+      payload: { commissionId: commission.id, fromUsername: owner },
+    });
+    this.sendStateToPlayer(owner);
+    this.sendStateToPlayer(crafter.username);
+    return null;
+  }
+
+  /** The crafter takes on or turns down a request. Returns why it can't be answered, or null. */
+  respondCommission(crafter: string, id: string, accept: boolean, now: number = Date.now()): string | null {
+    const commission = this.commissions.get(id);
+    if (!commission || commission.crafter !== crafter || commission.acceptedAt !== undefined) return 'That request is no longer open.';
+    const recipe = this.content.getRecipe(commission.recipeId);
+    const itemName = this.itemName(commission.choice.targetKey);
+    if (!accept) {
+      this.returnCommission(commission);
+      this.sessions.get(crafter)?.addLogEntry(`Turned down ${commission.owner}'s request.`, 'move');
+      this.notify.notify(commission.owner, 'commission_answered', {
+        title: 'Request turned down',
+        body: `${crafter} turned down your request. Your ${itemName} and materials are back with you.`,
+        payload: { commissionId: id },
+      });
+      this.sendStateToPlayer(crafter);
+      return null;
+    }
+    const session = this.sessions.get(crafter);
+    if (!session || !recipe) return ENQUEUE_ERROR_TEXT.unknown_recipe;
+    const block = crafterBlock(recipe, session.getClassName(), session.getLevel(), session.getCraftLevel());
+    if (block) return ENQUEUE_ERROR_TEXT[block];
+    if (!session.pushCommissionJob(commissionJob(commission), now)) return ENQUEUE_ERROR_TEXT.queue_full;
+    this.commissions.markAccepted(id, now);
+    session.addLogEntry(`Took on ${recipe.name} for ${commission.owner}.`, 'unlock');
+    this.notify.notify(commission.owner, 'commission_answered', {
+      title: 'Request taken on',
+      body: `${crafter} started ${recipe.name} on your ${itemName}.`,
+      payload: { commissionId: id },
+    });
+    this.sendStateToPlayer(crafter);
+    this.sendStateToPlayer(commission.owner);
+    return null;
+  }
+
+  /** The owner takes back a request the crafter hasn't started. */
+  withdrawCommission(owner: string, id: string): string | null {
+    const commission = this.commissions.get(id);
+    if (!commission || commission.owner !== owner) return 'That request is no longer open.';
+    if (commission.acceptedAt !== undefined) return `${commission.crafter} has already started; ask them to cancel it.`;
+    this.returnCommission(commission);
+    this.sessions.get(owner)?.addLogEntry(`Took back your request to ${commission.crafter}.`, 'move');
+    this.sendStateToPlayer(commission.crafter);
+    return null;
+  }
+
+  /** Close a commission and send its escrow and tip back to the owner. */
+  private returnCommission(commission: Commission): void {
+    this.commissions.remove(commission.id);
+    this.deliverItems(commission.owner, commission.crafter, commission.escrow);
+    if (commission.tipGold > 0) this.sessions.get(commission.owner)?.grantGold(commission.tipGold);
+    this.sendStateToPlayer(commission.owner);
+  }
+
+  /** Into the bags where they fit; the rest waits in the mailbox, where it can't be sent back. */
+  private deliverItems(toUsername: string, fromUsername: string, items: readonly ItemStack[]): void {
+    const session = this.sessions.get(toUsername);
+    for (const item of items) {
+      if (session?.addToInventory(item.itemId, item.quantity)) continue;
+      this.mailboxes.addEntry(toUsername, fromUsername, item.itemId, item.quantity, { commission: true });
+    }
+  }
+
+  /** A commission job left the crafter's queue: finished, failed or cancelled. */
+  private endCommission(crafter: string, job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled'): void {
+    if (!job.commission) return;
+    const record = this.commissions.remove(job.commission.id);
+    const owner = record?.owner ?? job.commission.owner;
+    const tip = record?.tipGold ?? 0;
+    const recipeName = this.content.getRecipe(job.recipeId)?.name ?? 'Your commission';
+    this.deliverItems(owner, crafter, items);
+    let body: string;
+    if (outcome === 'cancelled') {
+      if (tip > 0) this.sessions.get(owner)?.grantGold(tip);
+      body = `${crafter} cancelled ${recipeName}. Your item and materials are back with you.`;
+    } else {
+      if (tip > 0) {
+        const crafterSession = this.sessions.get(crafter);
+        crafterSession?.grantGold(tip);
+        crafterSession?.addLogEntry(`${owner} tipped you ${tip} gold.`, 'victory');
+      }
+      const worked = items[0] ? this.itemName(items[0].itemId) : 'your item';
+      body = outcome === 'success'
+        ? `${crafter} finished ${recipeName}: ${worked} is back with you.`
+        : `${crafter}'s ${recipeName} failed. The materials were used up; ${worked} is back with you unchanged.`;
+    }
+    this.sessions.get(owner)?.addLogEntry(body, outcome === 'success' ? 'unlock' : 'move');
+    this.notify.notify(owner, 'commission_finished', {
+      title: outcome === 'success' ? 'Commission finished' : outcome === 'failure' ? 'Commission failed' : 'Commission cancelled',
+      body,
+      payload: { commissionId: job.commission.id },
+    });
+    this.sendStateToPlayer(owner);
+  }
+
+  private expireCommissions(now: number): void {
+    for (const commission of this.commissions.expired(now)) {
+      this.returnCommission(commission);
+      this.sessions.get(commission.owner)?.addLogEntry(`${commission.crafter} didn't answer your request in time. Your things are back with you.`, 'move');
+      this.sendStateToPlayer(commission.crafter);
+    }
+  }
+
+  /** After a restart: an accepted commission whose job didn't survive in the crafter's save goes back to its owner. */
+  reconcileCommissions(): number {
+    let returned = 0;
+    for (const commission of this.commissions.all()) {
+      if (commission.acceptedAt === undefined) continue;
+      if (this.sessions.get(commission.crafter)?.hasCommissionJob(commission.id)) continue;
+      this.returnCommission(commission);
+      returned++;
+    }
+    return returned;
+  }
+
   /** Returns why the gift can't be accepted, or null once it has been. */
   acceptGift(username: string, entryId: string): string | null {
     const session = this.sessions.get(username);
@@ -2708,6 +2925,7 @@ export class PlayerManager {
     const entry = this.mailboxes.findEntry(username, entryId);
     if (!entry) return GIFT_NOT_FOUND;
     const returnTo = this.accountStore.findByUsername(entry.fromUsername)?.username;
+    if (entry.commission) return 'Items back from a commission can\'t be sent back. Take it once you have room.';
     if (!entry.returned && !returnTo) return 'That gift can\'t be sent back';
 
     this.mailboxes.removeEntry(username, entryId);

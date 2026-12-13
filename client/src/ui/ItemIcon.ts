@@ -1,4 +1,5 @@
 import type { ItemDefinition, SetDefinition } from '@idle-party-rpg/shared';
+import { baseItemId } from '@idle-party-rpg/shared';
 import { artworkUrl, isAssetLoaded, renderTrackedImg } from './assets';
 
 /** CSS colour values (theme tokens) per rarity; usable in inline `color`/`background`. */
@@ -60,8 +61,9 @@ export function getItemInitials(name: string): string {
 
 /** Check if an item belongs to any set; returns the set ID or null. */
 export function getItemSetId(itemId: string, setDefs: Record<string, SetDefinition>): string | null {
+  const baseId = baseItemId(itemId);
   for (const set of Object.values(setDefs)) {
-    if (set.itemIds.includes(itemId)) return set.id;
+    if (set.itemIds.includes(baseId)) return set.id;
   }
   return null;
 }
@@ -123,6 +125,9 @@ export function renderItemIcon(itemId: string, def: ItemDefinition, options?: It
   if (options?.showSetIndicator && options.setDefs && getItemSetId(itemId, options.setDefs)) {
     inner += `<span class="item-square-set">S</span>`;
   }
+
+  const upgrade = def.variant?.upgrade ?? 0;
+  if (upgrade > 0) inner += `<span class="item-square-upgrade">+${upgrade}</span>`;
 
   if (options?.qty != null && options.qty > 1) {
     inner += `<span class="item-square-qty">${options.qty}</span>`;

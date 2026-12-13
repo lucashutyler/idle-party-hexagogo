@@ -54,6 +54,7 @@ export function recapContent(spec: RecapContent): MutableContent {
     getAllEncounters: () => spec.encounters ?? {},
     getItem: (id: string) => items[id],
     getAllItems: () => items,
+    itemTable: () => items,
     getAllSets: () => ({}),
     getAllRecipes: () => spec.recipes ?? {},
     getRecipe: (id: string) => spec.recipes?.[id],

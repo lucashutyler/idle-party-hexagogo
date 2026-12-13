@@ -38,6 +38,7 @@ import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
 import { JsonSessionStore } from './auth/JsonSessionStore.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
+import { ENQUEUE_ERROR_TEXT, parseEnhanceChoice } from '@idle-party-rpg/shared';
 import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, isQuestScreen, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
 import { LEADERS_ONLY, moveRefusalText } from './game/MoveRefusals.js';
 import { canMove } from './game/social/PartySystem.js';
@@ -771,20 +772,68 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: 'No session' }));
           return;
         }
-        const result = session.handleCraftQueue(msg.recipeId);
+        const result = session.handleCraftQueue(msg.recipeId, Date.now(), parseEnhanceChoice(msg.choice));
         if (!result.ok) {
-          const messages: Record<string, string> = {
-            no_character: 'Pick a class first.',
-            unknown_recipe: 'Unknown recipe.',
-            queue_full: 'Craft queue is full.',
-            level_too_low: 'You are not high enough level for this recipe.',
-            class_restricted: 'Your class cannot craft this recipe.',
-            missing_ingredients: 'Missing ingredients.',
-          };
-          ws.send(JSON.stringify({ type: 'error', message: messages[result.reason] ?? 'Cannot queue recipe' }));
+          ws.send(JSON.stringify({ type: 'error', message: ENQUEUE_ERROR_TEXT[result.reason] ?? 'Cannot queue recipe' }));
           return;
         }
         playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'artisan_order' && typeof msg.recipeId === 'string') {
+        const session = playerManager.getSessionByUsername(username);
+        const choice = parseEnhanceChoice(msg.choice);
+        const refusal = !session ? 'No session' : !choice ? ENQUEUE_ERROR_TEXT.no_target : session.handleArtisanOrder(msg.recipeId, choice);
+        if (refusal) {
+          ws.send(JSON.stringify({ type: 'error', message: refusal }));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'set_potion_belt' && typeof msg.slot === 'number' && (typeof msg.itemId === 'string' || msg.itemId === null)) {
+        const session = playerManager.getSessionByUsername(username);
+        const refusal = session ? session.handleSetPotionBelt(msg.slot, msg.itemId) : 'No session';
+        if (refusal) {
+          ws.send(JSON.stringify({ type: 'error', message: refusal }));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'drink_elixir' && typeof msg.itemId === 'string') {
+        const session = playerManager.getSessionByUsername(username);
+        const refusal = session ? session.handleDrinkElixir(msg.itemId) : 'No session';
+        if (refusal) {
+          ws.send(JSON.stringify({ type: 'error', message: refusal }));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'commission_request' && typeof msg.crafter === 'string' && typeof msg.recipeId === 'string') {
+        const choice = parseEnhanceChoice(msg.choice);
+        const tip = msg.tipGold === undefined ? 0 : msg.tipGold;
+        const refusal = !choice
+          ? ENQUEUE_ERROR_TEXT.no_target
+          : typeof tip !== 'number' ? 'Invalid tip.' : playerManager.requestCommission(username, msg.crafter, msg.recipeId, choice, tip);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
+        return;
+      }
+
+      if (msg.type === 'commission_respond' && typeof msg.id === 'string' && typeof msg.accept === 'boolean') {
+        const refusal = playerManager.respondCommission(username, msg.id, msg.accept);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
+        return;
+      }
+
+      if (msg.type === 'commission_withdraw' && typeof msg.id === 'string') {
+        const refusal = playerManager.withdrawCommission(username, msg.id);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
         return;
       }
 

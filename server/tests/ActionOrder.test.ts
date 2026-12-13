@@ -41,6 +41,7 @@ function contentStore(): ContentStore {
     getItem: () => undefined,
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({ id: 'wood', displayName: 'Wood', encounterTable: [], levelRange: [1, 1] }),
     getAllZones: () => ({}),
     getAllEncounters: () => ({}),

@@ -123,3 +123,45 @@ describe('quest objectives', () => {
     ]);
   });
 });
+
+describe('crafting content', () => {
+  const problems = (parts: Partial<ContentSnapshot>) => findContentProblems({
+    monsters: [], items: [], zones: [], encounters: [], skills: [], dungeons: [], recipes: [], shops: [],
+    world: { tiles: [], startTile: { col: 0, row: 0 }, ...fakeWorldMeta() },
+    ...parts,
+  } as unknown as ContentSnapshot).filter(p => !p.includes('start tile'));
+  const upgrade = { id: 'up', name: 'Up', durationSeconds: 5, ingredients: [], enhance: { action: 'upgrade', toLevel: 1 } };
+
+  it('accepts a making recipe, an enhancement and a shop service', () => {
+    expect(problems({
+      items: [{ id: 'bar', name: 'Bar', rarity: 'common', material: 'metal' }],
+      recipes: [upgrade, { id: 'smelt', name: 'Smelt', durationSeconds: 5, ingredients: [], result: { itemId: 'bar', quantity: 1 } }],
+      shops: [{ id: 'smithy', name: 'Smithy', inventory: [], services: [{ recipeId: 'up', price: 5 }] }],
+    } as unknown as Partial<ContentSnapshot>)).toEqual([]);
+  });
+
+  it('flags a recipe with neither or both outcomes, and a bad upgrade level', () => {
+    const found = problems({
+      items: [{ id: 'bar', name: 'Bar', rarity: 'common' }],
+      recipes: [
+        { id: 'none', name: 'None', durationSeconds: 5, ingredients: [] },
+        { ...upgrade, id: 'both', result: { itemId: 'bar', quantity: 1 } },
+        { ...upgrade, id: 'high', enhance: { action: 'upgrade', toLevel: 4 } },
+      ],
+    } as unknown as Partial<ContentSnapshot>).join(' ');
+    expect(found).toMatch(/'none' needs a result item or an enhancement/);
+    expect(found).toMatch(/'both' has both/);
+    expect(found).toMatch(/'high' upgrade needs a target level from 1 to 3/);
+  });
+
+  it('flags reserved characters in item ids and a service that makes items', () => {
+    const found = problems({
+      items: [{ id: 'bad~id', name: 'Bad', rarity: 'common' }, { id: 'bar', name: 'Bar', rarity: 'common' }],
+      recipes: [{ id: 'smelt', name: 'Smelt', durationSeconds: 5, ingredients: [], result: { itemId: 'bar', quantity: 1 } }],
+      shops: [{ id: 'smithy', name: 'Smithy', inventory: [], services: [{ recipeId: 'smelt', price: 5 }, { recipeId: 'gone', price: 1 }] }],
+    } as unknown as Partial<ContentSnapshot>).join(' ');
+    expect(found).toMatch(/Item id 'bad~id' can't contain '~'/);
+    expect(found).toMatch(/needs an enhancement recipe, not 'smelt'/);
+    expect(found).toMatch(/unknown recipe 'gone'/);
+  });
+});

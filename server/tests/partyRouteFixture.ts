@@ -108,6 +108,7 @@ function fakeContent(world: WorldData): ContentStore {
     getMonster: () => ({ id: 'goblin', name: 'Goblin', hp: 10, damage: 2, drops: [], damageType: 'physical' }),
     getItem: () => null,
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getAllMonsters: () => ({}),
     getZone: () => ZONE,
     getAllZones: () => ({ [ZONE_ID]: ZONE }),

@@ -2,6 +2,7 @@
 const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'accounts',
   'api-tokens',
+  'commissions',
   'design-notes',
   'dungeons',
   'encounters',

@@ -47,7 +47,9 @@ function* otherSourceItemIds(content: QuestKeptContent, quests: readonly QuestDe
   for (const shop of Object.values(content.getAllShops())) {
     for (const entry of shop.inventory) yield entry.itemId;
   }
-  for (const recipe of Object.values(content.getAllRecipes())) yield recipe.result.itemId;
+  for (const recipe of Object.values(content.getAllRecipes())) {
+    if (recipe.result) yield recipe.result.itemId;
+  }
   for (const dungeon of Object.values(content.getAllDungeons())) {
     for (const reward of dungeon.firstClearRewards ?? []) yield reward.itemId;
     for (const floor of dungeon.floors) {

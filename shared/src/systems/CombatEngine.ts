@@ -8,7 +8,9 @@ import type { PartyGridPosition } from './SocialTypes.js';
 import type { ActiveEffect, SkillDefinition, SkillTrigger } from './SkillTypes.js';
 import { getSkillCardType, getSkillTrigger, isTimedSkill, resolveActionOrder } from './SkillTypes.js';
 import type { CombatEvent, CombatEventKind, CombatRef, CombatResult } from './CombatEvents.js';
-import { AUTHORED_PACE, paceKit, paceRealMs } from './CombatPace.js';
+import { AUTHORED_PACE, paceEngineMs, paceKit, paceRealMs } from './CombatPace.js';
+import type { CombatPotion } from './ConsumableTypes.js';
+import { DEFAULT_POTION_HEAL_BELOW_PERCENT, POTION_COOLDOWN_SECONDS, POTION_USES_PER_FIGHT, withArticle } from './ConsumableTypes.js';
 import type { CombatPace } from './CombatPace.js';
 import {
   BASE_ACTION_INTERVAL_MS,
@@ -212,6 +214,12 @@ export interface PartyCombatant {
   attack?: SkillDefinition;
   /** The player's priority list. See `resolveActionOrder`. */
   actionOrder?: string[];
+  /** Belted potions. See docs/architecture/combat.md → Potions. */
+  potions?: CombatPotion[];
+  /** Potions drunk this fight, by item id. */
+  potionsUsed: Record<string, number>;
+  /** Engine ms until this player can drink again. */
+  potionCooldownMs: number;
   /** Actions taken this combat. */
   attackCount: number;
   hasResolvedCast: boolean;
@@ -249,11 +257,11 @@ export interface PartyCombatant {
 
 type EngineTimerField =
   | 'kit' | 'actionIntervalMs' | 'actionRemainingMs' | 'actionTotalMs' | 'recoveryRemainingMs' | 'recoveryTotalMs' | 'pulseRemainingMs'
-  | 'stunRemainingMs' | 'stunTotalMs' | 'stunSource' | 'cast' | 'skillCooldowns' | 'skillCooldownTotals';
+  | 'stunRemainingMs' | 'stunTotalMs' | 'stunSource' | 'cast' | 'skillCooldowns' | 'skillCooldownTotals' | 'potionCooldownMs';
 
 type EngineResetField =
   | 'currentHp' | 'attackCount' | 'hasResolvedCast' | 'dots' | 'hots' | 'damageShield' | 'debuffs' | 'consecutiveHits'
-  | 'lastTargetId' | 'hasResurrected' | 'martyrBonus' | 'activeSkillCount';
+  | 'lastTargetId' | 'hasResurrected' | 'martyrBonus' | 'activeSkillCount' | 'potionsUsed';
 
 /** What callers hand `createPartyCombatState`; the engine owns (and resets) every per-battle field. */
 export type PartyCombatantInit = Omit<PartyCombatant, EngineTimerField | EngineResetField>
@@ -320,6 +328,8 @@ export interface PartyCombatState {
   blessedArmsDamage: number;
   /** Lowest Σ player HP / Σ max HP seen at a step boundary. */
   minPartyHpFrac: number;
+  /** A revive potion has been drunk: one per fight per party. */
+  partyReviveUsed: boolean;
 }
 
 /** A monster's single-target attack between target selection and damage; Intercept rewrites `target`. */
@@ -399,6 +409,9 @@ export function createPartyCombatState(
     cast: null,
     skillCooldowns: {},
     skillCooldownTotals: {},
+    potions: p.potions?.map(potion => ({ ...potion })),
+    potionsUsed: {},
+    potionCooldownMs: 0,
   })).sort((a, b) => {
     const colDiff = getCol(b.gridPosition) - getCol(a.gridPosition);
     if (colDiff !== 0) return colDiff;
@@ -489,6 +502,7 @@ export function createPartyCombatState(
     unnerveReduction: computeUnnerveReduction(sortedPlayers),
     blessedArmsDamage: computeBlessedArmsDamage(sortedPlayers),
     minPartyHpFrac: partyHpFraction(sortedPlayers),
+    partyReviveUsed: false,
   };
   for (const p of sortedPlayers) {
     if (p.attack) p.actionTotalMs = nextActionWaitMs(state, p);
@@ -580,6 +594,7 @@ function clonePlayer(p: PartyCombatant): PartyCombatant {
     cast: p.cast ? cloneCast(p.cast) : null,
     skillCooldowns: { ...p.skillCooldowns },
     skillCooldownTotals: { ...p.skillCooldownTotals },
+    potionsUsed: { ...p.potionsUsed },
   };
 }
 
@@ -625,6 +640,7 @@ function runStep(step: Step, dt: number): void {
   evaluateLevelTriggers(step);
   if (checkEnd(step)) return;
 
+  potionPass(step, dt);
   checkStalemate(step);
 }
 
@@ -2233,6 +2249,7 @@ function triggerMartyr(state: PartyCombatState, victim: PartyCombatant): void {
 function handlePlayerDown(step: Step, player: PartyCombatant, src?: CombatRef): void {
   player.cast = null;
   if (checkResurrection(step, player)) return;
+  if (drinkRevive(step, player)) return;
   emit(step, 'death', { src, dst: playerRef(player) });
   step.log.push(`${player.username} has fallen!`);
 }
@@ -2251,6 +2268,72 @@ function checkResurrection(step: Step, player: PartyCombatant): boolean {
     return true;
   }
   return false;
+}
+
+// --- Potions ---
+
+function potionsDrunk(player: PartyCombatant): number {
+  let total = 0;
+  for (const used of Object.values(player.potionsUsed)) total += used;
+  return total;
+}
+
+function canDrink(player: PartyCombatant, potion: CombatPotion): boolean {
+  return player.potionCooldownMs <= 0
+    && (player.potionsUsed[potion.itemId] ?? 0) < potion.uses
+    && potionsDrunk(player) < POTION_USES_PER_FIGHT;
+}
+
+function drink(step: Step, player: PartyCombatant, potion: CombatPotion): void {
+  player.potionsUsed[potion.itemId] = (player.potionsUsed[potion.itemId] ?? 0) + 1;
+  player.potionCooldownMs = paceEngineMs(step.state.pace, POTION_COOLDOWN_SECONDS);
+}
+
+function potionPass(step: Step, dt: number): void {
+  for (const player of step.state.players) {
+    if (!player.potions?.length) continue;
+    if (player.potionCooldownMs > 0) {
+      player.potionCooldownMs = Math.max(0, player.potionCooldownMs - dt);
+      continue;
+    }
+    if (!isAlive(player) || player.stunRemainingMs > 0) continue;
+    for (const potion of player.potions) {
+      if (!canDrink(player, potion)) continue;
+      const effect = potion.effect;
+      if (effect.kind === 'heal') {
+        const below = effect.belowHpPercent ?? DEFAULT_POTION_HEAL_BELOW_PERCENT;
+        if (player.currentHp * 100 >= player.maxHp * below) continue;
+        const amount = Math.min(Math.max(0, Math.floor(effect.amount)), player.maxHp - player.currentHp);
+        drink(step, player, potion);
+        player.currentHp += amount;
+        emit(step, 'heal', { src: playerRef(player), dst: playerRef(player), amount, skill: potion.name });
+        step.log.push(`${player.username} drinks ${withArticle(potion.name)} and recovers ${amount} HP.`);
+        break;
+      }
+      if (effect.kind === 'cure') {
+        if (player.dots.length === 0 && player.debuffs.length === 0) continue;
+        drink(step, player, potion);
+        player.dots = [];
+        player.debuffs = [];
+        emit(step, 'cleanse', { src: playerRef(player), dst: playerRef(player), skill: potion.name });
+        step.log.push(`${player.username} drinks ${withArticle(potion.name)} and shakes off their afflictions.`);
+        break;
+      }
+    }
+  }
+}
+
+function drinkRevive(step: Step, player: PartyCombatant): boolean {
+  if (step.state.partyReviveUsed) return false;
+  const potion = player.potions?.find(p => p.effect.kind === 'revive' && canDrink(player, p));
+  if (!potion || potion.effect.kind !== 'revive') return false;
+  const percent = Math.min(100, Math.max(1, potion.effect.hpPercent));
+  drink(step, player, potion);
+  step.state.partyReviveUsed = true;
+  player.currentHp = Math.max(1, Math.floor(player.maxHp * percent / 100));
+  emit(step, 'revive', { src: playerRef(player), dst: playerRef(player), amount: player.currentHp, skill: potion.name });
+  step.log.push(`${player.username} drinks ${withArticle(potion.name)} and rises again at ${percent}% HP!`);
+  return true;
 }
 
 // --- Reactions ---

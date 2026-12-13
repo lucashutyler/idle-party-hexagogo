@@ -285,8 +285,11 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Recipe definitions in `data/recipes.json` (one starter recipe per class + one shared recipe + Mage potion)
 - [x] Per-class crafting skill (Smithing/Fletching/Inscription/Alchemy/Tinkering) with XP per craft, no level cap
 - [x] Admin Recipes tab (full CRUD without editing JSON)
-- [x] Mage alchemy starter recipe + consumable item type (potions render as colored emoji, marked "not usable yet")
-- [ ] Consumables framework (actually use potions)
+- [x] Mage alchemy starter recipe + consumable item type
+- [x] Consumables: a potion belt drunk automatically in combat (heal, cure, revive) and timed one-class elixirs
+- [x] Craft success chance by craft level; a failure uses up materials, never equipment
+- [x] Cross-class enhancements: upgrades (+1 to +3) by material, sockets and gems, enchants, all as enhanced item copies
+- [x] Commissions (ask a party member, friend or guildmate to work on your item; escrow, tips, auto return) and town artisans in shops
 - [ ] Class-specific multi-tier recipe trees
 
 ### Quests

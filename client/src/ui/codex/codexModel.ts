@@ -10,7 +10,7 @@ import type {
   ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { codexRefKey, codexTableKey, cubeDistance, offsetToCube, questTitle } from '@idle-party-rpg/shared';
+import { baseItemId, codexRefKey, codexTableKey, cubeDistance, offsetToCube, questTitle } from '@idle-party-rpg/shared';
 import type { WorldCache } from '../../network/WorldCache';
 import { RARITY_ORDER } from '../ItemIcon';
 
@@ -148,14 +148,14 @@ export function buildCodexIndex(codex: ServerCodexMessage | null, state: ServerS
 
   const catalog = state?.craftingCatalog;
   for (const recipe of catalog?.recipes ?? []) {
-    push(recipesMaking, recipe.result.itemId, recipe);
+    if (recipe.result) push(recipesMaking, recipe.result.itemId, recipe);
     for (const id of new Set(recipe.ingredients.map(i => i.itemId))) push(recipesUsing, id, recipe);
-    for (const id of [recipe.result.itemId, ...recipe.ingredients.map(i => i.itemId)]) {
+    for (const id of [...(recipe.result ? [recipe.result.itemId] : []), ...recipe.ingredients.map(i => i.itemId)]) {
       const def = catalog?.itemDefs[id];
       if (def && !items.has(id)) items.set(id, { def, found: false });
     }
   }
-  for (const id of ownedItemIds(state)) {
+  for (const id of new Set([...ownedItemIds(state)].map(baseItemId))) {
     const def = items.get(id)?.def ?? state?.itemDefinitions?.[id];
     if (def) items.set(id, { def, found: true });
   }

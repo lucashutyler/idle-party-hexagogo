@@ -22,6 +22,7 @@ function fakeContent(): ContentStore {
     getItem: (id: string) => (id === 'gem' ? { id: 'gem', name: 'Gem' } : null),
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({ id: 'start', name: 'Start', encounterTable: [{ encounterId: 'auto', weight: 1 }] }),
     getAllZones: () => ({}),
     getAllEncounters: () => ({

@@ -45,6 +45,24 @@ import {
   processCompletions,
   getActiveJobProgress,
   getVisibleRecipes,
+  pushJob,
+  buildJob,
+  jobHeldItems,
+  ENQUEUE_ERROR_TEXT,
+  MAX_CRAFT_QUEUE,
+  craftXpFor,
+  baseItemId,
+  parseItemKey,
+  canClassEquipItem,
+  emptyPotionBelt,
+  normalizePotionBelt,
+  isElixirActive,
+  addBonuses,
+  combatPotionsFor,
+  describeElixirBonuses,
+  withArticle,
+  POTION_BELT_SLOTS,
+  MAX_ELIXIR_MINUTES,
   addCraftXp,
   xpForCraftLevel,
   getCraftSkillName,
@@ -138,6 +156,13 @@ import type {
   SkillContent,
   MailboxEntry,
   CraftQueueState,
+  CraftJob,
+  CrafterContext,
+  EnhanceChoice,
+  ItemStack,
+  RecipeDefinition,
+  SetBonuses,
+  ActiveElixir,
   ClientCraftingCatalog,
   ClientCraftingProgress,
   EnqueueError,
@@ -229,6 +254,10 @@ export class PlayerSession {
   private chatDmTarget = '';
   private chatSeenAt = 0;
   private craftQueue: CraftQueueState = emptyCraftQueue();
+  private potionBelt: (string | null)[] = emptyPotionBelt();
+  private activeElixir: ActiveElixir | null = null;
+  /** A commission job ended: send its items back to the owner. */
+  onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
   /** Mailbox entries from a save written before MailboxStore existed. */
   private initialMailbox: MailboxEntry[] = [];
   /** Initial notification inbox snapshot from save data; live state lives in NotificationSystem. */
@@ -339,16 +368,17 @@ export class PlayerSession {
     if (!this.character) throw new Error('getCombatInfo called on characterless session');
     const baseMaxHp = calculateMaxHp(this.character.level, this.character.className);
     let baseDamage = calculateBaseDamage(this.character.level, this.character.className);
-    const rawEquipBonuses = computeEquipmentBonuses(this.character.equipment, this.content.getAllItems(), this.character.level);
+    const rawEquipBonuses = computeEquipmentBonuses(this.character.equipment, this.content.itemTable(), this.character.level);
     const playerDamageType = CLASS_DEFINITIONS[this.character.className].damageType;
 
     // Compute set bonuses (filtered by class) and merge flat DR/MR/attack into equipBonuses.
     // Multiplicative bonuses (damagePercent, damageResistancePercent, cooldownReduction)
     // ride along on `setBonuses` so the combat engine can consume them at the right time.
     const setResult = computeActiveSetBonuses(this.character.equipment, this.content.getAllSets(), this.character.className);
-    const equipBonuses = mergeSetBonusesIntoEquip(rawEquipBonuses, setResult.bonuses);
-    const flatHp = setResult.bonuses.flatHp ?? 0;
-    const percentHp = setResult.bonuses.percentHp ?? 0;
+    const bonuses = this.withElixir(setResult.bonuses);
+    const equipBonuses = mergeSetBonusesIntoEquip(rawEquipBonuses, bonuses);
+    const flatHp = bonuses.flatHp ?? 0;
+    const percentHp = bonuses.percentHp ?? 0;
     const maxHp = Math.max(1, Math.floor((baseMaxHp + flatHp) * (1 + percentHp / 100)));
 
     // Resolve equipped skill definitions from live content. Grants are NOT
@@ -363,7 +393,7 @@ export class PlayerSession {
       baseDamage,
       playerDamageType,
       equipBonuses,
-      setBonuses: setResult.bonuses,
+      setBonuses: bonuses,
       gridPosition: gridPosition ?? this.partyGridPosition(),
       className: this.character.className,
       level: this.character.level,
@@ -375,7 +405,50 @@ export class PlayerSession {
     if (actionOrder?.length) info.actionOrder = [...actionOrder];
     const mastery = masteryRanks(this.monsterKills, id => this.monsterTier(id));
     if (Object.keys(mastery).length > 0) info.mastery = mastery;
+    const potions = combatPotionsFor(this.potionBelt, this.character.inventory, id => this.content.getItem(id));
+    if (potions.length > 0) info.potions = potions;
     return info;
+  }
+
+  /** Set bonuses plus the active elixir's buff. */
+  private withElixir(bonuses: SetBonuses): SetBonuses {
+    if (!isElixirActive(this.activeElixir, Date.now())) return bonuses;
+    const def = this.content.getItem(this.activeElixir.itemId);
+    return def?.elixir ? addBonuses(bonuses, def.elixir.bonuses) : bonuses;
+  }
+
+  /** Take the potions a finished fight drank out of the bags. */
+  consumePotions(used: Record<string, number>): void {
+    if (!this.character) return;
+    for (const [itemId, count] of Object.entries(used)) {
+      if (count > 0) destroyItems(this.character.inventory, itemId, count);
+    }
+  }
+
+  handleSetPotionBelt(slot: number, itemId: string | null): string | null {
+    if (!this.character) return 'Pick a class first.';
+    if (!Number.isInteger(slot) || slot < 0 || slot >= POTION_BELT_SLOTS) return 'That belt slot does not exist.';
+    if (itemId === null) {
+      this.potionBelt[slot] = null;
+      return null;
+    }
+    if (!this.content.getItem(itemId)?.potion) return 'Only combat potions go on the belt.';
+    if ((this.character.inventory[itemId] ?? 0) < 1) return "You don't have that potion.";
+    this.potionBelt[slot] = itemId;
+    return null;
+  }
+
+  handleDrinkElixir(itemId: string, now: number = Date.now()): string | null {
+    if (!this.character) return 'Pick a class first.';
+    const def = this.content.getItem(itemId);
+    if (!def?.elixir) return 'That is not an elixir.';
+    if (!canClassEquipItem(def, this.character.className)) return `Only ${(def.classRestriction ?? []).join(', ')} can drink ${def.name}.`;
+    if ((this.character.inventory[itemId] ?? 0) < 1) return `You don't have a ${def.name}.`;
+    destroyItems(this.character.inventory, itemId, 1);
+    const minutes = Math.min(MAX_ELIXIR_MINUTES, Math.max(1, def.elixir.durationMinutes));
+    this.activeElixir = { itemId, expiresAtMs: now + minutes * 60_000 };
+    this.addLogEntry(`You drink ${withArticle(def.name)}: ${describeElixirBonuses(def.elixir.bonuses)} for ${minutes} minutes.`, 'unlock');
+    return null;
   }
 
   private partyGridPosition(): PartyGridPosition {
@@ -660,14 +733,28 @@ export class PlayerSession {
     if (!this.character) return {};
     const defs: Record<string, ItemDefinition> = {};
 
-    // Owned items (unequipped + equipped, deduped)
-    for (const itemId of getOwnedItemIds(this.character.inventory, this.character.equipment)) {
+    const addDef = (itemId: string | null | undefined): void => {
+      if (!itemId || defs[itemId]) return;
       const def = this.content.getItem(itemId);
       if (def) defs[itemId] = def;
+    };
+
+    // Owned items (unequipped + equipped, deduped), with the gems and enchants set in them
+    for (const itemId of getOwnedItemIds(this.character.inventory, this.character.equipment)) {
+      addDef(itemId);
+      const parts = parseItemKey(itemId);
+      if (parts) [parts.baseId, ...parts.sockets, parts.enchantId].forEach(addDef);
     }
+    for (const job of this.craftQueue.jobs) {
+      addDef(job.targetKey);
+      addDef(job.insertItemId);
+    }
+    this.potionBelt.forEach(addDef);
+    addDef(this.activeElixir?.itemId);
 
     const socialItemIds = [
       ...(social?.mailbox ?? []).map(entry => entry.itemId),
+      ...(social?.commissions ?? []).flatMap(c => [c.targetKey, ...(c.insertItemId ? [c.insertItemId] : [])]),
       ...(social?.proposedTrades ?? []).flatMap(trade => [...trade.initiator.items, ...(trade.target?.items ?? [])].map(line => line.itemId)),
     ];
     for (const itemId of socialItemIds) {
@@ -676,8 +763,11 @@ export class PlayerSession {
       if (def) defs[itemId] = def;
     }
 
-    // Shop items (so client has defs for buyable items)
+    // Shop items (so client has defs for buyable items), and what its artisan's work takes
     const shop = this.getCurrentShop();
+    for (const service of shop?.services ?? []) {
+      this.content.getRecipe(service.recipeId)?.ingredients.forEach(ing => addDef(ing.itemId));
+    }
     if (shop) {
       for (const si of shop.inventory) {
         if (!defs[si.itemId]) {
@@ -728,6 +818,17 @@ export class PlayerSession {
     const tileDef = this.content.getTileById(tileId);
     if (!tileDef?.shopId) return undefined;
     return this.content.getShop(tileDef.shopId);
+  }
+
+  getShopServiceRecipes(): Record<string, RecipeDefinition> | undefined {
+    const services = this.getCurrentShop()?.services;
+    if (!services?.length) return undefined;
+    const recipes: Record<string, RecipeDefinition> = {};
+    for (const service of services) {
+      const recipe = this.content.getRecipe(service.recipeId);
+      if (recipe?.enhance) recipes[recipe.id] = recipe;
+    }
+    return recipes;
   }
 
   getHenchmanOffers(): HenchmanOffer[] {
@@ -1001,8 +1102,9 @@ export class PlayerSession {
     if (this.character) {
       const baseMaxHp = calculateMaxHp(this.character.level, this.character.className);
       const setResult = computeActiveSetBonuses(this.character.equipment, this.content.getAllSets(), this.character.className);
-      const flatHp = setResult.bonuses.flatHp ?? 0;
-      const percentHp = setResult.bonuses.percentHp ?? 0;
+      const bonuses = this.withElixir(setResult.bonuses);
+      const flatHp = bonuses.flatHp ?? 0;
+      const percentHp = bonuses.percentHp ?? 0;
       const maxHp = Math.max(1, Math.floor((baseMaxHp + flatHp) * (1 + percentHp / 100)));
 
       charState = {
@@ -1024,7 +1126,9 @@ export class PlayerSession {
         combatPrefs: { ...this.combatPrefs },
         mastery: this.getMasterySummary(),
         codexVersion: this.codexVersion(unlocked.length),
+        potionBelt: [...this.potionBelt],
       };
+      if (isElixirActive(this.activeElixir, Date.now())) charState.activeElixir = { ...this.activeElixir };
       const levelLimit = this.levelLimit();
       if (levelLimit) charState.levelLimit = levelLimit;
       const inventory = this.character.inventory;
@@ -1059,6 +1163,7 @@ export class PlayerSession {
       itemDefinitions: this.getOwnedItemDefinitions(setDefs, social),
       setDefinitions: setDefs,
       shopDefinition: this.getCurrentShop(),
+      shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
       craftingCatalog: this.getCraftingCatalog(),
@@ -1093,22 +1198,20 @@ export class PlayerSession {
 
   getCraftingCatalog(): ClientCraftingCatalog | undefined {
     if (!this.character) return undefined;
-    const visible = getVisibleRecipes(this.content.getAllRecipes(), this.character.className);
+    const allRecipes = this.content.getAllRecipes();
+    const visible = getVisibleRecipes(allRecipes, this.character.className);
+    const visibleIds = new Set(visible.map(r => r.id));
+    const commissionRecipes = Object.values(allRecipes).filter(r => r.enhance && !visibleIds.has(r.id));
 
-    // Collect every item def referenced by visible recipes (ingredients + results), so the
-    // client can show readable names even for items the player doesn't own yet.
-    const allItems = this.content.getAllItems();
     const itemDefs: Record<string, ItemDefinition> = {};
-    for (const recipe of visible) {
-      const resultDef = allItems[recipe.result.itemId];
-      if (resultDef) itemDefs[recipe.result.itemId] = resultDef;
-      for (const ing of recipe.ingredients) {
-        const ingDef = allItems[ing.itemId];
-        if (ingDef) itemDefs[ing.itemId] = ingDef;
+    for (const recipe of [...visible, ...commissionRecipes]) {
+      for (const itemId of [recipe.result?.itemId, ...recipe.ingredients.map(ing => ing.itemId)]) {
+        const def = itemId ? this.content.getItem(itemId) : undefined;
+        if (itemId && def) itemDefs[itemId] = def;
       }
     }
 
-    return { recipes: visible, itemDefs };
+    return commissionRecipes.length > 0 ? { recipes: visible, commissionRecipes, itemDefs } : { recipes: visible, itemDefs };
   }
 
   getCraftingProgress(now: number = Date.now()): ClientCraftingProgress | undefined {
@@ -1128,23 +1231,29 @@ export class PlayerSession {
     if (!this.character) return false;
     if (this.craftQueue.jobs.length === 0) return false;
     const recipes = this.content.getAllRecipes();
-    const items = this.content.getAllItems();
-    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now);
+    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel);
     if (events.length === 0) return false;
     let totalCraftXp = 0;
     let produced = false;
     for (const ev of events) {
-      const itemDef = items[ev.resultItemId];
-      const itemName = itemDef?.name ?? ev.resultItemId;
-      if (ev.quantityProduced > 0) {
-        const qtyStr = ev.quantityProduced > 1 ? `x${ev.quantityProduced}` : '';
-        this.addLogEntry(`Crafted ${itemName}${qtyStr}.`, 'unlock');
-        this.codex.noteItem(ev.resultItemId);
+      const recipe = recipes[ev.recipeId];
+      if (ev.job.commission) {
+        this.onCommissionEnded?.(ev.job, ev.outputs, ev.success ? 'success' : 'failure');
+        const verb = ev.success ? 'Finished' : 'Failed at';
+        this.addLogEntry(`${verb} ${recipe?.name ?? 'a commission'} for ${ev.job.commission.owner}. Their item is on its way back to them.`, ev.success ? 'unlock' : 'battle');
+      } else {
+        this.logCraftResult(recipe, ev.job, ev.success, ev.delivered);
+      }
+      for (const out of ev.delivered) {
+        this.codex.noteItem(baseItemId(out.itemId));
         produced = true;
       }
-      this.noteItemsLeftBehind(ev.quantityLost, `${itemName}${ev.quantityLost > 1 ? ` x${ev.quantityLost}` : ''} from crafting`);
-      const recipe = recipes[ev.recipeId];
-      if (recipe?.xpReward) totalCraftXp += recipe.xpReward;
+      if (ev.quantityLost > 0) {
+        const lost = ev.outputs.find(out => (ev.delivered.find(d => d.itemId === out.itemId)?.quantity ?? 0) < out.quantity);
+        const lostName = lost ? this.content.getItem(lost.itemId)?.name ?? lost.itemId : 'Items';
+        this.noteItemsLeftBehind(ev.quantityLost, `${lostName}${ev.quantityLost > 1 ? ` x${ev.quantityLost}` : ''} from crafting`);
+      }
+      if (recipe) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
     }
     if (produced) this.refreshCollectQuests();
     if (totalCraftXp > 0) {
@@ -1157,7 +1266,31 @@ export class PlayerSession {
     return true;
   }
 
-  handleCraftQueue(recipeId: string, now: number = Date.now()): { ok: true } | { ok: false; reason: EnqueueError | 'no_character' | 'unknown_recipe' } {
+  private logCraftResult(recipe: RecipeDefinition | undefined, job: CraftJob, success: boolean, delivered: ItemStack[]): void {
+    const name = recipe?.name ?? 'a craft';
+    const nameOf = (itemId: string | undefined): string => (itemId ? this.content.getItem(itemId)?.name ?? itemId : 'the item');
+    if (!recipe?.enhance) {
+      if (!success) {
+        this.addLogEntry(`Your attempt at ${name} failed. The materials were used up.`, 'battle');
+        return;
+      }
+      for (const out of delivered) this.addLogEntry(`Crafted ${nameOf(out.itemId)}${out.quantity > 1 ? ` x${out.quantity}` : ''}.`, 'unlock');
+      return;
+    }
+    if (!success) {
+      this.addLogEntry(`${name} failed. The materials were used up; ${nameOf(job.targetKey)} is unchanged.`, 'battle');
+      return;
+    }
+    const [worked, ...extra] = delivered;
+    const extraText = extra.length > 0 ? ` You get back ${extra.map(e => nameOf(e.itemId)).join(', ')}.` : '';
+    this.addLogEntry(`${name} worked: ${nameOf(worked?.itemId)}.${extraText}`, 'unlock');
+  }
+
+  handleCraftQueue(
+    recipeId: string,
+    now: number = Date.now(),
+    choice?: EnhanceChoice,
+  ): { ok: true } | { ok: false; reason: EnqueueError | 'no_character' | 'unknown_recipe' } {
     if (!this.character) return { ok: false, reason: 'no_character' };
     const recipe = this.content.getRecipe(recipeId);
     if (!recipe) return { ok: false, reason: 'unknown_recipe' };
@@ -1170,23 +1303,86 @@ export class PlayerSession {
       this.character.className,
       this.character.level,
       now,
+      this.crafterContext(),
+      choice,
     );
     if (!result.ok) return result;
-    this.addLogEntry(`Started crafting ${recipe.name}.`, 'battle');
+    const target = result.job.targetKey ? this.content.getItem(result.job.targetKey)?.name : undefined;
+    this.addLogEntry(target ? `Started ${recipe.name} on ${target}.` : `Started crafting ${recipe.name}.`, 'battle');
     return { ok: true };
+  }
+
+  /** Hire the current shop's artisan: the job runs in this player's queue, paid up front. */
+  handleArtisanOrder(recipeId: string, choice: EnhanceChoice, now: number = Date.now()): string | null {
+    if (!this.character) return ENQUEUE_ERROR_TEXT.no_character;
+    const shop = this.getCurrentShop();
+    const service = shop?.services?.find(s => s.recipeId === recipeId);
+    const recipe = service ? this.content.getRecipe(recipeId) : undefined;
+    if (!shop || !service || !recipe?.enhance) return 'No artisan here offers that.';
+    const price = Math.max(0, Math.floor(service.price));
+    if (this.getGold() < price) return 'Not enough gold.';
+    this.processCraftCompletions(now);
+    const artisan = { shopId: shop.id, gold: price };
+    const result = enqueueRecipe(
+      recipe, this.character.inventory, this.craftQueue, this.character.className, this.character.level, now,
+      { lookup: id => this.content.getItem(id), artisan }, choice,
+    );
+    if (!result.ok) return ENQUEUE_ERROR_TEXT[result.reason];
+    this.deductGold(price);
+    const target = result.job.targetKey ? this.content.getItem(result.job.targetKey)?.name : undefined;
+    this.addLogEntry(`${shop.name} starts ${recipe.name}${target ? ` on ${target}` : ''} for ${price} gold.`, 'battle');
+    return null;
+  }
+
+  /**
+   * Take a commission's item, insert and materials out of this player's bags into escrow.
+   * Null with nothing taken when the owner doesn't hold them all.
+   */
+  takeEscrow(recipe: RecipeDefinition, choice: EnhanceChoice): ItemStack[] | null {
+    if (!this.character) return null;
+    const held = jobHeldItems(recipe, buildJob(recipe, choice));
+    const needed = new Map<string, number>();
+    for (const item of held) needed.set(item.itemId, (needed.get(item.itemId) ?? 0) + item.quantity);
+    for (const [itemId, quantity] of needed) {
+      if ((this.character.inventory[itemId] ?? 0) < quantity) return null;
+      if (this.protectedItemRefusal(itemId)) return null;
+    }
+    for (const [itemId, quantity] of needed) destroyItems(this.character.inventory, itemId, quantity);
+    return held;
+  }
+
+  crafterContext(): CrafterContext {
+    return { craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id) };
+  }
+
+  /** Start a job whose items are already held elsewhere (a commission this player accepted). */
+  pushCommissionJob(job: CraftJob, now: number = Date.now()): boolean {
+    if (!this.character) return false;
+    this.processCraftCompletions(now);
+    if (this.craftQueue.jobs.length >= MAX_CRAFT_QUEUE) return false;
+    pushJob(this.craftQueue, job, now);
+    return true;
+  }
+
+  craftQueueLength(): number {
+    return this.craftQueue.jobs.length;
   }
 
   handleCraftCancel(index: number, now: number = Date.now()): boolean {
     if (!this.character) return false;
     this.processCraftCompletions(now);
     const recipes = this.content.getAllRecipes();
-    const job = this.craftQueue.jobs[index];
-    const recipe = job ? recipes[job.recipeId] : undefined;
-    const ok = cancelJobAt(index, recipes, this.character.inventory, this.craftQueue, now);
-    if (ok && recipe) {
+    const cancelled = cancelJobAt(index, recipes, this.character.inventory, this.craftQueue, now);
+    if (!cancelled) return false;
+    const recipe = recipes[cancelled.job.recipeId];
+    if (cancelled.job.artisan) this.grantGold(cancelled.job.artisan.gold);
+    if (cancelled.job.commission) {
+      this.onCommissionEnded?.(cancelled.job, cancelled.returned, 'cancelled');
+      this.addLogEntry(`Cancelled ${recipe?.name ?? 'a commission'} for ${cancelled.job.commission.owner}. Their things are on their way back.`, 'battle');
+    } else if (recipe) {
       this.addLogEntry(`Cancelled craft: ${recipe.name}.`, 'battle');
     }
-    return ok;
+    return true;
   }
 
   getPosition(): { col: number; row: number } {
@@ -1319,7 +1515,7 @@ export class PlayerSession {
   addOneToInventory(itemId: string): boolean {
     if (!this.character) return false;
     if (!addItemToInventory(this.character.inventory, itemId)) return false;
-    this.codex.noteItem(itemId);
+    this.codex.noteItem(baseItemId(itemId));
     return true;
   }
 
@@ -1343,7 +1539,7 @@ export class PlayerSession {
     const current = this.character.inventory[itemId] ?? 0;
     if (current + quantity > MAX_STACK) return false;
     this.character.inventory[itemId] = current + quantity;
-    if (quantity > 0) this.codex.noteItem(itemId);
+    if (quantity > 0) this.codex.noteItem(baseItemId(itemId));
     return true;
   }
 
@@ -1407,6 +1603,15 @@ export class PlayerSession {
   getLevel(): number { return this.character?.level ?? 0; }
 
   getClassName(): ClassName | null { return this.character?.className ?? null; }
+
+  getCraftLevel(): number { return this.character?.craftLevel ?? 1; }
+
+  /** A read-only view of the unequipped bags. */
+  getInventory(): Readonly<Record<string, number>> { return this.character?.inventory ?? {}; }
+
+  hasCommissionJob(commissionId: string): boolean {
+    return this.craftQueue.jobs.some(job => job.commission?.id === commissionId);
+  }
   getSkillLoadout(): SkillLoadout | null { return this.character?.skillLoadout ?? null; }
 
   // ── Dungeon clear tracking ──────────────────────────────────────
@@ -1713,7 +1918,7 @@ export class PlayerSession {
     if (!this.character) return [];
     return computeGrantedSkillIds(
       this.character.equipment,
-      this.content.getAllItems(),
+      this.content.itemTable(),
       this.content.getAllSets(),
       this.character.className,
     );
@@ -1891,7 +2096,9 @@ export class PlayerSession {
       chatSendChannel: this.chatSendChannel,
       chatDmTarget: this.chatDmTarget,
       chatSeenAt: this.chatSeenAt || undefined,
-      craftQueue: { activeStartedAtMs: this.craftQueue.activeStartedAtMs, jobs: [...this.craftQueue.jobs] },
+      craftQueue: { activeStartedAtMs: this.craftQueue.activeStartedAtMs, jobs: this.craftQueue.jobs.map(job => ({ ...job })) },
+      potionBelt: this.potionBelt.some(Boolean) ? [...this.potionBelt] : undefined,
+      activeElixir: isElixirActive(this.activeElixir, Date.now()) ? { ...this.activeElixir } : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
       weeklyCompletions: this.quests.toSaveData().weeklyCompletions,
@@ -2038,8 +2245,10 @@ export class PlayerSession {
 
     // Restore craft queue (lazy completion happens on next tick)
     session['craftQueue'] = data.craftQueue
-      ? { activeStartedAtMs: data.craftQueue.activeStartedAtMs, jobs: [...data.craftQueue.jobs] }
+      ? { activeStartedAtMs: data.craftQueue.activeStartedAtMs, jobs: data.craftQueue.jobs.map(job => ({ ...job })) }
       : emptyCraftQueue();
+    session['potionBelt'] = normalizePotionBelt(data.potionBelt);
+    session['activeElixir'] = data.activeElixir && typeof data.activeElixir.itemId === 'string' ? { ...data.activeElixir } : null;
 
     // XP rate tracking — auto-start from session restore time
     session['xpRateStartTime'] = Date.now();
@@ -2056,7 +2265,7 @@ export class PlayerSession {
     const def = this.content.getItem(itemId);
     if (!def || !def.equipSlot) return false;
 
-    const result = equipItem(this.character.inventory, this.character.equipment, itemId, this.content.getAllItems(), this.character.className);
+    const result = equipItem(this.character.inventory, this.character.equipment, itemId, this.content.itemTable(), this.character.className);
     if (result.success) this.reconcileLoadoutAfterEquipmentChange();
     return result.success;
   }
@@ -2108,7 +2317,7 @@ export class PlayerSession {
       if (lockedIds.includes(equippedInSlot)) return { success: false, lockedByTile: true };
     }
 
-    const result = unequipItem(this.character.inventory, this.character.equipment, slot, this.content.getAllItems());
+    const result = unequipItem(this.character.inventory, this.character.equipment, slot, this.content.itemTable());
     if (result.success) this.reconcileLoadoutAfterEquipmentChange();
     return { success: result.success };
   }
@@ -2124,7 +2333,7 @@ export class PlayerSession {
     const is2H = slot === 'twohanded';
 
     // If a 2H weapon is equipped and we're touching mainhand/offhand/twohanded, check that
-    if ((slot === 'mainhand' || slot === 'offhand' || is2H) && isTwoHandedEquipped(this.character.equipment, this.content.getAllItems())) {
+    if ((slot === 'mainhand' || slot === 'offhand' || is2H) && isTwoHandedEquipped(this.character.equipment, this.content.itemTable())) {
       const twoHandId = this.character.equipment.mainhand!;
       const current = this.character.inventory[twoHandId] ?? 0;
       if (current >= 99) {
@@ -2169,7 +2378,7 @@ export class PlayerSession {
       if (kept) return kept;
     }
     const result = equipItemForceDestroy(
-      this.character.inventory, this.character.equipment, itemId, this.content.getAllItems(), this.character.className
+      this.character.inventory, this.character.equipment, itemId, this.content.itemTable(), this.character.className
     );
     if (!result.success) return plainError('Cannot equip item');
     this.reconcileLoadoutAfterEquipmentChange();

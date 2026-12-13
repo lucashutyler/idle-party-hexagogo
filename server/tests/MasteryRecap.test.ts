@@ -47,6 +47,7 @@ function createFakeContentStore(): ContentStore {
     getItem: (id: string) => (id ? { id, name: id, rarity: id.startsWith('rare') ? 'rare' : 'common' } : undefined),
     getAllMonsters: () => MONSTERS,
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({ id: 'meadow', displayName: 'Meadow', encounterTable: [], levelRange: [1, 1] }),
     getAllZones: () => ({}),
     getAllEncounters: () => ({}),

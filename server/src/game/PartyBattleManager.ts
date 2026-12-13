@@ -1451,6 +1451,8 @@ export class PartyBattleManager {
       return createPartyCombatState([], createEncounter(undefined, allMonsters, allZones, allEncounters), { pace: COMBAT_PACE });
     }
 
+    const previous = entry.battleTimer.currentCombat;
+    if (previous) this.settlePotions(previous);
     const floor = this.currentDungeonFloor(entry);
     const roster = this.buildPartyCombatants(partyId);
     const players = entry.dungeonRun ? roster.filter(p => !p.isHenchman) : roster;
@@ -1496,6 +1498,7 @@ export class PartyBattleManager {
     this.cancelLiveForecast(entry);
     const combat = entry.battleTimer.currentCombat;
     if (!combat) return;
+    this.settlePotions(combat);
 
     if (!entry.dungeonRun) this.noteGaugeFight(entry, combat, result);
     if (result === 'victory') {
@@ -1509,6 +1512,16 @@ export class PartyBattleManager {
       session.recordAway(l => recordAwayBattle(l, { won: false }));
     }
     if (entry.dungeonRun) this.handleDungeonDefeat(entry);
+  }
+
+  /** Take each player's drunk potions out of their bags, once per fight. */
+  private settlePotions(combat: PartyCombatState): void {
+    for (const player of humansIn(combat)) {
+      if (Object.keys(player.potionsUsed).length === 0) continue;
+      this.getSession(player.username)?.consumePotions(player.potionsUsed);
+      player.potionsUsed = {};
+      player.potions = [];
+    }
   }
 
   private isInUndecidedFight(entry: PartyBattleEntry, username: string): boolean {

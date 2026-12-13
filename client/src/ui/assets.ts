@@ -8,7 +8,7 @@
  * missing, the image falls back to generated offline art (`placeholderUrl`).
  */
 
-import { assetPublicPath } from '@idle-party-rpg/shared';
+import { assetPublicPath, baseItemId } from '@idle-party-rpg/shared';
 import type { AssetKind } from '@idle-party-rpg/shared';
 
 export type { AssetKind };
@@ -20,7 +20,7 @@ export type { AssetKind };
  * and serve from their own paths.
  */
 export function artworkUrl(kind: AssetKind, id: string): string {
-  return assetPublicPath(kind, id);
+  return assetPublicPath(kind, kind === 'item' ? baseItemId(id) : id);
 }
 
 /** A room's backdrop candidates, first found wins: the room's own, the legacy zone+coords override, the zone's. */

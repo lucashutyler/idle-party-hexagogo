@@ -47,7 +47,7 @@ EquipSlot =
   | 'foot' | 'ring' | 'necklace' | 'back' | 'relic';
 ```
 
-Two-handed weapons use the `twohanded` slot and block both `mainhand` and `offhand`. Items have optional `classRestriction: string[]` (array of class names that can equip) and `value?: number` (gold value for shops). Items may also carry `grantedSkillIds?: string[]` — skills the wearer can equip while the item is equipped (see Skill system below). Items stack up to `MAX_STACK = 99` in inventory.
+Two-handed weapons use the `twohanded` slot and block both `mainhand` and `offhand`. Equippable items carry a `material` (`metal`, `leather`, `wood`, `cloth`, `jewelry`) that decides who can upgrade them (see Crafting and enhancements). Items have optional `classRestriction: string[]` (array of class names that can equip) and `value?: number` (gold value for shops). Items may also carry `grantedSkillIds?: string[]` — skills the wearer can equip while the item is equipped (see Skill system below). Items stack up to `MAX_STACK = 99` in inventory.
 
 Equipment modifies combat: `bonusAttackMin/Max` adds to player damage, `damageReductionMin/Max` reduces incoming physical damage, `magicReductionMin/Max` reduces incoming magical damage. No item may remove the need for another class: a little armor or damage is fine, but no item, granted skill included, gives one class another class's role. Pure functions handle inventory/equipment operations (`addItemToInventory`, `equipItem`, `unequipItem`, `computeEquipmentBonuses`, `rollDrops`) — all accept explicit `items: Record<string, ItemDefinition>` parameter. Drops are rolled per-monster on victory.
 
@@ -116,13 +116,38 @@ Runtime: shared skill helpers take a `SkillContent` bundle; `reconcileSkillLoado
 
 ## Shop system
 
-`ShopTypes.ts` defines `ShopDefinition` with `id`, `name`, `inventory: ShopItem[]` (item ID + price; supply is unlimited), and `henchmanIds?: string[]` — the henchmen this shop offers for hire (see Henchman system). A shop may vend items, henchmen, or both. Shops are linked to tiles via `shopId?: string` on `WorldTileDefinition`. Shop definitions stored in `data/shops.json`, managed by `ContentStore`. `GET /api/world` also ships a `shops` map of `ShopSummary` (`{ id, name, sellsItems, hiresHenchmen }`, built by `toShopSummary`) so the client can label explored rooms' shops without their inventory; the full inventory still arrives only for the current room via `state.shopDefinition`. The client shows a shop button in the room info popup when the current tile has a shop. `ShopPopup` (`client/src/ui/ShopPopup.ts`) provides buy/sell UI — buy mode shows shop inventory with prices, sell mode shows unequipped inventory items only with quantity controls (-/+/Max) and sell prices.
+`ShopTypes.ts` defines `ShopDefinition` with `id`, `name`, `inventory: ShopItem[]` (item ID + price; supply is unlimited), `henchmanIds?: string[]` — the henchmen this shop offers for hire (see Henchman system) — and `services?: ShopService[]`, the enhancement work its artisan does for gold (see Crafting and enhancements). A shop may vend items, henchmen, services, or any mix. Shops are linked to tiles via `shopId?: string` on `WorldTileDefinition`. Shop definitions stored in `data/shops.json`, managed by `ContentStore`. `GET /api/world` also ships a `shops` map of `ShopSummary` (`{ id, name, sellsItems, hiresHenchmen }`, built by `toShopSummary`) so the client can label explored rooms' shops without their inventory; the full inventory still arrives only for the current room via `state.shopDefinition`. The client shows a shop button in the room info popup when the current tile has a shop. `ShopPopup` (`client/src/ui/ShopPopup.ts`) provides buy/sell UI — buy mode shows shop inventory with prices, sell mode shows unequipped inventory items only with quantity controls (-/+/Max) and sell prices.
 
 - **Order**: the buy grid lists what the player's class can use first (items with no `equipSlot` count as usable), keeping the authored order within each group (`ShopPopup.buyOrder`). The sell grid keeps inventory order and leaves out quest items (see [Quest items](#quest-items)). Selling needs no shop in the room — see Selling from Hero above.
 - **Can't use vs can't afford**: gear the player's class can't equip (`canClassEquipItem` false — only items with an `equipSlot`) gets a small red corner badge and a "{item} ({classes} only)" tooltip, but is never dimmed and stays buyable: `shop_buy` never checks class. Prices the player can't afford are red, recoloured in place as gold changes. The two signals sit in different places on the square so they can't be confused.
 - **Buy detail**: the shared item popup content with set ownership, a "{classes} only — you can still buy it." note for restricted gear, and the same equip comparison as the inventory (`renderEquipCompareBlock`, two-handed aware). Quantity is capped at `min(MAX_STACK, floor(gold / price))`; when the player can't afford one, Buy becomes a disabled "Not enough gold" and the quantity controls are disabled. A class restriction never disables Buy.
 - **Purchase notice**: "You bought …" appears only once the server has answered every request — successes are counted by the item's stack growing on state pushes, and an uncoded error that arrives while a buy is pending is taken as a refusal and shown instead.
 - **Rendering**: the render key holds only what the current view shows (gold only for the buy detail's affordable count, equipment only for its comparison, inventory only in sell views), an unchanged key patches the gold readout in place, and list and popup scroll positions survive re-renders of the same view.
+
+## Crafting and enhancements
+
+Recipes (`CraftingTypes.ts`, `data/recipes.json`) either make an item (`result`) or work on one the player already has (`enhance`); a recipe has exactly one of the two. A job runs in the player's craft queue (`MAX_CRAFT_QUEUE` 5, first in first out, finishing offline too) and holds its ingredients, plus an enhancement's item and any gem or enchant, until it ends. Cancelling hands all of it back.
+
+**Success.** `requiredCraftLevel` is the craft level a job's chance counts from: 10% at that level, 25% one above, 50% two above and 100% from three above (`CRAFT_SUCCESS_BY_MARGIN`). Below it the job can't be queued, and a recipe without one always succeeds. A failure uses up the ingredients, and a gem or enchant being set, and grants half the craft XP (`FAILED_CRAFT_XP_SHARE`), but the item worked on comes back unchanged: work never loses equipment (`jobOutputs`).
+
+**Enhancements** (`EnhanceSpec.action`):
+- `upgrade` raises an item one level, to `toLevel` (1 to `MAX_UPGRADE_LEVEL` 3), only for the `materials` listed (absent: any).
+- `open_socket` adds an empty socket: 2 on mainhand, two-handed and chest, 1 on other gear (`maxSocketsFor`).
+- `insert_gem` sets a `socketable` item in the first empty socket; `remove_gem` hands a gem back.
+- `enchant` puts an `enchantment` item on, replacing any; `remove_enchant` clears it.
+
+The seed recipes split the work by class: Knight upgrades leather and wood, opens sockets and pries gems out (using a `socket_pick`); Archer upgrades metal; Bard upgrades cloth and cuts gems; Priest inscribes and puts on enchants; Mage brews potions and elixirs; anyone can set a gem. Players work their own gear where their class allows it. For the rest they ask another player (`social.md` → Commissions) or hire a town artisan.
+
+**Item variants** (`ItemVariants.ts`). An enhanced item is its base id plus a suffix, `base~uN~s<gem|_>,…~e<enchant>` (`buildItemKey`, `parseItemKey`), so enhanced copies stack, trade and gift like any item in string-keyed bags. `resolveItemVariant` builds the definition:
+- each upgrade level adds 10% of each base stat above 0, at least +1 (`UPGRADE_STAT_SHARE`), and " +N" to the name;
+- gems and the enchant add their stat fields and granted skills; one removed from content is skipped, not an error;
+- value rises 25% per level, plus half the inserts' value.
+
+`ContentStore.getItem` resolves variant keys, and `ContentStore.itemTable()` is a read-only Proxy for shared helpers that index an item table. Sets match on the base id (`SetTypes`), the Codex records the base id, and item art uses it. Item ids may not contain `~` or `,` (`RESERVED_ITEM_ID_CHARS`, checked at publish).
+
+**Town artisans.** A shop's `services` (`{ recipeId, price }`) let its artisan do enhancement recipes for gold. The job runs in the player's own queue, paid up front and refunded on cancel, with no class or craft-level gate, a flat `ARTISAN_SUCCESS_CHANCE` (50%) on recipes with a craft level, no craft XP, and upgrades to +1 and a first socket only (`artisanBlock`). Player crafters stay the better option.
+
+**Consumables.** A `potion` item is drunk in combat from the potion belt (`combat.md` → Potions): `heal` (`amount`, below `belowHpPercent`, default 40), `cure` (poisons and debuffs) or `revive` (`hpPercent`). An `elixir` item is drunk from the Hero screen for a timed buff, `{ durationMinutes, bonuses }`, whose bonuses are `SetBonuses` fields (no granted skills) added to the drinker's set bonuses while it lasts (`PlayerSession.withElixir`). One elixir is active at a time and a new one replaces it; `classRestriction` makes it one class only.
 
 ## Zone / map constraint
 

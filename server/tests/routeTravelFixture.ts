@@ -178,6 +178,7 @@ function fakeContent(world: WorldData, opts: TravelOptions): FakeContent {
     getMonster: () => monster,
     getItem: () => null,
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getAllMonsters: () => (monster ? { goblin: monster } : {}),
     getZone: () => ZONE,
     getAllZones: () => ({ [ZONE.id]: ZONE }),

@@ -50,6 +50,7 @@ function createContent(): ContentStore {
     getAllMonsters: () => ({ goblin: GOBLIN }),
     getItem: () => undefined,
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => zone,
     getAllZones: () => ({ green_fields: zone }),
     getAllEncounters: () => encounters,

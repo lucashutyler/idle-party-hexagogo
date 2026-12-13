@@ -314,6 +314,45 @@
 .hero-inventory {
   min-width: 0;
 }
+.hero-consumables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.hero-consumables:empty {
+  display: none;
+}
+.hero-consumable {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: rgba(6, 9, 24, 0.4);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-md);
+}
+.hero-consumable[role='button'] {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.hero-consumable-text {
+  min-width: 0;
+}
+.hero-consumable-label {
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  color: var(--text-1);
+}
+.hero-consumable-sub {
+  font-size: var(--fs-2xs);
+  line-height: 1.3;
+  color: var(--text-3);
+}
+.hero-consumable-warn {
+  color: var(--red);
+}
 .items-search-sort {
   align-items: center;
   gap: 6px;
@@ -710,7 +749,7 @@
   box-shadow: none;
   text-shadow: none;
 }
-.item-popup-actions :is(.popup-action-equip, .popup-action-unequip, .popup-action-sell, .items-modal-confirm, .items-modal-cancel) {
+.item-popup-actions :is(.popup-action-equip, .popup-action-unequip, .popup-action-sell, .popup-action-belt, .popup-action-drink, .items-modal-confirm, .items-modal-cancel, .enhance-confirm) {
   flex: 1;
 }
 .item-popup .item-popup-actions .popup-action-sell {
@@ -957,6 +996,180 @@
   text-shadow: none;
   filter: none;
   opacity: 1;
+}
+.craft-recipe-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.craft-screen .craft-ask-btn {
+  min-height: 44px;
+  min-width: 56px;
+  padding: 0 12px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-synthesis: none;
+  font-size: var(--fs-xs);
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.craft-screen .craft-ask-btn:disabled {
+  color: var(--text-3);
+  background: none;
+  border-color: var(--stroke-hi);
+  cursor: not-allowed;
+}
+.craft-enhance-glyph.item-square {
+  --rarity: var(--stroke-hi);
+  background: rgba(6, 9, 24, 0.55);
+}
+.craft-enhance-glyph .item-square-emoji {
+  font-size: 1.4em;
+}
+.craft-job-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-radius: var(--radius-pill);
+}
+.craft-commission-group + .craft-commission-group {
+  margin-top: 14px;
+}
+.craft-commission-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.craft-commission-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 8px 10px;
+  background: rgba(6, 9, 24, 0.4);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-md);
+}
+.craft-commission-actions {
+  display: flex;
+  gap: 6px;
+}
+.craft-screen .craft-commission-row .craft-queue-btn,
+.craft-screen .craft-commission-row .craft-cancel-btn {
+  min-height: 44px;
+  padding: 0 12px;
+}
+@media (max-width: 420px) {
+  .craft-commission-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+.enhance-picker {
+  text-align: left;
+}
+.enhance-picker .item-popup-name {
+  text-align: center;
+}
+.enhance-sub,
+.enhance-desc {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  text-align: center;
+}
+.enhance-step {
+  margin-top: 12px;
+}
+.enhance-step-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.enhance-step .ui-row {
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  -webkit-tap-highlight-color: transparent;
+}
+.enhance-pick.is-selected {
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+.enhance-sockets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.enhance-socket {
+  min-height: 40px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--fs-xs);
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.enhance-socket.is-selected {
+  border-color: var(--gold);
+}
+.enhance-crafter-chance {
+  font-weight: 800;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.enhance-tip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.enhance-tip-input {
+  width: 96px;
+  min-height: 40px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--text-1);
+  background: rgba(6, 9, 24, 0.6);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+}
+.enhance-tip-note {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.enhance-footer {
+  margin-top: 12px;
+}
+.enhance-chance,
+.enhance-blocker {
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  text-align: center;
+}
+.enhance-chance {
+  color: var(--text-2);
+}
+.enhance-blocker {
+  margin-top: 4px;
+  font-weight: 800;
+  color: var(--gold);
+}
+.item-popup-variant span:last-child {
+  color: var(--green);
 }
 
 /* ── Roomy and narrow main columns ───────────────────────── */

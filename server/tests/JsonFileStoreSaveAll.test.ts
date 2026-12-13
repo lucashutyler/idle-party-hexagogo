@@ -7,6 +7,7 @@ import { GameLoop } from '../src/game/GameLoop.js';
 import type { GameStateStore, PlayerSaveData } from '../src/game/GameStateStore.js';
 import type { GuildStore } from '../src/game/social/GuildStore.js';
 import type { TradeStore } from '../src/game/social/TradeStore.js';
+import type { CommissionStore } from '../src/game/social/CommissionStore.js';
 
 function playerSave(username: string): PlayerSaveData {
   return {
@@ -100,6 +101,7 @@ describe('GameLoop.saveAll', () => {
     const playerManager = {
       sessionCount: 0,
       trades: { getAllTrades: () => [] },
+      commissions: { snapshot: () => [] },
       tickAllCrafting: () => {},
       addShutdownLog: () => events.push('shutdown log'),
       saveAll: async () => {
@@ -110,9 +112,10 @@ describe('GameLoop.saveAll', () => {
       },
     };
     (loop as unknown as { playerManager: unknown }).playerManager = playerManager;
-    const stores = loop as unknown as { guildStore: GuildStore; tradeStore: TradeStore };
+    const stores = loop as unknown as { guildStore: GuildStore; tradeStore: TradeStore; commissionStore: CommissionStore };
     vi.spyOn(stores.guildStore, 'save').mockResolvedValue();
     vi.spyOn(stores.tradeStore, 'save').mockResolvedValue();
+    vi.spyOn(stores.commissionStore, 'save').mockResolvedValue();
     vi.spyOn(loop.contentStore, 'persistIfDirty').mockResolvedValue();
     vi.spyOn(loop.versionStore, 'save').mockResolvedValue();
     return { loop, events, releaseFirst };

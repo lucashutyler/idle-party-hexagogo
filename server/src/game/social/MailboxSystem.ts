@@ -73,7 +73,7 @@ export class MailboxSystem {
     fromUsername: string,
     itemId: string,
     quantity: number,
-    options?: { returned?: boolean },
+    options?: { returned?: boolean; commission?: boolean },
   ): MailboxEntry {
     const entry: MailboxEntry = {
       id: `gift_${randomUUID()}`,
@@ -82,6 +82,7 @@ export class MailboxSystem {
       quantity,
       sentAt: Date.now(),
       ...(options?.returned ? { returned: true } : {}),
+      ...(options?.commission ? { commission: true } : {}),
     };
     let list = this.boxes.get(toUsername);
     if (!list) {

@@ -62,6 +62,7 @@ function createFakeContentStore(dungeon: { current: DungeonDefinition }): Conten
     getItem: (id: string) => (id ? { id, name: id } : undefined),
     getAllMonsters: () => MONSTERS,
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({ id: 'caves', displayName: 'Caves', encounterTable: [{ encounterId: 'goblins', weight: 1 }], levelRange: [1, 1] }),
     getAllZones: () => ({}),
     getAllEncounters: () => ENCOUNTERS,

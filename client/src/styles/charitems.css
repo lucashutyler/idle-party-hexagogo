@@ -395,6 +395,18 @@
   z-index: 2;
   line-height: 1;
 }
+.item-square-upgrade {
+  position: absolute;
+  bottom: 1px;
+  left: 2px;
+  font-size: var(--fs-2xs);
+  font-weight: 900;
+  line-height: 1;
+  color: var(--green);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  z-index: 2;
+}
 
 .item-rarity-epic { --rarity: var(--rarity-epic); }
 .item-rarity-legendary { --rarity: var(--rarity-legendary); }

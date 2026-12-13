@@ -1,5 +1,16 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.13.1',
+    notes: [
+      'Crafting can now fail. Each recipe has a craft level: at that level you succeed 10% of the time, then 25%, 50% and every time from three levels above it. A failed attempt uses up the materials and still gives half the craft XP, but never costs you the item you were working on.',
+      'Classes can now improve gear for each other. Knights upgrade leather and wood gear and open sockets, Archers upgrade metal gear, Bards upgrade cloth gear and cut gems, Priests put an enchant on an item, and anyone can set a gem. Upgrades go from +1 to +3, and each level adds 10% to the item\'s stats.',
+      'Ask someone else to do the work: from Craft › Commissions, pick a party member, friend or guildmate, choose the work and add a tip if you like. Your item is held safely while they work and comes straight back to you when they finish, even if you are both away.',
+      'Some shops have artisans who will do simple work for gold: a +1 upgrade or a first socket, with a 50% chance. A friend of the right class is the better bet.',
+      'Potions now work in fights. Put one on your potion belt from your Hero screen and your hero drinks it when needed: heal potions below 40% health, antidotes against poison, and a revive draught once per party per fight. Each hero drinks at most two potions a fight, a minute apart.',
+      'New elixirs give one class a boost for 30 minutes, such as more armor for Knights or more damage for Mages. Drink one from your Hero screen.',
+    ],
+  },
+  {
     version: '2026.12.12.2',
     notes: [
       'Quests that have been retired from the game no longer sit in your Quest Log as "Unknown quest". They are simply gone from the list.',

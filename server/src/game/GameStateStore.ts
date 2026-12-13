@@ -1,4 +1,4 @@
-import type { PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData } from '@idle-party-rpg/shared';
+import type { PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, ActiveElixir } from '@idle-party-rpg/shared';
 
 /** A party invite this player received. Restored onto the inviter's party as it is after the restart. */
 export interface SavedPartyInvite {
@@ -72,6 +72,10 @@ export interface PlayerSaveData {
   mailbox?: MailboxEntry[];
   /** Per-player FIFO craft queue. Materials are reserved (already deducted from inventory). */
   craftQueue?: CraftQueueState;
+  /** Potion item ids on the belt, one per slot; absent when empty. */
+  potionBelt?: (string | null)[];
+  /** The elixir buff under way; absent once it runs out. */
+  activeElixir?: ActiveElixir;
   /** Active quests the player has accepted (status: accepted/in_progress/ready). */
   activeQuests?: QuestProgressEntry[];
   /** Completed (turned-in) quests history. */

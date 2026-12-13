@@ -1,5 +1,5 @@
 import type { ItemDefinition, SetDefinition, SkillDefinition } from '@idle-party-rpg/shared';
-import { getItemEffectText, getSetsForItem, getSetBonusText, getSetDisplayName, getActiveBreakpoint, canClassEquipItem } from '@idle-party-rpg/shared';
+import { getItemEffectText, getSetsForItem, getSetBonusText, getSetDisplayName, getActiveBreakpoint, canClassEquipItem, baseItemId, describeVariant } from '@idle-party-rpg/shared';
 import { RARITY_COLORS, SLOT_LABELS, SHINY_RARITIES, getItemInitials, escapeHtml } from './ItemIcon';
 import { artworkUrl, renderTrackedImg } from './assets';
 import { bringToFront, release } from './ModalStack';
@@ -30,6 +30,33 @@ export interface ItemPopupOptions {
   codexLink?: boolean;
 }
 
+const COMING_SOON = 'Not usable yet — coming soon!';
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function itemTypeLabel(def: ItemDefinition): string {
+  if (def.potion) return 'Combat potion';
+  if (def.elixir) return 'Elixir';
+  if (def.socketable) return 'Gem';
+  if (def.enchantment) return 'Enchant';
+  return def.consumable ? 'Consumable' : 'Material';
+}
+
+function itemUseText(def: ItemDefinition): string | null {
+  if (def.potion) return 'Put it on your potion belt; you drink it in a fight when it is needed.';
+  if (def.elixir) return 'Drink it from your bags for a timed buff.';
+  if (def.socketable) return 'A crafter sets it into a socket on your gear.';
+  if (def.enchantment) return 'A Priest puts it on your gear.';
+  return def.consumable ? COMING_SOON : null;
+}
+
+/** Sets list base items, so owned upgraded copies count as their base. */
+function baseIdSet(ids: Set<string> | undefined): Set<string> | undefined {
+  return ids ? new Set([...ids].map(baseItemId)) : undefined;
+}
+
 /**
  * Create the inner HTML for an item popup (without the overlay wrapper).
  * Useful for embedding in other modals.
@@ -48,13 +75,17 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
   }
   if (def.equipSlot) {
     statLines.push(`<div><span class="stat-label">Slot</span><span>${SLOT_LABELS[def.equipSlot] ?? def.equipSlot}</span></div>`);
-  } else if (def.consumable) {
-    statLines.push(`<div><span class="stat-label">Type</span><span>Consumable</span></div>`);
+    if (def.material) statLines.push(`<div><span class="stat-label">Material</span><span>${escapeHtml(capitalize(def.material))}</span></div>`);
   } else {
-    statLines.push(`<div><span class="stat-label">Type</span><span>Material</span></div>`);
+    statLines.push(`<div><span class="stat-label">Type</span><span>${itemTypeLabel(def)}</span></div>`);
   }
-  if (def.consumable) {
-    statLines.push(`<div><span class="stat-label">Use</span><span class="item-popup-coming-soon">Not usable yet — coming soon!</span></div>`);
+  for (const line of describeVariant(def, id => options?.itemDefs?.[id])) {
+    statLines.push(`<div class="item-popup-variant"><span class="stat-label">Work</span><span>${escapeHtml(line)}</span></div>`);
+  }
+  const use = itemUseText(def);
+  if (use) {
+    const soon = use === COMING_SOON ? ' class="item-popup-coming-soon"' : '';
+    statLines.push(`<div><span class="stat-label">Use</span><span${soon}>${escapeHtml(use)}</span></div>`);
   }
   statLines.push(`<div><span class="stat-label">Rarity</span><span style="color:${color}">${escapeHtml(def.rarity.charAt(0).toUpperCase() + def.rarity.slice(1))}</span></div>`);
   if (def.value != null && def.value > 0) {
@@ -62,8 +93,8 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
   }
   // Set info section — list every applicable set the item belongs to.
   const setDefs = options?.setDefs ?? {};
-  const ownedItemIds = options?.ownedItemIds;
-  const equippedItemIds = options?.equippedItemIds;
+  const ownedItemIds = baseIdSet(options?.ownedItemIds);
+  const equippedItemIds = baseIdSet(options?.equippedItemIds);
   const itemDefs = options?.itemDefs ?? {};
   const className = options?.className;
 
@@ -129,7 +160,7 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
     </div>
     <div class="item-popup-name" style="color:${color}">${escapeHtml(def.name)}</div>
     <div class="item-popup-stats">${statLines.join('')}</div>
-    ${options?.codexLink ? `<button type="button" class="codex-link item-popup-codex" data-codex="${codexTargetAttr({ kind: 'item', id: def.id })}">Open in Codex ›</button>` : ''}
+    ${options?.codexLink ? `<button type="button" class="codex-link item-popup-codex" data-codex="${codexTargetAttr({ kind: 'item', id: baseItemId(def.id) })}">Open in Codex ›</button>` : ''}
     ${setHtmlBlocks}
     ${extraHtml}
     ${actionsHtml ? `<div class="item-popup-actions">${actionsHtml}</div>` : ''}

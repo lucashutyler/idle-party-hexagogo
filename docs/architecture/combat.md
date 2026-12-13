@@ -266,6 +266,17 @@ Advanced mechanics include: DoTs (Bleed, Ignite), HoTs (Mending), damage shields
 - **`same_class_damage`** (first match) multiplies the owner's damage by `1 + flatValue × others`, read on every hit, where others are the other living humans of the owner's class (`sameClassHumanAllies`). Hires never count.
 - **`sameClassBonus`** on a flat `damage_aoe_all` (`damagePerLevel`) scales that hit the same way, humans only.
 
+## Potions
+
+A player's potion belt (`POTION_BELT_SLOTS` 1, saved as `potionBelt`) goes into a fight as `PartyCombatant.potions` (`combatPotionsFor`: at most `POTION_USES_PER_FIGHT` uses, never more than the player holds). The engine drinks for them in `potionPass`, after level triggers each step:
+- a heal potion once HP is under its threshold;
+- a cure potion when the player has poisons or debuffs;
+- a revive potion in `handlePlayerDown`, after the Resurrection passive, once per party per fight (`partyReviveUsed`).
+
+A stunned player doesn't drink. Each drink starts the drinker's shared cooldown (`POTION_COOLDOWN_SECONDS`, 60 real seconds through `paceEngineMs`), and a player drinks at most 2 potions a fight. Drinks emit `heal`, `cleanse` or `revive` events with the potion's name as the skill. `potionsUsed` counts what was drunk; the server takes it out of the bags when the fight ends, or when the next fight is built after a retreat (`PartyBattleManager.settlePotions`). `partyKey` includes the belt, so forecasts count potions.
+
+An active elixir is not an engine feature: its bonuses join the player's set bonuses before the fight is built (`content.md` → Crafting and enhancements).
+
 ## Monsters in combat
 
 - `MonsterDefinition.attackInterval` (seconds, default 1, clamped ≥ 0.3). `createMonsterInstance` copies it and clones `skills`/`resistances` per instance.

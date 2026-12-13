@@ -2,6 +2,7 @@ import type { EquipmentBonuses, ItemDefinition } from './ItemTypes.js';
 import { isTimedSkill } from './SkillTypes.js';
 import type { SkillDefinition } from './SkillTypes.js';
 import { COMBAT_PACE } from './CombatPace.js';
+import { baseItemId } from './ItemVariants.js';
 
 // --- Types ---
 
@@ -165,7 +166,7 @@ export function computeActiveSetBonuses(
 ): { activeSetIds: string[]; bonuses: SetBonuses } {
   const equippedItemIds = new Set<string>();
   for (const itemId of Object.values(equipment)) {
-    if (itemId) equippedItemIds.add(itemId);
+    if (itemId) equippedItemIds.add(baseItemId(itemId));
   }
 
   const activeSetIds: string[] = [];
@@ -286,11 +287,13 @@ export function getSetInfoForItem(
   const matches = getSetsForItem(itemId, sets, className);
   if (matches.length === 0) return null;
   const set = matches[0];
+  const owned = baseIds(ownedItemIds);
+  const equipped = baseIds(equippedItemIds);
   let ownedCount = 0;
   let equippedCount = 0;
   for (const id of set.itemIds) {
-    if (ownedItemIds?.has(id) || equippedItemIds?.has(id)) ownedCount++;
-    if (equippedItemIds?.has(id)) equippedCount++;
+    if (owned.has(id) || equipped.has(id)) ownedCount++;
+    if (equipped.has(id)) equippedCount++;
   }
   return { set, ownedCount, equippedCount };
 }
@@ -301,13 +304,18 @@ export function getSetsForItem(
   sets: Record<string, SetDefinition>,
   className?: string | null,
 ): SetDefinition[] {
+  const baseId = baseItemId(itemId);
   const result: SetDefinition[] = [];
   for (const set of Object.values(sets)) {
-    if (!set.itemIds.includes(itemId)) continue;
+    if (!set.itemIds.includes(baseId)) continue;
     if (className !== undefined && !setAppliesToClass(set, className)) continue;
     result.push(set);
   }
   return result;
+}
+
+function baseIds(keys: Set<string> | undefined): Set<string> {
+  return new Set([...(keys ?? [])].map(baseItemId));
 }
 
 /** Format a set's display name with the class suffix when class-restricted. */

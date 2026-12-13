@@ -1,11 +1,33 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import { EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES } from '@idle-party-rpg/shared';
-import type { ItemDefinition, ItemRarity, EquipSlot, SkillDefinition } from '@idle-party-rpg/shared';
+import { EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELIXIR_BONUS_FIELDS, MAX_ELIXIR_MINUTES, describeElixirBonuses, describePotion } from '@idle-party-rpg/shared';
+import type { ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
 const RARITIES: ItemRarity[] = ['janky', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'heirloom'];
+
+const ELIXIR_BONUS_LABELS: Record<keyof ElixirBonuses, string> = {
+  damagePercent: 'Damage %',
+  damageResistancePercent: 'Damage resist %',
+  cooldownReduction: 'Cooldown -s',
+  bonusAttackMin: 'Attack min',
+  bonusAttackMax: 'Attack max',
+  damageReductionMin: 'DR min',
+  damageReductionMax: 'DR max',
+  magicReductionMin: 'MR min',
+  magicReductionMax: 'MR max',
+  flatHp: 'HP',
+  percentHp: 'HP %',
+};
+
+function itemUseSummary(i: ItemDefinition): string | null {
+  if (i.potion) return `Potion: ${describePotion(i.potion)}`;
+  if (i.elixir) return `Elixir ${i.elixir.durationMinutes}m: ${describeElixirBonuses(i.elixir.bonuses)}`;
+  if (i.socketable) return 'Gem';
+  if (i.enchantment) return 'Enchant';
+  return null;
+}
 
 // Curated palette for icon emojis (potions, reagents, scrolls, food, misc consumables).
 const ITEM_EMOJI_PALETTE = [
@@ -63,6 +85,9 @@ export class ItemsTab implements Tab {
         const names = i.grantedSkillIds.map(sid => content.skills?.[sid]?.name ?? sid).join(', ');
         effects.push(`Grants: ${names}`);
       }
+      const use = itemUseSummary(i);
+      if (use) effects.push(use);
+      if (i.material) effects.push(i.material);
       const setName = itemSetMap.get(i.id) ?? '—';
 
       const actions = readOnly
@@ -82,7 +107,7 @@ export class ItemsTab implements Tab {
           <td>${emojiSwatch}${escapeHtml(i.name)}${consumableTag}</td>
           <td><span class="rarity-${i.rarity}">${i.rarity}</span></td>
           <td>${i.equipSlot ?? (i.consumable ? 'consumable' : '—')}</td>
-          <td>${effects.length > 0 ? escapeHtml(effects.join(', ')) : (i.consumable ? 'Coming soon' : 'Material')}</td>
+          <td>${effects.length > 0 ? escapeHtml(effects.join(', ')) : (i.consumable ? 'No use set' : 'Material')}</td>
           <td>${i.value ?? 1}</td>
           <td>${escapeHtml(setName)}</td>
           ${actions}
@@ -169,6 +194,16 @@ export class ItemsTab implements Tab {
       </label>`
     ).join('');
 
+    const materialOptions = ['', ...ITEM_MATERIALS].map(m =>
+      `<option value="${m}" ${(i.material ?? '') === m ? 'selected' : ''}>${m || '(none)'}</option>`).join('');
+    const useKind = i.potion ? 'potion' : i.elixir ? 'elixir' : '';
+    const potion: PotionEffect = i.potion ?? { kind: 'heal', amount: 15 };
+    const potionKindOptions = (['heal', 'cure', 'revive'] as const).map(k =>
+      `<option value="${k}" ${potion.kind === k ? 'selected' : ''}>${k}</option>`).join('');
+    const elixirBonuses: ElixirBonuses = i.elixir?.bonuses ?? {};
+    const elixirInputs = ELIXIR_BONUS_FIELDS.map(field =>
+      `<label>${ELIXIR_BONUS_LABELS[field]}<input type="number" class="if-elixir-bonus" data-field="${field}" value="${elixirBonuses[field] ?? ''}" step="1"></label>`).join('');
+
     const artworkPreview = i.id
       ? `<img src="/item-artwork/${i.id}.png" class="admin-art-preview" onerror="this.style.display='none'">`
       : '';
@@ -192,13 +227,39 @@ export class ItemsTab implements Tab {
         <div class="admin-form-grid">
           <label class="admin-form-checkbox">
             <input type="checkbox" id="if-consumable" ${i.consumable ? 'checked' : ''}>
-            Consumable (potion etc. — shows "not usable yet" tooltip)
+            Consumable (used up when used; set a Use below)
           </label>
           <label>Icon Emoji <input type="text" id="if-iconEmoji" value="${escapeHtml(i.iconEmoji ?? '')}" placeholder="🧪" maxlength="8"></label>
           <label>Icon Color <input type="color" id="if-iconColor" value="${escapeHtml(i.iconColor ?? '#888888')}"></label>
+          <label>Material <span class="admin-form-hint">(which class can upgrade it)</span><select id="if-material">${materialOptions}</select></label>
+          <label class="admin-form-checkbox"><input type="checkbox" id="if-socketable" ${i.socketable ? 'checked' : ''}> Gem (goes in a socket; its stats add to the gear)</label>
+          <label class="admin-form-checkbox"><input type="checkbox" id="if-enchantment" ${i.enchantment ? 'checked' : ''}> Enchant (a Priest puts it on gear; its stats add to the gear)</label>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">
           ${ITEM_EMOJI_PALETTE.map(e => `<button type="button" class="if-emoji-pick" data-emoji="${escapeHtml(e)}" title="${escapeHtml(e)}" style="font-size:1.3em;padding:4px 6px;background:var(--admin-panel);border:1px solid var(--admin-border);border-radius:var(--admin-radius-sm);cursor:pointer;line-height:1">${escapeHtml(e)}</button>`).join('')}
+        </div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
+        <legend>Use</legend>
+        <div class="admin-form-grid">
+          <label>Kind<select id="if-use-kind">
+            <option value="" ${useKind === '' ? 'selected' : ''}>(none)</option>
+            <option value="potion" ${useKind === 'potion' ? 'selected' : ''}>Combat potion (potion belt)</option>
+            <option value="elixir" ${useKind === 'elixir' ? 'selected' : ''}>Elixir (timed buff)</option>
+          </select></label>
+        </div>
+        <div class="admin-form-grid if-use-potion">
+          <label>Effect<select id="if-potion-kind">${potionKindOptions}</select></label>
+          <label class="if-potion-heal">Heal amount<input type="number" id="if-potion-amount" value="${potion.kind === 'heal' ? potion.amount : 15}" min="1"></label>
+          <label class="if-potion-heal">Drink below HP %<input type="number" id="if-potion-below" value="${potion.kind === 'heal' ? potion.belowHpPercent ?? '' : ''}" min="1" max="99" placeholder="40"></label>
+          <label class="if-potion-revive">Revive at HP %<input type="number" id="if-potion-hp" value="${potion.kind === 'revive' ? potion.hpPercent : 30}" min="1" max="100"></label>
+        </div>
+        <div class="if-use-elixir">
+          <div class="admin-form-grid">
+            <label>Duration (minutes)<input type="number" id="if-elixir-minutes" value="${i.elixir?.durationMinutes ?? 30}" min="1" max="${MAX_ELIXIR_MINUTES}"></label>
+            ${elixirInputs}
+          </div>
+          <div class="admin-form-hint">Use Class Restriction below to make the elixir one class only.</div>
         </div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
@@ -244,6 +305,18 @@ export class ItemsTab implements Tab {
       width: '720px',
     });
     const root = modal.body;
+
+    const useKindSelect = root.querySelector<HTMLSelectElement>('#if-use-kind')!;
+    const potionKindSelect = root.querySelector<HTMLSelectElement>('#if-potion-kind')!;
+    const syncUse = () => {
+      root.querySelector<HTMLElement>('.if-use-potion')!.hidden = useKindSelect.value !== 'potion';
+      root.querySelector<HTMLElement>('.if-use-elixir')!.hidden = useKindSelect.value !== 'elixir';
+      root.querySelectorAll<HTMLElement>('.if-potion-heal').forEach(el => { el.hidden = potionKindSelect.value !== 'heal'; });
+      root.querySelectorAll<HTMLElement>('.if-potion-revive').forEach(el => { el.hidden = potionKindSelect.value !== 'revive'; });
+    };
+    useKindSelect.addEventListener('change', syncUse);
+    potionKindSelect.addEventListener('change', syncUse);
+    syncUse();
 
     root.querySelector('#if-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#if-save')?.addEventListener('click', () => this.saveForm(root, ctx, modal.close));
@@ -384,6 +457,41 @@ export class ItemsTab implements Tab {
     if (damageReductionMin > 0 || damageReductionMax > 0) { item.damageReductionMin = damageReductionMin; item.damageReductionMax = damageReductionMax; }
     if (magicReductionMin > 0 || magicReductionMax > 0) { item.magicReductionMin = magicReductionMin; item.magicReductionMax = magicReductionMax; }
     if (value !== 1) item.value = value;
+    const material = (root.querySelector('#if-material') as HTMLSelectElement).value;
+    if (material) item.material = material as ItemMaterial;
+    if ((root.querySelector('#if-socketable') as HTMLInputElement).checked) item.socketable = true;
+    if ((root.querySelector('#if-enchantment') as HTMLInputElement).checked) item.enchantment = true;
+    const useKind = (root.querySelector('#if-use-kind') as HTMLSelectElement).value;
+    const num = (sel: string) => parseInt((root.querySelector(sel) as HTMLInputElement).value);
+    if (useKind === 'potion') {
+      const kind = (root.querySelector('#if-potion-kind') as HTMLSelectElement).value;
+      if (kind === 'heal') {
+        const amount = num('#if-potion-amount');
+        if (!Number.isFinite(amount) || amount <= 0) { alert('Heal amount must be > 0.'); return; }
+        const below = num('#if-potion-below');
+        item.potion = { kind: 'heal', amount, ...(Number.isFinite(below) && below > 0 && below < 100 ? { belowHpPercent: below } : {}) };
+      } else if (kind === 'revive') {
+        const hpPercent = num('#if-potion-hp');
+        if (!Number.isFinite(hpPercent) || hpPercent < 1 || hpPercent > 100) { alert('Revive HP % must be 1 to 100.'); return; }
+        item.potion = { kind: 'revive', hpPercent };
+      } else {
+        item.potion = { kind: 'cure' };
+      }
+      item.consumable = true;
+    } else if (useKind === 'elixir') {
+      const durationMinutes = num('#if-elixir-minutes');
+      if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > MAX_ELIXIR_MINUTES) {
+        alert(`Elixir duration must be 1 to ${MAX_ELIXIR_MINUTES} minutes.`);
+        return;
+      }
+      const bonuses: ElixirBonuses = {};
+      root.querySelectorAll<HTMLInputElement>('.if-elixir-bonus').forEach(input => {
+        const n = parseInt(input.value);
+        if (Number.isFinite(n) && n !== 0) bonuses[input.dataset.field as keyof ElixirBonuses] = n;
+      });
+      item.elixir = { durationMinutes, bonuses };
+      item.consumable = true;
+    }
     if (consumable) item.consumable = true;
     if (iconEmoji) item.iconEmoji = iconEmoji;
     // Only persist iconColor if the user has set an emoji (otherwise the default rarity color applies).
