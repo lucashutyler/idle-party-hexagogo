@@ -528,6 +528,9 @@ export class App {
         case 'options':
           settingsScreen.openPlayerOptions();
           break;
+        case 'crafting':
+          navigate('craft', 'commissions');
+          break;
         case 'none':
           break;
       }

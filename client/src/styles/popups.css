@@ -945,6 +945,9 @@ div.quest-log-step {
   flex: none;
   min-height: 40px;
 }
+.shop-service-glyph {
+  font-size: var(--fs-xl);
+}
 .shop-detail-content {
   flex: 1 1 auto;
   min-height: 0;

@@ -1,6 +1,7 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import type { HenchmanDefinition, ShopDefinition, ShopItem } from '@idle-party-rpg/shared';
+import type { HenchmanDefinition, RecipeDefinition, ShopDefinition, ShopItem, ShopService } from '@idle-party-rpg/shared';
+import { ARTISAN_MAX_UPGRADE, ENHANCE_ACTION_LABELS } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
@@ -21,7 +22,7 @@ export class ShopsTab implements Tab {
             <button class="admin-btn admin-btn-sm shop-edit-btn" data-id="${s.id}">Edit</button>
             <button class="admin-btn admin-btn-sm admin-btn-danger shop-delete-btn" data-id="${s.id}">Del</button>
           </td>`;
-      return `<tr><td>${escapeHtml(s.name)}</td><td>${s.inventory.length}</td>${actions}</tr>`;
+      return `<tr><td>${escapeHtml(s.name)}</td><td>${s.inventory.length}</td><td>${s.services?.length ?? 0}</td>${actions}</tr>`;
     }).join('');
 
     const addBtn = readOnly ? '' : '<button class="admin-btn" id="shop-add-btn">+ Add Shop</button>';
@@ -35,7 +36,7 @@ export class ShopsTab implements Tab {
         </div>
         <div class="admin-table-wrap">
           <table class="admin-table">
-            <thead><tr><th>Name</th><th>Items</th>${actionsHeader}</tr></thead>
+            <thead><tr><th>Name</th><th>Items</th><th>Services</th>${actionsHeader}</tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -77,6 +78,14 @@ export class ShopsTab implements Tab {
       ? henchmen.map(h => this.henchmanChecklistRowHtml(h, forHire.has(h.id))).join('')
       : '<div class="admin-form-hint">No henchmen defined yet. Create some on the Henchmen tab.</div>';
 
+    const servicePrice = new Map((s.services ?? []).map(sv => [sv.recipeId, sv.price]));
+    const enhanceRecipes = Object.values(content.recipes ?? {})
+      .filter(r => !!r.enhance)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    const serviceRows = enhanceRecipes.length > 0
+      ? enhanceRecipes.map(r => this.serviceRowHtml(r, servicePrice.get(r.id))).join('')
+      : '<div class="admin-form-hint">No enhancement recipes yet. Add one on the Recipes tab (Kind: Works on an item).</div>';
+
     const itemRows = items.map(item => {
       const checked = inShop.has(item.id);
       const price = priceMap.get(item.id) ?? (item.value ?? 1);
@@ -107,6 +116,11 @@ export class ShopsTab implements Tab {
           <span id="shf-item-count" class="admin-form-hint"></span>
         </div>
         <div class="admin-checklist admin-checklist-tall" id="shf-item-list">${itemRows}</div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
+        <legend>Artisan services</legend>
+        <div class="admin-form-hint">The shop's artisan does this work for gold, for any class, at 50% success. Artisans only upgrade to +${ARTISAN_MAX_UPGRADE} and only open an item's first socket.</div>
+        <div class="admin-checklist" id="shf-service-list">${serviceRows}</div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
         <legend>Henchmen for hire <span id="shf-hench-count" class="admin-form-hint"></span></legend>
@@ -180,6 +194,21 @@ export class ShopsTab implements Tab {
     apply();
   }
 
+  private serviceRowHtml(recipe: RecipeDefinition, price: number | undefined): string {
+    const action = recipe.enhance ? ENHANCE_ACTION_LABELS[recipe.enhance.action] : '';
+    const capped = recipe.enhance?.action === 'upgrade' && (recipe.enhance.toLevel ?? 1) > ARTISAN_MAX_UPGRADE;
+    const note = capped ? ' <span class="admin-form-hint">(above the artisan cap; players will be refused)</span>' : '';
+    return `
+      <div class="admin-shop-row">
+        <label class="admin-checkbox">
+          <input type="checkbox" class="shf-service-check" value="${escapeHtml(recipe.id)}" ${price !== undefined ? 'checked' : ''}>
+          ${escapeHtml(recipe.name)} <span class="admin-form-hint">${escapeHtml(action)}</span>${note}
+        </label>
+        <label>Price <input type="number" class="shf-service-price" data-recipe-id="${escapeHtml(recipe.id)}" value="${price ?? 100}" min="0"></label>
+      </div>
+    `;
+  }
+
   private henchmanChecklistRowHtml(henchman: HenchmanDefinition, checked: boolean): string {
     const haystack = `${henchman.name} ${henchman.className} ${henchman.id}`.toLowerCase();
     return `
@@ -241,9 +270,18 @@ export class ShopsTab implements Tab {
       if (cb.checked) henchmanIds.push(cb.value);
     });
 
+    const services: ShopService[] = [];
+    root.querySelectorAll<HTMLInputElement>('.shf-service-check').forEach(cb => {
+      if (!cb.checked) return;
+      const priceInput = root.querySelector(`.shf-service-price[data-recipe-id="${CSS.escape(cb.value)}"]`) as HTMLInputElement | null;
+      const price = Math.max(0, parseInt(priceInput?.value ?? '') || 0);
+      services.push({ recipeId: cb.value, price });
+    });
+
     const shopDef: ShopDefinition = {
       id, name, inventory,
       henchmanIds: henchmanIds.length > 0 ? henchmanIds : undefined,
+      services: services.length > 0 ? services : undefined,
     };
     try {
       const data = await putAdmin<{ shops: Record<string, ShopDefinition> }>(

@@ -491,7 +491,7 @@ export function codexItemHtml(itemId: string, ctx: CodexViewContext): string {
     }).join('');
     sources.push(section('Crafted from', `${recipes}<div class="codex-actions"><button type="button" class="codex-btn" data-codex-craft="1">Open Craft</button></div>`));
   }
-  const using = [...new Set((index.recipesUsing.get(itemId) ?? []).map(r => r.result.itemId))];
+  const using = [...new Set((index.recipesUsing.get(itemId) ?? []).flatMap(r => (r.result ? [r.result.itemId] : [])))];
   if (using.length > 0) {
     sources.push(section('Used to craft', lines(using.map(id =>
       linkOrText({ kind: 'item', id }, index.items.get(id)?.def.name ?? 'Unknown item', ctx)))));

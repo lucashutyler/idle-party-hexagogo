@@ -1,7 +1,7 @@
 import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
-  RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage } from '@idle-party-rpg/shared';
+  RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice } from '@idle-party-rpg/shared';
 import { PARTIAL_STATE_PARAM, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 
@@ -793,8 +793,34 @@ export class GameClient {
 
   // --- Crafting ---
 
-  sendCraftQueue(recipeId: string): void {
-    this.sendRaw({ type: 'craft_queue', recipeId });
+  sendCraftQueue(recipeId: string, choice?: EnhanceChoice): void {
+    this.sendRaw(choice ? { type: 'craft_queue', recipeId, choice } : { type: 'craft_queue', recipeId });
+  }
+
+  sendArtisanOrder(recipeId: string, choice: EnhanceChoice): void {
+    this.sendRaw({ type: 'artisan_order', recipeId, choice });
+  }
+
+  sendCommissionRequest(crafter: string, recipeId: string, choice: EnhanceChoice, tipGold: number): void {
+    this.sendRaw({ type: 'commission_request', crafter, recipeId, choice, ...(tipGold > 0 ? { tipGold } : {}) });
+  }
+
+  sendCommissionRespond(id: string, accept: boolean): void {
+    this.sendRaw({ type: 'commission_respond', id, accept });
+  }
+
+  sendCommissionWithdraw(id: string): void {
+    this.sendRaw({ type: 'commission_withdraw', id });
+  }
+
+  // --- Consumables ---
+
+  sendSetPotionBelt(slot: number, itemId: string | null): void {
+    this.sendRaw({ type: 'set_potion_belt', slot, itemId });
+  }
+
+  sendDrinkElixir(itemId: string): void {
+    this.sendRaw({ type: 'drink_elixir', itemId });
   }
 
   sendCraftCancel(index: number): void {
