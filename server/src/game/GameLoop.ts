@@ -7,6 +7,8 @@ import { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore } from './GameStateStore.js';
 import { GuildStore } from './social/GuildStore.js';
 import { TradeStore } from './social/TradeStore.js';
+import { JsonCommissionStore } from './social/CommissionStore.js';
+import type { CommissionStore } from './social/CommissionStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
 import { ContentStore } from './ContentStore.js';
@@ -78,6 +80,7 @@ export class GameLoop {
   private store: GameStateStore;
   private guildStore: GuildStore;
   private tradeStore: TradeStore;
+  private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
   private saveInterval?: ReturnType<typeof setInterval>;
   private craftTickInterval?: ReturnType<typeof setInterval>;
@@ -89,6 +92,7 @@ export class GameLoop {
     this.versionStore = new VersionStore();
     this.guildStore = new GuildStore();
     this.tradeStore = new TradeStore();
+    this.commissionStore = new JsonCommissionStore();
     this.forecaster = new ForecastService({ logEveryMs: FORECAST_LOG_EVERY_MS });
     this.mailboxStore = new JsonMailboxStore();
     this.store = store;
@@ -185,6 +189,9 @@ export class GameLoop {
     this.playerManager.trades.restoreFromSaveData(savedTrades);
     console.log(`[Startup] TradeStore loaded (${savedTrades.length} trades) in ${(performance.now() - t).toFixed(1)}ms`);
 
+    const savedCommissions = await this.commissionStore.load();
+    this.playerManager.commissions.restore(savedCommissions);
+
     t = performance.now();
     const saves = await this.store.loadAll();
     console.log(`[Startup] Save files loaded (${saves.length} players) in ${(performance.now() - t).toFixed(1)}ms`);
@@ -205,6 +212,9 @@ export class GameLoop {
     } else {
       console.log('[GameLoop] No save files found — fresh start');
     }
+
+    const orphaned = this.playerManager.reconcileCommissions();
+    if (orphaned > 0) console.log(`[Startup] Returned ${orphaned} commission(s) whose job was lost`);
 
     // Entries taken in from old saves must be in the store before any player save drops them.
     await this.playerManager.saveMailboxes();
@@ -324,6 +334,7 @@ export class GameLoop {
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
     await this.guildStore.save();
     await this.tradeStore.save(this.playerManager.trades.getAllTrades());
+    await this.commissionStore.save(this.playerManager.commissions.snapshot());
     await this.contentStore.persistIfDirty();
     await this.versionStore.save();
   }

@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import type { MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, WorldTileDefinition, WorldMapMeta, EncounterDefinition, EncounterTableEntry, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { SetDefinition } from '@idle-party-rpg/shared';
 import type { ShopDefinition } from '@idle-party-rpg/shared';
-import { zoneMapConflict } from '@idle-party-rpg/shared';
+import { zoneMapConflict, isVariantKey, resolveItemVariant } from '@idle-party-rpg/shared';
 import type { HenchmanDefinition } from '@idle-party-rpg/shared';
 import type { RecipeDefinition } from '@idle-party-rpg/shared';
 import type { NpcDefinition } from '@idle-party-rpg/shared';
@@ -134,8 +134,24 @@ export class ContentStore {
     return result;
   }
 
+  /** A plain item, or the resolved definition of a variant key (upgrades, gems, enchant). */
   getItem(id: string): ItemDefinition | undefined {
-    return this.items.get(id);
+    const plain = this.items.get(id);
+    if (plain || !isVariantKey(id)) return plain;
+    return resolveItemVariant(id, baseId => this.items.get(baseId));
+  }
+
+  /** An item table for shared helpers that index by id, resolving variant keys on read. */
+  itemTable(): Record<string, ItemDefinition> {
+    const find = (key: string | symbol): ItemDefinition | undefined => (typeof key === 'string' ? this.getItem(key) : undefined);
+    return new Proxy({} as Record<string, ItemDefinition>, {
+      get: (_target, key) => find(key),
+      has: (_target, key) => find(key) !== undefined,
+      getOwnPropertyDescriptor: (_target, key) => {
+        const value = find(key);
+        return value ? { value, writable: false, enumerable: false, configurable: true } : undefined;
+      },
+    });
   }
 
   getAllItems(): Record<string, ItemDefinition> {
@@ -704,6 +720,11 @@ export class ContentStore {
   async deleteRecipe(id: string): Promise<{ success: boolean; error?: string }> {
     if (!this.recipes.has(id)) {
       return { success: false, error: 'Recipe not found.' };
+    }
+    for (const shop of this.shops.values()) {
+      if (shop.services?.some(s => s.recipeId === id)) {
+        return { success: false, error: `Cannot delete: recipe is a service of shop "${shop.name}".` };
+      }
     }
     this.recipes.delete(id);
     await this.save();

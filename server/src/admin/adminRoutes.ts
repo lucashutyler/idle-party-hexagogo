@@ -905,15 +905,19 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const versionId = req.query.versionId as string | undefined;
     const recipe = req.body;
     if (!recipe.id || !recipe.name || typeof recipe.durationSeconds !== 'number'
-        || !Array.isArray(recipe.ingredients) || !recipe.result) {
-      res.status(400).json({ error: 'Missing required fields: id, name, durationSeconds, ingredients[], result' });
+        || !Array.isArray(recipe.ingredients) || (!recipe.result && !recipe.enhance)) {
+      res.status(400).json({ error: 'Missing required fields: id, name, durationSeconds, ingredients[], and a result or an enhancement' });
+      return;
+    }
+    if (recipe.result && recipe.enhance) {
+      res.status(400).json({ error: 'A recipe makes an item or enhances one, not both' });
       return;
     }
     if (recipe.durationSeconds <= 0) {
       res.status(400).json({ error: 'durationSeconds must be > 0' });
       return;
     }
-    if (recipe.ingredients.length === 0) {
+    if (recipe.ingredients.length === 0 && !recipe.enhance) {
       res.status(400).json({ error: 'At least one ingredient is required' });
       return;
     }
@@ -923,7 +927,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         return;
       }
     }
-    if (!recipe.result.itemId || typeof recipe.result.quantity !== 'number' || recipe.result.quantity <= 0) {
+    if (recipe.result && (!recipe.result.itemId || typeof recipe.result.quantity !== 'number' || recipe.result.quantity <= 0)) {
       res.status(400).json({ error: 'result requires: itemId, quantity > 0' });
       return;
     }

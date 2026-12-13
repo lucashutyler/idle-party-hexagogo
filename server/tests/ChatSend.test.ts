@@ -27,6 +27,7 @@ function createFakeContentStore(): ContentStore {
     getItem: () => null,
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({
       id: START_ZONE,
       name: 'Start Zone',

@@ -73,6 +73,7 @@ function createFakeContentStore(world: WorldData, quests: Record<string, QuestDe
     getItem: () => null,
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({ id: 'town', name: 'Town', encounterTable: [] }),
     getAllZones: () => ({}),
     getAllEncounters: () => ({}),

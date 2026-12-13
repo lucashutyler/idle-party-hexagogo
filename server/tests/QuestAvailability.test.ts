@@ -92,6 +92,7 @@ function createFakeContentStore(
     getItem: (id: string) => (id ? { id, name: id, value: 1 } : null),
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: (id: string) => ZONES[id],
     getAllZones: () => ZONES,
     getAllEncounters: () => ({}),

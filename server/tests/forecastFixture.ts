@@ -179,6 +179,7 @@ export async function forecastWorld(opts: WorldOptions = {}) {
     getItem: () => undefined,
     getAllMonsters: () => MONSTERS,
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: (id: string) => (id === 'z' ? zone : undefined),
     getAllZones: () => ({ z: zone }),
     getEncounter: (id: string) => ENCOUNTERS[id],

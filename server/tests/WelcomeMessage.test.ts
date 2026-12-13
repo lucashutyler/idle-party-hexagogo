@@ -28,6 +28,7 @@ function createFakeContentStore(): ContentStore {
     getItem: () => null,
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({
       id: 'hatchetmill',
       name: 'Hatchet Mill',

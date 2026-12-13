@@ -43,6 +43,7 @@ function createFakeContentStore(dungeon: DungeonDefinition): ContentStore {
     getItem: (id: string) => (id ? { id, name: id } : null),
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({ id: 'crystal_caves', name: 'Crystal Caves', encounterTable: [{ encounterId: 'auto_goblin', weight: 1 }] }),
     getAllZones: () => ({}),
     getAllEncounters: () => ({ auto_goblin: { id: 'auto_goblin', name: 'Goblins', type: 'random', monsterPool: [{ monsterId: 'goblin', min: 1, max: 1 }], roomMax: 9 } }),

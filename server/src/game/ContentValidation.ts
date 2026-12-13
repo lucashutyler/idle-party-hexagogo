@@ -1,4 +1,8 @@
 import {
+  ENHANCE_ACTIONS,
+  ITEM_MATERIALS,
+  MAX_UPGRADE_LEVEL,
+  RESERVED_ITEM_ID_CHARS,
   MAIN_QUEST_PREFIX,
   MAX_PARTY_SIZE,
   MIN_MONSTER_ACTION_INTERVAL_MS,
@@ -314,9 +318,38 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
         problems.push(`Recipe '${recipe.id}' ingredient references unknown item '${ing.itemId}' (index ${index}).`);
       }
     });
-    if (!itemIds.has(recipe.result.itemId)) {
+    if (recipe.result && !itemIds.has(recipe.result.itemId)) {
       problems.push(`Recipe '${recipe.id}' result references unknown item '${recipe.result.itemId}'.`);
     }
+    if (!recipe.result && !recipe.enhance) {
+      problems.push(`Recipe '${recipe.id}' needs a result item or an enhancement.`);
+    }
+    if (recipe.result && recipe.enhance) {
+      problems.push(`Recipe '${recipe.id}' has both a result item and an enhancement; pick one.`);
+    }
+    if (recipe.enhance && !ENHANCE_ACTIONS.includes(recipe.enhance.action)) {
+      problems.push(`Recipe '${recipe.id}' has an unknown enhancement '${recipe.enhance.action}'.`);
+    }
+    if (recipe.enhance?.action === 'upgrade') {
+      const level = recipe.enhance.toLevel;
+      if (!Number.isInteger(level) || (level ?? 0) < 1 || (level ?? 0) > MAX_UPGRADE_LEVEL) {
+        problems.push(`Recipe '${recipe.id}' upgrade needs a target level from 1 to ${MAX_UPGRADE_LEVEL}.`);
+      }
+    }
+    for (const material of recipe.enhance?.materials ?? []) {
+      if (!ITEM_MATERIALS.includes(material)) problems.push(`Recipe '${recipe.id}' names an unknown material '${material}'.`);
+    }
+  }
+
+  // --- Shop services ---
+  const recipeById = new Map((snapshot.recipes ?? []).map(r => [r.id, r]));
+  for (const shop of snapshot.shops ?? []) {
+    (shop.services ?? []).forEach((service, index) => {
+      const recipe = recipeById.get(service.recipeId);
+      if (!recipe) problems.push(`Shop '${shop.id}' service ${index} references unknown recipe '${service.recipeId}'.`);
+      else if (!recipe.enhance) problems.push(`Shop '${shop.id}' service ${index} needs an enhancement recipe, not '${service.recipeId}'.`);
+      if (!(service.price >= 0)) problems.push(`Shop '${shop.id}' service ${index} needs a price of 0 or more.`);
+    });
   }
 
   // --- Quests ---
@@ -411,6 +444,12 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
         problems.push(`Item '${item.id}' grantedSkillIds references unknown skill '${skillId}' (index ${index}).`);
       }
     });
+    const reserved = RESERVED_ITEM_ID_CHARS.find(ch => item.id.includes(ch));
+    if (reserved) problems.push(`Item id '${item.id}' can't contain '${reserved}'; it marks upgraded and socketed copies.`);
+    if (item.material && !ITEM_MATERIALS.includes(item.material)) {
+      problems.push(`Item '${item.id}' has an unknown material '${item.material}'.`);
+    }
+    if (item.potion && item.elixir) problems.push(`Item '${item.id}' can't be both a combat potion and an elixir.`);
   }
 
   // --- World start tiles ---

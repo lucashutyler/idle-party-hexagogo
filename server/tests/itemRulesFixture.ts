@@ -43,6 +43,7 @@ export function itemRulesContent(parts: ItemRulesContentParts = {}): ContentStor
     getWorld: () => ({ tiles: [], startTile: { col: 0, row: 0 }, ...fakeWorldMeta() }),
     getItem: (id: string) => items[id],
     getAllItems: () => items,
+    itemTable: () => items,
     getMonster: (id: string) => monsters[id],
     getAllMonsters: () => monsters,
     getZone: () => undefined,

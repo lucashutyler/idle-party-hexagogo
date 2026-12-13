@@ -59,6 +59,7 @@ function createFakeContentStore(henchmen: Record<string, HenchmanDefinition>): C
     getItem: (id: string) => (id ? { id, name: id } : null),
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({ id: 'green_fields', name: 'Green Fields', encounterTable: [{ encounterId: 'auto_goblin', weight: 1 }] }),
     getAllZones: () => ({}),
     getAllEncounters: () => ({ auto_goblin: { id: 'auto_goblin', name: 'Goblins', type: 'random', monsterPool: [{ monsterId: 'goblin', min: 1, max: 1 }], roomMax: 9 } }),

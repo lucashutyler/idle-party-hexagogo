@@ -76,6 +76,7 @@ function createFakeContentStore(world: WorldData): ContentStore {
     getItem: (id: string) => (id ? { id, name: id, value: 1 } : null),
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
+    itemTable: () => ({}),
     getZone: () => ({ id: 'town', name: 'Town', encounterTable: [] }),
     getAllZones: () => ({}),
     getAllEncounters: () => ({}),
