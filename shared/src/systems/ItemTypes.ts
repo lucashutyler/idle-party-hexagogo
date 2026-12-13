@@ -1,4 +1,7 @@
 import type { SkillDefinition } from './SkillTypes.js';
+import type { ElixirEffect, PotionEffect } from './ConsumableTypes.js';
+import { describeElixirBonuses, describePotion } from './ConsumableTypes.js';
+import type { ItemMaterial, ItemVariantParts } from './ItemVariants.js';
 
 // --- Types ---
 
@@ -19,8 +22,20 @@ export interface ItemDefinition {
   magicReductionMin?: number;
   magicReductionMax?: number;
   value?: number;
-  /** True if this is a consumable (e.g., potion). No effect yet — placeholder for the consumables framework. */
+  /** Used up when used. Set on potions and elixirs. */
   consumable?: boolean;
+  /** Combat potion worn on the potion belt. */
+  potion?: PotionEffect;
+  /** Drunk for a timed buff. */
+  elixir?: ElixirEffect;
+  /** What it's made of; decides which class can upgrade it. */
+  material?: ItemMaterial;
+  /** A gem: fits in a socket and adds its own stat fields to the item. */
+  socketable?: boolean;
+  /** An enchant: applied by a Priest, adds its own stat fields and granted skills to the item. */
+  enchantment?: boolean;
+  /** Set only on a resolved variant (see resolveItemVariant). */
+  variant?: ItemVariantParts;
   /** Override icon emoji (e.g., '🧪' for potions). Falls back to slot-based icon when omitted. */
   iconEmoji?: string;
   /** CSS color string used as the icon background tint (e.g., '#c0392b' for a red potion). */
@@ -68,6 +83,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Janky Helmet',
     rarity: 'janky',
     equipSlot: 'head',
+    material: 'metal',
     damageReductionMin: 0,
     damageReductionMax: 1,
     value: 1,
@@ -77,6 +93,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Rusty Dagger',
     rarity: 'janky',
     equipSlot: 'mainhand',
+    material: 'metal',
     bonusAttackMin: 1,
     bonusAttackMax: 3,
     value: 1,
@@ -86,6 +103,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Leather Vest',
     rarity: 'common',
     equipSlot: 'chest',
+    material: 'leather',
     damageReductionMin: 1,
     damageReductionMax: 2,
     value: 1,
@@ -95,6 +113,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Old Leather Boots',
     rarity: 'janky',
     equipSlot: 'foot',
+    material: 'leather',
     value: 1,
   },
   mangy_pelt: {
@@ -108,6 +127,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Tarnished Ring',
     rarity: 'janky',
     equipSlot: 'ring',
+    material: 'jewelry',
     bonusAttackMin: 0,
     bonusAttackMax: 1,
     value: 1,
@@ -117,6 +137,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Frayed Cord Necklace',
     rarity: 'janky',
     equipSlot: 'necklace',
+    material: 'jewelry',
     damageReductionMin: 0,
     damageReductionMax: 1,
     value: 1,
@@ -126,6 +147,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Splintered Buckler',
     rarity: 'janky',
     equipSlot: 'offhand',
+    material: 'wood',
     damageReductionMin: 0,
     damageReductionMax: 1,
     value: 1,
@@ -135,6 +157,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Moth-Eaten Cloak',
     rarity: 'common',
     equipSlot: 'back',
+    material: 'cloth',
     value: 1,
   },
   cracked_bracers: {
@@ -142,6 +165,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Cracked Bracers',
     rarity: 'janky',
     equipSlot: 'bracers',
+    material: 'leather',
     damageReductionMin: 0,
     damageReductionMax: 1,
     value: 1,
@@ -151,6 +175,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Tattered Pauldrons',
     rarity: 'janky',
     equipSlot: 'shoulders',
+    material: 'leather',
     damageReductionMin: 0,
     damageReductionMax: 1,
     bonusAttackMin: 0,
@@ -162,6 +187,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Worn Gloves',
     rarity: 'janky',
     equipSlot: 'gloves',
+    material: 'leather',
     bonusAttackMin: 0,
     bonusAttackMax: 1,
     value: 1,
@@ -171,6 +197,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Ancestral Blade',
     rarity: 'heirloom',
     equipSlot: 'mainhand',
+    material: 'metal',
     bonusAttackMin: 1,
     bonusAttackMax: 2,
     value: 1,
@@ -180,6 +207,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Ancestral Ward',
     rarity: 'heirloom',
     equipSlot: 'offhand',
+    material: 'metal',
     damageReductionMin: 1,
     damageReductionMax: 1,
     value: 1,
@@ -189,6 +217,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Ancestral Signet',
     rarity: 'heirloom',
     equipSlot: 'ring',
+    material: 'jewelry',
     bonusAttackMin: 0,
     bonusAttackMax: 1,
     value: 1,
@@ -198,6 +227,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Cracked Idol',
     rarity: 'janky',
     equipSlot: 'relic',
+    material: 'wood',
     bonusAttackMin: 0,
     bonusAttackMax: 1,
     damageReductionMin: 0,
@@ -209,6 +239,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Iron Battleaxe',
     rarity: 'uncommon',
     equipSlot: 'twohanded',
+    material: 'metal',
     classRestriction: ['Knight'],
     bonusAttackMin: 3,
     bonusAttackMax: 6,
@@ -219,6 +250,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Short Bow',
     rarity: 'common',
     equipSlot: 'twohanded',
+    material: 'wood',
     classRestriction: ['Archer'],
     bonusAttackMin: 2,
     bonusAttackMax: 5,
@@ -229,6 +261,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Prayer Beads',
     rarity: 'common',
     equipSlot: 'necklace',
+    material: 'jewelry',
     classRestriction: ['Priest'],
     damageReductionMin: 1,
     damageReductionMax: 2,
@@ -239,6 +272,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Gnarled Wand',
     rarity: 'common',
     equipSlot: 'mainhand',
+    material: 'wood',
     classRestriction: ['Mage'],
     bonusAttackMin: 2,
     bonusAttackMax: 4,
@@ -249,6 +283,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Tin Whistle',
     rarity: 'common',
     equipSlot: 'relic',
+    material: 'metal',
     classRestriction: ['Bard'],
     bonusAttackMin: 1,
     bonusAttackMax: 2,
@@ -259,6 +294,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Waterskin',
     rarity: 'common',
     equipSlot: 'relic',
+    material: 'leather',
     value: 1,
   },
   magma_boots: {
@@ -266,6 +302,7 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Magma Boots',
     rarity: 'rare',
     equipSlot: 'foot',
+    material: 'metal',
     value: 1,
   },
   lesser_red_potion: {
@@ -273,9 +310,148 @@ export const SEED_ITEMS: Record<string, ItemDefinition> = {
     name: 'Lesser Red Potion',
     rarity: 'common',
     consumable: true,
+    potion: { kind: 'heal', amount: 15 },
     iconEmoji: '🧪',
     iconColor: '#c0392b',
     value: 2,
+  },
+  bitter_antidote: {
+    id: 'bitter_antidote',
+    name: 'Bitter Antidote',
+    rarity: 'common',
+    consumable: true,
+    potion: { kind: 'cure' },
+    iconEmoji: '🧪',
+    iconColor: '#27ae60',
+    value: 3,
+  },
+  phoenix_draught: {
+    id: 'phoenix_draught',
+    name: 'Phoenix Draught',
+    rarity: 'uncommon',
+    consumable: true,
+    potion: { kind: 'revive', hpPercent: 30 },
+    iconEmoji: '🧪',
+    iconColor: '#e67e22',
+    value: 6,
+  },
+  ironhide_elixir: {
+    id: 'ironhide_elixir',
+    name: 'Ironhide Elixir',
+    rarity: 'common',
+    classRestriction: ['Knight'],
+    consumable: true,
+    elixir: { durationMinutes: 30, bonuses: { damageReductionMin: 1, damageReductionMax: 2 } },
+    iconEmoji: '⚗️',
+    iconColor: '#7f8c8d',
+    value: 4,
+  },
+  quickdraw_elixir: {
+    id: 'quickdraw_elixir',
+    name: 'Quickdraw Elixir',
+    rarity: 'common',
+    classRestriction: ['Archer'],
+    consumable: true,
+    elixir: { durationMinutes: 30, bonuses: { cooldownReduction: 1 } },
+    iconEmoji: '⚗️',
+    iconColor: '#16a085',
+    value: 4,
+  },
+  devotion_elixir: {
+    id: 'devotion_elixir',
+    name: 'Devotion Elixir',
+    rarity: 'common',
+    classRestriction: ['Priest'],
+    consumable: true,
+    elixir: { durationMinutes: 30, bonuses: { damageResistancePercent: 5 } },
+    iconEmoji: '⚗️',
+    iconColor: '#f1c40f',
+    value: 4,
+  },
+  sages_elixir: {
+    id: 'sages_elixir',
+    name: "Sage's Elixir",
+    rarity: 'common',
+    classRestriction: ['Mage'],
+    consumable: true,
+    elixir: { durationMinutes: 30, bonuses: { damagePercent: 8 } },
+    iconEmoji: '⚗️',
+    iconColor: '#8e44ad',
+    value: 4,
+  },
+  troubadours_elixir: {
+    id: 'troubadours_elixir',
+    name: "Troubadour's Elixir",
+    rarity: 'common',
+    classRestriction: ['Bard'],
+    consumable: true,
+    elixir: { durationMinutes: 30, bonuses: { percentHp: 10 } },
+    iconEmoji: '⚗️',
+    iconColor: '#d35400',
+    value: 4,
+  },
+  rough_garnet: {
+    id: 'rough_garnet',
+    name: 'Rough Garnet',
+    rarity: 'uncommon',
+    socketable: true,
+    bonusAttackMin: 0,
+    bonusAttackMax: 1,
+    iconEmoji: '💎',
+    iconColor: '#c0392b',
+    value: 3,
+  },
+  rough_quartz: {
+    id: 'rough_quartz',
+    name: 'Rough Quartz',
+    rarity: 'uncommon',
+    socketable: true,
+    damageReductionMin: 0,
+    damageReductionMax: 1,
+    iconEmoji: '💎',
+    iconColor: '#bdc3c7',
+    value: 3,
+  },
+  rough_lapis: {
+    id: 'rough_lapis',
+    name: 'Rough Lapis',
+    rarity: 'uncommon',
+    socketable: true,
+    magicReductionMin: 0,
+    magicReductionMax: 1,
+    iconEmoji: '💎',
+    iconColor: '#2980b9',
+    value: 3,
+  },
+  rune_of_warding: {
+    id: 'rune_of_warding',
+    name: 'Rune of Warding',
+    rarity: 'uncommon',
+    enchantment: true,
+    magicReductionMin: 1,
+    magicReductionMax: 1,
+    iconEmoji: '📜',
+    iconColor: '#f1c40f',
+    value: 4,
+  },
+  rune_of_valor: {
+    id: 'rune_of_valor',
+    name: 'Rune of Valor',
+    rarity: 'uncommon',
+    enchantment: true,
+    bonusAttackMin: 1,
+    bonusAttackMax: 1,
+    iconEmoji: '📜',
+    iconColor: '#e74c3c',
+    value: 4,
+  },
+  socket_pick: {
+    id: 'socket_pick',
+    name: 'Socket Pick',
+    rarity: 'common',
+    iconEmoji: '🪛',
+    iconColor: '#7f8c8d',
+    value: 1,
   },
 };
 
@@ -534,14 +710,23 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
       grantParts.push(`Grants skill: ${skills?.[skillId]?.name ?? skillId}`);
     }
   }
+  if (def.potion) return describePotion(def.potion);
+  if (def.elixir) return `Drink: ${describeElixirBonuses(def.elixir.bonuses)} for ${def.elixir.durationMinutes} min${classTag(def)}`;
+  if (def.socketable || def.enchantment) {
+    const prefix = def.socketable ? 'In a socket' : 'As an enchant';
+    return `${prefix}: ${[...parts, ...grantParts].join(', ') || 'no bonus'}`;
+  }
   if (parts.length === 0 && grantParts.length === 0) {
     return def.equipSlot ? 'No bonus' : 'Material';
   }
   let text = parts.join(', ');
   if (def.rarity === 'heirloom' && parts.length > 0) text = `${text} (x Lv)`;
   text = [text, ...grantParts].filter(Boolean).join(', ');
-  if (def.classRestriction && def.classRestriction.length > 0) text = `${text} [${def.classRestriction.join('/')}]`;
-  return text;
+  return `${text}${classTag(def)}`;
+}
+
+function classTag(def: ItemDefinition): string {
+  return def.classRestriction && def.classRestriction.length > 0 ? ` [${def.classRestriction.join('/')}]` : '';
 }
 
 /**

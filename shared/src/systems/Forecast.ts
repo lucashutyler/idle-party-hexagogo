@@ -389,6 +389,7 @@ export function partyKey(players: readonly PartyCombatantInit[]): string {
     p.equippedSkills.map(skillFingerprint),
     ...(p.attack ? [skillFingerprint(p.attack)] : []),
     ...(p.actionOrder?.length ? [p.actionOrder] : []),
+    ...(p.potions?.length ? [p.potions] : []),
   ])).sort();
   return `pk${hashString(parts.join('|'))}`;
 }

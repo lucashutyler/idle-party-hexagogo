@@ -2,7 +2,8 @@ import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
 import type { HenchmanOffer } from './HenchmanTypes.js';
-import type { RecipeDefinition, CraftQueueState, ActiveJobProgress } from './CraftingTypes.js';
+import type { RecipeDefinition, CraftQueueState, ActiveJobProgress, EnhanceChoice } from './CraftingTypes.js';
+import type { ClientCommissionRequestMessage, ClientCommissionRespondMessage, ClientCommissionWithdrawMessage } from './CommissionTypes.js';
 import type { ClientCombatSnapshot, CombatEvent } from './CombatEvents.js';
 import type {
   ClientSocialState,
@@ -31,7 +32,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.12.2'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.13.1'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -120,6 +121,10 @@ export interface ClientCharacterState {
   codexVersion?: string;
   /** The level this player can't pass until they turn a quest in; XP is paused once they are at it. */
   levelLimit?: import('./QuestTypes.js').LevelLimit;
+  /** Potion item ids on the belt, one per slot. */
+  potionBelt?: (string | null)[];
+  /** The elixir buff under way, if any. */
+  activeElixir?: import('./ConsumableTypes.js').ActiveElixir;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -194,6 +199,8 @@ export interface ServerStateMessage {
   setDefinitions?: Record<string, SetDefinition>;
   /** Shop definition for the player's current room (if any). */
   shopDefinition?: ShopDefinition;
+  /** The recipes behind the current shop's artisan services, by id. */
+  shopServiceRecipes?: Record<string, RecipeDefinition>;
   /** Henchmen the current room's shop offers for hire. */
   henchmanOffers?: HenchmanOffer[];
   /** Craft queue, progress on the active job, and craft skill. */
@@ -255,6 +262,8 @@ export interface ServerStateMessage {
 
 export interface ClientCraftingCatalog {
   recipes: RecipeDefinition[];
+  /** Other classes' enhancement recipes, for asking someone else to do the work. */
+  commissionRecipes?: RecipeDefinition[];
   /** Item definitions for every ingredient and result referenced by `recipes` — needed so the
    *  client can render names even for items the player doesn't own yet. */
   itemDefs: Record<string, ItemDefinition>;
@@ -560,6 +569,26 @@ export interface ClientShopSellMessage {
 export interface ClientCraftQueueMessage {
   type: 'craft_queue';
   recipeId: string;
+  /** Enhancement recipes: the item worked on and any gem or enchant. */
+  choice?: EnhanceChoice;
+}
+
+/** Hire the current shop's artisan for one of its services. */
+export interface ClientArtisanOrderMessage {
+  type: 'artisan_order';
+  recipeId: string;
+  choice: EnhanceChoice;
+}
+
+export interface ClientSetPotionBeltMessage {
+  type: 'set_potion_belt';
+  slot: number;
+  itemId: string | null;
+}
+
+export interface ClientDrinkElixirMessage {
+  type: 'drink_elixir';
+  itemId: string;
 }
 
 export interface ClientCraftCancelMessage {
@@ -664,6 +693,12 @@ export type ClientMessage =
   | ClientShopSellMessage
   | ClientCraftQueueMessage
   | ClientCraftCancelMessage
+  | ClientArtisanOrderMessage
+  | ClientSetPotionBeltMessage
+  | ClientDrinkElixirMessage
+  | ClientCommissionRequestMessage
+  | ClientCommissionRespondMessage
+  | ClientCommissionWithdrawMessage
   | ClientAcceptQuestMessage
   | ClientTurnInQuestMessage
   | ClientAbandonQuestMessage

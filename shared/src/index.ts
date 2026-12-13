@@ -184,6 +184,43 @@ export type {
   EquipmentBonuses,
 } from './systems/ItemTypes.js';
 
+// Item variants (per-copy upgrades, sockets, enchants)
+export {
+  ITEM_MATERIALS,
+  MAX_UPGRADE_LEVEL,
+  UPGRADE_STAT_SHARE,
+  RESERVED_ITEM_ID_CHARS,
+  maxSocketsFor,
+  plainVariant,
+  isVariantKey,
+  baseItemId,
+  buildItemKey,
+  parseItemKey,
+  resolveItemVariant,
+  describeVariant,
+} from './systems/ItemVariants.js';
+export type { ItemMaterial, ItemVariantParts } from './systems/ItemVariants.js';
+
+// Consumables (potion belt, elixirs)
+export {
+  POTION_BELT_SLOTS,
+  POTION_USES_PER_FIGHT,
+  POTION_COOLDOWN_SECONDS,
+  DEFAULT_POTION_HEAL_BELOW_PERCENT,
+  MAX_ELIXIR_MINUTES,
+  POTION_KIND_LABELS,
+  ELIXIR_BONUS_FIELDS,
+  emptyPotionBelt,
+  normalizePotionBelt,
+  isElixirActive,
+  addBonuses,
+  describeElixirBonuses,
+  describePotion,
+  withArticle,
+  combatPotionsFor,
+} from './systems/ConsumableTypes.js';
+export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
+
 // Inventory views (read-only helpers over inventory + equipment)
 export {
   getEquippedCount,
@@ -472,6 +509,7 @@ export type {
 // Shop types
 export type {
   ShopItem,
+  ShopService,
   ShopDefinition,
   ShopSummary,
 } from './systems/ShopTypes.js';
@@ -494,14 +532,36 @@ export {
 // Crafting types
 export {
   MAX_CRAFT_QUEUE,
+  CRAFT_SUCCESS_BY_MARGIN,
+  FAILED_CRAFT_XP_SHARE,
+  ARTISAN_SUCCESS_CHANCE,
+  ARTISAN_MAX_UPGRADE,
+  ARTISAN_MAX_SOCKETS,
+  ENQUEUE_ERROR_TEXT,
+  parseEnhanceChoice,
+  jobSuccessChance,
+  artisanBlock,
+  ENHANCE_ACTIONS,
+  ENHANCE_ACTION_LABELS,
   SEED_RECIPES,
   emptyCraftQueue,
+  isEnhanceRecipe,
+  craftSuccessChance,
+  craftXpFor,
+  crafterBlock,
+  enhanceBlock,
   canQueueRecipe,
   enqueueRecipe,
+  buildJob,
+  pushJob,
+  jobHeldItems,
+  jobOutputs,
+  giveToInventory,
   cancelJobAt,
   processCompletions,
   getActiveJobProgress,
   getVisibleRecipes,
+  enhanceTargets,
 } from './systems/CraftingTypes.js';
 export type {
   RecipeIngredient,
@@ -510,9 +570,34 @@ export type {
   CraftJob,
   CraftQueueState,
   EnqueueError,
+  EnhanceError,
+  EnhanceAction,
+  EnhanceSpec,
+  EnhanceChoice,
+  CrafterContext,
+  ItemLookup,
+  ItemStack,
   CompletedJobEvent,
   ActiveJobProgress,
+  ArtisanOrder,
 } from './systems/CraftingTypes.js';
+
+export {
+  MAX_COMMISSIONS_OUT,
+  MAX_COMMISSIONS_IN,
+  COMMISSION_EXPIRY_MS,
+  MAX_COMMISSION_TIP,
+  commissionJob,
+  isCommissionExpired,
+} from './systems/CommissionTypes.js';
+export type {
+  Commission,
+  ClientCommission,
+  CommissionCrafter,
+  ClientCommissionRequestMessage,
+  ClientCommissionRespondMessage,
+  ClientCommissionWithdrawMessage,
+} from './systems/CommissionTypes.js';
 
 // NPC types
 export { SEED_NPCS } from './systems/NpcTypes.js';

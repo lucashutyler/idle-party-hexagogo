@@ -237,6 +237,8 @@ export interface MailboxEntry {
   sentAt: number;
   /** True if this entry is a returned (denied) gift back to the original sender. */
   returned?: boolean;
+  /** An item coming back from a commission: it can only be taken, never sent back. */
+  commission?: boolean;
 }
 
 // --- Chat System ---
@@ -357,6 +359,10 @@ export interface ClientSocialState {
   proposedTrades?: TradeState[];
   /** Pending gift entries in this player's mailbox. */
   mailbox?: MailboxEntry[];
+  /** Commissions this player sent or was asked to do. */
+  commissions?: import('./CommissionTypes.js').ClientCommission[];
+  /** Party members, friends and guildmates this player could ask for work. */
+  commissionCrafters?: import('./CommissionTypes.js').CommissionCrafter[];
   /** This player's notification inbox (capped, most recent last). */
   notifications?: NotificationEntry[];
   notificationPreferences?: NotificationPreferences;

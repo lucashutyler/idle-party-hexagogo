@@ -76,7 +76,7 @@ describe('CraftingTypes — enqueueRecipe', () => {
     const inv = { pelt: 5 };
     const q = emptyCraftQueue();
     const res = enqueueRecipe(recipe, inv, q, 'Knight', 1, 1000);
-    expect(res).toEqual({ ok: true });
+    expect(res).toEqual({ ok: true, job: { recipeId: 'r1' } });
     expect(inv).toEqual({ pelt: 3 });
     expect(q.jobs).toEqual([{ recipeId: 'r1' }]);
     expect(q.activeStartedAtMs).toBe(1000);
@@ -107,8 +107,8 @@ describe('CraftingTypes — cancelJobAt', () => {
     const inv = { pelt: 3 };
     const q = emptyCraftQueue();
     enqueueRecipe(recipe, inv, q, 'Knight', 1, 1000); // pelt: 1
-    const ok = cancelJobAt(0, recipes, inv, q, 2000);
-    expect(ok).toBe(true);
+    const cancelled = cancelJobAt(0, recipes, inv, q, 2000);
+    expect(cancelled?.returned).toEqual([{ itemId: 'pelt', quantity: 2 }]);
     expect(inv).toEqual({ pelt: 3 });
     expect(q.jobs.length).toBe(0);
     expect(q.activeStartedAtMs).toBeNull();
@@ -138,7 +138,7 @@ describe('CraftingTypes — cancelJobAt', () => {
     const inv = { pelt: 3 };
     const q = emptyCraftQueue();
     enqueueRecipe(recipe, inv, q, 'Knight', 1, 1000);
-    expect(cancelJobAt(99, recipes, inv, q, 2000)).toBe(false);
+    expect(cancelJobAt(99, recipes, inv, q, 2000)).toBeNull();
   });
 
   it('caps refund at MAX_STACK (overflow lost)', () => {
@@ -166,7 +166,8 @@ describe('CraftingTypes — processCompletions', () => {
     enqueueRecipe(recipe, inv, q, 'Knight', 1, 1000);
     const events = processCompletions(recipes, inv, q, 11_500); // 10.5s elapsed
     expect(events.length).toBe(1);
-    expect(events[0].quantityProduced).toBe(1);
+    expect(events[0].success).toBe(true);
+    expect(events[0].delivered).toEqual([{ itemId: 'cloak', quantity: 1 }]);
     expect(events[0].quantityLost).toBe(0);
     expect(inv.cloak).toBe(1);
     expect(q.jobs.length).toBe(0);
@@ -214,7 +215,7 @@ describe('CraftingTypes — processCompletions', () => {
     enqueueRecipe(recipe, inv, q, 'Knight', 1, 1000);
     const events = processCompletions(recipes, inv, q, 12_000);
     expect(events.length).toBe(1);
-    expect(events[0].quantityProduced).toBe(0);
+    expect(events[0].delivered).toEqual([]);
     expect(events[0].quantityLost).toBe(1);
     expect(inv.cloak).toBe(MAX_STACK);
   });
