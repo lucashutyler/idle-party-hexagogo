@@ -187,6 +187,18 @@ A gift action only changes memory. `PlayerManager.saveAll` writes mailboxes and 
 
 Suspended accounts can't be sent gifts, and neither can anyone who has blocked the sender or been blocked by them. Both get the same refusal, so it doesn't reveal a block. A gift can't be declined once its sender's name has no account. A gift's quantity must be a whole number of at least 1, and an item a quest still needs can't be sent (`item_protected`, also shown as a toast). Other refusals carry the `gift_refused` code, and `SocialScreen` shows them as a toast, except "Gift not found", which is what a double tap gets once the first tap has worked. UI lives on Hero › Gear with a Mailbox section on top (Accept / Decline buttons per entry) and the trade rows.
 
+## Commissions
+
+A player can ask a party member, friend or guildmate (`PlayerManager.commissionCrafters`, leaving out blocks and suspended accounts) to do an enhancement on their item. `commission_request { crafter, recipeId, choice, tipGold? }` checks the crafter's class, level and craft level against the recipe, and the owner's bags against the job (`canQueueRecipe` on an empty queue). It then moves the item, any gem or enchant and the materials into escrow (`PlayerSession.takeEscrow`) and the tip out of the owner's gold.
+
+- The crafter gets a `commission_received` notification and answers with `commission_respond`. Accepting puts the job in their craft queue (`commissionJob`, `CraftJob.commission`), where it rolls on their craft level and earns them the craft XP.
+- The owner can `commission_withdraw` until it is accepted. A request nobody answers in `COMMISSION_EXPIRY_MS` (48 h) goes back on the craft tick.
+- At most `MAX_COMMISSIONS_OUT` (3) are out per owner and `MAX_COMMISSIONS_IN` (5) wait on one crafter.
+
+When the job ends, `PlayerSession.onCommissionEnded` hands its outputs to `PlayerManager.endCommission`. The item comes back to the owner, enhanced on success or unchanged on a failure, with any gem taken out: into their bags where it fits, otherwise into the mailbox as a `commission` entry, which can be taken but not sent back. The tip goes to the crafter on success or failure. A crafter who cancels the job sends everything back, tip included. The crafter never holds the item, so there is nothing to keep.
+
+Open commissions live in `CommissionSystem`, saved to `data/commissions.json` by `JsonCommissionStore` in the periodic pass. At startup `reconcileCommissions` returns any accepted commission whose job didn't survive in the crafter's save. `ClientSocialState.commissions` and `commissionCrafters` feed Craft › Commissions.
+
 ## Social badges
 
 Red dot on the Party tab when there are pending friend requests, party invites (an invite put off with Later on its card still counts) or guild invites. Segment counts: Party (invites waiting on the player, not the one being travelled to, plus requests to join their party), People (incoming friend requests), Guild (open guild invites). Trades and gifts badge the Hero tab instead. The rail's Chat tab and the strip show one unread count, driven by `ChatPopout`.
