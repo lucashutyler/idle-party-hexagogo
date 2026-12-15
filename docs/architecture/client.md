@@ -147,6 +147,8 @@ An equality guard alone isn't enough: components that show live numbers (gold, i
 
 **Regional art.** The `regions` map in `MapBaker.ts` associates each registered map with its local artwork sheet, ground selector and drawing function. The baker uses the same registration when loading art and invalidating cached terrain. Echo Pass uses `client/src/ui/echoPass.ts` to join paving across walkable edges. The gallery and lower road have separate stair markers. The registry, levy camps and coach stand use world coordinates tied to the exported layout.
 
+The Shimmer through The Long Way Round use the shared painter in `client/src/ui/regions/landscape.ts`. The configurations in `outerRealms.ts` and `districts.ts` list each 4×4 sheet in reading order. Features use continuous column and row coordinates plus a size in world units. Add half a row to centre a feature on an odd column. Each intersecting hex paints its portion of the same feature. Recheck placements against a full export after layout changes. Routes follow traversable neighbours and dungeon entrances follow their room, with position-specific variants on multi-entrance maps.
+
 The Gristle uses `client/src/ui/gristle.ts` to join trails to walkable neighbors. Check gate, mine and ridge placements against the exported layout when rooms move.
 
 Overdraft Wood uses `client/src/ui/overdraftWood.ts` and `client/public/overdraft-wood.webp`. Each rope or root bridge extends to the shared edge with each walkable neighbor. Check the fixed positions of the vault, trees and mountain peaks after changing the layout.

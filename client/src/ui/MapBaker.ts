@@ -1,3 +1,5 @@
+import { dig, windfall, slates, fair, soak, depot, fringe, longWay } from './regions/districts';
+import { shimmer, whiteout, encore, undertide } from './regions/outerRealms';
 import { ECHO_ART, echoGround, paintEcho } from './echoPass';
 import { GRISTLE_ART, gristleGround, paintGristle } from './gristle';
 import { WOOD_ART, woodGround, paintWood } from './overdraftWood';
@@ -85,6 +87,11 @@ interface Region {
 }
 
 const regions = new Map<string, Region>([
+  ['dg_the_dig', dig], ['wf_windfall', windfall], ['sl_the_slates', slates],
+  ['pf_pending_fair', fair], ['sk_the_soak', soak], ['ud_dead_letter_depot', depot],
+  ['fr_the_fringe', fringe], ['lw_long_way_round', longWay],
+  ['sm_shimmer', shimmer], ['wo_whiteout', whiteout],
+  ['en_encore_isles', encore], ['ut_undertide', undertide],
   ['ep_echo_pass', { sheet: ECHO_ART, ground: echoGround, paint: paintEcho }],
   ['gr_gristle', { sheet: GRISTLE_ART, ground: gristleGround, paint: paintGristle }],
   ['ow_overdraft_wood', { sheet: WOOD_ART, ground: woodGround, paint: paintWood }],

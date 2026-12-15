@@ -1,5 +1,14 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.15.6',
+    notes: [
+      'Look for glass spires in The Shimmer, icebergs in The Whiteout, volcanic islands in The Encore Isles and a sunken wreck in The Undertide.',
+      'Follow timber walkways past fossils in The Dig, explore the orchards of The Windfall and climb past chimneys and skylights on The Slates.',
+      'The Pending Fair has a Ferris wheel and carousel. The Soak has steaming pools, and the Dead Letter Depot has clearer aisles between the mail racks.',
+      'Three colourful entrances mark the dungeons of The Fringe. Look for the roadside inn and stranded wagons along The Long Way Round.',
+    ],
+  },
+  {
     version: '2026.12.15.5',
     notes: [
       'Echo Pass has a new registry tower, a roped queue and a coach waiting by the wicket gate. Look for the purple pavilions along the levy road.',

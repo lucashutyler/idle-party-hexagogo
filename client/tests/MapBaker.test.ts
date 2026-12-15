@@ -1,3 +1,4 @@
+import { fringe } from '../src/ui/regions/districts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { paintEcho } from '../src/ui/echoPass';
 import { paintGristle } from '../src/ui/gristle';
@@ -333,6 +334,37 @@ describe('MapBaker', () => {
     expect(baker.hasPendingArt).toBe(true);
     bake(baker);
     expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(2);
+  });
+
+  it.each([
+    ['sm_shimmer', 'shimmer'], ['wo_whiteout', 'whiteout'],
+    ['en_encore_isles', 'encore'], ['ut_undertide', 'undertide'],
+    ['dg_the_dig', 'earth'], ['wf_windfall', 'earth'],
+    ['sl_the_slates', 'roof-fair'], ['pf_pending_fair', 'roof-fair'],
+    ['sk_the_soak', 'spa-post'], ['ud_dead_letter_depot', 'spa-post'],
+    ['fr_the_fringe', 'festival-road'], ['lw_long_way_round', 'festival-road'],
+  ])('paints the dungeon in %s from its regional sheet', async (mapId, sheet) => {
+    const baker = new MapBaker(() => {});
+    baker.setRooms([room(0, { mapId, type: 'dungeon', guid: '' })], new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const matches = images.filter(i => i.src.endsWith('/' + sheet + '.webp'));
+    expect(matches).toHaveLength(1);
+    await settle(matches[0]);
+    bake(baker);
+    expect(drawCalls.some(c => c.image === matches[0])).toBe(true);
+  });
+
+  it('distinguishes all three Fringe entrances and leaves blocked edges clear', () => {
+    const ctx = recordingContext();
+    ctx.rotate = vi.fn();
+    const sheet = new Image();
+    for (const [col, row] of [[8, 2], [13, 6], [8, 8]]) {
+      fringe.paint(ctx, room(0, {
+        col, row, type: 'dungeon', neighbors: [room(1), room(2, { traversable: false })],
+      }), sheet, () => .5);
+    }
+    expect(ctx.rotate).toHaveBeenCalledTimes(6); // One open edge per room, border and fill
+    expect(drawCalls.map(c => c.sourceX)).toEqual([0, 128, 64]);
   });
 
   it('skips regional sheets in the overworld', () => {
