@@ -1,3 +1,4 @@
+import { DISTRICTS, paintDistrict, replacesScene } from './pomperlyDistricts';
 import { isRoof, onAvenue, paintAvenue, paintBuilding, paintWall, POMPERLY_ATLAS, wallType } from './pomperly';
 import { crossingRotation, hexArt, landmarkStamp, paintShore, waterTint } from './mapHexArt';
 import type { HexArt } from './mapHexArt';
@@ -419,6 +420,7 @@ export class MapBaker {
     const types = new Set<string>();
     for (const room of this.rooms) {
       const layout = this.layouts.get(room)!;
+      if (room.mapId === 'pm_pomperly') types.add(DISTRICTS);
       if (!this.towns.has(room)) types.add(groundTexture(layout.ground));
       if (layout.landmark) types.add(isRoof(room.type) ? POMPERLY_ATLAS : room.type);
       const dx = Math.abs(room.x - view.x);
@@ -618,7 +620,8 @@ export class MapBaker {
     }
     const layout = this.layouts.get(room)!;
     const field = continuousSurface(layout.ground) && this.readyTypeArt(groundTexture(layout.ground));
-    if (field || layout.landmark) {
+    const district = room.mapId === 'pm_pomperly' ? this.readyTypeArt(DISTRICTS) : null;
+    if (field || layout.landmark || (district && continuousSurface(layout.ground))) {
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(this.scale, this.scale);
@@ -643,11 +646,12 @@ export class MapBaker {
         if (wallType(room.type)) paintWall(ctx, room, rand);
         if (onAvenue(room)) paintAvenue(ctx);
       }
-      if (layout.landmark && isRoof(room.type)) {
+      const showLandmark = layout.landmark && !(district && replacesScene(room));
+      if (showLandmark && isRoof(room.type)) {
         const atlas = this.readyTypeArt(POMPERLY_ATLAS);
         if (atlas) paintBuilding(ctx, room, atlas, rand);
         else this.drawLandmark(ctx, room.icon || '🏠');
-      } else if (layout.landmark) {
+      } else if (showLandmark) {
         const image = this.readyTypeArt(room.type);
         if (image) {
           const dungeon = room.type === 'dungeon';
@@ -665,6 +669,7 @@ export class MapBaker {
           ctx.drawImage(stamp, -size / 2, -size / 2, size, size);
         } else if (room.icon) this.drawLandmark(ctx, room.icon);
       }
+      if (district) paintDistrict(ctx, room, district);
       ctx.restore();
       return;
     }
@@ -700,7 +705,7 @@ export class MapBaker {
   }
 
   private typeArtUrl(type: string): string {
-    return type === POMPERLY_ATLAS ? type : artworkUrl('tile-type', type);
+    return type === POMPERLY_ATLAS || type === DISTRICTS ? type : artworkUrl('tile-type', type);
   }
 
   private readyTypeArt(type: string): HTMLImageElement | null {
@@ -716,7 +721,8 @@ export class MapBaker {
       for (const room of this.rooms) {
         const layout = this.layouts.get(room)!;
         const overlay = isRoof(room.type) ? POMPERLY_ATLAS : room.type;
-        if (groundTexture(layout.ground) === type || (layout.landmark && overlay === type)) this.dirtyRooms.add(room);
+        if ((type === DISTRICTS && room.mapId === 'pm_pomperly')
+          || groundTexture(layout.ground) === type || (layout.landmark && overlay === type)) this.dirtyRooms.add(room);
       }
       this.artSprites.delete(type);
       this.onArtReady();
@@ -965,7 +971,8 @@ export class MapBaker {
         const y1 = room.y + CORNERS[c1].y;
         const isLower = LOWER_DIRS.has(dir);
         const nbIsWater = nb?.material === 'water' || nb?.type === 'pm_tile_harbor_water';
-        const coast = (this.layouts.get(room)!.shore & (1 << dir))
+        const quay = room.mapId === 'pm_pomperly' && nb && (room.type === 'pm_tile_harbor_water' || nb.type === 'pm_tile_harbor_water');
+        const coast = quay || (this.layouts.get(room)!.shore & (1 << dir))
           || (nb && (this.layouts.get(nb)!.shore & (1 << ((dir + 3) % 6))));
         if (!coast && isLower && (!nb || (nbIsWater && !isWater))) {
           const drop = isWater ? WATER_SKIRT : SKIRT;
