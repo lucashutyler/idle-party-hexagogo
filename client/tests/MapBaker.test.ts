@@ -14,17 +14,17 @@ interface FakeImage {
 }
 
 let images: FakeImage[] = [];
-let drawCalls: { op: string; fillStyle: unknown; image?: unknown }[] = [];
+let drawCalls: { op: string; fillStyle: unknown; image?: unknown; sourceX?: unknown; sourceY?: unknown }[] = [];
 
 function recordingContext(): CanvasRenderingContext2D {
   const state: Record<string, unknown> = {};
   return new Proxy(state, {
     get(target, prop) {
       if (prop in target) return target[prop as string];
-      if (prop === 'createLinearGradient') return () => ({ addColorStop() {} });
+      if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
       return (...args: unknown[]) => {
         if (prop === 'fillText') drawCalls.push({ op: 'fillText', fillStyle: target.fillStyle });
-        if (prop === 'drawImage') drawCalls.push({ op: 'drawImage', fillStyle: target.fillStyle, image: args[0] });
+        if (prop === 'drawImage') drawCalls.push({ op: 'drawImage', fillStyle: target.fillStyle, image: args[0], sourceX: args[1], sourceY: args[2] });
       };
     },
     set(target, prop, value) {
@@ -109,6 +109,72 @@ describe('MapBaker', () => {
     expect(baker.hasPendingArt).toBe(true);
     bake(baker);
     expect(drawCalls.filter(c => c.image === sheets[0])).toHaveLength(2);
+  });
+
+  it('shares the palace across neighboring hexes and replaces the fallback roofs on load', async () => {
+    const baker = new MapBaker(() => {});
+    const rooms = [14, 15].map((col, i) => room(i, {
+      mapId: 'pm_pomperly', type: 'pm_tile_lilac_roof', guid: '',
+      col, row: 9, x: col * 60, y: (9 + i / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(rooms, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheets = images.filter(i => i.src.endsWith('pomperly-districts.webp'));
+    expect(sheets).toHaveLength(1);
+    const roofs = images.find(i => i.src.endsWith('pomperly-buildings.webp'))!;
+    await settle(roofs);
+    bake(baker);
+    expect(drawCalls.filter(c => c.image === roofs)).toHaveLength(2);
+    drawCalls = [];
+    await settle(sheets[0]);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.some(c => c.image === roofs)).toBe(false);
+    expect(drawCalls.filter(c => c.image === sheets[0]).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    ['western gables', 10, 12, 0, 5],
+    ['eastern terrace', 15, 12, 2, 6],
+    ['palace chateau', 10, 9, 0, 4],
+    ['harbor market', 9, 19, 0, 7],
+  ] as const)('draws the same %s sprite across both roof hexes', async (_, start, row, u, v) => {
+    const baker = new MapBaker(() => {});
+    const rooms = [start, start + 1].map((col, i) => room(i, {
+      mapId: 'pm_pomperly', type: 'pm_tile_slate_roof', guid: '',
+      col, row, x: col * 60, y: (row + (col & 1) / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(rooms, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheet = images.find(i => i.src.endsWith('pomperly-districts.webp'))!;
+    const roofs = images.find(i => i.src.endsWith('pomperly-buildings.webp'))!;
+    await settle(roofs);
+    await settle(sheet);
+    bake(baker);
+    const cell = sheet.naturalWidth / 4;
+    expect(drawCalls.filter(c => c.image === sheet &&
+      c.sourceX === u * cell + 2 && c.sourceY === v * cell + 2)).toHaveLength(2);
+    expect(drawCalls.some(c => c.image === roofs)).toBe(false);
+  });
+
+  it('keeps palace art visible on limestone while the paving texture loads', async () => {
+    const baker = new MapBaker(() => {});
+    baker.setRooms([room(0, {
+      mapId: 'pm_pomperly', type: 'pm_tile_limestone', guid: '',
+      col: 14, row: 9, x: 840, y: 360 * Math.sqrt(3),
+    })], new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheet = images.find(i => i.src.endsWith('pomperly-districts.webp'))!;
+    await settle(sheet);
+    bake(baker);
+    expect(drawCalls.some(c => c.image === sheet)).toBe(true);
+  });
+
+  it('skips the district sheet outside Pomperly', () => {
+    const baker = new MapBaker(() => {});
+    baker.setRooms([room(0, { mapId: 'overworld' })], new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    expect(images.some(i => i.src.endsWith('pomperly-districts.webp'))).toBe(false);
   });
 
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {

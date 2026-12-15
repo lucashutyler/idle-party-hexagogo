@@ -58,9 +58,10 @@ export function hexArt(room: BakeRoom): HexArt {
     if (n && water.includes(n.type)) shore |= 1 << d;
   });
   if (room.mapId === 'pm_pomperly') {
+    if (room.type === 'pm_tile_gilded_seat') return { ground: 'pm_tile_drain_walk', shore, landmark: true };
     if (isRoof(room.type)) return { ground: 'pm_tile_limestone', shore, landmark: true };
     if (wallType(room.type)) return { ground: 'pm_tile_drain_walk', shore, landmark: hasArch(room), feature: true };
-    if (room.type === 'pm_tile_manhole' || room.type === 'pm_tile_plinth') {
+    if (room.type === 'pm_tile_manhole' || room.type === 'pm_tile_plinth' || room.type === 'pm_tile_market_garden') {
       return { ground: 'pm_tile_limestone', shore, landmark: true };
     }
   }
