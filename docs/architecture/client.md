@@ -145,7 +145,9 @@ An equality guard alone isn't enough: components that show live numbers (gold, i
 
 ## World map (three.js)
 
-**Regional art.** The Blusters uses `client/src/ui/blusters.ts` and `client/public/blusters.webp`. The baker clips ridge buildings, stone circle and workshop art to the hexes at their world positions. Check placement after layout changes. The Still Air clearing excludes the gust overlay.
+**Regional art.** Overdraft Wood uses `client/src/ui/overdraftWood.ts` and `client/public/overdraft-wood.webp`. Each rope or root bridge extends to the shared edge with each walkable neighbor. Check the fixed positions of the vault, trees and mountain peaks after changing the layout.
+
+The Blusters uses `client/src/ui/blusters.ts` and `client/public/blusters.webp`. The baker clips ridge buildings, stone circle and workshop art to the hexes at their world positions. Check placement after layout changes. The Still Air clearing excludes the gust overlay.
 
 The Squelch loads `client/public/squelch.webp` on that map only. In `client/src/ui/squelch.ts`, boardwalks extend to the midpoint of each walkable neighbor. The village, dredger and dungeon use world coordinates clipped to each room. Recheck those placements and the detached stacks when the map layout changes. Custom room art still takes precedence.
 

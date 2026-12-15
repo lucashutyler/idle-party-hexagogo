@@ -152,7 +152,7 @@ Pushes to `main` automatically deploy via GitHub Actions. The workflow SSHs into
 
 ## Architecture
 
-See the [world map rendering guide](docs/architecture/client.md#world-map-threejs) when changing regional terrain or landmarks, including the windmill ridge in The Blusters.
+See the [world map rendering guide](docs/architecture/client.md#world-map-threejs) when changing regional terrain or landmarks, including the windmill ridge in The Blusters and the treetop bridges in Overdraft Wood.
 
 ```
 shared/           Pure logic, types, seed data — compiled first, used by client + server
