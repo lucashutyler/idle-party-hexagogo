@@ -129,6 +129,8 @@ describe('trackerLine', () => {
       questGuide: guide([step('m1', { status: 'active' })], ['m1']),
       unlocked,
     });
+    const named = { ...LOOKUPS, getMaps: () => MAPS.map(map => ({ ...map, name: 'The Blusters' })) };
+    expect(trackerLine(visit('r-deep'), named)?.detail).toBe('Visit Deep Hall on The Blusters map');
     expect(trackerLine(visit('r-mill'), LOOKUPS)).toEqual({ kind: 'main', title: 'Title m1', detail: 'Visit Mill', action: { type: 'room', roomId: 'r-mill' } });
     expect(trackerLine(visit('r-deep'), LOOKUPS)).toEqual({ kind: 'main', title: 'Title m1', detail: 'Visit Deep Hall on the Cellar map', action: { type: 'log' } });
   });

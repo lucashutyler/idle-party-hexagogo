@@ -563,6 +563,7 @@ describe('SocialScreen party hub', () => {
     const row = (name: string) => document.querySelector(`.social-party-roster .social-user-row[data-username="${name}"]`)!;
     const note = (name: string) => row(name).querySelector('.social-user-note')?.textContent ?? null;
 
+    expect(document.querySelector('.party-role-help')?.textContent).toContain('Only the owner can demote leaders');
     expect(note('bob')).toBe('Can\'t move the party');
     expect(row('bob').querySelector('.social-promote-btn')).not.toBeNull();
     expect(note('carol')).toBeNull();

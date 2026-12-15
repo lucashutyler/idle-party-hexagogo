@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QuestObjective } from '@idle-party-rpg/shared';
-import { objectiveHtml, objectiveText, questStepHtml } from '../src/ui/QuestText';
+import { objectiveHtml, objectiveText, questStepHtml, rewardsText } from '../src/ui/QuestText';
 import type { QuestResolutions } from '../src/ui/QuestText';
 
 const resolutions: QuestResolutions = {
@@ -108,4 +108,9 @@ describe('questStepHtml', () => {
     const second = render(questStepHtml(staged, [1, 0]));
     expect(second.textContent).toBe('Step 2 of 2');
   });
+});
+
+it('groups large XP and gold rewards', () => {
+  expect(rewardsText([{ kind: 'xp', amount: 320000 }, { kind: 'gold', amount: 1054 }], resolutions))
+    .toBe('320,000 XP, 1,054 Gold');
 });

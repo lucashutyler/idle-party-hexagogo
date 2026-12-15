@@ -176,5 +176,6 @@ export function objectiveShort(
 
 function onMapText(mapId: string | undefined, lookups: TrackerLookups): string {
   const name = mapId ? lookups.getMaps().find(map => map.id === mapId)?.name : undefined;
-  return name ? ` on the ${name} map` : '';
+  if (!name) return '';
+  return /^the\s/i.test(name) ? ` on ${name} map` : ` on the ${name} map`;
 }
