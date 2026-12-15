@@ -1,3 +1,5 @@
+import { crossingRotation, hexArt, landmarkStamp, paintShore, waterTint } from './mapHexArt';
+import type { HexArt } from './mapHexArt';
 import { paintTown, planTowns } from './mapTown';
 import { continuousSurface, exposedMoor, groundTexture, moorLight, paintField } from './mapSurfaces';
 import { HEX_SIZE, getHexCorners } from '@idle-party-rpg/shared';
@@ -50,6 +52,7 @@ const DIR_TOP = 2;
 const DIR_BOTTOM = 5;
 
 export interface BakeRoom {
+  mapId?: string;
   index: number;
   col: number;
   row: number;
@@ -353,6 +356,8 @@ export class MapBaker {
   private isExplored: (room: BakeRoom) => boolean = () => false;
   private sprites = new Map<string, Sprite>();
   private rimSprite: Sprite | null = null;
+  private layouts = new Map<BakeRoom, HexArt>();
+  private stamps = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
   private towns: ReturnType<typeof planTowns> = new Map();
   private artSprites = new Map<string, Sprite>();
   private art = new Map<string, ArtEntry>();
@@ -382,6 +387,7 @@ export class MapBaker {
   setRooms(rooms: BakeRoom[], landmarkTypes: Set<string>, isExplored: (room: BakeRoom) => boolean, mapChanged: boolean): void {
     this.rooms = rooms;
     this.towns = planTowns(rooms);
+    this.layouts = new Map(rooms.map(room => [room, hexArt(room)]));
     this.ordered = [...rooms].sort((a, b) => a.y - b.y || a.x - b.x);
     this.landmarkTypes = landmarkTypes;
     this.isExplored = isExplored;
@@ -411,7 +417,9 @@ export class MapBaker {
     const queue: { room: BakeRoom; dist: number }[] = [];
     const types = new Set<string>();
     for (const room of this.rooms) {
-      if (!this.towns.has(room)) types.add(groundTexture(room.type));
+      const layout = this.layouts.get(room)!;
+      if (!this.towns.has(room)) types.add(groundTexture(layout.ground));
+      if (layout.landmark) types.add(room.type);
       const dx = Math.abs(room.x - view.x);
       const dy = Math.abs(room.y - view.y);
       if (!room.guid || dx > view.halfW || dy > view.halfH || !this.isExplored(room)) continue;
@@ -607,15 +615,46 @@ export class MapBaker {
       this.releaseRoomArt(entry);
       return;
     }
-    const field = continuousSurface(room.type) && this.readyTypeArt(groundTexture(room.type));
-    if (field) {
+    const layout = this.layouts.get(room)!;
+    const field = continuousSurface(layout.ground) && this.readyTypeArt(groundTexture(layout.ground));
+    if (field || layout.landmark) {
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(this.scale, this.scale);
       ctx.beginPath();
       traceHex(ctx, 0, 0, HEX_SIZE + .5);
       ctx.clip();
-      paintField(ctx, field, room.type, room.x, room.y, seededRandom(hashText(`${room.col},${room.row}`)));
+      const rand = seededRandom(hashText(`${room.mapId}:${room.col},${room.row}`));
+      if (room.type === 'sq_tile_duckboard' || room.type === 'sk_tile_duckboards') {
+        ctx.rotate(crossingRotation(room));
+      }
+      if (field) paintField(ctx, field, layout.ground, room.x, room.y, rand);
+      else fillBase(ctx, roomTint(room.color, room.material, room.traversable, room.variant), room.material);
+      if (room.type === 'water' && room.mapId) {
+        const tint = waterTint(room.mapId);
+        if (tint) {
+          ctx.fillStyle = tint;
+          ctx.fillRect(-HEX_SIZE, -HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
+        }
+      }
+      if (layout.shore) paintShore(ctx, layout.shore, room.type, rand);
+      if (layout.landmark) {
+        const image = this.readyTypeArt(room.type);
+        if (image) {
+          const dungeon = room.type === 'dungeon';
+          let stamp = this.stamps.get(image);
+          if (!stamp) {
+            stamp = landmarkStamp(image, dungeon);
+            this.stamps.set(image, stamp);
+          }
+          const size = layout.feature ? 51 + rand() * 13 : dungeon ? 42 : 52;
+          if (layout.feature) {
+            ctx.translate((rand() - .5) * 7, (rand() - .5) * 7);
+            if (rand() < .5) ctx.scale(-1, 1);
+          }
+          ctx.drawImage(stamp, -size / 2, -size / 2, size, size);
+        } else if (room.icon) this.drawLandmark(ctx, room.icon);
+      }
       ctx.restore();
       return;
     }
@@ -661,7 +700,8 @@ export class MapBaker {
     this.loadImage(url, () => {
       this.typeArtDirty = true;
       for (const room of this.rooms) {
-        if (groundTexture(room.type) === type) this.dirtyRooms.add(room);
+        const layout = this.layouts.get(room)!;
+        if (groundTexture(layout.ground) === type || (layout.landmark && room.type === type)) this.dirtyRooms.add(room);
       }
       this.artSprites.delete(type);
       this.onArtReady();
@@ -730,7 +770,7 @@ export class MapBaker {
   private typeArtSprite(room: BakeRoom): Sprite | null {
     const town = this.towns.get(room);
     if (town) {
-      const key = `town:${town.square}:${room.variant}`;
+      const key = `town:${room.mapId}:${town.square}:${room.col},${room.row}`;
       const cached = this.artSprites.get(key);
       if (cached) return cached;
       const sprite = this.newSprite();
@@ -747,7 +787,9 @@ export class MapBaker {
     }
     if (continuousSurface(room.type)) return null;
     const ground = room.type;
-    const type = exposedMoor(ground) ? `${ground}:${room.variant}` : ground;
+    const peak = ground === 'mountain' || ground === 'gr_tile_snow_peak';
+    const rotation = crossingRotation(room);
+    const type = rotation ? `${ground}:${rotation}` : peak ? `${room.mapId}:${ground}:${room.variant}` : exposedMoor(ground) ? `${ground}:${room.variant}` : ground;
     const cached = this.artSprites.get(type);
     if (cached) return cached;
     const img = this.readyTypeArt(ground);
@@ -755,7 +797,28 @@ export class MapBaker {
     const sprite = this.newSprite();
     const ctx = sprite.canvas.getContext('2d');
     if (ctx) {
-      this.drawCover(ctx, img, sprite.ox, sprite.oy);
+      ctx.save();
+      if (rotation) {
+        // Clip in hex space before rotating the full square. Its inscribed
+        // circle contains the entire hex at every orientation.
+        ctx.beginPath();
+        const radius = (HEX_SIZE + .5) * this.scale;
+        traceHex(ctx, sprite.ox, sprite.oy, radius);
+        ctx.clip();
+        ctx.translate(sprite.ox, sprite.oy);
+        ctx.rotate(rotation);
+        ctx.drawImage(img, -radius, -radius, 2 * radius, 2 * radius);
+      } else if (peak) {
+        const k = 1 + room.variant * .16;
+        ctx.translate(sprite.ox, sprite.oy);
+        ctx.scale(room.variant === 1 ? -k : k, k);
+        ctx.translate(-sprite.ox, -sprite.oy);
+        ctx.beginPath();
+        traceHex(ctx, sprite.ox, sprite.oy, (HEX_SIZE + .5) * this.scale / k);
+        ctx.clip();
+      }
+      if (!rotation) this.drawCover(ctx, img, sprite.ox, sprite.oy);
+      ctx.restore();
       ctx.setTransform(this.scale, 0, 0, this.scale, sprite.ox, sprite.oy);
       if (exposedMoor(ground)) {
         ctx.save();
@@ -887,7 +950,9 @@ export class MapBaker {
         const y1 = room.y + CORNERS[c1].y;
         const isLower = LOWER_DIRS.has(dir);
         const nbIsWater = nb?.material === 'water';
-        if (isLower && (!nb || (nbIsWater && !isWater))) {
+        const coast = (this.layouts.get(room)!.shore & (1 << dir))
+          || (nb && (this.layouts.get(nb)!.shore & (1 << ((dir + 3) % 6))));
+        if (!coast && isLower && (!nb || (nbIsWater && !isWater))) {
           const drop = isWater ? WATER_SKIRT : SKIRT;
           ctx.fillStyle = this.skirtColor(room);
           ctx.beginPath();
@@ -902,7 +967,7 @@ export class MapBaker {
         if (!nb || room.index > nb.index) continue;
         if (isWater !== nbIsWater) {
           const waterIsAbove = isLower ? isWater : nbIsWater;
-          if (waterIsAbove) addLine(foam, x0, y0, x1, y1);
+          if (waterIsAbove && !coast) addLine(foam, x0, y0, x1, y1);
         } else {
           const subtle = room.traversable === nb.traversable && (room.traversable || room.type === nb.type);
           addLine(subtle ? same : different, x0, y0, x1, y1);

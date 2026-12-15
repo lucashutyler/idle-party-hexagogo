@@ -807,6 +807,7 @@ export class ThreeWorldMap {
       const color = tile.color;
       byTile.set(tile, {
         index: byTile.size,
+        mapId: this.gridMapId,
         col, row, x, y,
         type: tile.type,
         zone: tile.zone,

@@ -6,7 +6,7 @@ import { continuousSurface, groundTexture } from '../src/ui/mapSurfaces';
 describe('open terrain', () => {
   it.each([
     ['bl_tile_chalk_track', 'bl_tile_moor_grass'],
-    ['lf_lane', 'plains'], ['lw_tile_road', 'plains'],
+    ['lf_lane', 'lf_old_field'], ['lw_tile_road', 'lw_tile_verge'],
     ['sm_tile_caravan_road', 'sm_tile_dune'], ['sm_tile_dune_track', 'sm_tile_dune'],
     ['wo_tile_snow_track', 'wo_tile_snowdrift'],
   ])('uses ground art for %s', (type, texture) => {
