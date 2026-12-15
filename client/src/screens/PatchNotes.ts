@@ -4,6 +4,7 @@ export const PATCH_NOTES: { version: string; notes: string[] }[] = [
     notes: [
       'The Long Furrow has a new look. Follow the river past the watermill, cross the fords on stepping stones, and look for a purple glow in the hedgerow to find the dungeon.',
       'Watch for scarecrows in the wheat fields and a windmill above the eastern village.',
+      'Sending a chat message now takes you straight to the latest messages, even if you were reading older ones.',
     ],
   },
   {
