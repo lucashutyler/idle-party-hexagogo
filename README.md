@@ -152,7 +152,7 @@ Pushes to `main` automatically deploy via GitHub Actions. The workflow SSHs into
 
 ## Architecture
 
-See the [world map rendering guide](docs/architecture/client.md#world-map-threejs) when changing regional terrain or landmarks, including bridges, switchbacks and landmarks that span multiple hexes.
+See the [world map rendering guide](docs/architecture/client.md#world-map-threejs) when changing regional terrain or landmarks, including bridges, switchbacks, the levy road and landmarks that span multiple hexes.
 
 ```
 shared/           Pure logic, types, seed data — compiled first, used by client + server

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { paintEcho } from '../src/ui/echoPass';
 import { paintGristle } from '../src/ui/gristle';
 import { paintWood } from '../src/ui/overdraftWood';
 import { paintBlusters } from '../src/ui/blusters';
@@ -307,6 +308,33 @@ describe('MapBaker', () => {
     expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(3);
   });
 
+  it('keeps Echo Pass paving clear of the blocked red tape', () => {
+    const ctx = recordingContext();
+    const rotate = vi.fn();
+    ctx.rotate = rotate;
+    const path = room(0, { mapId: 'ep_echo_pass', type: 'ep_tile_pass_road' });
+    path.neighbors = [room(1), room(2, { type: 'ep_tile_red_tape', traversable: false }), null, null, null, null];
+    paintEcho(ctx, path, new Image(), () => .5);
+    expect(rotate.mock.calls).toEqual([[0], [0], [0]]);
+  });
+
+  it('shares the Echo Pass tower across neighboring registry rooms', async () => {
+    const baker = new MapBaker(() => {});
+    const registry = [7, 8].map((col, i) => room(i, {
+      mapId: 'ep_echo_pass', type: 'ep_tile_registry', guid: '', traversable: false,
+      col, row: 4, x: col * 60, y: (4 + (col & 1) / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(registry, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheets = images.filter(i => i.src.endsWith('echo-pass.webp'));
+    expect(sheets).toHaveLength(1);
+    bake(baker);
+    await settle(sheets[0]);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(2);
+  });
+
   it('skips regional sheets in the overworld', () => {
     const baker = new MapBaker(() => {});
     baker.setRooms([room(0, { mapId: 'overworld' })], new Set(), () => true, true);
@@ -317,6 +345,7 @@ describe('MapBaker', () => {
     expect(images.some(i => i.src.endsWith('blusters.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('overdraft-wood.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('gristle.webp'))).toBe(false);
+    expect(images.some(i => i.src.endsWith('echo-pass.webp'))).toBe(false);
   });
 
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {

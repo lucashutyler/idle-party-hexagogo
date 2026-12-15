@@ -145,7 +145,9 @@ An equality guard alone isn't enough: components that show live numbers (gold, i
 
 ## World map (three.js)
 
-**Regional art.** The `regions` map in `MapBaker.ts` associates each registered map with its local artwork sheet, ground selector and drawing function. The baker uses the same registration when loading art and invalidating cached terrain. The Gristle uses `client/src/ui/gristle.ts` to join trails to walkable neighbors. Check gate, mine and ridge placements against the exported layout when rooms move.
+**Regional art.** The `regions` map in `MapBaker.ts` associates each registered map with its local artwork sheet, ground selector and drawing function. The baker uses the same registration when loading art and invalidating cached terrain. Echo Pass uses `client/src/ui/echoPass.ts` to join paving across walkable edges. The gallery and lower road have separate stair markers. The registry, levy camps and coach stand use world coordinates tied to the exported layout.
+
+The Gristle uses `client/src/ui/gristle.ts` to join trails to walkable neighbors. Check gate, mine and ridge placements against the exported layout when rooms move.
 
 Overdraft Wood uses `client/src/ui/overdraftWood.ts` and `client/public/overdraft-wood.webp`. Each rope or root bridge extends to the shared edge with each walkable neighbor. Check the fixed positions of the vault, trees and mountain peaks after changing the layout.
 
