@@ -31,7 +31,7 @@ export function trackMasks(rooms: BakeRoom[]): Map<BakeRoom, number> {
   const masks = new Map<BakeRoom, number>();
   const edges: { from: BakeRoom; to: BakeRoom; dir: number; score: number }[] = [];
   for (const room of rooms) {
-    if (!tracks.has(room.type)) continue;
+    if (room.type !== 'town' && !tracks.has(room.type)) continue;
     let mask = 0;
     room.neighbors.forEach((other, dir) => {
       if (other?.type !== room.type) return;
@@ -41,7 +41,7 @@ export function trackMasks(rooms: BakeRoom[]): Map<BakeRoom, number> {
         + Number(other.neighbors[dir]?.type === room.type);
       edges.push({ from: room, to: other, dir, score });
     });
-    masks.set(room, mask);
+    if (mask || room.type !== 'town') masks.set(room, mask);
   }
   edges.sort((a, b) => a.score - b.score || a.from.row - b.from.row || a.from.col - b.from.col || a.dir - b.dir);
   for (const { from, to, dir, score } of edges) {
