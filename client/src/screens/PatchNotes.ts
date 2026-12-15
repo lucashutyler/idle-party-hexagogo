@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.15.2',
+    notes: [
+      'Gusts sweep across the chalk tracks and heather of The Blusters. Look for windmills along the ridge and a ring of glowing stones around the Still Air clearing.',
+      'The boxing green, the cave entrance and the Great Bellows workshop have new landmarks.',
+    ],
+  },
+  {
     version: '2026.12.15.1',
     notes: [
       'The Squelch has new boardwalks that follow the crossings through the marsh. Look for lanterns in the stilt village, an old dredger in the black water, and a glowing hollow among the reeds.',

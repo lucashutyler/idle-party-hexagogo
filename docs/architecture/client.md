@@ -145,7 +145,9 @@ An equality guard alone isn't enough: components that show live numbers (gold, i
 
 ## World map (three.js)
 
-**Regional art.** The Squelch loads `client/public/squelch.webp` on that map only. In `client/src/ui/squelch.ts`, boardwalks extend to the midpoint of each walkable neighbor. The village, dredger and dungeon use world coordinates clipped to each room. Recheck those placements and the detached stacks when the map layout changes. Custom room art still takes precedence.
+**Regional art.** The Blusters uses `client/src/ui/blusters.ts` and `client/public/blusters.webp`. The baker clips ridge buildings, stone circle and workshop art to the hexes at their world positions. Check placement after layout changes. The Still Air clearing excludes the gust overlay.
+
+The Squelch loads `client/public/squelch.webp` on that map only. In `client/src/ui/squelch.ts`, boardwalks extend to the midpoint of each walkable neighbor. The village, dredger and dungeon use world coordinates clipped to each room. Recheck those placements and the detached stacks when the map layout changes. Custom room art still takes precedence.
 
 `client/src/ui/ThreeWorldMap.ts` renders the world map with **three.js (WebGL)** plus a sibling HTML overlay. It keeps the camera, input, uploads and overlay; `client/src/ui/MapBaker.ts` paints layers to offscreen canvases and owns no GPU state; `client/src/ui/mapTerrain.ts` holds the pure decisions.
 

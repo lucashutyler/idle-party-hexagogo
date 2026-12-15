@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { paintBlusters } from '../src/ui/blusters';
 import { paintSquelch } from '../src/ui/squelch';
 import { MapBaker } from '../src/ui/MapBaker';
 import type { BakeRoom } from '../src/ui/MapBaker';
@@ -219,6 +220,34 @@ describe('MapBaker', () => {
       c.sourceY === sheets[0].naturalWidth / 4)).toHaveLength(3);
   });
 
+  it('shares one windmill across the ridge when the Blusters artwork loads', async () => {
+    const baker = new MapBaker(() => {});
+    const ridge = [13, 14].map((col, i) => room(i, {
+      mapId: 'bl_blusters', type: 'bl_tile_windmill', guid: '', traversable: false,
+      col, row: 3, x: col * 60, y: (3 + (col & 1) / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(ridge, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheets = images.filter(i => i.src.endsWith('blusters.webp'));
+    expect(sheets).toHaveLength(1);
+    bake(baker);
+    await settle(sheets[0]);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(2);
+  });
+
+  it('excludes gusts from Still Air even within reach of a wind streak', () => {
+    const ctx = recordingContext();
+    const curve = vi.fn();
+    ctx.quadraticCurveTo = curve;
+    const tile = room(0, { mapId: 'bl_blusters', col: 12, row: 13, x: 720, y: 13 * 40 * Math.sqrt(3) });
+    paintBlusters(ctx, { ...tile, type: 'bl_tile_dead_calm' }, new Image());
+    expect(curve).not.toHaveBeenCalled();
+    paintBlusters(ctx, { ...tile, type: 'bl_tile_heather' }, new Image());
+    expect(curve).toHaveBeenCalled();
+  });
+
   it('skips regional sheets in the overworld', () => {
     const baker = new MapBaker(() => {});
     baker.setRooms([room(0, { mapId: 'overworld' })], new Set(), () => true, true);
@@ -226,6 +255,7 @@ describe('MapBaker', () => {
     expect(images.some(i => i.src.endsWith('pomperly-districts.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('long-furrow.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('squelch.webp'))).toBe(false);
+    expect(images.some(i => i.src.endsWith('blusters.webp'))).toBe(false);
   });
 
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {
