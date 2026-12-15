@@ -1,3 +1,4 @@
+import { paintTown, planTowns } from './mapTown';
 import { exposedMoor, moorLight, paintTrack, trackFor, trackMasks } from './mapTracks';
 import { HEX_SIZE, getHexCorners } from '@idle-party-rpg/shared';
 import { artworkUrl } from './assets';
@@ -352,6 +353,7 @@ export class MapBaker {
   private isExplored: (room: BakeRoom) => boolean = () => false;
   private sprites = new Map<string, Sprite>();
   private rimSprite: Sprite | null = null;
+  private towns: ReturnType<typeof planTowns> = new Map();
   private trackMasks = new Map<BakeRoom, number>();
   private artSprites = new Map<string, Sprite>();
   private art = new Map<string, ArtEntry>();
@@ -381,6 +383,7 @@ export class MapBaker {
   setRooms(rooms: BakeRoom[], landmarkTypes: Set<string>, isExplored: (room: BakeRoom) => boolean, mapChanged: boolean): void {
     this.rooms = rooms;
     this.trackMasks = trackMasks(rooms);
+    this.towns = planTowns(rooms, this.trackMasks);
     this.ordered = [...rooms].sort((a, b) => a.y - b.y || a.x - b.x);
     this.landmarkTypes = landmarkTypes;
     this.isExplored = isExplored;
@@ -717,6 +720,23 @@ export class MapBaker {
   }
 
   private typeArtSprite(room: BakeRoom): Sprite | null {
+    const town = this.towns.get(room);
+    if (town && (town.widths.some(Boolean) || !town.square)) {
+      const key = `town:${town.square}:${town.widths.join(',')}:${room.variant}`;
+      const cached = this.artSprites.get(key);
+      if (cached) return cached;
+      const sprite = this.newSprite();
+      const ctx = sprite.canvas.getContext('2d');
+      if (ctx) {
+        ctx.setTransform(this.scale, 0, 0, this.scale, sprite.ox, sprite.oy);
+        ctx.beginPath();
+        traceHex(ctx, 0, 0, HEX_SIZE + 0.5);
+        ctx.clip();
+        paintTown(ctx, town, seededRandom(hashText(key)));
+      }
+      this.artSprites.set(key, sprite);
+      return sprite;
+    }
     const style = trackFor(room.type);
     // Fall back to the authored image until the underlying terrain arrives.
     const track = style && this.readyTypeArt(style.ground) ? style : undefined;

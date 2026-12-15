@@ -1,3 +1,4 @@
+import { planTowns } from '../src/ui/mapTown';
 import { describe, expect, it } from 'vitest';
 import type { BakeRoom } from '../src/ui/MapBaker';
 import { exposedMoor, trackMasks } from '../src/ui/mapTracks';
@@ -59,5 +60,37 @@ describe('track masks', () => {
     expect(masks.has(b)).toBe(false);
     expect(exposedMoor('bl_tile_boxing_green')).toBe(false);
     expect(exposedMoor('bl_tile_moor_grass')).toBe(true);
+  });
+});
+
+describe('town approaches', () => {
+  it.each([0, 1, 2, 3, 4, 5])('matches the width and opposite edge of road %i', d => {
+    const town = tile(0, 'town'), road = tile(1);
+    join(road, town, d);
+    const rooms = [road, town];
+    const masks = trackMasks(rooms);
+    const plans = planTowns(rooms, masks);
+    expect(masks.get(road)).toBe(1 << d);
+    expect(plans.get(town)?.widths[(d + 3) % 6]).toBe(15);
+  });
+
+  it('continues straight into one gate and shares a square across a cluster', () => {
+    const first = tile(0, 'town'), second = tile(1, 'town'), alone = tile(2, 'town');
+    const road = tile(3), approach = tile(4);
+    join(road, first, 0);
+    join(road, second, 1);
+    join(first, second, 2);
+    join(road, approach, 4);
+    const rooms = [first, second, road, approach, alone];
+    const masks = trackMasks(rooms);
+    const plans = planTowns(rooms, masks);
+    expect(masks.get(road)).toBe(18);
+    expect(plans.get(first)?.widths[3]).toBe(0);
+    expect(plans.get(second)?.widths[4]).toBe(15);
+    expect(plans.get(first)?.widths[2]).toBe(13);
+    expect(plans.get(second)?.widths[5]).toBe(13);
+    expect(plans.get(first)?.square).not.toBe(plans.get(second)?.square);
+    expect(plans.get(alone)?.widths.every(w => w === 0)).toBe(true);
+    expect(plans.get(alone)?.square).toBe(true);
   });
 });
