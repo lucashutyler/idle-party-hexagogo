@@ -1,3 +1,4 @@
+import { isRoof, onAvenue, paintAvenue, paintBuilding, paintWall, POMPERLY_ATLAS, wallType } from './pomperly';
 import { crossingRotation, hexArt, landmarkStamp, paintShore, waterTint } from './mapHexArt';
 import type { HexArt } from './mapHexArt';
 import { paintTown, planTowns } from './mapTown';
@@ -419,7 +420,7 @@ export class MapBaker {
     for (const room of this.rooms) {
       const layout = this.layouts.get(room)!;
       if (!this.towns.has(room)) types.add(groundTexture(layout.ground));
-      if (layout.landmark) types.add(room.type);
+      if (layout.landmark) types.add(isRoof(room.type) ? POMPERLY_ATLAS : room.type);
       const dx = Math.abs(room.x - view.x);
       const dy = Math.abs(room.y - view.y);
       if (!room.guid || dx > view.halfW || dy > view.halfH || !this.isExplored(room)) continue;
@@ -638,7 +639,15 @@ export class MapBaker {
         }
       }
       if (layout.shore) paintShore(ctx, layout.shore, room.type, rand);
-      if (layout.landmark) {
+      if (room.mapId === 'pm_pomperly') {
+        if (wallType(room.type)) paintWall(ctx, room, rand);
+        if (onAvenue(room)) paintAvenue(ctx);
+      }
+      if (layout.landmark && isRoof(room.type)) {
+        const atlas = this.readyTypeArt(POMPERLY_ATLAS);
+        if (atlas) paintBuilding(ctx, room, atlas, rand);
+        else this.drawLandmark(ctx, room.icon || '🏠');
+      } else if (layout.landmark) {
         const image = this.readyTypeArt(room.type);
         if (image) {
           const dungeon = room.type === 'dungeon';
@@ -647,7 +656,8 @@ export class MapBaker {
             stamp = landmarkStamp(image, dungeon);
             this.stamps.set(image, stamp);
           }
-          const size = layout.feature ? 51 + rand() * 13 : dungeon ? 42 : 52;
+          const size = layout.feature ? 51 + rand() * 13 : dungeon ? 42
+            : room.type === 'pm_tile_plinth' ? 64 : 52;
           if (layout.feature) {
             ctx.translate((rand() - .5) * 7, (rand() - .5) * 7);
             if (rand() < .5) ctx.scale(-1, 1);
@@ -689,19 +699,24 @@ export class MapBaker {
     this.heldRoomArt.clear();
   }
 
+  private typeArtUrl(type: string): string {
+    return type === POMPERLY_ATLAS ? type : artworkUrl('tile-type', type);
+  }
+
   private readyTypeArt(type: string): HTMLImageElement | null {
-    const entry = this.art.get(artworkUrl('tile-type', type));
+    const entry = this.art.get(this.typeArtUrl(type));
     return entry?.state === 'ready' ? entry.img : null;
   }
 
   private loadTypeArt(type: string): void {
-    const url = artworkUrl('tile-type', type);
+    const url = this.typeArtUrl(type);
     if (this.art.has(url)) return;
     this.loadImage(url, () => {
       this.typeArtDirty = true;
       for (const room of this.rooms) {
         const layout = this.layouts.get(room)!;
-        if (groundTexture(layout.ground) === type || (layout.landmark && room.type === type)) this.dirtyRooms.add(room);
+        const overlay = isRoof(room.type) ? POMPERLY_ATLAS : room.type;
+        if (groundTexture(layout.ground) === type || (layout.landmark && overlay === type)) this.dirtyRooms.add(room);
       }
       this.artSprites.delete(type);
       this.onArtReady();
@@ -940,7 +955,7 @@ export class MapBaker {
     };
 
     for (const room of rooms) {
-      const isWater = room.material === 'water';
+      const isWater = room.material === 'water' || room.type === 'pm_tile_harbor_water';
       for (let dir = 0; dir < 6; dir++) {
         const nb = room.neighbors[dir];
         const [c0, c1] = DIR_TO_EDGE[dir];
@@ -949,7 +964,7 @@ export class MapBaker {
         const x1 = room.x + CORNERS[c1].x;
         const y1 = room.y + CORNERS[c1].y;
         const isLower = LOWER_DIRS.has(dir);
-        const nbIsWater = nb?.material === 'water';
+        const nbIsWater = nb?.material === 'water' || nb?.type === 'pm_tile_harbor_water';
         const coast = (this.layouts.get(room)!.shore & (1 << dir))
           || (nb && (this.layouts.get(nb)!.shore & (1 << ((dir + 3) % 6))));
         if (!coast && isLower && (!nb || (nbIsWater && !isWater))) {

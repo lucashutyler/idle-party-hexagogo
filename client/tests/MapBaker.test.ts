@@ -95,6 +95,22 @@ describe('MapBaker', () => {
     expect(drawCalls.some(c => c.image === ground)).toBe(true);
   });
 
+  it('loads one local Pomperly sheet and repaints both roof families when it arrives', async () => {
+    const baker = new MapBaker(() => {});
+    const city = ['pm_tile_slate_roof', 'pm_tile_lilac_roof'].map((type, i) =>
+      room(i, { type, mapId: 'pm_pomperly', guid: '' }));
+    baker.setRooms(city, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheets = images.filter(i => i.src.endsWith('pomperly-buildings.webp'));
+    expect(sheets).toHaveLength(1);
+    expect(images.some(i => i.src.includes('_roof'))).toBe(false);
+    bake(baker);
+    await settle(sheets[0]);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.filter(c => c.image === sheets[0])).toHaveLength(2);
+  });
+
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {
     const baker = new MapBaker(() => {});
     const landmark = room(0, { icon: '🏰', type: 'keep' });

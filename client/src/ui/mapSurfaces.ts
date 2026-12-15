@@ -10,6 +10,10 @@ const surfaces = new Map([
   ['sm_tile_dune_track', { texture: 'sm_tile_dune', wash: '#ffedc887' }],
   ['wo_tile_snow_track', { texture: 'wo_tile_snowdrift', wash: '#d6f6ff8c' }],
   ['lf_towpath', { texture: 'lf_old_field', wash: '#d8b38280' }],
+  ['pm_tile_processional', { texture: 'pm_tile_limestone', wash: '#fff1cc22' }],
+  ['pm_tile_garden_lane', { texture: 'pm_tile_limestone', wash: '#cec68575' }],
+  ['pm_tile_harbor_water', { texture: 'water', wash: '#28596b66' }],
+  ['pm_tile_sluice_water', { texture: 'water', wash: '#236358b3' }],
   ['pm_tile_towpath', { texture: 'pm_tile_limestone', wash: '#bc926055' }],
   ['pm_tile_drain_walk', { texture: 'pm_tile_limestone', wash: '#53554a66' }],
   ['pm_tile_quay', { texture: 'pm_tile_limestone', wash: '#77778055' }],
@@ -56,12 +60,12 @@ const terrain = new Set([
   'fr_tile_quarry_face', 'fr_tile_quarry_floor', 'lw_tile_ditch', 'lw_tile_hedgerow',
   'sq_tile_duckboard', 'sk_tile_duckboards',
   'lw_tile_hedgewall', 'lw_tile_fields', 'sl_tile_steep_slate', 'sk_tile_mountainside',
-  'pm_tile_slate_roof', 'pm_tile_lilac_roof', 'ut_tile_firstfoot_cliffs', 'ut_tile_wreck_timber',
+  'pm_tile_market_garden', 'ut_tile_firstfoot_cliffs', 'ut_tile_wreck_timber',
   'ud_tile_depot_wall', 'ud_tile_racks', 'ud_tile_pigeonholes', 'sk_tile_tiled_wall',
   'sk_tile_pipework', 'pf_tile_machinery', 'wf_tile_ladder_stack', 'ow_tile_tall_trunk',
   'ow_tile_great_trunk', 'fr_tile_back_walls', 'sq_tile_stacks', 'sm_tile_glass_cave',
   'ep_tile_pass_road', 'ep_tile_parade_ground', 'wo_tile_hollow', 'ud_tile_storage_aisle',
-  'lw_tile_verge', 'ow_tile_leaf_litter', 'pm_tile_harbor_water',
+  'lw_tile_verge', 'ow_tile_leaf_litter',
 ]);
 
 export function continuousSurface(type: string): boolean {
@@ -83,7 +87,8 @@ const patches = new Map<string, [number, number, number, number]>([
   ['hedge', [5, 63, 236, 108]],
   ['lw_tile_verge', [2, 158, 112, 72]],
   ['ow_tile_leaf_litter', [100, 70, 70, 105]],
-  ['pm_tile_harbor_water', [4, 90, 70, 143]],
+  ['pm_tile_market_garden', [102, 84, 120, 154]],
+  ['pm_tile_limestone', [96, 0, 158, 247]],
 ]);
 
 const organic = new Set([

@@ -1,3 +1,4 @@
+import { hasArch, isRoof, wallType } from './pomperly';
 import { HEX_SIZE } from '@idle-party-rpg/shared';
 import type { BakeRoom } from './MapBaker';
 import { continuousSurface } from './mapSurfaces';
@@ -56,6 +57,13 @@ export function hexArt(room: BakeRoom): HexArt {
   if (water) room.neighbors.forEach((n, d) => {
     if (n && water.includes(n.type)) shore |= 1 << d;
   });
+  if (room.mapId === 'pm_pomperly') {
+    if (isRoof(room.type)) return { ground: 'pm_tile_limestone', shore, landmark: true };
+    if (wallType(room.type)) return { ground: 'pm_tile_drain_walk', shore, landmark: hasArch(room), feature: true };
+    if (room.type === 'pm_tile_manhole' || room.type === 'pm_tile_plinth') {
+      return { ground: 'pm_tile_limestone', shore, landmark: true };
+    }
+  }
   const bed = features.get(room.type);
   if (bed) return { ground: bed, shore, landmark: true, feature: true };
   const landmark = room.type === 'dungeon' || room.type.startsWith('bm_tile_');
