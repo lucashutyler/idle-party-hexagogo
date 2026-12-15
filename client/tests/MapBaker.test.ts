@@ -82,6 +82,21 @@ describe('MapBaker', () => {
     vi.restoreAllMocks();
   });
 
+  it('replaces the fallback track when the ground texture arrives late', async () => {
+    const baker = new MapBaker(() => {});
+    baker.setRooms([room(0, { type: 'bl_tile_chalk_track', guid: '' })], new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const road = images.find(i => i.src.includes('bl_tile_chalk_track'))!;
+    const ground = images.find(i => i.src.includes('bl_tile_moor_grass'))!;
+    await settle(road);
+    bake(baker);
+    expect(drawCalls.some(c => c.image === road)).toBe(true);
+    await settle(ground);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.some(c => c.image === ground)).toBe(true);
+  });
+
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {
     const baker = new MapBaker(() => {});
     const landmark = room(0, { icon: '🏰', type: 'keep' });
