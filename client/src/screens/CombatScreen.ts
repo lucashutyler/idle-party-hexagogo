@@ -1519,7 +1519,6 @@ export class CombatScreen implements Screen {
       if (on) btn.dataset.autoRetreat = String(below);
       else delete btn.dataset.autoRetreat;
     }
-    this.runBtn.title = below > 0 ? `Auto-retreat is on (below ${below} %)` : '';
   }
 
   private updateAutoRunButton(state: ServerStateMessage): void {
@@ -1567,14 +1566,17 @@ export class CombatScreen implements Screen {
         : walking ? 'Autorun is walking the party on'
           : fogAhead ? AUTO_RUN_FOG_HINT
             : fighting ? `Run becomes available ${RUN_AVAILABLE_MS / 1000} seconds into a fight` : 'The next fight is about to start';
-    const hint = [lockedHint, retreatNote].filter(Boolean).join('. ');
+    const hint = [available ? '' : lockedHint, retreatNote].filter(Boolean).join('. ');
     const key = `${available}|${progress.toFixed(2)}|${hint}`;
     if (key === this.lastRunKey) return;
     this.lastRunKey = key;
     this.runBtn.classList.toggle('combat-run-locked', !available);
     this.runBtn.classList.toggle('ready', available);
     this.runBtn.style.setProperty('--run', progress.toFixed(2));
-    this.runLabel.textContent = available ? 'Run' : '🔒 Run';
+    const seconds = Math.ceil((RUN_AVAILABLE_MS - elapsed) / 1000);
+    this.runLabel.textContent = available ? 'Run' : charging ? `Run ${seconds}s` : '🔒 Run';
+    this.runBtn.title = hint;
+    this.runBtn.setAttribute('aria-description', hint);
     this.runHint.textContent = hint;
   }
 

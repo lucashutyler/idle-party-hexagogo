@@ -472,9 +472,9 @@ button.map-route-auto {
   cursor: pointer;
 }
 button.map-route-auto.on {
-  background: var(--grad-danger);
+  background: var(--grad-success);
   border-color: var(--outline);
-  color: var(--text-1);
+  color: #082b1a;
 }
 button.map-route-auto {
   isolation: isolate;

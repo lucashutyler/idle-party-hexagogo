@@ -356,6 +356,8 @@ describe('CombatScreen', () => {
     t.push(makeState(1, GOBLIN, []));
     vi.advanceTimersByTime(FRAME_MS * 2);
     expect(runHint()).toBe('Run becomes available 5 seconds into a fight');
+    expect(run().title).toBe(runHint());
+    expect(run().querySelector('.combat-run-label')?.textContent).toBe('Run 5s');
     expect(Number(run().style.getPropertyValue('--run'))).toBeGreaterThan(0);
   });
 

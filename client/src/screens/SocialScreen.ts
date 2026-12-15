@@ -1398,6 +1398,10 @@ export class SocialScreen implements Screen {
           <div class="social-party-roster">
             ${this.sectionLabel('Members', party.members.length)}
             <div class="social-user-list">${memberRows}${henchmenRows}</div>
+            ${isSolo ? '' : `<div class="social-list-note party-role-help">
+              The owner and all leaders can move the party, invite players and promote members.
+              Only the owner can demote leaders or transfer ownership.
+            </div>`}
             ${this.invitesOutHtml(social, isLeaderOrOwner)}
             ${!isSolo ? `
               <div class="social-leave-row">
