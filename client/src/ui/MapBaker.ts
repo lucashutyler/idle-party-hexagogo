@@ -1,3 +1,4 @@
+import { GRISTLE_ART, gristleGround, paintGristle } from './gristle';
 import { WOOD_ART, woodGround, paintWood } from './overdraftWood';
 import { BLUSTERS_ART, blustersGround, paintBlusters } from './blusters';
 import { SQUELCH_ART, paintSquelch, squelchGround } from './squelch';
@@ -75,6 +76,20 @@ export interface BakeRoom {
   /** One entry per `getNeighbors` direction; null where the map has no room. */
   neighbors: (BakeRoom | null)[];
 }
+
+interface Region {
+  sheet: string;
+  ground: (room: BakeRoom) => string;
+  paint: (ctx: CanvasRenderingContext2D, room: BakeRoom, sheet: HTMLImageElement, rand: () => number) => void;
+}
+
+const regions = new Map<string, Region>([
+  ['gr_gristle', { sheet: GRISTLE_ART, ground: gristleGround, paint: paintGristle }],
+  ['ow_overdraft_wood', { sheet: WOOD_ART, ground: woodGround, paint: paintWood }],
+  ['bl_blusters', { sheet: BLUSTERS_ART, ground: blustersGround, paint: paintBlusters }],
+  ['sq_squelch', { sheet: SQUELCH_ART, ground: squelchGround, paint: paintSquelch }],
+]);
+const localSheets = new Set([POMPERLY_ATLAS, DISTRICTS, FURROW_ART, ...Array.from(regions.values(), r => r.sheet)]);
 
 export interface BakeBounds { minX: number; minY: number; w: number; h: number }
 
@@ -424,17 +439,10 @@ export class MapBaker {
     const types = new Set<string>();
     for (const room of this.rooms) {
       const layout = this.layouts.get(room)!;
-      if (room.mapId === 'ow_overdraft_wood') {
-        types.add(WOOD_ART);
-        types.add(groundTexture(woodGround(room)));
-      }
-      if (room.mapId === 'bl_blusters') {
-        types.add(BLUSTERS_ART);
-        types.add(groundTexture(blustersGround(room)));
-      }
-      if (room.mapId === 'sq_squelch') {
-        types.add(SQUELCH_ART);
-        types.add(groundTexture(squelchGround(room)));
+      const region = regions.get(room.mapId ?? '');
+      if (region) {
+        types.add(region.sheet);
+        types.add(groundTexture(region.ground(room)));
       }
       if (room.mapId === 'lf_long_furrow') {
         types.add(FURROW_ART);
@@ -640,16 +648,13 @@ export class MapBaker {
     }
     const layout = this.layouts.get(room)!;
     const farm = room.mapId === 'lf_long_furrow' ? this.readyTypeArt(FURROW_ART) : null;
-    const marsh = room.mapId === 'sq_squelch' ? this.readyTypeArt(SQUELCH_ART) : null;
-    const moor = room.mapId === 'bl_blusters' ? this.readyTypeArt(BLUSTERS_ART) : null;
-    const wood = room.mapId === 'ow_overdraft_wood' ? this.readyTypeArt(WOOD_ART) : null;
-    let ground = moor ? blustersGround(room) : layout.ground;
-    if (wood) ground = woodGround(room);
-    if (marsh) ground = squelchGround(room);
+    const region = regions.get(room.mapId ?? '');
+    const sheet = region && this.readyTypeArt(region.sheet);
+    let ground = region && sheet ? region.ground(room) : layout.ground;
     if (farm && ['town', 'water', 'lf_ford', 'lf_furrow', 'lf_elm'].includes(room.type)) ground = 'lf_lane';
     const field = continuousSurface(ground) && this.readyTypeArt(groundTexture(ground));
     const district = room.mapId === 'pm_pomperly' ? this.readyTypeArt(DISTRICTS) : null;
-    if (wood || moor || marsh || farm || field || layout.landmark || (district && continuousSurface(layout.ground))) {
+    if (sheet || farm || field || layout.landmark || (district && continuousSurface(layout.ground))) {
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(this.scale, this.scale);
@@ -657,12 +662,12 @@ export class MapBaker {
       traceHex(ctx, 0, 0, HEX_SIZE + .5);
       ctx.clip();
       const rand = seededRandom(hashText(`${room.mapId}:${room.col},${room.row}`));
-      if (!marsh && (room.type === 'sq_tile_duckboard' || room.type === 'sk_tile_duckboards')) {
+      if (!sheet && (room.type === 'sq_tile_duckboard' || room.type === 'sk_tile_duckboards')) {
         ctx.rotate(crossingRotation(room));
       }
       if (field) paintField(ctx, field, ground, room.x, room.y, rand);
       else fillBase(ctx, roomTint(room.color, room.material, room.traversable, room.variant), room.material);
-      if (!marsh && !farm && room.type === 'water' && room.mapId) {
+      if (!(sheet && room.mapId === 'sq_squelch') && !farm && room.type === 'water' && room.mapId) {
         const tint = waterTint(room.mapId);
         if (tint) {
           ctx.fillStyle = tint;
@@ -674,11 +679,9 @@ export class MapBaker {
         if (wallType(room.type)) paintWall(ctx, room, rand);
         if (onAvenue(room)) paintAvenue(ctx);
       }
-      if (wood) paintWood(ctx, room, wood);
-      if (moor) paintBlusters(ctx, room, moor);
-      if (marsh) paintSquelch(ctx, room, marsh, rand);
+      if (region && sheet) region.paint(ctx, room, sheet, rand);
       const showLandmark = layout.landmark
-        && (!(wood || moor || marsh) || room.type.startsWith('bm_tile_'))
+        && (!sheet || room.type.startsWith('bm_tile_'))
         && !(farm && ['lf_mill', 'lf_haystack', 'lf_scarecrow_field', 'dungeon'].includes(room.type))
         && !(district && replacesScene(room));
       if (showLandmark && isRoof(room.type)) {
@@ -740,8 +743,7 @@ export class MapBaker {
   }
 
   private typeArtUrl(type: string): string {
-    if (type === POMPERLY_ATLAS || type === DISTRICTS || type === FURROW_ART
-      || type === SQUELCH_ART || type === BLUSTERS_ART || type === WOOD_ART) return type;
+    if (localSheets.has(type)) return type;
     return artworkUrl('tile-type', type);
   }
 
@@ -758,10 +760,9 @@ export class MapBaker {
       for (const room of this.rooms) {
         const layout = this.layouts.get(room)!;
         const overlay = isRoof(room.type) ? POMPERLY_ATLAS : room.type;
+        const region = regions.get(room.mapId ?? '');
         if ((type === DISTRICTS && room.mapId === 'pm_pomperly')
-          || (room.mapId === 'ow_overdraft_wood' && (type === WOOD_ART || type === groundTexture(woodGround(room))))
-          || (room.mapId === 'bl_blusters' && (type === BLUSTERS_ART || type === groundTexture(blustersGround(room))))
-          || (room.mapId === 'sq_squelch' && (type === SQUELCH_ART || type === groundTexture(squelchGround(room))))
+          || (region && (type === region.sheet || type === groundTexture(region.ground(room))))
           || (room.mapId === 'lf_long_furrow' && (type === FURROW_ART || type === groundTexture('lf_lane') || type === groundTexture('water')))
           || groundTexture(layout.ground) === type || (layout.landmark && overlay === type)) this.dirtyRooms.add(room);
       }

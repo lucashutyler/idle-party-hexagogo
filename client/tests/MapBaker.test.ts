@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { paintGristle } from '../src/ui/gristle';
 import { paintWood } from '../src/ui/overdraftWood';
 import { paintBlusters } from '../src/ui/blusters';
 import { paintSquelch } from '../src/ui/squelch';
@@ -279,6 +280,33 @@ describe('MapBaker', () => {
     expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(2);
   });
 
+  it('extends the switchback surface only toward walkable neighbors', () => {
+    const ctx = recordingContext();
+    const fillRect = vi.fn();
+    ctx.fillRect = fillRect;
+    const path = room(0, { mapId: 'gr_gristle', type: 'gr_tile_switchback_trail' });
+    path.neighbors = [room(1), room(2, { traversable: false }), null, null, null, room(3)];
+    paintGristle(ctx, path, new Image(), () => .5);
+    expect(fillRect.mock.calls.filter(([x, y]) => x === 0 && y === -20)).toHaveLength(2);
+  });
+
+  it('paints a single gatehouse across adjoining checkpoint rooms after the sheet loads', async () => {
+    const baker = new MapBaker(() => {});
+    const gate = [6, 7, 8].map((col, i) => room(i, {
+      mapId: 'gr_gristle', type: 'gr_tile_checkpoint', guid: '', traversable: false,
+      col, row: 43, x: col * 60, y: (43 + (col & 1) / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(gate, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheets = images.filter(i => i.src.endsWith('gristle.webp'));
+    expect(sheets).toHaveLength(1);
+    bake(baker);
+    await settle(sheets[0]);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(3);
+  });
+
   it('skips regional sheets in the overworld', () => {
     const baker = new MapBaker(() => {});
     baker.setRooms([room(0, { mapId: 'overworld' })], new Set(), () => true, true);
@@ -288,6 +316,7 @@ describe('MapBaker', () => {
     expect(images.some(i => i.src.endsWith('squelch.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('blusters.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('overdraft-wood.webp'))).toBe(false);
+    expect(images.some(i => i.src.endsWith('gristle.webp'))).toBe(false);
   });
 
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {

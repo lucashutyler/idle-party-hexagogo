@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.15.4',
+    notes: [
+      'The Gristle has a new mountain pass. Follow the switchbacks past the cliffside houses, look for red flags around the iron benchmark, and climb to the snowy ridge.',
+      'Glowing crystals, timber supports and cart tracks mark the mine below the pass.',
+    ],
+  },
+  {
     version: '2026.12.15.3',
     notes: [
       'In Overdraft Wood, follow rope bridges through the treetops, look for the bronze vault among the roots, and spot the glowing dungeon entrance in a hollow tree.',

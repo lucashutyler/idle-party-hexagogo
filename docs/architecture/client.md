@@ -145,7 +145,9 @@ An equality guard alone isn't enough: components that show live numbers (gold, i
 
 ## World map (three.js)
 
-**Regional art.** Overdraft Wood uses `client/src/ui/overdraftWood.ts` and `client/public/overdraft-wood.webp`. Each rope or root bridge extends to the shared edge with each walkable neighbor. Check the fixed positions of the vault, trees and mountain peaks after changing the layout.
+**Regional art.** The `regions` map in `MapBaker.ts` associates each registered map with its local artwork sheet, ground selector and drawing function. The baker uses the same registration when loading art and invalidating cached terrain. The Gristle uses `client/src/ui/gristle.ts` to join trails to walkable neighbors. Check gate, mine and ridge placements against the exported layout when rooms move.
+
+Overdraft Wood uses `client/src/ui/overdraftWood.ts` and `client/public/overdraft-wood.webp`. Each rope or root bridge extends to the shared edge with each walkable neighbor. Check the fixed positions of the vault, trees and mountain peaks after changing the layout.
 
 The Blusters uses `client/src/ui/blusters.ts` and `client/public/blusters.webp`. The baker clips ridge buildings, stone circle and workshop art to the hexes at their world positions. Check placement after layout changes. The Still Air clearing excludes the gust overlay.
 
