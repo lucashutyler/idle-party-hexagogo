@@ -1,5 +1,5 @@
 import { paintTown, planTowns } from './mapTown';
-import { exposedMoor, moorLight, paintTrack, trackFor, trackMasks } from './mapTracks';
+import { continuousSurface, exposedMoor, groundTexture, moorLight, paintField } from './mapSurfaces';
 import { HEX_SIZE, getHexCorners } from '@idle-party-rpg/shared';
 import { artworkUrl } from './assets';
 import {
@@ -354,7 +354,6 @@ export class MapBaker {
   private sprites = new Map<string, Sprite>();
   private rimSprite: Sprite | null = null;
   private towns: ReturnType<typeof planTowns> = new Map();
-  private trackMasks = new Map<BakeRoom, number>();
   private artSprites = new Map<string, Sprite>();
   private art = new Map<string, ArtEntry>();
   private roomArtQueue: BakeRoom[] = [];
@@ -382,8 +381,7 @@ export class MapBaker {
   /** Replaces the map's rooms. Sprites of the previous map are dropped when `mapChanged`. */
   setRooms(rooms: BakeRoom[], landmarkTypes: Set<string>, isExplored: (room: BakeRoom) => boolean, mapChanged: boolean): void {
     this.rooms = rooms;
-    this.trackMasks = trackMasks(rooms);
-    this.towns = planTowns(rooms, this.trackMasks);
+    this.towns = planTowns(rooms);
     this.ordered = [...rooms].sort((a, b) => a.y - b.y || a.x - b.x);
     this.landmarkTypes = landmarkTypes;
     this.isExplored = isExplored;
@@ -413,9 +411,7 @@ export class MapBaker {
     const queue: { room: BakeRoom; dist: number }[] = [];
     const types = new Set<string>();
     for (const room of this.rooms) {
-      types.add(room.type);
-      const track = trackFor(room.type);
-      if (track) types.add(track.ground);
+      if (!this.towns.has(room)) types.add(groundTexture(room.type));
       const dx = Math.abs(room.x - view.x);
       const dy = Math.abs(room.y - view.y);
       if (!room.guid || dx > view.halfW || dy > view.halfH || !this.isExplored(room)) continue;
@@ -611,6 +607,18 @@ export class MapBaker {
       this.releaseRoomArt(entry);
       return;
     }
+    const field = continuousSurface(room.type) && this.readyTypeArt(groundTexture(room.type));
+    if (field) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(this.scale, this.scale);
+      ctx.beginPath();
+      traceHex(ctx, 0, 0, HEX_SIZE + .5);
+      ctx.clip();
+      paintField(ctx, field, room.type, room.x, room.y, seededRandom(hashText(`${room.col},${room.row}`)));
+      ctx.restore();
+      return;
+    }
     const typeArt = this.typeArtSprite(room);
     const sprite = typeArt ?? this.proceduralSprite(room);
     ctx.drawImage(sprite.canvas, x - sprite.ox, y - sprite.oy);
@@ -653,7 +661,7 @@ export class MapBaker {
     this.loadImage(url, () => {
       this.typeArtDirty = true;
       for (const room of this.rooms) {
-        if (room.type === type || trackFor(room.type)?.ground === type) this.dirtyRooms.add(room);
+        if (groundTexture(room.type) === type) this.dirtyRooms.add(room);
       }
       this.artSprites.delete(type);
       this.onArtReady();
@@ -721,8 +729,8 @@ export class MapBaker {
 
   private typeArtSprite(room: BakeRoom): Sprite | null {
     const town = this.towns.get(room);
-    if (town && (town.widths.some(Boolean) || !town.square)) {
-      const key = `town:${town.square}:${town.widths.join(',')}:${room.variant}`;
+    if (town) {
+      const key = `town:${town.square}:${room.variant}`;
       const cached = this.artSprites.get(key);
       if (cached) return cached;
       const sprite = this.newSprite();
@@ -737,13 +745,9 @@ export class MapBaker {
       this.artSprites.set(key, sprite);
       return sprite;
     }
-    const style = trackFor(room.type);
-    // Fall back to the authored image until the underlying terrain arrives.
-    const track = style && this.readyTypeArt(style.ground) ? style : undefined;
-    const ground = track?.ground ?? room.type;
-    const mask = this.trackMasks.get(room) ?? 0;
-    const type = track ? `${room.type}:${mask}`
-      : exposedMoor(ground) ? `${room.type}:${room.variant}` : room.type;
+    if (continuousSurface(room.type)) return null;
+    const ground = room.type;
+    const type = exposedMoor(ground) ? `${ground}:${room.variant}` : ground;
     const cached = this.artSprites.get(type);
     if (cached) return cached;
     const img = this.readyTypeArt(ground);
@@ -753,14 +757,13 @@ export class MapBaker {
     if (ctx) {
       this.drawCover(ctx, img, sprite.ox, sprite.oy);
       ctx.setTransform(this.scale, 0, 0, this.scale, sprite.ox, sprite.oy);
-      if (track || exposedMoor(ground)) {
+      if (exposedMoor(ground)) {
         ctx.save();
         ctx.beginPath();
         traceHex(ctx, 0, 0, HEX_SIZE + 0.5);
         ctx.clip();
         const rand = seededRandom(hashText(type));
-        if (exposedMoor(ground)) moorLight(ctx, ground, rand);
-        if (track) paintTrack(ctx, track, mask, rand);
+        moorLight(ctx, ground, rand);
         ctx.restore();
       }
       drawRim(ctx, false);
@@ -901,7 +904,8 @@ export class MapBaker {
           const waterIsAbove = isLower ? isWater : nbIsWater;
           if (waterIsAbove) addLine(foam, x0, y0, x1, y1);
         } else {
-          addLine(room.type === nb.type ? same : different, x0, y0, x1, y1);
+          const subtle = room.traversable === nb.traversable && (room.traversable || room.type === nb.type);
+          addLine(subtle ? same : different, x0, y0, x1, y1);
         }
         if (room.zone !== nb.zone && room.traversable && nb.traversable) addLine(zone, x0, y0, x1, y1);
       }

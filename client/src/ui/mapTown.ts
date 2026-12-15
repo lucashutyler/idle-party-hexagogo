@@ -1,17 +1,14 @@
 import type { BakeRoom } from './MapBaker';
-import { trackFor } from './mapTracks';
 
 type Ctx = CanvasRenderingContext2D;
 type Random = () => number;
 
 export interface District {
   square: boolean;
-  widths: number[];
 }
 
-/** One square per contiguous settlement. Connect each approach to one
- * town edge, without changing the graph used for movement or fog. */
-export function planTowns(rooms: BakeRoom[], masks: Map<BakeRoom, number>): Map<BakeRoom, District> {
+// A settlement has a single landmark. Its streets do not determine movement.
+export function planTowns(rooms: BakeRoom[]): Map<BakeRoom, District> {
   const towns = new Map<BakeRoom, District>();
   for (const start of rooms) {
     if (start.type !== 'town' || towns.has(start)) continue;
@@ -24,25 +21,7 @@ export function planTowns(rooms: BakeRoom[], masks: Map<BakeRoom, number>): Map<
     const y = blocks.reduce((sum, r) => sum + r.row, 0) / blocks.length;
     const distance = (r: BakeRoom) => (r.col - x) ** 2 + (r.row - y) ** 2;
     blocks.sort((a, b) => distance(a) - distance(b) || a.row - b.row || a.col - b.col);
-    for (const room of blocks) {
-      const mask = masks.get(room) ?? 0;
-      towns.set(room, { square: room === blocks[0], widths: room.neighbors.map((_, d) => mask & (1 << d) ? 13 : 0) });
-    }
-  }
-  for (const road of rooms) {
-    const track = trackFor(road.type);
-    if (!track) continue;
-    const mask = masks.get(road) ?? 0;
-    for (const straight of [true, false]) {
-      const d = road.neighbors.findIndex((r, i) => r?.type === 'town' && (!straight || !!(mask & (1 << ((i + 3) % 6)))));
-      if (d < 0) continue;
-      const district = towns.get(road.neighbors[d]!);
-      if (district) {
-        district.widths[(d + 3) % 6] = track.width;
-        masks.set(road, mask | (1 << d));
-      }
-      break;
-    }
+    for (const room of blocks) towns.set(room, { square: room === blocks[0] });
   }
   return towns;
 }
@@ -82,7 +61,7 @@ function cottage(ctx: Ctx, rand: Random): void {
   rect(3.5, -12, 2, .8, '#362323');
 }
 
-/** Hex-local coordinates. Keep buildings in the gaps between streets. */
+/** Shared paving with varied building lots, leaving the middle open. */
 export function paintTown(ctx: Ctx, district: District, rand: Random): void {
   const disk = (x: number, y: number, r: number, color: string) => {
     ctx.fillStyle = color;
@@ -90,36 +69,23 @@ export function paintTown(ctx: Ctx, district: District, rand: Random): void {
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   };
-  ctx.fillStyle = '#735d48';
+  ctx.fillStyle = '#846d5b';
   ctx.fillRect(-41, -41, 82, 82);
-  for (let i = 0; i < 240; i++) {
-    const x = rand()*80 - 40, y = rand()*72 - 36;
-    disk(x, y, rand()*2.6, i % 2 ? '#b3915666' : '#39281f77');
-  }
-  const lots: number[] = [];
-  district.widths.forEach((width, d) => {
-    const angle = (1 - 2*d) * Math.PI / 6;
-    if (!width) { lots.push(angle); return; }
-    ctx.save();
-    ctx.rotate(angle);
-    ctx.fillStyle = '#42332c';
-    ctx.fillRect(0, -width/2-1, 36, width+2);
-    ctx.fillStyle = '#b3997c';
-    ctx.fillRect(0, -width/2, 36, width);
-    for (let i = 0; i < 50; i++) {
-      ctx.fillStyle = i % 2 ? '#e8d5b37a' : '#5c463949';
-      ctx.fillRect(rand()*35, (rand()-.5)*(width-2), 2.8, 1.6);
+  const stone = ['#ab927b', '#a48e7c', '#b7a28c', '#a38974', '#98806f'];
+  for (let row = -9; row <= 9; row++) {
+    for (let col = -8; col <= 7; col++) {
+      const x = col * 6 + (row & 1) * 3;
+      ctx.fillStyle = stone[Math.floor(rand() * stone.length)];
+      ctx.fillRect(x, row * 4, 5.6, 3.6);
+      ctx.fillStyle = '#ffe3bd44';
+      ctx.fillRect(x, row * 4, 5.4, .7);
     }
-    ctx.restore();
-  });
-  disk(0, 0, 12, '#b3997c');
-  for (let i = 0; i < 78; i++) {
-    const a = rand() * 2 * Math.PI, r = Math.sqrt(rand()) * 11;
-    disk(Math.sin(a)*r, Math.cos(a)*r, 1.15, i % 2 ? '#f6dfbf55' : '#573e3055');
   }
+  const phase = rand() * Math.PI / 3;
+  const lots = Array.from({ length: 5 }, (_, i) => phase + i * Math.PI * 2 / 5);
   for (const a of lots) {
     const x = Math.cos(a)*21, y = Math.sin(a)*21;
-    if (rand() < .22 && lots.length > 2) {
+    if (rand() < .25) {
       for (let i = 0; i < 9; i++) {
         const u = x + rand()*13-6, v = y + rand()*11-5;
         disk(u, v, 5, '#353b25');
