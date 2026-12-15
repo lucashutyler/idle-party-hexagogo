@@ -1,3 +1,4 @@
+import { ECHO_ART, echoGround, paintEcho } from './echoPass';
 import { GRISTLE_ART, gristleGround, paintGristle } from './gristle';
 import { WOOD_ART, woodGround, paintWood } from './overdraftWood';
 import { BLUSTERS_ART, blustersGround, paintBlusters } from './blusters';
@@ -84,6 +85,7 @@ interface Region {
 }
 
 const regions = new Map<string, Region>([
+  ['ep_echo_pass', { sheet: ECHO_ART, ground: echoGround, paint: paintEcho }],
   ['gr_gristle', { sheet: GRISTLE_ART, ground: gristleGround, paint: paintGristle }],
   ['ow_overdraft_wood', { sheet: WOOD_ART, ground: woodGround, paint: paintWood }],
   ['bl_blusters', { sheet: BLUSTERS_ART, ground: blustersGround, paint: paintBlusters }],

@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.15.5',
+    notes: [
+      'Echo Pass has a new registry tower, a roped queue and a coach waiting by the wicket gate. Look for the purple pavilions along the levy road.',
+      'Violet crystals and matching stairways mark the way through the echo gallery.',
+    ],
+  },
+  {
     version: '2026.12.15.4',
     notes: [
       'The Gristle has a new mountain pass. Follow the switchbacks past the cliffside houses, look for red flags around the iron benchmark, and climb to the snowy ridge.',
