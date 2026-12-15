@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.14.2',
+    notes: [
+      'The Long Furrow has a new look. Follow the river past the watermill, cross the fords on stepping stones, and look for a purple glow in the hedgerow to find the dungeon.',
+      'Watch for scarecrows in the wheat fields and a windmill above the eastern village.',
+    ],
+  },
+  {
     version: '2026.12.14.1',
     notes: [
       'Pomperly has a new look. Follow the grand avenue to the palace, explore neighborhoods with distinctive rooftops, and spot ships moored along the waterfront.',

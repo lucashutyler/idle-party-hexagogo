@@ -170,11 +170,29 @@ describe('MapBaker', () => {
     expect(drawCalls.some(c => c.image === sheet)).toBe(true);
   });
 
+  it('repaints the Long Furrow mill across adjoining rooms when its sheet loads', async () => {
+    const baker = new MapBaker(() => {});
+    const mill = [8, 9, 10].map((col, i) => room(i, {
+      mapId: 'lf_long_furrow', type: 'lf_mill', guid: '',
+      col, row: 12, x: col * 60, y: (12 + (col & 1) / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(mill, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheets = images.filter(i => i.src.endsWith('long-furrow.webp'));
+    expect(sheets).toHaveLength(1);
+    bake(baker);
+    await settle(sheets[0]);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(3);
+  });
+
   it('skips the district sheet outside Pomperly', () => {
     const baker = new MapBaker(() => {});
     baker.setRooms([room(0, { mapId: 'overworld' })], new Set(), () => true, true);
     baker.requestArt(WHOLE_MAP);
     expect(images.some(i => i.src.endsWith('pomperly-districts.webp'))).toBe(false);
+    expect(images.some(i => i.src.endsWith('long-furrow.webp'))).toBe(false);
   });
 
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {
