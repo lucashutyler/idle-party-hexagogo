@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { paintSquelch } from '../src/ui/squelch';
 import { MapBaker } from '../src/ui/MapBaker';
 import type { BakeRoom } from '../src/ui/MapBaker';
 
@@ -187,12 +188,44 @@ describe('MapBaker', () => {
     expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(3);
   });
 
-  it('skips the district sheet outside Pomperly', () => {
+  it('connects Squelch duckboards to walkable neighbors only', () => {
+    const ctx = recordingContext();
+    const rotate = vi.fn();
+    ctx.rotate = rotate;
+    const board = room(0, { type: 'sq_tile_duckboard', mapId: 'sq_squelch' });
+    board.neighbors = [
+      room(1, { x: 60, y: 35 }), room(2, { x: 60, y: -35, traversable: false }),
+      room(3, { x: 0, y: -70 }), null, null, room(4, { x: 0, y: 70 }),
+    ];
+    paintSquelch(ctx, board, new Image(), () => .5);
+    expect(rotate.mock.calls).toEqual([[Math.atan2(35, 60)], [-Math.PI / 2], [Math.PI / 2]]);
+  });
+
+  it('repaints the dredger across adjoining swamp rooms once its sheet arrives', async () => {
+    const baker = new MapBaker(() => {});
+    const swamp = [12, 13, 14].map((col, i) => room(i, {
+      mapId: 'sq_squelch', type: 'sq_tile_dredger', guid: '', traversable: false,
+      col, row: 13, x: col * 60, y: (13 + (col & 1) / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(swamp, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheets = images.filter(i => i.src.endsWith('squelch.webp'));
+    expect(sheets).toHaveLength(1);
+    bake(baker);
+    await settle(sheets[0]);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 &&
+      c.sourceY === sheets[0].naturalWidth / 4)).toHaveLength(3);
+  });
+
+  it('skips regional sheets in the overworld', () => {
     const baker = new MapBaker(() => {});
     baker.setRooms([room(0, { mapId: 'overworld' })], new Set(), () => true, true);
     baker.requestArt(WHOLE_MAP);
     expect(images.some(i => i.src.endsWith('pomperly-districts.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('long-furrow.webp'))).toBe(false);
+    expect(images.some(i => i.src.endsWith('squelch.webp'))).toBe(false);
   });
 
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {

@@ -152,6 +152,8 @@ Pushes to `main` automatically deploy via GitHub Actions. The workflow SSHs into
 
 ## Architecture
 
+See the [world map rendering guide](docs/architecture/client.md#world-map-threejs) when changing a region’s terrain or landmarks.
+
 ```
 shared/           Pure logic, types, seed data — compiled first, used by client + server
 client/           Vanilla TS web client — three.js world map, DOM UI, mobile-friendly, admin dashboard

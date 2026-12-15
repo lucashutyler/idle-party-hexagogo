@@ -145,6 +145,8 @@ An equality guard alone isn't enough: components that show live numbers (gold, i
 
 ## World map (three.js)
 
+**Regional art.** The Squelch loads `client/public/squelch.webp` on that map only. In `client/src/ui/squelch.ts`, boardwalks extend to the midpoint of each walkable neighbor. The village, dredger and dungeon use world coordinates clipped to each room. Recheck those placements and the detached stacks when the map layout changes. Custom room art still takes precedence.
+
 `client/src/ui/ThreeWorldMap.ts` renders the world map with **three.js (WebGL)** plus a sibling HTML overlay. It keeps the camera, input, uploads and overlay; `client/src/ui/MapBaker.ts` paints layers to offscreen canvases and owns no GPU state; `client/src/ui/mapTerrain.ts` holds the pure decisions.
 
 **Loading.** `MapScreen.createMap` imports the map with `await import('../ui/ThreeWorldMap')` behind an in-flight guard, so three.js is not in the main chunk; `preloadMapCode` fetches the chunk when idle unless Save-Data is on. While it loads `.map-status-card` says "Charting the map…"; an import or WebGL failure turns it into a retry card. The renderer runs with antialias, depth and stencil off and DPR capped at 2. On `webglcontextrestored` the coast is re-baked and the map redrawn.
