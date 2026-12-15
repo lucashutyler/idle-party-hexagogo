@@ -14,7 +14,7 @@ interface FakeImage {
 }
 
 let images: FakeImage[] = [];
-let drawCalls: { op: string; fillStyle: unknown; image?: unknown }[] = [];
+let drawCalls: { op: string; fillStyle: unknown; image?: unknown; sourceX?: unknown; sourceY?: unknown }[] = [];
 
 function recordingContext(): CanvasRenderingContext2D {
   const state: Record<string, unknown> = {};
@@ -24,7 +24,7 @@ function recordingContext(): CanvasRenderingContext2D {
       if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
       return (...args: unknown[]) => {
         if (prop === 'fillText') drawCalls.push({ op: 'fillText', fillStyle: target.fillStyle });
-        if (prop === 'drawImage') drawCalls.push({ op: 'drawImage', fillStyle: target.fillStyle, image: args[0] });
+        if (prop === 'drawImage') drawCalls.push({ op: 'drawImage', fillStyle: target.fillStyle, image: args[0], sourceX: args[1], sourceY: args[2] });
       };
     },
     set(target, prop, value) {
@@ -131,6 +131,30 @@ describe('MapBaker', () => {
     bake(baker);
     expect(drawCalls.some(c => c.image === roofs)).toBe(false);
     expect(drawCalls.filter(c => c.image === sheets[0]).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    ['western gables', 10, 12, 0, 5],
+    ['eastern terrace', 15, 12, 2, 6],
+    ['palace chateau', 10, 9, 0, 4],
+    ['harbor market', 9, 19, 0, 7],
+  ] as const)('draws the same %s sprite across both roof hexes', async (_, start, row, u, v) => {
+    const baker = new MapBaker(() => {});
+    const rooms = [start, start + 1].map((col, i) => room(i, {
+      mapId: 'pm_pomperly', type: 'pm_tile_slate_roof', guid: '',
+      col, row, x: col * 60, y: (row + (col & 1) / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(rooms, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheet = images.find(i => i.src.endsWith('pomperly-districts.webp'))!;
+    const roofs = images.find(i => i.src.endsWith('pomperly-buildings.webp'))!;
+    await settle(roofs);
+    await settle(sheet);
+    bake(baker);
+    const cell = sheet.naturalWidth / 4;
+    expect(drawCalls.filter(c => c.image === sheet &&
+      c.sourceX === u * cell + 2 && c.sourceY === v * cell + 2)).toHaveLength(2);
+    expect(drawCalls.some(c => c.image === roofs)).toBe(false);
   });
 
   it('keeps palace art visible on limestone while the paving texture loads', async () => {
