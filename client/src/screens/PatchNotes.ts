@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.15.1',
+    notes: [
+      'The Squelch has new boardwalks that follow the crossings through the marsh. Look for lanterns in the stilt village, an old dredger in the black water, and a glowing hollow among the reeds.',
+      'The Lost Property Stacks now have clear aisles between piles of luggage, shelves and crates.',
+    ],
+  },
+  {
     version: '2026.12.14.2',
     notes: [
       'The Long Furrow has a new look. Follow the river past the watermill, cross the fords on stepping stones, and look for a purple glow in the hedgerow to find the dungeon.',
