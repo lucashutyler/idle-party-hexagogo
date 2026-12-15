@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { paintWood } from '../src/ui/overdraftWood';
 import { paintBlusters } from '../src/ui/blusters';
 import { paintSquelch } from '../src/ui/squelch';
 import { MapBaker } from '../src/ui/MapBaker';
@@ -248,6 +249,36 @@ describe('MapBaker', () => {
     expect(curve).toHaveBeenCalled();
   });
 
+  it.each(['ow_tile_rope_bridge', 'ow_tile_root_bridge'])('joins %s only to walkable neighbors', type => {
+    const ctx = recordingContext();
+    const rotate = vi.fn();
+    ctx.rotate = rotate;
+    const span = room(0, { type, mapId: 'ow_overdraft_wood' });
+    span.neighbors = [
+      room(1, { x: 60, y: 35 }), room(2, { x: 60, y: -35, traversable: false }),
+      room(3, { x: 0, y: -70 }), null, null, null,
+    ];
+    paintWood(ctx, span, new Image());
+    expect(rotate.mock.calls).toEqual([[Math.atan2(35, 60)], [-Math.PI / 2]]);
+  });
+
+  it('shares the vault across the door and neighboring trunk after the woodland sheet loads', async () => {
+    const baker = new MapBaker(() => {});
+    const trunk = [4, 5].map((col, i) => room(i, {
+      mapId: 'ow_overdraft_wood', type: i ? 'ow_tile_vault_door' : 'ow_tile_great_trunk',
+      guid: '', traversable: false, col, row: 8, x: col * 60, y: (8 + (col & 1) / 2) * 40 * Math.sqrt(3),
+    }));
+    baker.setRooms(trunk, new Set(), () => true, true);
+    baker.requestArt(WHOLE_MAP);
+    const sheets = images.filter(i => i.src.endsWith('overdraft-wood.webp'));
+    expect(sheets).toHaveLength(1);
+    bake(baker);
+    await settle(sheets[0]);
+    expect(baker.hasPendingArt).toBe(true);
+    bake(baker);
+    expect(drawCalls.filter(c => c.image === sheets[0] && c.sourceX === 0 && c.sourceY === 0)).toHaveLength(2);
+  });
+
   it('skips regional sheets in the overworld', () => {
     const baker = new MapBaker(() => {});
     baker.setRooms([room(0, { mapId: 'overworld' })], new Set(), () => true, true);
@@ -256,6 +287,7 @@ describe('MapBaker', () => {
     expect(images.some(i => i.src.endsWith('long-furrow.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('squelch.webp'))).toBe(false);
     expect(images.some(i => i.src.endsWith('blusters.webp'))).toBe(false);
+    expect(images.some(i => i.src.endsWith('overdraft-wood.webp'))).toBe(false);
   });
 
   it('draws a landmark icon with an opaque fill, because colour emoji keep the fill alpha', () => {

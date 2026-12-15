@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.15.3',
+    notes: [
+      'In Overdraft Wood, follow rope bridges through the treetops, look for the bronze vault among the roots, and spot the glowing dungeon entrance in a hollow tree.',
+      'Hoofprints mark the Stag Trail. Look for baskets and golden acorns at dig sites and red flags along the mountain path.',
+    ],
+  },
+  {
     version: '2026.12.15.2',
     notes: [
       'Gusts sweep across the chalk tracks and heather of The Blusters. Look for windmills along the ridge and a ring of glowing stones around the Still Air clearing.',
