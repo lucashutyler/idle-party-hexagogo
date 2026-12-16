@@ -4,6 +4,10 @@
 
 An idle multiplayer RPG on a hexagonal world map. Characters fight, move, and progress whether you're online or not. Party up with other players — every class is stronger together.
 
+## Contributing
+
+Read [AGENTS.md](AGENTS.md) before making changes. It contains the shared project rules, including the patch notes and game version requirements. Claude imports this file through `CLAUDE.md`. For tools that do not load either file automatically, include `AGENTS.md` in the task context.
+
 ## Quick Start (Development)
 
 **macOS / Linux:**

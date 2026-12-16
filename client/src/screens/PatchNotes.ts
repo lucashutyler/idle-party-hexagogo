@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.14.1',
+    notes: [
+      'Pomperly has a new look. Follow the grand avenue to the palace, explore neighborhoods with distinctive rooftops, and spot ships moored along the waterfront.',
+      'Lanterns now light the drains beneath Pomperly. Look for the blue glow of the crypt and the red carpet at the royal tomb to tell the two dungeon entrances apart.',
+    ],
+  },
+  {
     version: '2026.12.13.1',
     notes: [
       'Crafting can now fail. Each recipe has a craft level: at that level you succeed 10% of the time, then 25%, 50% and every time from three levels above it. A failed attempt uses up the materials and still gives half the craft XP, but never costs you the item you were working on.',
