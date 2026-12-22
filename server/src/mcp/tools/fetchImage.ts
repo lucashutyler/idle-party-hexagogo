@@ -45,7 +45,7 @@ async function readCapped(res: Response): Promise<Buffer> {
 
 function tooLarge(bytes: number): AssetValidationError {
   return new AssetValidationError(
-    `Image is over ${Math.ceil(bytes / 1024)} KB; the limit is ${MAX_ASSET_BYTES / 1024} KB. Downscale it (e.g. to 512x512) or quantize it, save as PNG, and pass that file instead.`
+    `Image is over ${Math.ceil(bytes / 1024)} KB; the limit is ${MAX_ASSET_BYTES / 1024} KB. Downscale it (e.g. to 512x512) or quantize it, save it in the format its kind takes, and pass that file instead.`
   );
 }
 

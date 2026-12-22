@@ -1,5 +1,8 @@
 /** Pure decisions behind the world map's look. Canvas work lives in MapBaker. See docs/architecture/client.md. */
 
+export { computeFogLevels } from '@idle-party-rpg/shared';
+export type { FogLevel, FogRoom } from '@idle-party-rpg/shared';
+
 export type TerrainMaterial = 'water' | 'foliage' | 'rock' | 'sand' | 'ember' | 'plain';
 export type MapLod = 'far' | 'mid' | 'near';
 
@@ -12,7 +15,6 @@ export const LOD_NEAR_ABOVE = 1.2;
 export const FOLLOW_INNER_FRACTION = 0.6;
 /** Ink opacity per fog level, most revealed first. */
 export const FOG_ALPHA = [0, 0.28, 0.62, 0.86] as const;
-export type FogLevel = 0 | 1 | 2 | 3;
 
 const LANDMARK_MAX_ROOMS = 4;
 const LANDMARK_MAX_SHARE = 0.02;
@@ -78,52 +80,6 @@ export function variantLightness(variant: number): number {
 /** A type rare enough on this map that its authored icon reads as a landmark rather than wallpaper. */
 export function isLandmarkType(roomsOfType: number, roomsOnMap: number): boolean {
   return roomsOfType <= LANDMARK_MAX_ROOMS || roomsOfType / Math.max(1, roomsOnMap) <= LANDMARK_MAX_SHARE;
-}
-
-export interface FogRoom {
-  traversable: boolean;
-  explored: boolean;
-  zone: string;
-  /** Indices into the same list. */
-  neighbors: readonly number[];
-}
-
-function walkableFog(room: FogRoom, currentZone: string, zoneKnown: (zone: string) => boolean): FogLevel {
-  if (room.explored) return room.zone === currentZone ? 0 : 1;
-  return zoneKnown(room.zone) ? 2 : 3;
-}
-
-/**
- * Fog level per room. A blocked room copies its most revealed walkable neighbour, so coasts open as
- * you explore; deeper blocked rooms fade out one level per ring.
- */
-export function computeFogLevels(
-  rooms: readonly FogRoom[],
-  currentZone: string,
-  zoneKnown: (zone: string) => boolean,
-): Uint8Array {
-  const levels = new Uint8Array(rooms.length).fill(3);
-  const interior: number[] = [];
-  rooms.forEach((room, i) => {
-    if (room.traversable) levels[i] = walkableFog(room, currentZone, zoneKnown);
-  });
-  rooms.forEach((room, i) => {
-    if (room.traversable) return;
-    let best = 4;
-    for (const n of room.neighbors) {
-      if (rooms[n].traversable && levels[n] < best) best = levels[n];
-    }
-    if (best < 4) levels[i] = best;
-    else interior.push(i);
-  });
-  for (let ring = 1; ring < FOG_ALPHA.length; ring++) {
-    for (const i of interior) {
-      for (const n of rooms[i].neighbors) {
-        if (!rooms[n].traversable && levels[n] + 1 < levels[i]) levels[i] = levels[n] + 1;
-      }
-    }
-  }
-  return levels;
 }
 
 export function fogAlpha(level: number): number {
