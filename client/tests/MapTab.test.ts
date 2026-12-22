@@ -396,3 +396,26 @@ describe('MapTab layers', () => {
     expect(legend().style.display).toBe('');
   });
 });
+
+describe('MapTab lost fights layer', () => {
+  it('loads the totals only once it is on, and tells a hovered room\'s numbers', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url);
+      const results = { win: 15, wipe: 5, stall: 0, retreat: 0, run: 0 };
+      return { ok: true, status: 200, json: async () => ({ rooms: [{ id: 'b', label: 'Room b', fights: 20, results }] }) };
+    }));
+    expect(el('map-wipe-range').style.display).toBe('none');
+    const box = container.querySelector<HTMLInputElement>('[data-map-layer="wipes"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle();
+    expect(urls).toEqual(['/api/admin/analytics/outcomes?days=30']);
+    expect(el('map-zone-legend').textContent).toContain('Under 20 fights');
+    el('admin-map-canvas').dispatchEvent(new MouseEvent('mousemove', point(1)));
+    expect(el('map-hover-info').textContent).toContain('20 fights: 25% lost');
+    choose('map-wipe-range', '7');
+    await settle();
+    expect(urls.at(-1)).toContain('days=7');
+  });
+});

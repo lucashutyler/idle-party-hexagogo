@@ -41,7 +41,9 @@ import { BroadcastService } from './staff/BroadcastService.js';
 import { BROADCAST_LOG_FILE, GIFT_LOG_FILE, JsonStaffLogStore } from './staff/StaffLogStore.js';
 import { AnalyticsService } from './analytics/AnalyticsService.js';
 import { JsonAnalyticsStore } from './analytics/AnalyticsStore.js';
-import { createAnalyticsSources } from './analytics/analyticsSources.js';
+import { createAnalyticsSources, createOutcomeSources } from './analytics/analyticsSources.js';
+import { GameOutcomeRecorder } from './analytics/GameOutcomeRecorder.js';
+import { JsonOutcomeStore } from './analytics/OutcomeStore.js';
 import { createAnalyticsRoutes } from './analytics/analyticsRoutes.js';
 import { mountAssetDirs } from './assetMounts.js';
 import swaggerUi from 'swagger-ui-express';
@@ -139,6 +141,7 @@ const gameLoop = new GameLoop(store);
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
+const outcomes = new GameOutcomeRecorder(new JsonOutcomeStore(), createOutcomeSources(accountStore, () => playerManager, () => gameLoop.contentStore));
 // playerManager is set during init(), use gameLoop.playerManager after init
 let playerManager: typeof gameLoop.playerManager;
 
@@ -281,6 +284,7 @@ app.use('/api/admin', createAdminRoutes({
   versionStore: () => gameLoop.versionStore,
   assetStore,
   analytics,
+  outcomes,
   reports,
   staff: { audiences, gifts, broadcasts },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
@@ -1991,6 +1995,7 @@ async function start() {
   await apiTokenStore.load();
   await mcpOAuthStore.load();
   await analytics.load();
+  await outcomes.load();
   await reports.load();
   setInterval(() => {
     reports.prune().catch(err => console.error('[Reports] Could not delete old reports:', err));
@@ -2006,9 +2011,11 @@ async function start() {
   console.log(`[Startup] GameLoop.init completed in ${(performance.now() - t1).toFixed(1)}ms`);
 
   playerManager = gameLoop.playerManager;
+  playerManager.setOutcomeSink(outcomes);
   await gifts.load();
   await broadcasts.load();
   analytics.start();
+  outcomes.start();
 
   server.listen(PORT, () => {
     console.log(`[Startup] Server listening on port ${PORT} — total startup ${(performance.now() - startupStart).toFixed(1)}ms`);
@@ -2022,6 +2029,7 @@ async function shutdown(signal: string) {
   await mcpOAuthStore.stopFlush();
   sessionStore.stopReap();
   await analytics.stop();
+  await outcomes.stop();
   await gameLoop.shutdown();
   process.exit(0);
 }

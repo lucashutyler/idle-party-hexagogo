@@ -13,6 +13,7 @@ import { FriendsSystem } from './social/FriendsSystem.js';
 import { GuildScores } from './social/GuildScores.js';
 import { findGuilds } from './social/guildFinder.js';
 import type { GuildMemberFacts } from './social/guildFinder.js';
+import type { GameOutcomeSink } from './GameOutcomes.js';
 import { GuildSystem, GUILD_APPLICATION_NOT_FOUND, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED, GUILD_MESSAGE_NOT_FOUND, NOT_IN_A_GUILD } from './social/GuildSystem.js';
 import type { GuildData, GuildStore } from './social/GuildStore.js';
 import { ChatSystem } from './social/ChatSystem.js';
@@ -227,6 +228,7 @@ export class PlayerManager {
   readonly notify: NotificationService;
   readonly partyBattles: PartyBattleManager;
   private getAllUsernames: () => string[];
+  private outcomes?: GameOutcomeSink;
   private readonly serverVersion = Date.now().toString();
 
   constructor(grids: WorldGrids, content: ContentStore, guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore) {
@@ -277,6 +279,13 @@ export class PlayerManager {
     this.partyBattles.setAutoRunPolicy((partyId) => this.parties.isAutoRun(partyId));
     this.partyBattles.setDungeonClearListener(members => this.creditDungeonClear(members));
     this.partyBattles.setNotifier((username, eventKey, vars) => this.notify.notify(username, eventKey, vars));
+  }
+
+  /** Who hears what happens in the game from now on. */
+  setOutcomeSink(outcomes: GameOutcomeSink): void {
+    this.outcomes = outcomes;
+    this.partyBattles.setOutcomeSink(outcomes);
+    for (const session of this.sessions.values()) session.outcomes = outcomes;
   }
 
   /** The party's auto-retreat setting: its owner's, read at use time. */
@@ -722,6 +731,7 @@ export class PlayerManager {
 
   private welcomeToGuild(username: string, guild: GuildData): void {
     this.sessions.get(username)?.setGuildId(guild.info.id);
+    this.outcomes?.event([username], 'guild_joined');
     this.sendStateToGuild(guild);
     this.showGuildMotd(username);
     for (const member of guild.members) {
@@ -946,6 +956,7 @@ export class PlayerManager {
     if (typeof result === 'string') return result;
 
     this.sessions.get(username)?.setGuildId(null);
+    this.outcomes?.event([username], 'guild_left');
     this.sendStateToPlayer(username);
     const guild = before && this.guilds.getGuild(before.info.id);
     if (guild) this.sendStateToGuild(guild);
@@ -974,6 +985,7 @@ export class PlayerManager {
     if (typeof guild === 'string') return guild;
 
     this.sessions.get(target)?.setGuildId(null);
+    this.outcomes?.event([target], 'guild_left');
     this.sendStateToGuild(guild);
     this.sendStateToPlayer(target);
     this.notify.notify(target, 'guild_kicked', {
@@ -1625,6 +1637,7 @@ export class PlayerManager {
 
   /** Wire all callbacks onto a session (social state, battle state, position). */
   private wireCallbacks(session: PlayerSession): void {
+    session.outcomes = this.outcomes;
     session.getSocialState = () => this.getSocialState(session.username, false);
     session.onXpGained = xp => this.creditGuildXp(session, xp);
     session.onCommissionEnded = (job, items, outcome) => this.endCommission(session.username, job, items, outcome);
@@ -2426,10 +2439,12 @@ export class PlayerManager {
   handlePartyJoin(username: string, partyId: string, oldPartyId: string | null): void {
     if (oldPartyId) this.partyBattles.removeMember(oldPartyId, username);
     this.partyBattles.addMember(partyId, username);
+    this.outcomes?.event([username], 'party_joined');
   }
 
   /** Handle a player leaving/being kicked from a party. Creates new solo party at current position. */
   handlePartyLeave(username: string, oldPartyId: string): void {
+    this.outcomes?.event([username], 'party_left');
     // Capture the position + map BEFORE removeMember — if this was the last member, the
     // entry will be destroyed and we'd lose them (teleporting the player to start).
     const pos = this.partyBattles.getPosition(oldPartyId);
@@ -2542,7 +2557,10 @@ export class PlayerManager {
     const roomId = session.getPortalRoomId();
     if (!roomId) return { success: false, error: moveRefusalText('gone') };
     const result = this.partyBattles.portalTo(partyId, roomId, () => session.removeFromInventory(itemId, 1));
-    if (result.success) this.noteOwnTravelOrder(username);
+    if (result.success) {
+      this.outcomes?.item(username, itemId, 'used');
+      this.noteOwnTravelOrder(username);
+    }
     return result;
   }
 

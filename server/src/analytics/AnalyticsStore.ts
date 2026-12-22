@@ -15,6 +15,7 @@ export interface AnalyticsPerson {
   steps: Partial<Record<AnalyticsStep, number>>;
   lastView?: AnalyticsView;
   level?: number;
+  className?: string;
   device: AnalyticsDevice;
   source?: string;
 }
@@ -38,6 +39,8 @@ export interface AnalyticsState {
   aliases: Record<string, string>;
   /** Visits still going, by live key. */
   openVisits: Record<string, AnalyticsVisit>;
+  /** Turning in this quest finishes the tutorial. */
+  tutorialQuestId?: string;
 }
 
 export interface AnalyticsStore {
@@ -68,6 +71,7 @@ export class JsonAnalyticsStore implements AnalyticsStore {
         people: saved.people ?? {},
         aliases: saved.aliases ?? {},
         openVisits: saved.openVisits ?? {},
+        ...(typeof saved.tutorialQuestId === 'string' ? { tutorialQuestId: saved.tutorialQuestId } : {}),
       };
     } catch (err) {
       if (!isDamagedDataFileError(err)) throw err;

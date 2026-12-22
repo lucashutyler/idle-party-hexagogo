@@ -7,21 +7,23 @@ import type { AnalyticsEvent } from '@idle-party-rpg/shared';
 import { AnalyticsService, VISIT_RETENTION_DAYS } from '../src/analytics/AnalyticsService';
 import type { AnalyticsAccount, PlayerFacts } from '../src/analytics/AnalyticsService';
 import { JsonAnalyticsStore } from '../src/analytics/AnalyticsStore';
+import { parsePlayerFilter } from '../src/analytics/playerFilter';
 import { DAY_MS, dayKey, dayNumber, mondayOf } from '../src/analytics/days';
 
 const START = Date.UTC(2026, 11, 1, 12);
 const MINUTE = 60_000;
-const FRESH: PlayerFacts = { level: 1, hasCharacter: true, hasKill: false, hasFinishedQuest: false, isPartied: false };
+const FRESH: PlayerFacts = { level: 1, hasCharacter: true, hasKill: false, hasFinishedQuest: false, isPartied: false, className: 'Knight', guildJoinedAt: null };
 
 let dir: string;
 let now: number;
 let facts: Record<string, PlayerFacts>;
 let accounts: AnalyticsAccount[];
+let questTimes: Record<string, number>;
 
 async function service(): Promise<AnalyticsService> {
   const analytics = new AnalyticsService(
     new JsonAnalyticsStore(dir),
-    { playerFacts: name => facts[name] ?? null, accounts: () => accounts, characters: () => [] },
+    { playerFacts: name => facts[name] ?? null, questFinishedAt: (name, questId) => questTimes[`${name}:${questId}`] ?? null, accounts: () => accounts, characters: () => [] },
     () => now,
   );
   await analytics.load();
@@ -43,6 +45,7 @@ beforeEach(async () => {
   now = START;
   facts = {};
   accounts = [];
+  questTimes = {};
 });
 
 afterEach(() => rm(dir, { recursive: true, force: true }));
@@ -185,6 +188,129 @@ describe('AnalyticsService', () => {
     const names = await readdir(dir);
     expect(names).toContain('state.json');
     expect(names.some(name => name.includes('unreadable'))).toBe(true);
+  });
+});
+
+describe('new-player steps', () => {
+  const step = (rows: { id: string }[], id: string) => rows.find(row => row.id === id);
+
+  it('gives the median time to each step and how many people it comes from', async () => {
+    const analytics = await service();
+    for (const [name, minutes] of [['ann', 10], ['bob', 30], ['cat', 20]] as const) {
+      now = START;
+      facts[name] = FRESH;
+      send(analytics, name, [view('map')], name);
+      now = START + minutes * MINUTE;
+      facts[name] = { ...FRESH, level: 3 };
+      analytics.samplePlayer(name);
+    }
+    send(analytics, 'd', [view('login')]);
+    const { funnel } = await analytics.report(7, false);
+    expect(step(funnel, 'level_3')).toMatchObject({ count: 3, medianMs: 20 * MINUTE, timed: 3 });
+    expect(step(funnel, 'level_5')).toMatchObject({ count: 0, medianMs: null, timed: 0 });
+  });
+
+  it('does not date a step for someone already past it when recording it began', async () => {
+    const person = { firstSeen: START, lastSeen: START, username: 'old', days: [dayNumber(START)], steps: { class_chosen: START, level_2: START }, level: 4, device: 'phone' };
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ trackingSince: START, people: { 'u:old': person }, aliases: {}, openVisits: {} }));
+    const analytics = await service();
+    facts.old = { ...FRESH, level: 4 };
+    now += 3 * DAY_MS;
+    analytics.samplePlayer('old');
+    const report = await analytics.report(7, false);
+    expect(step(report.funnel, 'level_3')).toMatchObject({ count: 1, medianMs: null, timed: 0 });
+    expect(report.splits.find(s => s.id === 'class')!.rows).toMatchObject([{ id: 'Knight', players: 1 }]);
+  });
+
+  it('knows the class and guild of tracked players who left before those were recorded', async () => {
+    const left = { firstSeen: START, lastSeen: START, days: [dayNumber(START)], steps: { class_chosen: START }, level: 2, device: 'phone' };
+    const people = { 'u:gone': { ...left, username: 'gone' }, 'u:back': { ...left, username: 'back' }, 'd:browser': left };
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ trackingSince: START, people, aliases: {}, openVisits: {} }));
+    facts = { gone: { ...FRESH, guildJoinedAt: START + MINUTE }, back: FRESH, untracked: FRESH };
+    const analytics = await service();
+    analytics.start();
+    now += 3 * DAY_MS;
+    send(analytics, 'b', [view('map')], 'back');
+    await analytics.stop();
+    const report = await (await service()).report(7, false);
+    const rows = (id: string) => report.splits.find(s => s.id === id)!.rows.map(row => [row.id, row.players, row.returns[0].returned]);
+    expect(rows('class')).toEqual([['Knight', 2, 1], ['unknown', 1, 0]]);
+    expect(rows('guilded')).toEqual([['first_day', 1, 0], ['never', 2, 1]]);
+    expect(report.totals.players).toBe(3);
+  });
+
+  it('dates the tutorial by the chosen quest, for tracked people only, and follows a new choice', async () => {
+    const analytics = await service();
+    facts.ann = FRESH;
+    send(analytics, 'a', [view('map')], 'ann');
+    questTimes = { 'ann:q1': START + 5 * MINUTE, 'stranger:q1': START, 'ann:q2': START + 9 * MINUTE };
+    expect(step((await analytics.report(7, false)).milestones, 'tutorial_done')).toBeUndefined();
+
+    analytics.setTutorialQuest('q1');
+    expect(step((await analytics.report(7, false)).milestones, 'tutorial_done')).toMatchObject({ count: 1, medianMs: 5 * MINUTE });
+    analytics.setTutorialQuest('q2');
+    await analytics.stop();
+
+    const again = await service();
+    const report = await again.report(7, false);
+    expect(report.tutorialQuestId).toBe('q2');
+    expect(step(report.milestones, 'tutorial_done')).toMatchObject({ medianMs: 9 * MINUTE });
+    again.setTutorialQuest(null);
+    expect(step((await again.report(7, false)).milestones, 'tutorial_done')).toBeUndefined();
+  });
+});
+
+describe('who comes back', () => {
+  async function played(days: Record<string, number[]>): Promise<AnalyticsService> {
+    const analytics = await service();
+    const last = Math.max(...Object.values(days).flat());
+    for (let day = 0; day <= last; day++) {
+      now = START + day * DAY_MS;
+      for (const [name, on] of Object.entries(days)) if (on.includes(day)) send(analytics, name, [view('map')], name);
+    }
+    return analytics;
+  }
+
+  it('splits return rates and narrows them with a filter', async () => {
+    facts = {
+      ann: { ...FRESH, className: 'Mage', isPartied: true, guildJoinedAt: START + 3 * DAY_MS },
+      bob: FRESH,
+      cat: { ...FRESH, level: 6 },
+    };
+    const analytics = await played({ ann: [0, 3], bob: [0], cat: [0, 1] });
+    now = START + 5 * DAY_MS;
+    const report = await analytics.report(7, false);
+    const rows = (id: string) => Object.fromEntries(report.splits.find(s => s.id === id)!.rows.map(row => [row.id, [row.players, row.returns[0].returned]]));
+    expect(rows('class')).toEqual({ Knight: [2, 1], Mage: [1, 1] });
+    expect(rows('partied')).toEqual({ first_day: [1, 1], never: [2, 1] });
+    expect(rows('guilded')).toEqual({ later: [1, 1], never: [2, 1] });
+    expect(rows('level')).toEqual({ 1: [2, 1], '5-9': [1, 1] });
+
+    const knights = await analytics.report(7, false, { className: 'Knight', guilded: false, levels: '1' });
+    expect(knights.returnRates[0]).toEqual({ days: 1, eligible: 1, returned: 0 });
+    expect(knights.cohorts).toMatchObject([{ size: 1 }]);
+    expect(knights.filterOptions.classes.map(c => c.count)).toEqual([2, 1]);
+    expect(knights.totals.players).toBe(3);
+  });
+
+  it('measures breaks in whole days off, and never calls today one', async () => {
+    facts = { ann: FRESH, bob: FRESH };
+    const analytics = await played({ ann: [0, 1, 9, 10], bob: [0, 2] });
+    now = START + 11 * DAY_MS;
+    const { breaks } = await analytics.report(30, false);
+    expect(breaks.lengths.map(b => b.count)).toEqual([1, 0, 1, 0, 0]);
+    expect(breaks.typicalDays).toBe(4);
+    expect(breaks.comebacks).toEqual([
+      { days: 3, away: 2, returned: 1 }, { days: 7, away: 2, returned: 1 }, { days: 14, away: 0, returned: 0 }, { days: 30, away: 0, returned: 0 },
+    ]);
+    expect(breaks.daysPerWeek.map(b => b.count)).toEqual([0, 2, 0, 0, 0]);
+  });
+
+  it('refuses a filter it does not know', () => {
+    expect(parsePlayerFilter({ class: 'Mage', levels: '5-9', device: 'phone', partied: 'yes', guild: 'no', source: 'direct', days: '7' }))
+      .toEqual({ className: 'Mage', levels: '5-9', device: 'phone', partied: true, guilded: false, source: 'direct' });
+    expect(parsePlayerFilter({ class: '' })).toEqual({});
+    for (const bad of [{ class: 'Ninja' }, { levels: '3' }, { partied: 'constructor' }, { source: ['a'] }, { source: 'x'.repeat(61) }]) expect(parsePlayerFilter(bad)).toBeNull();
   });
 });
 

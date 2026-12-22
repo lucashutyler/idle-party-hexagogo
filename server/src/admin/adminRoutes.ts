@@ -19,6 +19,8 @@ import { findContentProblems, formatPublishRefusal } from '../game/ContentValida
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import type { AnalyticsService } from '../analytics/AnalyticsService.js';
+import type { GameOutcomeRecorder } from '../analytics/GameOutcomeRecorder.js';
+import { parsePlayerFilter } from '../analytics/playerFilter.js';
 import { registerStaffRoutes } from './staffRoutes.js';
 import type { StaffTools } from './staffRoutes.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
@@ -38,6 +40,7 @@ interface AdminRouteOptions {
   versionStore: () => VersionStore;
   assetStore: AssetStore;
   analytics?: AnalyticsService;
+  outcomes?: GameOutcomeRecorder;
   reports?: ReportService;
   staff?: StaffTools;
   rebuildGrid: () => number;
@@ -83,7 +86,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, reports, staff, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, staff, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
   const router = Router();
   router.use(adminAuth.requireAdmin);
   const draftEditor = new DraftEditor(getVersionStore(), getContentStore);
@@ -214,17 +217,41 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     });
   });
 
-  /** Who plays, what they open and where new people stop. `?days=7|30|90`, `?staff=1` counts admins too. */
+  /** Who plays, what they open and where new people stop. `?days=7|30|90`, `?staff=1` counts admins too; the rest narrow the return rates. */
   router.get('/analytics', async (req, res) => {
     const days = ANALYTICS_RANGES.find(range => String(range) === (req.query.days ?? '30'));
     if (!days) { res.status(400).json({ error: `days must be one of ${ANALYTICS_RANGES.join(', ')}` }); return; }
     if (!analytics) { res.status(503).json({ error: 'Analytics is not running.' }); return; }
+    const filter = parsePlayerFilter(req.query);
+    if (!filter) { res.status(400).json({ error: 'That player filter is not one the report knows.' }); return; }
     try {
-      res.json(await analytics.report(days, req.query.staff === '1'));
+      res.json(await analytics.report(days, req.query.staff === '1', filter));
     } catch (err) {
       console.error('[Analytics] Report failed:', err);
       res.status(500).json({ error: 'The report could not be built.' });
     }
+  });
+
+  /** Fights, XP, items and other game totals. `?days=7|30|90`. */
+  router.get('/analytics/outcomes', async (req, res) => {
+    const days = ANALYTICS_RANGES.find(range => String(range) === (req.query.days ?? '30'));
+    if (!days) { res.status(400).json({ error: `days must be one of ${ANALYTICS_RANGES.join(', ')}` }); return; }
+    if (!outcomes) { res.status(503).json({ error: 'Game totals are not being recorded.' }); return; }
+    try {
+      res.json(await outcomes.report(days));
+    } catch (err) {
+      console.error('[Outcomes] Report failed:', err);
+      res.status(500).json({ error: 'The report could not be built.' });
+    }
+  });
+
+  /** The quest that finishes the tutorial, for the new-player steps. Body `{ questId: string | null }`. */
+  router.put('/analytics/tutorial-quest', (req, res) => {
+    const { questId } = (req.body ?? {}) as { questId?: unknown };
+    if (questId !== null && typeof questId !== 'string') { res.status(400).json({ error: 'questId must be a quest id or null.' }); return; }
+    if (questId !== null && !getContentStore().getQuest(questId)) { res.status(404).json({ error: 'The live game has no such quest.' }); return; }
+    if (!analytics?.setTutorialQuest(questId)) { res.status(503).json({ error: 'Analytics is not running.' }); return; }
+    res.json({ questId });
   });
 
   router.get('/accounts', (_req, res) => {
