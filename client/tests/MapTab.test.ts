@@ -190,7 +190,60 @@ describe('MapTab undo and redo', () => {
   });
 });
 
+describe('MapTab on touch', () => {
+  const touch = (name: string, ...cols: number[]) => {
+    const e = new Event(name, { bubbles: true, cancelable: true });
+    Object.assign(e, { touches: cols.map(c => point(c)) });
+    el('admin-map-canvas').dispatchEvent(e);
+  };
+
+  it('fills a zone on a tap, but not when a second finger starts to move the map', () => {
+    tool('fill');
+    touch('touchstart', 0);
+    touch('touchstart', 0, 1);
+    touch('touchmove', 2, 3);
+    touch('touchend', 2);
+    touch('touchend');
+    expect(container.textContent).toContain('0 rooms marked');
+    touch('touchstart', 2);
+    touch('touchend');
+    expect(container.textContent).toContain('3 rooms marked');
+  });
+});
+
 describe('MapTab conflicts', () => {
+  it('adds one room and asks nothing when an empty spot is double-clicked', async () => {
+    click(4);
+    click(4);
+    await settle();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(server.tiles).toHaveLength(5);
+  });
+
+  it('says how many rooms were skipped after a forced paint', async () => {
+    tool('rect');
+    drag(0, 2);
+    choose('brush-type', 'forest');
+    server.tiles = server.tiles.filter(t => t.id !== 'b');
+    el('brush-apply').click();
+    await settle();
+    expect(server.tiles.map(t => t.type)).toEqual(['forest', 'forest', 'plains']);
+    expect(el('map-message').textContent).toContain('1 skipped');
+  });
+
+  it('keeps a pressed sidebar button in place while a save comes back', async () => {
+    click(1);
+    type('Mine');
+    serverRoom('b')!.type = 'forest';
+    const button = el('sidebar-delete');
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    await settle();
+    expect(button.isConnected).toBe(true);
+    button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(el<HTMLSelectElement>('sidebar-type').value).toBe('forest');
+  });
+
   it('asks first, and keeps the other change on Cancel', async () => {
     confirmAnswer = false;
     click(1);
@@ -230,6 +283,23 @@ describe('MapTab conflicts', () => {
     await settle();
     expect(posts).toHaveLength(0);
     expect(el('map-message').textContent).toBe('A room needs a name.');
+  });
+});
+
+describe('MapTab with two maps', () => {
+  it('shows what was undone when undo goes back to another map', async () => {
+    server.maps.push({ id: 'cave', name: 'Cave', startTile: { col: 0, row: 0 } });
+    server.tiles.push(room('x', 0, { mapId: 'cave', zone: 'deep' }));
+    content = { ...content, world: structuredClone(server) };
+    tab.render(container, ctx);
+    click(1);
+    type('Forge');
+    await settle();
+    choose('map-selector', 'cave');
+    el('map-undo').click();
+    await settle();
+    expect(el<HTMLSelectElement>('map-selector').value).toBe('main');
+    expect(el('map-message').textContent).toContain('Undone');
   });
 });
 

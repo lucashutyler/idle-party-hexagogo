@@ -33,6 +33,7 @@ import type {
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml } from '../api';
+import { deferWhilePressed } from '../../ui/render';
 import { MapHistory } from '../map/mapHistory';
 import { NEW_ROOM_NAME, cellKey, cellsInRect, cellsOnLine, floodZone, parseCellKey, planBrush } from '../map/mapFill';
 import type { RoomBrush } from '../map/mapFill';
@@ -79,7 +80,7 @@ interface RoomSession {
 }
 
 interface Stroke {
-  kind: 'brush' | 'box';
+  kind: 'brush' | 'box' | 'fill';
   start: OffsetCoord;
   last: OffsetCoord;
   unmark: boolean;
@@ -88,7 +89,7 @@ interface Stroke {
 }
 
 /** `cancelled`: kept someone else's change. `nothing`: the draft was already like that. `failed`: never got an answer. */
-type EditOutcome = { status: 'applied'; applied: WorldEdit } | { status: 'cancelled' | 'nothing' | 'refused' | 'failed' };
+type EditOutcome = { status: 'applied'; applied: WorldEdit; skipped: number } | { status: 'cancelled' | 'nothing' | 'refused' | 'failed' };
 
 export class MapTab implements Tab {
   private mapTiles: HexTile[] = [];
@@ -592,20 +593,15 @@ export class MapTab implements Tab {
     if (this.tool === 'select' && !shift) return false;
     this.strokeHandled = true;
     const marksBefore = new Set(this.marked);
-    if (this.tool === 'fill') {
-      for (const key of floodZone(this.worldTileDefs, cell)) this.marked.add(key);
-      this.marksChanged(ctx);
-      return true;
-    }
     if (this.tool === 'select' && this.selectedTile) {
       this.marked.add(cellKey(this.selectedTile));
       this.openRoom(null);
     }
     this.stroke = {
-      kind: this.tool === 'brush' ? 'brush' : 'box',
+      kind: this.tool === 'brush' || this.tool === 'fill' ? this.tool : 'box',
       start: cell,
       last: cell,
-      unmark: this.tool !== 'rect' && this.marked.has(cellKey(cell)),
+      unmark: (this.tool === 'brush' || this.tool === 'select') && this.marked.has(cellKey(cell)),
       moved: false,
       marksBefore,
     };
@@ -627,6 +623,8 @@ export class MapTab implements Tab {
     const stroke = this.stroke;
     if (!stroke) return;
     this.stroke = null;
+    // On release, so a second finger can still turn the touch into moving the map.
+    if (stroke.kind === 'fill') this.markCells(floodZone(this.worldTileDefs, stroke.start), false);
     if (stroke.kind === 'box') {
       const cells = cellsInRect(this.worldTileDefs, stroke.start, stroke.last, this.addEmpty);
       if (cells) this.markCells(cells, stroke.unmark && !stroke.moved);
@@ -677,7 +675,7 @@ export class MapTab implements Tab {
     const outcome = await this.runEdit(ctx, label, () => (this.selectedMapId === mapId ? planned().edit : null));
     if (outcome?.status !== 'applied') return;
     this.clearMarks(ctx);
-    this.showMessage(`${label}: done.`);
+    this.showMessage(`${label}: done.${skippedNote(outcome.skipped)}`, outcome.skipped > 0);
   }
 
   private async deleteMarked(ctx: AdminContext): Promise<void> {
@@ -1328,8 +1326,8 @@ export class MapTab implements Tab {
       this.acceptWorld(ctx, draft, reply.world, session);
       if (reply.kind === 'conflict') return { status: 'cancelled' };
       if (isEmptyWorldEdit(reply.applied)) return { status: 'nothing' };
-      if (reply.skipped > 0) this.showMessage(`${reply.skipped} skipped: gone, or the spot is taken.`, true);
-      return { status: 'applied', applied: reply.applied };
+      if (reply.skipped > 0) this.showMessage(skippedNote(reply.skipped).trim(), true);
+      return { status: 'applied', applied: reply.applied, skipped: reply.skipped };
     } catch (err) {
       if (draft === this.draft) this.showMessage(err instanceof Error ? err.message : 'Network error', true);
       return { status: err instanceof WorldEditRefused ? 'refused' : 'failed' };
@@ -1350,9 +1348,10 @@ export class MapTab implements Tab {
       const applied = outcome.status === 'applied' ? outcome.applied : null;
       if (direction === 'undo') this.history.settleUndo(applied); else this.history.settleRedo(applied);
       this.updateToolbar(ctx);
-      if (applied) {
-        this.showMessage(`${direction === 'undo' ? 'Undone' : 'Redone'}: ${step.label}`);
-        this.showEdit(ctx, applied);
+      if (outcome.status === 'applied') {
+        this.showEdit(ctx, outcome.applied);
+        const verb = direction === 'undo' ? 'Undone' : 'Redone';
+        this.showMessage(`${verb}: ${step.label}.${skippedNote(outcome.skipped)}`, outcome.skipped > 0);
       } else {
         this.showMessage(`Skipped: ${step.label}`);
       }
@@ -1451,7 +1450,10 @@ export class MapTab implements Tab {
       encounterTable: this.selectedTile?.encounterTable ? [...this.selectedTile.encounterTable] : undefined,
     };
 
-    const outcome = await this.runEdit(ctx, 'Add room', () => ({ creates: [room] }));
+    const outcome = await this.runEdit(ctx, 'Add room', () => {
+      const taken = ctx.getDisplayContent()?.world.tiles.some(t => t.mapId === room.mapId && t.col === room.col && t.row === room.row);
+      return taken ? null : { creates: [room] };
+    });
     const created = outcome?.status === 'applied' ? outcome.applied.creates?.[0] : undefined;
     if (!created || !this.mapCanvas) return;
     this.showRoom(ctx, created);
@@ -1497,7 +1499,12 @@ export class MapTab implements Tab {
     this.draw(ctx);
     this.updateMapTileCount();
     this.updateLegend(ctx);
-    if (formChanged || this.marked.size > 0) this.renderSidebar(ctx);
+    if (formChanged || this.marked.size > 0) this.repaintSidebar(ctx);
+  }
+
+  private repaintSidebar(ctx: AdminContext): void {
+    const sidebar = document.getElementById('admin-map-sidebar');
+    if (sidebar) deferWhilePressed(sidebar, () => this.renderSidebar(ctx));
   }
 
   /** Moves a session onto the draft's latest copy of its room. True when the open form is out of date. */
@@ -1517,7 +1524,7 @@ export class MapTab implements Tab {
 
   private discardChanges(ctx: AdminContext, session: RoomSession): void {
     session.tile = structuredClone(session.base);
-    if (session === this.session && this.mapCanvas) this.renderSidebar(ctx);
+    if (session === this.session && this.mapCanvas) this.repaintSidebar(ctx);
   }
 
   // ---- Toolbar ----
@@ -1566,6 +1573,10 @@ export class MapTab implements Tab {
     el.style.display = '';
     this.messageTimeout = setTimeout(() => { el.style.display = 'none'; }, isError ? 8000 : 4000);
   }
+}
+
+function skippedNote(skipped: number): string {
+  return skipped > 0 ? ` ${skipped} skipped: gone, or the spot is taken.` : '';
 }
 
 function isTextField(el: Element | null): boolean {
