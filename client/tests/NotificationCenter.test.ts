@@ -220,14 +220,25 @@ describe('NotificationCenter party invites', () => {
     expect(document.querySelector('.notif-toast')).toBeNull();
 
     t.deliver(entry('n2', { title: 'Something else' }));
-    expect(document.querySelector('.notif-toast-title')?.textContent).toBe('Something else');
+    expect(document.querySelector('.notif-toast .toast-title')?.textContent).toBe('Something else');
+  });
+
+  it('marks a tapped toast read and goes where it points', () => {
+    const t = setup();
+    t.deliver(entry('n1', { category: 'guild', title: '<b>Guild</b>' }));
+    const toast = document.querySelector<HTMLElement>('.notif-toast')!;
+    expect(toast.querySelector('b')).toBeNull();
+    toast.click();
+    expect(t.sendMarkNotificationRead).toHaveBeenCalledWith('n1');
+    expect(t.onNavigate).toHaveBeenCalledWith({ kind: 'guild' });
+    expect(document.querySelector('.notif-toast')).toBeNull();
   });
 
   it('mounts the invite cards before the toast stack', () => {
-    setup();
+    setup().deliver(entry('n1'));
     const root = document.getElementById('notification-center-root')!;
     const kids = [...root.children].map(c => c.className);
-    expect(kids.indexOf('party-invite-overlay')).toBeLessThan(kids.indexOf('notif-toast-stack'));
+    expect(kids.indexOf('party-invite-overlay')).toBeLessThan(kids.indexOf('toast-stack'));
   });
 
   it('marks an invite that has ended, and only marks it read when tapped', () => {

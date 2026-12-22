@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from 'fs/promises';
+import { readFile, rename } from 'fs/promises';
 import path from 'path';
 import type { MailboxEntry } from '@idle-party-rpg/shared';
+import { writeFileAtomic } from '../JsonFiles.js';
 
 /** Recipient's exact username → their pending gifts. A Map because an older account can be called `__proto__`. */
 export type Mailboxes = Map<string, MailboxEntry[]>;
@@ -14,12 +15,10 @@ export interface MailboxStore {
 const MAILBOX_DIR = path.resolve('data', 'mailboxes');
 
 export class JsonMailboxStore implements MailboxStore {
-  private readonly dir: string;
   private readonly file: string;
   private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(dir: string = MAILBOX_DIR) {
-    this.dir = dir;
     this.file = path.join(dir, 'entries.json');
   }
 
@@ -46,18 +45,13 @@ export class JsonMailboxStore implements MailboxStore {
     }
   }
 
-  /** Writes run one at a time, because they share a temp file. A failed write doesn't stop the next one. */
+  /** Writes run one at a time, so the newest lands last. A failed write doesn't stop the next one. */
   save(mailboxes: Mailboxes): Promise<void> {
     const rows = Array.from(mailboxes, ([username, entries]) => ({ username, entries }));
     const json = JSON.stringify(rows, null, 2);
-    this.writeQueue = this.writeQueue.then(() => this.write(json), () => this.write(json));
+    // Flushed to disk, because a staff gift is logged as sent once this returns.
+    const write = () => writeFileAtomic(this.file, json, { fsync: true });
+    this.writeQueue = this.writeQueue.then(write, write);
     return this.writeQueue;
-  }
-
-  private async write(json: string): Promise<void> {
-    await mkdir(this.dir, { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    await writeFile(tmp, json, 'utf-8');
-    await rename(tmp, this.file);
   }
 }

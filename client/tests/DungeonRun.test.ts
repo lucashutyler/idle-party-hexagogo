@@ -156,7 +156,7 @@ describe('the party run banner', () => {
   beforeEach(() => { vi.useFakeTimers(); document.body.innerHTML = ''; });
   afterEach(() => { vi.useRealTimers(); });
 
-  const banner = () => document.querySelector<HTMLElement>('.dungeon-run-banner');
+  const banner = () => document.querySelector<HTMLElement>('.dungeon-toast');
 
   it('treats only a run that began after the first state as new', () => {
     const outside = {} as ServerStateMessage;

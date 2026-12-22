@@ -67,6 +67,7 @@ import {
   xpForCraftLevel,
   getCraftSkillName,
   emptyNotificationPreferences,
+  parseNotificationPreferences,
   STATE_LOG_TAIL,
   DEFAULT_COMBAT_PREFS,
   sanitizeCombatPrefs,
@@ -201,6 +202,7 @@ import type { LevelBand } from './RoomLevels.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
+import type { ChatRemover, RemovedChatLine } from '@idle-party-rpg/shared';
 import type { LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
@@ -210,6 +212,7 @@ import {
   pendingLevelLimit,
   questStageCount,
   questTitle,
+  removedChatMessage,
   trimChatHistory,
   xpPaused,
 } from '@idle-party-rpg/shared';
@@ -275,11 +278,13 @@ export class PlayerSession {
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
   private boundRoomId: string | null = null;
+  onXpGained?: (xp: number) => void;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
   /** Mailbox entries from a save written before MailboxStore existed. */
   private initialMailbox: MailboxEntry[] = [];
+  private claimedGiftIds: string[] = [];
   /** Initial notification inbox snapshot from save data; live state lives in NotificationSystem. */
   private initialNotifications: NotificationEntry[] = [];
   /** Callback to fetch the player's live notification inbox from NotificationSystem. */
@@ -615,6 +620,7 @@ export class PlayerSession {
     if (!this.character || !(amount > 0)) return { gained: 0, levelsGained: 0 };
     const { gained, levelsGained } = addXp(this.character, amount, this.levelLimit()?.level);
     this.xpRateXpTotal += gained;
+    if (gained > 0) this.onXpGained?.(gained);
     return { gained, levelsGained };
   }
 
@@ -868,7 +874,7 @@ export class PlayerSession {
     for (const loadout of this.loadouts) Object.values(loadout.equipment).forEach(addDef);
 
     const socialItemIds = [
-      ...(social?.mailbox ?? []).map(entry => entry.itemId),
+      ...(social?.mailbox ?? []).flatMap(entry => entry.itemId ?? []),
       ...(social?.commissions ?? []).flatMap(c => [c.targetKey, ...(c.insertItemId ? [c.insertItemId] : [])]),
       ...(social?.proposedTrades ?? []).flatMap(trade => [...trade.initiator.items, ...(trade.target?.items ?? [])].map(line => line.itemId)),
     ];
@@ -1575,6 +1581,15 @@ export class PlayerSession {
     return true;
   }
 
+  /** Remembered in this player's save until the mailbox file has dropped the gift. */
+  noteGiftClaimed(entryId: string): void {
+    this.claimedGiftIds.push(entryId);
+  }
+
+  forgetClaimedGifts(entryIds: readonly string[]): void {
+    this.claimedGiftIds = this.claimedGiftIds.filter(id => !entryIds.includes(id));
+  }
+
   /** Mailbox entries from an old save file, to be taken into MailboxSystem once. */
   consumeInitialMailbox(): MailboxEntry[] {
     const m = this.initialMailbox;
@@ -1590,7 +1605,11 @@ export class PlayerSession {
   }
 
   getNotificationPreferences(): NotificationPreferences { return this.notificationPreferences; }
-  setNotificationPreferences(prefs: NotificationPreferences): void { this.notificationPreferences = prefs; }
+  setNotificationPreferences(prefs: NotificationPreferences): void {
+    // keep-when-absent: another device's window may predate the quiet hours; turning them off sends `enabled: false`
+    const quietHours = prefs.quietHours ?? this.notificationPreferences.quietHours;
+    this.notificationPreferences = quietHours ? { ...prefs, quietHours } : prefs;
+  }
 
   getPushSubscriptions(): WebPushSubscription[] { return this.pushSubscriptions; }
   addPushSubscription(sub: WebPushSubscription): void {
@@ -1613,6 +1632,23 @@ export class PlayerSession {
     const oldest = this.chatHistory.findIndex(m => chatBucket(m.channelType) === bucket);
     this.chatHistory.splice(oldest, 1);
     this.chatBucketCounts[bucket]--;
+  }
+
+  /** Puts the notice in place of each line taken down; returns the ones this changed. */
+  removeChatLines(lines: ReadonlyMap<string, ChatRemover>): RemovedChatLine[] {
+    const changed: RemovedChatLine[] = [];
+    this.chatHistory = this.chatHistory.map((message) => {
+      const by = lines.get(message.id);
+      if (!by || message.removed) return message;
+      changed.push({ id: message.id, by });
+      return removedChatMessage(message, by);
+    });
+    return changed;
+  }
+
+  /** Every line in the history that was taken down. */
+  getRemovedChatLines(): RemovedChatLine[] {
+    return this.chatHistory.flatMap(({ id, removed }) => (removed ? [{ id, by: removed }] : []));
   }
 
   /** Get all chat history. */
@@ -2259,6 +2295,7 @@ export class PlayerSession {
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
+      claimedGiftIds: this.claimedGiftIds.length > 0 ? [...this.claimedGiftIds] : undefined,
       notifications: this.getNotifications ? this.getNotifications() : this.initialNotifications,
       notificationPreferences: this.notificationPreferences,
       pushSubscriptions: [...this.pushSubscriptions],
@@ -2382,8 +2419,9 @@ export class PlayerSession {
     session['chatSeenAt'] = 0;
     if (typeof data.chatSeenAt === 'number') session.markChatSeen(data.chatSeenAt);
     session['initialMailbox'] = data.mailbox ? [...data.mailbox] : [];
+    session['claimedGiftIds'] = Array.isArray(data.claimedGiftIds) ? data.claimedGiftIds.filter(id => typeof id === 'string') : [];
     session['initialNotifications'] = data.notifications ? [...data.notifications] : [];
-    session['notificationPreferences'] = data.notificationPreferences ?? emptyNotificationPreferences();
+    session['notificationPreferences'] = parseNotificationPreferences(data.notificationPreferences);
     session['pushSubscriptions'] = data.pushSubscriptions ? [...data.pushSubscriptions] : [];
     session['chatFocus'] = null;
     session['acceptingQuestId'] = null;

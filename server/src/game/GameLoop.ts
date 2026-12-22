@@ -8,6 +8,8 @@ import type { GameStateStore } from './GameStateStore.js';
 import { GuildStore } from './social/GuildStore.js';
 import { TradeStore } from './social/TradeStore.js';
 import { JsonCommissionStore } from './social/CommissionStore.js';
+import { JsonGuildScoreStore } from './social/GuildScoreStore.js';
+import type { GuildScoreStore } from './social/GuildScoreStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
@@ -79,6 +81,7 @@ export class GameLoop {
   readonly forecaster: ForecastService;
   private store: GameStateStore;
   private guildStore: GuildStore;
+  private guildScoreStore: GuildScoreStore;
   private tradeStore: TradeStore;
   private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
@@ -91,6 +94,7 @@ export class GameLoop {
     this.contentStore = new ContentStore();
     this.versionStore = new VersionStore();
     this.guildStore = new GuildStore();
+    this.guildScoreStore = new JsonGuildScoreStore();
     this.tradeStore = new TradeStore();
     this.commissionStore = new JsonCommissionStore();
     this.forecaster = new ForecastService({ logEveryMs: FORECAST_LOG_EVERY_MS });
@@ -165,6 +169,7 @@ export class GameLoop {
     // Loaded before the player manager exists, so a shutdown signal can't save an empty set over the file.
     t = performance.now();
     const savedMailboxes = await this.mailboxStore.load();
+    const savedGuildScores = await this.guildScoreStore.load();
     console.log(`[Startup] MailboxStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
 
     // Create player manager now that grids + content are ready
@@ -179,10 +184,12 @@ export class GameLoop {
     this.playerManager.partyBattles.setForecaster(this.forecaster);
 
     this.playerManager.mailboxes.restore(savedMailboxes);
+    this.playerManager.guildScores.restore(savedGuildScores);
 
     t = performance.now();
     await this.guildStore.load();
     console.log(`[Startup] GuildStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
+    this.playerManager.tickGuilds();
 
     t = performance.now();
     const savedTrades = await this.tradeStore.load();
@@ -239,6 +246,8 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] Party trip tick failed:', err); }
       try { this.playerManager.tickWeeklyQuests(); }
       catch (err) { console.error('[GameLoop] Weekly quest tick failed:', err); }
+      try { this.playerManager.tickGuilds(); }
+      catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
     }, CRAFT_TICK_MS);
 
     console.log(`[GameLoop] Periodic save every ${SAVE_INTERVAL_MS / 1000}s, craft tick every ${CRAFT_TICK_MS / 1000}s`);
@@ -335,6 +344,7 @@ export class GameLoop {
     await this.playerManager.saveAll(this.store);
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
     await this.guildStore.save();
+    await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
     await this.tradeStore.save(this.playerManager.trades.getAllTrades());
     await this.commissionStore.save(this.playerManager.commissions.snapshot());
     await this.contentStore.persistIfDirty();

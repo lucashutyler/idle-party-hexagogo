@@ -551,7 +551,7 @@ button.map-route-stop::before {
 #screen-map[data-viewing] .room-status { display: none; }
 @media (max-width: 767px) {
   #screen-map[data-viewing] .map-route-chip { top: 56px; }
-  #screen-map[data-viewing] .map-toast { top: 104px; }
+  #screen-map[data-viewing] .toast-over { top: 104px; }
 }
 
 .map-list-body {
@@ -654,14 +654,8 @@ button.map-list-item[aria-current="true"] { border-color: rgba(127, 216, 255, 0.
   color: #5a3300;
 }
 
-.map-toast {
+#screen-map .toast-over {
   top: 56px;
-  padding: 8px 16px;
-  font-family: var(--font-body);
-  font-size: var(--fs-sm);
-  font-weight: 800;
-  color: var(--gold);
-  text-shadow: none;
   background: rgba(10, 15, 36, 0.96);
   border: 1px solid rgba(255, 203, 61, 0.55);
   border-radius: var(--radius-md);
@@ -1313,11 +1307,11 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
     row-gap: 6px;
   }
   /* The status card holds the top left here, so these two sit low, clear of the route chip. */
-  .map-toast {
+  #screen-map .toast-over {
     top: auto;
     bottom: 64px;
   }
-  #screen-map[data-sheet="bottom"] .map-toast {
+  #screen-map[data-sheet="bottom"] .toast-over {
     bottom: calc(64px + var(--room-sheet-h, 112px));
   }
   .map-route-chip {

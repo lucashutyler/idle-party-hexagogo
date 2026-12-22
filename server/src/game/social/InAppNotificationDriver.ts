@@ -12,6 +12,6 @@ export class InAppNotificationDriver implements NotificationChannelDriver {
 
   deliver(ctx: NotificationDeliveryContext): void {
     this.inbox.addEntry(ctx.username, ctx.entry);
-    this.pushLive(ctx.username, ctx);
+    if (!ctx.inboxOnly) this.pushLive(ctx.username, ctx);
   }
 }

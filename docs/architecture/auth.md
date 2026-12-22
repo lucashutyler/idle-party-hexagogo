@@ -75,8 +75,8 @@ MCP clients can also get a bearer credential through OAuth instead of a pasted t
 `createAdminAuth({ accountStore, apiTokenStore, oauthStore? })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
 
 - `requireAdmin` — applied router-wide to `/api/admin/*` and to the `/api-docs/admin` Swagger UI. 401 unauthenticated / invalid or expired token, 403 authenticated-but-not-an-admin.
-- `requireSuperAdmin` — the extra check on role granting.
-- `requireSession` — rejects API-token callers on token and role management.
+- `requireSuperAdmin` — the extra check on role granting and staff gifts.
+- `requireSession` — rejects API-token callers on token and role management, staff gifts, broadcasts and the player inspector.
 - `resolvePrincipal` — the raw resolver, reused by the MCP endpoint so it can apply its own bearer-token-only rule first.
 
 ## Account deactivation

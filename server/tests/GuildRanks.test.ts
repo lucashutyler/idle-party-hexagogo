@@ -129,7 +129,7 @@ describe('guild ranks', () => {
 
     it('record nothing when they are saved unchanged', () => {
       const before = kinds().length;
-      guilds.setPermissions(LEAD, { officer: ['invite', 'kick', 'promote', 'edit_info'], member: ['invite'], recruit: [] }, 'member');
+      guilds.setPermissions(LEAD, { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat'], member: ['invite'], recruit: [] }, 'member');
       expect(kinds()).toHaveLength(before);
     });
   });
@@ -226,19 +226,19 @@ describe('guild ranks', () => {
     guilds.setTag(LEAD, 'lan');
     guilds.setInfo(LEAD, { motd: 'Mean words', description: 'About us' });
     guilds.setInfo('Ofelia', { description: 'Mine now' });
-    expect(guilds.reportedText(LEAD, 'Mira')).toEqual({ name: 'Lanterns', tag: 'LAN', motd: 'Mean words' });
-    expect(guilds.reportedText(LEAD, 'Quill')).toEqual({ name: 'Lanterns', tag: 'LAN' });
+    expect(guilds.reportedText(LEAD, 'Mira')).toEqual({ id: guildId, name: 'Lanterns', tag: 'LAN', motd: 'Mean words' });
+    expect(guilds.reportedText(LEAD, 'Quill')).toEqual({ id: guildId, name: 'Lanterns', tag: 'LAN' });
     expect(guilds.reportedText('Quill', 'Mira')).toBeUndefined();
   });
 
   it('still puts text in a report after its author has left', () => {
     guilds.setInfo('Ofelia', { description: 'Mean words' });
     guilds.leaveGuild('Ofelia');
-    expect(guilds.reportedText('Ofelia', 'Mira')).toEqual({ name: 'Lanterns', description: 'Mean words' });
+    expect(guilds.reportedText('Ofelia', 'Mira')).toEqual({ id: guildId, name: 'Lanterns', description: 'Mean words' });
     expect(guilds.reportedText('Ofelia', 'Quill')).toBeUndefined();
     guilds.createGuild('Ofelia', 'Ravens', MIN_GUILD_LEVEL);
-    expect(guilds.reportedText('Ofelia', 'Mira')).toEqual({ name: 'Lanterns', description: 'Mean words' });
-    expect(guilds.reportedText('Ofelia', 'Quill')).toEqual({ name: 'Ravens' });
+    expect(guilds.reportedText('Ofelia', 'Mira')).toEqual({ id: guildId, name: 'Lanterns', description: 'Mean words' });
+    expect(guilds.reportedText('Ofelia', 'Quill')).toEqual({ id: expect.any(String), name: 'Ravens' });
   });
 
   it('gives a guild from an old file every ability it had', () => {

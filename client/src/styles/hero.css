@@ -621,6 +621,23 @@
 :is(.mailbox-actions, .trade-row-actions) button {
   min-height: 40px;
 }
+.mailbox-actions button {
+  min-height: 44px;
+}
+.mailbox-actions {
+  gap: 8px;
+}
+.mailbox-row-noted {
+  flex-wrap: wrap;
+}
+.mailbox-message {
+  flex-basis: 100%;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.mailbox-gold {
+  color: var(--gold);
+}
 .trade-row {
   cursor: pointer;
 }

@@ -1,11 +1,13 @@
 import { randomUUID } from 'crypto';
-import { getNotificationEventDefinition } from '@idle-party-rpg/shared';
+import { getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
-import type { NotificationChannel, NotificationEntry, NotificationPreferences } from '@idle-party-rpg/shared';
+import type { NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences } from '@idle-party-rpg/shared';
 
 export interface NotificationDeliveryContext {
   username: string;
   entry: NotificationEntry;
+  /** Keep the entry but show no live toast: the player has this event off in-app. */
+  inboxOnly?: true;
 }
 
 /** Add a new delivery avenue (SMS, Discord, ...) by implementing this — no dispatcher changes needed. */
@@ -18,6 +20,10 @@ export interface NotifyVars {
   title: string;
   body: string;
   payload?: Record<string, unknown>;
+  /** Of the channels the player has on, use only these. */
+  onlyChannels?: readonly NotificationChannel[];
+  /** The player already got this in-app, so quiet hours must not add it to the inbox again. */
+  inInbox?: boolean;
 }
 
 /** Skips delivery when this recipient got the same event with the same `dedupeKey` within the last `withinMs`. */
@@ -30,6 +36,7 @@ export interface NotifyDedupe {
 export const FRIEND_REQUEST_NOTICE_WINDOW_MS = 10 * 60_000;
 export const PARTY_INVITE_NOTICE_WINDOW_MS = 2 * 60_000;
 export const GUILD_INVITE_NOTICE_WINDOW_MS = 10 * 60_000;
+export const GUILD_APPLICATION_NOTICE_WINDOW_MS = 10 * 60_000;
 
 /** How long more mentions by the same player stay quiet. */
 export const MENTION_NOTICE_WINDOW_MS = 2 * 60_000;
@@ -88,9 +95,13 @@ export class NotificationService {
     this.pruneIfDue(this.now());
     if (dedupe && this.isDuplicate(username, eventKey, dedupe)) return;
 
-    const prefs = this.getPreferences(username);
-    const channels = def.required ? def.defaultChannels : resolveEnabledChannels(eventKey, def.defaultChannels, prefs);
+    const channels = this.channelsFor(username, def).filter(ch => vars.onlyChannels?.includes(ch) ?? true);
     if (channels.length === 0) return;
+
+    const heldForQuiet = isQuietAt(this.getPreferences(username)?.quietHours, this.now());
+    if (heldForQuiet && vars.inInbox) return;
+    const inboxOnly = heldForQuiet && !channels.includes('in_app');
+    const sending: NotificationChannel[] = heldForQuiet ? ['in_app'] : channels;
 
     const entry: NotificationEntry = {
       id: randomUUID(),
@@ -103,17 +114,27 @@ export class NotificationService {
       readAt: null,
     };
 
-    for (const channel of channels) {
+    for (const channel of sending) {
       const driver = this.drivers.find(d => d.channel === channel);
       if (!driver) continue;
       const outgoing = this.withinLimit(username, channel, entry);
       if (!outgoing) continue;
       try {
-        void driver.deliver({ username, entry: outgoing });
+        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}) });
       } catch (err) {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }
     }
+  }
+
+  /** Whether `username` gets this event on `channel`. */
+  reaches(username: string, eventKey: string, channel: NotificationChannel): boolean {
+    const def = getNotificationEventDefinition(eventKey);
+    return def !== undefined && this.channelsFor(username, def).includes(channel);
+  }
+
+  private channelsFor(username: string, def: NotificationEventDefinition): NotificationChannel[] {
+    return def.required ? def.defaultChannels : resolveEnabledChannels(def.eventKey, def.defaultChannels, this.getPreferences(username));
   }
 
   /** The entry to send, saying how many were held back before it, or null to hold this one back too. */

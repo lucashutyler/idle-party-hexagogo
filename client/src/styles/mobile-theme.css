@@ -29,7 +29,7 @@
   .charitems-skill-popup-title, .item-popup-name, .craft-skill-name, .craft-section h3, .craft-locked h3,
   .craft-recipe-name, .social-guild-name, .trade-modal-header, .profile-name, .shop-title, .shop-gold,
   .shop-detail-total, .shop-qty-value, .shop-item-price, .npc-talk-name,
-  .dungeon-entry-title, .room-view-name, .room-view-here-label, .notif-dropdown-title, .map-toast,
+  .dungeon-entry-title, .room-view-name, .room-view-here-label, .notif-dropdown-title,
   .three-map-badge, .social-group-header, .profile-section-label, .npc-quest-section-title,
   .dungeon-entry-reqs-title, .charitems-inv-group-header, .room-party-other-label, .room-party-group-label,
   .trade-qty-val, .items-modal-count-value, .item-square-initials, .item-square-qty,
@@ -562,39 +562,6 @@
   font-synthesis: none;
   font-size: var(--fs-sm);
   color: var(--gold);
-}
-
-.map-toast {
-  padding: 10px 18px;
-  font-size: var(--fs-md);
-  color: var(--gold);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  background: var(--grad-panel);
-  border: 2px solid var(--outline);
-  border-radius: var(--radius-pill);
-  box-shadow: inset 0 1px 0 var(--stroke-hi), var(--shadow-2);
-}
-
-.notif-toast {
-  font-family: var(--font-body);
-  background: var(--grad-panel);
-  border: 2px solid var(--outline);
-  border-left: 5px solid var(--gold);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 0 var(--stroke-hi), var(--shadow-2);
-}
-
-.notif-toast-title {
-  font-family: var(--font-display);
-  font-weight: 400;
-  font-synthesis: none;
-  font-size: var(--fs-sm);
-  color: var(--gold);
-}
-
-.notif-toast-text {
-  font-size: var(--fs-xs);
-  color: var(--text-2);
 }
 
 .login-content {
@@ -4054,33 +4021,6 @@ button.recap-warning-action {
   min-width: 140px;
 }
 
-.recap-toast {
-  position: fixed;
-  top: calc(var(--hud-total) + 10px);
-  left: 50%;
-  width: max-content;
-  max-width: min(92vw, 440px);
-  padding: 10px 16px;
-  font-family: var(--font-body);
-  font-weight: 800;
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-  text-align: left;
-  color: var(--text-1);
-  background: var(--grad-panel);
-  border: 2px solid var(--outline);
-  border-radius: var(--radius-lg);
-  box-shadow: inset 0 1px 0 var(--stroke-hi), var(--shadow-2);
-  transform: translateX(-50%);
-  cursor: pointer;
-  animation: mt-fade-in 200ms ease-out;
-}
-
-.recap-toast.mastery-toast {
-  top: calc(var(--hud-total) + 64px);
-  border-color: var(--gold);
-}
-
 .recap-quests {
   display: flex;
   flex-direction: column;
@@ -4127,29 +4067,6 @@ button.recap-quests-action {
   font-size: var(--fs-sm);
 }
 
-.opened-banner {
-  position: fixed;
-  top: calc(var(--hud-total) + 118px);
-  left: 50%;
-  width: max-content;
-  max-width: min(92vw, 440px);
-  padding: 10px 18px;
-  font-family: var(--font-body);
-  font-weight: 900;
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-  text-align: center;
-  color: #5a3300;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
-  background: var(--grad-primary);
-  border: 2px solid var(--gold-deep);
-  border-radius: var(--radius-lg);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), var(--shadow-2);
-  transform: translateX(-50%);
-  cursor: pointer;
-  animation: mt-fade-in 200ms ease-out;
-}
-
 @media (max-height: 480px) and (orientation: landscape) {
   .recap-modal {
     display: grid;
@@ -4168,9 +4085,7 @@ button.recap-quests-action {
 }
 
 :where(:root[data-motion="reduced"]) .forecast-chip[data-state="loading"] .forecast-ring,
-:where(:root[data-motion="reduced"]) .recap-toast,
-:where(:root[data-motion="reduced"]) .npc-talk-notice,
-:where(:root[data-motion="reduced"]) .opened-banner {
+:where(:root[data-motion="reduced"]) .npc-talk-notice {
   animation: none;
 }
 
@@ -4178,14 +4093,7 @@ button.recap-quests-action {
   transition: none;
 }
 
-/* ── Dungeon run banner and result card ──────────────────── */
-.dungeon-run-banner {
-  color: #fff6e0;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
-  background: linear-gradient(180deg, #8f5bff 0%, #5a2fc4 100%);
-  border-color: #3b1d8a;
-}
-
+/* ── Dungeon result card ──────────────────── */
 .dungeon-result-modal {
   max-width: 420px;
   max-height: min(90dvh, 720px);

@@ -10,6 +10,8 @@ import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, GAME_VERSION } from '@idle-
 import { autoRetreatLine, formatPct } from '../combat/ForecastFormat';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { helpHtml } from '../ui/HelpTopics';
+import { ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices, setArrivalNotices } from '../ui/arrivalNotices';
+import type { ArrivalNoticesId } from '../ui/arrivalNotices';
 import { DAMAGE_NUMBER_OPTIONS, savedDamageNumbers, setDamageNumbers } from '../ui/damageNumbers';
 import type { DamageNumbersId } from '../ui/damageNumbers';
 import { MOTION_OPTIONS, savedMotion, setMotion } from '../ui/motion';
@@ -156,6 +158,7 @@ export class SettingsScreen implements Screen {
           ${deviceOptionRow('text', 'Text size', TEXT_SIZES, savedTextSize(), 'Saved on this device.')}
           ${deviceOptionRow('numbers', 'Damage numbers', DAMAGE_NUMBER_OPTIONS, savedDamageNumbers(), 'Show damage, healing and shield amounts over fighters. Words like DODGE always show. Saved on this device.')}
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
+          ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
         </ul>
       </div>
     `;
@@ -175,6 +178,7 @@ export class SettingsScreen implements Screen {
     this.wireSegments(overlay.querySelector('.settings-option-row-text'), btn => setTextSize(btn.dataset.choice as TextSizeId));
     this.wireSegments(overlay.querySelector('.settings-option-row-numbers'), btn => setDamageNumbers(btn.dataset.choice as DamageNumbersId));
     this.wireSegments(overlay.querySelector('.settings-option-row-motion'), btn => setMotion(btn.dataset.choice as MotionId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-arrivals'), btn => setArrivalNotices(btn.dataset.choice as ArrivalNoticesId));
 
     bringToFront(overlay, close, { view: 'options' });
     wireFocusOnInteract(overlay);

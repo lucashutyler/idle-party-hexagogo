@@ -198,6 +198,19 @@ describe('CharItemsScreen', () => {
     t.screen.onDeactivate();
   });
 
+  it('shows gold and the message of a staff gift, and offers to discard it', () => {
+    const gift = { id: 'g1', gold: 1500, message: '<img src=x>', fromUsername: 'Idle Party RPG', staffGiftId: 'b1', sentAt: 1 };
+    const t = setup('Knight', {}, EMPTY, { mailbox: [gift] });
+    const row = document.querySelector('.mailbox-row')!;
+    expect(row.querySelector('.mailbox-gold')!.textContent).toBe(`${(1500).toLocaleString()} gold`);
+    expect(row.querySelector('.mailbox-item-name')).toBeNull();
+    expect(row.querySelector('.mailbox-message')!.textContent).toBe('<img src=x>');
+    expect(row.querySelector<HTMLButtonElement>('[data-mb-action="accept"]')!.disabled).toBe(false);
+    expect(row.querySelector('[data-mb-action="discard"]')).not.toBeNull();
+    expect(row.querySelector('[data-mb-action="deny"]')).toBeNull();
+    t.screen.onDeactivate();
+  });
+
   it('rechecks a mailbox gift against the bag when the stack it would join grows', () => {
     const gift = { id: 'g1', itemId: 'old_boot', quantity: 5, fromUsername: 'friend' };
     const t = setup('Knight', { old_boot: 90 }, EMPTY, { mailbox: [gift] }, false);

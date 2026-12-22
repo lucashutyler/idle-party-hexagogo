@@ -52,6 +52,13 @@ export class NotificationSystem {
     }
   }
 
+  /** Replaces the quote in every entry about a chat line that was taken down. False when there was none. */
+  replaceQuotedMessage(username: string, messageId: string, body: string): boolean {
+    const quoting = this.getInbox(username).filter(n => n.payload?.messageId === messageId);
+    for (const entry of quoting) entry.body = body;
+    return quoting.length > 0;
+  }
+
   /** Remove a single entry. Returns true if it existed and was removed. */
   removeEntry(username: string, id: string): boolean {
     const list = this.inboxes.get(username);

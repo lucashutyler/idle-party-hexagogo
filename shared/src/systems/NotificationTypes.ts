@@ -5,6 +5,9 @@
 // A new delivery *channel* is one NotificationChannelDriver implementation on
 // the server — nothing here needs to change for either addition.
 
+import type { QuietHours } from './QuietHours.js';
+import { parseQuietHours } from './QuietHours.js';
+
 export type NotificationCategory =
   | 'party'
   | 'guild'
@@ -61,6 +64,9 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_kicked', category: 'guild', label: 'Removed from guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_became_leader', category: 'guild', label: 'Became guild leader', defaultChannels: ['in_app'] },
   { eventKey: 'guild_rank_changed', category: 'guild', label: 'Your guild rank changed', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_application_received', category: 'guild', label: 'Someone applied to join your guild', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_application_answered', category: 'guild', label: 'A guild answered your application', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_muted', category: 'guild', label: 'Muted in guild chat', defaultChannels: ['in_app'] },
   { eventKey: 'guild_member_joined', category: 'guild', label: 'Someone joined your guild', defaultChannels: [] },
   { eventKey: 'quest_ready', category: 'quest', label: 'Quest ready to turn in', defaultChannels: [] },
   { eventKey: 'quest_step', category: 'quest', label: 'Quest moved on to its next step', defaultChannels: [] },
@@ -79,6 +85,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
   { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
+  { eventKey: 'server_announcement', category: 'system', label: 'Announcement from the game', defaultChannels: ['in_app'] },
+  { eventKey: 'server_notice', category: 'system', label: 'Important notice from the game', defaultChannels: ['in_app'], required: true },
 ];
 
 export const OPTIONAL_NOTIFICATION_EVENTS = NOTIFICATION_EVENT_REGISTRY.filter(e => !e.required);
@@ -94,10 +102,30 @@ export interface NotificationPreferences {
   events: Record<string, NotificationChannel[]>;
   /** Master per-channel kill switch — true fully disables that channel regardless of event settings. */
   channelDisabled: Partial<Record<NotificationChannel, boolean>>;
+  /** Absent → never set. */
+  quietHours?: QuietHours;
 }
 
 export function emptyNotificationPreferences(): NotificationPreferences {
   return { events: {}, channelDisabled: {} };
+}
+
+/** Preferences from a message or a save, with everything unknown or malformed left out. */
+export function parseNotificationPreferences(raw: unknown): NotificationPreferences {
+  const prefs = emptyNotificationPreferences();
+  if (!raw || typeof raw !== 'object') return prefs;
+  const { events, channelDisabled, quietHours } = raw as { events?: Record<string, unknown>; channelDisabled?: Record<string, unknown>; quietHours?: unknown };
+  for (const { eventKey } of OPTIONAL_NOTIFICATION_EVENTS) {
+    const channels = events?.[eventKey];
+    if (Array.isArray(channels)) prefs.events[eventKey] = ALL_NOTIFICATION_CHANNELS.filter(ch => channels.includes(ch));
+  }
+  for (const channel of ALL_NOTIFICATION_CHANNELS) {
+    const disabled = channelDisabled?.[channel];
+    if (typeof disabled === 'boolean') prefs.channelDisabled[channel] = disabled;
+  }
+  const quiet = parseQuietHours(quietHours);
+  if (quiet) prefs.quietHours = quiet;
+  return prefs;
 }
 
 // --- Inbox entries (persisted + sent to client) ---
@@ -217,6 +245,8 @@ export function resolveNotificationNavigation(
       return typeof from === 'string' ? { kind: 'dm_reply', username: from } : { kind: 'none' };
     }
     case 'chat_mention':
+    case 'server_announcement':
+    case 'server_notice':
       return { kind: 'chat' };
     case 'trade_proposed':
     case 'trade_countered': {

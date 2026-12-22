@@ -264,6 +264,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Guild message of the day and description
 - [x] Guild tags beside player names
 - [x] Guild log (joins, departures, removals, rank changes and edits) with filters
+- [x] Guild finder (search and filters by size, activity and focus) and applications from it or from a player's profile
+- [x] Guild chat moderation (mutes for a set time or until lifted, removing messages)
+- [x] Weekly guild leaderboard (XP and dungeons cleared, with last week's winners)
 - [x] Chat system (unified timeline, 7 channels: Room/Zone/Party/Guild/Global/DM/Server, per-user persistent history, timestamps, clickable senders + channel tags, All/Party/Guild/DMs tabs, channel filters, DM threads)
 - [x] Chat history kept per channel group (DMs, party and guild, public), so private messages stay however busy public chat is
 - [x] Chat send limits per player (and a slower pace for global chat), friend request limits, and text direction controls removed from chat
@@ -272,7 +275,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Unread message indicators
 - [x] Chat strip keeps an unread line from another player over server notices, shows your own message after you send one, and marks mentions of your name in gold
 - [x] Social badge notifications (nav dot + segment counts for friend requests, party invites and guild invites; unread count on the chat strip and rail)
-- [x] Report a player, with an admin queue to dismiss, warn or suspend
+- [x] Report a player, with an admin queue to dismiss, warn or suspend, or clear a guild's tag, message or description
 - [x] User popup menu (click username → Chat, Guild Invite, Friend, Party Invite, Trade, Gift, Block; a bottom sheet on phones)
 - [x] Party invites anywhere: an on-screen invite card with Join / Decline / Later, anyone invitable from any room, invites that survive moving and restarts and last 24 hours
 - [x] Travel to join: accepting from another room sends your party to the inviting party, following it if it moves, and you join on arrival; one invite out per member; owners and leaders take invites back
@@ -289,10 +292,12 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Party notifications (invite received, kicked, promoted, demoted, ownership transferred, member joined/left)
 - [x] DM notifications (suppressed while actively viewing that conversation)
 - [x] Friend-request notifications (received + accepted)
-- [x] Guild notifications (invite received, removed from guild, new leader, rank changed)
+- [x] Guild notifications (invite received, application received or answered, removed from guild, new leader, rank changed, muted)
 - [x] Repeat friend requests and party or guild invites from the same sender notify once per window
 - [x] Notification preferences UI (category × channel grid, per-channel kill switch, enable/disable all)
 - [x] In-app notification bell (dropdown inbox, unread badge, live toasts, ended party invites marked as ended)
+- [x] Quiet hours (push and email held back between two times in the player's time zone, everything still in the bell)
+- [x] Tab title shows new messages and invites while the game is in a background tab
 - [x] PWA scaffolding (installable manifest, service worker, offline app-shell caching)
 - [ ] More guild event notifications (achievements, raid reminders)
 - [ ] SMS / Discord channel drivers
@@ -371,6 +376,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Mobile-first responsive design
 - [x] Modern mobile-game visual style (Lilita One + Nunito, glossy panels, chunky buttons, design tokens)
 - [x] Real-time combat screen (action rings, cast bars with telegraphs, status pips, floating numbers, reaction cards, skill bar with charge sweeps, live log ticker, between-fights status chip, art that fills small boards; adapts to portrait/landscape; honours reduced motion)
+- [x] One toast system for refusals, notifications, recaps and unlocks, with a notice when players walk into your room (can be turned off)
 - [x] Combat display options (battle log filters for damage, healing, skills, loot, deaths and rooms; damage numbers on or off; motion follows the device, reduced or full; saved per device)
 - [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 17 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, the splash logo, and the class/slot/nav icon sets — all declared once in a shared registry
 - [x] Nav battle status indicators (ring while fighting, flash on victory/defeat)
@@ -399,6 +405,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 ### World Manager
 - [x] Separate admin client (World Manager dashboard at /admin)
 - [x] Player analytics (new-player funnel, screens, actions, drop-off and return rates)
+- [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
+- [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
+- [x] Read-only player inspector with JSON export
 - [x] Content versioning (draft→publish→deploy pipeline with immutable snapshots)
 - [x] Monster editor (with optional flavor description shown in combat popup; level, tier, enrage and a "Suggest stats" template button)
 - [x] Area/zone editor

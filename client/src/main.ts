@@ -5,6 +5,7 @@ import './styles/mobile-theme.css';
 import './styles/combat.css';
 import './styles/components.css';
 import './styles/shell.css';
+import './styles/toast.css';
 import './styles/chat.css';
 import './styles/map.css';
 import './styles/hero.css';

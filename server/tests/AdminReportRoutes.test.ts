@@ -7,7 +7,11 @@ import { createAdminRoutes } from '../src/admin/adminRoutes.js';
 import { ReportService } from '../src/moderation/ReportService.js';
 
 describe('report routes', () => {
-  const pm = { banPlayer: vi.fn(async () => {}), sendStaffWarning: vi.fn(), getSessionByUsername: (name: string) => (name === 'Gone' ? undefined : {}) };
+  const lanterns = { info: { id: 'g1', name: 'Lanterns', motd: 'Mean words' } };
+  const pm = {
+    guilds: { guildOfReport: (g: { id?: string }) => (g.id === 'g1' ? lanterns : undefined), currentText: () => ({ name: 'Lanterns', motd: 'Mean words' }) },
+    clearGuildText: vi.fn((_guild: unknown, _field: string, text: string) => text === 'Mean words'),
+    banPlayer: vi.fn(async () => {}), sendStaffWarning: vi.fn(), getSessionByUsername: (name: string) => (name === 'Gone' ? undefined : {}) };
   const accountStore = { findByUsername: (name: string) => (name === 'Gone' ? undefined : { email: `${name}@x.test` }), setDeactivated: vi.fn(async () => {}) };
   let reports: ReportService;
   let server: Server;
@@ -39,6 +43,26 @@ describe('report routes', () => {
   };
   const resolve = async (id: string, body: object) =>
     (await fetch(`${base}/reports/${id}/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+
+  it('clears the reported guild\'s text only while it still says what staff saw', async () => {
+    const about = async (guild?: { id: string; name: string }) => {
+      await reports.submit({ reporter: 'Testy', target: guild?.id ?? 'Nobody', reason: 'spam', details: '', history: [], guild });
+      return reports.list().at(-1)!.id;
+    };
+    const clear = async (id: string, body: object) =>
+      (await fetch(`${base}/reports/${id}/clear-guild-text`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+    const id = await about({ id: 'g1', name: 'Lanterns' });
+    const gone = await about({ id: 'g9', name: 'Ravens' });
+    const listed = await (await fetch(`${base}/reports`)).json() as { guildsNow: Record<string, unknown> };
+    expect(listed.guildsNow).toEqual({ [id]: { name: 'Lanterns', motd: 'Mean words' } });
+    expect(await clear(id, { field: 'name', text: 'Lanterns' })).toBe(400);
+    expect(await clear(id, { field: 'motd' })).toBe(400);
+    expect(await clear(gone, { field: 'motd', text: 'Mean words' })).toBe(404);
+    expect(await clear(await about(), { field: 'motd', text: 'Mean words' })).toBe(404);
+    expect(pm.clearGuildText).not.toHaveBeenCalled();
+    expect(await clear(id, { field: 'motd', text: 'Older words' })).toBe(409);
+    expect(await clear(id, { field: 'motd', text: 'Mean words' })).toBe(200);
+  });
 
   it('sends a warning, once', async () => {
     const id = await report();
