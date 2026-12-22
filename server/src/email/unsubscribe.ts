@@ -48,8 +48,7 @@ function isScope(value: string): value is UnsubscribeScope {
 
 /** Preferences with email off for `scope`, or the same object when it was off already. */
 export function withoutEmail(prefs: NotificationPreferences, scope: UnsubscribeScope): NotificationPreferences {
-  if (scope === 'all' && prefs.channelDisabled.email) return prefs;
-  let changed = scope === 'all';
+  let changed = scope === 'all' && !prefs.channelDisabled.email;
   const events = Object.fromEntries(Object.entries(prefs.events).map(([eventKey, channels]) => {
     const inScope = scope === 'all' || getNotificationEventDefinition(eventKey)?.category === scope;
     if (!inScope || !channels.includes('email')) return [eventKey, channels];

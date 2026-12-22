@@ -185,6 +185,11 @@ describe('withoutEmail', () => {
     expect(withoutEmail(prefs, 'quest')).toBe(prefs);
   });
 
+  it('clears choices kept behind a channel that was already off, so opening the settings can\'t revive them', () => {
+    const off = withoutEmail({ ...prefs, channelDisabled: { email: true } }, 'all');
+    expect(Object.values(off.events).flat()).not.toContain('email');
+  });
+
   it('takes email off everything, once', () => {
     const off = withoutEmail(prefs, 'all');
     expect(off).toEqual({ ...prefs, events: { party_invite_received: ['in_app'], dm_received: ['browser_push'], quest_ready: [] }, channelDisabled: { email: true } });

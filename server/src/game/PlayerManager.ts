@@ -494,6 +494,7 @@ export class PlayerManager {
   renamePlayer(oldUsername: string, newUsername: string): boolean {
     this.mailboxes.rename(oldUsername, newUsername);
     this.commissions.rename(oldUsername, newUsername);
+    this.notifications.rename(oldUsername, newUsername);
     this.outbox.rename(oldUsername, newUsername);
 
     const session = this.sessions.get(oldUsername);

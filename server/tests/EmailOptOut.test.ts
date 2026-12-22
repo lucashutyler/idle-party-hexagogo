@@ -39,6 +39,13 @@ describe('turning email off from a link', () => {
     expect(live().getNotificationPreferences().cadence).toEqual({ email: 'hourly' });
   });
 
+  it('moves the bell with a rename, so nobody who takes the old name reads it', () => {
+    world.pm.notify.notify('Anna', 'dm_received', { title: 'Message from Bert', body: 'secret' });
+    world.pm.renamePlayer('Anna', 'Anya');
+    expect(world.pm.notifications.getInbox('Anya')).toHaveLength(1);
+    expect(world.pm.notifications.getInbox('Anna')).toEqual([]);
+  });
+
   it('leaves chat out of a summary once the player has read chat', async () => {
     world.accounts.Anna.email = 'anna@x.test';
     const { notify, outbox } = world.pm;

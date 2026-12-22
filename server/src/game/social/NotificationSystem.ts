@@ -75,6 +75,14 @@ export class NotificationSystem {
     return true;
   }
 
+  /** Moves a renamed player's entries, so whoever takes the old name next doesn't get them. */
+  rename(oldUsername: string, newUsername: string): void {
+    const list = this.inboxes.get(oldUsername);
+    if (!list) return;
+    this.inboxes.delete(oldUsername);
+    this.inboxes.set(newUsername, list);
+  }
+
   /** Remove every entry for a user (bulk clear). */
   clearAll(username: string): void {
     const ids = new Set(this.getInbox(username).map(entry => entry.id));

@@ -89,8 +89,20 @@ describe('notification settings window', () => {
   let replies: Record<string, { status?: number; body: unknown }>;
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   const open = (saved?: NotificationPreferences) => {
-    const client = { lastState: { social: { notificationPreferences: saved } }, sendSetNotificationPreferences: send };
+    let listener: (state: unknown) => void = () => {};
+    const client = {
+      lastState: { social: { notificationPreferences: saved } },
+      sendSetNotificationPreferences: send,
+      subscribe: (added: typeof listener) => {
+        listener = added;
+        return () => { listener = () => {}; };
+      },
+    };
     renderNotificationPreferences(container, client as unknown as GameClient);
+    return (notificationPreferences: NotificationPreferences) => {
+      client.lastState = { social: { notificationPreferences } };
+      listener(client.lastState);
+    };
   };
 
   beforeEach(() => {
@@ -116,6 +128,29 @@ describe('notification settings window', () => {
     select('browser_push').value = 'hourly';
     select('browser_push').dispatchEvent(new Event('change'));
     expect(send.mock.calls[0][0].cadence).toEqual({ email: 'daily', browser_push: 'hourly' });
+  });
+
+  it('takes over settings changed elsewhere, so it can\'t undo an unsubscribe link', () => {
+    const push = open({ events: { dm_received: ['in_app', 'email'] }, channelDisabled: {} });
+    const box = (channel: string) => container.querySelector<HTMLInputElement>(`[data-event="dm_received"][data-channel="${channel}"]`)!;
+    push({ events: { dm_received: ['in_app'] }, channelDisabled: { email: true } });
+    expect(box('email').checked).toBe(false);
+    box('in_app').click();
+    expect(send.mock.calls[0][0]).toMatchObject({ events: { dm_received: [] }, channelDisabled: { email: true } });
+  });
+
+  it('keeps newer changes while the server is still answering older ones', () => {
+    const push = open({ events: { dm_received: ['in_app'] }, channelDisabled: {} });
+    const box = (channel: string) => container.querySelector<HTMLInputElement>(`[data-event="dm_received"][data-channel="${channel}"]`)!;
+    box('email').click();
+    const first = structuredClone(send.mock.calls[0][0]);
+    box('in_app').click();
+    const second = structuredClone(send.mock.calls[1][0]);
+    push(first);
+    expect(box('in_app').checked).toBe(false);
+    push(second);
+    push({ events: { dm_received: [] }, channelDisabled: { email: true } });
+    expect(box('email').checked).toBe(false);
   });
 
   it('says why email stopped, and can start it again', async () => {

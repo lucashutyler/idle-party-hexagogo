@@ -2,6 +2,7 @@ import {
   OPTIONAL_NOTIFICATION_EVENTS,
   NOTIFICATION_CATEGORY_META,
   ALL_NOTIFICATION_CHANNELS,
+  parseNotificationPreferences,
 } from '@idle-party-rpg/shared';
 import type { NotificationChannel, NotificationPreferences } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
@@ -116,9 +117,49 @@ const HOME_SCREEN_HELP = `
 /** Why a channel can't be used right now, keyed by channel. Absent = usable. Mutated in place as async checks resolve. */
 type DisabledReasons = Partial<Record<NotificationChannel, string>>;
 
+/** Two of these are equal when the server treats the settings as the same. */
+function settingsKey(prefs: NotificationPreferences | undefined): string {
+  return JSON.stringify(parseNotificationPreferences(prefs));
+}
+
+/**
+ * Sends the window's settings. When they change elsewhere, such as through an unsubscribe link, it calls
+ * `onReplaced` and sends nothing more, so an open window can't put the old ones back.
+ */
+function settingsSender(container: HTMLElement, gameClient: GameClient, prefs: NotificationPreferences, onReplaced: () => void): () => void {
+  let known = settingsKey(gameClient.lastState?.social?.notificationPreferences);
+  let awaited: string | null = null;
+  let replaced = false;
+  const stop = gameClient.subscribe(({ social }) => {
+    if (!container.isConnected) {
+      stop();
+      return;
+    }
+    if (!social) return;
+    const current = settingsKey(social.notificationPreferences);
+    if (awaited !== null && current !== awaited) return;
+    if (awaited !== null || current === known) {
+      awaited = null;
+      known = current;
+      return;
+    }
+    replaced = true;
+    stop();
+    onReplaced();
+  });
+  return () => {
+    if (replaced) return;
+    awaited = settingsKey(prefs);
+    gameClient.sendSetNotificationPreferences(prefs);
+  };
+}
+
 export function renderNotificationPreferences(container: HTMLElement, gameClient: GameClient): void {
   const prefs = resolvePreferences(gameClient.lastState?.social?.notificationPreferences);
   for (const ch of ALL_NOTIFICATION_CHANNELS) syncChannelDisabled(prefs, ch);
+  const send = settingsSender(container, gameClient, prefs, () => {
+    deferWhilePressed(container, () => renderNotificationPreferences(container, gameClient));
+  });
 
   const disabledReasons: DisabledReasons = {};
   if (!isPushSupported()) disabledReasons.browser_push = needsHomeScreenForPush() ? 'Needs the game on your Home Screen' : 'Not supported in this browser';
@@ -129,10 +170,11 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
     <div class="notif-quiet notif-digest"></div>
     <div class="notif-prefs-channels"></div>
   `;
-  renderQuietHours(container.querySelector('.notif-quiet-hours') as HTMLElement, prefs, () => gameClient.sendSetNotificationPreferences(prefs));
-  renderDigestSettings(container.querySelector('.notif-digest') as HTMLElement, prefs, () => gameClient.sendSetNotificationPreferences(prefs));
+  renderQuietHours(container.querySelector('.notif-quiet-hours') as HTMLElement, prefs, send);
+  renderDigestSettings(container.querySelector('.notif-digest') as HTMLElement, prefs, send);
+  const problemBox = container.querySelector('.notif-email-problem') as HTMLElement;
   const channels = container.querySelector('.notif-prefs-channels') as HTMLElement;
-  renderGrid(channels, gameClient, prefs, disabledReasons);
+  renderGrid(channels, gameClient, prefs, disabledReasons, send);
 
   const pushCheck = disabledReasons.browser_push
     ? Promise.resolve()
@@ -141,13 +183,13 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
     });
   const emailCheck = fetchEmailStatus().then(({ configured, problem }) => {
     if (!configured) disabledReasons.email = 'Not set up on this server';
-    else if (problem && container.isConnected) renderEmailProblem(container.querySelector('.notif-email-problem') as HTMLElement, problem);
+    else if (problem) renderEmailProblem(problemBox, problem);
   });
 
   Promise.all([pushCheck, emailCheck]).then(() => {
-    if (!container.isConnected) return;
+    if (!channels.isConnected) return;
     if (disabledReasons.browser_push || disabledReasons.email) {
-      deferWhilePressed(channels, () => renderGrid(channels, gameClient, prefs, disabledReasons));
+      deferWhilePressed(channels, () => renderGrid(channels, gameClient, prefs, disabledReasons, send));
     }
   });
 }
@@ -157,9 +199,7 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
  * object on mutation — never by re-deriving from `gameClient.lastState`, which only updates once the
  * server's WS response arrives on a later event-loop tick and would otherwise clobber the just-made change.
  */
-function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: NotificationPreferences, disabledReasons: DisabledReasons): void {
-  const send = () => gameClient.sendSetNotificationPreferences(prefs);
-
+function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: NotificationPreferences, disabledReasons: DisabledReasons, send: () => void): void {
   const categories = activeCategories();
 
   const unavailable = ALL_NOTIFICATION_CHANNELS.flatMap(ch => {
@@ -287,7 +327,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
       }
       syncChannelDisabled(prefs, channel);
       send();
-      renderGrid(container, gameClient, prefs, disabledReasons);
+      renderGrid(container, gameClient, prefs, disabledReasons, send);
     });
   });
 
@@ -302,7 +342,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
       }
       for (const ch of ALL_NOTIFICATION_CHANNELS) syncChannelDisabled(prefs, ch);
       send();
-      renderGrid(container, gameClient, prefs, disabledReasons);
+      renderGrid(container, gameClient, prefs, disabledReasons, send);
     });
   });
 }
