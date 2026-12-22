@@ -24,7 +24,7 @@ import { TradeSystem, INVALID_TRADE_ITEMS, TRADE_NONCE_MISMATCH, TRADE_NO_LONGER
 import type { ParsedOffer } from './social/TradeSystem.js';
 import type { TradeStore } from './social/TradeStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
-import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
+import { MailboxSystem, mailboxesAfterRename, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import { CommissionSystem } from './social/CommissionSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
 import { NotificationSystem } from './social/NotificationSystem.js';
@@ -66,7 +66,10 @@ import { GuildWarViews } from './GuildWarViews.js';
 import type { GuildWarStore } from './GuildWarStore.js';
 import { GUILD_WAR_SENDER } from '@idle-party-rpg/shared';
 import type { GuildWarBattleLog, GuildWarRoomMark, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot } from '@idle-party-rpg/shared';
-import type { SaveJournalEntry, SaveJournalStore } from './SaveJournal.js';
+import { deleteRenamedSaves } from './SaveJournal.js';
+import type { PlayerRename, SaveJournalEntry, SaveJournalStore } from './SaveJournal.js';
+import { renameFields, renameInSet, renameMapKey, renamed } from './UsernameKeyed.js';
+import type { RenameOutcome, UsernameKeyed } from './UsernameKeyed.js';
 import { GUILD_WAR_LIMIT, GUILD_WAR_LIMIT_REFUSAL, NEW_CONTACT_LIMIT, NEW_CONTACT_LIMIT_REFUSAL, REACTION_LIMITS, REACTION_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 import { applyChatReaction, canReactTo, hasChatReaction, isChatReaction } from '@idle-party-rpg/shared';
 import type { BlockLevel, ChatLineReactions, ChatReactionChange, MessageRequest, PlayerPlace, ServerChatReactionMessage, ServerMessageRequestsMessage, ServerPlayerLocationsMessage } from '@idle-party-rpg/shared';
@@ -311,6 +314,12 @@ export class PlayerManager {
   /** Suspended while their save failed: written with the next pass that works. */
   private readonly unsavedLeavers = new Map<string, PlayerSaveData>();
   private nextGiftSweepAt = 0;
+  /** Every system that stores usernames. See docs/architecture/social.md → Renames. */
+  private readonly usernameKeyed: UsernameKeyed[];
+  /** All of them since the start, so work that began under an old name can finish under the new one. */
+  private readonly renames: PlayerRename[] = [];
+  /** Players whose save under the old name is still on disk. */
+  private staleSaves: readonly PlayerRename[] = [];
   readonly friends: FriendsSystem;
   readonly guilds: GuildSystem;
   readonly guildScores: GuildScores;
@@ -320,8 +329,6 @@ export class PlayerManager {
   readonly guildWar: GuildWar;
   private readonly guildWarViews: GuildWarViews;
   readonly worldEvents: WorldEvents;
-  /** For stores this class doesn't own that keep usernames. */
-  onRenamed?: (oldUsername: string, newUsername: string) => void;
   readonly guildAchievements: GuildAchievements;
   readonly chat: ChatSystem;
   readonly parties: PartySystem;
@@ -416,6 +423,18 @@ export class PlayerManager {
     this.partyBattles.setFullClearListener((dungeon, clear) => this.dungeonRecords.recordClear(dungeon, clear));
     this.partyBattles.setKillListener((members, tiers) => this.creditKills(members, tiers));
     this.partyBattles.setNotifier((username, eventKey, vars) => this.notify.notify(username, eventKey, vars));
+    this.usernameKeyed = [
+      this.parties, this.friends, this.guilds, this.guildWar, this.mailboxes, this.trades, this.commissions, this.dungeonRecords,
+      this.notifications, this.notify, this.outbox, this.chatLimits, this.chatSpam,
+      this.guildInviteLimits, this.guildApplyLimits, this.guildMuteLimits, this.guildRemoveMessageLimits, this.guildEditLimits, this.guildRankLimits,
+      this.guildMemberRankLimits, this.guildBankLimits, this.guildEventLimits, this.guildEventAnswerLimits, this.guildWarReadyLimits, this.guildWarTeamLimits,
+      this.joinRequestLimits, this.newContactLimits, this.friendInviteLimits, ...this.reactionLimits,
+    ];
+  }
+
+  /** For systems made elsewhere: they hear of every rename, in the same step as the ones made here. */
+  followRenames(...systems: readonly UsernameKeyed[]): void {
+    this.usernameKeyed.push(...systems);
   }
 
   /** Who hears what happens in the game from now on. */
@@ -646,38 +665,64 @@ export class PlayerManager {
     return this.connections.get(ws);
   }
 
-  /**
-   * Rename a player: re-key their session and connections, and move other players' blocks to the new name.
-   * Returns whether the player had a session. See docs/architecture/social.md → Renames.
-   */
-  renamePlayer(oldUsername: string, newUsername: string): boolean {
-    this.mailboxes.rename(oldUsername, newUsername);
-    this.mailboxes.renameSender(oldUsername, newUsername);
-    this.trades.rename(oldUsername, newUsername);
-    this.commissions.rename(oldUsername, newUsername);
-    this.notifications.rename(oldUsername, newUsername);
-    this.outbox.rename(oldUsername, newUsername);
-    this.dungeonRecords.rename(oldUsername, newUsername);
-    this.onRenamed?.(oldUsername, newUsername);
-
+  /** Moves a player, and everything that names them, to a new name in one synchronous step. See docs/architecture/social.md → Renames. */
+  renamePlayer(oldUsername: string, newUsername: string): RenameOutcome {
     const session = this.sessions.get(oldUsername);
+    const isBetweenStates = this.suspending.has(oldUsername) || (!session && this.playerConnections.has(oldUsername));
+    const isTaken = this.sessions.has(newUsername) || this.playerConnections.has(newUsername);
+    if (oldUsername === newUsername || isTaken || isBetweenStates) return 'refused';
+
+    const partyId = session?.getPartyId();
+    if (partyId) this.partyBattles.settleBeforeRename(partyId);
     if (session) this.rekeySession(session, oldUsername, newUsername);
-    for (const other of this.sessions.values()) other.contacts.rename(oldUsername, newUsername);
-    this.moveBlocksToNewName(oldUsername, newUsername);
-    return session !== undefined;
+    for (const system of this.usernameKeyed) system.rename(oldUsername, newUsername);
+    this.renameOwnState(oldUsername, newUsername);
+    for (const [username, other] of this.sessions) {
+      other.renameUser(oldUsername, newUsername);
+      other.setFriends(this.friends.getFriends(username));
+      other.setOutgoingFriendRequests(this.friends.getOutgoingRequests(username));
+    }
+    if (partyId) this.partyBattles.renameMember(partyId, oldUsername, newUsername);
+
+    this.rosters.invalidate();
+    this.saveTogether(...this.sessions.keys());
+    this.sendStateToEveryoneOnline();
+    // The account already has the new name, so a crash before the next periodic save would leave the two apart.
+    this.saveAll(this.store).catch(err => console.error(`[PlayerManager] Failed to save after the rename to "${newUsername}"; trying again with the next save:`, err));
+    return session ? 'moved' : 'moved_without_session';
   }
 
-  private moveBlocksToNewName(oldUsername: string, newUsername: string): void {
-    const blockers = this.getAllSessions().filter(session => session.moveBlockToNewName(oldUsername, newUsername));
-    if (blockers.length === 0) return;
+  private renameOwnState(oldUsername: string, newUsername: string): void {
+    renameMapKey(this.trips, oldUsername, newUsername);
+    for (const trip of this.trips.values()) renameFields(trip, ['inviter'], oldUsername, newUsername);
+    for (const heading of this.headings.values()) renameFields(heading, ['target', 'orderedBy'], oldUsername, newUsername);
+    renameMapKey(this.friendInviteWaits, oldUsername, newUsername);
+    for (const wait of this.friendInviteWaits.values()) renameFields(wait, ['username'], oldUsername, newUsername);
+    this.tripChecks = new WeakMap();
+    this.pickUpChecks = new WeakMap();
+    this.goToChecks = new WeakMap();
 
-    // A player with a move that waits for the save journal can't be written on their own.
-    const alone = blockers.filter(blocker => !this.savedTogether.has(blocker.username));
-    if (alone.length > 0) {
-      this.store.saveAll(alone.map(blocker => this.saveDataFor(blocker)))
-        .catch(err => console.error(`[PlayerManager] Failed to save blocks moved to "${newUsername}":`, err));
+    const leaver = this.unsavedLeavers.get(oldUsername);
+    if (leaver) {
+      this.unsavedLeavers.delete(oldUsername);
+      this.unsavedLeavers.set(newUsername, { ...leaver, username: newUsername });
     }
-    for (const blocker of blockers) this.sendStateToPlayer(blocker.username);
+    renameInSet(this.savedTogether, oldUsername, newUsername);
+    this.savedMailboxes = mailboxesAfterRename(this.savedMailboxes, oldUsername, newUsername);
+    const rename = { from: oldUsername, to: newUsername };
+    this.renames.push(rename);
+    if (!leaver && !this.sessions.has(newUsername)) return;
+    this.staleSaves = [...this.staleSaves, rename];
+    this.saveTogether(newUsername);
+  }
+
+  /** What a name read when `since` renames had been made is by now. */
+  private nameNow(username: string, since: number): string {
+    return this.renames.slice(since).reduce((name, { from, to }) => renamed(name, from, to), username);
+  }
+
+  private mailboxesNow(boxes: Mailboxes, since: number): Mailboxes {
+    return this.renames.slice(since).reduce((moved, { from, to }) => mailboxesAfterRename(moved, from, to), boxes);
   }
 
   private rekeySession(session: PlayerSession, oldUsername: string, newUsername: string): void {
@@ -1000,7 +1045,7 @@ export class PlayerManager {
     const session = this.sessions.get(username);
     if (!session) {
       await this.inSaveOrder(async () => {
-        const saved = await this.store.load(username);
+        const saved = await this.loadOwnFile(username);
         for (const data of [this.unsavedLeavers.get(username), saved]) {
           if (data) data.notificationPreferences = withoutEmail(parseNotificationPreferences(data.notificationPreferences), scope);
         }
@@ -4547,8 +4592,9 @@ export class PlayerManager {
   saveMailboxes(): Promise<void> {
     return this.inSaveOrder(async () => {
       const boxes = this.mailboxes.snapshot();
+      const since = this.renames.length;
       await this.mailboxStore?.save(boxes);
-      this.savedMailboxes = boxes;
+      this.savedMailboxes = this.mailboxesNow(boxes, since);
     });
   }
 
@@ -4557,13 +4603,16 @@ export class PlayerManager {
    * player can take one. See docs/architecture/social.md → Gifts from staff.
    */
   deliverStaffGifts(gifts: Mailboxes, record: () => Promise<void>): Promise<void> {
+    const asked = this.renames.length;
     return this.inSaveOrder(async () => {
-      const boxes = mailboxesWithEntriesFrom(gifts, this.savedMailboxes);
+      const boxes = mailboxesWithEntriesFrom(this.mailboxesNow(gifts, asked), this.savedMailboxes);
+      const since = this.renames.length;
       await this.mailboxStore?.save(boxes);
-      this.savedMailboxes = boxes;
+      this.savedMailboxes = this.mailboxesNow(boxes, since);
       await record();
-      for (const [username, entries] of gifts) this.mailboxes.mergeEntries(username, entries);
-      for (const username of gifts.keys()) {
+      const delivered = this.mailboxesNow(gifts, asked);
+      for (const [username, entries] of delivered) this.mailboxes.mergeEntries(username, entries);
+      for (const username of delivered.keys()) {
         if (this.playerConnections.has(username)) this.sendStateToPlayer(username);
       }
     });
@@ -4579,7 +4628,16 @@ export class PlayerManager {
 
   private async loadSaveData(username: string): Promise<PlayerSaveData | null> {
     const unsaved = this.unsavedLeavers.get(username);
-    return unsaved ? structuredClone(unsaved) : this.store.load(username);
+    return unsaved ? structuredClone(unsaved) : this.loadOwnFile(username);
+  }
+
+  /** A renamed player's old file is theirs until a save deletes it, whoever has the old name by now. */
+  private async loadOwnFile(username: string): Promise<PlayerSaveData | null> {
+    return this.isStaleSave(username) ? null : this.store.load(username);
+  }
+
+  private isStaleSave(username: string): boolean {
+    return this.staleSaves.some(({ from }) => from === username);
   }
 
   private contentsLabel({ itemId, quantity, gold }: MailboxContents): string {
@@ -4602,10 +4660,10 @@ export class PlayerManager {
   }
 
   /** A mailbox fault mustn't cost every player's progress too, so it is logged and tried again next pass. */
-  private async writeMailboxes(boxes: Mailboxes): Promise<boolean> {
+  private async writeMailboxes(boxes: Mailboxes, since: number): Promise<boolean> {
     try {
       await this.mailboxStore?.save(boxes);
-      this.savedMailboxes = boxes;
+      this.savedMailboxes = this.mailboxesNow(boxes, since);
       return true;
     } catch (err) {
       console.error('[PlayerManager] Failed to save mailboxes:', err);
@@ -4816,14 +4874,20 @@ export class PlayerManager {
   saveAll(store: GameStateStore): Promise<void> {
     return this.inSaveOrder(async () => {
       this.pruneExpiredInvites();
+      const since = this.renames.length;
       const boxes = this.mailboxes.snapshot();
       const leavers = [...this.unsavedLeavers.values()];
       const data = [...this.getAllSaveData(), ...leavers];
       const guilds = this.saveJournal ? this.guildStore.snapshot() : null;
       const trades = structuredClone(this.trades.getAllTrades());
+      const { staleSaves } = this;
+      // Someone else may have the old name by now, and their save under it stays.
+      const usernames = data.map(({ username }) => username);
+      const renamedPlayers = staleSaves.filter(({ from }) => !usernames.includes(from));
       const commissions = this.commissions.snapshot();
       const sentBack = this.mailboxes.sentBackIds();
-      const together = this.savedTogether;
+      // Whoever took an old name writes over the renamed player's only file, so the two are saved together.
+      const together = new Set([...this.savedTogether, ...usernames.filter(username => this.isStaleSave(username))]);
       this.savedTogether = new Set();
       const war = this.guildWarStore ? this.guildWar.snapshot() : null;
       const warDays = [...this.unsavedWarDays];
@@ -4832,7 +4896,7 @@ export class PlayerManager {
       const onDiskOrRemoved = mailboxesWithEntriesFrom(this.savedMailboxes, removed);
       const withNewEntries = mailboxesWithEntriesFrom(onDiskOrRemoved, boxes, sentBack);
       try {
-        if (guilds && (together.size > 0 || this.journalOnDisk || warDays.length > 0)) {
+        if (guilds && (together.size > 0 || this.journalOnDisk || warDays.length > 0 || staleSaves.length > 0)) {
           const journalFault = await this.writeJournal({
             guilds,
             players: data.filter(({ username }) => together.has(username)),
@@ -4841,6 +4905,7 @@ export class PlayerManager {
             trades,
             commissions,
             ...(war && war.changes !== this.savedWarChanges ? { guildWar: war.state } : {}),
+            ...(renamedPlayers.length > 0 ? { renamed: renamedPlayers } : {}),
           });
           if (warDays.length > 0) {
             if (journalFault !== undefined) {
@@ -4850,7 +4915,7 @@ export class PlayerManager {
             this.announceWarDays(warDays);
           }
         }
-        const mailboxesSaved = await this.writeMailboxes(withNewEntries);
+        const mailboxesSaved = await this.writeMailboxes(withNewEntries, since);
         // Without a journal on disk, nothing that must be saved together follows a part that failed.
         const canRepair = this.journalOnDisk || together.size === 0 || !this.saveJournal;
         const tradeFault = this.tradeStore && (mailboxesSaved || canRepair) ? await faultOf(this.tradeStore.save(trades)) : undefined;
@@ -4861,23 +4926,27 @@ export class PlayerManager {
         const halfSaved = (fault !== undefined || !mailboxesSaved) && !canRepair;
         const players = halfSaved ? data.filter(({ username }) => !together.has(username)) : data;
         if (players.length > 0) await store.saveAll(players);
+        if (!halfSaved && staleSaves.length > 0) {
+          await deleteRenamedSaves(store, renamedPlayers, usernames);
+          this.staleSaves = this.staleSaves.filter(rename => !staleSaves.includes(rename));
+        }
         for (const leaver of leavers) {
           if (players.includes(leaver) && this.unsavedLeavers.get(leaver.username) === leaver) this.unsavedLeavers.delete(leaver.username);
         }
         if (!halfSaved) await this.commissionStore?.save(commissions);
         if (fault !== undefined) throw fault;
-        if (halfSaved) this.saveTogether(...together);
+        if (halfSaved) this.saveTogether(...[...together].map(name => this.nameNow(name, since)));
         if (this.journalOnDisk && mailboxesSaved) await this.clearJournal();
         if (!guilds && mailboxesSaved) this.announceWarDays(warDays);
       } catch (err) {
-        this.saveTogether(...together);
-        this.mailboxes.putBackRemoved(removed);
+        this.saveTogether(...[...together].map(name => this.nameNow(name, since)));
+        this.mailboxes.putBackRemoved(this.mailboxesNow(removed, since));
         throw err;
       }
-      if (!await this.writeMailboxes(boxes)) return;
+      if (!await this.writeMailboxes(boxes, since)) return;
       this.mailboxes.forgetSentBack(sentBack);
       for (const { username, claimedGiftIds } of data) {
-        if (claimedGiftIds) this.sessions.get(username)?.forgetClaimedGifts(claimedGiftIds);
+        if (claimedGiftIds) this.sessions.get(this.nameNow(username, since))?.forgetClaimedGifts(claimedGiftIds);
       }
     });
   }

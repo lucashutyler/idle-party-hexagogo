@@ -52,14 +52,14 @@ export class QuestSystem {
   private completed: CompletedQuestEntry[] = [];
   private weeklyCompletions: Record<string, string> = {};
   private revision = 0;
-  private username: string;
+  private username: () => string;
   private onEvent?: (event: QuestEvent) => void;
   private currentTileId?: () => string | undefined;
   private inventoryCount?: (itemId: string) => number;
 
   /** `currentTileId` and `inventoryCount`: a step that opens onto the party's own room, or onto items already carried, counts at once. */
   constructor(
-    username: string,
+    username: () => string,
     onEvent?: (event: QuestEvent) => void,
     currentTileId?: () => string | undefined,
     inventoryCount?: (itemId: string) => number,
@@ -135,8 +135,8 @@ export class QuestSystem {
     };
     this.active.set(quest.id, entry);
     this.revision++;
-    this.fire({ type: 'accepted', questId: quest.id, username: this.username });
-    if (entry.status === 'ready') this.fire({ type: 'ready', questId: quest.id, username: this.username });
+    this.fire({ type: 'accepted', questId: quest.id, username: this.username() });
+    if (entry.status === 'ready') this.fire({ type: 'ready', questId: quest.id, username: this.username() });
     return null;
   }
 
@@ -144,7 +144,7 @@ export class QuestSystem {
   abandon(questId: string): boolean {
     if (!this.active.delete(questId)) return false;
     this.revision++;
-    this.fire({ type: 'abandoned', questId, username: this.username });
+    this.fire({ type: 'abandoned', questId, username: this.username() });
     return true;
   }
 
@@ -241,7 +241,7 @@ export class QuestSystem {
       this.weeklyCompletions[questId] = completedAt;
     }
     this.revision++;
-    this.fire({ type: 'turned_in', questId, username: this.username });
+    this.fire({ type: 'turned_in', questId, username: this.username() });
 
     return { success: true, rewards: def.rewards };
   }
@@ -311,7 +311,7 @@ export class QuestSystem {
         counted = true;
       });
       if (this.settle(entry, def, stageBefore, before)) transitioned.push(entry.questId);
-      if (counted) this.fire({ type: 'progress', questId: entry.questId, username: this.username });
+      if (counted) this.fire({ type: 'progress', questId: entry.questId, username: this.username() });
     }
     return transitioned;
   }
@@ -321,9 +321,9 @@ export class QuestSystem {
     this.openSteps(def, entry.progress);
     entry.status = computeStatus(def, entry.progress);
     if (entry.status === 'ready') {
-      if (statusBefore !== 'ready') this.fire({ type: 'ready', questId: entry.questId, username: this.username });
+      if (statusBefore !== 'ready') this.fire({ type: 'ready', questId: entry.questId, username: this.username() });
     } else if (currentStage(def, entry.progress) > stageBefore) {
-      this.fire({ type: 'stage', questId: entry.questId, username: this.username });
+      this.fire({ type: 'stage', questId: entry.questId, username: this.username() });
     }
     return entry.status !== statusBefore;
   }

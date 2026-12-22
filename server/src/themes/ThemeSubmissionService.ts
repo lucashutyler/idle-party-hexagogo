@@ -4,6 +4,8 @@ import type {
 } from '@idle-party-rpg/shared';
 import { MAX_WAITING_THEMES, themeDesignProblems } from '@idle-party-rpg/shared';
 import { hasBlockedTerm, hasBlockedTermInText } from '../auth/nameFilter.js';
+import { nameOf } from '../game/UsernameKeyed.js';
+import type { LiveName } from '../game/UsernameKeyed.js';
 import type { ThemeSubmissionStore } from './ThemeSubmissionStore.js';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -31,6 +33,8 @@ export class ThemeSubmissionService {
   private submissions: ThemeSubmission[] = [];
   /** Being accepted: the draft is written first, so nothing else may decide it meanwhile. */
   private readonly accepting = new Set<string>();
+  /** Out of the list while their deletion is saved. A failed save puts them back, so a rename covers them too. */
+  private readonly dropping = new Set<ThemeSubmission>();
   private saveChain: Promise<void> = Promise.resolve();
 
   constructor(
@@ -58,15 +62,16 @@ export class ThemeSubmissionService {
     return [...this.submissions].reverse();
   }
 
-  async handle(username: string, message: ThemeMessage): Promise<ServerThemeSubmissionsMessage> {
+  async handle(name: LiveName, message: ThemeMessage): Promise<ServerThemeSubmissionsMessage> {
     let error: string | null = null;
     try {
-      if (message.type === 'submit_theme') error = await this.submit(username, message.theme, message.showName);
-      if (message.type === 'withdraw_theme') error = await this.withdraw(username, message.id);
+      if (message.type === 'submit_theme') error = await this.submit(nameOf(name), message.theme, message.showName);
+      if (message.type === 'withdraw_theme') error = await this.withdraw(nameOf(name), message.id);
     } catch (err) {
       console.error('[Themes] Could not store a submission:', err);
       error = FAILED;
     }
+    const username = nameOf(name);
     const own = this.list().filter(s => s.author === username);
     return {
       type: 'theme_submissions',
@@ -113,11 +118,12 @@ export class ThemeSubmissionService {
     return true;
   }
 
-  async rename(oldUsername: string, newUsername: string): Promise<void> {
-    const own = this.submissions.filter(s => s.author === oldUsername);
+  /** The credit on a theme already written into a draft stays as it was. */
+  rename(oldUsername: string, newUsername: string): void {
+    const own = [...this.submissions, ...this.dropping].filter(s => s.author === oldUsername);
     if (own.length === 0) return;
     for (const submission of own) submission.author = newUsername;
-    await this.save();
+    this.save().catch(err => console.error('[Themes] Could not save after a rename:', err));
   }
 
   private async submit(author: string, theme: ThemeDesign, showName: boolean): Promise<string | null> {
@@ -154,11 +160,14 @@ export class ThemeSubmissionService {
   private async drop(gone: readonly ThemeSubmission[]): Promise<void> {
     if (gone.length === 0) return;
     this.submissions = this.submissions.filter(s => !gone.includes(s));
+    for (const submission of gone) this.dropping.add(submission);
     try {
       await this.save();
     } catch (err) {
       this.submissions = [...this.submissions, ...gone].sort((a, b) => a.createdAt - b.createdAt);
       throw err;
+    } finally {
+      for (const submission of gone) this.dropping.delete(submission);
     }
   }
 

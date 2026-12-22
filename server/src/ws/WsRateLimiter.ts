@@ -1,3 +1,5 @@
+import { renameMapKey } from '../game/UsernameKeyed.js';
+
 const PRUNE_EVERY_MS = 60_000;
 
 export interface Budget {
@@ -70,6 +72,10 @@ class BucketSet {
     }
   }
 
+  rename(oldKey: string, newKey: string): void {
+    renameMapKey(this.buckets, oldKey, newKey);
+  }
+
   get keyCount(): number {
     return this.buckets.size;
   }
@@ -107,6 +113,10 @@ export class WsRateLimiter {
       this.byType.set(type, buckets);
     }
     return buckets.take(username);
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const buckets of [this.overall, ...this.byType.values()]) buckets.rename(oldUsername, newUsername);
   }
 
   get keyCount(): number {

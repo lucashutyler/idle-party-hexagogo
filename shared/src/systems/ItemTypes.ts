@@ -2,6 +2,8 @@ import type { SkillDefinition } from './SkillTypes.js';
 import type { ElixirEffect, PotionEffect } from './ConsumableTypes.js';
 import { describeElixirBonuses, describePotion } from './ConsumableTypes.js';
 import type { ItemMaterial, ItemVariantParts } from './ItemVariants.js';
+import { ELEMENT_RESIST_FIELDS, elementResistTexts } from './Elements.js';
+import type { ElementResistBonuses } from './Elements.js';
 import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
 import type { StatusResistBonuses } from './StatusResist.js';
 import type { SalvageEntry } from './SalvageTypes.js';
@@ -12,7 +14,7 @@ export type ItemRarity = 'janky' | 'common' | 'uncommon' | 'rare' | 'epic' | 'le
 
 export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'bracers' | 'gloves' | 'mainhand' | 'offhand' | 'twohanded' | 'foot' | 'ring' | 'necklace' | 'back' | 'relic';
 
-export interface ItemDefinition extends StatusResistBonuses {
+export interface ItemDefinition extends StatusResistBonuses, ElementResistBonuses {
   id: string;
   name: string;
   /** Flavor text shown in the item's popup. */
@@ -67,7 +69,7 @@ export interface SellLine {
   quantity: number;
 }
 
-export interface EquipmentBonuses extends StatusResistBonuses {
+export interface EquipmentBonuses extends StatusResistBonuses, ElementResistBonuses {
   bonusAttackMin: number;
   bonusAttackMax: number;
   damageReductionMin: number;
@@ -704,7 +706,7 @@ export function computeEquipmentBonuses(
     bonuses.damageReductionMax += (def.damageReductionMax ?? 0) * scale;
     bonuses.magicReductionMin += (def.magicReductionMin ?? 0) * scale;
     bonuses.magicReductionMax += (def.magicReductionMax ?? 0) * scale;
-    for (const field of STATUS_RESIST_FIELDS) {
+    for (const field of [...STATUS_RESIST_FIELDS, ...ELEMENT_RESIST_FIELDS]) {
       const resist = def[field] ?? 0;
       if (resist > 0) bonuses[field] = (bonuses[field] ?? 0) + resist;
     }
@@ -729,7 +731,7 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
   if (def.magicReductionMin != null && def.magicReductionMax != null && def.magicReductionMax > 0) {
     parts.push(`Blocks ${def.magicReductionMin}-${def.magicReductionMax} magic damage`);
   }
-  const grantParts: string[] = statusResistTexts(def);
+  const grantParts: string[] = [...elementResistTexts(def), ...statusResistTexts(def)];
   if (def.grantedSkillIds) {
     for (const skillId of def.grantedSkillIds) {
       grantParts.push(`Grants skill: ${skills?.[skillId]?.name ?? skillId}`);

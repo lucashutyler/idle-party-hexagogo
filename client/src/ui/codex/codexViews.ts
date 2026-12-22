@@ -2,6 +2,7 @@ import type { CodexCutscene, CodexKind, CodexLore, CodexMonster, CodexRef, Codex
 import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
+import { monsterTraitsHtml, weaknessText } from '../damageTypes';
 import { formatDate, t, tHtml } from '../../i18n';
 import { stationNamesHtml } from '../craftStation';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials, rarityKey, rarityLabel } from '../ItemIcon';
@@ -180,6 +181,7 @@ function monsterRow(monster: CodexMonster, ctx: CodexViewContext, tags = ''): st
   const parts = [
     record ? `<span class="codex-kills" data-codex-kills="${escapeHtml(monster.id)}">${escapeHtml(record)}</span>` : '',
     drops.kinds > 0 ? escapeHtml(`${n(drops.found)} of ${n(drops.kinds)} drops found`) : '',
+    weaknessText(monster.traits),
   ].filter(Boolean);
   const title = `<span class="codex-row-name">${escapeHtml(monster.name)}</span>${monsterLevel(monster, ctx.state)}${tierChip(monster)}`;
   return rowButton({ kind: 'monster', id: monster.id }, art, title, parts.join(' · '), tags);
@@ -468,6 +470,7 @@ export function codexMonsterHtml(monsterId: string, ctx: CodexViewContext, expan
   const art = renderAssetImg('monster', monster.id, { label: monster.name, width: 192, height: 192, alt: '' });
   const parts = [heroHtml(art, monster.name, monsterLevel(monster, state) + tierChip(monster))];
   if (monster.description) parts.push(`<p class="codex-desc">${escapeHtml(monster.description)}</p>`);
+  parts.push(monsterTraitsHtml(monster.traits));
 
   if (!monster.passive) {
     const kills = monsterKills(monster, state);

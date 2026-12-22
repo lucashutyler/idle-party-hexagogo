@@ -5,7 +5,7 @@
 #   deploy/client-release.sh activate [ID]    make ID live (default: the newest build)
 #   deploy/client-release.sh list             list releases, newest first; * marks the live one
 #
-# See README.md -> Client releases and rollback.
+# See docs/hosting.md -> Client releases and rollback.
 set -euo pipefail
 
 KEEP=5

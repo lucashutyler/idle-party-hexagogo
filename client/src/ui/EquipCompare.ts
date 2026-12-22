@@ -1,8 +1,8 @@
-import type { ItemDefinition, StatusResistField } from '@idle-party-rpg/shared';
-import { getItemsDisplacedByEquip } from '@idle-party-rpg/shared';
+import type { ElementResistField, ItemDefinition, StatusResistField } from '@idle-party-rpg/shared';
+import { ELEMENTS, ELEMENT_LABELS, getItemsDisplacedByEquip } from '@idle-party-rpg/shared';
 import { rarityNameHtml } from './ItemIcon';
 
-type StatKey = 'atk' | 'dr' | 'mr' | StatusResistField;
+type StatKey = 'atk' | 'dr' | 'mr' | StatusResistField | ElementResistField;
 
 interface StatRange {
   lo: number;
@@ -15,6 +15,7 @@ const STATS: { key: StatKey; label: string }[] = [
   { key: 'mr', label: 'MR' },
   { key: 'stunResistPercent', label: 'Stun resist' },
   { key: 'dotResistPercent', label: 'Poison resist' },
+  ...ELEMENTS.map(element => ({ key: `${element}ResistPercent` as const, label: `${ELEMENT_LABELS[element]} resist` })),
 ];
 
 const DASH = '<span class="compare-dash">—</span>';
@@ -93,7 +94,7 @@ function sumStat(defs: ItemDefinition[], key: StatKey): StatRange {
 
 function formatStat({ lo, hi }: StatRange, key: StatKey): string | null {
   if (lo === 0 && hi === 0) return null;
-  if (key === 'stunResistPercent' || key === 'dotResistPercent') return `${hi}%`;
+  if (key.endsWith('ResistPercent')) return `${hi}%`;
   const sign = key === 'atk' ? '+' : '';
   return lo === hi ? `${sign}${lo}` : `${sign}${lo}-${hi}`;
 }

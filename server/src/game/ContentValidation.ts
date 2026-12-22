@@ -46,7 +46,11 @@ import {
   dungeonFactorProblems,
   dungeonRecordProblems,
   encounterGridProblems,
+  henchmanDamageTypeProblems,
+  itemElementResistProblems,
+  monsterDamageTypeProblems,
   monsterScalingProblems,
+  setElementResistProblems,
   zoneProblems,
 } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
@@ -473,7 +477,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`${label} castTime must be a number of seconds, 0 or more (got ${String(entry.castTime)}).`);
       }
     });
-    problems.push(...monsterScalingProblems(monster));
+    problems.push(...monsterScalingProblems(monster), ...monsterDamageTypeProblems(monster));
   }
 
   // --- Skills ---
@@ -555,6 +559,10 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   }
 
   // --- Henchmen ---
+  for (const henchman of snapshot.henchmen ?? []) {
+    problems.about('henchmen', henchman.id);
+    problems.push(...henchmanDamageTypeProblems(henchman));
+  }
   if (snapshot.skills !== undefined) {
     for (const henchman of snapshot.henchmen ?? []) {
       problems.about('henchmen', henchman.id);
@@ -698,6 +706,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`Set '${set.id}' itemIds references unknown item '${itemId}' (index ${index}).`);
       }
     });
+    problems.push(...setElementResistProblems(set));
     set.breakpoints.forEach((bp, bpIndex) => {
       for (const problem of statusResistProblems(bp.bonuses)) problems.push(`Set '${set.id}' breakpoint ${bpIndex} ${problem}`);
       (bp.bonuses.grantedSkillIds ?? []).forEach((skillId, skillIndex) => {
@@ -722,6 +731,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       problems.push(`Item '${item.id}' has an unknown material '${item.material}'.`);
     }
     if (item.potion && item.elixir) problems.push(`Item '${item.id}' can't be both a combat potion and an elixir.`);
+    problems.push(...itemElementResistProblems(item));
     for (const problem of statusResistProblems(item)) problems.push(`Item '${item.id}' ${problem}`);
     for (const problem of statusResistProblems(item.elixir?.bonuses)) problems.push(`Item '${item.id}' elixir ${problem}`);
     for (const problem of rewardPercentProblems(item.elixir?.bonuses, MAX_BOOSTER_REWARD_PERCENT)) problems.push(`Item '${item.id}' elixir ${problem}`);

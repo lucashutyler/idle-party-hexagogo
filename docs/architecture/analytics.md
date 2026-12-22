@@ -35,6 +35,10 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 - Finished visits, and browsers that never signed in, are deleted after 180 days. An account's steps and visit days (up to 400 days) stay.
 - `AnalyticsReport.ts` is a pure function from that data to `AnalyticsReport`.
 
+## Renames
+
+Accounts are recorded as `u:<username>`. `AnalyticsService.rename` moves the person, their browsers and visits still in memory. Visits already on disk keep the old id, so the rename is noted in `state.renames` and applied when they are read: to visits that ended before it, because whoever takes the name later starts afresh. A note is dropped once the last visit it could apply to has been deleted. Renames are turned off for now; see `social.md` → Renames.
+
 ## Reading the report
 
 `GET /api/admin/analytics?days=7|30|90[&staff=1]` (session or API token). Days are UTC. Admin accounts are left out unless `staff=1`.

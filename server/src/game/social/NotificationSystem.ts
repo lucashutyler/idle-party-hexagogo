@@ -1,5 +1,16 @@
 import { getNotificationEventDefinition } from '@idle-party-rpg/shared';
 import type { NotificationEntry } from '@idle-party-rpg/shared';
+import { renameMapKey } from '../UsernameKeyed.js';
+
+/** Where an entry's payload names a player: a click or a later change looks them up by it. */
+const PLAYER_PAYLOAD_KEYS = ['fromUsername', 'inviterUsername', 'requesterUsername', 'applicant', 'leftUsername', 'joinedUsername', 'username'];
+
+/** The entry's title and body stay as they were sent. */
+function renameInPayload(entry: NotificationEntry, oldUsername: string, newUsername: string): void {
+  const { payload } = entry;
+  const named = PLAYER_PAYLOAD_KEYS.filter(key => payload?.[key] === oldUsername);
+  if (named.length > 0) entry.payload = { ...payload, ...Object.fromEntries(named.map(key => [key, newUsername])) };
+}
 
 /** Inbox entries are capped per-player; oldest entries are evicted first. */
 const MAX_NOTIFICATIONS = 50;
@@ -75,12 +86,10 @@ export class NotificationSystem {
     return true;
   }
 
-  /** Moves a renamed player's entries, so whoever takes the old name next doesn't get them. */
+  /** Moves a renamed player's entries, so whoever takes the old name next doesn't get them, and the player in everyone else's. */
   rename(oldUsername: string, newUsername: string): void {
-    const list = this.inboxes.get(oldUsername);
-    if (!list) return;
-    this.inboxes.delete(oldUsername);
-    this.inboxes.set(newUsername, list);
+    renameMapKey(this.inboxes, oldUsername, newUsername);
+    for (const entry of [...this.inboxes.values()].flat()) renameInPayload(entry, oldUsername, newUsername);
   }
 
   /** Remove every entry for a user (bulk clear). */

@@ -7,7 +7,7 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'themes', 'author'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author'];
@@ -28,13 +28,18 @@ export const FOUND_COLOR = '#7a4fb0';
 export const UNFOUND_COLOR = '#b04f7a';
 export const UNFOUND_ROOM = { col: 4, row: 1 };
 
+/** A fight against elements, found only by the hero who starts there. */
+const ELEMENT_ROOM = { col: 4, row: 3 };
+export const ELEMENT_RING = 'e2e_ember_ring';
+export const ELEMENT_WOLF = 'e2e_frost_wolf';
+
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
 const HARVEST_ROOM = { col: 3, row: 2 };
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM };
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -65,16 +70,17 @@ export function writePlayers(dataDir: string): void {
         username,
         battleCount: 0,
         combatLog: [],
-        unlockedKeys: EXPLORED.map(cubeKey),
+        unlockedKeys: (role === 'elements' ? [...EXPLORED, ELEMENT_ROOM] : EXPLORED).map(cubeKey),
         position: HERO_ROOMS[role] ?? START,
         target: null,
         movementQueue: [],
         partyAutoRun: false,
+        ...(role === 'elements' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
         character: {
-          className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet' },
+          className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
-            : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
+            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
         ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : {}),
         ...(partner ? { partyId: `party_${project}`, partyRole: role === 'people' ? 'owner' : 'member', partyGridPosition: role === 'people' ? 4 : 1 } : {}),
@@ -121,6 +127,7 @@ function writeOldBattle(dataDir: string): void {
 const ROOMS = [
   { ...START, type: 'plains', zone: 'hatchetmill', name: 'Town Square', shopId: 'e2e_shop', npcId: 'e2e_npc' },
   { ...STORY_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Story Corner', npcId: 'e2e_teller' },
+  { ...ELEMENT_ROOM, type: 'plains', zone: 'darkwood', name: 'Overgrown Trail', encounterTable: [{ encounterId: ELEMENT_WOLF, weight: 1 }] },
   {
     ...HARVEST_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Mill Pond',
     harvest: { name: 'Reeds by the old mill pond', icon: '🌾', verb: 'Gather', waitMinutes: 90, loot: [{ itemId: 'mangy_pelt', chance: 1, minQty: 2, maxQty: 2 }] },
@@ -147,6 +154,23 @@ export async function writeContent(): Promise<void> {
     const id = RARITY_SAMPLES[rarity];
     await put(`items/${id}`, { id, name: `Test ${rarity} ring`, rarity, equipSlot: 'ring', value: 5 });
   }
+  await put('skills/e2e_embers', {
+    id: 'e2e_embers', name: 'Test Embers', description: 'Hits leave a small fire.', className: 'Knight', type: 'passive', unlockLevel: null, sortOrder: 99,
+    damageType: 'fire', passiveEffects: [{ kind: 'dot_on_auto', dotPercent: 0.1 }],
+  });
+  await put(`items/${ELEMENT_RING}`, {
+    id: ELEMENT_RING, name: 'Test Ember Ring', rarity: 'rare', equipSlot: 'ring', fireResistPercent: 10, natureResistPercent: 4, grantedSkillIds: ['e2e_embers'],
+  });
+  await put(`monsters/${ELEMENT_WOLF}`, {
+    id: ELEMENT_WOLF, name: 'Dark Frost Wolf', hp: 220, damage: 2, damageType: 'cold', xp: 1, goldMin: 1, goldMax: 1, level: 12,
+    resistances: [
+      { damageType: 'magical', flatReduction: 0, percentReduction: 20 },
+      { damageType: 'fire', flatReduction: 0, percentReduction: -50 },
+      { damageType: 'nature', flatReduction: 0, percentReduction: 0 },
+    ],
+    skills: [{ skillId: 'fireball', value: 3, cooldown: 3, castTime: 0, damageType: 'dark' }],
+  });
+  await put(`encounters/${ELEMENT_WOLF}`, { id: ELEMENT_WOLF, name: 'Test Wolf', type: 'random', roomMax: 1, monsterPool: [{ monsterId: ELEMENT_WOLF, min: 1, max: 1 }] });
   await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin', price: 20 }, { itemId: 'iron_battleaxe', price: 99999 }] });
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });

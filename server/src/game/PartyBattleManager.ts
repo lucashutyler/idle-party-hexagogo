@@ -127,6 +127,7 @@ import type { FullClear } from './DungeonRecords.js';
 import type { CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
+import { renameFields, renameInSet, renameMapKey } from './UsernameKeyed.js';
 
 export type { DungeonRunState } from '@idle-party-rpg/shared';
 
@@ -667,6 +668,35 @@ export class PartyBattleManager {
     if (!entry) return;
     this.clearRetreatHold(partyId);
     entry.battleTimer.settlePendingResult();
+    entry.battleTimer.restartBattle();
+  }
+
+  /** What a renamed member's last fight still owes them: paid while their session answers to the old name. */
+  settleBeforeRename(partyId: string): void {
+    this.settlePendingResult(partyId);
+    const combat = this.entries.get(partyId)?.battleTimer.currentCombat;
+    if (combat) this.settlePotions(combat);
+  }
+
+  /** Call once the member's session answers to the new name. A dungeon run goes on from its floor; an undecided fight starts over. */
+  renameMember(partyId: string, oldUsername: string, newUsername: string): void {
+    const entry = this.entries.get(partyId);
+    if (!entry?.members.has(oldUsername)) return;
+    const wasFighting = this.isInUndecidedFight(entry, oldUsername);
+    renameInSet(entry.members, oldUsername, newUsername);
+    const { runGauge, battle } = entry;
+    if (runGauge) {
+      for (const tally of [runGauge.xp, runGauge.loot, runGauge.damage.dealt, runGauge.damage.taken]) renameMapKey<unknown>(tally, oldUsername, newUsername);
+    }
+    const combat = entry.battleTimer.currentCombat;
+    for (const fighter of [...(combat ? humansIn(combat) : []), ...(battle?.players.filter(p => !p.isHenchman) ?? [])]) {
+      renameFields(fighter, ['username'], oldUsername, newUsername);
+    }
+    entry.gauge = undefined;
+    entry.partyFog = undefined;
+    if (!wasFighting) return;
+    entry.pendingRetreat = undefined;
+    this.cancelLiveForecast(entry);
     entry.battleTimer.restartBattle();
   }
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import type { ThemeDesign, ThemeSubmission } from '@idle-party-rpg/shared';
+import type { ThemeDefinition, ThemeDesign, ThemeSubmission } from '@idle-party-rpg/shared';
 import {
   BLOCKED_THEME_TEXT, DECIDED_THEME_KEEP_MS, NOT_AN_AUTHOR, NOT_WAITING, THEMES_PER_DAY, TOO_MANY_TODAY, TOO_MANY_WAITING, ThemeSubmissionService,
 } from '../src/themes/ThemeSubmissionService.js';
@@ -171,9 +171,62 @@ describe('ThemeSubmissionService', () => {
 
   it('follows a renamed player', async () => {
     await submit();
-    await service.rename('Fern', 'Willow');
+    service.rename('Fern', 'Willow');
     expect(first().author).toBe('Willow');
-    expect(JSON.parse(await fs.readFile(file, 'utf8'))[0].author).toBe('Willow');
+    await vi.waitFor(async () => expect(JSON.parse(await fs.readFile(file, 'utf8'))[0].author).toBe('Willow'));
+  });
+
+  it('counts what was sent under the old name, and frees that name', async () => {
+    authors.add('Willow');
+    for (let i = 0; i < 3; i++) await submit();
+    service.rename('Fern', 'Willow');
+    expect((await submit('Willow')).error).toBe(TOO_MANY_WAITING);
+    expect(await submit('Fern')).not.toHaveProperty('error');
+  });
+
+  it('answers under the new name when the rename comes while a theme is being stored', async () => {
+    authors.add('Willow');
+    let name = 'Fern';
+    const reply = service.handle(() => name, { type: 'submit_theme', theme: design, showName: true });
+    service.rename('Fern', name = 'Willow');
+    expect(await reply).toMatchObject({ canSubmit: true, submissions: [{ theme: design }] });
+  });
+
+  it('keeps the credit a theme was accepted with, but the answer goes to the new name', async () => {
+    await submit();
+    const written: ThemeDefinition[] = [];
+    const result = await service.accept(first().id, 'boss', async (theme) => {
+      written.push(theme);
+      service.rename('Fern', 'Willow');
+      return null;
+    });
+    expect(written.map(theme => theme.credit)).toEqual(['Fern']);
+    expect(result).toMatchObject({ success: true, submission: { author: 'Willow', status: 'accepted' } });
+  });
+
+  it('keeps a rename in memory when it could not be stored, and stores it with the next change', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await submit();
+    vi.spyOn(JsonThemeSubmissionStore.prototype, 'save').mockRejectedValueOnce(new Error('disk full'));
+    service.rename('Fern', 'Willow');
+    await submit('Mira');
+    expect(logged).toHaveBeenCalledOnce();
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).map((s: ThemeSubmission) => s.author)).toEqual(['Willow', 'Mira']);
+  });
+
+  it.each([
+    ['one by one', () => service.remove(first().id)],
+    ['when their time is up', () => service.prune()],
+  ])('gives a renamed player back what could not be deleted %s', async (_how, drop) => {
+    await submit();
+    await service.decline(first().id, 'boss', 'No.');
+    now += DECIDED_THEME_KEEP_MS + 1;
+    vi.spyOn(JsonThemeSubmissionStore.prototype, 'save').mockRejectedValueOnce(new Error('disk full'));
+    const dropped = drop();
+    service.rename('Fern', 'Willow');
+    await expect(dropped).rejects.toThrow('disk full');
+    expect(service.list().map(s => s.author)).toEqual(['Willow']);
+    await vi.waitFor(async () => expect(JSON.parse(await fs.readFile(file, 'utf8')).map((s: ThemeSubmission) => s.author)).toEqual(['Willow']));
   });
 
   it('moves a damaged file aside and starts empty', async () => {

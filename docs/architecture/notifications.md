@@ -71,7 +71,7 @@ Sign-in emails go straight out through their own SES client and take no part in 
 - **Bounces and complaints.** `POST /api/email/ses-events` takes SES reports through SNS and answers 404 until `SES_SNS_TOPIC_ARN` is set. A message must name that topic and carry a valid signature, whose certificate may come only from Amazon's SNS hosts (`snsMessages.ts`). A permanent bounce or a complaint sets `Account.emailProblem`, which stops notification emails only. The settings window says so and offers "Send me email again" (`POST /api/notifications/email-resume`, 3 a day).
 - **Headers need `ses:SendRawEmail`.** If AWS refuses it, emails go out through `SendEmail` without the headers until the next restart.
 
-The README lists what an operator sets up.
+`docs/hosting.md` lists what an operator sets up.
 
 ## Chat focus (DM suppression)
 

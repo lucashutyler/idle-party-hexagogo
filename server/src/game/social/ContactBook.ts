@@ -1,5 +1,6 @@
 import { DEFAULT_PRIVACY, sanitizePrivacy } from '@idle-party-rpg/shared';
 import type { ChatMessage, MessageRequest, PrivacySettings } from '@idle-party-rpg/shared';
+import { renamed } from '../UsernameKeyed.js';
 
 export const MAX_MESSAGE_REQUESTS = 20;
 /** Lines kept from one stranger before the player answers; the first ones, so flooding gains nothing. */
@@ -29,6 +30,22 @@ function savedRequests(raw: unknown): MessageRequest[] {
     const messages = entry.messages.filter(m => typeof m?.id === 'string' && typeof m.text === 'string' && Number.isFinite(m.timestamp)).slice(0, MAX_REQUEST_LINES);
     return messages.length > 0 ? [{ username: entry.username, messages }] : [];
   }).slice(-MAX_MESSAGE_REQUESTS);
+}
+
+/** Copies rather than mutates: every recipient's history holds the same message object. */
+export function withRenamedUser(message: ChatMessage, oldUsername: string, newUsername: string): ChatMessage {
+  const isSender = message.senderUsername === oldUsername;
+  const isDmPartner = message.channelType === 'dm' && message.channelId === oldUsername;
+  const reactions = message.reactions?.some(r => r.by.includes(oldUsername))
+    ? message.reactions.map(r => ({ ...r, by: r.by.map(name => renamed(name, oldUsername, newUsername)) }))
+    : message.reactions;
+  if (!isSender && !isDmPartner && reactions === message.reactions) return message;
+  return {
+    ...message,
+    ...(reactions ? { reactions } : {}),
+    senderUsername: isSender ? newUsername : message.senderUsername,
+    channelId: isDmPartner ? newUsername : message.channelId,
+  };
 }
 
 /** The other side of each direct message in a chat history, oldest first. */
@@ -123,17 +140,20 @@ export class ContactBook {
     this.recentParty = withNewest(this.recentParty, name, MAX_RECENT_PARTY_MEMBERS);
   }
 
-  /** Whether anything here named the player. */
+  /** Whether anything here named the player. The owner's own name is in the lines written to them. */
   rename(oldName: string, newName: string): boolean {
-    const known = [this.accepted, this.declined, this.recentParty, this.requests.map(r => r.username)].some(list => list.includes(oldName));
+    const isNamed = (m: ChatMessage): boolean => withRenamedUser(m, oldName, newName) !== m;
+    const known = [this.accepted, this.declined, this.recentParty].some(list => list.includes(oldName))
+      || this.requests.some(r => r.username === oldName || r.messages.some(isNamed));
     if (!known) return false;
-    const move = (list: readonly string[]): string[] => names(list.map(name => (name === oldName ? newName : name)));
+    const move = (list: readonly string[]): string[] => names(list.map(name => renamed(name, oldName, newName)));
     this.accepted = move(this.accepted);
     this.declined = move(this.declined);
     this.recentParty = move(this.recentParty);
-    this.requests = this.requests.map(r => (r.username === oldName
-      ? { username: newName, messages: r.messages.map(m => ({ ...m, senderUsername: newName })) }
-      : r));
+    this.requests = this.requests.map(r => ({
+      username: renamed(r.username, oldName, newName),
+      messages: r.messages.map(m => withRenamedUser(m, oldName, newName)),
+    }));
     return true;
   }
 }

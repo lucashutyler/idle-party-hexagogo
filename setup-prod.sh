@@ -107,7 +107,7 @@ echo ""
 # --- Validate prerequisites ---
 echo "Checking prerequisites..."
 
-command -v node >/dev/null 2>&1 || error "node is not installed. Install Node.js 22 LTS via NodeSource (see README)."
+command -v node >/dev/null 2>&1 || error "node is not installed. Install Node.js 22 LTS via NodeSource (see docs/hosting.md)."
 NODE_VERSION=$(node -v | sed 's/v//' | cut -d. -f1)
 if [[ "$NODE_VERSION" -lt 22 ]]; then
   error "Node.js 22+ is required (found v$(node -v | sed 's/v//')). Upgrade Node.js first."
@@ -440,7 +440,7 @@ echo "     SSH_KEY   = (contents of /home/$SERVICE_USER/.ssh/id_deploy)"
 echo ""
 if [[ "$STAGING" == "true" ]]; then
   echo "     The deploy workflow runs on pushes to main only. After a push to $BRANCH,"
-  echo "     update this server yourself or from a timer (see README -> Test server)."
+  echo "     update this server yourself or from a timer (see docs/hosting.md -> Test server)."
 else
   echo "     Deploy fans out over every /opt/idle-party-rpg* install it finds,"
   echo "     so this instance is picked up automatically on the next push to main."

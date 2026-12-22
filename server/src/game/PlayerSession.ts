@@ -100,7 +100,6 @@ import {
   acceptableQuestIds,
   WEEKLY_COOLDOWN_MS,
   nextWeeklyReopening,
-  isBlockedUser,
   createPaysXpCheck,
   passesGate,
   MAX_LOADOUTS,
@@ -201,7 +200,8 @@ import type { GameOutcomeSink } from './GameOutcomes.js';
 import { roomLevelBands } from './RoomLevels.js';
 import type { LevelBand } from './RoomLevels.js';
 import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shared';
-import { ContactBook } from './social/ContactBook.js';
+import { ContactBook, withRenamedUser } from './social/ContactBook.js';
+import { renamed } from './UsernameKeyed.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/CutsceneIndex.js';
@@ -376,7 +376,7 @@ export class PlayerSession {
     this.grids = grids;
     this.content = content;
     this.quests = new QuestSystem(
-      username,
+      () => this.username,
       event => this.handleQuestEvent(event, onQuestEvent),
       () => this.getCurrentTile?.()?.id,
       itemId => this.getInventoryCount(itemId),
@@ -1789,14 +1789,19 @@ export class PlayerSession {
     this.blockedUsers = Object.fromEntries([...Object.entries(this.blockedUsers), [username, level]]);
   }
 
-  /** Moves a block onto a blocked player's new name, with the chat history it hides. False when they weren't blocked. */
-  moveBlockToNewName(oldUsername: string, newUsername: string): boolean {
-    if (!isBlockedUser(oldUsername, this.blockedUsers)) return false;
-    this.blockedUsers = Object.fromEntries(
-      Object.entries(this.blockedUsers).map(([name, level]): [string, BlockLevel] => [name === oldUsername ? newUsername : name, level]),
-    );
+  /** Follows a player to their new name in everything this session remembers about others; its own name and friend lists are set from outside. */
+  renameUser(oldUsername: string, newUsername: string): void {
+    const move = (name: string): string => renamed(name, oldUsername, newUsername);
+    this.contacts.rename(oldUsername, newUsername);
+    this.blockedUsers = Object.fromEntries(Object.entries(this.blockedUsers).map(([name, level]): [string, BlockLevel] => [move(name), level]));
     this.chatHistory = this.chatHistory.map(message => withRenamedUser(message, oldUsername, newUsername));
-    return true;
+    this.chatDmTarget = move(this.chatDmTarget);
+    if (this.chatFocus?.channelType === 'dm') this.chatFocus = { ...this.chatFocus, channelId: move(this.chatFocus.channelId) };
+    for (const rule of Object.values(this.partyAutoAccept)) if (rule.users) rule.users = rule.users.map(move);
+    this.craftQueue = {
+      ...this.craftQueue,
+      jobs: this.craftQueue.jobs.map(job => (job.commission ? { ...job, commission: { ...job.commission, owner: move(job.commission.owner) } } : job)),
+    };
   }
 
   getGuildId(): string | null { return this.guildId; }
@@ -2785,7 +2790,7 @@ export class PlayerSession {
     const grid = grids.get(data.mapId ?? content.getWorld().defaultMapId) ?? grids.getOrThrow(content.getWorld().defaultMapId);
     session['battleCount'] = data.battleCount;
     session.quests = new QuestSystem(
-      data.username,
+      () => session.username,
       event => session.handleQuestEvent(event, onQuestEvent),
       () => session.getCurrentTile?.()?.id,
       itemId => session.getInventoryCount(itemId),
@@ -3289,22 +3294,6 @@ function noXpTileIds(content: ContentStore): ReadonlySet<string> {
 /** Older saves hold lines typed 'checkpoint'. */
 function withCurrentLogType(entry: CombatLogEntry): CombatLogEntry {
   return (entry.type as string) === 'checkpoint' ? { ...entry, type: 'battle' } : entry;
-}
-
-/** Copies rather than mutates: every recipient's history holds the same message object. */
-function withRenamedUser(message: ChatMessage, oldUsername: string, newUsername: string): ChatMessage {
-  const isSender = message.senderUsername === oldUsername;
-  const isDmPartner = message.channelType === 'dm' && message.channelId === oldUsername;
-  const reactions = message.reactions?.some(r => r.by.includes(oldUsername))
-    ? message.reactions.map(r => ({ ...r, by: r.by.map(name => (name === oldUsername ? newUsername : name)) }))
-    : message.reactions;
-  if (!isSender && !isDmPartner && reactions === message.reactions) return message;
-  return {
-    ...message,
-    ...(reactions ? { reactions } : {}),
-    senderUsername: isSender ? newUsername : message.senderUsername,
-    channelId: isDmPartner ? newUsername : message.channelId,
-  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
