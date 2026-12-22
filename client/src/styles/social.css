@@ -994,7 +994,7 @@ button.social-modal-close,
   gap: 8px;
   margin-top: 10px;
 }
-.party-hero-actions .friend-invites-open {
+.party-hero-actions :is(.friend-invites-open, .party-finder-look) {
   flex: 1 1 auto;
   min-height: 44px;
 }

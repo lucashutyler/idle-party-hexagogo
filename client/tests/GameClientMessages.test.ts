@@ -91,6 +91,8 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetPartyGridPosition(4), c => c.sendSetPartyGridPosition(4, 'h1'),
   c => c.sendPromotePartyLeader('Mira'), c => c.sendDemotePartyMember('Mira'), c => c.sendTransferPartyOwnership('Mira'),
   c => c.sendAcceptPartyInvite('p1'), c => c.sendDeclinePartyInvite('p1'), c => c.sendRevokePartyInvite('Mira'), c => c.sendStopPartyTrip(),
+  c => c.sendJoinDungeonFinder(['crypt']), c => c.sendJoinDungeonFinder(['crypt', 'den', 'mine'], 5), c => c.sendLeaveDungeonFinder(),
+  c => c.sendAnswerDungeonOffer('g1', true), c => c.sendReadyDungeonGroup('g1', false),
   c => c.sendRequestPartyJoin('Mira'), c => c.sendWithdrawPartyJoinRequest(),
   c => c.sendAnswerPartyJoinRequest('Mira', true, true), c => c.sendAnswerPartyJoinRequest('Mira', false),
   c => c.sendGoToPlayer('Mira'), c => c.sendGoToPlayer('Mira', { pickUp: true, accept: ['level'] }),

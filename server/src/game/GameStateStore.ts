@@ -10,6 +10,8 @@ export interface SavedPartyInvite {
   requested?: boolean;
   /** Sent because this player came by the inviter's link. */
   byLink?: boolean;
+  /** Sent by the dungeon finder. */
+  finder?: boolean;
   /** This player accepted it and is travelling to the inviter's party. */
   accepted?: boolean;
 }

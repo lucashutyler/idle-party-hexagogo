@@ -46,6 +46,7 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   commission_request: REACHES_ANOTHER_PLAYER,
   invite_party: REACHES_ANOTHER_PLAYER,
   request_party_join: REACHES_ANOTHER_PLAYER,
+  join_dungeon_finder: REACHES_ANOTHER_PLAYER,
 };
 
 interface Bucket {

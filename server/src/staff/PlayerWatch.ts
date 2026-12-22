@@ -37,7 +37,7 @@ const VISIBLE_STATE = [
 const VISIBLE_SOCIAL = [
   'friends', 'incomingFriendRequests', 'outgoingFriendRequests', 'guild', 'guildMembers', 'guildInvites', 'guildWarRev', 'outgoingGuildInvites',
   'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildEvents', 'party', 'pendingInvites', 'outgoingPartyInvites',
-  'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'recentPartyMembers',
+  'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'dungeonFinder', 'dungeonFinderNote', 'recentPartyMembers',
   'onlinePlayers', 'allPlayers', 'proposedTrades', 'mailbox', 'commissions', 'commissionCrafters',
 ] as const satisfies readonly (keyof ClientSocialState)[];
 

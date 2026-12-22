@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { cutsceneKey } from '../network/CutsceneAcks';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
+import { finderPromptKey } from './dungeonFinderText';
 import { showMapToast } from './MapToast';
 import { hasOpenWindow } from './ModalStack';
 import { partyCards } from './PartyInviteCard';
@@ -279,16 +280,19 @@ export class CutsceneDirector {
     if (this.shown && cutsceneKey(this.shown) === cutsceneKey(showing)) this.overlay?.close('replaced');
   }
 
-  /** Invite cards sit under the scene, so one that comes in meanwhile is named on it. */
+  /** Invite cards sit under the scene and the dungeon finder waits for it, so what comes in meanwhile is named on it. */
   private noteParty(state: ServerStateMessage): void {
     const fresh = [...this.partyCardKeys(state)].filter(key => !this.cardsAtStart.has(key));
     const text = fresh.length === 0 ? null
-      : fresh.some(key => key.startsWith('invite:')) ? t('cutscene.partyInvite') : t('cutscene.joinRequest');
+      : fresh.some(key => key.startsWith('finder:')) ? t('cutscene.dungeonGroup')
+        : fresh.some(key => key.startsWith('invite:')) ? t('cutscene.partyInvite') : t('cutscene.joinRequest');
     this.overlay?.setNotice(text);
   }
 
   private partyCardKeys(state: ServerStateMessage | null): Set<string> {
-    return new Set((state ? partyCards(state) : []).filter(card => card.kind !== 'trip').map(card => card.key));
+    const keys = new Set((state ? partyCards(state) : []).filter(card => card.kind !== 'trip').map(card => card.key));
+    const finder = finderPromptKey(state);
+    return finder ? keys.add(finder) : keys;
   }
 
   private viewer(): CutsceneViewer {
