@@ -197,4 +197,14 @@ describe('LoginScreen legal links', () => {
     expect(links).toEqual(['/terms.html', '/privacy.html']);
     expect(t.q('.login-legal').textContent).toContain('Not available in the EU, EEA or UK');
   });
+
+  it('promises no email on a test server', () => {
+    const t = mount();
+    t.screen.useInstantSignIn();
+    t.screen.onActivate();
+    expect(t.q('.login-fields .login-button').textContent).toBe('Sign in');
+    expect(t.q('.login-hint').textContent).toContain('No email is sent');
+    t.submit('me@example.com');
+    expect(t.onLogin).toHaveBeenCalledWith('me@example.com');
+  });
 });

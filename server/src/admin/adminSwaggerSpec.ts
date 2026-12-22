@@ -1987,6 +1987,28 @@ export const gameSwaggerSpec = {
       },
     },
 
+    // ── Server ──
+    '/api/server-info': {
+      get: {
+        tags: ['Health'],
+        summary: 'Whether this is the live game or a test server',
+        security: [],
+        responses: {
+          200: {
+            description: 'Server role, name and game version',
+            content: { 'application/json': { schema: {
+              type: 'object',
+              properties: {
+                role: { type: 'string', enum: ['live', 'staging'] },
+                name: { type: 'string', description: 'Set by the operator; empty when unset' },
+                gameVersion: { type: 'string' },
+              },
+            } } },
+          },
+        },
+      },
+    },
+
     // ── Health ──
     '/health': {
       get: {

@@ -181,6 +181,21 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
   font-size: 1.05em;
   white-space: nowrap;
 }
+.admin-server {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.admin-server:empty { display: none; }
+.admin-server-test {
+  flex: none;
+  max-width: 40vw;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #b91c1c;
+  color: #fff;
+}
 .admin-status-bar {
   display: flex;
   align-items: center;

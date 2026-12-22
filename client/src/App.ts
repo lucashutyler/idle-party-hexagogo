@@ -29,6 +29,7 @@ import { QuestScreenSteps } from './ui/QuestScreenSteps';
 import { noteScreenOpened, onScreenOpened, questScreenOf } from './ui/screenOpened';
 import { PersistentXpBar } from './ui/PersistentXpBar';
 import { TitleFlasher } from './ui/TitleFlasher';
+import { loadServerInfo, showTestServer } from './ui/testServer';
 import { TopHud } from './ui/TopHud';
 import { VIEW_ONLY_TABS_HIDDEN, ViewBanner, lockPageForViewing, viewIdFromAddress } from './ui/viewOnly';
 import { NotificationCenter } from './ui/NotificationCenter';
@@ -171,6 +172,13 @@ export class App {
       this.handleUsernameChoice(username);
     });
     this.screenManager.register('username', document.getElementById('screen-username')!, this.usernameScreen);
+
+    void loadServerInfo().then(info => {
+      if (!info) return;
+      if (info.role !== 'staging') return;
+      showTestServer();
+      this.loginScreen.useInstantSignIn();
+    });
 
     // Check existing session on startup
     this.checkSession();

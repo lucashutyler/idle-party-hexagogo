@@ -22,6 +22,12 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
 
 **Login screen.** `LoginScreen` is a real form with a labelled email field and an "Email me a sign-in code" button; errors are `role=alert`. After sending it shows "Check your email" with the address, a labelled code field (`inputmode=numeric`, `autocomplete=one-time-code`), a Sign in button, a resend button and "Use a different email". The form's submit goes to the code while the code field is up. `EmailSignIn` (`client/src/network/EmailSignIn.ts`) holds the current `loginId`, runs the poll and posts the code with it, and treats a code result like a poll result: approved enters the game (`App.enterAfterSignIn`), expired returns to the form, suspended opens the suspension screen, and a refused code shows in the alert line (`showCodeError`). Answers for a `loginId` it has left are dropped. While a code is being checked, a poll answering `expired` is ignored: a right code ends the login on the server before the code's own answer (which waits on the account and session writes) arrives. Resend posts `/auth/login` again for the same address and restarts the poll; "Use a different email" stops polling and returns to the form. An expired sign-in returns to the form with a message.
 
+### Test servers
+
+With `SERVER_ROLE=staging` (`server/src/serverRole.ts`; anything else is a live server) sign-in works as on localhost: `POST /auth/login` answers with a token, the client redeems it at `/auth/verify`, and no email is sent. A new address makes a new account, which then picks a username. Up to 100 sign-ins per IP in 10 minutes. `INVITE_ONLY` still applies when set. Nobody proves they own an address, so whoever types an `ADMIN_EMAILS` address is a super admin: use one nobody can guess, never a real one, and keep no real player data there. Notification emails are always off.
+
+`GET /api/server-info` (public) gives the role, `SERVER_NAME` and game version. The game shows the "Test server" bar from it, and the World Manager a TEST label.
+
 ## WebSocket auth via session cookie
 
 WebSocket upgrade requests are authenticated by parsing the session cookie server-side. If no valid session/username, the upgrade is rejected with 401. No login messages are sent over WS — identity comes from the cookie. Deactivated accounts are also rejected at WS upgrade. A socket opened with `watch=<id>` is a super admin's view of a player and never signs that player in (see [admin-dashboard.md](admin-dashboard.md) → View as player).

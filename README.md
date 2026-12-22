@@ -152,6 +152,14 @@ connection). nginx serves plain HTTP on `:80` behind the proxy.
 
 Pushes to `main` automatically deploy via GitHub Actions. The workflow SSHs into the server, then for **every** instance it finds under `/opt/idle-party-rpg*` it pulls the latest code, builds, syncs nginx, and restarts that instance's service. A new instance is picked up automatically — no workflow change needed. If one instance fails, the rest still deploy and the job reports the failure at the end.
 
+### Test server
+
+`sudo ./setup-prod.sh --staging` installs a test server beside or instead of a live one, on the `staging` branch. Add `--no-nginx` when a tunnel connects straight to the game's port. It sets `SERVER_ROLE=staging`, which shows a "Test server" bar, tells search engines to stay away, turns notification emails off, and lets any email address sign in at once with no email sent, as on localhost. Never put real player data on it.
+
+The super admin is the made-up `ADMIN_EMAILS` address in its `.env`. Treat it like a password: anyone who types it is an admin there.
+
+Pushes to `staging` don't run the deploy workflow. Update the server from a timer that fetches the branch, runs `npm ci`, `deploy/client-release.sh build` and `activate`, and restarts the service.
+
 ### Client releases and rollback
 
 On servers, `client/dist` is a symlink into `client/releases/`. `deploy/client-release.sh build` makes a new release beside the live one, and `activate` switches the link in one step just before the restart, so a failed build leaves the running client untouched. A new release also carries the previous build's hashed files for pages that are already open. The newest five are kept.

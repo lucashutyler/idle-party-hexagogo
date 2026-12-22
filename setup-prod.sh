@@ -17,13 +17,19 @@ error() { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
 
 usage() {
   cat <<USAGE
-Usage: sudo ./setup-prod.sh [--instance NAME] [--certbot | --no-certbot]
+Usage: sudo ./setup-prod.sh [--instance NAME] [--staging] [--certbot | --no-certbot] [--no-nginx]
 
   --instance NAME   Install a named instance alongside the primary one.
                     Omit for the primary instance.
+  --staging         Install a test server: marked as a test server and following its
+                    own branch (asked, default: staging). The instance is named
+                    "staging" unless --instance says otherwise. Any email address
+                    signs in at once with no email sent, so keep no real data on it.
   --certbot         Issue a Let's Encrypt certificate for the domain at the end.
   --no-certbot      Skip the HTTPS prompt entirely (for proxied TLS, e.g. Cloudflare).
                     Without either flag the script asks.
+  --no-nginx        Leave nginx alone. For a tunnel or proxy that connects
+                    straight to the game's port.
 
 Each instance gets its own install directory, .env, data/, systemd unit and
 nginx site, so several can run on one server behind different domains:
@@ -37,16 +43,26 @@ USAGE
 # --- Parse args ---
 INSTANCE="${INSTANCE:-}"
 USE_CERTBOT=""   # "" = ask, "yes" / "no" = decided by flag
+STAGING=false
+USE_NGINX=true
+BRANCH=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --instance) INSTANCE="${2:-}"; shift 2 ;;
     --instance=*) INSTANCE="${1#*=}"; shift ;;
+    --staging) STAGING=true; shift ;;
+    --no-nginx) USE_NGINX=false; shift ;;
     --certbot) USE_CERTBOT="yes"; shift ;;
     --no-certbot) USE_CERTBOT="no"; shift ;;
     -h|--help) usage ;;
     *) error "Unknown argument: $1 (try --help)" ;;
   esac
 done
+
+if [[ "$USE_NGINX" == "false" ]]; then
+  [[ "$USE_CERTBOT" == "yes" ]] && error "--certbot needs nginx, so it can't be used with --no-nginx"
+  USE_CERTBOT="no"
+fi
 
 # --- Must run as root ---
 if [[ $EUID -ne 0 ]]; then
@@ -58,6 +74,9 @@ echo "=== Idle Party RPG — Production Setup ==="
 echo ""
 
 # --- Resolve instance identity ---
+if [[ "$STAGING" == "true" && -z "$INSTANCE" ]]; then
+  INSTANCE="staging"
+fi
 if [[ -z "$INSTANCE" ]]; then
   echo "Leave blank for the primary instance, or name a second instance (e.g. game2)."
   read -rp "Instance name []: " INSTANCE
@@ -81,7 +100,8 @@ INSTANCE_LABEL="${INSTANCE:-primary}"
 info "Instance:     $INSTANCE_LABEL"
 info "Install dir:  $INSTALL_DIR"
 info "Service:      $SERVICE_NAME.service"
-info "nginx site:   $NGINX_CONF"
+if [[ "$USE_NGINX" == "true" ]]; then info "nginx site:   $NGINX_CONF"; fi
+if [[ "$STAGING" == "true" ]]; then info "Test server:  yes"; fi
 echo ""
 
 # --- Validate prerequisites ---
@@ -97,8 +117,10 @@ info "node $(node -v)"
 command -v npm >/dev/null 2>&1 || error "npm is not installed."
 info "npm $(npm -v)"
 
-command -v nginx >/dev/null 2>&1 || error "nginx is not installed. Install it first: apt install nginx"
-info "nginx $(nginx -v 2>&1 | sed 's/.*\///')"
+if [[ "$USE_NGINX" == "true" ]]; then
+  command -v nginx >/dev/null 2>&1 || error "nginx is not installed. Install it first: apt install nginx"
+  info "nginx $(nginx -v 2>&1 | sed 's/.*\///')"
+fi
 
 command -v git >/dev/null 2>&1 || error "git is not installed."
 info "git $(git --version | awk '{print $3}')"
@@ -125,6 +147,13 @@ while [[ -n "$(port_owner "$SUGGESTED_PORT")" ]]; do
   SUGGESTED_PORT=$((SUGGESTED_PORT + 1))
 done
 
+# --- Branch ---
+if [[ "$STAGING" == "true" ]]; then
+  read -rp "Branch to run [staging]: " BRANCH
+  BRANCH="${BRANCH:-staging}"
+  git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || error "Not a branch name: $BRANCH"
+fi
+
 # --- Prompt for configuration ---
 SKIP_ENV=false
 if [[ -f "$INSTALL_DIR/.env" ]]; then
@@ -140,6 +169,10 @@ if [[ -f "$INSTALL_DIR/.env" ]]; then
     PORT=$(grep '^PORT=' "$INSTALL_DIR/.env" | head -1 | cut -d= -f2)
     PORT="${PORT:-3001}"
     info "Using domain: $DOMAIN (port $PORT)"
+    if [[ "$STAGING" == "true" ]]; then
+      grep -Eq '^SERVER_ROLE=staging[[:space:]]*$' "$INSTALL_DIR/.env" || \
+        error "$INSTALL_DIR/.env doesn't say SERVER_ROLE=staging. Add it, or overwrite the file."
+    fi
   fi
 fi
 
@@ -169,15 +202,23 @@ if [[ "$SKIP_ENV" == "false" ]]; then
   PORT="${PORT:-$SUGGESTED_PORT}"
 
   echo ""
-  echo "AWS SES configuration (required for email authentication):"
-  read -rp "AWS_ACCESS_KEY_ID: " AWS_ACCESS_KEY_ID
-  [[ -z "$AWS_ACCESS_KEY_ID" ]] && error "AWS_ACCESS_KEY_ID is required for production email auth."
-  read -rp "AWS_SECRET_ACCESS_KEY: " AWS_SECRET_ACCESS_KEY
-  [[ -z "$AWS_SECRET_ACCESS_KEY" ]] && error "AWS_SECRET_ACCESS_KEY is required for production email auth."
-  read -rp "SES_FROM_EMAIL (e.g. noreply@hexagogo.com): " SES_FROM_EMAIL
-  [[ -z "$SES_FROM_EMAIL" ]] && error "SES_FROM_EMAIL is required for production email auth."
-  read -rp "AWS_REGION [us-east-1]: " AWS_REGION
-  AWS_REGION="${AWS_REGION:-us-east-1}"
+  AWS_ACCESS_KEY_ID=""
+  if [[ "$STAGING" == "true" ]]; then
+    read -rp "Server name, shown in the World Manager [Test server]: " SERVER_NAME
+    SERVER_NAME="${SERVER_NAME:-Test server}"
+    # Whoever types this address is a super admin, so it must be one nobody can guess.
+    ADMIN_EMAILS="admin-$(openssl rand -hex 12)@staging.invalid"
+  else
+    echo "AWS SES configuration (required for email authentication):"
+    read -rp "AWS_ACCESS_KEY_ID: " AWS_ACCESS_KEY_ID
+    [[ -z "$AWS_ACCESS_KEY_ID" ]] && error "AWS_ACCESS_KEY_ID is required for production email auth."
+    read -rp "AWS_SECRET_ACCESS_KEY: " AWS_SECRET_ACCESS_KEY
+    [[ -z "$AWS_SECRET_ACCESS_KEY" ]] && error "AWS_SECRET_ACCESS_KEY is required for production email auth."
+    read -rp "SES_FROM_EMAIL (e.g. noreply@hexagogo.com): " SES_FROM_EMAIL
+    [[ -z "$SES_FROM_EMAIL" ]] && error "SES_FROM_EMAIL is required for production email auth."
+    read -rp "AWS_REGION [us-east-1]: " AWS_REGION
+    AWS_REGION="${AWS_REGION:-us-east-1}"
+  fi
 
   echo ""
 fi
@@ -217,20 +258,36 @@ if [[ -f "$LEGACY_SUDOERS" ]]; then
 fi
 cat > "$SUDOERS_FILE" <<SUDOERS
 $SERVICE_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart $SERVICE_NAME
+SUDOERS
+if [[ "$USE_NGINX" == "true" ]]; then
+  cat >> "$SUDOERS_FILE" <<SUDOERS
 $SERVICE_USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl reload nginx
 $SERVICE_USER ALL=(ALL) NOPASSWD: /usr/sbin/nginx -t
 $SERVICE_USER ALL=(ALL) NOPASSWD: /bin/cp /tmp/* /etc/nginx/sites-available/$NGINX_CONF
 SUDOERS
+fi
 chmod 440 "$SUDOERS_FILE"
-info "Sudoers: $SERVICE_USER can restart $SERVICE_NAME, sync $NGINX_CONF, reload nginx"
+if [[ "$USE_NGINX" == "true" ]]; then
+  info "Sudoers: $SERVICE_USER can restart $SERVICE_NAME, sync $NGINX_CONF, reload nginx"
+else
+  info "Sudoers: $SERVICE_USER can restart $SERVICE_NAME"
+fi
 
 # --- Clone or update repo ---
 if [[ -d "$INSTALL_DIR/.git" ]]; then
   info "Repository already exists at $INSTALL_DIR, pulling latest..."
+  if [[ -n "$BRANCH" ]]; then
+    git -C "$INSTALL_DIR" fetch origin
+    git -C "$INSTALL_DIR" checkout "$BRANCH"
+  fi
   git -C "$INSTALL_DIR" pull
 else
   info "Cloning repository to $INSTALL_DIR..."
-  git clone "$REPO_URL" "$INSTALL_DIR"
+  if [[ -n "$BRANCH" ]]; then
+    git clone --branch "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
+  else
+    git clone "$REPO_URL" "$INSTALL_DIR"
+  fi
 fi
 
 # --- Write .env ---
@@ -239,11 +296,22 @@ if [[ "$SKIP_ENV" == "false" ]]; then
 PORT=$PORT
 SESSION_SECRET=$SESSION_SECRET
 APP_URL=$APP_URL
+EOF
+  if [[ -n "$AWS_ACCESS_KEY_ID" ]]; then
+    cat >> "$INSTALL_DIR/.env" <<EOF
 AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID
 AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY
 AWS_REGION=$AWS_REGION
 SES_FROM_EMAIL=$SES_FROM_EMAIL
 EOF
+  fi
+  if [[ "$STAGING" == "true" ]]; then
+    cat >> "$INSTALL_DIR/.env" <<EOF
+SERVER_ROLE=staging
+SERVER_NAME=$SERVER_NAME
+ADMIN_EMAILS=$ADMIN_EMAILS
+EOF
+  fi
   chmod 600 "$INSTALL_DIR/.env"
   info "Wrote $INSTALL_DIR/.env"
 fi
@@ -273,6 +341,7 @@ systemctl restart "$SERVICE_NAME"
 info "systemd service $SERVICE_NAME installed and started"
 
 # --- Install nginx config ---
+if [[ "$USE_NGINX" == "true" ]]; then
 sed -e "s/{{DOMAIN}}/$DOMAIN/g" -e "s/{{PORT}}/$PORT/g" \
     "$SCRIPT_DIR/ipr-site.conf.template" > "/etc/nginx/sites-available/$NGINX_CONF"
 
@@ -290,6 +359,7 @@ fi
 nginx -t || error "nginx config test failed"
 systemctl reload nginx
 info "nginx configured for $DOMAIN -> localhost:$PORT"
+fi
 
 # --- Optional HTTPS via certbot ---
 # Skip this if TLS terminates upstream (Cloudflare proxy, another load balancer);
@@ -319,7 +389,7 @@ if [[ "$USE_CERTBOT" == "yes" ]]; then
   info "HTTPS enabled for $DOMAIN"
   warn "$NGINX_CONF is now certbot-managed — deploys will stop auto-syncing it."
   warn "If the repo's nginx template changes, re-run this script to pick it up."
-else
+elif [[ "$USE_NGINX" == "true" ]]; then
   info "Skipped certbot — nginx serves plain HTTP on :80 (expects TLS upstream)"
 fi
 
@@ -329,7 +399,7 @@ echo "=== Setup Complete ($INSTANCE_LABEL) ==="
 echo ""
 echo "  Game server:  systemctl status $SERVICE_NAME"
 echo "  Server logs:  journalctl -u $SERVICE_NAME -f"
-echo "  nginx config: /etc/nginx/sites-available/$NGINX_CONF"
+if [[ "$USE_NGINX" == "true" ]]; then echo "  nginx config: /etc/nginx/sites-available/$NGINX_CONF"; fi
 echo "  App env:      $INSTALL_DIR/.env"
 echo "  Game data:    $INSTALL_DIR/data/"
 echo ""
@@ -338,6 +408,10 @@ echo ""
 if [[ "$USE_CERTBOT" == "yes" ]]; then
   echo "  1. HTTPS is live via certbot. Confirm renewal is armed:"
   echo "     systemctl status certbot.timer"
+elif [[ "$USE_NGINX" == "false" ]]; then
+  echo "  1. Point your tunnel or proxy for $DOMAIN at http://localhost:$PORT."
+  echo "     It must pass WebSockets through and send X-Forwarded-Proto: https,"
+  echo "     or nobody can stay signed in."
 else
   echo "  1. Point $DOMAIN at this server and terminate TLS upstream."
   echo "     With Cloudflare:"
@@ -358,8 +432,22 @@ echo "     SSH_HOST  = $(hostname -I | awk '{print $1}')"
 echo "     SSH_USER  = $SERVICE_USER"
 echo "     SSH_KEY   = (contents of /home/$SERVICE_USER/.ssh/id_deploy)"
 echo ""
-echo "     Deploy fans out over every /opt/idle-party-rpg* install it finds,"
-echo "     so this instance is picked up automatically on the next push to main."
+if [[ "$STAGING" == "true" ]]; then
+  echo "     The deploy workflow runs on pushes to main only. After a push to $BRANCH,"
+  echo "     update this server yourself or from a timer (see README -> Test server)."
+else
+  echo "     Deploy fans out over every /opt/idle-party-rpg* install it finds,"
+  echo "     so this instance is picked up automatically on the next push to main."
+fi
 echo ""
-echo "  4. Test: curl -H 'Host: $DOMAIN' http://localhost"
+if [[ "$USE_NGINX" == "true" ]]; then
+  echo "  4. Test: curl -H 'Host: $DOMAIN' http://localhost"
+else
+  echo "  4. Test: curl http://localhost:$PORT/api/server-info"
+fi
+if [[ "$STAGING" == "true" ]]; then
+  echo ""
+  echo "  5. Sign in as the super admin with the ADMIN_EMAILS address in $INSTALL_DIR/.env."
+  echo "     Treat it like a password: anyone who types it is an admin here."
+fi
 echo ""
