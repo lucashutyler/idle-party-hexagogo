@@ -95,7 +95,8 @@
   color: var(--text-2);
   border-left: 5px solid var(--gold);
 }
-.mastery-toast {
+.mastery-toast,
+.event-toast {
   border-color: var(--gold);
 }
 .arrival-toast {

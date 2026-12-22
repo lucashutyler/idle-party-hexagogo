@@ -1,6 +1,6 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import { EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELIXIR_BONUS_FIELDS, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, describeElixirBonuses, describePotion, statusResistTexts } from '@idle-party-rpg/shared';
+import { MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELIXIR_BONUS_FIELDS, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, describeElixirBonuses, describePotion, statusResistTexts } from '@idle-party-rpg/shared';
 import type { ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
@@ -22,6 +22,9 @@ const ELIXIR_BONUS_LABELS: Record<keyof ElixirBonuses, string> = {
   percentHp: 'HP %',
   stunResistPercent: 'Stun resist %',
   dotResistPercent: 'Poison/bleed resist %',
+  xpPercent: 'XP from fights %',
+  goldPercent: 'Gold from fights %',
+  dropPercent: 'Item drops %',
 };
 
 const STATUS_RESIST_INPUT_LABELS: Record<StatusResistField, string> = {
@@ -238,7 +241,9 @@ export class ItemsTab implements Tab {
       `<option value="${k}" ${potion.kind === k ? 'selected' : ''}>${k}</option>`).join('');
     const elixirBonuses: ElixirBonuses = i.elixir?.bonuses ?? {};
     const elixirInputs = ELIXIR_BONUS_FIELDS.map(field =>
-      `<label>${ELIXIR_BONUS_LABELS[field]}<input type="number" class="if-elixir-bonus" data-field="${field}" value="${elixirBonuses[field] ?? ''}" step="1"></label>`).join('');
+      `<label>${ELIXIR_BONUS_LABELS[field]}<input type="number" class="if-elixir-bonus" data-field="${field}" value="${elixirBonuses[field] ?? ''}" step="1"></label>`).join('')
+      + REWARD_FIELDS.map(field =>
+        `<label>${ELIXIR_BONUS_LABELS[field]}<input type="number" class="if-elixir-bonus" data-field="${field}" value="${elixirBonuses[field] ?? ''}" min="0" max="${MAX_BOOSTER_REWARD_PERCENT[field]}" step="1"></label>`).join('');
 
     const artworkPreview = i.id
       ? `<img src="/item-artwork/${i.id}.png" class="admin-art-preview" onerror="this.style.display='none'">`
@@ -310,7 +315,7 @@ export class ItemsTab implements Tab {
             <label>Duration (minutes)<input type="number" id="if-elixir-minutes" value="${i.elixir?.durationMinutes ?? 30}" min="1" max="${MAX_ELIXIR_MINUTES}"></label>
             ${elixirInputs}
           </div>
-          <div class="admin-form-hint">Use Class Restriction below to make the elixir one class only.</div>
+          <div class="admin-form-hint">Use Class Restriction below to make the elixir one class only. XP, gold and item drops make it a booster: at most ${MAX_BOOSTER_REWARD_PERCENT.xpPercent}% each, for won fights. XP and gold go to the drinker; drops are rolled for the party, so only its best one counts.</div>
         </div>
         <div class="admin-form-grid if-use-recipe">
           <label>Recipe <span class="admin-form-hint">(only recipes marked "Must be learned")</span><select id="if-teaches"><option value="">(recipe…)</option>${recipeOptions}</select></label>
@@ -585,6 +590,8 @@ export class ItemsTab implements Tab {
         const n = parseInt(input.value);
         if (Number.isFinite(n) && n !== 0) bonuses[input.dataset.field as keyof ElixirBonuses] = n;
       });
+      const problems = rewardPercentProblems(bonuses, MAX_BOOSTER_REWARD_PERCENT);
+      if (problems.length > 0) { alert(problems.join('\n')); return; }
       item.elixir = { durationMinutes, bonuses };
       item.consumable = true;
     } else if (useKind === 'recipe') {

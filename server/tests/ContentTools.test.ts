@@ -30,6 +30,10 @@ function makeSnapshot(): ContentSnapshot {
     skills: [],
     skillSlotSchedules: [{ className: 'Knight', slots: [] }],
     designNotes: [{ id: 'note', title: 'Plan', body: 'text', author: 'boss', createdAt: '', updatedAt: '' }],
+    worldEvents: [{
+      id: 'moon', name: 'Moon', description: 'Red.', modifiers: { xpPercent: 10 },
+      schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 },
+    }],
     world: {
       startTile: { col: 0, row: 0 },
       tiles: [
@@ -97,7 +101,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];

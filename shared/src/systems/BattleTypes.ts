@@ -263,6 +263,8 @@ export interface ServerStateMessage {
   xpGauge?: ClientXpGauge;
   /** Timestamp of the newest chat line the player has seen on any device; 0 until one says. */
   chatSeenAt?: number;
+  /** World events running now. Absent when there are none. */
+  worldEvents?: import('./WorldEventTypes.js').ActiveWorldEvent[];
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */

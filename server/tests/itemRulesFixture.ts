@@ -64,6 +64,7 @@ export function itemRulesContent(parts: ItemRulesContentParts = {}): ContentStor
     getAllQuests: () => quests,
     getQuestCatalog: () => quests,
     ...fakeSkillContent(),
+    getTileType: () => undefined,
   } as unknown as ContentStore & { contentEpoch: number };
 }
 

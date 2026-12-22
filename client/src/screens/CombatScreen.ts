@@ -44,6 +44,7 @@ import { isJournalLine } from '../combat/CombatLogBuffer';
 import { CombatLogFormatter } from '../combat/CombatLogFormatter';
 import { CombatLogView } from '../combat/CombatLogView';
 import { CombatSkillBar } from '../combat/CombatSkillBar';
+import { WorldBar } from '../ui/WorldBar';
 import { classAttackSkill } from '../ui/SkillCardChip';
 import type { SkillBarLayout, SkillBarState } from '../combat/CombatSkillBar';
 import { UnitCard } from '../combat/CombatUnitCard';
@@ -311,6 +312,7 @@ export class CombatScreen implements Screen {
       </div>
       <div class="combat-quest-tracker"></div>
       <div class="combat-dungeon-track" hidden></div>
+      <div class="combat-world-bar" hidden></div>
       <div class="combat-stage">
         <div class="combat-stage-bg"></div>
         <div class="combat-stage-scrim"></div>
@@ -375,6 +377,7 @@ export class CombatScreen implements Screen {
       this.container.querySelector('.combat-banner')!,
     );
     this.questTracker = new QuestTracker(this.container.querySelector('.combat-quest-tracker')!, this.gameClient, this.worldCache);
+    new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache);
     this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor));
     this.logView = new CombatLogView(this.logWrapper, this.gameClient.combatLog, this.formatter);
     this.logView.setOnOpenChange(() => {

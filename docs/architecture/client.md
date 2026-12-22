@@ -227,9 +227,17 @@ A party walks into a room without winning a fight first only when every member h
 - **Key.** A toast replaces the one that is up with the same key, wherever that is.
 - **Cap.** At most `MAX_TOASTS` (3) in the stack. Over that, the lowest `rank` goes first, then the oldest. Arrivals are `low`, so one never pushes out anything else; the away recap is `high`, so nothing pushes it out.
 - **End.** A tap closes it and runs `onTap`. `onTimeout` runs only when its time ran out, never for a tap, `dismiss`, a replacement or the cap. The recap acknowledges the away ledger there. While any toast in the stack is pressed, none times out or is dropped by the cap (`deferWhilePressed`), so the tap lands where it was aimed.
-- **Look.** `kind` gives the class `{kind}-toast`: `map`, `notif`, `recap`, `mastery`, `opened`, `dungeon`, `arrival`. Each is `role=status` around a button at least 44px tall. Under reduced motion it comes and goes without a fade.
+- **Look.** `kind` gives the class `{kind}-toast`: `map`, `notif`, `recap`, `mastery`, `opened`, `dungeon`, `arrival`, `event`. Each is `role=status` around a button at least 44px tall. Under reduced motion it comes and goes without a fade.
 
 **Arrival toasts.** `ArrivalToasts` (`client/src/ui/ArrivalToasts.ts`, mounted by `App`) compares who is in the party's room between state pushes and says "Bob (Lv 12 Knight) arrived", or "… and 3 others arrived" on one line. A snapshot state, a change of room, a dungeon run and a hidden tab only record who is there. Party mates and blocked players are left out. After a toast, arrivals wait `ARRIVAL_GAP_MS` (20 s) and share the next one if they are still there, and nobody is announced twice within `ARRIVAL_REPEAT_MS` (10 minutes). Player Options → Room arrivals (On, Off) is saved per device by `client/src/ui/arrivalNotices.ts`.
+
+## World events
+
+What changes the party's fights is worded in `client/src/ui/worldEffects.ts`, from `state.worldEvents` and the room's or its type's effects in `WorldCache`. Hours are shown in the player's own time.
+
+- **Bar.** `WorldBar` is a 40px line on Battle under the quest line, there only while an event runs or an effect of the room is at work. A tap opens "What changes your fights" with every event, its end, what overlapping events add up to within their shared limit, and the room's effects. Inside a dungeon only events count. It is left out on screens 500px high or less.
+- **Toasts.** `WorldEventToasts` says on any screen when an event starts or ends. The first state after a connect only records what is running.
+- **Rooms.** The room sheet names the effects at work in its line under the name. The room view lists each with what it does, with "Not now:" outside its hours.
 
 ## Map toast
 

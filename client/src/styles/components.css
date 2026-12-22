@@ -325,6 +325,9 @@
 .confirm-list-warning::before {
   content: '⚠ ';
 }
+.world-status-text::before {
+  content: none;
+}
 /* ── Report dialog ───────────────────────────────────────── */
 .report-reasons {
   display: flex;

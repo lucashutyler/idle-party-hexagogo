@@ -35,7 +35,7 @@ The Hero › Stats XP/hr figure is computed on the server, per member, and pushe
 `XP/hr = Σ share × win × pay on a win × pack factor ÷ Σ share × (fight + win × win pause + (1 − win) × loss pause) × 3600 s`
 
 - **Entries and shares** are the room's table as `tableShares` splits it for the room forecast (duplicate ids merged, an empty table is the fallback pack under entry `''`).
-- **Pay on a win** (`meanWinPay`) is `fightXp` itself, averaged over every pack the entry can roll (`gaugeStrata` replays `createEncounter` once per pool roll, or samples `GAUGE_MAX_PACK_ROLLS` (256) seeded rolls past that). Its input is built the way `payVictory` builds it: the member's level, the highest human, bodies including fighting hires, the starter zone, the party's XP bonus and `rewardMultiplier`. So any change to the pay rule moves the gauge with it.
+- **Pay on a win** (`meanWinPay`) is `fightXp` itself, averaged over every pack the entry can roll (`gaugeStrata` replays `createEncounter` once per pool roll, or samples `GAUGE_MAX_PACK_ROLLS` (256) seeded rolls past that). Its input is built the way `payVictory` builds it: the member's level, the highest human, bodies including fighting hires, the starter zone, the party's XP bonus, `rewardMultiplier` and the member's `boost`. So any change to the pay rule moves the gauge with it.
 - **Pack factor**: won packs are often smaller than the average pack of a random entry, so pay is scaled by the forecast's `packFactor`, blended with the raw XP of the packs actually won over the entry's mean raw XP (`meanPackXp`).
 - **Win chance and fight length** per entry are the room forecast's `winPct` and `meanMs`, worth `GAUGE_FORECAST_FIGHTS` (5) fights, blended with the fights seen. An entry with neither borrows the room's average of the fights seen; with no forecast the gauge reads null ("Measuring") until the party has won a fight here.
 - **Pauses** (`GAUGE_TIMING`) are the battle loop's own: a win is followed by the kill beat, result pause and move window (1.8 s), a loss the same. An entry auto-retreat would skip (its `stratumUpperPct` under the owner's threshold, no hold in this room) costs `RUN_AVAILABLE_MS` plus the result and move window (6 s) and pays nothing.
@@ -277,7 +277,7 @@ A player's potion belt (`POTION_BELT_SLOTS` 1, saved as `potionBelt`) goes into 
 
 A stunned player doesn't drink. Each drink starts the drinker's shared cooldown (`POTION_COOLDOWN_SECONDS`, 60 real seconds through `paceEngineMs`), and a player drinks at most 2 potions a fight. Drinks emit `heal`, `cleanse` or `revive` events with the potion's name as the skill. `potionsUsed` counts what was drunk; the server takes it out of the bags when the fight ends, or when the next fight is built after a retreat (`PartyBattleManager.settlePotions`). `partyKey` includes the belt, so forecasts count potions.
 
-An active elixir is not an engine feature: its bonuses join the player's set bonuses before the fight is built (`content.md` → Crafting and enhancements).
+An active elixir's percents for XP, coins and drops are described under [Fight modifiers](#fight-modifiers). The rest is not an engine feature: its bonuses join the player's set bonuses before the fight is built (`content.md` → Crafting and enhancements).
 
 ## Monsters in combat
 
@@ -371,7 +371,9 @@ A run is floors in order and nothing else. `DungeonRunState` is `{ dungeonId, cu
 
 `fightXp` (`shared/src/systems/XpRules.ts`) is the whole rule: one pure function of the fight's monsters, the member's level, the highest human's level, the bodies, the starter and floor context, the party's XP bonus and the reward multiplier. `PartyBattleManager.payVictory` calls it once per member, so anything that wants to read pay for a fight, such as a gauge, calls the same code.
 
-`XP = ceil(Σ monster XP × level gap × XP bonus × rewardMultiplier × share)`
+`XP = ceil(Σ monster XP × level gap × XP bonus × rewardMultiplier × share × boost)`
+
+**Boost** is 1 unless a world event or the member's own booster raises XP. See [Fight modifiers](#fight-modifiers).
 
 **Share** (`partyXpShare`). What each member keeps of the fight's pot, by bodies in the fight. A fighting hire is a full body. A hire earns nothing and its share isn't paid to anyone. Coin and drops still split evenly per body.
 
@@ -414,6 +416,24 @@ The upward side reads the highest human, so a carried friend is paid as the carr
 | raid | 1 | 2 | 4 | 8 | 15 | 15 raid runs (~50 min each for the dev raid) |
 
 The Pace to R5 column is authored time: a real kill takes about `clock` times as long, and the thresholds don't scale. Each rank adds `MASTERY_BONUS_PER_RANK` (2 %) to damage dealt to that monster and removes 2 % from damage taken from it (max 10 % at rank 5), applied after the gap clamp to direct hits and DoT pulses by their source (`PartyCombatantInit.mastery`, built by `masteryRanks` with the monster's current tier; ranks ≥ 1 only). Rank-ups always write a `mastery` journal line ("Mastery rank N: Goblin (+2% against them)."); they become a recap moment only when `isMasteryMoment` allows it (trash from rank 2, every other tier from rank 1). The server sends no toast. `ClientCharacterState.mastery` is a `MasterySummary { discovered, mastered, version, recent }` (`version` = total kills); the full list comes from `request_bestiary` → `bestiary { version, entries }`. Entries carry `level` only for authored levels.
+
+## Fight modifiers
+
+World events, room effects and personal boosters all go through one module, `shared/src/systems/FightModifiers.ts`. Nothing else may multiply damage, HP, speed, XP, coins or drops for them.
+
+| Source | Changes | Where | Most |
+|---|---|---|---|
+| World event (`content.md` → World events) | XP, coins, drops, monster HP, monster damage | rooms and dungeon floors | all running events together: +50 % XP, +50 % coins, +100 % drops, +100 % monster HP and damage |
+| Room effect (tile type, or the room's own; `content.md` → Room effects) | damage, damage taken, HP, speed | rooms only | ±15 % per change, ±20 % per fighter and stat, 30 points in the party's favor over all effects, 10 points against one class |
+| Booster (an elixir's `xpPercent`, `goldPercent`, `dropPercent`) | XP and coins of the drinker, the party's drops | rooms and dungeon floors | +25 % each |
+
+**Caps** are checked in validation and applied again on every read (`combineEventModifiers`, `boosterRewards`, `rewardFactor`, `boundRoomEffects`, `combatFactors`), so a value that slipped past validation can't exceed them. Events and a booster add up rather than multiply, so a fight pays at most 1.75 times its XP and coins and rolls drops at most at 2.25 times their chance, never over 100 %. Events can't weaken monsters, so better pay never comes with an easier fight.
+
+**One moment per fight.** `WorldEvents.conditions()` gives the capped event changes, the UTC hour and a `key`. A fight takes them when it is created and keeps them to the end, pay included, so an event that starts or ends mid-fight changes the next one. `fightModifiers(conditions, effects)` is the same call for the live fight and for room, dungeon and auto-retreat forecasts. `combatFactors` turns it into one `CombatFactors` per fighter: HP is scaled at the start, damage and damage taken in every hit and damage pulse, speed in the action interval, which snaps to 0.1 s, so a small speed change can round away.
+
+**Pay.** `payVictory` and the XP gauge both pass `rewardFactor('xpPercent', …)` to `fightXp` as `boost`. Coins are multiplied per member after the split. Drops are rolled once for the party, so the best drop booster among its players counts (`partyDropFactor`). A dungeon's floor and first-clear rewards are never multiplied.
+
+**Keys.** `fightKey(players, conditions)` is `partyKey` plus the conditions' key. Room, dungeon and live forecasts, `GamePartyInfo.forecastKey`, the gauge's tally and its context all use it, so a start, an end, or the turn of an hour while any room effect has hours never reuses an old answer. The key is empty and `fightModifiers` returns nothing while no event runs, and a booster is in `partyKey` only when there is one, so a world that authors none of this has the keys, fights and pay it had before.
 
 ## Codex recording
 

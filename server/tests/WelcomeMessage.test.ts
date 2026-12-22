@@ -53,6 +53,7 @@ function createFakeContentStore(): ContentStore {
     getAllQuests: () => ({}),
     getQuest: () => undefined,
     ...fakeSkillContent(),
+    getTileType: () => undefined,
   } as unknown as ContentStore;
 }
 
