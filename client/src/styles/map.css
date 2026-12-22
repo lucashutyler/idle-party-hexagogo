@@ -115,7 +115,7 @@
 }
 .three-map-quest-beacon svg { display: block; overflow: visible; }
 .three-map-quest-beacon polygon {
-  fill: rgba(255, 203, 61, 0.16);
+  fill: rgba(var(--gold-rgb), 0.16);
   stroke-width: 4;
   stroke-linejoin: round;
 }
@@ -129,7 +129,7 @@
   width: 18px;
   height: 18px;
   transform: translate(-50%, -50%) scale(clamp(1, calc(0.75 / var(--map-zoom, 1)), 1.8));
-  background: rgba(6, 9, 24, 0.86);
+  background: rgba(var(--shade-rgb), 0.86);
   border: 1px solid var(--gold);
   border-radius: 50%;
   color: var(--gold);
@@ -184,7 +184,7 @@
   justify-content: center;
   width: 26px;
   height: 26px;
-  background: rgba(6, 9, 24, 0.9);
+  background: rgba(var(--shade-rgb), 0.9);
   border: 2px solid var(--gold);
   border-radius: 50%;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
@@ -207,8 +207,8 @@
   height: 22px;
   transform: translate(-50%, -50%) scale(clamp(1, calc(0.75 / var(--map-zoom, 1)), 1.8));
   pointer-events: none;
-  background: rgba(6, 9, 24, 0.82);
-  border: 1px solid rgba(255, 203, 61, 0.6);
+  background: rgba(var(--shade-rgb), 0.82);
+  border: 1px solid rgba(var(--gold-rgb), 0.6);
   border-radius: 50%;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
   font-size: var(--fs-2xs);
@@ -371,7 +371,7 @@
 .three-map-marker {
   padding: 2px 5px;
   gap: 3px;
-  background: rgba(6, 9, 24, 0.86);
+  background: rgba(var(--shade-rgb), 0.86);
   border: 1px solid rgba(248, 240, 220, 0.42);
   border-radius: var(--radius-pill);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
@@ -418,8 +418,8 @@
   max-width: calc(100% - 24px);
   height: 40px;
   padding: 0 4px 0 14px;
-  background: rgba(10, 15, 36, 0.94);
-  border: 1px solid rgba(255, 203, 61, 0.55);
+  background: rgba(var(--bg-0-rgb), 0.94);
+  border: 1px solid rgba(var(--gold-rgb), 0.55);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-1);
   font-family: var(--font-body);
@@ -523,7 +523,7 @@ button.map-route-stop::before {
   max-width: calc(100% - 24px);
   height: 40px;
   padding: 0 4px;
-  background: rgba(10, 15, 36, 0.94);
+  background: rgba(var(--bg-0-rgb), 0.94);
   border: 1px solid rgba(127, 216, 255, 0.6);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-1);
@@ -589,7 +589,7 @@ button.map-list-item {
   width: 100%;
   min-height: 44px;
   padding: 8px 12px;
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius-md);
   box-shadow: none;
@@ -657,7 +657,7 @@ button.map-list-world {
   background:
     radial-gradient(circle at 20% 15%, rgba(148, 163, 201, 0.22), transparent 45%),
     radial-gradient(circle at 85% 80%, rgba(148, 163, 201, 0.18), transparent 50%),
-    #121a33;
+    var(--world-bg);
   color: var(--text-1);
   font-family: var(--font-body);
   animation: world-view-in 180ms ease-out;
@@ -725,11 +725,11 @@ button.world-land-inside {
 }
 button.world-land-inside {
   justify-content: center;
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
   border-color: rgba(255, 255, 255, 0.18);
 }
 button.world-land-btn[aria-current],
-button.world-land-inside[aria-current] { border-color: rgba(255, 203, 61, 0.7); }
+button.world-land-inside[aria-current] { border-color: rgba(var(--gold-rgb), 0.7); }
 button.world-land-btn:focus-visible,
 button.world-land-inside:focus-visible {
   outline: 2px solid var(--gold);
@@ -811,7 +811,7 @@ button.waypoint-item[aria-disabled="true"] .map-list-name { color: var(--text-3)
   width: 44px;
   height: 44px;
   padding: 0;
-  background: rgba(10, 15, 36, 0.92);
+  background: rgba(var(--bg-0-rgb), 0.92);
   border: 1px solid rgba(248, 240, 220, 0.28);
   border-radius: 50%;
   box-shadow: var(--shadow-1);
@@ -835,13 +835,13 @@ button.waypoint-item[aria-disabled="true"] .map-list-name { color: var(--text-3)
 #screen-map button.map-recenter[data-lit="1"] {
   background: var(--grad-primary);
   border-color: var(--outline);
-  color: #5a3300;
+  color: var(--on-primary);
 }
 
 #screen-map .toast-over {
   top: 56px;
-  background: rgba(10, 15, 36, 0.96);
-  border: 1px solid rgba(255, 203, 61, 0.55);
+  background: rgba(var(--bg-0-rgb), 0.96);
+  border: 1px solid rgba(var(--gold-rgb), 0.55);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-1);
 }
@@ -876,7 +876,7 @@ button.map-status-retry {
   padding: 0 18px;
   font-family: var(--font-display);
   font-size: var(--fs-md);
-  color: #5a3300;
+  color: var(--on-primary);
   background: var(--grad-primary);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
@@ -900,7 +900,7 @@ button.map-status-retry {
   height: 112px;
   padding: 8px 12px;
   box-sizing: border-box;
-  background: linear-gradient(180deg, #1d2860 0%, #131b45 100%);
+  background: linear-gradient(180deg, rgb(var(--sheet-hi-rgb)) 0%, rgb(var(--sheet-lo-rgb)) 100%);
   border-top: 1px solid rgba(248, 240, 220, 0.24);
   box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.45);
   color: var(--text-1);
@@ -1008,8 +1008,8 @@ button.map-status-retry {
   gap: 1px;
   padding: 3px 10px;
   box-sizing: border-box;
-  background: rgba(6, 9, 24, 0.55);
-  border: 1px solid rgba(255, 203, 61, 0.5);
+  background: rgba(var(--shade-rgb), 0.55);
+  border: 1px solid rgba(var(--gold-rgb), 0.5);
   border-radius: var(--radius-md);
   font-size: var(--fs-2xs);
   font-weight: 800;
@@ -1047,10 +1047,10 @@ button.map-status-retry {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(19, 27, 69, 0.82) 0%, rgba(19, 27, 69, 0.55) 55%, rgba(19, 27, 69, 0.35) 100%);
+  background: linear-gradient(90deg, rgba(var(--sheet-lo-rgb), 0.82) 0%, rgba(var(--sheet-lo-rgb), 0.55) 55%, rgba(var(--sheet-lo-rgb), 0.35) 100%);
 }
 #screen-map:not([data-sheet="side"]) .room-sheet[data-explored="1"] :is(.room-sheet-name, .room-sheet-sub, .room-sheet-forecast-word) {
-  text-shadow: 0 1px 3px rgba(6, 9, 24, 0.9);
+  text-shadow: 0 1px 3px rgba(var(--shade-rgb), 0.9);
 }
 
 /* A lock card or a refusal grows the bottom sheet; MapScreen reads its height for the controls above it. */
@@ -1131,7 +1131,7 @@ button.map-status-retry {
 button.lock-card-btn {
   min-height: 40px;
   padding: 0 12px;
-  background: linear-gradient(180deg, #2f3d8c 0%, #222d6d 100%);
+  background: var(--grad-control);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: none;
@@ -1143,7 +1143,7 @@ button.lock-card-btn {
 }
 button.lock-card-btn-primary {
   background: var(--grad-primary);
-  color: #5a3300;
+  color: var(--on-primary);
 }
 .lock-dialog-body .lock-card {
   font-size: var(--fs-sm);
@@ -1160,7 +1160,7 @@ button.room-sheet-close {
   width: 32px;
   height: 32px;
   padding: 0;
-  background: rgba(6, 9, 24, 0.5);
+  background: rgba(var(--shade-rgb), 0.5);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 50%;
   box-shadow: none;
@@ -1251,7 +1251,7 @@ button.room-sheet-go {
   min-width: 0;
   background: var(--grad-primary);
   box-shadow: 0 2px 0 var(--edge-primary, #a66a00);
-  color: #5a3300;
+  color: var(--on-primary);
 }
 button.room-sheet-go[data-locked="1"] {
   background: var(--bg-2);
@@ -1268,7 +1268,7 @@ button.room-sheet-go[data-pending="1"] {
 }
 button.room-sheet-details {
   flex: none;
-  background: linear-gradient(180deg, #2f3d8c 0%, #222d6d 100%);
+  background: var(--grad-control);
   color: var(--text-1);
 }
 button.room-sheet-details[hidden],
@@ -1322,7 +1322,7 @@ button.room-sheet-go[hidden] { display: none; }
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(29, 40, 96, 0) 55%, #1d2860 100%);
+  background: linear-gradient(180deg, rgba(var(--sheet-hi-rgb), 0) 55%, rgb(var(--sheet-hi-rgb)) 100%);
 }
 #screen-map[data-sheet="side"] .room-sheet[data-explored="0"] .room-sheet-art {
   display: none;
@@ -1335,7 +1335,7 @@ button.room-sheet-go[hidden] { display: none; }
   top: 8px;
   right: 8px;
   z-index: 1;
-  background: rgba(6, 9, 24, 0.72);
+  background: rgba(var(--shade-rgb), 0.72);
 }
 #screen-map[data-sheet="side"] .room-sheet-head {
   padding: 0 14px;
@@ -1364,7 +1364,7 @@ button.room-sheet-go[hidden] { display: none; }
   min-height: 44px;
   max-width: none;
   box-sizing: border-box;
-  background: rgba(6, 9, 24, 0.5);
+  background: rgba(var(--shade-rgb), 0.5);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--radius-md);
 }
@@ -1462,8 +1462,8 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
 .room-view-lock {
   margin: 8px 0 4px;
   padding: 8px 10px;
-  background: rgba(6, 9, 24, 0.55);
-  border: 1px solid rgba(255, 203, 61, 0.5);
+  background: rgba(var(--shade-rgb), 0.55);
+  border: 1px solid rgba(var(--gold-rgb), 0.5);
   border-radius: var(--radius-md);
   font-size: var(--fs-sm);
   font-weight: 800;
@@ -1542,7 +1542,7 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
 :where(:root[data-motion="reduced"]) .three-map-party { transition: none; }
 
 /* ── Return to town, in the Maps sheet ───────────────────── */
-button.map-list-recall { margin-bottom: 8px; border-color: rgba(255, 203, 61, 0.6); }
+button.map-list-recall { margin-bottom: 8px; border-color: rgba(var(--gold-rgb), 0.6); }
 button.map-list-recall:disabled { opacity: 0.6; cursor: not-allowed; }
 .map-list-recall :is(.map-list-name, .map-list-recall-detail) { grid-column: 1 / -1; }
 .map-list-recall-detail { font-size: var(--fs-xs); color: var(--text-2); }

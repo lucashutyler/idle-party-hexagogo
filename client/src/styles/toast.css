@@ -105,8 +105,8 @@
 }
 .opened-toast {
   font-weight: 900;
-  color: #5a3300;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  color: var(--on-primary);
+  text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.45);
   background: var(--grad-primary);
   border-color: var(--gold-deep);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), var(--shadow-2);

@@ -270,8 +270,8 @@
 .pixel-btn.confirm-ok {
   --mt-btn-bg: var(--grad-primary);
   --mt-btn-edge: var(--edge-primary);
-  --mt-btn-fg: #5a3300;
-  --mt-btn-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  --mt-btn-fg: var(--on-primary);
+  --mt-btn-text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.45);
 }
 .pixel-btn.confirm-ok-danger {
   --mt-btn-bg: var(--grad-danger);

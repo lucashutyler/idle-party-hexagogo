@@ -482,7 +482,7 @@
   gap: 8px;
   min-width: 0;
   padding: 6px 8px;
-  background: rgba(6, 9, 24, 0.4);
+  background: rgba(var(--shade-rgb), 0.4);
   border: 1px solid var(--stroke);
   border-radius: var(--radius-md);
 }
@@ -823,8 +823,8 @@
   gap: 8px;
   margin-top: 6px;
   padding: 10px;
-  background: rgba(6, 9, 24, 0.42);
-  border: 2px solid rgba(6, 9, 24, 0.55);
+  background: rgba(var(--shade-rgb), 0.42);
+  border: 2px solid rgba(var(--shade-rgb), 0.55);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 1px 0 var(--stroke);
 }
@@ -882,7 +882,7 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  background: rgba(6, 9, 24, 0.6);
+  background: rgba(var(--shade-rgb), 0.6);
   border: none;
   border-radius: 50%;
   color: var(--text-1);
@@ -936,8 +936,8 @@
 .item-popup .item-popup-actions .items-modal-confirm:not(.danger) {
   --mt-btn-bg: var(--grad-primary);
   --mt-btn-edge: var(--edge-primary);
-  --mt-btn-fg: #5a3300;
-  --mt-btn-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  --mt-btn-fg: var(--on-primary);
+  --mt-btn-text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.45);
 }
 .popup-action-kept {
   align-self: center;
@@ -1204,7 +1204,7 @@
 }
 .craft-enhance-glyph.item-square {
   --rarity: var(--stroke-hi);
-  background: rgba(6, 9, 24, 0.55);
+  background: rgba(var(--shade-rgb), 0.55);
 }
 .craft-enhance-glyph .item-square-emoji {
   font-size: 1.4em;
@@ -1233,7 +1233,7 @@
   gap: 6px 10px;
   align-items: center;
   padding: 8px 10px;
-  background: rgba(6, 9, 24, 0.4);
+  background: rgba(var(--shade-rgb), 0.4);
   border: 1px solid var(--stroke);
   border-radius: var(--radius-md);
 }
@@ -1322,7 +1322,7 @@
   padding: 0 8px;
   font: inherit;
   color: var(--text-1);
-  background: rgba(6, 9, 24, 0.6);
+  background: rgba(var(--shade-rgb), 0.6);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
 }

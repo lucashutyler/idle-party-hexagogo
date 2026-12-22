@@ -83,7 +83,7 @@ button.room-sheet-codex {
   min-width: 44px;
   min-height: 44px;
   padding: 0 10px;
-  background: linear-gradient(180deg, #2f3d8c 0%, #222d6d 100%);
+  background: var(--grad-control);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: none;
@@ -352,7 +352,7 @@ button.codex-zone {
   white-space: nowrap;
 }
 .codex-chip-new {
-  color: var(--outline);
+  color: var(--on-gold);
   background: var(--gold);
 }
 .codex-chip-here {
@@ -560,7 +560,7 @@ button.codex-btn {
   max-width: 100%;
   min-height: 44px;
   padding: 6px 14px;
-  background: linear-gradient(180deg, #2f3d8c 0%, #222d6d 100%);
+  background: var(--grad-control);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: none;
@@ -577,7 +577,7 @@ button.codex-btn {
 button.codex-btn-primary {
   background: var(--grad-primary);
   box-shadow: 0 2px 0 var(--edge-primary, #a66a00);
-  color: #5a3300;
+  color: var(--on-primary);
 }
 button.codex-btn:disabled {
   background: var(--bg-2);
