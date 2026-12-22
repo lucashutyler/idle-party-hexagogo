@@ -1,5 +1,6 @@
 import { GUILD_INVITE_TTL_MS, MAX_GUILD_MEMBERS, MIN_GUILD_LEVEL, hasTextDirectionControls } from '@idle-party-rpg/shared';
 import type { GuildInfo, GuildInviteInfo, GuildMemberEntry } from '@idle-party-rpg/shared';
+import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../../auth/nameFilter.js';
 import type { GuildStore, GuildData, GuildInvite } from './GuildStore.js';
 
 let guildIdCounter = 0;
@@ -40,6 +41,8 @@ export class GuildSystem {
     if (hasTextDirectionControls(name)) {
       return 'Guild name has characters that can\'t be used';
     }
+
+    if (hasBlockedTerm(name)) return BLOCKED_NAME_REFUSAL;
 
     // Check if player already in a guild
     if (this.store.findByMember(leaderUsername)) {

@@ -8,6 +8,7 @@ import type { AssetStore } from '../game/AssetStore.js';
 import type { AdminAuth } from '../admin/adminMiddleware.js';
 import { createMcpAuthMiddleware } from './mcpAuthMiddleware.js';
 import type { McpToolDeps } from './tools/McpToolDeps.js';
+import { MCP_SCHEMA_VERSION } from './schemaVersion.js';
 import { registerReadTools, REST_API_FALLBACK } from './tools/readTools.js';
 import { registerNotesTools } from './tools/notesTools.js';
 import { registerWriteTools } from './tools/writeTools.js';
@@ -35,7 +36,7 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
   const mcpAuthMiddleware = createMcpAuthMiddleware(opts.adminAuth, opts.resourceMetadataUrl);
 
   router.post('/', mcpAuthMiddleware, async (req, res) => {
-    const server = new McpServer({ name: 'idle-party-rpg', version: '1.0.0' }, { instructions: MCP_SERVER_INSTRUCTIONS });
+    const server = new McpServer({ name: 'idle-party-rpg', version: MCP_SCHEMA_VERSION }, { instructions: MCP_SERVER_INSTRUCTIONS });
 
     try {
       const draftEditor = new DraftEditor(opts.versionStore(), opts.contentStore);

@@ -82,3 +82,7 @@ MCP clients can also get a bearer credential through OAuth instead of a pasted t
 ## Account deactivation
 
 Admins can suspend accounts via `POST /api/admin/players/:username/deactivate`. Deactivation sets `account.deactivated = true`, kicks the player (closes all WS connections with code 4001), and blocks future logins. Deactivation is checked at: `POST /auth/login`, `GET /auth/verify`, `GET /auth/login-status`, `POST /auth/login-code`, `GET /auth/session`, and WS upgrade. Suspended users see a `SuspensionScreen` with a textarea to submit a reactivation appeal (`POST /auth/appeal`, no session required). Appeals are stored as `account.reactivationRequest`. Admins see appeal indicators and can reactivate via `POST /api/admin/players/:username/reactivate`.
+
+## Name filter
+
+`hasBlockedTerm` (`server/src/auth/nameFilter.ts`) refuses slurs in new usernames and guild names with "That name isn't available". It reads common swaps (`4` as a, `1` as i or l, `$` as s), accents, separators and stretched letters. Terms that also turn up inside ordinary words are refused only as a whole word, so "Spicy" and "Therapist" pass. An existing name keeps working. Chat is not filtered.
