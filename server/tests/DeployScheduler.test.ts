@@ -104,6 +104,7 @@ describe('DeployScheduler', () => {
     deploy.mockResolvedValueOnce({ success: false, error: 'The live version changed.' });
     clock.now = START + HOUR;
     await scheduler.tick();
+    expect(deploy.mock.calls).toEqual([['v2', { onlyIfLive: 'v1' }]]);
     expect(disk.deploys[0]).toMatchObject({ status: 'refused', note: 'The live version changed.' });
 
     await scheduler.schedule('v2', at(2 * HOUR), 'boss');
