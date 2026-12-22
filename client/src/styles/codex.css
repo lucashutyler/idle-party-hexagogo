@@ -83,7 +83,7 @@ button.room-sheet-codex {
   min-width: 44px;
   min-height: 44px;
   padding: 0 10px;
-  background: linear-gradient(180deg, #2f3d8c 0%, #222d6d 100%);
+  background: var(--grad-control);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: none;
@@ -199,6 +199,7 @@ button.codex-head-btn:focus-visible {
   font-synthesis: none;
   font-size: var(--fs-md);
   line-height: 1.2;
+  overflow-wrap: anywhere;
   color: var(--gold);
 }
 
@@ -289,6 +290,15 @@ button.codex-zone {
 .codex-item-img.asset-loaded + .codex-item-initials {
   display: none;
 }
+.codex-row-art .codex-lore-img {
+  position: absolute;
+  inset: 0;
+}
+.codex-lore-picture .codex-lore-img:not(.asset-loaded),
+.codex-lore-img.asset-loaded + .codex-lore-icon {
+  display: none;
+}
+.codex-lore-icon,
 .codex-item-emoji {
   font-size: var(--fs-lg);
   line-height: 1;
@@ -352,7 +362,7 @@ button.codex-zone {
   white-space: nowrap;
 }
 .codex-chip-new {
-  color: var(--outline);
+  color: var(--on-gold);
   background: var(--gold);
 }
 .codex-chip-here {
@@ -405,6 +415,12 @@ button.codex-zone {
   font-size: var(--fs-xs);
   font-weight: 700;
   color: var(--text-2);
+}
+
+.codex-row-name.codex-lore-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 button.codex-more {
@@ -560,7 +576,7 @@ button.codex-btn {
   max-width: 100%;
   min-height: 44px;
   padding: 6px 14px;
-  background: linear-gradient(180deg, #2f3d8c 0%, #222d6d 100%);
+  background: var(--grad-control);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: none;
@@ -577,7 +593,7 @@ button.codex-btn {
 button.codex-btn-primary {
   background: var(--grad-primary);
   box-shadow: 0 2px 0 var(--edge-primary, #a66a00);
-  color: #5a3300;
+  color: var(--on-primary);
 }
 button.codex-btn:disabled {
   background: var(--bg-2);
@@ -643,6 +659,61 @@ button.codex-btn-small::before {
 }
 .codex-room .codex-hero-name {
   margin-top: -4px;
+}
+
+.codex-lore-picture {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  overflow: hidden;
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.codex-lore-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 40dvh;
+  object-fit: contain;
+  image-rendering: var(--art-rendering);
+}
+.codex-lore-picture .codex-lore-icon {
+  padding: 12px 14px;
+  font-size: 40px;
+}
+.codex-lore .codex-hero-name:focus {
+  outline: none;
+}
+.codex-lore .codex-sub {
+  margin-top: -8px;
+  overflow-wrap: anywhere;
+}
+.codex-lore-text {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: max(16px, var(--fs-md));
+  font-weight: 500;
+  line-height: 1.6;
+}
+.codex-lore-text p {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.codex-lore-turn {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+.codex-lore-turn .codex-btn {
+  min-width: 96px;
+}
+.codex-lore-turn .codex-lore-next {
+  margin-left: auto;
 }
 
 .codex-missing {

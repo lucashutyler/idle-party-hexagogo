@@ -54,6 +54,7 @@ describe('message shapes', () => {
     ['a line that is null', '{"type":"shop_sell_many","lines":[null]}'], ['a preference of the wrong kind', '{"type":"set_chat_preferences","sendChannel":"zone","dmTarget":{}}'],
     ['an ack left in a strange way', '{"type":"ack_cutscene","cutsceneId":"a","at":1,"left":"no"}'],
     ['an ack without its time', '{"type":"ack_cutscene","cutsceneId":"a"}'], ['a cutscene id every object has', '{"type":"request_cutscene","cutsceneId":"constructor"}'],
+    ['a lore id every object has', '{"type":"request_lore","loreId":"constructor"}'], ['a lore request without its id', '{"type":"request_lore"}'],
     ['a huge name', JSON.stringify({ type: 'view_player', username: 'x'.repeat(501) })], ['a huge message', JSON.stringify({ type: 'send_chat', channelType: 'zone', channelId: '', text: 'x'.repeat(10_001) })],
     ['a huge list', JSON.stringify({ type: 'set_action_order', actionOrder: Array(33).fill('a') })],
   ])('refuses %s', (_name, raw) => {

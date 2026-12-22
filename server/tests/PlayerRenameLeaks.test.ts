@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DungeonDefinition } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, ThemeSubmission } from '@idle-party-rpg/shared';
 import { AnalyticsService } from '../src/analytics/AnalyticsService.js';
 import type { AnalyticsState, AnalyticsStore } from '../src/analytics/AnalyticsStore.js';
 import { GameOutcomeRecorder } from '../src/analytics/GameOutcomeRecorder.js';
@@ -21,9 +21,11 @@ import type { GiftBatch } from '../src/staff/GiftService.js';
 import { PlayerWatch } from '../src/staff/PlayerWatch.js';
 import type { PlayerViewRecord } from '../src/staff/PlayerWatch.js';
 import { StaffAudiences } from '../src/staff/StaffAudience.js';
+import { ThemeSubmissionService } from '../src/themes/ThemeSubmissionService.js';
 import { MessageIntake } from '../src/ws/MessageIntake.js';
 import { BATTLE, NOON, WarWorld } from './guildWarFixture.js';
 import { memoryLog, memoryUses } from './staffFixture.js';
+import { testTheme } from './testTheme.js';
 
 const OLD = 'Ada';
 const NEW = 'Zelda';
@@ -40,7 +42,7 @@ const KEPT = [
   /\.log\[\d+\]\.fighters/,
   /^pm\.rosters\..*\.log\[\d+\]\.key$/, // tells players online that the old name has gone
   /\.audienceLabel$/, // who staff picked, in words
-  /\.deps\.(store|useStore)\./, // staff files, written a moment later and checked on their own
+  /\.deps\.(store|useStore)\.|\.store\.saved\[/, // files, written a moment later and checked on their own
 ];
 
 interface World { w: WarWorld; services: Record<string, UsernameKeyed>; systems: UsernameKeyed[] }
@@ -94,7 +96,7 @@ function outsideServices(w: WarWorld) {
   const audiences = new StaffAudiences({ playerManager, accountStore, contentStore });
   const analyticsStore = { loadState: async () => ({ people: {}, aliases: {}, openVisits: {} }), saveState: async () => {}, appendVisits: async () => {}, readVisits: async () => [], deleteVisitsBefore: async () => {} };
   const outcomeStore = { days: async () => [], loadDay: async () => undefined, saveDay: async () => {}, deleteDaysBefore: async () => {} };
-  const stores = { gifts: memoryLog<GiftBatch>(), codes: memoryLog<GiftCodeSet>(), uses: memoryUses(), broadcasts: memoryLog<BroadcastRecord>(), views: memoryLog<PlayerViewRecord>() };
+  const stores = { gifts: memoryLog<GiftBatch>(), codes: memoryLog<GiftCodeSet>(), uses: memoryUses(), broadcasts: memoryLog<BroadcastRecord>(), views: memoryLog<PlayerViewRecord>(), themes: memoryLog<ThemeSubmission>() };
   return {
     stores,
     services: {
@@ -110,6 +112,7 @@ function outsideServices(w: WarWorld) {
       giftCodes: new GiftCodeService({ playerManager, contentStore, audiences, accountStore, store: stores.codes, useStore: stores.uses }),
       broadcasts: new BroadcastService({ playerManager, audiences, store: stores.broadcasts }),
       playerWatch: new PlayerWatch({ playerManager, accountStore, store: stores.views }),
+      themeSubmissions: new ThemeSubmissionService(stores.themes, () => true),
     },
   };
 }
@@ -187,6 +190,8 @@ async function busyWorld(): Promise<World & { stores: object }> {
   const { id: setId } = await services.giftCodes.create(BOSS, { label: 'Party', kind: 'shared', code: 'SUMMERPARTY', uses: 5, contents: { gold: 5 }, expiresAt: Date.now() + 1e8 });
   expect(setId).toBeTruthy();
   await services.giftCodes.redeem(OLD, 'SUMMERPARTY');
+  const { id: _id, ...theme } = testTheme();
+  expect(await services.themeSubmissions.handle(OLD, { type: 'submit_theme', theme, showName: true })).not.toHaveProperty('error');
   await w.save();
   vi.setSystemTime(w.war.data.nextAt!);
   for (let i = 0; i < 3 && !await w.war.tick(); i++);
@@ -221,8 +226,8 @@ describe('the old name after a rename', () => {
     expect(await leaksOf(world)).toEqual([]);
     const { battles, guilds, players, mailboxes, journal, war } = world.w.disk;
     expect(placesNaming({ 'disk.battles': battles, guilds, players, mailboxes, journal, war })).toEqual([]);
-    const { gifts, codes, uses, views } = world.stores as ReturnType<typeof outsideServices>['stores'];
-    expect(placesNaming({ gifts: gifts.saved, codes: codes.saved, uses: await uses.load(), views: views.saved })).toEqual([]);
+    const { gifts, codes, uses, views, themes } = world.stores as ReturnType<typeof outsideServices>['stores'];
+    expect(placesNaming({ gifts: gifts.saved, codes: codes.saved, uses: await uses.load(), views: views.saved, themes: themes.saved })).toEqual([]);
   });
 
   it('is found when any one system misses the rename', async () => {
@@ -243,7 +248,7 @@ describe('the old name after a rename', () => {
   it('reaches every service the server makes outside PlayerManager', () => {
     const listed = [...indexSource.matchAll(/followRenames\((.*)\);/g)].flatMap(([, names]) => names.split(', '));
     expect(listed).toEqual(expect.arrayContaining([
-      'friendRequestLimits', 'sessionWatch', 'messageIntake', 'analytics', 'outcomes', 'reports', 'gifts', 'giftCodes', 'broadcasts', 'playerWatch',
+      'friendRequestLimits', 'sessionWatch', 'messageIntake', 'analytics', 'outcomes', 'reports', 'gifts', 'giftCodes', 'broadcasts', 'playerWatch', 'themeSubmissions',
       'viewerCounts(messageIntake)',
     ]));
   });
@@ -254,6 +259,7 @@ describe('the old name after a rename', () => {
       'const intake = messageIntake.connect(currentName);',
       'const tracked = analytics.connect(currentName, req.url);',
       'const username = currentName();',
+      'themeSubmissions.handle(currentName, msg)',
     ]) expect(indexSource).toContain(line);
   });
 });

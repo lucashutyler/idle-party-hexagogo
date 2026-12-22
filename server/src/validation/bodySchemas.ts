@@ -18,6 +18,9 @@ const room = z.looseObject({ mapId: id.nullish(), col: number.nullish(), row: nu
 
 export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /accounts/:email/role': z.looseObject({ role: text.nullish() }),
+  'PUT /accounts/:email/theme-author': z.looseObject({ allowed: z.boolean().nullish() }),
+  'POST /theme-submissions/:id/accept': z.looseObject({ versionId: text.nullish() }),
+  'POST /theme-submissions/:id/decline': z.looseObject({ reason: longText.nullish() }),
   'POST /api-tokens': z.looseObject({ label: text.nullish(), scope: text.nullish(), expiresAt: text.nullish() }),
   'POST /invite-list': z.looseObject({ email: text.nullish() }),
   'POST /reports/:id/clear-guild-text': z.looseObject({ field: text.nullish(), text: longText.nullish() }),
@@ -38,6 +41,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /world/tile': room.extend({
     type: text.nullish(), zone: id.nullish(), name: text.nullish(), encounterTable: parts,
     shopId: id.nullish(), npcId: id.nullish(), dungeonId: id.nullish(), requiredItemId: id.nullish(),
+    harvest: z.union([z.literal('none'), part]).nullish(),
   }),
   'DELETE /world/tile': room,
   'POST /world/edits': z.looseObject({ edit: part.nullish(), force: z.boolean().optional() }),
@@ -62,12 +66,14 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /world-events/:id': content({ description: longText.nullish(), icon: text.nullish(), schedule: part.nullish(), modifiers: part.nullish(), announce: z.boolean().nullish() }),
   'PUT /map-scenery/:id': content({ sheet: part.nullish(), shadow: part.nullish(), keepArt: part.nullish(), styles: parts, placed: parts, features: parts }),
   'PUT /cutscenes/:id': content({ triggers: parts, cast: parts, steps: parts, repeat: part.nullish() }),
+  'PUT /lore/:id': content({ title: text.nullish(), text: longText.nullish(), series: text.nullish(), order: number.nullish(), icon: text.nullish(), triggers: parts }),
+  'PUT /themes/:id': content({ description: text.nullish(), credit: text.nullish(), colors: part.nullish(), corners: text.nullish(), buttons: text.nullish(), chatSide: text.nullish() }),
   'PUT /quests/:id': content({ scope: text.nullish(), objectives: parts, rewards: parts }),
   'PUT /dungeons/:id': content({ floors: parts }),
   'PUT /zones/:id': content({ displayName: text.nullish(), levelRange: z.array(number).nullish(), encounterTable: parts }),
   'PUT /encounters/:id': content({ type: text.nullish(), placements: parts }),
   'PUT /tile-types/:id': content({
-    icon: text.nullish(), color: text.nullish(), traversable: z.boolean().nullish(), requiredItemId: id.nullish(),
+    icon: text.nullish(), color: text.nullish(), traversable: z.boolean().nullish(), requiredItemId: id.nullish(), harvest: part.nullish(),
   }),
   'PUT /skills/:id': content(),
   'PUT /skill-slots/:className': z.looseObject({ slots: parts }),
@@ -87,7 +93,7 @@ export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
   'DELETE /api-tokens/:id', 'DELETE /oauth-grants/:id', 'DELETE /invite-list/:email',
   'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue', 'POST /gift-codes/:id/off',
   'DELETE /monsters/:id', 'DELETE /items/:id', 'DELETE /sets/:id', 'DELETE /shops/:id', 'DELETE /henchmen/:id', 'DELETE /recipes/:id',
-  'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /map-scenery/:id', 'DELETE /cutscenes/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
+  'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /map-scenery/:id', 'DELETE /cutscenes/:id', 'DELETE /lore/:id', 'DELETE /themes/:id', 'DELETE /theme-submissions/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
   'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id', 'DELETE /deploy-schedule/:id',
   'POST /tile-types/seed', 'POST /skills/seed', 'POST /versions/:id/publish', 'POST /versions/:id/deploy',
   'POST /versions/import',

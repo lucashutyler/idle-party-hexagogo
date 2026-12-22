@@ -2,8 +2,9 @@ import type { ItemDefinition } from './ItemTypes.js';
 import type { MonsterTier } from './MonsterTypes.js';
 import type { WorldTileDefinition } from '../hex/MapSchema.js';
 import type { CodexCutscene } from './CutsceneTypes.js';
+import type { CodexLore } from './LoreTypes.js';
 
-export const CODEX_KINDS = ['monster', 'item', 'room', 'shop', 'cutscene'] as const;
+export const CODEX_KINDS = ['monster', 'item', 'room', 'shop', 'cutscene', 'lore'] as const;
 export type CodexKind = typeof CODEX_KINDS[number];
 
 export interface CodexRef {
@@ -20,6 +21,7 @@ export const CODEX_CAPS = {
   items: 10000,
   shops: 1000,
   dungeons: 1000,
+  lore: 2000,
   dropPairs: 20000,
 } as const;
 
@@ -35,9 +37,11 @@ export interface CodexSaveData {
   shops?: string[];
   /** Dungeons this player fought in. */
   dungeons?: string[];
+  /** Lore pages found. */
+  lore?: string[];
   /** monsterId -> itemId -> times that drop reached this player's bags. */
   drops?: Record<string, Record<string, number>>;
-  /** Newest first; monster, item and shop refs only. */
+  /** Newest first; monster, item, shop and lore refs only. */
   recent?: CodexRef[];
 }
 
@@ -121,6 +125,8 @@ export interface ServerCodexMessage {
   recent: CodexRef[];
   /** Reached scenes, newest first. Absent when there are none. */
   cutscenes?: CodexCutscene[];
+  /** Found pages in discovery order, without their text. Absent when there are none. */
+  lore?: CodexLore[];
 }
 
 /** `r:<roomId>` when the room has its own encounter table, else `z:<zoneId>`: the table a fight there rolls from. */

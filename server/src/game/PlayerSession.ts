@@ -177,6 +177,8 @@ import type {
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import { knowsRecipe, planSalvage, rollSalvage } from '@idle-party-rpg/shared';
+import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
+import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
@@ -188,6 +190,7 @@ import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
 import { TOWN_ROOM_TYPE, portalDestination } from './TownPortal.js';
 import { waypointsOf } from './Waypoints.js';
+import { harvestWaitsToSave, restoreHarvestWaits } from './HarvestWaits.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
 import { questChains, questGiverRooms, questsOpenedNext } from './QuestChains.js';
 import type { QuestChainInput } from './QuestChains.js';
@@ -204,8 +207,10 @@ import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/Cuts
 import { hasEnteredElsewhere, roomsNeverWonIn } from './cutscenes/CutscenePlaces.js';
 import type { PlayerPlace } from './cutscenes/CutscenePlaces.js';
 import { CutsceneProgress } from './cutscenes/CutsceneProgress.js';
+import { hasEarnedLore, loreIndexOf } from './codex/LoreIndex.js';
+import type { LoreFacts } from './codex/LoreIndex.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
-import type { ClientCutscenes, CutsceneScript, CutsceneTriggerKind } from '@idle-party-rpg/shared';
+import type { ClientCutscenes, CutsceneScript, CutsceneTriggerKind, LorePage, LoreTriggerKind } from '@idle-party-rpg/shared';
 import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
 import type { ActiveWorldEvent, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
@@ -278,6 +283,8 @@ export class PlayerSession {
   /** Monster ids by most recent kill, newest first. In memory only. */
   private recentKills: string[] = [];
   private codex = new CodexKnowledge();
+  /** The content lore was last worked out for. In memory only. */
+  private loreEpoch: number | null = null;
   private cutscenes = new CutsceneProgress();
   /** Where the last overworld fight began. In memory only. */
   private lastPlace: PlayerPlace | null = null;
@@ -297,6 +304,7 @@ export class PlayerSession {
   private knownRecipes = new Set<string>();
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
+  private harvestReadyAt = new Map<string, number>();
   private foundWaypoints = new Set<string>();
   outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number) => void;
@@ -383,6 +391,7 @@ export class PlayerSession {
     }
 
     this.unlockSystem = new UnlockSystem(this.defaultGrid(), startTile);
+    this.syncLore();
   }
 
   /** The world's default (spawn) map grid — used for spawn / starting-tile lookups. */
@@ -585,6 +594,75 @@ export class PlayerSession {
     return this.protectedItemRefusal(itemId);
   }
 
+  /** The node this player can work where the party stands. Rooms where nobody may harvest belong in this check. */
+  private harvestSpotHere(): HarvestSpot | null {
+    if (!this.character || this.getDungeonState?.()) return null;
+    const roomId = this.getCurrentTile?.()?.id;
+    const room = roomId ? this.content.getTileById(roomId) : undefined;
+    return room ? harvestSpotOf(room, this.content.getTileType(room.type)) : null;
+  }
+
+  /** A shorter wait authored since, or a clock set back, never leaves more than one whole wait. */
+  private harvestWait({ key, node }: HarvestSpot, now: number): number {
+    const latest = now + node.waitMinutes * 60_000;
+    const readyAt = Math.min(this.harvestReadyAt.get(key) ?? 0, latest);
+    if (readyAt === latest) this.harvestReadyAt.set(key, latest);
+    return readyAt - now;
+  }
+
+  private harvestState(now: number): ClientHarvest | undefined {
+    const spot = this.harvestSpotHere();
+    if (!spot) return undefined;
+    const { name, icon, verb = DEFAULT_HARVEST_VERB, minLevel = 1 } = spot.node;
+    const wait = this.harvestWait(spot, now);
+    return {
+      name, icon, verb,
+      ...(wait > 0 ? { readyAt: now + wait } : {}),
+      ...(this.getLevel() < minLevel ? { lockedLevel: minLevel } : {}),
+    };
+  }
+
+  /** Gather from the node in the party's room, for this player alone. Refused, no wait starts. */
+  handleHarvest(now: number = Date.now(), rng: () => number = Math.random): ServerErrorMessage | null {
+    if (!this.character) return harvestRefusal('Pick a class first.');
+    if (this.getDungeonState?.()) return harvestRefusal('Leave the dungeon first.');
+    const spot = this.harvestSpotHere();
+    if (!spot) return harvestRefusal('There is nothing to harvest here.');
+    const { name, minLevel = 1, loot, waitMinutes } = spot.node;
+    if (this.character.level < minLevel) return harvestRefusal(`${name} needs level ${minLevel}.`);
+    const wait = this.harvestWait(spot, now);
+    if (wait > 0) return harvestRefusal(`You can use ${name} again in ${waitText(wait)}.`);
+    const { className } = this.character;
+    const possible = loot.filter(entry => rewardAppliesToClass(entry, className) && this.content.getItem(entry.itemId));
+    if (possible.length === 0) return harvestRefusal('There is nothing here your class can use.');
+    if (possible.every(entry => this.getInventoryCount(entry.itemId) >= MAX_STACK)) {
+      return harvestRefusal('Your bags have no room for anything found here.');
+    }
+
+    for (const [key, readyAt] of this.harvestReadyAt) if (readyAt <= now) this.harvestReadyAt.delete(key);
+    this.harvestReadyAt.set(spot.key, now + waitMinutes * 60_000);
+    this.storeHarvest(name, rollDungeonRewards(possible, rng));
+    return null;
+  }
+
+  private storeHarvest(nodeName: string, drops: readonly { itemId: string; quantity: number }[]): void {
+    const gathered = new Map<string, number>();
+    let leftBehind = 0;
+    for (const { itemId, quantity } of drops) {
+      for (let i = 0; i < quantity; i++) {
+        const reward = this.storeRewardItem(itemId);
+        if (!reward) break;
+        this.noteItem(itemId, reward.stored ? 'reward' : 'left');
+        if (reward.stored) gathered.set(reward.def.name, (gathered.get(reward.def.name) ?? 0) + 1);
+        else leftBehind++;
+      }
+    }
+    const found = [...gathered].map(([name, count]) => `${count} ${name}`).join(', ');
+    if (found || leftBehind === 0) this.addLogEntry(`${nodeName}: ${found || 'You found nothing this time.'}`, 'loot');
+    this.noteItemsLeftBehind(leftBehind);
+    if (found) this.refreshCollectQuests();
+  }
+
   /** Remember the room when it is a waypoint; the first visit is journalled. */
   noteWaypoint(roomId: string): void {
     if (this.foundWaypoints.has(roomId) || !waypointsOf(this.content).has(roomId)) return;
@@ -621,9 +699,11 @@ export class PlayerSession {
     this.addLogEntry('Victory!', 'victory');
 
     if (options?.unlockTiles !== false) {
+      this.syncLore();
       const found = this.unlockSystem.unlockAdjacentTiles(tile);
       if (found.length > 0) {
         this.addLogEntry(`${found.length} new room${found.length > 1 ? 's' : ''} discovered`, 'discover');
+        this.noteRoomsFound(found);
       }
     }
 
@@ -866,7 +946,8 @@ export class PlayerSession {
     startTile: { col: number; row: number };
     defaultMapId: string;
     maps: WorldMapMeta[];
-    tiles: WorldTileDefinition[];
+    tiles: (Omit<WorldTileDefinition, 'harvest'> & { harvest?: PublicHarvestNode | 'none' })[];
+    tileTypes: Record<string, Omit<TileTypeDefinition, 'harvest'> & { harvest?: PublicHarvestNode | 'none' }>;
     /** Authored monster levels of each zone's encounter table; zones without any are left out. */
     zoneLevels: Record<string, LevelBand>;
   } {
@@ -882,12 +963,13 @@ export class PlayerSession {
       tiles: world.tiles.map(({ defendable: _secret, ...wt }) => {
         const zone = getZone(wt.zone, allZones);
         return {
-          ...wt,
+          ...withoutHarvestLoot(wt),
           zoneName: zone?.displayName ?? wt.zone,
           noXp: noXp.has(wt.id) ? true : undefined,
           levels: levels.rooms.get(wt.id),
         };
       }),
+      tileTypes: Object.fromEntries(Object.entries(this.content.getAllTileTypes()).map(([id, type]) => [id, withoutHarvestLoot(type)])),
       zoneLevels: { ...levels.zones },
     };
   }
@@ -1248,6 +1330,7 @@ export class PlayerSession {
     if (!def) return { success: false, error: 'Quest not found.' };
 
     const before = this.gateProgress();
+    this.syncLore();
     const result = this.quests.turnIn(
       questId,
       this.content.getAllQuests(),
@@ -1303,6 +1386,7 @@ export class PlayerSession {
       this.addLogEntry(`Next quest: ${questTitle({ name: next.name })}. Talk to ${next.npcName}.`, 'unlock', { roomId: next.roomId });
     }
     this.announceOpenings(before);
+    this.noteLore('quest', questId);
     this.cutsceneMoment('quest_turned_in', questId, () => !before.completed.has(questId));
     return { success: true };
   }
@@ -1315,6 +1399,7 @@ export class PlayerSession {
     // First: it can finish a quest, which moves the journal, the Codex marker and the scenes below.
     const questBlock = this.buildQuestState();
     const cutscenes = this.cutsceneState();
+    this.syncLore();
 
     let charState: ClientCharacterState | null = null;
     if (this.character) {
@@ -1399,6 +1484,7 @@ export class PlayerSession {
       dungeon: this.getDungeonState?.() ?? undefined,
       partyFog: this.getPartyFog?.() ?? undefined,
       waypoints: this.character ? this.getWaypoints?.() ?? undefined : undefined,
+      harvest: this.harvestState(Date.now()),
       dungeonResult: this.dungeonResult ?? undefined,
       cutscenes,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
@@ -1959,7 +2045,11 @@ export class PlayerSession {
   hasDungeonCleared(dungeonId: string): boolean { return this.clearedDungeons.has(dungeonId); }
 
   /** Record a dungeon as cleared by this player. */
-  markDungeonCleared(dungeonId: string): void { this.clearedDungeons.add(dungeonId); }
+  markDungeonCleared(dungeonId: string): void {
+    this.syncLore();
+    this.clearedDungeons.add(dungeonId);
+    this.noteLore('dungeon', dungeonId);
+  }
 
   /** All dungeon IDs this player has cleared (for persistence). */
   getClearedDungeons(): string[] { return [...this.clearedDungeons]; }
@@ -1970,6 +2060,7 @@ export class PlayerSession {
 
   /** Credit kills (one entry per monster killed); rank-ups go to the journal and the away recap. */
   recordKills(killed: readonly KilledMonster[]): void {
+    this.syncLore();
     const tally = new Map<string, { monster: KilledMonster; count: number }>();
     for (const monster of killed) {
       const seen = tally.get(monster.id);
@@ -1981,6 +2072,7 @@ export class PlayerSession {
       const after = before + count;
       this.monsterKills[monster.id] = after;
       this.recentKills = [monster.id, ...this.recentKills.filter(id => id !== monster.id)].slice(0, MASTERY_RECENT_COUNT);
+      this.noteLore('monster', monster.id);
       this.cutsceneMoment('kill_monster', monster.id, () => before === 0);
       const rankFrom = masteryRank(before, monster.tier);
       const rankTo = masteryRank(after, monster.tier);
@@ -2042,17 +2134,22 @@ export class PlayerSession {
 
   /** Credit a fight this player is in; each first meeting with a monster gets its own journal line. */
   noteCodexFight(monsters: readonly Pick<MonsterInstance, 'id' | 'name'>[], place: CodexFightPlace): void {
+    this.syncLore();
     const met = this.codex.noteFight(monsters.map(m => m.id), place);
     for (const id of met) {
       const name = monsters.find(m => m.id === id)?.name ?? id;
       this.addLogEntry(`New in your Codex: ${name}.`, 'codex', { codex: { kind: 'monster', id } });
     }
+    for (const id of met) this.noteLore('monster', id);
     for (const id of new Set(monsters.map(m => m.id))) this.cutsceneMoment('meet_monster', id, () => met.includes(id));
   }
 
   /** An item reached the bags, by any route. */
   private noteItemHeld(itemId: string): void {
-    if (this.codex.noteItem(itemId)) this.cutsceneMoment('get_item', itemId);
+    this.syncLore();
+    if (!this.codex.noteItem(itemId)) return;
+    this.noteLore('item', itemId);
+    this.cutsceneMoment('get_item', itemId);
   }
 
   /** Credit a shop the player bought or hired from, as a fight in its room would. */
@@ -2062,6 +2159,7 @@ export class PlayerSession {
 
   /** This player's whole Codex reply; its version is the `codexVersion` the state carries. */
   buildCodex(): ServerCodexMessage {
+    this.syncLore();
     const unlocked = this.unlockSystem.getUnlockedKeys();
     return buildCodexMessage(
       {
@@ -2091,6 +2189,52 @@ export class PlayerSession {
 
   private codexVersion(unlockedCount: number): string {
     return `${this.content.contentEpoch}.${this.codex.serial}.${this.codex.revision + this.cutscenes.revision}.${unlockedCount}`;
+  }
+
+  // ── Lore ──────────────────────────────────────
+
+  /** Adds, without a line, every page the player has already earned. Once per content epoch. See docs/architecture/codex.md → Lore. */
+  syncLore(): void {
+    if (this.loreEpoch === this.content.contentEpoch) return;
+    this.loreEpoch = this.content.contentEpoch;
+    const facts = this.loreFacts();
+    for (const page of loreIndexOf(this.content).pages.values()) {
+      if (!this.codex.hasLore(page.id) && hasEarnedLore(page, facts)) this.codex.backfillLore(page.id);
+    }
+  }
+
+  /** What the player's client needs to show a page they have found, or null. */
+  lorePage(id: string): LorePage | null {
+    this.syncLore();
+    const page = this.codex.hasLore(id) ? loreIndexOf(this.content).pages.get(id) : undefined;
+    return page ? { id: page.id, title: page.title, text: page.text } : null;
+  }
+
+  /** The player just did this. Call `syncLore` before their record changes and this after, or the page is added without a line. */
+  private noteLore(kind: LoreTriggerKind, target: string): void {
+    const pages = loreIndexOf(this.content).pagesOn(kind, target).filter(page => !this.codex.hasLore(page.id));
+    if (pages.length === 0) return;
+    const facts = this.loreFacts();
+    for (const page of pages) {
+      if (!hasEarnedLore(page, facts) || !this.codex.noteLore(page.id)) continue;
+      this.addLogEntry(`New in your Codex: ${page.title}.`, 'codex', { codex: { kind: 'lore', id: page.id } });
+    }
+  }
+
+  private noteRoomsFound(rooms: readonly HexTile[]): void {
+    for (const room of rooms) this.noteLore('room', room.id);
+  }
+
+  private loreFacts(): LoreFacts {
+    const finished = this.quests.getCompletedQuestIds();
+    return {
+      foundRoom: id => this.unlockSystem.isUnlockedByKey(id),
+      metMonster: id => this.codex.hasMonster(id),
+      kills: id => killCount(this.monsterKills, id),
+      heldItem: id => this.codex.hasItem(id),
+      finishedQuest: id => finished.has(id),
+      clearedDungeon: id => this.clearedDungeons.has(id),
+    };
   }
 
   // ── Cutscenes ──────────────────────────────────────
@@ -2464,11 +2608,10 @@ export class PlayerSession {
 
   /** Force-unlock a tile and its adjacent tiles (for relocation after deploy). */
   forceUnlockTileArea(tile: HexTile): void {
-    this.unlockSystem.forceUnlock(tile);
-    const neighbors = this.currentGrid().getTraversableNeighbors(tile.coord);
-    for (const neighbor of neighbors) {
-      this.unlockSystem.forceUnlock(neighbor);
-    }
+    const found = [tile, ...this.currentGrid().getTraversableNeighbors(tile.coord)].filter(room => !this.unlockSystem.isUnlocked(room));
+    this.syncLore();
+    for (const room of found) this.unlockSystem.forceUnlock(room);
+    this.noteRoomsFound(found);
   }
 
   /**
@@ -2483,6 +2626,7 @@ export class PlayerSession {
     this.knownRecipes.clear();
     this.boundRoomId = null;
     this.recallReadyAt = 0;
+    this.harvestReadyAt.clear();
     this.foundWaypoints.clear();
     this.craftQueue = emptyCraftQueue();
     this.activeElixir = null;
@@ -2499,6 +2643,8 @@ export class PlayerSession {
     this.codex = new CodexKnowledge();
     this.cutscenes.reset(cutsceneIndexOf(this.content).scenes);
     this.lastPlace = null;
+    this.loreEpoch = null;
+    this.syncLore();
     this.awayLedger = null;
     this.pendingRecap = null;
 
@@ -2575,6 +2721,7 @@ export class PlayerSession {
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
+      harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -2710,6 +2857,8 @@ export class PlayerSession {
     session['recentKills'] = [];
     session['codex'] = CodexKnowledge.fromSave(data.codex);
     session['codex'].mergeBackfill(session.codexBackfill(data.dungeonRun?.dungeonId));
+    session['loreEpoch'] = null;
+    session.syncLore();
     session['combatPrefs'] = sanitizeCombatPrefs(data.combatPrefs);
     session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;
@@ -2744,6 +2893,7 @@ export class PlayerSession {
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
       : 0;
+    session['harvestReadyAt'] = restoreHarvestWaits(data.harvestReadyAt, content, Date.now());
     session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time
@@ -3086,6 +3236,10 @@ function loadoutRefusal(message: string): ServerErrorMessage {
 
 function itemRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'item_use_refused' };
+}
+
+function harvestRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'harvest_refused' };
 }
 
 function plainError(message: string): ServerErrorMessage {

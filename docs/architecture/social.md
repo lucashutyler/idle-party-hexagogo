@@ -312,14 +312,14 @@ The friends lists are in player saves and the links in their own file, so the fi
 
 Renames are turned off: `POST /auth/username` refuses a different name on an account that already has one, and nothing calls `PlayerManager.renamePlayer` outside tests. Everything on the server that names a player follows `renamePlayer`, so it is ready for when they are turned on. What is still missing is listed at the end.
 
-**Usernames are the keys, and every system that stores them is on one list.** Such a system implements `UsernameKeyed` (`server/src/game/UsernameKeyed.ts`): `rename(old, new)`, synchronous. PlayerManager's own systems are listed in `PlayerManager.usernameKeyed`; services made elsewhere join with `followRenames` (the forecaster in `GameLoop.init`, the rest in `start()` in `index.ts`: friend request limits, sessions being watched, message intake, analytics, game totals, reports, staff gifts, gift codes, announcements and staff views). **A new system that stores usernames goes on the list and into `server/tests/PlayerRenameLeaks.test.ts`**, which has a player use everything, renames them and searches memory and the saved data for the old name. It also leaves each system out in turn and expects to find a leak.
+**Usernames are the keys, and every system that stores them is on one list.** Such a system implements `UsernameKeyed` (`server/src/game/UsernameKeyed.ts`): `rename(old, new)`, synchronous. PlayerManager's own systems are listed in `PlayerManager.usernameKeyed`; services made elsewhere join with `followRenames` (the forecaster in `GameLoop.init`, the rest in `start()` in `index.ts`: friend request limits, sessions being watched, message intake, analytics, game totals, reports, staff gifts, gift codes, announcements, staff views and theme submissions). **A new system that stores usernames goes on the list and into `server/tests/PlayerRenameLeaks.test.ts`**, which has a player use everything, renames them and searches memory and the saved data for the old name. It also leaves each system out in turn and expects to find a leak.
 
 `renamePlayer` is one step without an `await`, so nothing sees half a rename:
 
 1. It refuses (`'refused'`, and nothing has moved) when the new name is in the game or the same as the old one, or the player is being suspended or signing in.
 2. A won fight in its kill beat is paid and drunk potions are settled, while the session still has the old name.
 3. The session and its sockets move to the new name, then every system on the list, then PlayerManager's own maps (trips, headings, friend invite waits, unsaved leavers).
-4. Every session follows (`PlayerSession.renameUser`): blocks, contacts and message requests, chat history, the open direct message, auto-accept rules and commissions in the craft queue. Friend lists are set again from `FriendsSystem`.
+4. Every session follows (`PlayerSession.renameUser`): blocks, contacts and message requests, chat history, the open direct message, auto-accept rules and commissions in the craft queue. Friend lists are set again from `FriendsSystem`. What a session holds without a name, such as harvest waits, lore pages and cutscenes seen, moves along with it.
 5. The party's battle entry follows. A fight nobody has won yet starts over; a dungeon run goes on from its floor.
 6. Everyone online gets a state push, and everyone is saved at once through the save journal, because the account already holds the new name. See `persistence.md` → Save journal for the old save file.
 
@@ -329,7 +329,7 @@ A player in the game gives `'moved'`. One without a session (suspended, or never
 
 The file under the old name is the renamed player's until a save pass deletes it (`staleSaves`). Whoever signs in under that name before then starts afresh instead of loading it.
 
-**History keeps the name of its time**: journal lines, what a notification said, what a report quotes, guild log lines about guild battles and the battle logs, finished staff gifts, announcements and views, and gift labels. The payload of a notification follows, so its buttons still work. A renamed player's own chat lines follow, because blocks match on the name a line carries.
+**History keeps the name of its time**: journal lines, what a notification said, what a report quotes, guild log lines about guild battles and the battle logs, finished staff gifts, announcements and views, gift labels, and the credit on a theme that is already in a draft or in the game (staff can edit it like any content). The payload of a notification follows, so its buttons still work. A renamed player's own chat lines follow, because blocks match on the name a line carries.
 
 **Before renames are turned on:**
 
@@ -337,7 +337,7 @@ The file under the old name is the renamed player's until a save pass deletes it
 - The web session holds the username too (`req.session.username`), and other browsers signed in to the account keep the old one.
 - Save files of suspended players aren't loaded, so blocks and friends in them keep the old name, and a suspended player's own file doesn't move.
 - Someone else could take the old name at once. Decide how long it stays reserved, and how often a player may change.
-- Dungeon records and the notification outbox are written with the next periodic save, so a crash in between leaves the old name in them.
+- Dungeon records and the notification outbox are written with the next periodic save, so a crash in between leaves the old name in them. Reports, gift code uses and theme submissions are written at once, outside the save journal: a crash before that write, or a write that fails, can leave the old name in them too.
 - An open client keeps old lines under the old name in its `ChatLog`, which only merges, until it reloads. It hides a blocked player's lines by the name on them, so once the block has moved to the new name, the old lines show again.
 - An open direct message in a client still sends to the old name. If someone else has taken it by then, a private reply goes to a stranger. This bears on how long the name stays reserved.
 - Staff can't look up who had a name before. Finished gifts, announcements, views and guild battle logs keep the old name, and a report's target changes while the text it quotes doesn't, so once someone else takes the name, those records seem to be about them. `PlayerManager.renames` is in memory only, and analytics notes only the people it tracks. A saved rename history on the account, shown in Accounts and Reports, would settle it.

@@ -2,6 +2,7 @@ import { CubeCoord, cubeToPixel, cubeToKey } from './HexUtils.js';
 import { resolveTileRequirements } from '../systems/RoomRequirements.js';
 import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
 import type { RoomEffect } from '../systems/FightModifiers.js';
+import type { HarvestNode } from '../systems/HarvestTypes.js';
 
 export enum TileType {
   Plains = 'plains',
@@ -40,6 +41,8 @@ export interface TileTypeDefinition {
   entryRequirements?: RoomEntryRequirements;
   /** What fights in every room of this type run under, unless the room says otherwise. */
   effects?: RoomEffect[];
+  /** What players can gather in every room of this type, unless the room says otherwise. */
+  harvest?: HarvestNode;
 }
 
 export const TILE_CONFIGS: Record<TileType, TileConfig> = {

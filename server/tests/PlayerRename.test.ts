@@ -305,6 +305,26 @@ describe('a rename and what is saved', () => {
     expect(players()).toEqual(expect.arrayContaining(['Ada', 'Zelda']));
   });
 
+  it('keeps running harvest waits and lore pages, saved ones too', async () => {
+    const harvest = { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'gem', chance: 1 }] };
+    const lore = { gems: { id: 'gems', title: 'Gems', text: 'They shine.', triggers: [{ kind: 'item', itemId: 'gem' }] } };
+    w.tiles[0].harvest = harvest;
+    Object.assign(w['content'], { getAllLore: () => lore });
+    w.contentChanged();
+    w.pm.ensureParty('Ada');
+    expect(w.session('Ada').handleHarvest()).toBeNull();
+    const readyAt = w.session('Ada').getState([]).harvest!.readyAt;
+    expect(readyAt).toBeGreaterThan(Date.now());
+    rename('Ada', 'Zelda');
+    await w.save();
+    for (const restart of [false, true]) {
+      if (restart) await w.boot();
+      expect(w.session('Zelda').getState([]).harvest!.readyAt).toBe(readyAt);
+      expect(w.session('Zelda').handleHarvest()).toMatchObject({ code: 'harvest_refused' });
+      expect(w.session('Zelda').lorePage('gems')).toMatchObject({ title: 'Gems' });
+    }
+  });
+
   it('pays a guild battle in progress to the fighter\'s new name', async () => {
     w.setReward('keep', { gold: 100, to: 'defenders' });
     expect(w.assign('Ada', 'keep', 'Ada')).toBeNull();

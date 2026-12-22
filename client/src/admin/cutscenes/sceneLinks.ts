@@ -41,7 +41,7 @@ export function triggerTargetId(trigger: CutsceneTrigger): string {
   return field ? String((trigger as unknown as Record<string, unknown>)[field] ?? '') : '';
 }
 
-function targetEntry(content: ContentData, type: CutsceneTargetType, id: string): LinkTarget | undefined {
+export function targetEntry(content: ContentData, type: CutsceneTargetType, id: string): LinkTarget | undefined {
   switch (type) {
     case 'room': {
       const room = content.world.tiles.find(tile => tile.id === id);

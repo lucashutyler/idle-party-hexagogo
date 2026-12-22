@@ -23,6 +23,7 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'shops',
   'skill-slots',
   'skills',
+  'themes',
   'tile-types',
   'trades',
   'world',

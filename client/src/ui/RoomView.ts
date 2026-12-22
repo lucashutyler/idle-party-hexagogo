@@ -148,6 +148,28 @@ export class RoomView {
     line.textContent = this.metMonstersLine();
   }
 
+  /** Repaints the current room's harvest button, whose wait counts down while the card is open. */
+  updateHarvest(roomId: string, action: RoomAction): void {
+    if (this.overlay.style.display === 'none' || this.roomId !== roomId) return;
+    const index = this.actions.findIndex(({ kind }) => kind === 'harvest');
+    const button = this.modal.querySelector<HTMLElement>(`[data-action-index="${index}"]`);
+    if (!button) return;
+    this.actions[index] = action;
+    deferWhilePressed(button, () => this.fillHarvestButton(button, action));
+  }
+
+  private fillHarvestButton(button: HTMLElement, action: RoomAction): void {
+    if (action.blocked) button.setAttribute('aria-disabled', 'true');
+    else button.removeAttribute('aria-disabled');
+    setHtml(button, this.harvestButtonHtml(action));
+  }
+
+  private harvestButtonHtml(action: RoomAction): string {
+    const wait = action.blocked ? `<span class="room-view-action-wait">${this.escapeHtml(action.blocked)}</span>` : '';
+    return `<span class="room-view-action-icon room-view-action-icon-emoji" aria-hidden="true">${this.escapeHtml(action.icon)}</span>`
+      + `<span class="room-view-action-lines"><span>${this.escapeHtml(actionLabel(action))}</span>${wait}</span>`;
+  }
+
   private metMonstersLine(): string {
     return this.metMonsters ? `${MONSTERS_ICON} ${metMonstersText(this.metMonsters, ROOM_VIEW_MONSTERS)}` : '';
   }
@@ -214,6 +236,7 @@ export class RoomView {
       ? `<button class="room-view-action room-view-action-stop">Stop here</button>`
       : '';
     const actionButtons = actions.map((action, i) => {
+      if (action.kind === 'harvest') return `<button class="room-view-action room-view-action-harvest" data-action-index="${i}"></button>`;
       const danger = action.danger && !action.locked;
       const detail = danger ? `${action.detail} · ${LEVEL_DANGER_TEXT}` : action.detail;
       const title = detail ? ` title="${this.escapeHtml(detail)}"` : '';
@@ -263,9 +286,12 @@ export class RoomView {
       this.hide();
     });
 
-    for (const el of this.modal.querySelectorAll('[data-action-index]')) {
+    for (const el of this.modal.querySelectorAll<HTMLElement>('[data-action-index]')) {
+      const index = Number(el.dataset.actionIndex);
+      if (actions[index]?.kind === 'harvest') this.fillHarvestButton(el, actions[index]);
       el.addEventListener('click', () => {
-        const action = actions[Number(el.getAttribute('data-action-index'))];
+        const action = actions[index];
+        if (action?.blocked) return;
         this.hide();
         if (action) this.onAction?.(action);
       });

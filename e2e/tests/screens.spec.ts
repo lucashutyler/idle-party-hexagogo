@@ -111,10 +111,12 @@ test('the "Form a party?" card can be read, and never keeps a control from being
   await expectNoSidewaysScroll(page);
   await page.locator('#screen-items').getByRole('tab', { name: 'Stats' }).click();
   const last = page.locator('#screen-items .hero-pane-stats > :last-child');
-  await page.locator('#screen-items .charitems-content').evaluate(el => el.scrollTo(0, el.scrollHeight));
-  if (isPhone()) {
+  // The stats go on changing height as the hero fights.
+  await expect(async () => {
+    await page.locator('#screen-items .charitems-content').evaluate(el => el.scrollTo(0, el.scrollHeight));
+    if (!isPhone()) return;
     const [content, notice] = [await last.boundingBox(), await card.boundingBox()];
     expect(content!.y + content!.height).toBeLessThanOrEqual(notice!.y);
-  }
+  }).toPass({ timeout: 10_000 });
   await other.context().close();
 });

@@ -22,6 +22,7 @@ import { DAMAGE_NUMBER_OPTIONS, savedDamageNumbers, setDamageNumbers } from '../
 import type { DamageNumbersId } from '../ui/damageNumbers';
 import { MOTION_OPTIONS, savedMotion, setMotion } from '../ui/motion';
 import type { MotionId } from '../ui/motion';
+import { openThemePicker, savedThemeName } from '../ui/ThemePicker';
 import { TEXT_SIZES, savedTextSize, setTextSize } from '../ui/textSize';
 import type { TextSizeId } from '../ui/textSize';
 import { openRedeemCode } from '../ui/RedeemCodeWindow';
@@ -84,6 +85,19 @@ function colorVisionRow(): string {
     `<ul class="rarity-swatches">${samples}</ul>`);
 }
 
+function themeRow(): string {
+  return `
+    <li class="settings-option-row settings-option-row-theme">
+      <div class="settings-option-label">${tHtml('settings.theme')}</div>
+      <div class="theme-setting">
+        <span class="theme-setting-name">${escapeHtml(savedThemeName())}</span>
+        <button type="button" class="pixel-btn theme-choose">${tHtml('settings.theme.choose')}</button>
+      </div>
+      <div class="settings-option-desc">${tHtml('settings.theme.sub')}</div>
+    </li>
+  `;
+}
+
 export class SettingsScreen implements Screen {
   private container: HTMLElement;
   private optionsOverlay: HTMLElement | null = null;
@@ -96,6 +110,7 @@ export class SettingsScreen implements Screen {
   private helpOverlay: HTMLElement | null = null;
   private rowsUnsubscribe?: () => void;
   private closeRedeemCode?: () => void;
+  private closeThemePicker?: () => void;
 
   private onOpenLeaderboard?: () => void;
 
@@ -191,6 +206,7 @@ export class SettingsScreen implements Screen {
           ${this.renderAutoRetreatRow()}
           ${deviceOptionRow('text', 'Text size', TEXT_SIZES, savedTextSize(), 'Saved on this device.')}
           ${colorVisionRow()}
+          ${themeRow()}
           ${deviceOptionRow('numbers', 'Damage numbers', DAMAGE_NUMBER_OPTIONS, savedDamageNumbers(), 'Show damage, healing and shield amounts over fighters. Words like DODGE always show. Saved on this device.')}
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
           ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
@@ -229,6 +245,13 @@ export class SettingsScreen implements Screen {
       showMapToast(document.body, t('settings.cutscenes.offline'));
     });
 
+    overlay.querySelector('.theme-choose')!.addEventListener('click', () => {
+      this.closeThemePicker?.();
+      this.closeThemePicker = openThemePicker(this.gameClient, () => {
+        overlay.querySelector('.theme-setting-name')!.textContent = savedThemeName();
+      });
+    });
+
     this.wireSegments(overlay.querySelector('.settings-option-row-language'), btn => changeLocale(btn.dataset.choice!));
 
     bringToFront(overlay, close, { view: 'options' });
@@ -257,6 +280,8 @@ export class SettingsScreen implements Screen {
   private closePlayerOptions(): void {
     this.optionsUnsubscribe?.();
     this.optionsUnsubscribe = undefined;
+    this.closeThemePicker?.();
+    this.closeThemePicker = undefined;
     if (!this.optionsOverlay) return;
     release(this.optionsOverlay);
     this.optionsOverlay.remove();

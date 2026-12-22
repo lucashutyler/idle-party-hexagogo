@@ -4,10 +4,11 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GAME_VERSION, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_GUILD_ROOMS } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition, DefendableRoom } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition, DefendableRoom, LoreDefinition } from '@idle-party-rpg/shared';
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
 import { preserveTileGuids } from '../src/game/TileGuids.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
+import { testTheme } from './testTheme.js';
 import type { ContentSnapshot, ContentVersion } from '../src/game/VersionStore.js';
 import { testScenery, withTestMap } from './sceneryFixture.js';
 
@@ -32,6 +33,8 @@ beforeAll(async () => {
     rewards: [{ kind: 'gold', amount: 5 }],
   }];
   seed.cutscenes = [scene()];
+  seed.lore = [page()];
+  seed.themes = [testTheme()];
   seed.mapScenery = [testScenery()];
 });
 
@@ -84,6 +87,37 @@ const scene = (): CutsceneDefinition => ({
     { id: 's2', kind: 'enter', actorId: 'you', at: 'left' },
     { id: 's3', kind: 'say', actorId: 'you', text: 'Is 3 < 4? Yes.' },
   ],
+});
+
+const page = (): LoreDefinition => ({
+  id: 'harbor_1', title: 'The Harbor', text: 'Is 3 < 4? Yes.', series: 'Harbor', order: 1, icon: '🔔', triggers: [{ kind: 'room', roomId: seed.world.tiles[0].id }],
+});
+
+describe('lore', () => {
+  const importing = (edit: (p: LoreDefinition) => void) => unpack((_b, c) => edit(c.lore![0]));
+
+  it('refuses tags, unsafe ids and what the game itself refuses', async () => {
+    await expect(importing(p => { p.title = '<img src=x>'; })).rejects.toThrow('HTML tag');
+    await expect(importing(p => { p.text = 'Hi <b>you</b>'; })).rejects.toThrow('HTML tag');
+    await expect(importing(p => { p.triggers = [{ kind: 'item', itemId: '" onclick="x' }]; })).rejects.toThrow('itemId');
+    await expect(importing(p => { p.triggers = []; })).rejects.toThrow('triggers');
+  });
+
+  it('follows a room to its id on this server', () => {
+    const tiles = structuredClone(seed.world.tiles);
+    const lore = [page()];
+    preserveTileGuids(tiles.map((t, i) => (i === 0 ? { ...t, id: 'here' } : t)), tiles, [], [], lore);
+    expect(lore[0].triggers).toEqual([{ kind: 'room', roomId: 'here' }]);
+  });
+});
+
+describe('themes', () => {
+  it('travel whole, and one that could not be read or holds more than colours is refused', async () => {
+    expect((await unpack()).content.themes).toEqual([testTheme()]);
+    await refusal((_b, c) => { c.themes![0].colors.panel = 'url(https://x.test)'; }).toThrow('colors.panel must be a colour');
+    await refusal((_b, c) => { c.themes![0].colors.panel = '#ffffff'; }).toThrow('too light');
+    await refusal((_b, c) => { c.themes = Array.from({ length: 61 }, (_, i) => testTheme({ id: `t${i}` })); }).toThrow('Themes');
+  });
 });
 
 describe('cutscenes', () => {
@@ -236,6 +270,8 @@ describe('what an import refuses', () => {
 
   it.each([
     ['map scenery', (c: ContentSnapshot) => c.mapScenery![0], /Map scenery, "test_map": sparkle is not a field here\./],
+    ['a lore page', (c: ContentSnapshot) => c.lore![0], /Lore[^,]*, "[^"]+": the page has unknown field\(s\): sparkle\.(?!\.)/],
+    ['a theme', (c: ContentSnapshot) => c.themes![0], /Themes, "moss": Unknown field 'sparkle'\.(?!\.)/],
     ['a cutscene', (c: ContentSnapshot) => c.cutscenes![0], /Cutscenes, "arrival": the scene has unknown field\(s\): sparkle\.(?!\.)/],
   ])('a new field in %s, blaming the content only when the update is no newer', async (_what, entryOf, message) => {
     const from = (gameVersion: string) => unpack((b, c) => { b.gameVersion = gameVersion; Object.assign(entryOf(c), { sparkle: 1 }); }).catch((err: Error) => err.message);

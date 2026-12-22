@@ -55,6 +55,7 @@ function makeContentStore(skills: Record<string, SkillDefinition>, items: Record
     getSkillSlotSchedule: (className: string) => (className === 'Knight' ? KNIGHT_SCHEDULE : undefined),
     getAllSkillSlotSchedules: () => ({ Knight: KNIGHT_SCHEDULE }),
     getAllCutscenes: () => ({}),
+    getAllLore: () => ({}),
   } as unknown as ContentStore;
 }
 

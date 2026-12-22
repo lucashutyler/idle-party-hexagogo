@@ -7,14 +7,20 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'warden', 'veteran', 'colours'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'warden', 'veteran', 'reader', 'colours', 'themes', 'author'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'warden'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'warden', 'reader', 'author'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
   janky: 'rusty_dagger', common: 'leather_vest', uncommon: 'iron_battleaxe', rare: 'magma_boots', heirloom: 'ancestral_blade', epic: 'e2e_epic', legendary: 'e2e_legendary',
+};
+
+/** As far from the standard look as a theme goes: a panel nearly as light as is allowed, and every choice changed. */
+export const TEST_THEME = {
+  id: 'e2e_ember', name: 'Test Ember', description: 'Warm and square.', credit: 'someone', corners: 'square', buttons: 'flat', chatSide: 'left',
+  colors: { background: '#1a0508', panel: '#5a1414', text: '#ffffff', mutedText: '#f4dcd6', accent: '#ffd27a', action: '#e8862e' },
 };
 
 /** Scenery colors: of two rooms every hero has found, and of one nobody has. */
@@ -24,7 +30,10 @@ export const UNFOUND_ROOM = { col: 4, row: 1 };
 
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
+const HARVEST_ROOM = { col: 3, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
+
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM };
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -49,14 +58,14 @@ export function writePlayers(dataDir: string): void {
   for (const project of PROJECTS) {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
-      accounts[heroEmail(username)] = account(heroEmail(username), username);
+      accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
       const partner = role === 'people' || role === 'mate';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
         battleCount: 0,
         combatLog: [],
         unlockedKeys: EXPLORED.map(cubeKey),
-        position: role === 'scene' ? STORY_ROOM : START,
+        position: HERO_ROOMS[role] ?? START,
         target: null,
         movementQueue: [],
         partyAutoRun: false,
@@ -64,7 +73,7 @@ export function writePlayers(dataDir: string): void {
           className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet' },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
-            : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1 },
+            : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}) },
         },
         ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : {}),
         ...(partner ? { partyId: `party_${project}`, partyRole: role === 'people' ? 'owner' : 'member', partyGridPosition: role === 'people' ? 4 : 1 } : {}),
@@ -111,6 +120,10 @@ function writeOldBattle(dataDir: string): void {
 const ROOMS = [
   { ...START, type: 'plains', zone: 'hatchetmill', name: 'Town Square', shopId: 'e2e_shop', npcId: 'e2e_npc' },
   { ...STORY_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Story Corner', npcId: 'e2e_teller' },
+  {
+    ...HARVEST_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Mill Pond',
+    harvest: { name: 'Reeds by the old mill pond', icon: '🌾', verb: 'Gather', waitMinutes: 90, loot: [{ itemId: 'mangy_pelt', chance: 1, minQty: 2, maxQty: 2 }] },
+  },
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
   { col: 3, row: 1, type: 'plains', zone: 'hatchetmill', name: 'Old Watchtower', defendable: { gold: 250, items: [{ itemId: 'leather_vest', quantity: 1, chance: 0.5 }], to: 'bank' } },
   // Nobody has found this one, so nothing may give its name or that guilds fight over it.
@@ -137,7 +150,16 @@ export async function writeContent(): Promise<void> {
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
+  await put(`themes/${TEST_THEME.id}`, TEST_THEME);
   for (const room of ROOMS) await put('world/tile', room);
+  const harbor = { series: 'The Quiet Harbor' };
+  await put('lore/e2e_lore_1', {
+    ...harbor, id: 'e2e_lore_1', order: 1, title: 'The Night the Bells Stopped Ringing Over the Water', triggers: [{ kind: 'item', itemId: 'cracked_idol' }],
+    text: `Nobody in the harbor will say who cut the ropes.\n\n${'The bells are still down there, and on calm nights the nets come up ringing. '.repeat(12)}\n\nNobody mends the nets now.`,
+  });
+  await put('lore/e2e_lore_2', { ...harbor, id: 'e2e_lore_2', order: 2, icon: '💧', title: 'Fresh Water', text: 'The well went dry the same week.', triggers: [{ kind: 'item', itemId: 'waterskin' }] });
+  await put('lore/e2e_lore_3', { ...harbor, id: 'e2e_lore_3', order: 3, title: 'Who Cut the Ropes', text: 'It was the harbormaster.', triggers: [{ kind: 'item', itemId: 'ancestral_blade' }] });
+  await put('lore/e2e_lore_4', { id: 'e2e_lore_4', series: 'HarborLedger'.repeat(5), title: 'A Ledger', text: 'Ropes, two. Bells, none.', triggers: [{ kind: 'item', itemId: 'waterskin' }] });
   const halfADayAway = new Date(Date.now() + 12 * 60 * 60_000).toISOString().slice(11, 16);
   await put('world/guild-war', { battleTime: halfADayAway, minMemberHours: 0, minGuildMembers: 1, minFighterLevel: 1 });
   const foundRooms = [START, STORY_ROOM].map(({ col, row }) => [col, row]);

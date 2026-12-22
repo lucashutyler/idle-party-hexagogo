@@ -112,6 +112,44 @@ function type(value: string): void {
   input.dispatchEvent(new Event('input'));
 }
 
+describe('MapTab harvest', () => {
+  const node = { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1, minQty: 1, maxQty: 1 }] };
+
+  it('starts a room\'s own node from its type\'s, and saves each choice', async () => {
+    content.tileTypes!.plains.harvest = node;
+    click(1);
+    expect(el('sidebar-harvest-mode').textContent).toContain('As the room type (Vein)');
+    choose('sidebar-harvest-mode', 'own');
+    await settle();
+    expect(serverRoom('b')!.harvest).toEqual(node);
+    const name = document.querySelector<HTMLInputElement>('#sidebar-harvest .hn-name')!;
+    for (const [value, saved] of [['Deep vein', 'Deep vein'], ['', 'Deep vein'], ['Rich vein', 'Rich vein']]) {
+      name.value = value;
+      for (const item of document.querySelectorAll<HTMLSelectElement>('.hn-item')) item.value = 'ore';
+      name.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      expect(serverRoom('b')!.harvest).toMatchObject({ name: saved });
+    }
+    choose('sidebar-harvest-mode', 'none');
+    await settle();
+    expect(serverRoom('b')!.harvest).toBe('none');
+    expect(document.querySelector('.hn-name')).toBeNull();
+    choose('sidebar-harvest-mode', '');
+    await settle();
+    expect(serverRoom('b')!.harvest).toBeUndefined();
+  });
+
+  it('keeps a room\'s node when something else is edited', async () => {
+    server.tiles[1].harvest = node;
+    content = { ...content, world: structuredClone(server) };
+    tab.render(container, ctx);
+    click(1);
+    type('Forge');
+    await settle();
+    expect(serverRoom('b')).toMatchObject({ name: 'Forge', harvest: node });
+  });
+});
+
 describe('MapTab undo and redo', () => {
   it('undoes and redoes a rename typed over several autosaves as one step', async () => {
     click(1);
@@ -427,6 +465,38 @@ describe('MapTab layers', () => {
     tab.render(container, ctx);
     expect(container.querySelector<HTMLInputElement>('[data-map-layer="types"]')!.checked).toBe(false);
     expect(legend().style.display).toBe('');
+  });
+});
+
+describe('MapTab harvest layer', () => {
+  it('marks rooms with a node of their own and rooms that turn it off', () => {
+    const fillText = vi.fn();
+    const canvas = new Proxy({ fillText, measureText: () => ({ width: 1 }) } as Record<string, unknown>, { get: (known, key) => known[String(key)] ?? (() => {}) });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas as never);
+    const node = { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] };
+    content.tileTypes!.plains.harvest = node;
+    Object.assign(content.world!.tiles[0], { harvest: { ...node, icon: '⛏️' } });
+    Object.assign(content.world!.tiles[1], { harvest: node });
+    Object.assign(content.world!.tiles[2], { harvest: 'none' });
+    const glyphs = () => {
+      fillText.mockClear();
+      tab.render(container, ctx);
+      return fillText.mock.calls.map(([text]) => text).filter(text => ['⛏️', '🧺', '🚫'].includes(text));
+    };
+    expect(glyphs()).toEqual([]);
+    const box = container.querySelector<HTMLInputElement>('[data-map-layer="harvest"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    expect(glyphs().sort()).toEqual(['⛏️', '🧺', '🚫'].sort());
+
+    const start = { ...content.world!.tiles[0], defendable: { gold: 5, to: 'bank' as const }, waypoint: { cost: 1 } };
+    content.world!.tiles = [start, { ...start, id: 'b', col: 1 }];
+    glyphs();
+    const spots = (icon: string) => fillText.mock.calls.filter(([text]) => text === icon).map(([, x, y]) => ({ x, y }));
+    const marks = ['★', '🚩', '💠', '⛏️'].flatMap(spots);
+    expect(marks).toHaveLength(7);
+    const gaps = marks.flatMap((a, i) => marks.slice(i + 1).map(b => Math.hypot(a.x - b.x, a.y - b.y)));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(20);
   });
 });
 
