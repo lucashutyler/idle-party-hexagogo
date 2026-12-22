@@ -24,6 +24,8 @@ Links follow from these:
 
 Never shown: encounter ids, names, weights and counts; drop chances (the authored chance is not the real one, `paceDropChance`); counts of unmet monsters or unfought encounters; how much content a server has in all.
 
+A met monster's `traits` (`monsterTraits`, `MonsterTraits.ts`) say which elements it attacks with and which damage types it is weak to or resists, never the numbers. An element that only follows the monster's magical entry isn't listed; one that is unaffected although magical damage isn't, is. The entry, the lists (weaknesses only) and the battle monster popup show them.
+
 Ids that leave content are kept in the knowledge and skipped when a reply is built, so they come back if the content does.
 
 ## Saved knowledge
@@ -38,7 +40,7 @@ Each first meeting with a monster writes its own `codex` journal line, "New in y
 
 ## Protocol
 
-- `request_codex` (no payload) → one `codex` message (`ServerCodexMessage`) to the asking socket: `monsters` (met, in discovery order, with kills, received drops by tally and `dropKinds`), `items` (held first, `found: true`, then visited shops' stock not held, `found: false`), `shops` (stock and hires), `tables` (one per distinct table key of the found rooms, kept when it lists a met monster or a known fight), `fights` (indexed by `tables`), `dungeons`, `recent` and `cutscenes` (reached scenes still in content, newest first, with `at` and `watched`; left out when there are none, and never a count of the rest). Built by `buildCodexMessage` (`server/src/game/codex/CodexBuild.ts`) through `PlayerSession.buildCodex`.
+- `request_codex` (no payload) → one `codex` message (`ServerCodexMessage`) to the asking socket: `monsters` (met, in discovery order, with kills, received drops by tally, `dropKinds` and `traits`), `items` (held first, `found: true`, then visited shops' stock not held, `found: false`), `shops` (stock and hires), `tables` (one per distinct table key of the found rooms, kept when it lists a met monster or a known fight), `fights` (indexed by `tables`), `dungeons`, `recent` and `cutscenes` (reached scenes still in content, newest first, with `at` and `watched`; left out when there are none, and never a count of the rest). Built by `buildCodexMessage` (`server/src/game/codex/CodexBuild.ts`) through `PlayerSession.buildCodex`.
 - Marker: `ClientCharacterState.codexVersion` = `contentEpoch.serial.revision.unlockedCount`, a few bytes in every state push. It moves on any new fact or raised tally, and on a cutscene reached or watched (`revision`, the sum of both counters), any content change (`contentEpoch`), a rebuilt knowledge object after a master reset or an unban login (`serial`, eight random hex characters per object, so it counts nothing), and newly found rooms. A reply's `version` is the marker it was built at, so a client refetches only while the marker differs from its copy.
 - Refused before a character exists, like every message but `set_class`.
 

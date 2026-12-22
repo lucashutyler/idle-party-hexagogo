@@ -236,6 +236,7 @@ export {
   MAX_ELEMENT_RESIST_PERCENT,
   damageFamily,
   elementResistFactor,
+  elementResistPercent,
   elementResistTexts,
   isDamageType,
   isElement,
@@ -244,6 +245,8 @@ export {
   resistanceText,
 } from './systems/Elements.js';
 export type { Element, ElementResistBonuses, ElementResistField, ResistanceCell, ResistanceRow } from './systems/Elements.js';
+export { monsterTraits } from './systems/MonsterTraits.js';
+export type { MonsterTraits } from './systems/MonsterTraits.js';
 
 export {
   salvageTable,

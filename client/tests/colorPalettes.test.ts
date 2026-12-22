@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { DAMAGE_TYPES, ELEMENTS } from '@idle-party-rpg/shared';
 import { describe, expect, it } from 'vitest';
 import { RARITY_COLORS } from '../src/ui/ItemIcon';
 
@@ -66,6 +67,9 @@ const GROUPS = {
   difficulty: ['trivial', 'easy', 'even', 'hard', 'deadly'].map(level => `--con-${level}`),
   numbers: ['--dmg-physical', '--dmg-magical', '--dmg-holy', '--dmg-shield', '--heal'],
 };
+/** Always shown with an icon or in words, so they may come closer to the rest. */
+const ELEMENT_TOKENS = ELEMENTS.map(element => `--dmg-${element}`);
+const COLOURED_NUMBERS = [...GROUPS.numbers, ...ELEMENT_TOKENS];
 const MODES: [keyof typeof palettes, Vision[]][] = [
   ['redgreen', ['normal', 'protan', 'deutan']],
   ['blueyellow', ['normal', 'tritan']],
@@ -78,6 +82,14 @@ describe.each(MODES)('the %s palette', (mode, visions) => {
     const close = visions.flatMap(vision => names.flatMap((a, i) => names.slice(i + 1).flatMap((b) => {
       const apart = distance(colour(tokens, a), colour(tokens, b), vision);
       return apart < 12 ? [`${vision}: ${a} and ${b} ${apart.toFixed(1)}`] : [];
+    })));
+    expect(close).toEqual([]);
+  });
+
+  it('keeps elements apart from each other and from the other numbers', () => {
+    const close = visions.flatMap(vision => ELEMENT_TOKENS.flatMap(a => COLOURED_NUMBERS.filter(b => b !== a).flatMap((b) => {
+      const apart = distance(colour(tokens, a), colour(tokens, b), vision);
+      return apart < 9 ? [`${vision}: ${a} and ${b} ${apart.toFixed(1)}`] : [];
     })));
     expect(close).toEqual([]);
   });
@@ -100,13 +112,13 @@ it('keeps the standard rarity colours apart', () => {
 it('changes the same rarity, difficulty and number tokens in both palettes', () => {
   for (const mode of ['redgreen', 'blueyellow']) {
     const own = tokensOf(css('color-vision'), `:root[data-color-vision="${mode}"]`);
-    for (const name of Object.values(GROUPS).flat()) expect(own, `${mode} ${name}`).toHaveProperty(name);
+    for (const name of [...Object.values(GROUPS).flat(), ...ELEMENT_TOKENS]) expect(own, `${mode} ${name}`).toHaveProperty(name);
   }
 });
 
 it.each(Object.keys(palettes) as (keyof typeof palettes)[])('%s: colours used for words stand out from panels', (mode) => {
   const tokens = palettes[mode];
-  const low = [...GROUPS.rarity, ...GROUPS.difficulty, ...GROUPS.numbers, '--text-2', '--text-3'].flatMap((name) => {
+  const low = [...GROUPS.rarity, ...GROUPS.difficulty, ...COLOURED_NUMBERS, '--text-2', '--text-3'].flatMap((name) => {
     const ratio = contrast(colour(tokens, name), colour(tokens, '--surface-1'));
     return ratio < 4.5 ? [`${name} ${ratio.toFixed(2)}`] : [];
   });
@@ -117,12 +129,12 @@ it.each(Object.keys(palettes) as (keyof typeof palettes)[])('%s: colours used fo
 
 it('colours every damage number, critical ones too, from a checked token', () => {
   const combat = css('combat');
-  const kinds = '(?:physical|magical|holy|heal|shield)';
+  const kinds = `(?:${DAMAGE_TYPES.join('|')}|heal|shield)`;
   const rules = [...combat.matchAll(/^(\.combat-floater[^{,]*) \{([^}]*)\}/gm)].filter(([, selector]) =>
     new RegExp(`^\\.combat-floater(?:\\.crit|\\.dot|-${kinds})*$`).test(selector));
-  expect(rules.map(([, selector]) => selector)).toEqual(expect.arrayContaining(['.combat-floater', '.combat-floater.crit', '.combat-floater-holy']));
+  expect(rules.map(([, selector]) => selector)).toEqual(expect.arrayContaining(['.combat-floater', '.combat-floater.crit', '.combat-floater-holy', '.combat-floater-dark']));
   const used = rules.flatMap(([, selector, body]) => [...body.matchAll(/(?:^|[\s;])color:\s*([^;]+);/g)].map(([, value]) => [selector, value]));
-  expect(used.filter(([, value]) => !GROUPS.numbers.some(name => value === `var(${name})`))).toEqual([]);
+  expect(used.filter(([, value]) => !COLOURED_NUMBERS.some(name => value === `var(${name})`))).toEqual([]);
   expect(used.filter(([selector]) => selector.includes('.crit'))).toEqual([]);
 });
 

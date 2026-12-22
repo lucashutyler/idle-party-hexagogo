@@ -55,11 +55,15 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
   let lastState: ServerStateMessage = initial ?? makeState(1, GOBLIN, []);
   let lastStateAt = Date.now();
 
+  const codexListeners = new Set<() => void>();
   const gameClient = {
     get lastState() { return lastState; },
     get lastStateAt() { return lastStateAt; },
     lastCombat: null,
     lastBestiary: null,
+    lastCodex: null as { monsters: object[] } | null,
+    onCodex: (l: () => void) => { codexListeners.add(l); return () => { codexListeners.delete(l); }; },
+    requestCodex: vi.fn(),
     combatLog,
     subscribe: (l: StateListener) => { stateListeners.add(l); return () => { stateListeners.delete(l); }; },
     onCombat: (l: CombatListener) => { combatListeners.add(l); return () => { combatListeners.delete(l); }; },
@@ -101,7 +105,12 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
   const playerCard = () => document.querySelector('.combat-player-side .combat-card[data-grid="4"]') as HTMLElement;
   const enemyCard = (pos: number) => document.querySelector(`.combat-enemy-side .combat-card[data-grid="${pos}"]`) as HTMLElement | null;
 
-  return { screen, gameClient, pushState, push, playEvents, playerCard, enemyCard };
+  const learnMonsters = (monsters: object[]) => {
+    Object.assign(gameClient, { lastCodex: { monsters } });
+    for (const l of [...codexListeners]) l();
+  };
+
+  return { screen, gameClient, pushState, push, playEvents, playerCard, enemyCard, learnMonsters };
 }
 
 function press(target: Element): void {
@@ -611,6 +620,26 @@ describe('CombatScreen', () => {
     const link = document.querySelector('.monster-popup .monster-popup-codex')!;
     expect(link.getAttribute('data-codex')).toBe('monster:goblin');
     expect(link.textContent).toBe('Codex ›');
+    expect(dismissTop()).toBe(true);
+  });
+
+  it('says what a monster is weak to once the Codex knows it', () => {
+    const t = start();
+    t.enemyCard(1)!.click();
+    const traits = () => document.querySelector('.monster-popup-traits')!.textContent;
+    expect(traits()).toBe('');
+    expect(t.gameClient.requestCodex).toHaveBeenCalledTimes(1);
+    t.learnMonsters([]);
+    expect(t.gameClient.requestCodex).toHaveBeenCalledTimes(1);
+    t.pushState(1, GOBLIN);
+    expect(t.gameClient.requestCodex).toHaveBeenCalledTimes(2);
+    t.learnMonsters([{ id: 'goblin', traits: { weakTo: ['fire'], resists: ['cold'] } }]);
+    expect(traits()).toBe('Weak to 🔥 fireResists ❄️ cold');
+    dismissTop();
+    t.enemyCard(1)!.click();
+    expect(traits()).toBe('Weak to 🔥 fireResists ❄️ cold');
+    t.pushState(1, GOBLIN);
+    expect(t.gameClient.requestCodex).toHaveBeenCalledTimes(2);
     expect(dismissTop()).toBe(true);
   });
 

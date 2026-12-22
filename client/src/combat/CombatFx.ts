@@ -1,4 +1,6 @@
-import { SKILL_CARD_TYPE_INFO } from '@idle-party-rpg/shared';
+import { SKILL_CARD_TYPE_INFO, isElement } from '@idle-party-rpg/shared';
+import type { DamageType } from '@idle-party-rpg/shared';
+import { ELEMENT_ICONS } from '../ui/damageTypes';
 import { damageNumbersOn } from '../ui/damageNumbers';
 import { fx, reducedMotion } from '../ui/motion';
 import { escapeHtml, formatAmount } from './CombatFormat';
@@ -11,7 +13,7 @@ export interface FxPoint {
   h: number;
 }
 
-export type FloaterVariant = 'physical' | 'magical' | 'holy' | 'heal' | 'shield' | 'text-bad' | 'text-good' | 'text-info';
+export type FloaterVariant = DamageType | 'heal' | 'shield' | 'text-bad' | 'text-good' | 'text-info';
 
 interface Floater {
   el: HTMLElement;
@@ -406,7 +408,9 @@ export class CombatFx {
   }
 
   private writeNumber(f: Floater): void {
-    const text = f.variant === 'heal' ? `+${formatAmount(f.amount)}` : f.variant === 'shield' ? `+${formatAmount(f.amount)}` : formatAmount(f.amount);
+    const sign = f.variant === 'heal' || f.variant === 'shield' ? '+' : '';
+    const icon = isElement(f.variant) ? `<span class="combat-floater-icon">${ELEMENT_ICONS[f.variant]}</span>` : '';
+    const text = `${icon}${sign}${formatAmount(f.amount)}`;
     f.el.className = `combat-floater combat-floater-${f.variant}${f.crit ? ' crit' : ''}${f.overTime ? ' dot' : ''} live`;
     f.el.innerHTML = f.crit ? `<span class="combat-floater-crit">CRIT!</span>${text}` : text;
   }

@@ -1961,6 +1961,14 @@
 }
 .combat-floater-magical { color: var(--dmg-magical); }
 .combat-floater-holy { color: var(--dmg-holy); }
+.combat-floater-fire { color: var(--dmg-fire); }
+.combat-floater-cold { color: var(--dmg-cold); }
+.combat-floater-nature { color: var(--dmg-nature); }
+.combat-floater-dark { color: var(--dmg-dark); }
+.combat-floater-icon {
+  margin-right: 2px;
+  font-size: 0.8em;
+}
 .combat-floater-heal { color: var(--heal); }
 .combat-floater-shield { color: var(--dmg-shield); }
 .combat-floater.crit {
@@ -2980,6 +2988,11 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   font-size: var(--fs-xs);
   font-weight: 700;
 }
+.monster-popup .monster-traits {
+  align-items: center;
+  margin-bottom: 8px;
+}
+.monster-popup .monster-trait { justify-content: center; }
 .monster-popup-mastery b {
   color: #d2b6ff;
   font-weight: 900;

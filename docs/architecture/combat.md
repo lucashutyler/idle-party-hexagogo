@@ -323,6 +323,7 @@ An active elixir's percents for XP, coins and drops are described under [Fight m
 - **Monsters** meet a type with their entry for it. An element without one falls back to the `magical` entry (`resistanceFor`); the two never add up. A negative percent is a weakness, down to −100 (double damage). `resistanceMatrix` lists every monster against every type.
 - **What a hit is** comes from the skill: `SkillDefinition.damageType` on an attack, an active that deals damage of its own (`TYPED_DAMAGE_EFFECT_KINDS`), or a skill with `dot_on_auto`; without one, the type of whoever uses it. Damage over time and overflow keep the type of the hit they came from. A monster's skill entry can override its catalog type the same way. Weapons have no element, and no element carries an effect of its own.
 - Stacks of one name are one damage line, except that different elements stay apart.
+- **What players see:** `monsterTraits` puts a monster's attack elements, weaknesses and resistances into words for the Codex and the battle monster popup. The battle messages don't carry them. Damage numbers and the log show an element with its icon.
 
 Content with no element fights exactly as it did before they existed, down to the roll and the event: no element field is written where none is authored, and `CombatGolden.test.ts` holds seed encounters, resisting monsters and duels to digests recorded beforehand.
 

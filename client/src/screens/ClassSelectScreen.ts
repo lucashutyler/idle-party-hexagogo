@@ -77,7 +77,7 @@ export class ClassSelectScreen implements Screen {
             <div class="class-card-desc">${escapeHtml(def.description)}</div>
             <div class="class-card-stats">
               <span>${tHtml('class.health', { hp: def.baseHp, perLevel: def.hpPerLevel })}</span>
-              <span>${tHtml('class.damage', { amount: paceHitDamage(COMBAT_PACE, cn, def.baseDamage), type: def.damageType, perLevel: oneDecimal(def.damagePerLevel * paceKit(COMBAT_PACE, cn)) })}</span>
+              <span>${tHtml('class.damage', { amount: paceHitDamage(COMBAT_PACE, cn, def.baseDamage), type: attack?.damageType ?? def.damageType, perLevel: oneDecimal(def.damagePerLevel * paceKit(COMBAT_PACE, cn)) })}</span>
               <span>${tHtml('class.actsEvery', { count: oneDecimal(actionSeconds) })}</span>
             </div>
             ${startingSkill ? `<div class="class-card-passive">${escapeHtml(startingSkill.name)}: ${escapeHtml(startingSkill.description)}</div>` : ''}

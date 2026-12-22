@@ -11,6 +11,7 @@ import {
   MONSTER_TIERS,
   isAuthoredMonsterLevel,
   isBossTier,
+  tableMonsterIds,
   suggestMonsterStats,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
@@ -20,12 +21,13 @@ import type {
   MonsterRole,
   MonsterTier,
   ItemDefinition,
-  Resistance,
   MonsterSkillEntry,
   DamageType,
 } from '@idle-party-rpg/shared';
 import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
+import type { ContentData } from '../types';
 import { openModal } from '../components/Modal';
+import { damageTypeOptions, damageTypePill, readResistanceGrid, resistanceGridHtml, resistanceTableHtml, wireResistanceGrid } from '../components/DamageTypes';
 import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
 
 const MIN_ATTACK_INTERVAL_SECONDS = MIN_MONSTER_ACTION_INTERVAL_MS / 1000;
@@ -52,6 +54,9 @@ const ENRAGE_FIELDS: readonly EnrageField[] = [
 ];
 
 export class MonstersTab implements Tab {
+  private view: 'list' | 'resistances' = 'list';
+  private zoneFilter = '';
+
   render(container: HTMLElement, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) {
@@ -88,7 +93,7 @@ export class MonstersTab implements Tab {
           <td class="monster-tier-cell">${tier}</td>
           <td>${escapeValue(m.hp)}</td>
           <td>${escapeValue(m.damage)}${m.attackInterval != null && m.attackInterval !== 1 ? ` <span class="admin-muted">/ ${escapeValue(m.attackInterval)}s</span>` : ''}</td>
-          <td>${escapeValue(m.damageType)}</td>
+          <td>${damageTypePill(m.damageType)}</td>
           <td>${escapeValue(m.xp)}</td>
           <td>${escapeValue(m.goldMin)}-${escapeValue(m.goldMax)}</td>
           <td>${escapeHtml(drops)}</td>
@@ -105,9 +110,12 @@ export class MonstersTab implements Tab {
       <div class="admin-page">
         <div class="admin-page-header">
           <h2>Monsters <span class="admin-count-badge">${monsters.length}</span></h2>
-          ${addBtn}
+          <div class="admin-form-row">
+            <button class="admin-btn admin-btn-secondary" id="monster-view-btn" type="button">${this.view === 'list' ? 'Weaknesses' : 'Back to the list'}</button>
+            ${addBtn}
+          </div>
         </div>
-        <div class="admin-table-wrap">
+        ${this.view === 'resistances' ? this.resistancesHtml(content) : `<div class="admin-table-wrap">
           <table class="admin-table">
             <thead>
               <tr>
@@ -126,9 +134,20 @@ export class MonstersTab implements Tab {
             </thead>
             <tbody>${rows}</tbody>
           </table>
-        </div>
+        </div>`}
       </div>
     `;
+
+    container.querySelector('#monster-view-btn')?.addEventListener('click', () => {
+      this.view = this.view === 'list' ? 'resistances' : 'list';
+      this.render(container, ctx);
+      container.querySelector<HTMLElement>('#monster-view-btn')?.focus();
+    });
+    container.querySelector<HTMLSelectElement>('#monster-zone')?.addEventListener('change', (e) => {
+      this.zoneFilter = (e.target as HTMLSelectElement).value;
+      this.render(container, ctx);
+      container.querySelector<HTMLElement>('#monster-zone')?.focus();
+    });
 
     container.querySelector('#monster-add-btn')?.addEventListener('click', () => {
       this.openForm(null, ctx);
@@ -153,6 +172,19 @@ export class MonstersTab implements Tab {
     if (entry) this.openForm(entry, ctx);
   }
 
+  private resistancesHtml(content: ContentData): string {
+    const zones = Object.values(content.zones ?? {}).sort((a, b) => a.displayName.localeCompare(b.displayName));
+    if (!zones.some(zone => zone.id === this.zoneFilter)) this.zoneFilter = '';
+    const shown = this.zoneFilter === '' ? null : monstersOfZone(this.zoneFilter, content);
+    const monsters = Object.values(content.monsters).filter(m => !shown || shown.has(m.id))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    return `
+      <p class="admin-form-hint">How much of each damage type a monster takes. Fire, cold, nature and dark count as magical unless the monster has its own entry for them. A flat rating is worth less the higher the attacker's level.</p>
+      <div class="admin-form-row"><label>Zone<select id="monster-zone"><option value="">All zones</option>${zones.map(zone =>
+        `<option value="${escapeHtml(zone.id)}" ${zone.id === this.zoneFilter ? 'selected' : ''}>${escapeHtml(zone.displayName)}</option>`).join('')}</select></label></div>
+      ${resistanceTableHtml(monsters)}`;
+  }
+
   private openForm(monster: MonsterDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;
@@ -166,7 +198,6 @@ export class MonstersTab implements Tab {
     const items = Object.values(content.items);
 
     const dropRows = (m.drops ?? []).map((d, i) => this.dropRowHtml(i, d.itemId, d.chance, items)).join('');
-    const resistanceRows = (m.resistances ?? []).map((r, i) => this.resistanceRowHtml(i, r)).join('');
     const skillRows = (m.skills ?? []).map((s, i) => this.skillRowHtml(i, s)).join('');
 
     const bodyHtml = `
@@ -177,9 +208,7 @@ export class MonstersTab implements Tab {
         <label>Damage<input type="number" id="mf-damage" value="${escapeValue(m.damage)}" min="0"></label>
         <label>Type
           <select id="mf-damageType">
-            <option value="physical" ${m.damageType === 'physical' ? 'selected' : ''}>Physical</option>
-            <option value="magical" ${m.damageType === 'magical' ? 'selected' : ''}>Magical</option>
-            <option value="holy" ${m.damageType === 'holy' ? 'selected' : ''}>Holy</option>
+            ${damageTypeOptions(m.damageType)}
           </select>
         </label>
         <label>Attack interval (s)
@@ -204,12 +233,13 @@ export class MonstersTab implements Tab {
         <div id="mf-run-result"></div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
-        <legend>Resistances ${readOnly ? '' : '<button class="admin-btn admin-btn-sm" id="mf-add-resistance" type="button">+ Resistance</button>'}</legend>
-        <div id="mf-resistances-list">${resistanceRows}</div>
+        <legend>Resistances and weaknesses</legend>
+        <div class="admin-form-hint">% is the share of the damage taken off: 25 takes a quarter less, -50 takes half more, -100 doubles it. Flat is a rating, worth less the higher the attacker's level. Fire, cold, nature and dark are kinds of magical damage; an entry of their own replaces the magical one.</div>
+        <div id="mf-resistances-list">${resistanceGridHtml(m.resistances ?? [])}</div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
         <legend>Skills ${readOnly ? '' : '<button class="admin-btn admin-btn-sm" id="mf-add-skill" type="button">+ Skill</button>'}</legend>
-        <div class="admin-form-hint">On each action the monster uses the first listed skill that is off cooldown and has something to do, otherwise it attacks. Cooldown and cast time are in seconds; cooldown 0 = every action; blank cast time = the skill's default.</div>
+        <div class="admin-form-hint">On each action the monster uses the first listed skill that is off cooldown and has something to do, otherwise it attacks. Cooldown and cast time are in seconds; cooldown 0 = every action; blank cast time = the skill's default. "Deals" changes the damage type of a skill that does damage.</div>
         <div id="mf-skills-list">${skillRows}</div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
@@ -247,15 +277,7 @@ export class MonstersTab implements Tab {
       this.wireRowRemovers(root, '.mf-drop-remove', '.monster-drop-row');
     });
 
-    root.querySelector('#mf-add-resistance')?.addEventListener('click', () => {
-      const list = root.querySelector('#mf-resistances-list');
-      if (!list) return;
-      const index = list.querySelectorAll('.monster-resistance-row').length;
-      list.insertAdjacentHTML('beforeend', this.resistanceRowHtml(index, {
-        damageType: 'physical', flatReduction: 0, percentReduction: 0,
-      }));
-      this.wireRowRemovers(root, '.mf-res-remove', '.monster-resistance-row');
-    });
+    wireResistanceGrid(root.querySelector<HTMLElement>('#mf-resistances-list')!);
 
     root.querySelector('#mf-add-skill')?.addEventListener('click', () => {
       const list = root.querySelector('#mf-skills-list');
@@ -288,7 +310,6 @@ export class MonstersTab implements Tab {
     });
 
     this.wireRowRemovers(root, '.mf-drop-remove', '.monster-drop-row');
-    this.wireRowRemovers(root, '.mf-res-remove', '.monster-resistance-row');
     this.wireRowRemovers(root, '.mf-skill-remove', '.monster-skill-row');
 
     root.querySelector('#mf-skills-list')?.addEventListener('change', e => {
@@ -472,21 +493,6 @@ export class MonstersTab implements Tab {
     `;
   }
 
-  private resistanceRowHtml(index: number, resistance: Resistance): string {
-    return `
-      <div class="monster-resistance-row admin-form-row" data-index="${index}">
-        <select class="mf-res-type">
-          <option value="physical" ${resistance.damageType === 'physical' ? 'selected' : ''}>Physical</option>
-          <option value="magical" ${resistance.damageType === 'magical' ? 'selected' : ''}>Magical</option>
-          <option value="holy" ${resistance.damageType === 'holy' ? 'selected' : ''}>Holy</option>
-        </select>
-        <label>Flat<input type="number" class="mf-res-flat" value="${escapeValue(resistance.flatReduction)}" step="1"></label>
-        <label>%<input type="number" class="mf-res-percent" value="${escapeValue(resistance.percentReduction)}" step="1"></label>
-        <button class="admin-btn admin-btn-sm admin-btn-danger mf-res-remove" type="button">×</button>
-      </div>
-    `;
-  }
-
   private skillRowHtml(index: number, entry: MonsterSkillEntry): string {
     const options = Object.values(MONSTER_SKILL_CATALOG).map(s =>
       `<option value="${escapeValue(s.id)}" ${s.id === entry.skillId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`
@@ -501,6 +507,7 @@ export class MonstersTab implements Tab {
         <label>Value<input type="number" class="mf-skill-value" value="${escapeValue(entry.value)}" min="1"></label>
         <label>CD (s)<input type="number" class="mf-skill-cd" value="${escapeValue(entry.cooldown)}" min="0" step="0.1"></label>
         <label>Cast (s)<input type="number" class="mf-skill-cast" value="${escapeValue(entry.castTime)}" min="0" max="10" step="0.1" placeholder="${escapeValue(skillDef?.castTime ?? 0)}"></label>
+        <label ${takesDamageType(entry.skillId) || entry.damageType ? '' : 'hidden'}>Deals<select class="mf-skill-type">${damageTypeOptions(entry.damageType, 'Its usual type')}</select></label>
         <span class="admin-form-hint mf-skill-info">${escapeHtml(this.skillInfo(entry.skillId))}</span>
         <button class="admin-btn admin-btn-sm admin-btn-danger mf-skill-remove" type="button">×</button>
       </div>
@@ -510,12 +517,19 @@ export class MonstersTab implements Tab {
   private skillInfo(skillId: string): string {
     const def = MONSTER_SKILL_CATALOG[skillId];
     if (!def) return 'Not in the skill catalog — the monster will skip it';
-    return `${def.targeting} / ${def.effect} — ${def.description}`;
+    const dealt = def.damageType && takesDamageType(skillId) ? ` (${def.damageType})` : '';
+    return `${def.targeting} / ${def.effect}${dealt} — ${def.description}`;
   }
 
   private syncSkillRowDefaults(row: HTMLElement): void {
     const skillId = (row.querySelector('.mf-skill-id') as HTMLSelectElement).value;
     const def = MONSTER_SKILL_CATALOG[skillId];
+    const type = row.querySelector<HTMLSelectElement>('.mf-skill-type');
+    if (type) {
+      const allowed = takesDamageType(skillId);
+      type.closest('label')!.hidden = !allowed;
+      if (!allowed) type.value = '';
+    }
     const info = row.querySelector<HTMLElement>('.mf-skill-info');
     if (info) info.textContent = this.skillInfo(skillId);
     const cast = row.querySelector<HTMLInputElement>('.mf-skill-cast');
@@ -573,13 +587,7 @@ export class MonstersTab implements Tab {
       if (itemId && chance > 0) drops.push({ itemId, chance });
     });
 
-    const resistances: Resistance[] = [];
-    root.querySelectorAll('.monster-resistance-row').forEach(row => {
-      const dt = (row.querySelector('.mf-res-type') as HTMLSelectElement).value as DamageType;
-      const flatReduction = parseInt((row.querySelector('.mf-res-flat') as HTMLInputElement).value) || 0;
-      const percentReduction = parseInt((row.querySelector('.mf-res-percent') as HTMLInputElement).value) || 0;
-      resistances.push({ damageType: dt, flatReduction, percentReduction });
-    });
+    const resistances = readResistanceGrid(root);
 
     const skills: MonsterSkillEntry[] = [];
     root.querySelectorAll('.monster-skill-row').forEach(row => {
@@ -593,6 +601,8 @@ export class MonstersTab implements Tab {
       const castTime = parseFloat((row.querySelector('.mf-skill-cast') as HTMLInputElement).value);
       const entry: MonsterSkillEntry = { skillId, value, cooldown };
       if (Number.isFinite(castTime) && castTime >= 0) entry.castTime = castTime;
+      const skillType = (row.querySelector('.mf-skill-type') as HTMLSelectElement).value;
+      if (skillType) entry.damageType = skillType as DamageType;
       skills.push(entry);
     });
 
@@ -637,4 +647,17 @@ export class MonstersTab implements Tab {
       alert(err instanceof Error ? err.message : 'Network error');
     }
   }
+}
+
+/** Whether the skill does damage, so that a damage type changes something. */
+function takesDamageType(skillId: string): boolean {
+  const effect = MONSTER_SKILL_CATALOG[skillId]?.effect;
+  return effect === undefined || effect === 'damage' || effect === 'dot';
+}
+
+/** Every monster its table, or a table of one of its rooms, can put in a fight. */
+function monstersOfZone(zoneId: string, content: ContentData): Set<string> {
+  const rooms = content.world.tiles.filter(tile => tile.zone === zoneId);
+  const tables = [content.zones[zoneId]?.encounterTable, ...rooms.map(room => room.encounterTable)];
+  return new Set(tables.flatMap(table => (table?.length ? tableMonsterIds(table, content.monsters, content.encounters) : [])));
 }

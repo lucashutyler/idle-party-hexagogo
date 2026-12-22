@@ -52,15 +52,19 @@ export function damageFamily(type: DamageType): 'physical' | 'magical' | 'holy' 
   return isElement(type) ? 'magical' : type;
 }
 
-/** The multiplier a player's resistances leave on a hit: 1 for the types that aren't elements. */
-export function elementResistFactor(type: DamageType, ...sources: (ElementResistBonuses | undefined)[]): number {
-  if (!isElement(type)) return 1;
+/** A player's resistance in percent, over every source, as far as it counts. */
+export function elementResistPercent(field: ElementResistField, ...sources: (ElementResistBonuses | undefined)[]): number {
   let total = 0;
   for (const source of sources) {
-    const value = source?.[`${type}ResistPercent`];
+    const value = source?.[field];
     if (typeof value === 'number' && Number.isFinite(value)) total += value;
   }
-  return 1 - Math.min(MAX_ELEMENT_RESIST_PERCENT, Math.max(0, total)) / 100;
+  return Math.min(MAX_ELEMENT_RESIST_PERCENT, Math.max(0, total));
+}
+
+/** The multiplier a player's resistances leave on a hit: 1 for the types that aren't elements. */
+export function elementResistFactor(type: DamageType, ...sources: (ElementResistBonuses | undefined)[]): number {
+  return isElement(type) ? 1 - elementResistPercent(`${type}ResistPercent`, ...sources) / 100 : 1;
 }
 
 /** Player-facing parts, e.g. "+10% Fire resistance". */

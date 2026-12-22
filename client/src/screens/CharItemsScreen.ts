@@ -13,7 +13,7 @@ import type {
   SkillDefinition,
   ActiveElixir,
 } from '@idle-party-rpg/shared';
-import { MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, computeActiveSetBonuses, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
+import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
 import { COMBAT_PACE, MAX_GOLD, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
 import {
   computeEquipmentBonuses,
@@ -51,6 +51,7 @@ import { ItemDrag } from '../ui/ItemDrag';
 import { itemWarning } from '../ui/bulkSale';
 import { canSalvage, salvageConfirm, salvageLimit } from '../ui/salvage';
 import { doorHiresText } from '../ui/travelWarnings';
+import { ELEMENT_RESIST_TOOLTIPS } from '../ui/damageTypes';
 import { classAttackSkill, renderSkillCardChip, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { BestiaryCard, BestiaryModal } from '../ui/BestiaryModal';
 import { explorationCardHtml } from '../ui/ExplorationCard';
@@ -116,10 +117,11 @@ const RARITY_BUCKET_ORDER = ['heirloom', 'legendary', 'epic', 'rare', 'uncommon'
 const STAT_TOOLTIPS: Record<string, { full: string; desc: string }> = {
   ATK: { full: 'Attack', desc: 'Damage you deal per attack (base + equipment).' },
   DR: { full: 'Damage Reduction', desc: 'Reduces incoming physical damage (per hit).' },
-  MR: { full: 'Magic Resistance', desc: 'Reduces incoming magical damage. Holy damage is unaffected.' },
+  MR: { full: 'Magic Resistance', desc: 'Reduces incoming magical damage, fire, cold, nature and dark included. Holy damage is unaffected.' },
   HP: { full: 'Hit Points', desc: 'Maximum health pool.' },
   stunResistPercent: { full: 'Stun Resistance', desc: `Stuns and silences on you end sooner. Never above ${MAX_STATUS_RESIST_PERCENT}%.` },
   dotResistPercent: { full: 'Poison and Bleed Resistance', desc: `Poisons, bleeds and curses hurt you less. Never above ${MAX_STATUS_RESIST_PERCENT}%.` },
+  ...ELEMENT_RESIST_TOOLTIPS,
 };
 
 export class CharItemsScreen implements Screen {
@@ -1035,7 +1037,7 @@ export class CharItemsScreen implements Screen {
     const atkLow = paceHitDamage(COMBAT_PACE, char.className, baseAtk + bonuses.bonusAttackMin);
     const atkHigh = paceHitDamage(COMBAT_PACE, char.className, baseAtk + bonuses.bonusAttackMax);
     const atkVal = atkLow === atkHigh ? `${atkLow}` : `${atkLow}-${atkHigh}`;
-    const atkType = char.damageType ?? '';
+    const atkType = classAttackSkill(char.className, this.worldCache.getSkillContent().skills)?.damageType ?? char.damageType ?? '';
 
     const drVal = bonuses.damageReductionMax > 0
       ? (bonuses.damageReductionMin === bonuses.damageReductionMax
@@ -1064,8 +1066,10 @@ export class CharItemsScreen implements Screen {
 
     const setBonuses = computeActiveSetBonuses(char.equipment, this.setDefs, char.className).bonuses;
     const elixirBonuses = this.lastElixir ? this.itemDefs[this.lastElixir.itemId]?.elixir?.bonuses : undefined;
-    const resists = STATUS_RESIST_FIELDS
-      .map(key => ({ key, percent: statusResistPercent(key, bonuses, setBonuses, elixirBonuses) }))
+    const resists = [
+      ...ELEMENT_RESIST_FIELDS.map(key => ({ key, percent: elementResistPercent(key, bonuses, setBonuses, elixirBonuses) })),
+      ...STATUS_RESIST_FIELDS.map(key => ({ key, percent: statusResistPercent(key, bonuses, setBonuses, elixirBonuses) })),
+    ]
       .filter(({ percent }) => percent > 0)
       .map(({ key, percent }) => ({ key, value: `${percent}%`, sub: '' }));
 
