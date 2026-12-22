@@ -88,3 +88,27 @@ describe('WorldCache.roomsFoundByMap', () => {
     expect(new WorldCache().roomsFoundByMap(['i1']).size).toBe(0);
   });
 });
+
+describe('WorldCache.foundDungeons', () => {
+  it('names only dungeons with an entrance the player has found', async () => {
+    const answers: Record<string, unknown> = {
+      '/api/world': {
+        startTile: { col: 0, row: 0 },
+        maps: [{ id: 'isle', name: 'Gull Isle', startTile: { col: 0, row: 0 } }],
+        tiles: [
+          { ...room('i1', 'isle', 'plains', 0), dungeonId: 'keep' },
+          { ...room('i2', 'isle', 'plains', 1), dungeonId: 'crypt' },
+          { ...room('i3', 'isle', 'plains', 2), dungeonId: 'secret' },
+          { ...room('i4', 'isle', 'plains', 3), dungeonId: 'crypt' },
+        ],
+        tileTypes: {},
+      },
+      '/api/dungeons': { dungeons: Object.fromEntries([['keep', 'Old Keep'], ['crypt', 'Crypt'], ['secret', 'Hidden Vault']].map(([id, name]) => [id, { id, name, floors: [] }])) },
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(answers[url] ?? {})));
+    const cache = new WorldCache();
+    await cache.loadWorld();
+    expect(cache.foundDungeons(['i1', 'i2', 'i4', 'gone']).map(d => d.name)).toEqual(['Crypt', 'Old Keep']);
+    expect(cache.foundDungeons([])).toEqual([]);
+  });
+});
