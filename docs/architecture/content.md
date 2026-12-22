@@ -420,11 +420,11 @@ Timed bosses don't exist yet.
 - **Draw order**: ground, shore, `paint`, `keepArt` with layer `under`, placed, features, `over` and placed painters marked `over`, `keepArt` with layer `over`.
 - **Positions** are `[column, row]`, fractions allowed. The middle of a room in an odd column is at row + 0.5. Lengths are world units: a room is 80 wide.
 
-**Rules.** `MapSceneryRules.ts` holds one table with the range and meaning of every field. `mapSceneryProblems` checks an entry against it and `describeMapScenery` prints it for the MCP cheat sheet, so the two can't disagree. Unknown fields are refused by name. `SCENERY_LIMITS` caps the whole: 64 KB an entry, 80 styles, 200 features, and how much one room and one map may draw, since a room is baked in one go.
+**Rules.** `MapSceneryRules.ts` holds one table with the range and meaning of every field. `mapSceneryProblems` checks an entry against it and `describeMapScenery` prints it for the MCP cheat sheet, so the two can't disagree. Unknown fields are refused by name. `SCENERY_LIMITS` caps the whole: 64 KB an entry, 80 styles, 200 features, and how much one room and one map may draw, since a room is baked in one go. Two of those limits are counted per room, with the reach the client draws by (`MapSceneryReach.ts`): at most 40 pictures, light, pad and shadow included, and at most 600 glints and reeds from rivers with banks.
 
-**Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. Advice covers pictures nobody can see, styles that fit no room, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
+**Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy; `[]` clears it.
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it.
 
 ### What players get
 

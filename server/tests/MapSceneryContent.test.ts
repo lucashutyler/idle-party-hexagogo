@@ -14,7 +14,8 @@ import { makeWebp } from './webpFile.js';
 
 type Modules = typeof import('../src/game/ContentStore.js') & typeof import('../src/game/VersionStore.js') & typeof import('../src/game/AssetStore.js')
   & typeof import('../src/game/DraftEditor.js') & typeof import('../src/admin/adminRoutes.js') & typeof import('../src/game/ContentValidation.js')
-  & typeof import('../src/game/BrokenLinks.js') & typeof import('../src/game/ContentLint.js');
+  & typeof import('../src/game/BrokenLinks.js') & typeof import('../src/game/ContentLint.js')
+  & typeof import('../src/game/ContentDiff.js');
 
 let m: Modules;
 let tmpDir: string;
@@ -33,7 +34,7 @@ beforeAll(async () => {
   m = {
     ...await import('../src/game/ContentStore.js'), ...await import('../src/game/VersionStore.js'), ...await import('../src/game/AssetStore.js'),
     ...await import('../src/game/DraftEditor.js'), ...await import('../src/admin/adminRoutes.js'), ...await import('../src/game/ContentValidation.js'),
-    ...await import('../src/game/BrokenLinks.js'), ...await import('../src/game/ContentLint.js'),
+    ...await import('../src/game/BrokenLinks.js'), ...await import('../src/game/ContentLint.js'), ...await import('../src/game/ContentDiff.js'),
   } as Modules;
 });
 afterAll(async () => {
@@ -106,6 +107,32 @@ describe('map scenery as content', () => {
     await content.replaceAll({ ...old, world });
     expect(live().mapScenery).toEqual([]);
     expect(m.findContentProblems(live()).filter(p => p.includes('cenery'))).toEqual([]);
+  });
+
+  it('drops tile types that a rollback takes away, so later drafts can still be published', async () => {
+    const { mapScenery: _kept, ...old } = live();
+    const tileTypes = [...old.tileTypes!, { id: 'new_type', name: 'New', icon: '.', color: '#123456', traversable: true }];
+    const { styles } = testScenery();
+    await content.replaceAll({ ...old, tileTypes, mapScenery: [testScenery({ styles: [{ where: { types: ['new_type'] } }, ...styles] })] });
+    expect(m.asDeployed(old as ContentSnapshot, live()).mapScenery).toEqual([testScenery()]);
+    await content.replaceAll(old);
+    expect(content.getMapScenery(TEST_MAP)).toEqual(testScenery());
+    expect(m.findContentProblems(live()).filter(p => p.includes('cenery'))).toEqual([]);
+  });
+
+  it('refuses to delete a tile type that scenery names, live and in a draft', async () => {
+    const styles = [...testScenery().styles, { where: { types: ['test_shrine'] } }];
+    await content.addOrUpdateMapScenery(testScenery({ styles }));
+    const refusal = expect.stringContaining('used by the scenery of map "Test Map" at styles[2].where.types[0]');
+    const { mapScenery: _live, ...old } = live();
+    expect(await content.deleteTileType('test_shrine')).toEqual({ success: false, error: refusal });
+    for (const snapshot of [live(), old as ContentSnapshot]) {
+      expect(await editor.deleteTileType((await draftOf(snapshot)).id, 'test_shrine')).toMatchObject({ success: false, error: refusal });
+    }
+    const cleared = await draftOf({ ...live(), mapScenery: [] });
+    expect(await editor.deleteTileType(cleared.id, 'test_shrine')).toMatchObject({ success: true });
+    await content.addOrUpdateMapScenery(testScenery());
+    expect(await content.deleteTileType('test_shrine')).toEqual({ success: true });
   });
 
   it('goes with its map when the map is deleted, live and in a draft that never named it', async () => {
@@ -245,6 +272,32 @@ describe('checks on a version', () => {
     expect(sceneryIssues(snapshot)).toEqual([expect.objectContaining({ fixable: false })]);
     expect(() => m.removeBrokenLinks(snapshot)).not.toThrow();
     expect(() => m.findContentAdvice(snapshot)).not.toThrow();
+  });
+
+  it('advises on what lies too deep in blocked rooms for anyone to see', () => {
+    const snapshot = withScenery(testScenery({
+      styles: [...testScenery().styles, { where: { types: ['test_deep'] } }],
+      features: [
+        { id: 'deep_tower', sprite: 'tower', at: [4, 8.5], size: 200 },
+        { id: 'edge_tower', sprite: 'tower', at: [4, 4], size: 90, revealAt: [2, 2] },
+      ],
+      placed: [
+        { kind: 'gusts', at: [[4, 2], [4, 8]], colors: ['#fff', '#eee'] },
+        { kind: 'gusts', at: [[4, 2]], colors: ['#fff', '#eee'], on: { types: ['test_deep'] } },
+        { kind: 'river', lines: [[[0, 2], [4, 2]], [[4, 8], [6, 8]]], bands: [[9, '#fff']] },
+      ],
+    }));
+    const deep = [5, 6, 7, 8, 9].flatMap(row => Array.from({ length: 10 }, (_, col) => ({
+      ...snapshot.world.tiles.find(t => t.mapId === TEST_MAP)!, id: `deep_${col}_${row}`, col, row, type: row > 6 ? 'test_deep' : 'test_marsh',
+    })));
+    snapshot.world.tiles.push(...deep);
+    snapshot.tileTypes!.push({ id: 'test_deep', name: 'Deep', icon: '~', color: '#224433', traversable: false });
+    const titles = Object.fromEntries(m.findContentAdvice(snapshot).filter(a => a.type === 'mapScenery').map(a => [a.rule, a.title]));
+    expect(titles).toEqual({
+      'scenery-feature-lost': expect.stringMatching(/\(deep_tower\)$/),
+      'scenery-pattern-lost': expect.stringMatching(/\(placed\[0\]\.at\[1\], placed\[1\], placed\[2\]\.lines\[1\]\)$/),
+      'scenery-style-unused': expect.stringMatching(/\(styles\[2\]\)$/),
+    });
   });
 
   it('advises on pictures and styles nobody will see, rooms without a style and sheets not uploaded', async () => {

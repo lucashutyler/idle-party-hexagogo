@@ -5,6 +5,8 @@
 
 /** Column and row, fractions allowed. An odd column's room centre is at row + 0.5. */
 export type MapPoint = [col: number, row: number];
+/** Longest sprite name or feature id. */
+export const SCENERY_NAME_LENGTH = 40;
 /** #rgb, #rgba, #rrggbb or #rrggbbaa. */
 export type SceneryColor = string;
 export type SceneryBand = [width: number, color: SceneryColor];
@@ -203,6 +205,11 @@ export function sceneryStyleIndex(styles: readonly SceneryStyle[], room: Scenery
   return styles.findIndex(style => sceneryRoomMatches(style.where, room));
 }
 
+function numberedId(sprite: string, n: number): string {
+  const ending = `_${n}`;
+  return sprite.slice(0, SCENERY_NAME_LENGTH - ending.length) + ending;
+}
+
 /** Gives each feature without an id one made of its sprite and a number. */
 export function withFeatureIds<T>(definition: T): T {
   const features = (definition as { features?: unknown } | null)?.features;
@@ -214,9 +221,11 @@ export function withFeatureIds<T>(definition: T): T {
     const { sprite } = feature as Partial<SceneryFeature>;
     if (typeof sprite !== 'string') return feature;
     let n = nextNumber.get(sprite) ?? 1;
-    while (taken.has(`${sprite}_${n}`)) n++;
+    while (taken.has(numberedId(sprite, n))) n++;
     nextNumber.set(sprite, n + 1);
-    return { id: `${sprite}_${n}`, ...feature };
+    const id = numberedId(sprite, n);
+    taken.add(id);
+    return { id, ...feature };
   });
   return { ...definition, features: named };
 }

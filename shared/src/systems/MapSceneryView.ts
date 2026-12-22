@@ -1,14 +1,13 @@
 import { assetPublicPath } from '../assets/AssetKinds.js';
 import { computeFogLevels } from '../hex/FogLevels.js';
 import type { FogRoom } from '../hex/FogLevels.js';
-import { HEX_HEIGHT } from '../hex/HexUtils.js';
-import { cellIndex, nearestRoom, neighborsOf, pixelOf, roomAt } from '../hex/RoomCells.js';
+import { cellIndex, nearestRoom, neighborsOf, roomAt } from '../hex/RoomCells.js';
+import { riverSteps } from './MapSceneryReach.js';
 import { sceneryRoomMatches, sceneryStyleIndex } from './MapSceneryTypes.js';
 import type {
   MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, SceneryFeature, SceneryRoom, SceneryStyle,
 } from './MapSceneryTypes.js';
 
-const RIVER_STEP = HEX_HEIGHT / 2;
 /** Blocked rooms with fog up to this thick are drawn. */
 const THICKEST_SHOWN = 2;
 
@@ -54,28 +53,6 @@ export function prepareScenery(def: MapSceneryDefinition, rooms: readonly Scener
   };
 }
 
-/** The line in steps of half a room or less, with how far along each one is. */
-function riverSteps(line: readonly MapPoint[]): { from: number; point: MapPoint }[] {
-  const steps = [{ from: 0, point: line[0] }];
-  let from = 0;
-  for (let i = 1; i < line.length; i++) {
-    const [a, b] = [line[i - 1], line[i]];
-    const [start, end] = [pixelOf(a), pixelOf(b)];
-    const length = Math.hypot(end.x - start.x, end.y - start.y);
-    const count = Math.ceil(length / RIVER_STEP);
-    for (let s = 1; s <= count; s++) {
-      const share = s / count;
-      steps.push({ from: round(from + length * share), point: [round(a[0] + (b[0] - a[0]) * share), round(a[1] + (b[1] - a[1]) * share)] });
-    }
-    from += length;
-  }
-  return steps;
-}
-
-function round(value: number): number {
-  return Math.round(value * 1000) / 1000;
-}
-
 /**
  * What a player who has found these rooms may see. `found` goes by the order of the rooms.
  * See docs/architecture/content.md → What players get.
@@ -113,6 +90,24 @@ export function visibleScenery(scenery: PreparedScenery, found: readonly boolean
     styles,
     placed: scenery.placed.flatMap(painter => visiblePainter(painter, isVisible, roomNumbers) ?? []),
     features,
+  };
+}
+
+export interface UnseenScenery { features: string[]; styles: number[]; placed: string[] }
+
+/** What stays hidden even from a player who has found every room, `revealAt` aside. */
+export function unseenScenery(scenery: PreparedScenery): UnseenScenery {
+  const visible = visibleRooms(scenery, scenery.rooms.map(room => room.walkable));
+  const isHidden = ({ room }: Placed<unknown>) => room === undefined || !visible[room];
+  const seenStyles = new Set(scenery.styleOfRoom.filter((_, i) => visible[i]));
+  return {
+    features: scenery.features.filter(isHidden).map(({ value }) => value.id),
+    styles: scenery.def.styles.flatMap((_, i) => (seenStyles.has(i) ? [] : [i])),
+    placed: scenery.placed.flatMap(({ on, at, lines }, i) => {
+      const parts = [...at.map(point => [point]), ...lines].map(steps => steps.every(isHidden));
+      if (on?.some(room => visible[room]) === false || !parts.includes(false)) return [`placed[${i}]`];
+      return parts.flatMap((hidden, n) => (hidden ? [`placed[${i}].${at.length > 0 ? 'at' : 'lines'}[${n}]`] : []));
+    }),
   };
 }
 

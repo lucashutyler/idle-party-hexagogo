@@ -1,4 +1,4 @@
-import { HEX_HEIGHT, HEX_SIZE } from '@idle-party-rpg/shared';
+import { HEX_HEIGHT, HEX_SIZE, RIVER_DETAIL_STEP } from '@idle-party-rpg/shared';
 import type { MapPoint, SceneryColor, SceneryMark, SceneryRiver, SceneryRope } from '@idle-party-rpg/shared';
 import { mod, paintBars, paintBlots, paintRope } from './roomPainters';
 import type { Ctx } from './roomPainters';
@@ -8,8 +8,6 @@ export interface Spot { x: number; y: number }
 /** Part of a river near one room. `from` is how far along the whole river it starts. */
 export interface RiverRun { from: number; points: Spot[] }
 
-const DETAIL_STEP = HEX_SIZE * 1.5 / 6;
-const REED_HEIGHT = 10;
 const POST_REACH = 27;
 const GUST_REACH = { x: 110, y: 52 };
 
@@ -37,10 +35,6 @@ export function markReach(mark: SceneryMark): Spot | null {
     case 'rope': return square(ropeReach(mark));
     default: return null;
   }
-}
-
-export function riverReach({ bands, texture, banks }: SceneryRiver): number {
-  return Math.max(texture?.width ?? 0, ...bands.map(([width]) => width)) / 2 + (banks ? REED_HEIGHT : 0);
 }
 
 function paintGlow(ctx: Ctx, { x, y }: Spot, radius: number, stops: readonly [number, SceneryColor][]): void {
@@ -113,8 +107,8 @@ function paintBanks(ctx: Ctx, runs: readonly RiverRun[], half: number, { glint, 
       const length = Math.hypot(b.x - a.x, b.y - a.y);
       if (length === 0) continue;
       const along = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
-      for (let i = Math.ceil(start / DETAIL_STEP); i * DETAIL_STEP < start + length; i++) {
-        const passed = i * DETAIL_STEP - start;
+      for (let i = Math.ceil(start / RIVER_DETAIL_STEP); i * RIVER_DETAIL_STEP < start + length; i++) {
+        const passed = i * RIVER_DETAIL_STEP - start;
         const beside = (offset: number): Spot => ({ x: a.x + along.x * passed - along.y * offset, y: a.y + along.y * passed + along.x * offset });
         const shine = beside(Math.sin(i * 52) * half * 0.52);
         ctx.fillStyle = glint;

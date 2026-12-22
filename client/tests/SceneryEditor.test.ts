@@ -150,6 +150,22 @@ describe('scenery editor', () => {
     expect(await save()).toBeUndefined();
   });
 
+  it.each(['{"styles":[null]}', '{"styles":[{"where":{"types":5}}]}', '{"styles":[{"where":null},{"where":{"rooms":7}}]}'])('lists the problems of %s', async text => {
+    open();
+    type(find<HTMLTextAreaElement>('#sce-rules') as never, text);
+    await vi.runAllTimersAsync();
+    expect(find('#sce-problems').textContent).toContain('styles[0]');
+  });
+
+  it.each(['{"styles":[null]}', '{"styles":[{"paint":5}]}'])('puts no preset into %s', text => {
+    open();
+    type(find<HTMLTextAreaElement>('#sce-rules') as never, text);
+    find<HTMLSelectElement>('#sce-style').value = '0';
+    find('#sce-insert').click();
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('its paint a list'));
+    expect(find<HTMLTextAreaElement>('#sce-rules').value).toBe(text);
+  });
+
   it('names pictures on the sheet and keeps their light', async () => {
     open();
     type(find('[data-cell="1"]'), 'barge');
@@ -230,6 +246,46 @@ describe('scenery preview', () => {
     const inStartRoom = drawn(log, '#123456');
     expect(inStartRoom).toBeGreaterThanOrEqual(1);
     expect(inStartRoom).toBeLessThan(8);
+  });
+
+  it('keeps rooms\' own artwork when switching what is shown', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    const log = recordCanvases();
+    open();
+    const arrive = async () => {
+      const asked = FakeImage.all.filter(each => each.src.includes('/tile-artwork/'));
+      FakeImage.all = [];
+      for (const image of asked) await image.arrive();
+      await vi.runAllTimersAsync();
+    };
+    await arrive();
+    expect(log.filter(line => line.includes('drawImage(image /tile-artwork/')).length).toBeGreaterThan(1);
+    log.length = 0;
+    const reach = find<HTMLSelectElement>('#sce-reach');
+    reach.value = 'start';
+    reach.dispatchEvent(new Event('change'));
+    await arrive();
+    expect(log.filter(line => line.includes('drawImage(image /tile-artwork/'))).toHaveLength(1);
+  });
+
+  it('stops drawing pictures of a sheet that is removed', async () => {
+    const log = recordCanvases();
+    open();
+    const sheet = () => FakeImage.all.filter(image => image.src.startsWith('/map-sheet-artwork/test_sheet.webp'));
+    for (const image of sheet()) await image.arrive();
+    await vi.runAllTimersAsync();
+    const drawn = () => log.some(line => line.includes('drawImage(image /map-sheet-artwork/'));
+    expect(drawn()).toBe(true);
+    const known = sheet().length;
+    find('#if-art-map-sheet-remove').click();
+    await vi.advanceTimersByTimeAsync(0);
+    const asked = sheet().slice(known);
+    log.length = 0;
+    for (const image of asked) image.onerror?.();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked.some(image => image.src.includes('?removed='))).toBe(true);
+    expect(log.length).toBeGreaterThan(0);
+    expect(drawn()).toBe(false);
   });
 
   it('asks for the sheet once', async () => {

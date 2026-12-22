@@ -1,9 +1,36 @@
+import { mapSceneryProblems } from '@idle-party-rpg/shared';
 import type { MapSceneryDefinition, PlacedPainter, RoomPainter, RoomSelector, SceneryStyle, WorldData } from '@idle-party-rpg/shared';
 
-/** Scenery of a map that is gone would fail every later publish, so it goes with the map. */
+type TypeSet = Pick<ReadonlySet<string>, 'has'>;
+
 export function sceneryOfMaps(scenery: readonly MapSceneryDefinition[], world: Pick<WorldData, 'maps'>): MapSceneryDefinition[] {
   const maps = new Set(world.maps.map(map => map.id));
   return scenery.filter(entry => maps.has(entry.id));
+}
+
+/**
+ * Live scenery as it stays after a deploy that brings none. What names a map or tile type that is gone goes with it,
+ * or it would fail every later publish.
+ */
+export function sceneryToKeep(
+  live: readonly MapSceneryDefinition[], world: Pick<WorldData, 'maps'>, tileTypes: Iterable<{ id: string }>,
+): MapSceneryDefinition[] {
+  const known = new Set(Array.from(tileTypes, type => type.id));
+  return sceneryOfMaps(live, world).map(entry => {
+    if (mapSceneryProblems(entry).length > 0) return entry;
+    const { def, unknown } = withoutUnknownTypes(entry, known);
+    return unknown.length > 0 ? def : entry;
+  });
+}
+
+/** Why a tile type can't be deleted, or null when no scenery names it. */
+export function sceneryNeedsType(scenery: readonly MapSceneryDefinition[], type: string, { maps }: Pick<WorldData, 'maps'>): string | null {
+  for (const entry of scenery) {
+    if (mapSceneryProblems(entry).length > 0) continue;
+    const [use] = withoutUnknownTypes(entry, { has: id => id !== type }).unknown;
+    if (use) return `Cannot delete: tile type is used by the scenery of map "${maps.find(map => map.id === entry.id)?.name ?? entry.id}" at ${use.path}.`;
+  }
+  return null;
 }
 
 export interface UnknownSceneryType { path: string; type: string }
@@ -12,7 +39,7 @@ export interface UnknownSceneryType { path: string; type: string }
  * An entry without the tile types that don't exist, and where they were. What only fitted unknown types goes too: a
  * selector left empty would fit every room.
  */
-export function withoutUnknownTypes(def: MapSceneryDefinition, known: ReadonlySet<string>): { def: MapSceneryDefinition; unknown: UnknownSceneryType[] } {
+export function withoutUnknownTypes(def: MapSceneryDefinition, known: TypeSet): { def: MapSceneryDefinition; unknown: UnknownSceneryType[] } {
   const unknown: UnknownSceneryType[] = [];
   const isKnown = (type: string, path: string): boolean => {
     if (known.has(type)) return true;

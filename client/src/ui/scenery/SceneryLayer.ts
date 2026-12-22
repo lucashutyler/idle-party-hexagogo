@@ -1,10 +1,10 @@
-import { HEX_HEIGHT, HEX_SIZE } from '@idle-party-rpg/shared';
+import { placesNear, riverReach, spriteReach } from '@idle-party-rpg/shared';
 import type { MapPoint, MapSceneryView, PlacedView, SceneryGround, SceneryMark, SceneryRiver } from '@idle-party-rpg/shared';
 import { groundTexture } from '../mapSurfaces';
 import type { BakeRoom } from '../MapBaker';
-import { markReach, paintMark, paintRiver, riverReach, spotOf } from './placedPainters';
+import { markReach, paintMark, paintRiver, spotOf } from './placedPainters';
 import type { RiverRun, Spot } from './placedPainters';
-import { mod, paintInRoom } from './roomPainters';
+import { paintInRoom } from './roomPainters';
 import type { Ctx } from './roomPainters';
 
 type Style = MapSceneryView['styles'][number];
@@ -153,24 +153,13 @@ export class SceneryLayer {
       const sprite = this.sprites.get(name);
       if (!sprite) continue;
       const spot = spotOf(at);
-      const reach = this.spriteReach(sprite, size);
+      const reach = spriteReach(sprite, this.view.shadow, size);
       const look = `${looks.get(name)}@${at}x${size}`;
       for (const plan of this.plansNear(spot, spot, { x: reach, y: reach })) {
         plan.features.push({ ...spot, sprite, size });
         plan.look.push(look);
       }
     }
-  }
-
-  private spriteReach({ glow, pad, shadowDy }: Sprite, size: number): number {
-    const { shadow } = this.view;
-    const shares = [
-      0.5,
-      glow?.radius ?? 0,
-      pad ? Math.abs(pad.dy) + Math.max(pad.rx, pad.ry) : 0,
-      shadow ? Math.abs(shadowDy ?? shadow.dy) + Math.max(shadow.rx, shadow.ry) : 0,
-    ];
-    return size * Math.max(...shares) + Math.abs(shadow?.dx ?? 0);
   }
 
   private planPlaced(painter: PlacedView): void {
@@ -235,21 +224,10 @@ export class SceneryLayer {
 
   /** Plans of the rooms that touch the box around two spots, grown by `reach`. */
   private plansNear(a: Spot, b: Spot, reach: Spot): RoomPlan[] {
-    const padX = reach.x + HEX_SIZE;
-    const padY = reach.y + HEX_HEIGHT / 2;
-    const width = HEX_SIZE * 1.5;
-    const plans: RoomPlan[] = [];
-    for (let col = Math.ceil((Math.min(a.x, b.x) - padX) / width); col * width <= Math.max(a.x, b.x) + padX; col++) {
-      const shift = mod(col, 2) / 2;
-      const top = Math.ceil((Math.min(a.y, b.y) - padY) / HEX_HEIGHT - shift);
-      const bottom = Math.floor((Math.max(a.y, b.y) + padY) / HEX_HEIGHT - shift);
-      for (let row = top; row <= bottom; row++) {
-        const room = this.byCell.get(cellKey(col, row));
-        const plan = room && this.plans.get(room);
-        if (plan) plans.push(plan);
-      }
-    }
-    return plans;
+    return placesNear(a, b, reach).flatMap(({ col, row }) => {
+      const room = this.byCell.get(cellKey(col, row));
+      return (room && this.plans.get(room)) ?? [];
+    });
   }
 
   private readonly drawSprite = (ctx: Ctx, name: string, x: number, y: number, size: number): void => {

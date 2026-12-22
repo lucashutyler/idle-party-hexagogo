@@ -210,8 +210,8 @@ class SceneryEditor {
     });
     this.find<HTMLTextAreaElement>('#sce-rules').addEventListener('input', e => {
       this.rulesText = (e.target as HTMLTextAreaElement).value;
-      this.renderStyleChoices();
       this.changed();
+      this.renderStyleChoices();
     });
     this.find('#sce-add').addEventListener('click', () => this.addFeature());
     this.find('#sce-insert').addEventListener('click', () => this.insertPreset());
@@ -387,12 +387,12 @@ class SceneryEditor {
   }
 
   private sheetStored(url: string | null): void {
+    // The plain URL of a removed sheet may still come out of the browser's cache.
+    const fresh = url ?? `${assetPublicPath('map-sheet', this.sheet.art)}?removed=${Date.now()}`;
     this.renderCells();
-    if (url) {
-      this.root.querySelector('.scenery-sheet-picture')?.remove();
-      this.showSheet(url);
-    }
-    this.preview.setSheetUrl(url);
+    this.root.querySelector('.scenery-sheet-picture')?.remove();
+    this.showSheet(fresh);
+    this.preview.setSheetUrl(fresh);
   }
 
   private renderExtras(): void {
@@ -421,7 +421,11 @@ class SceneryEditor {
     const styles = this.styles();
     if ('problem' in rules || !styles) { alert('problem' in rules ? rules.problem : 'styles must be a list.'); return; }
     const chosen = this.find<HTMLSelectElement>('#sce-style').value;
-    const style: SceneryStyle = styles[Number(chosen)] ?? {};
+    const style: SceneryStyle = chosen === 'new' ? {} : styles[Number(chosen)];
+    if (typeof style !== 'object' || style === null || !Array.isArray(style.paint ?? [])) {
+      alert('This style has to be an object, and its paint a list, before a preset can go in.');
+      return;
+    }
     if (chosen === 'new') styles.push(style);
     const painters = SCENERY_PRESETS[this.find<HTMLSelectElement>('#sce-preset').value];
     style.paint = [...(style.paint ?? []), ...structuredClone(painters)];

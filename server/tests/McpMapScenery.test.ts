@@ -1,5 +1,5 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -207,6 +207,26 @@ describe('sheets, checks and the cheat sheet', () => {
     expect((await use('upsert_asset', { kind: 'map-sheet', id: 'test_sheet', pngBase64 })).error).toContain('in use on the live map');
     expect((await use('delete_asset', { kind: 'map-sheet', id: 'test_sheet' })).error).toContain('in use on the live map');
     expect(await use('delete_asset', { kind: 'map-sheet', id: 'test_sheet', force: true })).toMatchObject({ removed: true });
+  });
+
+  it('takes a sheet as a file, and replaces one in use only by force', async () => {
+    const served = vi.fn(async () => new Response(new Uint8Array(makeWebp(128, 64))));
+    vi.stubGlobal('fetch', served);
+    try {
+      const upload = (args: object = {}) => use('upload_asset_file', {
+        kind: 'map-sheet', id: 'test_sheet', file: { download_url: 'https://93.184.216.34/sheet.webp', file_id: 'f1' }, ...args,
+      });
+      expect(await upload()).toMatchObject({ success: true, asset: { id: 'test_sheet', width: 128, height: 64 } });
+      await content.addOrUpdateMapScenery(testScenery());
+      expect((await upload()).error).toContain('in use on the live map');
+      served.mockImplementation(async () => new Response(new Uint8Array(makeWebp(256, 64))));
+      expect(await upload({ force: true })).toMatchObject({ success: true, asset: { width: 256 } });
+      served.mockImplementation(async () => new Response(Buffer.from('not a picture')));
+      expect(await upload({ id: 'other_sheet' })).toEqual({ error: expect.any(String) });
+      expect(await use('list_assets', { kind: 'map-sheet' })).toMatchObject({ count: 1, assets: [{ id: 'test_sheet', width: 256 }] });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reports scenery problems and advice on a draft', async () => {

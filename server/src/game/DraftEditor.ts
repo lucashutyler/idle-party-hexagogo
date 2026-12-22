@@ -34,7 +34,7 @@ import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
 import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
 import type { FeatureChange } from './SceneryEdits.js';
-import { sceneryOfMaps } from './SceneryLinks.js';
+import { sceneryNeedsType, sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
 import type { ReplaceTextType, TextChange } from './TextReplace.js';
@@ -641,6 +641,8 @@ export class DraftEditor {
     }
     const referencingTile = snapshot.world.tiles.find(t => t.type === id);
     if (referencingTile) return `Cannot delete: tile type is used by room "${referencingTile.name}" at (${referencingTile.col}, ${referencingTile.row}).`;
+    const needed = sceneryNeedsType(snapshot.mapScenery ?? this.keptScenery(snapshot), id, snapshot.world);
+    if (needed) return needed;
     snapshot.tileTypes = snapshot.tileTypes.filter(t => t.id !== id);
     return null;
   }
@@ -792,8 +794,13 @@ export class DraftEditor {
 
   /** An old draft without the key would keep the live scenery on deploy, so its first edit starts from that. */
   private mapSceneryOf(snapshot: ContentSnapshot): MapSceneryDefinition[] {
-    snapshot.mapScenery ??= sceneryOfMaps(Object.values(this.liveContent().getAllMapScenery()), snapshot.world);
+    snapshot.mapScenery ??= this.keptScenery(snapshot);
     return snapshot.mapScenery;
+  }
+
+  private keptScenery(snapshot: ContentSnapshot): MapSceneryDefinition[] {
+    const live = this.liveContent();
+    return sceneryToKeep(Object.values(live.getAllMapScenery()), snapshot.world, snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(live.getAllTileTypes()));
   }
 
   private upsertMapSceneryCore(snapshot: ContentSnapshot, raw: MapSceneryDefinition): string | null {

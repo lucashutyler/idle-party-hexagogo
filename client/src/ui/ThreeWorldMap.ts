@@ -698,6 +698,7 @@ export class ThreeWorldMap {
   /** Asks again for scenery that couldn't be fetched, now that there is a connection. */
   retryScenery(): void {
     this.scenery.retry();
+    this.baker.retrySheet();
   }
 
   /** What a click on this room would report; null for rooms that can't be entered. */
@@ -745,6 +746,7 @@ export class ThreeWorldMap {
   destroy(): void {
     this.destroyed = true;
     this.scenery.destroy();
+    this.baker.stop();
     this.cancelFrames();
     if (this.artPatchTimer !== null) clearTimeout(this.artPatchTimer);
     if (this.artUploadTimer !== null) clearTimeout(this.artUploadTimer);
@@ -781,7 +783,7 @@ export class ThreeWorldMap {
     if (this.destroyed) return;
     this.paused = false;
     this.handleResize();
-    this.scenery.retry();
+    this.retryScenery();
     if (this.baker.isBaking) this.scheduleBakeSlice();
     if (this.baker.hasPendingArt) this.scheduleArtPatch();
     if (this.artUploadPending) this.queueTerrainUpload();

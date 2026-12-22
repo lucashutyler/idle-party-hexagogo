@@ -1,7 +1,10 @@
 import { isValidAssetId } from '../assets/AssetKinds.js';
 import { HEX_HEIGHT, HEX_SIZE } from '../hex/HexUtils.js';
+import { pixelOf } from '../hex/RoomCells.js';
+import { RIVER_DETAIL_STEP, placesNear, riverReach, riverSteps, spriteReach } from './MapSceneryReach.js';
+import { SCENERY_NAME_LENGTH } from './MapSceneryTypes.js';
 import type {
-  MapPoint, MapSceneryDefinition, PlacedPainter, RoomPainter, SceneryScatter, SceneryStyle,
+  MapPoint, MapSceneryDefinition, PlacedPainter, RoomPainter, SceneryFeature, SceneryScatter, SceneryStyle,
 } from './MapSceneryTypes.js';
 
 export const SCENERY_LIMITS = {
@@ -14,11 +17,12 @@ export const SCENERY_LIMITS = {
   scatterPerStyle: 300,
   drawsPerStyle: 600,
   features: 200,
-  featuresAtOneSpot: 40,
+  featuresPerRoom: 40,
   placed: 40,
   placedPoints: 600,
   placedDraws: 1000,
   riverRooms: 400,
+  riverDetailPerRoom: 600,
 } as const;
 
 const POSITION_MIN = -4;
@@ -26,7 +30,9 @@ const POSITION_MAX = 512;
 const NEIGHBORS = 6;
 const MAX_PROBLEMS = 20;
 const COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
+const NAME = new RegExp(`^[a-z0-9][a-z0-9_-]{0,${SCENERY_NAME_LENGTH - 1}}$`, 'i');
+/** One glint and seven reeds. */
+const SHAPES_PER_RIVER_DETAIL = 8;
 
 interface Rule {
   /** What the value has to be, for messages. */
@@ -63,7 +69,7 @@ const matching = (text: string, pattern: RegExp, doc: string): Rule => rule(text
 
 const bool = rule('true or false', v => typeof v === 'boolean');
 const color = matching('a color such as #a08040 or #a0804080', COLOR, 'color');
-const name = matching('1 to 40 letters, digits, _ or -, starting with a letter or digit', NAME, 'name');
+const name = matching(`1 to ${SCENERY_NAME_LENGTH} letters, digits, _ or -, starting with a letter or digit`, NAME, 'name');
 const typeId = rule('a tile type id', v => typeof v === 'string' && v.length > 0 && v.length <= 100 && !(v in Object.prototype));
 const angle = num(-7, 7);
 const fraction = num(0, 1);
@@ -492,9 +498,49 @@ function sheetProblems(def: MapSceneryDefinition): string[] {
   ];
 }
 
-function placementProblems({ placed = [], features = [] }: MapSceneryDefinition): string[] {
+/** Adds to the count of every place a room could be. */
+function addToRooms(counts: Map<number, number>, from: MapPoint, to: MapPoint, reach: number, amount: number): number {
+  let most = 0;
+  for (const { col, row } of placesNear(pixelOf(from), pixelOf(to), { x: reach, y: reach })) {
+    const key = col * 65536 + row;
+    const count = (counts.get(key) ?? 0) + amount;
+    counts.set(key, count);
+    most = Math.max(most, count);
+  }
+  return most;
+}
+
+/** The most shapes that glints and reeds add to one room. */
+function riverDetail(placed: readonly PlacedPainter[]): number {
+  const counts = new Map<number, number>();
+  let most = 0;
+  for (const painter of placed) {
+    if (painter.kind !== 'river' || !painter.banks) continue;
+    const reach = riverReach(painter);
+    for (const line of painter.lines) {
+      const steps = riverSteps(line);
+      for (let i = 1; i < steps.length; i++) {
+        const shapes = (steps[i].from - steps[i - 1].from) / RIVER_DETAIL_STEP * SHAPES_PER_RIVER_DETAIL;
+        most = Math.max(most, addToRooms(counts, steps[i - 1].point, steps[i].point, reach, shapes));
+      }
+    }
+  }
+  return Math.round(most);
+}
+
+/** The first picture that is one too many in some room. */
+function crowdingFeature({ features = [], sheet, shadow }: MapSceneryDefinition): SceneryFeature | undefined {
+  if (features.length <= SCENERY_LIMITS.featuresPerRoom) return undefined;
+  const sprites = new Map(sheet?.sprites.map(sprite => [sprite.name, sprite]));
+  const counts = new Map<number, number>();
+  return features.find(({ sprite, at: spot, size }) =>
+    addToRooms(counts, spot, spot, spriteReach(sprites.get(sprite) ?? {}, shadow, size), 1) > SCENERY_LIMITS.featuresPerRoom);
+}
+
+function placementProblems(def: MapSceneryDefinition): string[] {
+  const { placed = [], features = [] } = def;
   const problems = duplicates(features.map(feature => feature.id)).map(id => `features has the id '${id}' twice.`);
-  const { placedPoints, placedDraws: maxDraws, riverRooms, featuresAtOneSpot } = SCENERY_LIMITS;
+  const { placedPoints, placedDraws: maxDraws, riverRooms, riverDetailPerRoom, featuresPerRoom } = SCENERY_LIMITS;
   let points = 0;
   let draws = 0;
   let river = 0;
@@ -512,9 +558,10 @@ function placementProblems({ placed = [], features = [] }: MapSceneryDefinition)
   if (points > placedPoints) problems.push(`placed has ${points} points in all; the limit is ${placedPoints}.`);
   if (draws > maxDraws) problems.push(`placed draws about ${draws} shapes in all; the limit is ${maxDraws}.`);
   if (river > riverRooms) problems.push(`placed has rivers ${Math.round(river)} rooms long in all; the limit is ${riverRooms}.`);
-  const crowded = features.find(({ at: spot }) =>
-    features.filter(other => distance(spot, other.at) < other.size * 0.75 + HEX_SIZE).length > featuresAtOneSpot);
-  if (crowded) problems.push(`features has more than ${featuresAtOneSpot} pictures on top of each other near '${crowded.id}'.`);
+  const detail = river > riverRooms ? 0 : riverDetail(placed);
+  if (detail > riverDetailPerRoom) problems.push(`placed draws about ${detail} glints and reeds in one room; the limit is ${riverDetailPerRoom}. Spread the rivers with banks out, or leave banks off.`);
+  const crowding = crowdingFeature(def);
+  if (crowding) problems.push(`features puts more than ${featuresPerRoom} pictures on top of each other in a room near '${crowding.id}'. Light, ground and shadow count too.`);
   return problems;
 }
 

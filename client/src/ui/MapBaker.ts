@@ -44,6 +44,7 @@ const SHALLOWS_WIDTHS = [96, 40] as const;
 const EDGE_BATCH = 96;
 /** Past this share of the map, a full re-bake is cheaper than patching rooms one by one. */
 const REBAKE_SHARE = 0.3;
+const SHEET_RETRY_MS = 5000;
 /** Most room images in memory at once, loading or waiting to be painted. */
 const ROOM_ART_HELD_MAX = 12;
 const SEA_TILE_PX = 256;
@@ -378,6 +379,11 @@ export class MapBaker {
   /** What the server last sent, drawn once its sheet is in. */
   private sceneryView: MapSceneryView | null = null;
   private scenery: SceneryLayer | null = null;
+  /** The last view sorted by room, until its sheet and pictures are in. */
+  private nextScenery: { layer: SceneryLayer | null; waitsForArt: boolean } | null = null;
+  private sheetTimer: ReturnType<typeof setTimeout> | null = null;
+  private sheetRetried = false;
+  private stopped = false;
   private patch: Patch | null = null;
 
   private ctx: Ctx | null = null;
@@ -410,28 +416,43 @@ export class MapBaker {
     this.artSprites.clear();
     this.forgetPatches();
     this.roomArtQueue = [];
+    const wasDrawn = this.scenery !== null;
     this.scenery = null;
     if (mapChanged) {
       this.sceneryView = null;
+      this.stopSheetTimer();
       this.forgetLoadedArt();
     }
     this.bounds = this.computeBounds();
     this.bakeCursor = -1;
     this.edgeCursor = -1;
-    this.updateScenery();
+    this.updateScenery(!wasDrawn);
   }
 
   /** The map's scenery as far as the player can see it. Only rooms that change are painted again. */
   setScenery(view: MapSceneryView | null): void {
     this.sceneryView = view;
+    this.stopSheetTimer();
+    this.sheetRetried = false;
+    if (view?.sheet) this.forgetFailed(view.sheet.url);
     this.updateScenery();
+  }
+
+  /** Asks again for a sheet that couldn't be loaded. */
+  retrySheet(): void {
+    this.sheetRetried = false;
+    this.loadFailedSheet();
+  }
+
+  /** Ends the wait to ask for a sheet again. */
+  stop(): void {
+    this.stopped = true;
+    this.stopSheetTimer();
   }
 
   /** Forget failed art so newly uploaded files are tried again. */
   forgetFailedArt(): void {
-    for (const [url, entry] of this.art) {
-      if (entry.state === 'failed') this.art.delete(url);
-    }
+    for (const url of this.art.keys()) this.forgetFailed(url);
   }
 
   /**
@@ -762,20 +783,29 @@ export class MapBaker {
     return scenery?.hidesShores && scenery.planOf(room) ? 0 : this.layouts.get(room)!.shore;
   }
 
-  /** Draws the last view once its sheet has loaded. Without the sheet the map stays plain, so no tint shows without its pictures. */
-  private updateScenery(): void {
+  /** Asks for the sheet and the pictures of the last view together. `waitsForArt` keeps what is drawn until they are in. */
+  private updateScenery(waitsForArt = true): void {
     const view = this.sceneryView?.mapId === this.rooms[0]?.mapId ? this.sceneryView : null;
     const url = view?.sheet?.url;
+    if (url && !this.art.has(url)) this.loadImage(url, () => this.showScenery(), () => this.sheetFailed(url));
     const sheet = url ? this.art.get(url) : undefined;
-    if (url && !sheet) {
-      this.loadImage(url, () => this.updateScenery(), () => this.updateScenery());
-      return;
-    }
-    if (sheet?.state === 'loading') return;
+    this.nextScenery = { layer: view && new SceneryLayer(view, this.rooms, sheet?.img ?? null), waitsForArt };
+    if (sheet?.state !== 'failed') this.nextScenery.layer?.art.forEach(type => this.loadTypeArt(type));
+    this.showScenery();
+  }
+
+  /** Without its sheet the map is drawn plain, so no tint shows without its pictures. */
+  private showScenery(): void {
+    if (!this.nextScenery) return;
+    const { layer, waitsForArt } = this.nextScenery;
+    const url = layer?.sheetUrl;
+    const sheet = url ? this.art.get(url)?.state : undefined;
+    const isLoading = (type: string) => this.art.get(this.typeArtUrl(type))?.state === 'loading';
+    if (sheet === 'loading' || (sheet !== 'failed' && waitsForArt && layer && [...layer.art].some(isLoading))) return;
+    this.nextScenery = null;
     const before = this.scenery;
-    this.scenery = view && sheet?.state !== 'failed' ? new SceneryLayer(view, this.rooms, sheet?.img ?? null) : null;
+    this.scenery = sheet === 'failed' ? null : layer;
     if (before?.sheetUrl && before.sheetUrl !== url) this.art.delete(before.sheetUrl);
-    this.scenery?.art.forEach(type => this.loadTypeArt(type));
     const banksChange = before?.changesBanks || this.scenery?.changesBanks;
     const changed = this.rooms.filter(room => planChanged(before, this.scenery, room)
       || (banksChange && this.edgesOf(room, before) !== this.edgesOf(room, this.scenery)));
@@ -783,6 +813,26 @@ export class MapBaker {
     for (const room of changed) this.dirtyRooms.add(room);
     this.typeArtDirty = true;
     this.onArtReady();
+  }
+
+  private sheetFailed(url: string): void {
+    this.showScenery();
+    if (this.sheetRetried || this.stopped || this.sceneryView?.sheet?.url !== url) return;
+    this.sheetRetried = true;
+    this.sheetTimer = setTimeout(() => this.loadFailedSheet(), SHEET_RETRY_MS);
+  }
+
+  private loadFailedSheet(): void {
+    this.stopSheetTimer();
+    const url = this.sceneryView?.sheet?.url;
+    if (!url || this.art.get(url)?.state !== 'failed') return;
+    this.art.delete(url);
+    this.updateScenery();
+  }
+
+  private stopSheetTimer(): void {
+    if (this.sheetTimer !== null) clearTimeout(this.sheetTimer);
+    this.sheetTimer = null;
   }
 
   /** How a room's shore and the lines where it meets water are drawn. */
@@ -802,6 +852,10 @@ export class MapBaker {
     this.dirtyRooms.clear();
     this.patch = null;
     this.typeArtDirty = false;
+  }
+
+  private forgetFailed(url: string): void {
+    if (this.art.get(url)?.state === 'failed') this.art.delete(url);
   }
 
   private roomArt(room: BakeRoom): ArtEntry | undefined {
@@ -855,7 +909,8 @@ export class MapBaker {
       }
       this.artSprites.delete(type);
       this.onArtReady();
-    });
+      this.showScenery();
+    }, () => this.showScenery());
   }
 
   private pumpRoomArt(): void {

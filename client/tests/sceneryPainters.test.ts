@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HEX_HEIGHT, mapSceneryProblems } from '@idle-party-rpg/shared';
+import { HEX_HEIGHT, mapSceneryProblems, riverReach } from '@idle-party-rpg/shared';
 import type { MapSceneryView, RoomPainter, SceneryMark } from '@idle-party-rpg/shared';
 import { paintInRoom } from '../src/ui/scenery/roomPainters';
-import { markReach, paintMark, paintRiver, riverReach } from '../src/ui/scenery/placedPainters';
+import { markReach, paintMark, paintRiver } from '../src/ui/scenery/placedPainters';
 import { linkRooms, recordCanvases } from './bakeRecorder';
 import type { RoomSpec } from './bakeRecorder';
 
@@ -62,6 +62,14 @@ describe('scenery painters', () => {
     log.length = 0;
     paint(path, [{ col: 2, row: 2, type: 'water' }, { col: 2, row: 1 }]);
     expect(calls('fill')).toEqual([]);
+  });
+
+  it('lays a bridge of gapped planks with a landing in one color', () => {
+    paint({ kind: 'path', look: 'bridge', bands: [[12, '#111']], boards: { colors: ['#aa0000', '#00aa00'], rail: ['#222', '#333'] } });
+    const landing = log.slice(log.findLastIndex(line => line.includes('.ellipse(')));
+    expect(landing.filter(line => line.includes('.fillRect(')).length).toBeGreaterThan(3);
+    expect(landing.filter(line => line.includes('fillStyle = ')).map(line => line.split(' = ')[1])).toEqual(['#aa0000']);
+    expect(calls('fillRect').some(line => line.includes('(7, -11, 6, 22)'))).toBe(true);
   });
 
   it('uses greys when a path names no board colours', () => {

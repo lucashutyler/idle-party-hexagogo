@@ -19,6 +19,8 @@ const COVER = HEX_SIZE + 1;
 const BOARD_LENGTH = 48;
 const BOARD_STEP = 8;
 const PLANK_STEP = 7;
+const PLANK_GAP = 0.6;
+const BRIDGE_GAP = 1;
 const ROOT_STEP = 5;
 
 const GREY = {
@@ -202,10 +204,10 @@ function paintDeck(ctx: Ctx, room: BakeRoom, { colors, highlight, nail }: Boards
 }
 
 /** Boards side by side along x from `start`, `half` to each side of it. */
-function paintPlanks(ctx: Ctx, start: number, length: number, half: number, { colors, highlight, nail }: Boards): void {
+function paintPlanks(ctx: Ctx, start: number, length: number, half: number, { colors, highlight, nail }: Boards, gap = PLANK_GAP): void {
   for (let i = 0; i * PLANK_STEP < length; i++) {
     const x = start + i * PLANK_STEP;
-    const width = Math.min(PLANK_STEP - 0.6, length - i * PLANK_STEP);
+    const width = Math.min(PLANK_STEP - gap, length - i * PLANK_STEP);
     ctx.fillStyle = colors[i % colors.length];
     ctx.fillRect(x, -half, width, half * 2);
     if (highlight) {
@@ -278,11 +280,11 @@ function paintLanding(ctx: Ctx, half: number, isEnd: boolean, path: SceneryPath,
   const [edge, top] = path.roots?.colors ?? [boards.rail?.[0] ?? GREY.rail[0], boards.colors[0]];
   ctx.fillStyle = edge;
   fillOval(ctx, 0, 0, radius, radius, 0);
+  ctx.fillStyle = top;
   const courses = Math.floor(radius / 6);
   for (let i = -courses; i <= courses; i++) {
     const width = Math.sqrt(radius * radius - (i * 6) ** 2) - 1;
     if (width <= 0) continue;
-    ctx.fillStyle = path.roots ? top : boards.colors[mod(i, boards.colors.length)];
     ctx.fillRect(-width, i * 6 - 2.5, width * 2, 5);
   }
 }
@@ -343,7 +345,7 @@ function paintPath(ctx: Ctx, path: SceneryPath, room: BakeRoom, rand: Rand): voi
           paintRoots(ctx, Math.max(0, inner - 2), path.roots.colors);
           return;
         }
-        paintPlanks(ctx, 0, ARM, Math.max(0, inner - 1), boards);
+        paintPlanks(ctx, 0, ARM, Math.max(0, inner - 1), boards, BRIDGE_GAP);
         paintRails(ctx, inner, boards.rail ?? GREY.rail);
       });
     }

@@ -113,6 +113,7 @@ export class SceneryPreview {
   destroy(): void {
     cancelAnimationFrame(this.frame);
     this.frame = -1;
+    this.baker.stop();
     this.host.replaceChildren();
   }
 
@@ -135,6 +136,7 @@ export class SceneryPreview {
 
   private bake(): void {
     if (this.baker.beginTerrain(MAX_TEXTURE, window.devicePixelRatio || 1)) this.schedule();
+    this.requestArt();
   }
 
   private showFog(): void {
@@ -167,10 +169,8 @@ export class SceneryPreview {
     this.frame = 0;
     const { baker } = this;
     if (baker.isBaking) baker.stepTerrain(SLICE_MS);
-    else if (baker.shouldRebakeForArt()) {
-      this.bake();
-      this.requestArt();
-    } else baker.stepArt(SLICE_MS);
+    else if (baker.shouldRebakeForArt()) this.bake();
+    else baker.stepArt(SLICE_MS);
     if (baker.isBaking || baker.hasPendingArt) this.schedule();
   }
 

@@ -17,7 +17,7 @@ import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
 import { backUpDataFiles } from './BootBackup.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, pathExists, readJsonFile, writeFileAtomic } from './JsonFiles.js';
-import { sceneryOfMaps } from './SceneryLinks.js';
+import { sceneryNeedsType, sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
 import { MANIFEST_FILE } from './VersionStore.js';
 
 /** Generated definitions merged only where their id is still free. */
@@ -799,6 +799,8 @@ export class ContentStore {
     if (referencingTile) {
       return { success: false, error: `Cannot delete: tile type is used by room "${referencingTile.name}" at (${referencingTile.col}, ${referencingTile.row}).` };
     }
+    const needed = sceneryNeedsType([...this.mapScenery.values()], id, this.world);
+    if (needed) return { success: false, error: needed };
     this.tileTypes.delete(id);
     await this.save();
     return { success: true };
@@ -971,13 +973,14 @@ export class ContentStore {
     }
     // keep-when-absent: an absent `worldEvents` key keeps live events; `[]` clears them.
 
-    // keep-when-absent, except for maps the new world no longer has.
-    const scenery = sceneryOfMaps(snapshot.mapScenery ?? [...this.mapScenery.values()], snapshot.world);
-    this.mapScenery = new Map(scenery.map(s => [s.id, s]));
-
     this.world = snapshot.world;
     // Normalize legacy snapshots (no mapId / maps) into the multi-map shape.
     migrateWorldData(this.world);
+
+    // keep-when-absent, except for what names a map or tile type that is gone.
+    const scenery = snapshot.mapScenery ? sceneryOfMaps(snapshot.mapScenery, this.world)
+      : sceneryToKeep([...this.mapScenery.values()], this.world, this.tileTypes.values());
+    this.mapScenery = new Map(scenery.map(s => [s.id, s]));
 
     // Safety net: ensure every tile has a GUID
     for (const tile of this.world.tiles) {

@@ -70,6 +70,82 @@ describe('MapBaker with scenery', () => {
     expect(fills('#abcdef')).toBe(4);
   });
 
+  describe('when the sheet fails', () => {
+    const sheets = () => FakeImage.all.filter(image => image.src === SHEET_URL);
+    let baker: MapBaker;
+    let rooms: BakeRoom[];
+    beforeEach(() => {
+      vi.useFakeTimers();
+      rooms = linkRooms(row(3));
+      baker = bakerFor(rooms);
+      baker.setScenery(withTree(rooms));
+      sheets()[0].onerror?.();
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    const drawsNow = async () => {
+      await sheets().at(-1)!.arrive();
+      bakeAll(baker);
+      return fills('#abcdef') === 3;
+    };
+
+    it('asks once more by itself', async () => {
+      vi.advanceTimersByTime(5000);
+      expect(sheets()).toHaveLength(2);
+      sheets()[1].onerror?.();
+      vi.advanceTimersByTime(60_000);
+      expect(sheets()).toHaveLength(2);
+      baker.retrySheet();
+      expect(await drawsNow()).toBe(true);
+      baker.retrySheet();
+      expect(sheets()).toHaveLength(3);
+    });
+
+    it('asks again after a find', async () => {
+      baker.setScenery(withTree(rooms));
+      expect(sheets()).toHaveLength(2);
+      expect(await drawsNow()).toBe(true);
+    });
+
+    it('asks again when the map is shown again', async () => {
+      baker.setRooms(linkRooms(row(2), 'other_map'), new Set(), () => true, true);
+      vi.advanceTimersByTime(60_000);
+      expect(sheets()).toHaveLength(1);
+      baker.setRooms(rooms, new Set(), () => true, true);
+      baker.setScenery(withTree(rooms));
+      expect(sheets()).toHaveLength(2);
+      expect(await drawsNow()).toBe(true);
+    });
+
+    it('stops asking once the map is gone', () => {
+      baker.stop();
+      vi.advanceTimersByTime(60_000);
+      expect(sheets()).toHaveLength(1);
+    });
+  });
+
+  it('asks for ground pictures with the sheet, and draws nothing in flat color meanwhile', async () => {
+    const rooms = linkRooms(row(4));
+    const onArtReady = vi.fn();
+    const baker = bakerFor(rooms, undefined, onArtReady);
+    const view = withTree(rooms, { styles: [{ ground: { type: 'test_moss', wash: '#abcdef' } }, { ground: { type: 'test_lost', wash: '#abcdef' } }] });
+    baker.setScenery(view);
+    bakeAll(baker);
+    await FakeImage.named(SHEET_URL).arrive();
+    expect(baker.hasPendingArt).toBe(false);
+    FakeImage.named('test_moss').arrive();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(baker.hasPendingArt).toBe(true);
+    bakeAll(baker);
+    expect(fills('#abcdef')).toBe(4);
+
+    baker.setScenery({ ...view, rooms: everyRoom(rooms, 1) });
+    expect(baker.hasPendingArt).toBe(false);
+    FakeImage.named('test_lost').onerror?.();
+    expect(baker.hasPendingArt).toBe(true);
+  });
+
   it('draws without waiting when no picture is used', () => {
     const rooms = linkRooms(row(3));
     const onArtReady = vi.fn();
@@ -141,6 +217,7 @@ describe('MapBaker with scenery', () => {
     await FakeImage.named(SHEET_URL).arrive();
     baker.requestArt(WHOLE_MAP);
     await FakeImage.named('test_moss').arrive();
+    FakeImage.named('dungeon').onerror?.();
     log.length = 0;
     bakeAll(baker);
     const marks: [string, string][] = [
@@ -213,6 +290,7 @@ describe('MapBaker with scenery', () => {
       const rooms = linkRooms(specs);
       const baker = bakerFor(rooms);
       baker.setScenery(viewOf(rooms, { styles: [{ ground: { type: 'plains' } }], ...over }));
+      FakeImage.all.forEach(image => image.onerror?.());
       log.length = 0;
       bakeAll(baker);
       const bankCorners = (line: string | undefined) => /lineTo\((36|76), 97\.6/.exec(line ?? '')?.[1];
@@ -225,23 +303,24 @@ describe('MapBaker with scenery', () => {
     expect(shoreline({ shores: false, softWaterEdges: true, rooms: [[0, 0, 0]] })).toEqual({ shore: false, bank: true });
   });
 
-  it('loads the pictures its styles and rivers need, and repaints when one arrives', async () => {
+  it('loads the pictures its styles and rivers need, and repaints once they are in', async () => {
     const rooms = linkRooms(row(6));
     const baker = bakerFor(rooms);
+    baker.setScenery(viewOf(rooms, { rooms: everyRoom(rooms, -1) }));
     baker.setScenery(viewOf(rooms, {
       rooms: rooms.map(({ col, row: r }) => [col, r, col === 5 ? 0 : -1]),
       styles: [{ ground: { type: 'test_moss', crop: [0, 0, 0.5, 0.5] } }],
       placed: [{ kind: 'river', bands: [[20, '#123456']], texture: { type: 'test_ripple', width: 10, alpha: 0.5 }, lines: [{ from: 0, points: [[0, 0], [0.1, 0]] }] }],
     }));
     bakeAll(baker);
-    await FakeImage.named('test_ripple').arrive();
     const dirty = (baker as unknown as { dirtyRooms: Set<BakeRoom> }).dirtyRooms;
-    expect([...dirty].map(room => room.col)).toEqual([0]);
+    await FakeImage.named('test_ripple').arrive();
+    expect([...dirty]).toEqual([]);
+    await FakeImage.named('test_moss').arrive();
+    expect([...dirty].map(room => room.col).sort()).toEqual([0, 5]);
     log.length = 0;
     patchAll(baker);
     expect(log.some(line => line.includes('createPattern(image') && line.includes('test_ripple'))).toBe(true);
-    await FakeImage.named('test_moss').arrive();
-    expect([...dirty].map(room => room.col)).toEqual([5]);
   });
 
   it('checks the time after every room of a patch, and ends up with the same drawing', () => {

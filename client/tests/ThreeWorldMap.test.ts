@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cubeToPixel, offsetToCube } from '@idle-party-rpg/shared';
+import { FakeImage } from './bakeRecorder';
 import type { HexTile, MapTransitionLink, QuestDefinition, QuestProgressEntry, ServerStateMessage } from '@idle-party-rpg/shared';
 
 vi.mock('three', () => {
@@ -123,6 +124,34 @@ describe('ThreeWorldMap scenery', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(asked()).toHaveLength(3);
     vi.useRealTimers();
+  });
+
+  it('asks again for a sheet that failed, on a new connection and when the map is opened, but not once it is gone', async () => {
+    vi.stubGlobal('Image', FakeImage);
+    FakeImage.all = [];
+    const map = new ThreeWorldMap(document.createElement('div'), await makeCache());
+    const url = '/map-sheet-artwork/test_sheet.webp';
+    vi.mocked(fetch).mockImplementation(async () => json({ scenery: {
+      mapId: 'overworld', rooms: [[0, 0, 0]], styles: [{}], placed: [], features: [{ sprite: 'tree', at: [0, 0], size: 40 }],
+      sheet: { url, columns: 1, rows: 1, sprites: [{ name: 'tree', cell: 0 }] },
+    } }));
+    const sheets = () => FakeImage.all.filter(image => image.src === url);
+    vi.useFakeTimers();
+    map.applyServerState(makeState());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sheets()).toHaveLength(1);
+    for (const again of [() => map.retryScenery(), () => map.resume()]) {
+      const count = sheets().length;
+      sheets().at(-1)!.onerror?.();
+      again();
+      expect(sheets()).toHaveLength(count + 1);
+    }
+    sheets().at(-1)!.onerror?.();
+    map.destroy();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sheets()).toHaveLength(3);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 });
 

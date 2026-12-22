@@ -1,14 +1,13 @@
 import {
   areasReachedFrom,
   buildRouteIndex,
-  cellIndex,
   indexItemSources,
   isAuthoredMonsterLevel,
   isGridShape,
   isTileTraversable,
   mapSceneryProblems,
-  nearestRoom,
-  sceneryStyleIndex,
+  prepareScenery,
+  unseenScenery,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
 import type { EncounterTableEntry } from '@idle-party-rpg/shared';
@@ -89,17 +88,17 @@ function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: ContentSnapsh
     };
     const rooms = world.tiles.filter(t => t.mapId === map.id)
       .map(({ col, row, type }) => ({ col, row, type, walkable: isTileTraversable(type, types.get(type)) }));
-    const cells = cellIndex(rooms);
     const { styles, features = [] } = scenery;
-    add('scenery-feature-lost', 'Scenery pictures more than a room away from any room, so nobody sees them',
-      features.filter(f => nearestRoom(cells, f.at) === undefined).map(f => f.id));
+    const prepared = prepareScenery(scenery, rooms);
+    const unseen = unseenScenery(prepared);
+    add('scenery-feature-lost', 'Scenery pictures nobody can see, because their middle is off the map or too deep in rooms nobody can enter', unseen.features);
+    add('scenery-pattern-lost', 'Scenery patterns nobody can see, because they are off the map or too deep in rooms nobody can enter', unseen.placed);
     add('scenery-reveal-never', 'Scenery pictures that wait for a room nobody can find',
       features.filter(f => f.revealAt && !rooms.some(r => r.walkable && r.col === f.revealAt![0] && r.row === f.revealAt![1])).map(f => f.id));
     if (styles.length === 0) continue;
-    const used = rooms.map(room => sceneryStyleIndex(styles, room));
-    add('scenery-style-unused', 'Scenery styles that fit no room', styles.flatMap((_, i) => (used.includes(i) ? [] : [`styles[${i}]`])));
+    add('scenery-style-unused', 'Scenery styles that no room players can see gets', unseen.styles.map(i => `styles[${i}]`));
     add('scenery-room-unstyled', 'Walkable rooms no scenery style fits',
-      rooms.filter((room, i) => room.walkable && used[i] < 0).map(room => `${room.col},${room.row}`));
+      rooms.filter((room, i) => room.walkable && prepared.styleOfRoom[i] < 0).map(room => `${room.col},${room.row}`));
   }
   return advice;
 }

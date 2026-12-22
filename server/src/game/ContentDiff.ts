@@ -2,7 +2,7 @@ import { migrateLegacySet, sameRoomValue } from '@idle-party-rpg/shared';
 import type { WorldTileDefinition } from '@idle-party-rpg/shared';
 import { CONTENT_SECTIONS, CONTENT_SECTION_LABELS } from './ContentSections.js';
 import type { ContentSection } from './ContentSections.js';
-import { sceneryOfMaps } from './SceneryLinks.js';
+import { sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -36,7 +36,8 @@ type Entry = { id: string; name: string; value: Record<string, unknown> };
 
 /** What deploying `snapshot` would really leave live: keys it lacks keep what is live. Mirrors `ContentStore.replaceAll`. */
 export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): ContentSnapshot {
-  const { henchmen, skills, skillSlotSchedules, designNotes, worldEvents, mapScenery, tileTypes } = live;
+  const { henchmen, skills, skillSlotSchedules, designNotes, worldEvents, mapScenery = [] } = live;
+  const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : live.tileTypes;
   return {
     ...snapshot,
     henchmen: snapshot.henchmen ?? henchmen,
@@ -44,8 +45,8 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
     skillSlotSchedules: snapshot.skillSlotSchedules ?? skillSlotSchedules,
     designNotes: snapshot.designNotes ?? designNotes,
     worldEvents: snapshot.worldEvents ?? worldEvents,
-    mapScenery: sceneryOfMaps(snapshot.mapScenery ?? mapScenery ?? [], snapshot.world),
-    tileTypes: snapshot.tileTypes?.length ? snapshot.tileTypes : tileTypes,
+    mapScenery: snapshot.mapScenery ? sceneryOfMaps(snapshot.mapScenery, snapshot.world) : sceneryToKeep(mapScenery, snapshot.world, tileTypes ?? []),
+    tileTypes,
   };
 }
 

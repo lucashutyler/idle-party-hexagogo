@@ -347,8 +347,9 @@ export type {
   SceneryBand, SceneryBars, SceneryBlot, SceneryColor, SceneryFeature, SceneryGround, SceneryMark, SceneryOffset, SceneryPath,
   SceneryRange, SceneryRiver, SceneryRoom, SceneryRope, SceneryScatter, SceneryShadow, ScenerySheet, ScenerySprite, SceneryStyle,
 } from './systems/MapSceneryTypes.js';
-export { prepareScenery, visibleScenery } from './systems/MapSceneryView.js';
-export type { PreparedScenery } from './systems/MapSceneryView.js';
+export { REED_HEIGHT, RIVER_DETAIL_STEP, placesNear, riverReach, spriteReach } from './systems/MapSceneryReach.js';
+export { prepareScenery, unseenScenery, visibleScenery } from './systems/MapSceneryView.js';
+export type { PreparedScenery, UnseenScenery } from './systems/MapSceneryView.js';
 export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
 
 // Inventory views (read-only helpers over inventory + equipment)

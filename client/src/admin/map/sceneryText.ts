@@ -1,4 +1,4 @@
-import type { MapSceneryDefinition, RoomPainter, SceneryStyle } from '@idle-party-rpg/shared';
+import type { MapSceneryDefinition, RoomPainter } from '@idle-party-rpg/shared';
 
 /** What the text box holds: everything but the parts with their own form. */
 export type SceneryRules = Omit<MapSceneryDefinition, 'id' | 'sheet' | 'features'>;
@@ -48,13 +48,16 @@ export function parseRules(text: string): { value: SceneryRules } | { problem: s
   return { value: parsed.value as unknown as SceneryRules };
 }
 
-export function styleLabel({ where }: SceneryStyle, index: number): string {
-  if (!where) return `${index + 1}: every other room`;
+/** Takes text still being typed, so nothing about its shape is sure. */
+export function styleLabel(style: unknown, index: number): string {
+  const { where } = (style ?? {}) as { where?: unknown };
+  if (where === undefined) return `${index + 1}: every other room`;
+  const { types, walkable, area, rooms } = (where ?? {}) as Record<string, unknown>;
   const parts = [
-    ...(where.types ?? []),
-    ...(where.walkable === undefined ? [] : [where.walkable ? 'walkable' : 'blocked']),
-    ...(where.area ? ['an area'] : []),
-    ...(where.rooms ? [`${where.rooms.length} rooms`] : []),
+    ...(Array.isArray(types) ? types.map(String) : []),
+    ...(typeof walkable === 'boolean' ? [walkable ? 'walkable' : 'blocked'] : []),
+    ...(area ? ['an area'] : []),
+    ...(Array.isArray(rooms) ? [`${rooms.length} rooms`] : []),
   ];
   return `${index + 1}: ${parts.join(', ').slice(0, 60)}`;
 }

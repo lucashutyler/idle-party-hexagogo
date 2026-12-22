@@ -161,6 +161,27 @@ describe('mapSceneryProblems', () => {
     expect(mapSceneryProblems(scenery({ features: long }))[0]).toContain('features must be a list of 0 to 200');
   });
 
+  it('limits how much river detail falls in one room, but not one river through many', () => {
+    const wide = { ...PLACED.river, bands: [[400, '#456']], texture: undefined };
+    const winding = Array.from({ length: 300 }, (_, i) => [10 + i % 2, 10]);
+    expect(mapSceneryProblems(withPlaced({ ...wide, lines: [winding] }))[0]).toContain('glints and reeds in one room');
+    expect(mapSceneryProblems(withPlaced({ ...wide, lines: [winding], banks: undefined }))).toEqual([]);
+    expect(mapSceneryProblems(withPlaced({ ...wide, lines: [[[0, 5], [300, 5]]] }))).toEqual([]);
+    const shared = Array.from({ length: 12 }, () => [[10, 10], [14, 10]]);
+    expect(mapSceneryProblems(withPlaced({ ...wide, lines: shared }))[0]).toContain('glints and reeds in one room');
+  });
+
+  it('counts light, ground and shadow when pictures crowd a room', () => {
+    const at = (i: number): [number, number] => [(i % 14) * 1.45, Math.floor(i / 14) * 1.25];
+    const features = Array.from({ length: 200 }, (_, i) => ({ id: `t${i}`, sprite: 'tower', at: at(i), size: 256 }));
+    const sheet = { art: 'test_sheet', columns: 1, rows: 1 };
+    const pad = { color: '#0004', dy: 2, rx: 2, ry: 2, tilt: 0 };
+    const spread = (sprite: object) => mapSceneryProblems({ id: 'test_map', styles: [], sheet: { ...sheet, sprites: [{ name: 'tower', ...sprite }] }, features });
+    expect(spread({})).toEqual([]);
+    expect(spread({ pad })[0]).toContain('on top of each other');
+    expect(spread({ glow: { color: '#fff', radius: 2 } })[0]).toContain('on top of each other');
+  });
+
   it('refuses an entry over 64 KB and lists at most 20 problems', () => {
     const types = Array.from({ length: 60 }, (_, i) => `t${i}`.padEnd(90, 'x'));
     const styles = Array.from({ length: 12 }, () => ({ where: { types } }));
@@ -193,6 +214,16 @@ describe('withFeatureIds', () => {
     const at: [number, number] = [0, 0];
     const def = { features: [{ sprite: 'tower', at, size: 40 }, { id: 'tower_1', sprite: 'tower', at, size: 40 }, { sprite: 'tower', at, size: 40 }] };
     expect(withFeatureIds(def).features.map(f => (f as { id?: string }).id)).toEqual(['tower_2', 'tower_1', 'tower_3']);
+  });
+
+  it('shortens a long sprite name so that the id is allowed, and keeps ids apart', () => {
+    const longs = ['b', 'c'].map(end => 'a'.repeat(39) + end);
+    const features = [...longs, longs[0], 'a'.repeat(39)].map(sprite => ({ sprite, at: [0, 0] as [number, number], size: 40 }));
+    const def = withFeatureIds({
+      id: 'test_map', styles: [], sheet: { art: 'test_sheet', columns: 4, rows: 1, sprites: [...longs, 'a'.repeat(39)].map(name => ({ name })) }, features,
+    });
+    expect(new Set(def.features.map(f => (f as { id?: string }).id)).size).toBe(4);
+    expect(mapSceneryProblems(def as never)).toEqual([]);
   });
 
   it('leaves anything malformed for the checks', () => {
