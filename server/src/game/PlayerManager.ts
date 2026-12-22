@@ -1867,7 +1867,7 @@ export class PlayerManager {
 
     const partial = ready.filter(ws => !this.wholeStateSockets.has(ws));
     if (partial.length > 0) {
-      const fields = prepareStatePush({ type: 'state', ...session.getState([]), ...this.guildWarMarks(username), serverVersion: this.serverVersion });
+      const fields = prepareStatePush({ type: 'state', ...session.getState([]), ...this.guildWarMarks(username), ...this.finderFields(username), serverVersion: this.serverVersion });
       const zone = session.getZone();
       for (const ws of partial) {
         ws.send(encodeStatePush(fields, this.sentStateFieldsOf(ws), this.rosters.encodeFor(ws, zone)));
@@ -1892,6 +1892,7 @@ export class PlayerManager {
       ...session.getState(this.getOtherPlayers(session.username)),
       social: this.getSocialState(session.username),
       ...this.guildWarMarks(session.username),
+      ...this.finderFields(session.username),
       serverVersion: this.serverVersion,
     };
   }
@@ -1899,6 +1900,10 @@ export class PlayerManager {
   private guildWarMarks(username: string): { guildWarRooms?: GuildWarRoomMark[] } {
     const guildWarRooms = this.guildWarViews.marksFor(username);
     return guildWarRooms ? { guildWarRooms } : {};
+  }
+
+  private finderFields(username: string): Pick<ServerStateMessage, 'dungeonFinder' | 'dungeonFinderNote'> {
+    return { dungeonFinder: this.dungeonFinder.viewFor(username), dungeonFinderNote: this.dungeonFinder.noteFor(username) };
   }
 
   private rosterSnapshot(): RosterSnapshot {
@@ -2240,8 +2245,6 @@ export class PlayerManager {
       partyAutoAccept: session?.getPartyAutoAccept(),
       mentoring: session?.getMentoring(),
       friendInviteWait: this.friendInviteWaits.get(username),
-      dungeonFinder: this.dungeonFinder.viewFor(username),
-      dungeonFinderNote: this.dungeonFinder.noteFor(username),
       privacy: session?.contacts.getPrivacy(),
       recentPartyMembers: this.recentPartyMembers(session),
       onlinePlayers: withRosters ? this.getOnlinePlayers() : [],

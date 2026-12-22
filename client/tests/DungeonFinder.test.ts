@@ -30,7 +30,8 @@ function stateWith(dungeonFinder?: DungeonFinderState, social: object = {}, top:
     username: 'alice',
     unlocked: [],
     party: { col: 0, row: 0, path: [] },
-    social: { party: { id: 'p', members: [ME], henchmen: [] }, pendingInvites: [], dungeonFinder, ...social } as unknown as ClientSocialState,
+    dungeonFinder,
+    social: { party: { id: 'p', members: [ME], henchmen: [] }, pendingInvites: [], ...social } as unknown as ClientSocialState,
     ...top,
   } as unknown as ServerStateMessage;
 }
@@ -200,9 +201,9 @@ describe('a group the finder offers', () => {
   it('gives the server\'s reason for an end, once', () => {
     t = setup();
     t.push(stateWith(offer({ answered: true })));
-    t.push(stateWith(queued(), { dungeonFinderNote: 'Someone turned the group down.' }));
+    t.push(stateWith(queued(), {}, { dungeonFinderNote: 'Someone turned the group down.' }));
     expect(toast()).toBe('Someone turned the group down.');
-    const gone = stateWith(undefined, { dungeonFinderNote: 'Bob went offline.' });
+    const gone = stateWith(undefined, {}, { dungeonFinderNote: 'Bob went offline.' });
     t.push(gone);
     expect(toast()).toBe('Bob went offline.');
     document.querySelectorAll('.toast').forEach(el => el.remove());
@@ -212,7 +213,7 @@ describe('a group the finder offers', () => {
 
   it('tells a player who comes back why the search ended', () => {
     t = setup();
-    t.push(stateWith(undefined, { dungeonFinderNote: 'You left the game for a minute.' }));
+    t.push(stateWith(undefined, {}, { dungeonFinderNote: 'You left the game for a minute.' }));
     expect(toast()).toBe('You left the game for a minute.');
   });
 

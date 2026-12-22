@@ -8,7 +8,7 @@ import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
 import type { ChatLineReactions, ChatReaction, ClientReactChatMessage } from './ChatReactions.js';
 import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
 import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
-import type { ClientDungeonFinderMessage, DungeonFinderState } from './DungeonFinderTypes.js';
+import type { ClientDungeonFinderMessage } from './DungeonFinderTypes.js';
 import type { ClientMentoring, ClientSetMentorMessage } from './Mentoring.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
@@ -398,10 +398,6 @@ export interface ClientSocialState {
   mentoring?: ClientMentoring;
   /** Set while a player who came by an invite link still waits to join the inviter's party. */
   friendInviteWait?: FriendInviteWait;
-  /** Set while the player looks for a dungeon group or has one. */
-  dungeonFinder?: DungeonFinderState;
-  /** What the finder last told the player, such as why a search ended. Sent once. */
-  dungeonFinderNote?: string;
   privacy?: PrivacySettings;
   /** Players this one was in a party with, latest first. */
   recentPartyMembers?: string[];

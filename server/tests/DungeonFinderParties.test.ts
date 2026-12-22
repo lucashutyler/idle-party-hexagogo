@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DungeonDefinition, DungeonEntryRequirements } from '@idle-party-rpg/shared';
 import { GATHER_MS, QUEUE_OFFLINE_MS } from '../src/game/social/DungeonFinder.js';
+import { encodeStatePush, prepareStatePush } from '../src/game/StatePush.js';
+import type { SentStateFields } from '../src/game/StatePush.js';
 import { ROOM, setupRouteWorld } from './partyRouteFixture.js';
 import type { RouteWorld, RouteWorldOptions } from './partyRouteFixture.js';
 
@@ -21,7 +23,7 @@ function findEntrance(w: RouteWorld, name: string): void {
   w.sessions[name]['unlockSystem']['unlockedKeys'].add(ROOM.camp);
 }
 
-const stateOf = (w: RouteWorld, name: string) => w.pm.getSocialState(name).dungeonFinder;
+const stateOf = (w: RouteWorld, name: string) => w.pm.buildWholeState(name)!.dungeonFinder;
 const groupIdOf = (w: RouteWorld, name: string): string => (stateOf(w, name) as { groupId: string }).groupId;
 
 function look(w: RouteWorld, ...names: string[]): void {
@@ -252,6 +254,19 @@ describe('groups the dungeon finder makes', () => {
     expect(w.pm.joinDungeonFinder('alice', [CRYPT])).toMatch(LEFT);
   });
 
+  it('sends only its own small field again while the time left runs down', async () => {
+    const w = await finderWorld(['alice', 'bob']);
+    look(w, 'alice', 'bob');
+    expect(stateOf(w, 'alice')?.step).toBe('offer');
+    const sent: SentStateFields = new Map();
+    const push = () => JSON.parse(encodeStatePush(prepareStatePush(w.pm.buildWholeState('alice')!), sent));
+    push();
+    vi.setSystemTime(Date.now() + 1500);
+    const next = push();
+    expect(next.dungeonFinder.leftMs).toBeGreaterThan(0);
+    expect(next.unchangedFields).toContain('social');
+  });
+
   it('tells a player who was away why they are no longer looking', async () => {
     const w = await finderWorld(['alice']);
     look(w, 'alice');
@@ -260,9 +275,9 @@ describe('groups the dungeon finder makes', () => {
     w.pm.tickPartyTrips();
     vi.setSystemTime(Date.now() + QUEUE_OFFLINE_MS);
     w.pm.tickPartyTrips();
-    const social = w.pm.getSocialState('alice');
-    expect(social.dungeonFinder).toBeUndefined();
-    expect(social.dungeonFinderNote).toContain('You left the game for a minute');
+    const state = w.pm.buildWholeState('alice')!;
+    expect(state.dungeonFinder).toBeUndefined();
+    expect(state.dungeonFinderNote).toContain('You left the game for a minute');
   });
 
   it('says nothing of a dungeon to a leader who hasn\'t found it, whatever the others know', async () => {
@@ -311,7 +326,7 @@ describe('groups the dungeon finder makes', () => {
     const saves = structuredClone(w.pm.getAllSaveData());
     const pm = w.restart();
     pm.restoreFromSaveData(saves);
-    expect(pm.getSocialState('bob').dungeonFinder).toBeUndefined();
+    expect(pm.dungeonFinder.viewFor('bob')).toBeUndefined();
     expect(pm.parties.getAcceptedInvite('bob')).toMatchObject({ finder: true });
     for (let t = 0; t < 600 && pm.getSessionByUsername('bob')!.getPartyId() !== pm.getSessionByUsername('alice')!.getPartyId(); t++) {
       await vi.advanceTimersByTimeAsync(1000);

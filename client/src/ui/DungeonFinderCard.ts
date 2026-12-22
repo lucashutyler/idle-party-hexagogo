@@ -124,10 +124,10 @@ export class DungeonFinderCard {
 
   private onState(state: ServerStateMessage): void {
     const before = this.finder;
-    this.finder = state.social?.dungeonFinder;
+    this.finder = state.dungeonFinder;
     this.isSending = false;
     if (this.finder !== before) this.noteTimes(this.finder);
-    const news = state.social?.dungeonFinderNote;
+    const news = state.dungeonFinderNote;
     this.announce(before, state, news !== this.note);
     this.note = news;
     this.paintLater();
@@ -153,7 +153,7 @@ export class DungeonFinderCard {
       if (before?.step === 'ready' && !this.finder && this.options.opensItself) this.options.showBattle();
       return;
     }
-    const note = state.social?.dungeonFinderNote;
+    const note = state.dungeonFinderNote;
     const wasAway = !before && !this.finder && isNews;
     const text = wasAway ? note : finderEndedText(before, this.finder, note);
     if (text) showMapToast(document.body, text);

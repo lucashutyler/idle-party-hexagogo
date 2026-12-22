@@ -449,7 +449,7 @@ Rows escape everything (`escapeChatHtml`), and `normalizeChatMessage` coerces ea
 
 ## Dungeon finder
 
-The player's side of the dungeon finder (rules in [`social.md`](social.md) → Dungeon finder). Everything reads `social.dungeonFinder`, so a reload or a lost connection picks up at the same step.
+The player's side of the dungeon finder (rules in [`social.md`](social.md) → Dungeon finder). Everything reads the state's own `dungeonFinder` field, so a reload or a lost connection picks up at the same step.
 
 - **Choosing.** `openDungeonFinder` (`client/src/ui/DungeonFinderWindow.ts`) lists the dungeons the player has found that take a group (`finderDungeons`), up to three at once, and the smallest group to go with. It opens from "Find a group" in `DungeonEntryPopup`, with that dungeon ticked too (or, with three already chosen, a line that says why not), from "Find a dungeon group" on Party › Party for owners and leaders with room, and from the line below while looking, to change the choice or stop. It stays open on a refusal and closes once the finder's state changes. A plain member can only stop.
 - **The line** (`#dungeon-finder-line`, `DungeonFinderCard`) sits under the header on every screen while the finder has something: looking, a group found, gathering, or Ready, each with its time. A gold edge (`data-urgent`) means the group waits on this player. It is one button, which opens the choice while looking and the group's window otherwise. While it shows, `--finder-line-height` moves the toasts down.

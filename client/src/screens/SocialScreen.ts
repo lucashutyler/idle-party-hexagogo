@@ -738,7 +738,7 @@ export class SocialScreen implements Screen {
       heading: social.partyHeadingTo ? `${social.partyHeadingTo.username}:${social.partyHeadingTo.pickUp ? 1 : 0}` : null,
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
       inviteWait: social.friendInviteWait ?? null,
-      finder: this.finderKey(social),
+      finder: this.finderKey(),
       rules: social.partyAutoAccept ?? null,
       mentoring: this.mentoringHtml(social),
       mentors: (party?.members ?? []).map(m => (mentorOf(social, m.username) ? 1 : 0)).join(''),
@@ -756,8 +756,8 @@ export class SocialScreen implements Screen {
   }
 
   /** Without the time left, which would repaint the panel on every push. */
-  private finderKey(social: ClientSocialState): unknown {
-    const finder = social.dungeonFinder;
+  private finderKey(): unknown {
+    const finder = this.lastState?.dungeonFinder;
     if (finder && this.lastState) return finderLine(this.lastState, finder, id => this.dungeonName(id));
     return finderDungeons(this.worldCache, this.lastState).length > 0;
   }
@@ -1800,7 +1800,7 @@ export class SocialScreen implements Screen {
         <div class="party-hero-actions">
           <button type="button" class="social-action-btn add-friend party-hero-find">${findLabel}</button>
           ${social.friends?.length ? '<button type="button" class="social-action-btn party-hero-friends">Friends</button>' : ''}
-          ${canInvite && !social.dungeonFinder && used - (party.henchmen?.length ?? 0) < MAX_PARTY_SIZE && finderDungeons(this.worldCache, state).length > 0
+          ${canInvite && !state?.dungeonFinder && used - (party.henchmen?.length ?? 0) < MAX_PARTY_SIZE && finderDungeons(this.worldCache, state).length > 0
             ? '<button type="button" class="social-action-btn party-finder-look" aria-haspopup="dialog">Find a dungeon group</button>' : ''}
           <button type="button" class="social-action-btn friend-invites-open">Invite a friend</button>
         </div>
@@ -1842,10 +1842,10 @@ export class SocialScreen implements Screen {
         <span class="party-need-actions">${actions}</span>
       </div>`;
 
-    if (social.dungeonFinder && this.lastState) {
-      const { title, sub, isUrgent } = finderLine(this.lastState, social.dungeonFinder, id => this.dungeonName(id));
+    if (this.lastState?.dungeonFinder) {
+      const { title, sub, isUrgent } = finderLine(this.lastState, this.lastState.dungeonFinder, id => this.dungeonName(id));
       cards.push(card(isUrgent ? 'party-need-invite' : 'party-need-asked', '🗝️', this.escapeHtml(title), this.escapeHtml(sub),
-        button('party-finder-open', finderPromptKey(this.lastState) ? 'Answer' : 'Show', 'aria-haspopup="dialog"', isUrgent ? 'add-friend' : '')));
+        button('party-finder-open', finderPromptKey(this.lastState) ? 'Answer' : 'Show', 'aria-haspopup="dialog" data-toggle="finder"', isUrgent ? 'add-friend' : '')));
     }
     if (trip) {
       const who = this.escapeHtml(trip.inviterUsername);

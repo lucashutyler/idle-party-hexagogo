@@ -338,7 +338,7 @@ describe('CutsceneDirector', () => {
     expect(setNotice).toHaveBeenLastCalledWith(null);
     client.push(FIRST, social('old', 'new'));
     expect(setNotice).toHaveBeenLastCalledWith('Party invite');
-    client.push(FIRST, { social: { ...social('old', 'new').social, dungeonFinder: { step: 'offer', groupId: 'g', dungeonId: 'd', expiresAt: 0, seats: [], accepted: 0 } } });
+    client.push(FIRST, { ...social('old', 'new'), dungeonFinder: { step: 'offer', groupId: 'g', dungeonId: 'd', expiresAt: 0, seats: [], accepted: 0 } });
     expect(setNotice).toHaveBeenLastCalledWith('Your dungeon group is waiting for you');
   });
 
