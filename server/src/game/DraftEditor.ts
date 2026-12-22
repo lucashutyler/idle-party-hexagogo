@@ -19,8 +19,10 @@ import type {
   DesignNote,
   WorldTileDefinition,
   WorldMapMeta,
+  WorldEdit,
+  WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
@@ -42,6 +44,11 @@ export type DraftResult<T> =
 export type DraftWorldResult =
   | { success: true; world: ContentSnapshot['world'] }
   | { success: false; status: 404 | 400; error: string };
+
+export type DraftWorldEditResult =
+  | { success: true; world: ContentSnapshot['world']; applied: WorldEdit; skipped: number }
+  | { success: false; status: 409; error: string; conflicts: WorldEditConflict[]; world: ContentSnapshot['world'] }
+  | DraftLoadFailure;
 
 export type DraftSkillSlotsResult =
   | { success: true; skillSlotSchedules: { className: string; slots: SkillSlot[] }[] }
@@ -820,6 +827,21 @@ export class DraftEditor {
       }
       await this.persist(versionId, snapshot);
       return { success: true, world: snapshot.world };
+    });
+  }
+
+  /** Applies one Map Editor edit, all or nothing. Refuses with 409 where the draft changed underneath, unless `force`. */
+  applyWorldEdit(versionId: string, edit: WorldEdit, force = false): Promise<DraftWorldEditResult> {
+    return this.editDraft<DraftWorldEditResult>(versionId, async snapshot => {
+      const { world } = snapshot;
+      const outcome = applyWorldEdit(world, edit, { newId: () => crypto.randomUUID(), force });
+      if (!outcome.ok) {
+        return 'conflicts' in outcome
+          ? { success: false, status: 409, error: 'These rooms were changed by someone else.', conflicts: outcome.conflicts, world }
+          : { success: false, status: 400, error: outcome.error };
+      }
+      if (!isEmptyWorldEdit(outcome.applied)) await this.persist(versionId, snapshot);
+      return { success: true, world, applied: outcome.applied, skipped: outcome.skipped };
     });
   }
 

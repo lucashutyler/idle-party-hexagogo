@@ -165,6 +165,7 @@ app.use(cors({
 // precede the global parser — body-parser marks the request as read, so the
 // generic parser below then no-ops for /mcp instead of re-reading it.
 app.use('/mcp', express.json({ limit: '2mb' }));
+app.use('/api/admin/world/edits', express.json({ limit: '2mb' }));
 app.use(express.json());
 
 // Device token: persistent cookie that survives logout for duplicate detection

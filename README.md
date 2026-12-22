@@ -395,6 +395,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Content versioning (draft→publish→deploy pipeline with immutable snapshots)
 - [x] Monster editor (with optional flavor description shown in combat popup; level, tier, enrage and a "Suggest stats" template button)
 - [x] Area/zone editor
+- [x] Map editor undo and redo, bulk painting (brush, rectangle, fill by zone) and map layers
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
 - [x] Skill tree editor (skills as versioned content — composable effect options, editable unlock levels, per-class slot schedules, item/set skill grants)

@@ -1,0 +1,142 @@
+import { ROOM_EDIT_FIELDS } from '@idle-party-rpg/shared';
+import type {
+  EncounterTableEntry, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, StartRoomChange, WorldEdit, WorldTileDefinition,
+} from '@idle-party-rpg/shared';
+
+type Raw = Record<string, unknown>;
+
+/**
+ * Coerce an untrusted room/transition entry gate from a request body, dropping
+ * anything malformed. Returns undefined when nothing survives, so an empty
+ * gate is never persisted.
+ */
+export function normalizeRoomRequirements(raw: unknown): RoomEntryRequirements | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as { minLevel?: unknown; requiredItemId?: unknown; requiredQuestIds?: unknown };
+  const out: RoomEntryRequirements = {};
+  const minLevel = Number(r.minLevel);
+  if (Number.isFinite(minLevel) && minLevel >= 1) out.minLevel = Math.floor(minLevel);
+  if (typeof r.requiredItemId === 'string' && r.requiredItemId) out.requiredItemId = r.requiredItemId;
+  const questIds = Array.isArray(r.requiredQuestIds)
+    ? r.requiredQuestIds.filter((q): q is string => typeof q === 'string' && !!q)
+    : [];
+  if (questIds.length > 0) out.requiredQuestIds = questIds;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Map transition links from a request body, without malformed entries; undefined when none are left. */
+export function normalizeTransitions(raw: unknown): MapTransitionLink[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const links = raw
+    .filter((t: { mapId?: unknown; tileId?: unknown }) => t && t.mapId && t.tileId)
+    .map((t: { mapId: string; tileId: string; entryRequirements?: unknown }) => ({
+      mapId: t.mapId,
+      tileId: t.tileId,
+      entryRequirements: normalizeRoomRequirements(t.entryRequirements),
+    }));
+  return links.length > 0 ? links : undefined;
+}
+
+class BadWorldEdit extends Error {}
+
+function asRecord(raw: unknown, what: string): Raw {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new BadWorldEdit(`${what} must be an object.`);
+  return raw as Raw;
+}
+
+function asList(raw: unknown, what: string): unknown[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new BadWorldEdit(`${what} must be a list.`);
+  return raw;
+}
+
+function asId(raw: unknown, what: string): string {
+  if (typeof raw !== 'string' || !raw) throw new BadWorldEdit(`${what} is required.`);
+  return raw;
+}
+
+function asPosition(raw: unknown, what: string): { col: number; row: number } {
+  const { col, row } = asRecord(raw, what);
+  if (!Number.isInteger(col) || !Number.isInteger(row)) throw new BadWorldEdit(`${what} needs a whole-number col and row.`);
+  return { col: col as number, row: row as number };
+}
+
+function cleanEncounterTable(raw: unknown): EncounterTableEntry[] | null {
+  const entries = asList(raw, 'encounterTable').map(entry => {
+    const { encounterId, weight } = asRecord(entry, 'Each encounter entry');
+    if (typeof encounterId !== 'string' || !encounterId || typeof weight !== 'number' || !(weight >= 0)) {
+      throw new BadWorldEdit('Each encounter entry requires: encounterId, weight');
+    }
+    return { encounterId, weight };
+  });
+  return entries.length > 0 ? entries : null;
+}
+
+function cleanFields(raw: Raw): RoomFields {
+  const out: Raw = {};
+  for (const field of ROOM_EDIT_FIELDS) {
+    const value = raw[field];
+    if (value === undefined) continue;
+    switch (field) {
+      case 'encounterTable': out[field] = cleanEncounterTable(value); break;
+      case 'entryRequirements': out[field] = normalizeRoomRequirements(value) ?? null; break;
+      case 'transitions': out[field] = normalizeTransitions(value) ?? null; break;
+      default:
+        if (value !== null && typeof value !== 'string') throw new BadWorldEdit(`${field} must be text.`);
+        out[field] = value;
+    }
+  }
+  return out as RoomFields;
+}
+
+function parseCreate(raw: unknown): WorldTileDefinition {
+  const room = asRecord(raw, 'Each new room');
+  const fields = Object.entries(cleanFields(room)).filter(([, value]) => value !== null && value !== '');
+  if (room.id !== undefined && typeof room.id !== 'string') throw new BadWorldEdit('id must be text.');
+  return {
+    id: room.id ?? '',
+    mapId: asId(room.mapId, 'mapId'),
+    ...asPosition(room, 'Each new room'),
+    ...Object.fromEntries(fields),
+  } as WorldTileDefinition;
+}
+
+function parseDelete(raw: unknown): WorldTileDefinition {
+  const room = asRecord(raw, 'Each deleted room');
+  asId(room.id, 'id');
+  return room as unknown as WorldTileDefinition;
+}
+
+function parseUpdate(raw: unknown): RoomUpdate {
+  const update = asRecord(raw, 'Each update');
+  const ids = asList(update.ids, 'ids').map(id => asId(id, 'id'));
+  const before = asRecord(update.before, 'before');
+  const after = cleanFields(asRecord(update.after, 'after'));
+  const fields = Object.keys(after);
+  if (ids.length === 0 || fields.length === 0) throw new BadWorldEdit('Each update needs ids and at least one changed field.');
+  if (fields.some(field => before[field] === undefined)) throw new BadWorldEdit('before must hold every field that after changes.');
+  return { ids, before: before as RoomFields, after };
+}
+
+function parseStartRoom(raw: unknown): StartRoomChange {
+  const change = asRecord(raw, 'Each start room');
+  return { mapId: asId(change.mapId, 'mapId'), before: asPosition(change.before, 'before'), after: asPosition(change.after, 'after') };
+}
+
+/** Checks a request body and cleans the values it would write; `before` stays as sent, for comparing. */
+export function parseWorldEdit(raw: unknown): { edit: WorldEdit } | { error: string } {
+  try {
+    const body = asRecord(raw, 'edit');
+    return {
+      edit: {
+        creates: asList(body.creates, 'creates').map(parseCreate),
+        deletes: asList(body.deletes, 'deletes').map(parseDelete),
+        updates: asList(body.updates, 'updates').map(parseUpdate),
+        startRooms: asList(body.startRooms, 'startRooms').map(parseStartRoom),
+      },
+    };
+  } catch (err) {
+    if (err instanceof BadWorldEdit) return { error: err.message };
+    throw err;
+  }
+}
