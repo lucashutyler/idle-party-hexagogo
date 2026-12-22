@@ -495,7 +495,7 @@
   border: 2px solid var(--green);
 }
 .social-party-grid .social-party-cell.drag-hover-red {
-  border: 2px solid var(--red);
+  border: 2px dashed var(--red);
 }
 @keyframes social-cell-shake {
   25% { transform: translateX(-3px); }

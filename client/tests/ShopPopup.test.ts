@@ -5,7 +5,7 @@ import { dismissTop } from '../src/ui/ModalStack';
 import { hireLeftBehindText } from '../src/ui/travelWarnings';
 import { OFFLINE_NOTICE, type GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
-import { unnamedControls } from './accessibleNames';
+import { accessibleName, unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 type ErrorListener = (message: string, code?: string) => void;
@@ -192,6 +192,19 @@ describe('ShopPopup', () => {
       expect(t.square('iron_battleaxe').querySelector('.shop-item-price')?.classList.contains('unaffordable')).toBe(true);
     });
 
+    it('says which prices the player cannot afford, and keeps that right as gold changes', () => {
+      const t = setup({ gold: 100 });
+      const name = (id: string) => accessibleName(t.square(id).closest('.shop-item-cell')!);
+      const short = (id: string) => !t.square(id).querySelector('.shop-item-short')!.hasAttribute('hidden');
+      expect(name('hunter_bow')).toContain('500g not enough gold');
+      expect(name('iron_battleaxe')).not.toContain('not enough gold');
+      t.push({ gold: 30 });
+      expect(short('iron_battleaxe')).toBe(true);
+      t.push({ gold: 900 });
+      expect(short('hunter_bow')).toBe(false);
+      expect(name('hunter_bow')).not.toContain('not enough gold');
+    });
+
     it('ignores inventory changes while buying', () => {
       const t = setup();
       const grid = t.q('.shop-items-grid');
@@ -223,7 +236,7 @@ describe('ShopPopup', () => {
       t.square('iron_battleaxe').click();
 
       expect(t.q('.item-popup-compare')).toBeTruthy();
-      expect(t.q('.compare-block-old-name')?.textContent).toBe('Oak Staff');
+      expect(t.q('.compare-block-old-name')?.textContent).toBe('Oak Staff (Common)');
       expect(t.q('.shop-unusable-note')?.textContent).toBe('Knight only — you can still buy it.');
 
       const buy = t.q<HTMLButtonElement>('.shop-action-confirm')!;
@@ -505,7 +518,7 @@ describe('ShopPopup', () => {
       for (const id of ['potion', 'oak_staff', 'gem']) cell(id).click();
       t.q('.shop-bulk-sell')!.click();
       expect(text('.confirm-title')).toBe('Sell 6 items for 6 gold?');
-      expect([...document.querySelectorAll('.confirm-list-text')].map(el => el.textContent)).toEqual(['Gem ×3', 'Oak Staff ×2', 'Red Potion ×1']);
+      expect([...document.querySelectorAll('.confirm-list-text')].map(el => el.textContent)).toEqual(['Gem ×3', 'Oak Staff ×2 (Common)', 'Red Potion ×1 (Common)']);
       expect([...document.querySelectorAll('.confirm-list-warning')].map(el => el.textContent)).toEqual(['Rare', 'In a loadout']);
       expect(text('.confirm-note[data-danger="1"]')).toContain('2 of these are rare or better');
       await answer('.confirm-cancel');

@@ -1,7 +1,7 @@
 const CONTROLS = 'button, input, select, textarea, a[href], [role="button"], [role="radio"], [role="dialog"], [role="alertdialog"], [role="progressbar"], [tabindex="0"]';
 
 function spokenText(el: Element): string {
-  if (el.getAttribute('aria-hidden') === 'true') return '';
+  if (el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('hidden')) return '';
   const label = el.getAttribute('aria-label')?.trim();
   if (label) return label;
   if (el.tagName === 'IMG') return el.getAttribute('alt') ?? '';
@@ -33,7 +33,7 @@ function rawName(el: Element): string {
 /** Every control under `root` that a screen reader could not name, as its opening tag. */
 export function unnamedControls(root: ParentNode = document): string[] {
   return [...root.querySelectorAll(CONTROLS)]
-    .filter(el => !el.closest('[aria-hidden="true"], [style*="display:none"], [style*="display: none"]') && el.getAttribute('type') !== 'hidden')
+    .filter(el => !el.closest('[hidden], [aria-hidden="true"], [style*="display:none"], [style*="display: none"]') && el.getAttribute('type') !== 'hidden')
     .filter(el => !/[\p{L}\p{N}]/u.test(accessibleName(el)))
     .map(el => el.outerHTML.split('>')[0] + '>');
 }
