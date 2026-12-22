@@ -224,7 +224,7 @@ async function sendWithUnsubscribe(to: string, built: BuiltEmail, unsubscribe: s
     } catch (err) {
       if (!/^AccessDenied/.test((err as Error).name)) throw err;
       rawSendingRefused = true;
-      console.warn('[EmailService] The AWS user may not call ses:SendRawEmail, so notification emails go out without a one-click unsubscribe header. See README → Notification emails.');
+      console.warn('[EmailService] The AWS user may not call ses:SendRawEmail, so notification emails go out without a one-click unsubscribe header. See docs/hosting.md → Notification emails.');
     }
   }
   await sendSesEmail('notification', to, built, configurationSet);

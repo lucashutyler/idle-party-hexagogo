@@ -74,7 +74,7 @@ These rules are load-bearing — follow them every time, not just when convenien
 
 ### Updating docs
 
-When you change architecture, file structure, or game design, update the affected `docs/architecture/*.md` file and `README.md`. If a change makes a top-level rule in this file wrong (e.g. new persistence step), update this file too. README's roadmap uses `[x]`/`[ ]` checklists — check items off as completed.
+When you change architecture, file structure, or game design, update the affected `docs/architecture/*.md` file and `README.md`. If a change makes a top-level rule in this file wrong (e.g. new persistence step), update this file too. Keep the README a short pitch for the game and the engine: setup for operators goes in `docs/hosting.md`, and open work goes in GitHub issues.
 
 ### State persistence
 
