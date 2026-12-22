@@ -34,7 +34,7 @@ afterEach(() => {
 
 describe('ActivityTracker', () => {
   it('sends the screen, its sub-view and the time spent', async () => {
-    tracker.startActivityTracking();
+    tracker.startActivityTracking(false);
     tracker.noteScreen('items', 'gear');
     await vi.advanceTimersByTimeAsync(5000);
     tracker.noteSubView('items', 'skills');
@@ -49,7 +49,7 @@ describe('ActivityTracker', () => {
   });
 
   it('records a window over a screen, and does not recount the screen it uncovers', async () => {
-    tracker.startActivityTracking();
+    tracker.startActivityTracking(false);
     tracker.noteScreen('map');
     const el = document.body.appendChild(document.createElement('div'));
     stack.bringToFront(el, () => {}, { view: 'shop' });
@@ -65,7 +65,7 @@ describe('ActivityTracker', () => {
 
   it('sends nothing when the browser asks not to be tracked', async () => {
     Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true });
-    tracker.startActivityTracking();
+    tracker.startActivityTracking(false);
     tracker.noteScreen('map');
     await vi.advanceTimersByTimeAsync(120_000);
     expect(sent).toEqual([]);
@@ -73,8 +73,9 @@ describe('ActivityTracker', () => {
   });
 
   it('says a visitor came by an invite link, without the code', async () => {
-    localStorage.setItem('friendInvite', JSON.stringify({ code: 'secret-code', openedAt: Date.now() }));
-    tracker.startActivityTracking();
+    history.replaceState(null, '', '/?invite=secret-code');
+    const { captureInviteCode } = await import('../src/network/pendingInvite');
+    tracker.startActivityTracking(captureInviteCode());
     tracker.noteScreen('login');
     await vi.advanceTimersByTimeAsync(3000);
     expect(sent[0].source).toBe('friend-invite');
@@ -83,7 +84,7 @@ describe('ActivityTracker', () => {
 
   it('keeps events a failed send could not deliver', async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
-    tracker.startActivityTracking();
+    tracker.startActivityTracking(false);
     tracker.noteScreen('map');
     await vi.advanceTimersByTimeAsync(3000);
     expect(sent).toEqual([]);

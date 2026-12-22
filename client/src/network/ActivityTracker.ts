@@ -1,7 +1,6 @@
 import { ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, FRIEND_INVITE_SOURCE, isAnalyticsView } from '@idle-party-rpg/shared';
 import type { AnalyticsBatch, AnalyticsDevice, AnalyticsEvent, AnalyticsView } from '@idle-party-rpg/shared';
 import { setStackListener, topView } from '../ui/ModalStack';
-import { pendingInviteCode } from './pendingInvite';
 import { asksNotToBeTracked } from './trackingSignal';
 
 /** Records which screens are looked at, and for how long. See docs/architecture/analytics.md. */
@@ -20,7 +19,7 @@ interface SavedVisit {
 class ActivityTracker {
   private visit: SavedVisit;
   private readonly device = deviceKind();
-  private readonly source = arrivalSource();
+  private readonly source: string | undefined;
   private queue: AnalyticsEvent[] = [];
   private current: AnalyticsView | null = null;
   private screenView: AnalyticsView | null = null;
@@ -30,7 +29,8 @@ class ActivityTracker {
   private since = Date.now();
   private flushTimer?: ReturnType<typeof setTimeout>;
 
-  constructor() {
+  constructor(byInvite: boolean) {
+    this.source = byInvite ? FRIEND_INVITE_SOURCE : arrivalSource();
     this.visit = this.resumeVisit();
     setStackListener(() => this.refresh());
     setInterval(() => {
@@ -126,9 +126,9 @@ let tracker: ActivityTracker | null = null;
 let screen: { id: string; sub?: string } | null = null;
 
 /** Does nothing for a browser that asks not to be tracked. */
-export function startActivityTracking(): void {
+export function startActivityTracking(byInvite: boolean): void {
   if (tracker || asksNotToBeTracked()) return;
-  tracker = new ActivityTracker();
+  tracker = new ActivityTracker(byInvite);
   showScreen();
 }
 
@@ -154,9 +154,8 @@ function deviceKind(): AnalyticsDevice {
   return Math.min(window.screen.width, window.screen.height) >= TABLET_MIN_PX ? 'tablet' : 'phone';
 }
 
-/** An invite link, `utm_source`, or the linking page's host. The code and the rest of the address stay here. */
+/** `utm_source`, or the linking page's host. The rest of the address stays here. */
 function arrivalSource(): string | undefined {
-  if (pendingInviteCode()) return FRIEND_INVITE_SOURCE;
   const campaign = new URLSearchParams(window.location.search).get('utm_source');
   if (campaign) return campaign;
   try {

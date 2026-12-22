@@ -81,13 +81,20 @@ export class OverviewTab implements Tab {
       button.setAttribute('aria-pressed', String(on));
     });
     body.classList.add('loading');
+    const status = root.querySelector('[data-new-players-status]')!;
+    status.textContent = 'Loading…';
     let html: string;
+    let loaded: string;
     try {
-      html = newPlayerPathHtml(await fetchAdmin<AnalyticsReport>(`/api/admin/analytics?days=${this.range}`));
+      const report = await fetchAdmin<AnalyticsReport>(`/api/admin/analytics?days=${this.range}`);
+      html = newPlayerPathHtml(report);
+      loaded = `Showing the last ${this.range} days`;
     } catch (err) {
+      loaded = 'Not loaded';
       html = empty(`The report could not be loaded. ${escapeHtml(err instanceof Error ? err.message : '')}`);
     }
     if (request !== this.newPlayersRequest || this.root !== root) return;
+    status.textContent = loaded;
     deferWhilePressed(body, () => {
       setHtml(body, html);
       body.classList.remove('loading');
@@ -116,10 +123,11 @@ function newPlayersSection(): string {
     <div class="analytics-filters">
       <div class="analytics-ranges" role="group" aria-label="Joined in">
         ${NEW_PLAYER_RANGES.map(days => `<button type="button" class="admin-btn admin-btn-sm" data-range="${days}">Last ${days} days</button>`).join('')}
-        <button type="button" class="admin-btn admin-btn-sm admin-btn-secondary" data-open-analytics>Open Analytics</button>
       </div>
+      <button type="button" class="admin-btn admin-btn-sm admin-btn-secondary" data-open-analytics>Open Analytics</button>
+      <span class="admin-muted" role="status" data-new-players-status></span>
     </div>
-    <div class="analytics-body" data-new-players aria-live="polite">${empty('Loading…')}</div>`);
+    <div class="analytics-body" data-new-players>${empty('Loading…')}</div>`);
 }
 
 function numbersHtml(data: OverviewData | null, live: LiveOverview | null): string {

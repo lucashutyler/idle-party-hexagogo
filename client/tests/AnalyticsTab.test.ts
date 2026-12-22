@@ -173,19 +173,22 @@ describe('new players by invite', () => {
     root.innerHTML = html;
     return [...root.querySelectorAll('tr')].map(tr => [...tr.children].map(td => td.textContent!));
   };
-  const path = (invited: number): string => newPlayerPathHtml({
+  const path = (invited: number, report: Partial<AnalyticsReport> = {}): string => newPlayerPathHtml({
+    rangeDays: 30,
+    tutorialQuestId: 'q1',
     trackingSince: '2026-12-01T00:00:00Z',
     firstSessions: [
       { id: 'signed_in', label: 'Signed in', everyone: cell(40, 40, 60_000), invited: cell(invited, invited), others: cell(20, 20, 60_000) },
       { id: 'day_7', label: '<day 7>', everyone: cell(5, 10), invited: cell(0, 0), others: cell(5, 10) },
     ],
+    ...report,
   });
 
   it('shows shares with their base, and tells a day not passed from an empty column', () => {
     const [head, first, day] = rowsOf(path(20));
     expect(head).toEqual(['Step', 'Everyone (40)', 'Friend\'s invite (20)', 'No invite (20)']);
-    expect(first).toEqual(['Signed in', '100% (40 of 40)1m 0s', '100% (20 of 20)', '100% (20 of 20)1m 0s']);
-    expect(day).toEqual(['<day 7>', '50% (5 of 10)', 'Too soon', '50% (5 of 10)']);
+    expect(first).toEqual(['Signed in', '100%40/401m 0s', '100%20/20', '100%20/201m 0s']);
+    expect(day).toEqual(['<day 7>', '50%5/10', 'Too soon', '50%5/10']);
     expect(rowsOf(path(0))[2][2]).toBe('—');
   });
 
@@ -193,6 +196,12 @@ describe('new players by invite', () => {
     expect(path(19)).toContain('Small numbers');
     expect(path(20)).not.toContain('Small numbers');
     expect(path(0)).not.toContain('Small numbers');
+  });
+
+  it('explains a missing tutorial step and a day 7 the range can\'t show', () => {
+    expect(path(20)).not.toMatch(/Pick 30 days|Finishing the tutorial/);
+    expect(path(20, { rangeDays: 7 })).toContain('Pick 30 days');
+    expect(path(20, { tutorialQuestId: null })).toContain('Finishing the tutorial is left out');
   });
 
   it('asks for invited players only', async () => {

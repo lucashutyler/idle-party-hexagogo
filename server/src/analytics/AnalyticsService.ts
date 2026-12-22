@@ -215,7 +215,8 @@ export class AnalyticsService {
   /** Ends stale visits, reads progress and saves. */
   tick(): Promise<void> {
     if (!this.enabled) return Promise.resolve();
-    this.followTutorialQuest();
+    // A shutdown during boot ticks too, before players are loaded: everyone would lose the step's date.
+    if (this.timer) this.followTutorialQuest();
     const now = this.now();
     for (const [key, visit] of Object.entries(this.state.openVisits)) {
       this.sample(visit.personId);
@@ -274,7 +275,11 @@ export class AnalyticsService {
       this.joinBrowserToAccount(device, id);
       const person = this.state.people[id];
       person.username = sender.username;
-      person.firstSeen = Math.min(person.firstSeen, sender.accountCreatedAt ?? person.firstSeen);
+      if (sender.accountCreatedAt !== undefined && sender.accountCreatedAt < person.firstSeen) {
+        person.firstSeen = sender.accountCreatedAt;
+        // This browser only says how they came back.
+        delete person.source;
+      }
     }
     return id;
   }
@@ -416,6 +421,7 @@ function mergePeople(account: AnalyticsPerson, browser: AnalyticsPerson): Analyt
   return {
     ...newer,
     ...older,
+    source: older.source,
     ...(account.level !== undefined ? { level: account.level } : {}),
     ...(account.className !== undefined ? { className: account.className } : {}),
     lastSeen: Math.max(account.lastSeen, browser.lastSeen),

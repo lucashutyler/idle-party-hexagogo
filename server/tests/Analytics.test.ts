@@ -373,7 +373,8 @@ describe('the quest that ends the tutorial', () => {
     expect(await stepOf(analytics)).toMatchObject({ count: 1, medianMs: 5 * MINUTE });
 
     marked = { id: 'q2', name: 'Two' };
-    await analytics.tick();
+    analytics.start();
+    await analytics.stop();
     expect(analytics['state'].people['u:ann'].steps.tutorial_done).toBe(START + 9 * MINUTE);
 
     analytics.setTutorialQuest('q3');
@@ -383,6 +384,18 @@ describe('the quest that ends the tutorial', () => {
     expect(await stepOf(analytics)).toMatchObject({ medianMs: 9 * MINUTE });
     marked = null;
     expect(await stepOf(analytics)).toBeUndefined();
+  });
+
+  it('dates people who stay away when the boot that first sees the mark is interrupted', async () => {
+    const person = { firstSeen: START, lastSeen: START, username: 'ann', days: [dayNumber(START)], steps: { class_chosen: START }, level: 1, device: 'phone' };
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ trackingSince: START, people: { 'u:ann': person }, aliases: {}, openVisits: {} }));
+    marked = { id: 'q1', name: 'One' };
+    await (await service()).stop();
+    questTimes = { 'ann:q1': START + 5 * MINUTE };
+    const analytics = await service();
+    analytics.start();
+    await analytics.stop();
+    expect(await stepOf(analytics)).toMatchObject({ count: 1, medianMs: 5 * MINUTE });
   });
 
   it('keeps the dates of a state file from before the marked quest counted', async () => {
@@ -460,6 +473,22 @@ describe('new players by invite', () => {
     const analytics = await service();
     send(analytics, 'a', [view('login')], undefined, { source: 'friend-invite' });
     expect((await analytics.report(7, false)).sources).toEqual([{ id: 'friend-invite', label: 'A friend\'s invite link', count: 1 }]);
+  });
+
+  it('never says a player who already had an account came by the invite link they opened later', async () => {
+    const analytics = await service();
+    send(analytics, 'a', [view('map')], 'ann');
+    send(analytics, 'c', [view('login')], undefined, { source: 'news.example' });
+    send(analytics, 'c', [view('map')], 'bob');
+    now += 5 * DAY_MS;
+    for (const [device, username, accountCreatedAt] of [['b', 'ann', START], ['d', 'bob', START], ['e', 'untracked', START], ['f', 'new', now + MINUTE]] as const) {
+      const batch = { visitId: 'visit-0002', device: 'phone', events: [view('login')], source: 'friend-invite' };
+      analytics.recordBatch(batch, { deviceToken: device, signedIn: false });
+      analytics.recordBatch(batch, { deviceToken: device, signedIn: true, username, accountCreatedAt });
+    }
+    expect(Object.values(analytics['state'].people).map(person => [person.username, person.source])).toEqual(expect.arrayContaining([
+      ['ann', undefined], ['bob', 'news.example'], ['untracked', undefined], ['new', 'friend-invite'],
+    ]));
   });
 });
 

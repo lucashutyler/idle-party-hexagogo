@@ -57,7 +57,7 @@ describe('OverviewTab', () => {
   it('shows new players once per opening or range, not on the timer', async () => {
     const reports = () => asked.filter(isReport);
     expect(reports()).toEqual(['/api/admin/analytics?days=7']);
-    expect(container.querySelector('[data-new-players]')!.textContent).toContain('75% (3 of 4)');
+    expect(container.querySelector('[data-new-players]')!.textContent).toContain('75%3/4');
     await vi.advanceTimersByTimeAsync(OVERVIEW_REFRESH_MS * 2);
     expect(reports()).toHaveLength(1);
     const month = container.querySelector<HTMLButtonElement>('[data-range="30"]')!;
@@ -67,10 +67,14 @@ describe('OverviewTab', () => {
     expect(month.getAttribute('aria-pressed')).toBe('true');
     container.querySelector<HTMLButtonElement>('[data-open-analytics]')!.click();
     expect(openAnalytics).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="status"][data-new-players-status]')!.textContent).toBe('Showing the last 30 days');
+    expect(container.querySelector('[data-new-players]')!.closest('[aria-live]')).toBeNull();
+    expect([...month.closest('[role="group"]')!.children].every(button => button.matches('[data-range]'))).toBe(true);
     ok = false;
     month.click();
     await vi.advanceTimersByTimeAsync(0);
     expect(container.querySelector('[data-new-players]')!.textContent).toContain('could not be loaded');
+    expect(container.querySelector('[data-new-players-status]')!.textContent).toBe('Not loaded');
   });
 
   it('asks again on a timer, but not while hidden or closed', async () => {

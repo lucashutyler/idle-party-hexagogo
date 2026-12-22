@@ -198,9 +198,7 @@ export class App {
     if (this.viewId) {
       lockPageForViewing();
     } else {
-      // The tracker reads the kept code to say how the visitor arrived.
-      captureInviteCode();
-      startActivityTracking();
+      startActivityTracking(captureInviteCode());
     }
     try {
       const session = await getSession();
