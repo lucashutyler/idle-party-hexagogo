@@ -1,7 +1,8 @@
 import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
-  RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason } from '@idle-party-rpg/shared';
+  RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
+  SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { PARTIAL_STATE_PARAM, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 
@@ -34,6 +35,7 @@ export interface ServerErrorDetail {
   sendLimited?: boolean;
 }
 type ServerErrorListener = (message: string, code?: ServerErrorCode, detail?: ServerErrorDetail) => void;
+type LoadoutAppliedListener = (message: ServerLoadoutAppliedMessage) => void;
 type CombatListener = (message: ServerCombatMessage, receivedAt: number) => void;
 type ForecastListener = (message: ServerForecastMessage) => void;
 type BestiaryListener = (message: ServerBestiaryMessage) => void;
@@ -86,6 +88,7 @@ export class GameClient {
   private notificationListeners = new Set<NotificationListener>();
   private reportResultListener: ((message: string) => void) | null = null;
   private serverErrorListeners = new Set<ServerErrorListener>();
+  private loadoutAppliedListeners = new Set<LoadoutAppliedListener>();
   private combatListeners = new Set<CombatListener>();
   private forecastListeners = new Set<ForecastListener>();
   private bestiaryListeners = new Set<BestiaryListener>();
@@ -365,6 +368,8 @@ export class GameClient {
             console.error('[GameClient] error in notification listener:', err);
           }
         }
+      } else if (msg.type === 'loadout_applied') {
+        for (const listener of this.loadoutAppliedListeners) listener(msg);
       } else if (msg.type === 'report_result') {
         this.reportResultListener?.(msg.message);
       } else if (msg.type === 'error') {
@@ -794,6 +799,38 @@ export class GameClient {
     return this.sendRaw({ type: 'shop_sell', itemId, quantity });
   }
 
+  sendShopSellMany(lines: SellLine[]): boolean {
+    return this.sendRaw({ type: 'shop_sell_many', lines });
+  }
+
+  // --- Loadouts ---
+
+  sendSaveLoadout(name: string): boolean {
+    return this.sendRaw({ type: 'save_loadout', name });
+  }
+
+  sendUpdateLoadout(id: string): boolean {
+    return this.sendRaw({ type: 'update_loadout', id });
+  }
+
+  sendRenameLoadout(id: string, name: string): boolean {
+    return this.sendRaw({ type: 'rename_loadout', id, name });
+  }
+
+  sendDeleteLoadout(id: string): boolean {
+    return this.sendRaw({ type: 'delete_loadout', id });
+  }
+
+  sendApplyLoadout(id: string): boolean {
+    return this.sendRaw({ type: 'apply_loadout', id });
+  }
+
+  /** The reply to `sendApplyLoadout`. */
+  onLoadoutApplied(listener: LoadoutAppliedListener): () => void {
+    this.loadoutAppliedListeners.add(listener);
+    return () => { this.loadoutAppliedListeners.delete(listener); };
+  }
+
   // --- Crafting ---
 
   sendCraftQueue(recipeId: string, choice?: EnhanceChoice): void {
@@ -1156,6 +1193,7 @@ export class GameClient {
     this.resumeListeners.clear();
     this.notificationListeners.clear();
     this.serverErrorListeners.clear();
+    this.loadoutAppliedListeners.clear();
     this.combatListeners.clear();
     this.forecastListeners.clear();
     this.bestiaryListeners.clear();

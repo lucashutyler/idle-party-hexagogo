@@ -244,6 +244,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Character stats (HP + base damage scale linearly per class — no STR/INT/etc., no stat allocation on level-up)
 - [x] XP and leveling system (`floor(18000 * L^1.2 * 1.06^L)` XP to next level)
 - [x] Hero tab (Gear: equipped gear, inventory, mailbox and trades; Skills: skill loadout and priority list; Stats: stats, XP numbers, bestiary)
+- [x] Loadouts (up to 5 saved sets of gear, skills and skill priority; switch from Hero > Gear or Skills)
 - [x] Class system (5 classes: Knight, Archer, Priest, Mage, Bard — weak solo, strong together)
 - [x] Damage types (physical/magical/holy; Knight Guard rates against physical, Priest Bless against magical and holy)
 - [x] Henchmen (hireable NPCs for solo players; they wait at a dungeon's entrance while the party runs it, and have a level limit against the party's highest human)
@@ -382,6 +383,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Stable rendering — state pushes never swallow a click mid-press (`deferWhilePressed` / `setHtml`), and item art remembers what loaded so it never flickers
 - [x] Shop usability (item names under squares, can't-use badge on gear your class can't equip, can't-afford prices, the inventory's equip comparison in the shop, sales confirmed by the server, gear your class can use listed first)
 - [x] Hero and Craft usability (equip from an empty slot, item names under squares, Craftable filter, visible blocked reasons, sell from the item popup)
+- [x] Bulk sell (pick several stacks in a shop and sell them together; the prompt lists every item and marks rare, enhanced and loadout items)
 - [x] Item rules (whole-number amounts everywhere; items a quest still needs can't be destroyed, sold, gifted or traded; gifts and trades name every item)
 - [x] Confirm dialogs for lasting social actions (kick, transfer, leave, block, cancel trade)
 

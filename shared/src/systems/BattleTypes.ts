@@ -126,6 +126,8 @@ export interface ClientCharacterState {
   potionBelt?: (string | null)[];
   /** The elixir buff under way, if any. */
   activeElixir?: import('./ConsumableTypes.js').ActiveElixir;
+  /** Saved gear and skill sets. Absent when none. */
+  loadouts?: import('./LoadoutTypes.js').GearLoadout[];
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -464,7 +466,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'guild_refused' | 'friend_refused';
+  | 'guild_refused' | 'friend_refused' | 'loadout_refused';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -499,6 +501,7 @@ export type ServerMessage =
   | ServerBestiaryMessage
   | ServerCodexMessage
   | ServerErrorMessage
+  | ServerLoadoutAppliedMessage
   | ServerReportResultMessage;
 
 export interface ServerErrorMessage {
@@ -566,6 +569,47 @@ export interface ClientShopSellMessage {
   type: 'shop_sell';
   itemId: string;
   quantity: number;
+}
+
+/** Sells every line or none. */
+export interface ClientShopSellManyMessage {
+  type: 'shop_sell_many';
+  lines: import('./ItemTypes.js').SellLine[];
+}
+
+/** Save what is worn and equipped now as a new loadout. */
+export interface ClientSaveLoadoutMessage {
+  type: 'save_loadout';
+  name: string;
+}
+
+/** Overwrite a loadout with what is worn and equipped now. */
+export interface ClientUpdateLoadoutMessage {
+  type: 'update_loadout';
+  id: string;
+}
+
+export interface ClientRenameLoadoutMessage {
+  type: 'rename_loadout';
+  id: string;
+  name: string;
+}
+
+export interface ClientDeleteLoadoutMessage {
+  type: 'delete_loadout';
+  id: string;
+}
+
+export interface ClientApplyLoadoutMessage {
+  type: 'apply_loadout';
+  id: string;
+}
+
+export interface ServerLoadoutAppliedMessage {
+  type: 'loadout_applied';
+  name: string;
+  /** What stayed as it was, and why. */
+  skipped: import('./LoadoutTypes.js').LoadoutSkip[];
 }
 
 export interface ClientCraftQueueMessage {
@@ -693,6 +737,12 @@ export type ClientMessage =
   | ClientGoToPlayerMessage
   | ClientShopBuyMessage
   | ClientShopSellMessage
+  | ClientShopSellManyMessage
+  | ClientSaveLoadoutMessage
+  | ClientUpdateLoadoutMessage
+  | ClientRenameLoadoutMessage
+  | ClientDeleteLoadoutMessage
+  | ClientApplyLoadoutMessage
   | ClientCraftQueueMessage
   | ClientCraftCancelMessage
   | ClientArtisanOrderMessage

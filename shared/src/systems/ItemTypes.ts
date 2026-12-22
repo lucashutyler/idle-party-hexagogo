@@ -51,6 +51,11 @@ export interface ItemDrop {
   chance: number;
 }
 
+export interface SellLine {
+  itemId: string;
+  quantity: number;
+}
+
 export interface EquipmentBonuses {
   bonusAttackMin: number;
   bonusAttackMax: number;
@@ -63,6 +68,9 @@ export interface EquipmentBonuses {
 // --- Constants ---
 
 export const MAX_STACK = 99;
+
+/** Stacks one bulk sale may hold. */
+export const MAX_SELL_LINES = 300;
 
 export const RARITY_DROP_RATES: Record<ItemRarity, number> = {
   janky: 0.40,

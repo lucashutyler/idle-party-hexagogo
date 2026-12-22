@@ -1,9 +1,19 @@
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release } from './ModalStack';
 
+export interface ConfirmListItem {
+  text: string;
+  detail?: string;
+  color?: string;
+  /** Marks the row, e.g. "Rare". */
+  warning?: string;
+}
+
 export interface ConfirmDialogOptions {
   title: string;
   body?: string;
+  /** What the action covers, in a list that scrolls on its own. */
+  list?: ConfirmListItem[];
   /** A line of its own under the body; `danger` shows it as a warning. */
   note?: { text: string; danger?: boolean };
   confirmLabel?: string;
@@ -17,6 +27,16 @@ export function confirmNoteHtml(note: { text: string; danger?: boolean } | null 
   return `<div class="confirm-note" data-danger="${note.danger ? '1' : '0'}">${escapeHtml(note.text)}</div>`;
 }
 
+function confirmListHtml(list: readonly ConfirmListItem[] | undefined): string {
+  if (!list?.length) return '';
+  const rows = list.map(item => `<li class="confirm-list-row"${item.warning ? ' data-warning="1"' : ''}>
+      <span class="confirm-list-text"${item.color ? ` style="color:${escapeHtml(item.color)}"` : ''}>${escapeHtml(item.text)}</span>
+      ${item.warning ? `<span class="confirm-list-warning">${escapeHtml(item.warning)}</span>` : ''}
+      ${item.detail ? `<span class="confirm-list-detail">${escapeHtml(item.detail)}</span>` : ''}
+    </li>`).join('');
+  return `<ul class="confirm-list" tabindex="0">${rows}</ul>`;
+}
+
 /** Resolves true on confirm; false on cancel, the backdrop, Back or Escape. */
 export function confirmDialog(opts: ConfirmDialogOptions): Promise<boolean> {
   return new Promise((resolve) => {
@@ -26,6 +46,7 @@ export function confirmDialog(opts: ConfirmDialogOptions): Promise<boolean> {
       <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-label="${escapeHtml(opts.title)}">
         <div class="confirm-title">${escapeHtml(opts.title)}</div>
         ${opts.body ? `<div class="confirm-body">${escapeHtml(opts.body)}</div>` : ''}
+        ${confirmListHtml(opts.list)}
         ${confirmNoteHtml(opts.note)}
         <div class="confirm-actions">
           <button type="button" class="pixel-btn confirm-cancel">${escapeHtml(opts.cancelLabel ?? 'Cancel')}</button>

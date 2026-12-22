@@ -85,4 +85,4 @@ Admins can suspend accounts via `POST /api/admin/players/:username/deactivate`. 
 
 ## Name filter
 
-`hasBlockedTerm` (`server/src/auth/nameFilter.ts`) refuses slurs in new usernames and guild names with "That name isn't available". It reads common swaps (`4` as a, `1` as i or l, `$` as s), accents, separators and stretched letters. Terms that also turn up inside ordinary words are refused only as a whole word, so "Spicy" and "Therapist" pass. An existing name keeps working. Chat is not filtered.
+`hasBlockedTerm` (`server/src/auth/nameFilter.ts`) refuses slurs in new usernames, guild names and loadout names with "That name isn't available". It reads common swaps (`4` as a, `1` as i or l, `$` as s), accents, separators and stretched letters. Terms that also turn up inside ordinary words are refused only as a whole word, so "Spicy" and "Therapist" pass. An existing name keeps working. Chat is not filtered.

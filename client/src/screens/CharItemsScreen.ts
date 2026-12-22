@@ -43,6 +43,7 @@ import { ITEM_POPUP_CLOSE_HTML, renderItemPopupContent } from '../ui/ItemPopup';
 import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, missingAssetRetryCount, renderTrackedImg } from '../ui/assets';
 import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
+import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
 import { classAttackSkill, renderSkillCardChip, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { BestiaryCard, BestiaryModal } from '../ui/BestiaryModal';
 import { explorationCardHtml } from '../ui/ExplorationCard';
@@ -127,6 +128,7 @@ export class CharItemsScreen implements Screen {
   private classPassiveEl!: HTMLElement;
   private bestiaryCard!: BestiaryCard;
   private bestiaryModal: BestiaryModal;
+  private loadoutsModal: LoadoutsModal;
   private explorationEl!: HTMLElement;
   private lastExplorationKey = '';
 
@@ -186,6 +188,7 @@ export class CharItemsScreen implements Screen {
     this.gameClient = gameClient;
     this.worldCache = worldCache;
     this.bestiaryModal = new BestiaryModal(gameClient);
+    this.loadoutsModal = new LoadoutsModal(gameClient);
 
     this.buildDOM();
   }
@@ -238,6 +241,7 @@ export class CharItemsScreen implements Screen {
     this.unsubBestiary = undefined;
     clearTimeout(this.longFightTimer);
     this.bestiaryModal.close();
+    this.loadoutsModal.close();
     this.hideModal();
     this.closeSkillPopup();
     this.removeStatTooltip();
@@ -272,6 +276,7 @@ export class CharItemsScreen implements Screen {
               <div class="items-equip-col items-equip-left"></div>
               <div class="items-equip-col items-equip-right"></div>
             </div>
+            <button type="button" class="hero-loadouts-btn">Loadouts</button>
             <div class="hero-summary">
               <div class="hero-summary-xp">
                 <div class="character-xp-label"><span>XP</span><span class="hero-summary-xp-numbers"></span></div>
@@ -303,6 +308,7 @@ export class CharItemsScreen implements Screen {
         </div>
 
         <div class="hero-pane hero-pane-skills" data-pane="skills">
+          <button type="button" class="hero-loadouts-btn">Loadouts</button>
           <div class="charitems-skills-strip"></div>
           <div class="hero-priority"></div>
         </div>
@@ -343,6 +349,9 @@ export class CharItemsScreen implements Screen {
     });
     this.renderSegmentBar();
     wireRoleButtons(this.contentEl);
+    for (const btn of this.container.querySelectorAll('.hero-loadouts-btn')) {
+      btn.addEventListener('click', () => this.loadoutsModal.open());
+    }
 
     this.portraitEl = this.container.querySelector('.charitems-portrait')!;
     this.bannerTitleEl = this.container.querySelector('.hero-banner-title')!;
@@ -592,6 +601,9 @@ export class CharItemsScreen implements Screen {
     }
 
     this.renderXpGauge(state);
+
+    const loadoutsLabel = loadoutsButtonHtml(char);
+    for (const btn of this.container.querySelectorAll('.hero-loadouts-btn')) setHtml(btn, loadoutsLabel);
 
     this.bestiaryCard.update(char.mastery, this.gameClient.lastBestiary?.entries ?? [], char.level);
     this.renderExploration(state.unlocked ?? []);

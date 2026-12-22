@@ -175,6 +175,7 @@ export {
   rollDrops,
   isWholeItemCount,
   itemSellValue,
+  MAX_SELL_LINES,
 } from './systems/ItemTypes.js';
 export type {
   ItemRarity,
@@ -182,7 +183,28 @@ export type {
   ItemDefinition,
   ItemDrop,
   EquipmentBonuses,
+  SellLine,
 } from './systems/ItemTypes.js';
+
+// Loadouts (saved gear and skill sets)
+export {
+  MAX_LOADOUTS,
+  MAX_LOADOUT_NAME_LENGTH,
+  cleanLoadoutName,
+  snapshotLoadout,
+  isLoadoutInUse,
+  sanitizeLoadouts,
+  planLoadoutEquipment,
+  planLoadoutSkills,
+} from './systems/LoadoutTypes.js';
+export type {
+  GearLoadout,
+  LoadoutSkip,
+  LoadoutSkipReason,
+  LoadoutEquipmentInput,
+  LoadoutEquipmentPlan,
+  LoadoutSkillInput,
+} from './systems/LoadoutTypes.js';
 
 // Item variants (per-copy upgrades, sockets, enchants)
 export {
@@ -461,6 +483,7 @@ export type {
   ClientGoToPlayerMessage,
   ClientShopBuyMessage,
   ClientShopSellMessage,
+  ServerLoadoutAppliedMessage,
   ClientCraftQueueMessage,
   ClientCraftCancelMessage,
   ClientCraftingState,
