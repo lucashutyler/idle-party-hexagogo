@@ -57,6 +57,11 @@ describe('resolveNotificationNavigation', () => {
     expect(resolveNotificationNavigation(entryFor('auto_retreat'))).toEqual({ kind: 'options' });
   });
 
+  it('opens chat for announcements from staff', () => {
+    expect(resolveNotificationNavigation(entryFor('server_announcement'))).toEqual({ kind: 'chat' });
+    expect(resolveNotificationNavigation(entryFor('server_notice'))).toEqual({ kind: 'chat' });
+  });
+
   it('an unknown eventKey/category falls back to none', () => {
     expect(resolveNotificationNavigation({ category: 'system', eventKey: 'nonexistent_event' })).toEqual({ kind: 'none' });
   });

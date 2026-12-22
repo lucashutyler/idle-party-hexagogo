@@ -912,6 +912,11 @@ body.admin-modal-open { overflow: hidden; }
 .admin-info-box strong { color: var(--admin-warning); }
 .admin-info-box p { margin: 6px 0 0; white-space: pre-wrap; }
 
+/* ---- Player inspector ---- */
+.admin-inspector-section { margin-top: var(--admin-gap); }
+.admin-inspector-section summary { cursor: pointer; font-weight: 600; padding: var(--admin-gap-tight) 0; }
+.admin-inspector-section .admin-table-wrap { margin-top: var(--admin-gap-tight); }
+
 /* ---- Danger zone ---- */
 .admin-danger-zone {
   margin-top: 24px;

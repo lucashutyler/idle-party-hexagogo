@@ -207,13 +207,25 @@ Trades persist via `TradeStore` (`data/trades.json`); `GameLoop.init` calls `tra
 
 ## Gift mailbox (async)
 
-Players can send gifts to anyone (no same-room requirement) via the user popup "Send Gift" action. Implementation lives in `MailboxSystem` (`server/src/game/social/MailboxSystem.ts`); each `MailboxEntry` holds a single `(itemId, quantity)` from a sender. Mailbox entries are NOT merged — sending multiple gifts of the same item produces multiple entries. This deliberately permits a player to "hold" more than `MAX_STACK` of an item by leaving copies in their mailbox; **accepting** is what's gated by the 99-stack inventory cap.
+Players can send gifts to anyone (no same-room requirement) via the user popup "Send Gift" action. Implementation lives in `MailboxSystem` (`server/src/game/social/MailboxSystem.ts`); each `MailboxEntry` holds `MailboxContents` from a sender: an item stack, gold, or both, and an optional message. Players can only send items today; gold and messages come from staff. Mailbox entries are NOT merged — sending multiple gifts of the same item produces multiple entries. This deliberately permits a player to "hold" more than `MAX_STACK` of an item by leaving copies in their mailbox; **accepting** is what's gated by the 99-stack inventory cap.
 
 On accept, the gift is added to the recipient's inventory (rejected with a warning if it would overflow); on deny, the gift is sent back to the original sender's mailbox marked as `returned: true` (re-denying a returned gift drops it instead of ping-ponging). Mailboxes are kept in `MailboxSystem` at runtime, saved to `MailboxStore`, and exposed via `ClientSocialState.mailbox`. They don't depend on the recipient having a session, so a gift to someone offline or who has never connected is safe.
 
-A gift action only changes memory. `PlayerManager.saveAll` writes mailboxes and players together in the periodic pass, so a hard crash rolls a gift back along with everything else from the last 30 seconds, and the two sides can't disagree. Don't save one player's file on a gift: trades also change two players in memory only, and a single newer file would split one across a crash. Within the pass, the mailbox file first gets new entries while keeping removed ones, including any added and removed since the last pass, then the players are written, then the removed entries go. A crash mid-pass can therefore leave an extra copy of an item but can't lose one. Suspending a player runs a whole pass too, for the same reason. If the mailbox file can't be written, it is logged and the players are still saved, so a gift sent during that fault is lost if the server then restarts.
+A gift action only changes memory. `PlayerManager.saveAll` writes mailboxes and players together in the periodic pass, so a hard crash rolls a gift back along with everything else from the last 30 seconds, and the two sides can't disagree. Don't save one player's file on a gift: trades also change two players in memory only, and a single newer file would split one across a crash. Within the pass, the mailbox file first gets new entries while keeping removed ones, including any added and removed since the last pass, then the players are written, then the removed entries go. A crash mid-pass can therefore leave an extra copy of an item but can't lose one. An accepted gift is the exception: its id is saved with the player (`claimedGiftIds`) and dropped from the mailbox at the next start, so it can't be accepted twice. Suspending a player runs a whole pass too, for the same reason. If the mailbox file can't be written, it is logged and the players are still saved, so a gift sent during that fault is lost if the server then restarts.
 
 Suspended accounts can't be sent gifts, and neither can anyone who has blocked the sender or been blocked by them. Both get the same refusal, so it doesn't reveal a block. A gift can't be declined once its sender's name has no account. A gift's quantity must be a whole number of at least 1, and an item a quest still needs can't be sent (`item_protected`, also shown as a toast). Other refusals carry the `gift_refused` code, and `SocialScreen` shows them as a toast, except "Gift not found", which is what a double tap gets once the first tap has worked. UI lives on Hero › Gear with a Mailbox section on top (Accept / Decline buttons per entry) and the trade rows.
+
+### Gifts from staff
+
+`GiftService` (`server/src/staff/GiftService.ts`) sends a gift from `STAFF_SENDER_NAME` to named players, a filter or everyone. Suspended players and players with no character are left out. These entries carry `staffGiftId`, and declining one throws it away, since there is nobody to send it back to.
+
+A gift must arrive exactly once, also if the server stops half way:
+
+1. Preview fixes the contents and the recipients for 10 minutes, for the admin who asked. Its id becomes the send's id, so sending it again returns the first send.
+2. The send is logged as `sending` with every recipient. If that fails, nothing is sent.
+3. `PlayerManager.deliverStaffGifts` writes every gift to the mailbox file in one atomic write, then marks the log `sent`, and only then can players see or take them.
+
+So all recipients get it or none do. At startup, a `sending` gift that is in the mailbox file had arrived and is marked `sent`. One that isn't reached nobody, and a super admin can finish it from the Gifts tab, for the recipients who can still receive.
 
 ## Commissions
 

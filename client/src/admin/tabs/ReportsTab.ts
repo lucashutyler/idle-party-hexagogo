@@ -3,6 +3,7 @@ import type { PlayerReport, ReportOutcome } from '@idle-party-rpg/shared';
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
+import { openPlayerInspector } from '../components/PlayerInspector';
 
 const STALE_AFTER_MS = 5_000;
 const OUTCOME_LABEL: Record<ReportOutcome, string> = { dismissed: 'Dismissed', warned: 'Warned', suspended: 'Suspended' };
@@ -35,6 +36,9 @@ export class ReportsTab implements Tab {
     container.querySelector('#reports-refresh')?.addEventListener('click', () => void this.refresh(ctx));
     container.querySelectorAll<HTMLButtonElement>('[data-outcome]').forEach(btn => {
       btn.addEventListener('click', () => void this.decide(btn, ctx));
+    });
+    container.querySelectorAll<HTMLButtonElement>('[data-inspect]').forEach(btn => {
+      btn.addEventListener('click', () => void openPlayerInspector(btn.dataset.inspect!));
     });
     if (Date.now() - this.loadedAt > STALE_AFTER_MS) void this.refresh(ctx);
   }
@@ -89,6 +93,7 @@ export function reportCardHtml(r: PlayerReport, all: readonly PlayerReport[]): s
       ${messages ? `<details><summary>${r.messages.length} recent message${r.messages.length === 1 ? '' : 's'} the reporter saw</summary><ul>${messages}</ul></details>` : '<p class="admin-muted">No recent messages from this player in the reporter\'s chat.</p>'}
       <textarea rows="2" maxlength="${MAX_REPORT_NOTE}" placeholder="Note for staff. If you choose Warn, this is sent to the player instead." aria-label="Note, or the warning to send"></textarea>
       <div class="admin-modal-actions">
+        <button class="admin-btn" data-inspect="${escapeHtml(r.target)}">Inspect</button>
         <button class="admin-btn" data-outcome="dismissed">Dismiss</button>
         <button class="admin-btn" data-outcome="warned">Warn</button>
         <button class="admin-btn admin-btn-danger" data-outcome="suspended">Suspend</button>

@@ -334,6 +334,10 @@ export class GuildSystem {
     return this.store.findByMember(username) ?? null;
   }
 
+  getAll(): GuildData[] {
+    return this.store.getAll();
+  }
+
   /** Get guild info by ID. */
   getGuild(guildId: string): GuildData | undefined {
     return this.store.get(guildId);

@@ -445,6 +445,22 @@ const sharedComponents = {
   },
 };
 
+const STAFF_AUDIENCE_SCHEMA = {
+  type: 'object',
+  required: ['kind'],
+  description: 'everyone, players (with usernames), or filter (at least one filter; a player must match all of them)',
+  properties: {
+    kind: { type: 'string', enum: ['everyone', 'players', 'filter'] },
+    usernames: { type: 'array', items: { type: 'string' } },
+    classNames: { type: 'array', items: { type: 'string' } },
+    minLevel: { type: 'integer' },
+    maxLevel: { type: 'integer' },
+    activeDays: { type: 'integer' },
+    guildId: { type: 'string' },
+    zoneId: { type: 'string' },
+  },
+};
+
 export const adminSwaggerSpec = {
   openapi: '3.0.0',
   info: {
@@ -467,6 +483,7 @@ export const adminSwaggerSpec = {
     { name: 'Assets', description: 'Game imagery — kind registry, coverage audit, and PNG upload/delete. The `set` and `shop` kinds exist in the game but are not managed here yet; GET /api/admin/assets lists them under `deferred` with the reason. Assets are live and unversioned: they are not part of ContentSnapshot, so uploads bypass the draft/publish/deploy flow and take effect immediately.' },
     { name: 'Versions', description: 'Content versioning' },
     { name: 'Players', description: 'Player management' },
+    { name: 'Staff tools', description: 'Gifts, broadcasts and the player inspector. Browser session only: API tokens get 403. Gifts also need a super admin.' },
   ],
   paths: {
     // ── Overview ──
@@ -1394,6 +1411,89 @@ export const adminSwaggerSpec = {
           200: { description: 'Class changed' },
           404: { description: 'Player not found' },
         },
+      },
+    },
+    // ── Staff tools ──
+    '/api/admin/staff-options': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Live guilds, zones and items for the gift and broadcast forms',
+        responses: { 200: { description: 'guilds, zones and items' } },
+      },
+    },
+    '/api/admin/gifts': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Gifts sent by staff, newest first (super admin)',
+        responses: { 200: { description: 'The gift log, without recipient names' } },
+      },
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Send a previewed gift (super admin). Repeating it returns the first send',
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['previewId'],
+          properties: { previewId: { type: 'string' }, confirmation: { type: 'string', description: 'The phrase from the preview, when it goes to everyone' } },
+        } } } },
+        responses: { 200: { description: 'The gift as logged' }, 400: { description: 'Refused, with the reason' }, 409: { description: 'The preview is too old' } },
+      },
+    },
+    '/api/admin/gifts/preview': {
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Preview a gift and who gets it (super admin). Sends nothing',
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['audience', 'contents'],
+          properties: {
+            audience: STAFF_AUDIENCE_SCHEMA,
+            contents: { type: 'object', properties: { itemId: { type: 'string' }, quantity: { type: 'integer' }, gold: { type: 'integer' }, message: { type: 'string' } } },
+          },
+        } } } },
+        responses: { 200: { description: 'The preview, valid for 10 minutes' }, 400: { description: 'Refused, with the reason' } },
+      },
+    },
+    '/api/admin/gifts/{id}/continue': {
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Finish a gift that stopped before it arrived (super admin). Does nothing if it had',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'The gift as logged' }, 404: { description: 'Not in the log' } },
+      },
+    },
+    '/api/admin/broadcasts': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Announcements sent by staff, newest first',
+        responses: { 200: { description: 'The broadcast log' } },
+      },
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Send a previewed announcement. Repeating it returns the first send',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['previewId'], properties: { previewId: { type: 'string' } } } } } },
+        responses: { 200: { description: 'The announcement as logged' }, 409: { description: 'The preview is too old' }, 429: { description: 'Too many in the last hour' } },
+      },
+    },
+    '/api/admin/broadcasts/preview': {
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Preview an announcement and who gets it. Sends nothing',
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['audience', 'text'],
+          properties: {
+            audience: STAFF_AUDIENCE_SCHEMA,
+            text: { type: 'string', maxLength: 500 },
+            critical: { type: 'boolean' },
+            channels: { type: 'array', items: { type: 'string', enum: ['browser_push', 'email'] } },
+          },
+        } } } },
+        responses: { 200: { description: 'The preview, valid for 10 minutes' }, 400: { description: 'Refused, with the reason' } },
+      },
+    },
+    '/api/admin/players/{username}/state': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'A read-only look at one player\'s game, without chat, contacts, emails or keys',
+        parameters: [{ name: 'username', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'The player\'s game state' }, 404: { description: 'No saved game' } },
       },
     },
   },

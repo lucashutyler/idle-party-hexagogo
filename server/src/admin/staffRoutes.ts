@@ -1,0 +1,93 @@
+import type { Request, RequestHandler, Response, Router } from 'express';
+import type { AccountStore } from '../auth/AccountStore.js';
+import type { ContentStore } from '../game/ContentStore.js';
+import type { PlayerManager } from '../game/PlayerManager.js';
+import type { BroadcastService } from '../staff/BroadcastService.js';
+import type { GiftService, StaffActor } from '../staff/GiftService.js';
+import type { StaffAudiences } from '../staff/StaffAudience.js';
+import { StaffRefusal } from '../staff/StaffPreviews.js';
+import { buildPlayerInspection } from '../staff/playerInspection.js';
+import type { AdminAuth } from './adminMiddleware.js';
+
+export interface StaffTools {
+  audiences: StaffAudiences;
+  gifts: GiftService;
+  broadcasts: BroadcastService;
+}
+
+export interface StaffRouteDeps {
+  adminAuth: AdminAuth;
+  accountStore: AccountStore;
+  playerManager: () => PlayerManager;
+  contentStore: () => ContentStore;
+  staff: StaffTools;
+}
+
+/** Tools that reach players. Every route needs a signed-in browser session, so an API token can't use them. */
+export function registerStaffRoutes(router: Router, { adminAuth, accountStore, playerManager, contentStore, staff }: StaffRouteDeps): void {
+  const { audiences, gifts, broadcasts } = staff;
+  const session = adminAuth.requireSession;
+  const superSession: RequestHandler[] = [adminAuth.requireSuperAdmin, session];
+
+  router.get('/staff-options', session, (_req, res) => {
+    res.json(audiences.options());
+  });
+
+  router.get('/gifts', ...superSession, (_req, res) => {
+    res.json({ gifts: gifts.list() });
+  });
+  router.post('/gifts/preview', ...superSession, answer(req => gifts.preview(actorOf(req), req.body?.audience, req.body?.contents)));
+  router.post('/gifts', ...superSession, answer(async req => ({
+    gift: await gifts.send(actorOf(req), previewIdOf(req), req.body?.confirmation),
+  })));
+  router.post('/gifts/:id/continue', ...superSession, answer(async req => ({ gift: await gifts.continue(req.params.id) })));
+
+  router.get('/broadcasts', session, (_req, res) => {
+    res.json({ broadcasts: broadcasts.list() });
+  });
+  router.post('/broadcasts/preview', session, answer(req => broadcasts.preview(actorOf(req), req.body ?? {})));
+  router.post('/broadcasts', session, answer(async req => ({ broadcast: await broadcasts.send(actorOf(req), previewIdOf(req)) })));
+
+  router.get('/players/:username/state', session, answer(async req => {
+    const username = accountStore.findByUsername(req.params.username)?.username;
+    const pm = playerManager();
+    const saved = username ? await pm.readSaveData(username) : null;
+    if (!username || !saved) throw new StaffRefusal('That player has no saved game.', 404);
+    const partyId = saved.live ? pm.getSessionByUsername(username)?.getPartyId() : null;
+    return buildPlayerInspection(saved.data, {
+      content: contentStore(),
+      live: saved.live,
+      isOnline: pm.getOnlinePlayers().includes(username),
+      partyMembers: (partyId ? pm.parties.getParty(partyId)?.members ?? [] : []).map(member => member.username),
+      guild: pm.guilds.getPlayerGuild(username),
+      mailbox: pm.mailboxes.getMailbox(username),
+      now: Date.now(),
+    });
+  }));
+}
+
+function actorOf(req: Request): StaffActor {
+  const { email, label } = req.adminPrincipal!;
+  return { email, label };
+}
+
+function previewIdOf(req: Request): string {
+  const previewId = req.body?.previewId;
+  if (typeof previewId !== 'string' || !previewId) throw new StaffRefusal('Preview it first.');
+  return previewId;
+}
+
+function answer(work: (req: Request) => unknown): RequestHandler {
+  return async (req: Request, res: Response) => {
+    try {
+      res.json(await work(req));
+    } catch (err) {
+      if (err instanceof StaffRefusal) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      console.error(`[Admin] ${req.method} ${req.path} failed:`, err);
+      res.status(500).json({ error: req.method === 'GET' ? 'That could not be loaded.' : 'That did not finish. Check the list of sent ones before you try again.' });
+    }
+  };
+}

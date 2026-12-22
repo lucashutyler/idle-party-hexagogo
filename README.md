@@ -395,6 +395,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 ### World Manager
 - [x] Separate admin client (World Manager dashboard at /admin)
 - [x] Player analytics (new-player funnel, screens, actions, drop-off and return rates)
+- [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
+- [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
+- [x] Read-only player inspector with JSON export
 - [x] Content versioning (draft→publish→deploy pipeline with immutable snapshots)
 - [x] Monster editor (with optional flavor description shown in combat popup; level, tier, enrage and a "Suggest stats" template button)
 - [x] Area/zone editor

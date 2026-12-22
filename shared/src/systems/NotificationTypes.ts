@@ -79,6 +79,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
   { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
+  { eventKey: 'server_announcement', category: 'system', label: 'Announcement from the game', defaultChannels: ['in_app'] },
+  { eventKey: 'server_notice', category: 'system', label: 'Important notice from the game', defaultChannels: ['in_app'], required: true },
 ];
 
 export const OPTIONAL_NOTIFICATION_EVENTS = NOTIFICATION_EVENT_REGISTRY.filter(e => !e.required);
@@ -217,6 +219,8 @@ export function resolveNotificationNavigation(
       return typeof from === 'string' ? { kind: 'dm_reply', username: from } : { kind: 'none' };
     }
     case 'chat_mention':
+    case 'server_announcement':
+    case 'server_notice':
       return { kind: 'chat' };
     case 'trade_proposed':
     case 'trade_countered': {

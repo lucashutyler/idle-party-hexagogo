@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { getNotificationEventDefinition } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
-import type { NotificationChannel, NotificationEntry, NotificationPreferences } from '@idle-party-rpg/shared';
+import type { NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences } from '@idle-party-rpg/shared';
 
 export interface NotificationDeliveryContext {
   username: string;
@@ -18,6 +18,8 @@ export interface NotifyVars {
   title: string;
   body: string;
   payload?: Record<string, unknown>;
+  /** Of the channels the player has on, use only these. */
+  onlyChannels?: readonly NotificationChannel[];
 }
 
 /** Skips delivery when this recipient got the same event with the same `dedupeKey` within the last `withinMs`. */
@@ -88,8 +90,7 @@ export class NotificationService {
     this.pruneIfDue(this.now());
     if (dedupe && this.isDuplicate(username, eventKey, dedupe)) return;
 
-    const prefs = this.getPreferences(username);
-    const channels = def.required ? def.defaultChannels : resolveEnabledChannels(eventKey, def.defaultChannels, prefs);
+    const channels = this.channelsFor(username, def).filter(ch => vars.onlyChannels?.includes(ch) ?? true);
     if (channels.length === 0) return;
 
     const entry: NotificationEntry = {
@@ -114,6 +115,16 @@ export class NotificationService {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }
     }
+  }
+
+  /** Whether `username` gets this event on `channel`. */
+  reaches(username: string, eventKey: string, channel: NotificationChannel): boolean {
+    const def = getNotificationEventDefinition(eventKey);
+    return def !== undefined && this.channelsFor(username, def).includes(channel);
+  }
+
+  private channelsFor(username: string, def: NotificationEventDefinition): NotificationChannel[] {
+    return def.required ? def.defaultChannels : resolveEnabledChannels(def.eventKey, def.defaultChannels, this.getPreferences(username));
   }
 
   /** The entry to send, saying how many were held back before it, or null to hold this one back too. */
