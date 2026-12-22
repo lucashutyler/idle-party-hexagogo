@@ -1,13 +1,16 @@
+import type { WorldTileDefinition } from '../hex/MapSchema.js';
+import type { TileTypeDefinition } from '../hex/HexTile.js';
 import type { DungeonDefinition } from './DungeonTypes.js';
+import { harvestLoot } from './HarvestTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
 import type { MonsterDefinition } from './MonsterTypes.js';
 import type { QuestDefinition } from './QuestTypes.js';
 import type { RecipeDefinition } from './CraftingTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
 
-export type ItemSourceKind = 'monster' | 'dungeon' | 'shop' | 'recipe' | 'quest' | 'salvage';
+export type ItemSourceKind = 'monster' | 'dungeon' | 'shop' | 'recipe' | 'quest' | 'salvage' | 'harvest';
 
-/** One way to get an item. `id` and `name` are the monster, dungeon, shop, recipe, quest or salvaged item. */
+/** One way to get an item. `id` and `name` are the monster, dungeon, shop, recipe, quest, salvaged item, or the tile type or room to harvest in. */
 export interface ItemSource {
   kind: ItemSourceKind;
   id: string;
@@ -29,6 +32,8 @@ export interface ItemSourceContent {
   recipes: Iterable<RecipeDefinition>;
   quests: Iterable<QuestDefinition>;
   items: Iterable<ItemDefinition>;
+  tileTypes: Iterable<TileTypeDefinition>;
+  rooms: Iterable<WorldTileDefinition>;
 }
 
 /** Everything in content that gives each item, by item id. Items nothing gives are left out. */
@@ -67,6 +72,13 @@ export function indexItemSources(content: ItemSourceContent): Map<string, ItemSo
   for (const { id, name, salvage } of content.items) {
     for (const { itemId, quantity, chance = 1 } of salvage ?? []) {
       add(itemId, { kind: 'salvage', id, name, chance, minQty: quantity, maxQty: quantity });
+    }
+  }
+  for (const places of [content.tileTypes, content.rooms]) {
+    for (const place of places) {
+      for (const { itemId, chance, minQty = 1, maxQty = minQty } of harvestLoot(place)) {
+        add(itemId, { kind: 'harvest', id: place.id, name: place.name, chance, minQty, maxQty });
+      }
     }
   }
   return sources;

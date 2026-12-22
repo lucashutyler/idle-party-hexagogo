@@ -1,4 +1,5 @@
-import type { DungeonDefinition, NpcDefinition, ServerStateMessage, ShopSummary, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
+import { publicHarvestOf } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, NpcDefinition, ServerStateMessage, ShopSummary, TileTypeDefinition, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 
 export const MAX_SEARCH_RESULTS = 30;
 const UNNAMED_ROOM = 'Unnamed Room';
@@ -9,6 +10,7 @@ export interface MapSearchLookups {
   getNpc(id: string): NpcDefinition | undefined;
   getShop(id: string): ShopSummary | undefined;
   getDungeon(id: string): DungeonDefinition | undefined;
+  getTileTypeDef(typeId: string): Pick<TileTypeDefinition, 'harvest'> | undefined;
   isWalkableRoom(tile: WorldTileDefinition): boolean;
 }
 
@@ -79,6 +81,7 @@ function contentNames(room: WorldTileDefinition, lookups: MapSearchLookups): str
     room.shopId ? lookups.getShop(room.shopId)?.name : undefined,
     room.dungeonId ? lookups.getDungeon(room.dungeonId)?.name : undefined,
     room.waypoint ? 'Waypoint' : undefined,
+    publicHarvestOf(room, lookups.getTileTypeDef(room.type))?.name,
   ];
   return names.filter((name): name is string => !!name);
 }

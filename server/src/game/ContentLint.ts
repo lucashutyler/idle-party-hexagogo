@@ -43,7 +43,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   add('gear-no-value', 'items', 'Gear with no gold value set, so it sells for 1', items.filter(i => i.equipSlot && i.value === undefined));
   add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
 
-  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items });
+  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items, tileTypes: snapshot.tileTypes ?? [], rooms: world.tiles });
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
   add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id) && !guildRewards.has(i.id)));
 
@@ -98,11 +98,14 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   const lore = await soundLore(snapshot.lore);
   const cutOffIds = new Set(cutOff.map(room => room.id));
   const typesById = new Map((snapshot.tileTypes ?? []).map(type => [type.id, type]));
-  const foundRooms = new Set(world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id)).map(t => t.id));
+  const reachable = world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id));
+  const foundRooms = new Set(reachable.map(t => t.id));
+  const harvestedTypes = new Set(reachable.filter(t => !t.harvest).map(t => t.type));
   const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
   const obtainable = indexItemSources({
     monsters: monsters.filter(m => foughtMonsters.has(m.id)), dungeons: dungeons.filter(d => placedDungeons.has(d.id)),
     shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes, items,
+    tileTypes: (snapshot.tileTypes ?? []).filter(type => harvestedTypes.has(type.id)), rooms: reachable,
   });
   const canHappen = (trigger: LoreTrigger): boolean => {
     switch (trigger.kind) {

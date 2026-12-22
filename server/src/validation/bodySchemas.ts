@@ -38,6 +38,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /world/tile': room.extend({
     type: text.nullish(), zone: id.nullish(), name: text.nullish(), encounterTable: parts,
     shopId: id.nullish(), npcId: id.nullish(), dungeonId: id.nullish(), requiredItemId: id.nullish(),
+    harvest: z.union([z.literal('none'), part]).nullish(),
   }),
   'DELETE /world/tile': room,
   'POST /world/edits': z.looseObject({ edit: part.nullish(), force: z.boolean().optional() }),
@@ -68,7 +69,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /zones/:id': content({ displayName: text.nullish(), levelRange: z.array(number).nullish(), encounterTable: parts }),
   'PUT /encounters/:id': content({ type: text.nullish(), placements: parts }),
   'PUT /tile-types/:id': content({
-    icon: text.nullish(), color: text.nullish(), traversable: z.boolean().nullish(), requiredItemId: id.nullish(),
+    icon: text.nullish(), color: text.nullish(), traversable: z.boolean().nullish(), requiredItemId: id.nullish(), harvest: part.nullish(),
   }),
   'PUT /skills/:id': content(),
   'PUT /skill-slots/:className': z.looseObject({ slots: parts }),

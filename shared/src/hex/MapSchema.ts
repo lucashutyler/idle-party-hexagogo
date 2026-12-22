@@ -2,6 +2,7 @@ import { TileType } from './HexTile.js';
 import type { EncounterTableEntry } from '../systems/ZoneTypes.js';
 import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
 import type { RoomEffectsOverride } from '../systems/FightModifiers.js';
+import type { HarvestOverride } from '../systems/HarvestTypes.js';
 import type { GuildWarSettings } from '../systems/GuildWarSettings.js';
 import type { DefendableRoom } from './DefendableRoom.js';
 import type { RoomWaypoint } from './Waypoint.js';
@@ -72,6 +73,8 @@ export interface WorldTileDefinition {
   waypoint?: RoomWaypoint;
   /** Replaces the tile type's effects on fights here; 'none' only takes them away. */
   effects?: RoomEffectsOverride;
+  /** Replaces the tile type's harvest node; 'none' only takes it away. */
+  harvest?: HarvestOverride;
   /** Guilds fight over this room once a day. Never sent with the world: the server tells who may know. */
   defendable?: DefendableRoom;
 }

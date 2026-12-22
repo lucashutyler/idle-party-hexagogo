@@ -1308,6 +1308,9 @@ button.room-sheet-close::before {
   white-space: nowrap;
   color: #f8f0dc;
   paint-order: stroke fill;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: rgba(6, 9, 24, 0.66);
   -webkit-text-stroke: 3px rgba(6, 9, 24, 0.82);
   pointer-events: none;
 }
@@ -1528,6 +1531,34 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
     color: var(--text-2);
     font-size: var(--fs-2xs);
   }
+}
+.room-status-chip-waiting .room-status-chip-icon {
+  opacity: 0.5;
+}
+button.room-view-action-harvest {
+  max-width: 100%;
+}
+/* Outranks the faded look of disabled buttons in mobile-theme.css: the wait has to be readable. */
+.room-view-actions button.room-view-action.room-view-action-harvest[aria-disabled="true"] {
+  --mt-btn-bg: var(--surface-2);
+  --mt-btn-edge: var(--bg-0);
+  --mt-btn-fg: var(--text-2);
+  opacity: 1;
+  filter: none;
+  pointer-events: none;
+}
+.room-view-action-harvest .room-view-action-icon-emoji {
+  flex: none;
+}
+.room-view-action-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.room-view-action-wait {
+  color: var(--text-1);
+  font-size: var(--fs-sm);
 }
 .room-view-action-level {
   margin-left: 6px;

@@ -269,6 +269,25 @@ describe('content advice', () => {
     expect(await rules(snapshot)).toEqual({});
   });
 
+  it('counts an item harvested in a reachable room as a way to find lore', async () => {
+    const snapshot = makeSnapshot();
+    const [first] = snapshot.world.tiles;
+    snapshot.items.push({ id: 'ore', name: 'Ore', rarity: 'common' });
+    snapshot.lore = [{ id: 'dug', title: 'Dug', text: 'x', triggers: [{ kind: 'item', itemId: 'ore' }] }];
+    const node = { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] };
+    const unreachable = async () => (await rules(snapshot))['lore-unreachable'];
+    const type = { id: 'quarry', name: 'Quarry', icon: '', color: '#888888', traversable: true, harvest: node };
+    snapshot.tileTypes = [...(snapshot.tileTypes ?? []), type];
+    expect(await unreachable()).toEqual(['dug']);
+    first.harvest = node;
+    expect(await unreachable()).toBeUndefined();
+    first.type = 'quarry';
+    first.harvest = 'none';
+    expect(await unreachable()).toEqual(['dug']);
+    delete first.harvest;
+    expect(await unreachable()).toBeUndefined();
+  });
+
   it('points out cutscenes with no trigger, and more than two on one moment', async () => {
     const snapshot = makeSnapshot();
     const [scene] = snapshot.cutscenes!;

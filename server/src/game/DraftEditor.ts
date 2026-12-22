@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { changeGuildWarSettings, changedMap, defendableProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
@@ -30,7 +31,7 @@ import type {
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { cutscenesOf, liveContentOf, loreOf, mapSceneryOf } from './LiveContent.js';
@@ -39,6 +40,7 @@ import type { ContentSection } from './ContentSections.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
 import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
 import type { FeatureChange } from './SceneryEdits.js';
+import { findHarvestOf } from './HarvestContent.js';
 import { sceneryNeedsType, sceneryOfMaps } from './SceneryLinks.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
@@ -192,7 +194,11 @@ export class DraftEditor {
   removeBrokenLinks(versionId: string, only?: { type: ContentSection; id: string }): Promise<DraftBrokenLinksResult> {
     return this.editDraft<DraftBrokenLinksResult>(versionId, async snapshot => {
       await checkSceneryAhead(snapshot.mapScenery);
+      const own = snapshot.tileTypes;
+      const kept = this.tileTypesOf(snapshot);
+      snapshot.tileTypes = structuredClone(kept);
       const removed = removeBrokenLinks(snapshot, only);
+      if (!own?.length && isDeepStrictEqual(snapshot.tileTypes, kept)) snapshot.tileTypes = own;
       if (removed > 0) await this.persist(versionId, snapshot);
       return { success: true, removed };
     });
@@ -270,6 +276,8 @@ export class DraftEditor {
     if (referencingMonster) return `Cannot delete: item is referenced in ${referencingMonster.name}'s drop table.`;
     const salvagedFrom = snapshot.items.find(i => i.id !== id && i.salvage?.some(e => e.itemId === id));
     if (salvagedFrom) return `Cannot delete: ${salvagedFrom.name} is salvaged into this item.`;
+    const harvestedFrom = findHarvestOf(id, this.tileTypesOf(snapshot), snapshot.world.tiles);
+    if (harvestedFrom) return `Cannot delete: item is harvested from ${harvestedFrom}.`;
     const rewarding = roomRewarding(snapshot.world, id);
     if (rewarding) return `Cannot delete: item is a guild reward of room ${rewarding.name}.`;
     snapshot.items.splice(idx, 1);
@@ -645,8 +653,13 @@ export class DraftEditor {
 
   // --- Tile Type CRUD ---
 
+  /** Deploying a version without tile types keeps the live ones. */
+  private tileTypesOf(snapshot: ContentSnapshot): TileTypeDefinition[] {
+    return snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(this.liveContent().getAllTileTypes());
+  }
+
   private upsertTileTypeCore(snapshot: ContentSnapshot, tileType: TileTypeDefinition): string | null {
-    const problems = roomEffectProblems(tileType.effects);
+    const problems = [...roomEffectProblems(tileType.effects), ...harvestProblems(tileType.harvest)];
     if (problems.length > 0) return problems.join(' ');
     if (!snapshot.tileTypes || snapshot.tileTypes.length === 0) {
       // Old snapshot predates tile types — seed from live content.
@@ -1069,6 +1082,8 @@ export class DraftEditor {
     if (zoneConflict) return zoneConflict;
     const effectProblems = input.effects === 'none' ? [] : roomEffectProblems(input.effects);
     if (effectProblems.length > 0) return effectProblems.join(' ');
+    const wrongHarvest = input.harvest === 'none' ? [] : harvestProblems(input.harvest);
+    if (wrongHarvest.length > 0) return wrongHarvest.join(' ');
     const rewardProblems = defendableProblems(input.defendable);
     if (rewardProblems.length > 0) return rewardProblems.join(' ');
 
@@ -1239,7 +1254,8 @@ export class DraftEditor {
         return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
       }
       plan.apply();
-      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes) ?? this.changedLoreProblems(snapshot, plan.changes);
+      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
+        ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedHarvestProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1264,6 +1280,19 @@ export class DraftEditor {
     for (const scene of snapshot.cutscenes ?? []) {
       const problems = changedIds.has(scene.id) ? cutsceneProblems(scene) : [];
       if (problems.length > 0) return `Cutscene '${scene.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
+  private changedHarvestProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changed = new Set(changes.filter(c => c.field.startsWith('harvest.')).map(c => `${c.type}:${c.id}`));
+    const places = [
+      ...snapshot.world.tiles.map(room => ({ key: `rooms:${room.id}`, label: `Room '${room.name}' (${room.id})`, harvest: room.harvest })),
+      ...(snapshot.tileTypes ?? []).map(type => ({ key: `tileTypes:${type.id}`, label: `Tile type '${type.id}'`, harvest: type.harvest })),
+    ];
+    for (const { key, label, harvest } of places) {
+      const problems = changed.has(key) ? harvestProblems(harvest) : [];
+      if (problems.length > 0) return `${label} would fail validation: ${problems.join(' ')}`;
     }
     return null;
   }

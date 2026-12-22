@@ -1,6 +1,6 @@
-import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanDefendable, cleanRoomEffects, defendableProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
+import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanDefendable, cleanRoomEffects, defendableProblems, harvestProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
 import type {
-  DefendableRoom, EncounterTableEntry, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
+  DefendableRoom, EncounterTableEntry, HarvestOverride, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 
 type Raw = Record<string, unknown>;
@@ -54,6 +54,14 @@ export function parseRoomEffects(raw: unknown): { effects: RoomEffectsOverride |
   if (problems.length > 0) return { error: `Room effects: ${problems.join(' ')}` };
   const effects = cleanRoomEffects(raw as RoomEffect[]);
   return { effects: effects.length > 0 ? effects : undefined };
+}
+
+/** A room's harvest node from a request body: undefined for "as its tile type". */
+export function parseHarvest(raw: unknown): { harvest: HarvestOverride | undefined } | { error: string } {
+  if (raw === undefined || raw === null) return { harvest: undefined };
+  if (raw === 'none') return { harvest: 'none' };
+  const problems = harvestProblems(raw);
+  return problems.length > 0 ? { error: problems.join(' ') } : { harvest: raw as HarvestOverride };
 }
 
 /** A room's daily guild battle from a request body: undefined for a room nobody fights over. */
@@ -110,6 +118,12 @@ function cleanEffects(raw: unknown): RoomEffectsOverride | null {
   return parsed.effects ?? null;
 }
 
+function cleanHarvest(raw: unknown): HarvestOverride | null {
+  const parsed = parseHarvest(raw);
+  if ('error' in parsed) throw new BadWorldEdit(parsed.error);
+  return parsed.harvest ?? null;
+}
+
 function cleanGuildBattle(raw: unknown): DefendableRoom | null {
   const parsed = parseDefendable(raw);
   if ('error' in parsed) throw new BadWorldEdit(parsed.error);
@@ -126,6 +140,7 @@ function cleanFields(raw: Raw): RoomFields {
       case 'entryRequirements': out[field] = normalizeRoomRequirements(value) ?? null; break;
       case 'defendable': out[field] = cleanGuildBattle(value); break;
       case 'effects': out[field] = cleanEffects(value); break;
+      case 'harvest': out[field] = cleanHarvest(value); break;
       case 'waypoint': out[field] = cleanWaypoint(value); break;
       case 'transitions': out[field] = normalizeTransitions(value) ?? null; break;
       default:
