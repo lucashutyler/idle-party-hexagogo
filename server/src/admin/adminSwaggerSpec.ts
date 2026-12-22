@@ -1648,7 +1648,7 @@ export const adminSwaggerSpec = {
         tags: ['Staff tools'], security: [{ sessionCookie: [] }],
         summary: 'Send a previewed announcement. Repeating it returns the first send',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['previewId'], properties: { previewId: { type: 'string' } } } } } },
-        responses: { 200: { description: 'The announcement as logged' }, 409: { description: 'The preview is too old' }, 429: { description: 'Too many in the last hour' } },
+        responses: { 200: { description: 'The announcement as logged' }, 409: { description: 'The preview is too old' }, 429: { description: 'Too many in the last hour, or too much world event news in the last 24' } },
       },
     },
     '/api/admin/broadcasts/preview': {
@@ -1661,6 +1661,7 @@ export const adminSwaggerSpec = {
             audience: STAFF_AUDIENCE_SCHEMA,
             text: { type: 'string', maxLength: 500 },
             critical: { type: 'boolean' },
+            topic: { type: 'string', enum: ['general', 'world_event'], description: 'World event news goes only to players who have it on, at most 3 times in 24 hours' },
             channels: { type: 'array', items: { type: 'string', enum: ['browser_push', 'email'] } },
           },
         } } } },

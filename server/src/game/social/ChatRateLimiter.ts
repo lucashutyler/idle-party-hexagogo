@@ -36,8 +36,21 @@ export const GUILD_MUTE_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000
 /** Each one rewrites the chat history of everyone who has the line. */
 export const GUILD_REMOVE_MESSAGE_LIMIT: RequestLimit = { limit: 60, windowMs: 10 * 60_000 };
 export const GUILD_MODERATION_LIMIT_REFUSAL = 'You\'ve moderated a lot in a short time. Try again in a few minutes.';
+/** Deposits and withdrawals, counted together: each one refreshes every open guild bank. */
+export const GUILD_BANK_LIMIT: RequestLimit = { limit: 40, windowMs: 60_000 };
+export const GUILD_BANK_LIMIT_REFUSAL = 'You\'re using the guild bank too fast. Wait a minute.';
+/** Planning and cancelling, counted together. */
+export const GUILD_EVENT_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
+export const GUILD_EVENT_LIMIT_REFUSAL = 'You\'ve changed a lot of events. Try again in a few minutes.';
+export const GUILD_EVENT_ANSWER_LIMIT: RequestLimit = { limit: 30, windowMs: 60_000 };
+export const GUILD_EVENT_ANSWER_LIMIT_REFUSAL = 'You\'ve changed your answers a lot. Wait a minute.';
 export const JOIN_REQUEST_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const JOIN_REQUEST_LIMIT_REFUSAL = 'You\'ve asked to join a lot of parties. Try again in a few minutes.';
+/** First messages to players the sender has no conversation or tie with. */
+export const NEW_CONTACT_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const NEW_CONTACT_LIMIT_REFUSAL = 'You\'ve messaged a lot of new players. Try again in a few minutes.';
+export const REACTION_LIMITS: readonly RequestLimit[] = [{ limit: 10, windowMs: 10_000 }, { limit: 40, windowMs: 60_000 }];
+export const REACTION_LIMIT_REFUSAL = 'You\'re reacting too fast. Wait a few seconds.';
 
 const PRUNE_EVERY_MS = 60_000;
 

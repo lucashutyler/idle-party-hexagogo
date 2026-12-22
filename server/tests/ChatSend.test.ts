@@ -88,6 +88,7 @@ function createFakeWs(): WebSocket {
   } as unknown as WebSocket;
 }
 
+/** Everyone here has talked to everyone else before, so no message waits as a request. */
 async function setup(...usernames: string[]) {
   const accounts = [...usernames];
   const store = createFakeStore();
@@ -105,6 +106,9 @@ async function setup(...usernames: string[]) {
     const session = await pm.login(ws, username);
     session.setClass('Knight');
     pm.applyClassChange(username);
+  }
+  for (const username of usernames) {
+    for (const other of usernames) if (other !== username) pm.getSessionByUsername(username)!.contacts.accept(other);
   }
   const notify = vi.spyOn(pm.notify, 'notify').mockImplementation(() => {});
   const historyOf = (username: string): ChatMessage[] => pm.getSessionByUsername(username)!.getChatHistory();
@@ -394,6 +398,7 @@ describe('a block across a rename', () => {
     t.addFarPlayer('alice');
 
     expect(t.pm.isTradeBlocked('alice', 'bob')).toBe(false);
+    t.pm.getSessionByUsername('bob')!.contacts.accept('alice');
     t.pm.sendPlayerChat('alice', 'dm', 'bob', 'hello');
     expect(t.notify).toHaveBeenCalledTimes(1);
   });

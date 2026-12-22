@@ -770,7 +770,29 @@ export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/
 export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
 export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
 export type { ChatRemover, RemovedChatLine, ServerChatRemovedMessage } from './systems/SocialTypes.js';
+export {
+  CHAT_REACTIONS, CHAT_REACTION_LABELS, MAX_CHAT_REACTIONS, applyChatReaction, canReactTo, countChatReactions, hasChatReaction, isChatReaction,
+} from './systems/ChatReactions.js';
+export type { ChatLineReactions, ChatReaction, ChatReactionChange, ChatReactionEmoji, ClientReactChatMessage, ServerChatReactionMessage } from './systems/ChatReactions.js';
+export { DEFAULT_PRIVACY, DIRECT_MESSAGE_POLICIES, FRIEND_REQUEST_POLICIES, sanitizePrivacy } from './systems/PrivacyTypes.js';
+export type {
+  ClientAnswerMessageRequestMessage, ClientPrivacyMessage, ClientRequestPlayerLocationsMessage, ClientSetPrivacyMessage, DirectMessagePolicy,
+  FriendRequestPolicy, MessageRequest, PlayerPlace, PrivacySettings, ServerMessageRequestsMessage, ServerPlayerLocationsMessage,
+} from './systems/PrivacyTypes.js';
 export type { ChatRefusalCount, CurrentGuildText } from './systems/ReportTypes.js';
+
+// Guild bank, events and achievements
+export {
+  DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_LOG_CAP, GUILD_BANK_LOG_KEEP_MS, GUILD_BANK_MAX_STACK, GUILD_BANK_SLOTS, NO_GUILD_BANK_LIMIT, guildBankDay, parseGuildBankLimits,
+} from './systems/GuildBankTypes.js';
+export type { GuildBankLimit, GuildBankLimits, GuildBankLogEntry, ServerGuildBankMessage } from './systems/GuildBankTypes.js';
+export {
+  GUILD_EVENT_ANSWERS, GUILD_EVENT_ANSWER_LABELS, GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, MAX_GUILD_EVENTS,
+  MAX_GUILD_EVENT_TITLE, cleanGuildEventTitle, isGuildEventAnswer,
+} from './systems/GuildEventTypes.js';
+export type { GuildEventAnswer, GuildEventInfo, GuildEventReply } from './systems/GuildEventTypes.js';
+export { GUILD_ACHIEVEMENTS } from './systems/GuildAchievementTypes.js';
+export type { GuildAchievementDefinition, GuildAchievementMeasure, GuildAchievementView, ServerGuildAchievementsMessage } from './systems/GuildAchievementTypes.js';
 
 // Guild types
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';
@@ -872,10 +894,14 @@ export {
   EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, cleanStaffText,
 } from './systems/StaffTypes.js';
 export type {
-  AudiencePreview, BroadcastPreview, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, StaffAudience, StaffAudienceFilter, StaffToolOptions,
+  AudiencePreview, BroadcastPreview, BroadcastTopic, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, StaffAudience, StaffAudienceFilter, StaffToolOptions,
 } from './systems/StaffTypes.js';
 
 // Notification framework
+export { DIGEST_CADENCES, DIGEST_PERIOD_MS, parseDigestCadences } from './systems/DigestCadence.js';
+export type { DigestCadence, DigestCadences } from './systems/DigestCadence.js';
+export { DIGEST_EVENT_KEY, PUSH_EVENT_PARAM, PUSH_ID_PARAM, parsePushTarget, pushNavigationWithoutEntry } from './systems/PushTarget.js';
+export type { PushTarget } from './systems/PushTarget.js';
 export {
   ALL_NOTIFICATION_CHANNELS,
   NOTIFICATION_CATEGORY_META,

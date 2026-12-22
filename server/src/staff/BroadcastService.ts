@@ -1,6 +1,7 @@
 import { MAX_BROADCAST_TEXT, OUTBOUND_CHANNELS, cleanStaffText } from '@idle-party-rpg/shared';
-import type { BroadcastPreview, BroadcastView, OutboundChannel, StaffAudience } from '@idle-party-rpg/shared';
+import type { BroadcastPreview, BroadcastTopic, BroadcastView, OutboundChannel, StaffAudience } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../game/PlayerManager.js';
+import type { NotifyVars } from '../game/social/NotificationService.js';
 import { SAMPLE_NAMES } from './GiftService.js';
 import type { StaffActor } from './GiftService.js';
 import { parseStaffAudience } from './StaffAudience.js';
@@ -12,7 +13,16 @@ import { StaffPreviews, StaffRefusal } from './StaffPreviews.js';
 export const BROADCASTS_PER_HOUR = 5;
 /** Pushes and emails go out a few at a time, so the email provider doesn't refuse a burst. */
 export const OUTBOUND_PER_SECOND = 10;
+/** World event news in any 24 hours, across all admins. General announcements, such as maintenance, don't count. */
+export const WORLD_EVENTS_PER_DAY = 3;
 const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** What a player's settings are checked against for each topic. */
+const TOPIC_EVENTS: Readonly<Record<BroadcastTopic, string>> = {
+  general: 'server_announcement',
+  world_event: 'world_announcement',
+};
 
 export interface BroadcastRecord extends BroadcastView {
   audience: StaffAudience;
@@ -23,6 +33,7 @@ interface BroadcastDraft {
   audienceLabel: string;
   text: string;
   critical: boolean;
+  topic: BroadcastTopic;
   channels: OutboundChannel[];
   recipients: string[];
 }
@@ -40,6 +51,7 @@ export class BroadcastService {
   private readonly previews: StaffPreviews<BroadcastDraft>;
   private readonly running = new Map<string, Promise<BroadcastView>>();
   private readonly now: () => number;
+  private worldEventsBeingRecorded = 0;
 
   constructor(private readonly deps: BroadcastServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -55,16 +67,22 @@ export class BroadcastService {
     return [...this.log.all()].reverse().map(toView);
   }
 
-  preview(actor: StaffActor, raw: { audience?: unknown; text?: unknown; critical?: unknown; channels?: unknown }): BroadcastPreview {
+  preview(actor: StaffActor, raw: { audience?: unknown; text?: unknown; critical?: unknown; topic?: unknown; channels?: unknown }): BroadcastPreview {
     const text = typeof raw.text === 'string' ? cleanStaffText(raw.text) : '';
     if (!text) throw new StaffRefusal('Write the announcement first.');
     if (text.length > MAX_BROADCAST_TEXT) throw new StaffRefusal(`An announcement can be at most ${MAX_BROADCAST_TEXT} characters.`);
     if (raw.critical !== undefined && typeof raw.critical !== 'boolean') throw new StaffRefusal('critical must be true or false.');
+    const topic = parseTopic(raw.topic);
+    if (topic === 'world_event' && raw.critical) throw new StaffRefusal('World event news can\'t be critical: players choose whether they get it.');
     const channels = parseChannels(raw.channels);
     const audience = parseStaffAudience(raw.audience);
-    const { usernames, label, unknownNames, unreachableNames } = this.deps.audiences.resolve(audience);
-    const draft: BroadcastDraft = { audience, audienceLabel: label, text, critical: raw.critical === true, channels, recipients: usernames };
+    const { usernames: chosen, label, unknownNames, unreachableNames } = this.deps.audiences.resolve(audience);
     const { notify } = this.deps.playerManager();
+    const eventKey = TOPIC_EVENTS[topic];
+    const usernames = topic === 'general'
+      ? chosen
+      : chosen.filter(username => (['in_app', ...channels] as const).some(channel => notify.reaches(username, eventKey, channel)));
+    const draft: BroadcastDraft = { audience, audienceLabel: label, text, critical: raw.critical === true, topic, channels, recipients: usernames };
     return {
       ...this.previews.put(actor.email, draft),
       audienceLabel: label,
@@ -74,9 +92,10 @@ export class BroadcastService {
       unreachableNames,
       text,
       critical: draft.critical,
+      topic,
       channels,
       optedIn: Object.fromEntries(channels.map(channel => [
-        channel, usernames.filter(username => notify.reaches(username, 'server_announcement', channel)).length,
+        channel, usernames.filter(username => notify.reaches(username, eventKey, channel)).length,
       ])),
     };
   }
@@ -95,38 +114,60 @@ export class BroadcastService {
       throw new StaffRefusal(`${BROADCASTS_PER_HOUR} announcements have gone out in the last hour. Wait before you send another.`, 429);
     }
 
+    const isWorldEvent = draft.topic === 'world_event';
+    if (isWorldEvent && this.worldEventsSince(this.now() - DAY_MS) >= WORLD_EVENTS_PER_DAY) {
+      throw new StaffRefusal(`World event news has gone out ${WORLD_EVENTS_PER_DAY} times in the last 24 hours. Wait before you send more.`, 429);
+    }
+
     this.previews.drop(previewId);
+    if (isWorldEvent) this.worldEventsBeingRecorded++;
     const record: BroadcastRecord = { ...draft, id: previewId, by: actor.label, createdAt: this.now(), recipientCount: recipients.length };
     const done = this.log.add(record).then(() => {
       console.log(`[Broadcast] ${actor.label} sent announcement ${record.id} to ${recipients.length} player(s)`);
       this.deliver(record, recipients);
       return toView(record);
-    }).finally(() => this.running.delete(previewId));
+    }).finally(() => {
+      this.running.delete(previewId);
+      if (isWorldEvent) this.worldEventsBeingRecorded--;
+    });
     this.running.set(previewId, done);
     return done;
   }
 
-  private deliver({ text, critical, channels }: BroadcastRecord, previewed: readonly string[]): void {
-    const pm = this.deps.playerManager();
-    const recipients = previewed.filter(username => this.deps.audiences.canReceive(username));
-    pm.broadcastServerMessage(text, new Set(recipients));
-    const title = critical ? 'Important notice' : 'Announcement';
-    for (const username of recipients) {
-      pm.notify.notify(username, critical ? 'server_notice' : 'server_announcement', { title, body: text, onlyChannels: ['in_app'] });
-    }
-    const outside = recipients.filter(username => channels.some(channel => pm.notify.reaches(username, 'server_announcement', channel)));
-    this.sendOutside(outside, critical, { title, body: text, onlyChannels: channels });
+  private worldEventsSince(since: number): number {
+    return this.log.all().filter(entry => entry.topic === 'world_event' && entry.createdAt > since).length + this.worldEventsBeingRecorded;
   }
 
-  private sendOutside(usernames: readonly string[], critical: boolean, vars: { title: string; body: string; onlyChannels: OutboundChannel[] }): void {
+  private deliver({ id, text, critical, channels, topic = 'general' }: BroadcastRecord, previewed: readonly string[]): void {
+    const pm = this.deps.playerManager();
+    const eventKey = TOPIC_EVENTS[topic];
+    const recipients = previewed.filter(username => this.deps.audiences.canReceive(username));
+    const inGame = topic === 'general' ? recipients : recipients.filter(username => pm.notify.reaches(username, eventKey, 'in_app'));
+    pm.broadcastServerMessage(text, new Set(inGame));
+    const title = topic === 'world_event' ? 'World event' : critical ? 'Important notice' : 'Announcement';
+    const vars = { title, body: text, entryId: id };
+    for (const username of inGame) {
+      pm.notify.notify(username, critical ? 'server_notice' : eventKey, { ...vars, onlyChannels: ['in_app'] });
+    }
+    const outside = recipients.filter(username => channels.some(channel => pm.notify.reaches(username, eventKey, channel)));
+    this.sendOutside(outside, eventKey, critical, { ...vars, onlyChannels: channels });
+  }
+
+  private sendOutside(usernames: readonly string[], eventKey: string, critical: boolean, vars: NotifyVars): void {
     if (usernames.length === 0) return;
     const { notify } = this.deps.playerManager();
     for (const username of usernames.slice(0, OUTBOUND_PER_SECOND)) {
-      const inInbox = critical || notify.reaches(username, 'server_announcement', 'in_app');
-      notify.notify(username, 'server_announcement', { ...vars, inInbox });
+      const inInbox = critical || notify.reaches(username, eventKey, 'in_app');
+      notify.notify(username, eventKey, { ...vars, inInbox });
     }
-    setTimeout(() => this.sendOutside(usernames.slice(OUTBOUND_PER_SECOND), critical, vars), 1000).unref();
+    setTimeout(() => this.sendOutside(usernames.slice(OUTBOUND_PER_SECOND), eventKey, critical, vars), 1000).unref();
   }
+}
+
+function parseTopic(raw: unknown): BroadcastTopic {
+  if (raw === undefined) return 'general';
+  if (raw !== 'general' && raw !== 'world_event') throw new StaffRefusal('topic must be general or world_event.');
+  return raw;
 }
 
 function parseChannels(raw: unknown): OutboundChannel[] {

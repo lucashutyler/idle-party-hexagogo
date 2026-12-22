@@ -16,9 +16,11 @@ import { App } from './App';
 import { applyMotion } from './ui/motion';
 import { applyTextSize } from './ui/textSize';
 import { registerServiceWorker } from './network/PushNotifications';
+import { pushTargets } from './network/PushTargets';
 
 applyTextSize();
 applyMotion();
+pushTargets.start();
 new App();
 registerServiceWorker();
 

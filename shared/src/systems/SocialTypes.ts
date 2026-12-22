@@ -5,6 +5,8 @@ import type { NotificationEntry, NotificationPreferences } from './NotificationT
 // Must stay `import type`: erases the HenchmanTypes <-> SocialTypes cycle at compile time.
 import type { HiredHenchman } from './HenchmanTypes.js';
 import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
+import type { ChatLineReactions, ChatReaction, ClientReactChatMessage } from './ChatReactions.js';
+import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
 // --- Friend System ---
@@ -244,6 +246,9 @@ export interface ChatMessage {
   senderTag?: string;
   /** Who took the line down; `text` is then the notice in its place. */
   removed?: ChatRemover;
+  reactions?: ChatReaction[];
+  /** When its reactions last changed, kept once none are left. */
+  reactedAt?: number;
 }
 
 export type ChatRemover = 'officer' | 'staff';
@@ -260,7 +265,7 @@ export interface RemovedChatLine {
 
 /** The line with a notice where its text was. */
 export function removedChatMessage(message: ChatMessage, by: ChatRemover): ChatMessage {
-  const { kind: _kind, ...rest } = message;
+  const { kind: _kind, reactions: _reactions, reactedAt: _reactedAt, ...rest } = message;
   return { ...rest, text: CHAT_REMOVED_TEXT[by], removed: by };
 }
 
@@ -325,6 +330,8 @@ export interface PlayerListEntry {
   className?: string;
   level?: number;
   guildTag?: string;
+  /** They join any party that invites them, and are free to go right now. */
+  wantsParty?: true;
 }
 
 export interface ClientSocialState {
@@ -343,6 +350,10 @@ export interface ClientSocialState {
   ownGuildApplications?: OwnGuildApplicationInfo[];
   /** Guild chat mutes: every one for members who may lift them, else only the player's own. */
   guildMutes?: GuildMuteInfo[];
+  /** Changes whenever the guild's bank does; absent while the bank has never been used. */
+  guildBankRev?: number;
+  /** The guild's planned events, soonest first. */
+  guildEvents?: import('./GuildEventTypes.js').GuildEventInfo[];
   party: GamePartyInfo | null;
   /** Invites to this player, including the one they are travelling to answer (`accepted`). */
   pendingInvites: PartyInvite[];
@@ -357,6 +368,9 @@ export interface ClientSocialState {
   /** The player the party is on its way to, if any. */
   partyHeadingTo?: PartyHeadingInfo | null;
   partyAutoAccept?: PartyAutoAccept;
+  privacy?: PrivacySettings;
+  /** Players this one was in a party with, latest first. */
+  recentPartyMembers?: string[];
   onlinePlayers: string[];
   allPlayers: PlayerListEntry[];
   blockedUsers: Record<string, BlockLevel>;
@@ -612,6 +626,8 @@ export type ClientSocialMessage =
   | ClientUnblockUserMessage
   | ClientSetChatPreferencesMessage
   | ClientSetChatSeenMessage
+  | ClientReactChatMessage
+  | ClientPrivacyMessage
   | ClientProposeTradeMessage
   | ClientCounterTradeMessage
   | ClientConfirmTradeMessage
@@ -637,6 +653,8 @@ export interface ServerSyncChatMessage {
   full: boolean;
   /** Lines taken down in the player's history, which this device may still hold as they were. */
   removed?: RemovedChatLine[];
+  /** Lines this device may already hold whose reactions changed since; an empty list means none are left. */
+  reactions?: ChatLineReactions[];
 }
 
 export interface ServerChatRemovedMessage {

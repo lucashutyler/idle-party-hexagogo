@@ -1229,6 +1229,132 @@ button.party-rule-user-remove {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Guild bank, events and achievements ─────────────────── */
+.guild-bank-note {
+  padding: 8px 0;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.guild-bank-problem {
+  flex: none;
+  padding: 6px 12px;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  color: var(--red);
+}
+.guild-bank-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--stroke);
+}
+.guild-bank-row .item-square {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.guild-bank-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.guild-bank-name .social-user-sub {
+  display: block;
+  white-space: normal;
+}
+.guild-bank-row .guild-bank-move {
+  flex: none;
+  min-width: 64px;
+  min-height: 44px;
+}
+.guild-bank-amount {
+  display: flex;
+  gap: 8px;
+}
+.guild-bank-amount .guild-bank-max {
+  flex: none;
+  min-height: 44px;
+}
+.guild-bank-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.guild-form input[type="datetime-local"] {
+  color-scheme: dark;
+}
+.guild-event {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--stroke);
+}
+.guild-event-title {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.guild-event .social-user-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.guild-event-when {
+  color: var(--gold);
+}
+.guild-event-replies {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.guild-event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.guild-event-actions button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.social-action-btn.guild-event-plan {
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0;
+}
+.guild-achievement {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--stroke);
+}
+.guild-achievement .social-user-sub {
+  white-space: normal;
+}
+.guild-achievement-name {
+  font-weight: 800;
+}
+.guild-achievement.earned .guild-achievement-name {
+  color: var(--gold);
+}
+.guild-achievement-bar {
+  height: 8px;
+  margin: 6px 0 4px;
+  overflow: hidden;
+  background: var(--surface-1);
+  border-radius: 4px;
+}
+.guild-achievement-bar span {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+.guild-achievement-status {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
 /* ── Guild finder and applications ───────────────────────── */
 .guild-finder-modal {
   display: flex;

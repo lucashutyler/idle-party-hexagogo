@@ -66,6 +66,11 @@ describe('parseNotificationPreferences', () => {
     })).toEqual({ events: { dm_received: ['in_app'] }, channelDisabled: {} });
   });
 
+  it('takes a choice about rank changes for both promotions and demotions, until one is made for each', () => {
+    expect(parseNotificationPreferences({ events: { guild_rank_changed: ['email'] } }).events).toEqual({ guild_promoted: ['email'], guild_demoted: ['email'] });
+    expect(parseNotificationPreferences({ events: { guild_rank_changed: ['email'], guild_promoted: [] } }).events).toEqual({ guild_promoted: [], guild_demoted: ['email'] });
+  });
+
   it('reads anything else, and an old save without preferences, as none', () => {
     for (const raw of [undefined, null, 'x', [], { events: null, channelDisabled: 3 }]) {
       expect(parseNotificationPreferences(raw)).toEqual({ events: {}, channelDisabled: {} });

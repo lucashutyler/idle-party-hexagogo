@@ -106,7 +106,7 @@ describe('gold reasons', () => {
     const events: GoldEvent[] = [];
     const purses = await spree(goldSink(events));
     const net = (name: string): number => events.filter(([who]) => who === name)
-      .reduce((sum, [, reason, count]) => sum + (GOLD_FLOWS[reason] === 'out' || GOLD_FLOWS[reason] === 'tip_out' ? -count : count), 0);
+      .reduce((sum, [, reason, count]) => sum + (GOLD_FLOWS[reason] === 'out' || GOLD_FLOWS[reason] === 'passed_out' ? -count : count), 0);
     expect([net('ann'), net('kit')]).toEqual(purses.at(-1));
     expect(purses.at(-1)).toEqual([MAX_GOLD, 25]);
     expect(events.slice(0, -1)).toEqual([
@@ -148,13 +148,15 @@ const skill = (id: string, over: Partial<SkillDefinition> = {}): SkillDefinition
   ({ id, name: id, className: 'Knight', type: 'passive', unlockLevel: 1, ...over }) as SkillDefinition;
 
 describe('gold in the report', () => {
-  it('keeps tips out of what was made and spent', async () => {
+  it('keeps tips and guild banks out of what was made and spent', async () => {
     const outcomes = await recorder();
     outcomes.event(['ann'], 'gold_fights', 100);
     outcomes.event(['ann'], 'gold_artisans', 30);
     outcomes.event(['ann'], 'gold_refunds', 10);
     outcomes.event(['ann'], 'gold_tips_offered', 500);
     outcomes.event(['kit'], 'gold_tips_earned', 500);
+    outcomes.event(['ann'], 'gold_banked', 700);
+    outcomes.event(['kit'], 'gold_unbanked', 600);
     outcomes.event(['staff_sam'], 'gold_gifts', 999);
     expect((await outcomes.report(7)).gold.daily.at(-1)).toEqual({ day: '2026-12-21', made: 100, spent: 30, refunded: 10 });
   });

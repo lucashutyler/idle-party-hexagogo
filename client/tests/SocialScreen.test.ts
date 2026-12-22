@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ServerStateMessage } from '@idle-party-rpg/shared';
+import type { PlayerPlace, ServerStateMessage } from '@idle-party-rpg/shared';
 import { SocialScreen } from '../src/screens/SocialScreen';
 import { dismissTop } from '../src/ui/ModalStack';
 import { dismissMapToast } from '../src/ui/MapToast';
@@ -51,6 +51,7 @@ function setup() {
   let serverError: (message: string, code?: string) => void = () => {};
   let profileListener: (profile: unknown) => void = () => {};
   let scoresListener: (message: unknown) => void = () => {};
+  let placesListener: (places: ReadonlyMap<string, PlayerPlace>) => void = () => {};
 
   const gameClient = new Proxy({
     get lastState() { return lastState; },
@@ -58,6 +59,8 @@ function setup() {
     onResume: () => () => {},
     onServerError: (l: typeof serverError) => { serverError = l; return () => {}; },
     onReportResult: () => {},
+    onPlayerLocations: (l: typeof placesListener) => { placesListener = l; return () => {}; },
+    requestPlayerLocations: vi.fn(() => true),
     onPlayerProfile: (l: (profile: unknown) => void) => { profileListener = l; return () => {}; },
     onGuildList: () => () => {},
     onGuildLeaderboard: (l: (message: unknown) => void) => { scoresListener = l; return () => {}; },
@@ -89,7 +92,8 @@ function setup() {
   const badge = (id: string) => tab(id).querySelector('.ui-segment-badge')?.textContent ?? null;
   const panel = () => document.querySelector('.social-panel') as HTMLElement;
 
-  return { screen, push, acceptBtn, send, tab, badge, panel, listeners, profile: (p: unknown) => profileListener(p), scores: (m: unknown) => scoresListener(m), serverError: (message: string, code?: string) => serverError(message, code) };
+  const places = (byName: Record<string, PlayerPlace>) => placesListener(new Map(Object.entries(byName)));
+  return { screen, gameClient, places, push, acceptBtn, send, tab, badge, panel, listeners, profile: (p: unknown) => profileListener(p), scores: (m: unknown) => scoresListener(m), serverError: (message: string, code?: string) => serverError(message, code) };
 }
 
 function press(target: Element): void {
@@ -1536,5 +1540,49 @@ describe('user popup', () => {
     expect(popup.querySelector('.user-popup-item')).toBeNull();
     expect(dismissTop()).toBe(true);
     expect(document.querySelector('.user-popup-self')).toBeNull();
+  });
+});
+
+describe('SocialScreen finding people', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    sessionStorage.clear();
+  });
+
+  const everyone = ['bob', 'cara', 'dan'].map(username => ({ username, className: 'Mage', level: 3 }));
+  const names = () => [...document.querySelectorAll<HTMLElement>('.social-user-row')].map(r => r.dataset.username);
+  function open(filter: string, social: SocialPatch = {}) {
+    const t = setup();
+    t.push([], { allPlayers: everyone, onlinePlayers: ['alice', 'cara'], friends: ['bob'], ...social });
+    t.screen.onActivate();
+    t.screen.setSubTab('people');
+    (document.querySelector(`.social-people-filter[data-filter="${filter}"]`) as HTMLButtonElement).click();
+    return t;
+  }
+
+  it('lists recent party members latest first, without those in the party now', () => {
+    open('recent', { recentPartyMembers: ['dan', 'bob', 'cara'], party: { id: 'p0', members: [{ username: 'alice', role: 'owner', gridPosition: 4 }, { username: 'bob', role: 'member', gridPosition: 2 }], henchmen: [] } });
+    expect(names()).toEqual(['dan', 'cara']);
+  });
+
+  it('lists and tags players who want a party', () => {
+    open('wants', { allPlayers: everyone.map(p => (p.username === 'bob' ? p : { ...p, wantsParty: true })) });
+    expect(names()).toEqual(['cara']);
+    expect(document.querySelector('.social-user-row')!.textContent).toContain('Wants a party');
+  });
+
+  it('asks for places only while a tab shows them, and drops them on leaving', () => {
+    const t = setup();
+    const ask = t.gameClient.requestPlayerLocations as unknown as ReturnType<typeof vi.fn>;
+    t.push([], { allPlayers: everyone, onlinePlayers: [], friends: ['bob'] });
+    t.screen.onActivate();
+    expect(ask).not.toHaveBeenCalled();
+    t.screen.setSubTab('friends');
+    expect(ask).toHaveBeenCalledTimes(1);
+    t.places({ bob: { zoneName: 'Vale', roomName: '<Mill>' } });
+    expect(document.querySelector('[data-username="bob"] .social-user-note')!.textContent).toBe('📍 <Mill>, Vale');
+    t.screen.onDeactivate();
+    t.screen.onActivate();
+    expect(document.querySelector('.social-user-note')).toBeNull();
   });
 });

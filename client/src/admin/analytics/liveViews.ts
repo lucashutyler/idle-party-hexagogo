@@ -11,7 +11,7 @@ const COMBO_ROWS = 15;
 const MINUTE_MS = 60_000;
 
 const FLOW_LABELS: Record<typeof GOLD_FLOWS[GoldReason], string> = {
-  in: 'Made', out: 'Spent', back: 'Given back', tip_out: 'Between players', tip_in: 'Between players',
+  in: 'Made', out: 'Spent', back: 'Given back', passed_out: 'Between players', passed_in: 'Between players',
 };
 
 const number = (value: number | string): string => `<td class="analytics-num">${typeof value === 'number' ? whole(value) : value}</td>`;
@@ -30,7 +30,7 @@ export function goldHtml(r: OutcomeReport): string {
   ])).join('');
   const days = [...r.gold.daily].reverse().map(day => row(day.day, [day.made, day.spent, day.refunded, signed(net(day))])).join('');
   return `
-    ${intro(r, 'Gold is counted when it changes hands, and only what fits in a full purse. Tips pass between players, so they are neither made nor spent.')}
+    ${intro(r, 'Gold is counted when it changes hands, and only what fits in a full purse. Tips and guild bank moves pass between players, so they are neither made nor spent.')}
     <div class="admin-stats">
       ${stat('Gold made', totalOf(day => day.made))}
       ${stat('Gold spent', totalOf(day => day.spent))}

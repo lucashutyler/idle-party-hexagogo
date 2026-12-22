@@ -81,11 +81,12 @@ Create guild (level `MIN_GUILD_LEVEL`, 5, or higher; 2-20 char name), leave guil
 | `edit_info` (message and description) | on | off | off |
 | `applications` (accept or turn down) | on | off | off |
 | `moderate_chat` (mute lower ranks, remove their messages) | on | off | can't be given |
+| `events` (plan events) | on | off | off |
 
-- The table shows `DEFAULT_GUILD_PERMISSIONS`, used while `info.permissions` is absent. The leader changes them, and the rank new members start at (`info.joinRank`, member or recruit), under Rank settings (`set_guild_permissions`, always the whole set). `parseGuildPermissions` drops anything not in `GRANTABLE_GUILD_PERMISSIONS`. The leader has every permission. There is no bank permission, because there is no guild bank. A guild that saved its own settings before a permission existed has it off until the leader turns it on.
+- The table shows `DEFAULT_GUILD_PERMISSIONS`, used while `info.permissions` is absent. The leader changes them, and the rank new members start at (`info.joinRank`, member or recruit), under Rank settings (`set_guild_permissions`, always the whole set). `parseGuildPermissions` drops anything not in `GRANTABLE_GUILD_PERMISSIONS`. The leader has every permission. There is no bank permission: a rank's daily limits decide what it can take (see Guild bank). A guild that saved its own settings before a permission existed has it off until the leader turns it on.
 - **Nobody acts on an equal or higher rank.** `GuildSystem.reachRefusal` guards removal, rank changes, mutes and handovers, whatever the permissions say. `setRank` also refuses a new rank equal to or above the actor's own, so nobody can make a peer.
 - **Leadership.** Only the leader can hand it over (`transfer_guild_leadership`, confirmed), and becomes an officer. When a leader leaves, the highest rank left takes over, then whoever joined first. Either way the new leader gets `guild_became_leader`.
-- A rank change sends the member `guild_rank_changed`.
+- A rank change sends the member `guild_promoted` or `guild_demoted`.
 
 **Message of the day and description.** `set_guild_info { motd?, description? }` needs `edit_info`; an absent field is kept and an empty one cleared. `cleanGuildMotd` (one line, up to 200 characters) and `cleanGuildDescription` (up to 1000, keeps line breaks) strip direction and control characters; the client uses the same functions to tell when its edit has been saved. Blocked terms are refused word by word (`hasBlockedTermInText`). Both keep the name of whoever wrote them, shown beside the text, so a player can report or block them.
 
@@ -109,11 +110,35 @@ The Guild panel always shows both. `PlayerManager.showGuildMotd` also puts the m
 
 **Limits.** 20 mutes and unmutes and 60 removed messages per moderator in any 10 minutes. 20 edits (message, description, tag, finder and rank settings together) and 100 rank changes per player in any 10 minutes, and 10 rank changes to any one member, since each notifies them. Only those that went through count.
 
+**Guild bank.** One shared stash per guild, in `GuildData.bank` so that it is saved in the same file as the membership: `GUILD_BANK_SLOTS` (100) kinds of item, up to 9,999 of each, and gold. Every member can see it and put things in. `GuildBanks` (`server/src/game/social/GuildBank.ts`) holds the rules; `PlayerManager.moveGuildBank` moves both halves in one synchronous step, after every check has passed, so a refusal moves nothing and two members can't take the same thing.
+
+- **What can go in.** Anything unworn in the bags. `bankDepositRefusal` uses the check selling and salvaging use, so what an unfinished one-time quest collects is refused (`item_protected`). The amount window warns about rare, enhanced and loadout items, as selling does.
+- **Daily limits.** `info.bankLimits` says how many items and how much gold each rank can take in a UTC day (null is no limit, 0 is nothing). Without it `DEFAULT_GUILD_BANK_LIMITS` applies: officers 20 items and 5,000 gold, members 5 and 500, recruits nothing. The leader has no limit and changes the others under Bank limits (`set_guild_bank_limits`). `bank.taken` counts the day's takes by name and outlives leaving, so rejoining doesn't reset it.
+- **Refused:** more than the bank holds, more than fits in the bags (99 of one item) or purse, and any move by a player who is being suspended, whose save is already under way.
+- **Leaving.** What a member put in stays with the guild. The last member can't leave while the bank holds anything, because the guild closes with them.
+- **History.** `bank.log` records who put in or took what. One member's moves of one thing in one direction on one day are added up, the newest 300 deposits and 300 withdrawals are kept, and entries go after 90 days. Every member can read it.
+- **Protocol.** `request_guild_bank { guildId, log? }` is answered with `guild_bank`; `guild_bank_deposit` and `guild_bank_withdraw` (`{ guildId, itemId, amount }`, a null `itemId` is gold) answer with the bank as it is now. Naming the guild keeps an old window from acting on another one. `ClientSocialState.guildBankRev` changes with the bank, and an open window (`client/src/ui/GuildBankWindow.ts`) asks again when it does. 40 moves a minute per player.
+- **Crashes.** The guild file and the player files are written one after the other; the save journal makes them agree. See `persistence.md` → Save journal.
+
+**Guild events.** `GuildEvents` keeps up to `MAX_GUILD_EVENTS` (10) planned dates in `GuildData.events`: a name (60 characters, cleaned and filtered like the message of the day), a start between 5 minutes and 60 days ahead, and optionally a dungeon (the form offers only those whose entrance the planner has found). Planning needs `events` and no guild chat mute; whoever plans it is down as going. Members answer Going, Maybe or Can't (`answer_guild_event`), and an answer goes when its member leaves. The planner can cancel, and so can someone with `events` if the planner has a lower rank or has left. Times are sent as timestamps and shown in the reader's own time zone.
+
+- `PlayerManager.tickGuilds` runs each minute. 15 minutes before the start it sends `guild_event_reminder` to those who are going or might, once: the event is saved as `reminded`. One planned inside that window sends none, and neither does one that began while the server was off. Events go 2 hours after they start.
+- `ClientSocialState.guildEvents` drives the Events section of the Guild panel (`client/src/ui/guildEvents.ts`). 20 plans and cancellations in 10 minutes, and 30 answers a minute.
+
+**Guild achievements.** `GUILD_ACHIEVEMENTS` (`shared/src/systems/GuildAchievementTypes.ts`) is a fixed list: monsters defeated, bosses defeated, dungeons cleared, and every dungeon cleared. They give nothing in play. `GuildData.progress` counts from release. `PartyBattleManager` reports each fight won and each dungeon cleared, and every guild with a member in it is credited once, however many members were there. A raid boss counts as a boss.
+
+- Once earned (`GuildData.achievements`, with the time) one stays earned, also when a new dungeon is added. "Every dungeon" means the dungeons in the game now, and is checked again each minute.
+- Earning one adds a log entry, a guild chat line from Server and a `guild_achievement` notification to each member. `request_guild_achievements` is answered with the progress; it isn't in the state push, because it changes with every fight.
+
 The windows are in `client/src/ui/GuildWindows.ts`. A form stays open with what was typed until the pushed guild shows the change, and shows a refusal, no answer or being offline inside it. The panel's markup and the per-rank buttons are in `client/src/ui/guildPanel.ts`.
 
 ### People
 
-One directory for finding players, replacing the old Friends and Ranks segments. A search box finds anyone by name; chips filter to Here (the player's room, with a count), Online, Friends, Guild (while in one) and All, online first, then by level. Friend requests sit on top with Accept and Decline. Each row has one party button: Invite for an owner or leader (Invited, or off with the reason, from `partyOutgoingInvites`, seats and the invite cap), else Ask to join. On Friends, a player found by search who isn't a friend gets Add instead, and Requests sent (Revoke) and Blocked (Unblock) follow. Rows say Lv, class, "In your room", "In your party", "Party of N" and Friend. The segment counts incoming friend requests. The old `friends`, `users` and `friend_requests` views open People on Friends, and `ranks` on All.
+One directory for finding players, replacing the old Friends and Ranks segments. A search box finds anyone by name; chips filter to Here (the player's room, with a count), Online, Friends, Guild (while in one), Recent, Wants a party and All, online first, then by level (Recent: latest first). Friends and guildmates have a line saying where they are (see Where friends are). Friend requests sit on top with Accept and Decline. Each row has one party button: Invite for an owner or leader (Invited, or off with the reason, from `partyOutgoingInvites`, seats and the invite cap), else Ask to join. On Friends, a player found by search who isn't a friend gets Add instead, and Requests sent (Revoke) and Blocked (Unblock) follow. Rows say Lv, class, "In your room", "In your party", "Party of N" and Friend. The segment counts incoming friend requests. The old `friends`, `users` and `friend_requests` views open People on Friends, and `ranks` on All.
+
+**Recent** is the last 20 players someone shared a party with (`ContactBook.notePartied`, both ways, when a player joins, leaves or is removed), saved with the player and sent as `recentPartyMembers`. It leaves out anyone in the party now, without a session, or blocked by the viewer. A player who blocked the viewer stays listed, because their going missing would tell.
+
+**Wants a party** is an online player whose auto-accept rule takes invites from everyone and who is free to come: alone in their party, not in a dungeon and not already on a trip (`PlayerManager.wantsParty`, `PlayerListEntry.wantsParty` in the shared roster). It also shows as a tag on their row, in the room window and in the room sheet. The rule's own text says other players see it.
 
 ### Leaderboard
 
@@ -154,6 +179,12 @@ What the player has read is one timestamp per account, so a line read on one dev
 
 `ChatSystem.sendMessage` removes text direction controls (U+202A–U+202E, U+2066–U+2069) before the 500-character check, so a message made only of them is dropped. Zero-width joiners stay. The DM notification uses the cleaned text. `stripTextDirectionControls` and `hasTextDirectionControls` live in `shared/src/systems/TextControls.ts`; `ChatPopout` strips the same characters before sending, so the echo matches the send it answers and a message made only of them is never sent.
 
+### Reactions
+
+Six emoji (`CHAT_REACTIONS`), at most 30 per message counting each player's each emoji. `react_chat { messageId, emoji, on }` works on any line in the player's own history that someone said: not server lines, guild messages of the day or removed lines (`canReactTo`). `PlayerManager.reactToChat` stores the change in the history of each player who has the line and sends them `chat_reaction` with the one change, never the whole list. Who that is follows the line's channel as it is now: current guild or party members, or both sides of a DM. A player who blocks the reacting player, or whose settings stop their messages, doesn't get it, and the reacting player isn't told. A player muted in guild chat can't react there. Taking a reaction back reaches everyone who has it.
+
+Limits: 10 changes in 10 seconds and 40 in a minute (`REACTION_LIMITS`), refused with `code: 'reaction_refused'`. Removing a message drops its reactions. A reaction sends no notification. A changed line keeps `reactedAt`, so `sync_chat` can send `reactions` for up to 200 lines that a page already holds and that changed since its last line. Reports copy only a message's text.
+
 ### Repeated messages
 
 `ChatSpamGuard` (`server/src/game/social/ChatSpamGuard.ts`) runs before the send limits, on public channels only (global, zone, room). Party, guild and direct messages and `/roll` are never checked. It refuses:
@@ -181,9 +212,42 @@ A sender who has just crossed a zone boundary can be refused for the zone they l
 
 The server drops chat from a blocked sender before delivery and history (`PlayerManager.isChatBlocked`): a `dm` block stops DMs, an `all` block stops every channel. The sender isn't told and keeps their own line. Friend requests between players with a block either way are refused with one message that doesn't mention it (`friendRequestTarget`). `isBlockedMessage` still hides, for messages that arrived before the block, the blocked sender's messages in the timeline, preview, thread list and unread count; a thread you started keeps its row with your own lines. Unblocking brings those back, but not anything sent during the block. The player UI only ever sets the `all` level (the server also accepts `dm`).
 
-A DM also fires a `dm_received` notification, unless the recipient has blocked the sender at either level (so no in-app, push or email) or has that thread on screen — see [`notifications.md`](notifications.md) → "Chat focus".
+A DM also fires a `dm_received` notification, unless it was held as a message request or dropped, the recipient has blocked the sender at either level (so no in-app, push or email) or has that thread on screen — see [`notifications.md`](notifications.md) → "Chat focus".
 
 Block lists are plain objects keyed by username, and an older account can be called `constructor` or `__proto__` even though new accounts can't, so reads go through `isBlockedUser` (own keys only) rather than `in`.
+
+## Who can reach a player
+
+Settings › Privacy holds three choices (`PrivacySettings`, sent with `set_privacy`, which carries only what changed, and read through `sanitizePrivacy`): who can send direct messages, who can send friend requests, and whether to show where the player is. They live in the player's `ContactBook` (`server/src/game/social/ContactBook.ts`) with the players they accepted (500) or declined (200), open message requests and recent party members.
+
+`PlayerManager.dmFate` decides what becomes of a DM, in this order:
+
+1. Blocked at either level: dropped. This includes staff accounts; staff warnings, broadcasts and gifts don't go through chat and always arrive.
+2. From a staff account: delivered.
+3. By the setting:
+
+| Setting | Friends, guildmates, party | Accepted before | Anyone else |
+|---|---|---|---|
+| Everyone | delivered | delivered | delivered |
+| Ask first (default) | delivered | delivered | a message request |
+| Friends, guild and party only | delivered | dropped | dropped |
+| Nobody | dropped | dropped | dropped |
+
+The sender keeps their own line and is never told which it was. Writing to a player accepts them, so their answer gets through under Ask first. A save from before message requests accepts everyone in its DM history, so no conversation breaks.
+
+**Message requests** hold a stranger's first 5 lines, from at most 20 strangers (the oldest goes first), for 30 days. They aren't in the chat history, fire no notification and don't count as unread: `message_requests` goes to open pages (`full` replaces the list; otherwise each entry replaces that player's, and one without messages has gone), and again after each `sync_chat`. Accept (`answer_message_request`) or writing back moves the lines into the conversation; Decline drops them and later ones; blocking closes the request. A report can use its lines.
+
+**Limit.** A player can write to 10 new players in 10 minutes (`NEW_CONTACT_LIMIT`). Who counts as new is judged only by what the sender can see (their friends, guild, party, players they wrote to and players who wrote to them), so the refusal says nothing about the recipient.
+
+**Friend requests** set to Nobody are refused with the same words as a block (`friendRequestTarget`), except from a player they asked first. Party invites are unchanged.
+
+### Where friends are
+
+`request_player_locations` answers with the places of the viewer's friends and guildmates; the profile (`PlayerProfileMessage.place`) carries one. The client asks every 10 seconds while the People or Guild tab shows, and the server allows 3 at once, then one in 5 seconds, so a full guild adds nothing to state pushes. Left out, without a reason: players with a block either way and players who turned Show where I am off.
+
+`placeOf` names only what the viewer has found: the zone on their own map or where they have found a room, another map where they have found a room, the room once they have found it, and a dungeon once they have found its room or have it in their Codex. Otherwise the row says "In a dungeon" or "Somewhere you haven't found".
+
+With Show where I am off, Go to is refused for that player with `GO_TO_REFUSED`, and a party already following them stops, because following would show where they are. A pick-up still works, and so does Go to for a player who asked to join. The player's own request to join someone's party says where that player is only while they show it and neither has blocked the other. An invite, and a request a party receives, still say where the sender is, and players in the same zone still see each other on the map.
 
 ## Renames
 
@@ -211,7 +275,7 @@ Implemented in `SocialScreen`. It is a bottom sheet below 768px wide or 520px ta
 
 ## View Player profile
 
-Clicking "View Player" in the popup sends a `view_player` WS request; server responds with `player_profile` containing the target's public "chosen state" — class, level, guild name and tag, equipped items (with item definitions), equipped skills, and party members. No private stats (HP, damage, gold, inventory, XP) are exposed, nor where the player is. It also carries `goTo` for the viewer (see Going to a player): under the guild line the profile shows Go to <name> (off with the reason when the party can't go), or Stop going to <name> while the party is on its way, and either tap closes the profile. The client renders a modal overlay (`player-profile-modal`, on ModalStack with its item popup) showing this data. `PlayerListEntry` includes `level` so the popup header can show it without an extra request.
+Clicking "View Player" in the popup sends a `view_player` WS request; server responds with `player_profile` containing the target's public "chosen state" — class, level, guild name and tag, equipped items (with item definitions), equipped skills, and party members. No private stats (HP, damage, gold, inventory, XP) are exposed. Where the player is shows only to friends and guildmates (`place`, see Where friends are). It also carries `goTo` for the viewer (see Going to a player): under the guild line the profile shows Go to <name> (off with the reason when the party can't go), or Stop going to <name> while the party is on its way, and either tap closes the profile. The client renders a modal overlay (`player-profile-modal`, on ModalStack with its item popup) showing this data. `PlayerListEntry` includes `level` so the popup header can show it without an extra request.
 
 ## Item trading (async)
 
@@ -269,11 +333,11 @@ Open commissions live in `CommissionSystem`, saved to `data/commissions.json` by
 
 ## Social badges
 
-Red dot on the Party tab when there are pending friend requests, party invites (an invite put off with Later on its card still counts), guild invites, or guild applications they can answer. Segment counts: Party (invites waiting on the player, not the one being travelled to, plus requests to join their party), People (incoming friend requests), Guild (open guild invites and applications they can answer). Trades and gifts badge the Hero tab instead. The rail's Chat tab and the strip show one unread count, driven by `ChatPopout`.
+Red dot on the Party tab when there are pending friend requests, party invites (an invite put off with Later on its card still counts), guild invites, or guild applications they can answer. Segment counts: Party (invites waiting on the player, not the one being travelled to, plus requests to join their party), People (incoming friend requests), Guild (open guild invites, applications they can answer and coming events they haven't answered; events alone don't light the dot). Trades and gifts badge the Hero tab instead. The rail's Chat tab and the strip show one unread count, driven by `ChatPopout`.
 
 ## Social state
 
-`ClientSocialState` is included in every `ServerStateMessage.social`. Contains friends, incoming/outgoing friend requests, guild info, guild members, open guild invites to this player (`guildInvites`) and from their guild (`outgoingGuildInvites`), applications (`guildApplications`, `ownGuildApplications`), guild chat mutes (`guildMutes`), party info, pending party invites (the one being travelled to marked `accepted`), outgoing party invites (sent by this player) and the party's (`partyOutgoingInvites`), requests to join the party (`joinRequests`, owners and leaders only), the player's own request (`outgoingJoinRequest`), the player the party is on its way to (`partyHeadingTo`), their auto-accept rules (`partyAutoAccept`), online players list, all registered players list (as `PlayerListEntry[]` with className and level), blocked users, chat preferences (send channel + DM target), and the player's notification inbox + preferences (see [`notifications.md`](notifications.md)). `PlayerManager` builds this via `getSocialState()` callback on each `PlayerSession`.
+`ClientSocialState` is included in every `ServerStateMessage.social`. Contains friends, incoming/outgoing friend requests, guild info, guild members, open guild invites to this player (`guildInvites`) and from their guild (`outgoingGuildInvites`), applications (`guildApplications`, `ownGuildApplications`), guild chat mutes (`guildMutes`), planned events (`guildEvents`), a number that changes with the guild bank (`guildBankRev`), party info, pending party invites (the one being travelled to marked `accepted`), outgoing party invites (sent by this player) and the party's (`partyOutgoingInvites`), requests to join the party (`joinRequests`, owners and leaders only), the player's own request (`outgoingJoinRequest`), the player the party is on its way to (`partyHeadingTo`), their auto-accept rules (`partyAutoAccept`), privacy settings (`privacy`), players they partied with (`recentPartyMembers`), online players list, all registered players list (as `PlayerListEntry[]` with className and level), blocked users, chat preferences (send channel + DM target), and the player's notification inbox + preferences (see [`notifications.md`](notifications.md)). `PlayerManager` builds this via `getSocialState()` callback on each `PlayerSession`.
 
 Incoming friend requests also fire a `friend_request_received` notification, and an accepted outgoing request fires `friend_request_accepted` for the original sender (including the auto-accept case when both sides happen to request each other).
 

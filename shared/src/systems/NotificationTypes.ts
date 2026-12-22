@@ -7,6 +7,8 @@
 
 import type { QuietHours } from './QuietHours.js';
 import { parseQuietHours } from './QuietHours.js';
+import type { DigestCadences } from './DigestCadence.js';
+import { parseDigestCadences } from './DigestCadence.js';
 
 export type NotificationCategory =
   | 'party'
@@ -63,15 +65,19 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_invite_received', category: 'guild', label: 'Guild invite received', defaultChannels: ['in_app'] },
   { eventKey: 'guild_kicked', category: 'guild', label: 'Removed from guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_became_leader', category: 'guild', label: 'Became guild leader', defaultChannels: ['in_app'] },
-  { eventKey: 'guild_rank_changed', category: 'guild', label: 'Your guild rank changed', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_promoted', category: 'guild', label: 'Promoted in your guild', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_demoted', category: 'guild', label: 'Demoted in your guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_application_received', category: 'guild', label: 'Someone applied to join your guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_application_answered', category: 'guild', label: 'A guild answered your application', defaultChannels: ['in_app'] },
   { eventKey: 'guild_muted', category: 'guild', label: 'Muted in guild chat', defaultChannels: ['in_app'] },
   { eventKey: 'guild_member_joined', category: 'guild', label: 'Someone joined your guild', defaultChannels: [] },
+  { eventKey: 'guild_achievement', category: 'guild', label: 'Your guild earned an achievement', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_event_reminder', category: 'guild', label: 'A guild event you answered starts soon', defaultChannels: ['in_app'] },
   { eventKey: 'quest_ready', category: 'quest', label: 'Quest ready to turn in', defaultChannels: [] },
   { eventKey: 'quest_step', category: 'quest', label: 'Quest moved on to its next step', defaultChannels: [] },
   { eventKey: 'quest_weekly_open', category: 'quest', label: 'Weekly quest available again', defaultChannels: [] },
   { eventKey: 'world_room_gated', category: 'world_event', label: 'Moved because your room was locked, removed or cut off', defaultChannels: ['in_app'] },
+  { eventKey: 'world_announcement', category: 'world_event', label: 'News about a world event', defaultChannels: ['in_app'] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
   { eventKey: 'chat_mention', category: 'dm', label: 'Someone said your name in chat', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },
@@ -104,19 +110,24 @@ export interface NotificationPreferences {
   channelDisabled: Partial<Record<NotificationChannel, boolean>>;
   /** Absent → never set. */
   quietHours?: QuietHours;
+  /** How often push and email go out. A channel left out sends each notification by itself. */
+  cadence?: DigestCadences;
 }
 
 export function emptyNotificationPreferences(): NotificationPreferences {
   return { events: {}, channelDisabled: {} };
 }
 
+/** Events that were once one, so a choice made then still counts. */
+const RENAMED_FROM: Readonly<Record<string, string>> = { guild_promoted: 'guild_rank_changed', guild_demoted: 'guild_rank_changed' };
+
 /** Preferences from a message or a save, with everything unknown or malformed left out. */
 export function parseNotificationPreferences(raw: unknown): NotificationPreferences {
   const prefs = emptyNotificationPreferences();
   if (!raw || typeof raw !== 'object') return prefs;
-  const { events, channelDisabled, quietHours } = raw as { events?: Record<string, unknown>; channelDisabled?: Record<string, unknown>; quietHours?: unknown };
+  const { events, channelDisabled, quietHours, cadence } = raw as { events?: Record<string, unknown>; channelDisabled?: Record<string, unknown>; quietHours?: unknown; cadence?: unknown };
   for (const { eventKey } of OPTIONAL_NOTIFICATION_EVENTS) {
-    const channels = events?.[eventKey];
+    const channels = events?.[eventKey] ?? events?.[RENAMED_FROM[eventKey]];
     if (Array.isArray(channels)) prefs.events[eventKey] = ALL_NOTIFICATION_CHANNELS.filter(ch => channels.includes(ch));
   }
   for (const channel of ALL_NOTIFICATION_CHANNELS) {
@@ -125,6 +136,8 @@ export function parseNotificationPreferences(raw: unknown): NotificationPreferen
   }
   const quiet = parseQuietHours(quietHours);
   if (quiet) prefs.quietHours = quiet;
+  const cadences = parseDigestCadences(cadence);
+  if (cadences) prefs.cadence = cadences;
   return prefs;
 }
 
@@ -217,6 +230,7 @@ export type NotificationNavigationTarget =
   | { kind: 'guild' }
   | { kind: 'quests' }
   | { kind: 'friend_requests' }
+  | { kind: 'people_here' }
   | { kind: 'dm_reply'; username: string }
   | { kind: 'chat' }
   | { kind: 'trade'; tradeId: string }
@@ -247,6 +261,7 @@ export function resolveNotificationNavigation(
     case 'chat_mention':
     case 'server_announcement':
     case 'server_notice':
+    case 'world_announcement':
       return { kind: 'chat' };
     case 'trade_proposed':
     case 'trade_countered': {

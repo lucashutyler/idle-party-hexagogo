@@ -2,6 +2,7 @@ import type { PartyInvite, PartyJoinRequest, ServerStateMessage } from '@idle-pa
 import type { GameClient } from '../network/GameClient';
 import { escapeHtml } from './ItemIcon';
 import { PartyPrompts } from './PartyPrompts';
+import { PartySuggestion } from './PartySuggestion';
 import { acceptInviteWithConfirm, inviteWhereText } from './partyInviteActions';
 import { deferWhilePressed, setHtml } from './render';
 
@@ -36,14 +37,14 @@ export class PartyInviteCard {
   private onScreen = new Set<string>();
   private shown: PartyCard[] = [];
 
-  constructor(private gameClient: GameClient, private openParty: () => void) {
+  constructor(private gameClient: GameClient, private openParty: () => void, openPeopleHere: () => void) {
     this.root = document.createElement('div');
     this.root.className = 'party-invite-overlay';
     this.invitesEl = document.createElement('div');
     this.invitesEl.className = 'party-invite-list';
     this.invitesEl.setAttribute('aria-live', 'polite');
     this.invitesEl.setAttribute('aria-relevant', 'additions');
-    this.root.append(this.invitesEl, new PartyPrompts(gameClient).root);
+    this.root.append(this.invitesEl, new PartyPrompts(gameClient).root, new PartySuggestion(gameClient, openPeopleHere).root);
     this.invitesEl.addEventListener('click', (e) => this.onClick(e));
     this.gameClient.subscribe((state) => {
       deferWhilePressed(this.invitesEl, () => this.render(state));

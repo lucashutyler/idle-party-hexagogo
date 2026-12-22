@@ -1,0 +1,90 @@
+{
+  "certificate": "-----BEGIN CERTIFICATE-----\nMIIDCTCCAfGgAwIBAgIUaP3NJbyHdkEvAx9SENKAYWtggJMwDQYJKoZIhvcNAQEL\nBQAwEzERMA8GA1UEAwwIc25zLnRlc3QwIBcNMjYxMjIyMDUzNjI5WhgPMjEyNjEx\nMjgwNTM2MjlaMBMxETAPBgNVBAMMCHNucy50ZXN0MIIBIjANBgkqhkiG9w0BAQEF\nAAOCAQ8AMIIBCgKCAQEAqg3RtlAN1jqbVo6LyQ+aOdNLuUn6UmPNGiEWJdzsAtN0\nLBRTF8ynbUpvp9gvFLvS6GyPGdpIIVXBGovQJvLEku9WF2d5T0mo8ZIYbE6AWliD\nF6vBQKintuVNu/K13swIU5hJeRpTgH48Ig8Xe15pDAYQOhhqq/avjWuld1VfD28W\nd9xUnO0B4n9Wm7CsAq5ksVbgJLTl+hgJHgdMs0VM575Umerdf7wbWkFRT9tdbOFx\nvgL4P/abu8HtXI/+fIKAgvo0RDPYFBB0XfscGgT2LFoxbACLgNC7kaOQ2CkNvmNr\nutW04ppXKbaruIxK1nxU29Zyrm6wSaWCH8TJMy4qWQIDAQABo1MwUTAdBgNVHQ4E\nFgQUjykkZOTnQcupYLyKj5lDqOBJxvgwHwYDVR0jBBgwFoAUjykkZOTnQcupYLyK\nj5lDqOBJxvgwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAe/XC\nTRnRRZG5/TaCVJkjDcX2JVbH1iv3mxEHldbgp6834ap9cF9hHBkUq8/Geu1ZPCLl\nSbXROUKb/VUlxdmHrHLudLyVIhsqfxnVt2F/2MSv169F8HRiDsqgw6ih6LmlAf5x\nDtMFI3of9B2lcFmy07WN0IBjpQLGyuIse1QT2w7y0V4GrEf60qyhnqeFvavJhkR+\nD64fbcgQdrwPsRTvzxefS+ZBG9FIbfzBZLR5MSSRYvRfykvY+QzItH2rtOuvsDVz\nxQsALhNAvm8McnqHyF5U6Cieahl8iOQUC+VZI2qcPdJnmTDPyLB2ncVEv5fGOFWD\npqNniUv2bQKusj/jGg==\n-----END CERTIFICATE-----\n",
+  "messages": {
+    "permanentBounce": {
+      "Type": "Notification",
+      "MessageId": "m1",
+      "TopicArn": "arn:aws:sns:us-east-1:123456789012:email-problems",
+      "Timestamp": "2026-12-21T10:00:00.000Z",
+      "Message": "{\"notificationType\":\"Bounce\",\"bounce\":{\"bounceType\":\"Permanent\",\"bouncedRecipients\":[{\"emailAddress\":\"Bob <Bob@Example.test>\"}]}}",
+      "Subject": "Bounce",
+      "SignatureVersion": "2",
+      "Signature": "Ak+fy3X2xhSfc7A5pgPIktlM0rU+RQMjPHNLr+eUeGELcOXBxnadPWgYTcFr6j1PqHOeM/nH5U8mhypgMOdODW0uzFNXv2kBnGyAobGTMSkBB+0Nj03ZhXHiwbEhmTpEN4imbp0bIa1mNi7UTyYGu9QTHywpOyi5NUKxJf8dmrqy7Zyphk3W7xbTjMZS/U0U3s3W9QTEwWx6iqB6jTtZ22p2ODobUEonlitBiARWBPer4MUHQs4PbkfYi8qJqEvq3/0DdDASW7P6kaKyAMcgRh4/9IWQULn1LDrRsxj2uX8AT43UIcqan/Nghpjx3M58U8p91WrUiq35IkJxY9xiYQ==",
+      "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+    },
+    "olderSignature": {
+      "Type": "Notification",
+      "MessageId": "m2",
+      "TopicArn": "arn:aws:sns:us-east-1:123456789012:email-problems",
+      "Timestamp": "2026-12-21T10:00:00.000Z",
+      "Message": "{\"notificationType\":\"Bounce\",\"bounce\":{\"bounceType\":\"Permanent\",\"bouncedRecipients\":[{\"emailAddress\":\"bob@example.test\"}]}}",
+      "SignatureVersion": "1",
+      "Signature": "JuNmymrD9BNrefvnaVdaHbCI1jfN4VtG/lv9uCJCQby5jVOlJ0w170AaffI3x+Q2xbIMqU750zxtJSZNqL4Sgqw/lw00FqbWTMiMosbB5OxTK48qOcMuyydgybSPa2bIkkSINwzSdgoiDpITEyRTqvfarxw1q1PPJerH3wH9FNgymC+ZWDmwEO84MAQ/eVnxcwk/ZJlhXi4A+Hm3BzKhCjWLG7M2xhZ0vMxaif96tNm9nUp9fCWNx6BFO2R6j/MaGzaFxViEUK2KzwkrUdqkYpcg8xpenesyA2pNoCh+fWq0Ku0JES8NCwDXyGusFu3YvNLOCi2SHHZWnSAu+bkclg==",
+      "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+    },
+    "passingBounce": {
+      "Type": "Notification",
+      "MessageId": "m3",
+      "TopicArn": "arn:aws:sns:us-east-1:123456789012:email-problems",
+      "Timestamp": "2026-12-21T10:00:00.000Z",
+      "Message": "{\"notificationType\":\"Bounce\",\"bounce\":{\"bounceType\":\"Transient\",\"bouncedRecipients\":[{\"emailAddress\":\"bob@example.test\"}]}}",
+      "SignatureVersion": "2",
+      "Signature": "XCPbfHkPT416Epo2qg1z/Z4vpOY24bYVyRiSVk35fm8zr+sHvK2TSJYRZFcNqhpl97su+nqAa83CdU7FeFG0+hO6DLHFxMdwJQqXZdFzLMLhgYFp/wjd+R9F5h/FjK003rnZInviQKS0JcRF/YBx9hg5i7yv/VD5dztYUEJnVEHXiNNfDPMle2SsX4zXkAFOmeU7ZkoZqqvEvvvPWJDqY1CuAPBS40wFYFH5NxTS11K1U1uFHPbDqf0BAK/6eiKLRq46GLBiPiJNDLMc5vkdK9knOvsYCMF321bTo6k9AVXMVRGF5837GzxTiU3Ahb5NP62XJ01G2MajaU1TwYEtgA==",
+      "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+    },
+    "complaint": {
+      "Type": "Notification",
+      "MessageId": "m4",
+      "TopicArn": "arn:aws:sns:us-east-1:123456789012:email-problems",
+      "Timestamp": "2026-12-21T10:00:00.000Z",
+      "Message": "{\"eventType\":\"Complaint\",\"complaint\":{\"complainedRecipients\":[{\"emailAddress\":\"bob@example.test\"}]}}",
+      "SignatureVersion": "2",
+      "Signature": "WzVi27HSysarpQLVLOfavOwFOGc6QGKBQd+9dvAwtKROI45DjaevLV1iDy976thT66mp3OkuT3E/VcBYTiL4cwLzmcOruYhrZ702XaD9+BE0Sg+5MxcKwJ1FlicRLxg1FWhVVVAvQPfFXAhnxs033zcUQmwTJbfprC3nAlA1SMWdFJUFn5QjhrkB/Q/kfCewTImRXmLbIbrodJKCrHPSk2PEdEzxF6PiKE+qCH7Sp3sqLaOydvnKl9/oSAEiruhB83bBMFYtn04+HXodvWZKXR//+u+c6vo9YLVcfsOE06KBXrdTw1LZVb1jWky9t5b+s/WcG2R/4nv4BsyVIZbq+g==",
+      "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+    },
+    "notSpam": {
+      "Type": "Notification",
+      "MessageId": "m5",
+      "TopicArn": "arn:aws:sns:us-east-1:123456789012:email-problems",
+      "Timestamp": "2026-12-21T10:00:00.000Z",
+      "Message": "{\"notificationType\":\"Complaint\",\"complaint\":{\"complaintFeedbackType\":\"not-spam\",\"complainedRecipients\":[{\"emailAddress\":\"bob@example.test\"}]}}",
+      "SignatureVersion": "2",
+      "Signature": "crv7KEiATT+Weu0H2aaVfc3yLk005eBV2g9QHlLzqYtpA3kAAihHIKeSztGFmx5gLeImpwdizg7/12o+0pHnnOTHGhMidozzYst93DoSoNCfFMlwVyjOGEremmr3sVD7GYAUQU20ALlzI5YC7hVWPmelgL+bJGj8S4B9LicLcSS60NkPEjd/CpBzSjo5sswff0cusGF34+eX8APK7R3VlknWS+LH44bJMdc6t2WHDz/W6+RaeV4Y/8zs4vvYGYflmAlgRLNEboYvZ/zDfrvvUjY+qRH2cW7zNHH0N4GbftjKzQUY04ayGuW3P3H+HPZDdBErtkmXBZjDzpdC0JH3Tg==",
+      "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+    },
+    "otherTopic": {
+      "Type": "Notification",
+      "MessageId": "m6",
+      "TopicArn": "arn:aws:sns:us-east-1:999999999999:other",
+      "Timestamp": "2026-12-21T10:00:00.000Z",
+      "Message": "{\"notificationType\":\"Bounce\",\"bounce\":{\"bounceType\":\"Permanent\",\"bouncedRecipients\":[{\"emailAddress\":\"bob@example.test\"}]}}",
+      "SignatureVersion": "2",
+      "Signature": "Ht5RsQUygAQHOlsdnL2S5JUUOUKMYDl8gqaxggkpdhCeG63Z/yjn+4J8x8ORx7B10WqCTi8GkMG1V+w3R6xbHK4dtoNOqRlKVQOOGXfNvha8ad1w9Bb9kVQrnkuq3fO8esLz6x5jDPyZrtr9pil3wn1uqom0KQxc6k0kdsEVqav7GmeUIFSywMBTK9QrIJJiwNgoze7jb8aTbkaA47HdQZraJDLrQB1Vk0n+3PW3fJDLd/j12vpMT9WHnTrH4HchxbXFVmLwbirZaDhBCk+fx0gEtqgXewBbW/i1Rdy4f7CPAsd0HuZEj3NgnaHQiwhYMReffuxCB4BQyOJGW461Jw==",
+      "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+    },
+    "subscription": {
+      "Type": "SubscriptionConfirmation",
+      "MessageId": "m7",
+      "TopicArn": "arn:aws:sns:us-east-1:123456789012:email-problems",
+      "Timestamp": "2026-12-21T10:00:00.000Z",
+      "Token": "tok",
+      "Message": "Confirm it",
+      "SubscribeURL": "https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok",
+      "SignatureVersion": "2",
+      "Signature": "SmOLwwylTHZC/OugMiXaR8MtvRn0DJ+TpJ5dlEJgPf1CCJRGpdB1mwUgf8CjVp6IwgUvuWvSvU6CojSwcvvyrQriwsL/qvOczYXrmpfZ4O5WqHWJMGwOhhS29jWqclIJmvqGNywAGqh1ev4IIs53Ln3P1T+2GUoNjIxAW0I/5BAFoG7PQyjcNL89GIS513Hn2XIWE/xZPQGsGxCwob+uJ+EAaFqGq6Mz2MKMbBFi5Ne00DeWOYKXfh3XIALDbaAA5PE8YFcVyT8/k+lT8sl/pCPjr/arZ7zglAlxS/mFwH2YmTErXSTyAAu1Ww+fT+C1ZwlhMSZQZa0Bzx2qbJAB/g==",
+      "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+    },
+    "subscriptionElsewhere": {
+      "Type": "SubscriptionConfirmation",
+      "MessageId": "m8",
+      "TopicArn": "arn:aws:sns:us-east-1:123456789012:email-problems",
+      "Timestamp": "2026-12-21T10:00:00.000Z",
+      "Token": "tok",
+      "Message": "Confirm it",
+      "SubscribeURL": "https://internal.example.test/?Action=ConfirmSubscription",
+      "SignatureVersion": "2",
+      "Signature": "cu6VaYb0xyPV39AXtfG381vUOMV4vLbZGwklKNsqm2Misa2ijoPDR5oYg4q4JJtapxAilLfmNyh8eEPx4qaCw1NmaCLUUz3D9acrbVPvc0gC4cos6ot9aY3FVs99LkNVFL1ABBrcwCX7+5aagSVBPVtzFHhb7VnAl+ONm1NA3ripq6zDhM/9AGoQ0igZq8cbsG2kB1FsPTHyml5aS78cEWhx5sQe6E4Gt+o3i51DMSG28q0z3EhERm5hG6tDUAzs4Jp7X6gfOwM+6oczht6MWami7Ro/m5hB/3hnlVYSE+jnYvC3jYXhp/piflioTIyVE7tZV8zsKHvYIc5+H2Tzpw==",
+      "SigningCertURL": "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0123456789abcdef.pem"
+    }
+  }
+}

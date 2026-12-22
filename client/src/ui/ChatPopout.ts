@@ -1,5 +1,6 @@
 import type { ChatChannelType, ChatMessage, GuildMuteInfo, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
-import { canRemoveGuildMessage, guildMuteText, guildRankAllows, guildRankOf, isMuteActive, stripTextDirectionControls } from '@idle-party-rpg/shared';
+import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shared';
+import { canRemoveGuildMessage, guildMuteText, guildRankAllows, guildRankOf, hasChatReaction, isBlockedUser, isChatReaction, isMuteActive, stripTextDirectionControls } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { chatFocusTracker } from '../network/ChatFocusTracker';
 import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
@@ -16,6 +17,7 @@ import {
   FILTER_CHANNELS,
   formatChatTime,
   isBlockedMessage,
+  isReactable,
   isSameChatDay,
   isShownInView,
   renderChatRow,
@@ -26,6 +28,9 @@ import {
   sendableChannels,
 } from './chatModel';
 import type { ChatAudience, ChatFilters, ChatMembership, ChatPreview, ChatRowOptions, ChatTab, ChatView } from './chatModel';
+import { reactionBarHtml, reactionChipsHtml } from './chatReactions';
+import { RequestList, newestRequestAt, requestCardsHtml, requestsRowHtml } from './messageRequests';
+import { reportDialog } from './ReportDialog';
 import { wireVerticalSwipe } from './ChatStrip';
 import { confirmDialog } from './ConfirmDialog';
 import { countText } from './countText';
@@ -37,6 +42,7 @@ const STORAGE_KEY_FILTERS = 'chatPopoutFilters';
 const STORAGE_KEY_MOBILE_LAYOUT = 'chatPopoutMobileLayout';
 const STORAGE_KEY_OPEN = 'chatPopoutOpen';
 const STORAGE_KEY_LAST_SEEN = 'chatLastSeenAt';
+const STORAGE_KEY_REQUESTS_SEEN = 'chatRequestsSeenAt';
 
 const DESKTOP_COLUMN_QUERY = '(min-width: 860px)';
 const SHORT_LANDSCAPE_QUERY = '(orientation: landscape) and (max-height: 500px)';
@@ -107,6 +113,7 @@ export class ChatPopout {
   private unsentTextEl!: HTMLElement;
   private mutedNote!: HTMLElement;
   private moderateBar!: HTMLElement;
+  private reactBar!: HTMLElement;
   private composerEl!: HTMLElement;
   private channelSelect!: HTMLSelectElement;
   private dmInput!: HTMLInputElement;
@@ -142,6 +149,14 @@ export class ChatPopout {
   private serverSeenKnown = false;
   private seenSyncTimer: ReturnType<typeof setTimeout> | undefined;
   private lastSeenSyncAt = 0;
+
+  private readonly requests = new RequestList();
+  private requestsOpen = false;
+  private requestsSeenAt = Number(readStorage(STORAGE_KEY_REQUESTS_SEEN)) || 0;
+  /** The line the reaction bar is for. */
+  private reactingTo: string | null = null;
+  /** Lines on screen whose reactions changed since they were painted. */
+  private staleReactions = new Set<string>();
 
   private timelineStale = true;
   private unrenderedRows: ChatMessage[] = [];
@@ -186,6 +201,12 @@ export class ChatPopout {
     gameClient.onChat((msg) => this.ingest([msg], false));
     gameClient.onSyncChat((messages) => this.ingest(messages, true));
     gameClient.onChatRemoved((lines) => this.takeDown(lines));
+    gameClient.onChatReaction((change) => this.takeReaction(change));
+    gameClient.onSyncReactions((lines) => this.takeReactions(lines));
+    gameClient.onMessageRequests((requests, full) => {
+      this.requests.update(requests, full);
+      this.followRequests();
+    });
     gameClient.onChatSeen((seenAt) => this.adoptOtherDeviceSeen(seenAt));
     gameClient.subscribe((state) => this.handleState(state), { replay: true });
     gameClient.onResume(() => gameClient.sendSyncChat(this.log.latestId()));
@@ -249,6 +270,7 @@ export class ChatPopout {
     if (!this.isOpen) return;
     this.exitTyping();
     this.setFilterPopOpen(false);
+    this.closeReactBar();
     this.markAllSeen();
     this.flushSeen();
     this.isOpen = false;
@@ -325,6 +347,7 @@ export class ChatPopout {
             <button type="button" class="chat-icon-btn chat-unsent-dismiss" aria-label="Dismiss unsent messages" title="Dismiss">${ICON_CLOSE}</button>
           </div>
         </div>
+        <div class="chat-react-bar" role="group" aria-label="Reactions" hidden></div>
         <div class="chat-muted-note" role="status" hidden></div>
         <div class="chat-popout-composer">
           <select class="chat-popout-channel" aria-label="Send to"></select>
@@ -350,6 +373,7 @@ export class ChatPopout {
     this.unsentTextEl = this.window.querySelector('.chat-unsent-text')!;
     this.mutedNote = this.window.querySelector('.chat-muted-note')!;
     this.moderateBar = this.window.querySelector('.chat-moderate-bar')!;
+    this.reactBar = this.window.querySelector('.chat-react-bar')!;
     this.composerEl = this.window.querySelector('.chat-popout-composer')!;
     this.channelSelect = this.window.querySelector('.chat-popout-channel')!;
     this.dmInput = this.window.querySelector('.chat-popout-dm-target')!;
@@ -364,6 +388,7 @@ export class ChatPopout {
     this.wireFilters();
     this.wireThreads();
     this.wireTimeline();
+    this.wireReactBar();
     this.wireComposer();
     this.wireKeyboard();
     this.columnQuery?.addEventListener?.('change', () => this.applyLayout());
@@ -460,9 +485,10 @@ export class ChatPopout {
   }
 
   private setTab(tab: ChatTab): void {
-    if (tab === this.tab && (tab !== 'dm' || !this.thread)) return;
+    if (tab === this.tab && (tab !== 'dm' || (!this.thread && !this.requestsOpen))) return;
     this.tab = tab;
     this.thread = null;
+    this.requestsOpen = false;
     this.setFilterPopOpen(false);
     this.enterView();
   }
@@ -471,6 +497,7 @@ export class ChatPopout {
     const canonical = canonicalUsername(username, this.gameClient.lastState?.social?.allPlayers);
     if (!canonical) return;
     this.tab = 'dm';
+    this.requestsOpen = false;
     this.thread = canonical;
     this.dmInput.value = canonical;
     this.enterView();
@@ -488,6 +515,7 @@ export class ChatPopout {
   }
 
   private prepareView(): void {
+    this.closeReactBar();
     this.syncTabs();
     this.syncComposer();
     this.following = true;
@@ -553,6 +581,7 @@ export class ChatPopout {
 
   private takeDown(lines: readonly RemovedChatLine[]): void {
     if (!this.log.markRemoved(lines)) return;
+    if (this.reactingTo && lines.some(line => line.id === this.reactingTo)) this.closeReactBar();
     this.invalidateView();
     this.schedulePreview();
   }
@@ -591,6 +620,7 @@ export class ChatPopout {
     const needsTarget = (onAll && channel === 'dm') || (this.tab === 'dm' && !this.thread);
     this.dmInput.style.display = needsTarget ? '' : 'none';
     this.inputEl.placeholder = this.thread ? `Message ${this.thread}…` : 'Message…';
+    this.composerEl.hidden = this.tab === 'dm' && this.requestsOpen;
     this.syncMutedNote();
   }
 
@@ -601,11 +631,22 @@ export class ChatPopout {
 
   private wireThreads(): void {
     this.threadsEl.addEventListener('click', (e) => {
+      const target = e.target as Element;
+      if (target.closest('.chat-requests-row')) {
+        this.openRequests();
+        return;
+      }
+      const answer = target.closest<HTMLElement>('[data-request-action]');
+      if (answer) {
+        this.answerRequest(answer.dataset.requestAction!, answer.dataset.username!, answer);
+        return;
+      }
       const username = (e.target as Element).closest<HTMLElement>('.chat-thread')?.dataset.thread;
       if (username) this.showThread(username);
     });
     this.window.querySelector('.chat-thread-back')!.addEventListener('click', () => {
       this.thread = null;
+      this.requestsOpen = false;
       this.enterView();
     });
     this.threadName.addEventListener('click', () => {
@@ -613,7 +654,65 @@ export class ChatPopout {
     });
   }
 
+  private openRequests(): void {
+    this.requestsOpen = true;
+    this.enterView();
+  }
+
+  private shownRequests(): ReturnType<RequestList['shown']> {
+    const blocked = this.audience().blocked;
+    return this.requests.shown(username => isBlockedUser(username, blocked));
+  }
+
+  private hasNewRequest(): boolean {
+    return newestRequestAt(this.shownRequests()) > this.requestsSeenAt;
+  }
+
+  /** Requests are quiet: a dot, and no count, peek or notification. */
+  private followRequests(): void {
+    this.syncDmDot();
+    if (this.isOpen && this.tab === 'dm' && !this.thread) deferWhilePressed(this.threadsEl, () => this.renderThreadList());
+    this.schedulePreview();
+  }
+
+  private markRequestsSeen(): void {
+    const newest = newestRequestAt(this.shownRequests());
+    if (newest <= this.requestsSeenAt) return;
+    this.requestsSeenAt = newest;
+    writeStorage(STORAGE_KEY_REQUESTS_SEEN, String(newest));
+    this.syncDmDot();
+  }
+
+  private answerRequest(action: string, username: string, anchor: HTMLElement): void {
+    if (action === 'profile') {
+      this.onUserClick?.(username, anchor);
+      return;
+    }
+    if (action === 'report') {
+      reportDialog(username, ({ reason, details }) => this.gameClient.sendReportPlayer(username, reason, details));
+      return;
+    }
+    const sent = action === 'block'
+      ? this.gameClient.sendBlockUser(username, 'all')
+      : this.gameClient.sendAnswerMessageRequest(username, action === 'accept');
+    if (!sent) {
+      this.showStatus('Not connected. Try again in a moment.');
+      return;
+    }
+    if (action === 'accept') this.showThread(username);
+    else this.showStatus(action === 'block' ? `Blocked ${username}. You can unblock them in Party › People › Friends.` : `Declined. ${username} isn't told.`);
+  }
+
   private renderThreadList(): void {
+    if (this.requestsOpen) {
+      const players = this.gameClient.lastState?.social?.allPlayers;
+      setHtml(this.threadsEl, requestCardsHtml(this.shownRequests(), (username) => {
+        const player = players?.find(p => p.username === username);
+        return [player?.level ? `Lv ${player.level}` : '', player?.className ?? ''].filter(Boolean).join(' ');
+      }));
+      this.markRequestsSeen();
+      return;
+    }
     const threads = buildDmThreads(this.log.messages, this.audience(), key => this.threadSeen(key));
     const players = this.gameClient.lastState?.social?.allPlayers;
     const me = this.gameClient.lastState?.username;
@@ -634,7 +733,8 @@ export class ChatPopout {
         </button>
       `;
     }).join('');
-    setHtml(this.threadsEl, html || '<div class="ui-empty chat-empty">No conversations yet. Choose a player\'s name to message them, or type a name below.</div>');
+    const requestsRow = requestsRowHtml(this.shownRequests().length, this.hasNewRequest());
+    setHtml(this.threadsEl, requestsRow + html || '<div class="ui-empty chat-empty">No conversations yet. Choose a player\'s name to message them, or type a name below.</div>');
   }
 
   private threadSeen(key: string): number {
@@ -643,7 +743,7 @@ export class ChatPopout {
 
   private syncDmDot(): void {
     const unread = buildDmThreads(this.log.messages, this.audience(), key => this.threadSeen(key)).some(t => t.unread);
-    if (unread) this.unreadTabs.add('dm');
+    if (unread || this.hasNewRequest()) this.unreadTabs.add('dm');
     else this.unreadTabs.delete('dm');
     this.syncTabs();
   }
@@ -660,6 +760,17 @@ export class ChatPopout {
       const removeBtn = target.closest<HTMLElement>('.chat-msg-remove');
       if (removeBtn) {
         void this.askToRemove(removeBtn.dataset.messageId!);
+        return;
+      }
+      const chip = target.closest<HTMLElement>('.chat-reaction');
+      if (chip) {
+        this.toggleReaction(chip.dataset.messageId!, chip.dataset.emoji);
+        return;
+      }
+      const lineText = matches(COARSE_POINTER_QUERY) ? target.closest('.chat-msg-text') : null;
+      const reactId = target.closest<HTMLElement>('.chat-msg-react')?.dataset.messageId ?? lineText?.closest<HTMLElement>('[data-line]')?.dataset.line;
+      if (reactId) {
+        this.openReactBar(reactId);
         return;
       }
       const senderBtn = target.closest<HTMLElement>('.chat-msg-sender-btn');
@@ -686,6 +797,94 @@ export class ChatPopout {
         if (this.following) this.timelineEl.scrollTop = this.timelineEl.scrollHeight;
       }).observe(this.timelineEl);
     }
+  }
+
+  private wireReactBar(): void {
+    this.reactBar.addEventListener('click', (e) => {
+      const target = e.target as Element;
+      if (target.closest('.chat-react-close')) {
+        this.closeReactBar();
+        return;
+      }
+      const emoji = target.closest<HTMLElement>('.chat-react-choice')?.dataset.emoji;
+      if (!emoji || !this.reactingTo) return;
+      this.toggleReaction(this.reactingTo, emoji);
+      this.closeReactBar();
+    });
+  }
+
+  private openReactBar(messageId: string): void {
+    const message = this.log.messages.find(m => m.id === messageId);
+    if (!message || !isReactable(message)) return;
+    if (this.reactingTo === messageId) {
+      this.closeReactBar();
+      return;
+    }
+    this.reactingTo = messageId;
+    this.paintReactBar();
+    this.reactBar.hidden = false;
+    registerDismiss(this.reactBar, () => this.closeReactBar());
+  }
+
+  private closeReactBar(): void {
+    if (!this.reactingTo) return;
+    this.reactingTo = null;
+    this.reactBar.hidden = true;
+    release(this.reactBar);
+  }
+
+  private paintReactBar(): void {
+    const message = this.log.messages.find(m => m.id === this.reactingTo);
+    if (message && isReactable(message)) setHtml(this.reactBar, reactionBarHtml(message, this.audience().me, this.hidesReactor()));
+    else this.closeReactBar();
+  }
+
+  private hidesReactor(): (username: string) => boolean {
+    const { blocked } = this.audience();
+    return username => isBlockedUser(username, blocked);
+  }
+
+  private toggleReaction(messageId: string, emoji: string | undefined): void {
+    const me = this.audience().me;
+    const message = this.log.messages.find(m => m.id === messageId);
+    if (!message || !me || !isChatReaction(emoji)) return;
+    if (!this.gameClient.sendReactChat(messageId, emoji, !hasChatReaction(message.reactions, emoji, me))) {
+      this.showStatus('Not connected. Your reaction wasn\'t sent.');
+    }
+  }
+
+  private takeReaction(change: ChatReactionChange): void {
+    if (this.log.react(change)) this.repaintReactions([change.messageId]);
+  }
+
+  private takeReactions(lines: readonly ChatLineReactions[]): void {
+    this.repaintReactions(this.log.setReactions(lines));
+  }
+
+  private repaintReactions(messageIds: readonly string[]): void {
+    if (messageIds.length === 0) return;
+    if (!this.isOpen) {
+      this.timelineStale = true;
+      return;
+    }
+    for (const id of messageIds) this.staleReactions.add(id);
+    this.queueTimelinePaint();
+    if (this.reactingTo && messageIds.includes(this.reactingTo)) deferWhilePressed(this.reactBar, () => this.paintReactBar());
+  }
+
+  private paintStaleReactions(): void {
+    if (this.staleReactions.size === 0) return;
+    const { me } = this.audience();
+    const hides = this.hidesReactor();
+    for (const row of this.timelineEl.querySelectorAll<HTMLElement>('[data-line]')) {
+      const id = row.dataset.line!;
+      if (!this.staleReactions.has(id)) continue;
+      row.querySelector('.chat-reactions')?.remove();
+      const message = this.log.messages.find(m => m.id === id);
+      if (message) row.insertAdjacentHTML('beforeend', reactionChipsHtml(message, me, hides));
+    }
+    this.staleReactions.clear();
+    if (this.following) this.queueScrollToBottom();
   }
 
   private selectSendChannel(channel: ChatChannelType, channelId: string, sender: string): void {
@@ -753,6 +952,7 @@ export class ChatPopout {
 
   /** A refused send comes back as an error rather than an echo. Its text must never land where it would reach someone else. */
   private handleServerError(message: string, code: ServerErrorCode | undefined, sendLimited: boolean): void {
+    if (code === 'reaction_refused') this.showStatus(message);
     if (code !== 'chat_refused') return;
     const now = Date.now();
     this.pendingSends = this.pendingSends.filter(pending => now - pending.at <= SEND_REPLY_WINDOW_MS);
@@ -866,6 +1066,7 @@ export class ChatPopout {
     const blockedKey = JSON.stringify(state.social.blockedUsers ?? {});
     if (blockedKey !== this.blockedKey) {
       this.blockedKey = blockedKey;
+      this.syncDmDot();
       this.invalidateView();
       this.schedulePreview();
     }
@@ -942,6 +1143,7 @@ export class ChatPopout {
   private ingest(incoming: readonly ChatMessage[], fromSync: boolean): void {
     const { added, inOrder } = this.log.add(incoming);
     if (fromSync && this.seedLastSeenFromBacklog) this.seedLastSeen();
+    if (fromSync) this.takeReactions(incoming.filter(m => m.reactedAt !== undefined).map(m => ({ id: m.id, reactions: m.reactions ?? [] })));
     if (added.length === 0) return;
     const me = this.gameClient.lastState?.username;
 
@@ -1095,8 +1297,12 @@ export class ChatPopout {
   /** One paint for both cases: only the latest deferred paint per root survives a press, and a rebuild must not be lost. */
   private queueTimelinePaint(): void {
     deferWhilePressed(this.timelineEl, () => {
-      if (this.timelineStale) this.rebuildView();
-      else this.flushRows();
+      if (this.timelineStale) {
+        this.rebuildView();
+        return;
+      }
+      this.paintStaleReactions();
+      this.flushRows();
     });
   }
 
@@ -1104,9 +1310,10 @@ export class ChatPopout {
     const listing = this.tab === 'dm' && !this.thread;
     this.threadsEl.hidden = !listing;
     this.timelineEl.hidden = listing;
-    this.threadBar.hidden = !(this.tab === 'dm' && this.thread);
-    this.threadName.textContent = this.thread ?? '';
+    this.threadBar.hidden = !(this.tab === 'dm' && (this.thread || this.requestsOpen));
+    this.threadName.textContent = this.thread ?? 'Message requests';
     this.unrenderedRows = [];
+    this.staleReactions.clear();
     this.pendingRows = 0;
     this.syncNewPill();
     if (listing) {
@@ -1127,7 +1334,7 @@ export class ChatPopout {
   }
 
   private rowOptions(): ChatRowOptions {
-    return { me: this.gameClient.lastState?.username, showChannel: this.tab === 'all', ...(this.moderating ? { canRemove: (message: ChatMessage) => this.canRemove(message) } : {}) };
+    return { me: this.gameClient.lastState?.username, showChannel: this.tab === 'all', hidesReactor: this.hidesReactor(), ...(this.moderating ? { canRemove: (message: ChatMessage) => this.canRemove(message) } : {}) };
   }
 
   private emptyText(): string {
@@ -1208,7 +1415,7 @@ export class ChatPopout {
       this.unreadCount = count;
       this.onUnreadChange?.(count);
     }
-    this.onPreviewChange?.({ ...preview, count, unread: closed && preview.unread, mention: closed && preview.mention });
+    this.onPreviewChange?.({ ...preview, count, unread: closed && preview.unread, mention: closed && preview.mention, request: closed && this.hasNewRequest() });
   }
 
   /** The server suppresses DM notifications for this thread, so it must be the one really on screen. */

@@ -18,6 +18,8 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
 
 **Sign-in limits.** `SlidingWindowLimiter` (`server/src/RateLimiter.ts`, `tryTake(key)`, `allows(key)`, `prune()`) counts takes per key in a rolling window; refused takes don't count. In production `POST /auth/login` needs room under three limits before `AccountStore.createAccount` runs: 3 per 10 minutes per email + `req.ip`, 8 per hour per email, and 100 per 10 minutes per `req.ip`. A sign-in email counts against all three or, when any one is full, none. A refusal is logged and answers `200 { error: 'Too many sign-in emails. ...' }`, which `LoginScreen` shows. `POST /auth/login-code` has its own limit of 100 tries per 10 minutes per `req.ip`. The limiters are pruned on `TokenStore`'s 5-minute cleanup tick (`TokenStore.pruneWithCleanup`). `req.ip` is the address the nearest proxy saw (`trust proxy` is 1 and the nginx template appends `$remote_addr` to `X-Forwarded-For`), so behind a further proxy or CDN it is that edge's address, which many players can share; the per-IP limits are set high for that reason.
 
+**Sign-in emails and notification emails** share a sender but nothing else. Sign-in emails have their own SES client, no queue, no daily limit and no configuration set, and `Account.emailProblem` never stops them (see `notifications.md` → Email).
+
 **Login screen.** `LoginScreen` is a real form with a labelled email field and an "Email me a sign-in code" button; errors are `role=alert`. After sending it shows "Check your email" with the address, a labelled code field (`inputmode=numeric`, `autocomplete=one-time-code`), a Sign in button, a resend button and "Use a different email". The form's submit goes to the code while the code field is up. `EmailSignIn` (`client/src/network/EmailSignIn.ts`) holds the current `loginId`, runs the poll and posts the code with it, and treats a code result like a poll result: approved enters the game (`App.enterAfterSignIn`), expired returns to the form, suspended opens the suspension screen, and a refused code shows in the alert line (`showCodeError`). Answers for a `loginId` it has left are dropped. While a code is being checked, a poll answering `expired` is ignored: a right code ends the login on the server before the code's own answer (which waits on the account and session writes) arrives. Resend posts `/auth/login` again for the same address and restarts the poll; "Use a different email" stops polling and returns to the form. An expired sign-in returns to the form with a message.
 
 ## WebSocket auth via session cookie
@@ -38,7 +40,7 @@ An open socket keeps running through a rotation, and a WebSocket upgrade with th
 2. New cookies are signed with the new secret, and old ones are signed again on the player's next visit.
 3. Remove `SESSION_SECRET_PREVIOUS` after 30 days, the life of a cookie.
 
-Several old secrets can be listed with commas. If a secret has leaked, leave `SESSION_SECRET_PREVIOUS` unset: everyone signs in again.
+Unsubscribe links in notification emails are signed with the same secrets, so they stop working when the old secret is removed. Several old secrets can be listed with commas. If a secret has leaked, leave `SESSION_SECRET_PREVIOUS` unset: everyone signs in again.
 
 ## Duplicate detection & device fingerprinting
 

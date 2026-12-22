@@ -5,7 +5,10 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerGuildLeaderboardMessage, ServerGuildListMessage,
-  ServerGuildLogMessage,
+  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildBankMessage,
+} from '@idle-party-rpg/shared';
+import type {
+  ChatLineReactions, ChatReactionChange, ChatReactionEmoji, MessageRequest, PlayerPlace, PrivacySettings, ServerPlayerLocationsMessage,
 } from '@idle-party-rpg/shared';
 import { PARTIAL_STATE_PARAM, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
@@ -26,6 +29,10 @@ type StateListener = (state: ServerStateMessage) => void;
 type ChatListener = (message: ChatMessage) => void;
 type SyncChatListener = (messages: ChatMessage[], full: boolean) => void;
 type ChatRemovedListener = (lines: RemovedChatLine[]) => void;
+type ChatReactionListener = (change: ChatReactionChange) => void;
+type SyncReactionsListener = (lines: ChatLineReactions[]) => void;
+type MessageRequestsListener = (requests: MessageRequest[], full: boolean) => void;
+type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => void;
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
@@ -56,6 +63,8 @@ type CombatListener = (message: ServerCombatMessage, receivedAt: number) => void
 type ForecastListener = (message: ServerForecastMessage) => void;
 type BestiaryListener = (message: ServerBestiaryMessage) => void;
 type CodexListener = (message: ServerCodexMessage) => void;
+type GuildBankListener = (message: ServerGuildBankMessage) => void;
+type GuildAchievementsListener = (message: ServerGuildAchievementsMessage) => void;
 type GuildLogListener = (message: ServerGuildLogMessage) => void;
 type RecapListener = (recap: AwayLedger | null) => void;
 
@@ -94,6 +103,10 @@ export class GameClient {
   private chatListeners = new Set<ChatListener>();
   private syncChatListeners = new Set<SyncChatListener>();
   private chatRemovedListeners = new Set<ChatRemovedListener>();
+  private chatReactionListeners = new Set<ChatReactionListener>();
+  private syncReactionsListeners = new Set<SyncReactionsListener>();
+  private messageRequestsListeners = new Set<MessageRequestsListener>();
+  private playerLocationsListeners = new Set<PlayerLocationsListener>();
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
@@ -113,6 +126,8 @@ export class GameClient {
   private forecastListeners = new Set<ForecastListener>();
   private bestiaryListeners = new Set<BestiaryListener>();
   private codexListeners = new Set<CodexListener>();
+  private guildBankListeners = new Set<GuildBankListener>();
+  private guildAchievementsListeners = new Set<GuildAchievementsListener>();
   private guildLogListeners = new Set<GuildLogListener>();
   private recapListeners = new Set<RecapListener>();
   private combatViewRequested = false;
@@ -325,6 +340,14 @@ export class GameClient {
           }
         }
         if (msg.removed) this.announceRemovedLines(msg.removed);
+        if (msg.reactions) this.announce('sync reactions', this.syncReactionsListeners, listener => listener(msg.reactions));
+      } else if (msg.type === 'chat_reaction') {
+        this.announce('chat reaction', this.chatReactionListeners, listener => listener(msg.change));
+      } else if (msg.type === 'message_requests') {
+        this.announce('message requests', this.messageRequestsListeners, listener => listener(msg.requests, msg.full));
+      } else if (msg.type === 'player_locations') {
+        const places = new Map((msg as ServerPlayerLocationsMessage).places.map(({ username, ...place }) => [username, place]));
+        this.announce('player locations', this.playerLocationsListeners, listener => listener(places));
       } else if (msg.type === 'chat_removed') {
         this.announceRemovedLines(msg.lines);
       } else if (msg.type === 'chat_seen' && typeof msg.seenAt === 'number') {
@@ -398,6 +421,22 @@ export class GameClient {
             listener(msg as ServerGuildLogMessage);
           } catch (err) {
             console.error('[GameClient] error in guild log listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_bank') {
+        for (const listener of this.guildBankListeners) {
+          try {
+            listener(msg as ServerGuildBankMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild bank listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_achievements') {
+        for (const listener of this.guildAchievementsListeners) {
+          try {
+            listener(msg as ServerGuildAchievementsMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild achievements listener:', err);
           }
         }
       } else if (msg.type === 'guild_list') {
@@ -992,8 +1031,9 @@ export class GameClient {
     this.sendRaw({ type: 'remove_friend', username });
   }
 
-  sendBlockUser(username: string, level: BlockLevel): void {
-    this.sendRaw({ type: 'block_user', username, level });
+  /** False when the socket isn't open and nothing was sent. */
+  sendBlockUser(username: string, level: BlockLevel): boolean {
+    return this.sendRaw({ type: 'block_user', username, level });
   }
 
   sendReportPlayer(username: string, reason: ReportReason, details: string): boolean {
@@ -1082,6 +1122,49 @@ export class GameClient {
   onGuildLog(listener: GuildLogListener): () => void {
     this.guildLogListeners.add(listener);
     return () => { this.guildLogListeners.delete(listener); };
+  }
+
+  sendRequestGuildBank(guildId: string, log = false): boolean {
+    return this.sendRaw({ type: 'request_guild_bank', guildId, ...(log ? { log } : {}) });
+  }
+
+  /** A null `itemId` is gold. */
+  sendGuildBankDeposit(guildId: string, itemId: string | null, amount: number): boolean {
+    return this.sendRaw({ type: 'guild_bank_deposit', guildId, itemId, amount });
+  }
+
+  sendGuildBankWithdraw(guildId: string, itemId: string | null, amount: number): boolean {
+    return this.sendRaw({ type: 'guild_bank_withdraw', guildId, itemId, amount });
+  }
+
+  sendSetGuildBankLimits(limits: GuildBankLimits): boolean {
+    return this.sendRaw({ type: 'set_guild_bank_limits', limits });
+  }
+
+  onGuildBank(listener: GuildBankListener): () => void {
+    this.guildBankListeners.add(listener);
+    return () => { this.guildBankListeners.delete(listener); };
+  }
+
+  sendRequestGuildAchievements(): boolean {
+    return this.sendRaw({ type: 'request_guild_achievements' });
+  }
+
+  onGuildAchievements(listener: GuildAchievementsListener): () => void {
+    this.guildAchievementsListeners.add(listener);
+    return () => { this.guildAchievementsListeners.delete(listener); };
+  }
+
+  sendCreateGuildEvent(title: string, startsAt: number, dungeonId?: string): boolean {
+    return this.sendRaw({ type: 'create_guild_event', title, startsAt, ...(dungeonId ? { dungeonId } : {}) });
+  }
+
+  sendCancelGuildEvent(id: string): boolean {
+    return this.sendRaw({ type: 'cancel_guild_event', id });
+  }
+
+  sendAnswerGuildEvent(id: string, answer: GuildEventAnswer): boolean {
+    return this.sendRaw({ type: 'answer_guild_event', id, answer });
   }
 
   sendRequestGuildList(query: GuildListQuery): boolean {
@@ -1253,6 +1336,25 @@ export class GameClient {
     this.sendRaw({ type: 'sync_chat', sinceId });
   }
 
+  /** False when the socket isn't open and nothing was sent. */
+  sendReactChat(messageId: string, emoji: ChatReactionEmoji, on: boolean): boolean {
+    return this.sendRaw({ type: 'react_chat', messageId, emoji, on });
+  }
+
+  /** False when the socket isn't open and nothing was sent. */
+  sendAnswerMessageRequest(username: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'answer_message_request', username, accept });
+  }
+
+  /** False when the socket isn't open and nothing was sent. */
+  sendSetPrivacy(privacy: Partial<PrivacySettings>): boolean {
+    return this.sendRaw({ type: 'set_privacy', privacy });
+  }
+
+  requestPlayerLocations(): boolean {
+    return this.sendRaw({ type: 'request_player_locations' });
+  }
+
   sendSetChatPreferences(sendChannel: string, dmTarget: string): void {
     this.sendRaw({ type: 'set_chat_preferences', sendChannel, dmTarget });
   }
@@ -1278,6 +1380,38 @@ export class GameClient {
   onChatRemoved(listener: ChatRemovedListener): () => void {
     this.chatRemovedListeners.add(listener);
     return () => { this.chatRemovedListeners.delete(listener); };
+  }
+
+  onChatReaction(listener: ChatReactionListener): () => void {
+    this.chatReactionListeners.add(listener);
+    return () => { this.chatReactionListeners.delete(listener); };
+  }
+
+  /** Lines held from before a sync whose reactions changed since. */
+  onSyncReactions(listener: SyncReactionsListener): () => void {
+    this.syncReactionsListeners.add(listener);
+    return () => { this.syncReactionsListeners.delete(listener); };
+  }
+
+  onMessageRequests(listener: MessageRequestsListener): () => void {
+    this.messageRequestsListeners.add(listener);
+    return () => { this.messageRequestsListeners.delete(listener); };
+  }
+
+  /** Where friends and guildmates are, by name. Anyone missing isn't shown. */
+  onPlayerLocations(listener: PlayerLocationsListener): () => void {
+    this.playerLocationsListeners.add(listener);
+    return () => { this.playerLocationsListeners.delete(listener); };
+  }
+
+  private announce<L>(what: string, listeners: ReadonlySet<L>, call: (listener: L) => void): void {
+    for (const listener of listeners) {
+      try {
+        call(listener);
+      } catch (err) {
+        console.error(`[GameClient] error in ${what} listener:`, err);
+      }
+    }
   }
 
   private announceRemovedLines(lines: RemovedChatLine[]): void {
@@ -1364,9 +1498,15 @@ export class GameClient {
     this.bestiaryListeners.clear();
     this.codexListeners.clear();
     this.guildLogListeners.clear();
+    this.guildBankListeners.clear();
+    this.guildAchievementsListeners.clear();
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
     this.chatRemovedListeners.clear();
+    this.chatReactionListeners.clear();
+    this.syncReactionsListeners.clear();
+    this.messageRequestsListeners.clear();
+    this.playerLocationsListeners.clear();
     this.recapListeners.clear();
   }
 }

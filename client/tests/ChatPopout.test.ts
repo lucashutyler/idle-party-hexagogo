@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatMessage, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { ChatLineReactions, ChatMessage, ChatReactionChange, MessageRequest, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
 import { ChatPopout } from '../src/ui/ChatPopout';
 import { ChatStrip } from '../src/ui/ChatStrip';
 import type { ChatPreview } from '../src/ui/chatModel';
@@ -117,6 +117,9 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
   const errorListeners = new Set<ErrorListener>();
   const seenListeners = new Set<(seenAt: number) => void>();
   const removedListeners = new Set<(lines: RemovedChatLine[]) => void>();
+  const reactionListeners = new Set<(change: ChatReactionChange) => void>();
+  const syncReactionListeners = new Set<(lines: ChatLineReactions[]) => void>();
+  const requestListeners = new Set<(requests: MessageRequest[], full: boolean) => void>();
 
   const gameClient = {
     lastState: initialState,
@@ -124,6 +127,13 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
     onSyncChat: (l: SyncListener) => { syncListeners.add(l); return () => syncListeners.delete(l); },
     onChatRemoved: (l: (lines: RemovedChatLine[]) => void) => { removedListeners.add(l); return () => removedListeners.delete(l); },
     sendDeleteGuildMessage: vi.fn(() => true),
+    onChatReaction: (l: (change: ChatReactionChange) => void) => { reactionListeners.add(l); return () => reactionListeners.delete(l); },
+    onSyncReactions: (l: (lines: ChatLineReactions[]) => void) => { syncReactionListeners.add(l); return () => syncReactionListeners.delete(l); },
+    onMessageRequests: (l: (requests: MessageRequest[], full: boolean) => void) => { requestListeners.add(l); return () => requestListeners.delete(l); },
+    sendReactChat: vi.fn(() => true),
+    sendAnswerMessageRequest: vi.fn(() => true),
+    sendBlockUser: vi.fn(() => true),
+    sendReportPlayer: vi.fn(),
     onChatSeen: (l: (seenAt: number) => void) => { seenListeners.add(l); return () => seenListeners.delete(l); },
     subscribe: (l: StateListener, opts?: { replay?: boolean }) => {
       stateListeners.add(l);
@@ -144,6 +154,9 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
   chat.setOnUserClick(onUserClick);
 
   const takeDown = (lines: RemovedChatLine[]) => { for (const l of removedListeners) l(lines); };
+  const reacted = (change: ChatReactionChange) => { for (const l of reactionListeners) l(change); };
+  const syncReactions = (lines: ChatLineReactions[]) => { for (const l of syncReactionListeners) l(lines); };
+  const requests = (list: MessageRequest[], full = true) => { for (const l of requestListeners) l(list, full); };
   const receive = (msg: ChatMessage) => { for (const l of chatListeners) l(msg); };
   const sync = (messages: ChatMessage[]) => { for (const l of syncListeners) l(messages, true); };
   const pushState = (state: ServerStateMessage) => {
@@ -167,7 +180,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
   const timeline = () => document.querySelector('.chat-popout-timeline') as HTMLElement;
 
   return {
-    chat, gameClient, takeDown, receive, sync, pushState, connect, seenElsewhere, serverError, senderBtn, texts,
+    chat, gameClient, takeDown, reacted, syncReactions, requests, receive, sync, pushState, connect, seenElsewhere, serverError, senderBtn, texts,
     onUserClick, tab, input, select, dmTarget, clickSend, status, pill, timeline,
   };
 }
@@ -1902,5 +1915,154 @@ describe('ChatPopout guild moderation', () => {
     expect(note().textContent).toBe('You can post in guild chat again in 1 min.');
     vi.advanceTimersByTime(61_000);
     expect(note().hidden).toBe(true);
+  });
+});
+
+describe('ChatPopout reactions', () => {
+  const chips = () => [...document.querySelectorAll<HTMLButtonElement>('.chat-reaction')];
+  const bar = () => document.querySelector('.chat-react-bar') as HTMLElement;
+  const react = (id: string, username: string, on = true): ChatReactionChange => ({ messageId: id, emoji: '👍', username, on });
+
+  it('patches the chips of one line without rebuilding the others', () => {
+    const t = setup();
+    t.chat.open();
+    t.receive(message('m1', 'bob'));
+    t.receive(message('m2', 'carol'));
+    vi.advanceTimersByTime(100);
+    const rows = [...document.querySelectorAll('.chat-msg')];
+    t.reacted(react('m1', 'carol'));
+    vi.advanceTimersByTime(100);
+    expect(rows.every(row => row.isConnected)).toBe(true);
+    expect(chips().map(c => [c.dataset.messageId, c.textContent!.trim(), c.getAttribute('aria-pressed')])).toEqual([['m1', '👍 1', 'false']]);
+    t.reacted(react('m1', 'carol', false));
+    vi.advanceTimersByTime(100);
+    expect(chips()).toEqual([]);
+  });
+
+  it('adds with the bar and takes back with the chip', () => {
+    const t = setup();
+    t.chat.open();
+    t.receive(message('m1', 'bob', '<b>hi</b>'));
+    vi.advanceTimersByTime(100);
+    (document.querySelector('.chat-msg-react') as HTMLElement).click();
+    expect(bar().hidden).toBe(false);
+    expect(bar().querySelector('b')).toBeNull();
+    (bar().querySelector('[data-emoji="❤️"]') as HTMLElement).click();
+    expect(t.gameClient.sendReactChat).toHaveBeenCalledWith('m1', '❤️', true);
+    expect(bar().hidden).toBe(true);
+    t.reacted({ messageId: 'm1', emoji: '❤️', username: 'me', on: true });
+    vi.advanceTimersByTime(100);
+    chips()[0].click();
+    expect(t.gameClient.sendReactChat).toHaveBeenLastCalledWith('m1', '❤️', false);
+  });
+
+  it('opens the bar from the text of a line on a touch screen', () => {
+    const t = setup();
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({ matches: query.includes('coarse'), addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+    t.chat.open();
+    t.receive(message('m1', 'bob'));
+    vi.advanceTimersByTime(100);
+    (document.querySelector('.chat-msg-text') as HTMLElement).click();
+    expect(bar().hidden).toBe(false);
+  });
+
+  it('closes the bar and drops the chips when the line is removed', () => {
+    const t = setup();
+    t.chat.open();
+    t.receive(message('m1', 'bob', 'hi', { reactions: [{ emoji: '👍', by: ['carol'] }] }));
+    vi.advanceTimersByTime(100);
+    (document.querySelector('.chat-msg-react') as HTMLElement).click();
+    t.takeDown([{ id: 'm1', by: 'officer' }]);
+    vi.advanceTimersByTime(100);
+    expect(bar().hidden).toBe(true);
+    expect(chips()).toEqual([]);
+    expect(document.querySelector('.chat-msg-react')).toBeNull();
+  });
+
+  it('hides the reactions of a player the viewer blocked', () => {
+    const state = stateWith();
+    (state.social as unknown as Record<string, unknown>).blockedUsers = { carol: 'all' };
+    const t = setup(state);
+    t.chat.open();
+    t.receive(message('m1', 'bob', 'hi', { reactions: [{ emoji: '👍', by: ['carol'] }, { emoji: '🎉', by: ['carol', 'dan'] }] }));
+    vi.advanceTimersByTime(100);
+    expect(chips().map(c => c.textContent!.trim())).toEqual(['🎉 1']);
+  });
+
+  it('takes the server\'s reactions on a sync, and says why one was refused without losing a pending line', () => {
+    const t = setup();
+    t.chat.open();
+    t.receive(message('m1', 'bob'));
+    vi.advanceTimersByTime(100);
+    t.syncReactions([{ id: 'm1', reactions: [{ emoji: '😂', by: ['dan'] }] }, { id: 'gone', reactions: [] }]);
+    vi.advanceTimersByTime(100);
+    expect(chips()).toHaveLength(1);
+    t.serverError('Too fast', 'reaction_refused');
+    expect(t.status().textContent).toContain('Too fast');
+  });
+});
+
+describe('ChatPopout message requests', () => {
+  const request = (from: string, ...texts: string[]): MessageRequest =>
+    ({ username: from, messages: texts.map((text, i) => message(`${from}${i}`, from, text, { channelType: 'dm', channelId: 'me' })) });
+  const row = () => document.querySelector('.chat-requests-row') as HTMLElement | null;
+  const cards = () => [...document.querySelectorAll<HTMLElement>('.chat-request')];
+  const act = (from: string, action: string) => (document.querySelector(`[data-request-action="${action}"][data-username="${from}"]`) as HTMLElement).click();
+  const openRequests = (t: ReturnType<typeof setup>) => { t.chat.open(); t.tab('dm').click(); row()!.click(); };
+
+  it('lists them behind one row in DMs, with the text escaped and no composer', () => {
+    const t = setup();
+    t.requests([request('bob', '<img src=x>', 'again')]);
+    openRequests(t);
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0].querySelector('img')).toBeNull();
+    expect(cards()[0].querySelectorAll('.chat-request-line')).toHaveLength(2);
+    expect((document.querySelector('.chat-popout-composer') as HTMLElement).hidden).toBe(true);
+    (document.querySelector('.chat-thread-back') as HTMLElement).click();
+    expect(row()).not.toBeNull();
+    expect((document.querySelector('.chat-popout-composer') as HTMLElement).hidden).toBe(false);
+  });
+
+  it('shows only a dot, until they are looked at, across a reload', () => {
+    const previews: ChatPreview[] = [];
+    const unread = vi.fn();
+    const t = setup();
+    t.chat.setOnPreviewChange(p => previews.push(p));
+    t.chat.setOnUnreadChange(unread);
+    const waiting = request('bob', 'hi');
+    t.requests([waiting]);
+    vi.advanceTimersByTime(1000);
+    expect(previews.at(-1)!.request).toBe(true);
+    expect(unread.mock.calls.every(([count]) => count === 0)).toBe(true);
+    openRequests(t);
+    expect(t.tab('dm').classList.contains('has-unread')).toBe(false);
+    const again = setup();
+    again.requests([waiting]);
+    expect(again.tab('dm').classList.contains('has-unread')).toBe(false);
+  });
+
+  it('answers in one tap: accept opens the conversation, decline and block stay', () => {
+    const t = setup();
+    t.requests([request('bob', 'hi'), request('carol', 'hi'), request('dan', 'hi')]);
+    openRequests(t);
+    act('carol', 'decline');
+    expect(t.gameClient.sendAnswerMessageRequest).toHaveBeenLastCalledWith('carol', false);
+    act('dan', 'block');
+    expect(t.gameClient.sendBlockUser).toHaveBeenCalledWith('dan', 'all');
+    t.requests([{ username: 'carol', messages: [] }, { username: 'dan', messages: [] }], false);
+    expect(cards()).toHaveLength(1);
+    act('bob', 'accept');
+    expect(t.gameClient.sendAnswerMessageRequest).toHaveBeenLastCalledWith('bob', true);
+    expect((document.querySelector('.chat-thread-bar') as HTMLElement).textContent).toContain('bob');
+  });
+
+  it('stays put when nothing could be sent', () => {
+    const t = setup();
+    t.gameClient.sendAnswerMessageRequest.mockReturnValue(false);
+    t.requests([request('bob', 'hi')]);
+    openRequests(t);
+    act('bob', 'accept');
+    expect(cards()).toHaveLength(1);
+    expect(t.status().textContent).toContain('Not connected');
   });
 });
