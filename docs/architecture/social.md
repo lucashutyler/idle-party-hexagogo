@@ -11,7 +11,7 @@ Every player is always in a party (solo party auto-created, max 5 members). Thre
 **Invites.** An owner or leader invites anyone, from anywhere; the target gets a pending `PartyInvite` and answers it from the invite card, Party › Party or the bell. The routes live in `PlayerManager` (`inviteToParty`, `acceptPartyInvite`, `declinePartyInvite`, `revokePartyInvite`, `stopPartyTrip`, `leaveParty`, `kickPartyMember`), and every refusal carries `code: 'party_refused'`, shown as a toast. A refused Accept, Decline, revoke or request answer also re-sends state, so a dead entry leaves the list. The Party segment counts invites waiting on the player and requests to join their party.
 
 - **Who can be invited.** `PartySystem.inviteToParty` takes an `InvitePolicy`, which `PlayerManager.invitePolicy` supplies: anyone with a character who hasn't blocked the inviter or been blocked by them, at either level, wherever they are. A block and a missing character get one refusal ("That player can't be invited."), so a refusal doesn't reveal a block. An invite already sent when either player blocks the other drops out of the target's `pendingInvites` (`getSocialState` filters it), so its card goes and its bell entry reads as ended. The target can be in a party of their own.
-- **One invite out per member.** A party may have `PARTY_INVITES_PER_MEMBER` (1) live invites out for each player in it, whoever sent them; henchmen don't count, and an invite being travelled to still counts. This keeps invite spam down: a solo player has one invite out at a time. The refusal (`inviteCapRefusal`) says how many and to take one back or wait. Seats are checked separately (`MAX_PARTY_SIZE`, henchmen included).
+- **One invite out per member.** A party may have `PARTY_INVITES_PER_MEMBER` (1) live invites out for each player in it, whoever sent them; henchmen don't count, and an invite being travelled to still counts. An invite sent for an invite link (`PartyInvite.byLink`) doesn't: the link slots already limit those (`cappedInvites`). This keeps invite spam down: a solo player has one invite out at a time. The refusal (`inviteCapRefusal`) says how many and to take one back or wait. Seats are checked separately (`MAX_PARTY_SIZE`, henchmen included).
 - **Taking an invite back.** Any owner or leader can revoke any invite of their party (`PartySystem.revokeInvite`). It disappears from the target's notifications too (`PlayerManager.removeNotices` drops the matching `party_invite_received` entries), rather than reading as ended, and a trip to answer it stops where it is.
 - **Lifetime.** An invite lasts `PARTY_INVITE_TTL_MS` (24 hours, `expiresAt`); `partyInviteExpiresAt` reads an invite without one as `timestamp` + TTL, and accepting it starts the clock again. `getPendingInvites`, `getOutgoingInvites` and `getPartyInvites` only list invites that are unexpired and whose inviter is still in that party in an inviting role, so a demoted inviter's invites drop out of view and come back if they are promoted again. `pruneExpired` runs at the start of every `PlayerManager.saveAll` (the periodic save), drops expired invites and requests, and pushes state to everyone whose lists changed.
 - **An invite must not outlive its sender's membership.** `leaveParty` and `kickMember` cancel the invites the departing player sent (`cancelInvitesFrom`). Invites to them stay: they can still answer from wherever they go. A ban cancels every invite involving the player, either way. `acceptInvite` also checks that the inviter is still a member who may invite ("That invite is no longer valid", and the invite goes), and `acceptPartyInvite` refuses the same way once either player has blocked the other.
@@ -261,6 +261,35 @@ A suspended player stays in their friends' lists; only their own list and reques
 `placeOf` names only what the viewer has found: the zone on their own map or where they have found a room, another map where they have found a room, the room once they have found it, and a dungeon once they have found its room or have it in their Codex. Otherwise the row says "In a dungeon" or "Somewhere you haven't found".
 
 With Show where I am off, Go to is refused for that player with `GO_TO_REFUSED`, and a party already following them stops, because following would show where they are. A pick-up still works, and so does Go to for a player who asked to join. The player's own request to join someone's party says where that player is only while they show it and neither has blocked the other. An invite, and a request a party receives, still say where the sender is, and players in the same zone still see each other on the map.
+
+## Invite a friend
+
+A personal link, `<APP_URL>/?invite=<code>`, brings one new player in, makes them friends with the inviter and brings them into the inviter's party after the tutorial. Sign-in is in `auth.md` → Invite links.
+
+**Links** (`FriendInvites`, `server/src/game/social/FriendInvites.ts`): 16 random bytes each. A player has `FRIEND_INVITE_SLOTS` (5). A used link keeps its slot for good; an open one gives it back when it is taken back or runs out after 14 days. At most 10 links are made per 10 minutes. The inviter must have finished the tutorial (`PlayerManager.hasFinishedTutorial`: has a character and has turned in the quest marked `endsTutorial`, see `content.md`; with none marked, a character is enough).
+
+**Messages:** `request_friend_invites`, `create_friend_invite` and `revoke_friend_invite { id }` are each answered with `friend_invites { links, used, left, blocked? }`, to that socket only. A refusal comes first, as an `error` with `code: 'friend_refused'`. An open link lets anyone in, so codes are never in the state push, a super admin's view of a player or an admin route.
+
+**Coming together:** `PlayerManager.tickFriendInvites` runs every 5 seconds over used links that aren't settled, and works from the world as it stands, so a restart changes nothing. In order:
+
+| What it finds | What it does |
+|---|---|
+| 14 days since the link was used, or the inviter is suspended or gone | settles it |
+| The friend has no character yet | waits |
+| Either blocks the other | settles it |
+| Not friends yet | makes them friends, without a request; the inviter gets `friend_invite_joined` once |
+| Friend in the tutorial | waits (`tutorial`) |
+| Same party, or the friend plays with others | settles it |
+| Friend in a dungeon | waits (`free`) |
+| Inviter offline | waits (`inviter_online`) |
+| Party full, hired helpers included | waits (`seat`) and tells the inviter once (`friend_invite_waiting`) |
+| Inviter is owner or leader | sends a party invite (`byLink`) the friend has already said yes to, so they set off; again when it runs out |
+| Inviter is a plain member | the friend asks to join, once per party (`askedPartyId`); waits (`answer`) while that request is open, and settles it when the request ends without an invite. A request the friend made to another party is left alone |
+| Invite out, but the friend has no way there | tells the inviter once to pick them up |
+
+Turning the party invite down, taking it back, joining a party or ending the friendship (`PlayerManager.removeFriend`) settles it. A friend who calls off the trip themselves (Stop, or an order of their own) is marked `friendStopped`: from then on they get ordinary invites and are never set off or made to ask again. Making the link counts as the inviter's yes and opening it as the friend's, so neither is asked again. The wait goes to the friend as `social.friendInviteWait { username, waitingFor, quest? }`, where `quest` names the quest that ends the tutorial.
+
+The friends lists are in player saves and the links in their own file, so the first tick after a crash makes the two friends again if only the player saves were lost.
 
 ## Renames
 

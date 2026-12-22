@@ -7,6 +7,7 @@ import type { ReportService } from '../moderation/ReportService.js';
 import type { DeviceReviewService } from '../moderation/DeviceReviewService.js';
 import { emailsByDevice } from '../auth/sharedDevices.js';
 import { DelayMonitor, summarizeParties } from './liveOverview.js';
+import type { FriendInvites } from '../game/social/FriendInvites.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
@@ -43,6 +44,7 @@ interface AdminRouteOptions {
   playerManager: () => PlayerManager;
   accountStore: AccountStore;
   inviteListStore: InviteListStore;
+  friendInvites?: FriendInvites;
   apiTokenStore: ApiTokenStore;
   mcpOAuthStore: McpOAuthStore;
   adminAuth: AdminAuth;
@@ -99,7 +101,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
   const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
   router.use(createBodyChecks(ADMIN_BODIES));
@@ -298,6 +300,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.get('/accounts', (_req, res) => {
     const pm = getPlayerManager();
     const onlineSet = new Set(pm.getOnlinePlayers());
+    const inviters = friendInvites?.inviterEmails() ?? new Map<string, string>();
     const accounts = accountStore.getAllAccounts().map(a => {
       const session = a.username ? pm.getSessionByUsername(a.username) : undefined;
       return {
@@ -318,6 +321,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         role: grantedAdminRole(a.email, accountStore),
         roleLocked: isEnvSuperAdmin(a.email),
         chatRefusals: (a.username && pm.chatRefusalsOf(a.username)) || null,
+        invitedBy: accountStore.findByEmail(inviters.get(a.email) ?? '')?.username ?? null,
       };
     });
     res.json({ accounts });

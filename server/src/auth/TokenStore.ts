@@ -4,6 +4,7 @@ interface PendingToken {
   email: string;
   loginId: string;
   expiresAt: number;
+  inviteCode?: string;
 }
 
 interface PendingLogin {
@@ -14,6 +15,7 @@ interface PendingLogin {
   requesterDevice: string;
   token: string;
   codeAttempts: number;
+  inviteCode?: string;
 }
 
 export interface LoginStatus {
@@ -32,7 +34,13 @@ export type LinkApproval =
   | { status: 'needs_code' }
   | { status: 'invalid' };
 
-export type CodeResult = { email: string } | 'wrong_code' | 'expired';
+/** A finished sign-in: the proved address and the invite link it came by, if any. */
+export interface ProvedLogin {
+  email: string;
+  inviteCode?: string;
+}
+
+export type CodeResult = ProvedLogin | 'wrong_code' | 'expired';
 
 interface Prunable {
   prune(): void;
@@ -51,6 +59,10 @@ function codesMatch(given: string, expected: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function provedLogin({ email, inviteCode }: ProvedLogin): ProvedLogin {
+  return inviteCode ? { email, inviteCode } : { email };
 }
 
 export class TokenStore {
@@ -75,32 +87,34 @@ export class TokenStore {
   }
 
   /** Dev mode: create a simple token (no polling needed) */
-  create(email: string): string {
+  create(email: string, inviteCode?: string): string {
     const token = randomBytes(32).toString('hex');
     this.tokens.set(token, {
       email: email.toLowerCase(),
       loginId: '',
       expiresAt: Date.now() + TOKEN_TTL_MS,
+      inviteCode,
     });
     return token;
   }
 
-  /** Dev mode: verify and consume a token, return email */
-  verify(token: string): string | null {
+  /** Dev mode: verify and consume a token */
+  verify(token: string): ProvedLogin | null {
     const entry = this.tokens.get(token);
     if (!entry || entry.loginId) return null;
 
     this.tokens.delete(token);
 
     if (Date.now() > entry.expiresAt) return null;
-    return entry.email;
+    return provedLogin(entry);
   }
 
   /**
    * Prod mode: start a sign-in for `email` from `requesterDevice`. Asking again from the same
    * device while the sign-in is still open returns the same link and code, with a fresh expiry.
+   * An invite code given now replaces the one it had.
    */
-  createLogin(email: string, requesterDevice: string): CreatedLogin {
+  createLogin(email: string, requesterDevice: string, inviteCode?: string): CreatedLogin {
     const normalizedEmail = email.toLowerCase();
     const expiresAt = Date.now() + TOKEN_TTL_MS;
 
@@ -108,6 +122,7 @@ export class TokenStore {
     if (open) {
       const [loginId, login] = open;
       login.expiresAt = expiresAt;
+      if (inviteCode) login.inviteCode = inviteCode;
       const token = this.tokens.get(login.token);
       if (token) token.expiresAt = expiresAt;
       return { token: login.token, loginId, code: login.code };
@@ -126,6 +141,7 @@ export class TokenStore {
       requesterDevice,
       token,
       codeAttempts: 0,
+      inviteCode,
     });
 
     return { token, loginId, code };
@@ -163,7 +179,7 @@ export class TokenStore {
 
     if (codesMatch(code, login.code)) {
       this.deleteLogin(loginId);
-      return { email: login.email };
+      return provedLogin(login);
     }
 
     login.codeAttempts++;
@@ -187,13 +203,13 @@ export class TokenStore {
   }
 
   /** Consume an approved login (one-time, used when creating the session) */
-  consumeLogin(loginId: string): string | null {
+  consumeLogin(loginId: string): ProvedLogin | null {
     const entry = this.pendingLogins.get(loginId);
     if (!entry) return null;
     if (Date.now() > entry.expiresAt || !entry.approved) return null;
 
     this.pendingLogins.delete(loginId);
-    return entry.email;
+    return provedLogin(entry);
   }
 
   private findOpenLogin(email: string, requesterDevice: string): [string, PendingLogin] | null {

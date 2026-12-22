@@ -169,7 +169,7 @@ const quest = object<QuestDefinition>({
     recipe: z.strictObject({ kind: z.string(), recipeId: safeId }),
   }), 100),
   prerequisiteQuestIds: ids(50).optional(), requiredLevel: number.optional(), repeat: z.enum(['once', 'weekly']).optional(),
-  completionText: longText.optional(), stageTexts: list(longText, 100).optional(), levelCap: number.optional(),
+  completionText: longText.optional(), stageTexts: list(longText, 100).optional(), levelCap: number.optional(), endsTutorial: flag.optional(),
 });
 
 const dungeonReward = object<DungeonReward>({

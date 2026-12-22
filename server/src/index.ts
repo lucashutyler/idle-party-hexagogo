@@ -26,6 +26,8 @@ import { AccountStore } from './auth/AccountStore.js';
 import { isStoreFileName } from './auth/reservedUsernames.js';
 import { TokenStore } from './auth/TokenStore.js';
 import { InviteListStore } from './auth/InviteListStore.js';
+import { FriendInvites } from './game/social/FriendInvites.js';
+import { JsonFriendInviteStore } from './game/social/FriendInviteStore.js';
 import { ApiTokenStore } from './auth/ApiTokenStore.js';
 import { McpOAuthStore } from './auth/McpOAuthStore.js';
 import { createAuthRoutes } from './auth/authRoutes.js';
@@ -50,6 +52,7 @@ import { JsonOutcomeStore } from './analytics/OutcomeStore.js';
 import { createAnalyticsRoutes } from './analytics/analyticsRoutes.js';
 import { mountAssetDirs } from './assetMounts.js';
 import { logServerRole, mountServerInfo } from './serverInfo.js';
+import { mountClient } from './clientPages.js';
 import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
 import { JsonSessionStore } from './auth/JsonSessionStore.js';
@@ -148,6 +151,11 @@ const sessionWatch = new SessionWatch(sessionStore, username => accountStore.fin
 const messageIntake = new MessageIntake();
 const tokenStore = new TokenStore();
 const inviteListStore = new InviteListStore();
+const friendInvites = new FriendInvites({
+  store: new JsonFriendInviteStore(),
+  accounts: accountStore,
+  appUrl: process.env.APP_URL ?? 'http://localhost:3000',
+});
 const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
@@ -238,6 +246,7 @@ app.use('/auth', createAuthRoutes({
   accountStore,
   tokenStore,
   inviteListStore,
+  friendInvites,
 }));
 
 // Auth middleware for game API endpoints
@@ -320,6 +329,7 @@ app.use('/api/admin', createAdminRoutes({
   playerManager: () => playerManager,
   accountStore,
   inviteListStore,
+  friendInvites,
   apiTokenStore,
   mcpOAuthStore,
   adminAuth,
@@ -366,15 +376,7 @@ mountAssetDirs(app);
 
 if (process.env.NODE_ENV === 'production') {
   const clientDist = path.resolve(__dirname, '../../client/dist');
-  app.use(express.static(clientDist));
-  // SPA fallback — serve the correct HTML for admin vs game routes
-  app.get('*', (req, res) => {
-    if (req.path.startsWith('/admin')) {
-      res.sendFile(path.join(clientDist, 'admin.html'));
-    } else {
-      res.sendFile(path.join(clientDist, 'index.html'));
-    }
-  });
+  mountClient(app, clientDist, process.env.APP_URL);
 }
 
 // --- WebSocket with session auth ---
@@ -444,23 +446,6 @@ function connectView(ws: WebSocket, viewId: string, { username, email }: Upgrade
   ws.on('close', () => sessionWatch.forget(ws));
   ws.on('error', err => console.warn(`WebSocket error in a view by "${username}": ${err.message}`));
   playerWatch.connect(ws, viewId, email, messageIntake.connect(`view by ${username}`));
-}
-
-/** Sync friend lists and outgoing requests for both players, then broadcast state. */
-function syncFriendState(a: string, b: string): void {
-  const sessionA = playerManager.getSessionByUsername(a);
-  if (sessionA) {
-    sessionA.setFriends(playerManager.friends.getFriends(a));
-    sessionA.setOutgoingFriendRequests(playerManager.friends.getOutgoingRequests(a));
-  }
-  playerManager.sendStateToPlayer(a);
-
-  const sessionB = playerManager.getSessionByUsername(b);
-  if (sessionB) {
-    sessionB.setFriends(playerManager.friends.getFriends(b));
-    sessionB.setOutgoingFriendRequests(playerManager.friends.getOutgoingRequests(b));
-  }
-  playerManager.sendStateToPlayer(b);
 }
 
 wss.on('connection', (ws, req) => {
@@ -1191,7 +1176,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
         friendRequestLimits.take(username);
-        syncFriendState(username, target);
+        playerManager.syncFriendState(username, target);
         if (result === 'created') {
           playerManager.notify.notify(target, 'friend_request_received', {
             title: 'Friend request',
@@ -1217,7 +1202,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: result }));
           return;
         }
-        syncFriendState(username, msg.username);
+        playerManager.syncFriendState(username, msg.username);
         playerManager.notify.notify(msg.username, 'friend_request_accepted', {
           title: 'Friend request accepted',
           body: `${username} accepted your friend request.`,
@@ -1234,7 +1219,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: result }));
           return;
         }
-        syncFriendState(username, msg.username);
+        playerManager.syncFriendState(username, msg.username);
         return;
       }
 
@@ -1246,15 +1231,30 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: result }));
           return;
         }
-        syncFriendState(username, msg.username);
+        playerManager.syncFriendState(username, msg.username);
         return;
       }
 
       if (msg.type === 'remove_friend' && typeof msg.username === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) return;
-        playerManager.friends.removeFriend(username, msg.username);
-        syncFriendState(username, msg.username);
+        playerManager.removeFriend(username, msg.username);
+        return;
+      }
+
+      if (msg.type === 'request_friend_invites' || msg.type === 'create_friend_invite' || msg.type === 'revoke_friend_invite') {
+        const change = msg.type === 'create_friend_invite' ? playerManager.createFriendInvite(username)
+          : msg.type === 'revoke_friend_invite' ? playerManager.revokeFriendInvite(username, msg.id)
+            : Promise.resolve(null);
+        change.catch(err => {
+          console.error(`[WS] "${msg.type}" from "${username}" failed:`, err);
+          return 'That didn\'t work. Try again in a moment.';
+        }).then(refusal => {
+          if (ws.readyState !== ws.OPEN) return;
+          if (refusal) ws.send(JSON.stringify(friendRefusal(refusal)));
+          const reply = playerManager.buildFriendInvites(username);
+          if (reply) ws.send(JSON.stringify(reply));
+        }).catch(err => console.error(`[WS] Could not answer "${msg.type}" from "${username}":`, err));
         return;
       }
 
@@ -2039,6 +2039,7 @@ async function start() {
   console.log(`[Startup] AccountStore loaded in ${(performance.now() - t0).toFixed(1)}ms`);
 
   await inviteListStore.load();
+  await friendInvites.load();
   await apiTokenStore.load();
   await mcpOAuthStore.load();
   await analytics.load();
@@ -2061,6 +2062,7 @@ async function start() {
 
   playerManager = gameLoop.playerManager;
   playerManager.setOutcomeSink(outcomes);
+  playerManager.setFriendInvites(friendInvites);
   await gifts.load();
   await broadcasts.load();
   playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
@@ -2083,6 +2085,7 @@ async function shutdown(signal: string) {
   await analytics.stop();
   await outcomes.stop();
   await gameLoop.shutdown();
+  await friendInvites.flush();
   process.exit(0);
 }
 

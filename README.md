@@ -105,7 +105,7 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Keys for push notifications (`npx web-push generate-vapid-keys`) and a `mailto:` address for push services to reach you. Without them push shows as not set up | No |
 | `ADMIN_EMAILS` | Comma-separated emails that are automatically **super admins** — the bootstrap set for the World Manager. Super admins grant `admin`/`superadmin` to everyone else from the dashboard. | Yes |
 | `CONTENT_LINK_NAME`, `CONTENT_LINK_URL`, `CONTENT_LINK_TOKEN` | Another server to bring content versions from (see [Move content between servers](#move-content-between-servers)) | No |
-| `INVITE_ONLY` | `true` restricts sign-in to admins plus the admin-managed invite list | No |
+| `INVITE_ONLY` | `true` restricts sign-in to admins, the admin-managed invite list and new players with a player's invite link | No |
 
 ### Notification emails and push
 
@@ -307,6 +307,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] People: one directory with search and Here / Online / Friends / Guild / Recent / Wants a party / All, one-tap Invite or Ask to join
 - [x] Leaderboard (Settings, or the trophy in People): all players with rank numbers, search, sort, filter
 - [x] Friends system (request-based two-way: send/accept/decline/revoke, auto-accept cross-requests)
+- [x] Invite links: a personal link that signs a new player up, also on an invite-only server, makes them the inviter's friend and brings them into the party after the tutorial; Invite a friend on the Party tab to make, share, copy and take back links
 - [x] Guild system (create at level 5+, leave, invites the target accepts or declines and that last 7 days, leaders can remove members)
 - [x] Guild ranks (Leader, Officer, Member, Recruit) with permissions the leader sets, and leadership handover
 - [x] Guild message of the day and description
@@ -518,6 +519,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] validate_draft — referential-integrity sweep before publish
 - [x] merge_zones and replace_text — fold zones together without changing any fight, and rename a place everywhere players read it
 - [x] Imagery tools — list asset kinds, upload/delete PNGs, and a coverage report showing which content is still missing art (artwork is live and unversioned, so these write directly rather than into a draft)
+- [x] simulate_battle — test fights over MCP: a made-up party against an encounter, zone, room or dungeon floor, live or draft, with the win rate, a fight log and what-if numbers (#299)
 - [x] OAuth sign-in for MCP clients — connect with just the server URL and approve on a consent page while signed in as an admin
 
 ### Infrastructure

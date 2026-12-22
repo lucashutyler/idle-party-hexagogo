@@ -1,9 +1,10 @@
 import { GameClient } from './network/GameClient';
 import { WorldCache } from './network/WorldCache';
-import { getSession, loginWithEmail, verifyToken, setUsername } from './network/AuthClient';
+import { getSession, loginWithEmail, lookUpInvite, verifyToken, setUsername } from './network/AuthClient';
 import type { LoginStatusResult } from './network/AuthClient';
 import { startActivityTracking } from './network/ActivityTracker';
 import { EmailSignIn } from './network/EmailSignIn';
+import { captureInviteCode, forgetInviteCode, openedInvite, openedInviteAnswer, pendingInviteCode } from './network/pendingInvite';
 import { startSessionRefresh } from './network/sessionRefresh';
 import { ScreenManager } from './screens/ScreenManager';
 import { LoginScreen } from './screens/LoginScreen';
@@ -92,7 +93,10 @@ export class App {
   private chatPopout?: ChatPopout;
   private emailSignIn = new EmailSignIn({
     approved: (result) => this.enterAfterSignIn(result),
-    expired: () => this.loginScreen.showExpired(),
+    expired: (reason) => {
+      this.loginScreen.showExpired(reason);
+      if (reason) void this.showOpenedInvite();
+    },
     suspended: (email) => this.showSuspensionScreen(email),
   });
   private recapModal?: RecapModal;
@@ -199,8 +203,12 @@ export class App {
       return;
     }
 
-    if (this.viewId) lockPageForViewing();
-    else startActivityTracking();
+    if (this.viewId) {
+      lockPageForViewing();
+    } else {
+      startActivityTracking();
+      captureInviteCode();
+    }
     try {
       const session = await getSession();
       if (this.viewId && !session.username) {
@@ -220,6 +228,7 @@ export class App {
       } else {
         // Not authenticated — show login
         this.screenManager.switchTo('login');
+        await this.showOpenedInvite();
       }
     } catch {
       // Server unreachable
@@ -227,11 +236,23 @@ export class App {
     }
   }
 
+  /** On the sign-in screen: who the opened invite link is from. */
+  private async showOpenedInvite(): Promise<void> {
+    const invite = await openedInvite(lookUpInvite);
+    if (invite) this.loginScreen.showInvite(invite);
+  }
+
+  /** Invite links are for new players, so one opened by somebody who already plays only says where to find their friend. */
+  private async answerOpenedInvite(): Promise<void> {
+    const answer = await openedInviteAnswer(() => this.gameClient.lastState?.username, lookUpInvite);
+    if (answer) showMapToast(document.body, answer);
+  }
+
   private async handleEmailLogin(email: string): Promise<void> {
     this.loginScreen.setLoading(true);
 
     try {
-      const result = await loginWithEmail(email);
+      const result = await loginWithEmail(email, pendingInviteCode());
 
       if (result.deactivated) {
         this.showSuspensionScreen(result.email ?? email);
@@ -241,6 +262,7 @@ export class App {
       if (result.error) {
         this.loginScreen.showError(result.error);
         this.loginScreen.setLoading(false);
+        await this.showOpenedInvite();
         return;
       }
 
@@ -260,6 +282,7 @@ export class App {
         } else {
           this.loginScreen.showError(verify.error ?? 'Verification failed');
           this.loginScreen.setLoading(false);
+          await this.showOpenedInvite();
         }
         return;
       }
@@ -340,7 +363,7 @@ export class App {
     this.usernameScreen.setLoading(true);
 
     try {
-      const result = await setUsername(username);
+      const result = await setUsername(username, pendingInviteCode());
 
       if (result.error) {
         this.usernameScreen.showError(result.error);
@@ -348,6 +371,7 @@ export class App {
         return;
       }
 
+      forgetInviteCode();
       await this.connectAndEnterGame();
     } catch {
       this.usernameScreen.showError('Could not connect to server');
@@ -382,6 +406,7 @@ export class App {
     }
 
     startSessionRefresh();
+    void this.answerOpenedInvite();
 
     // Load world data now that the player session exists server-side
     await this.worldCache.loadWorld().catch(async () => {
@@ -568,6 +593,7 @@ export class App {
           navigate('social', 'people_here');
           break;
         case 'friend_requests':
+        case 'friends':
           navigate('social', 'friends');
           break;
         case 'dm_reply':

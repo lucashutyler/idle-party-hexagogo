@@ -31,6 +31,7 @@ import { seedDevContent, seedDevPlayers } from './DevSeed.js';
 
 const SAVE_INTERVAL_MS = 30_000; // Save every 30 seconds
 const CRAFT_TICK_MS = 1000;       // Check craft completions every 1s
+const FRIEND_INVITE_TICK_MS = 5_000;
 const VERSION_FILE = path.resolve('data', 'game-version.txt');
 const FORECAST_LOG_EVERY_MS = 60_000;
 
@@ -55,6 +56,7 @@ export class GameLoop {
   /** Memory holds only part of the files, so nothing may be saved. Stays set when the start fails. */
   private starting = false;
   private craftTickInterval?: ReturnType<typeof setInterval>;
+  private friendInviteInterval?: ReturnType<typeof setInterval>;
   private saveChain: Promise<void> = Promise.resolve();
   private deployChain: Promise<unknown> = Promise.resolve();
   private grids!: WorldGrids;
@@ -246,6 +248,11 @@ export class GameLoop {
       this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
     }, CRAFT_TICK_MS);
 
+    this.friendInviteInterval = setInterval(() => {
+      try { this.playerManager.tickFriendInvites(); }
+      catch (err) { console.error('[GameLoop] Friend invite tick failed:', err); }
+    }, FRIEND_INVITE_TICK_MS);
+
     console.log(`[GameLoop] Periodic save every ${SAVE_INTERVAL_MS / 1000}s, craft tick every ${CRAFT_TICK_MS / 1000}s`);
   }
 
@@ -274,6 +281,7 @@ export class GameLoop {
       clearInterval(this.craftTickInterval);
       this.craftTickInterval = undefined;
     }
+    clearInterval(this.friendInviteInterval);
     await this.deploySchedule.stop();
     await this.deployChain;
     this.forecaster.stop();

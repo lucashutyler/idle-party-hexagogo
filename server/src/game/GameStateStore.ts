@@ -8,6 +8,8 @@ export interface SavedPartyInvite {
   expiresAt: number;
   /** It answers this player's request to join. */
   requested?: boolean;
+  /** Sent because this player came by the inviter's link. */
+  byLink?: boolean;
   /** This player accepted it and is travelling to the inviter's party. */
   accepted?: boolean;
 }

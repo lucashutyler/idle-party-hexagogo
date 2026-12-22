@@ -8,6 +8,7 @@ import {
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
 import type { EncounterTableEntry } from '@idle-party-rpg/shared';
+import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -43,6 +44,8 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
   ];
   const foughtIds = new Set(tables.flatMap(table => (table ?? []).map(entry => entry.encounterId)));
   add('encounter-unused', 'encounters', 'Encounters no zone, room or dungeon uses', encounters.filter(e => !foughtIds.has(e.id)));
+
+  add('encounter-count-unusable', 'encounters', 'Encounters with monster counts no fight can use, so the game cuts them down', encounters.filter(e => encounterCountProblems(e).length > 0));
 
   const metIds = new Set(encounters.flatMap(e => [...(e.monsterPool ?? []), ...(e.placements ?? [])].map(entry => entry.monsterId)));
   add('monster-unused', 'monsters', 'Monsters no encounter uses', monsters.filter(m => !metIds.has(m.id)));

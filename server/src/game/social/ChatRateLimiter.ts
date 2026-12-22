@@ -20,6 +20,9 @@ export interface RequestLimit {
 }
 
 export const FRIEND_REQUEST_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
+/** Links made: taking one back frees its slot, so slots alone don't stop a loop. */
+export const FRIEND_INVITE_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const FRIEND_INVITE_LIMIT_REFUSAL = 'You\'ve made a lot of invite links. Try again in a few minutes.';
 export const GUILD_INVITE_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
 /** Edits to a guild's message, description, tag and rank permissions, counted together. */
 export const GUILD_EDIT_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
