@@ -92,12 +92,12 @@ function guildWarSettingSchema(key: keyof GuildWarSettings): z.ZodType {
   return value.nullish().describe(`${info.description} Default ${GUILD_WAR_DEFAULTS[key]}.`);
 }
 
-const GAME_RULES_PATCH_SCHEMA = z.strictObject({
+const GAME_RULES_PATCH_SCHEMA = z.object({
   mentoring: z.strictObject(Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
     const { min, max, description } = MENTORING_RULE_INFO[key];
     return [key, z.number().int().min(min).max(max).optional().describe(description)];
   }))).nullish().describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
-});
+}).catchall(z.null());
 
 const GUILD_WAR_SETTINGS_SCHEMA = z.strictObject(Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => [key, guildWarSettingSchema(key)])));
 
@@ -541,7 +541,7 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'set_game_rules',
     {
-      description: 'Change the game rules (world-wide numbers) in a draft version. Only the sections and fields given change; null turns a section off, and turning one on needs all its fields. Returns every section as it would be after a deploy. See get_content_schema type gameRules.',
+      description: 'Change the game rules (world-wide numbers) in a draft version. Only the sections and fields given change; null turns a section off, and turning one on needs all its fields. A section saved by a newer version of the game, which this one does not know, can only be cleared with null. Returns every section as it would be after a deploy. See get_content_schema type gameRules.',
       inputSchema: { versionId: z.string(), patch: GAME_RULES_PATCH_SCHEMA },
     },
     async (args) => {

@@ -2929,6 +2929,7 @@ export class PlayerManager {
     if (!session) return null;
     const refusal = session.setMentor(enabled);
     if (refusal) return refusal;
+    this.rosters.invalidate();
     const partyId = session.getPartyId();
     if (partyId) this.sendStateToPartyMembers(partyId);
     else this.sendStateToPlayer(username);

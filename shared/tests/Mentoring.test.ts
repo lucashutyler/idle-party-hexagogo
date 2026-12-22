@@ -61,7 +61,7 @@ describe('game rules', () => {
   it.each([
     [[], 'must be an object'],
     [{ mentoring: 5 }, 'Mentoring: must be an object'],
-    [{ taxes: null }, "'taxes' is not a section"],
+    [{ taxes: {} }, "'taxes' is not a section"],
     [{ mentoring: { ...rules, bonus: 1 } }, 'unknown field(s): bonus'],
     [{ mentoring: { ...rules, xpPercent: 26 } }, 'xpPercent must be a whole number from 1 to 25'],
     [{ mentoring: { ...rules, xpPercent: 2.5 } }, 'xpPercent'],
@@ -71,6 +71,16 @@ describe('game rules', () => {
   ])('refuses %j', (raw, message) => {
     expect(gameRulesIssues(raw).map(issue => issue.message).join(' ')).toContain(message);
     expect(changeGameRules({}, raw)).toMatchObject({ error: expect.stringContaining(message) });
+  });
+
+  it('let a section of a newer build be cleared, but not set or made up', () => {
+    const held = { mentoring: rules, taxes: { rate: 5 } };
+    expect(everyGameRule(held)).toEqual({ mentoring: rules });
+    expect(gameRulesIssues(held)).toHaveLength(1);
+    expect(changeGameRules(held, { taxes: null })).toEqual({ changed: { taxes: null } });
+    expect(gameRulesIssues({ ...held, taxes: null })).toEqual([]);
+    expect(changeGameRules(held, { taxes: { rate: 6 } })).toHaveProperty('error');
+    expect(changeGameRules({ mentoring: rules }, { mentorign: null })).toEqual({ error: "'mentorign' is not a section of the game rules." });
   });
 
   it('change only what a patch names', () => {

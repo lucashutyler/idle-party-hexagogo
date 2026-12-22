@@ -1936,7 +1936,7 @@ export class SocialScreen implements Screen {
         <div class="party-rule">
           <div class="party-rule-title">Offer to help new players</div>
           <div class="party-rule-chips">
-            <button type="button" class="party-rule-chip party-mentor-chip${rules.on ? ' on' : ''}" aria-pressed="${rules.on}" aria-describedby="party-mentor-note"${reached || rules.on ? '' : ' disabled'}>${rules.on ? '<span aria-hidden="true">✓ </span>' : ''}Mentor</button>
+            <button type="button" data-toggle="mentor" class="party-rule-chip party-mentor-chip${rules.on ? ' on' : ''}" aria-pressed="${rules.on}" aria-describedby="party-mentor-note"${reached || rules.on ? '' : ' disabled'}>${rules.on ? '<span aria-hidden="true">✓ </span>' : ''}Mentor</button>
           </div>
           <div class="party-rule-note" id="party-mentor-note">${notes.filter(Boolean).join(' ')}</div>
         </div>

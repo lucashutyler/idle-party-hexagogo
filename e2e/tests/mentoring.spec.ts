@@ -20,8 +20,9 @@ test('a mentor offers help, and a new player finds them', async ({ page, browser
   const offer = social.getByRole('button', { name: 'Mentor', exact: true });
   await expect(offer).toHaveAttribute('aria-pressed', 'false');
   await expect(social.locator('.party-hero-bonus')).toHaveCount(0);
-  await offer.click();
+  await offer.press('Enter');
   await expect(offer).toHaveAttribute('aria-pressed', 'true');
+  await expect(offer).toBeFocused();
   await expect(social.locator('.party-hero-bonus')).toHaveText(BONUS);
   await expect(social.locator('.social-party-roster .mentor-tag')).toHaveCount(1);
   await social.locator('.party-hero-bonus').scrollIntoViewIfNeeded();

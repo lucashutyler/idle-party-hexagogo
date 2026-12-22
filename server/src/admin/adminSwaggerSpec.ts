@@ -1267,7 +1267,7 @@ export const adminSwaggerSpec = {
       put: {
         tags: ['Game rules'],
         summary: 'Change sections of the game rules',
-        description: 'Only the sections sent change, and in them only the fields sent. null turns a section off; turning one on needs all its fields.',
+        description: 'Only the sections sent change, and in them only the fields sent. null turns a section off; turning one on needs all its fields. A section saved by a newer version of the game, which this one does not know, can only be cleared with null.',
         parameters: [
           { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
         ],

@@ -18,26 +18,30 @@ export const GAME_RULES_KEYS = Object.keys(GAME_RULES_SECTIONS) as GameRulesSect
 
 export interface GameRulesIssue { section: string; message: string }
 
-/** What is wrong with authored rules, whatever they are. A section left out or null is never a problem. */
+/** What is wrong with authored rules, whatever they are. A section left out or null is never a problem, known or not. */
 export function gameRulesIssues(raw: unknown): GameRulesIssue[] {
   if (raw === undefined) return [];
   if (!isFields(raw)) return [{ section: 'gameRules', message: 'Game rules must be an object.' }];
   return Object.entries(raw).flatMap(([section, value]) => {
-    if (!hasKey(GAME_RULES_SECTIONS, section)) return [{ section, message: `'${section}' is not a section of the game rules.` }];
     if (value === null || value === undefined) return [];
+    if (!hasKey(GAME_RULES_SECTIONS, section)) return [notASection(section)];
     const { label, problemsOf } = GAME_RULES_SECTIONS[section as GameRulesSection];
     return problemsOf(value).map(problem => ({ section, message: `${label}: ${problem}` }));
   });
 }
 
-/** Every known section, null where unset, so that a saved version says so. */
+function notASection(section: string): GameRulesIssue {
+  return { section, message: `'${section}' is not a section of the game rules.` };
+}
+
+/** Every known section and no other, null where unset, so that a saved version says so. */
 export function everyGameRule(rules: GameRules = {}): GameRules {
-  return { ...Object.fromEntries(GAME_RULES_KEYS.map(key => [key, null])), ...rules };
+  return Object.fromEntries(GAME_RULES_KEYS.map(key => [key, rules[key] ?? null]));
 }
 
 /**
  * The sections a patch changes, as they become. Null turns one off, a section or field left out stays as it is in
- * `current`, and turning one on needs all its fields.
+ * `current`, and turning one on needs all its fields. A section this build doesn't know can only be cleared.
  */
 export function changeGameRules(current: GameRules, patch: unknown): { changed: GameRules } | { error: string } {
   if (!isFields(patch)) return { error: 'Game rules must be an object.' };
@@ -47,7 +51,8 @@ export function changeGameRules(current: GameRules, patch: unknown): { changed: 
     const before = hasKey(GAME_RULES_SECTIONS, section) ? current[section as GameRulesSection] : undefined;
     changed[section] = isFields(value) ? { ...before, ...value } : value;
   }
-  const issues = gameRulesIssues(changed);
+  const unheld = Object.keys(changed).filter(section => changed[section] === null && !hasKey(GAME_RULES_SECTIONS, section) && !hasKey(current, section));
+  const issues = [...gameRulesIssues(changed), ...unheld.map(notASection)];
   return issues.length > 0 ? { error: issues.map(issue => issue.message).join(' ') } : { changed };
 }
 

@@ -1669,6 +1669,16 @@ describe('SocialScreen mentoring', () => {
     expect(t.send('sendSetPartyAutoAccept')).not.toHaveBeenCalled();
   });
 
+  it('keeps focus on the offer when it turns on', () => {
+    const t = open({ mentoring });
+    chip().focus();
+    chip().click();
+    const before = chip();
+    t.push([], { mentoring: { ...mentoring, on: true } });
+    expect(chip()).not.toBe(before);
+    expect(document.activeElement).toBe(chip());
+  });
+
   it('says why below the level, and still lets an old offer be taken back', () => {
     const t = open({ mentoring }, 29);
     expect(chip().disabled).toBe(true);

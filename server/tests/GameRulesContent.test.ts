@@ -18,6 +18,7 @@ let modules: {
   callTool: typeof import('./mcpToolList.js').callTool;
   connectMcp: typeof import('./mcpToolList.js').connectMcp;
   findContentIssues: typeof import('../src/game/ContentValidation.js').findContentIssues;
+  loadForChecks: typeof import('../src/game/VersionChecks.js').loadForChecks;
 };
 let originalCwd: string;
 let tmpDir: string;
@@ -40,6 +41,7 @@ beforeAll(async () => {
     ...(await import('../src/admin/adminRoutes.js')),
     ...(await import('./mcpToolList.js')),
     ...(await import('../src/game/ContentValidation.js')),
+    ...(await import('../src/game/VersionChecks.js')),
   };
 });
 
@@ -116,7 +118,7 @@ describe('over MCP', () => {
   });
 
   it.each([
-    { taxes: {} }, { mentoring: { ...RULES, bonus: 1 } }, { mentoring: { ...RULES, xpPercent: 26 } }, { mentoring: { xpPercent: 5 } }, { mentoring: { ...RULES, mentorMinLevel: 12 } },
+    { taxes: {} }, { taxes: null }, { mentoring: { ...RULES, bonus: 1 } }, { mentoring: { ...RULES, xpPercent: 26 } }, { mentoring: { xpPercent: 5 } }, { mentoring: { ...RULES, mentorMinLevel: 12 } },
   ])('refuses %j and changes nothing', async patch => {
     expect(await call('set_game_rules', { versionId, patch })).toHaveProperty('error');
     expect((await draft()).gameRules).toEqual({ mentoring: null });
@@ -175,6 +177,29 @@ describe('saving and deploying', () => {
     expect((await deps.versionStore().loadSnapshot(id)).gameRules).toEqual({});
     await call('set_game_rules', { versionId: id, patch: { mentoring: { xpPercent: 20 } } });
     expect((await deps.versionStore().loadSnapshot(id)).gameRules).toEqual({ mentoring: { ...RULES, xpPercent: 20 } });
+  });
+
+  it('of a newer build stay on disk after a rollback, block no publish and can be cleared', async () => {
+    const file = path.join(tmpDir, 'data', 'game-rules.json');
+    const onDisk = async () => JSON.parse(await fs.readFile(file, 'utf8'));
+    await live().setGameRules({ mentoring: RULES });
+    await fs.writeFile(file, JSON.stringify({ mentoring: RULES, taxes: { rate: 5 } }));
+    await live().load();
+    expect(live().toSnapshot().gameRules).toEqual({ mentoring: RULES });
+    const ruleProblems = async (id: string) => modules.findContentIssues(await modules.loadForChecks(deps.versionStore(), id, live())).filter(issue => issue.type === 'gameRules');
+    expect(await ruleProblems(versionId)).toEqual([]);
+    expect(await ruleProblems(await oldDraft())).toEqual([]);
+    await live().replaceAll(await draft());
+    expect(await onDisk()).toEqual({ mentoring: null, taxes: { rate: 5 } });
+
+    const newer = (await deps.versionStore().createDraft('Newer', null, { ...(await draft()), gameRules: { taxes: { rate: 6 } } as never })).id;
+    expect(await ruleProblems(newer)).toMatchObject([{ id: 'taxes' }]);
+    expect(await call('set_game_rules', { versionId: newer, patch: { taxes: { rate: 7 } } })).toHaveProperty('error');
+    expect(await call('set_game_rules', { versionId: newer, patch: { taxes: null } })).toMatchObject({ success: true });
+    expect(await ruleProblems(newer)).toEqual([]);
+
+    expect(await rest('PUT', '/game-rules', { taxes: null })).toMatchObject({ status: 200 });
+    expect(await onDisk()).toEqual({ mentoring: null, taxes: null });
   });
 
   it('are checked wherever they came from', async () => {

@@ -274,10 +274,12 @@ function realPayVictory(fight: FakeFight): { xp: number; gold: number; items: st
   manager.getSession = (username: string) => sessions.get(username);
   manager.floorOfRun = () => fight.floor;
   manager.handleDungeonFloorCleared = () => {};
+  manager.onMonstersKilled = () => {};
   manager.content = {
     getMonster: fight.getMonster ?? (() => undefined),
     getItem: fight.getItem ?? (() => undefined),
     getQuestCatalog: () => ({}),
+    getGameRules: () => ({}),
     getAllZones: () => ({ z: { id: 'z', starterZone: fight.starterZone } }),
   };
   const entry = { partyId: 'p', serverParty: { tile: { id: 't', zone: 'z' } }, ...(fight.floor ? { dungeonRun: {} } : {}) };

@@ -34,6 +34,12 @@ describe('contentFiles', () => {
     expect(files['skill-slots.json']).toEqual([{ className: 'Knight', slots: [{ type: 'passive', unlocksAtLevel: 1 }] }]);
   });
 
+  it('writes the game rules as an object, and empty ones over an older install', () => {
+    const gameRules = { mentoring: { xpPercent: 5 } };
+    expect(contentFiles({ ...snapshot(), gameRules })['game-rules.json']).toEqual(gameRules);
+    expect(contentFiles(snapshot())['game-rules.json']).toEqual({});
+  });
+
   it('writes a file that has a folder of its own', () => {
     const dir = mkdtempSync(join(tmpdir(), 'content-lab-'));
     try {

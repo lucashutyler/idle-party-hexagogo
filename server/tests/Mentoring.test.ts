@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GAUGE_TIMING, KILL_BEAT_MS, combatRealStepMs, xpForNextLevel } from '@idle-party-rpg/shared';
 import type { GameRules, MentoringRules, MonsterDefinition, PlayerListEntry } from '@idle-party-rpg/shared';
 import { PlayerSession } from '../src/game/PlayerSession.js';
-import { MONSTERS, forecastWorld, joinAlice } from './forecastFixture.js';
+import { ROSTER_REFRESH_MS } from '../src/game/SharedRosters.js';
+import { MONSTERS, createWs, forecastWorld, joinAlice } from './forecastFixture.js';
 import type { WorldGrids } from '../src/game/WorldGrids.js';
 import type { ForecastWorld } from './forecastFixture.js';
 
@@ -145,6 +146,28 @@ describe('the offer', () => {
     setLevel(w, 'alice', 1);
     expect(badges()).toEqual([]);
     expect(w.pm.getSocialState('alice').mentoring).toMatchObject({ on: true });
+  });
+
+  it('reaches the player and their party at once, even just after another push', async () => {
+    const w = await world();
+    const sockets = await Promise.all(['alice', 'bob'].map(async username => {
+      const ws = createWs();
+      await w.pm.login(ws as never, username);
+      return ws;
+    }));
+    const lastBadge = () => sockets.map(ws => {
+      const states = ws.send.mock.calls.map(([payload]) => JSON.parse(String(payload))).filter(m => m.type === 'state');
+      const roster = states.at(-1).rosters?.allPlayers;
+      return (roster?.whole ?? roster?.upserts ?? []).find((p: PlayerListEntry) => p.username === 'alice')?.mentor ?? null;
+    });
+    vi.advanceTimersByTime(ROSTER_REFRESH_MS);
+    w.pm.sendStateToPlayer('bob');
+    vi.advanceTimersByTime(ROSTER_REFRESH_MS / 2);
+    w.pm.setMentor('alice', true);
+    expect(lastBadge()).toEqual([true, true]);
+    w.pm.setMentor('alice', false);
+    const off = sockets.map(ws => JSON.parse(String(ws.send.mock.calls.at(-1)![0])).rosters.allPlayers);
+    expect(off.every(roster => roster && !JSON.stringify(roster).includes('"mentor":true'))).toBe(true);
   });
 
   it('is saved, and an older or odd save means no', async () => {

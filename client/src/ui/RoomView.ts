@@ -30,9 +30,9 @@ export type RoomForecastState =
 /** Returns what to show for a room's forecast right now (requesting it when needed). */
 export type RoomForecastProvider = (tileId: string) => RoomForecastState;
 
-/** The full room card: your own room with its actions, or another room's contents behind the sheet's Details. */
 interface PartyBoxMember { username: string; className?: string; guildTag?: string; wantsParty?: boolean; mentor?: boolean }
 
+/** The full room card: your own room with its actions, or another room's contents behind the sheet's Details. */
 export class RoomView {
   private overlay: HTMLElement;
   private modal: HTMLElement;

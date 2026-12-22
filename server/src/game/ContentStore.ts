@@ -269,7 +269,7 @@ export class ContentStore {
     return this.lore.get(id);
   }
 
-  /** Every section, null where unset. As authored, so it may hold what a check would refuse. */
+  /** Every section, null where unset. As authored, so it may hold what a check would refuse, or a newer build's sections. */
   getGameRules(): GameRules {
     return this.gameRules;
   }
@@ -1267,7 +1267,7 @@ export class ContentStore {
     for (const c of cutscenesArr ?? []) this.cutscenes.set(c.id, c);
     for (const page of loreArr ?? []) this.lore.set(page.id, page);
     for (const t of themesArr ?? []) this.themes.set(t.id, t);
-    this.gameRules = everyGameRule(gameRules);
+    this.gameRules = { ...everyGameRule(), ...gameRules };
 
     const skillsSeeded = !skillsArr;
     if (skillsArr) {
