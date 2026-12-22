@@ -34,6 +34,20 @@ export class SlidingWindowLimiter {
     }
   }
 
+  /** Counts an old key's takes against the key it becomes. */
+  rekey(newKey: (key: string) => string): void {
+    for (const [key, stamps] of [...this.hits]) {
+      const next = newKey(key);
+      if (next === key) continue;
+      this.hits.delete(key);
+      this.hits.set(next, [...(this.hits.get(next) ?? []), ...stamps].sort((a, b) => a - b));
+    }
+  }
+
+  rename(oldKey: string, newKey: string): void {
+    this.rekey(key => (key === oldKey ? newKey : key));
+  }
+
   private recent(key: string): number[] {
     const stamps = this.hits.get(key);
     if (!stamps) return [];

@@ -480,7 +480,7 @@ Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-autho
 - An accepted theme can be added to another draft with the same call, for when the first draft was deleted or never deployed. It keeps its id, the author isn't told again, and a draft that already has it refuses (409), so staff edits stay.
 - The draft is written first and the submission marked after. The theme's id comes from the submission's, so trying again after a failure writes the same entry, not a second one.
 - `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
-- A renamed player keeps their submissions; a credit already in the content stays as it was.
+- A renamed player keeps their submissions, with their limits and the choice staff made. A credit already written into a draft or live stays as it was (`social.md` → Renames).
 
 ## Cutscenes
 

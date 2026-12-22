@@ -67,6 +67,7 @@ import { sessionSecrets } from './auth/sessionSecrets.js';
 import { rotateSessions } from './auth/sessionRotation.js';
 import { SessionWatch } from './auth/SessionWatch.js';
 import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js';
+import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
@@ -477,26 +478,27 @@ server.on('upgrade', async (req, socket, head) => {
 function connectView(ws: WebSocket, viewId: string, { username, email }: UpgradeSession): void {
   ws.on('close', () => sessionWatch.forget(ws));
   ws.on('error', err => console.warn(`WebSocket error in a view by "${username}": ${err.message}`));
-  playerWatch.connect(ws, viewId, email, messageIntake.connect(`view by ${username}`));
+  playerWatch.connect(ws, viewId, email, messageIntake.connect(() => viewerKey(sessionWatch.usernameOf(ws) ?? username)));
 }
 
 wss.on('connection', (ws, req) => {
-  const username: string = (ws as any)._username;
-  console.log(`WebSocket connected for "${username}"`);
+  const connectedAs: string = (ws as any)._username;
+  const currentName = liveNameOf(ws, connectedAs, playerManager);
+  console.log(`WebSocket connected for "${connectedAs}"`);
   if (!clientAcceptsPartialState(req.url)) playerManager.requireWholeState(ws);
 
   // Register the connection and send initial state
-  playerManager.login(ws, username).then(() => {
-    playerManager.sendStateToPlayer(username);
+  playerManager.login(ws, connectedAs).then(() => {
+    playerManager.sendStateToPlayer(currentName());
     playerManager.sendCombatResync(ws);
-    playerManager.showGuildMotd(username);
+    playerManager.showGuildMotd(currentName());
   }).catch((err) => {
-    console.error(`[WS] Login failed for "${username}":`, err);
+    console.error(`[WS] Login failed for "${connectedAs}":`, err);
     ws.close(1011, 'Login failed');
   });
 
-  const intake = messageIntake.connect(username);
-  const tracked = analytics.connect(username, req.url);
+  const intake = messageIntake.connect(currentName);
+  const tracked = analytics.connect(currentName, req.url);
 
   ws.on('message', (data) => {
     if (ws.readyState !== ws.OPEN) return;
@@ -507,6 +509,7 @@ wss.on('connection', (ws, req) => {
       return;
     }
     const { msg } = received;
+    const username = currentName();
     try {
       tracked.action(msg.type);
 
@@ -1294,7 +1297,7 @@ wss.on('connection', (ws, req) => {
         }).then(refusal => {
           if (ws.readyState !== ws.OPEN) return;
           if (refusal) ws.send(JSON.stringify(friendRefusal(refusal)));
-          const reply = playerManager.buildFriendInvites(username);
+          const reply = playerManager.buildFriendInvites(currentName());
           if (reply) ws.send(JSON.stringify(reply));
         }).catch(err => console.error(`[WS] Could not answer "${msg.type}" from "${username}":`, err));
         return;
@@ -1329,7 +1332,7 @@ wss.on('connection', (ws, req) => {
       }
 
       if (msg.type === 'submit_theme' || msg.type === 'withdraw_theme' || msg.type === 'request_theme_submissions') {
-        themeSubmissions.handle(username, msg).then(reply => ws.send(JSON.stringify(reply)));
+        themeSubmissions.handle(currentName, msg).then(reply => ws.send(JSON.stringify(reply)));
         return;
       }
 
@@ -2115,6 +2118,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    currentName(); // remembered, because removeConnection forgets whose socket this was
     sessionWatch.forget(ws);
     playerManager.removeConnection(ws);
     tracked.closed();
@@ -2122,7 +2126,7 @@ wss.on('connection', (ws, req) => {
 
   // ws expects a listener on every socket. `close` follows.
   ws.on('error', (err) => {
-    console.warn(`WebSocket error for "${username}": ${err.message}`);
+    console.warn(`WebSocket error for "${currentName()}": ${err.message}`);
   });
 });
 
@@ -2164,12 +2168,11 @@ async function start() {
   playerManager = gameLoop.playerManager;
   playerManager.setOutcomeSink(outcomes);
   playerManager.setFriendInvites(friendInvites);
+  playerManager.followRenames(friendRequestLimits, sessionWatch, messageIntake, analytics, outcomes, reports, gifts, giftCodes, broadcasts, playerWatch, themeSubmissions);
+  playerManager.followRenames(viewerCounts(messageIntake));
   await gifts.load();
   await giftCodes.load();
   await broadcasts.load();
-  playerManager.onRenamed = (oldUsername, newUsername) => {
-    themeSubmissions.rename(oldUsername, newUsername).catch(err => console.error('[Themes] Could not save a rename:', err));
-  };
   playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
   await playerWatch.load();
   analytics.start();

@@ -181,6 +181,7 @@ export class GameLoop {
     );
     this.playerManager.guildWar.restore(savedGuildWar);
     this.playerManager.partyBattles.setForecaster(this.forecaster);
+    this.playerManager.followRenames(this.forecaster);
 
     this.playerManager.mailboxes.restore(savedMailboxes);
     await this.playerManager.outbox.open(this.outboxStore);

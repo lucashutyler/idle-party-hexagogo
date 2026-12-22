@@ -1,4 +1,4 @@
-import { readdir, mkdir, unlink } from 'fs/promises';
+import { readdir, mkdir, stat, unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import type { GameStateStore, PlayerSaveData } from './GameStateStore.js';
@@ -86,6 +86,14 @@ export class JsonFileStore implements GameStateStore {
     if (existsSync(path)) {
       await unlink(path);
     }
+  }
+
+  /** Windows and macOS keep names that differ only by case in one file. */
+  async isSameSave(a: string, b: string): Promise<boolean> {
+    if (a === b) return true;
+    if (a.toLowerCase() !== b.toLowerCase()) return false;
+    const [fileA, fileB] = await Promise.all([a, b].map(name => stat(this.filePath(name), { bigint: true }).catch(() => null)));
+    return !!fileA && !!fileB && fileA.dev === fileB.dev && fileA.ino === fileB.ino;
   }
 
   private filePath(username: string): string {

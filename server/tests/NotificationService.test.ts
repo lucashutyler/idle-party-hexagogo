@@ -156,6 +156,15 @@ describe('NotificationService dedupe', () => {
     expect(inApp.deliver).toHaveBeenCalledTimes(4);
   });
 
+  it('follows a rename in recipients and dedupe keys, never in the event', () => {
+    service.notify('Quill', 'friend_request_received', vars, fromTesty);
+    service.rename('friend_request_received', 'Zed');
+    service.rename('Testy', 'Tess');
+    service.rename('Quill', 'Quinn');
+    service.notify('Quinn', 'friend_request_received', vars, { ...fromTesty, dedupeKey: 'Tess' });
+    expect(inApp.deliver).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves calls without a dedupe key unchanged', () => {
     service.notify('Quill', 'friend_request_received', vars, fromTesty);
     service.notify('Quill', 'friend_request_received', vars);

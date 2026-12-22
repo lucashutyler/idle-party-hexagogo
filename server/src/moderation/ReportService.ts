@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { ChatMessage, PlayerReport, ReportedGuildText, ReportOutcome, ReportReason } from '@idle-party-rpg/shared';
 import { MAX_REPORT_DETAILS, stripTextDirectionControls } from '@idle-party-rpg/shared';
 import { RequestLimiter } from '../game/social/ChatRateLimiter.js';
+import { renameFields } from '../game/UsernameKeyed.js';
 import type { ReportStore } from './ReportStore.js';
 
 export const REPORT_LIMIT = { limit: 5, windowMs: 60 * 60_000 };
@@ -79,8 +80,17 @@ export class ReportService {
       this.reports = this.reports.filter(r => r !== report);
       throw err;
     }
-    this.limits.take(reporter);
+    this.limits.take(report.reporter);
     return null;
+  }
+
+  /** What a report quotes stays as it was written. */
+  rename(oldUsername: string, newUsername: string): void {
+    this.limits.rename(oldUsername, newUsername);
+    const naming = this.reports.filter(r => r.reporter === oldUsername || r.target === oldUsername);
+    if (naming.length === 0) return;
+    for (const report of naming) renameFields(report, ['reporter', 'target'], oldUsername, newUsername);
+    this.save().catch(err => console.error('[Reports] Could not save after a rename:', err));
   }
 
   getOpen(id: string): PlayerReport | null {

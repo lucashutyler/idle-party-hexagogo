@@ -98,6 +98,10 @@ export class ChatRateLimiter {
     return true;
   }
 
+  rename(oldUsername: string, newUsername: string): void {
+    for (const limiter of [...this.perSender, this.global]) limiter.rename(oldUsername, newUsername);
+  }
+
   get keyCount(): number {
     return Math.max(...this.perSender.map(limiter => limiter.keyCount), this.global.keyCount);
   }
@@ -120,6 +124,10 @@ export class RequestLimiter {
 
   take(sender: string): void {
     this.limiter.tryTake(sender);
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    this.limiter.rename(oldUsername, newUsername);
   }
 
   get keyCount(): number {

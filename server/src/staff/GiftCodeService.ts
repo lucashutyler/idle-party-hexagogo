@@ -8,6 +8,7 @@ import type { Account, AccountStore } from '../auth/AccountStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import { isJsonObject } from '../game/JsonFiles.js';
 import type { PlayerManager } from '../game/PlayerManager.js';
+import { renameFields } from '../game/UsernameKeyed.js';
 import type { StaffActor } from './GiftService.js';
 import { GiftCodeUses } from './GiftCodeUses.js';
 import type { GiftCodeUse, GiftCodeUseStore } from './GiftCodeUseStore.js';
@@ -117,6 +118,13 @@ export class GiftCodeService {
       console.log(`[Gifts] ${actor.label} turned off gift code set ${id}`);
       return this.toView(off);
     });
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const asked of this.asked) renameFields(asked, ['username'], oldUsername, newUsername);
+    const uses = this.uses.rename(oldUsername, newUsername);
+    if (uses.length === 0) return;
+    this.inOrder(() => this.uses.rewrite(uses)).catch(err => console.error('[Gifts] Could not save gift code uses after a rename:', err));
   }
 
   /** Puts a code's gift in the player's mailbox, once per account and set. */

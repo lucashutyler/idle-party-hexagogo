@@ -84,6 +84,10 @@ When adding or changing any per-player game state (new systems, new fields on `P
 3. Update `PlayerSession.fromSaveData()` to restore the new state.
 4. If the state lives in a sub-system (like `UnlockSystem`), ensure that system supports restoration from saved data.
 
+### Usernames as keys
+
+A new system that stores usernames implements `UsernameKeyed`, joins the list that `PlayerManager.renamePlayer` walks, and is filled in `server/tests/PlayerRenameLeaks.test.ts`. See `docs/architecture/social.md` → Renames.
+
 ### Patch notes
 
 Every PR that ships a user-visible change adds (or appends to) **one entry** in the `PATCH_NOTES` array at the top of `client/src/screens/PatchNotes.ts` — don't fragment a single PR's bullets across multiple version entries. Version format: `YYYY.MM.DD.N` where `N` is the release number for that day (starting at 1); if today's `.N` already exists from an earlier PR, bump to `.N+1`. Each entry has a `version` string and a `notes: string[]`.
