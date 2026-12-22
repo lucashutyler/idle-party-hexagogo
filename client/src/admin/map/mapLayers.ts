@@ -1,5 +1,6 @@
 export const MAP_LAYERS = [
   { id: 'types', label: 'Tile types', title: 'Colour rooms by tile type and cross out impassable ones', on: true },
+  { id: 'art', label: 'Artwork', title: 'Draw rooms with their real map artwork. Needs Tile types on', on: true },
   { id: 'zones', label: 'Zones', title: 'Zone borders. With Tile types off, rooms are coloured by zone', on: true },
   { id: 'encounters', label: 'Encounters', title: 'Rooms with their own encounter table', on: false },
   { id: 'shops', label: 'Shops', title: 'Rooms with a shop', on: false },
