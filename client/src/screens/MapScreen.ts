@@ -80,8 +80,6 @@ const MAP_KEY_PAN: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
-const RECALL_REPLY_MS = 5000;
-
 const MAPS_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">'
   + '<path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>';
 
@@ -106,7 +104,6 @@ export class MapScreen implements Screen {
   private unsubscribeForecast?: () => void;
   private zoomControls?: HTMLElement;
   private recenterButton?: HTMLButtonElement;
-  private recallReplyUntil = 0;
   private routeChip?: HTMLElement;
   private viewBanner?: HTMLElement;
   private mapList?: MapList;
@@ -175,9 +172,6 @@ export class MapScreen implements Screen {
       if (code === 'travel_refused') this.onTravelRefused(message);
       if (code === 'item_use_refused' && this.pendingBindRoomId) {
         this.pendingBindRoomId = null;
-        this.showMoveToast(message);
-      } else if (code === 'item_use_refused' && performance.now() < this.recallReplyUntil) {
-        this.recallReplyUntil = 0;
         this.showMoveToast(message);
       }
     });
@@ -1056,7 +1050,6 @@ export class MapScreen implements Screen {
       this.showMoveToast(OFFLINE_NOTICE);
       return;
     }
-    this.recallReplyUntil = performance.now() + RECALL_REPLY_MS;
     this.followCrossingUntil = performance.now() + OWN_TRAVEL_FOLLOW_MS;
   }
 

@@ -48,6 +48,8 @@ export class GameLoop {
   private readonly saveJournal: SaveJournalStore = new JsonSaveJournalStore();
   private outboxStore: OutboxStore;
   private saveInterval?: ReturnType<typeof setInterval>;
+  /** Memory holds only part of the files, so nothing may be saved. Stays set when the start fails. */
+  private starting = false;
   private craftTickInterval?: ReturnType<typeof setInterval>;
   private saveChain: Promise<void> = Promise.resolve();
   private deployChain: Promise<unknown> = Promise.resolve();
@@ -76,6 +78,7 @@ export class GameLoop {
    * Call once after construction, before accepting connections.
    */
   async init(accountStore: AccountStore): Promise<void> {
+    this.starting = true;
     let t: number;
 
     // Load game content from data/*.json (seeds defaults if files missing)
@@ -205,6 +208,8 @@ export class GameLoop {
     // Entries taken in from old saves must be in the store before any player save drops them.
     await this.playerManager.saveMailboxes();
 
+    this.starting = false;
+
     // Announce new version to all restored sessions if GAME_VERSION changed
     let lastVersion = '';
     try { lastVersion = (await fs.readFile(VERSION_FILE, 'utf-8')).trim(); } catch { /* first boot */ }
@@ -247,6 +252,10 @@ export class GameLoop {
    * Graceful shutdown: add log entries, save, stop timer.
    */
   async shutdown(): Promise<void> {
+    if (this.starting) {
+      console.log('[GameLoop] Stopped before the start was done; the files stay as they are');
+      return;
+    }
     if (this.saveInterval) {
       clearInterval(this.saveInterval);
       this.saveInterval = undefined;

@@ -156,6 +156,7 @@ const UNSEEN_GOLD_REFUSAL: ServerErrorMessage = {
   message: 'This trade has gold in it that this page can\'t show. Reload the page, then decide.',
   code: 'gift_refused',
 };
+const TRADE_NOT_FOUND = 'Trade not found';
 const TRADE_PLAYER_AWAY = 'That player can\'t trade right now.';
 export const LONE_LEAVE_REFUSAL = 'You can\'t leave: you\'re the only player in your party.';
 /** One message for a block and a missing character, so a refusal doesn't reveal a block. */
@@ -4137,7 +4138,7 @@ export class PlayerManager {
   counterTrade(username: string, tradeId: string, rawItems: unknown, rawGold?: unknown): ServerErrorMessage | null {
     const partner = this.trades.getTradePartner(tradeId, username);
     const before = this.trades.getTrade(tradeId);
-    if (!partner || !before) return tradeRefusal('Trade not found');
+    if (!partner || !before) return tradeRefusal(TRADE_NOT_FOUND);
     if (!this.canTradeNow(username, partner)) return tradeRefusal(TRADE_PLAYER_AWAY);
     if (hasTradeGold(before) && rawGold === undefined) return UNSEEN_GOLD_REFUSAL;
     const offer = this.tradeOffer(username, rawItems, rawGold);
@@ -4160,7 +4161,7 @@ export class PlayerManager {
   confirmTrade(username: string, tradeId: string, nonce: string, rawSeenGold?: unknown): ServerErrorMessage | null {
     const partner = this.trades.getTradePartner(tradeId, username);
     const trade = this.trades.getTrade(tradeId);
-    if (!partner || !trade?.target) return tradeRefusal('Trade not found');
+    if (!partner || !trade?.target) return tradeRefusal(TRADE_NOT_FOUND);
     if (!this.canTradeNow(username, partner)) return tradeRefusal(TRADE_PLAYER_AWAY);
     const [mine, theirs] = trade.initiator.username === username ? [trade.initiator, trade.target] : [trade.target, trade.initiator];
     const sides = [username, partner];
@@ -4369,8 +4370,9 @@ export class PlayerManager {
   }
 }
 
+/** No code, so no toast, for a trade that is gone: a double tap gets that after the first tap worked. */
 function tradeRefusal(message: string): ServerErrorMessage {
-  return { type: 'error', message, code: 'trade_refused' };
+  return message === TRADE_NOT_FOUND ? { type: 'error', message } : { type: 'error', message, code: 'trade_refused' };
 }
 
 async function faultOf(work: Promise<void>): Promise<unknown> {

@@ -149,7 +149,7 @@ describe('gold and items between players', () => {
       expect(total()).toEqual(ALL);
       expect(confirm('Ada')).toBeNull();
       expect([gold('Ada'), gold('Bo'), gems('Ada'), gems('Bo')]).toEqual([750, 1_250, 12, 8]);
-      expect(confirm('Ada', trade)).toMatchObject({ message: 'Trade not found' });
+      expect(confirm('Ada', trade)).toEqual({ type: 'error', message: 'Trade not found' });
       expect(total()).toEqual(ALL);
       expect(event.mock.calls.map(([, name, amount]) => [name, amount])).toEqual([
         ['gold_trades_offered', 300], ['gold_trades_offered', 50], ['gold_trades_earned', 50], ['gold_trades_earned', 300],
@@ -436,6 +436,10 @@ describe('gold and items between players', () => {
       ['a taken gift', giftToBo, () => { pm.acceptGift('Bo', box('Bo')[0].id); }],
       ['a declined gift', giftToBo, () => { pm.denyGift('Bo', box('Bo')[0].id); }],
       ['a gift declined and taken back', giftToBo, () => { pm.denyGift('Bo', box('Bo')[0].id); pm.acceptGift('Ada', box('Ada')[0].id); }],
+      ['a gift sent and taken between two saves', () => {}, () => { pm.sendGift('Ada', 'Bo', 'gem', 2, 100); pm.acceptGift('Bo', box('Bo')[0].id); }],
+      ['a gift sent and declined between two saves', () => {}, () => { pm.sendGift('Ada', 'Bo', 'gem', 2, 100); pm.denyGift('Bo', box('Bo')[0].id); }],
+      ['a gift taken and traded on', giftToBo, () => { pm.acceptGift('Bo', box('Bo')[0].id); pm.proposeTrade('Bo', 'Cy', [], 1_100); }],
+      ['a gift sent and a trade cancelled', () => { bothOffer(); }, () => { pm.sendGift('Cy', 'Ada', null, 0, 5); pm.cancelTrade('Ada', tradeOf('Ada').id); }],
       ['a gift that ran out of time', giftToBo, () => { pm.tickAllCrafting(Date.now() + GIFT_EXPIRY_MS + MINUTE); }],
     ];
 

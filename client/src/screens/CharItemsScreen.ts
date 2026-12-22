@@ -1690,7 +1690,7 @@ export class CharItemsScreen implements Screen {
     const state = this.gameClient.lastState;
     const room = this.worldCache.getTileByGuid(state?.character?.boundRoomId ?? '');
     if (!state || !room) {
-      this.showNotice(def.name, 'You have no town to go to yet. Bind yourself in a town first.');
+      this.showNotice(def.name, 'You have no town to go to yet. Stand in a town and choose "Make this your town" first.');
       return;
     }
     if (state.dungeon) {

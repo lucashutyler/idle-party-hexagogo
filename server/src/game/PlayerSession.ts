@@ -556,7 +556,7 @@ export class PlayerSession {
     if (this.getDungeonState?.()) return itemRefusal('Leave the dungeon first.');
     const roomId = this.getCurrentTile?.()?.id;
     const room = roomId ? this.content.getTileById(roomId) : undefined;
-    if (room?.type !== TOWN_ROOM_TYPE) return itemRefusal('You can only bind yourself in a town.');
+    if (room?.type !== TOWN_ROOM_TYPE) return itemRefusal('Only a town can be your town.');
     this.boundRoomId = room.id;
     this.addLogEntry(`${room.name} is now your town. Returning to town and town portals bring you here.`, 'unlock');
     return null;
