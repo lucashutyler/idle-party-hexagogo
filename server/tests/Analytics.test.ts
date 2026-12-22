@@ -222,6 +222,23 @@ describe('new-player steps', () => {
     expect(report.splits.find(s => s.id === 'class')!.rows).toMatchObject([{ id: 'Knight', players: 1 }]);
   });
 
+  it('knows the class and guild of tracked players who left before those were recorded', async () => {
+    const left = { firstSeen: START, lastSeen: START, days: [dayNumber(START)], steps: { class_chosen: START }, level: 2, device: 'phone' };
+    const people = { 'u:gone': { ...left, username: 'gone' }, 'u:back': { ...left, username: 'back' }, 'd:browser': left };
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ trackingSince: START, people, aliases: {}, openVisits: {} }));
+    facts = { gone: { ...FRESH, guildJoinedAt: START + MINUTE }, back: FRESH, untracked: FRESH };
+    const analytics = await service();
+    analytics.start();
+    now += 3 * DAY_MS;
+    send(analytics, 'b', [view('map')], 'back');
+    await analytics.stop();
+    const report = await (await service()).report(7, false);
+    const rows = (id: string) => report.splits.find(s => s.id === id)!.rows.map(row => [row.id, row.players, row.returns[0].returned]);
+    expect(rows('class')).toEqual([['Knight', 2, 1], ['unknown', 1, 0]]);
+    expect(rows('guilded')).toEqual([['first_day', 1, 0], ['never', 2, 1]]);
+    expect(report.totals.players).toBe(3);
+  });
+
   it('dates the tutorial by the chosen quest, for tracked people only, and follows a new choice', async () => {
     const analytics = await service();
     facts.ann = FRESH;

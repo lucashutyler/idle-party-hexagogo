@@ -6,8 +6,8 @@ First-party: everything is recorded by our own server into `data/analytics/` and
 
 - **Views.** Each screen, sub-view and named window (`ANALYTICS_VIEWS` in `shared/src/systems/AnalyticsTypes.ts`): opens, time on screen, and which one was showing when the visit ended.
 - **Actions.** WebSocket message types listed in `ANALYTICS_ACTIONS`, counted as they arrive, so a refused request counts too.
-- **Steps.** The first time each person reaches a funnel step (`ANALYTICS_FUNNEL`) or a milestone (`ANALYTICS_MILESTONES`). Joining a guild is dated from the guild's own member list. A level step the person had already passed when recording first saw them is not dated.
-- **Class**, the current one.
+- **Steps.** The first time each person reaches a funnel step (`ANALYTICS_FUNNEL`) or a milestone (`ANALYTICS_MILESTONES`). Joining a guild is dated from the guild's own member list. Someone already past a level when its step was added counts for it, but has no date.
+- **Class**, the current one. Tracked people who left before class and guild were recorded are filled in from their characters at boot.
 - **Arrival.** Device kind, and `utm_source` or the linking page's host.
 
 No email address, IP address or chat text is stored. A browser is identified by a hash of its `_dt` cookie; an account by its username. A browser that sends Global Privacy Control or Do Not Track records nothing here; game totals still count it, without a name.
@@ -61,7 +61,7 @@ No email address, IP address or chat text is stored. A browser is identified by 
 
 `GET /api/admin/analytics/outcomes?days=7|30|90` returns the report (`OutcomeReport.ts`, a pure function):
 
-- **Fight results**: won, wiped, stalled (a defeat with someone still standing), auto-retreated, ran. **Lost** is wiped plus stalled. A fight Autorun walks away from isn't counted.
+- **Fight results**: won, wiped, stalled (a defeat with someone still standing), auto-retreated, ran. **Lost** is wiped plus stalled. A fight that is dropped or restarted without a result, such as one Autorun walks away from, isn't counted.
 - **XP per hour** is fight XP divided by time in fights, so pauses and walking are left out. Quest and dungeon XP are listed apart. A rate needs `OUTCOME_MIN_PLAYERS` players; "players" is the most on any one day, because nobody is named across days.
 - **Loss rates** need `OUTCOME_MIN_FIGHTS` fights, for places, parties and the Map tab's **Lost fights** layer alike.
 - **Items** are counted by base item. Materials count as used when the job ends, so a cancelled job counts nothing. An enhanced item is the same item, neither used nor made. Gifts, trades and mail move an item and aren't counted, nor are the materials salvaging gives. **Ignored** gear was gained often and almost never put on (`IGNORED_ITEM`).

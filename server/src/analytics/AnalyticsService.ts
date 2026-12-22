@@ -102,6 +102,7 @@ export class AnalyticsService {
   }
 
   start(): void {
+    this.fillClassAndGuild();
     this.timer = setInterval(() => { void this.tick(); }, TICK_MS);
     this.timer.unref();
   }
@@ -312,6 +313,18 @@ export class AnalyticsService {
     if (facts.isPartied) this.reach(person, 'partied');
     if (facts.guildJoinedAt !== null) this.reach(person, 'guilded', facts.guildJoinedAt);
     this.sampleTutorial(person);
+  }
+
+  /** For people last here before these were recorded: with only those who came back known, every class would look loyal. */
+  private fillClassAndGuild(): void {
+    for (const person of Object.values(this.state.people)) {
+      if (!person.username || person.className !== undefined) continue;
+      const facts = this.sources.playerFacts(person.username);
+      if (!facts?.className) continue;
+      person.className = facts.className;
+      if (facts.guildJoinedAt !== null) this.reach(person, 'guilded', facts.guildJoinedAt);
+      this.dirty = true;
+    }
   }
 
   private sampleTutorial(person: AnalyticsPerson): void {
