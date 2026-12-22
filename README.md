@@ -341,7 +341,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [ ] Weekly stats summary by email (monsters defeated, XP, items)
 - [x] Tab title shows new messages and invites while the game is in a background tab
 - [x] PWA scaffolding (installable manifest, service worker, offline app-shell caching)
-- [ ] Guild room combat notifications
+- [x] Guild room notifications (picked for a team, rooms won, kept and lost, how your team did)
 - [ ] SMS / Discord channel drivers
 
 ### Towns & Economy
@@ -469,7 +469,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Balance stats for AI clients (read-only totals over MCP, with minimum samples and a call limit)
 - [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
-- [x] Guild rooms and guild war settings (a daily reward per room, when battles are fought and under which rules; the battles themselves are still to come)
+- [x] Guild rooms and guild war settings (a daily reward per room, when battles are fought and under which rules)
+- [x] Guild room battles on the server (teams, the daily battle, rewards, history and logs)
+- [ ] Guild rooms on the map, in the room sheet and in the guild panel
 - [x] World events tab, and room effects in the tile type and room editors
 - [x] Read-only player inspector with JSON export
 - [x] View as player (super admins watch a player's game live, read only, without showing them online; every view is logged)

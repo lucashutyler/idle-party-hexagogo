@@ -75,11 +75,11 @@ The `ItemsScreen` uses a square grid layout with artwork support, rarity-colored
 - **State.** `ServerStateMessage.waypoints` lists the viewer's other visited waypoints, with who hasn't been there (`waitingOn`) and `locked` when the gate refuses the party. It is present only while the party stands at a waypoint outside a dungeon.
 - **Checks.** Validation refuses a bad cost and a waypoint in a room that can't be walked into. Its notes point out a lone waypoint and one that no chain of doors reaches from the start room.
 
-**Guild rooms.** A room with `defendable: { gold?, items?, to }` (`shared/src/hex/DefendableRoom.ts`) is one that guilds fight over once a day; the owner after the battle gets the reward. A world with none has no guild war. So far only the content exists: nothing resolves the battles yet.
+**Guild rooms.** A room with `defendable: { gold?, items?, to }` (`shared/src/hex/DefendableRoom.ts`) is one that guilds fight over once a day; the owner after the battle gets the reward. A world with none has no guild war. The battles are in `social.md` → Guild rooms.
 - **Reward.** `gold` is whole, 1 to `MAX_ROOM_REWARD_GOLD`. `items` holds up to `MAX_ROOM_REWARD_ITEMS` of `{ itemId, quantity, chance? }`, at most `MAX_ROOM_REWARD_QUANTITY` (five full stacks) each, because one defender may get it all by mail. At least one of the two is needed. `to` is `bank` or `defenders`.
 - **Settings.** `WorldData.guildWar` holds only what differs from `GUILD_WAR_DEFAULTS` (`shared/src/systems/GuildWarSettings.ts`): battle time in UTC, lock, room cap, who may fight, and every rule of `DuelRules` (`combat.md` → Duels). `GUILD_WAR_SETTING_INFO` has each one's bounds and wording, and the checks, the World Manager form, the API docs and the MCP schema are all built from it. Read settings with `resolveGuildWarSettings`, never raw. Every writer goes through `changeGuildWarSettings`: keys left out stay, null goes back to the default.
 - **Checks.** Validation refuses a bad reward, an unknown reward item, a guild room nobody can walk into and settings out of bounds. An item in a reward can't be deleted, and doesn't count as one nothing gives. The broken-link fix drops an unknown item unless that would leave no reward. Version changes list the settings under their own heading.
-- **Secrecy.** `PlayerSession.getWorldData` leaves `defendable` out of every room and never sends the settings, so a player can't learn of rooms they haven't found.
+- **Secrecy.** `PlayerSession.getWorldData` leaves `defendable` out of every room and never sends the settings, so a player can't learn of rooms they haven't found. What they may see comes in messages of its own (`social.md` → Guild rooms).
 
 ### Loadouts
 
