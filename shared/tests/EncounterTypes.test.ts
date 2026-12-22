@@ -57,6 +57,21 @@ describe('EncounterTypes', () => {
       expect(result).toHaveLength(4);
     });
 
+    it.each([
+      [{ goblin: 5, wolf: 5 }, 4, { goblin: 2, wolf: 2 }],
+      [{ goblin: 5, wolf: 5 }, 9, { goblin: 4, wolf: 5 }],
+      [{ goblin: 1, wolf: 7, bandit: 9 }, 9, { goblin: 1, wolf: 4, bandit: 4 }],
+      [{ goblin: 1, wolf: 1e17 }, 9, { goblin: 1, wolf: 8 }],
+      [{ goblin: 1e17, wolf: 1e17, bandit: 1 }, 2000, { goblin: 4, wolf: 4, bandit: 1 }],
+    ])('trims %j to roomMax %i as %j', (counts, roomMax, kept) => {
+      const monsterPool = Object.entries(counts).map(([monsterId, count]) => ({ monsterId, min: count, max: count }));
+      const pack = resolveEncounter({ id: 'test', name: 'Test', type: 'random', monsterPool, roomMax }, SEED_MONSTERS);
+      const met: Record<string, number> = {};
+      for (const { id } of pack) met[id] = (met[id] ?? 0) + 1;
+      expect(met).toEqual(kept);
+      expect(new Set(pack.map(m => m.gridPosition)).size).toBe(pack.length);
+    });
+
     it('assigns unique grid positions', () => {
       const encounter: EncounterDefinition = {
         id: 'test',

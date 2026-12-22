@@ -176,6 +176,65 @@ describe('simulate_battle over HTTP', () => {
     expect(notes).toEqual([expect.stringContaining('fallback monsters'), expect.stringContaining('Titan')]);
   });
 
+  it('says when a change keeps a hire out, or lets one in', async () => {
+    const sides = ({ report, changed }: Reply) => [report, changed].map(side => side.party.map((m: Reply) => m.name));
+    const hires = [{ henchmanId: 'guard' }, { henchmanId: 'titan' }];
+    const level = (id: string, value: number) => ({ target: 'henchman' as const, id, field: 'level', value });
+
+    const out = await simulate({ hires, changes: [level('guard', 900)] });
+    expect(sides(out)).toEqual([['Knight', 'Guard'], ['Knight']]);
+    expect(out.notes).toEqual([expect.stringMatching(/^Left out of the fight: Titan\./), expect.stringMatching(/^Left out of `changed` but fighting in `report`: Guard\./)]);
+
+    const joined = await simulate({ hires, changes: [level('titan', 3)] });
+    expect(sides(joined)).toEqual([['Knight', 'Guard'], ['Knight', 'Guard', 'Titan']]);
+    expect(joined.notes).toEqual([expect.stringMatching(/^Left out of `report` but fighting in `changed`: Titan\./)]);
+  });
+
+  it('shows where hires stand, by the names in the report', async () => {
+    const { hires, report } = await simulate({ hires: [{ henchmanId: 'guard' }, { henchmanId: 'guard', gridPosition: 0 }] });
+    expect(hires.map((h: Reply) => [h.henchmanId, h.gridPosition])).toEqual([['guard', 2], ['guard', 0]]);
+    expect(hires.map((h: Reply) => h.name)).toEqual(report.party.slice(1).map((m: Reply) => m.name));
+    expect((await simulate()).hires).toEqual([]);
+  });
+
+  it('names monsters the version lacks, and encounters that have none', async () => {
+    const ghost = { monsterId: 'ghost', min: 1, max: 1 };
+    const versionId = await draftWith({ encounters: [
+      { id: 'half', name: 'Half', type: 'random', monsterPool: [{ monsterId: 'goblin', min: 1, max: 1 }, ghost] },
+      { id: 'placed', name: 'Placed', type: 'explicit', placements: [{ monsterId: 'goblin', gridPosition: 4 }, { monsterId: 'ghost', gridPosition: 1 }] },
+      { id: 'none', name: 'None', type: 'random', monsterPool: [ghost] },
+    ] });
+    const notes = async (encounterId: string) => (await simulate({ versionId, fight: { encounterId } })).notes;
+    expect(await notes('half')).toEqual(['Monsters missing from this version, so not fought: ghost (in Half).']);
+    expect(await notes('placed')).toEqual(['Monsters missing from this version, so not fought: ghost (in Placed).']);
+    expect(await notes('none')).toEqual([expect.stringMatching(/fallback monsters were fought in their place: none\.$/)]);
+  });
+
+  it.each([
+    ['a pool count that never ends', { monsterPool: [{ monsterId: 'goblin', min: 1e17, max: 1e17 }] }, /pool entry 0 \(goblin\) min must be a whole number from 0 to 99/],
+    ['a pool count below 0', { monsterPool: [{ monsterId: 'goblin', min: -1, max: 1 }] }, /min must be a whole number/],
+    ['a pool entry without a max', { monsterPool: [{ monsterId: 'goblin', min: 1 }] }, /max must be a whole number/],
+    ['a huge roomMax', { monsterPool: [{ monsterId: 'goblin', min: 1, max: 1 }], roomMax: 2000 }, /roomMax must be a whole number from 1 to 9/],
+    ['more placed monsters than fit', { type: 'explicit', placements: Array(10).fill({ monsterId: 'goblin', gridPosition: 4 }) }, /places 10 monsters, but its grid holds 9/],
+  ])('refuses an encounter with %s, and validate_draft points it out', async (_, encounter, message) => {
+    const versionId = await draftWith({ encounters: [{ id: 'bad', name: 'Bad', type: 'random', ...encounter }] });
+    expect((await simulate({ versionId, fight: { encounterId: 'bad' } })).error).toMatch(message);
+    const client = await connect();
+    const { content } = await client.callTool({ name: 'validate_draft', arguments: { versionId } }) as { content: { text: string }[] };
+    await client.close();
+    expect(JSON.parse(content[0].text).advice).toContainEqual(expect.stringMatching(/monster counts no fight can use.*\(1\): bad\.$/));
+  });
+
+  it('reads old items as a deploy would', async () => {
+    const versionId = await draftWith({ items: [
+      { ...ITEM, id: 'old_maul', name: 'Old Maul', equipSlot: 'mainhand', twoHanded: true, classRestriction: 'Knight' },
+      { ...ITEM, id: 'shield', name: 'Shield', equipSlot: 'offhand' },
+    ] });
+    const { party, notes } = await simulate({ versionId, party: knight({ gear: ['shield', 'old_maul'] }) });
+    expect(party[0].gear).toEqual({ mainhand: 'old_maul', offhand: 'old_maul' });
+    expect(notes).toEqual([expect.stringContaining('shield')]);
+  });
+
   it('shows the gear, skills, names and places that were used', async () => {
     const { party, notes } = await simulate({
       party: [...knight({ gear: ['blade', 'maul'] }), ...knight({ gridPosition: 5, potions: ['brew'], elixirItemId: 'tonic' }), { className: 'Mage', level: 60, name: 'Zed' }],
@@ -275,6 +334,13 @@ describe('simulate_battle over HTTP', () => {
   }, 20_000);
 });
 
+/** A version with these entries on top of live content. */
+async function draftWith(extra: { encounters?: object[]; items?: object[] }): Promise<string> {
+  const { encounters = [], items, ...rest } = store.toSnapshot();
+  const snapshot = { ...rest, encounters: [...encounters, ...(extra.encounters ?? [])], items: [...items, ...(extra.items ?? [])] };
+  return (await versions.createDraft('extra', null, snapshot as ContentSnapshot)).id;
+}
+
 let toughId: string | undefined;
 
 /** A version whose goblin takes a very long time to beat. */
@@ -346,8 +412,25 @@ describe('simulate_battle against the clock', () => {
   });
 
   it('says so when not even one fight finished', async () => {
-    const reply = await callWith(new TickingClock(4000), { versionId: await toughDraft() });
-    expect(reply.error).toMatch(/No fight finished in 15 seconds/);
+    const long = { versionId: await toughDraft(), logRun: 0 };
+    expect((await callWith(new TickingClock(4000), long)).error).toMatch(/^No fight finished in 15 seconds/);
+    const changes = [{ target: 'monster', id: 'goblin', field: 'damage', value: 2 }];
+    expect((await callWith(new TickingClock(4000), { ...long, changes })).error).toMatch(/^No fight finished both with and without the changes/);
+  });
+
+  it('still returns the log when no counted fight finished', async () => {
+    const versionId = await toughDraft();
+    const party = Array.from({ length: 5 }, () => knight({ level: 30 })[0]);
+    const cut = await callWith(new TickingClock(4), { versionId, party });
+    expect(cut).toMatchObject({ stoppedEarly: true, log: { run: 1, result: 'unfinished' }, notes: [expect.stringMatching(/only the log of fight 1 as far as it got/)] });
+    expect(cut.log.lines.length).toBeGreaterThan(0);
+    expect(cut).not.toHaveProperty('report');
+
+    const changes = [{ target: 'monster', id: 'goblin', field: 'hp', value: 200_000 }, { target: 'monster', id: 'goblin', field: 'damage', value: 1 }];
+    const logged = await callWith(new TickingClock(4), { party, changes });
+    expect(logged).toMatchObject({ stoppedEarly: true, log: (await simulate({ party })).log, notes: [expect.stringMatching(/only the log of fight 1\. /)] });
+    expect(logged).not.toHaveProperty('report');
+    expect(logged).not.toHaveProperty('changed');
   });
 });
 

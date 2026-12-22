@@ -2,13 +2,15 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   ALL_CLASS_NAMES, DEFAULT_SIM_RUNS, MAX_ACTION_ORDER_LENGTH, MAX_PARTY_SIZE, MAX_SIM_LEVEL, POTION_BELT_SLOTS, SIM_FIELDS,
-  canClassEquipItem, combatRealElapsedMs, createSimBatch, defaultHorizonMs, encounterMonsterIds, encountersAt, findAttackSkill, firstSkills, formatForecastClock,
+  canClassEquipItem, combatRealElapsedMs, createSimBatch, defaultHorizonMs, encountersAt, findAttackSkill, firstSkills, formatForecastClock,
   freeName, freeSeat, getSlotSchedule, itemOf, migrateLegacySet, newCharacter, openSimFight, outcomeOf, placeFor, prepareSim, skillChoices, stepSimFight, wearItem,
 } from '@idle-party-rpg/shared';
 import type {
-  ClassName, HiredHenchman, PartyGridPosition, PlayerCombatSource, SimBatch, SimChange, SimContent, SimFight, SimPlace, SimPlaceContent, SimReport, SimResult, SimTargetKind,
+  ClassName, EncounterDefinition, HiredHenchman, PartyGridPosition, PlayerCombatSource, SimBatch, SimChange, SimContent, SimFight, SimPlace, SimPlaceContent, SimReport, SimResult, SimTargetKind,
 } from '@idle-party-rpg/shared';
+import { encounterCountProblems } from '../../admin/contentChecks.js';
 import { asDeployed } from '../../game/ContentDiff.js';
+import { migrateItem } from '../../game/migrateItem.js';
 import type { ContentSnapshot } from '../../game/VersionStore.js';
 import { SIMULATION_CALLS, SIMULATION_MAX_MS, SIMULATION_MAX_WAITING } from '../SimulationRunner.js';
 import type { SimulationJob } from '../SimulationRunner.js';
@@ -82,10 +84,7 @@ export async function simulateBattle(deps: Pick<McpToolDeps, 'contentStore' | 'v
     const setup = { characters, hires, place };
     const before = readyFight(prepareSim(setup, content));
     const after = changes.length > 0 ? readyFight(prepareSim({ ...setup, changes: changes as SimChange[] }, content)) : undefined;
-    if (before.leftOut.length > 0) {
-      const names = before.leftOut.map(id => content.henchmen[id]?.name ?? id).join(', ');
-      notes.push(`Left out of the fight: ${names}. ${place.dungeon ? 'Hires can\'t enter a dungeon.' : 'Their level is too high for this party.'}`);
-    }
+    notes.push(...leftOutNotes(before, after, content));
 
     const job = new SimulateJob(before, after, { runs, seed, logRun });
     const running = simulations.run(job, signal);
@@ -93,14 +92,20 @@ export async function simulateBattle(deps: Pick<McpToolDeps, 'contentStore' | 'v
     const end = await running;
     if (end === 'cancelled') return { error: 'The simulation was cancelled.' };
     const results = job.results();
-    if (results.report.runs === 0) return { error: `No fight finished in ${SIMULATION_MAX_MS / 1000} seconds: these fights are very long. Try a smaller fight or a stronger party.` };
-    if (end === 'stopped') notes.push(`Stopped after ${SIMULATION_MAX_MS / 1000} seconds with ${results.report.runs} of ${runs} fights finished.`);
+    const { report, log } = results;
+    const seconds = SIMULATION_MAX_MS / 1000;
+    if (report.runs === 0) {
+      const none = after ? 'No fight finished both with and without the changes' : 'No fight finished';
+      if (!log) return { error: `${none} in ${seconds} seconds: these fights are very long. Try a smaller fight or a stronger party.` };
+      notes.push(`Stopped after ${seconds} seconds, so there is no \`report\`, only the log of fight ${log.run}${log.result === 'unfinished' ? ' as far as it got' : ''}. These fights are very long: try a smaller fight, a stronger party, or logRun 0, which leaves all the time for the fights that are counted.`);
+    } else if (end === 'stopped') notes.push(`Stopped after ${seconds} seconds with ${report.runs} of ${runs} fights finished.`);
     return {
       versionId: versionId ?? null,
       fight,
       seed,
       party: characters.map(describe),
-      ...results,
+      hires: hires.map(({ henchmanId, gridPosition }) => ({ henchmanId, name: fighterName(gridPosition, before, after) ?? content.henchmen[henchmanId].name, gridPosition })),
+      ...(report.runs > 0 ? results : { log }),
       ...(end === 'stopped' ? { stoppedEarly: true as const } : {}),
       notes,
     };
@@ -195,7 +200,7 @@ function byId<T extends { id: string }>(entries: readonly T[] = []): Record<stri
 function contentOf(snapshot: ContentSnapshot): AllContent {
   return {
     monsters: byId(snapshot.monsters),
-    items: byId(snapshot.items),
+    items: byId(snapshot.items.map(migrateItem)),
     zones: byId(snapshot.zones),
     encounters: byId(snapshot.encounters),
     sets: byId(snapshot.sets?.map(migrateLegacySet)),
@@ -213,6 +218,21 @@ function contentOf(snapshot: ContentSnapshot): AllContent {
 function readyFight(fight: SimFight | { problem: string }): SimFight {
   if ('problem' in fight) throw new Error(fight.problem);
   return fight;
+}
+
+function fighterName(seat: number, ...fights: (SimFight | undefined)[]): string | undefined {
+  return fights.flatMap(fight => fight?.players ?? []).find(p => p.gridPosition === seat)?.username;
+}
+
+/** Changing a level can keep a hire out of one side of the comparison, or let one in. */
+function leftOutNotes(before: SimFight, after: SimFight | undefined, { henchmen }: AllContent): string[] {
+  const changedOut = after?.leftOut ?? before.leftOut;
+  const note = (ids: string[], where: string, why: string): string[] => (ids.length > 0 ? [`${where}: ${ids.map(id => henchmen[id].name).join(', ')}. ${why}`] : []);
+  return [
+    ...note(before.leftOut.filter(id => changedOut.includes(id)), 'Left out of the fight', before.place.dungeon ? 'Hires can\'t enter a dungeon.' : 'Their level is too high for this party.'),
+    ...note(before.leftOut.filter(id => !changedOut.includes(id)), 'Left out of `report` but fighting in `changed`', 'Their level is too high for this party without the changes, so the two reports compare different parties.'),
+    ...note(changedOut.filter(id => !before.leftOut.includes(id)), 'Left out of `changed` but fighting in `report`', 'With the changes their level is too high for this party, so the two reports compare different parties.'),
+  ];
 }
 
 function resolveParty({ party, hires = [] }: SimulateArgs, content: AllContent): { characters: PlayerCombatSource[]; hires: Hire[]; notes: string[] } {
@@ -292,6 +312,11 @@ function checkedSkills(character: PlayerCombatSource, wanted: readonly (string |
   });
 }
 
+function namedMonsterIds(encounter?: EncounterDefinition): string[] {
+  const named = encounter?.type === 'explicit' ? encounter.placements ?? [] : (encounter?.monsterPool ?? []).filter(entry => entry.max > 0);
+  return [...new Set(named.map(entry => entry.monsterId))];
+}
+
 function resolveFight({ fight, utcHour = new Date().getUTCHours() }: SimulateArgs, content: AllContent, notes: string[]): { place: SimPlace; fight: SimulateFight & { name: string; utcHour?: number } } {
   const { encounterId, zoneId, roomId, dungeonId, floor } = fight;
   if ([encounterId, zoneId, roomId, dungeonId].filter(id => id !== undefined).length !== 1) throw new Error('fight needs exactly one of encounterId, zoneId, roomId or dungeonId.');
@@ -321,9 +346,16 @@ function resolveFight({ fight, utcHour = new Date().getUTCHours() }: SimulateArg
 
   if (Object.keys(content.monsters).length === 0) throw new Error('There are no monsters in this version to fight.');
   const entries = encountersAt(place, content);
-  const empty = entries.filter(e => encounterMonsterIds(e.encounterId, content.monsters, content.encounters).length === 0).map(e => e.encounterId);
+  const ids = [...new Set(entries.map(e => e.encounterId))];
+  const problems = ids.flatMap(id => (content.encounters[id] ? encounterCountProblems(content.encounters[id]) : []));
+  if (problems.length > 0) throw new Error(problems.join(' '));
+  const named = ids.map(id => ({ id, monsterIds: namedMonsterIds(content.encounters[id]) }));
+  const known = (monsterId: string): boolean => content.monsters[monsterId] !== undefined;
+  const empty = named.filter(e => !e.monsterIds.some(known)).map(e => e.id);
+  const missing = named.filter(e => e.monsterIds.some(known)).flatMap(({ id, monsterIds }) => monsterIds.filter(m => !known(m)).map(m => `${m} (in ${content.encounters[id].name})`));
   if (entries.length === 0) notes.push('No encounters are set here, so the game\'s fallback monsters were fought.');
   if (empty.length > 0) notes.push(`These encounters are missing or have no monsters in this version, so the game's fallback monsters were fought in their place: ${empty.join(', ')}.`);
+  if (missing.length > 0) notes.push(`Monsters missing from this version, so not fought: ${missing.join(', ')}.`);
   return { place, fight: { ...fight, name: name || 'Unnamed room', ...(roomId !== undefined ? { utcHour } : {}) } };
 }
 
@@ -346,7 +378,7 @@ export function registerSimulateTools(server: McpServer, deps: McpToolDeps): voi
   server.registerTool(
     'simulate_battle',
     {
-      description: `Read-only: fights a made-up party against an encounter, zone, room or dungeon floor with the game's own combat rules, and returns the win rate, fight length, damage by fighter and the log of one fight. Works on live content or any version, drafts included; nothing is saved and no player is touched. The same input gives the same fights (for a room, pass utcHour too). \`changes\` tries other numbers on the same seeds without editing anything and adds a \`changed\` report. Each fight starts at full HP, so a dungeon is one floor per call. World events, kill mastery and entry requirements are left out. In \`report\`, winPct and downPct are percentages, ci is the 95% interval of winPct, medianMs is real time, and dealt and taken are averages per fight; stalls count as losses in the game. Read \`notes\` for anything left out. At most ${SIMULATION_CALLS.limit} calls a minute; after ${SIMULATION_MAX_MS / 1000} seconds it returns the fights finished so far with \`stoppedEarly\`.`,
+      description: `Read-only: fights a made-up party against an encounter, zone, room or dungeon floor with the game's own combat rules, and returns the win rate, fight length, damage by fighter and the log of one fight. Works on live content or any version, drafts included; nothing is saved and no player is touched. The same input gives the same fights (for a room, pass utcHour too). \`changes\` tries other numbers on the same seeds without editing anything and adds a \`changed\` report. Each fight starts at full HP, so a dungeon is one floor per call. World events, kill mastery and entry requirements are left out. In \`report\`, winPct and downPct are percentages, ci is the 95% interval of winPct, medianMs is real time, and dealt and taken are averages per fight; stalls count as losses in the game. Read \`notes\` for anything left out. At most ${SIMULATION_CALLS.limit} calls a minute; after ${SIMULATION_MAX_MS / 1000} seconds it returns the fights finished so far with \`stoppedEarly\`, or only the log, without \`report\`, when none had finished.`,
       inputSchema: {
         versionId: ID.optional().describe('Draft or published version to take content from. Omit for live content.'),
         party: z.array(z.strictObject({
