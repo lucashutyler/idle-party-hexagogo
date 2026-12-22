@@ -848,7 +848,7 @@ export class PlayerSession {
       startTile: world.startTile,
       defaultMapId: world.defaultMapId,
       maps: world.maps,
-      tiles: world.tiles.map(wt => {
+      tiles: world.tiles.map(({ defendable: _secret, ...wt }) => {
         const zone = getZone(wt.zone, allZones);
         return {
           ...wt,

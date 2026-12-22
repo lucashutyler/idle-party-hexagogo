@@ -63,21 +63,22 @@ describe('diffSnapshots', () => {
     const seen = new Set<string>();
     for (const type of CONTENT_SECTIONS) {
       const listOf = (s: ContentSnapshot): Record<string, unknown>[] =>
-        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
+        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' || type === 'guildWar' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
 
       const changed = make();
       if (type === 'world') changed.world.startTile = { col: 1, row: 0 };
+      else if (type === 'guildWar') changed.world.guildWar = { lockMinutes: 10 };
       else Object.assign(listOf(changed)[0], type === 'sets' ? { name: 'New name' } : { probe: 'x' });
       expect(diffSnapshots(before, changed), type).toMatchObject([{ type, added: 0, removed: 0, changed: 1 }]);
       seen.add(type);
-      if (type === 'world') continue;
+      if (type === 'world' || type === 'guildWar') continue;
 
       const added = structuredClone(before);
       listOf(added).push({ ...listOf(before)[0], id: 'extra', className: 'Extra', col: 90, itemIds: [], transitions: undefined });
       expect(diffSnapshots(before, added), type).toMatchObject([{ type, added: 1, removed: 0, changed: 0 }]);
       expect(diffSnapshots(added, before), type).toMatchObject([{ type, added: 0, removed: 1, changed: 0 }]);
     }
-    expect(seen.size).toBe(Object.keys(makeSnapshot()).length + 2);
+    expect(seen.size).toBe(Object.keys(makeSnapshot()).length + 3);
   });
 
   it('shows each changed field, names the room a door leads to, and cuts long text around the difference', () => {

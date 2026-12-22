@@ -23,6 +23,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   rooms: 'map',
   maps: 'maps',
   world: 'maps',
+  guildWar: 'guild-war',
   zones: 'zones',
   tileTypes: 'tile-types',
   encounters: 'encounters',
@@ -59,6 +60,7 @@ import { EncountersTab } from './tabs/EncountersTab';
 import { TileTypesTab } from './tabs/TileTypesTab';
 import { DungeonsTab } from './tabs/DungeonsTab';
 import { WorldEventsTab } from './tabs/WorldEventsTab';
+import { GuildWarTab } from './tabs/GuildWarTab';
 import { SimulatorTab } from './tabs/SimulatorTab';
 import { MapTab } from './tabs/MapTab';
 import { MapsTab } from './tabs/MapsTab';
@@ -105,6 +107,7 @@ export class AdminApp implements AdminContext {
     'tile-types': new TileTypesTab(),
     'dungeons':   new DungeonsTab(),
     'world-events': new WorldEventsTab(),
+    'guild-war':  new GuildWarTab(),
     'simulator':  new SimulatorTab(),
     'maps':       new MapsTab(),
     'map':        new MapTab(),

@@ -18,7 +18,9 @@ import {
   QUEST_SCREENS,
   STATUS_RESIST_FIELDS,
   buildRouteIndex,
+  defendableProblems,
   findZonesSpanningMaps,
+  guildWarProblems,
   isAuthoredMonsterLevel,
   isMainQuest,
   isQuestScreen,
@@ -32,7 +34,7 @@ import {
   validateSkillDefinition,
   mapPlacementProblem,
 } from '@idle-party-rpg/shared';
-import type { RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses } from '@idle-party-rpg/shared';
+import type { DefendableRoom, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
@@ -42,7 +44,7 @@ import {
   zoneProblems,
 } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
-import { unfixableTables } from './BrokenLinks.js';
+import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 const PUBLISH_PROBLEMS_SHOWN = 5;
@@ -243,6 +245,18 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
   };
 
+  const checkDefendable = (tile: WorldTileDefinition, defendable: DefendableRoom): void => {
+    const label = `Room '${tile.name}' (${tile.id})`;
+    const shape = defendableProblems(defendable);
+    problems.push(...shape.map(problem => `${label} ${problem}`));
+    if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) problems.push(`${label} is defendable but can't be walked into.`);
+    if (shape.length > 0) return;
+    const fixable = keepsRoomReward(defendable, itemIds);
+    for (const { itemId } of defendable.items ?? []) {
+      if (!itemIds.has(itemId)) problems.brokenLink(`${label} guild reward references unknown item '${itemId}'.`, fixable);
+    }
+  };
+
   // --- World events ---
   for (const event of snapshot.worldEvents ?? []) {
     problems.about('worldEvents', event.id);
@@ -299,6 +313,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`Room '${tile.name}' (${tile.id}) is a waypoint but can't be walked into.`);
       }
     }
+    if (tile.defendable) checkDefendable(tile, tile.defendable);
     (tile.transitions ?? []).forEach((transition, index) => {
       const target = tileById.get(transition.tileId);
       if (!target || target.mapId !== transition.mapId) {
@@ -607,6 +622,10 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (uses > 1 && !(item.potion && item.elixir && uses === 2)) problems.push(`Item '${item.id}' can have only one use: a potion, an elixir, a recipe scroll or a town portal.`);
     if (item.equipSlot && (item.teachesRecipeId || item.portal)) problems.push(`Item '${item.id}' can't be both gear and a scroll.`);
   }
+
+  // --- Guild war settings ---
+  problems.about('guildWar', 'guildWar');
+  problems.push(...guildWarProblems(snapshot.world.guildWar).map(problem => `Guild war settings: ${problem}`));
 
   // --- World start tiles ---
   problems.about('world', 'world');

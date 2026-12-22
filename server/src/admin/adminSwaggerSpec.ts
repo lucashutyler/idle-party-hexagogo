@@ -1,7 +1,15 @@
 import {
-  MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
-  MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
+  MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
+  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
 } from '@idle-party-rpg/shared';
+
+const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => {
+  const info = GUILD_WAR_SETTING_INFO[key];
+  const shape = info.kind === 'number' ? { type: info.whole ? 'integer' : 'number', minimum: info.min, maximum: info.max }
+    : { type: info.kind === 'flag' ? 'boolean' : 'string' };
+  return [key, { ...shape, nullable: true, default: GUILD_WAR_DEFAULTS[key], description: info.description }];
+}));
 
 const sharedComponents = {
   securitySchemes: {
@@ -344,6 +352,28 @@ const sharedComponents = {
         effects: {
           description: "Replaces the tile type's effects. 'none' only takes those away.",
           oneOf: [{ type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' } }, { type: 'string', enum: ['none'] }],
+        },
+        defendable: {
+          type: 'object',
+          description: 'Makes this a guild room: guilds fight over it once a day and the owner gets this reward. Needs gold, items or both.',
+          required: ['to'],
+          properties: {
+            gold: { type: 'integer', minimum: 1, maximum: MAX_ROOM_REWARD_GOLD },
+            items: {
+              type: 'array',
+              maxItems: MAX_ROOM_REWARD_ITEMS,
+              items: {
+                type: 'object',
+                required: ['itemId', 'quantity'],
+                properties: {
+                  itemId: { type: 'string' },
+                  quantity: { type: 'integer', minimum: 1, maximum: MAX_ROOM_REWARD_QUANTITY },
+                  chance: { type: 'number', description: 'Above 0, up to 1. Absent = always.' },
+                },
+              },
+            },
+            to: { type: 'string', enum: [...ROOM_REWARD_TARGETS] },
+          },
         },
         waypoint: {
           type: 'object',
@@ -1255,6 +1285,24 @@ export const adminSwaggerSpec = {
         responses: {
           200: { description: 'Start tile updated' },
           400: { description: 'Tile not found or not traversable' },
+        },
+      },
+    },
+    '/api/admin/world/guild-war': {
+      put: {
+        tags: ['World'],
+        summary: 'Change the guild war settings',
+        description: 'Only the keys sent change; null puts one back to its default.',
+        parameters: [
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', properties: guildWarProperties, example: { battleTime: '19:30', lockMinutes: 45 } } } },
+        },
+        responses: {
+          200: { description: 'Settings saved, returns world data' },
+          400: { description: 'Unknown setting, or a value out of bounds' },
         },
       },
     },

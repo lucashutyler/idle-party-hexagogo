@@ -1,13 +1,14 @@
 import type { ContentSnapshot } from './VersionStore.js';
 
-/** Every part of a `ContentSnapshot`, with the world split into rooms, maps and settings. */
-export type ContentSection = Exclude<keyof ContentSnapshot, 'world'> | 'rooms' | 'maps' | 'world';
+/** Every part of a `ContentSnapshot`, with the world split into rooms, maps, guild war settings and the rest. */
+export type ContentSection = Exclude<keyof ContentSnapshot, 'world'> | 'rooms' | 'maps' | 'world' | 'guildWar';
 
 /** Typed so a new snapshot key fails to compile until it is listed. */
 export const CONTENT_SECTION_LABELS: Record<ContentSection, string> = {
   rooms: 'Rooms',
   maps: 'Maps',
   world: 'World settings',
+  guildWar: 'Guild war settings',
   zones: 'Zones',
   tileTypes: 'Room types',
   encounters: 'Encounters',

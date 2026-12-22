@@ -37,6 +37,10 @@ export type { PlacedMap, WorldLayout, WorldMapChange } from './hex/MapPlacement.
 export { MAX_WAYPOINT_COST, isWaypointCost, waypointOf } from './hex/Waypoint.js';
 export type { ClientWaypoint, RoomWaypoint } from './hex/Waypoint.js';
 export {
+  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, ROOM_REWARD_TARGETS, cleanDefendable, defendableProblems, roomRewarding,
+} from './hex/DefendableRoom.js';
+export type { DefendableRoom, RoomRewardItem, RoomRewardTarget } from './hex/DefendableRoom.js';
+export {
   ROOM_EDIT_FIELDS,
   applyWorldEdit,
   diffRoomFields,
@@ -455,6 +459,10 @@ export type {
 // Duels (players against players)
 export { DEFAULT_DUEL_RULES, SUDDEN_DEATH_STEP, SUDDEN_DEATH_STEP_SECONDS, createDuel, stepDuel } from './systems/combat/Duel.js';
 export type { Duel, DuelResult, DuelRules, DuelStep } from './systems/combat/Duel.js';
+export {
+  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, changeGuildWarSettings, guildWarProblems, resolveGuildWarSettings,
+} from './systems/GuildWarSettings.js';
+export type { GuildWarSettingInfo, GuildWarSettings } from './systems/GuildWarSettings.js';
 export { MAX_MATCH_LOG_LINES, createBracket, createRoomBattle, teamLevels } from './systems/GuildWarBracket.js';
 export type { Bracket, BracketEntrant, BracketPairing, RoomBattle, RoomBattleSetup, WarLogLine, WarMatch, WarTeam } from './systems/GuildWarBracket.js';
 

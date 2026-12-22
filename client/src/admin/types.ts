@@ -148,6 +148,7 @@ export type TabId =
   | 'tile-types'
   | 'dungeons'
   | 'world-events'
+  | 'guild-war'
   | 'simulator'
   | 'maps'
   | 'map'
@@ -185,6 +186,7 @@ export const TABS: TabDef[] = [
   { id: 'tile-types', label: 'Tile Types', icon: '■' },
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
+  { id: 'guild-war',  label: 'Guild War',  icon: '⚐' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },

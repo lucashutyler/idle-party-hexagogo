@@ -39,7 +39,7 @@ import {
 } from '../hex/HexUtils.js';
 
 /** Bumped when the generator's output structure changes. */
-export const DEV_SEED_VERSION = 3;
+export const DEV_SEED_VERSION = 4;
 
 /** Prefix shared by every generated zone id; lets server-side code
  *  recognise + skip already-seeded content idempotently. */
@@ -330,6 +330,7 @@ const BRIDGE_ANCHOR = { col: 7, row: 2 };
 /** Bridge tiles (and the anchor) live in a dedicated "approach" zone
  *  so they don't intrude on the themed zones they pass through. */
 const BRIDGE_ZONE_ID = `${DEV_ZONE_PREFIX}approach`;
+const DEV_GUILD_ROOM_ZONE_IDS = [DEV_SEED_MARKER_ZONE_ID, BRIDGE_ZONE_ID, DEV_RAID_ENTRANCE_ZONE_ID];
 const BRIDGE_ZONE_NAME = 'Old Roads';
 
 const BRIDGE_TILE_NAMES = [
@@ -801,6 +802,7 @@ export function generateDevWorld(opts: GenerateOptions = {}): DevWorldOutput {
 
   ensureConnectivity(tiles, rng, idFactory);
   placeRaidEntrance(tiles);
+  placeGuildRooms(tiles);
 
   const raid = devRaidContent();
   return {
@@ -810,6 +812,14 @@ export function generateDevWorld(opts: GenerateOptions = {}): DevWorldOutput {
     monsters: [...monsters, ...raid.monsters],
     dungeons: [raid.dungeon],
   };
+}
+
+/** The first open room of a few zones, so a dev world has rooms for guilds to fight over. */
+function placeGuildRooms(tiles: WorldTileDefinition[]): void {
+  DEV_GUILD_ROOM_ZONE_IDS.forEach((zone, index) => {
+    const room = tiles.find(t => t.zone === zone && !t.dungeonId && TRAVERSABLE_TYPES.has(t.type));
+    if (room) room.defendable = { gold: 250 * (index + 1), to: index % 2 === 0 ? 'bank' : 'defenders' };
+  });
 }
 
 /**

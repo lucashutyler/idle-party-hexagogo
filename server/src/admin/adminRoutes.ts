@@ -32,7 +32,7 @@ import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
-import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -553,11 +553,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
 
+    const guildBattle = parseDefendable(req.body.defendable);
+    if ('error' in guildBattle) {
+      res.status(400).json({ error: guildBattle.error });
+      return;
+    }
+
     // Only include encounterTable if it has entries
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, effects: roomEffects.effects };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, effects: roomEffects.effects, defendable: guildBattle.defendable };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -641,6 +647,21 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         res.status(400).json({ error: result.error });
         return;
       }
+      res.json({ success: true, world: content.getWorld() });
+    }
+  });
+
+  /** Change the guild war settings: null puts one back to its default. Supports ?versionId= for draft editing. */
+  router.put('/world/guild-war', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.setGuildWarSettings(versionId, req.body);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, world: result.world });
+    } else {
+      const content = getContentStore();
+      const result = await content.setGuildWarSettings(req.body);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
       res.json({ success: true, world: content.getWorld() });
     }
   });

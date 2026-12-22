@@ -1,7 +1,10 @@
 import { MCP_SCHEMA_HASH, MCP_SCHEMA_VERSION } from '../schemaVersion.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, paceActionSeconds } from '@idle-party-rpg/shared';
+import {
+  ALL_CLASS_NAMES, COMBAT_PACE, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAIN_QUEST_PREFIX,
+  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, paceActionSeconds, resolveGuildWarSettings,
+} from '@idle-party-rpg/shared';
 import type { SkillSlot, WorldData, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   ARMOR_K,
@@ -50,6 +53,10 @@ import { toolResult, errorMessage } from './mcpResult.js';
 
 /** The content types editable through the generic draft-write surface — single source of truth, shared with writeTools.ts. */
 const CONTENT_TYPES = DRAFT_CONTENT_TYPES;
+
+/** What `get_content_schema` describes: the content types, and what is edited through its own tools. */
+export const SCHEMA_TOPICS = [...CONTENT_TYPES, 'guildWar'] as const;
+export type SchemaTopic = (typeof SCHEMA_TOPICS)[number];
 
 /** Per-type field-shape cheat sheet, verbatim — used by `get_content_schema` so the calling AI doesn't have to guess field names. */
 const SCHEMA_MARKER = { schemaVersion: MCP_SCHEMA_VERSION, schemaHash: MCP_SCHEMA_HASH };
@@ -196,7 +203,7 @@ async function resolveContentArray(
 /** Stored room fields in the column order `format: 'table'` uses; any unlisted field is appended after these. */
 const TILE_FIELDS = [
   'id', 'mapId', 'col', 'row', 'type', 'zone', 'name', 'encounterTable', 'shopId', 'npcId',
-  'dungeonId', 'requiredItemId', 'entryRequirements', 'transitions', 'waypoint', 'effects',
+  'dungeonId', 'requiredItemId', 'entryRequirements', 'transitions', 'waypoint', 'effects', 'defendable',
 ] as const;
 
 export interface GetWorldArgs {
@@ -230,7 +237,7 @@ function tileColumns(tiles: WorldTileDefinition[], fields: string[] | undefined)
 
 function worldResult(world: WorldData, args: GetWorldArgs) {
   const tiles = filterTiles(world.tiles, args);
-  const header = { maps: world.maps, defaultMapId: world.defaultMapId, startTile: world.startTile, tileCount: tiles.length };
+  const header = { maps: world.maps, defaultMapId: world.defaultMapId, startTile: world.startTile, guildWar: world.guildWar ?? {}, tileCount: tiles.length };
   const columns = tileColumns(tiles, args.fields);
   const asRecords = tiles as unknown as Record<string, unknown>[];
   if (args.format === 'table') {
@@ -318,6 +325,18 @@ export async function getWorld(deps: McpToolDeps, args: GetWorldArgs) {
   }
 }
 
+export async function getGuildWarSettings(deps: McpToolDeps, args: { versionId?: string }) {
+  try {
+    if (args.versionId && !deps.versionStore().get(args.versionId)) return { error: versionNotFoundError(args.versionId) };
+    const world = args.versionId ? (await deps.versionStore().loadSnapshot(args.versionId)).world : deps.contentStore().getWorld();
+    const rooms = world.tiles.filter(tile => tile.defendable)
+      .map(({ id, mapId, col, row, name, defendable }) => ({ id, mapId, col, row, name, defendable }));
+    return { versionId: args.versionId ?? null, authored: world.guildWar ?? {}, inForce: resolveGuildWarSettings(world.guildWar), rooms };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
 export async function getSkillSlots(deps: McpToolDeps, args: { versionId?: string }) {
   try {
     if (!args.versionId) return { versionId: null, schedules: deps.contentStore().getAllSkillSlotSchedules() };
@@ -342,8 +361,30 @@ const COMBAT_PACE_REFERENCE = {
   note: "Times in content are authored seconds, and the game plays them slower. Every combat timer runs clock times slower: a 3 s attackInterval acts every 3 x clock seconds, and enrage clocks and stalemate windows stretch the same way. A player's action skills run on the class instead: 1 authored second = actionSeconds real seconds (classSeconds snapped to whole combat steps), so cooldown 2 means every 2nd action, and their damage, heals and shields are multiplied by actionSeconds / clock. A hire's baseDamage scales the same way. Reactions keep to the clock. A set's cooldownReduction takes actions off an action skill and clock seconds off a reaction. Attack skills and any skill with charge or recovery are different: those two fields are REAL seconds, converted at the clock and snapped to whole steps, while a class's hits stay sized by its classSeconds, so a shorter Attack cycle is really stronger. XP and gold are multiplied by rewardMultiplier, and drop chances below 0.5 too, up to 0.5. When a description states a time, write the real one.",
 };
 
-export async function getContentSchema(args: { type: DraftContentType }) {
+const GUILD_WAR_SCHEMA = {
+  description: 'Guild rooms: rooms that guilds fight over once a day. A room is one when it has `defendable`, set with upsert_tiles (send the whole room: an upsert replaces it) and removed by an upsert without it. A world with none has no guild war. World-wide settings are changed with set_guild_war_settings and read, with every guild room, by get_guild_war_settings. Both go into a draft; publish and deploy as usual.',
+  defendable: {
+    gold: `Optional whole number from 1 to ${MAX_ROOM_REWARD_GOLD}.`,
+    items: `Optional list of at most ${MAX_ROOM_REWARD_ITEMS}: {itemId, quantity (whole, 1-${MAX_ROOM_REWARD_QUANTITY}), chance? (above 0, up to 1, rolled once a day for the whole amount; absent = always)}.`,
+    to: "Required. 'bank' = the owner guild's bank. 'defenders' = shared out among the fighters it put on this room.",
+    note: 'At least one of gold and items is needed. The owner after the daily battle gets it once that day.',
+  },
+  settings: Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => {
+    const { label: _label, ...info } = GUILD_WAR_SETTING_INFO[key];
+    return [key, { ...info, default: GUILD_WAR_DEFAULTS[key] }];
+  })),
+  examples: {
+    upsert_tiles: {
+      versionId: 'draft-id',
+      tiles: [{ col: 3, row: 4, type: 'plains', zone: 'zone-id', name: 'Old Watchtower', defendable: { gold: 500, items: [{ itemId: 'item-id', quantity: 2, chance: 0.5 }], to: 'bank' } }],
+    },
+    set_guild_war_settings: { versionId: 'draft-id', settings: { battleTime: '19:30', lockMinutes: 45, headStartSeconds: null } },
+  },
+};
+
+export async function getContentSchema(args: { type: SchemaTopic }) {
   try {
+    if (args.type === 'guildWar') return { ...SCHEMA_MARKER, type: args.type, ...GUILD_WAR_SCHEMA };
     const description = CONTENT_TYPE_DESCRIPTIONS[args.type];
     if (args.type === 'skills') {
       return {
@@ -463,11 +504,25 @@ export function registerReadTools(server: McpServer, deps: McpToolDeps): void {
   );
 
   server.registerTool(
+    'get_guild_war_settings',
+    {
+      description: 'Fetch the guild war settings (authored values and all settings in force) and every guild room with its daily reward, either from live content or from a draft version snapshot. Pair with set_guild_war_settings.',
+      inputSchema: {
+        versionId: z.string().optional().describe('If given, read from this draft/version snapshot instead of live content.'),
+      },
+    },
+    async (args) => {
+      const result = await getGuildWarSettings(deps, args);
+      return toolResult(result);
+    }
+  );
+
+  server.registerTool(
     'get_content_schema',
     {
-      description: "Field-shape cheat sheet for one content type — what fields it has, which are optional, and their quirks. For 'skills', also includes the full SKILL_OPTION_CATALOG of valid effect kinds plus the trigger and card-type tables; for 'monsters', the MONSTER_SKILL_CATALOG of valid monster skill ids with their default cooldown and cast time plus levelScaling (level range and what an unset level means, tiers, enrage defaults, level-con bands, mastery thresholds, and suggestMonsterStats templates with worked examples). 'skills', 'monsters', 'dungeons', 'sets' and 'henchmen' also include combatPace: how authored seconds and amounts map to real ones.",
+      description: "Field-shape cheat sheet for one content type — what fields it has, which are optional, and their quirks. For 'skills', also includes the full SKILL_OPTION_CATALOG of valid effect kinds plus the trigger and card-type tables; for 'monsters', the MONSTER_SKILL_CATALOG of valid monster skill ids with their default cooldown and cast time plus levelScaling (level range and what an unset level means, tiers, enrage defaults, level-con bands, mastery thresholds, and suggestMonsterStats templates with worked examples). 'skills', 'monsters', 'dungeons', 'sets' and 'henchmen' also include combatPace: how authored seconds and amounts map to real ones. 'guildWar' describes guild rooms and the guild war settings, with examples: it is not a content type of the other tools, but edited with upsert_tiles and set_guild_war_settings.",
       inputSchema: {
-        type: z.enum(CONTENT_TYPES).describe('Which content type to describe.'),
+        type: z.enum(SCHEMA_TOPICS).describe('Which content type to describe.'),
       },
     },
     async (args) => {

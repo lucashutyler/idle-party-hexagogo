@@ -1435,7 +1435,9 @@ body.admin-modal-open { overflow: hidden; }
 .admin-form-grid[hidden],
 .admin-form-grid > [hidden] { display: none; }
 .room-effect-row { padding: 8px; }
-.room-effect-problems { color: var(--admin-danger); }
+.room-effect-problems, .dr-problems { color: var(--admin-danger); }
+.defendable-room, .dr-reward, .dr-items, .dr-item { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.dr-reward[hidden], .dr-items:empty { display: none; }
 .admin-map-sidebar-fields label.admin-form-checkbox {
   flex-direction: row;
   align-items: center;

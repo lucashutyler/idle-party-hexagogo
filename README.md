@@ -469,6 +469,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Balance stats for AI clients (read-only totals over MCP, with minimum samples and a call limit)
 - [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
+- [x] Guild rooms and guild war settings (a daily reward per room, when battles are fought and under which rules; the battles themselves are still to come)
 - [x] World events tab, and room effects in the tile type and room editors
 - [x] Read-only player inspector with JSON export
 - [x] View as player (super admins watch a player's game live, read only, without showing them online; every view is logged)
