@@ -252,6 +252,45 @@ const sharedComponents = {
         },
       },
     },
+    WorldEdit: {
+      type: 'object',
+      properties: {
+        creates: {
+          type: 'array',
+          description: 'New rooms. An empty or missing id gets a new one; a given id is kept.',
+          items: { $ref: '#/components/schemas/WorldTileDefinition' },
+        },
+        deletes: {
+          type: 'array',
+          description: 'Rooms to delete, by id, as last seen.',
+          items: { $ref: '#/components/schemas/WorldTileDefinition' },
+        },
+        updates: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['ids', 'before', 'after'],
+            properties: {
+              ids: { type: 'array', items: { type: 'string' } },
+              before: { type: 'object', description: 'The expected value of every field in after; null for none.' },
+              after: { type: 'object', description: 'Room fields to set; null clears one.' },
+            },
+          },
+        },
+        startRooms: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['mapId', 'before', 'after'],
+            properties: {
+              mapId: { type: 'string' },
+              before: { type: 'object', properties: { col: { type: 'number' }, row: { type: 'number' } } },
+              after: { type: 'object', properties: { col: { type: 'number' }, row: { type: 'number' } } },
+            },
+          },
+        },
+      },
+    },
     RoomEntryRequirements: {
       type: 'object',
       description: 'Entry gate for a room or transition. Every party member must satisfy every field set here.',
@@ -922,6 +961,33 @@ export const adminSwaggerSpec = {
         responses: {
           200: { description: 'Tile deleted' },
           400: { description: 'Cannot delete start tile, tile not found, or an inbound transition links to it' },
+        },
+      },
+    },
+    '/api/admin/world/edits': {
+      post: {
+        tags: ['World'],
+        summary: 'Apply one batch of room changes to a draft, all or nothing',
+        description: 'Changes only the fields named in each update; every other field of the room is kept. Refused with 409 where the draft no longer matches what the edit expected, unless force is true. The returned applied edit is what really changed, so swapping its before and after (and creates and deletes) undoes it.',
+        parameters: [
+          { name: 'versionId', in: 'query', required: true, schema: { type: 'string' }, description: 'A draft. Live content cannot be edited here.' },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            required: ['edit'],
+            properties: {
+              edit: { $ref: '#/components/schemas/WorldEdit' },
+              force: { type: 'boolean', description: 'Overwrite rooms changed since; skip rooms that are gone or whose spot is taken.' },
+            },
+          } } },
+        },
+        responses: {
+          200: { description: 'Applied: { world, applied, skipped }' },
+          400: { description: 'Missing versionId, not a draft, malformed edit, start room deleted, inbound transition, or a zone spanning two maps' },
+          404: { description: 'Version not found' },
+          409: { description: 'Rooms changed since: { error, conflicts: [{ name, mapId, col, row, reason }], world }' },
         },
       },
     },

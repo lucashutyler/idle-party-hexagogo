@@ -1,0 +1,328 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyWorldEdit, cubeToPixel, offsetToCube } from '@idle-party-rpg/shared';
+import type { WorldData, WorldTileDefinition } from '@idle-party-rpg/shared';
+import { MapTab } from '../src/admin/tabs/MapTab';
+import type { AdminContext } from '../src/admin/AdminContext';
+import type { ContentData } from '../src/admin/types';
+
+const room = (id: string, col: number, extra: Partial<WorldTileDefinition> = {}): WorldTileDefinition =>
+  ({ id, mapId: 'main', col, row: 0, type: 'plains', zone: 'meadow', name: `Room ${id}`, ...extra });
+
+/** Where the start room at 0,0 is drawn: the middle of the canvas. */
+const ORIGIN = 1000;
+
+let server: WorldData;
+let content: ContentData;
+let versionId: string;
+let readOnly: boolean;
+let posts: { url: string; force: boolean }[];
+let container: HTMLElement;
+let tab: MapTab;
+let ctx: AdminContext;
+let confirmAnswer: boolean;
+const confirmSpy = vi.fn<(message?: string) => boolean>();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  localStorage.clear();
+  confirmAnswer = true;
+  confirmSpy.mockReset().mockImplementation(() => confirmAnswer);
+  versionId = 'draft';
+  readOnly = false;
+  posts = [];
+  server = {
+    startTile: { col: 0, row: 0 },
+    defaultMapId: 'main',
+    maps: [{ id: 'main', name: 'Main', startTile: { col: 0, row: 0 } }],
+    tiles: [room('a', 0), room('b', 1, { shopId: 'smith' }), room('c', 2), room('d', 3, { zone: 'woods' })],
+  };
+  content = {
+    world: structuredClone(server),
+    zones: { meadow: { id: 'meadow', displayName: 'Meadow <b>' }, woods: { id: 'woods', displayName: 'Woods' } },
+    tileTypes: {
+      plains: { id: 'plains', name: 'Plains', color: '#0f0', traversable: true },
+      forest: { id: 'forest', name: 'Forest', color: '#080', traversable: true },
+    },
+    encounters: {}, shops: {}, npcs: {}, dungeons: {}, items: {}, quests: {},
+  } as unknown as ContentData;
+  let ids = 1;
+  vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(2 * ORIGIN);
+  vi.spyOn(HTMLCanvasElement.prototype, 'clientHeight', 'get').mockReturnValue(2 * ORIGIN);
+  vi.stubGlobal('confirm', confirmSpy);
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const { edit, force } = JSON.parse(String(init?.body));
+    posts.push({ url, force });
+    const outcome = applyWorldEdit(server, edit, { newId: () => `new-${ids++}`, force });
+    const world = structuredClone(server);
+    const [status, body] = outcome.ok
+      ? [200, { world, applied: outcome.applied, skipped: outcome.skipped }]
+      : 'conflicts' in outcome ? [409, { conflicts: outcome.conflicts, world }] : [400, { error: outcome.error }];
+    return { ok: status === 200, status, json: async () => structuredClone(body) };
+  }));
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  tab = new MapTab();
+  ctx = {
+    getDisplayContent: () => content,
+    isReadOnly: () => readOnly,
+    versionQueryParam: () => (readOnly ? '' : `?versionId=${versionId}`),
+    rerenderTab: () => tab.render(container, ctx),
+    patchVersionContent: (patch: Partial<ContentData>) => { content = { ...content, ...patch }; },
+  } as unknown as AdminContext;
+  tab.render(container, ctx);
+});
+
+afterEach(() => {
+  tab.cleanup();
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+const settle = () => vi.advanceTimersByTimeAsync(400);
+const serverRoom = (id: string) => server.tiles.find(t => t.id === id);
+
+function point(col: number, row = 0): { clientX: number; clientY: number } {
+  const p = cubeToPixel(offsetToCube({ col, row }));
+  return { clientX: p.x + ORIGIN, clientY: p.y + ORIGIN };
+}
+
+function drag(from: number, to: number, init: MouseEventInit = {}): void {
+  const canvas = el('admin-map-canvas');
+  canvas.dispatchEvent(new MouseEvent('mousedown', { ...point(from), ...init, bubbles: true }));
+  if (to !== from) window.dispatchEvent(new MouseEvent('mousemove', { ...point(to), ...init }));
+  window.dispatchEvent(new MouseEvent('mouseup', { ...point(to), ...init }));
+  canvas.dispatchEvent(new MouseEvent('click', { ...point(to), ...init, bubbles: true }));
+}
+const click = (col: number, init: MouseEventInit = {}) => drag(col, col, init);
+const key = (k: string, init: KeyboardEventInit = {}) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, ...init }));
+const tool = (id: string) => container.querySelector<HTMLButtonElement>(`[data-map-tool="${id}"]`)!.click();
+
+function choose(id: string, value: string): void {
+  const select = el<HTMLSelectElement>(id);
+  select.value = value;
+  select.dispatchEvent(new Event('change'));
+}
+
+function type(value: string): void {
+  const input = el<HTMLInputElement>('sidebar-name');
+  input.value = value;
+  input.dispatchEvent(new Event('input'));
+}
+
+describe('MapTab undo and redo', () => {
+  it('undoes and redoes a rename typed over several autosaves as one step', async () => {
+    click(1);
+    type('Forge');
+    await settle();
+    type('Forge Hall');
+    await settle();
+    expect(serverRoom('b')).toEqual(room('b', 1, { shopId: 'smith', name: 'Forge Hall' }));
+
+    key('z', { ctrlKey: true });
+    await settle();
+    expect(serverRoom('b')!.name).toBe('Room b');
+    expect(el<HTMLInputElement>('sidebar-name').value).toBe('Room b');
+    expect(el<HTMLButtonElement>('map-undo').disabled).toBe(true);
+
+    key('Z', { ctrlKey: true, shiftKey: true });
+    await settle();
+    expect(serverRoom('b')!.name).toBe('Forge Hall');
+  });
+
+  it('restores a deleted room under the same id', async () => {
+    const before = structuredClone(serverRoom('b'));
+    click(1);
+    key('Delete');
+    await settle();
+    expect(serverRoom('b')).toBeUndefined();
+    el('map-undo').click();
+    await settle();
+    expect(serverRoom('b')).toEqual(before);
+  });
+
+  it('saves what was typed when another room is clicked at once', async () => {
+    click(1);
+    type('Forge');
+    click(2);
+    await settle();
+    expect(serverRoom('b')!.name).toBe('Forge');
+    expect(serverRoom('c')!.name).toBe('Room c');
+    expect(el<HTMLInputElement>('sidebar-name').value).toBe('Room c');
+  });
+
+  it('undoes an added room and a new start room', async () => {
+    click(4);
+    await settle();
+    expect(server.tiles).toHaveLength(5);
+    click(1);
+    el('sidebar-set-start').click();
+    await settle();
+    expect(server.startTile).toEqual({ col: 1, row: 0 });
+    el('map-undo').click();
+    await settle();
+    expect(server.startTile).toEqual({ col: 0, row: 0 });
+    el('map-undo').click();
+    await settle();
+    expect(server.tiles).toHaveLength(4);
+  });
+
+  it('leaves Ctrl+Z to a focused text field', async () => {
+    click(1);
+    type('Forge');
+    await settle();
+    el('sidebar-name').focus();
+    key('z', { ctrlKey: true });
+    await settle();
+    expect(serverRoom('b')!.name).toBe('Forge');
+  });
+
+  it('forgets its steps when another draft is chosen, and sends a waiting save to the old one', async () => {
+    click(1);
+    type('Forge');
+    versionId = 'other';
+    tab.render(container, ctx);
+    await settle();
+    expect(posts.map(p => p.url)).toEqual(['/api/admin/world/edits?versionId=draft']);
+    expect(el<HTMLButtonElement>('map-undo').disabled).toBe(true);
+  });
+});
+
+describe('MapTab conflicts', () => {
+  it('asks first, and keeps the other change on Cancel', async () => {
+    confirmAnswer = false;
+    click(1);
+    serverRoom('b')!.name = 'Theirs';
+    type('Mine');
+    await settle();
+    expect(confirmSpy.mock.calls[0][0]).toContain('Theirs (1, 0): changed');
+    expect(serverRoom('b')!.name).toBe('Theirs');
+    expect(el<HTMLInputElement>('sidebar-name').value).toBe('Theirs');
+    expect(el<HTMLButtonElement>('map-undo').disabled).toBe(true);
+  });
+
+  it('overwrites on OK, and undo brings the other change back', async () => {
+    click(1);
+    serverRoom('b')!.name = 'Theirs';
+    type('Mine');
+    await settle();
+    expect(serverRoom('b')!.name).toBe('Mine');
+    el('map-undo').click();
+    await settle();
+    expect(serverRoom('b')!.name).toBe('Theirs');
+  });
+
+  it('merges a change to another field without asking', async () => {
+    click(1);
+    serverRoom('b')!.type = 'forest';
+    type('Mine');
+    await settle();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(serverRoom('b')).toMatchObject({ name: 'Mine', type: 'forest' });
+    expect(el<HTMLSelectElement>('sidebar-type').value).toBe('forest');
+  });
+
+  it('does not save a room without a name', async () => {
+    click(1);
+    type(' ');
+    await settle();
+    expect(posts).toHaveLength(0);
+    expect(el('map-message').textContent).toBe('A room needs a name.');
+  });
+});
+
+describe('MapTab painting', () => {
+  it('paints a rectangle in one request and one undo step, keeping other fields', async () => {
+    tool('rect');
+    drag(0, 2);
+    expect(container.textContent).toContain('3 rooms marked');
+    choose('brush-type', 'forest');
+    expect(el('brush-apply').textContent).toBe('Change 3 rooms');
+    el('brush-apply').click();
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(server.tiles.map(t => t.type)).toEqual(['forest', 'forest', 'forest', 'plains']);
+    expect(serverRoom('b')).toEqual(room('b', 1, { shopId: 'smith', type: 'forest' }));
+
+    key('z', { ctrlKey: true });
+    await settle();
+    expect(server.tiles.map(t => t.type)).toEqual(['plains', 'plains', 'plains', 'plains']);
+    expect(el<HTMLButtonElement>('map-undo').disabled).toBe(true);
+  });
+
+  it('marks a connected zone, a brushed line, and shift-clicked rooms', () => {
+    tool('fill');
+    click(0);
+    expect(container.textContent).toContain('3 rooms marked');
+    key('Escape');
+    tool('brush');
+    drag(0, 3);
+    expect(container.textContent).toContain('4 rooms marked');
+    click(3);
+    expect(container.textContent).toContain('3 rooms marked');
+    key('Escape');
+    tool('select');
+    click(0);
+    click(2, { shiftKey: true });
+    expect(container.textContent).toContain('2 rooms marked');
+    click(1);
+    expect(el<HTMLInputElement>('sidebar-name').value).toBe('Room b');
+  });
+
+  it('deletes marked rooms together, but never the start room', async () => {
+    tool('rect');
+    drag(0, 1);
+    key('Delete');
+    await settle();
+    expect(server.tiles).toHaveLength(4);
+    key('Escape');
+    drag(1, 2);
+    key('Delete');
+    await settle();
+    expect(server.tiles.map(t => t.id)).toEqual(['a', 'd']);
+    key('z', { ctrlKey: true });
+    await settle();
+    expect(server.tiles.map(t => t.id).sort()).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('adds rooms in empty spots when asked', async () => {
+    tool('rect');
+    const box = el<HTMLInputElement>('brush-add-empty');
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    drag(4, 5);
+    expect(el<HTMLButtonElement>('brush-apply').disabled).toBe(true);
+    choose('brush-type', 'forest');
+    choose('brush-zone', 'woods');
+    expect(el('brush-apply').textContent).toBe('Add 2 rooms');
+    el('brush-apply').click();
+    await settle();
+    expect(server.tiles).toHaveLength(6);
+  });
+
+  it('has nothing to edit with outside a draft', () => {
+    readOnly = true;
+    tab.render(container, ctx);
+    tool('rect');
+    drag(0, 2);
+    expect(container.textContent).not.toContain('marked');
+    expect(container.querySelector<HTMLButtonElement>('[data-map-tool="rect"]')!.disabled).toBe(true);
+  });
+});
+
+describe('MapTab layers', () => {
+  it('shows a zone legend when only zones are on, with names escaped, and remembers it', () => {
+    const legend = () => el('map-zone-legend');
+    expect(legend().style.display).toBe('none');
+    const types = container.querySelector<HTMLInputElement>('[data-map-layer="types"]')!;
+    types.checked = false;
+    types.dispatchEvent(new Event('change'));
+    expect(legend().textContent).toContain('Meadow <b> (3)');
+    expect(legend().textContent).toContain('Woods (1)');
+    tab.render(container, ctx);
+    expect(container.querySelector<HTMLInputElement>('[data-map-layer="types"]')!.checked).toBe(false);
+    expect(legend().style.display).toBe('');
+  });
+});

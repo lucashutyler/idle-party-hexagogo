@@ -32,6 +32,25 @@ export type { RouteRoom, RouteDoor, RouteIndex } from './hex/WorldRoute.js';
 // Map
 export { WORLD_MAP, DEFAULT_MAP_ID, migrateWorldData, zoneMapConflict, findZonesSpanningMaps } from './hex/MapSchema.js';
 export type { MapSchema, TileDefinition, WorldTileDefinition, WorldData, WorldMapMeta, MapTransitionLink } from './hex/MapSchema.js';
+export {
+  ROOM_EDIT_FIELDS,
+  applyWorldEdit,
+  diffRoomFields,
+  groupRoomUpdates,
+  invertWorldEdit,
+  isEmptyWorldEdit,
+  sameRoomValue,
+  withRoomFields,
+} from './hex/WorldEdits.js';
+export type {
+  RoomEditField,
+  RoomFields,
+  RoomUpdate,
+  StartRoomChange,
+  WorldEdit,
+  WorldEditConflict,
+  WorldEditOutcome,
+} from './hex/WorldEdits.js';
 export { generateWorldMap, getStartingPosition } from './hex/MapData.js';
 
 // Systems
