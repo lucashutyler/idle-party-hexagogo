@@ -33,6 +33,7 @@ import { createAdminRoutes } from './admin/adminRoutes.js';
 import { createMcpRouter } from './mcp/McpEndpoint.js';
 import { createMcpOAuth, resolveMcpPublicUrl } from './mcp/oauth/mcpOAuth.js';
 import { AssetStore } from './game/AssetStore.js';
+import { createMapSceneryRoutes } from './game/mapSceneryRoutes.js';
 import { ReportService, REPORT_UNKNOWN_PLAYER } from './moderation/ReportService.js';
 import { JsonReportStore } from './moderation/ReportStore.js';
 import { DeviceReviewService } from './moderation/DeviceReviewService.js';
@@ -262,6 +263,13 @@ app.get('/api/world', requireAuth, (req, res) => {
   );
   res.json({ ...worldData, tileTypes: gameLoop.contentStore.getAllTileTypes(), shops });
 });
+
+app.use('/api/maps', createMapSceneryRoutes({
+  requireAuth,
+  sessionOf: req => playerManager.getSessionByUsername(req.session!.username!) ?? playerWatch.sessionViewedBy(req.session!.email),
+  contentStore: () => gameLoop.contentStore,
+  assetStore,
+}));
 
 // NPC definitions (full catalog — small payload, sent once at login)
 app.get('/api/npcs', requireAuth, (_req, res) => {

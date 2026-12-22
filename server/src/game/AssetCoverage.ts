@@ -66,6 +66,8 @@ export interface AssetKindCoverage {
   overrides: number;
   /** Files matching no required id, no override shape, and no fallback alias. */
   orphans: string[];
+  /** Files only a draft or an older version names, so they are still needed. Map sheets only. */
+  usedByVersions?: string[];
   /** Per-id detail. Omitted unless requested — some kinds have thousands. */
   entries?: AssetCoverageEntry[];
 }
@@ -93,6 +95,8 @@ export interface AssetCoverageOptions {
   missingOnly?: boolean;
   /** Cap on entries per kind. Defaults to 500. */
   entryLimit?: number;
+  /** Sheets that content versions name. Asked only when a stored sheet isn't on a live map. */
+  versionSheets?: () => Promise<ReadonlySet<string>>;
 }
 
 /** One id that wants art, plus the context its fallback chain needs. */
@@ -142,6 +146,10 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ContentSt
     case 'sets': return fromContent(content.getAllSets());
     case 'tileTypes': return fromContent(content.getAllTileTypes());
     case 'maps': return content.getMaps().map(map => ({ id: map.id, label: map.name }));
+    case 'mapSheets':
+      return [...new Map(Object.values(content.getAllMapScenery()).flatMap(({ id, sheet }) =>
+        (sheet ? [[sheet.art, `Scenery of ${content.getMaps().find(map => map.id === id)?.name ?? id}`] as const] : [])))]
+        .map(([id, label]) => ({ id, label }));
     // Unreachable while `shop` sits in DEFERRED_ASSET_KINDS; kept so the switch
     // stays exhaustive over AssetIdSource.
     case 'shops': return fromContent(content.getAllShops());
@@ -302,6 +310,8 @@ export async function computeAssetCoverage(
       orphans.push(diskId);
     }
     orphans.sort();
+    const versionSheets = info.idSource === 'mapSheets' && orphans.length > 0 ? await options.versionSheets?.() : undefined;
+    const usedByVersions = versionSheets && orphans.filter(id => versionSheets.has(id));
 
     results.push({
       kind,
@@ -315,7 +325,8 @@ export async function computeAssetCoverage(
       missing: required.length - presentCount,
       coveredByFallback,
       overrides,
-      orphans,
+      orphans: usedByVersions ? orphans.filter(id => !versionSheets.has(id)) : orphans,
+      ...(usedByVersions?.length ? { usedByVersions } : {}),
       ...(options.includeEntries ? { entries } : {}),
     });
   }

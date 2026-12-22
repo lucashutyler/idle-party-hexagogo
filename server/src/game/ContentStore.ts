@@ -10,13 +10,14 @@ import type { NpcDefinition } from '@idle-party-rpg/shared';
 import type { QuestDefinition } from '@idle-party-rpg/shared';
 import type { DungeonDefinition } from '@idle-party-rpg/shared';
 import type { SkillDefinition, SkillSlot } from '@idle-party-rpg/shared';
-import type { DesignNote, WorldEventDefinition } from '@idle-party-rpg/shared';
+import type { DesignNote, MapSceneryDefinition, WorldEventDefinition } from '@idle-party-rpg/shared';
 import { SEED_MONSTERS, SEED_ITEMS, SEED_ZONES, SEED_ENCOUNTERS, SEED_TILE_TYPES, SEED_RECIPES, SEED_NPCS, SEED_HENCHMEN, SEED_DUNGEONS, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, migrateLegacySet, migrateLegacySkill, findSetConflicts, DEFAULT_MAP_ID, migrateWorldData } from '@idle-party-rpg/shared';
 import { TileType } from '@idle-party-rpg/shared';
 import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
 import { backUpDataFiles } from './BootBackup.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, pathExists, readJsonFile, writeFileAtomic } from './JsonFiles.js';
+import { sceneryOfMaps } from './SceneryLinks.js';
 import { MANIFEST_FILE } from './VersionStore.js';
 
 /** Generated definitions merged only where their id is still free. */
@@ -49,9 +50,10 @@ const SKILLS_FILE = path.join(DATA_DIR, 'skills.json');
 const SKILL_SLOTS_FILE = path.join(DATA_DIR, 'skill-slots.json');
 const DESIGN_NOTES_FILE = path.join(DATA_DIR, 'design-notes.json');
 const WORLD_EVENTS_FILE = path.join(DATA_DIR, 'world-events.json');
+const MAP_SCENERY_FILE = path.join(DATA_DIR, 'map-scenery.json');
 const OPTIONAL_CONTENT_FILES = [
   ENCOUNTERS_FILE, SETS_FILE, SHOPS_FILE, HENCHMEN_FILE, TILE_TYPES_FILE, RECIPES_FILE, NPCS_FILE, QUESTS_FILE,
-  DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE,
+  DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE, MAP_SCENERY_FILE,
 ];
 const CONTENT_FILES = [MONSTERS_FILE, ITEMS_FILE, ZONES_FILE, WORLD_FILE, ...OPTIONAL_CONTENT_FILES];
 
@@ -79,6 +81,8 @@ export class ContentStore {
   private skillSlotSchedules = new Map<string, SkillSlot[]>();
   private designNotes = new Map<string, DesignNote>();
   private worldEvents = new Map<string, WorldEventDefinition>();
+  /** By map id. */
+  private mapScenery = new Map<string, MapSceneryDefinition>();
   private timedEffects: { epoch: number; found: boolean } | null = null;
   private world: WorldData = {
     startTile: { col: 0, row: 0 },
@@ -224,6 +228,14 @@ export class ContentStore {
     const result: Record<string, RecipeDefinition> = {};
     for (const [id, def] of this.recipes) result[id] = def;
     return result;
+  }
+
+  getAllMapScenery(): Record<string, MapSceneryDefinition> {
+    return Object.fromEntries(this.mapScenery);
+  }
+
+  getMapScenery(mapId: string): MapSceneryDefinition | undefined {
+    return this.mapScenery.get(mapId);
   }
 
   getAllWorldEvents(): Record<string, WorldEventDefinition> {
@@ -438,6 +450,7 @@ export class ContentStore {
       return { success: false, error: 'Map not found.' };
     }
     this.world.maps = mapsWithout(this.world.maps, mapId);
+    this.mapScenery.delete(mapId);
     await this.save();
     return { success: true };
   }
@@ -720,6 +733,19 @@ export class ContentStore {
 
   // --- World event CRUD ---
 
+  async addOrUpdateMapScenery(scenery: MapSceneryDefinition): Promise<{ success: boolean; error?: string }> {
+    if (!this.world.maps.some(m => m.id === scenery.id)) return { success: false, error: 'Map not found.' };
+    this.mapScenery.set(scenery.id, scenery);
+    await this.save();
+    return { success: true };
+  }
+
+  async deleteMapScenery(mapId: string): Promise<{ success: boolean; error?: string }> {
+    if (!this.mapScenery.delete(mapId)) return { success: false, error: 'This map has no scenery.' };
+    await this.save();
+    return { success: true };
+  }
+
   async addOrUpdateWorldEvent(event: WorldEventDefinition): Promise<void> {
     this.worldEvents.set(event.id, event);
     await this.save();
@@ -836,7 +862,7 @@ export class ContentStore {
   // --- Snapshot ---
 
   /** Export current live state as a ContentSnapshot. */
-  toSnapshot(): { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters: EncounterDefinition[]; sets: SetDefinition[]; shops: ShopDefinition[]; henchmen: HenchmanDefinition[]; tileTypes: TileTypeDefinition[]; recipes: RecipeDefinition[]; npcs: NpcDefinition[]; quests: QuestDefinition[]; dungeons: DungeonDefinition[]; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[]; designNotes: DesignNote[]; worldEvents: WorldEventDefinition[]; world: WorldData } {
+  toSnapshot(): { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters: EncounterDefinition[]; sets: SetDefinition[]; shops: ShopDefinition[]; henchmen: HenchmanDefinition[]; tileTypes: TileTypeDefinition[]; recipes: RecipeDefinition[]; npcs: NpcDefinition[]; quests: QuestDefinition[]; dungeons: DungeonDefinition[]; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[]; designNotes: DesignNote[]; worldEvents: WorldEventDefinition[]; mapScenery: MapSceneryDefinition[]; world: WorldData } {
     return {
       monsters: Array.from(this.monsters.values()),
       items: Array.from(this.items.values()),
@@ -854,12 +880,13 @@ export class ContentStore {
       skillSlotSchedules: this.skillSlotSchedulesToArray(),
       designNotes: Array.from(this.designNotes.values()),
       worldEvents: Array.from(this.worldEvents.values()),
+      mapScenery: Array.from(this.mapScenery.values()),
       world: JSON.parse(JSON.stringify(this.world)),
     };
   }
 
   /** Bulk-replace all content from a snapshot (used for deploy). */
-  async replaceAll(snapshot: { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters?: EncounterDefinition[]; sets?: SetDefinition[]; shops?: ShopDefinition[]; henchmen?: HenchmanDefinition[]; tileTypes?: TileTypeDefinition[]; recipes?: RecipeDefinition[]; npcs?: NpcDefinition[]; quests?: QuestDefinition[]; dungeons?: DungeonDefinition[]; skills?: SkillDefinition[]; skillSlotSchedules?: { className: string; slots: SkillSlot[] }[]; designNotes?: DesignNote[]; worldEvents?: WorldEventDefinition[]; world: WorldData }): Promise<void> {
+  async replaceAll(snapshot: { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters?: EncounterDefinition[]; sets?: SetDefinition[]; shops?: ShopDefinition[]; henchmen?: HenchmanDefinition[]; tileTypes?: TileTypeDefinition[]; recipes?: RecipeDefinition[]; npcs?: NpcDefinition[]; quests?: QuestDefinition[]; dungeons?: DungeonDefinition[]; skills?: SkillDefinition[]; skillSlotSchedules?: { className: string; slots: SkillSlot[] }[]; designNotes?: DesignNote[]; worldEvents?: WorldEventDefinition[]; mapScenery?: MapSceneryDefinition[]; world: WorldData }): Promise<void> {
     this.epoch++;
     this.monsters.clear();
     for (const m of snapshot.monsters) this.monsters.set(m.id, m);
@@ -944,6 +971,10 @@ export class ContentStore {
     }
     // keep-when-absent: an absent `worldEvents` key keeps live events; `[]` clears them.
 
+    // keep-when-absent, except for maps the new world no longer has.
+    const scenery = sceneryOfMaps(snapshot.mapScenery ?? [...this.mapScenery.values()], snapshot.world);
+    this.mapScenery = new Map(scenery.map(s => [s.id, s]));
+
     this.world = snapshot.world;
     // Normalize legacy snapshots (no mapId / maps) into the multi-map shape.
     migrateWorldData(this.world);
@@ -999,6 +1030,7 @@ export class ContentStore {
       [SKILL_SLOTS_FILE, json(this.skillSlotSchedulesToArray())],
       [DESIGN_NOTES_FILE, json(Array.from(this.designNotes.values()))],
       [WORLD_EVENTS_FILE, json(Array.from(this.worldEvents.values()))],
+      [MAP_SCENERY_FILE, json(Array.from(this.mapScenery.values()))],
     ];
   }
 
@@ -1047,7 +1079,7 @@ export class ContentStore {
     for (const z of zonesArr) this.zones.set(z.id, z);
     this.world = world;
 
-    const [encountersArr, setsArr, shopsArr, henchmenArr, tileTypesArr, recipesArr, npcsArr, questsArr, dungeonsArr, designNotesArr, skillsArr, slotsArr, worldEventsArr] = await Promise.all([
+    const [encountersArr, setsArr, shopsArr, henchmenArr, tileTypesArr, recipesArr, npcsArr, questsArr, dungeonsArr, designNotesArr, skillsArr, slotsArr, worldEventsArr, mapSceneryArr] = await Promise.all([
       readContentList<EncounterDefinition>(ENCOUNTERS_FILE),
       readContentList<SetDefinition>(SETS_FILE),
       readContentList<ShopDefinition>(SHOPS_FILE),
@@ -1061,6 +1093,7 @@ export class ContentStore {
       readContentList<SkillDefinition>(SKILLS_FILE),
       readContentList<{ className: string; slots: SkillSlot[] }>(SKILL_SLOTS_FILE),
       readContentList<WorldEventDefinition>(WORLD_EVENTS_FILE),
+      readContentList<MapSceneryDefinition>(MAP_SCENERY_FILE),
     ]);
 
     for (const e of encountersArr ?? []) this.encounters.set(e.id, e);
@@ -1086,6 +1119,7 @@ export class ContentStore {
     for (const d of dungeonsArr ?? []) this.dungeons.set(d.id, d);
     for (const n of designNotesArr ?? []) this.designNotes.set(n.id, n);
     for (const e of worldEventsArr ?? []) this.worldEvents.set(e.id, e);
+    for (const s of mapSceneryArr ?? []) this.mapScenery.set(s.id, s);
 
     const skillsSeeded = !skillsArr;
     if (skillsArr) {

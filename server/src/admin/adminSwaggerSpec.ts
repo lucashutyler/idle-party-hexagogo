@@ -1,4 +1,5 @@
 import {
+  describeMapScenery,
   MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
 } from '@idle-party-rpg/shared';
@@ -287,6 +288,12 @@ const sharedComponents = {
         speedPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
       },
     },
+    MapSceneryDefinition: {
+      type: 'object',
+      required: ['id', 'styles'],
+      description: 'Fields of the nested objects, their limits and a complete example come from the MCP tool get_content_schema (type mapScenery). At most 64 KB. Unknown fields are refused.',
+      properties: Object.fromEntries(Object.entries(describeMapScenery().entry).map(([field, description]) => [field, { description }])),
+    },
     WorldEventDefinition: {
       type: 'object',
       required: ['id', 'name', 'description', 'schedule', 'modifiers'],
@@ -452,9 +459,11 @@ const sharedComponents = {
         label: { type: 'string', example: 'Monster' },
         description: { type: 'string', example: 'Monster portraits shown on the combat screen.' },
         mount: { type: 'string', description: 'Public URL prefix the client fetches from', example: '/monster-artwork' },
-        dir: { type: 'string', description: 'Folder under the process working directory that holds the PNGs', example: 'data/monster-artwork' },
+        dir: { type: 'string', description: 'Folder under the process working directory that holds the files', example: 'data/monster-artwork' },
         idFormat: { type: 'string', description: 'Human description of the id format', example: 'MonsterDefinition.id' },
         shape: { type: 'string', enum: ['square', 'any'], description: "'square' rejects non-square uploads" },
+        format: { type: 'string', enum: ['png', 'webp'], description: 'File type uploads must have' },
+        maxSide: { type: 'integer', description: 'Longest side allowed, in pixels. Absent = no limit' },
         urlTemplate: { type: 'string', example: '/monster-artwork/{id}.png' },
         fallbacks: {
           type: 'array',
@@ -498,7 +507,7 @@ const sharedComponents = {
     },
     AssetInfo: {
       type: 'object',
-      description: 'A stored PNG on disk. Dimensions are read from the file\'s own IHDR header, not from the upload metadata.',
+      description: 'A stored image on disk. Dimensions are read from the file\'s own header, not from the upload metadata.',
       required: ['id', 'kind', 'url', 'bytes', 'width', 'height', 'updatedAt'],
       properties: {
         id: { type: 'string', example: 'crystal_golem' },
@@ -516,7 +525,7 @@ const sharedComponents = {
       properties: {
         id: { type: 'string', example: 'crystal_golem' },
         label: { type: 'string', description: 'Display name of the entity that wants this art', example: 'Crystal Golem' },
-        hasOwnAsset: { type: 'boolean', description: 'Whether a PNG exists under this exact id' },
+        hasOwnAsset: { type: 'boolean', description: 'Whether a file exists under this exact id' },
         resolvedVia: { type: 'string', description: "What the player actually sees: 'own', 'placeholder', 'external' (the entity carries its own artwork URL), or 'fallback:{kind}'", example: 'fallback:zone' },
       },
     },
@@ -600,11 +609,12 @@ export const adminSwaggerSpec = {
     { name: 'Items', description: 'Item definition CRUD' },
     { name: 'Monsters', description: 'Monster definition CRUD' },
     { name: 'World events', description: 'World event definition CRUD' },
+    { name: 'Map scenery', description: 'How each map is drawn: one entry per map, keyed by map ID' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
     { name: 'Skills', description: 'Skill definition CRUD and per-class slot schedules' },
     { name: 'World', description: 'World map tile CRUD' },
-    { name: 'Assets', description: 'Game imagery — kind registry, coverage audit, and PNG upload/delete. The `set` and `shop` kinds exist in the game but are not managed here yet; GET /api/admin/assets lists them under `deferred` with the reason. Assets are live and unversioned: they are not part of ContentSnapshot, so uploads bypass the draft/publish/deploy flow and take effect immediately.' },
+    { name: 'Assets', description: 'Game imagery — kind registry, coverage audit, and upload/delete. PNG, or WebP for the kind `map-sheet`. The `set` and `shop` kinds exist in the game but are not managed here yet; GET /api/admin/assets lists them under `deferred` with the reason. Assets are live and unversioned: they are not part of ContentSnapshot, so uploads bypass the draft/publish/deploy flow and take effect immediately.' },
     { name: 'Versions', description: 'Content versioning' },
     { name: 'Players', description: 'Player management' },
     { name: 'Staff tools', description: 'Gifts, broadcasts and the player inspector. Browser session only: API tokens get 403. Gifts also need a super admin.' },
@@ -1020,6 +1030,44 @@ export const adminSwaggerSpec = {
       },
     },
 
+    '/api/admin/map-scenery': {
+      get: {
+        tags: ['Map scenery'],
+        summary: 'List the scenery of all maps',
+        responses: { 200: { description: 'All map scenery keyed by map ID' } },
+      },
+    },
+    '/api/admin/map-scenery/{id}': {
+      put: {
+        tags: ['Map scenery'],
+        summary: 'Set a map\'s scenery',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Map ID' },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/MapSceneryDefinition' } } },
+        },
+        responses: {
+          200: { description: 'Scenery saved, returns the scenery of all maps' },
+          400: { description: 'Unknown map, or a field is missing, unknown or outside its limits' },
+        },
+      },
+      delete: {
+        tags: ['Map scenery'],
+        summary: 'Remove a map\'s scenery',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Map ID' },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: { description: 'Scenery removed, returns the scenery of all maps' },
+          400: { description: 'The map has no scenery' },
+        },
+      },
+    },
+
     // ── Dungeons ──
     '/api/admin/dungeons': {
       get: {
@@ -1346,7 +1394,7 @@ export const adminSwaggerSpec = {
         summary: 'Audit which content is missing artwork',
         description: 'Joins every asset folder against the content expected to have art in it. Accounts for the fallback chains the client actually walks, so an id with no art of its own can still report that it renders real art via another kind.',
         parameters: [
-          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
+          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
           { name: 'includeEntries', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "Set to 'true' to include the per-id entries array on each kind" },
           { name: 'missingOnly', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "With includeEntries, set to 'true' to list only ids that have no art of their own" },
           { name: 'limit', in: 'query', required: false, schema: { type: 'number' }, description: 'Cap on entries per kind. Defaults to 500.' },
@@ -1367,7 +1415,7 @@ export const adminSwaggerSpec = {
         summary: 'List every stored asset of one kind',
         description: 'Reads the kind\'s folder and returns full metadata per file, sorted by id. A kind with no folder yet simply returns an empty list.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
         ],
         responses: {
           200: {
@@ -1392,7 +1440,7 @@ export const adminSwaggerSpec = {
         tags: ['Assets'],
         summary: 'Metadata for one asset',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Format varies by kind — see idFormat on GET /api/admin/assets' },
         ],
         responses: {
@@ -1411,18 +1459,19 @@ export const adminSwaggerSpec = {
       },
       post: {
         tags: ['Assets'],
-        summary: 'Upload or replace a PNG',
-        description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG — the signature and IHDR chunk are verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
+        summary: 'Upload or replace an image',
+        description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG, or a real WebP for the kind `map-sheet` — the header is verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Letters, numbers, spaces, dots, dashes, and underscores only; no `..` runs' },
+          { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
         requestBody: {
           required: true,
           content: { 'multipart/form-data': { schema: {
             type: 'object',
             required: ['artwork'],
-            properties: { artwork: { type: 'string', format: 'binary', description: 'PNG file, 512 KB max' } },
+            properties: { artwork: { type: 'string', format: 'binary', description: 'PNG (WebP for map-sheet), 512 KB max' } },
           } } },
         },
         responses: {
@@ -1434,7 +1483,7 @@ export const adminSwaggerSpec = {
               properties: { success: { type: 'boolean', example: true }, asset: { $ref: '#/components/schemas/AssetInfo' } },
             } } },
           },
-          400: { description: 'Unknown kind, no file uploaded, invalid asset id, non-PNG bytes, non-square image for a square kind, or over the 512 KB limit' },
+          400: { description: 'Unknown kind, no file uploaded, invalid asset id, wrong file type, non-square image for a square kind, over the 512 KB limit, or a map sheet a live map uses without `force`' },
           500: { description: 'Failed to write the file' },
         },
       },
@@ -1443,8 +1492,9 @@ export const adminSwaggerSpec = {
         summary: 'Delete an asset',
         description: 'Idempotent — deleting art that is not there still succeeds, with `removed: false`.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
         responses: {
           200: {
@@ -1458,7 +1508,7 @@ export const adminSwaggerSpec = {
               },
             } } },
           },
-          400: { description: 'Unknown kind or invalid asset id' },
+          400: { description: 'Unknown kind, invalid asset id, or a map sheet a live map uses without `force`' },
           500: { description: 'Failed to remove the file' },
         },
       },
@@ -1470,7 +1520,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload artwork (deprecated)',
         description: 'Deprecated alias kept so an older client build does not break mid-deploy. Use POST /api/admin/assets/{kind}/{id}, which returns the stored asset metadata and reports oversized uploads as a JSON 400.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         requestBody: {
@@ -1493,7 +1543,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete artwork (deprecated)',
         description: 'Deprecated alias. Use DELETE /api/admin/assets/{kind}/{id}, which also reports whether a file was actually removed.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {
@@ -1977,6 +2027,19 @@ export const gameSwaggerSpec = {
         summary: 'Get world data (all tiles)',
         description: 'Returns all tiles. Client handles fog of war via state.unlocked.',
         responses: { 200: { description: 'World data with tiles and start position' } },
+      },
+    },
+    '/api/maps/{mapId}/scenery': {
+      get: {
+        tags: ['Game'],
+        summary: 'Get the scenery of a map, as far as you have found it',
+        description: 'At most 60 requests a minute.',
+        parameters: [{ name: 'mapId', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Returns { scenery }: null when the map has none' },
+          404: { description: 'You have found no room on this map, or there is no such map' },
+          429: { description: 'Too many requests' },
+        },
       },
     },
     '/api/skills': {

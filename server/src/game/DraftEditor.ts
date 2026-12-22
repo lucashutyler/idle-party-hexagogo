@@ -19,16 +19,22 @@ import type {
   SkillSlot,
   DesignNote,
   WorldEventDefinition,
+  MapSceneryDefinition,
+  SceneryFeature,
+  SceneryStyle,
   WorldTileDefinition,
   WorldMapChange,
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { roomEffectProblems, worldEventProblems, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { roomEffectProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
+import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
+import type { FeatureChange } from './SceneryEdits.js';
+import { sceneryOfMaps } from './SceneryLinks.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
 import type { ReplaceTextType, TextChange } from './TextReplace.js';
@@ -37,7 +43,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents',
+  'skills', 'designNotes', 'worldEvents', 'mapScenery',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -60,6 +66,8 @@ export type DraftSkillSlotsResult =
   | { success: false; status: 404 | 400; error: string };
 
 type DraftLoadFailure = { success: false; status: 404 | 400; error: string };
+
+export type DraftSceneryResult = { success: true; scenery: MapSceneryDefinition } | DraftLoadFailure;
 
 export type DraftBrokenLinksResult = { success: true; removed: number } | DraftLoadFailure;
 
@@ -780,6 +788,76 @@ export class DraftEditor {
     });
   }
 
+  // --- Map scenery ---
+
+  /** An old draft without the key would keep the live scenery on deploy, so its first edit starts from that. */
+  private mapSceneryOf(snapshot: ContentSnapshot): MapSceneryDefinition[] {
+    snapshot.mapScenery ??= sceneryOfMaps(Object.values(this.liveContent().getAllMapScenery()), snapshot.world);
+    return snapshot.mapScenery;
+  }
+
+  private upsertMapSceneryCore(snapshot: ContentSnapshot, raw: MapSceneryDefinition): string | null {
+    const scenery = withFeatureIds(raw);
+    const problems = mapSceneryProblems(scenery);
+    if (problems.length > 0) return problems.join(' ');
+    if (!snapshot.world.maps.some(m => m.id === scenery.id)) return `Map '${scenery.id}' not found. The id of a scenery entry is the id of its map.`;
+    const entries = this.mapSceneryOf(snapshot);
+    const idx = entries.findIndex(e => e.id === scenery.id);
+    if (idx >= 0) entries[idx] = scenery; else entries.push(scenery);
+    return null;
+  }
+
+  upsertMapScenery(versionId: string, scenery: MapSceneryDefinition): Promise<DraftResult<MapSceneryDefinition>> {
+    return this.editDraft<DraftResult<MapSceneryDefinition>>(versionId, async snapshot => {
+      const err = this.upsertMapSceneryCore(snapshot, scenery);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: this.mapSceneryOf(snapshot) };
+    });
+  }
+
+  deleteMapScenery(versionId: string, mapId: string): Promise<DraftResult<MapSceneryDefinition>> {
+    return this.editDraft<DraftResult<MapSceneryDefinition>>(versionId, async snapshot => {
+      const entries = this.mapSceneryOf(snapshot);
+      const idx = entries.findIndex(e => e.id === mapId);
+      if (idx < 0) return { success: false, status: 400, error: 'This map has no scenery.' };
+      entries.splice(idx, 1);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries };
+    });
+  }
+
+  addSceneryFeature(versionId: string, mapId: string, feature: Omit<SceneryFeature, 'id'> & { id?: string }, before?: string | null): Promise<DraftSceneryResult> {
+    return this.editMapScenery(versionId, mapId, def => addFeature(def, feature, before));
+  }
+
+  changeSceneryFeature(versionId: string, mapId: string, id: string, change: FeatureChange): Promise<DraftSceneryResult> {
+    return this.editMapScenery(versionId, mapId, def => changeFeature(def, id, change));
+  }
+
+  removeSceneryFeature(versionId: string, mapId: string, id: string): Promise<DraftSceneryResult> {
+    return this.editMapScenery(versionId, mapId, def => removeFeature(def, id));
+  }
+
+  /** Null takes the style away. A map without scenery gets an entry with just this style. */
+  setSceneryTypeStyle(versionId: string, mapId: string, type: string, style: Omit<SceneryStyle, 'where'> | null): Promise<DraftSceneryResult> {
+    return this.editMapScenery(versionId, mapId, def => setTypeStyle(def, type, style), style ? { id: mapId, styles: [] } : undefined);
+  }
+
+  private editMapScenery(
+    versionId: string, mapId: string, edit: (def: MapSceneryDefinition) => MapSceneryDefinition | string, blank?: MapSceneryDefinition,
+  ): Promise<DraftSceneryResult> {
+    return this.editDraft<DraftSceneryResult>(versionId, async snapshot => {
+      const def = this.mapSceneryOf(snapshot).find(e => e.id === mapId) ?? blank;
+      if (!def) return { success: false, status: 400, error: `Map '${mapId}' has no scenery in this draft. Create it first with an entry of type mapScenery.` };
+      const edited = edit(def);
+      const err = typeof edited === 'string' ? edited : this.upsertMapSceneryCore(snapshot, edited);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, scenery: this.mapSceneryOf(snapshot).find(e => e.id === mapId)! };
+    });
+  }
+
   // --- Design Note CRUD ---
 
   private upsertDesignNoteCore(snapshot: ContentSnapshot, note: DesignNote): string | null {
@@ -940,6 +1018,7 @@ export class DraftEditor {
       const inbound = snapshot.world.tiles.find(t => t.transitions?.some(tr => tr.mapId === mapId));
       if (inbound) return { success: false, status: 400, error: `A transition in "${inbound.name}" still leads to this map. Remove it first.` };
       snapshot.world.maps = mapsWithout(snapshot.world.maps, mapId);
+      snapshot.mapScenery = sceneryOfMaps(this.mapSceneryOf(snapshot), snapshot.world);
       await this.persist(versionId, snapshot);
       return { success: true, world: snapshot.world };
     });
@@ -993,7 +1072,7 @@ export class DraftEditor {
 
   // --- Generic dispatch (MCP write tools) ---
 
-  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to []). */
+  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], scenery to what is live). */
   getContentArray(type: DraftContentType, snapshot: ContentSnapshot): unknown[] {
     switch (type) {
       case 'monsters': return snapshot.monsters;
@@ -1011,6 +1090,7 @@ export class DraftEditor {
       case 'skills': return snapshot.skills ?? [];
       case 'designNotes': return snapshot.designNotes ?? [];
       case 'worldEvents': return snapshot.worldEvents ?? [];
+      case 'mapScenery': return this.mapSceneryOf(snapshot);
     }
   }
 
@@ -1036,6 +1116,7 @@ export class DraftEditor {
       case 'skills': return this.upsertSkillCore(snapshot, entry as SkillDefinition);
       case 'designNotes': return this.upsertDesignNoteCore(snapshot, entry as DesignNote);
       case 'worldEvents': return this.upsertWorldEventCore(snapshot, entry as WorldEventDefinition);
+      case 'mapScenery': return this.upsertMapSceneryCore(snapshot, entry as MapSceneryDefinition);
     }
   }
 
@@ -1084,6 +1165,7 @@ export class DraftEditor {
       case 'skills': return this.deleteSkill(versionId, id);
       case 'designNotes': return this.deleteDesignNote(versionId, id);
       case 'worldEvents': return this.deleteWorldEvent(versionId, id);
+      case 'mapScenery': return this.deleteMapScenery(versionId, id);
     }
   }
 }

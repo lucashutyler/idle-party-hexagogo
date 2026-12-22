@@ -19,7 +19,7 @@ let originalCwd: string;
 const CORE_FILES = ['monsters.json', 'items.json', 'zones.json', 'world.json'];
 const OPTIONAL_FILES = [
   'encounters.json', 'sets.json', 'shops.json', 'henchmen.json', 'tile-types.json', 'recipes.json', 'npcs.json',
-  'quests.json', 'dungeons.json', 'skills.json', 'skill-slots.json', 'design-notes.json', 'world-events.json',
+  'quests.json', 'dungeons.json', 'skills.json', 'skill-slots.json', 'design-notes.json', 'world-events.json', 'map-scenery.json',
 ];
 const CONTENT_FILES = [...CORE_FILES, ...OPTIONAL_FILES];
 

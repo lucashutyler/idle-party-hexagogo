@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { makeWebp } from './webpFile.js';
 
 // AssetStore resolves every kind's folder from process.cwd(), so the tmp-dir
 // chdir must happen BEFORE the module is imported (dynamic import below).
@@ -152,6 +153,34 @@ describe('AssetStore write/stat round-trip', () => {
     const store = makeStore();
     expect(await store.stat('monster', 'never_uploaded')).toBeNull();
     expect(await store.has('monster', 'never_uploaded')).toBe(false);
+  });
+});
+
+describe('AssetStore WebP kinds', () => {
+  it.each(['VP8 ', 'VP8L', 'VP8X'] as const)('writes, reads back and lists a %s file as .webp', async format => {
+    const store = new AssetStore();
+    const written = await store.write('map-sheet', 'test_sheet', makeWebp(640, 480, format));
+    expect(written).toMatchObject({ id: 'test_sheet', kind: 'map-sheet', width: 640, height: 480 });
+    expect(written.url).toMatch(/^\/map-sheet-artwork\/test_sheet\.webp\?v=\d+$/);
+    expect(await store.stat('map-sheet', 'test_sheet')).toEqual(written);
+    expect(await store.list('map-sheet')).toEqual([written]);
+    expect(await store.remove('map-sheet', 'test_sheet')).toBe(true);
+    expect(await store.listIds('map-sheet')).toEqual([]);
+  });
+
+  it('takes a side of 1024 pixels and no more', async () => {
+    const store = new AssetStore();
+    await expect(store.write('map-sheet', 'big', makeWebp(1024, 1024, 'VP8X'))).resolves.toMatchObject({ width: 1024 });
+    await expect(store.write('map-sheet', 'bigger', makeWebp(1025, 8, 'VP8L'))).rejects.toThrow('at most 1024 pixels');
+  });
+
+  it('refuses the other format, and leaves nothing behind', async () => {
+    const store = new AssetStore();
+    await expect(store.write('map-sheet', 'png_sheet', makePng(64, 64))).rejects.toThrow('takes WebP');
+    await expect(store.write('monster', 'webp_monster', makeWebp(64, 64, 'VP8L'))).rejects.toThrow('PNG');
+    await expect(store.write('map-sheet', 'cut_off', makeWebp(64, 64, 'VP8X').subarray(0, 24))).rejects.toThrow('size can\'t be read');
+    expect(await store.listIds('map-sheet')).not.toContain('png_sheet');
+    expect(await store.listIds('map-sheet')).not.toContain('cut_off');
   });
 });
 

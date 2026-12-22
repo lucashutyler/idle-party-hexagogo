@@ -38,6 +38,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   skills: 'skills',
   skillSlotSchedules: 'skills',
   worldEvents: 'world-events',
+  mapScenery: 'maps',
   designNotes: 'versions',
 };
 

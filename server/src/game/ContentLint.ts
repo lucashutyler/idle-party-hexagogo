@@ -5,11 +5,15 @@ import {
   isAuthoredMonsterLevel,
   isGridShape,
   isTileTraversable,
+  mapSceneryProblems,
+  sceneryStyleIndex,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
 import type { EncounterTableEntry } from '@idle-party-rpg/shared';
+import type { AssetStore } from './AssetStore.js';
 import type { ContentSection } from './ContentSections.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
+import { cellIndex, nearestRoom } from './RoomCells.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 /** Entries that share one thing worth a look. Advice only: it never blocks a publish or deploy. */
@@ -64,8 +68,46 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
   add('recipe-untaught', 'recipes', 'Recipes that must be learned but nothing teaches',
     recipes.filter(r => r.mustLearn && !findRecipeTeacher(r.id, items, quests)));
 
+  advice.push(...sceneryAdvice(snapshot));
+
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', roomsCutOff(snapshot));
   return advice;
+}
+
+/** Sound entries only: `findContentIssues` reports the rest. */
+function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: ContentSnapshot): ContentAdvice[] {
+  const types = new Map(tileTypes.map(t => [t.id, t]));
+  const advice: ContentAdvice[] = [];
+  for (const scenery of mapScenery) {
+    const map = world.maps.find(m => m.id === scenery.id);
+    if (!map || mapSceneryProblems(scenery).length > 0) continue;
+    const add = (rule: string, title: string, found: readonly string[]) => {
+      if (found.length === 0) return;
+      const more = found.length > LISTED_IDS ? `, … (+${found.length - LISTED_IDS} more)` : '';
+      advice.push({ rule, type: 'mapScenery', title: `${title} on '${map.name}' (${found.slice(0, LISTED_IDS).join(', ')}${more})`, ids: [scenery.id] });
+    };
+    const rooms = world.tiles.filter(t => t.mapId === map.id)
+      .map(({ col, row, type }) => ({ col, row, type, walkable: isTileTraversable(type, types.get(type)) }));
+    const cells = cellIndex(rooms);
+    const { styles, features = [] } = scenery;
+    add('scenery-feature-lost', 'Scenery pictures more than a room away from any room, so nobody sees them',
+      features.filter(f => nearestRoom(cells, f.at) === undefined).map(f => f.id));
+    add('scenery-reveal-never', 'Scenery pictures that wait for a room nobody can find',
+      features.filter(f => f.revealAt && !rooms.some(r => r.walkable && r.col === f.revealAt![0] && r.row === f.revealAt![1])).map(f => f.id));
+    if (styles.length === 0) continue;
+    const used = rooms.map(room => sceneryStyleIndex(styles, room));
+    add('scenery-style-unused', 'Scenery styles that fit no room', styles.flatMap((_, i) => (used.includes(i) ? [] : [`styles[${i}]`])));
+    add('scenery-room-unstyled', 'Walkable rooms no scenery style fits',
+      rooms.filter((room, i) => room.walkable && used[i] < 0).map(room => `${room.col},${room.row}`));
+  }
+  return advice;
+}
+
+/** Scenery whose sheet isn't uploaded, so its map keeps its usual look. */
+export async function findMissingSheets({ mapScenery = [] }: ContentSnapshot, assets: AssetStore): Promise<ContentAdvice[]> {
+  const missing: string[] = [];
+  for (const { id, sheet } of mapScenery) if (sheet && !(await assets.has('map-sheet', sheet.art))) missing.push(id);
+  return missing.length > 0 ? [{ rule: 'scenery-sheet-missing', type: 'mapScenery', title: 'Map scenery whose sheet isn\'t uploaded, so it isn\'t drawn', ids: missing }] : [];
 }
 
 /** Monsters whose level or tier is unset. `findContentInfo` words the same findings for MCP. */

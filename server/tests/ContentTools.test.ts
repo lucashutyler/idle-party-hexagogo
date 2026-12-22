@@ -34,6 +34,7 @@ function makeSnapshot(): ContentSnapshot {
       id: 'moon', name: 'Moon', description: 'Red.', modifiers: { xpPercent: 10 },
       schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 },
     }],
+    mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
     world: {
       startTile: { col: 0, row: 0 },
       tiles: [
@@ -65,7 +66,8 @@ describe('diffSnapshots', () => {
       const listOf = (s: ContentSnapshot): Record<string, unknown>[] =>
         (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
 
-      const changed = make();
+      if (type === 'mapScenery') before.world.maps.push({ ...before.world.maps[0], id: 'extra' });
+      const changed = structuredClone(before);
       if (type === 'world') changed.world.startTile = { col: 1, row: 0 };
       else Object.assign(listOf(changed)[0], type === 'sets' ? { name: 'New name' } : { probe: 'x' });
       expect(diffSnapshots(before, changed), type).toMatchObject([{ type, added: 0, removed: 0, changed: 1 }]);
@@ -78,6 +80,18 @@ describe('diffSnapshots', () => {
       expect(diffSnapshots(added, before), type).toMatchObject([{ type, added: 0, removed: 1, changed: 0 }]);
     }
     expect(seen.size).toBe(Object.keys(makeSnapshot()).length + 2);
+  });
+
+  it('names scenery after its map, and drops scenery of maps a deploy leaves out', () => {
+    const live = makeSnapshot();
+    const draft = makeSnapshot();
+    draft.world.maps[0].name = 'New Isle';
+    draft.mapScenery![0].shores = false;
+    expect(diffSnapshots(live, asDeployed(draft, live)).find(d => d.type === 'mapScenery')?.entries).toMatchObject([{ id: DEFAULT_MAP_ID, name: 'New Isle' }]);
+
+    live.mapScenery!.push({ id: 'gone', styles: [] });
+    delete draft.mapScenery;
+    expect(asDeployed(draft, live).mapScenery).toEqual(makeSnapshot().mapScenery);
   });
 
   it('shows each changed field, names the room a door leads to, and cuts long text around the difference', () => {

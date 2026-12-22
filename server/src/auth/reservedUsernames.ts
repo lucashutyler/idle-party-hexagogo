@@ -25,6 +25,7 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'trades',
   'world',
   'world-events',
+  'map-scenery',
   'zones',
 ]);
 

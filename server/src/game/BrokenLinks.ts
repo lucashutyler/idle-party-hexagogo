@@ -1,5 +1,7 @@
+import { mapSceneryProblems } from '@idle-party-rpg/shared';
 import type { EncounterTableEntry } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
+import { withoutUnknownTypes } from './SceneryLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 function* encounterTables(snapshot: ContentSnapshot): Iterable<{ type: ContentSection; id: string; table: EncounterTableEntry[] }> {
@@ -87,6 +89,17 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
       const { bonuses } = set as { bonuses?: { grantedSkillIds?: string[] } };
       for (const tier of [bonuses, ...(set.breakpoints ?? []).map(bp => bp.bonuses)]) keep(tier?.grantedSkillIds, id => skills.has(id));
     }
+  }
+  const maps = ids(snapshot.world.maps);
+  keep(snapshot.mapScenery, entry => maps.has(entry.id) || !wanted('mapScenery', entry.id));
+  if (snapshot.tileTypes?.length) {
+    const tileTypes = ids(snapshot.tileTypes);
+    snapshot.mapScenery = snapshot.mapScenery?.map(entry => {
+      if (!wanted('mapScenery', entry.id) || mapSceneryProblems(entry).length > 0) return entry;
+      const { def, unknown } = withoutUnknownTypes(entry, tileTypes);
+      removed += unknown.length;
+      return unknown.length > 0 ? def : entry;
+    });
   }
   return removed;
 }

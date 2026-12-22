@@ -1,5 +1,5 @@
 /**
- * Reusable "Artwork" section for any CRM admin edit modal — PNG upload +
+ * Reusable "Artwork" section for any CRM admin edit modal — image upload +
  * delete + live preview, all driven by the generic
  * `/api/admin/assets/:kind/:id` server endpoint.
  *
@@ -15,7 +15,7 @@
  * excluded by the type.
  */
 
-import { assetPublicPath } from '@idle-party-rpg/shared';
+import { assetFormat, assetPublicPath } from '@idle-party-rpg/shared';
 import type { ManagedAssetKind } from '@idle-party-rpg/shared';
 
 export interface ArtworkSectionOpts {
@@ -50,7 +50,7 @@ export function renderArtworkSection(opts: ArtworkSectionOpts): string {
     <input type="hidden" data-artwork-id value="${escapeAttr(opts.id)}">
     <input type="hidden" data-artwork-kind value="${opts.kind}">
     ${preview}
-    <input type="file" id="${prefix}-file" accept="image/png">
+    <input type="file" id="${prefix}-file" accept="image/${assetFormat(opts.kind)}">
     <div class="admin-modal-actions">
       <button class="admin-btn admin-btn-sm" id="${prefix}-upload" type="button">Upload</button>
       <button class="admin-btn admin-btn-sm admin-btn-danger" id="${prefix}-remove" type="button">Remove Artwork</button>
@@ -70,7 +70,7 @@ async function uploadArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
   if (!id) { alert(`Save the ${opts.kind} first before uploading artwork.`); return; }
   const prefix = opts.idPrefix ?? `if-art-${opts.kind}`;
   const fileInput = root.querySelector(`#${prefix}-file`) as HTMLInputElement | null;
-  if (!fileInput?.files?.length) { alert('Select a PNG file first.'); return; }
+  if (!fileInput?.files?.length) { alert(`Select a ${assetFormat(opts.kind) === 'webp' ? 'WebP' : 'PNG'} file first.`); return; }
   const formData = new FormData();
   formData.append('artwork', fileInput.files[0]);
   try {

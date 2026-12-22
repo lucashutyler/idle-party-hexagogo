@@ -10,8 +10,8 @@ import { DelayMonitor, summarizeParties } from './liveOverview.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
-import { ALL_CLASS_NAMES, worldEventProblems, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { WorldEventDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import type { WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -29,6 +29,7 @@ import { catchRejections, createBodyChecks, unexpectedErrors } from '../validati
 import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
 import { registerVersionToolRoutes } from './versionToolRoutes.js';
+import { assertSheetNotLive } from '../game/MapSheets.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
@@ -112,6 +113,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
     if (!req.file) { res.status(400).json({ error: 'No file uploaded.' }); return; }
     try {
+      await assertSheetNotLive(getContentStore, assetStore, kind, id);
       await assetStore.write(kind, id, req.file.buffer);
       res.json({ success: true });
     } catch (err) {
@@ -519,6 +521,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       skillSlotSchedules: content.getAllSkillSlotSchedules(),
       designNotes: content.getAllDesignNotes(),
       worldEvents: content.getAllWorldEvents(),
+      mapScenery: content.getAllMapScenery(),
       world: content.getWorld(),
     });
   });
@@ -884,7 +887,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   // ── Assets (imagery) ───────────────────────────────────────
   // Every kind of artwork the game serves lives under `/api/admin/assets`,
   // described by the shared ASSET_KIND_INFO registry. See assetRoutes.ts.
-  registerAssetRoutes(router, { contentStore: getContentStore, assetStore });
+  registerAssetRoutes(router, { contentStore: getContentStore, versionStore: getVersionStore, assetStore });
 
   /**
    * Deprecated aliases for the pre-registry artwork endpoints. The admin UI
@@ -904,6 +907,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     try {
+      await assertSheetNotLive(getContentStore, assetStore, req.params.kind, req.params.id);
       await assetStore.remove(req.params.kind, req.params.id);
       res.json({ success: true });
     } catch (err) {
@@ -1241,6 +1245,45 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       res.json({ success: true, worldEvents: content.getAllWorldEvents() });
     }
+  });
+
+  // ── Map scenery endpoints ────────────────────────────────
+
+  router.get('/map-scenery', (_req, res) => {
+    res.json({ mapScenery: getContentStore().getAllMapScenery() });
+  });
+
+  /** Set a map's scenery. The id is the map's. Supports ?versionId= for draft editing. */
+  router.put('/map-scenery/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const scenery: MapSceneryDefinition = withFeatureIds({ ...req.body, id: req.params.id });
+    if (versionId) {
+      const result = await draftEditor.upsertMapScenery(versionId, scenery);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, mapScenery: toRecord(result.entries) });
+      return;
+    }
+    const problems = mapSceneryProblems(scenery);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' ') }); return; }
+    const content = getContentStore();
+    const result = await content.addOrUpdateMapScenery(scenery);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, mapScenery: content.getAllMapScenery() });
+  });
+
+  /** Remove a map's scenery. Supports ?versionId= for draft editing. */
+  router.delete('/map-scenery/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteMapScenery(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, mapScenery: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteMapScenery(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, mapScenery: content.getAllMapScenery() });
   });
 
   // ── Quest endpoints ─────────────────────────────────────
@@ -1687,7 +1730,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   // ── Version endpoints ──────────────────────────────────────
 
-  registerVersionToolRoutes(router, { adminAuth, versionStore: getVersionStore, contentStore: getContentStore, draftEditor, deploySchedule });
+  registerVersionToolRoutes(router, { adminAuth, versionStore: getVersionStore, contentStore: getContentStore, draftEditor, assetStore, deploySchedule });
 
   /** List all versions. */
   router.get('/versions', (_req, res) => {
@@ -1760,6 +1803,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const worldEventsRecord = snapshot.worldEvents !== undefined
       ? toRecord(snapshot.worldEvents)
       : getContentStore().getAllWorldEvents();
+    const mapSceneryRecord = toRecord(draftEditor.getContentArray('mapScenery', snapshot) as MapSceneryDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
       : getContentStore().getAllHenchmen();
@@ -1771,7 +1815,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, world: snapshot.world });
   });
 
   /** Rename a draft version. */

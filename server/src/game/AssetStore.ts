@@ -1,7 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
-import { ASSET_KIND_INFO, isValidAssetId, canonicalAssetId, assetPublicPath } from '@idle-party-rpg/shared';
-import type { AssetKind } from '@idle-party-rpg/shared';
+import { ASSET_KIND_INFO, isValidAssetId, canonicalAssetId, assetFormat, assetPublicPath } from '@idle-party-rpg/shared';
+import type { AssetFormat, AssetKind } from '@idle-party-rpg/shared';
 
 /**
  * Swappable store for the game's imagery, satisfying the data-folder rule in
@@ -40,7 +40,7 @@ export class AssetValidationError extends Error {
   }
 }
 
-export interface PngHeader {
+export interface ImageHeader {
   width: number;
   height: number;
 }
@@ -54,7 +54,7 @@ export interface PngHeader {
  * PNG layout: 8-byte signature, then the IHDR chunk as 4 bytes length,
  * the literal `IHDR`, 4 bytes width, 4 bytes height.
  */
-export function inspectPng(buf: Buffer): PngHeader {
+export function inspectPng(buf: Buffer): ImageHeader {
   if (buf.length < 24) throw new AssetValidationError('Not a valid PNG file — too small to contain a header.');
   if (!buf.subarray(0, 8).equals(PNG_SIGNATURE)) {
     throw new AssetValidationError('Not a valid PNG file — missing the PNG signature.');
@@ -67,6 +67,30 @@ export function inspectPng(buf: Buffer): PngHeader {
   if (width === 0 || height === 0) throw new AssetValidationError('Not a valid PNG file — zero width or height.');
   return { width, height };
 }
+
+/** Dimensions of a WebP from its first chunk: extended, lossless or lossy. */
+export function inspectWebp(buf: Buffer): ImageHeader {
+  const text = (at: number) => buf.subarray(at, at + 4).toString('latin1');
+  if (text(0) !== 'RIFF' || text(8) !== 'WEBP') throw new AssetValidationError('Not a valid WebP file. This kind of artwork takes WebP.');
+  const header = webpSize(buf, text(12));
+  if (!header || header.width === 0 || header.height === 0) throw new AssetValidationError('Not a valid WebP file: its size can\'t be read.');
+  return header;
+}
+
+function webpSize(buf: Buffer, chunk: string): ImageHeader | null {
+  if (chunk === 'VP8L') {
+    if (buf.length < 25 || buf[20] !== 0x2f) return null;
+    const bits = buf.readUInt32LE(21);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+  }
+  if (buf.length < IMAGE_HEADER_BYTES) return null;
+  if (chunk === 'VP8X') return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1 };
+  if (chunk !== 'VP8 ' || buf.readUIntBE(23, 3) !== 0x9d012a) return null;
+  return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+}
+
+const IMAGE_HEADER_BYTES = 30;
+const INSPECT: Record<AssetFormat, (buf: Buffer) => ImageHeader> = { png: inspectPng, webp: inspectWebp };
 
 export class AssetStore {
   /** Absolute path of a kind's folder. Resolved per call so tests can chdir. */
@@ -87,8 +111,9 @@ export class AssetStore {
     }
     const canonical = canonicalAssetId(kind, id);
     const dir = this.dirFor(kind);
-    const file = path.resolve(dir, `${canonical}.png`);
-    if (file !== path.join(dir, `${canonical}.png`) || !file.startsWith(dir + path.sep)) {
+    const name = `${canonical}.${assetFormat(kind)}`;
+    const file = path.resolve(dir, name);
+    if (file !== path.join(dir, name) || !file.startsWith(dir + path.sep)) {
       throw new AssetValidationError(`Invalid asset id "${id}" — resolves outside the ${kind} folder.`);
     }
     return file;
@@ -103,11 +128,12 @@ export class AssetStore {
    * This is what the coverage report joins against.
    */
   async listIds(kind: AssetKind): Promise<string[]> {
+    const extension = `.${assetFormat(kind)}`;
     try {
       const entries = await fs.readdir(this.dirFor(kind), { withFileTypes: true });
       return entries
-        .filter(e => e.isFile() && e.name.toLowerCase().endsWith('.png'))
-        .map(e => e.name.slice(0, -'.png'.length));
+        .filter(e => e.isFile() && e.name.toLowerCase().endsWith(extension))
+        .map(e => e.name.slice(0, -extension.length));
     } catch {
       // A kind with no folder yet simply has no art.
       return [];
@@ -133,12 +159,12 @@ export class AssetStore {
     try {
       const stats = await fs.stat(file);
       if (!stats.isFile()) return null;
-      // Only the 24-byte header is needed for dimensions — never read the body.
+      // Only the header is needed for dimensions — never read the body.
       const handle = await fs.open(file, 'r');
       try {
-        const header = Buffer.alloc(24);
-        const { bytesRead } = await handle.read(header, 0, 24, 0);
-        const { width, height } = inspectPng(header.subarray(0, bytesRead));
+        const header = Buffer.alloc(IMAGE_HEADER_BYTES);
+        const { bytesRead } = await handle.read(header, 0, IMAGE_HEADER_BYTES, 0);
+        const { width, height } = INSPECT[assetFormat(kind)](header.subarray(0, bytesRead));
         return {
           // Report the spelling the file is actually stored under, which for
           // lowercase-folded kinds may differ from what the caller passed.
@@ -164,21 +190,25 @@ export class AssetStore {
   }
 
   /**
-   * Validate and store a PNG, replacing any existing art for the id.
+   * Validate and store an image, replacing any existing art for the id.
    * Throws `AssetValidationError` for anything the caller can fix.
    */
-  async write(kind: AssetKind, id: string, png: Buffer): Promise<AssetFileInfo> {
+  async write(kind: AssetKind, id: string, image: Buffer): Promise<AssetFileInfo> {
     const file = this.fileFor(kind, id);
-    if (png.length === 0) throw new AssetValidationError('Uploaded file is empty.');
-    if (png.length > MAX_ASSET_BYTES) {
-      throw new AssetValidationError(`Image is ${Math.ceil(png.length / 1024)} KB — the limit is ${MAX_ASSET_BYTES / 1024} KB.`);
+    if (image.length === 0) throw new AssetValidationError('Uploaded file is empty.');
+    if (image.length > MAX_ASSET_BYTES) {
+      throw new AssetValidationError(`Image is ${Math.ceil(image.length / 1024)} KB — the limit is ${MAX_ASSET_BYTES / 1024} KB.`);
     }
-    const { width, height } = inspectPng(png);
-    if (ASSET_KIND_INFO[kind].shape === 'square' && width !== height) {
-      throw new AssetValidationError(`${ASSET_KIND_INFO[kind].label} art must be square. Got ${width}x${height}.`);
+    const { label, shape, maxSide } = ASSET_KIND_INFO[kind];
+    const { width, height } = INSPECT[assetFormat(kind)](image);
+    if (shape === 'square' && width !== height) {
+      throw new AssetValidationError(`${label} art must be square. Got ${width}x${height}.`);
+    }
+    if (maxSide && Math.max(width, height) > maxSide) {
+      throw new AssetValidationError(`${label} art can be at most ${maxSide} pixels a side. Got ${width}x${height}.`);
     }
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, png);
+    await fs.writeFile(file, image);
     const info = await this.stat(kind, id);
     // stat() only returns null if the write vanished underneath us.
     if (!info) throw new Error(`Failed to read back ${kind} artwork "${id}" after writing it.`);

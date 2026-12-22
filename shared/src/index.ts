@@ -1042,6 +1042,7 @@ export {
   isManagedAssetKind,
   isDeferredAssetKind,
   isValidAssetId,
+  assetFormat,
   assetPublicPath,
   canonicalAssetId,
 } from './assets/AssetKinds.js';
@@ -1049,6 +1050,7 @@ export type {
   AssetKind,
   ManagedAssetKind,
   DeferredAssetKind,
+  AssetFormat,
   AssetKindInfo,
   AssetIdSource,
   AssetOverrideSource,
