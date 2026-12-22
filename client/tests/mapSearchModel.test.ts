@@ -24,7 +24,7 @@ const lookups = (rooms = ROOMS): MapSearchLookups => ({
   getNpc: id => (id === 'mira' ? { name: 'Mira the Miller' } as never : undefined),
   getShop: id => (id === 'store' ? { name: 'General Store' } as never : undefined),
   getDungeon: id => (id === 'crypt' ? { name: 'Sunken Crypt' } as never : undefined),
-  getTileTypeDef: id => (id === 'quarry' ? { harvest: { name: 'Copper seam', waitMinutes: 60, loot: [] } } : undefined),
+  getTileTypeDef: id => (id === 'quarry' ? { name: 'Smelting Hall', harvest: { name: 'Copper seam', waitMinutes: 60, loot: [] } } : undefined),
   isWalkableRoom: room => room.type !== 'cliff',
 });
 
@@ -51,6 +51,17 @@ describe('searchFoundRooms', () => {
     expect(search('copper').shown).toMatchObject([{ roomId: 'mine', contents: ['Copper seam'] }]);
     expect(ids('reed')).toEqual(['pond']);
     expect(ids('copper', ['mine'])).toEqual([]);
+  });
+
+  it('finds a kind of room by its type name once a recipe the player sees starts there', () => {
+    const { shown } = searchFoundRooms('smelting', { ...(state() as object), craftingCatalog: { recipes: [{ stationTypeIds: ['quarry'] }] } } as never, lookups(), () => false);
+    expect(shown.map(r => r.name)).toEqual(['Dark Hole', 'Empty Pit', 'Still Water']);
+    expect(shown.every(r => r.contents.includes('Smelting Hall'))).toBe(true);
+    expect(ids('smelting')).toEqual([]);
+  });
+
+  it('says which rooms are locked', () => {
+    expect(search('mill', ['deep']).shown.map(r => [r.roomId, r.locked])).toEqual([['deep', true], ['mill', false]]);
   });
 
   it('never finds, or names, a room the player has not found', () => {

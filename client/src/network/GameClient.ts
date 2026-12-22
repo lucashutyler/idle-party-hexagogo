@@ -14,6 +14,7 @@ import { NO_TRACKING_PARAM, PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDE
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 import { CutsceneAcks } from './CutsceneAcks';
 import { asksNotToBeTracked } from './trackingSignal';
+import type { ItemNamer } from '../ui/runes';
 
 const RECONNECT_DELAY = 2000;
 const RECONNECT_DELAY_AFTER_TOO_MANY = 15_000;
@@ -109,6 +110,7 @@ export class GameClient {
   private connected = false;
 
   private stateListeners = new Set<StateListener>();
+  private itemNamer: ItemNamer | null = null;
   private connectionListeners = new Set<ConnectionListener>();
   private chatListeners = new Set<ChatListener>();
   private syncChatListeners = new Set<SyncChatListener>();
@@ -328,6 +330,7 @@ export class GameClient {
           }
         }
         restoreElidedState(msg, this.lastState);
+        this.nameItems(msg as ServerStateMessage);
         this.lastState = msg;
         this.lastStateAt = Date.now();
         this.combatLog.ingestJournal(msg.combatLog ?? []);
@@ -465,6 +468,7 @@ export class GameClient {
           }
         }
       } else if (msg.type === 'guild_bank') {
+        if (this.itemNamer) msg.itemDefinitions = this.itemNamer(msg.itemDefinitions, this.lastState?.unlocked ?? []);
         for (const listener of this.guildBankListeners) {
           try {
             listener(msg as ServerGuildBankMessage);
@@ -655,6 +659,20 @@ export class GameClient {
         console.error('[GameClient] error in codex listener:', err);
       }
     }
+  }
+
+  /** Words item names for this player, in what has come in already and in all that follows. */
+  setItemNamer(namer: ItemNamer): void {
+    this.itemNamer = namer;
+    if (this.lastState) this.nameItems(this.lastState);
+    this.lastRecapItemDefinitions = namer(this.lastRecapItemDefinitions, this.lastState?.unlocked ?? []);
+  }
+
+  private nameItems(state: ServerStateMessage): void {
+    if (!this.itemNamer) return;
+    const found = state.unlocked ?? [];
+    if (state.itemDefinitions) state.itemDefinitions = this.itemNamer(state.itemDefinitions, found);
+    if (state.awayRecapItemDefinitions) state.awayRecapItemDefinitions = this.itemNamer(state.awayRecapItemDefinitions, found);
   }
 
   private updateRecap(state: ServerStateMessage): void {
@@ -1028,6 +1046,10 @@ export class GameClient {
 
   sendCraftQueue(recipeId: string, choice?: EnhanceChoice): void {
     this.sendRaw(choice ? { type: 'craft_queue', recipeId, choice } : { type: 'craft_queue', recipeId });
+  }
+
+  sendCraftRune(recipeId: string, destinationTileId: string): void {
+    this.sendRaw({ type: 'craft_queue', recipeId, destinationTileId });
   }
 
   sendArtisanOrder(recipeId: string, choice: EnhanceChoice): void {

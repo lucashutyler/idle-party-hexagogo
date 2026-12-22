@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
-import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
+import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, stationBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
 import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
@@ -37,7 +37,7 @@ import { notificationEmailsPerDay } from '../auth/EmailService.js';
 import { withoutEmail } from '../email/unsubscribe.js';
 import type { UnsubscribeScope } from '../email/unsubscribe.js';
 import { PartyBattleManager } from './PartyBattleManager.js';
-import type { CombatSendOptions, PortalResult, RoomMoveResult } from './PartyBattleManager.js';
+import type { CombatSendOptions, PartyJump, PortalResult, RoomMoveResult } from './PartyBattleManager.js';
 import { LEADERS_ONLY, moveRefusalText } from './MoveRefusals.js';
 import { routeIndexOf } from './RouteIndexCache.js';
 import { waypointsOf } from './Waypoints.js';
@@ -236,6 +236,11 @@ export interface PartyDeparture {
   others: string[];
   wasOwner: boolean;
 }
+
+const RUNE_JUMP: PartyJump = {
+  notFound: "Someone in your party hasn't found that room yet.",
+  arrived: name => `A teleport rune took your party to ${name}.`,
+};
 
 export class PlayerManager {
   private sessions = new Map<string, PlayerSession>();
@@ -3429,18 +3434,19 @@ export class PlayerManager {
     return this.partyBattles.enterTransition(partyId, targetTileId);
   }
 
-  /** Read a portal scroll: the whole party goes to this player's bound town. Refused, the scroll stays. */
+  /** Read a portal scroll or use a rune: the whole party goes to this player's bound town or the rune's room. Refused, the item stays. */
   handleUsePortal(username: string, itemId: string): PortalResult {
     const session = this.sessions.get(username);
     const partyId = session?.getPartyId();
     if (!session || !partyId) return { success: false, error: moveRefusalText('no_party') };
     const member = this.parties.getParty(partyId)?.members.find(m => m.username === username);
-    if (member && !canMove(member.role)) return { success: false, error: LEADERS_ONLY.portal };
+    const runeRoomId = session.runeDestination(itemId);
+    if (member && !canMove(member.role)) return { success: false, error: runeRoomId ? LEADERS_ONLY.rune : LEADERS_ONLY.portal };
     const scroll = session.portalScrollRefusal(itemId);
     if (scroll) return { success: false, error: scroll.message };
-    const roomId = session.getPortalRoomId();
+    const roomId = runeRoomId ?? session.getPortalRoomId();
     if (!roomId) return { success: false, error: moveRefusalText('gone') };
-    const result = this.partyBattles.portalTo(partyId, roomId, () => session.removeFromInventory(itemId, 1));
+    const result = this.partyBattles.portalTo(partyId, roomId, () => session.removeFromInventory(itemId, 1), runeRoomId ? RUNE_JUMP : undefined);
     if (result.success) {
       this.outcomes?.item(username, itemId, 'used');
       this.noteOwnTravelOrder(username);
@@ -4354,7 +4360,7 @@ export class PlayerManager {
     if (this.commissions.waitingOn(crafter.username).length >= MAX_COMMISSIONS_IN) return `${crafter.username} has too many requests waiting.`;
     const check = canQueueRecipe(
       recipe, ownerSession.getInventory(), emptyCraftQueue(), crafter.className, crafter.level,
-      { craftLevel: crafter.craftLevel, lookup: id => this.content.getItem(id), knownRecipeIds: crafter.knownRecipeIds }, choice,
+      { craftLevel: crafter.craftLevel, lookup: id => this.content.getItem(id), knownRecipeIds: crafter.knownRecipeIds, skipStation: true }, choice,
     );
     if (!check.ok) {
       if (check.reason === 'class_restricted') return `${crafter.username} can't do that work.`;
@@ -4413,7 +4419,8 @@ export class PlayerManager {
     }
     const session = this.sessions.get(crafter);
     if (!session || !recipe) return ENQUEUE_ERROR_TEXT.unknown_recipe;
-    const block = crafterBlock(recipe, session.getClassName(), session.getLevel(), session.getCraftLevel(), session.getKnownRecipeIds());
+    const block = crafterBlock(recipe, session.getClassName(), session.getLevel(), session.getCraftLevel(), session.getKnownRecipeIds())
+      ?? stationBlock(recipe, session.getRoomTypeId());
     if (block) return ENQUEUE_ERROR_TEXT[block];
     if (!session.pushCommissionJob(commissionJob(commission), now)) return ENQUEUE_ERROR_TEXT.queue_full;
     this.commissions.markAccepted(id, now);

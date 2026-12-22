@@ -48,6 +48,8 @@ export interface RoomSheetModel {
   partyFog?: boolean;
   /** What the room does to fights in it; shown once it is explored. */
   effects?: RoomEffectLine[];
+  /** That recipes start in this kind of room; shown once it is explored. */
+  station?: string | null;
   /** Who holds the room, when guilds fight over it and the viewer has found it. */
   guildRoom?: GuildRoomSummary;
   /** Why the party can't go in, one line per unmet requirement; null when nothing the client can see stops it. */
@@ -402,6 +404,7 @@ export class RoomSheet {
     const partyFog = model.partyFog
       ? `<span class="room-sheet-sub-party-fog" title="${escapeHtml(PARTY_FOG_NOTE)}">${PARTY_FOG_ICON} ${PARTY_FOG_DETAIL}</span>`
       : '';
+    const station = model.station ? `<span class="room-sheet-sub-station">${escapeHtml(model.station)}</span>` : '';
     const icons = actions.map(action => {
       const pip = questPipClass(action);
       const detail = action.locked ? ` · ${LOCKED_DETAIL}` : action.detail ? ` · ${action.detail}` : '';
@@ -411,7 +414,7 @@ export class RoomSheet {
         + `<span class="room-sheet-action-name">${escapeHtml(action.name)}</span></span>`;
     }).join('');
     return this.nameHtml(info.roomName || 'Unnamed Room', this.roomLocked(model))
-      + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}</div>`
+      + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}${station}</div>`
       + (icons ? `<div class="room-sheet-actions">${icons}</div>` : '');
   }
 

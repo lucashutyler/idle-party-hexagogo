@@ -13,7 +13,10 @@ import type { StaffLogStore } from '../src/staff/StaffLogStore.js';
 import { StaffAudiences } from '../src/staff/StaffAudience.js';
 import { fakeSkillContent, fakeWorldMeta, wrapGrids } from './testGrids.js';
 
-const ITEMS: Record<string, unknown> = { gem: { id: 'gem', name: 'Gem', rarity: 'common' } };
+const ITEMS: Record<string, unknown> = {
+  gem: { id: 'gem', name: 'Gem', rarity: 'common' },
+  rune: { id: 'rune', name: 'Teleport Rune', rarity: 'common', rune: true },
+};
 const ZONES: Record<string, unknown> = { start: { id: 'start', displayName: 'Start Vale', encounterTable: [{ encounterId: 'auto', weight: 1 }] } };
 
 export function staffContent(): ContentStore {

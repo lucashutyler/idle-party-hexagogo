@@ -291,6 +291,8 @@ export {
   buildItemKey,
   parseItemKey,
   resolveItemVariant,
+  runeKey,
+  runeProblems,
   itemTableOf,
   describeVariant,
 } from './systems/ItemVariants.js';
@@ -793,6 +795,10 @@ export {
 // Crafting types
 export {
   MAX_CRAFT_QUEUE,
+  MAX_STATION_TYPES,
+  stationBlock,
+  stationProblems,
+  makesRune,
   CRAFT_SUCCESS_BY_MARGIN,
   FAILED_CRAFT_XP_SHARE,
   ARTISAN_SUCCESS_CHANCE,

@@ -17,6 +17,7 @@ import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
 import { backUpDataFiles } from './BootBackup.js';
 import { findHarvestOf } from './HarvestContent.js';
 import { migrateItem } from './migrateItem.js';
+import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, pathExists, readJsonFile, writeFileAtomic } from './JsonFiles.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
@@ -888,7 +889,7 @@ export class ContentStore {
     if (referencingTile) {
       return { success: false, error: `Cannot delete: tile type is used by room "${referencingTile.name}" at (${referencingTile.col}, ${referencingTile.row}).` };
     }
-    const needed = sceneryNeedsType([...this.mapScenery.values()], id, this.world) ?? lookNeedsType(this.tileTypes.values(), id);
+    const needed = recipeNeedsType(this.recipes.values(), id) ?? sceneryNeedsType([...this.mapScenery.values()], id, this.world) ?? lookNeedsType(this.tileTypes.values(), id);
     if (needed) return { success: false, error: needed };
     this.tileTypes.delete(id);
     await this.save();

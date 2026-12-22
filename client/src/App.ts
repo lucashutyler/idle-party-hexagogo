@@ -49,6 +49,7 @@ import { t } from './i18n';
 import { forgetMissingAssets } from './ui/assets';
 import { dismissModals } from './ui/ModalStack';
 import { showMapToast } from './ui/MapToast';
+import { createItemNamer } from './ui/runes';
 import { refreshTheme } from './ui/theme';
 import { createCodexOpener, installCodexDelegate } from './ui/codexLinks';
 import type { CodexModal } from './ui/codex/CodexModal';
@@ -420,6 +421,7 @@ export class App {
         console.warn('[App] Failed to load world data after retry:', err);
       });
     });
+    this.gameClient.setItemNamer(createItemNamer(this.worldCache));
 
     // Check if player needs to select a class (no character yet)
     if (!this.gameClient.lastState?.character) {
@@ -541,6 +543,7 @@ export class App {
     };
     const questLog = new QuestLog(this.gameClient, this.worldCache, showRoom);
     socialScreen.setShowRoom(showRoom);
+    craftingScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
     mapScreen.setOpenQuestLog(() => questLog.open());
 

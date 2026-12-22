@@ -126,6 +126,14 @@ describe('item entry', () => {
     expect(links(el)).toEqual(['monster:goblin', 'shop:mill_post', 'item:cloak']);
   });
 
+  it('says which kind of room a recipe has to be started in', () => {
+    const state = codexState();
+    const recipes = state.craftingCatalog!.recipes.map(recipe => ({ ...recipe, stationTypeIds: ['forge'] }));
+    vi.spyOn(world, 'getTileTypeDef').mockReturnValue({ id: 'forge', name: 'Forge', icon: '🔥', color: '#fff', traversable: true });
+    const el = render(codexEntryHtml({ kind: 'item', id: 'cloak' }, ctx(codexReply(), { ...state, craftingCatalog: { ...state.craftingCatalog!, recipes } }), false));
+    expect(sectionText(el, 'Crafted from')).toContain('Start it in: 🔥 Forge');
+  });
+
   it('shows a recipe with its ingredients and a way to the Craft screen', () => {
     const el = render(codexEntryHtml({ kind: 'item', id: 'cloak' }, ctx(), false));
     expect(sectionText(el, 'Crafted from')).toBe('Crafted from Pelt Cloak Wolf Pelt ×2 Thread ×1 Requires level 5 Open Craft');

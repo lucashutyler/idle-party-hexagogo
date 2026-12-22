@@ -14,7 +14,9 @@ export function parseStaffContents(raw: unknown, content: ContentStore): Mailbox
   const { itemId, quantity, gold, message } = raw;
   const contents: MailboxContents = {};
   if (itemId !== undefined) {
-    if (typeof itemId !== 'string' || !content.getItem(itemId)) throw new StaffRefusal('That item is not in the live game.');
+    const item = typeof itemId === 'string' ? content.getItem(itemId) : undefined;
+    if (typeof itemId !== 'string' || !item) throw new StaffRefusal('That item is not in the live game.');
+    if (item.rune && !item.variant?.destinationTileId) throw new StaffRefusal('A teleport rune only leads somewhere once a player has crafted it, so it can\'t be given out.');
     if (!isWholeItemCount(quantity) || quantity > MAX_STACK) throw new StaffRefusal(`The quantity must be a whole number from 1 to ${MAX_STACK}.`);
     contents.itemId = itemId;
     contents.quantity = quantity;
