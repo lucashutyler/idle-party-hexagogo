@@ -52,6 +52,7 @@ test('a lore page is found by playing, and read in the Codex', async ({ page }) 
   await codex.getByRole('button', { name: /^Lore 3/ }).click();
   await expect(codex.locator('.codex-row')).toHaveCount(3);
   await expect(codex.getByText('Who Cut the Ropes')).toHaveCount(0);
+  await expect(codex.locator('.codex-lore-name').first(), 'letter tails are not cut off').toHaveCSS('overflow', 'visible');
   await check(page, 'lore list');
 });
 

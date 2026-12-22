@@ -418,6 +418,7 @@ button.codex-zone {
 }
 
 .codex-row-name.codex-lore-name {
+  overflow: visible;
   white-space: normal;
   overflow-wrap: anywhere;
 }
