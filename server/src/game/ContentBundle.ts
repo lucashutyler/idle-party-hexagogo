@@ -19,11 +19,19 @@ export const BUNDLE_FORMAT = 'idle-party-content';
 export const BUNDLE_FORMAT_VERSION = 1;
 export const MAX_BUNDLE_BYTES = 16 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 64 * 1024 * 1024;
+const UNPACK_CHUNK_BYTES = 1024 * 1024;
 /** Counted before parsing: 64 MB of `[[],[],…` would unpack into more memory than the server has. */
 const MAX_VALUES = 2_000_000;
+/** Checked before parsing too: one object with a million keys stops the server for seconds. */
+const MAX_OBJECT_KEYS = 1000;
+const MAX_NESTING = 100;
 const MAX_ARTWORK = 100_000;
 const PROBLEMS_SHOWN = 5;
 const MAX_FIELD_DEPTH = 20;
+const MAX_ENTRY_VALUES = 50_000;
+const MAX_UNKNOWN_FIELDS = 100;
+/** Fights and sockets share the thread, so reading a version hands it back this often. */
+const READ_SLICE_MS = 15;
 
 export interface BundledArtwork {
   kind: AssetKind;
@@ -48,6 +56,13 @@ export interface ContentBundle extends ContentNeeds {
 
 /** Something wrong with a bundle, worded for the admin who brought it. */
 export class BundleError extends Error {}
+
+/** Content the import checks refuse. */
+class ContentRefusal extends BundleError {
+  constructor(readonly problems: string) {
+    super(`This version can't be brought in. ${problems}`);
+  }
+}
 
 export interface UnpackedBundle {
   name: string;
@@ -87,13 +102,26 @@ export function createBundle(version: ContentVersion, content: ContentSnapshot, 
 
 export const packBundle = (bundle: ContentBundle): Promise<Buffer> => gzipAsync(JSON.stringify(bundle));
 
+/** Packs a version only if an import would take it, so that the fixing is done on the server that has it. */
+export async function packForExport(bundle: ContentBundle): Promise<Buffer> {
+  const packed = await packBundle(bundle);
+  try {
+    await unpackBundle(packed);
+  } catch (err) {
+    if (err instanceof ContentRefusal) throw new BundleError(`Another server would refuse this version. ${err.problems}`);
+    if (err instanceof BundleError) throw new BundleError(`Another server would refuse this version: ${err.message}`);
+    throw err;
+  }
+  return packed;
+}
+
 /** Reads a bundle as if its sender were hostile: everything in it is checked before any of it is used. */
 export async function unpackBundle(packed: Buffer): Promise<UnpackedBundle> {
   const envelope = readEnvelope(await parsePacked(packed));
   const { gameVersion, schemaVersion } = envelope;
   const here = currentNeeds();
   const newer = compareVersions(gameVersion, here.gameVersion) > 0 || compareVersions(schemaVersion, here.schemaVersion) > 0;
-  const { content, warnings } = readContent(envelope.content, newer);
+  const { content, warnings } = await readContent(envelope.content, newer);
   const { artwork, unknown } = readArtwork(envelope.artwork);
   if (unknown > 0) warnings.push(`Left out ${unknown} pictures of a kind this server doesn't know.`);
   return { name: envelope.name, needs: { gameVersion, schemaVersion }, content, artwork, warnings };
@@ -103,11 +131,11 @@ async function parsePacked(packed: Buffer): Promise<unknown> {
   if (packed.length > MAX_BUNDLE_BYTES) throw new BundleError(`This is larger than the ${MAX_BUNDLE_BYTES / 1024 / 1024} MB limit.`);
   let raw: Buffer;
   try {
-    raw = await gunzipAsync(packed, { maxOutputLength: MAX_UNPACKED_BYTES });
+    raw = await gunzipAsync(packed, { maxOutputLength: MAX_UNPACKED_BYTES, chunkSize: UNPACK_CHUNK_BYTES });
   } catch (err) {
     throw new BundleError((err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' ? 'This holds too much data to be a version.' : 'This is not an exported version.');
   }
-  if (countValues(raw) > MAX_VALUES) throw new BundleError('This holds too much data to be a version.');
+  if (!isReadable(raw)) throw new BundleError('This holds too much data to be a version.');
   try {
     return JSON.parse(raw.toString('utf-8'));
   } catch {
@@ -115,11 +143,31 @@ async function parsePacked(packed: Buffer): Promise<unknown> {
   }
 }
 
-/** Commas and opening brackets, those inside texts included: never fewer than the values. */
-function countValues(raw: Buffer): number {
-  let count = 0;
-  for (const byte of raw) if (byte === 0x2c || byte === 0x5b || byte === 0x7b) count++;
-  return count;
+const QUOTE = 0x22, COMMA = 0x2c, OPEN_LIST = 0x5b, BACKSLASH = 0x5c, CLOSE_LIST = 0x5d, OPEN_OBJECT = 0x7b, CLOSE_OBJECT = 0x7d;
+
+/** Whether JSON text is within the limits on values, keys and nesting. Text that isn't JSON may pass and fails to parse. */
+function isReadable(raw: Buffer): boolean {
+  let values = 0;
+  let inText = false;
+  /** Keys left in each open object; a list has no limit of its own. */
+  const open: number[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const byte = raw[i];
+    if (inText) {
+      if (byte === BACKSLASH) i++;
+      else if (byte === QUOTE) inText = false;
+    } else if (byte === QUOTE) {
+      inText = true;
+    } else if (byte === COMMA) {
+      if (++values > MAX_VALUES || --open[open.length - 1] <= 0) return false;
+    } else if (byte === OPEN_LIST || byte === OPEN_OBJECT) {
+      if (++values > MAX_VALUES || open.length >= MAX_NESTING) return false;
+      open.push(byte === OPEN_LIST ? Infinity : MAX_OBJECT_KEYS);
+    } else if (byte === CLOSE_LIST || byte === CLOSE_OBJECT) {
+      open.pop();
+    }
+  }
+  return true;
 }
 
 const ENVELOPE = z.object({
@@ -170,6 +218,7 @@ function readArtwork(entries: readonly unknown[]): { artwork: BundledArtwork[]; 
 class ContentReader {
   readonly unknownFields = new Map<string, number>();
   private readonly problems: string[] = [];
+  private sliceStart = performance.now();
 
   problem(message: string): void {
     this.problems.push(message);
@@ -177,10 +226,10 @@ class ContentReader {
   }
 
   finish(): void {
-    if (this.problems.length > 0) throw new BundleError(`This version can't be brought in. ${this.problems.join(' ')}`);
+    if (this.problems.length > 0) throw new ContentRefusal(this.problems.join(' '));
   }
 
-  list(section: ContentSection, value: unknown, shape: SectionShape): unknown[] {
+  async list(section: ContentSection, value: unknown, shape: SectionShape): Promise<unknown[]> {
     const label = CONTENT_SECTION_LABELS[section];
     if (!Array.isArray(value)) {
       this.problem(`${label}: not a list.`);
@@ -191,19 +240,24 @@ class ContentReader {
       return [];
     }
     const seen = new Set<string>();
-    value.forEach((entry, index) => {
-      if (!this.entry(section, `${label}, entry ${index + 1}`, entry, shape.entry)) return;
+    for (const [index, entry] of value.entries()) {
+      await this.breathe();
+      if (!this.entry(section, `${label}, ${nameOf(entry) || `entry ${index + 1}`}`, entry, shape.entry)) continue;
       const { id = '', className } = entry as { id?: string; className?: string };
       const key = section === 'skillSlotSchedules' ? className! : id;
       if (seen.has(key)) this.problem(`${label}: "${key}" is there twice.`);
       seen.add(key);
-    });
+    }
     return value;
   }
 
   entry(section: ContentSection, place: string, entry: unknown, schema: z.ZodType): boolean {
-    dropEmptyFields(entry);
-    const parsed = schema.safeParse(entry);
+    if (!dropEmptyFields(entry)) {
+      this.problem(`${place}: holds too much data.`);
+      return false;
+    }
+    let parsed = schema.safeParse(entry);
+    if (!parsed.success && dropBlankTexts(entry, parsed.error)) parsed = schema.safeParse(entry);
     if (parsed.success) return true;
     const wrong = parsed.error.issues.find(issue => issue.code !== 'unrecognized_keys');
     if (wrong) {
@@ -217,22 +271,60 @@ class ContentReader {
         delete holder[key];
         const field = `${section}.${[...issue.path.filter(part => typeof part === 'string'), key].join('.')}`.slice(0, 100);
         this.unknownFields.set(field, (this.unknownFields.get(field) ?? 0) + 1);
+        if (this.unknownFields.size > MAX_UNKNOWN_FIELDS) throw new BundleError('This holds too many fields this server doesn\'t know to be a version.');
       }
     }
     return true;
   }
-}
 
-/** An optional field stored as null means the same as no field, which is what the game expects. */
-function dropEmptyFields(value: unknown, depth = 0): void {
-  if (typeof value !== 'object' || value === null || depth > MAX_FIELD_DEPTH) return;
-  for (const [key, field] of Object.entries(value)) {
-    if (field === null && !Array.isArray(value) && key !== 'unlockLevel') delete (value as Record<string, unknown>)[key];
-    else dropEmptyFields(field, depth + 1);
+  private async breathe(): Promise<void> {
+    if (performance.now() - this.sliceStart < READ_SLICE_MS) return;
+    await new Promise(resolve => setImmediate(resolve));
+    this.sliceStart = performance.now();
   }
 }
 
-function readContent(raw: Record<string, unknown>, newer: boolean): { content: ContentSnapshot; warnings: string[] } {
+function nameOf(entry: unknown): string {
+  const id = (entry as { id?: unknown } | null)?.id;
+  return typeof id === 'string' && id ? `"${id.slice(0, 60)}"` : '';
+}
+
+/**
+ * An optional field stored as null means the same as no field, which is what the game expects.
+ * False when the entry is too large or too deep to be content.
+ */
+function dropEmptyFields(entry: unknown): boolean {
+  let left = MAX_ENTRY_VALUES;
+  const visit = (value: unknown, depth: number): boolean => {
+    if (typeof value !== 'object' || value === null) return true;
+    const keys = Object.keys(value);
+    left -= keys.length;
+    if (left < 0 || depth > MAX_FIELD_DEPTH) return false;
+    const holder = value as Record<string, unknown>;
+    for (const key of keys) {
+      if (holder[key] === null && !Array.isArray(value) && key !== 'unlockLevel') delete holder[key];
+      else if (!visit(holder[key], depth + 1)) return false;
+    }
+    return true;
+  };
+  return visit(entry, 0);
+}
+
+/** The World Manager can store a cleared field as an empty text. Takes those out where one isn't allowed, and says whether there were any. */
+function dropBlankTexts(entry: unknown, { issues }: z.ZodError): boolean {
+  let dropped = false;
+  for (const { path } of issues) {
+    const holder = path.slice(0, -1).reduce<unknown>((at, key) => (at as Record<PropertyKey, unknown> | undefined)?.[key], entry);
+    const key = path[path.length - 1];
+    if (typeof holder !== 'object' || holder === null || Array.isArray(holder) || key === undefined) continue;
+    if ((holder as Record<PropertyKey, unknown>)[key] !== '') continue;
+    delete (holder as Record<PropertyKey, unknown>)[key];
+    dropped = true;
+  }
+  return dropped;
+}
+
+async function readContent(raw: Record<string, unknown>, newer: boolean): Promise<{ content: ContentSnapshot; warnings: string[] }> {
   const reader = new ContentReader();
   const warnings: string[] = [];
   const unknownSections = Object.keys(raw).filter(key => key !== 'world' && !Object.prototype.hasOwnProperty.call(SECTION_SHAPES, key));
@@ -242,7 +334,7 @@ function readContent(raw: Record<string, unknown>, newer: boolean): { content: C
 
   const content: Record<string, unknown> = {};
   for (const [key, shape] of Object.entries(SECTION_SHAPES) as [keyof typeof SECTION_SHAPES, SectionShape][]) {
-    if (raw[key] !== undefined) content[key] = reader.list(key, raw[key], shape);
+    if (raw[key] !== undefined) content[key] = await reader.list(key, raw[key], shape);
     else if (shape.keptWhenAbsent) warnings.push(`${CONTENT_SECTION_LABELS[key]} aren't in it, so a deploy keeps the ones that are live.`);
     else reader.problem(`${CONTENT_SECTION_LABELS[key]} are missing.`);
   }
@@ -250,7 +342,7 @@ function readContent(raw: Record<string, unknown>, newer: boolean): { content: C
   const world = (typeof raw.world === 'object' && raw.world !== null ? raw.world : {}) as Record<string, unknown>;
   const { maps, tiles, ...settings } = world;
   reader.entry('world', CONTENT_SECTION_LABELS.world, settings, z.strictObject(WORLD_FIELDS));
-  content.world = { ...settings, maps: reader.list('maps', maps, MAP_LIST), tiles: reader.list('rooms', tiles, ROOM_LIST) };
+  content.world = { ...settings, maps: await reader.list('maps', maps, MAP_LIST), tiles: await reader.list('rooms', tiles, ROOM_LIST) };
   reader.finish();
   const snapshot = content as unknown as ContentSnapshot;
   refuseSharedPlaces(snapshot);

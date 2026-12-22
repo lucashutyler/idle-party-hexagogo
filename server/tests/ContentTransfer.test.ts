@@ -4,7 +4,8 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GAME_VERSION } from '@idle-party-rpg/shared';
-import type { LinkedImport } from '@idle-party-rpg/shared';
+import type { LinkedImport, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { ContentSnapshot } from '../src/game/VersionStore.js';
 import { png, startServer } from './transferServer.js';
 import type { TransferServer } from './transferServer.js';
 
@@ -91,6 +92,37 @@ describe('files', () => {
     expect(body.different).toEqual({ count: 1, shown: [{ kind: 'item', id: second }] });
   });
 
+  it('refuses to export what an import would refuse, and says why', async () => {
+    const cases: [string, (s: ContentSnapshot) => void][] = [
+      ['knight\'s_blade', s => { s.items.push({ ...s.items[0], id: 'knight\'s_blade' }); }],
+      ['HTML tag', s => { s.npcs = [{ id: 'n', name: 'N', emoji: 'x', greeting: 'Hail <Knight>' }]; }],
+      ['roomMax', s => { s.encounters![0].roomMax = 101; }],
+    ];
+    for (const [message, edit] of cases) {
+      const { status, file } = await exported(staging, await staging.version('Odd', edit));
+      expect(status).toBe(409);
+      expect(JSON.parse(file.toString()).error).toMatch(/^Another server would refuse this version\. /);
+      expect(JSON.parse(file.toString()).error).toContain(message);
+    }
+    const odd = staging.loop.versionStore.getAll().find(v => v.name === 'Odd')!;
+    expect(await bring(odd.id)).toMatchObject({ status: 'failed', error: expect.stringContaining('can\'t export that version') });
+
+    const { status, file } = await exported(staging, await staging.version('Blank', s => {
+      s.npcs = [{ id: 'n', name: 'N', emoji: 'x', greeting: '', artworkUrl: '' }];
+    }));
+    expect(status).toBe(200);
+    expect((await live.call('POST', '/versions/import', file)).status).toBe(200);
+  });
+
+  it('names room artwork by this server\'s room ids', async () => {
+    const theirs = staging.loop.contentStore.getWorld().tiles[3];
+    const ours = roomAt(live, theirs);
+    expect(ours.id).not.toBe(theirs.id);
+    await staging.assetStore.write('tile', theirs.id, png(1));
+    const { file } = await exported(staging, await staging.version('Art'));
+    expect((await live.call('POST', '/versions/import', file)).body.missing).toEqual({ count: 1, shown: [{ kind: 'tile', id: ours.id }] });
+  });
+
   it('refuses a bad file, a wrong type and one that is too large, and makes no draft', async () => {
     const drafts = live.loop.versionStore.getAll().length;
     expect((await live.call('POST', '/versions/import', Buffer.from('nope'))).status).toBe(400);
@@ -156,6 +188,41 @@ describe('the linked server', () => {
     const pictures = staging.requests.filter(r => r.url.endsWith('.png'));
     expect(pictures).toHaveLength(3);
     expect(pictures.every(r => r.authorization === undefined)).toBe(true);
+  });
+
+  it('stores room artwork where the deployed room looks for it, and holds it until a yes', async () => {
+    const tiles = staging.loop.contentStore.getWorld().tiles;
+    const [same, other, bare] = [tiles[3], tiles[4], tiles[5]];
+    const kinds = ['tile', 'room-bg', 'combat-bg'] as const;
+    for (const kind of kinds) for (const { id } of [same, other, bare]) await staging.assetStore.write(kind, id, png(1));
+    await staging.assetStore.write('tile', 'new-room', png(1));
+    for (const kind of kinds) {
+      await live.assetStore.write(kind, roomAt(live, same).id, png(1));
+      await live.assetStore.write(kind, roomAt(live, other).id, png(9));
+    }
+    const id = await staging.version('Rooms', s => {
+      s.world.tiles.push({ ...s.world.tiles[0], id: 'new-room', col: 500, row: 500 });
+      s.world.tiles[0].transitions = [{ mapId: other.mapId, tileId: other.id }];
+    });
+
+    const first = await bring(id);
+    expect(first).toMatchObject({ status: 'done', draft: { problems: 0 }, artwork: { copied: 1, held: { count: 6 }, failed: { count: 0 } } });
+    expect(await live.assetStore.has('tile', 'new-room')).toBe(true);
+    expect(first.artwork.held.shown.map(p => p.id)).toContain(roomAt(live, bare).id);
+    expect((await live.assetStore.listDigests('tile')).find(d => d.id === roomAt(live, other).id)!.sha256).toBe(await digestOf(png(9)));
+
+    await live.call('POST', '/linked-server/artwork', { held: true });
+    expect((await finished()).artwork).toMatchObject({ copied: 7, held: { count: 0 }, failed: { count: 0 } });
+    expect((await live.call('POST', `/versions/${first.draft!.id}/publish`)).status).toBe(200);
+    expect(await live.loop.deployVersion(first.draft!.id)).toMatchObject({ success: true });
+    for (const kind of kinds) {
+      const digests = new Map((await live.assetStore.listDigests(kind)).map(d => [d.id, d.sha256]));
+      for (const room of [same, other, bare]) {
+        expect(digests.get(roomAt(live, room).id)).toBe(await digestOf(png(1)));
+        expect(digests.has(room.id)).toBe(false);
+      }
+    }
+    expect(roomAt(live, tiles[0]).transitions![0].tileId).toBe(roomAt(live, other).id);
   });
 
   it('refuses a picture that is not the one listed, and tries again without another draft', async () => {
@@ -246,6 +313,10 @@ describe('a read-only token', () => {
     expect(answers[20]).toBe(429);
   });
 });
+
+function roomAt(server: TransferServer, { mapId, col, row }: Pick<WorldTileDefinition, 'mapId' | 'col' | 'row'>): WorldTileDefinition {
+  return server.loop.contentStore.getWorld().tiles.find(t => t.mapId === mapId && t.col === col && t.row === row)!;
+}
 
 async function digestOf(data: Buffer): Promise<string> {
   return (await import('../src/game/AssetStore.js')).sha256Hex(data);

@@ -2,7 +2,7 @@ import express from 'express';
 import type { Request, RequestHandler, Response, Router } from 'express';
 import { slugify } from '../game/AssetCoverage.js';
 import { SlidingWindowLimiter } from '../RateLimiter.js';
-import { BundleError, MAX_BUNDLE_BYTES, createBundle, listArtwork, packBundle } from '../game/ContentBundle.js';
+import { BundleError, MAX_BUNDLE_BYTES, createBundle, listArtwork, packForExport } from '../game/ContentBundle.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import { asDeployed } from '../game/ContentDiff.js';
 import type { ContentStore } from '../game/ContentStore.js';
@@ -44,9 +44,12 @@ export function registerTransferRoutes(router: Router, deps: TransferDeps): void
       return;
     }
     const content = asDeployed(await versions.loadSnapshot(version.id), contentStore().toSnapshot());
-    const packed = await packBundle(createBundle(version, content, await listArtwork(assetStore), serverInfo().name));
-    if (packed.length > MAX_BUNDLE_BYTES) {
-      res.status(409).json({ error: 'This version is too large to export.' });
+    let packed: Buffer;
+    try {
+      packed = await packForExport(createBundle(version, content, await listArtwork(assetStore), serverInfo().name));
+    } catch (err) {
+      if (!(err instanceof BundleError)) throw err;
+      res.status(409).json({ error: err.message });
       return;
     }
     res.attachment(`${slugify(version.name) || 'version'}.json.gz`).type('application/gzip').send(packed);

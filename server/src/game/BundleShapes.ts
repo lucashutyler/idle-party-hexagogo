@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
+  ALL_CLASS_NAMES, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec, HenchmanDefinition,
@@ -59,6 +59,7 @@ const color = z.string().regex(COLOR_PATTERN, 'is not a color');
 const picture = z.string().max(500).regex(PICTURE_ADDRESS, 'must be an https address or a path on this server');
 const number = z.number().min(-MAX_NUMBER).max(MAX_NUMBER);
 const loopCount = z.number().int().min(0).max(MAX_LOOP_COUNT);
+const stackSize = z.number().int().min(1).max(MAX_STACK);
 const coordinate = z.number().int().min(-MAX_COORDINATE).max(MAX_COORDINATE);
 const flag = z.boolean();
 const ids = (max: number) => z.array(safeId).max(max);
@@ -149,7 +150,7 @@ const npc = object<NpcDefinition>({
   id: safeId, name, emoji, greeting: longText, artworkUrl: picture.optional(), questIds: ids(1000).optional(),
 });
 
-const stage = { kind: z.string(), stage: number.optional() };
+const stage = { kind: z.string(), stage: loopCount.optional() };
 const party = object<QuestPartyRule>({ minPlayers: number.optional(), noHires: flag.optional() }).optional();
 const quest = object<QuestDefinition>({
   id: safeId, name, description: longText, scope: z.enum(['solo', 'party_shared']),
@@ -164,7 +165,7 @@ const quest = object<QuestDefinition>({
   rewards: list(byKind({
     xp: z.strictObject({ kind: z.string(), amount: number }),
     gold: z.strictObject({ kind: z.string(), amount: number }),
-    item: z.strictObject({ kind: z.string(), itemId: safeId, quantity: number }),
+    item: z.strictObject({ kind: z.string(), itemId: safeId, quantity: stackSize }),
     recipe: z.strictObject({ kind: z.string(), recipeId: safeId }),
   }), 100),
   prerequisiteQuestIds: ids(50).optional(), requiredLevel: number.optional(), repeat: z.enum(['once', 'weekly']).optional(),
@@ -172,7 +173,7 @@ const quest = object<QuestDefinition>({
 });
 
 const dungeonReward = object<DungeonReward>({
-  itemId: safeId, chance: number, minQty: number.optional(), maxQty: number.optional(), classRestriction: list(className, 50).optional(),
+  itemId: safeId, chance: number, minQty: z.number().int().min(0).max(MAX_STACK).optional(), maxQty: stackSize.optional(), classRestriction: list(className, 50).optional(),
 });
 const dungeon = object<DungeonDefinition>({
   id: safeId, name, description: longText.optional(),

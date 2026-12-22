@@ -9,7 +9,6 @@ import {
 } from '@idle-party-rpg/shared';
 import type { EncounterTableEntry } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
-import { findRecipeTeacher } from './RecipeTeachers.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 /** Entries that share one thing worth a look. Advice only: it never blocks a publish or deploy. */
@@ -50,19 +49,26 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
 
   const placed = (field: 'shopId' | 'npcId' | 'dungeonId' | 'zone') => new Set(world.tiles.map(t => t[field]));
   const placedNpcs = placed('npcId');
-  add('shop-unplaced', 'shops', 'Shops in no room', shops.filter(s => !placed('shopId').has(s.id)));
+  const placedShops = placed('shopId');
+  const placedDungeons = placed('dungeonId');
+  const usedZones = placed('zone');
+  add('shop-unplaced', 'shops', 'Shops in no room', shops.filter(s => !placedShops.has(s.id)));
   add('npc-unplaced', 'npcs', 'NPCs in no room', npcs.filter(n => !placedNpcs.has(n.id)));
-  add('dungeon-unplaced', 'dungeons', 'Dungeons with no entrance room', dungeons.filter(d => !placed('dungeonId').has(d.id)));
+  add('dungeon-unplaced', 'dungeons', 'Dungeons with no entrance room', dungeons.filter(d => !placedDungeons.has(d.id)));
   add('dungeon-grid-unusable', 'dungeons', 'Dungeons with a floor grid that can\'t be used, so it plays as 3x3', dungeons.filter(d => d.floors.some(f => !isGridShape(f.gridShape))));
-  add('zone-empty', 'zones', 'Zones with no rooms', zones.filter(z => !placed('zone').has(z.id)));
+  add('zone-empty', 'zones', 'Zones with no rooms', zones.filter(z => !usedZones.has(z.id)));
 
   const offered = new Set(npcs.filter(n => placedNpcs.has(n.id)).flatMap(n => n.questIds ?? []));
   add('quest-unoffered', 'quests', 'Quests no NPC in a room offers', quests.filter(q => !offered.has(q.id)));
 
   const hired = new Set(shops.flatMap(s => s.henchmanIds ?? []));
   add('henchman-unhired', 'henchmen', 'Henchmen no shop offers', henchmen.filter(h => !hired.has(h.id)));
+  const taught = new Set([
+    ...items.map(i => i.teachesRecipeId),
+    ...quests.flatMap(q => q.rewards.map(reward => (reward.kind === 'recipe' ? reward.recipeId : undefined))),
+  ]);
   add('recipe-untaught', 'recipes', 'Recipes that must be learned but nothing teaches',
-    recipes.filter(r => r.mustLearn && !findRecipeTeacher(r.id, items, quests)));
+    recipes.filter(r => r.mustLearn && !taught.has(r.id)));
 
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', roomsCutOff(snapshot));
   return advice;

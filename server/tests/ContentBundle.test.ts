@@ -4,6 +4,7 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GAME_VERSION } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, DungeonReward } from '@idle-party-rpg/shared';
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
 import type { ContentSnapshot, ContentVersion } from '../src/game/VersionStore.js';
@@ -46,6 +47,11 @@ function bundle(edit: (bundle: ContentBundle, content: ContentSnapshot) => void 
 
 const unpack = async (edit?: Parameters<typeof bundle>[0]) => unpackBundle(await packBundle(bundle(edit)));
 const refusal = (edit: Parameters<typeof bundle>[0]) => expect(unpack(edit)).rejects;
+
+const manyFields = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, 0]));
+const dungeonPaying = (c: ContentSnapshot, reward: Partial<DungeonReward>): DungeonDefinition => ({
+  id: 'crypt', name: 'Crypt', floors: [], firstClearRewards: [{ itemId: c.items[0].id, chance: 1, ...reward }],
+});
 
 describe('version numbers', () => {
   it('compares part by part, as numbers', () => {
@@ -98,6 +104,9 @@ describe('what an import refuses', () => {
     await expect(unpackBundle(gzipSync('null'))).rejects.toThrow('not an exported version');
     await expect(unpackBundle(Buffer.alloc(16 * 1024 * 1024 + 1))).rejects.toThrow('16 MB');
     await expect(unpackBundle(gzipSync(Buffer.alloc(65 * 1024 * 1024)))).rejects.toThrow('too much data');
+    await expect(unpackBundle(gzipSync(`{${'"a":0,'.repeat(1000)}"a":0}`))).rejects.toThrow('too much data');
+    await expect(unpackBundle(gzipSync(`${'['.repeat(101)}${']'.repeat(101)}`))).rejects.toThrow('too much data');
+    await expect(unpackBundle(gzipSync(JSON.stringify(['\\",{['.repeat(2000), Array(2000).fill(0)])))).rejects.toThrow('not an exported version');
     await expect(unpackBundle(gzipSync(`[${'[],'.repeat(2_000_000)}[]]`))).rejects.toThrow('too much data');
   });
 
@@ -131,6 +140,14 @@ describe('what an import refuses', () => {
     ['a quest goal of an unknown kind', (c: ContentSnapshot) => { Object.assign(c.quests![0].objectives[0], { kind: 'constructor' }); }, 'kind must be one of'],
     ['a wrong value inside a goal', (c: ContentSnapshot) => { c.quests![0].objectives = [{ kind: 'kill', monsterId: 'a"b', count: 1 }]; }, 'objectives.0.monsterId'],
     ['a skill that would hit forever', (c: ContentSnapshot) => { c.skills!.find(s => s.activeEffects?.length)!.activeEffects![0].hitCount = 1e9; }, 'hitCount'],
+    ['a quest step far away', (c: ContentSnapshot) => { c.quests![0].objectives[0].stage = 1e12; }, 'objectives.0.stage'],
+    ['a quest reward without end', (c: ContentSnapshot) => { c.quests![0].rewards = [{ kind: 'item', itemId: c.items[0].id, quantity: 1e12 }]; }, 'rewards.0.quantity'],
+    ['part of an item', (c: ContentSnapshot) => { c.quests![0].rewards = [{ kind: 'item', itemId: c.items[0].id, quantity: 1.5 }]; }, 'rewards.0.quantity'],
+    ['a first clear without end', (c: ContentSnapshot) => { c.dungeons = [dungeonPaying(c, { maxQty: 1e12 })]; }, 'firstClearRewards.0.maxQty'],
+    ['fewer than no items', (c: ContentSnapshot) => { c.dungeons = [dungeonPaying(c, { minQty: -1 })]; }, 'firstClearRewards.0.minQty'],
+    ['an entry with too much in it', (c: ContentSnapshot) => { Object.assign(c.monsters[0], { extra: Array(60_000).fill(0) }); }, 'too much data'],
+    ['an entry with too many fields', (c: ContentSnapshot) => { Object.assign(c.monsters[0], manyFields(300_000)); }, 'too much data'],
+    ['too many kinds of unknown field', (c: ContentSnapshot) => { Object.assign(c.monsters[0], manyFields(101)); }, 'too many fields'],
     ['two rooms in one place', (c: ContentSnapshot) => { Object.assign(c.world.tiles[1], { mapId: c.world.tiles[0].mapId, col: c.world.tiles[0].col, row: c.world.tiles[0].row }); }, 'two rooms at'],
   ])('%s', async (_what, edit, message) => {
     await refusal((_b, c) => edit(c)).toThrow(message);
@@ -156,6 +173,34 @@ describe('what an import tells', () => {
     expect(content.items[0]).not.toHaveProperty('oldField');
     expect(content.world).not.toHaveProperty('legacy');
     expect(content.quests![0].objectives[0]).not.toHaveProperty('note');
+  });
+
+  it('treats a field cleared to an empty text as no field, and keeps an empty text that is allowed', async () => {
+    const { content, warnings } = await unpack((_b, c) => {
+      Object.assign(c.npcs![0], { artworkUrl: '', greeting: '' });
+      c.world.tiles[0].requiredItemId = '';
+    });
+    expect(content.npcs![0]).not.toHaveProperty('artworkUrl');
+    expect(content.npcs![0].greeting).toBe('');
+    expect(content.world.tiles[0]).not.toHaveProperty('requiredItemId');
+    expect(warnings).toEqual([]);
+    await refusal((_b, c) => { c.world.tiles[0].zone = ''; }).toThrow('zone');
+  });
+
+  it('lets other work run while it reads a large version', async () => {
+    const packed = await packBundle(bundle((_b, c) => {
+      const [monster] = c.monsters;
+      c.monsters = Array.from({ length: 10_000 }, (_, i) => ({ ...monster, id: `m${i}`, drops: Array.from({ length: 30 }, () => ({ itemId: 'a', chance: 0 })) }));
+    }));
+    const order: string[] = [];
+    const parse = vi.spyOn(JSON, 'parse').mockImplementationOnce(text => {
+      const value = JSON.parse(text);
+      setImmediate(() => order.push('other work'));
+      return value;
+    });
+    await unpackBundle(packed).then(() => order.push('read'));
+    parse.mockRestore();
+    expect(order).toEqual(['other work', 'read']);
   });
 
   it('drops a __proto__ key without following it', async () => {

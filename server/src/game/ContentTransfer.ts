@@ -1,4 +1,4 @@
-import { ASSET_KINDS } from '@idle-party-rpg/shared';
+import { ASSET_KINDS, ASSET_KIND_INFO } from '@idle-party-rpg/shared';
 import type { ArtworkList, AssetKind, FileImportResult, ImportedDraft, LinkedImport } from '@idle-party-rpg/shared';
 import { artContentOf, usedArtIds } from './AssetCoverage.js';
 import { inspectPng, sha256Hex } from './AssetStore.js';
@@ -10,6 +10,7 @@ import { needsProblem } from './ContentNeeds.js';
 import type { ContentStore } from './ContentStore.js';
 import { findContentIssues } from './ContentValidation.js';
 import type { LinkedServer } from './LinkedServer.js';
+import { preserveTileGuids } from './TileGuids.js';
 import type { VersionStore } from './VersionStore.js';
 
 const DOWNLOADS_AT_ONCE = 4;
@@ -30,22 +31,27 @@ interface TransferDeps {
   assetStore: AssetStore;
 }
 
+/** `id` is the name here. A room has its own id on each server, so its picture has another name there. */
+interface PlannedPicture extends BundledArtwork {
+  sourceId: string;
+}
+
 /** Artwork a version uses that differs from this server's. */
 interface ArtworkPlan {
   /** Nothing here has a picture under these ids, and nothing live would draw one. */
-  unseen: BundledArtwork[];
+  unseen: PlannedPicture[];
   /** Players would see these at once. */
-  visible: BundledArtwork[];
-  missing: BundledArtwork[];
-  different: BundledArtwork[];
+  visible: PlannedPicture[];
+  missing: PlannedPicture[];
+  different: PlannedPicture[];
 }
 
 interface LinkedJob {
   view: Omit<LinkedImport, 'artwork'>;
   server: LinkedServer;
-  waiting: BundledArtwork[];
-  held: BundledArtwork[];
-  failed: BundledArtwork[];
+  waiting: PlannedPicture[];
+  held: PlannedPicture[];
+  failed: PlannedPicture[];
   copied: number;
   total: number;
 }
@@ -54,6 +60,15 @@ const listOf = (artwork: readonly BundledArtwork[]): ArtworkList => ({
   count: artwork.length,
   shown: artwork.slice(0, PICTURES_SHOWN).map(({ kind, id }) => ({ kind, id })),
 });
+
+/** Read before the version's rooms take this server's ids, which a picture of another room could be filed under. */
+function usedPictures({ content, artwork }: UnpackedBundle, live: ContentStore): ReadonlyMap<AssetKind, BundledArtwork[]> {
+  const incoming = artContentOf(asDeployed(content, live.toSnapshot()));
+  const used = new Map(ASSET_KINDS.map(kind => [kind, usedArtIds(kind, incoming)]));
+  const byKind = new Map<AssetKind, BundledArtwork[]>(ASSET_KINDS.map(kind => [kind, []]));
+  for (const picture of artwork) if (used.get(picture.kind)!.has(picture.id)) byKind.get(picture.kind)!.push(picture);
+  return byKind;
+}
 
 /** Brings versions in as drafts, one at a time, from a file or the linked server. Never publishes or deploys. */
 export class ContentTransfer {
@@ -134,12 +149,15 @@ export class ContentTransfer {
   }
 
   private async addDraft(bundle: UnpackedBundle, from: string): Promise<{ draft: ImportedDraft; plan: ArtworkPlan }> {
-    const { content, needs, artwork, warnings } = bundle;
+    const { content, needs, warnings } = bundle;
     let problems: number;
     let plan: ArtworkPlan;
     try {
+      const live = this.deps.contentStore();
+      const artwork = usedPictures(bundle, live);
+      const newRoomIds = preserveTileGuids(live.getWorld().tiles, content.world.tiles, content.quests ?? []);
       problems = findContentIssues(content).length;
-      plan = await this.planArtwork(bundle, artwork);
+      plan = await this.planArtwork(artwork, newRoomIds, live);
     } catch (err) {
       console.error('[Transfer] A version could not be read:', err);
       throw new BundleError('This doesn\'t read as game content.');
@@ -149,20 +167,17 @@ export class ContentTransfer {
     return { draft: { id: version.id, name: version.name, problems, warnings, ...(blocked ? { blocked } : {}) }, plan };
   }
 
-  private async planArtwork({ content }: UnpackedBundle, artwork: readonly BundledArtwork[]): Promise<ArtworkPlan> {
-    const live = this.deps.contentStore();
-    const incoming = artContentOf(asDeployed(content, live.toSnapshot()));
+  private async planArtwork(artwork: ReadonlyMap<AssetKind, BundledArtwork[]>, newRoomIds: ReadonlyMap<string, string>, live: ContentStore): Promise<ArtworkPlan> {
     const plan: ArtworkPlan = { unseen: [], visible: [], missing: [], different: [] };
-    const byKind = new Map<AssetKind, BundledArtwork[]>(ASSET_KINDS.map(kind => [kind, []]));
-    for (const picture of artwork) byKind.get(picture.kind)!.push(picture);
-    for (const [kind, pictures] of byKind) {
+    for (const [kind, pictures] of artwork) {
       if (pictures.length === 0) continue;
-      const used = usedArtIds(kind, incoming);
+      const namesRooms = ASSET_KIND_INFO[kind].overrideIdSource !== undefined;
       const liveUsed = usedArtIds(kind, live);
       const here = new Map((await this.deps.assetStore.listDigests(kind)).map(digest => [digest.id, digest.sha256]));
-      for (const picture of pictures) {
+      for (const listed of pictures) {
+        const picture = { ...listed, sourceId: listed.id, id: (namesRooms && newRoomIds.get(listed.id)) || listed.id };
         const own = here.get(picture.id);
-        if (!used.has(picture.id) || own === picture.sha256) continue;
+        if (own === picture.sha256) continue;
         (own ? plan.different : plan.missing).push(picture);
         (own || liveUsed.has(picture.id) ? plan.visible : plan.unseen).push(picture);
       }
@@ -188,9 +203,9 @@ export class ContentTransfer {
   }
 
   /** Stores a picture only if it is the exact one the version listed. */
-  private async copyPicture(server: LinkedServer, picture: BundledArtwork): Promise<boolean> {
+  private async copyPicture(server: LinkedServer, picture: PlannedPicture): Promise<boolean> {
     try {
-      const png = await server.picture(picture);
+      const png = await server.picture({ ...picture, id: picture.sourceId });
       if (png.length !== picture.bytes || sha256Hex(png) !== picture.sha256) throw new BundleError('It is not the picture that was listed.');
       const { width, height } = inspectPng(png);
       if (Math.max(width, height) > MAX_PICTURE_SIDE) throw new BundleError(`It is ${width}x${height}.`);

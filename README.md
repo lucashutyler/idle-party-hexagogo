@@ -167,7 +167,7 @@ In the World Manager, **Versions** can export a version to a file and import one
 
 1. On the other server, open **API Tokens** and make a token that allows **Only reading published versions**.
 2. In this server's `.env`, set `CONTENT_LINK_NAME`, `CONTENT_LINK_URL` (https) and `CONTENT_LINK_TOKEN`, then restart it.
-3. **Bring from <name>** appears on the Versions page. The version arrives as a draft; publish and deploy it as usual.
+3. **Bring from &lt;name&gt;** appears on the Versions page. The version arrives as a draft; publish and deploy it as usual.
 
 Never put a full token, or any token of the live server, on a test server.
 

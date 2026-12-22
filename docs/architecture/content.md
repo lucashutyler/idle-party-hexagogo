@@ -495,16 +495,19 @@ The last 20 finished records are kept.
 
 ### Moving versions between servers
 
-A version travels as a **bundle**: gzipped JSON with every content section, the game update and content format it was made for, and a list of the server's artwork (kind, id, size, sha256), never the pictures (`ContentBundle.ts`). `GET /versions/:id/bundle` makes one, `POST /versions/import` (`application/gzip`, 16 MB) turns one into a **draft**. Email addresses are taken out of design note authors. An import never publishes, deploys or changes live content.
+A version travels as a **bundle**: gzipped JSON with every content section, the game update and content format it was made for, and a list of the server's artwork (kind, id, size, sha256), never the pictures (`ContentBundle.ts`). `GET /versions/:id/bundle` makes one, `POST /versions/import` (`application/gzip`, 16 MB) turns one into a **draft**. Email addresses are taken out of design note authors. An export runs the import's own checks and answers 409 with what to fix, so a file that can be made can be imported by a server on the same update. An import never publishes, deploys or changes live content.
 
 **Linked server.** `CONTENT_LINK_NAME`, `CONTENT_LINK_URL` and `CONTENT_LINK_TOKEN` in `.env` name the one server versions can be brought from (`LinkedServer.ts`); nothing in the dashboard can change them. The address must be https, or http on this machine. The token is a read-only one made there (see `auth.md` → API tokens). Live pulls; the other server never gets a credential for this one.
 
 **The other server is treated as hostile.** On a test server anyone can sign in as anyone, so whatever arrives is checked before use:
 
-- Size limits hold before anything is parsed: 16 MB packed, 64 MB unpacked, 2,000,000 values.
+- Size limits hold before anything is parsed: 16 MB packed, 64 MB unpacked, 2,000,000 values, 1,000 keys in one object. One entry holds at most 50,000 values. Reading gives the thread back every 15 ms, so fights go on.
+- `findContentIssues` runs on it before anyone has looked, so its checks must stay linear in the content. It lists at most 1,000 problems.
 - `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, addresses are https.
-- An unknown section refuses the import. Unknown fields are dropped with a warning, or refuse it when the bundle comes from a newer update.
+- An unknown section refuses the import. Unknown fields are dropped with a warning, or refuse it when the bundle comes from a newer update or there are more than 100 kinds of them.
 - Requests follow no redirects, have time and size limits, and never repeat the other server's error text.
+
+**Rooms take this server's ids at import.** The same room has another id on each server, and a deploy keeps the live one, so `preserveTileGuids` runs before the draft is saved. Pictures filed under a room id are fetched by the other server's id and stored, compared and held by this one's.
 
 **Artwork is live the moment it is stored,** as it isn't versioned. `ContentTransfer.ts` copies only pictures the version uses, and by itself only those this server lacks and no live content would draw. The rest wait for an admin's yes (`POST /linked-server/artwork` with `held: true`). Each picture must match the size and hash in the version's list and be at most 4096 pixels a side. Failed ones can be tried again without another draft. One import runs at a time, and its progress is kept in memory, so after a restart bring the version again. A file import only lists what is missing or different.
 

@@ -1645,6 +1645,7 @@ export const adminSwaggerSpec = {
         responses: {
           200: { description: 'Gzipped JSON: the content, the game update it was made for and a list of artwork', content: { 'application/gzip': { schema: { type: 'string', format: 'binary' } } } },
           404: { description: 'Version not found, or a draft asked for with a content-read token' },
+          409: { description: 'An import would refuse this version; the error says what to fix' },
           429: { description: 'Too many downloads with a content-read token' },
         },
       },

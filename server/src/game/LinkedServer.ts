@@ -65,7 +65,7 @@ export class LinkedServer {
     return this.get(`/api/admin/versions/${encodeURIComponent(versionId)}/bundle`, MAX_BUNDLE_BYTES, BUNDLE_TIMEOUT_MS, true);
   }
 
-  picture({ kind, id, bytes }: BundledArtwork): Promise<Buffer> {
+  picture({ kind, id, bytes }: Pick<BundledArtwork, 'kind' | 'id' | 'bytes'>): Promise<Buffer> {
     return this.get(assetPublicPath(kind, id), bytes, PICTURE_TIMEOUT_MS, false);
   }
 
@@ -107,6 +107,7 @@ export class LinkedServer {
   private refusal(status: number): string {
     if (status === 401 || status === 403) return `${this.name} refused this server's token. It may have expired: make a new one there.`;
     if (status === 404) return `${this.name} doesn't have that.`;
+    if (status === 409) return `${this.name} can't export that version. Use Export there to see what to fix.`;
     if (status === 429) return `${this.name} was asked too often. Try again in a few minutes.`;
     return `${this.name} answered with an error (${status}).`;
   }
