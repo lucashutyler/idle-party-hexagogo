@@ -29,6 +29,13 @@ export const GUILD_RANK_LIMIT: RequestLimit = { limit: 100, windowMs: 10 * 60_00
 export const GUILD_MEMBER_RANK_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const GUILD_MEMBER_RANK_LIMIT_REFUSAL = 'Their rank has changed a lot. Try again in a few minutes.';
 export const GUILD_EDIT_LIMIT_REFUSAL = 'You\'ve changed the guild a lot. Try again in a few minutes.';
+export const GUILD_APPLY_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const GUILD_APPLY_LIMIT_REFUSAL = 'You\'ve applied to a lot of guilds. Try again in a few minutes.';
+/** Mutes and unmutes, counted together: each mute sends its target a notification. */
+export const GUILD_MUTE_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
+/** Each one rewrites the chat history of everyone who has the line. */
+export const GUILD_REMOVE_MESSAGE_LIMIT: RequestLimit = { limit: 60, windowMs: 10 * 60_000 };
+export const GUILD_MODERATION_LIMIT_REFUSAL = 'You\'ve moderated a lot in a short time. Try again in a few minutes.';
 export const JOIN_REQUEST_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const JOIN_REQUEST_LIMIT_REFUSAL = 'You\'ve asked to join a lot of parties. Try again in a few minutes.';
 

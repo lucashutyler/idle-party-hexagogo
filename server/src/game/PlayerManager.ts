@@ -9,7 +9,10 @@ import { PlayerSession } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
 import { FriendsSystem } from './social/FriendsSystem.js';
-import { GuildSystem, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED, NOT_IN_A_GUILD } from './social/GuildSystem.js';
+import { GuildScores } from './social/GuildScores.js';
+import { findGuilds } from './social/guildFinder.js';
+import type { GuildMemberFacts } from './social/guildFinder.js';
+import { GuildSystem, GUILD_APPLICATION_NOT_FOUND, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED, GUILD_MESSAGE_NOT_FOUND, NOT_IN_A_GUILD } from './social/GuildSystem.js';
 import type { GuildData, GuildStore } from './social/GuildStore.js';
 import { ChatSystem } from './social/ChatSystem.js';
 import { parseChatLine } from './social/chatCommands.js';
@@ -19,7 +22,7 @@ import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.
 import { CommissionSystem } from './social/CommissionSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
 import { NotificationSystem } from './social/NotificationSystem.js';
-import { NotificationService, GUILD_INVITE_NOTICE_WINDOW_MS, MENTION_NOTICE_WINDOW_MS, PARTY_INVITE_NOTICE_WINDOW_MS, TRADE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
+import { NotificationService, GUILD_APPLICATION_NOTICE_WINDOW_MS, GUILD_INVITE_NOTICE_WINDOW_MS, MENTION_NOTICE_WINDOW_MS, PARTY_INVITE_NOTICE_WINDOW_MS, TRADE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
 import { InAppNotificationDriver } from './social/InAppNotificationDriver.js';
 import { BrowserPushNotificationDriver } from './social/BrowserPushNotificationDriver.js';
 import { EmailNotificationDriver } from './social/EmailNotificationDriver.js';
@@ -33,9 +36,9 @@ import { prepareStatePush, encodeStatePush } from './StatePush.js';
 import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
-import { GUILD_RANK_LABELS, chatBucket, guildRankOf } from '@idle-party-rpg/shared';
-import type { ServerGuildLogMessage } from '@idle-party-rpg/shared';
-import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_RANK_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
+import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, guildRankOf, parseGuildListQuery } from '@idle-party-rpg/shared';
+import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ServerChatRemovedMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
+import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
 export const COMBAT_BACKPRESSURE_BYTES = 256 * 1024;
@@ -60,6 +63,13 @@ export const CODEX_REQUEST_GAP_MS = 15_000;
 export const GUILD_LOG_REQUEST_BURST = 5;
 export const GUILD_LOG_REQUEST_GAP_MS = 2_000;
 const GUILD_LOG_BUSY = 'Wait a few seconds before you open the guild log again.';
+/** Searches of the guild finder one player may send at once, and the wait for one more after that. */
+export const GUILD_LIST_REQUEST_BURST = 10;
+export const GUILD_LIST_REQUEST_GAP_MS = 1_000;
+export const GUILD_LEADERBOARD_REQUEST_BURST = 5;
+export const GUILD_LEADERBOARD_REQUEST_GAP_MS = 2_000;
+const GUILD_LOOKUP_BUSY = 'Wait a few seconds, then try again.';
+const GUILD_CHECK_MS = 60_000;
 
 interface TokenBucket {
   tokens: number;
@@ -165,6 +175,9 @@ export class PlayerManager {
   private lockInspectBudget = new WeakMap<PlayerSession, TokenBucket>();
   private codexBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildLogBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private guildListBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private guildLeaderboardBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private guildsCheckedAt = 0;
   private tripChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
   /** Per viewer, by target player: whether their party could go and pick them up, rebuilt on every state push. */
   private pickUpChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
@@ -183,6 +196,9 @@ export class PlayerManager {
   private rosters = new SharedRosters(() => this.rosterSnapshot());
   private readonly chatLimits = new ChatRateLimiter();
   private readonly guildInviteLimits = new RequestLimiter(GUILD_INVITE_LIMIT);
+  private readonly guildApplyLimits = new RequestLimiter(GUILD_APPLY_LIMIT);
+  private readonly guildMuteLimits = new RequestLimiter(GUILD_MUTE_LIMIT);
+  private readonly guildRemoveMessageLimits = new RequestLimiter(GUILD_REMOVE_MESSAGE_LIMIT);
   private readonly guildEditLimits = new RequestLimiter(GUILD_EDIT_LIMIT);
   private readonly guildRankLimits = new RequestLimiter(GUILD_RANK_LIMIT);
   private readonly guildMemberRankLimits = new RequestLimiter(GUILD_MEMBER_RANK_LIMIT);
@@ -200,6 +216,7 @@ export class PlayerManager {
   private savedMailboxes: Mailboxes = new Map();
   readonly friends: FriendsSystem;
   readonly guilds: GuildSystem;
+  readonly guildScores: GuildScores;
   readonly chat: ChatSystem;
   readonly parties: PartySystem;
   readonly trades: TradeSystem;
@@ -220,6 +237,7 @@ export class PlayerManager {
     this.friends = new FriendsSystem();
     this.chat = new ChatSystem();
     this.guilds = new GuildSystem(guildStore);
+    this.guildScores = new GuildScores(guildId => guildStore.get(guildId)?.info);
     this.parties = new PartySystem();
     this.trades = new TradeSystem();
     this.mailboxes = new MailboxSystem();
@@ -256,6 +274,7 @@ export class PlayerManager {
     );
     this.partyBattles.setAutoRetreatPolicy((partyId) => this.autoRetreatPolicy(partyId));
     this.partyBattles.setAutoRunPolicy((partyId) => this.parties.isAutoRun(partyId));
+    this.partyBattles.setDungeonClearListener(members => this.creditDungeonClear(members));
     this.partyBattles.setNotifier((username, eventKey, vars) => this.notify.notify(username, eventKey, vars));
   }
 
@@ -308,6 +327,7 @@ export class PlayerManager {
         saveData.partyRole = undefined;
         saveData.partyGridPosition = undefined;
         session = PlayerSession.fromSaveData(saveData, this.grids, this.content);
+        session.removeChatLines(this.removedGuildLines());
       } else {
         session = new PlayerSession(username, this.grids, this.content);
       }
@@ -530,7 +550,7 @@ export class PlayerManager {
       this.notify.notify(reader, 'chat_mention', {
         title: `${message.senderUsername} mentioned you`,
         body: chatExcerpt(message.text),
-        payload: { fromUsername: message.senderUsername, channelType: message.channelType },
+        payload: { fromUsername: message.senderUsername, channelType: message.channelType, messageId: message.id },
       }, { dedupeKey: message.senderUsername, withinMs: MENTION_NOTICE_WINDOW_MS });
     }
   }
@@ -554,8 +574,11 @@ export class PlayerManager {
         if (channelId !== session.getZone()) return 'You aren\'t in that zone';
         return { channelId, recipients: othersWhere(s => s.getZone() === channelId) };
       case 'guild': {
-        const members = this.guilds.getGuild(channelId)?.members.map(m => m.username);
-        if (!members?.includes(username)) return 'You aren\'t in that guild';
+        const guild = this.guilds.getGuild(channelId);
+        const members = guild?.members.map(m => m.username);
+        if (!guild || !members?.includes(username)) return 'You aren\'t in that guild';
+        const muted = this.guilds.muteRefusal(guild, username);
+        if (muted) return muted;
         return { channelId, recipients: members.filter(u => u !== username) };
       }
       case 'party': {
@@ -633,7 +656,12 @@ export class PlayerManager {
   }
 
   /** Get chat messages for a player since a given message ID (for incremental sync). */
-  syncChatForPlayer(username: string, sinceId?: string): { messages: ChatMessage[]; full: boolean } {
+  syncChatForPlayer(username: string, sinceId?: string): { messages: ChatMessage[]; full: boolean; removed?: RemovedChatLine[] } {
+    const removed = this.sessions.get(username)?.getRemovedChatLines() ?? [];
+    return { ...this.chatSince(username, sinceId), ...(removed.length > 0 ? { removed } : {}) };
+  }
+
+  private chatSince(username: string, sinceId?: string): { messages: ChatMessage[]; full: boolean } {
     const session = this.sessions.get(username);
     if (!session) return { messages: [], full: true };
 
@@ -686,18 +714,226 @@ export class PlayerManager {
       return result;
     }
 
-    this.sessions.get(username)?.setGuildId(result.info.id);
-    this.sendStateToGuild(result);
+    this.welcomeToGuild(username, result);
+    return null;
+  }
+
+  private welcomeToGuild(username: string, guild: GuildData): void {
+    this.sessions.get(username)?.setGuildId(guild.info.id);
+    this.sendStateToGuild(guild);
     this.showGuildMotd(username);
-    for (const member of result.members) {
+    for (const member of guild.members) {
       if (member.username === username) continue;
       this.notify.notify(member.username, 'guild_member_joined', {
         title: 'New guild member',
-        body: `${username} joined ${result.info.name}.`,
-        payload: { guildId: result.info.id },
+        body: `${username} joined ${guild.info.name}.`,
+        payload: { guildId: guild.info.id },
       });
     }
+  }
+
+  /** Members with a block between them and the applicant aren't told, and the applicant isn't told that. */
+  applyToGuild(username: string, guildId: string): string | null {
+    if (!this.sessions.get(username)?.hasCharacter()) return GUILD_APPLICATION_NOT_FOUND;
+    if (!this.guildApplyLimits.allows(username)) return GUILD_APPLY_LIMIT_REFUSAL;
+    const guild = this.guilds.apply(username, guildId);
+    if (typeof guild === 'string') return guild;
+    this.guildApplyLimits.take(username);
+
+    this.sendStateToPlayer(username);
+    for (const reader of this.applicationReaders(guild, username)) {
+      this.sendStateToPlayer(reader);
+      this.notify.notify(reader, 'guild_application_received', {
+        title: 'Guild application',
+        body: `${username} applied to join ${guild.info.name}.`,
+        payload: { guildId, applicant: username },
+      }, { dedupeKey: username, withinMs: GUILD_APPLICATION_NOTICE_WINDOW_MS });
+    }
     return null;
+  }
+
+  withdrawGuildApplication(username: string, guildId: string): string | null {
+    const guild = this.guilds.withdrawApplication(username, guildId);
+    this.sendStateToPlayer(username);
+    if (typeof guild === 'string') return guild;
+    for (const reader of this.applicationReaders(guild, username)) this.sendStateToPlayer(reader);
+    return null;
+  }
+
+  /** A refusal also re-sends state, so an application that has closed leaves the list. */
+  answerGuildApplication(username: string, applicant: string, accept: boolean): string | null {
+    const guild = this.guilds.answerApplication(username, applicant, accept, !this.canSeeApplicant(username, applicant));
+    if (typeof guild === 'string') {
+      this.sendStateToPlayer(username);
+      return guild;
+    }
+    if (accept) {
+      this.welcomeToGuild(applicant, guild);
+    } else {
+      this.sendStateToPlayer(applicant);
+      for (const reader of this.applicationReaders(guild, applicant)) this.sendStateToPlayer(reader);
+    }
+    this.notify.notify(applicant, 'guild_application_answered', {
+      title: accept ? 'You\'re in' : 'Guild application',
+      body: accept ? `${guild.info.name} accepted your application.` : `${guild.info.name} turned down your application.`,
+      payload: { guildId: guild.info.id },
+    });
+    return null;
+  }
+
+  private canSeeApplicant(username: string, applicant: string): boolean {
+    return !!this.sessions.get(applicant)?.hasCharacter() && !this.isTradeBlocked(username, applicant);
+  }
+
+  private applicationReaders(guild: GuildData, applicant: string): string[] {
+    return this.guilds.membersWho(guild, 'applications').filter(reader => this.canSeeApplicant(reader, applicant));
+  }
+
+  private applicationsFor(username: string, guild: GuildData): GuildApplicationInfo[] {
+    if (!this.guilds.membersWho(guild, 'applications').includes(username)) return [];
+    return this.guilds.getApplications(guild).filter(a => this.canSeeApplicant(username, a.username));
+  }
+
+  setGuildListing(username: string, listed: boolean, focus: unknown): string | null {
+    return this.editGuild(username, () => this.guilds.setListing(username, listed, focus));
+  }
+
+  /** One page of the guild finder. */
+  buildGuildList(username: string, asked: unknown, now = Date.now()): ServerGuildListMessage | string {
+    const session = this.sessions.get(username);
+    if (!session || !takeToken(this.guildListBudget, session, now, GUILD_LIST_REQUEST_BURST, GUILD_LIST_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    const query = parseGuildListQuery(asked);
+    const factsOf = (member: string): GuildMemberFacts => {
+      const lastActive = this.accountStore.findByUsername(member)?.lastActiveAt;
+      return {
+        online: this.playerConnections.has(member),
+        level: this.sessions.get(member)?.getLevel(),
+        lastActiveAt: lastActive ? Date.parse(lastActive) : 0,
+      };
+    };
+    return { type: 'guild_list', query, ...findGuilds(this.guilds.getAll(), factsOf, query, now) };
+  }
+
+  buildGuildLeaderboard(username: string, now = Date.now()): ServerGuildLeaderboardMessage | string {
+    const session = this.sessions.get(username);
+    if (!session || !takeToken(this.guildLeaderboardBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    return { type: 'guild_leaderboard', ...this.guildScores.tables(this.guilds.getPlayerGuild(username)?.info.id ?? null) };
+  }
+
+  /** Whether `viewer` could apply to the guild of a player whose profile they are looking at. */
+  guildApplyView(viewer: string, guild: GuildData | null | undefined): PlayerProfileMessage['guildApply'] {
+    if (!guild || guild.info.listed === false || this.guilds.getPlayerGuild(viewer)) return undefined;
+    return { guildId: guild.info.id, ...(guild.members.length >= MAX_GUILD_MEMBERS ? { full: true as const } : {}) };
+  }
+
+  muteGuildMember(username: string, target: string, minutes: unknown): string | null {
+    const refusal = this.changeGuildMute(username, target, () => this.guilds.muteMember(username, target, minutes));
+    if (refusal) return refusal;
+    const guild = this.guilds.getPlayerGuild(target);
+    const text = guild && this.guilds.muteRefusal(guild, target);
+    if (guild && text) this.notify.notify(target, 'guild_muted', { title: 'Muted in guild chat', body: text, payload: { guildId: guild.info.id } });
+    return null;
+  }
+
+  unmuteGuildMember(username: string, target: string): string | null {
+    return this.changeGuildMute(username, target, () => this.guilds.unmuteMember(username, target));
+  }
+
+  private changeGuildMute(username: string, target: string, change: () => GuildData | string): string | null {
+    if (!this.guildMuteLimits.allows(username)) return GUILD_MODERATION_LIMIT_REFUSAL;
+    const guild = change();
+    if (typeof guild === 'string') return guild;
+    this.guildMuteLimits.take(username);
+    for (const reader of new Set([target, ...this.guilds.membersWho(guild, 'moderate_chat')])) this.sendStateToPlayer(reader);
+    return null;
+  }
+
+  /** Takes a line out of guild chat for everyone who has it. A message of the day is changed on the guild page instead. */
+  deleteGuildMessage(username: string, messageId: string): string | null {
+    if (!this.guildRemoveMessageLimits.allows(username)) return GUILD_MODERATION_LIMIT_REFUSAL;
+    const guildId = this.guilds.getPlayerGuild(username)?.info.id;
+    if (!guildId) return NOT_IN_A_GUILD;
+    const message = this.sessions.get(username)?.getChatHistory().find(m => m.id === messageId);
+    if (!message || message.removed || message.kind === 'motd' || message.channelType !== 'guild' || message.channelId !== guildId) return GUILD_MESSAGE_NOT_FOUND;
+    const guild = this.guilds.removeMessage(username, message);
+    if (typeof guild === 'string') return guild;
+    this.guildRemoveMessageLimits.take(username);
+    this.takeDownChatLines(new Map([[messageId, 'officer']]));
+    return null;
+  }
+
+  private takeDownChatLines(lines: ReadonlyMap<string, ChatRemover>): void {
+    for (const [reader, session] of this.sessions) {
+      const changed = session.removeChatLines(lines);
+      if (changed.length > 0) {
+        const message: ServerChatRemovedMessage = { type: 'chat_removed', lines: changed };
+        const payload = JSON.stringify(message);
+        for (const ws of this.playerConnections.get(reader) ?? []) {
+          if (ws.readyState === WebSocket.OPEN) ws.send(payload);
+        }
+      }
+      // An inbox can still quote a line that has dropped out of the history.
+      const quoted = [...lines].filter(([id, by]) => this.notifications.replaceQuotedMessage(reader, id, CHAT_REMOVED_TEXT[by]));
+      if (quoted.length > 0) this.sendStateToPlayer(reader);
+    }
+  }
+
+  private removedGuildLines(): Map<string, ChatRemover> {
+    return new Map([...this.guilds.removedMessages().keys()].map(id => [id, 'officer']));
+  }
+
+  /** The player's chat history as a report should hold it: with the text of guild lines that were taken down since. */
+  reportableHistory(username: string): ChatMessage[] {
+    const history = this.sessions.get(username)?.getChatHistory() ?? [];
+    if (!history.some(m => m.removed)) return history;
+    const originals = this.guilds.removedMessages();
+    return history.map((message) => {
+      const text = message.removed ? originals.get(message.id)?.text : undefined;
+      return text === undefined ? message : { ...message, text };
+    });
+  }
+
+  /** Clears a guild's tag, message or description for the staff, and the message's lines in chat. False when it has changed since. */
+  clearGuildText(guild: GuildData, field: StaffClearableGuildField, expected: string): boolean {
+    if (!this.guilds.clearText(guild, field, expected)) return false;
+    if (field === 'motd') {
+      const lines = new Map<string, ChatRemover>();
+      for (const session of this.sessions.values()) {
+        for (const m of session.getChatHistory()) {
+          if (m.kind === 'motd' && m.channelId === guild.info.id && m.text === expected) lines.set(m.id, 'staff');
+        }
+      }
+      this.takeDownChatLines(lines);
+    }
+    this.sendStateToGuild(guild);
+    return true;
+  }
+
+  /** Ends the guild leaderboard's week on time and drops what has run out. */
+  tickGuilds(now: number = Date.now()): void {
+    if (now - this.guildsCheckedAt < GUILD_CHECK_MS) return;
+    this.guildsCheckedAt = now;
+    this.guildScores.rollOver();
+    this.guilds.prune();
+  }
+
+  private creditGuildXp(session: PlayerSession, xp: number): void {
+    const guildId = this.memberGuildId(session);
+    if (guildId) this.guildScores.addXp(guildId, xp);
+  }
+
+  private creditDungeonClear(members: readonly string[]): void {
+    const guildIds = members.map(name => this.memberGuildId(this.sessions.get(name)));
+    for (const guildId of new Set(guildIds)) {
+      if (guildId) this.guildScores.addClear(guildId);
+    }
+  }
+
+  /** Called for every XP gain, so it starts from the session instead of searching every guild. */
+  private memberGuildId(session: PlayerSession | undefined): string | null {
+    const guildId = session?.getGuildId();
+    if (!session || !guildId) return null;
+    return this.guilds.getGuild(guildId)?.members.some(m => m.username === session.username) ? guildId : null;
   }
 
   /** Whoever inherits the guild from a leaving leader is told. */
@@ -1185,6 +1421,9 @@ export class PlayerManager {
       guildInvites: guildData ? [] : this.guilds.getInvitesFor(username)
         .filter(invite => !this.isTradeBlocked(username, invite.inviterUsername)),
       outgoingGuildInvites: guildData ? this.guilds.getInvitedUsernames(guildData.info.id) : [],
+      guildApplications: guildData ? this.applicationsFor(username, guildData) : [],
+      ownGuildApplications: guildData ? [] : this.guilds.getApplicationsBy(username),
+      guildMutes: guildData ? this.guilds.mutesFor(username) : [],
       party: partyData && {
         ...partyData,
         members: this.resolvePartyMembers(partyData.members),
@@ -1385,6 +1624,7 @@ export class PlayerManager {
   /** Wire all callbacks onto a session (social state, battle state, position). */
   private wireCallbacks(session: PlayerSession): void {
     session.getSocialState = () => this.getSocialState(session.username, false);
+    session.onXpGained = xp => this.creditGuildXp(session, xp);
     session.onCommissionEnded = (job, items, outcome) => this.endCommission(session.username, job, items, outcome);
     session.onQuestNotice = (eventKey, quest, text) => this.notify.notify(session.username, eventKey, {
       title: eventKey === 'quest_ready' ? 'Quest ready' : 'Quest updated',
@@ -2415,6 +2655,7 @@ export class PlayerManager {
     // Phase 1: Restore all sessions
     phaseStart = performance.now();
     const validSaves: PlayerSaveData[] = [];
+    const removedLines = this.removedGuildLines();
     for (const data of saves) {
       if (!data.username || data.username === 'undefined' || !data.position) {
         console.warn(`[PlayerManager] Skipping invalid save data (username="${data.username}", position=${JSON.stringify(data.position)})`);
@@ -2445,6 +2686,7 @@ export class PlayerManager {
 
       try {
         const session = PlayerSession.fromSaveData(data, this.grids, this.content);
+        if (removedLines.size > 0) session.removeChatLines(removedLines);
         this.sessions.set(data.username, session);
         this.friends.initPlayer(data.username, session.getFriends(), session.getOutgoingFriendRequests());
         this.mailboxes.mergeEntries(data.username, session.consumeInitialMailbox());

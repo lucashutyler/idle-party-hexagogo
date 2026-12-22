@@ -49,6 +49,8 @@ function setup() {
   let lastState: ServerStateMessage | null = null;
   const sends: Record<string, ReturnType<typeof vi.fn>> = {};
   let serverError: (message: string, code?: string) => void = () => {};
+  let profileListener: (profile: unknown) => void = () => {};
+  let scoresListener: (message: unknown) => void = () => {};
 
   const gameClient = new Proxy({
     get lastState() { return lastState; },
@@ -56,7 +58,9 @@ function setup() {
     onResume: () => () => {},
     onServerError: (l: typeof serverError) => { serverError = l; return () => {}; },
     onReportResult: () => {},
-    onPlayerProfile: () => () => {},
+    onPlayerProfile: (l: (profile: unknown) => void) => { profileListener = l; return () => {}; },
+    onGuildList: () => () => {},
+    onGuildLeaderboard: (l: (message: unknown) => void) => { scoresListener = l; return () => {}; },
   }, {
     get(target, prop: string) {
       if (prop in target) return target[prop as keyof typeof target];
@@ -85,7 +89,7 @@ function setup() {
   const badge = (id: string) => tab(id).querySelector('.ui-segment-badge')?.textContent ?? null;
   const panel = () => document.querySelector('.social-panel') as HTMLElement;
 
-  return { screen, push, acceptBtn, send, tab, badge, panel, listeners, serverError: (message: string, code?: string) => serverError(message, code) };
+  return { screen, push, acceptBtn, send, tab, badge, panel, listeners, profile: (p: unknown) => profileListener(p), scores: (m: unknown) => scoresListener(m), serverError: (message: string, code?: string) => serverError(message, code) };
 }
 
 function press(target: Element): void {
@@ -871,6 +875,77 @@ describe('SocialScreen guild creation', () => {
   });
 });
 
+describe('SocialScreen guild applications', () => {
+  afterEach(() => {
+    while (dismissTop());
+    document.body.innerHTML = '';
+    sessionStorage.clear();
+  });
+  const member = { guild: { id: 'g1', name: 'Lanterns', leaderUsername: 'alice', createdAt: 1 }, guildMembers: [{ username: 'alice', role: 'leader' }, { username: 'bob', role: 'member' }] };
+
+  it('counts open applications and answers them', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], { ...member, guildApplications: [{ username: 'Quill', createdAt: 1 }] });
+    t.screen.setSubTab('guild');
+    expect(t.badge('guild')).toBe('1');
+    const btn = (accept: string) => document.querySelector<HTMLButtonElement>(`.social-guild-application-btn[data-accept="${accept}"]`)!;
+    btn('0').click();
+    expect(t.send('sendAnswerGuildApplication')).toHaveBeenCalledWith('Quill', false);
+    btn('1').click();
+    expect(t.send('sendAnswerGuildApplication')).toHaveBeenLastCalledWith('Quill', true);
+    t.push([], member);
+    expect(btn('1')).toBeNull();
+  });
+
+  it('lets an application be answered again after a refusal left it open', () => {
+    const t = setup();
+    const waiting = { ...member, guildApplications: [{ username: 'Quill', createdAt: 1 }] };
+    t.screen.onActivate();
+    t.push([], waiting);
+    t.screen.setSubTab('guild');
+    const accept = () => document.querySelector<HTMLButtonElement>('.social-guild-application-btn[data-accept="1"]')!;
+    t.send('sendAnswerGuildApplication').mockReturnValue(true);
+    accept().click();
+    expect(accept().disabled).toBe(true);
+    t.push([], waiting);
+    expect(accept().disabled).toBe(false);
+  });
+
+  it('shows a guildless player their own applications, to withdraw, and keeps the typed name', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], { guild: null });
+    t.screen.setSubTab('guild');
+    const name = document.querySelector<HTMLInputElement>('.social-guild-name-input')!;
+    name.value = 'Half';
+    t.push([], { guild: null, ownGuildApplications: [{ guildId: 'g2', guildName: '<i>Ravens' }] });
+    expect(document.querySelector<HTMLInputElement>('.social-guild-name-input')!.value).toBe('Half');
+    expect(t.panel().querySelector('i')).toBeNull();
+    document.querySelector<HTMLButtonElement>('.social-guild-withdraw-btn')!.click();
+    expect(t.send('sendWithdrawGuildApplication')).toHaveBeenCalledWith('g2');
+  });
+
+  it('applies from a profile, and lets the player try again after a refusal', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], { guild: null, allPlayers: [{ username: 'bob' }] });
+    t.screen['showPlayerProfile']('bob');
+    t.profile({ username: 'bob', level: 1, className: 'Knight', equipment: {}, itemDefinitions: {}, equippedSkills: [], partyMembers: [], guildName: 'Lanterns', guildApply: { guildId: 'g1' } });
+    const apply = document.querySelector<HTMLButtonElement>('.profile-apply-btn')!;
+    t.send('sendApplyGuild').mockReturnValue(true);
+    apply.click();
+    expect(t.send('sendApplyGuild')).toHaveBeenCalledWith('g1');
+    expect(apply.disabled).toBe(true);
+    const followers = t.listeners.size;
+    t.push([], { guild: null, ownGuildApplications: [{ guildId: 'g1', guildName: 'Lanterns' }] });
+    expect(apply.textContent).toBe('Application sent');
+    dismissTop();
+    document.querySelector<HTMLElement>('.profile-close-btn')?.click();
+    expect(t.listeners.size).toBe(followers - 1);
+  });
+});
+
 describe('SocialScreen guild invites and members', () => {
   const lanterns = { guildId: 'g1', guildName: 'Lanterns', inviterUsername: 'Testy' };
   const ravens = { guildId: 'g2', guildName: 'Ravens', inviterUsername: 'Quill' };
@@ -1097,6 +1172,30 @@ describe('Leaderboard', () => {
     expect(self.querySelector('.social-rank-num')!.textContent).toBe('201');
     expect(document.querySelector('.social-user-count')!.textContent).toBe('250 players');
     expect(document.querySelector('.social-rank-you')!.textContent).toBe('You: #201');
+  });
+
+  it('shows guild scores on their own tab, with the player\'s guild marked', () => {
+    const t = setup();
+    t.push([], { guild: { id: 'g2', name: 'Ravens' }, allPlayers: players });
+    t.send('sendRequestGuildLeaderboard').mockReturnValue(true);
+    t.screen.openLeaderboard();
+    t.tab('guilds').click();
+    const row = (guildId: string, name: string, xp: number, xpRank: number | null, clears = 0, clearsRank: number | null = null) => ({ guildId, name, xp, xpRank, clears, clearsRank });
+    t.scores({
+      type: 'guild_leaderboard',
+      current: { weekStart: 0, rows: [row('g2', 'Ravens', 5, 2), row('g1', '<b>Lan', 9, 1, 1, 1)] },
+      last: { weekStart: 0, rows: [row('g3', 'Moths', 7, 1)] },
+    });
+    const pane = document.querySelector<HTMLElement>('.leaderboard-guilds')!;
+    const names = () => [...pane.querySelectorAll('.social-rank-row .social-user-name')].map(e => e.textContent);
+    expect(names()).toEqual(['<b>Lan', 'Ravens']);
+    expect(pane.querySelector('.self')!.textContent).toContain('Your guild');
+    expect(pane.querySelector('.guild-winners')!.textContent).toContain('Moths');
+    pane.querySelector<HTMLElement>('[data-order="clears"]')!.click();
+    expect(names()).toEqual(['<b>Lan']);
+    pane.querySelector<HTMLElement>('[data-week="last"]')!.click();
+    expect(names()).toEqual([]);
+    expect(document.querySelector<HTMLElement>('.leaderboard-body')!.hidden).toBe(true);
   });
 
   it('grows the window on request until everyone is listed', () => {

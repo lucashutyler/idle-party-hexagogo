@@ -2,14 +2,18 @@ import type { ClientSocialState, PlayerListEntry, ServerStateMessage } from '@id
 import { isBlockedUser } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
+import { GuildLeaderboard } from './GuildLeaderboard';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { patchRows, playerRowHtml } from './playerRow';
-import { deferWhilePressed } from './render';
+import { deferWhilePressed, setHtml } from './render';
+import { renderSegments, wireSegments } from './Segments';
 
 const ROWS_STEP = 100;
 const GROW_MARGIN_PX = 600;
 const SEARCH_DEBOUNCE_MS = 120;
+
+const TABS = [{ id: 'players', label: 'Players' }, { id: 'guilds', label: 'Guilds' }];
 
 type SortMode = 'level' | 'status' | 'name';
 type Filter = 'all' | 'room' | 'zone' | 'friends' | 'guild';
@@ -33,12 +37,13 @@ function plural(count: number, noun: string): string {
 }
 
 /**
- * Every player ranked by level, in a window opened from Settings or People. The list is windowed: 100 rows plus your own,
+ * Every player ranked by level, and guilds by their week, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
  * growing on scroll. See docs/architecture/client.md → Leaderboard.
  */
 export class LeaderboardModal {
   private overlay: HTMLElement | null = null;
   private body: HTMLElement | null = null;
+  private guilds: GuildLeaderboard | null = null;
   private unsubscribe?: () => void;
   private search = '';
   private sortBy: SortMode = 'level';
@@ -67,6 +72,8 @@ export class LeaderboardModal {
           <span class="player-options-title">🏆 Leaderboard</span>
           <button type="button" class="player-options-close" aria-label="Close">×</button>
         </div>
+        <div class="leaderboard-tabs"></div>
+        <div class="leaderboard-guilds social-panel" hidden></div>
         <div class="leaderboard-body social-panel">
           <div class="social-users-toolbar">
             <div class="social-toolbar-search">
@@ -97,7 +104,10 @@ export class LeaderboardModal {
       if (e.target === overlay) close();
     });
     overlay.querySelector('.player-options-close')!.addEventListener('click', close);
-    overlay.addEventListener('click', (e) => this.onClick(e));
+    this.guilds = new GuildLeaderboard(overlay.querySelector('.leaderboard-guilds')!, this.gameClient);
+    this.body!.addEventListener('click', (e) => this.onClick(e));
+    wireSegments(overlay.querySelector('.leaderboard-tabs')!, tab => this.showTab(tab));
+    this.showTab('players');
     overlay.querySelector('.social-search')!.addEventListener('input', (e) => {
       this.search = (e.target as HTMLInputElement).value;
       clearTimeout(this.searchTimer);
@@ -123,11 +133,22 @@ export class LeaderboardModal {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     clearTimeout(this.searchTimer);
+    this.guilds?.destroy();
+    this.guilds = null;
     if (!this.overlay) return;
     release(this.overlay);
     this.overlay.remove();
     this.overlay = null;
     this.body = null;
+  }
+
+  private showTab(tab: string): void {
+    if (!this.overlay || !this.body) return;
+    setHtml(this.overlay.querySelector('.leaderboard-tabs')!, renderSegments(TABS, tab));
+    const guilds = tab === 'guilds';
+    this.body.hidden = guilds;
+    this.overlay.querySelector<HTMLElement>('.leaderboard-guilds')!.hidden = !guilds;
+    if (guilds) this.guilds?.show();
   }
 
   private update(state: ServerStateMessage): void {
@@ -155,7 +176,7 @@ export class LeaderboardModal {
     if (!btn || !this.overlay) return;
     if (btn.matches('.social-filter-btn')) {
       this.filterBy = btn.dataset.filter as Filter;
-      for (const b of this.overlay.querySelectorAll('.social-filter-btn')) {
+      for (const b of this.body!.querySelectorAll('.social-filter-btn')) {
         const active = b.getAttribute('data-filter') === this.filterBy;
         b.classList.toggle('active', active);
         b.setAttribute('aria-pressed', String(active));
@@ -168,7 +189,7 @@ export class LeaderboardModal {
       this.rowLimit = ROWS_STEP;
       this.renderRows();
     } else if (btn.matches('.social-rank-you')) {
-      this.overlay.querySelector('.social-rank-row.self')?.scrollIntoView({ block: 'center' });
+      this.body!.querySelector('.social-rank-row.self')?.scrollIntoView({ block: 'center' });
     } else if (btn.matches('.social-rank-more')) {
       this.grow();
     }
@@ -229,7 +250,7 @@ export class LeaderboardModal {
   private renderRows(): void {
     const data = this.data();
     const overlay = this.overlay;
-    const list = overlay?.querySelector('.social-rank-list');
+    const list = this.body?.querySelector('.social-rank-list');
     if (!data || !overlay || !list) return;
     this.shownRows = patchRows(list, this.shownRows, this.rowsHtml(data));
 
@@ -239,7 +260,7 @@ export class LeaderboardModal {
       more.hidden = remaining <= 0;
       more.textContent = remaining > 0 ? `Show more (${remaining.toLocaleString()} left)` : '';
     }
-    const count = overlay.querySelector('.social-user-count');
+    const count = this.body!.querySelector('.social-user-count');
     if (count) count.textContent = plural(data.players.length, 'player');
     const self = this.gameClient.lastState?.username ?? '';
     const you = overlay.querySelector<HTMLElement>('.social-rank-you');

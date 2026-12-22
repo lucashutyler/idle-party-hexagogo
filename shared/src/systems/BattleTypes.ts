@@ -1,5 +1,7 @@
 import type { ServerReportResultMessage } from './ReportTypes.js';
 import type { ServerGuildLogMessage } from './GuildTypes.js';
+import type { ServerGuildListMessage } from './GuildFinderTypes.js';
+import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
@@ -14,6 +16,7 @@ import type {
   ServerSocialStateMessage,
   ServerChatMessageMessage,
   ServerSyncChatMessage,
+  ServerChatRemovedMessage,
   ServerTradeProposedMessage,
   ServerTradeCancelledMessage,
   ServerTradeCompletedMessage,
@@ -507,6 +510,9 @@ export type ServerMessage =
   | ServerCodexMessage
   | ServerErrorMessage
   | ServerGuildLogMessage
+  | ServerGuildListMessage
+  | ServerGuildLeaderboardMessage
+  | ServerChatRemovedMessage
   | ServerLoadoutAppliedMessage
   | ServerReportResultMessage;
 
@@ -532,6 +538,8 @@ export interface PlayerProfileMessage {
   level: number;
   guildName: string | null;
   guildTag?: string;
+  /** The target's guild takes applications and the viewer could send one. */
+  guildApply?: { guildId: string; full?: true };
   equipment: Record<string, string | null>;
   skillLoadout: SkillLoadout;
   itemDefinitions: Record<string, ItemDefinition>;

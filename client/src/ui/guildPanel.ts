@@ -1,5 +1,5 @@
 import type { ClientSocialState, GuildInfo, GuildMemberEntry, GuildRank } from '@idle-party-rpg/shared';
-import { GUILD_RANKS, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, guildRankAllows, guildRankOf, guildRanksToGive, outranks } from '@idle-party-rpg/shared';
+import { GUILD_FOCUS_LABELS, GUILD_RANKS, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, guildRankAllows, guildRankOf, guildRanksToGive, outranks } from '@idle-party-rpg/shared';
 import { guildTagHtml } from './guildTag';
 import { escapeHtml } from './ItemIcon';
 
@@ -9,6 +9,7 @@ const LONG_DESCRIPTION_LINES = 4;
 export interface GuildMemberActions {
   changeRank: boolean;
   remove: boolean;
+  moderate: boolean;
 }
 
 /** The player's own rank, or null outside a guild. */
@@ -24,6 +25,7 @@ export function guildMemberActions(guild: GuildInfo, own: GuildRank, member: Gui
   return {
     changeRank: guildRanksToGive(guild, own, rank).length > 0,
     remove: outranks(own, rank) && guildRankAllows(guild, own, 'kick'),
+    moderate: outranks(own, rank) && guildRankAllows(guild, own, 'moderate_chat'),
   };
 }
 
@@ -75,6 +77,7 @@ export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: n
     guildRankAllows(guild, own, 'edit_info') ? tool('info', 'Edit guild page') : '',
     own === 'leader' ? tool('tag', guild.tag ? 'Change tag' : 'Set a tag') : '',
     own === 'leader' ? tool('ranks', 'Rank settings') : '',
+    own === 'leader' ? tool('finder', 'Guild finder') : '',
     tool('log', 'Guild log'),
   ].join('');
   return `
@@ -82,6 +85,7 @@ export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: n
       <div class="social-guild-name">${escapeHtml(guild.name)}${guildTagHtml(guild.tag)}</div>
       <div class="social-guild-leader">Leader: ${escapeHtml(guild.leaderUsername)}</div>
       <div class="social-guild-leader">${memberCount} / ${MAX_GUILD_MEMBERS} members, ${onlineCount} online</div>
+      ${guild.focus ? `<div class="social-guild-leader">Focus: ${GUILD_FOCUS_LABELS[guild.focus]}</div>` : ''}
       ${motd}
       ${description}
     </div>

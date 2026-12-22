@@ -199,6 +199,7 @@ import type { LevelBand } from './RoomLevels.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
+import type { ChatRemover, RemovedChatLine } from '@idle-party-rpg/shared';
 import type { LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
@@ -208,6 +209,7 @@ import {
   pendingLevelLimit,
   questStageCount,
   questTitle,
+  removedChatMessage,
   trimChatHistory,
   xpPaused,
 } from '@idle-party-rpg/shared';
@@ -271,6 +273,7 @@ export class PlayerSession {
   private potionBelt: (string | null)[] = emptyPotionBelt();
   private activeElixir: ActiveElixir | null = null;
   private loadouts: GearLoadout[] = [];
+  onXpGained?: (xp: number) => void;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
@@ -533,6 +536,7 @@ export class PlayerSession {
     if (!this.character || !(amount > 0)) return { gained: 0, levelsGained: 0 };
     const { gained, levelsGained } = addXp(this.character, amount, this.levelLimit()?.level);
     this.xpRateXpTotal += gained;
+    if (gained > 0) this.onXpGained?.(gained);
     return { gained, levelsGained };
   }
 
@@ -1517,6 +1521,23 @@ export class PlayerSession {
     const oldest = this.chatHistory.findIndex(m => chatBucket(m.channelType) === bucket);
     this.chatHistory.splice(oldest, 1);
     this.chatBucketCounts[bucket]--;
+  }
+
+  /** Puts the notice in place of each line taken down; returns the ones this changed. */
+  removeChatLines(lines: ReadonlyMap<string, ChatRemover>): RemovedChatLine[] {
+    const changed: RemovedChatLine[] = [];
+    this.chatHistory = this.chatHistory.map((message) => {
+      const by = lines.get(message.id);
+      if (!by || message.removed) return message;
+      changed.push({ id: message.id, by });
+      return removedChatMessage(message, by);
+    });
+    return changed;
+  }
+
+  /** Every line in the history that was taken down. */
+  getRemovedChatLines(): RemovedChatLine[] {
+    return this.chatHistory.flatMap(({ id, removed }) => (removed ? [{ id, by: removed }] : []));
   }
 
   /** Get all chat history. */
