@@ -22,6 +22,8 @@ const PLANK_STEP = 7;
 const PLANK_GAP = 0.6;
 const BRIDGE_GAP = 1;
 const ROOT_STEP = 5;
+const LIT_EDGE = 1;
+const DARK_EDGE = 1.3;
 
 const GREY = {
   boards: { colors: ['#8e8e8e', '#9b9b9b', '#858585'], highlight: '#c4c4c4', nail: '#4a4a4a' },
@@ -118,6 +120,9 @@ export function paintScatter(ctx: Ctx, scatter: SceneryScatter, rand: Rand): voi
       ctx.beginPath();
       ctx.ellipse(x, y, w / 2, h / 2, tilt, 0, Math.PI * 1.7);
       ctx.stroke();
+    } else if (shape === 'dash' && !tilt) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, h);
     } else {
       ctx.save();
       ctx.translate(x, y);
@@ -198,6 +203,30 @@ function paintDeck(ctx: Ctx, room: BakeRoom, { colors, highlight, nail }: Boards
       if (nail) {
         ctx.fillStyle = nail;
         ctx.fillRect(x + 3, y + 3, 1.5, 1.5);
+      }
+    }
+  }
+}
+
+/** Bricks in courses that line up from room to room. */
+function paintMasonry(ctx: Ctx, { brick: [width, height], gap, mortar, colors, light, shade }: Extract<RoomPainter, { kind: 'masonry' }>, room: BakeRoom, rand: Rand): void {
+  coverRoom(ctx, mortar);
+  const w = Math.max(1, width - gap);
+  const h = Math.max(1, height - gap);
+  for (let course = Math.floor((room.y - COVER) / height); course * height < room.y + COVER; course++) {
+    const y = course * height - room.y;
+    const shift = mod(course, 2) * width / 2;
+    for (let i = Math.floor((room.x - COVER - shift) / width); i * width + shift < room.x + COVER; i++) {
+      const x = i * width + shift - room.x;
+      ctx.fillStyle = colors[Math.floor(rand() * colors.length)];
+      ctx.fillRect(x, y, w, h);
+      if (light) {
+        ctx.fillStyle = light;
+        ctx.fillRect(x, y, w, LIT_EDGE);
+      }
+      if (shade) {
+        ctx.fillStyle = shade;
+        ctx.fillRect(x, y + h - DARK_EDGE, w, DARK_EDGE);
       }
     }
   }
@@ -429,6 +458,9 @@ export function paintInRoom(ctx: Ctx, painter: RoomPainter, room: BakeRoom, rand
       break;
     case 'rope':
       paintRope(ctx, painter);
+      break;
+    case 'masonry':
+      paintMasonry(ctx, painter, room, rand);
       break;
     case 'sprite':
       paintRoomSprite(ctx, painter, room, rand, drawSprite);

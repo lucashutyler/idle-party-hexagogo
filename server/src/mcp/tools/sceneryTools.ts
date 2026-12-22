@@ -11,7 +11,8 @@ const POINT = z.array(z.number()).length(2);
 const BEFORE = z.string().nullish().describe('Draw it under this feature. Features later in the list are drawn on top; null puts it on top of all.');
 const MAP_ID = z.string().describe('The map whose scenery to edit.');
 const AT = 'Middle of the picture as [column, row], fractions allowed. The middle of a room in an odd column is at row + 0.5.';
-const SIZE = 'Width and height, 8 to 256. A room is 80 wide.';
+const SIZE = 'Width, and height too unless that is given, 8 to 256. A room is 80 wide.';
+const HEIGHT = 'Height where it differs from the width, 8 to 256.';
 const REVEAL_AT = '[column, row] of a room that must have been found before the picture shows.';
 
 async function edited(edit: Promise<DraftSceneryResult>, describe: (result: Extract<DraftSceneryResult, { success: true }>) => object) {
@@ -36,6 +37,7 @@ export function registerSceneryTools(server: McpServer, deps: McpToolDeps): void
         sprite: z.string().describe('Name of a sprite on the map\'s sheet.'),
         at: POINT.describe(AT),
         size: z.number().describe(SIZE),
+        height: z.number().optional().describe(HEIGHT),
         id: z.string().optional().describe('Unique on the map. Made from the sprite when left out.'),
         revealAt: POINT.optional().describe(REVEAL_AT),
         before: BEFORE,
@@ -60,6 +62,7 @@ export function registerSceneryTools(server: McpServer, deps: McpToolDeps): void
         id: z.string().describe('The feature\'s id.'),
         at: POINT.optional().describe(AT),
         size: z.number().optional().describe(SIZE),
+        height: z.number().nullish().describe(`${HEIGHT} null makes it as high as wide.`),
         sprite: z.string().optional(),
         revealAt: POINT.nullish().describe(`${REVEAL_AT} null clears it.`),
         before: BEFORE,

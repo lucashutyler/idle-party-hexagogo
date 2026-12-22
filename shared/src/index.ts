@@ -380,6 +380,8 @@ export { REED_HEIGHT, RIVER_DETAIL_STEP, placesNear, riverReach, spriteReach } f
 export { prepareScenery, unseenScenery, visibleScenery } from './systems/MapSceneryView.js';
 export type { PreparedScenery, UnseenScenery } from './systems/MapSceneryView.js';
 export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
+export type { PictureCrop, TileTypeLook } from './systems/TileLookTypes.js';
+export { TILE_LOOK_LIMITS, describeTileLook, tileLookProblems } from './systems/TileLookRules.js';
 
 // Lore
 export {

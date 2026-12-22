@@ -32,7 +32,7 @@ import type {
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
@@ -44,6 +44,7 @@ import { addFeature, changeFeature, removeFeature, setTypeStyle } from './Scener
 import type { FeatureChange } from './SceneryEdits.js';
 import { findHarvestOf } from './HarvestContent.js';
 import { sceneryNeedsType, sceneryOfMaps } from './SceneryLinks.js';
+import { lookNeedsType } from './TileLookLinks.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
 import type { ReplaceTextType, TextChange } from './TextReplace.js';
@@ -667,32 +668,32 @@ export class DraftEditor {
 
   private upsertTileTypeCore(snapshot: ContentSnapshot, tileType: TileTypeDefinition): string | null {
     const problems = [...roomEffectProblems(tileType.effects), ...harvestProblems(tileType.harvest)];
+    if (tileType.look !== undefined) problems.push(...tileLookProblems(tileType.id, tileType.look));
     if (problems.length > 0) return problems.join(' ');
-    if (!snapshot.tileTypes || snapshot.tileTypes.length === 0) {
-      // Old snapshot predates tile types — seed from live content.
-      snapshot.tileTypes = Object.values(this.liveContent().getAllTileTypes());
-    }
+    snapshot.tileTypes = this.tileTypesOf(snapshot);
     const idx = snapshot.tileTypes.findIndex(t => t.id === tileType.id);
     if (idx >= 0) snapshot.tileTypes[idx] = tileType; else snapshot.tileTypes.push(tileType);
     return null;
   }
 
-  upsertTileType(versionId: string, tileType: TileTypeDefinition): Promise<DraftResult<TileTypeDefinition>> {
+  /** `keepsLook` leaves the stored look as it is. */
+  upsertTileType(versionId: string, tileType: TileTypeDefinition, keepsLook = false): Promise<DraftResult<TileTypeDefinition>> {
     return this.editDraft<DraftResult<TileTypeDefinition>>(versionId, async snapshot => {
-      this.upsertTileTypeCore(snapshot, tileType);
+      const look = keepsLook ? this.tileTypesOf(snapshot).find(t => t.id === tileType.id)?.look : tileType.look;
+      const err = this.upsertTileTypeCore(snapshot, { ...tileType, look });
+      if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: snapshot.tileTypes ?? [] };
     });
   }
 
   private deleteTileTypeCore(snapshot: ContentSnapshot, id: string): string | null {
-    if (!snapshot.tileTypes || snapshot.tileTypes.length === 0) {
-      snapshot.tileTypes = Object.values(this.liveContent().getAllTileTypes());
-    }
+    snapshot.tileTypes = this.tileTypesOf(snapshot);
     const referencingTile = snapshot.world.tiles.find(t => t.type === id);
     if (referencingTile) return `Cannot delete: tile type is used by room "${referencingTile.name}" at (${referencingTile.col}, ${referencingTile.row}).`;
     const needed = recipeNeedsType(snapshot.recipes ?? [], id)
-      ?? sceneryNeedsType(mapSceneryOf(snapshot, liveContentOf(this.liveContent())), id, snapshot.world);
+      ?? sceneryNeedsType(mapSceneryOf(snapshot, liveContentOf(this.liveContent())), id, snapshot.world)
+      ?? lookNeedsType(snapshot.tileTypes, id);
     if (needed) return needed;
     snapshot.tileTypes = snapshot.tileTypes.filter(t => t.id !== id);
     return null;
