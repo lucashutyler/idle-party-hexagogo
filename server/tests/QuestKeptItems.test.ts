@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
   DungeonDefinition,
+  HexTile,
   ItemDefinition,
   MonsterDefinition,
   QuestDefinition,
@@ -131,6 +132,34 @@ describe('questOnlyCollectItems', () => {
 });
 
 describe('items a quest still needs', () => {
+  it('are refused by the player\'s own craft queue and by town artisans, with nothing taken', async () => {
+    const live = itemRulesContent({
+      items: ITEMS,
+      quests: QUESTS,
+      recipes: {
+        melt: { id: 'melt', name: 'Melt', durationSeconds: 1, ingredients: [{ itemId: 'moon_key', quantity: 1 }], result: { itemId: 'plain_rock', quantity: 1 } },
+        drill: { id: 'drill', name: 'Drill', durationSeconds: 1, ingredients: [], enhance: { action: 'open_socket' } },
+      },
+      shops: { smithy: { id: 'smithy', name: 'Smithy', inventory: [], services: [{ recipeId: 'drill', price: 10 }] } },
+    });
+    Object.assign(live, { getTileById: (id: string) => ({ id, shopId: 'smithy' }) });
+    const session = await enterAsKnight(itemRulesManager(live, ['hero']), 'hero', { moon_key: 1, worn_hat: 1 });
+    session.getCurrentTile = () => ({ id: 'tile-start' }) as HexTile;
+    session.grantGold(50, 'gold_gifts');
+    const gold = session.getGold();
+    const refusal = (itemId: string) => ({ type: 'error', message: `Test ${itemId} is needed for a quest.`, code: 'item_protected' });
+
+    expect(session.handleCraftQueue('melt', 0)).toEqual({ ok: false, reason: 'item_protected', refusal: refusal('moon_key') });
+    expect(session.handleCraftQueue('drill', 0, { targetKey: 'worn_hat' })).toEqual({ ok: false, reason: 'item_protected', refusal: refusal('worn_hat') });
+    expect(session.handleArtisanOrder('drill', { targetKey: 'worn_hat' }, 0)).toEqual(refusal('worn_hat'));
+    expect(session.getInventory()).toEqual({ moon_key: 1, worn_hat: 1 });
+    expect(session.getGold()).toBe(gold);
+
+    complete(session, 'q_gate', 'q_gate_again');
+    expect(session.handleCraftQueue('melt', 0)).toEqual({ ok: true });
+    expect(session.handleArtisanOrder('drill', { targetKey: 'worn_hat' }, 0)).toBeNull();
+  });
+
   async function knight(inventory: Record<string, number>) {
     const pm = itemRulesManager(content(), ['hero', 'friend']);
     const session = await enterAsKnight(pm, 'hero', inventory);

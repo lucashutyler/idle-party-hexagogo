@@ -12,6 +12,8 @@ describe('report routes', () => {
     chatRefusalsOf: (name: string) => (name === 'Oskar' ? { spam: 4, tooFast: 1, lastAt: 9 } : null),
     guilds: { guildOfReport: (g: { id?: string }) => (g.id === 'g1' ? lanterns : undefined), currentText: () => ({ name: 'Lanterns', motd: 'Mean words' }) },
     clearGuildText: vi.fn((_guild: unknown, _field: string, text: string) => text === 'Mean words'),
+    guildEvents: { removable: (_guild: unknown, reported?: unknown[]) => reported ?? [] },
+    removeGuildEvent: vi.fn((_guild: unknown, id: string) => id === 'e1'),
     banPlayer: vi.fn(async () => {}), sendStaffWarning: vi.fn(), getSessionByUsername: (name: string) => (name === 'Gone' ? undefined : {}) };
   const accountStore = { findByUsername: (name: string) => (name === 'Gone' ? undefined : { email: `${name}@x.test` }), setDeactivated: vi.fn(async () => {}) };
   let reports: ReportService;
@@ -63,6 +65,25 @@ describe('report routes', () => {
     expect(pm.clearGuildText).not.toHaveBeenCalled();
     expect(await clear(id, { field: 'motd', text: 'Older words' })).toBe(409);
     expect(await clear(id, { field: 'motd', text: 'Mean words' })).toBe(200);
+  });
+
+  it('lists the reported guild\'s events and removes one', async () => {
+    const about = async (id: string) => {
+      await reports.submit({ reporter: 'Testy', target: id, reason: 'spam', details: '', history: [], guild: { id, name: id, events: [{ id: 'e1', title: 'Mean words' }] } });
+      return reports.list().at(-1)!.id;
+    };
+    const remove = async (id: string, body: object) =>
+      (await fetch(`${base}/reports/${id}/remove-guild-event`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+    const id = await about('g1');
+    const gone = await about('g9');
+    const listed = await (await fetch(`${base}/reports`)).json() as { guildsNow: Record<string, unknown> };
+    expect(listed.guildsNow[id]).toMatchObject({ events: [{ id: 'e1', title: 'Mean words' }] });
+    expect(await remove(id, {})).toBe(400);
+    expect(await remove(gone, { eventId: 'e1' })).toBe(404);
+    expect(pm.removeGuildEvent).not.toHaveBeenCalled();
+    expect(await remove(id, { eventId: 'e2' })).toBe(404);
+    expect(await remove(id, { eventId: 'e1' })).toBe(200);
+    expect(pm.removeGuildEvent).toHaveBeenLastCalledWith(lanterns, 'e1', [{ id: 'e1', title: 'Mean words' }]);
   });
 
   it('shows staff how much of an open report\'s target\'s chat was refused', async () => {

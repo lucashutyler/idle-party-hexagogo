@@ -12,6 +12,8 @@ First-party: everything is recorded by our own server into `data/analytics/` and
 
 No email address, IP address or chat text is stored. A browser is identified by a hash of its `_dt` cookie; an account by its username. A browser that sends Global Privacy Control or Do Not Track records nothing here; game totals still count it, without a name.
 
+The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't start, and `GameClient` adds `NO_TRACKING_PARAM` to its WebSocket address, because the browser may not send the signal's headers there. `AnalyticsService.connect` then ignores that connection's requests and marks the account's person, if there is one, as `untracked`. While marked, its steps, level, class and guild aren't read, by the minute check or at boot either. The mark goes with the next signed-in batch, which only a browser that allows tracking sends; that batch reads how far the player has got by then. Anything the player does in the browser that asks sets the mark again. Someone who uses both kinds of browser at once is recorded through the one that allows it.
+
 ## Client (`client/src/network/ActivityTracker.ts`)
 
 `App` starts the tracker after ruling out the `/approve` and `/verify` landing pages, which often open in another browser and would look like a visitor who left.
@@ -27,7 +29,7 @@ No email address, IP address or chat text is stored. A browser is identified by 
 ## Server (`server/src/analytics/`)
 
 - `analyticsRoutes.ts` accepts batches from signed-out visitors too. It limits batches and new browsers per IP address, and ignores crawlers and browsers without the `_dt` cookie.
-- `AnalyticsService` keeps people and open visits in memory. When a browser first signs in, what it recorded before joins the account; later signed-out visits on it count for that account. A second account on the same browser stays separate. The index calls `noteAction` for each WebSocket message and `samplePlayer` when a socket closes. Level, first kill, finished quests and party size are read from the live session on each batch and every minute, only for people with a recorded visit, so bots never appear.
+- `AnalyticsService` keeps people and open visits in memory. When a browser first signs in, what it recorded before joins the account; later signed-out visits on it count for that account. A second account on the same browser stays separate. The index calls `connect` for each game socket, and tells what it returns of each message and of the close. Level, first kill, finished quests and party size are read from the live session on each batch and every minute, only for people with a recorded visit, so bots never appear.
 - `AnalyticsStore` is the swappable interface; `JsonAnalyticsStore` writes `state.json` (people, browser-to-account links, open visits) and one `visits-YYYY-MM-DD.jsonl` per day. Saved every minute and on shutdown. A damaged `state.json` is moved aside and recording starts fresh; any other load failure turns recording off until restart. Neither stops the boot.
 - Finished visits, and browsers that never signed in, are deleted after 180 days. An account's steps and visit days (up to 400 days) stay.
 - `AnalyticsReport.ts` is a pure function from that data to `AnalyticsReport`.

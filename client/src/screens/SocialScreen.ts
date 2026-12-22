@@ -660,6 +660,7 @@ export class SocialScreen implements Screen {
   }
 
   private guildPanelKey(social: ClientSocialState): string {
+    const found = this.foundDungeonIds(social);
     const onlineSet = new Set(social.onlinePlayers ?? []);
     return JSON.stringify({
       guild: social.guild ?? null,
@@ -667,7 +668,7 @@ export class SocialScreen implements Screen {
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
       applications: social.guildApplications ?? [],
       mutes: social.guildMutes ?? [],
-      events: (social.guildEvents ?? []).map(event => ({ ...event, started: event.startsAt <= Date.now() })),
+      events: (social.guildEvents ?? []).map(event => ({ ...event, started: event.startsAt <= Date.now(), found: event.dungeonId ? found.has(event.dungeonId) : undefined })),
       places: (social.guildMembers ?? []).map(m => this.placeNote(m.username) ?? ''),
     });
   }
@@ -1415,13 +1416,24 @@ export class SocialScreen implements Screen {
     `);
   }
 
+  /** Empty while no event names a dungeon, so that most pushes needn't look. */
+  private foundDungeonIds(social: ClientSocialState): Set<string> {
+    if (!social.guildEvents?.some(event => event.dungeonId)) return new Set();
+    return new Set(this.worldCache.foundDungeons(this.lastState?.unlocked ?? []).map(d => d.id));
+  }
+
   private guildEventsHtml(guild: GuildInfo, own: GuildRank, social: ClientSocialState): string {
     const events = social.guildEvents ?? [];
     const self = this.lastState?.username ?? '';
+    const found = this.foundDungeonIds(social);
+    const dungeonName = (id: string): string | undefined => {
+      const name = this.worldCache.getDungeon(id)?.name;
+      return name && !found.has(id) ? 'a dungeon you haven\'t found' : name;
+    };
     const rows = events.map(event => guildEventHtml(event, {
       self,
       canCancel: canCancelGuildEvent(guild, own, self, social.guildMembers ?? [], event),
-      dungeonName: event.dungeonId ? this.worldCache.getDungeon(event.dungeonId)?.name : undefined,
+      dungeonName: event.dungeonId ? dungeonName(event.dungeonId) : undefined,
     })).join('');
     return `${this.sectionLabel('Events', events.length)}
       ${rows || '<div class="social-guild-note">Nothing is planned.</div>'}

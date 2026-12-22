@@ -15,6 +15,8 @@ const CLASSES = ['Knight', 'Archer', 'Priest', 'Mage', 'Bard'];
 
 const ROLE_LABELS: Record<AdminRole, string> = { admin: 'Admin', superadmin: 'Super Admin' };
 
+const MASTER_RESET_PROMPT = 'This sends every player back to level 1 and empties all purses, bags, craft queues, trades, commissions, running elixirs, guild banks and gifts from players, but keeps unopened staff gifts.\n\nType "IT ALL MUST END" to confirm:';
+
 export class AccountsTab implements Tab {
   // Filters & sort persist across tab switches.
   private sortColumn: AccountSortColumn = 'created';
@@ -134,7 +136,7 @@ export class AccountsTab implements Tab {
 
         <div class="admin-danger-zone">
           <h3>Danger Zone</h3>
-          <p>Reset ALL players to Level 1, 0 XP, starting room. Classes are kept.</p>
+          <p>Reset ALL players to Level 1, 0 XP, starting room. Classes are kept. Purses, bags, guild banks and gifts from players are emptied.</p>
           <button id="master-reset-btn" class="admin-btn admin-btn-danger">Master Reset</button>
         </div>
       </div>
@@ -221,7 +223,7 @@ export class AccountsTab implements Tab {
     });
 
     container.querySelector('#master-reset-btn')?.addEventListener('click', async () => {
-      const input = prompt('Type "IT ALL MUST END" to confirm master reset:');
+      const input = prompt(MASTER_RESET_PROMPT);
       if (input !== 'IT ALL MUST END') return;
       try {
         const data = await postAdmin<{ playersReset: number }>('/api/admin/master-reset', { confirmation: input });

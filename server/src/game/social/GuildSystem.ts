@@ -1,12 +1,12 @@
 import {
-  DEFAULT_GUILD_PERMISSIONS, GUILD_APPLICATION_TTL_MS, GUILD_INVITE_TTL_MS, GUILD_LOG_KIND_CAP, GUILD_LOG_STAFF, MAX_GUILD_APPLICATION_QUEUE, MAX_GUILD_DESCRIPTION, MAX_GUILD_MEMBERS, MAX_GUILD_MOTD, MAX_OPEN_GUILD_APPLICATIONS, MIN_GUILD_LEVEL,
+  DEFAULT_GUILD_PERMISSIONS, GUILD_APPLICATION_TTL_MS, GUILD_INVITE_TTL_MS, GUILD_LOG_KIND_CAP, GUILD_LOG_STAFF, MAX_GUILD_APPLICATION_QUEUE, MAX_GUILD_DESCRIPTION, MAX_GUILD_EVENTS, MAX_GUILD_MEMBERS, MAX_GUILD_MOTD, MAX_OPEN_GUILD_APPLICATIONS, MIN_GUILD_LEVEL,
   canRemoveGuildMessage, guildMuteText, isGuildFocus, isGuildMuteMinutes, isMuteActive,
   cleanGuildDescription, cleanGuildMotd, guildRankAllows, guildRankOf, hasTextDirectionControls, isAssignableGuildRank, outranks,
   parseGuildPermissions, parseGuildTag,
 } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, CurrentGuildText, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo, GuildPermission, GuildRank,
-  OwnGuildApplicationInfo, ReportedGuildText, StaffClearableGuildField,
+  OwnGuildApplicationInfo, ReportedGuildEvent, ReportedGuildText, StaffClearableGuildField,
 } from '@idle-party-rpg/shared';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm, hasBlockedTermInText } from '../../auth/nameFilter.js';
 import { looksLikeStaffTag } from '../../auth/reservedUsernames.js';
@@ -487,10 +487,13 @@ export class GuildSystem {
 
   /** What a report on `target` should hold: see `ReportedGuildText`. */
   reportedText(target: string, reporter: string): ReportedGuildText | undefined {
-    const readable = this.store.findByMember(reporter)?.info;
+    const home = this.store.findByMember(reporter);
+    const readable = home?.info;
+    const events = home ? reportedEvents(home, target) : [];
     const written = {
       ...(readable?.motd && readable.motdBy === target ? { motd: readable.motd } : {}),
       ...(readable?.description && readable.descriptionBy === target ? { description: readable.description } : {}),
+      ...(events.length > 0 ? { events } : {}),
     };
     const info = Object.keys(written).length > 0 ? readable : this.store.findByMember(target)?.info;
     if (!info) return undefined;
@@ -640,4 +643,18 @@ export class GuildSystem {
       }
     }
   }
+}
+
+/** Those planned, and the names of past or cancelled ones the guild's log still shows. */
+function reportedEvents(guild: GuildData, planner: string): ReportedGuildEvent[] {
+  const planned = (guild.events ?? []).filter(event => event.createdBy === planner).map(({ id, title }) => ({ id, title }));
+  const names = new Set(planned.map(event => event.title));
+  const logged: ReportedGuildEvent[] = [];
+  for (const { kind, actor, at, detail } of [...(guild.log ?? [])].reverse()) {
+    if (kind !== 'event_planned' || actor !== planner || !detail || names.has(detail)) continue;
+    names.add(detail);
+    logged.push({ id: `log-${at}`, title: detail });
+    if (logged.length === MAX_GUILD_EVENTS) break;
+  }
+  return [...planned, ...logged];
 }

@@ -55,7 +55,7 @@ describe('notification summaries', () => {
     );
   };
   const choose = (username: string, cadence: DigestCadences, more: Partial<NotificationPreferences> = {}) =>
-    prefs.set(username, { events: Object.fromEntries(['party_invite_received', 'dm_received', 'server_announcement'].map(key => [key, ['in_app', 'email']])), channelDisabled: {}, cadence, ...more });
+    prefs.set(username, { events: Object.fromEntries(['party_invite_received', 'dm_received', 'server_announcement', 'guild_event_reminder'].map(key => [key, ['in_app', 'email']])), channelDisabled: {}, cadence, ...more });
   const later = async (ms: number) => {
     now += ms;
     await service.flushDigests();
@@ -87,6 +87,17 @@ describe('notification summaries', () => {
     expect(JSON.stringify(store.saved)).not.toContain('secret');
     await later(DAY);
     expect(sent).toHaveLength(1);
+  });
+
+  it('keeps the name a member gave a guild event out of what is stored and sent', async () => {
+    service.notify('alice', 'guild_event_reminder', { title: 'Guild event soon', body: 'secret starts in 15 minutes.' });
+    await later(1000);
+    expect(store.saved.waiting).toHaveLength(1);
+    expect(JSON.stringify(store.saved)).not.toContain('secret');
+    await later(HOUR);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toContain('Guild event soon');
+    expect(sent[0].text).not.toContain('secret');
   });
 
   it('waits a day on a daily summary, and sends a single one as itself', async () => {

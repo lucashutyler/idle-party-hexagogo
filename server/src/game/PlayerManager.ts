@@ -6,7 +6,7 @@ import type { ClientCommission, Commission, CommissionCrafter, CraftJob, Enhance
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, ServerStateMessage, TradeOffer, TradeState, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
-import { PlayerSession } from './PlayerSession.js';
+import { PlayerSession, withoutCommissionJobs } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
 import { FriendsSystem } from './social/FriendsSystem.js';
@@ -23,6 +23,7 @@ import { PartySystem, INVITE_NO_LONGER_VALID, INVITE_NOT_FOUND, JOIN_REQUEST_NOT
 import { TradeSystem, INVALID_TRADE_ITEMS, TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, hasTradeGold, parseOffer, swapTradeItems } from './social/TradeSystem.js';
 import type { ParsedOffer } from './social/TradeSystem.js';
 import type { TradeStore } from './social/TradeStore.js';
+import type { CommissionStore } from './social/CommissionStore.js';
 import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import { CommissionSystem } from './social/CommissionSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
@@ -47,7 +48,7 @@ import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
 import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
-import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ServerChatRemovedMessage, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
+import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ReportedGuildEvent, ServerChatRemovedMessage, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 import {
   GUILD_BANK_LIMIT, GUILD_BANK_LIMIT_REFUSAL, GUILD_EVENT_ANSWER_LIMIT, GUILD_EVENT_ANSWER_LIMIT_REFUSAL, GUILD_EVENT_LIMIT, GUILD_EVENT_LIMIT_REFUSAL,
@@ -274,7 +275,7 @@ export class PlayerManager {
   /** Players whose next save must land together with the guilds'. See docs/architecture/persistence.md → Save journal. */
   private savedTogether = new Set<string>();
   private journalOnDisk = false;
-  /** Being suspended: their save is already being taken, so nothing may move between them and a guild bank. */
+  /** Being suspended: their save is already being taken, so nothing may move into or out of their session. */
   private readonly suspending = new Set<string>();
   private nextGiftSweepAt = 0;
   readonly friends: FriendsSystem;
@@ -298,7 +299,7 @@ export class PlayerManager {
   private outcomes?: GameOutcomeSink;
   private readonly serverVersion = Date.now().toString();
 
-  constructor(grids: WorldGrids, content: ContentStore, private readonly guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore, private readonly saveJournal?: SaveJournalStore, private readonly tradeStore?: Pick<TradeStore, 'save'>) {
+  constructor(grids: WorldGrids, content: ContentStore, private readonly guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore, private readonly saveJournal?: SaveJournalStore, private readonly tradeStore?: Pick<TradeStore, 'save'>, private readonly commissionStore?: Pick<CommissionStore, 'save'>) {
     this.mailboxStore = mailboxStore;
     this.grids = grids;
     this.content = content;
@@ -416,11 +417,16 @@ export class PlayerManager {
         saveData.partyGridPosition = undefined;
         session = PlayerSession.fromSaveData(saveData, this.grids, this.content);
         session.removeChatLines(this.removedGuildLines());
+        // Nobody out of the game has a commission in work: it went back to its owner.
+        session.dropCommissionJobs();
+        session.setGuildId(this.guilds.getPlayerGuild(username)?.info.id ?? null);
       } else {
         session = new PlayerSession(username, this.grids, this.content);
       }
       this.sessions.set(username, session);
       this.friends.initPlayer(username, session.getFriends(), session.getOutgoingFriendRequests());
+      this.dropFormerFriends(session);
+      for (const other of this.friends.dropFromFormerFriends(username)) this.sessions.get(other)?.setFriends(this.friends.getFriends(other));
       this.mailboxes.mergeEntries(username, session.consumeInitialMailbox());
       this.mailboxes.dropClaimed(username, saveData?.claimedGiftIds ?? []);
       const initialNotifications = session.consumeInitialNotifications();
@@ -484,12 +490,26 @@ export class PlayerManager {
       const partner = trade.initiator.username === username ? trade.target?.username : trade.initiator.username;
       if (partner) this.sendStateToPlayer(partner);
     }
+    this.sessions.get(username)?.cancelCommissionJobs();
     this.suspending.add(username);
     try {
       await this.removeFromGame(username, store);
     } finally {
       this.suspending.delete(username);
     }
+  }
+
+  /** Someone who removed this player while they were out of the game stays removed. */
+  private dropFormerFriends(session: PlayerSession): void {
+    if (this.friends.dropFormerFriends(session.username)) session.setFriends(this.friends.getFriends(session.username));
+  }
+
+  /** An old save of a suspended crafter may hold jobs whose commissions go back to their owners at this start. */
+  private dropSuspendedJobs(data: PlayerSaveData): void {
+    if (!data.craftQueue?.jobs?.some(job => job.commission)) return;
+    data.craftQueue = withoutCommissionJobs(data.craftQueue);
+    this.inSaveOrder(() => this.store.save(data))
+      .catch(err => console.error(`[PlayerManager] Failed to save "${data.username}" without commission jobs:`, err));
   }
 
   private async removeFromGame(username: string, store?: GameStateStore): Promise<void> {
@@ -521,8 +541,7 @@ export class PlayerManager {
     if (request) this.closeJoinRequest(request);
     this.trips.delete(username);
 
-    // Remove from friends system
-    this.friends.removePlayer(username);
+    this.friends.unloadPlayer(username);
 
     // Remove session from memory (stops battles, removes from map/player lists)
     this.sessions.delete(username);
@@ -1223,6 +1242,18 @@ export class PlayerManager {
         }
       }
       this.takeDownChatLines(lines);
+    }
+    this.sendStateToGuild(guild);
+    return true;
+  }
+
+  /** Removes a guild's event for the staff, with its name in the log and in reminders. False when there is nothing to remove. */
+  removeGuildEvent(guild: GuildData, id: string, reported?: readonly ReportedGuildEvent[]): boolean {
+    if (!this.guildEvents.removeForStaff(guild, id, reported)) return false;
+    for (const username of this.sessions.keys()) {
+      const reminders = this.notifications.getInbox(username).filter(entry => entry.payload?.eventId === id);
+      for (const reminder of reminders) this.notifications.removeEntry(username, reminder.id);
+      if (reminders.length > 0) this.sendStateToPlayer(username);
     }
     this.sendStateToGuild(guild);
     return true;
@@ -3330,6 +3361,7 @@ export class PlayerManager {
       const account = this.accountStore.findByUsername(data.username);
       if (account?.deactivated) {
         console.log(`[PlayerManager] Skipping deactivated account "${data.username}"`);
+        this.dropSuspendedJobs(data);
         continue;
       }
 
@@ -3365,6 +3397,8 @@ export class PlayerManager {
         console.error(`[PlayerManager] Failed to restore "${data.username}":`, err);
       }
     }
+
+    for (const { username } of validSaves) this.dropFormerFriends(this.sessions.get(username)!);
 
     console.log(`[Startup] Phase 1: ${validSaves.length} sessions deserialized in ${(performance.now() - phaseStart).toFixed(1)}ms`);
 
@@ -3675,6 +3709,7 @@ export class PlayerManager {
 
   /**
    * Master reset: reset all players to level 1, 0 XP, start tile, keeping their chosen class.
+   * What it empties is in docs/architecture/persistence.md → Master reset.
    * Disbands all parties and restarts everyone as solo at the start tile.
    * Returns the number of players reset.
    */
@@ -3693,8 +3728,11 @@ export class PlayerManager {
     // Gold a trade holds is part of the purse the reset empties.
     for (const trade of this.trades.getAllTrades()) {
       this.trades.cancelTrade(trade.id, trade.initiator.username);
-      this.saveTogether(trade.initiator.username, ...(trade.target ? [trade.target.username] : []));
     }
+    this.commissions.restore([]);
+    this.guildBanks.emptyAll();
+    this.mailboxes.dropPlayerGifts();
+    this.saveTogether(...this.sessions.keys());
 
     // Disband all parties
     this.parties.disbandAll();
@@ -3823,9 +3861,9 @@ export class PlayerManager {
   /** Returns why the request can't be sent, or null once the item and materials are in escrow. */
   requestCommission(owner: string, crafterName: string, recipeId: string, choice: EnhanceChoice, tipGold: number, now: number = Date.now()): string | null {
     const ownerSession = this.sessions.get(owner);
-    if (!ownerSession?.getClassName()) return ENQUEUE_ERROR_TEXT.no_character;
+    if (!ownerSession?.getClassName() || this.suspending.has(owner)) return ENQUEUE_ERROR_TEXT.no_character;
     const crafter = this.commissionCrafters(owner).find(c => c.username.toLowerCase() === crafterName.toLowerCase());
-    if (!crafter) return 'You can ask party members, friends and guildmates.';
+    if (!crafter || this.suspending.has(crafter.username)) return 'You can ask party members, friends and guildmates.';
     const recipe = this.content.getRecipe(recipeId);
     if (!recipe?.enhance) return ENQUEUE_ERROR_TEXT.unknown_recipe;
     if (!Number.isInteger(tipGold) || tipGold < 0 || tipGold > MAX_COMMISSION_TIP) return 'Invalid tip.';
@@ -3860,6 +3898,7 @@ export class PlayerManager {
       tipGold,
       createdAt: now,
     });
+    this.saveTogether(owner);
     const itemName = this.itemName(choice.targetKey);
     ownerSession.addLogEntry(`Asked ${crafter.username} to do ${recipe.name} on your ${itemName}.`, 'unlock');
     this.notify.notify(crafter.username, 'commission_received', {
@@ -3875,7 +3914,7 @@ export class PlayerManager {
   /** The crafter takes on or turns down a request. Returns why it can't be answered, or null. */
   respondCommission(crafter: string, id: string, accept: boolean, now: number = Date.now()): string | null {
     const commission = this.commissions.get(id);
-    if (!commission || commission.crafter !== crafter || commission.acceptedAt !== undefined) return 'That request is no longer open.';
+    if (!commission || commission.crafter !== crafter || commission.acceptedAt !== undefined || this.suspending.has(crafter)) return 'That request is no longer open.';
     const recipe = this.content.getRecipe(commission.recipeId);
     const itemName = this.itemName(commission.choice.targetKey);
     if (!accept) {
@@ -3895,6 +3934,7 @@ export class PlayerManager {
     if (block) return ENQUEUE_ERROR_TEXT[block];
     if (!session.pushCommissionJob(commissionJob(commission), now)) return ENQUEUE_ERROR_TEXT.queue_full;
     this.commissions.markAccepted(id, now);
+    this.saveTogether(crafter);
     session.addLogEntry(`Took on ${recipe.name} for ${commission.owner}.`, 'unlock');
     this.notify.notify(commission.owner, 'commission_answered', {
       title: 'Request taken on',
@@ -3922,12 +3962,13 @@ export class PlayerManager {
     this.commissions.remove(commission.id);
     this.deliverItems(commission.owner, commission.crafter, commission.escrow);
     this.giveBackGold(commission.owner, commission.crafter, commission.tipGold, 'gold_tips_returned');
+    this.saveTogether(commission.owner);
     this.sendStateToPlayer(commission.owner);
   }
 
   /** Into the bags where they fit; the rest waits in the mailbox, where it can't be sent back. */
   private deliverItems(toUsername: string, fromUsername: string, items: readonly ItemStack[]): void {
-    const session = this.sessions.get(toUsername);
+    const session = this.suspending.has(toUsername) ? undefined : this.sessions.get(toUsername);
     for (const item of items) {
       if (session?.addToInventory(item.itemId, item.quantity)) continue;
       this.mailboxes.addEntry(toUsername, fromUsername, item.itemId, item.quantity, { commission: true });
@@ -3941,7 +3982,8 @@ export class PlayerManager {
     const owner = record?.owner ?? job.commission.owner;
     const tip = record?.tipGold ?? 0;
     const recipeName = this.content.getRecipe(job.recipeId)?.name ?? 'Your commission';
-    this.deliverItems(owner, crafter, items);
+    this.deliverItems(owner, crafter, outcome === 'cancelled' && record ? record.escrow : items);
+    this.saveTogether(owner, crafter);
     let body: string;
     if (outcome === 'cancelled') {
       this.giveBackGold(owner, crafter, tip, 'gold_tips_returned');
@@ -4305,7 +4347,7 @@ export class PlayerManager {
     return session.getInventoryCount(itemId) >= quantity;
   }
 
-  /** Saves every session, the mailboxes, the trades and, with a journal, the guilds. See docs/architecture/persistence.md → Save journal. */
+  /** Saves every session, the mailboxes, the trades, the commissions and, with a journal, the guilds. See docs/architecture/persistence.md → Save journal. */
   saveAll(store: GameStateStore): Promise<void> {
     return this.inSaveOrder(async () => {
       this.pruneExpiredInvites();
@@ -4313,6 +4355,7 @@ export class PlayerManager {
       const data = this.getAllSaveData();
       const guilds = this.saveJournal ? this.guildStore.snapshot() : null;
       const trades = structuredClone(this.trades.getAllTrades());
+      const commissions = this.commissions.snapshot();
       const sentBack = this.mailboxes.sentBackIds();
       const together = this.savedTogether;
       this.savedTogether = new Set();
@@ -4327,6 +4370,7 @@ export class PlayerManager {
             mailboxes: Array.from(withNewEntries, ([username, entries]) => ({ username, entries })),
             sentBackIds: [...sentBack],
             trades,
+            commissions,
           });
         }
         const mailboxesSaved = await this.writeMailboxes(withNewEntries);
@@ -4338,6 +4382,7 @@ export class PlayerManager {
         const halfSaved = (fault !== undefined || !mailboxesSaved) && !canRepair;
         const players = halfSaved ? data.filter(({ username }) => !together.has(username)) : data;
         if (players.length > 0) await store.saveAll(players);
+        if (!halfSaved) await this.commissionStore?.save(commissions);
         if (fault !== undefined) throw fault;
         if (halfSaved) this.saveTogether(...together);
         if (this.journalOnDisk && mailboxesSaved) await this.clearJournal();

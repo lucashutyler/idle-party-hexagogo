@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { DIGEST_PERIOD_MS, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
+import { DIGEST_PERIOD_MS, enabledChannels, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
 import type { DigestCadence, NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences } from '@idle-party-rpg/shared';
 import { NotificationOutbox } from './NotificationOutbox.js';
@@ -71,15 +71,6 @@ export interface NotificationServiceOptions {
   outbox?: NotificationOutbox;
   /** Whether the player has already seen what `entry` is about. */
   isRead?: (username: string, entry: NotificationEntry) => boolean;
-}
-
-function resolveEnabledChannels(
-  eventKey: string,
-  defaultChannels: NotificationChannel[],
-  prefs: NotificationPreferences | undefined,
-): NotificationChannel[] {
-  const configured = prefs?.events[eventKey] ?? defaultChannels;
-  return configured.filter(ch => !prefs?.channelDisabled?.[ch]);
 }
 
 function canReach(driver: NotificationChannelDriver | undefined, username: string): boolean {
@@ -258,7 +249,7 @@ export class NotificationService {
   }
 
   private channelsFor(username: string, def: NotificationEventDefinition): NotificationChannel[] {
-    return def.required ? def.defaultChannels : resolveEnabledChannels(def.eventKey, def.defaultChannels, this.getPreferences(username));
+    return def.required ? def.defaultChannels : enabledChannels(def, this.getPreferences(username));
   }
 
   /** The entry to send, saying how many were held back before it, or null to hold this one back too. */

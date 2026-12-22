@@ -216,6 +216,7 @@ describe('guild log', () => {
     expect(guildLogText({ at: 1, kind: 'muted', actor: 'oz', target: 'bob', minutes: 1440 })).toBe('oz muted bob in guild chat for 24 hours.');
     expect(guildLogText({ at: 1, kind: 'muted', actor: 'oz', target: 'bob', minutes: null })).toBe('oz muted bob in guild chat until someone lifts it.');
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'tag' })).toBe('Game staff cleared the guild tag.');
+    expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'event' })).toBe('Game staff cleared a planned event.');
     expect(guildLogRowsHtml([], 'all')).toContain('Nothing has been recorded yet.');
   });
 });

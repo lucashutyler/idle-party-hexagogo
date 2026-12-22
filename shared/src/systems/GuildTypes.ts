@@ -169,10 +169,10 @@ export interface GuildLogEntry {
   /** With `rank`: the rank `target` was given. */
   rank?: AssignableGuildRank;
   /** With `info` and `cleared`: what was changed. */
-  field?: 'motd' | 'description' | 'tag' | 'finder';
+  field?: 'motd' | 'description' | 'tag' | 'finder' | 'event';
   /** With `muted`: how long for; null is until someone lifts it. */
   minutes?: GuildMuteMinutes;
-  /** With `event_planned` and `event_cancelled`: the event's title. With `achievement`: its id. */
+  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. */
   detail?: string;
 }
 

@@ -1,9 +1,11 @@
 import type { NotificationEntry } from '@idle-party-rpg/shared';
 import { getNotificationEventDefinition } from '@idle-party-rpg/shared';
 
-const CHAT_BODY: Readonly<Record<string, string>> = {
+/** For events whose own body quotes a player. */
+const FIXED_BODY: Readonly<Record<string, string>> = {
   dm_received: 'You have a new direct message. Open the game to read it.',
   chat_mention: 'Someone said your name in chat. Open the game to read it.',
+  guild_event_reminder: 'A guild event you answered starts soon. Open the game to see it.',
 };
 
 /** Several of these become one line, "5 new party invites". Events left out read "Label (5 times)". */
@@ -37,7 +39,7 @@ const ALWAYS_LISTED: ReadonlySet<string> = new Set(['server_announcement', 'worl
 
 /** What may leave the game by email or in a summary: never another player's own words. */
 export function outsideBody({ eventKey, body }: Pick<NotificationEntry, 'eventKey' | 'body'>): string {
-  return CHAT_BODY[eventKey] ?? body;
+  return FIXED_BODY[eventKey] ?? body;
 }
 
 export interface DigestText {
@@ -61,7 +63,7 @@ export function digestText(entries: readonly NotificationEntry[], missed = 0): D
 
 function groupLine(group: readonly NotificationEntry[]): string {
   const [{ eventKey, title, body }] = group;
-  if (group.length === 1) return eventKey in CHAT_BODY ? title : `${title}: ${body}`;
+  if (group.length === 1) return eventKey in FIXED_BODY ? title : `${title}: ${body}`;
   const plural = PLURALS[eventKey];
   return plural ? `${group.length} ${plural}` : `${getNotificationEventDefinition(eventKey)?.label ?? title} (${group.length} times)`;
 }

@@ -138,4 +138,30 @@ describe('WorldEventToasts', () => {
     expect(text()).toContain('back to normal');
     watcher.destroy();
   });
+
+  it.each([
+    ['turned that news off', { events: { world_announcement: ['email'] }, channelDisabled: {} }],
+    ['turned everything in-app off', { events: {}, channelDisabled: { in_app: true } }],
+  ])('says nothing to a player who %s, until they turn it on', (_why, notificationPreferences) => {
+    const social = { notificationPreferences } as unknown as ServerStateMessage['social'];
+    const client = fakeClient(state({ social }));
+    const watcher = new WorldEventToasts(client as unknown as GameClient);
+    client.push(state({ social, worldEvents: [MOON] }));
+    client.push(state({ social }));
+    expect(toasts()).toEqual([]);
+    client.push(state({ worldEvents: [MOON] }));
+    expect(toasts()).toEqual(['🌕 Blood <Moon> has started!']);
+    watcher.destroy();
+  });
+
+  it('says nothing about an event staff chose not to announce, which the bar still shows', () => {
+    const quiet = { ...MOON, quiet: true as const };
+    const client = fakeClient(state());
+    const watcher = new WorldEventToasts(client as unknown as GameClient);
+    client.push(state({ worldEvents: [quiet] }));
+    client.push(state());
+    expect(toasts()).toEqual([]);
+    expect(worldStatus(state({ worldEvents: [quiet] }), cache(), NOW)?.title).toContain('Blood <Moon>');
+    watcher.destroy();
+  });
 });

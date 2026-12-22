@@ -31,8 +31,7 @@ export class WorldEvents {
   /** True when players should hear of a change: an event started, ended or was edited, or a room effect's hour turned. */
   tick(): boolean {
     const { active, conditions } = this.current();
-    const definitions = this.content.getAllWorldEvents();
-    const toAnnounce = active.filter(event => definitions[event.id]?.announce !== false);
+    const toAnnounce = active.filter(event => !event.quiet);
     if (toAnnounce.length > 0) this.onRunning?.(toAnnounce);
     const seen = active.length > 0 || conditions.key ? JSON.stringify([active, conditions.key]) : '';
     if (seen === this.seen) return false;

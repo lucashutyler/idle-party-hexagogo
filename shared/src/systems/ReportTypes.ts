@@ -32,8 +32,13 @@ export interface ReportedMessage {
   timestamp: number;
 }
 
+export interface ReportedGuildEvent {
+  id: string;
+  title: string;
+}
+
 /**
- * The message and description are only there if the target wrote them and the reporter could read them, and then `name`
+ * The message, description and planned events are only there if the target wrote them and the reporter could read them, and then `name`
  * and `tag` are the reporter's guild, which the target may have left. Otherwise they are the target's guild.
  */
 export interface ReportedGuildText {
@@ -43,6 +48,7 @@ export interface ReportedGuildText {
   tag?: string;
   motd?: string;
   description?: string;
+  events?: ReportedGuildEvent[];
 }
 
 /** What a reported guild shows now, for staff to clear. */
@@ -51,6 +57,8 @@ export interface CurrentGuildText {
   tag?: string;
   motd?: string;
   description?: string;
+  /** What is planned, and reported events whose name is still in the guild's log. */
+  events?: ReportedGuildEvent[];
 }
 
 export interface PlayerReport {

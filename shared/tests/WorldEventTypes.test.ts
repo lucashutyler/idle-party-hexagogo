@@ -46,6 +46,11 @@ describe('running events', () => {
     expect(activeWorldEvents([event(), event({ id: 'bad', modifiers: { xpPercent: 51 } }), event({ id: 'later', schedule: weekly })], now).map(e => e.id)).toEqual(['moon']);
   });
 
+  it('marks one staff chose not to announce', () => {
+    expect(activeWorldEvents([event({ announce: false })], now)[0].quiet).toBe(true);
+    expect(activeWorldEvents([event({ announce: true })], now)[0]).not.toHaveProperty('quiet');
+  });
+
   it('names a run the same however often it is asked, and the next run differently', () => {
     const [a] = activeWorldEvents([event()], now);
     const [b] = activeWorldEvents([event({ name: 'Renamed' })], now + 1000);

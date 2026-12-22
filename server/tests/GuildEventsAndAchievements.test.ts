@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, MAX_GUILD_EVENTS, MAX_GUILD_EVENT_TITLE, MIN_GUILD_LEVEL, getNotificationEventDefinition,
+  GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, GUILD_LOG_STAFF, MAX_GUILD_EVENTS, MAX_GUILD_EVENT_TITLE, MIN_GUILD_LEVEL, getNotificationEventDefinition,
 } from '@idle-party-rpg/shared';
 import type { DungeonDefinition } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
@@ -123,6 +123,54 @@ describe('guild events', () => {
     expect(guild().events![0].reminded).toBe(true);
     passTime(GUILD_EVENT_REMINDER_MS + GUILD_EVENT_KEEP_MS);
     expect(guild().events).toBeUndefined();
+  });
+
+  it('go into a report on their planner, for a member who can see them', () => {
+    plan('Testy', 'Mean words');
+    const [{ id }] = events();
+    expect(pm.guilds.reportedText('Testy', 'Mira')).toEqual({ id: guildId, name: 'Lanterns', events: [{ id, title: 'Mean words' }] });
+    expect(pm.guilds.reportedText('Oskar', 'Mira')).toEqual({ id: guildId, name: 'Lanterns' });
+    expect(pm.guilds.reportedText('Testy', 'Quill')).toEqual({ id: guildId, name: 'Lanterns' });
+  });
+
+  it('can be removed by the staff, with every trace of the name', () => {
+    plan('Testy', 'Mean words');
+    plan('Testy', 'Fishing', 3 * HOUR);
+    const { id } = events()[0];
+    pm.answerGuildEvent('Mira', id, 'going');
+    passTime(2 * HOUR - GUILD_EVENT_REMINDER_MS);
+    expect(inbox('Mira', 'guild_event_reminder')).toHaveLength(1);
+    expect(pm.removeGuildEvent(guild(), id)).toBe(true);
+    expect(events().map(e => e.title)).toEqual(['Fishing']);
+    expect(JSON.stringify(guild())).not.toContain('Mean words');
+    expect(JSON.stringify(guild())).toContain('Fishing');
+    expect(inbox('Mira', 'guild_event_reminder')).toEqual([]);
+    expect(guild().log!.at(-1)).toMatchObject({ kind: 'cleared', actor: GUILD_LOG_STAFF, field: 'event' });
+    expect(pm.removeGuildEvent(guild(), id)).toBe(false);
+  });
+
+  it('can still have a reported name taken out of the log once cancelled', () => {
+    plan('Testy', 'Mean words');
+    const { events: reported } = pm.guilds.reportedText('Testy', 'Mira')!;
+    pm.cancelGuildEvent('Testy', reported![0].id);
+    expect(pm.guildEvents.removable(guild())).toEqual([]);
+    expect(pm.guildEvents.removable(guild(), reported)).toEqual(reported);
+    expect(pm.removeGuildEvent(guild(), reported![0].id, reported)).toBe(true);
+    expect(JSON.stringify(guild())).not.toContain('Mean words');
+    expect(pm.guildEvents.removable(guild(), reported)).toEqual([]);
+  });
+
+  it('go into a report by the name left in the log, when cancelled before it', () => {
+    plan('Testy', 'Mean words');
+    pm.cancelGuildEvent('Testy', events()[0].id);
+    plan('Testy', 'Fishing', 3 * HOUR);
+    expect(pm.guilds.reportedText('Oskar', 'Mira')?.events).toBeUndefined();
+    const { events: reported } = pm.guilds.reportedText('Testy', 'Mira')!;
+    expect(reported!.map(e => e.title)).toEqual(['Fishing', 'Mean words']);
+    expect(pm.removeGuildEvent(guild(), reported![1].id, reported)).toBe(true);
+    expect(JSON.stringify(guild())).not.toContain('Mean words');
+    expect(events().map(e => e.title)).toEqual(['Fishing']);
+    expect(pm.guilds.reportedText('Testy', 'Mira')!.events!.map(e => e.title)).toEqual(['Fishing']);
   });
 
   it('send no reminder for one that began while the server was down', () => {
