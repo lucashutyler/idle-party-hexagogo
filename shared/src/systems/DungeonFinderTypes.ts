@@ -26,6 +26,8 @@ export interface DungeonFinderQueued {
   /** Absent when each dungeon's own default applies. */
   minSize?: number;
   since: number;
+  /** Time in line when this was sent, in whole minutes, for a player whose clock is wrong. */
+  waitedMs?: number;
 }
 
 /** Nobody is named until everyone has said yes. */
@@ -48,9 +50,11 @@ export interface DungeonFinderGroup {
   /** The entrance the group meets at. */
   roomId: string;
   expiresAt: number;
-  /** As in an offer; only in the `ready` step. */
+  /** As in an offer; in whole minutes while gathering. */
   leftMs?: number;
   members: DungeonFinderMember[];
+  /** Why the dungeon won't take the group, though everyone is there. */
+  problem?: string;
 }
 
 /** Where a player is with the dungeon finder. See docs/architecture/social.md → Dungeon finder. */

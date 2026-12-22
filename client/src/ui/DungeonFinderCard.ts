@@ -63,7 +63,7 @@ function groupHtml(group: DungeonFinderGroup, state: ServerStateMessage): string
   }).join('');
   const errand = groupErrand(state, group);
   const blocked = errand === 'blocked' ? groupInvite(state)?.tripBlocked : undefined;
-  const note = isAsking ? 'The run starts by itself once everyone has pressed Ready and has the game on screen.' : ERRAND_NOTES[errand];
+  const note = !isAsking && group.problem ? group.problem : isAsking ? 'The run starts by itself once everyone has pressed Ready and has the game on screen.' : ERRAND_NOTES[errand];
   return `
     <ul class="finder-people" aria-label="The group">${people}</ul>
     <p class="finder-note">${escapeHtml(note)}</p>
@@ -75,7 +75,10 @@ export class DungeonFinderCard {
   private readonly line: HTMLElement;
   private overlay: HTMLElement | null = null;
   private finder: DungeonFinderState | undefined;
+  /** What the finder said last, so the same words are shown once. */
+  private note: string | undefined;
   private endsAt = 0;
+  private waitingSince = 0;
   private isConnected = true;
   private isSending = false;
   /** Questions that already opened the window once, so one the player put away stays away. */
@@ -123,8 +126,10 @@ export class DungeonFinderCard {
     const before = this.finder;
     this.finder = state.social?.dungeonFinder;
     this.isSending = false;
-    if (this.finder !== before) this.noteEnd(this.finder);
-    this.announce(before, state);
+    if (this.finder !== before) this.noteTimes(this.finder);
+    const news = state.social?.dungeonFinderNote;
+    this.announce(before, state, news !== this.note);
+    this.note = news;
     this.paintLater();
     if (!this.finder || this.finder.step === 'queued') this.closeOnceOver();
     else this.openIfAsked();
@@ -136,18 +141,21 @@ export class DungeonFinderCard {
     });
   }
 
-  /** The time left counts from when it arrived, so a wrong clock on the player's device doesn't matter. */
-  private noteEnd(finder: DungeonFinderState | undefined): void {
-    if (!finder || finder.step === 'queued') return;
-    this.endsAt = finder.leftMs === undefined ? finder.expiresAt : Date.now() + finder.leftMs;
+  /** Times count from when they arrived, so a wrong clock on the player's device doesn't matter. */
+  private noteTimes(finder: DungeonFinderState | undefined): void {
+    if (!finder) return;
+    if (finder.step === 'queued') this.waitingSince = finder.waitedMs === undefined ? finder.since : Date.now() - finder.waitedMs;
+    else this.endsAt = finder.leftMs === undefined ? finder.expiresAt : Date.now() + finder.leftMs;
   }
 
-  private announce(before: DungeonFinderState | undefined, state: ServerStateMessage): void {
+  private announce(before: DungeonFinderState | undefined, state: ServerStateMessage, isNews: boolean): void {
     if (state.dungeon) {
       if (before?.step === 'ready' && !this.finder && this.options.opensItself) this.options.showBattle();
       return;
     }
-    const text = finderEndedText(before, this.finder);
+    const note = state.social?.dungeonFinderNote;
+    const wasAway = !before && !this.finder && isNews;
+    const text = wasAway ? note : finderEndedText(before, this.finder, note);
     if (text) showMapToast(document.body, text);
   }
 
@@ -241,7 +249,7 @@ export class DungeonFinderCard {
   private async leave(): Promise<void> {
     const leave = await confirmDialog({
       title: 'Leave this dungeon group?',
-      body: 'The group ends for everyone. If you joined their party, you leave that too.',
+      body: 'The group ends for everyone. If you joined their party, you leave that too. You then wait a few minutes before you can look for a group again.',
       confirmLabel: 'Leave group',
       cancelLabel: 'Stay',
       danger: true,
@@ -315,7 +323,7 @@ export class DungeonFinderCard {
     if (!finder) return;
     const left = this.endsAt - Date.now();
     const isShort = finder.step === 'offer' || finder.step === 'ready';
-    const short = finder.step === 'queued' ? minutesText(Math.max(0, Date.now() - finder.since)) : isShort ? `${Math.max(0, Math.ceil(left / 1000))} s` : minutesText(left);
+    const short = finder.step === 'queued' ? minutesText(Math.max(0, Date.now() - this.waitingSince)) : isShort ? `${Math.max(0, Math.ceil(left / 1000))} s` : minutesText(left);
     setText(this.line.querySelector('.finder-line-time'), short === 'under a minute' ? '< 1 min' : short);
     const long = !this.isConnected ? 'Reconnecting…'
       : left <= 0 ? 'Time is up.'

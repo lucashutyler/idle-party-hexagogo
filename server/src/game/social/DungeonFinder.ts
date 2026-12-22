@@ -2,8 +2,8 @@ import { randomUUID } from 'crypto';
 import { MAX_FINDER_DUNGEONS } from '@idle-party-rpg/shared';
 import type { DungeonDefinition, DungeonFinderState } from '@idle-party-rpg/shared';
 import { renameInList, renameInSet, renameMapKey } from '../UsernameKeyed.js';
-import { FULL_GROUP_WAIT_MS, findGroup, groupProblem, partyProblem } from './finderMatch.js';
-import type { FinderCandidate, FinderMatch, FinderPlayer } from './finderMatch.js';
+import { FULL_GROUP_WAIT_MS, groupAround, groupProblem, partyProblem } from './finderMatch.js';
+import type { FinderCandidate, FinderMatch, FinderPlayer, SearchBudget } from './finderMatch.js';
 
 export const OFFER_MS = 45_000;
 export const GATHER_MS = 30 * 60_000;
@@ -14,12 +14,21 @@ export const DECLINE_WAIT_MS = 2 * 60_000;
 export const REPEAT_DECLINE_WAIT_MS = 10 * 60_000;
 const DECLINES_BEFORE_LONGER_WAIT = 3;
 const DECLINE_MEMORY_MS = 60 * 60_000;
-/** Levels and classes can change while people wait, so the line is gone through again now and then. */
-const RECHECK_MS = 30_000;
+/** Levels, classes and the ways in can change while people wait, so the line is gone through again now and then. */
+export const RECHECK_MS = 30_000;
+/** Each one means finding a way across the map for everyone in the party. */
+const RECHECKS_PER_TICK = 5;
+const STEPS_PER_TICK = 2_000;
+const STEPS_PER_MATCH = 400;
+const MINUTE_MS = 60_000;
 
 export const NOT_IN_FINDER = 'You aren\'t looking for a dungeon group.';
 export const OFFER_OVER = 'That group is no longer waiting for an answer.';
 export const NOT_ASKED_READY = 'Your group isn\'t getting ready right now.';
+
+const PARTY_CHANGED = 'Your party changed, so it stopped looking for a dungeon group.';
+const PARTY_WENT_IN = 'Your party went into a dungeon, so it stopped looking for a group.';
+const GROUP_WENT_ELSEWHERE = 'Your party went into another dungeon, so your dungeon group is over.';
 
 export interface FinderParty {
   id: string;
@@ -48,6 +57,7 @@ export interface FinderWorld {
   isInDungeon(partyId: string): boolean;
   isAtEntrance(partyId: string, dungeonId: string): boolean;
   isAtRoom(username: string, roomId: string): boolean;
+  hasFoundEntrance(username: string, dungeonId: string): boolean;
   /** Entrances the player has found and can walk to, or why there is none or they may not go in. */
   entrancesFor(username: string, dungeonId: string): readonly string[] | string;
   hasInvite(username: string, partyId: string): boolean;
@@ -71,6 +81,8 @@ interface Entry {
   rooms: Map<string, readonly string[]>;
   minSize?: number;
   since: number;
+  /** When `rooms` was last worked out. */
+  checkedAt: number;
   offlineSince?: number;
   offerId?: string;
 }
@@ -91,13 +103,25 @@ interface Group {
   partyId: string;
   /** Everyone the finder brought together, by who they already played with. */
   origins: Map<string, string>;
+  /** Who was in the party when it was last looked at. */
+  present: readonly string[];
   /** Absent once the group is an ordinary party: only the need to press Ready is left. */
   gatherUntil?: number;
   check?: { until: number; ready: Set<string> };
   /** Asked since they last all reached the entrance. */
   asked: boolean;
   missed: string[];
+  /** Why the dungeon won't take the group, though everyone is there. */
+  problem?: string;
 }
+
+/** Someone to start a search from. */
+interface Anchor {
+  entryId: string;
+  dungeonId: string;
+}
+
+type Line = string | ((username: string) => string);
 
 function minutes(ms: number): string {
   const count = Math.max(1, Math.ceil(ms / 60_000));
@@ -116,6 +140,10 @@ export class DungeonFinder {
   private groups: Group[] = [];
   private declines = new Map<string, number[]>();
   private shown = new Map<string, string>();
+  /** The last thing each player was told, until a state with it has gone out to them. */
+  private notes = new Map<string, { text: string; at: number }>();
+  /** Still to be searched from. What a tick has no time for waits for the next. */
+  private anchors: Anchor[] = [];
   private isStale = false;
   private matchedAt = 0;
 
@@ -128,8 +156,10 @@ export class DungeonFinder {
       renameMapKey(group.origins, oldUsername, newUsername);
       if (group.check) renameInSet(group.check.ready, oldUsername, newUsername);
       renameInList(group.missed, oldUsername, newUsername);
+      group.present = group.present.map(name => (name === oldUsername ? newUsername : name));
     }
     renameMapKey(this.declines, oldUsername, newUsername);
+    renameMapKey(this.notes, oldUsername, newUsername);
     this.shown.clear();
   }
 
@@ -137,6 +167,8 @@ export class DungeonFinder {
     this.entries = [];
     this.offers.clear();
     this.groups = [];
+    this.anchors = [];
+    this.notes.clear();
     this.pushChanges();
   }
 
@@ -156,20 +188,21 @@ export class DungeonFinder {
     for (const name of party.members) {
       if (!this.world.isOnline(name)) return `${name} is offline. Everyone has to be here to look for a group.`;
       const wait = this.declineWait(name);
-      if (wait > 0) return `${name === username ? 'You' : name} turned down a group just now. Try again in ${minutes(wait)}.`;
+      if (wait > 0) return `${name === username ? 'You' : name} turned down or left a group just now. Try again in ${minutes(wait)}.`;
     }
     const rooms = new Map<string, readonly string[]>();
     for (const dungeonId of wanted) {
-      const usable = this.usableEntrances(party.members, dungeonId);
+      const usable = this.usableEntrances([username, ...party.members.filter(name => name !== username)], dungeonId);
       if (typeof usable === 'string') return usable;
       rooms.set(dungeonId, usable);
     }
 
     this.entries = this.entries.filter(entry => entry !== previous);
-    this.entries.push({ id: randomUUID(), partyId: party.id, players: [...party.members], rooms, minSize, since: previous?.since ?? this.now() });
+    this.entries.push({ id: randomUUID(), partyId: party.id, players: [...party.members], rooms, minSize, since: previous?.since ?? this.now(), checkedAt: this.now() });
     this.entries.sort((a, b) => a.since - b.since);
     this.isStale = true;
-    this.tick();
+    for (const name of party.members) this.notes.delete(name);
+    this.pushChanges(party.members);
     return null;
   }
 
@@ -194,7 +227,7 @@ export class DungeonFinder {
     } else {
       this.turnDown(offer, username);
     }
-    this.tick();
+    this.pushChanges();
     return null;
   }
 
@@ -208,8 +241,39 @@ export class DungeonFinder {
     }
     if (ready) group.check?.ready.add(username);
     else group.check?.ready.delete(username);
-    this.tick();
+    this.checkGroup(group, this.now());
+    this.pushChanges();
     return null;
+  }
+
+  /** `by` took `target` out of the party, or took back the invite they were on their way to answer. */
+  noteRemoved(by: string, target: string, partyId: string): void {
+    const entry = this.entries.find(e => e.partyId === partyId && e.offerId && e.players.includes(target));
+    if (entry) this.drop(entry, PARTY_CHANGED, [by]);
+    const group = this.liveGroupOf(partyId);
+    if (group?.origins.has(target)) {
+      if (!group.missed.includes(target)) this.noteDeclined([by]);
+      this.endGathering(group, `${target} is no longer in the dungeon group.`);
+    }
+    this.pushChanges();
+  }
+
+  /** `by` took the party into a dungeon without the finder. */
+  noteEntered(by: string, partyId: string): void {
+    const entry = this.entries.find(e => e.partyId === partyId && e.offerId);
+    if (entry) this.drop(entry, PARTY_WENT_IN, [by]);
+    const group = this.liveGroupOf(partyId);
+    if (group) {
+      this.noteDeclined([by]);
+      this.endGathering(group, GROUP_WENT_ELSEWHERE);
+    }
+    this.pushChanges();
+  }
+
+  /** Ends a group that can't be brought together, without blame. */
+  callOff(partyId: string, line: string): void {
+    const group = this.liveGroupOf(partyId);
+    if (group) this.endGathering(group, line);
   }
 
   /** For a party that wants to go in: undefined when the finder has no say, null once everyone is being asked, else why not. */
@@ -233,10 +297,10 @@ export class DungeonFinder {
     return group ? this.missingFrom(group).filter(name => name !== username).length : 0;
   }
 
-  stateOf(username: string): DungeonFinderState | undefined {
+  stateOf(username: string, waiting?: ReadonlyMap<string, Entry>): DungeonFinderState | undefined {
     const group = this.groupShownTo(username);
     if (group) return this.groupState(group);
-    const entry = this.entryOf(username);
+    const entry = waiting ? waiting.get(username) : this.entryOf(username);
     if (!entry) return undefined;
     const offer = entry.offerId ? this.offers.get(entry.offerId) : undefined;
     if (!offer) return { step: 'queued', dungeonIds: [...entry.rooms.keys()], ...(entry.minSize ? { minSize: entry.minSize } : {}), since: entry.since };
@@ -251,20 +315,32 @@ export class DungeonFinder {
     };
   }
 
-  /** What the player is sent. Kept out of `stateOf`, which decides whether anything changed. */
+  /**
+   * What the player is sent. Kept out of `stateOf`, which decides whether anything changed. The long waits go by whole
+   * minutes: a social state that differs from the last push is sent in full.
+   */
   viewFor(username: string): DungeonFinderState | undefined {
     const state = this.stateOf(username);
-    if (state?.step !== 'offer' && state?.step !== 'ready') return state;
-    return { ...state, leftMs: Math.max(0, state.expiresAt - this.now()) };
+    if (!state) return undefined;
+    if (state.step === 'queued') return { ...state, waitedMs: Math.floor((this.now() - state.since) / MINUTE_MS) * MINUTE_MS };
+    const leftMs = Math.max(0, state.expiresAt - this.now());
+    return { ...state, leftMs: state.step === 'gathering' ? Math.ceil(leftMs / MINUTE_MS) * MINUTE_MS : leftMs };
+  }
+
+  /** Why a search or group just ended or changed, for the player to be told once. */
+  noteFor(username: string): string | undefined {
+    return this.notes.get(username)?.text;
   }
 
   tick(): void {
     const now = this.now();
     for (const entry of [...this.entries]) this.checkEntry(entry, now);
     for (const offer of [...this.offers.values()]) if (now >= offer.expiresAt) this.expire(offer);
-    if (this.isMatchDue(now)) this.matchEveryone(now);
+    this.recheckEntrances(now);
+    this.matchSome(now);
     for (const group of [...this.groups]) this.checkGroup(group, now);
     for (const [name, times] of this.declines) if (times.every(at => now - at >= DECLINE_MEMORY_MS)) this.declines.delete(name);
+    for (const [name, { at }] of this.notes) if (now - at >= DECLINE_MEMORY_MS) this.notes.delete(name);
     this.pushChanges();
   }
 
@@ -277,32 +353,41 @@ export class DungeonFinder {
   private checkEntry(entry: Entry, now: number): void {
     if (!this.entries.includes(entry)) return;
     const isSameParty = entry.players.every(name => this.world.partyOf(name)?.id === entry.partyId) && sameNames(this.world.membersOf(entry.partyId), entry.players);
-    if (!isSameParty) return this.drop(entry, () => 'Your party changed, so it stopped looking for a dungeon group.');
-    if (this.world.isInDungeon(entry.partyId)) return this.drop(entry, () => 'Your party went into a dungeon, so it stopped looking for a group.');
+    if (!isSameParty) return this.drop(entry, PARTY_CHANGED, entry.players.filter(name => this.world.partyOf(name)?.id !== entry.partyId));
+    if (this.world.isInDungeon(entry.partyId)) return this.drop(entry, PARTY_WENT_IN);
 
     const away = entry.players.find(name => !this.world.isOnline(name));
-    if (!away) entry.offlineSince = undefined;
-    else entry.offlineSince ??= now;
-    if (entry.offlineSince !== undefined && now - entry.offlineSince >= QUEUE_OFFLINE_MS) return this.drop(entry, () => `${away} went offline, so your party stopped looking for a dungeon group.`);
+    if (away) {
+      entry.offlineSince ??= now;
+    } else if (entry.offlineSince !== undefined) {
+      entry.offlineSince = undefined;
+      this.isStale = true;
+    }
+    if (entry.offlineSince !== undefined && now - entry.offlineSince >= QUEUE_OFFLINE_MS) {
+      return this.drop(entry, name => (name === away ? 'You left the game for a minute, so you stopped looking for a dungeon group.' : `${away} went offline, so your party stopped looking for a dungeon group.`));
+    }
 
     if (entry.offerId) return;
     for (const dungeonId of [...entry.rooms.keys()]) if (!this.world.dungeon(dungeonId)) entry.rooms.delete(dungeonId);
-    if (entry.rooms.size === 0) this.drop(entry, () => 'The dungeon you wanted is gone, so you stopped looking for a group.');
+    if (entry.rooms.size === 0) this.drop(entry, 'The dungeon you wanted is gone, so you stopped looking for a group.');
   }
 
-  /** Walking out of an offer this way counts as turning it down. */
-  private drop(entry: Entry, line: (username: string) => string): void {
+  /** During an offer, whoever caused it (`leavers`) turned the group down. */
+  private drop(entry: Entry, line: Line, leavers: readonly string[] = []): void {
     const offer = entry.offerId ? this.offers.get(entry.offerId) : undefined;
     if (offer) {
-      this.noteDeclined(entry.players);
+      this.noteDeclined(leavers);
       this.endOffer(offer, [entry], 'Someone left the group before it set off. You keep your place in line.');
     }
     this.entries = this.entries.filter(e => e !== entry);
     this.isStale = true;
-    for (const name of entry.players) this.world.tell(name, line(name));
+    this.tellAll(entry.players, line);
   }
 
+  /** For the first of `members`, who asks: nothing here may tell them of a dungeon they haven't found. */
   private usableEntrances(members: readonly string[], dungeonId: string): readonly string[] | string {
+    const lost = members.find(name => !this.world.hasFoundEntrance(name, dungeonId));
+    if (lost) return `${lost} hasn't found the entrance to that dungeon yet.`;
     let shared: readonly string[] | undefined;
     for (const name of members) {
       const own = this.world.entrancesFor(name, dungeonId);
@@ -341,48 +426,66 @@ export class DungeonFinder {
     return this.entries.some(({ since }) => since + FULL_GROUP_WAIT_MS > this.matchedAt && since + FULL_GROUP_WAIT_MS <= now);
   }
 
-  private matchEveryone(now: number): void {
-    this.isStale = false;
-    this.matchedAt = now;
-    for (let match = this.nextMatch(now); match; match = this.nextMatch(now)) {
+  private canBeOffered(entry: Entry): boolean {
+    return !entry.offerId && entry.offlineSince === undefined;
+  }
+
+  private recheckEntrances(now: number): void {
+    const due = this.entries.filter(entry => this.canBeOffered(entry) && now - entry.checkedAt >= RECHECK_MS).sort((a, b) => a.checkedAt - b.checkedAt);
+    for (const entry of due.slice(0, RECHECKS_PER_TICK)) {
+      entry.checkedAt = now;
+      for (const dungeonId of [...entry.rooms.keys()]) this.refreshRooms(entry, dungeonId);
+    }
+  }
+
+  /** People move, find entrances and level up while they wait. */
+  private refreshRooms(entry: Entry, dungeonId: string): void {
+    const usable = this.usableEntrances(entry.players, dungeonId);
+    if (typeof usable !== 'string') {
+      if (!sameNames(entry.rooms.get(dungeonId) ?? [], usable)) this.isStale = true;
+      entry.rooms.set(dungeonId, usable);
+      return;
+    }
+    entry.rooms.delete(dungeonId);
+    if (entry.rooms.size === 0) this.drop(entry, `You stopped looking for a dungeon group. ${usable}`);
+  }
+
+  private matchSome(now: number): void {
+    if (this.anchors.length === 0 && this.isMatchDue(now)) {
+      this.isStale = false;
+      this.matchedAt = now;
+      const free = this.entries.filter(entry => this.canBeOffered(entry));
+      const wanted = new Set(free.flatMap(entry => [...entry.rooms.keys()]));
+      this.anchors = [...wanted].flatMap(dungeonId => free.filter(entry => entry.rooms.has(dungeonId)).map(entry => ({ entryId: entry.id, dungeonId })));
+    }
+    const budget: SearchBudget = { steps: STEPS_PER_TICK };
+    while (budget.steps > 0 && this.anchors.length > 0) {
+      const anchor = this.anchors.shift()!;
+      const match = this.matchFrom(anchor, now, budget);
+      if (!match) continue;
+      budget.steps -= STEPS_PER_MATCH;
       if (this.isUpToDate(match.found, match.dungeon.id)) this.offer(match.found, match.dungeon, now);
+      else this.anchors.unshift(anchor);
     }
   }
 
-  private nextMatch(now: number): { found: FinderMatch; dungeon: DungeonDefinition } | null {
-    const free = this.entries.filter(entry => !entry.offerId);
-    const players = new Map(free.map(entry => [entry, entry.players.flatMap(name => this.world.player(name) ?? [])]));
-    const tried = new Set<string>();
-    for (const dungeonId of free.flatMap(entry => [...entry.rooms.keys()])) {
-      if (tried.has(dungeonId)) continue;
-      tried.add(dungeonId);
-      const dungeon = this.world.dungeon(dungeonId);
-      if (!dungeon) continue;
-      const candidates = free.filter(entry => entry.rooms.has(dungeonId)).map((entry): FinderCandidate => ({
-        id: entry.id, since: entry.since, minSize: entry.minSize, players: players.get(entry)!, rooms: entry.rooms.get(dungeonId)!,
-      }));
-      const found = findGroup(dungeon, candidates, (a, b) => this.world.isBlocked(a, b), now);
-      if (found) return { found, dungeon };
-    }
-    return null;
+  private matchFrom({ entryId, dungeonId }: Anchor, now: number, budget: SearchBudget): { found: FinderMatch; dungeon: DungeonDefinition } | null {
+    const dungeon = this.world.dungeon(dungeonId);
+    const waiting = this.entries.filter(entry => this.canBeOffered(entry) && entry.rooms.has(dungeonId));
+    const index = waiting.findIndex(entry => entry.id === entryId);
+    if (!dungeon || index < 0) return null;
+    const [first, ...others] = waiting.slice(index).map((entry): FinderCandidate => ({
+      id: entry.id, since: entry.since, minSize: entry.minSize, players: entry.players.flatMap(name => this.world.player(name) ?? []), rooms: entry.rooms.get(dungeonId)!,
+    }));
+    const found = groupAround(dungeon, first, others, (a, b) => this.world.isBlocked(a, b), now, budget);
+    return found && { found, dungeon };
   }
 
-  /** People move while they wait. Every false changes an entry, so matching again always ends. */
+  /** Every false changes an entry, so trying the same one again always ends. */
   private isUpToDate({ candidates, roomId }: FinderMatch, dungeonId: string): boolean {
-    let isCurrent = true;
-    for (const { id } of candidates) {
-      const entry = this.entries.find(e => e.id === id)!;
-      const usable = this.usableEntrances(entry.players, dungeonId);
-      if (typeof usable === 'string') {
-        entry.rooms.delete(dungeonId);
-        if (entry.rooms.size === 0) this.drop(entry, () => `You stopped looking for a dungeon group. ${usable}`);
-        isCurrent = false;
-      } else {
-        entry.rooms.set(dungeonId, usable);
-        if (!usable.includes(roomId)) isCurrent = false;
-      }
-    }
-    return isCurrent;
+    const entries = candidates.map(({ id }) => this.entries.find(entry => entry.id === id)!);
+    for (const entry of entries) this.refreshRooms(entry, dungeonId);
+    return entries.every(entry => entry.rooms.get(dungeonId)?.includes(roomId));
   }
 
   // --- Offers ---
@@ -409,7 +512,7 @@ export class DungeonFinder {
     for (const entry of offer.entries) {
       entry.offerId = undefined;
       if (leaving.includes(entry)) continue;
-      for (const name of entry.players) this.world.tell(name, line);
+      for (const name of entry.players) this.tell(name, line);
     }
     this.entries = this.entries.filter(entry => !leaving.includes(entry));
   }
@@ -419,19 +522,20 @@ export class DungeonFinder {
     this.noteDeclined([username]);
     this.endOffer(offer, [entry], 'Someone turned the group down. You keep your place in line.');
     for (const name of entry.players) {
-      this.world.tell(name, name === username ? 'You turned the group down and stopped looking.' : `${username} turned the group down, so your party stopped looking.`);
+      this.tell(name, name === username ? 'You turned the group down and stopped looking.' : `${username} turned the group down, so your party stopped looking.`);
     }
   }
 
   private expire(offer: Offer): void {
     const silent = this.playersIn(offer).filter(name => !offer.accepted.has(name));
+    const isCutOff = (name: string): boolean => !this.world.isOnline(name);
     const leaving = offer.entries.filter(entry => entry.players.some(name => silent.includes(name)));
-    this.noteDeclined(silent);
+    this.noteDeclined(silent.filter(name => !isCutOff(name)));
     this.endOffer(offer, leaving, 'Someone didn\'t answer in time. You keep your place in line.');
     for (const entry of leaving) {
       const who = entry.players.filter(name => silent.includes(name));
       for (const name of entry.players) {
-        this.world.tell(name, who.includes(name) ? 'You didn\'t answer the group in time, so you stopped looking.' : `${who.join(' and ')} didn't answer in time, so your party stopped looking.`);
+        this.tell(name, who.includes(name) ? 'You didn\'t answer the group in time, so you stopped looking.' : `${who.join(' and ')} didn't answer in time, so your party stopped looking.`);
       }
     }
   }
@@ -455,6 +559,7 @@ export class DungeonFinder {
       roomId: offer.roomId,
       partyId: host.partyId,
       origins: new Map(offer.entries.flatMap(entry => entry.players.map((name): [string, string] => [name, this.originOf(name, entry.partyId)]))),
+      present: [...host.players],
       gatherUntil: now + GATHER_MS,
       asked: false,
       missed: [],
@@ -508,6 +613,7 @@ export class DungeonFinder {
         ready: this.isReady(group, username),
         ...(!group.check && group.missed.includes(username) ? { missed: true as const } : {}),
       })),
+      ...(!group.check && group.problem ? { problem: group.problem } : {}),
     };
   }
 
@@ -527,8 +633,8 @@ export class DungeonFinder {
     const missing = group.gatherUntil === undefined ? [] : this.missingFrom(group);
     if (missing.length > 0) return `Wait for your whole group. Not in your party yet: ${missing.join(', ')}.`;
     if (!this.world.isAtEntrance(group.partyId, group.dungeonId)) return 'You must be at the dungeon entrance.';
-    const problem = this.world.entryProblem(group.partyId, group.dungeonId);
-    if (problem) return problem;
+    group.problem = this.world.entryProblem(group.partyId, group.dungeonId) ?? undefined;
+    if (group.problem) return group.problem;
     group.check = { until: this.now() + READY_MS, ready: new Set() };
     group.asked = true;
     group.missed = [];
@@ -542,13 +648,19 @@ export class DungeonFinder {
   private checkGroup(group: Group, now: number): void {
     if (!this.groups.includes(group)) return;
     const members = this.world.membersOf(group.partyId);
-    if (members.length === 0 || !this.world.dungeon(group.dungeonId)) return this.remove(group, 'Your dungeon group is over.');
-
     const missing = this.missingFrom(group);
     if (group.gatherUntil !== undefined) {
-      const gone = missing.find(name => !this.world.hasInvite(name, group.partyId));
-      if (gone) this.endGathering(group, `${gone} left the dungeon group.`);
-      else if (this.world.isInDungeon(group.partyId)) this.endGathering(group, 'Your party went into another dungeon, so your dungeon group is over.');
+      const quitters = this.quittersOf(group, missing);
+      if (quitters.length > 0) {
+        this.noteDeclined(quitters.filter(name => !this.isBlockedInGroup(name, group)));
+        this.endGathering(group, name => `${quitters.includes(name) ? 'You' : quitters.join(' and ')} left the dungeon group.`);
+      }
+    }
+    if (members.length === 0 || !this.world.dungeon(group.dungeonId)) return this.remove(group, 'Your dungeon group is over.');
+    group.present = [...members];
+
+    if (group.gatherUntil !== undefined) {
+      if (this.world.isInDungeon(group.partyId)) this.endGathering(group, GROUP_WENT_ELSEWHERE);
       else if (now >= group.gatherUntil && !group.check) this.endGathering(group, 'Time ran out for your dungeon group to meet.');
     }
     const isGathering = group.gatherUntil !== undefined;
@@ -558,13 +670,14 @@ export class DungeonFinder {
     if (!isTogether) {
       this.closeCheck(group);
       group.asked = false;
+      group.problem = undefined;
       return;
     }
     if (!group.check) {
       if (!isGathering || group.asked) return;
+      const before = group.problem;
       const refused = this.askReady(group);
-      group.asked = true;
-      if (refused) this.tellAll(members, refused);
+      if (refused && refused !== before) this.tellAll(members, refused);
       return;
     }
     if (members.every(name => this.isReady(group, name))) this.start(group, members);
@@ -583,7 +696,19 @@ export class DungeonFinder {
     const refused = this.world.enter(group.partyId, group.dungeonId);
     if (!refused) return;
     this.groups = others;
+    group.problem = refused;
     this.tellAll(members, refused);
+  }
+
+  /** Who walked out: members who left the party, or else guests who no longer mean to come. An owner's invites go when they leave. */
+  private quittersOf(group: Group, missing: readonly string[]): string[] {
+    const left = missing.filter(name => group.present.includes(name));
+    return left.length > 0 ? left : missing.filter(name => !this.world.hasInvite(name, group.partyId));
+  }
+
+  /** A block ends a trip for either side, and nobody may be told of it. */
+  private isBlockedInGroup(username: string, group: Group): boolean {
+    return [...group.origins.keys()].some(other => other !== username && this.world.isBlocked(username, other));
   }
 
   private closeCheck(group: Group): void {
@@ -595,13 +720,14 @@ export class DungeonFinder {
   private leaveGroup(username: string, group: Group): void {
     const members = this.world.membersOf(group.partyId);
     const isGuest = group.origins.get(username) !== group.partyId;
-    this.endGathering(group, `${username} left the dungeon group.`);
+    this.noteDeclined([username]);
+    this.endGathering(group, name => `${name === username ? 'You' : username} left the dungeon group.`);
     if (isGuest && members.includes(username)) this.world.leaveParty(username);
     this.checkGroup(group, this.now());
   }
 
   /** Whoever made it stays as an ordinary party; those still on their way stop. */
-  private endGathering(group: Group, line: string): void {
+  private endGathering(group: Group, line: Line): void {
     const missing = this.missingFrom(group);
     this.closeCheck(group);
     group.gatherUntil = undefined;
@@ -615,25 +741,32 @@ export class DungeonFinder {
     this.groups = this.groups.filter(g => g !== group);
   }
 
-  private tellAll(usernames: Iterable<string>, line: string): void {
-    for (const name of usernames) this.world.tell(name, line);
+  private tell(username: string, line: string): void {
+    this.world.tell(username, line);
+    this.notes.set(username, { text: line, at: this.now() });
+  }
+
+  private tellAll(usernames: Iterable<string>, line: Line): void {
+    for (const name of usernames) this.tell(name, typeof line === 'string' ? line : line(name));
   }
 
   // --- Telling the players ---
 
-  private pushChanges(): void {
-    const involved = new Set([
+  private pushChanges(only?: readonly string[]): void {
+    const waiting = new Map(this.entries.flatMap(entry => entry.players.map((name): [string, Entry] => [name, entry])));
+    const involved = only ?? new Set([
       ...this.shown.keys(),
       ...this.entries.flatMap(entry => entry.players),
       ...this.groups.flatMap(group => [...group.origins.keys(), ...this.world.membersOf(group.partyId)]),
     ]);
     for (const name of involved) {
-      const state = this.stateOf(name);
+      const state = this.stateOf(name, waiting);
       const now = state ? JSON.stringify(state) : undefined;
       if (now === this.shown.get(name)) continue;
       if (now === undefined) this.shown.delete(name);
       else this.shown.set(name, now);
       this.world.changed(name);
     }
+    for (const name of [...this.notes.keys()]) if (this.world.isOnline(name)) this.notes.delete(name);
   }
 }

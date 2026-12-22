@@ -76,12 +76,17 @@ export function finderLine(state: ServerStateMessage, finder: DungeonFinderState
   const errand = groupErrand(state, finder);
   const here = finder.members.filter(m => m.here).length;
   const isUrgent = errand === 'set_off' || errand === 'blocked' || errand === 'go' || errand === 'ask';
-  const title = errand === 'ask' ? 'Everyone is here' : isUrgent ? 'You stopped on the way' : 'Your group is gathering';
+  const title = finder.problem ? 'The dungeon won\'t let you in' : errand === 'ask' ? 'Everyone is here' : isUrgent ? 'You stopped on the way' : 'Your group is gathering';
   return { title, sub: `${here} of ${finder.members.length} at the entrance · ${dungeon}`, isUrgent };
 }
 
-/** What to say when the finder lets go of a player who isn't going into the dungeon. */
-export function finderEndedText(before: DungeonFinderState | undefined, after: DungeonFinderState | undefined): string | null {
+/** What to say when the finder lets go of a player who isn't going into the dungeon: its own reason (`note`) if it gave one. */
+export function finderEndedText(before: DungeonFinderState | undefined, after: DungeonFinderState | undefined, note?: string): string | null {
+  const text = endedText(before, after);
+  return text && (note ?? text);
+}
+
+function endedText(before: DungeonFinderState | undefined, after: DungeonFinderState | undefined): string | null {
   if (before?.step === 'offer' && after?.step === 'queued') return 'That group didn\'t form. You keep your place in line.';
   if (!before || after) return null;
   if (before.step === 'ready') return 'The run didn\'t start.';

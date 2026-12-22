@@ -1719,6 +1719,12 @@ describe('SocialScreen invite a friend', () => {
     expect(document.querySelectorAll('.party-need')).toHaveLength(1);
     expect(card().textContent).toContain('1 of 2 at the entrance');
 
+    t.push([], { pendingInvites: [{ ...invite, accepted: false }], dungeonFinder: { step: 'gathering', groupId: 'g', dungeonId: 'vault', roomId: 'r', expiresAt: Date.now() + 60_000, members } });
+    expect(card().textContent).toContain('You stopped on the way');
+    expect(card().querySelector('.party-finder-open')!.textContent, 'nothing was asked').toBe('Show');
+    t.push([], { dungeonFinder: { step: 'ready', groupId: 'g', dungeonId: 'vault', roomId: 'r', expiresAt: Date.now() + 60_000, members } });
+    expect(card().querySelector('.party-finder-open')!.textContent).toBe('Answer');
+
     t.push([], { pendingInvites: [invite] });
     expect(document.querySelectorAll('.party-need'), 'the trip shows as usual once the group is gone').toHaveLength(1);
     expect(card().textContent).not.toContain('at the entrance');

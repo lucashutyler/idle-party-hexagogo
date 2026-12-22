@@ -197,6 +197,25 @@ describe('a group the finder offers', () => {
     expect(modal()).not.toBeNull();
   });
 
+  it('gives the server\'s reason for an end, once', () => {
+    t = setup();
+    t.push(stateWith(offer({ answered: true })));
+    t.push(stateWith(queued(), { dungeonFinderNote: 'Someone turned the group down.' }));
+    expect(toast()).toBe('Someone turned the group down.');
+    const gone = stateWith(undefined, { dungeonFinderNote: 'Bob went offline.' });
+    t.push(gone);
+    expect(toast()).toBe('Bob went offline.');
+    document.querySelectorAll('.toast').forEach(el => el.remove());
+    t.push({ ...gone });
+    expect(toast()).toBe('');
+  });
+
+  it('tells a player who comes back why the search ended', () => {
+    t = setup();
+    t.push(stateWith(undefined, { dungeonFinderNote: 'You left the game for a minute.' }));
+    expect(toast()).toBe('You left the game for a minute.');
+  });
+
   it('closes with a word when the group falls through', () => {
     t = setup();
     t.push(stateWith(offer({ answered: true })));
@@ -260,6 +279,25 @@ describe('a group on its way', () => {
     expect(modal()).toBeNull();
   });
 
+  it('shows why the dungeon won\'t take the group instead of asking them to wait', () => {
+    t = setup();
+    const stuck = group('gathering', [member('alice'), member('bob')], { problem: 'bob must be <b>level 5.' });
+    t.push(stateWith(stuck, { party: { id: 'p', members: [{ ...ME, role: 'member' }, { ...BOB, role: 'owner' }] } }));
+    expect(line().textContent).toContain('won\'t let you in');
+    line().click();
+    expect(modal()!.textContent).toContain('bob must be <b>level 5.');
+    expect(modal()!.textContent).not.toContain('Once everyone is here');
+  });
+
+  it('counts long waits by the server\'s clock too', () => {
+    t = setup();
+    t.push(stateWith(group('gathering', [member('alice'), member('bob', { here: false })], { expiresAt: NOW - 999_999, leftMs: 20 * 60_000 })));
+    line().click();
+    expect(modal()!.querySelector('.finder-time')!.textContent).toBe('The group waits for 20 min more.');
+    t.push(stateWith(queued({ since: NOW - 999_999_999, waitedMs: 120_000 })));
+    expect(line().querySelector('.finder-line-time')!.textContent).toBe('2 min');
+  });
+
   it('asks before it ends the group', async () => {
     t = setup();
     t.push(stateWith(group('gathering', [member('alice'), member('bob', { here: false })])));
@@ -321,6 +359,8 @@ describe('choosing dungeons', () => {
     expect(modal()!.querySelectorAll('input')).toHaveLength(4);
     expect(modal()!.textContent).toContain('The <b>Vault');
     expect(modal()!.textContent).toContain('Level 5+');
+    expect(modal()!.textContent).toContain('Keep the game open');
+    expect(modal()!.textContent).toContain('The usual size is 3 players');
     expect(unnamedControls(document.body)).toEqual([]);
     expect(button('join')!.disabled).toBe(true);
     for (const id of ['vault', 'a', 'b']) pick(id);
@@ -347,6 +387,28 @@ describe('choosing dungeons', () => {
     expect(t.send.sendJoinDungeonFinder).toHaveBeenCalledWith(['a'], undefined);
     vi.advanceTimersByTime(5000);
     expect(button('join')!.disabled).toBe(false);
+  });
+
+  it('adds the dungeon the player stands at to a search under way', () => {
+    t = setup();
+    t.push(stateWith(queued({ waitedMs: 0 })));
+    t.choose('a');
+    expect([box('vault').checked, box('a').checked]).toEqual([true, true]);
+    t.push(stateWith(queued({ waitedMs: 60_000 })));
+    expect(modal(), 'a passing minute is no change').not.toBeNull();
+    button('join')!.click();
+    expect(t.send.sendJoinDungeonFinder).toHaveBeenCalledWith(['vault', 'a'], undefined);
+  });
+
+  it('says why the dungeon the player stands at is left out when three are chosen', () => {
+    t = setup();
+    t.push(stateWith(queued({ dungeonIds: ['a', 'b', 'c'] })));
+    t.choose('vault');
+    expect(box('vault').checked).toBe(false);
+    expect(modal()!.textContent).toContain('Untick one to look for The <b>Vault.');
+    modal()!.querySelector<HTMLElement>('.player-options-close')!.click();
+    t.choose('a');
+    expect(modal()!.textContent).not.toContain('Untick one');
   });
 
   it('changes or stops a search under way', () => {

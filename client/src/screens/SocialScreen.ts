@@ -29,7 +29,7 @@ import { partyGridCell } from '../ui/partyGridLayout';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { showDungeonGroup } from '../ui/DungeonFinderCard';
 import { finderDungeons, openDungeonFinder } from '../ui/DungeonFinderWindow';
-import { finderLine, groupInvite } from '../ui/dungeonFinderText';
+import { finderLine, finderPromptKey, groupInvite } from '../ui/dungeonFinderText';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
 import { openFriendInvites } from '../ui/FriendInvitesWindow';
@@ -1804,7 +1804,7 @@ export class SocialScreen implements Screen {
     if (social.dungeonFinder && this.lastState) {
       const { title, sub, isUrgent } = finderLine(this.lastState, social.dungeonFinder, id => this.dungeonName(id));
       cards.push(card(isUrgent ? 'party-need-invite' : 'party-need-asked', '🗝️', this.escapeHtml(title), this.escapeHtml(sub),
-        button('party-finder-open', isUrgent ? 'Answer' : 'Show', 'aria-haspopup="dialog"', isUrgent ? 'add-friend' : '')));
+        button('party-finder-open', finderPromptKey(this.lastState) ? 'Answer' : 'Show', 'aria-haspopup="dialog"', isUrgent ? 'add-friend' : '')));
     }
     if (trip) {
       const who = this.escapeHtml(trip.inviterUsername);

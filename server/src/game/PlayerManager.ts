@@ -4,7 +4,7 @@ import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMI
 import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
-import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
+import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, ServerCutsceneMessage, ServerLorePageMessage, ServerCutsceneWatchedMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, ServerStateMessage, TradeOffer, TradeState, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession, withoutCommissionJobs } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -2235,6 +2235,7 @@ export class PlayerManager {
       partyAutoAccept: session?.getPartyAutoAccept(),
       friendInviteWait: this.friendInviteWaits.get(username),
       dungeonFinder: this.dungeonFinder.viewFor(username),
+      dungeonFinderNote: this.dungeonFinder.noteFor(username),
       privacy: session?.contacts.getPrivacy(),
       recentPartyMembers: this.recentPartyMembers(session),
       onlinePlayers: withRosters ? this.getOnlinePlayers() : [],
@@ -2747,6 +2748,7 @@ export class PlayerManager {
     }
     this.removeNotices(target, n => n.eventKey === 'party_invite_received'
       && (n.payload?.partyId === invite.partyId || n.payload?.inviterUsername === invite.inviterUsername));
+    this.dungeonFinder.noteRemoved(username, target, invite.partyId);
     this.sendStateToPlayer(target);
     this.sendStateToPartyMembers(invite.partyId);
     this.checkHeading(invite.partyId);
@@ -2853,6 +2855,7 @@ export class PlayerManager {
         const partyId = this.partyIdOf(username);
         return !!partyId && this.partyBattles.getTile(partyId)?.id === roomId;
       },
+      hasFoundEntrance: (username, dungeonId) => this.foundEntrances(username, dungeonId).length > 0,
       entrancesFor: (username, dungeonId) => this.dungeonEntrancesFor(username, dungeonId),
       hasInvite: (username, partyId) => this.parties.getPendingInvites(username).some(invite => invite.partyId === partyId),
       gather: gathering => this.gatherDungeonGroup(gathering),
@@ -2873,13 +2876,17 @@ export class PlayerManager {
     };
   }
 
-  /** The dungeon's name stays out of it until the player has found an entrance. */
-  private dungeonEntrancesFor(username: string, dungeonId: string): string[] | string {
+  private foundEntrances(username: string, dungeonId: string): WorldTileDefinition[] {
     const session = this.sessions.get(username);
+    if (!session || !this.content.getDungeon(dungeonId)) return [];
+    return this.content.getWorld().tiles.filter(tile => tile.dungeonId === dungeonId && session.isTileIdUnlocked(tile.id));
+  }
+
+  private dungeonEntrancesFor(username: string, dungeonId: string): string[] | string {
     const partyId = this.partyIdOf(username);
-    const found = this.content.getWorld().tiles.filter(tile => tile.dungeonId === dungeonId && session?.isTileIdUnlocked(tile.id));
+    const found = this.foundEntrances(username, dungeonId);
     const dungeon = this.content.getDungeon(dungeonId);
-    if (!partyId || !dungeon || found.length === 0) return `${username} hasn't found the entrance to that dungeon yet.`;
+    if (!partyId || !dungeon) return 'That dungeon isn\'t there any more.';
 
     const { minPartySize: _min, maxPartySize: _max, minDistinctClasses: _fewest, maxDistinctClasses: _most, ...ownRules } = dungeon.entryRequirements ?? {};
     const problem = this.partyBattles.dungeonRulesProblem({ ...dungeon, entryRequirements: ownRules }, [username]);
@@ -2903,7 +2910,11 @@ export class PlayerManager {
     this.logToParty(hostPartyId, `Your dungeon group meets at the entrance to ${dungeon.name}.`);
     for (const guest of guests) {
       const invited = this.parties.inviteToParty(host, guest, this.partyIdOf, (a, b) => this.invitePolicy(a, b), Date.now(), false, false, true);
-      const refused = invited === true ? this.acceptPartyInvite(guest, hostPartyId) : invited;
+      if (invited !== true) {
+        this.dungeonFinder.callOff(hostPartyId, `Your dungeon group is over. ${invited}`);
+        break;
+      }
+      const refused = this.acceptPartyInvite(guest, hostPartyId);
       if (refused) this.sessions.get(guest)?.addLogEntry(refused, 'move');
     }
     this.sendStateToPartyMembers(hostPartyId);
@@ -3461,6 +3472,7 @@ export class PlayerManager {
       body: 'You were removed from your party.',
       payload: {},
     });
+    if (partyId) this.dungeonFinder.noteRemoved(username, target, partyId);
     return null;
   }
 
@@ -3531,6 +3543,7 @@ export class PlayerManager {
 
     const result = this.partyBattles.enterDungeon(partyId, dungeonId);
     if (!result.success) return result.error;
+    this.dungeonFinder.noteEntered(username, partyId);
 
     // State for every member is pushed by enterDungeon's broadcast.
     return null;

@@ -26,6 +26,7 @@ const groupIdOf = (w: RouteWorld, name: string): string => (stateOf(w, name) as 
 
 function look(w: RouteWorld, ...names: string[]): void {
   for (const name of names) expect(w.pm.joinDungeonFinder(name, [CRYPT])).toBeNull();
+  w.pm.tickPartyTrips();
 }
 function sayYes(w: RouteWorld, ...names: string[]): void {
   for (const name of names) expect(w.pm.answerDungeonOffer(name, groupIdOf(w, name), true)).toBeNull();
@@ -208,11 +209,72 @@ describe('groups the dungeon finder makes', () => {
     expect(stateOf(far, 'bob')).toBeUndefined();
   });
 
-  it('ends the group when the host kicks a guest', async () => {
+  const LEFT = /^You turned down or left a group just now/;
+
+  it('ends the group when the host kicks a guest, without blaming the guest', async () => {
     const w = await groupAtEntrance();
     expect(w.pm.kickPartyMember('alice', 'bob')).toBeNull();
     w.pm.tickPartyTrips();
     expect([stateOf(w, 'alice'), stateOf(w, 'bob')]).toEqual([undefined, undefined]);
+    expect(w.pm.joinDungeonFinder('bob', [CRYPT])).toBeNull();
+    expect(w.pm.joinDungeonFinder('alice', [CRYPT])).toMatch(LEFT);
+  });
+
+  it.each<[string, (w: RouteWorld) => unknown, string, string]>([
+    ['the guest declines the invite', w => w.pm.declinePartyInvite('bob', w.partyOf('alice')), 'bob', 'alice'],
+    ['the host takes the invite back', w => w.pm.revokePartyInvite('alice', 'bob'), 'alice', 'bob'],
+    ['the guest leaves by the finder', w => w.pm.leaveDungeonFinder('bob'), 'bob', 'alice'],
+  ])('blames only who ended a group on its way: %s', async (_, act, blamed, free) => {
+    const w = await finderWorld(['alice', 'bob']);
+    w.placeParty('bob', 'summit');
+    look(w, 'alice', 'bob');
+    sayYes(w, 'alice', 'bob');
+    expect(act(w)).toBeNull();
+    w.pm.tickPartyTrips();
+    expect(stateOf(w, free)).toBeUndefined();
+    expect(w.pm.joinDungeonFinder(free, [CRYPT])).toBeNull();
+    expect(w.pm.joinDungeonFinder(blamed, [CRYPT])).toMatch(LEFT);
+  });
+
+  it('blames only the host when they leave a party others are on their way to', async () => {
+    const w = await finderWorld(['alice', 'bob', 'carol'], { rules: { maxPartySize: 3 } });
+    w.placeParty('alice', 'camp');
+    w.placeParty('bob', 'camp');
+    w.placeParty('carol', 'summit');
+    look(w, 'alice', 'bob', 'carol');
+    sayYes(w, 'alice', 'bob', 'carol');
+    w.pm.tickPartyTrips();
+    expect(w.partyOf('bob')).toBe(w.partyOf('alice'));
+    expect(w.pm.leaveParty('alice')).toBeNull();
+    w.pm.tickPartyTrips();
+    expect(w.pm.joinDungeonFinder('bob', [CRYPT])).toBeNull();
+    expect(w.pm.joinDungeonFinder('carol', [CRYPT])).toBeNull();
+    expect(w.pm.joinDungeonFinder('alice', [CRYPT])).toMatch(LEFT);
+  });
+
+  it('tells a player who was away why they are no longer looking', async () => {
+    const w = await finderWorld(['alice']);
+    look(w, 'alice');
+    const [ws] = w.pm['playerConnections'].get('alice')!;
+    w.pm.removeConnection(ws);
+    w.pm.tickPartyTrips();
+    vi.setSystemTime(Date.now() + QUEUE_OFFLINE_MS);
+    w.pm.tickPartyTrips();
+    const social = w.pm.getSocialState('alice');
+    expect(social.dungeonFinder).toBeUndefined();
+    expect(social.dungeonFinderNote).toContain('You left the game for a minute');
+  });
+
+  it('says nothing of a dungeon to a leader who hasn\'t found it, whatever the others know', async () => {
+    const w = await finderWorld(['alice', 'bob'], { rules: { minLevel: 50 } });
+    expect(w.pm.inviteToParty('alice', 'bob')).toBeNull();
+    expect(w.pm.acceptPartyInvite('bob', w.partyOf('alice'))).toBeNull();
+    expect(w.pm.parties.getParty(w.partyOf('alice'))!.members.map(m => m.username)).toEqual(['alice', 'bob']);
+    w.pm.parties.getParty(w.partyOf('alice'))!.members[1].role = 'leader';
+    w.sessions.bob['unlockSystem']['unlockedKeys'].delete(ROOM.camp);
+    const refused = w.pm.joinDungeonFinder('bob', [CRYPT]);
+    expect(refused).toBe('bob hasn\'t found the entrance to that dungeon yet.');
+    expect(w.pm.joinDungeonFinder('bob', ['made-up'])).toBe(refused);
   });
 
   it('keeps the seats of those on their way', async () => {

@@ -396,6 +396,8 @@ export interface ClientSocialState {
   friendInviteWait?: FriendInviteWait;
   /** Set while the player looks for a dungeon group or has one. */
   dungeonFinder?: DungeonFinderState;
+  /** What the finder last told the player, such as why a search ended. Sent once. */
+  dungeonFinderNote?: string;
   privacy?: PrivacySettings;
   /** Players this one was in a party with, latest first. */
   recentPartyMembers?: string[];

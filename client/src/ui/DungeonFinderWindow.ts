@@ -1,5 +1,5 @@
-import type { DungeonDefinition, ServerStateMessage } from '@idle-party-rpg/shared';
-import { MAX_FINDER_DUNGEONS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, DungeonFinderState, ServerStateMessage } from '@idle-party-rpg/shared';
+import { DEFAULT_FINDER_PARTY_SIZE, MAX_FINDER_DUNGEONS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
@@ -37,6 +37,11 @@ function choiceHtml(dungeon: DungeonDefinition, state: ServerStateMessage | null
     </label>`;
 }
 
+/** Without how long the wait has been, which changes by itself. */
+function choiceKey(finder: DungeonFinderState | undefined): string {
+  return JSON.stringify(finder?.step === 'queued' ? { ...finder, waitedMs: undefined } : finder);
+}
+
 /** Picks the dungeons to look for a group for, or changes that. Closes by itself once the finder has the answer. */
 export function openDungeonFinder(gameClient: GameClient, worldCache: Pick<WorldCache, 'foundDungeons'>, dungeonId?: string): void {
   const state = gameClient.lastState;
@@ -44,7 +49,10 @@ export function openDungeonFinder(gameClient: GameClient, worldCache: Pick<World
   if (finder && finder.step !== 'queued') return;
   const dungeons = finderDungeons(worldCache, state);
   const only = dungeons.length === 1 ? [dungeons[0].id] : [];
-  const chosen = new Set(finder?.dungeonIds ?? (dungeonId ? [dungeonId] : only));
+  const chosen = new Set(finder?.dungeonIds ?? (dungeonId ? [] : only));
+  const isFull = chosen.size >= MAX_FINDER_DUNGEONS;
+  const leftOut = dungeonId && isFull && !chosen.has(dungeonId) ? dungeons.find(dungeon => dungeon.id === dungeonId) : undefined;
+  if (dungeonId && !isFull) chosen.add(dungeonId);
   const canChoose = !state || leadsParty(state);
   const hasHires = (state?.social?.party?.henchmen?.length ?? 0) > 0;
   const sizes = Array.from({ length: MAX_PARTY_SIZE - MIN_FINDER_PARTY_SIZE + 1 }, (_, i) => MIN_FINDER_PARTY_SIZE + i);
@@ -59,6 +67,8 @@ export function openDungeonFinder(gameClient: GameClient, worldCache: Pick<World
       </div>
       <div class="finder-body">
         <p class="finder-note">We look for players to go with. When there is a group, you all walk to the entrance and go in together. You keep fighting while you wait.</p>
+        <p class="finder-note finder-note-strong">Keep the game open: you lose your place a minute after you leave it.</p>
+        ${leftOut ? `<p class="finder-note finder-note-strong">You're already looking for ${MAX_FINDER_DUNGEONS} dungeons. Untick one to look for ${escapeHtml(leftOut.name)}.</p>` : ''}
         ${canChoose ? '' : '<p class="finder-note finder-note-strong">Only the party\'s owner or a leader can choose.</p>'}
         ${dungeons.length === 0 ? '<div class="ui-empty">Find a dungeon on the map first.</div>' : `
           <fieldset class="finder-choices"${canChoose ? '' : ' disabled'}>
@@ -68,10 +78,11 @@ export function openDungeonFinder(gameClient: GameClient, worldCache: Pick<World
           <label class="finder-size">
             <span>Smallest group to go with</span>
             <select name="minSize"${canChoose ? '' : ' disabled'}>
-              <option value="">Up to each dungeon</option>
+              <option value="">Usual size</option>
               ${sizes.map(size => `<option value="${size}"${finder?.minSize === size ? ' selected' : ''}>${size === MAX_PARTY_SIZE ? `${size} players` : `${size} players or more`}</option>`).join('')}
             </select>
-          </label>`}
+          </label>
+          <p class="finder-note">The usual size is ${DEFAULT_FINDER_PARTY_SIZE} players, or what the dungeon asks for.</p>`}
         ${hasHires ? '<p class="finder-note finder-note-strong">Your hired fighters stay while you wait, and leave once a group forms.</p>' : ''}
       </div>
       <div class="finder-actions">
@@ -105,11 +116,11 @@ export function openDungeonFinder(gameClient: GameClient, worldCache: Pick<World
     sync();
   };
 
-  const startedWith = JSON.stringify(finder);
+  const startedWith = choiceKey(finder);
   const unsubscribes = [
     gameClient.onServerError(stopWaiting),
     gameClient.subscribe((next) => {
-      if (JSON.stringify(next.social?.dungeonFinder) !== startedWith) close();
+      if (choiceKey(next.social?.dungeonFinder) !== startedWith) close();
     }),
   ];
   const close = (): void => {

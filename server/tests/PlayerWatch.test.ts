@@ -224,9 +224,9 @@ describe('viewing a player', () => {
   it('shows what the dungeon finder is doing for the player', async () => {
     const real = world.pm.buildWholeState('Anna')!;
     const dungeonFinder = { step: 'queued', dungeonIds: ['crypt'], since: 1 } as const;
-    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, social: { ...real.social!, dungeonFinder: { ...dungeonFinder, dungeonIds: ['crypt'] } } });
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, social: { ...real.social!, dungeonFinder: { ...dungeonFinder, dungeonIds: ['crypt'] }, dungeonFinderNote: 'Bye.' } });
     const { ws } = await open();
-    expect(ws.of('state')[0].social.dungeonFinder).toEqual(dungeonFinder);
+    expect(ws.of('state')[0].social).toMatchObject({ dungeonFinder, dungeonFinderNote: 'Bye.' });
   });
 
   it('opens a view only for the super admin who asked for it', async () => {

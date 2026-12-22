@@ -188,11 +188,12 @@ async function busyWorld(): Promise<World> {
   for (const [who, inviter] of [[OLD, 'Bo'], ['Cy', OLD]]) pm['trips'].set(who, { partyId: 'p', inviter, targetTileId: '' });
   pm['headings'].set('p', { target: OLD, orderedBy: OLD, pickUp: true, accept: [], targetTileId: '' });
   const group = { dungeonId: 'den', roomId: 'keep', entries: [], expiresAt: 0 };
-  const { entries, offers, groups, declines } = pm.dungeonFinder as unknown as { entries: unknown[]; offers: Map<string, unknown>; groups: unknown[]; declines: Map<string, number[]> };
+  const { entries, offers, groups, declines, notes } = pm.dungeonFinder as unknown as { notes: Map<string, unknown>; entries: unknown[]; offers: Map<string, unknown>; groups: unknown[]; declines: Map<string, number[]> };
   entries.push({ id: 'e', partyId: 'p', players: [OLD, 'Bo'], rooms: new Map(), since: 0 });
   offers.set('o', { ...group, id: 'o', accepted: new Set([OLD]) });
-  groups.push({ ...group, id: 'g', partyId: 'p', origins: new Map([[OLD, 'p']]), asked: true, missed: [OLD], check: { until: 0, ready: new Set([OLD]) } });
+  groups.push({ ...group, id: 'g', partyId: 'p', origins: new Map([[OLD, 'p']]), asked: true, missed: [OLD], present: [OLD], check: { until: 0, ready: new Set([OLD]) } });
   declines.set(OLD, [0]);
+  notes.set(OLD, { text: 'Hello.', at: 0 });
   for (const name of [OLD, 'Cy']) pm['friendInviteWaits'].set(name, { username: OLD } as never);
   w.session('Bo')['craftQueue'].jobs.push({ recipeId: 'r', commission: { id: 'c', owner: OLD } } as never);
   refusal(pm.createGuildEvent(OLD, 'Raid night', Date.now() + 3 * 3_600_000));

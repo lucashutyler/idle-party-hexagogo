@@ -5,6 +5,13 @@ import type { DungeonDefinition, DungeonFinderSeat } from '@idle-party-rpg/share
 export const FULL_GROUP_WAIT_MS = 60_000;
 const CANDIDATES_PER_SEARCH = 60;
 const STEPS_PER_SEARCH = 500;
+/** Looking through the rest of the line costs about as much as one step per this many in it. */
+const SCANNED_PER_STEP = 20;
+
+/** Search steps left for now. One search may go a little over. */
+export interface SearchBudget {
+  steps: number;
+}
 
 export interface FinderPlayer extends DungeonFinderSeat {
   username: string;
@@ -52,25 +59,16 @@ export function partyProblem(dungeon: DungeonDefinition, players: readonly Finde
   return null;
 }
 
-/**
- * The first group to offer, from candidates in the order they started waiting. Among those who fit, a class the group
- * lacks goes first, then the longest wait.
- */
-export function findGroup(dungeon: DungeonDefinition, candidates: readonly FinderCandidate[], isBlocked: (a: string, b: string) => boolean, now: number): FinderMatch | null {
-  for (let i = 0; i < candidates.length; i++) {
-    const match = groupAround(dungeon, candidates[i], candidates.slice(i + 1), isBlocked, now);
-    if (match) return match;
-  }
-  return null;
-}
-
 function classesOf(players: readonly FinderPlayer[]): Set<string> {
   return new Set(players.map(player => player.className));
 }
 
-function groupAround(dungeon: DungeonDefinition, anchor: FinderCandidate, others: readonly FinderCandidate[], isBlocked: (a: string, b: string) => boolean, now: number): FinderMatch | null {
+/** The group to offer `anchor`, from `others` who have waited less long. A class the group lacks goes first, then the longest wait. */
+export function groupAround(
+  dungeon: DungeonDefinition, anchor: FinderCandidate, others: readonly FinderCandidate[], isBlocked: (a: string, b: string) => boolean, now: number, budget: SearchBudget,
+): FinderMatch | null {
   const cap = finderGroupCap(dungeon);
-  const maxClasses = dungeon.entryRequirements?.maxDistinctClasses ?? Infinity;
+  const { minDistinctClasses = 0, maxDistinctClasses: maxClasses = Infinity } = dungeon.entryRequirements ?? {};
   const takesFewer = now - anchor.since >= FULL_GROUP_WAIT_MS;
   let stepsLeft = STEPS_PER_SEARCH;
   let best: FinderMatch | null = null;
@@ -95,6 +93,7 @@ function groupAround(dungeon: DungeonDefinition, anchor: FinderCandidate, others
     if (isFull) return false;
 
     const classes = classesOf(group);
+    if (classes.size + cap - group.length < minDistinctClasses) return false;
     const bringsNewClass = (candidate: FinderCandidate): number => Number(candidate.players.some(player => !classes.has(player.className)));
     const next = pool.filter(candidate => fits(group, rooms, candidate)).sort((a, b) => bringsNewClass(b) - bringsNewClass(a) || a.since - b.since);
     for (let i = 0; i < next.length && stepsLeft > 0; i++) {
@@ -104,9 +103,12 @@ function groupAround(dungeon: DungeonDefinition, anchor: FinderCandidate, others
     return false;
   };
 
+  budget.steps -= 1 + Math.ceil(others.length / SCANNED_PER_STEP);
   const pool = others.filter(candidate => fits(anchor.players, anchor.rooms, candidate)).slice(0, CANDIDATES_PER_SEARCH);
   const seats = pool.reduce((sum, candidate) => sum + candidate.players.length, anchor.players.length);
   if (!takesFewer && seats < cap) return null;
+  if (classesOf([anchor, ...pool].flatMap(candidate => candidate.players)).size < minDistinctClasses) return null;
   grow([anchor], anchor.rooms, pool);
+  budget.steps -= STEPS_PER_SEARCH - stepsLeft;
   return best;
 }

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ClassName, DungeonDefinition, DungeonEntryRequirements } from '@idle-party-rpg/shared';
-import { DECLINE_WAIT_MS, DungeonFinder, GATHER_MS, NOT_ASKED_READY, NOT_IN_FINDER, OFFER_MS, OFFER_OVER, QUEUE_OFFLINE_MS, READY_MS } from '../src/game/social/DungeonFinder.js';
+import { DECLINE_WAIT_MS, DungeonFinder, GATHER_MS, NOT_ASKED_READY, NOT_IN_FINDER, OFFER_MS, OFFER_OVER, QUEUE_OFFLINE_MS, READY_MS, RECHECK_MS } from '../src/game/social/DungeonFinder.js';
 import type { FinderGathering, FinderWorld } from '../src/game/social/DungeonFinder.js';
-import { FULL_GROUP_WAIT_MS, findGroup, wantedSize } from '../src/game/social/finderMatch.js';
-import type { FinderCandidate } from '../src/game/social/finderMatch.js';
+import { FULL_GROUP_WAIT_MS, groupAround, wantedSize } from '../src/game/social/finderMatch.js';
+import type { FinderCandidate, FinderMatch } from '../src/game/social/finderMatch.js';
 
 const dungeon = (entryRequirements?: DungeonEntryRequirements, id = 'crypt'): DungeonDefinition =>
   ({ id, name: `The ${id}`, floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [] }], ...(entryRequirements ? { entryRequirements } : {}) });
@@ -17,6 +17,13 @@ function candidate(names: string, since: number, over: Partial<FinderCandidate> 
 
 const LONG_AGO = -FULL_GROUP_WAIT_MS - 1_000;
 const nobodyBlocked = (): boolean => false;
+function findGroup(rules: DungeonDefinition, line: FinderCandidate[], isBlocked: (a: string, b: string) => boolean, now: number, budget = { steps: Infinity }): FinderMatch | null {
+  for (const [i, anchor] of line.entries()) {
+    const found = groupAround(rules, anchor, line.slice(i + 1), isBlocked, now, budget);
+    if (found) return found;
+  }
+  return null;
+}
 const idsOf = (rules: DungeonEntryRequirements | undefined, candidates: FinderCandidate[], isBlocked: (a: string, b: string) => boolean = nobodyBlocked): string[] | undefined =>
   findGroup(dungeon(rules), candidates, isBlocked, 0)?.candidates.map(c => c.id);
 
@@ -75,11 +82,11 @@ describe('who the finder puts together', () => {
   it.each([[undefined, undefined, 3], [undefined, { minPartySize: 4 }, 4], [2, undefined, 2], [2, { minPartySize: 4 }, 4], [5, { maxPartySize: 3 }, 3], [undefined, { minPartySize: 1 }, 2]] as const)(
     'reads a wanted size of %s under %o as %s', (minSize, rules, size) => expect(wantedSize(dungeon(rules), minSize)).toBe(size));
 
-  it('stays quick with a long line that can never match', () => {
-    const line = Array.from({ length: 300 }, (_, i) => candidate(`K${i}`, LONG_AGO + i));
-    const started = performance.now();
-    expect(idsOf({ minDistinctClasses: 2 }, line)).toBeUndefined();
-    expect(performance.now() - started).toBeLessThan(5_000);
+  it('doesn\'t search for classes nobody waiting has', () => {
+    const line = Array.from({ length: 300 }, (_, i) => candidate(`${'KAPM'[i % 4]}${i}`, LONG_AGO + i));
+    const budget = { steps: 0 };
+    expect(findGroup(dungeon({ minDistinctClasses: 5 }), line, nobodyBlocked, 0, budget)).toBeNull();
+    expect(-budget.steps).toBeLessThan(300 * 20);
   });
 });
 
@@ -95,6 +102,9 @@ class FakeWorld implements FinderWorld {
   invites = new Map<string, string>();
   away = new Set<string>();
   lost = new Map<string, string>();
+  unfound = new Set<string>();
+  rooms = new Map<string, string[]>();
+  sent: string[] = [];
   told: string[] = [];
   notices: string[] = [];
   gathered: FinderGathering[] = [];
@@ -115,6 +125,12 @@ class FakeWorld implements FinderWorld {
     }
   }
   pass(ms: number): void { this.now += ms; this.finder.tick(); }
+  /** Joins the line; the next tick matches it. */
+  look(name: string, dungeonIds: string[], minSize?: number): string | null {
+    const refused = this.finder.join(name, dungeonIds, minSize);
+    this.finder.tick();
+    return refused;
+  }
   step(name: string): string | undefined { return this.finder.stateOf(name)?.step; }
   groupIdOf(name: string): string {
     const state = this.finder.stateOf(name);
@@ -138,7 +154,10 @@ class FakeWorld implements FinderWorld {
   isInDungeon(id: string) { return this.inDungeon.has(id); }
   isAtEntrance(id: string) { return !this.away.has(id); }
   isAtRoom(name: string) { return !this.away.has(this.partyOf(name)?.id ?? ''); }
-  entrancesFor(name: string): string[] | string { return this.lost.get(name) ?? ['gate']; }
+  hasFoundEntrance(name: string) { return !this.unfound.has(name); }
+  entrancesFor(name: string): string[] | string {
+    return this.lost.get(name) ?? this.rooms.get(name) ?? ['gate'];
+  }
   hasInvite(name: string, id: string) { return this.invites.get(name) === id; }
   gather(gathering: FinderGathering) {
     this.gathered.push(gathering);
@@ -155,7 +174,7 @@ class FakeWorld implements FinderWorld {
   tell(name: string, line: string) { this.told.push(`${name}: ${line}`); }
   notify(name: string, key: string) { this.notices.push(`${name} ${key}`); }
   clearNotices(name: string) { this.notices = this.notices.filter(n => !n.startsWith(`${name} `)); }
-  changed() {}
+  changed(name: string) { this.sent.push(`${name}: ${this.finder.stateOf(name)?.step} ${this.finder.noteFor(name)}`); }
 }
 
 describe('the dungeon finder', () => {
@@ -168,7 +187,7 @@ describe('the dungeon finder', () => {
   });
 
   function offerThree(): void {
-    for (const name of ['K1', 'P1', 'M1']) expect(w.finder.join(name, ['crypt'])).toBeNull();
+    for (const name of ['K1', 'P1', 'M1']) expect(w.look(name, ['crypt'])).toBeNull();
   }
   function gatherThree(): void {
     offerThree();
@@ -202,20 +221,20 @@ describe('the dungeon finder', () => {
 
   it('refuses parties that can\'t go, with a reason', () => {
     w.add('A1', 'A2');
-    expect(w.finder.join('A2', ['crypt'])).toBe('Only owners and leaders can look for a dungeon group.');
-    expect(w.finder.join('A1', ['den'])).toBe('Your party is already full for The den.');
-    expect(w.finder.join('A1', ['nowhere'])).toBe('That dungeon isn\'t there any more.');
+    expect(w.look('A2', ['crypt'])).toBe('Only owners and leaders can look for a dungeon group.');
+    expect(w.look('A1', ['den'])).toBe('Your party is already full for The den.');
+    expect(w.look('A1', ['nowhere'])).toBe('That dungeon isn\'t there any more.');
     w.dungeons.solo = dungeon({ maxPartySize: 1 }, 'solo');
-    expect(w.finder.join('K1', ['solo'])).toBe('The solo is for one player at a time.');
+    expect(w.look('K1', ['solo'])).toBe('The solo is for one player at a time.');
     w.dungeons.same = dungeon({ minDistinctClasses: 5 }, 'same');
-    expect(w.finder.join('A1', ['same'])).toContain('classes don\'t fit');
+    expect(w.look('A1', ['same'])).toContain('classes don\'t fit');
     w.lost.set('A2', 'A2 hasn\'t found the entrance to that dungeon yet.');
-    expect(w.finder.join('A1', ['crypt'])).toBe('A2 hasn\'t found the entrance to that dungeon yet.');
+    expect(w.look('A1', ['crypt'])).toBe('A2 hasn\'t found the entrance to that dungeon yet.');
     w.offline.add('A2');
-    expect(w.finder.join('A1', ['crypt'])).toContain('A2 is offline');
+    expect(w.look('A1', ['crypt'])).toContain('A2 is offline');
     w.inDungeon.set(party, 'x');
-    expect(w.finder.join('K1', ['crypt'])).toContain('inside a dungeon');
-    expect(w.finder.join('P1', [])).toBe('Pick a dungeon first.');
+    expect(w.look('K1', ['crypt'])).toContain('inside a dungeon');
+    expect(w.look('P1', [])).toBe('Pick a dungeon first.');
     expect(w.finder.leave('P1')).toBe(NOT_IN_FINDER);
   });
 
@@ -226,25 +245,25 @@ describe('the dungeon finder', () => {
     w.answer(false, 'P1');
     expect(w.finder.stateOf('P1')).toBeUndefined();
     expect(w.finder.stateOf('K1')).toMatchObject({ step: 'queued', since });
-    expect(w.finder.join('P1', ['crypt'])).toBe('You turned down a group just now. Try again in 2 minutes.');
+    expect(w.look('P1', ['crypt'])).toBe('You turned down or left a group just now. Try again in 2 minutes.');
     expect(w.told).not.toContainEqual(expect.stringMatching(/^(K1|M1):.*P1/));
 
-    expect(w.finder.join('B1', ['crypt'])).toBeNull();
+    expect(w.look('B1', ['crypt'])).toBeNull();
     expect(w.step('K1')).toBe('offer');
     w.pass(DECLINE_WAIT_MS);
-    expect(w.finder.join('P1', ['crypt'])).toBeNull();
+    expect(w.look('P1', ['crypt'])).toBeNull();
   });
 
   it('makes a third no within the hour wait ten minutes', () => {
-    for (const name of ['K1', 'M1']) w.finder.join(name, ['crypt']);
+    for (const name of ['K1', 'M1']) w.look(name, ['crypt']);
     for (let i = 0; i < 3; i++) {
-      expect(w.finder.join('P1', ['crypt'])).toBeNull();
+      expect(w.look('P1', ['crypt'])).toBeNull();
       w.answer(false, 'P1');
       if (i < 2) w.pass(DECLINE_WAIT_MS);
     }
-    expect(w.finder.join('P1', ['crypt'])).toContain('10 minutes');
+    expect(w.look('P1', ['crypt'])).toContain('10 minutes');
     w.pass(10 * 60_000);
-    expect(w.finder.join('P1', ['crypt'])).toBeNull();
+    expect(w.look('P1', ['crypt'])).toBeNull();
   });
 
   it('sends the time left without counting it as a change', () => {
@@ -255,7 +274,11 @@ describe('the dungeon finder', () => {
     expect(w.finder.viewFor('K1')).toMatchObject({ step: 'offer', leftMs: OFFER_MS - 5_000 });
     expect(w.finder.viewFor('B1')).toBeUndefined();
     w.answer(true, 'K1', 'P1', 'M1');
-    expect(w.finder.viewFor('K1')).not.toHaveProperty('leftMs');
+    w.now += 5_000;
+    expect(w.finder.viewFor('K1'), 'whole minutes, so that most pushes stay the same').toMatchObject({ step: 'gathering', leftMs: GATHER_MS });
+    w.look('B1', ['crypt']);
+    w.now += 119_000;
+    expect(w.finder.viewFor('B1')).toMatchObject({ step: 'queued', waitedMs: 60_000 });
   });
 
   it('drops whoever doesn\'t answer in time', () => {
@@ -267,31 +290,32 @@ describe('the dungeon finder', () => {
     w.pass(1);
     expect([w.step('K1'), w.step('P1'), w.step('M1')]).toEqual(['queued', undefined, 'queued']);
     expect(w.finder.answer('P1', groupId, true)).toBe(OFFER_OVER);
-    expect(w.finder.join('P1', ['crypt'])).toContain('turned down');
+    expect(w.look('P1', ['crypt'])).toContain('turned down');
     expect(w.notices).toEqual([]);
   });
 
   it('counts walking out during an offer as a no', () => {
     offerThree();
-    w.quit('P1');
-    w.add('P1', 'B2');
+    w.join('P1', 'party-B1');
     w.pass(1_000);
+    w.quit('P1');
+    w.add('P1');
     expect(w.step('K1')).toBe('queued');
-    expect(w.finder.join('P1', ['crypt'])).toContain('turned down');
+    expect(w.look('P1', ['crypt'])).toContain('turned down');
   });
 
   it('takes a party out of the line when it changes, enters a dungeon or goes offline for a minute', () => {
-    w.finder.join('K1', ['crypt']);
+    w.look('K1', ['crypt']);
     w.join('A9', party);
     w.pass(1);
     expect(w.step('K1')).toBeUndefined();
 
-    w.finder.join('P1', ['crypt']);
+    w.look('P1', ['crypt']);
     w.inDungeon.set('party-P1', 'x');
     w.pass(1);
     expect(w.step('P1')).toBeUndefined();
 
-    w.finder.join('M1', ['crypt']);
+    w.look('M1', ['crypt']);
     w.offline.add('M1');
     w.pass(1);
     w.pass(QUEUE_OFFLINE_MS - 1);
@@ -301,10 +325,10 @@ describe('the dungeon finder', () => {
   });
 
   it('looks again at who can still get there before it offers', () => {
-    w.finder.join('K1', ['crypt']);
-    w.finder.join('P1', ['crypt']);
+    w.look('K1', ['crypt']);
+    w.look('P1', ['crypt']);
     w.lost.set('P1', 'P1 can\'t get there.');
-    w.finder.join('M1', ['crypt']);
+    w.look('M1', ['crypt']);
     expect([w.step('K1'), w.step('P1'), w.step('M1')]).toEqual(['queued', undefined, 'queued']);
   });
 
@@ -320,8 +344,8 @@ describe('the dungeon finder', () => {
 
   it('makes the biggest party the host', () => {
     w.add('A1', 'A2');
-    w.finder.join('K1', ['crypt']);
-    w.finder.join('A1', ['crypt']);
+    w.look('K1', ['crypt']);
+    w.look('A1', ['crypt']);
     w.answer(true, 'K1', 'A1', 'A2');
     expect(w.gathered[0]).toMatchObject({ hostPartyId: 'party-A1', guests: ['K1'] });
   });
@@ -434,8 +458,8 @@ describe('the dungeon finder', () => {
     other.add('K1', 'K2');
     other.add('P1', 'P2');
     other.dungeons.crypt = dungeon({ maxPartySize: 4 });
-    other.finder.join('K1', ['crypt']);
-    other.finder.join('P1', ['crypt']);
+    other.look('K1', ['crypt']);
+    other.look('P1', ['crypt']);
     other.answer(true, 'K1', 'K2', 'P1', 'P2');
     for (const name of ['P1', 'P2']) other.join(name, party);
     other.pass(1);
@@ -458,9 +482,9 @@ describe('the dungeon finder', () => {
     gatherThree();
     w.join('P1', party);
     w.pass(GATHER_MS);
-    expect(w.finder.join('K1', ['crypt'])).toBeNull();
+    expect(w.look('K1', ['crypt'])).toBeNull();
     w.pass(1);
-    expect(w.finder.join('B1', ['crypt'])).toBeNull();
+    expect(w.look('B1', ['crypt'])).toBeNull();
     w.answer(true, 'K1', 'P1', 'B1');
     w.finder.leave('B1');
     expect(w.finder.enterInstead(party, 'crypt')).toBeNull();
@@ -482,16 +506,183 @@ describe('the dungeon finder', () => {
     expect(w.finder.meetingRoom('B1', party)).toBeUndefined();
   });
 
+  it('leaves a player whose connection is gone out of a group, without blame, until they are back', () => {
+    w.look('K1', ['crypt']);
+    w.look('P1', ['crypt']);
+    w.offline.add('P1');
+    expect(w.look('M1', ['crypt'])).toBeNull();
+    w.pass(5_000);
+    expect(['K1', 'P1', 'M1'].map(name => w.step(name))).toEqual(['queued', 'queued', 'queued']);
+    w.offline.clear();
+    w.pass(1_000);
+    expect(['K1', 'P1', 'M1'].map(name => w.step(name))).toEqual(['offer', 'offer', 'offer']);
+
+    w.answer(true, 'K1', 'M1');
+    w.offline.add('P1');
+    w.pass(OFFER_MS);
+    expect(['K1', 'P1', 'M1'].map(name => w.step(name))).toEqual(['queued', undefined, 'queued']);
+    w.offline.clear();
+    expect(w.look('P1', ['crypt'])).toBeNull();
+  });
+
+  it('makes whoever leaves a group wait as after a no, and nobody else', () => {
+    gatherThree();
+    expect(w.finder.leave('P1')).toBeNull();
+    expect(w.look('P1', ['crypt'])).toBe('You turned down or left a group just now. Try again in 2 minutes.');
+    for (const name of ['K1', 'M1']) expect(w.look(name, ['crypt'])).toBeNull();
+  });
+
+  it.each<[string, () => void, string[]]>([
+    ['a guest gives up the invite', () => w.invites.delete('P1'), ['P1']],
+    ['a guest who came leaves the party', () => { w.join('P1', party); w.pass(1_000); w.quit('P1'); w.add('P1'); }, ['P1']],
+    ['the host joins another party', () => { w.quit('K1'); w.add('B2', 'K1'); w.invites.clear(); }, ['K1']],
+    ['the host leaves a party with a guest in it, which ends the other invite', () => { w.join('P1', party); w.pass(1_000); w.quit('K1'); w.add('B2', 'K1'); w.invites.clear(); }, ['K1']],
+    ['the host kicks a guest', () => { w.join('P1', party); w.pass(1_000); w.quit('P1'); w.add('P1'); w.finder.noteRemoved('K1', 'P1', party); }, ['K1']],
+    ['the host takes an invite back', () => { w.invites.delete('P1'); w.finder.noteRemoved('K1', 'P1', party); }, ['K1']],
+    ['the host goes into another dungeon', () => { w.inDungeon.set(party, 'den'); w.finder.noteEntered('K1', party); w.inDungeon.clear(); }, ['K1']],
+    ['one of them blocks another', () => { w.blocks.add('K1,P1'); w.invites.delete('P1'); }, []],
+    ['the game can\'t bring them together', () => w.finder.callOff(party, 'Sorry.'), []],
+  ])('blames only who ended the group: %s', (_, act, blamed) => {
+    gatherThree();
+    act();
+    w.pass(1_000);
+    expect(['K1', 'P1', 'M1'].map(name => w.step(name))).toEqual([undefined, undefined, undefined]);
+    const waits = ['K1', 'P1', 'M1'].filter(name => w['finder']['declineWait'](name) > 0);
+    expect(waits).toEqual(blamed);
+  });
+
+  it('lets a host send away who missed the Ready question', () => {
+    askThree();
+    w.ready('K1', 'M1');
+    w.pass(READY_MS);
+    w.quit('P1');
+    w.add('P1');
+    w.finder.noteRemoved('K1', 'P1', party);
+    expect(w.look('B1', ['crypt'])).toBeNull();
+    expect(w.look('K1', ['crypt'])).toBeNull();
+  });
+
+  it.each<[string, () => void, string[]]>([
+    ['a member leaves', () => { w.quit('K2'); w.add('K2'); }, ['K2']],
+    ['a friend joins', () => w.join('A9', party), []],
+    ['the owner kicks a member', () => { w.quit('K2'); w.add('K2'); w.finder.noteRemoved('K1', 'K2', party); }, ['K1']],
+  ])('blames only who ended a party\'s offer: %s', (_, act, blamed) => {
+    w.quit('K1');
+    w.add('K1', 'K2');
+    w.look('K1', ['crypt']);
+    w.look('P1', ['crypt']);
+    w.answer(true, 'K1', 'K2');
+    act();
+    w.pass(1_000);
+    expect(w.step('P1')).toBe('queued');
+    expect(['K1', 'K2', 'P1'].filter(name => w['finder']['declineWait'](name) > 0)).toEqual(blamed);
+  });
+
+  it('notices an entrance found, or lost, while waiting', () => {
+    w.dungeons.crypt = dungeon({ maxPartySize: 2 });
+    w.rooms.set('K1', ['well']);
+    w.look('K1', ['crypt']);
+    w.look('P1', ['crypt']);
+    w.rooms.set('K1', ['well', 'gate']);
+    w.pass(RECHECK_MS - 1);
+    expect(w.step('K1')).toBe('queued');
+    w.pass(1);
+    expect(w.step('K1')).toBe('offer');
+
+    w.look('M1', ['crypt']);
+    w.lost.set('M1', 'M1 is too strong.');
+    w.pass(RECHECK_MS);
+    expect(w.step('M1')).toBeUndefined();
+    expect(w.told).toContain('M1: You stopped looking for a dungeon group. M1 is too strong.');
+  });
+
+  it('refuses the asker first, and never says more about a dungeon someone hasn\'t found', () => {
+    w.add('A1', 'A2');
+    w.lost.set('A1', 'A1 must be at least level 50 to enter.');
+    w.unfound.add('A2');
+    expect(w.look('A1', ['crypt'])).toBe('A2 hasn\'t found the entrance to that dungeon yet.');
+    w.canLead = () => true;
+    expect(w.look('A2', ['crypt'])).toBe('A2 hasn\'t found the entrance to that dungeon yet.');
+    w.unfound.add('A1');
+    expect(w.look('A2', ['crypt'])).toBe('A2 hasn\'t found the entrance to that dungeon yet.');
+  });
+
+  it('does a little at a time when many wait, and still gets to everyone', () => {
+    w.dungeons.crypt = dungeon({ maxPartySize: 5, minDistinctClasses: 4 });
+    // Two classes can never be together, so a search from any of the first ones runs to its limit.
+    let checks = 0;
+    w.isBlocked = (a, b) => ++checks < 0 || [a[0], b[0]].sort().join() === 'A,M' || [a[0], b[0]].sort().join() === 'B,M';
+    const join = (name: string) => { w.add(name); expect(w.finder.join(name, ['crypt'], 2)).toBeNull(); };
+    for (let i = 0; i < 300; i++) join(`${'MKP'[i % 3]}x${i}`);
+    for (const name of ['Aa', 'Ba', 'Ka', 'Pa', 'Kb']) join(name);
+    w.now += FULL_GROUP_WAIT_MS;
+    let most = 0;
+    let ticks = 0;
+    for (; ticks < 300 && w.step('Aa') !== 'offer'; ticks++) {
+      checks = 0;
+      w.pass(1);
+      most = Math.max(most, checks);
+    }
+    expect(w.step('Aa')).toBe('offer');
+    expect(ticks).toBeGreaterThan(1);
+    expect(most, 'about 300,000 for the whole line').toBeLessThan(60_000);
+  });
+
+  it('leaves the matching of a join to the next tick', () => {
+    for (const name of ['K1', 'P1', 'M1']) expect(w.finder.join(name, ['crypt'])).toBeNull();
+    expect(w.step('K1')).toBe('queued');
+    w.finder.tick();
+    expect(w.step('K1')).toBe('offer');
+  });
+
+  it('says on the group why the dungeon won\'t take it, and asks once it will', () => {
+    gatherThree();
+    w.refuseEntry = 'P1 must be at most level 4 to enter.';
+    for (const name of ['P1', 'M1']) w.join(name, party);
+    w.pass(1_000);
+    w.pass(1_000);
+    expect(w.finder.stateOf('M1')).toMatchObject({ step: 'gathering', problem: w.refuseEntry });
+    expect(w.told.filter(line => line === `M1: ${w.refuseEntry}`)).toHaveLength(1);
+    w.away.add(party);
+    w.pass(1_000);
+    expect(w.finder.stateOf('M1')).not.toHaveProperty('problem');
+    w.away.clear();
+    w.pass(1_000);
+    expect(w.finder.stateOf('M1')).toHaveProperty('problem');
+    w.refuseEntry = null;
+    w.pass(1_000);
+    expect(w.finder.stateOf('M1')).toMatchObject({ step: 'ready' });
+    expect(w.finder.stateOf('M1')).not.toHaveProperty('problem');
+  });
+
+  it('sends the reason with the change, once, and keeps it for a player who is away', () => {
+    offerThree();
+    w.sent = [];
+    w.answer(false, 'P1');
+    expect(w.sent).toContain('K1: queued Someone turned the group down. You keep your place in line.');
+    expect(w.sent).toContain('P1: undefined You turned the group down and stopped looking.');
+    expect(w.finder.noteFor('K1')).toBeUndefined();
+
+    w.offline.add('K1');
+    w.pass(1_000);
+    w.pass(QUEUE_OFFLINE_MS);
+    w.pass(1_000);
+    expect(w.finder.noteFor('K1')).toContain('You left the game for a minute');
+    w.offline.clear();
+    w.pass(1_000);
+    expect(w.finder.noteFor('K1')).toBeUndefined();
+  });
+
   it('changes what a party looks for without losing its place', () => {
-    w.finder.join('K1', ['crypt']);
+    w.look('K1', ['crypt']);
     w.now += 9_000;
-    expect(w.finder.join('K1', ['den'], 2)).toBeNull();
+    expect(w.look('K1', ['den'], 2)).toBeNull();
     expect(w.finder.stateOf('K1')).toEqual({ step: 'queued', dungeonIds: ['den'], minSize: 2, since: 1_000_000 });
   });
 
   it('offers a smaller group once someone has waited a minute, with nothing else changing', () => {
-    w.finder.join('K1', ['crypt'], 2);
-    w.finder.join('P1', ['crypt'], 2);
+    w.look('K1', ['crypt'], 2);
+    w.look('P1', ['crypt'], 2);
     w.pass(FULL_GROUP_WAIT_MS - 1);
     expect(w.step('K1')).toBe('queued');
     w.pass(1);
