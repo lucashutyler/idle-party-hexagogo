@@ -1,6 +1,7 @@
 import type { ItemDefinition } from './ItemTypes.js';
 import type { MonsterTier } from './MonsterTypes.js';
 import type { WorldTileDefinition } from '../hex/MapSchema.js';
+import type { CodexCutscene } from './CutsceneTypes.js';
 
 export const CODEX_KINDS = ['monster', 'item', 'room', 'shop'] as const;
 export type CodexKind = typeof CODEX_KINDS[number];
@@ -118,6 +119,8 @@ export interface ServerCodexMessage {
   tables: CodexTable[];
   dungeons: CodexDungeon[];
   recent: CodexRef[];
+  /** Reached scenes, newest first. Absent when there are none. */
+  cutscenes?: CodexCutscene[];
 }
 
 /** `r:<roomId>` when the room has its own encounter table, else `z:<zoneId>`: the table a fight there rolls from. */

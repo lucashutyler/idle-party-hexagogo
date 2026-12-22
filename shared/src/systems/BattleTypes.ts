@@ -33,6 +33,10 @@ import type { MasteryEntry, MasterySummary } from './Mastery.js';
 import type { AwayLedger } from './AwayTypes.js';
 import type { LockTarget, RoomLockInfo } from './RoomLock.js';
 import type { ClientRequestCodexMessage, CodexRef, ServerCodexMessage } from './CodexTypes.js';
+import type {
+  ClientAckCutsceneMessage, ClientCutscenes, ClientNpcTalkedMessage, ClientRequestCutsceneMessage, ClientSetCutsceneAutoplayMessage,
+  ServerCutsceneMessage, ServerCutsceneWatchedMessage,
+} from './CutsceneTypes.js';
 
 export type BattleTimerState = 'battle' | 'result';
 export type BattleResult = 'victory' | 'defeat';
@@ -262,6 +266,8 @@ export interface ServerStateMessage {
   waypoints?: import('../hex/Waypoint.js').ClientWaypoint[];
   /** The last finished run, sent until the client acks it with `ack_dungeon_result`. In memory only. */
   dungeonResult?: DungeonRunResult;
+  /** Absent when no scene waits and scenes play on their own. */
+  cutscenes?: ClientCutscenes;
   /** In memory only: a restart starts it over. */
   xpGauge?: ClientXpGauge;
   /** Timestamp of the newest chat line the player has seen on any device; 0 until one says. */
@@ -526,6 +532,8 @@ export type ServerMessage =
   | ServerForecastMessage
   | ServerBestiaryMessage
   | ServerCodexMessage
+  | ServerCutsceneMessage
+  | ServerCutsceneWatchedMessage
   | ServerErrorMessage
   | ServerGuildLogMessage
   | ServerGuildListMessage
@@ -847,6 +855,10 @@ export type ClientMessage =
   | ClientRequestCodexMessage
   | ClientAckRecapMessage
   | ClientAckDungeonResultMessage
+  | ClientRequestCutsceneMessage
+  | ClientAckCutsceneMessage
+  | ClientNpcTalkedMessage
+  | ClientSetCutsceneAutoplayMessage
   | ClientPresenceMessage
   | ClientSocialMessage
   | ClientRequestDungeonRecordsMessage

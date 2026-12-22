@@ -374,6 +374,8 @@ export {
 export type {
   CutsceneTrigger, CutsceneTriggerKind, CutsceneArt, CutsceneArtKind, CutsceneActor, CutsceneLayer, CutscenePlace, CutsceneMove,
   CutsceneVeil, CutsceneStep, CutsceneStepKind, CutsceneDefinition, CutsceneScript,
+  CutsceneShowing, ClientCutscenes, CodexCutscene, CutsceneSaveData, ClientRequestCutsceneMessage, ClientAckCutsceneMessage,
+  ClientNpcTalkedMessage, ClientSetCutsceneAutoplayMessage, ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './systems/CutsceneTypes.js';
 export { CUTSCENE_TRIGGER_INFO, CUTSCENE_STEP_INFO } from './systems/CutsceneCatalog.js';
 export type { CutsceneTriggerInfo, CutsceneStepInfo, CutsceneTargetType } from './systems/CutsceneCatalog.js';

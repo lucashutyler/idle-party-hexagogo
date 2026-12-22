@@ -411,7 +411,7 @@ Timed bosses don't exist yet.
 
 ## Cutscenes
 
-A cutscene is a short story scene. This part holds its content, checks and authoring; nothing plays one yet.
+A cutscene is a short story scene. The server decides when a player reaches one and queues it; the client part that plays it isn't built yet.
 
 `CutsceneDefinition` (`shared/src/systems/CutsceneTypes.ts`, `data/cutscenes.json`, never seeded) has a name, up to 4 `triggers` (any of them plays it), an optional `repeat` (`everyMinutes`; absent means once per player), a `cast` and up to 60 `steps`. `CutsceneCatalog.ts` describes every trigger and step kind, and the limits sit beside the types. Every step has an id, so one step can be edited on its own; a step saved without one gets the lowest free `s1`, `s2`, ….
 
@@ -421,6 +421,41 @@ A cutscene is a short story scene. This part holds its content, checks and autho
 - **Drafts from before cutscenes.** A snapshot without the `cutscenes` key keeps the live scenes when it is deployed. `cutscenesOf` reads such a snapshot the way a deploy would, with room ids mapped by map and position, so exports, MCP reads, publish and `validate_draft` all see the scenes it would end up with. The first edit of a scene copies them into the draft. A text replace or a zone merge copies them only if it changes one.
 - **After a deploy** the live scenes are checked again. Anything one of them names that is gone is logged and returned as `warnings`; the deploy still stands.
 - **Advice** (`ContentLint.ts`): a scene with no trigger, a scene whose NPC or dungeon is in no room, and more than two scenes on one moment.
+
+### When a scene is reached
+
+`PlayerSession.cutsceneMoment(kind, target, first, again)` is the only way in. `CutsceneIndex` (`server/src/game/cutscenes/`) maps each trigger to its scenes, rebuilt once per content epoch; a scene that fails `cutsceneProblems` is left out. Rewards, unlocks and quests are done before the call and never read a scene, and fights, travel and the party never wait for one.
+
+| Trigger | Raised | A first time is |
+|---|---|---|
+| `class_chosen` | wherever a character is made, by the player or by staff | always |
+| `enter_map`, `enter_zone`, `enter_room` | an overworld fight starts, for every member (`enterPlace`) | the room was never entered, and for a map or zone no other room of it either |
+| `npc_talk` | `npc_talked`, ignored unless the NPC is in the player's room | always |
+| `quest_accepted`, `quest_ready`, `quest_turned_in` | with the journal line; the turn-in after its rewards | the quest was never completed |
+| `meet_monster`, `kill_monster` | the fight starts; the win is paid | new to the Codex; no kill on record |
+| `dungeon_floor` | the floor's fight starts | floor 1: the dungeon isn't in the Codex; later floors: it was never cleared |
+| `dungeon_cleared` | the last floor is won, after the rewards | never cleared |
+| `reach_level`, `get_item` | for every level crossed; on any way into the bags | always; new to the Codex |
+
+So publishing a scene never looks back at what a player already did. The records have limits: items and kills were not always recorded, so a long-time player can get such a scene for something old, once.
+
+Rules, in `CutsceneProgress` (pure):
+
+- A scene is reached once, on a first time. One with `repeat` also comes back after `everyMinutes`, whenever the moment happens again and the player isn't away. A place happens again only on arriving: not on another fight in the same room, nor when a deploy renames the zone underfoot (`lastPlace`, set from the save on restore).
+- Up to 3 scenes wait. Nothing that waits is pushed out: a newcomer goes to the Codex instead. After 7 days a scene stops waiting. A scene already waiting isn't added again.
+- A scene reached for the first time that won't play on its own (full queue, automatic scenes off, waited too long) gets the journal line "New cutscene in your Codex: {name}."
+- A scene that leaves content is skipped and comes back with it. At 1,000 reached scenes the ones gone from content are forgotten first; if there are none, no new scene is reached.
+
+**Rooms found but not entered.** `UnlockSystem` marks every room it finds as not entered until a fight starts there. Rooms walked through before they were found (a trip through fog) are remembered in memory only. A save from before this has no list, so it is worked out once (`roomsNeverWonIn`): a win finds every neighbour, so a found room that still has an unfound one was never won in. A room added later beside a cleared one is guessed wrong, which at worst plays a room's scene late.
+
+### Cutscene messages
+
+- `ServerStateMessage.cutscenes`: `next` (`{ id, at }`) and `autoPlay: false`, absent when there is nothing to say. `at` is when the scene was reached and names one showing, since a repeating scene comes back with the same id. `next` can also go away without the scene being watched (automatic scenes turned off, a deploy, 7 days).
+- `request_cutscene { cutsceneId }` → `cutscene { cutsceneId, scene }` to that socket. `scene` is null for an unknown, deleted or unreached id alike. Triggers are never sent, since they name other content, and scenes are in no catalogue or `/api` route for players.
+- `ack_cutscene { cutsceneId, at }`: watched or skipped. Another `at` changes nothing. Every tab of the player gets `cutscene_watched { cutsceneId, at }`, the only sign that a scene still on screen should close, and a state push.
+- `npc_talked { npcId }` and `set_cutscene_autoplay { enabled }`. Turning it off empties the queue.
+- Viewing a player (`PlayerWatch`) shows no `cutscenes` and answers none of these; the Codex list shows.
+- Pictures are public by id like all artwork, so ids should not give the story away.
 
 ## WorldCache (client)
 

@@ -497,6 +497,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] merge_zones and replace_text — fold zones together without changing any fight, and rename a place everywhere players read it
 - [x] Imagery tools — list asset kinds, upload/delete PNGs, and a coverage report showing which content is still missing art (artwork is live and unversioned, so these write directly rather than into a draft)
 - [x] Cutscene authoring over MCP: whole scenes, single steps, pictures and checks (players can't see scenes yet)
+- [x] Cutscene triggers on the server: who reaches which scene and when, a short queue, saving and secrecy
 - [x] OAuth sign-in for MCP clients — connect with just the server URL and approve on a consent page while signed in as an admin
 
 ### Infrastructure

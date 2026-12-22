@@ -85,6 +85,73 @@ export interface CutsceneDefinition {
 /** What players receive: triggers name other content, so they stay on the server. */
 export type CutsceneScript = Pick<CutsceneDefinition, 'id' | 'name' | 'cast' | 'steps'>;
 
+/** Which showing of a scene this is: a repeating one comes back with the same id and a later `at`. */
+export interface CutsceneShowing {
+  id: string;
+  /** When the player reached it. */
+  at: number;
+}
+
+/** Absent parts have nothing to say. */
+export interface ClientCutscenes {
+  /** The scene to play next. Turning automatic scenes off, a deploy or old age can also take it away. */
+  next?: CutsceneShowing;
+  /** Absent: scenes play on their own. */
+  autoPlay?: false;
+}
+
+/** A scene the player has reached, as their Codex lists it. */
+export interface CodexCutscene extends CutsceneShowing {
+  name: string;
+  watched: boolean;
+}
+
+export interface CutsceneSaveData {
+  /** By scene id. */
+  reached?: Record<string, { at: number; watched?: true }>;
+  /** Scenes waiting to play, oldest first. Each is in `reached`. */
+  pending?: string[];
+  /** Absent: on. */
+  autoPlay?: false;
+}
+
+export interface ClientRequestCutsceneMessage {
+  type: 'request_cutscene';
+  cutsceneId: string;
+}
+
+/** The scene was watched or skipped. `at` is the showing's, from the state or the Codex. */
+export interface ClientAckCutsceneMessage {
+  type: 'ack_cutscene';
+  cutsceneId: string;
+  at: number;
+}
+
+/** The player opened a conversation with the NPC in their room. */
+export interface ClientNpcTalkedMessage {
+  type: 'npc_talked';
+  npcId: string;
+}
+
+export interface ClientSetCutsceneAutoplayMessage {
+  type: 'set_cutscene_autoplay';
+  enabled: boolean;
+}
+
+export interface ServerCutsceneMessage {
+  type: 'cutscene';
+  cutsceneId: string;
+  /** Null for a scene that is unknown, deleted or not reached: the three can't be told apart. */
+  scene: CutsceneScript | null;
+}
+
+/** Sent to all of the player's tabs. The only sign that a scene still on screen elsewhere should close. */
+export interface ServerCutsceneWatchedMessage {
+  type: 'cutscene_watched';
+  cutsceneId: string;
+  at: number;
+}
+
 export const MAX_CUTSCENE_ID = 100;
 export const MAX_CUTSCENE_NAME = 60;
 export const MAX_CUTSCENE_ACTOR_NAME = 40;

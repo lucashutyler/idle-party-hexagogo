@@ -62,6 +62,10 @@ const SCHEMAS = {
   set_combat_prefs: message({ autoRetreatBelowPct: whole }),
   ack_recap: withId,
   ack_dungeon_result: withId,
+  request_cutscene: message({ cutsceneId: id }),
+  ack_cutscene: message({ cutsceneId: id, at: z.number() }),
+  npc_talked: message({ npcId: id }),
+  set_cutscene_autoplay: message({ enabled: z.boolean() }),
   reset_xp_rate: empty,
 
   set_class: message({ className: shortText }),
