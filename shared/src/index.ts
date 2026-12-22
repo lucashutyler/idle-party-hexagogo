@@ -833,6 +833,10 @@ export {
   DEFAULT_SIM_RUNS, MAX_SIM_RUNS, SIM_FIELDS, SIM_FIELD_LABELS, applySimChanges, createSimBatch, openSimFight, prepareSim, simChangeProblem, simChangeValue, simNameOf, stepSimFight,
 } from './systems/FightSim.js';
 export type { SimBatch, SimChange, SimContent, SimFight, SimFighterReport, SimPlace, SimReport, SimSetup, SimTargetKind } from './systems/FightSim.js';
+export {
+  MAX_SIM_LEVEL, encountersAt, firstSkills, freeName, freeSeat, itemOf, missingFrom, newCharacter, placeFor, skillChoices, wearItem,
+} from './systems/SimSetup.js';
+export type { FightKind, SimPlaceContent } from './systems/SimSetup.js';
 
 // Guild finder, applications, chat moderation and scores
 export {
@@ -1283,6 +1287,7 @@ export {
   runForecast,
   tableShares,
   encounterMonsterIds,
+  outcomeOf,
   tableMonsterIds,
 } from './systems/Forecast.js';
 export type {
