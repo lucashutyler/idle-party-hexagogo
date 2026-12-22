@@ -154,7 +154,8 @@ export class MapScreen implements Screen {
     if (!gc) throw new Error('#game-container not found in DOM');
     this.gameContainer = gc;
     gc.tabIndex = 0;
-    gc.setAttribute('aria-label', 'World map. Arrow keys pan, plus and minus zoom, Home returns to your party.');
+    gc.setAttribute('role', 'application');
+    gc.setAttribute('aria-label', 'World map. Arrow keys pan, plus and minus zoom, Home returns to your party. Search finds rooms by name.');
     gc.addEventListener('keydown', (e) => this.onMapKey(e));
 
     this.gameClient.onMoveBlocked((msg) => { this.onMoveBlocked(msg); });
@@ -902,6 +903,7 @@ export class MapScreen implements Screen {
     if (!this.statusCard) {
       this.statusCard = document.createElement('div');
       this.statusCard.className = 'map-status-card';
+      this.statusCard.setAttribute('role', 'status');
       this.container.appendChild(this.statusCard);
     }
     this.statusCard.hidden = false;

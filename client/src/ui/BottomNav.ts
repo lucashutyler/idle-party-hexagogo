@@ -1,14 +1,13 @@
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
+import { t, tHtml } from '../i18n';
 import { countText } from './countText';
 import { questOfferedHere } from './QuestLogModel';
 import { isTravelling } from './routeSummary';
 
-export const NEW_QUEST_HERE_TEXT = 'new quest here';
-
 export interface NavTabConfig {
   id: string;
-  label: string;
+  labelKey: 'nav.map' | 'nav.items' | 'nav.combat' | 'nav.craft' | 'nav.social' | 'nav.quests' | 'nav.chat' | 'nav.settings';
   glyph: string;
   /** Shown only on the desktop rail. */
   railOnly?: boolean;
@@ -50,7 +49,7 @@ export class BottomNav {
     gameClient: GameClient,
   ) {
     this.container = document.getElementById('bottom-nav')!;
-    this.container.setAttribute('aria-label', 'Main');
+    this.container.setAttribute('aria-label', t('nav.main'));
     this.container.innerHTML = '';
 
     for (const tab of tabs) {
@@ -59,18 +58,18 @@ export class BottomNav {
       button.className = 'nav-tab';
       button.dataset.screen = tab.id;
       if (tab.railOnly) button.dataset.railOnly = '';
-      button.setAttribute('aria-label', tab.label);
+      button.setAttribute('aria-label', t(tab.labelKey));
       button.innerHTML = `
         <span class="nav-tab-bg"></span>
-        <span class="nav-icon">${navIconHtml(tab.id, tab.label, tab.glyph)}</span>
-        <span class="nav-label">${tab.label}</span>
+        <span class="nav-icon">${navIconHtml(tab.id, tHtml(tab.labelKey), tab.glyph)}</span>
+        <span class="nav-label">${tHtml(tab.labelKey)}</span>
         <span class="nav-badge"></span>
         <span class="nav-active-bar"></span>
       `;
       button.addEventListener('click', () => onSelect(tab.id, this.activeId === tab.id));
       this.container.appendChild(button);
       this.tabButtons.set(tab.id, button);
-      this.tabLabels.set(tab.id, tab.label);
+      this.tabLabels.set(tab.id, t(tab.labelKey));
     }
 
     this.setActive(defaultTab);
@@ -96,39 +95,39 @@ export class BottomNav {
   }
 
   setChatUnread(count: number): void {
-    this.setCountBadge('chat', count, 'unread');
+    this.setCountBadge('chat', count, 'nav.unread');
   }
 
-  private setCountBadge(id: string, count: number, noun: string): void {
+  private setCountBadge(id: string, count: number, detailKey: 'nav.unread' | 'nav.ready'): void {
     const badge = this.tabButtons.get(id)?.querySelector('.nav-badge');
     if (!badge) return;
     const text = count > 0 ? countText(count) : '';
     if (badge.textContent !== text) badge.textContent = text;
     badge.classList.toggle('nav-badge-count', count > 0);
     badge.classList.toggle('visible', count > 0);
-    this.setTabName(id, text && `${text} ${noun}`);
+    this.setTabName(id, text && t(detailKey, { count, shown: text }));
   }
 
   /** The ready count wins; with nothing ready, a green dot says someone here has a quest. */
   private setQuestBadge(state: ServerStateMessage): void {
     const ready = readyQuestCount(state.activeQuests);
-    this.setCountBadge('quests', ready, 'ready');
+    this.setCountBadge('quests', ready, 'nav.ready');
     const badge = this.tabButtons.get('quests')?.querySelector('.nav-badge');
     const fresh = ready === 0 && newQuestHere(state);
     badge?.classList.toggle('nav-badge-new', fresh);
     if (!fresh) return;
     badge?.classList.add('visible');
-    this.setTabName('quests', NEW_QUEST_HERE_TEXT);
+    this.setTabName('quests', t('nav.newQuestHere'));
   }
 
   private setDotBadge(id: string, visible: boolean): void {
     this.tabButtons.get(id)?.querySelector('.nav-badge')?.classList.toggle('visible', visible);
-    this.setTabName(id, visible ? 'needs attention' : '');
+    this.setTabName(id, visible ? t('nav.needsAttention') : '');
   }
 
   private setTabName(id: string, detail: string): void {
     const label = this.tabLabels.get(id) ?? '';
-    this.tabButtons.get(id)?.setAttribute('aria-label', detail ? `${label}, ${detail}` : label);
+    this.tabButtons.get(id)?.setAttribute('aria-label', detail ? t('nav.tabWithDetail', { tab: label, detail }) : label);
   }
 
   private wireStatusIndicators(gameClient: GameClient): void {

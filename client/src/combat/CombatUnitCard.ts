@@ -128,12 +128,24 @@ export class UnitCard {
     this.nameEl.innerHTML = taggedNameHtml(id.name, id.guildTag);
     const shownName = id.guildTag ? `${id.name} [${id.guildTag}]` : id.name;
     this.el.title = id.tier && id.tier !== 'trash' ? `${shownName} (${TIER_INFO[id.tier].label})` : shownName;
+    this.paintButtonRole(!id.henchman, id.level ? `${this.el.title}, level ${id.level.level}` : this.el.title);
     this.iconEl.textContent = id.emoji || initials(id.name);
     this.iconEl.classList.toggle('emoji', !!id.emoji);
     loadImage(this.classIcon, id.icon, undefined);
     loadImage(this.img, id.art, id.artFallback);
     this.writeTier(id.tier);
     this.writeLevel(id.level ?? null);
+  }
+
+  /** A hire has nothing to open, so its card is not a button. */
+  private paintButtonRole(opens: boolean, name: string): void {
+    if (opens) {
+      this.el.setAttribute('role', 'button');
+      this.el.tabIndex = 0;
+      this.el.setAttribute('aria-label', name);
+    } else {
+      for (const attr of ['role', 'tabindex', 'aria-label']) this.el.removeAttribute(attr);
+    }
   }
 
   update(unit: PlaybackUnit, now: number): void {

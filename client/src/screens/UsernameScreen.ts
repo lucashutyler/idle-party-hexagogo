@@ -1,4 +1,7 @@
 import type { Screen } from './ScreenManager';
+import { t, tHtml } from '../i18n';
+
+const MAX_LENGTH = 20;
 
 export class UsernameScreen implements Screen {
   private container: HTMLElement;
@@ -20,7 +23,7 @@ export class UsernameScreen implements Screen {
   onActivate(): void {
     this.input.disabled = false;
     this.button.disabled = false;
-    this.button.textContent = 'Continue';
+    this.button.textContent = t('username.continue');
     this.errorEl.style.display = 'none';
     this.input.focus();
   }
@@ -37,18 +40,18 @@ export class UsernameScreen implements Screen {
   setLoading(loading: boolean): void {
     this.input.disabled = loading;
     this.button.disabled = loading;
-    this.button.textContent = loading ? 'Saving...' : 'Continue';
+    this.button.textContent = t(loading ? 'username.saving' : 'username.continue');
   }
 
   private buildDOM(): void {
     this.container.innerHTML = `
       <div class="login-content">
-        <h1 class="login-title">Choose a Name</h1>
-        <p class="login-subtitle">Pick a username for your character.</p>
+        <h1 class="login-title">${tHtml('username.title')}</h1>
+        <p class="login-subtitle">${tHtml('username.sub')}</p>
         <div class="login-form">
-          <input type="text" class="login-input" placeholder="Username" maxlength="20" autocomplete="off" spellcheck="false" />
-          <button class="login-button">Continue</button>
-          <div class="login-error"></div>
+          <input type="text" class="login-input" placeholder="${tHtml('username.label')}" aria-label="${tHtml('username.label')}" maxlength="${MAX_LENGTH}" autocomplete="off" spellcheck="false" />
+          <button class="login-button">${tHtml('username.continue')}</button>
+          <div class="login-error" role="alert"></div>
         </div>
       </div>
     `;
@@ -72,15 +75,15 @@ export class UsernameScreen implements Screen {
   private submit(): void {
     const username = this.input.value.trim();
     if (!username) {
-      this.showError('Enter a username');
+      this.showError(t('username.error.empty'));
       return;
     }
-    if (username.length > 20) {
-      this.showError('Username must be 1-20 characters');
+    if (username.length > MAX_LENGTH) {
+      this.showError(t('username.error.length', { max: MAX_LENGTH }));
       return;
     }
     if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
-      this.showError('Letters, numbers, hyphens, underscores only');
+      this.showError(t('username.error.letters'));
       return;
     }
     this.errorEl.style.display = 'none';

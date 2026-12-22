@@ -61,6 +61,7 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
 });
 
 import { MapScreen } from '../src/screens/MapScreen';
+import { unnamedControls } from './accessibleNames';
 
 type StubMap = {
   tap: (info: TileClickInfo) => void;
@@ -645,5 +646,16 @@ describe('view banner and Maps list layout', () => {
   it('keeps the Maps list off the sheet\'s edges, like the other sheets', () => {
     const rule = rules.find(r => r.selector === '.map-list-body');
     expect(rule?.body).toMatch(/padding:\s*\d+px/);
+  });
+});
+
+describe('Map screen for screen readers', () => {
+  it('names every control, the map and the list of maps', async () => {
+    await mount();
+    await openMaps();
+    expect(document.querySelectorAll('button').length).toBeGreaterThan(3);
+    expect(document.getElementById('game-container')!.getAttribute('role')).toBe('application');
+    expect(unnamedControls()).toEqual([]);
+    while (dismissTop()) { /* drain */ }
   });
 });

@@ -33,12 +33,12 @@ export class SuspensionScreen implements Screen {
   private buildDOM(): void {
     this.container.innerHTML = `
       <div class="offline-content">
-        <div class="offline-icon suspension-icon">X</div>
+        <div class="offline-icon suspension-icon" aria-hidden="true">X</div>
         <h2 class="offline-title">Account Suspended</h2>
         <p class="offline-status">Your account has been suspended. If you believe this is an error, you may submit a case for review below.</p>
-        <textarea class="suspension-textarea" placeholder="Explain why your account should be reactivated..." maxlength="500" rows="4"></textarea>
+        <textarea class="suspension-textarea" aria-label="Your case for review" placeholder="Explain why your account should be reactivated..." maxlength="500" rows="4"></textarea>
         <button class="suspension-submit">Submit</button>
-        <p class="suspension-feedback"></p>
+        <p class="suspension-feedback" role="status"></p>
       </div>
     `;
   }

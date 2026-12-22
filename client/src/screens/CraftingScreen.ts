@@ -379,7 +379,7 @@ export class CraftingScreen implements Screen {
       let statusText = '';
       if (active) {
         progressBlock = `
-          <div class="craft-progress">
+          <div class="craft-progress" aria-hidden="true">
             <div class="craft-progress-fill" data-active="1" data-started="${active.startedAtMs}"></div>
           </div>
         `;

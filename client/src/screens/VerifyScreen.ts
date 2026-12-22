@@ -89,8 +89,8 @@ export class VerifyScreen implements Screen {
       <div class="login-content">
         <h1 class="login-title">Idle Party RPG</h1>
         <div class="login-form verify-panel">
-          <p class="verify-message">Verifying your sign-in...</p>
-          <div class="login-error"></div>
+          <p class="verify-message" role="status">Verifying your sign-in...</p>
+          <div class="login-error" role="alert"></div>
           <button class="verify-continue-btn login-button" style="display:none">Continue</button>
           <a href="/" class="verify-back-link">Back to sign in</a>
         </div>

@@ -292,7 +292,7 @@ export class CharItemsScreen implements Screen {
             <div class="hero-summary">
               <div class="hero-summary-xp">
                 <div class="character-xp-label"><span>XP</span><span class="hero-summary-xp-numbers"></span></div>
-                <div class="charitems-xp-bar"><div class="charitems-xp-fill"></div></div>
+                <div class="charitems-xp-bar" aria-hidden="true"><div class="charitems-xp-fill"></div></div>
               </div>
               <div class="hero-summary-skills"></div>
               <div class="hero-summary-links">
@@ -333,7 +333,7 @@ export class CharItemsScreen implements Screen {
                 <span>XP</span>
                 <span class="charitems-xp-numbers">0 / 100</span>
               </div>
-              <div class="charitems-xp-bar">
+              <div class="charitems-xp-bar" aria-hidden="true">
                 <div class="charitems-xp-fill"></div>
               </div>
               <div class="charitems-xp-gauge"></div>
@@ -883,7 +883,7 @@ export class CharItemsScreen implements Screen {
     }
 
     overlay.innerHTML = `
-      <div class="charitems-skill-popup">
+      <div class="charitems-skill-popup" role="dialog" aria-modal="true" aria-label="Choose a skill">
         <div class="charitems-skill-popup-title">Slot ${slotIndex + 1} &middot; ${slot.type === 'active' ? 'Active' : 'Passive'} skill</div>
         ${equippedNow ? `<div class="charitems-skill-popup-current">Currently: <strong>${escapeHtml(equippedNow.name)}</strong></div>` : ''}
         <div class="charitems-skill-popup-list">${rowsHtml}</div>
@@ -1362,6 +1362,8 @@ export class CharItemsScreen implements Screen {
         <div class="item-popup${popupClass ? ` ${popupClass}` : ''}" role="dialog" aria-modal="true">${ITEM_POPUP_CLOSE_HTML}${innerHtml}</div>
       </div>
     `;
+    this.modalOverlay.querySelector('.item-popup')!
+      .setAttribute('aria-label', this.modalOverlay.querySelector('.item-popup-name')?.textContent ?? 'Item');
     this.modalOverlay.style.display = 'flex';
     bringToFront(this.modalOverlay, () => this.hideModal(), { view: 'item' });
   }

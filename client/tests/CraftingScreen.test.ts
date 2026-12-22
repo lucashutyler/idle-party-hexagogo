@@ -7,6 +7,7 @@ import { CraftingScreen } from '../src/screens/CraftingScreen';
 import { dismissTop } from '../src/ui/ModalStack';
 import { forgetMissingAssets } from '../src/ui/assets';
 import type { GameClient } from '../src/network/GameClient';
+import { unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 
@@ -422,5 +423,17 @@ describe('CraftingScreen', () => {
       expect(document.querySelector('.item-popup')).toBeNull();
       expect(dismissTop()).toBe(false);
     });
+  });
+});
+
+describe('Craft screen for screen readers', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('names every control', () => {
+    const t = setup({ ore: 3, jobs: ['r-bar'], recipes: [BAR, PLATE, CROWN] });
+    t.screen.onActivate();
+    expect(document.querySelectorAll('button').length).toBeGreaterThan(1);
+    expect(unnamedControls()).toEqual([]);
+    t.screen.onDeactivate();
   });
 });

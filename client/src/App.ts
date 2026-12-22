@@ -59,14 +59,14 @@ import {
 const CONNECTION_ERROR = 'Could not connect to server';
 
 const NAV_TABS: readonly NavTabConfig[] = [
-  { id: 'map', label: 'Map', glyph: '🗺️' },
-  { id: 'items', label: 'Hero', glyph: '🎒' },
-  { id: 'combat', label: 'Battle', glyph: '⚔️' },
-  { id: 'craft', label: 'Craft', glyph: '🔨' },
-  { id: 'social', label: 'Party', glyph: '👥' },
-  { id: 'quests', label: 'Quests', glyph: '📜', railOnly: true },
-  { id: 'chat', label: 'Chat', glyph: '💬', railOnly: true },
-  { id: 'settings', label: 'Settings', glyph: '⚙️', railOnly: true },
+  { id: 'map', labelKey: 'nav.map', glyph: '🗺️' },
+  { id: 'items', labelKey: 'nav.items', glyph: '🎒' },
+  { id: 'combat', labelKey: 'nav.combat', glyph: '⚔️' },
+  { id: 'craft', labelKey: 'nav.craft', glyph: '🔨' },
+  { id: 'social', labelKey: 'nav.social', glyph: '👥' },
+  { id: 'quests', labelKey: 'nav.quests', glyph: '📜', railOnly: true },
+  { id: 'chat', labelKey: 'nav.chat', glyph: '💬', railOnly: true },
+  { id: 'settings', labelKey: 'nav.settings', glyph: '⚙️', railOnly: true },
 ];
 const RETIRED_STORAGE_KEYS = ['chat_messages', 'chat_filters', 'chatPopoutGeometry', 'chatPopoutDesktopMax', 'mapZoom'];
 const PREBUILT_SCREENS = ['items', 'craft'];

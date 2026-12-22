@@ -25,6 +25,7 @@ import {
 } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { artworkUrl, placeholderUrl } from '../ui/assets';
+import { wireRoleButtons } from '../ui/ItemIcon';
 import { bringToFront, registerDismiss, release, wireFocusOnInteract } from '../ui/ModalStack';
 import { codexLinkHtml } from '../ui/codexLinks';
 import { deferWhilePressed, setHtml } from '../ui/render';
@@ -316,7 +317,7 @@ export class CombatScreen implements Screen {
         <div class="combat-stage-scrim"></div>
         <div class="combat-boss-bar" style="display:none" data-enrage="off">
           <span class="combat-boss-name"></span>
-          <div class="combat-boss-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+          <div class="combat-boss-track" role="progressbar" aria-label="Boss health" aria-valuemin="0" aria-valuemax="100">
             <div class="combat-boss-fill"></div>
             <span class="combat-boss-pct"></span>
           </div>
@@ -416,6 +417,7 @@ export class CombatScreen implements Screen {
       }
     });
     this.stageGrid.addEventListener('click', (e) => this.onStageClick(e));
+    wireRoleButtons(this.stageGrid);
     this.container.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
       if (this.popover && !target.closest('.combat-skill-popover, [data-skill-id]')) this.closePopover();
@@ -1662,7 +1664,7 @@ export class CombatScreen implements Screen {
     const desc = st.description?.trim();
     const tier = st.tier && st.tier !== 'trash' ? st.tier : undefined;
     overlay.innerHTML = `
-      <div class="monster-popup"${tier ? ` data-tier="${tier}"` : ''}>
+      <div class="monster-popup" role="dialog" aria-modal="true" aria-label="${escapeHtml(name)}"${tier ? ` data-tier="${tier}"` : ''}>
         <button class="monster-popup-close" aria-label="Close">×</button>
         <div class="monster-popup-art">
           <img src="${real}" alt="${escapeHtml(name)}"

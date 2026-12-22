@@ -8,6 +8,7 @@ import { dismissTop } from '../src/ui/ModalStack';
 import { forgetMissingAssets } from '../src/ui/assets';
 import type { GameClient } from '../src/network/GameClient';
 import type { MapRoomsFound, WorldCache } from '../src/network/WorldCache';
+import { unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 
@@ -838,5 +839,22 @@ describe('CharItemsScreen', () => {
       setup('Knight', {}, EMPTY);
       expect(card().innerHTML).toBe('');
     });
+  });
+});
+
+describe('Hero screen for screen readers', () => {
+  afterEach(() => {
+    while (dismissTop()) { /* drain */ }
+    document.body.innerHTML = '';
+  });
+
+  it('names every control, and the windows an item and a slot open', () => {
+    setup('Knight', { rusty_sword: 2, old_boot: 1 }, { mainhand: 'rusty_sword' });
+    expect(document.querySelectorAll('[data-item-id]').length).toBeGreaterThan(1);
+    expect(unnamedControls()).toEqual([]);
+
+    (document.querySelector('.items-equip-slot-square[data-slot="mainhand"]') as HTMLElement).click();
+    expect(document.querySelector('.item-popup')!.getAttribute('aria-label')).toContain('Rusty Sword');
+    expect(unnamedControls()).toEqual([]);
   });
 });

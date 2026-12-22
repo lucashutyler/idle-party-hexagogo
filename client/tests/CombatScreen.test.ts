@@ -16,6 +16,7 @@ import { CombatLogBuffer } from '../src/combat/CombatLogBuffer';
 import { dismissTop } from '../src/ui/ModalStack';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
+import { unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 type CombatListener = (msg: ServerCombatMessage, receivedAt: number) => void;
@@ -1142,5 +1143,28 @@ describe('CombatScreen', () => {
     delete document.body.dataset.chatOpen;
     delete document.body.dataset.chatLayout;
     vi.unstubAllGlobals();
+  });
+});
+
+describe('CombatScreen for screen readers', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => {
+    while (dismissTop()) { /* drain */ }
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  it('names every control, fighters among them, and opens a monster from the keyboard', () => {
+    const t = setup();
+    t.pushState(1, GOBLIN);
+    vi.advanceTimersByTime(FRAME_MS);
+    expect(t.enemyCard(1)!.getAttribute('aria-label')).toBe('Goblin');
+    expect(t.enemyCard(1)!.getAttribute('role')).toBe('button');
+    expect(unnamedControls()).toEqual([]);
+
+    t.enemyCard(1)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(document.querySelector('.monster-popup')!.getAttribute('aria-label')).toBe('Goblin');
+    expect(unnamedControls()).toEqual([]);
+    t.screen.onDeactivate();
   });
 });

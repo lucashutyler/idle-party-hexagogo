@@ -1,13 +1,8 @@
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { artworkUrl, renderTrackedImg } from '../ui/assets';
+import { t, tHtml } from '../i18n';
 
-const TAGLINE = 'Your party keeps adventuring, even while you are away.';
-const SUBMIT_LABEL = 'Email me a sign-in code';
-const RESEND_LABEL = 'Send the email again';
-const SENDING_LABEL = 'Sending…';
-const CODE_LABEL = 'Sign in';
-const CODE_BUSY_LABEL = 'Signing in…';
 const CODE_PATTERN = /^\d{6}$/;
 
 export class LoginScreen implements Screen {
@@ -67,8 +62,8 @@ export class LoginScreen implements Screen {
     this.input.disabled = loading;
     this.button.disabled = loading;
     this.resendButton.disabled = loading;
-    this.button.textContent = loading ? SENDING_LABEL : SUBMIT_LABEL;
-    this.resendButton.textContent = loading ? SENDING_LABEL : RESEND_LABEL;
+    this.button.textContent = t(loading ? 'login.sending' : 'login.send');
+    this.resendButton.textContent = t(loading ? 'login.sending' : 'login.resend');
   }
 
   showCheckEmail(onCancel?: () => void): void {
@@ -79,7 +74,7 @@ export class LoginScreen implements Screen {
     this.fields.style.display = 'none';
     this.sent.style.display = '';
     this.sentAddress.textContent = this.lastEmail;
-    this.sentStatus.textContent = this.resending ? 'A new email is on its way.' : '';
+    this.sentStatus.textContent = this.resending ? t('login.sent.again') : '';
     this.resending = false;
     this.clearError();
     this.setLoading(false);
@@ -96,12 +91,12 @@ export class LoginScreen implements Screen {
   }
 
   showExpired(): void {
-    this.showFields('That sign-in expired. Please ask for a new code.');
+    this.showFields(t('login.expired'));
   }
 
   private reset(): void {
     noteSubView('login', '');
-    this.showFields(TAGLINE);
+    this.showFields(t('login.tagline'));
   }
 
   private showFields(subtitle: string): void {
@@ -120,7 +115,7 @@ export class LoginScreen implements Screen {
 
   private setCodeBusy(busy: boolean): void {
     this.codeButton.disabled = busy;
-    this.codeButton.textContent = busy ? CODE_BUSY_LABEL : CODE_LABEL;
+    this.codeButton.textContent = t(busy ? 'login.signingIn' : 'login.signIn');
   }
 
   private clearError(): void {
@@ -136,33 +131,33 @@ export class LoginScreen implements Screen {
           ${logo}
           <h1 class="login-title">Idle Party RPG</h1>
         </div>
-        <p class="login-subtitle">${TAGLINE}</p>
+        <p class="login-subtitle">${tHtml('login.tagline')}</p>
         <form class="login-form" novalidate>
           <div class="login-fields">
-            <label class="login-label" for="login-email">Email</label>
-            <input id="login-email" type="email" name="email" class="login-input" placeholder="you@example.com"
+            <label class="login-label" for="login-email">${tHtml('login.email')}</label>
+            <input id="login-email" type="email" name="email" class="login-input" placeholder="${tHtml('login.email.example')}"
                    autocomplete="email" autocapitalize="none" spellcheck="false" inputmode="email" enterkeyhint="send" />
-            <button type="submit" class="login-button">${SUBMIT_LABEL}</button>
-            <p class="login-hint">No password needed. We email you a code to sign in with.</p>
+            <button type="submit" class="login-button">${tHtml('login.send')}</button>
+            <p class="login-hint">${tHtml('login.hint')}</p>
           </div>
           <div class="login-sent" style="display:none">
-            <div class="login-sent-title">Check your email</div>
-            <p class="login-sent-text">We sent a sign-in email to <strong class="login-sent-address"></strong>. Type the 6-digit code from the email, or open its link in this browser.</p>
-            <label class="login-label" for="login-code">Sign-in code</label>
+            <div class="login-sent-title">${tHtml('login.sent.title')}</div>
+            <p class="login-sent-text">${tHtml('login.sent.text', { address: { html: '<strong class="login-sent-address"></strong>' } })}</p>
+            <label class="login-label" for="login-code">${tHtml('login.code')}</label>
             <input id="login-code" type="text" name="code" class="login-input login-code-input" placeholder="123456"
                    inputmode="numeric" autocomplete="one-time-code" enterkeyhint="go" autocapitalize="none" spellcheck="false" />
-            <button type="submit" class="login-button login-code-button">${CODE_LABEL}</button>
-            <button type="button" class="login-button login-resend">${RESEND_LABEL}</button>
+            <button type="submit" class="login-button login-code-button">${tHtml('login.signIn')}</button>
+            <button type="button" class="login-button login-resend">${tHtml('login.resend')}</button>
             <div class="login-sent-status" role="status"></div>
-            <a href="#" class="login-cancel-link" style="display:none">Use a different email</a>
+            <a href="#" class="login-cancel-link" style="display:none">${tHtml('login.otherEmail')}</a>
           </div>
           <div class="login-error" role="alert"></div>
         </form>
         <div class="login-legal">
-          <p>By signing in, you agree to the Terms of Service and Privacy Notice. Not available in the EU, EEA or UK.</p>
-          <nav class="login-legal-links" aria-label="Legal">
-            <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a>
-            <a href="/privacy.html" target="_blank" rel="noopener">Privacy Notice</a>
+          <p>${tHtml('login.legal')}</p>
+          <nav class="login-legal-links" aria-label="${tHtml('login.legal.links')}">
+            <a href="/terms.html" target="_blank" rel="noopener">${tHtml('login.legal.terms')}</a>
+            <a href="/privacy.html" target="_blank" rel="noopener">${tHtml('login.legal.privacy')}</a>
           </nav>
         </div>
       </div>
@@ -203,11 +198,11 @@ export class LoginScreen implements Screen {
   private submit(): void {
     const email = this.input.value.trim();
     if (!email) {
-      this.showError('Enter your email');
+      this.showError(t('login.error.noEmail'));
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      this.showError('Enter a valid email address');
+      this.showError(t('login.error.badEmail'));
       return;
     }
     this.clearError();
@@ -219,7 +214,7 @@ export class LoginScreen implements Screen {
     if (this.codeButton.disabled) return;
     const code = this.codeInput.value.replace(/\s+/g, '');
     if (!CODE_PATTERN.test(code)) {
-      this.showCodeError('Enter the 6-digit code from the email');
+      this.showCodeError(t('login.error.badCode'));
       return;
     }
     this.clearError();

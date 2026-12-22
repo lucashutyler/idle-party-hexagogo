@@ -23,6 +23,7 @@ import type { MotionId } from '../ui/motion';
 import { TEXT_SIZES, savedTextSize, setTextSize } from '../ui/textSize';
 import type { TextSizeId } from '../ui/textSize';
 import { noteScreenOpened } from '../ui/screenOpened';
+import { changeLocale, currentLocale, localeChoices, t, tHtml } from '../i18n';
 
 function settingsRow(id: string, glyph: string, title: string, sub: string, extraClass = '', attrs = ''): string {
   return `
@@ -86,25 +87,25 @@ export class SettingsScreen implements Screen {
     this.container.innerHTML = `
       <div class="settings-content">
         <div class="settings-page">
-          <h2 class="settings-title">Settings</h2>
-          <div class="ui-section-label">Game</div>
+          <h2 class="settings-title">${tHtml('settings.title')}</h2>
+          <div class="ui-section-label">${tHtml('settings.game')}</div>
           <div class="settings-group">
-            ${settingsRow('btn-help', '❓', 'Help', 'How the game works, in short')}
-            ${settingsRow('btn-codex', '📖', 'Codex', "Monsters, items and rooms you've discovered", '', 'data-codex="home" hidden')}
-            ${settingsRow('btn-leaderboard', '🏆', 'Leaderboard', 'Every player, ranked by level')}
-            ${settingsRow('btn-player-options', '⚔️', 'Player Options', '')}
-            ${settingsRow('btn-notifications', '🔔', 'Notifications', 'Choose what reaches you, and how')}
-            ${settingsRow('btn-privacy', '🛡️', 'Privacy', 'Who can message you and see where you are')}
+            ${settingsRow('btn-help', '❓', tHtml('settings.help'), tHtml('settings.help.sub'))}
+            ${settingsRow('btn-codex', '📖', tHtml('settings.codex'), tHtml('settings.codex.sub'), '', 'data-codex="home" hidden')}
+            ${settingsRow('btn-leaderboard', '🏆', tHtml('settings.leaderboard'), tHtml('settings.leaderboard.sub'))}
+            ${settingsRow('btn-player-options', '⚔️', tHtml('settings.options'), '')}
+            ${settingsRow('btn-notifications', '🔔', tHtml('settings.notifications'), tHtml('settings.notifications.sub'))}
+            ${settingsRow('btn-privacy', '🛡️', tHtml('settings.privacy'), tHtml('settings.privacy.sub'))}
           </div>
-          <div class="ui-section-label">About</div>
+          <div class="ui-section-label">${tHtml('settings.about')}</div>
           <div class="settings-group">
-            ${settingsRow('btn-patch-notes', '📜', 'Patch Notes', `Version ${escapeHtml(GAME_VERSION)}`)}
-            ${settingsLinkRow('/privacy.html', '🔒', 'Privacy Notice', 'What we collect, and why')}
-            ${settingsLinkRow('/terms.html', '📄', 'Terms of Service', 'The rules for playing')}
+            ${settingsRow('btn-patch-notes', '📜', tHtml('settings.patchNotes'), tHtml('settings.patchNotes.sub', { version: GAME_VERSION }))}
+            ${settingsLinkRow('/privacy.html', '🔒', tHtml('settings.privacyNotice'), tHtml('settings.privacyNotice.sub'))}
+            ${settingsLinkRow('/terms.html', '📄', tHtml('settings.terms'), tHtml('settings.terms.sub'))}
           </div>
-          <div class="ui-section-label">Account</div>
+          <div class="ui-section-label">${tHtml('settings.account')}</div>
           <div class="settings-group">
-            ${settingsRow('btn-sign-out', '🚪', 'Sign Out', '', ' settings-row-danger')}
+            ${settingsRow('btn-sign-out', '🚪', tHtml('settings.signOut'), '', ' settings-row-danger')}
           </div>
         </div>
       </div>
@@ -119,9 +120,9 @@ export class SettingsScreen implements Screen {
 
     const btnSignOut = this.container.querySelector('#btn-sign-out') as HTMLButtonElement;
     btnSignOut.addEventListener('click', async () => {
-      if (!await confirmDialog({ title: 'Sign out of your account?', confirmLabel: 'Sign Out', danger: true })) return;
+      if (!await confirmDialog({ title: t('settings.signOut.ask'), confirmLabel: t('settings.signOut'), danger: true })) return;
       btnSignOut.disabled = true;
-      btnSignOut.querySelector('.ui-row-title')!.textContent = 'Signing out…';
+      btnSignOut.querySelector('.ui-row-title')!.textContent = t('settings.signOut.busy');
       try {
         await logout();
       } finally {
@@ -168,6 +169,7 @@ export class SettingsScreen implements Screen {
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
           ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
           ${deviceOptionRow('suggestions', 'Party suggestions', PARTY_SUGGESTION_OPTIONS, savedPartySuggestions(), "On the map, offer to invite players in your room when neither of you is in a party. Saved on this device.")}
+          ${this.languageRow()}
         </ul>
       </div>
     `;
@@ -190,8 +192,18 @@ export class SettingsScreen implements Screen {
     this.wireSegments(overlay.querySelector('.settings-option-row-arrivals'), btn => setArrivalNotices(btn.dataset.choice as ArrivalNoticesId));
     this.wireSegments(overlay.querySelector('.settings-option-row-suggestions'), btn => setPartySuggestions(btn.dataset.choice as PartySuggestionsId));
 
+    this.wireSegments(overlay.querySelector('.settings-option-row-language'), btn => changeLocale(btn.dataset.choice!));
+
     bringToFront(overlay, close, { view: 'options' });
     wireFocusOnInteract(overlay);
+  }
+
+  /** Shown once players can choose between languages. */
+  private languageRow(): string {
+    const choices = localeChoices();
+    return choices.length === 0
+      ? ''
+      : deviceOptionRow('language', tHtml('settings.language'), choices, currentLocale().id, tHtml('settings.language.sub'));
   }
 
   private closePlayerOptions(): void {
@@ -399,9 +411,9 @@ export class SettingsScreen implements Screen {
     const codex = this.container.querySelector<HTMLElement>('#btn-codex');
     if (codex) codex.hidden = !state?.character?.codexVersion;
     const options = this.container.querySelector('#btn-player-options .ui-row-sub');
-    if (options) setHtml(options, escapeHtml(autoRetreatLine(pct)));
+    if (options) setHtml(options, pct ? tHtml('settings.options.retreatBelow', { percent: formatPct(pct) }) : tHtml('settings.options.retreatOff'));
     const account = this.container.querySelector('#btn-sign-out .ui-row-sub');
-    if (account) setHtml(account, state?.username ? `Signed in as ${escapeHtml(state.username)}` : 'Leave this device');
+    if (account) setHtml(account, state?.username ? tHtml('settings.signOut.signedInAs', { name: state.username }) : tHtml('settings.signOut.sub'));
   }
 
   onActivate(): void {

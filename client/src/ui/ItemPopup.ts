@@ -183,7 +183,7 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
 export function showItemPopup(def: ItemDefinition, options?: ItemPopupOptions): HTMLElement {
   const overlay = document.createElement('div');
   overlay.className = 'item-popup-overlay';
-  overlay.innerHTML = `<div class="item-popup" role="dialog" aria-modal="true">${ITEM_POPUP_CLOSE_HTML}${renderItemPopupContent(def, options)}</div>`;
+  overlay.innerHTML = `<div class="item-popup" role="dialog" aria-modal="true" aria-label="${escapeHtml(def.name)}">${ITEM_POPUP_CLOSE_HTML}${renderItemPopupContent(def, options)}</div>`;
 
   const close = () => closeItemPopup(overlay);
   overlay.addEventListener('click', (e) => {

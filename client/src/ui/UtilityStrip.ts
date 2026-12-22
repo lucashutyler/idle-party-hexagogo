@@ -1,5 +1,6 @@
 import type { GameClient } from '../network/GameClient';
-import { NEW_QUEST_HERE_TEXT, navIconHtml, newQuestHere, readyQuestCount } from './BottomNav';
+import { t, tHtml } from '../i18n';
+import { navIconHtml, newQuestHere, readyQuestCount } from './BottomNav';
 import { countText } from './countText';
 
 export interface UtilityStripActions {
@@ -18,14 +19,14 @@ export class UtilityStrip {
     const container = document.getElementById('utility-strip')!;
     container.innerHTML = `
       <div id="chat-strip-slot">
-        <button type="button" class="chat-strip-open" aria-label="Open chat">
+        <button type="button" class="chat-strip-open" aria-label="${tHtml('nav.openChat')}">
           <span class="chat-strip-open-icon" aria-hidden="true">💬</span>
-          <span class="chat-strip-open-label">Chat</span>
+          <span class="chat-strip-open-label">${tHtml('nav.chat')}</span>
           <span class="chat-strip-open-count"></span>
         </button>
       </div>
-      <button type="button" class="utility-quests" aria-label="Quests">
-        <span class="nav-icon">${navIconHtml('quests', 'Quests', '📜')}</span>
+      <button type="button" class="utility-quests" aria-label="${tHtml('nav.quests')}">
+        <span class="nav-icon">${navIconHtml('quests', tHtml('nav.quests'), '📜')}</span>
         <span class="utility-quests-badge"></span>
       </button>
     `;
@@ -42,14 +43,16 @@ export class UtilityStrip {
       this.questBadge.textContent = ready > 0 ? countText(ready) : '';
       this.questBadge.classList.toggle('visible', ready > 0 || fresh);
       this.questBadge.classList.toggle('utility-quests-new', fresh);
-      const detail = ready > 0 ? `${countText(ready)} ready` : fresh ? NEW_QUEST_HERE_TEXT : '';
-      this.questButton.setAttribute('aria-label', detail ? `Quests, ${detail}` : 'Quests');
+      const detail = ready > 0 ? t('nav.ready', { count: ready, shown: countText(ready) }) : fresh ? t('nav.newQuestHere') : '';
+      this.questButton.setAttribute('aria-label', detail ? t('nav.tabWithDetail', { tab: t('nav.quests'), detail }) : t('nav.quests'));
     }, { replay: true });
   }
 
   setChatUnread(count: number): void {
     this.chatCount.textContent = count > 0 ? countText(count) : '';
     this.chatCount.classList.toggle('visible', count > 0);
-    this.chatButton.setAttribute('aria-label', count > 0 ? `Open chat, ${countText(count)} unread` : 'Open chat');
+    this.chatButton.setAttribute('aria-label', count > 0
+      ? t('nav.tabWithDetail', { tab: t('nav.openChat'), detail: t('nav.unread', { count, shown: countText(count) }) })
+      : t('nav.openChat'));
   }
 }

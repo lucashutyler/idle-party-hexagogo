@@ -1,6 +1,7 @@
 import type { ChatMessage } from '@idle-party-rpg/shared';
 import { CHANNEL_LABELS, MOTD_LABEL, escapeChatHtml, senderTagHtml } from './chatModel';
 import type { ChatPreview } from './chatModel';
+import { tHtml } from '../i18n';
 import { reducedMotion } from './motion';
 import { deferWhilePressed, setHtml } from './render';
 
@@ -132,7 +133,7 @@ export class ChatStrip {
       this.slot.classList.toggle('has-request', preview.request === true);
       if (message) this.slot.dataset.ch = message.channelType;
       else delete this.slot.dataset.ch;
-      setHtml(label, message ? previewHtml(preview, message, arriving) : 'Chat');
+      setHtml(label, message ? previewHtml(preview, message, arriving) : tHtml('nav.chat'));
       if (arriving) settleArrival(label.querySelector('.chat-strip-arrive'));
     });
     if (!preview.unread || (message?.removed && message.id === this.peekedId)) this.hidePeek();
