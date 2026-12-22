@@ -1725,7 +1725,7 @@ button.notif-prefs-bulk-btn {
 :is(.trade-item-count, .trade-offer-qty) {
   font-size: var(--fs-xs);
   font-weight: 700;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .trade-picker-qty {

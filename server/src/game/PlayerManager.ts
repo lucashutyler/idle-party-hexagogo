@@ -1867,7 +1867,7 @@ export class PlayerManager {
 
     const partial = ready.filter(ws => !this.wholeStateSockets.has(ws));
     if (partial.length > 0) {
-      const fields = prepareStatePush({ type: 'state', ...session.getState([]), ...this.guildWarMarks(username), serverVersion: this.serverVersion });
+      const fields = prepareStatePush({ type: 'state', ...session.getState([]), ...this.guildWarMarks(username), ...this.finderFields(username), serverVersion: this.serverVersion });
       const zone = session.getZone();
       for (const ws of partial) {
         ws.send(encodeStatePush(fields, this.sentStateFieldsOf(ws), this.rosters.encodeFor(ws, zone)));
@@ -1892,6 +1892,7 @@ export class PlayerManager {
       ...session.getState(this.getOtherPlayers(session.username)),
       social: this.getSocialState(session.username),
       ...this.guildWarMarks(session.username),
+      ...this.finderFields(session.username),
       serverVersion: this.serverVersion,
     };
   }
@@ -1899,6 +1900,10 @@ export class PlayerManager {
   private guildWarMarks(username: string): { guildWarRooms?: GuildWarRoomMark[] } {
     const guildWarRooms = this.guildWarViews.marksFor(username);
     return guildWarRooms ? { guildWarRooms } : {};
+  }
+
+  private finderFields(username: string): Pick<ServerStateMessage, 'dungeonFinder' | 'dungeonFinderNote'> {
+    return { dungeonFinder: this.dungeonFinder.viewFor(username), dungeonFinderNote: this.dungeonFinder.noteFor(username) };
   }
 
   private rosterSnapshot(): RosterSnapshot {
@@ -2238,9 +2243,8 @@ export class PlayerManager {
       outgoingJoinRequest: this.ownJoinRequest(username, session),
       partyHeadingTo: partyData ? this.headingInfo(partyData.id) : null,
       partyAutoAccept: session?.getPartyAutoAccept(),
+      mentoring: session?.getMentoring(),
       friendInviteWait: this.friendInviteWaits.get(username),
-      dungeonFinder: this.dungeonFinder.viewFor(username),
-      dungeonFinderNote: this.dungeonFinder.noteFor(username),
       privacy: session?.contacts.getPrivacy(),
       recentPartyMembers: this.recentPartyMembers(session),
       onlinePlayers: withRosters ? this.getOnlinePlayers() : [],
@@ -2506,6 +2510,7 @@ export class PlayerManager {
         level: this.sessions.get(u)?.getLevel(),
         guildTag: tags.get(u),
         ...(this.wantsParty(u) ? { wantsParty: true as const } : {}),
+        ...(this.sessions.get(u)?.isMentor() ? { mentor: true as const } : {}),
       }));
   }
 
@@ -3087,6 +3092,19 @@ export class PlayerManager {
       for (const request of this.parties.getJoinRequests(partyId)) this.autoAcceptRequest(request);
     }
     this.sendStateToPlayer(username);
+  }
+
+  /** The fight under way keeps the roster it began with, so the bonus starts or stops with the next one. */
+  setMentor(username: string, enabled: boolean): string | null {
+    const session = this.sessions.get(username);
+    if (!session) return null;
+    const refusal = session.setMentor(enabled);
+    if (refusal) return refusal;
+    this.rosters.invalidate();
+    const partyId = session.getPartyId();
+    if (partyId) this.sendStateToPartyMembers(partyId);
+    else this.sendStateToPlayer(username);
+    return null;
   }
 
   private readonly partyIdOf = (username: string): string | null => this.sessions.get(username)?.getPartyId() ?? null;

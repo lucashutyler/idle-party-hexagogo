@@ -8,6 +8,7 @@ import { THEME_EXAMPLE } from '../themeExample.js';
 import {
   ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, describeMapScenery, describeTileLook, paceActionSeconds, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS,
   MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, resolveGuildWarSettings,
+  MENTORING_RULE_INFO, MENTOR_FIGHT_REACH,
 } from '@idle-party-rpg/shared';
 import type { MapSceneryDefinition, SkillSlot, TileTypeLook, WorldData, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
@@ -86,7 +87,7 @@ import { toolResult, errorMessage } from './mcpResult.js';
 const CONTENT_TYPES = DRAFT_CONTENT_TYPES;
 
 /** What `get_content_schema` describes: the content types, and what is edited through its own tools. */
-export const SCHEMA_TOPICS = [...CONTENT_TYPES, 'guildWar'] as const;
+export const SCHEMA_TOPICS = [...CONTENT_TYPES, 'guildWar', 'gameRules'] as const;
 export type SchemaTopic = (typeof SCHEMA_TOPICS)[number];
 
 /** Per-type field-shape cheat sheet, verbatim — used by `get_content_schema` so the calling AI doesn't have to guess field names. */
@@ -432,6 +433,17 @@ export async function getGuildWarSettings(deps: McpToolDeps, args: { versionId?:
   }
 }
 
+export async function getGameRules(deps: McpToolDeps, args: { versionId?: string }) {
+  try {
+    if (!args.versionId) return { versionId: null, gameRules: deps.contentStore().getGameRules() };
+    if (!deps.versionStore().get(args.versionId)) return { error: versionNotFoundError(args.versionId) };
+    const snapshot = await deps.versionStore().loadSnapshot(args.versionId);
+    return { versionId: args.versionId, gameRules: deps.draftEditor.gameRulesOf(snapshot) };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
 export async function getSkillSlots(deps: McpToolDeps, args: { versionId?: string }) {
   try {
     if (!args.versionId) return { versionId: null, schedules: deps.contentStore().getAllSkillSlotSchedules() };
@@ -478,9 +490,25 @@ const GUILD_WAR_SCHEMA = {
   },
 };
 
+const GAME_RULES_SCHEMA = {
+  description: 'Game rules: world-wide numbers in one object, one section per feature. A section that is null is off, and a new world has every section off. Read them with get_game_rules and change them in a draft with set_game_rules; publish and deploy as usual. In a patch a section or field left out stays as it is, null turns a section off, and turning one on needs all its fields. Unknown sections and fields are refused. A draft saved before a section existed keeps the live one on deploy.',
+  sections: {
+    mentoring: {
+      description: `Lets players at mentorMinLevel or above offer to help new players: they get a Mentor badge others can see. In a won fight with at least one mentor and one player at newcomerMaxLevel or below, each mentor and each new player earns xpPercent more XP, however many mentors there are. Nobody else in the party does, hires don't count, and gold and drops never change. Only while every monster in the fight is at most ${MENTOR_FIGHT_REACH} levels above the highest new player in it (a monster with no authored level counts at the level worked out from its damage). While null, players see nothing of it.`,
+      fields: MENTORING_RULE_INFO,
+    },
+  },
+  examples: {
+    set_game_rules: { versionId: 'draft-id', patch: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } } },
+    changeOneNumber: { versionId: 'draft-id', patch: { mentoring: { xpPercent: 15 } } },
+    turnOff: { versionId: 'draft-id', patch: { mentoring: null } },
+  },
+};
+
 export async function getContentSchema(args: { type: SchemaTopic }) {
   try {
     if (args.type === 'guildWar') return { ...SCHEMA_MARKER, type: args.type, ...GUILD_WAR_SCHEMA };
+    if (args.type === 'gameRules') return { ...SCHEMA_MARKER, type: args.type, ...GAME_RULES_SCHEMA };
     const description = CONTENT_TYPE_DESCRIPTIONS[args.type];
     if (args.type === 'skills') {
       return {
@@ -626,9 +654,23 @@ export function registerReadTools(server: McpServer, deps: McpToolDeps): void {
   );
 
   server.registerTool(
+    'get_game_rules',
+    {
+      description: 'Fetch the game rules (world-wide numbers, one section per feature; null = off), either from live content or as they would be after deploying a draft or version. Pair with set_game_rules.',
+      inputSchema: {
+        versionId: z.string().optional().describe('If given, read from this draft/version snapshot instead of live content.'),
+      },
+    },
+    async (args) => {
+      const result = await getGameRules(deps, args);
+      return toolResult(result);
+    }
+  );
+
+  server.registerTool(
     'get_content_schema',
     {
-      description: "Field-shape cheat sheet for one content type — what fields it has, which are optional, and their quirks. For 'skills', also includes the full SKILL_OPTION_CATALOG of valid effect kinds plus the trigger and card-type tables; for 'monsters', the MONSTER_SKILL_CATALOG of valid monster skill ids with their default cooldown and cast time plus levelScaling (level range and what an unset level means, tiers, enrage defaults, level-con bands, mastery thresholds, and suggestMonsterStats templates with worked examples). 'skills', 'monsters', 'dungeons', 'sets' and 'henchmen' also include combatPace: how authored seconds and amounts map to real ones. 'guildWar' describes guild rooms and the guild war settings, with examples: it is not a content type of the other tools, but edited with upsert_tiles and set_guild_war_settings. 'cutscenes' also includes every trigger and step kind with its fields, and a full example, and 'lore' every trigger kind and an example.",
+      description: "Field-shape cheat sheet for one content type — what fields it has, which are optional, and their quirks. For 'skills', also includes the full SKILL_OPTION_CATALOG of valid effect kinds plus the trigger and card-type tables; for 'monsters', the MONSTER_SKILL_CATALOG of valid monster skill ids with their default cooldown and cast time plus levelScaling (level range and what an unset level means, tiers, enrage defaults, level-con bands, mastery thresholds, and suggestMonsterStats templates with worked examples). 'skills', 'monsters', 'dungeons', 'sets' and 'henchmen' also include combatPace: how authored seconds and amounts map to real ones. 'guildWar' describes guild rooms and the guild war settings, with examples: it is not a content type of the other tools, but edited with upsert_tiles and set_guild_war_settings. 'gameRules' describes the world-wide numbers edited with set_game_rules. 'cutscenes' also includes every trigger and step kind with its fields, and a full example, and 'lore' every trigger kind and an example.",
       inputSchema: {
         type: z.enum(SCHEMA_TOPICS).describe('Which content type to describe.'),
       },

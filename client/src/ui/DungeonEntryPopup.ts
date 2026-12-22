@@ -209,12 +209,12 @@ export class DungeonEntryPopup {
 
   /** A group from the finder goes in by pressing Ready. */
   private isAskedReady(dungeonId: string): boolean {
-    const finder = this.gameClient.lastState?.social?.dungeonFinder;
+    const finder = this.gameClient.lastState?.dungeonFinder;
     return finder?.step === 'ready' && finder.dungeonId === dungeonId;
   }
 
   private canFindGroup({ dungeon, canEnter }: Entrance, state: ServerStateMessage | null): boolean {
-    const finder = state?.social?.dungeonFinder;
+    const finder = state?.dungeonFinder;
     return canEnter && takesGroups(dungeon) && (!finder || finder.step === 'queued')
       && (state?.social?.party?.members.length ?? 1) < dungeonSeats(dungeon);
   }

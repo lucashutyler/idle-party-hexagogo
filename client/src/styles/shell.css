@@ -763,7 +763,8 @@ body:has(#screen-map.active[data-sheet="bottom"]) .party-suggestion {
   outline: 2px solid var(--text-1);
   outline-offset: 2px;
 }
-.wants-party-tag {
+.wants-party-tag,
+.mentor-tag {
   display: inline-block;
   padding: 0 6px;
   border: 1px solid var(--ch-party, #6fec9b);
@@ -773,6 +774,20 @@ body:has(#screen-map.active[data-sheet="bottom"]) .party-suggestion {
   font-weight: 800;
   line-height: 1.5;
   white-space: nowrap;
+}
+.mentor-tag {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+/* Badges that don't fit beside the name go under it. */
+:is(.room-party-member, button.room-sheet-player) {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+:is(.room-party-member-name, .room-sheet-player-name) {
+  min-width: 0;
+  max-width: calc(100% - 32px);
+  overflow-wrap: anywhere;
 }
 /* A short screen or an open chat sheet has no room for a prompt under two invites. */
 body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {

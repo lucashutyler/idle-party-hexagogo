@@ -39,7 +39,7 @@ export interface FightXpInput {
   /** 1 + the party's `xp_bonus`. */
   xpBonus?: number;
   rewardMultiplier: number;
-  /** The member's XP `rewardFactor`: world events and their booster. */
+  /** The member's XP `rewardFactor`: world events, their booster and mentoring. */
   boost?: number;
 }
 

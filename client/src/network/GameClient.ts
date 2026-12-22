@@ -1560,6 +1560,10 @@ export class GameClient {
     });
   }
 
+  sendSetMentor(enabled: boolean): void {
+    this.sendRaw({ type: 'set_mentor', enabled });
+  }
+
   sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): void {
     this.sendRaw({ type: 'set_party_auto_accept', autoAccept });
   }

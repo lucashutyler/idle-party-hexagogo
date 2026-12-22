@@ -1199,6 +1199,7 @@ wss.on('connection', (ws, req) => {
           partyMembers,
           goTo: playerManager.goToView(username, msg.username),
           place: playerManager.playerPlace(username, msg.username),
+          ...(targetSession.isMentor() ? { mentor: true } : {}),
         }));
         return;
       }
@@ -1882,6 +1883,12 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'set_party_auto_accept') {
         playerManager.setPartyAutoAccept(username, msg.autoAccept);
+        return;
+      }
+
+      if (msg.type === 'set_mentor') {
+        const error = playerManager.setMentor(username, msg.enabled);
+        if (error) ws.send(JSON.stringify(partyRefusal(error)));
         return;
       }
 

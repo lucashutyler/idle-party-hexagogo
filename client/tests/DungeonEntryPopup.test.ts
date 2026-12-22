@@ -49,8 +49,8 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
     social: {
       party: { id: 'p1', members: [{ username: 'alice', role: 'owner', gridPosition: 4 }], henchmen: parts.henchmen ?? [] },
       allPlayers: [],
-      dungeonFinder: parts.finder,
     },
+    dungeonFinder: parts.finder,
     itemDefinitions: {},
     dungeon: parts.inDungeon ? { dungeonId: 'd-crypt', name: 'Crypt', floor: 1, totalFloors: 1, isBossFloor: false } : undefined,
   } as unknown as ServerStateMessage;

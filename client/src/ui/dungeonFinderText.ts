@@ -12,13 +12,13 @@ export function isGroupStep(finder: DungeonFinderState | undefined): finder is D
 
 /** The invite that leads to the dungeon group, for a member who isn't in its party yet. */
 export function groupInvite(state: ServerStateMessage): PartyInvite | undefined {
-  if (!isGroupStep(state.social?.dungeonFinder)) return undefined;
+  if (!isGroupStep(state.dungeonFinder)) return undefined;
   return state.social?.pendingInvites?.find(invite => invite.finder);
 }
 
 /** Names what the finder is asking the player right now, or null when it isn't waiting on them. */
 export function finderPromptKey(state: ServerStateMessage | null): string | null {
-  const finder = state?.social?.dungeonFinder;
+  const finder = state?.dungeonFinder;
   if (finder?.step === 'offer') return finder.answered ? null : `finder:offer:${finder.groupId}`;
   if (finder?.step !== 'ready') return null;
   return finder.members.some(m => m.username === state?.username && m.ready) ? null : `finder:ready:${finder.groupId}:${finder.expiresAt}`;

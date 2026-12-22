@@ -27,6 +27,7 @@ import {
   buildRouteIndex,
   defendableProblems,
   findZonesSpanningMaps,
+  gameRulesIssues,
   guildWarProblems,
   isAuthoredMonsterLevel,
   isMainQuest,
@@ -760,6 +761,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   const guildRooms = snapshot.world.tiles.filter(tile => tile.defendable).length;
   if (guildRooms > MAX_GUILD_ROOMS) problems.push(`There are ${guildRooms} guild rooms, and the most is ${MAX_GUILD_ROOMS}.`);
   problems.push(...guildWarProblems(snapshot.world.guildWar).map(problem => `Guild war settings: ${problem}`));
+
+  // --- Game rules ---
+  for (const { section, message } of gameRulesIssues(snapshot.gameRules)) {
+    problems.about('gameRules', section);
+    problems.push(message);
+  }
 
   // --- World start tiles ---
   problems.about('world', 'world');

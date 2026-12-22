@@ -45,7 +45,7 @@ function choiceKey(finder: DungeonFinderState | undefined): string {
 /** Picks the dungeons to look for a group for, or changes that. Closes by itself once the finder has the answer. */
 export function openDungeonFinder(gameClient: GameClient, worldCache: Pick<WorldCache, 'foundDungeons'>, dungeonId?: string): void {
   const state = gameClient.lastState;
-  const finder = state?.social?.dungeonFinder;
+  const finder = state?.dungeonFinder;
   if (finder && finder.step !== 'queued') return;
   const dungeons = finderDungeons(worldCache, state);
   const only = dungeons.length === 1 ? [dungeons[0].id] : [];
@@ -120,7 +120,7 @@ export function openDungeonFinder(gameClient: GameClient, worldCache: Pick<World
   const unsubscribes = [
     gameClient.onServerError(stopWaiting),
     gameClient.subscribe((next) => {
-      if (choiceKey(next.social?.dungeonFinder) !== startedWith) close();
+      if (choiceKey(next.dungeonFinder) !== startedWith) close();
     }),
   ];
   const close = (): void => {

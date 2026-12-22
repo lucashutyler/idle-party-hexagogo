@@ -449,7 +449,7 @@ Rows escape everything (`escapeChatHtml`), and `normalizeChatMessage` coerces ea
 
 ## Dungeon finder
 
-The player's side of the dungeon finder (rules in [`social.md`](social.md) → Dungeon finder). Everything reads `social.dungeonFinder`, so a reload or a lost connection picks up at the same step.
+The player's side of the dungeon finder (rules in [`social.md`](social.md) → Dungeon finder). Everything reads the state's own `dungeonFinder` field, so a reload or a lost connection picks up at the same step.
 
 - **Choosing.** `openDungeonFinder` (`client/src/ui/DungeonFinderWindow.ts`) lists the dungeons the player has found that take a group (`finderDungeons`), up to three at once, and the smallest group to go with. It opens from "Find a group" in `DungeonEntryPopup`, with that dungeon ticked too (or, with three already chosen, a line that says why not), from "Find a dungeon group" on Party › Party for owners and leaders with room, and from the line below while looking, to change the choice or stop. It stays open on a refusal and closes once the finder's state changes. A plain member can only stop.
 - **The line** (`#dungeon-finder-line`, `DungeonFinderCard`) sits under the header on every screen while the finder has something: looking, a group found, gathering, or Ready, each with its time. A gold edge (`data-urgent`) means the group waits on this player. It is one button, which opens the choice while looking and the group's window otherwise. While it shows, `--finder-line-height` moves the toasts down.
@@ -575,13 +575,14 @@ The rules are in [`social.md`](social.md); this is the rendering. The nav calls 
 
 **Party segment.** Top to bottom:
 
-- **Hero card** (`.party-hero`): "Adventuring alone", "Your party" or "<owner>'s party"; the room and zone; one pip per seat (gold for players, grey for hires, dashed when free) and the count; for a lone player a line on why parties matter and that anyone can be invited from anywhere. Its button is Find players for an owner or leader (People, on Here when someone shares the room, else Online), Find a party for a lone member, Who's online otherwise; Friends opens People on Friends. Invite a friend, for every member, opens the invite window (below); an empty Friends list offers it too.
+- **Hero card** (`.party-hero`): "Adventuring alone", "Your party" or "<owner>'s party"; the room and zone; one pip per seat (gold for players, grey for hires, dashed when free) and the count; for a lone player a line on why parties matter and that anyone can be invited from anywhere. Its button is Find players for an owner or leader (People, on Here when someone shares the room, else Online), Find a party for a lone member, Who's online otherwise; Friends opens People on Friends. Invite a friend, for every member, opens the invite window (below); an empty Friends list offers it too. A gold line gives the mentor bonus while the player earns it (`social.md` → Mentors).
 - **Waiting on you** (`.party-needs`, only when something does): the trip under way with Stop; each invite with where it is and Join or Travel and Decline; for owners and leaders each request to join with Accept and Decline; the player's own request with Withdraw. Under it, without a heading, a player who came by an invite link sees what they wait for before they join (`social.friendInviteWait`), except while their own request to join shows.
 - **Members** and hires, **Invites out N/cap** (the party's invites, whoever sent them, "On the way" or "Waiting for an answer · sent by <name>", with Take back for owners and leaders), and Leave Party.
 - **Formation**: the grid (below).
+- **Help new players**, only while the world has mentoring: the offer to mentor and what it pays.
 - **Auto-accept** (`.party-rules`): two rules, "Join parties that invite me" and "Say yes when players ask to join", each with Friends, Guild (while in one) and Everyone chips and the named players as removable chips, and a line on when it applies.
 
-The panel rebuilds only when its key changes: members, invites both ways, requests, the invite wait, rules, the player's room and members' online state.
+The panel rebuilds only when its key changes: members, invites both ways, requests, the invite wait, rules, mentoring and who mentors, the player's room and members' online state.
 
 **Party grid.** The grid is compact: 48px rows, faint dashed spots instead of "Empty" text, a gold border on your own cell, keyboard-operable cells and a one-line hint. Member actions wrap only when they don't fit, and Leave Party is a quiet button at the bottom. While `lastState.dungeon` is set, the Leave Party and Kick confirms add that the party's dungeon run will end for everyone (or that your own will, when you are alone). A plain member's row says "Can't move the party". A refused party action shows its reason as a toast.
 

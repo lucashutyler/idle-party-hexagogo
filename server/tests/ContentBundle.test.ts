@@ -120,6 +120,37 @@ describe('themes', () => {
   });
 });
 
+describe('game rules', () => {
+  const mentoring = { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
+  const importing = (gameRules: unknown, gameVersion?: string) => unpack((b, c) => {
+    Object.assign(c, { gameRules });
+    if (gameVersion) b.gameVersion = gameVersion;
+  });
+  const KEEPS = expect.stringContaining('keeps the ones that are live');
+
+  it('travel with the sections that are off, so an import can turn one off', async () => {
+    const on = await importing({ mentoring });
+    expect(on.content.gameRules).toEqual({ mentoring });
+    expect(on.warnings).not.toContainEqual(KEEPS);
+    const off = await importing({ mentoring: null });
+    expect(off.content.gameRules).toEqual({ mentoring: null });
+    expect(off.warnings).not.toContainEqual(KEEPS);
+  });
+
+  it('missing from an older file, keep the live ones and say so', async () => {
+    const { content, warnings } = await importing(undefined);
+    expect(content).not.toHaveProperty('gameRules');
+    expect(warnings).toContainEqual(KEEPS);
+  });
+
+  it('are refused when one is wrong', async () => {
+    await expect(importing([])).rejects.toThrow('Game rules: not an object');
+    await expect(importing({ mentoring: 3 })).rejects.toThrow('Game rules, Mentoring');
+    await expect(importing({ mentoring: { ...mentoring, xpPercent: 99 } })).rejects.toThrow('xpPercent must be a whole number from 1 to 25');
+    await expect(importing({ mentoring, taxes: { percent: 1 } }, '2999.1.1.1')).rejects.toThrow('gameRules.taxes');
+  });
+});
+
 describe('cutscenes', () => {
   const importing = (edit: (s: CutsceneDefinition) => void) => unpack((_b, c) => edit(c.cutscenes![0]));
 
