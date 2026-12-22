@@ -965,6 +965,7 @@ body.admin-modal-open { overflow: hidden; }
 .version-schedule-history > summary { cursor: pointer; }
 .version-schedule-time { display: flex; flex-direction: column; gap: 4px; }
 .version-schedule-time input { width: 100%; box-sizing: border-box; }
+.mf-drop-run input { width: 8em; }
 .item-preview-table td { white-space: nowrap; }
 
 /* ---- Design notes (Versions tab) ---- */

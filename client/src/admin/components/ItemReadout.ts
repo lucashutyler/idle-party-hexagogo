@@ -51,6 +51,15 @@ export function dropOddsText(authoredChance: number): string {
   return `${formatChance(chance)} a kill in play, about 1 in ${formatTries(averageTries(chance))}; 90% sure by ${triesForOdds(chance, 0.9).toLocaleString()} kills`;
 }
 
+/** What some kills of one monster give on average, and how likely each drop is to show up at all. */
+export function dropRunHtml(drops: readonly { name: string; chance: number }[], kills: number): string {
+  const real = drops.filter(d => d.chance > 0 && d.chance <= 1).map(d => ({ name: d.name, chance: effectiveDropChance(d.chance) }));
+  if (real.length === 0 || !(kills >= 1)) return '';
+  const rows = real.map(({ name, chance }) =>
+    `<tr><td>${escapeHtml(name)}</td><td>${formatTries(chance * kills)}</td><td>${formatChance(oddsWithin(chance, kills))}</td></tr>`).join('');
+  return `<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Drop</th><th>On average</th><th>Chance of at least one</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 /** The stats now in the item form, forgiving about half-typed fields. */
 export function readItemPreview(root: ParentNode, saved: ItemDefinition): ItemDefinition {
   const value = (selector: string) => root.querySelector<HTMLInputElement | HTMLSelectElement>(selector)?.value ?? '';
