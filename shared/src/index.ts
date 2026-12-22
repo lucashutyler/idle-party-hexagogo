@@ -24,6 +24,8 @@ export { TileType, TILE_CONFIGS, SEED_TILE_TYPES, HexTile, isTileTraversable } f
 export type { TileConfig, TileTypeDefinition } from './hex/HexTile.js';
 
 // Hex grid & pathfinding
+export { computeFogLevels } from './hex/FogLevels.js';
+export type { FogLevel, FogRoom } from './hex/FogLevels.js';
 export { HexGrid } from './hex/HexGrid.js';
 export { HexPathfinder } from './hex/HexPathfinder.js';
 export { MAX_ROUTE_DOORS, areasLeadInto, areasReachedFrom, buildRouteIndex, planRouteDoors } from './hex/WorldRoute.js';
@@ -338,6 +340,13 @@ export {
   describeEventModifiers,
 } from './systems/WorldEventTypes.js';
 export type { WorldEventDefinition, WorldEventSchedule, EventOccurrence, ActiveWorldEvent } from './systems/WorldEventTypes.js';
+export { sceneryRoomMatches, sceneryStyleIndex, withFeatureIds } from './systems/MapSceneryTypes.js';
+export type {
+  MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, RoomPainter, RoomSelector,
+  SceneryBand, SceneryBars, SceneryBlot, SceneryColor, SceneryFeature, SceneryGround, SceneryMark, SceneryOffset, SceneryPath,
+  SceneryRange, SceneryRiver, SceneryRoom, SceneryRope, SceneryScatter, SceneryShadow, ScenerySheet, ScenerySprite, SceneryStyle,
+} from './systems/MapSceneryTypes.js';
+export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
 
 // Inventory views (read-only helpers over inventory + equipment)
 export {
