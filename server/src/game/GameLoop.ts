@@ -237,6 +237,8 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] Craft tick failed:', err); }
       try { this.playerManager.tickPartyTrips(); }
       catch (err) { console.error('[GameLoop] Party trip tick failed:', err); }
+      try { this.playerManager.tickWeeklyQuests(); }
+      catch (err) { console.error('[GameLoop] Weekly quest tick failed:', err); }
     }, CRAFT_TICK_MS);
 
     console.log(`[GameLoop] Periodic save every ${SAVE_INTERVAL_MS / 1000}s, craft tick every ${CRAFT_TICK_MS / 1000}s`);

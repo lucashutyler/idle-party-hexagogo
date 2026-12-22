@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.21.6',
+    notes: [
+      'New notifications you can turn on in Settings > Notifications: a quest is ready to turn in, a quest moved to its next step, a weekly quest is available again, and someone joined your guild.',
+      'If your guild leader leaves and you take over, you are now told.',
+    ],
+  },
+  {
     version: '2026.12.21.5',
     notes: [
       'New Text size setting: Normal, Large or Largest. Find it in Settings > Player Options. It is saved on each device.',

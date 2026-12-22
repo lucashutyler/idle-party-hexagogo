@@ -283,6 +283,31 @@ describe('guild invites through PlayerManager', () => {
     expect(socialOf('Testy').outgoingGuildInvites).toEqual(['Mira']);
   });
 
+  it('tells the member who inherits the guild, and only then', () => {
+    pm.inviteToGuild('Testy', 'Mira');
+    pm.acceptGuildInvite('Mira', guild.id);
+    pm.inviteToGuild('Testy', 'Oskar');
+    pm.acceptGuildInvite('Oskar', guild.id);
+
+    expect(pm.leaveGuild('Oskar')).toBeNull();
+    expect(inbox('Testy', 'guild_became_leader')).toEqual([]);
+    expect(pm.leaveGuild('Testy')).toBeNull();
+    expect(inbox('Mira', 'guild_became_leader')).toMatchObject([{ body: 'Testy left, so you now lead Lanterns.' }]);
+    expect(pm.leaveGuild('Mira')).toBeNull();
+    expect(pm.guilds.getGuild(guild.id)).toBeUndefined();
+    expect(pm.leaveGuild('Mira')).toBe('You are not in a guild');
+  });
+
+  it('tells members about a new one only if they asked for it', () => {
+    pm.getSessionByUsername('Testy')!.setNotificationPreferences({ events: { guild_member_joined: ['in_app'] }, channelDisabled: {} });
+    pm.inviteToGuild('Testy', 'Mira');
+    pm.acceptGuildInvite('Mira', guild.id);
+    pm.inviteToGuild('Testy', 'Oskar');
+    pm.acceptGuildInvite('Oskar', guild.id);
+    expect(inbox('Testy', 'guild_member_joined').map(n => n.body).sort()).toEqual(['Mira joined Lanterns.', 'Oskar joined Lanterns.']);
+    expect(inbox('Mira', 'guild_member_joined')).toEqual([]);
+  });
+
   it.each([
     ['the target blocked the inviter', 'Mira', 'Testy'],
     ['the inviter blocked the target', 'Testy', 'Mira'],

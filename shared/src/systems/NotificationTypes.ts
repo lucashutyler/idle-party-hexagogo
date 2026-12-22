@@ -57,6 +57,11 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'party_member_left', category: 'party', label: 'Member left your party', defaultChannels: [] },
   { eventKey: 'guild_invite_received', category: 'guild', label: 'Guild invite received', defaultChannels: ['in_app'] },
   { eventKey: 'guild_kicked', category: 'guild', label: 'Removed from guild', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_became_leader', category: 'guild', label: 'Became guild leader', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_member_joined', category: 'guild', label: 'Someone joined your guild', defaultChannels: [] },
+  { eventKey: 'quest_ready', category: 'quest', label: 'Quest ready to turn in', defaultChannels: [] },
+  { eventKey: 'quest_step', category: 'quest', label: 'Quest moved on to its next step', defaultChannels: [] },
+  { eventKey: 'quest_weekly_open', category: 'quest', label: 'Weekly quest available again', defaultChannels: [] },
   { eventKey: 'world_room_gated', category: 'world_event', label: 'Moved out of a room your party no longer qualifies for', defaultChannels: ['in_app'] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },
@@ -171,6 +176,7 @@ export interface ServerNotificationMessage {
 export type NotificationNavigationTarget =
   | { kind: 'party' }
   | { kind: 'guild' }
+  | { kind: 'quests' }
   | { kind: 'friend_requests' }
   | { kind: 'dm_reply'; username: string }
   | { kind: 'options' }
@@ -188,6 +194,7 @@ export function resolveNotificationNavigation(
 ): NotificationNavigationTarget {
   if (entry.category === 'party') return { kind: 'party' };
   if (entry.category === 'guild') return { kind: 'guild' };
+  if (entry.category === 'quest') return { kind: 'quests' };
 
   switch (entry.eventKey) {
     case 'friend_request_received':

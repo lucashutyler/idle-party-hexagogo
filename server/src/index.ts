@@ -1242,15 +1242,9 @@ wss.on('connection', (ws, req) => {
       }
 
       if (msg.type === 'leave_guild') {
-        const session = playerManager.getSessionByUsername(username);
-        if (!session) return;
-        const result = playerManager.guilds.leaveGuild(username);
-        if (typeof result === 'string') {
-          ws.send(JSON.stringify(guildRefusal(result)));
-          return;
-        }
-        session.setGuildId(null);
-        playerManager.sendStateToPlayer(username);
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.leaveGuild(username);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
         return;
       }
 

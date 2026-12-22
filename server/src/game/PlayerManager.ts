@@ -64,6 +64,7 @@ type PlayerChatChannel = Exclude<ChatChannelType, 'server'>;
 
 const PLAYER_CHAT_CHANNELS: readonly unknown[] = ['tile', 'zone', 'party', 'guild', 'dm', 'global'] satisfies PlayerChatChannel[];
 const FRIEND_REQUEST_REFUSED = 'That player can\'t be added.';
+const WEEKLY_CHECK_MS = 60_000;
 const INVALID_CHANNEL = 'Invalid channel';
 
 function isPlayerChatChannel(value: unknown): value is PlayerChatChannel {
@@ -146,6 +147,7 @@ export interface PartyDeparture {
 
 export class PlayerManager {
   private sessions = new Map<string, PlayerSession>();
+  private weeklyCheckedAt = Date.now();
   private lastRouteMoveAt = new WeakMap<PlayerSession, number>();
   private lockInspectBudget = new WeakMap<PlayerSession, TokenBucket>();
   private codexBudget = new WeakMap<PlayerSession, TokenBucket>();
@@ -657,6 +659,35 @@ export class PlayerManager {
     this.sessions.get(username)?.setGuildId(result.info.id);
     this.sendStateToPlayer(username);
     if (invite) this.sendStateToPlayer(invite.inviterUsername);
+    for (const member of result.members) {
+      if (member.username === username) continue;
+      this.notify.notify(member.username, 'guild_member_joined', {
+        title: 'New guild member',
+        body: `${username} joined ${result.info.name}.`,
+        payload: { guildId: result.info.id },
+      });
+    }
+    return null;
+  }
+
+  /** Whoever inherits the guild from a leaving leader is told. */
+  leaveGuild(username: string): string | null {
+    const before = this.guilds.getPlayerGuild(username);
+    const wasLeader = before?.info.leaderUsername === username;
+    const result = this.guilds.leaveGuild(username);
+    if (typeof result === 'string') return result;
+
+    this.sessions.get(username)?.setGuildId(null);
+    this.sendStateToPlayer(username);
+    const guild = before && this.guilds.getGuild(before.info.id);
+    if (guild && wasLeader) {
+      this.sendStateToPlayer(guild.info.leaderUsername);
+      this.notify.notify(guild.info.leaderUsername, 'guild_became_leader', {
+        title: 'You lead the guild',
+        body: `${username} left, so you now lead ${guild.info.name}.`,
+        payload: { guildId: guild.info.id },
+      });
+    }
     return null;
   }
 
@@ -683,6 +714,21 @@ export class PlayerManager {
       payload: { guildId: guild.info.id },
     });
     return null;
+  }
+
+  /** Tells players about weekly quests that opened again since the last check. */
+  tickWeeklyQuests(now: number = Date.now()): void {
+    if (now - this.weeklyCheckedAt < WEEKLY_CHECK_MS) return;
+    for (const [username, session] of this.sessions) {
+      for (const quest of session.weekliesReopened(this.weeklyCheckedAt, now)) {
+        this.notify.notify(username, 'quest_weekly_open', {
+          title: 'Weekly quest open',
+          body: `${quest.name} is available again.`,
+          payload: { questId: quest.id },
+        });
+      }
+    }
+    this.weeklyCheckedAt = now;
   }
 
   /** Get the size of the player's current party (1 = solo). */
@@ -1210,6 +1256,11 @@ export class PlayerManager {
   private wireCallbacks(session: PlayerSession): void {
     session.getSocialState = () => this.getSocialState(session.username, false);
     session.onCommissionEnded = (job, items, outcome) => this.endCommission(session.username, job, items, outcome);
+    session.onQuestNotice = (eventKey, quest, text) => this.notify.notify(session.username, eventKey, {
+      title: eventKey === 'quest_ready' ? 'Quest ready' : 'Quest updated',
+      body: text,
+      payload: { questId: quest.id },
+    });
     session.getNotifications = () => this.notifications.getInbox(session.username);
     session.getBattleState = () => {
       const partyId = session.getPartyId();
