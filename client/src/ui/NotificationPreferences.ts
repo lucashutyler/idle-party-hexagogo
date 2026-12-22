@@ -21,11 +21,11 @@ function activeCategories(): { category: string; label: string }[] {
   return NOTIFICATION_CATEGORY_META.filter(c => withEvents.has(c.category));
 }
 
-/** Fills in registry defaults for any event the player hasn't explicitly touched yet. */
-function resolvePreferences(saved: NotificationPreferences | undefined): NotificationPreferences {
+/** Fills in registry defaults for any event the player hasn't explicitly touched yet, except on a channel they turned off. */
+export function resolvePreferences(saved: NotificationPreferences | undefined): NotificationPreferences {
   const events: Record<string, NotificationChannel[]> = {};
   for (const def of OPTIONAL_NOTIFICATION_EVENTS) {
-    events[def.eventKey] = [...(saved?.events[def.eventKey] ?? def.defaultChannels)];
+    events[def.eventKey] = [...(saved?.events[def.eventKey] ?? def.defaultChannels.filter(ch => !saved?.channelDisabled[ch]))];
   }
   return { events, channelDisabled: { ...(saved?.channelDisabled ?? {}) } };
 }

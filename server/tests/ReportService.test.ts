@@ -56,7 +56,31 @@ describe('ReportService', () => {
     await service.resolve(service.list()[0].id, 'dismissed', '', 'boss');
     now += 366 * 24 * 60 * 60_000;
     await send('Quill', 'Mira');
+    await service.prune();
     expect(saved.map(r => `${r.reporter}>${r.target}`)).toEqual(['Testy>Mira', 'Quill>Mira']);
+  });
+
+  it('deletes old decided reports without waiting for a new one', async () => {
+    await send('Testy', 'Oskar');
+    await service.resolve(service.list()[0].id, 'dismissed', '', 'boss');
+    now += 366 * 24 * 60 * 60_000;
+    await service.load();
+    expect(service.list()).toEqual([]);
+    expect(saved).toEqual([]);
+  });
+
+  it('takes nothing for granted when a save fails', async () => {
+    let broken = true;
+    const flaky = new ReportService({ load: async () => [], save: async () => { if (broken) throw new Error('disk full'); } }, () => now);
+    const report = () => flaky.submit({ reporter: 'Testy', target: 'Oskar', reason: 'spam', details: '', history: [] });
+    for (let i = 0; i <= REPORT_LIMIT.limit; i++) await expect(report()).rejects.toThrow('disk full');
+    expect(flaky.list()).toEqual([]);
+    broken = false;
+    expect(await report()).toBeNull();
+    broken = true;
+    const { id } = flaky.list()[0];
+    await expect(flaky.resolve(id, 'warned', 'x', 'boss')).rejects.toThrow('disk full');
+    expect(flaky.getOpen(id)).not.toBeNull();
   });
 
   it('survives a restart, and moves a damaged file aside', async () => {

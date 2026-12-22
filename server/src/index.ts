@@ -132,6 +132,7 @@ const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
 const gameLoop = new GameLoop(store);
+const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
 // playerManager is set during init(), use gameLoop.playerManager after init
@@ -1634,6 +1635,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: result }));
           return;
         }
+        playerManager.notifyTrade(msg.targetUsername, 'proposed', username, result.id);
         playerManager.sendStateToPlayer(username);
         playerManager.sendStateToPlayer(msg.targetUsername);
         return;
@@ -1657,6 +1659,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
         const partner = playerManager.trades.getTradePartner(msg.tradeId, username);
+        if (partner) playerManager.notifyTrade(partner, 'countered', username, msg.tradeId);
         playerManager.sendStateToPlayer(username);
         if (partner) playerManager.sendStateToPlayer(partner);
         return;
@@ -1735,6 +1738,7 @@ wss.on('connection', (ws, req) => {
 
         console.log(`[Trade] Swap complete: ${initiatorOffer.username} ↔ ${targetOffer.username}`);
 
+        if (partner) playerManager.notifyTrade(partner, 'completed', username, msg.tradeId);
         playerManager.sendStateToPlayer(initiatorOffer.username);
         playerManager.sendStateToPlayer(targetOffer.username);
         return;
@@ -1744,6 +1748,7 @@ wss.on('connection', (ws, req) => {
         const partner = playerManager.trades.getTradePartner(msg.tradeId, username);
         const cancelled = playerManager.trades.cancelTrade(msg.tradeId, username, 'Trade cancelled');
         if (cancelled && partner) {
+          playerManager.notifyTrade(partner, 'cancelled', username, msg.tradeId);
           playerManager.sendStateToPlayer(partner);
         }
         playerManager.sendStateToPlayer(username);
@@ -1801,6 +1806,9 @@ async function start() {
   await mcpOAuthStore.load();
   await analytics.load();
   await reports.load();
+  setInterval(() => {
+    reports.prune().catch(err => console.error('[Reports] Could not delete old reports:', err));
+  }, REPORT_PRUNE_EVERY_MS).unref();
 
   tokenStore.start();
   apiTokenStore.startFlush();

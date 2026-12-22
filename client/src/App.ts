@@ -530,6 +530,13 @@ export class App {
         case 'dm_reply':
           socialScreen.startDm(target.username);
           break;
+        case 'chat':
+          openChat();
+          break;
+        case 'trade':
+          navigate('social', 'party');
+          if (this.gameClient.lastState?.social?.proposedTrades?.some(t => t.id === target.tradeId)) socialScreen.openExistingTrade(target.tradeId);
+          break;
         case 'options':
           settingsScreen.openPlayerOptions();
           break;
@@ -539,7 +546,7 @@ export class App {
         case 'none':
           break;
       }
-    });
+    }, ({ eventKey, payload }) => eventKey === 'chat_mention' && chatPopout.isShowingChannel(String(payload?.channelType)));
 
     let shellReady = false;
     initNavigation({

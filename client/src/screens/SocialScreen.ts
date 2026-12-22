@@ -770,9 +770,7 @@ export class SocialScreen implements Screen {
         }, () => this.gameClient.sendBlockUser(username, 'all'));
         break;
       case 'report':
-        void reportDialog(username).then(choice => {
-          if (choice) this.gameClient.sendReportPlayer(username, choice.reason, choice.details);
-        });
+        reportDialog(username, ({ reason, details }) => this.gameClient.sendReportPlayer(username, reason, details));
         break;
       case 'unblock': this.gameClient.sendUnblockUser(username); break;
       case 'trade': this.openTradeModal(username); break;

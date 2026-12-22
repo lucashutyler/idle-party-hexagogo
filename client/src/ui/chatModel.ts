@@ -1,5 +1,5 @@
 import type { BlockLevel, ChatChannelType, ChatMessage, ServerStateMessage } from '@idle-party-rpg/shared';
-import { CLIENT_CHAT_CAPS, trimChatHistory } from '@idle-party-rpg/shared';
+import { CLIENT_CHAT_CAPS, isChatMention, trimChatHistory } from '@idle-party-rpg/shared';
 
 export const CHAT_ROW_CAP = 200;
 
@@ -151,24 +151,6 @@ export function isShownInView(message: ChatMessage, view: ChatView, audience: Ch
         && view.thread !== null
         && sameUser(dmPartner(message, audience.me), view.thread);
   }
-}
-
-const NAME_CHAR = /[\p{L}\p{N}_-]/u;
-
-/** Case-insensitive, and only where no other name character touches it, so "Bob" is not in "Bobby". */
-export function mentionsName(text: string, name: string): boolean {
-  const needle = name.toLowerCase();
-  if (!needle) return false;
-  const haystack = text.toLowerCase();
-  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
-    if (!NAME_CHAR.test(haystack.charAt(at - 1)) && !NAME_CHAR.test(haystack.charAt(at + needle.length))) return true;
-  }
-  return false;
-}
-
-/** A line from another player that names the reader. */
-export function isChatMention(message: ChatMessage, me: string | undefined): boolean {
-  return !!me && message.senderUsername !== me && message.channelType !== 'server' && mentionsName(message.text, me);
 }
 
 function belongsInPreview(message: ChatMessage, audience: ChatAudience): boolean {

@@ -1,5 +1,5 @@
 import webpush from 'web-push';
-import type { WebPushSubscription } from '@idle-party-rpg/shared';
+import type { NotificationEntry, WebPushSubscription } from '@idle-party-rpg/shared';
 import type { NotificationChannelDriver, NotificationDeliveryContext } from './NotificationService.js';
 
 let configured = false;
@@ -31,6 +31,11 @@ export function getVapidPublicKey(): string | null {
   return process.env.VAPID_PUBLIC_KEY ?? null;
 }
 
+/** A newer push about the same player and event replaces the older one on the device. */
+export function pushTag({ eventKey, payload }: NotificationEntry): string | undefined {
+  return typeof payload?.fromUsername === 'string' ? `${eventKey}:${payload.fromUsername}` : undefined;
+}
+
 /** Sends via the Web Push protocol (VAPID). Prunes expired/invalid subscriptions on 404/410. */
 export class BrowserPushNotificationDriver implements NotificationChannelDriver {
   readonly channel = 'browser_push' as const;
@@ -48,6 +53,7 @@ export class BrowserPushNotificationDriver implements NotificationChannelDriver 
       title: ctx.entry.title,
       body: ctx.entry.body,
       payload: ctx.entry.payload,
+      tag: pushTag(ctx.entry),
     });
 
     await Promise.all(subscriptions.map(async (sub) => {

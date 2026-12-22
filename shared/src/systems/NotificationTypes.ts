@@ -66,8 +66,13 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'quest_weekly_open', category: 'quest', label: 'Weekly quest available again', defaultChannels: [] },
   { eventKey: 'world_room_gated', category: 'world_event', label: 'Moved out of a room your party no longer qualifies for', defaultChannels: ['in_app'] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
+  { eventKey: 'chat_mention', category: 'dm', label: 'Someone said your name in chat', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_accepted', category: 'friend', label: 'Friend request accepted', defaultChannels: ['in_app'] },
+  { eventKey: 'trade_proposed', category: 'trade', label: 'Someone offered you a trade', defaultChannels: [] },
+  { eventKey: 'trade_countered', category: 'trade', label: 'A trade offer changed', defaultChannels: [] },
+  { eventKey: 'trade_completed', category: 'trade', label: 'A trade went through', defaultChannels: [] },
+  { eventKey: 'trade_cancelled', category: 'trade', label: 'A trade was cancelled', defaultChannels: [] },
   { eventKey: 'commission_received', category: 'trade', label: 'Someone asked you to work on their item', defaultChannels: ['in_app'] },
   { eventKey: 'commission_answered', category: 'trade', label: 'A crafter took on or turned down your request', defaultChannels: ['in_app'] },
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
@@ -184,6 +189,8 @@ export type NotificationNavigationTarget =
   | { kind: 'quests' }
   | { kind: 'friend_requests' }
   | { kind: 'dm_reply'; username: string }
+  | { kind: 'chat' }
+  | { kind: 'trade'; tradeId: string }
   | { kind: 'options' }
   | { kind: 'crafting' }
   | { kind: 'none' };
@@ -207,6 +214,13 @@ export function resolveNotificationNavigation(
     case 'dm_received': {
       const from = entry.payload?.fromUsername;
       return typeof from === 'string' ? { kind: 'dm_reply', username: from } : { kind: 'none' };
+    }
+    case 'chat_mention':
+      return { kind: 'chat' };
+    case 'trade_proposed':
+    case 'trade_countered': {
+      const tradeId = entry.payload?.tradeId;
+      return typeof tradeId === 'string' ? { kind: 'trade', tradeId } : { kind: 'none' };
     }
     case 'auto_retreat':
       return { kind: 'options' };

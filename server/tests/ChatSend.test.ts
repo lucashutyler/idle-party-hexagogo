@@ -850,3 +850,50 @@ describe('chat commands', () => {
     expect(t.historyOf('bob').filter(m => m.senderUsername === 'alice')).toEqual([]);
   });
 });
+
+describe('mention notifications', () => {
+  let t: Awaited<ReturnType<typeof setup>>;
+  const mentioned = () => t.notify.mock.calls.filter(([, key]) => key === 'chat_mention').map(([user]) => user);
+
+  beforeEach(async () => {
+    t = await setup('alice', 'bob', 'carol');
+  });
+
+  it('tells only the readers who were named', () => {
+    t.pm.sendPlayerChat('alice', 'global', '', 'hey Bob and alice');
+    expect(mentioned()).toEqual(['bob']);
+    expect(t.notify.mock.calls.at(-1)![2]).toMatchObject({ title: 'alice mentioned you', body: 'hey Bob and alice' });
+  });
+
+  it('stays quiet for a blocked sender at either level, and for direct messages', () => {
+    t.block('bob', 'alice', 'dm');
+    t.pm.sendPlayerChat('alice', 'global', '', 'bob?');
+    t.block('bob', 'alice', 'all');
+    t.pm.sendPlayerChat('alice', 'tile', '', 'bob?');
+    t.pm.sendPlayerChat('alice', 'dm', 'carol', 'carol and bob');
+    expect(mentioned()).toEqual([]);
+  });
+
+  it('ignores dice results, whatever a player is called', async () => {
+    t = await setup('alice', '100');
+    t.pm.sendPlayerChat('alice', 'tile', '', '/roll');
+    expect(mentioned()).toEqual([]);
+  });
+
+  it('does not reach someone who cannot read the line', () => {
+    t.pm.sendPlayerChat('alice', 'party', '', 'bob, look');
+    expect(mentioned()).toEqual([]);
+  });
+});
+
+describe('trade notifications', () => {
+  it('stop once either player blocks the other', async () => {
+    const t = await setup('alice', 'bob');
+    t.pm.notifyTrade('bob', 'countered', 'alice', 't1');
+    expect(t.notify).toHaveBeenCalledTimes(1);
+    expect(t.notify.mock.calls[0][3]).toMatchObject({ dedupeKey: 'alice' });
+    t.block('bob', 'alice', 'all');
+    t.pm.notifyTrade('bob', 'countered', 'alice', 't1');
+    expect(t.notify).toHaveBeenCalledTimes(1);
+  });
+});

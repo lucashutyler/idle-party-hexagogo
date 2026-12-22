@@ -34,6 +34,16 @@ describe('NotificationSystem', () => {
     expect(system.unreadCount('alice')).toBe(2);
   });
 
+  it('evicts an unread staff warning last', () => {
+    system.addEntry('alice', makeEntry('warning', { eventKey: 'staff_warning' }));
+    for (let i = 0; i < 60; i++) system.addEntry('alice', makeEntry(`n${i}`));
+    expect(system.getInbox('alice')).toHaveLength(50);
+    expect(system.getInbox('alice')[0].id).toBe('warning');
+    system.markRead('alice', 'warning');
+    system.addEntry('alice', makeEntry('last'));
+    expect(system.getInbox('alice').some(n => n.id === 'warning')).toBe(false);
+  });
+
   it('caps the inbox at 50 entries, evicting the oldest first', () => {
     for (let i = 0; i < 55; i++) {
       system.addEntry('alice', makeEntry(`n${i}`));

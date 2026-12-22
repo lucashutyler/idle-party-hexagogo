@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NotificationService } from '../src/game/social/NotificationService.js';
+import { NotificationService, OUTBOUND_LIMITS } from '../src/game/social/NotificationService.js';
 import type { NotificationChannelDriver, NotificationDeliveryContext } from '../src/game/social/NotificationService.js';
 import type { NotificationChannel, NotificationPreferences } from '@idle-party-rpg/shared';
 import { emptyNotificationPreferences } from '@idle-party-rpg/shared';
@@ -157,5 +157,59 @@ describe('NotificationService dedupe', () => {
     service.notify('Quill', 'party_invite_received', vars, { dedupeKey: 'Testy', withinMs: 1_000 });
 
     expect(service.dedupeKeyCount).toBe(1);
+  });
+});
+
+describe('outbound limits', () => {
+  let now: number;
+  let inApp: ReturnType<typeof makeDriver>;
+  let push: ReturnType<typeof makeDriver>;
+  let email: ReturnType<typeof makeDriver>;
+  let service: NotificationService;
+  const dm = (user = 'Quill') => service.notify(user, 'dm_received', { title: 'Message from Testy', body: 'hi' });
+  const titles = (driver: ReturnType<typeof makeDriver>) => driver.deliver.mock.calls.map(([ctx]) => ctx.entry.title);
+
+  beforeEach(() => {
+    now = 1_000_000;
+    inApp = makeDriver('in_app');
+    push = makeDriver('browser_push');
+    email = makeDriver('email');
+    const channels: NotificationChannel[] = ['in_app', 'browser_push', 'email'];
+    service = new NotificationService(
+      () => ({ events: { dm_received: channels, chat_mention: channels, quest_ready: channels }, channelDisabled: {} }),
+      [inApp.driver, push.driver, email.driver],
+      () => now,
+    );
+  });
+
+  it('holds back a flood of pushes and emails, never the in-app entries', () => {
+    for (let i = 0; i < 20; i++) dm();
+    expect(inApp.deliver).toHaveBeenCalledTimes(20);
+    expect(push.deliver).toHaveBeenCalledTimes(OUTBOUND_LIMITS.browser_push.limit);
+    expect(email.deliver).toHaveBeenCalledTimes(OUTBOUND_LIMITS.email.limit);
+  });
+
+  it('says how many were held back on the next one, once', () => {
+    for (let i = 0; i < 20; i++) dm();
+    now += OUTBOUND_LIMITS.browser_push.windowMs + 1;
+    dm();
+    dm();
+    expect(titles(push).slice(-2)).toEqual(['Message from Testy (and 15 more)', 'Message from Testy']);
+    expect(titles(inApp).every(title => title === 'Message from Testy')).toBe(true);
+  });
+
+  it('forgets what it held back once that is old news', () => {
+    for (let i = 0; i < 20; i++) dm();
+    now += 3 * OUTBOUND_LIMITS.browser_push.windowMs;
+    dm();
+    expect(titles(push).at(-1)).toBe('Message from Testy');
+  });
+
+  it('keeps players and events apart, so mentions leave room for messages', () => {
+    for (let i = 0; i < 6; i++) dm();
+    dm('Mira');
+    service.notify('Quill', 'quest_ready', { title: 'Quest ready', body: '' });
+    service.notify('Quill', 'chat_mention', { title: 'Mentioned', body: '' });
+    expect(titles(push).slice(-2)).toEqual(['Quest ready', 'Mentioned']);
   });
 });

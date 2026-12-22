@@ -266,6 +266,12 @@ export class ChatPopout {
 
   isVisible(): boolean { return this.isOpen; }
 
+  /** Whether new lines of this channel show up in the open chat. */
+  isShowingChannel(channelType: string): boolean {
+    if (!this.isOpen || document.hidden) return false;
+    return this.tab === 'all' ? this.filters[channelType as ChatChannelType] !== false : this.tab === channelType;
+  }
+
   /** The column as a phone in landscape shows it. The sheet and full layouts are on ModalStack, and the desktop column stays. */
   isLandscapeColumn(): boolean {
     return this.isOpen && this.currentLayout() === 'column' && matches(SHORT_LANDSCAPE_QUERY);

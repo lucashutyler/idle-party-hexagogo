@@ -248,4 +248,5 @@ export interface AnalyticsReport {
   /** Every character right now, whatever the range. */
   levels: AnalyticsCount[];
   classes: AnalyticsCount[];
+  classLevels: { id: string; label: string; levels: AnalyticsCount[] }[];
 }
