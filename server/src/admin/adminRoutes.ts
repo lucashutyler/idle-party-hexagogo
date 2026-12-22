@@ -25,6 +25,8 @@ import { registerStaffRoutes } from './staffRoutes.js';
 import { catchRejections, createBodyChecks, unexpectedErrors } from '../validation/checkBody.js';
 import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
+import { registerVersionToolRoutes } from './versionToolRoutes.js';
+import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
 import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseWorldEdit } from './worldEditInput.js';
@@ -47,6 +49,7 @@ interface AdminRouteOptions {
   staff?: StaffTools;
   rebuildGrid: () => number;
   deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number }>;
+  deploySchedule?: DeployScheduler;
 }
 
 /** An API token as the dashboard sees it — everything except the secret, which only exists once. */
@@ -88,7 +91,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, staff, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
   const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
   router.use(createBodyChecks(ADMIN_BODIES));
@@ -1567,6 +1570,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   // ── Version endpoints ──────────────────────────────────────
 
+  registerVersionToolRoutes(router, { adminAuth, versionStore: getVersionStore, contentStore: getContentStore, draftEditor, deploySchedule });
+
   /** List all versions. */
   router.get('/versions', (_req, res) => {
     const versions = getVersionStore();
@@ -1671,6 +1676,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   /** Delete a version. */
   router.delete('/versions/:id', async (req, res) => {
     const versions = getVersionStore();
+    if (deploySchedule?.pending()?.versionId === req.params.id) {
+      res.status(400).json({ error: 'This version is scheduled to deploy. Cancel that first.' });
+      return;
+    }
     const result = await versions.deleteVersion(req.params.id);
     if (!result.success) {
       res.status(400).json({ error: result.error });

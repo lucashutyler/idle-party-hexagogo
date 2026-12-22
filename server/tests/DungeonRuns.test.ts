@@ -490,9 +490,13 @@ describe('A forced relocation ends the run', () => {
     pm.partyBattles.relocateParty(partyId, island, DEFAULT_MAP_ID);
     pm.partyBattles.restoreDungeonRun(partyId, { dungeonId: DUNGEON_ID, currentFloorIndex: 0, entrance: { col: 9, row: 9 } });
     const pushed: boolean[] = [];
-    vi.spyOn(pm, 'sendStateToPlayer').mockImplementation(() => { pushed.push(log().includes('World updated — relocated to a safe room.')); });
+    vi.spyOn(pm, 'sendStateToPlayer').mockImplementation(() => { pushed.push(log().some(t => t.includes('no path leads to the room your party was in any more'))); });
 
-    expect(pm.relocateDisplacedParties(wrapGrids(grid), createFakeContentStore(holder))).toBe(1);
+    const content = createFakeContentStore(holder);
+    const { tiles, ...rest } = content.getWorld();
+    const islandRoom = { ...tiles[0], id: 'tile-island', col: 9, row: 9, type: 'forest' };
+    content.getWorld = () => ({ ...rest, tiles: [...tiles, islandRoom] });
+    expect(pm.relocateDisplacedParties(wrapGrids(grid), content)).toBe(1);
 
     expect(runOf(partyId)).toBeNull();
     expect(pushed.at(-1)).toBe(true);

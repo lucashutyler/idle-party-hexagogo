@@ -26,7 +26,7 @@ export type { TileConfig, TileTypeDefinition } from './hex/HexTile.js';
 // Hex grid & pathfinding
 export { HexGrid } from './hex/HexGrid.js';
 export { HexPathfinder } from './hex/HexPathfinder.js';
-export { MAX_ROUTE_DOORS, buildRouteIndex, planRouteDoors } from './hex/WorldRoute.js';
+export { MAX_ROUTE_DOORS, areasLeadInto, areasReachedFrom, buildRouteIndex, planRouteDoors } from './hex/WorldRoute.js';
 export type { RouteRoom, RouteDoor, RouteIndex } from './hex/WorldRoute.js';
 
 // Map
@@ -465,6 +465,9 @@ export {
   paceRealMs,
   paceSkillSeconds,
 } from './systems/CombatPace.js';
+export { averageTries, effectiveDropChance, oddsWithin, triesForOdds } from './systems/DropOdds.js';
+export { indexItemSources } from './systems/ItemSources.js';
+export type { ItemSource, ItemSourceContent, ItemSourceKind } from './systems/ItemSources.js';
 export type { CombatPace } from './systems/CombatPace.js';
 
 // Combat events & client snapshot

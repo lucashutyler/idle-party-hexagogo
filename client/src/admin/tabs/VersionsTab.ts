@@ -1,8 +1,18 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, postAdmin, deleteAdmin } from '../api';
+import { openChanges } from '../versions/changes';
+import { openChecks } from '../versions/checks';
+import { openReview } from '../versions/review';
+import { SchedulePanel, openSchedule } from '../versions/schedule';
 
 export class VersionsTab implements Tab {
+  private readonly schedule = new SchedulePanel();
+
+  cleanup(): void {
+    this.schedule.stop();
+  }
+
   render(container: HTMLElement, ctx: AdminContext): void {
     const rows = ctx.versions.map(v => {
       const statusBadge = v.isActive
@@ -13,22 +23,28 @@ export class VersionsTab implements Tab {
 
       const date = new Date(v.createdAt).toLocaleDateString();
 
+      const button = (action: string, label: string) => `<button class="admin-btn admin-btn-sm version-action" data-action="${action}" data-id="${v.id}">${label}</button>`;
+      const inspect = button('changes', 'Changes') + button('check', 'Check');
       let actions = '';
       if (v.status === 'draft') {
         actions = `
           <button class="admin-btn admin-btn-sm version-action" data-action="select" data-id="${v.id}">Edit</button>
           <button class="admin-btn admin-btn-sm version-action" data-action="publish" data-id="${v.id}">Publish</button>
+          ${inspect}
           <button class="admin-btn admin-btn-sm admin-btn-danger version-action" data-action="delete" data-id="${v.id}">Delete</button>
         `;
       } else if (v.isActive) {
         actions = `
           <button class="admin-btn admin-btn-sm version-action" data-action="select" data-id="${v.id}">View</button>
+          ${inspect}
           <button class="admin-btn admin-btn-sm version-action" data-action="create-from" data-id="${v.id}">New Draft</button>
         `;
       } else {
         actions = `
           <button class="admin-btn admin-btn-sm version-action" data-action="select" data-id="${v.id}">View</button>
           <button class="admin-btn admin-btn-sm version-action" data-action="deploy" data-id="${v.id}">Deploy</button>
+          ${button('schedule', 'Schedule')}
+          ${inspect}
           <button class="admin-btn admin-btn-sm version-action" data-action="create-from" data-id="${v.id}">New Draft</button>
           <button class="admin-btn admin-btn-sm admin-btn-danger version-action" data-action="delete" data-id="${v.id}">Delete</button>
         `;
@@ -63,9 +79,13 @@ export class VersionsTab implements Tab {
             <tbody>${rows || '<tr><td colspan="4" style="text-align:center;opacity:0.5">No versions yet</td></tr>'}</tbody>
           </table>
         </div>
+        <h3>Scheduled deploy</h3>
+        <div id="version-schedule"></div>
         ${this.renderDesignNotes(ctx)}
       </div>
     `;
+
+    this.schedule.mount(container.querySelector<HTMLElement>('#version-schedule')!, ctx);
 
     container.querySelector('#version-create-new')?.addEventListener('click', () => {
       this.createDraftFrom(ctx, ctx.activeVersionId);
@@ -80,10 +100,19 @@ export class VersionsTab implements Tab {
             ctx.selectVersion(id);
             break;
           case 'publish':
-            this.publish(ctx, id);
+            openReview(ctx, id, 'publish');
             break;
           case 'deploy':
-            this.deploy(ctx, id);
+            openReview(ctx, id, 'deploy');
+            break;
+          case 'schedule':
+            openSchedule(ctx, id);
+            break;
+          case 'changes':
+            openChanges(ctx, id);
+            break;
+          case 'check':
+            openChecks(ctx, id);
             break;
           case 'delete':
             this.deleteVersion(ctx, id);
@@ -142,32 +171,6 @@ export class VersionsTab implements Tab {
       }
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to create draft');
-    }
-  }
-
-  private async publish(ctx: AdminContext, id: string): Promise<void> {
-    if (!confirm('Publish this draft? It will become immutable.')) return;
-    try {
-      await postAdmin(`/api/admin/versions/${id}/publish`, {});
-      await ctx.refreshVersions();
-      ctx.refreshStatusBar();
-      ctx.rerenderTab();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to publish');
-    }
-  }
-
-  private async deploy(ctx: AdminContext, id: string): Promise<void> {
-    const version = ctx.versions.find(v => v.id === id);
-    if (!confirm(`Deploy "${version?.name ?? id}" to the live game? Players on removed rooms will be relocated.`)) return;
-    try {
-      const data = await postAdmin<{ relocated?: number }>(`/api/admin/versions/${id}/deploy`, {});
-      await ctx.refreshVersions();
-      ctx.refreshStatusBar();
-      ctx.rerenderTab();
-      alert(`Deployed! ${data.relocated ?? 0} parties relocated.`);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to deploy');
     }
   }
 

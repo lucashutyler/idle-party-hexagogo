@@ -1435,6 +1435,92 @@ export const adminSwaggerSpec = {
       },
     },
 
+    '/api/admin/versions/{id}/diff': {
+      get: {
+        tags: ['Versions'],
+        summary: 'What changed between a version and live content or another version',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'against', in: 'query', required: false, schema: { type: 'string', default: 'live' }, description: 'The version to compare from: "live" or a version ID' },
+        ],
+        responses: {
+          200: { description: '{ against, sections }: per content type the added, removed and changed counts, and each entry with its changed fields. Long values are cut around the first difference.' },
+          404: { description: 'Version not found' },
+        },
+      },
+    },
+    '/api/admin/versions/{id}/problems': {
+      get: {
+        tags: ['Versions'],
+        summary: 'Content checks for a version',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: '{ labels, problems, advice }: problems ({ type, id, message, fixable }) stop a publish; advice ({ rule, type, title, ids }) never does' },
+          404: { description: 'Version not found' },
+        },
+      },
+    },
+    '/api/admin/versions/{id}/remove-broken-links': {
+      post: {
+        tags: ['Versions'],
+        summary: 'Drop links that point at nothing from a draft, or from one entry of it',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: false,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            properties: { type: { type: 'string', example: 'monsters' }, id: { type: 'string' } },
+          } } },
+        },
+        responses: {
+          200: { description: '{ success, removed }' },
+          400: { description: 'Not a draft, or only one of type and id sent' },
+          404: { description: 'Version not found' },
+        },
+      },
+    },
+    '/api/admin/versions/{id}/schedule': {
+      post: {
+        tags: ['Versions'], security: [{ sessionCookie: [] }],
+        summary: 'Deploy a published version at a set time (signed-in admins only)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            required: ['runAt'],
+            properties: { runAt: { type: 'string', format: 'date-time', description: 'With a time zone, in the next 90 days' } },
+          } } },
+        },
+        responses: {
+          200: { description: '{ success, deploy }' },
+          400: { description: 'Not published, or a bad time' },
+          403: { description: 'Called with an API token' },
+          409: { description: 'Already live, or another deploy is scheduled' },
+        },
+      },
+    },
+    '/api/admin/deploy-schedule': {
+      get: {
+        tags: ['Versions'],
+        summary: 'The scheduled deploy and the last finished ones, newest first',
+        responses: { 200: { description: '{ deploys }. liveChanged: true means the live version changed since, so it will be refused.' } },
+      },
+    },
+    '/api/admin/deploy-schedule/{id}': {
+      delete: {
+        tags: ['Versions'], security: [{ sessionCookie: [] }],
+        summary: 'Cancel a scheduled deploy (signed-in admins only)',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: '{ success, deploy }' },
+          403: { description: 'Called with an API token' },
+          404: { description: 'No such scheduled deploy' },
+          409: { description: 'It is running or already over' },
+        },
+      },
+    },
+
     // ── Players ──
     '/api/admin/master-reset': {
       post: {

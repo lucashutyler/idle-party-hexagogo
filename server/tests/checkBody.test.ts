@@ -80,7 +80,7 @@ describe('admin bodies', () => {
 it('every admin route that changes something is listed', async () => {
   const allow = (_req: unknown, _res: unknown, next: () => void) => next();
   const router = createAdminRoutes({
-    playerManager: () => ({}), contentStore: () => ({}), versionStore: () => ({}), staff: {},
+    playerManager: () => ({}), contentStore: () => ({}), versionStore: () => ({}), staff: {}, deploySchedule: {},
     adminAuth: { requireAdmin: allow, requireSuperAdmin: allow, requireSession: allow },
   } as unknown as Parameters<typeof createAdminRoutes>[0]) as unknown as { stack: { route?: { path: string; methods: Record<string, boolean> } }[] };
   const routes = router.stack.flatMap(({ route }) =>

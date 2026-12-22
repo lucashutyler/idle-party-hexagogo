@@ -82,6 +82,11 @@ export class QuestsTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.quests?.[id];
+    if (entry && !ctx.isReadOnly()) this.openForm(entry, ctx);
+  }
+
   private openForm(quest: QuestDefinition | null, ctx: AdminContext): void {
     const isNew = !quest;
     const content = ctx.getDisplayContent();

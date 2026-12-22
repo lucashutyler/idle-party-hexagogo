@@ -175,6 +175,21 @@ export function planRouteDoors(
   return doors.reverse();
 }
 
+/** Every area a chain of doors leads to from `area`, itself included, with gates ignored and however many doors it takes. */
+export function areasReachedFrom(index: RouteIndex, area: number): Set<number> {
+  const reached = new Set([area]);
+  for (const from of reached) {
+    for (const door of index.doorsOfArea(from)) reached.add(index.areaOf(door.toTileId)!);
+  }
+  return reached;
+}
+
+/** Whether a chain of doors, gates ignored, leads from `area` into any of `targets`. */
+export function areasLeadInto(index: RouteIndex, area: number, targets: ReadonlySet<number>): boolean {
+  for (const reached of areasReachedFrom(index, area)) if (targets.has(reached)) return true;
+  return false;
+}
+
 /** One area id per walkable room, by the rule HexGrid.getTraversableNeighbors walks. */
 function floodAreas(walkableByMap: ReadonlyMap<string, ReadonlyMap<string, RouteRoom>>): Map<string, number> {
   const areas = new Map<string, number>();

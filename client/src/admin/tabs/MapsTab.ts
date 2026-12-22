@@ -79,6 +79,11 @@ export class MapsTab implements Tab {
     ctx.rerenderTab();
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const map = ctx.getDisplayContent()?.world.maps.find(m => m.id === id);
+    if (map) this.promptEditMap(ctx, map);
+  }
+
   private promptCreate(ctx: AdminContext): void {
     if (ctx.isReadOnly()) return;
     const modal = openModal({

@@ -377,9 +377,8 @@ describe('Displaced-party sweep and multi-map reachability', () => {
     pm.partyBattles.refreshAllPartyTiles(grids);
 
     expect(pm.relocateDisplacedParties(grids, content)).toBe(1);
-    expect(pm.partyBattles.getMapId(partyId)).toBe('sewers');
-    expect(pm.partyBattles.getTile(partyId)!.id).not.toBe(ISLAND_ID);
-    expect(grids.getOrThrow('sewers').getTileById(pm.partyBattles.getTile(partyId)!.id)).toBeTruthy();
+    expect(pm.partyBattles.getMapId(partyId)).toBe('overworld');
+    expect(pm.partyBattles.getTile(partyId)!.id).toBe(MANHOLE_ID);
   });
 
   it('still relocates a party stranded on the map that holds the world start tile', async () => {
@@ -413,6 +412,96 @@ describe('Displaced-party sweep and multi-map reachability', () => {
     pm.partyBattles.relocateParty(partyId, overworld.getTileById(ORPHAN_ID)!, 'overworld');
     expect(pm.relocateDisplacedParties(grids, content)).toBe(1);
     expect(pm.partyBattles.getTile(partyId)!.id).not.toBe(ORPHAN_ID);
+  });
+
+  /** Stand the party in `roomId`, change the world the way a deploy does, and sweep. */
+  async function sweepAfter(roomId: string, change: (world: WorldData) => void) {
+    const { pm, session, grids, content, partyId } = await setup();
+    const world = content.getWorld();
+    const stand = world.tiles.find(t => t.id === roomId)!;
+    pm.partyBattles.relocateParty(partyId, grids.getOrThrow(stand.mapId).getTileById(roomId)!, stand.mapId);
+    change(world);
+    (content as unknown as { contentEpoch: number }).contentEpoch = 1;
+    grids.rebuild();
+    pm.partyBattles.refreshAllPartyTiles(grids);
+    const moved = pm.relocateDisplacedParties(grids, content);
+    return { moved, room: pm.partyBattles.getTile(partyId)!.id, mapId: pm.partyBattles.getMapId(partyId), log: session.toSaveData().combatLog.map(e => e.text).join('\n'), pm, grids, content };
+  }
+
+  const room = (world: WorldData, id: string) => world.tiles.find(t => t.id === id)!;
+
+  it('moves a party off a second map once the only door to its rooms is removed, and says why', async () => {
+    const swept = await sweepAfter(ISLAND_ID, world => { room(world, MANHOLE_ID).transitions!.pop(); });
+    expect(swept).toMatchObject({ moved: 1, room: MANHOLE_ID, mapId: 'overworld' });
+    expect(swept.log).toContain('no path leads to the room your party was in any more');
+    expect(swept.pm.relocateDisplacedParties(swept.grids, swept.content)).toBe(0);
+  });
+
+  it('leaves a party behind a removed way in while its room still has a way out', async () => {
+    const swept = await sweepAfter(ISLAND_ID, world => {
+      room(world, MANHOLE_ID).transitions!.pop();
+      room(world, ISLAND_ID).transitions = [{ mapId: 'overworld', tileId: 'overworld-road' }];
+    });
+    expect(swept).toMatchObject({ moved: 0, room: ISLAND_ID });
+  });
+
+  it('leaves a party past a one-way door in, even when nothing leads back out', async () => {
+    const swept = await sweepAfter(ISLAND_ID, () => {});
+    expect(swept).toMatchObject({ moved: 0, room: ISLAND_ID });
+  });
+
+  it('leaves a party whose way out ends in a room nothing leads into', async () => {
+    const swept = await sweepAfter(ISLAND_ID, world => {
+      room(world, MANHOLE_ID).transitions!.pop();
+      room(world, ISLAND_ID).transitions = [{ mapId: 'overworld', tileId: ORPHAN_ID }];
+      room(world, ORPHAN_ID).transitions = [{ mapId: 'sewers', tileId: 'sewer-tunnel' }];
+    });
+    expect(swept).toMatchObject({ moved: 0, room: ISLAND_ID });
+  });
+
+  it('counts a locked door as a way through', async () => {
+    const swept = await sweepAfter(ISLAND_ID, world => { room(world, MANHOLE_ID).transitions!.at(-1)!.entryRequirements = { minLevel: 99 }; });
+    expect(swept.moved).toBe(0);
+  });
+
+  it('judges the whole of a second map from the world start, not from that map\'s own start room', async () => {
+    const swept = await sweepAfter('sewer-tunnel', world => { room(world, MANHOLE_ID).transitions = []; });
+    expect(swept).toMatchObject({ moved: 1, room: MANHOLE_ID, mapId: 'overworld' });
+  });
+
+  it('follows more doors than a planned route may take', async () => {
+    const swept = await sweepAfter(ISLAND_ID, world => {
+      room(world, MANHOLE_ID).transitions!.pop();
+      let from = room(world, SEWER_ENTRANCE_ID);
+      for (let i = 0; i < 20; i++) {
+        const step = { id: `step-${i}`, mapId: 'sewers', col: 10 + i * 3, row: 20, type: 'plains', zone: 'sewer', name: 'Step' };
+        world.tiles.push(step);
+        from.transitions = [{ mapId: 'sewers', tileId: step.id }];
+        from = step;
+      }
+      from.transitions = [{ mapId: 'sewers', tileId: ISLAND_ID }];
+    });
+    expect(swept).toMatchObject({ moved: 0, room: ISLAND_ID });
+  });
+
+  it('moves a party whose map or room is gone, or whose room was blocked', async () => {
+    const gone = await sweepAfter(ISLAND_ID, world => {
+      world.maps = world.maps.filter(m => m.id !== 'sewers');
+      world.tiles = world.tiles.filter(t => t.mapId !== 'sewers');
+    });
+    expect(gone).toMatchObject({ moved: 1, room: MANHOLE_ID, mapId: 'overworld' });
+
+    const blocked = await sweepAfter('sewer-tunnel', world => { room(world, 'sewer-tunnel').type = 'mountain'; });
+    expect(blocked).toMatchObject({ moved: 1, room: MANHOLE_ID, mapId: 'overworld' });
+    expect(blocked.log).toContain('is blocked now');
+  });
+
+  it('judges nobody while the start room is blocked or two rooms share an id', async () => {
+    const blockedStart = await sweepAfter(ORPHAN_ID, world => { room(world, MANHOLE_ID).type = 'mountain'; });
+    expect(blockedStart).toMatchObject({ moved: 0, room: ORPHAN_ID });
+
+    const twins = await sweepAfter(ORPHAN_ID, world => { room(world, 'sewer-tunnel').id = SEWER_ENTRANCE_ID; });
+    expect(twins).toMatchObject({ moved: 0, room: ORPHAN_ID });
   });
 });
 

@@ -74,6 +74,11 @@ export class NpcsTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.npcs?.[id];
+    if (entry && !ctx.isReadOnly()) this.openForm(entry, ctx);
+  }
+
   private openForm(npc: NpcDefinition | null, ctx: AdminContext): void {
     const isNew = !npc;
     const n = npc ?? { id: '', name: '', emoji: '🧙', greeting: '', questIds: [] };

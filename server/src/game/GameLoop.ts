@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { GAME_VERSION, DEV_SEED_MARKER_ZONE_ID } from '@idle-party-rpg/shared';
@@ -17,7 +16,10 @@ import { ContentStore } from './ContentStore.js';
 import { VersionStore } from './VersionStore.js';
 import { ForecastService } from './ForecastService.js';
 import type { AccountStore } from '../auth/AccountStore.js';
-import type { QuestDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import { DeployScheduler } from './DeployScheduler.js';
+import type { DeployResult } from './DeployScheduler.js';
+import { createDeployScheduleStore } from './DeployScheduleStore.js';
+import { preserveTileGuids } from './TileGuids.js';
 import { seedDevContent, seedDevPlayers } from './DevSeed.js';
 
 const SAVE_INTERVAL_MS = 30_000; // Save every 30 seconds
@@ -25,59 +27,13 @@ const CRAFT_TICK_MS = 1000;       // Check craft completions every 1s
 const VERSION_FILE = path.resolve('data', 'game-version.txt');
 const FORECAST_LOG_EVERY_MS = 60_000;
 
-/**
- * Carry live room GUIDs onto a snapshot about to be deployed, keyed on
- * (mapId, col, row) — a position-only key hands one GUID to two rooms —
- * and repoint the snapshot's transitions and visit objectives at the new ids.
- * See docs/architecture/content.md.
- */
-export function preserveTileGuids(
-  liveTiles: readonly WorldTileDefinition[],
-  snapshotTiles: WorldTileDefinition[],
-  quests: QuestDefinition[] = [],
-): void {
-  const key = (t: WorldTileDefinition) => `${t.mapId}:${t.col},${t.row}`;
-
-  const liveGuidByPos = new Map<string, string>();
-  for (const t of liveTiles) {
-    if (t.id) liveGuidByPos.set(key(t), t.id);
-  }
-
-  const assignedIds = new Set<string>();
-  const keptIds = new Set<string>();
-  const renamed = new Map<string, string>();
-  for (const tile of snapshotTiles) {
-    const before = tile.id;
-    const liveGuid = liveGuidByPos.get(key(tile));
-    if (liveGuid && !assignedIds.has(liveGuid)) {
-      tile.id = liveGuid;
-    } else if (!tile.id || assignedIds.has(tile.id)) {
-      tile.id = crypto.randomUUID();
-    }
-    assignedIds.add(tile.id);
-    if (before === tile.id) keptIds.add(before);
-    else if (before && !renamed.has(before)) renamed.set(before, tile.id);
-  }
-
-  // A duplicate id that one room kept unchanged still names that room.
-  for (const id of keptIds) renamed.delete(id);
-  if (renamed.size === 0) return;
-
-  const remap = (id: string) => renamed.get(id) ?? id;
-  for (const tile of snapshotTiles) {
-    for (const link of tile.transitions ?? []) link.tileId = remap(link.tileId);
-  }
-  for (const quest of quests) {
-    for (const objective of quest.objectives) {
-      if (objective.kind === 'visit') objective.tileId = remap(objective.tileId);
-    }
-  }
-}
+export { preserveTileGuids };
 
 export class GameLoop {
   readonly playerManager!: PlayerManager;
   readonly contentStore: ContentStore;
   readonly versionStore: VersionStore;
+  readonly deploySchedule: DeployScheduler;
   readonly forecaster: ForecastService;
   private store: GameStateStore;
   private guildStore: GuildStore;
@@ -88,11 +44,17 @@ export class GameLoop {
   private saveInterval?: ReturnType<typeof setInterval>;
   private craftTickInterval?: ReturnType<typeof setInterval>;
   private saveChain: Promise<void> = Promise.resolve();
+  private deployChain: Promise<unknown> = Promise.resolve();
   private grids!: WorldGrids;
 
   constructor(store: GameStateStore) {
     this.contentStore = new ContentStore();
     this.versionStore = new VersionStore();
+    this.deploySchedule = new DeployScheduler({
+      store: createDeployScheduleStore(),
+      versions: this.versionStore,
+      deploy: (versionId, options) => this.deployVersion(versionId, options),
+    });
     this.guildStore = new GuildStore();
     this.guildScoreStore = new JsonGuildScoreStore();
     this.tradeStore = new TradeStore();
@@ -127,6 +89,8 @@ export class GameLoop {
     t = performance.now();
     await this.versionStore.load();
     console.log(`[Startup] VersionStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
+
+    await this.deploySchedule.load();
 
     // Ensure at least one active version exists (first boot / fresh install)
     const activeId = this.versionStore.getActiveVersionId();
@@ -248,6 +212,7 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] Weekly quest tick failed:', err); }
       try { this.playerManager.tickGuilds(); }
       catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
+      this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
     }, CRAFT_TICK_MS);
 
     console.log(`[GameLoop] Periodic save every ${SAVE_INTERVAL_MS / 1000}s, craft tick every ${CRAFT_TICK_MS / 1000}s`);
@@ -274,6 +239,8 @@ export class GameLoop {
       clearInterval(this.craftTickInterval);
       this.craftTickInterval = undefined;
     }
+    await this.deploySchedule.stop();
+    await this.deployChain;
     this.forecaster.stop();
     // Drain craft completions one last time so jobs that finished between ticks aren't lost.
     this.playerManager.tickAllCrafting();
@@ -285,11 +252,23 @@ export class GameLoop {
 
   /**
    * Deploy a published version: replace live content, rebuild grid, relocate displaced parties.
+   * Deploys run one at a time. With `onlyIfLive` it is refused unless that version is still the live one.
    */
-  async deployVersion(versionId: string): Promise<{ success: boolean; error?: string; relocated?: number }> {
+  deployVersion(versionId: string, options: { onlyIfLive?: string | null } = {}): Promise<DeployResult> {
+    const deploy = this.deployChain.then(() => this.runDeploy(versionId, options.onlyIfLive));
+    this.deployChain = deploy.catch(() => {});
+    return deploy;
+  }
+
+  private async runDeploy(versionId: string, onlyIfLive: string | null | undefined): Promise<DeployResult> {
     const version = this.versionStore.get(versionId);
     if (!version) return { success: false, error: 'Version not found.' };
     if (version.status !== 'published') return { success: false, error: 'Only published versions can be deployed.' };
+    const live = this.versionStore.getActive();
+    if (onlyIfLive !== undefined && (live?.id ?? null) !== onlyIfLive) {
+      const expected = (onlyIfLive && this.versionStore.get(onlyIfLive)?.name) || 'a deleted version';
+      return { success: false, error: `The live version changed after this was scheduled: it was "${expected}" and is now "${live?.name ?? 'none'}".` };
+    }
 
     // 1. Load snapshot and preserve live GUIDs where tiles match by (map, col, row).
     //    This keeps player unlock data valid after deploying an old snapshot.

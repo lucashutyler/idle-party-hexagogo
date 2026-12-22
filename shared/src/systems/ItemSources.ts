@@ -1,0 +1,73 @@
+import type { DungeonDefinition } from './DungeonTypes.js';
+import type { ItemDefinition } from './ItemTypes.js';
+import type { MonsterDefinition } from './MonsterTypes.js';
+import type { QuestDefinition } from './QuestTypes.js';
+import type { RecipeDefinition } from './CraftingTypes.js';
+import type { ShopDefinition } from './ShopTypes.js';
+
+export type ItemSourceKind = 'monster' | 'dungeon' | 'shop' | 'recipe' | 'quest' | 'salvage';
+
+/** One way to get an item. `id` and `name` are the monster, dungeon, shop, recipe, quest or salvaged item. */
+export interface ItemSource {
+  kind: ItemSourceKind;
+  id: string;
+  name: string;
+  /** As authored, 0 to 1. A monster's is paced in play: see `effectiveDropChance`. */
+  chance?: number;
+  minQty?: number;
+  maxQty?: number;
+  /** shop: gold each. */
+  price?: number;
+  /** dungeon: the floor that pays it; absent for a first-clear reward. */
+  floor?: number;
+}
+
+export interface ItemSourceContent {
+  monsters: Iterable<MonsterDefinition>;
+  dungeons: Iterable<DungeonDefinition>;
+  shops: Iterable<ShopDefinition>;
+  recipes: Iterable<RecipeDefinition>;
+  quests: Iterable<QuestDefinition>;
+  items: Iterable<ItemDefinition>;
+}
+
+/** Everything in content that gives each item, by item id. Items nothing gives are left out. */
+export function indexItemSources(content: ItemSourceContent): Map<string, ItemSource[]> {
+  const sources = new Map<string, ItemSource[]>();
+  const add = (itemId: string, source: ItemSource): void => {
+    const list = sources.get(itemId);
+    if (list) list.push(source);
+    else sources.set(itemId, [source]);
+  };
+
+  for (const { id, name, drops } of content.monsters) {
+    for (const drop of drops ?? []) add(drop.itemId, { kind: 'monster', id, name, chance: drop.chance });
+  }
+  for (const { id, name, floors, firstClearRewards } of content.dungeons) {
+    for (const floor of floors ?? []) {
+      for (const { itemId, chance, minQty = 1, maxQty = minQty } of floor.rewards ?? []) {
+        add(itemId, { kind: 'dungeon', id, name, chance, minQty, maxQty, floor: floor.floorNumber });
+      }
+    }
+    for (const { itemId, chance, minQty = 1, maxQty = minQty } of firstClearRewards ?? []) {
+      add(itemId, { kind: 'dungeon', id, name, chance, minQty, maxQty });
+    }
+  }
+  for (const { id, name, inventory } of content.shops) {
+    for (const { itemId, price } of inventory ?? []) add(itemId, { kind: 'shop', id, name, price });
+  }
+  for (const { id, name, result } of content.recipes) {
+    if (result) add(result.itemId, { kind: 'recipe', id, name, minQty: result.quantity, maxQty: result.quantity });
+  }
+  for (const { id, name, rewards } of content.quests) {
+    for (const reward of rewards ?? []) {
+      if (reward.kind === 'item') add(reward.itemId, { kind: 'quest', id, name, minQty: reward.quantity, maxQty: reward.quantity });
+    }
+  }
+  for (const { id, name, salvage } of content.items) {
+    for (const { itemId, quantity, chance = 1 } of salvage ?? []) {
+      add(itemId, { kind: 'salvage', id, name, chance, minQty: quantity, maxQty: quantity });
+    }
+  }
+  return sources;
+}

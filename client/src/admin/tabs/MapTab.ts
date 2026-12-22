@@ -47,6 +47,8 @@ import { wipeColor, wipeLegend, wipeText } from '../map/wipeLayer';
 import { MAP_LAYERS, loadMapLayers, saveMapLayers, zoneColors } from '../map/mapLayers';
 import type { MapLayerId } from '../map/mapLayers';
 import { applyLabel, renderBulkPanel } from '../map/BulkPanel';
+import { copyRooms, pasteBannerHtml, pasteCells, pasteStatus, planPaste } from '../map/mapClipboard';
+import type { CopiedRooms, PastePlan } from '../map/mapClipboard';
 import { renderEncounterRows } from '../map/EncounterRows';
 import { WorldEditRefused, conflictQuestion, postWorldEdit } from '../map/worldEditApi';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
@@ -141,6 +143,12 @@ export class MapTab implements Tab {
   private wipeRequest = 0;
   private messageTimeout: ReturnType<typeof setTimeout> | null = null;
 
+  /** Kept across maps and versions, so rooms can be copied from one to another. */
+  private copied: CopiedRooms | null = null;
+  /** Set while a paste waits to be placed; a null zone keeps each room's own. */
+  private paste: { at: OffsetCoord; zone: string | null } | null = null;
+  private tapped = false;
+
   /** Which map the editor is currently showing. */
   private selectedMapId: string = DEFAULT_MAP_ID;
   /** When set, the next room click becomes the source room's transition target. */
@@ -175,6 +183,7 @@ export class MapTab implements Tab {
       this.marked.clear();
       this.session = null;
       this.pickTransition = null;
+      this.paste = null;
       this.tool = 'select';
       this.brush = { type: null, zone: null, encounters: 'keep', encounterTable: [] };
     }
@@ -199,6 +208,8 @@ export class MapTab implements Tab {
               </span>
               <button class="admin-btn admin-btn-sm" id="map-undo" type="button">↶ Undo</button>
               <button class="admin-btn admin-btn-sm" id="map-redo" type="button">↷ Redo</button>
+              <button class="admin-btn admin-btn-sm" id="map-copy" type="button">Copy</button>
+              <button class="admin-btn admin-btn-sm" id="map-paste" type="button">Paste</button>
               <span id="map-hover-info" class="admin-map-info"></span>
             </div>
             <div class="admin-map-layers" role="group" aria-label="Map layers">
@@ -211,6 +222,7 @@ export class MapTab implements Tab {
             <div id="map-zone-legend" class="admin-map-legend" style="display:none"></div>
             <div id="map-message" class="admin-map-message" role="status" style="display:none"></div>
             <div id="map-pick-banner" class="admin-map-pick-banner" style="display:none"></div>
+            <div id="map-paste-banner" class="admin-map-pick-banner admin-map-paste-banner" style="display:none"></div>
             <canvas id="admin-map-canvas"></canvas>
           </div>
           <div class="admin-map-sidebar" id="admin-map-sidebar"></div>
@@ -220,6 +232,7 @@ export class MapTab implements Tab {
     this.initMapCanvas(ctx);
     this.renderSidebar(ctx);
     this.updatePickBanner();
+    if (this.paste) this.startPaste(ctx, this.paste.zone);
     this.updateToolbar(ctx);
     this.updateLegend(ctx);
     this.syncWipeLayer(ctx);
@@ -332,7 +345,14 @@ export class MapTab implements Tab {
     window.addEventListener('mouseup', this.mouseUpHandler);
 
     this.mapCanvas.addEventListener('click', e => {
+      const tapped = this.tapped;
+      this.tapped = false;
       if (this.strokeHandled || this.hasDragged) return;
+      if (this.paste) {
+        this.movePaste(ctx, this.cellAt(e.clientX, e.clientY));
+        if (!tapped) void this.placePaste(ctx);
+        return;
+      }
       const rect = this.mapCanvas!.getBoundingClientRect();
       this.handleMapClick(ctx, e.clientX - rect.left, e.clientY - rect.top);
     });
@@ -353,6 +373,7 @@ export class MapTab implements Tab {
       };
     };
     this.mapCanvas.addEventListener('touchstart', e => {
+      this.tapped = true;
       this.strokeHandled = false;
       if (e.touches.length === 1 && this.beginStroke(ctx, this.cellAt(e.touches[0].clientX, e.touches[0].clientY), false)) return;
       this.cancelStroke(ctx);
@@ -385,7 +406,16 @@ export class MapTab implements Tab {
     });
 
     this.keydownHandler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && this.copyPasteKey(ctx, e.key.toLowerCase())) {
+        e.preventDefault();
+        return;
+      }
       if (ctx.isReadOnly()) return;
+      if (e.key === 'Escape' && this.paste) {
+        e.preventDefault();
+        this.cancelPaste(ctx);
+        return;
+      }
       if (e.key === 'Escape' && this.pickTransition) {
         e.preventDefault();
         this.pickTransition = null;
@@ -445,6 +475,8 @@ export class MapTab implements Tab {
     document.querySelectorAll<HTMLButtonElement>('[data-map-tool]').forEach(btn => {
       btn.addEventListener('click', () => this.setTool(ctx, btn.dataset.mapTool as MapTool));
     });
+    document.getElementById('map-copy')?.addEventListener('click', () => this.copy(ctx));
+    document.getElementById('map-paste')?.addEventListener('click', () => this.startPaste(ctx));
     document.getElementById('map-undo')?.addEventListener('click', () => void this.stepHistory(ctx, 'undo'));
     document.getElementById('map-redo')?.addEventListener('click', () => void this.stepHistory(ctx, 'redo'));
     document.querySelectorAll<HTMLInputElement>('[data-map-layer]').forEach(box => {
@@ -464,6 +496,7 @@ export class MapTab implements Tab {
 
     this.mapCanvas.addEventListener('mousemove', e => {
       if (this.isDragging) return;
+      if (this.paste) this.movePaste(ctx, this.cellAt(e.clientX, e.clientY));
       const rect = this.mapCanvas!.getBoundingClientRect();
       this.updateHoverInfo(e.clientX - rect.left, e.clientY - rect.top);
     });
@@ -593,6 +626,7 @@ export class MapTab implements Tab {
     if (ctx.isReadOnly()) return;
     this.tool = tool;
     this.pickTransition = null;
+    if (this.paste) this.cancelPaste(ctx);
     if (tool !== 'select') this.openRoom(null);
     this.updatePickBanner();
     this.updateToolbar(ctx);
@@ -610,7 +644,7 @@ export class MapTab implements Tab {
 
   /** Starts marking if the tool (or shift) says so; false leaves the press to pan or select. */
   private beginStroke(ctx: AdminContext, cell: OffsetCoord, shift: boolean): boolean {
-    if (ctx.isReadOnly() || this.pickTransition) return false;
+    if (ctx.isReadOnly() || this.pickTransition || this.paste) return false;
     if (this.tool === 'select' && !shift) return false;
     this.strokeHandled = true;
     const marksBefore = new Set(this.marked);
@@ -697,6 +731,116 @@ export class MapTab implements Tab {
     if (outcome?.status !== 'applied') return;
     this.clearMarks(ctx);
     this.showMessage(`${label}: done.${skippedNote(outcome.skipped)}`, outcome.skipped > 0);
+  }
+
+  // ---- Copy and paste ----
+
+  private copyPasteKey(ctx: AdminContext, key: string): boolean {
+    if ((key !== 'c' && key !== 'v') || isTextField(document.activeElement)) return false;
+    if (key === 'v') return this.startPaste(ctx);
+    // Text picked out on the page is what the reader means to copy.
+    if (window.getSelection()?.toString()) return false;
+    return this.copy(ctx);
+  }
+
+  /** Copies the marked rooms, or the open one, as last shown. */
+  private copy(ctx: AdminContext): boolean {
+    const rooms = this.marked.size > 0 ? this.markedRooms() : this.selectedTile ? [this.selectedTile] : [];
+    const copied = copyRooms(rooms);
+    if (!copied) {
+      this.showMessage('Open or mark the rooms to copy first.', true);
+      return false;
+    }
+    this.copied = copied;
+    this.updateToolbar(ctx);
+    const some = rooms.length === 1 ? 'Copied 1 room' : `Copied ${rooms.length} rooms`;
+    this.showMessage(`${some}. Shops, NPCs, dungeons and links to other rooms aren't copied.`);
+    return true;
+  }
+
+  private startPaste(ctx: AdminContext, zone: string | null = null): boolean {
+    const canvas = this.mapCanvas;
+    if (!this.copied || !canvas || ctx.isReadOnly()) return false;
+    const rect = canvas.getBoundingClientRect();
+    this.paste = { at: this.cellAt(rect.left + canvas.width / 2, rect.top + canvas.height / 2), zone };
+    this.pickTransition = null;
+    this.updatePickBanner();
+    this.openRoom(null);
+    this.clearMarks(ctx);
+    this.renderPasteBanner(ctx);
+    return true;
+  }
+
+  private cancelPaste(ctx: AdminContext): void {
+    this.paste = null;
+    this.renderPasteBanner(ctx);
+    this.draw(ctx);
+  }
+
+  private movePaste(ctx: AdminContext, at: OffsetCoord): void {
+    if (!this.paste || cellKey(this.paste.at) === cellKey(at)) return;
+    this.paste.at = at;
+    this.updatePasteStatus(ctx);
+    this.draw(ctx);
+  }
+
+  private pastePlan(ctx: AdminContext): PastePlan | null {
+    const content = ctx.getDisplayContent();
+    if (!this.paste || !this.copied || !content) return null;
+    return planPaste(this.copied, this.paste.at, this.selectedMapId, this.paste.zone, content);
+  }
+
+  private renderPasteBanner(ctx: AdminContext): void {
+    const banner = document.getElementById('map-paste-banner');
+    if (!banner) return;
+    const content = ctx.getDisplayContent();
+    const shown = !!this.paste && !!this.copied && !!content;
+    banner.style.display = shown ? '' : 'none';
+    banner.innerHTML = shown ? pasteBannerHtml(this.copied!, this.paste!.zone, content!, this.selectedMapId) : '';
+    if (!shown) return;
+    const zone = banner.querySelector<HTMLSelectElement>('#map-paste-zone')!;
+    zone.addEventListener('change', () => {
+      if (this.paste) this.paste.zone = zone.value || null;
+      this.updatePasteStatus(ctx);
+    });
+    banner.querySelector('#map-paste-place')!.addEventListener('click', () => void this.placePaste(ctx));
+    banner.querySelector('#map-paste-cancel')!.addEventListener('click', () => this.cancelPaste(ctx));
+    this.updatePasteStatus(ctx);
+  }
+
+  private updatePasteStatus(ctx: AdminContext): void {
+    const status = document.getElementById('map-paste-status');
+    const plan = this.pastePlan(ctx);
+    if (!status || !plan) return;
+    const text = pasteStatus(plan);
+    if (status.textContent !== text) status.textContent = text;
+  }
+
+  private async placePaste(ctx: AdminContext): Promise<void> {
+    const plan = this.pastePlan(ctx);
+    if (!plan || !this.copied || !this.paste) return;
+    if (plan.problem) {
+      this.showMessage(plan.problem, true);
+      return;
+    }
+    const free = plan.creates.length;
+    if (plan.taken > 0 && !confirm(`${plan.taken} of ${plan.taken + free} spots already have a room, which stays as it is. Paste only the ${free} free one${free === 1 ? '' : 's'}?`)) return;
+    const copied = this.copied;
+    const paste = this.paste;
+    const mapId = this.selectedMapId;
+    const label = `Paste ${free} room${free === 1 ? '' : 's'}`;
+    this.cancelPaste(ctx);
+    const outcome = await this.runEdit(ctx, label, () => {
+      const content = ctx.getDisplayContent();
+      const latest = content && planPaste(copied, paste.at, mapId, paste.zone, content);
+      return latest && !latest.problem ? { creates: latest.creates } : null;
+    });
+    if (outcome?.status !== 'applied') return;
+    this.showMessage(`${label}: done.${skippedNote(outcome.skipped)}`, outcome.skipped > 0);
+    if (this.selectedMapId !== mapId || !this.mapCanvas) return;
+    this.openRoom(null);
+    this.marked = new Set((outcome.applied.creates ?? []).map(cellKey));
+    this.marksChanged(ctx);
   }
 
   private async deleteMarked(ctx: AdminContext): Promise<void> {
@@ -882,6 +1026,7 @@ export class MapTab implements Tab {
     }
 
     this.drawMarks(c, corners, ox, oy, zoom);
+    this.drawPaste(c, corners, ox, oy, zoom);
   }
 
   private drawMarks(c: CanvasRenderingContext2D, corners: { x: number; y: number }[], ox: number, oy: number, zoom: number): void {
@@ -899,6 +1044,23 @@ export class MapTab implements Tab {
       const sy = pixel.y * zoom + oy;
       if (!this.inBounds(sx, sy, this.mapCanvas!, zoom)) continue;
       this.drawHex(c, corners, sx, sy, zoom, 0.94);
+      c.fill();
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  private drawPaste(c: CanvasRenderingContext2D, corners: { x: number; y: number }[], ox: number, oy: number, zoom: number): void {
+    if (!this.paste || !this.copied) return;
+    c.save();
+    c.lineWidth = Math.max(1, 2 * zoom);
+    for (const cell of pasteCells(this.copied, this.paste.at)) {
+      const taken = this.worldTileDefs.has(cellKey(cell));
+      const pixel = cubeToPixel(offsetToCube(cell));
+      c.fillStyle = taken ? 'rgba(255,80,80,0.45)' : 'rgba(90,220,130,0.45)';
+      c.strokeStyle = taken ? '#ff9a9a' : '#c8ffd9';
+      c.setLineDash(taken ? [4, 4] : []);
+      this.drawHex(c, corners, pixel.x * zoom + ox, pixel.y * zoom + oy, zoom, 0.94);
       c.fill();
       c.stroke();
     }
@@ -1262,6 +1424,7 @@ export class MapTab implements Tab {
     document.getElementById('sidebar-delete')?.addEventListener('click', () => this.deleteSelectedTile(ctx));
     document.getElementById('sidebar-link-transition')?.addEventListener('click', () => {
       if (ctx.isReadOnly()) return;
+      if (this.paste) this.cancelPaste(ctx);
       this.pickTransition = this.pickTransition ? null : (this.selectedTile ? { sourceId: this.selectedTile.id, sourceName: this.selectedTile.name } : null);
       this.updatePickBanner();
       this.renderSidebar(ctx);
@@ -1425,6 +1588,11 @@ export class MapTab implements Tab {
     this.bringIntoView(target);
     this.draw(ctx);
     this.renderSidebar(ctx);
+  }
+
+  openEntry(id: string, ctx: AdminContext): void {
+    const room = this.findRoom(ctx, id);
+    if (room) this.showRoom(ctx, room);
   }
 
   private showRoom(ctx: AdminContext, room: WorldTileDefinition): void {
@@ -1593,6 +1761,13 @@ export class MapTab implements Tab {
       btn.disabled = readOnly || !step;
       btn.title = readOnly ? DRAFT_ONLY : step ? `${verb}: ${step.label} (${keys})` : `Nothing to ${verb.toLowerCase()}`;
     };
+    const copyButton = document.getElementById('map-copy');
+    if (copyButton) copyButton.title = 'Copy the marked rooms, or the open one (Ctrl+C)';
+    const pasteButton = document.getElementById('map-paste') as HTMLButtonElement | null;
+    if (pasteButton) {
+      pasteButton.disabled = readOnly || !this.copied;
+      pasteButton.title = readOnly ? DRAFT_ONLY : this.copied ? 'Paste the copied rooms (Ctrl+V)' : 'Copy some rooms first';
+    }
     wire('map-undo', 'Undo', 'Ctrl+Z', this.history.nextUndo);
     wire('map-redo', 'Redo', 'Ctrl+Y', this.history.nextRedo);
   }

@@ -4,6 +4,7 @@ import { EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELIX
 import type { ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+import { itemPreviewHtml, itemSourcesHtml, readItemPreview } from '../components/ItemReadout';
 
 const RARITIES: ItemRarity[] = ['janky', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'heirloom'];
 
@@ -179,10 +180,16 @@ export class ItemsTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.items?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(item: ItemDefinition | null, ctx: AdminContext): void {
     const isNew = !item;
     const readOnly = ctx.isReadOnly();
     const i = item ?? { id: '', name: '', rarity: 'common' as const };
+    const content = ctx.getDisplayContent();
 
     const skills = Object.values(ctx.getDisplayContent()?.skills ?? {})
       .sort((a, b) => a.className.localeCompare(b.className) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
@@ -253,6 +260,14 @@ export class ItemsTab implements Tab {
         <label>Value<input type="number" id="if-value" value="${i.value ?? 1}" min="0"></label>
       </div>
       <div class="admin-form-hint">Stun resist shortens stuns and silences; poison/bleed resist cuts damage over time. Gear, sets and elixirs together count for at most ${MAX_STATUS_RESIST_PERCENT}%.</div>
+      <fieldset class="admin-form-fieldset">
+        <legend>In play</legend>
+        <div id="if-preview"></div>
+      </fieldset>
+      ${content && !isNew ? `<fieldset class="admin-form-fieldset">
+        <legend>Where it comes from</legend>
+        ${itemSourcesHtml(i.id, content)}
+      </fieldset>` : ''}
       <label>Description <span class="admin-form-hint">(optional flavor text, up to 200 characters)</span>
         <textarea id="if-description" rows="2" maxlength="200">${escapeHtml(i.description ?? '')}</textarea>
       </label>
@@ -364,6 +379,11 @@ export class ItemsTab implements Tab {
     useKindSelect.addEventListener('change', syncUse);
     potionKindSelect.addEventListener('change', syncUse);
     syncUse();
+
+    const preview = root.querySelector<HTMLElement>('#if-preview')!;
+    const syncPreview = () => { preview.innerHTML = itemPreviewHtml(readItemPreview(root, i), content?.skills); };
+    root.addEventListener('input', syncPreview);
+    syncPreview();
 
     const salvageList = root.querySelector<HTMLElement>('#if-salvage')!;
     salvageList.addEventListener('click', e => {

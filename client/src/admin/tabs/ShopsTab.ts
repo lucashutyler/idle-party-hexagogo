@@ -55,6 +55,11 @@ export class ShopsTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.shops?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(shop: ShopDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;

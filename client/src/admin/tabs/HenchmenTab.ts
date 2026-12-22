@@ -94,6 +94,11 @@ export class HenchmenTab implements Tab {
       style="width:28px;height:28px;object-fit:cover;border-radius:var(--admin-radius-sm);vertical-align:middle;">`;
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.henchmen?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(henchman: HenchmanDefinition | null, ctx: AdminContext): void {
     const isNew = !henchman;
     const readOnly = ctx.isReadOnly();

@@ -60,6 +60,8 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
 
   'POST /versions': z.looseObject({ name: text.nullish(), fromVersionId: id.nullish() }),
   'PUT /versions/:id': z.looseObject({ name: text.nullish() }),
+  'POST /versions/:id/remove-broken-links': z.looseObject({ type: text.optional(), id: id.optional() }),
+  'POST /versions/:id/schedule': z.looseObject({ runAt: text.nullish() }),
   'PUT /analytics/tutorial-quest': z.looseObject({ questId: id.nullish() }),
 };
 
@@ -69,7 +71,7 @@ export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
   'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue',
   'DELETE /monsters/:id', 'DELETE /items/:id', 'DELETE /sets/:id', 'DELETE /shops/:id', 'DELETE /henchmen/:id', 'DELETE /recipes/:id',
   'DELETE /npcs/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
-  'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id',
+  'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id', 'DELETE /deploy-schedule/:id',
   'POST /tile-types/seed', 'POST /skills/seed', 'POST /versions/:id/publish', 'POST /versions/:id/deploy',
   'POST /items/:id/artwork', 'DELETE /items/:id/artwork', 'POST /artwork/:kind/:id', 'DELETE /artwork/:kind/:id',
   'POST /assets/:kind/:id', 'DELETE /assets/:kind/:id',

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MAX_ROUTE_DOORS, buildRouteIndex, planRouteDoors } from '../src/hex/WorldRoute';
+import { MAX_ROUTE_DOORS, areasLeadInto, areasReachedFrom, buildRouteIndex, planRouteDoors } from '../src/hex/WorldRoute';
 import type { RouteDoor, RouteRoom } from '../src/hex/WorldRoute';
 import { HexTile, TileType, isTileTraversable } from '../src/hex/HexTile';
 import type { TileTypeDefinition } from '../src/hex/HexTile';
@@ -174,6 +174,25 @@ describe('planRouteDoors', () => {
   it('gives the same answer every time', () => {
     const runs = Array.from({ length: 5 }, () => path(planRouteDoors(world, 'a0', 'b1', ALL)));
     expect(new Set(runs.map(run => JSON.stringify(run))).size).toBe(1);
+  });
+});
+
+describe('areasReachedFrom and areasLeadInto', () => {
+  it('follow doors one way only, through loops, past the route door cap', () => {
+    const rooms: RouteRoom[] = [r('loose', 'z', 0)];
+    const last = MAX_ROUTE_DOORS + 4;
+    for (let i = 0; i <= last; i++) rooms.push(r(`m${i}`, `m${i}`, 0, { links: [[`m${i + 1}`, `m${i + 1}`]] }));
+    rooms.push(r('back', 'back', 0, { links: [['m0', 'm0'], ['back2', 'back2']] }), r('back2', 'back2', 0, { links: [['back', 'back']] }));
+    const index = buildRouteIndex(rooms);
+    const area = (id: string) => index.areaOf(id)!;
+
+    const reached = areasReachedFrom(index, area('m0'));
+    expect(reached.has(area(`m${last}`))).toBe(true);
+    expect(reached.has(area('back'))).toBe(false);
+    expect(reached.has(area('loose'))).toBe(false);
+
+    expect(areasLeadInto(index, area('back2'), reached)).toBe(true);
+    expect(areasLeadInto(index, area('loose'), reached)).toBe(false);
   });
 });
 

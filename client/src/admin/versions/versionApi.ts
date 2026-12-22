@@ -1,0 +1,70 @@
+import { deleteAdmin, fetchAdmin, postAdmin } from '../api';
+
+/** Mirrors `ContentSection` in server/src/game/ContentSections.ts. */
+export type ContentSection =
+  | 'rooms' | 'maps' | 'world' | 'zones' | 'tileTypes' | 'encounters' | 'monsters' | 'items' | 'sets' | 'recipes'
+  | 'shops' | 'henchmen' | 'npcs' | 'quests' | 'dungeons' | 'skills' | 'skillSlotSchedules' | 'designNotes';
+
+export interface FieldChange { field: string; before?: string; after?: string }
+
+export interface EntryChange {
+  id: string;
+  name: string;
+  change: 'added' | 'removed' | 'changed';
+  fields?: FieldChange[];
+}
+
+export interface SectionDiff {
+  type: ContentSection;
+  label: string;
+  added: number;
+  removed: number;
+  changed: number;
+  entries: EntryChange[];
+}
+
+export interface ContentIssue { type: ContentSection; id: string; message: string; fixable: boolean }
+export interface ContentAdvice { rule: string; type: ContentSection; title: string; ids: string[] }
+export interface ContentChecks {
+  labels: Record<ContentSection, string>;
+  problems: ContentIssue[];
+  advice: ContentAdvice[];
+}
+
+export interface ScheduledDeploy {
+  id: string;
+  versionId: string;
+  versionName: string;
+  runAt: string;
+  createdAt: string;
+  by: string;
+  liveVersionName: string;
+  status: 'scheduled' | 'running' | 'done' | 'missed' | 'refused' | 'failed' | 'cancelled';
+  finishedAt?: string;
+  cancelledBy?: string;
+  note?: string;
+  relocated?: number;
+  liveChanged?: true;
+}
+
+const versionUrl = (id: string) => `/api/admin/versions/${encodeURIComponent(id)}`;
+
+export const fetchDiff = async (id: string, against = 'live'): Promise<SectionDiff[]> =>
+  (await fetchAdmin<{ sections: SectionDiff[] }>(`${versionUrl(id)}/diff?against=${encodeURIComponent(against)}`)).sections;
+
+export const fetchChecks = (id: string): Promise<ContentChecks> => fetchAdmin(`${versionUrl(id)}/problems`);
+
+export const removeBrokenLinks = async (id: string, only: { type: ContentSection; id: string } | null): Promise<number> =>
+  (await postAdmin<{ removed: number }>(`${versionUrl(id)}/remove-broken-links`, only ?? {})).removed;
+
+export const publishVersion = (id: string): Promise<unknown> => postAdmin(`${versionUrl(id)}/publish`, {});
+
+export const deployVersion = async (id: string): Promise<number> =>
+  (await postAdmin<{ relocated?: number }>(`${versionUrl(id)}/deploy`, {})).relocated ?? 0;
+
+export const fetchSchedule = async (): Promise<ScheduledDeploy[]> =>
+  (await fetchAdmin<{ deploys: ScheduledDeploy[] }>('/api/admin/deploy-schedule')).deploys;
+
+export const scheduleDeploy = (id: string, runAt: string): Promise<unknown> => postAdmin(`${versionUrl(id)}/schedule`, { runAt });
+
+export const cancelDeploy = (id: string): Promise<unknown> => deleteAdmin(`/api/admin/deploy-schedule/${encodeURIComponent(id)}`);

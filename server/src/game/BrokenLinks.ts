@@ -1,0 +1,92 @@
+import type { EncounterTableEntry } from '@idle-party-rpg/shared';
+import type { ContentSection } from './ContentSections.js';
+import type { ContentSnapshot } from './VersionStore.js';
+
+function* encounterTables(snapshot: ContentSnapshot): Iterable<{ type: ContentSection; id: string; table: EncounterTableEntry[] }> {
+  for (const zone of snapshot.zones) yield { type: 'zones', id: zone.id, table: zone.encounterTable };
+  for (const tile of snapshot.world.tiles) {
+    if (tile.encounterTable) yield { type: 'rooms', id: tile.id, table: tile.encounterTable };
+  }
+  for (const dungeon of snapshot.dungeons ?? []) {
+    for (const floor of dungeon.floors) yield { type: 'dungeons', id: dungeon.id, table: floor.encounterTable };
+  }
+}
+
+/** Encounter tables with no working entry: emptying one would quietly put other fights there, so a person has to choose. */
+export function unfixableTables(snapshot: ContentSnapshot): ReadonlySet<EncounterTableEntry[]> {
+  const known = new Set((snapshot.encounters ?? []).map(e => e.id));
+  const stuck = new Set<EncounterTableEntry[]>();
+  for (const { table } of encounterTables(snapshot)) {
+    if (table.length > 0 && !table.some(entry => known.has(entry.encounterId))) stuck.add(table);
+  }
+  return stuck;
+}
+
+/**
+ * Drops the links that point at nothing from a snapshot, or from one entry of it, and returns how many. Never touches a
+ * gate, a prerequisite, an objective or an ingredient: without one, content would open up or change meaning.
+ */
+export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: ContentSection; id: string }): number {
+  let removed = 0;
+  const wanted = (type: ContentSection, id: string) => !only || (only.type === type && only.id === id);
+  const keep = <T>(list: T[] | undefined, works: (entry: T) => boolean): void => {
+    if (!list) return;
+    const kept = list.filter(works);
+    removed += list.length - kept.length;
+    if (kept.length < list.length) list.splice(0, list.length, ...kept);
+  };
+  const ids = (list: readonly { id: string }[] | undefined) => new Set((list ?? []).map(entry => entry.id));
+
+  const items = ids(snapshot.items);
+  const encounters = ids(snapshot.encounters);
+  const shops = ids(snapshot.shops);
+  const npcs = ids(snapshot.npcs);
+  const quests = ids(snapshot.quests);
+  const dungeons = ids(snapshot.dungeons);
+  const recipes = ids(snapshot.recipes);
+  const skills = snapshot.skills && ids(snapshot.skills);
+  const henchmen = snapshot.henchmen && ids(snapshot.henchmen);
+  const mapOfRoom = new Map(snapshot.world.tiles.map(t => [t.id, t.mapId]));
+
+  const stuck = unfixableTables(snapshot);
+  for (const { type, id, table } of encounterTables(snapshot)) {
+    if (wanted(type, id) && !stuck.has(table)) keep(table, entry => encounters.has(entry.encounterId));
+  }
+
+  for (const tile of snapshot.world.tiles) {
+    if (!wanted('rooms', tile.id)) continue;
+    if (tile.shopId && !shops.has(tile.shopId)) { delete tile.shopId; removed++; }
+    if (tile.npcId && !npcs.has(tile.npcId)) { delete tile.npcId; removed++; }
+    if (tile.dungeonId && !dungeons.has(tile.dungeonId)) { delete tile.dungeonId; removed++; }
+    keep(tile.transitions, link => mapOfRoom.has(link.tileId) && mapOfRoom.get(link.tileId) === link.mapId);
+    if (tile.transitions?.length === 0) delete tile.transitions;
+  }
+  for (const monster of snapshot.monsters) {
+    if (wanted('monsters', monster.id)) keep(monster.drops, drop => items.has(drop.itemId));
+  }
+  for (const dungeon of snapshot.dungeons ?? []) {
+    if (!wanted('dungeons', dungeon.id)) continue;
+    for (const floor of dungeon.floors) keep(floor.rewards, reward => items.has(reward.itemId));
+    keep(dungeon.firstClearRewards, reward => items.has(reward.itemId));
+  }
+  for (const shop of snapshot.shops ?? []) {
+    if (!wanted('shops', shop.id)) continue;
+    keep(shop.inventory, entry => items.has(entry.itemId));
+    if (henchmen) keep(shop.henchmanIds, id => henchmen.has(id));
+    keep(shop.services, service => recipes.has(service.recipeId));
+  }
+  for (const npc of snapshot.npcs ?? []) {
+    if (wanted('npcs', npc.id)) keep(npc.questIds, id => quests.has(id));
+  }
+  if (skills) {
+    for (const item of snapshot.items) {
+      if (wanted('items', item.id)) keep(item.grantedSkillIds, id => skills.has(id));
+    }
+    for (const set of snapshot.sets ?? []) {
+      if (!wanted('sets', set.id)) continue;
+      const { bonuses } = set as { bonuses?: { grantedSkillIds?: string[] } };
+      for (const tier of [bonuses, ...(set.breakpoints ?? []).map(bp => bp.bonuses)]) keep(tier?.grantedSkillIds, id => skills.has(id));
+    }
+  }
+  return removed;
+}

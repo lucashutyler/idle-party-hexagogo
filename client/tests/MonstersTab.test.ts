@@ -47,6 +47,7 @@ function makeCtx(monsters: MonsterDefinition[] = [SHAMAN]): AdminContext {
     rerenderTab: vi.fn(),
     patchVersionContent: vi.fn(),
     refreshStatusBar: () => {},
+    openEntry: async () => {},
   };
 }
 
@@ -326,5 +327,36 @@ describe('MonstersTab', () => {
     expect(document.getElementById('pwn')).toBeNull();
     openEdit(container, 'test_shaman');
     expect(document.getElementById('pwn')).toBeNull();
+  });
+});
+
+describe('drop odds beside a drop', () => {
+  it('follows the chance as it is typed', () => {
+    const rat = { ...SHAMAN, id: 'rat', drops: [{ itemId: 'fang', chance: 0.1 }] };
+    const ctx = makeCtx([rat]);
+    ctx.getDisplayContent()!.items = { fang: { id: 'fang', name: 'Fang', rarity: 'common' } };
+    new MonstersTab().openEntry('rat', ctx);
+    const odds = document.querySelector('.mf-drop-odds')!;
+    expect(odds.textContent).toMatch(/1 in \d/);
+    const chance = document.querySelector<HTMLInputElement>('.mf-drop-chance')!;
+    chance.value = '100';
+    chance.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(odds.textContent).toBe('Every kill drops it');
+    const run = document.querySelector('#mf-run-result')!;
+    expect(run.textContent).toContain('Fang100100%');
+    const kills = document.querySelector<HTMLInputElement>('#mf-run-kills')!;
+    kills.value = '7';
+    kills.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(run.textContent).toContain('Fang7100%');
+    chance.value = '';
+    chance.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(odds.textContent).toBe('');
+    expect(run.textContent).toBe('');
+    chance.value = '50';
+    chance.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(run.textContent).toContain('Fang');
+    document.querySelector<HTMLButtonElement>('.mf-drop-remove')!.click();
+    expect(run.textContent).toBe('');
+    closeAllModals();
   });
 });

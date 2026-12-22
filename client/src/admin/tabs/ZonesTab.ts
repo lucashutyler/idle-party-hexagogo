@@ -79,6 +79,11 @@ export class ZonesTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.zones?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(zone: ZoneDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;
