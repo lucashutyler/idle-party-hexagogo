@@ -32,6 +32,7 @@ export interface OverviewData {
   openReports: number;
   /** Groups of accounts sharing a device that nobody has looked at. */
   sharedDevicesToReview: number;
+  themesWaiting: number;
 }
 
 export interface SessionRecord {

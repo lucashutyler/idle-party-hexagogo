@@ -3,7 +3,7 @@ import type { AnalyticsReport, LiveOverview } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { OVERVIEW_REFRESH_MS, OverviewTab } from '../src/admin/tabs/OverviewTab';
 
-const overview = { onlinePlayers: 3, totalAccounts: 5, totalSessions: 5, totalConnections: 4, uptime: 3700, openReports: 2, sharedDevicesToReview: 6 };
+const overview = { onlinePlayers: 3, totalAccounts: 5, totalSessions: 5, totalConnections: 4, uptime: 3700, openReports: 2, sharedDevicesToReview: 6, themesWaiting: 8 };
 const live: LiveOverview = {
   battles: 7, parties: 9, activities: [{ id: 'fighting', label: 'Fighting', online: 2, offline: 5 }],
   zones: [{ id: 'z', label: '<Zed>', online: 1, offline: 2 }], rooms: [], occupiedRooms: 0, memoryMb: 321, worstDelayMs: null,
@@ -51,6 +51,7 @@ describe('OverviewTab', () => {
   it('shows live numbers with names escaped', () => {
     expect(container.textContent).toContain('321 MB');
     expect(container.textContent).toContain('1h 1m');
+    expect([...container.querySelectorAll('.admin-stats > *')].map(stat => stat.textContent!.replace(/\s+/g, ''))).toContainEqual(expect.stringMatching(/^(8Themeswaiting|Themeswaiting8)$/));
     expect(container.innerHTML).toContain('&lt;Zed&gt;');
   });
 

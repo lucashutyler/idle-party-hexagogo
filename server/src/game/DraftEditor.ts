@@ -55,7 +55,7 @@ export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
 
 export type DraftResult<T> =
   | { success: true; snapshot: ContentSnapshot; entries: T[] }
-  | { success: false; status: 404 | 400; error: string };
+  | { success: false; status: 404 | 400 | 409; error: string };
 
 export type DraftWorldResult =
   | { success: true; world: ContentSnapshot['world'] }
@@ -912,8 +912,10 @@ export class DraftEditor {
     return null;
   }
 
-  upsertTheme(versionId: string, theme: ThemeDefinition): Promise<DraftResult<ThemeDefinition>> {
+  /** With `onlyNew`, a theme the draft already has is refused, so staff edits to it stay. */
+  upsertTheme(versionId: string, theme: ThemeDefinition, { onlyNew = false } = {}): Promise<DraftResult<ThemeDefinition>> {
     return this.editDraft<DraftResult<ThemeDefinition>>(versionId, async snapshot => {
+      if (onlyNew && this.themesOf(snapshot).some(t => t.id === theme.id)) return { success: false, status: 409, error: 'That draft already has this theme.' };
       const err = this.upsertThemeCore(snapshot, theme);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);

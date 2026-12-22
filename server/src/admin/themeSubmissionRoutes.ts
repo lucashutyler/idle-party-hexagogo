@@ -32,18 +32,18 @@ export function registerThemeSubmissionRoutes(router: Router, { accountStore, pl
     res.json({ submissions: submissions?.list() ?? [] });
   });
 
-  /** Add the theme to a draft: `{ versionId }`. Never live. */
+  /** Add the theme to a draft: `{ versionId }`. Never live. One accepted before can go into another draft; its author isn't told twice. */
   router.post('/theme-submissions/:id/accept', async (req, res) => {
     const { versionId } = req.body ?? {};
     if (typeof versionId !== 'string' || !versionId) { res.status(400).json({ error: 'Choose a draft to add the theme to.' }); return; }
-    const result = await running(res)?.accept(req.params.id, req.adminPrincipal!.label, async theme => {
-      const written = await draftEditor.upsertTheme(versionId, theme);
+    const result = await running(res)?.accept(req.params.id, req.adminPrincipal!.label, async (theme, again) => {
+      const written = await draftEditor.upsertTheme(versionId, theme, { onlyNew: again });
       return written.success ? null : written;
     });
     if (!result) return;
     if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
     const { author, theme, decision } = result.submission;
-    playerManager().notifyThemeDecided(author, 'Your theme was accepted', `"${theme.name}" will be in the game after an update. Thank you!`);
+    if (!result.again) playerManager().notifyThemeDecided(author, 'Your theme was accepted', `"${theme.name}" will be in the game after an update. Thank you!`);
     res.json({ success: true, themeId: decision!.themeId });
   });
 

@@ -24,6 +24,8 @@ function shapeText({ corners = 'round', buttons = 'raised', chatSide = 'right' }
 export class ThemesTab implements Tab {
   private submissions: ThemeSubmission[] = [];
   private loadedAt = 0;
+  private loading = false;
+  private lastLoad = 0;
   private error = '';
   private container: HTMLElement | null = null;
 
@@ -60,13 +62,13 @@ export class ThemesTab implements Tab {
               <td>${escapeHtml(s.decision?.by ?? '')}</td>
               <td>${s.decision ? new Date(s.decision.at).toLocaleString() : ''}</td>
               <td>${escapeHtml(s.decision?.reason ?? '')}</td>
-              <td><button class="admin-btn admin-btn-sm admin-btn-danger" data-act="remove" data-id="${escapeHtml(s.id)}">Delete</button></td>
+              <td>${s.status === 'accepted' ? `<button class="admin-btn admin-btn-sm" data-act="accept" data-id="${escapeHtml(s.id)}">Add to a draft...</button> ` : ''}<button class="admin-btn admin-btn-sm admin-btn-danger" data-act="remove" data-id="${escapeHtml(s.id)}">Delete</button></td>
             </tr>`).join('')}</tbody>
           </table></div>`}
       </div>`;
     container.querySelector('#theme-add')?.addEventListener('click', () => this.openForm(null, ctx));
     container.querySelectorAll<HTMLButtonElement>('[data-act]').forEach(btn => btn.addEventListener('click', () => this.act(btn.dataset.act!, btn.dataset.id!, ctx)));
-    if (Date.now() - this.loadedAt > STALE_AFTER_MS) void this.loadSubmissions(ctx);
+    if (!this.loading && Date.now() - this.loadedAt > STALE_AFTER_MS) void this.loadSubmissions(ctx);
   }
 
   cleanup(): void {
@@ -123,13 +125,17 @@ export class ThemesTab implements Tab {
   }
 
   private async loadSubmissions(ctx: AdminContext): Promise<void> {
-    this.loadedAt = Date.now();
+    const load = ++this.lastLoad;
+    this.loading = true;
+    let error = '';
+    let submissions = this.submissions;
     try {
-      this.submissions = (await fetchAdmin<{ submissions: ThemeSubmission[] }>(API)).submissions;
-      this.error = '';
+      ({ submissions } = await fetchAdmin<{ submissions: ThemeSubmission[] }>(API));
     } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Network error';
+      error = err instanceof Error ? err.message : 'Network error';
     }
+    if (load !== this.lastLoad) return;
+    Object.assign(this, { submissions, error, loading: false, loadedAt: Date.now() });
     const { container } = this;
     if (container) deferWhilePressed(container, () => { if (this.container === container) this.render(container, ctx); });
   }
@@ -190,15 +196,17 @@ export class ThemesTab implements Tab {
   private openAccept(submission: ThemeSubmission, ctx: AdminContext): void {
     const drafts = ctx.versions.filter(v => v.status === 'draft');
     if (drafts.length === 0) { alert('Make a draft first: an accepted theme is added to one.'); return; }
+    const again = submission.status === 'accepted';
     const modal = openModal({
-      title: `Accept: ${escapeHtml(submission.theme.name)}`,
+      title: `${again ? 'Add to a draft' : 'Accept'}: ${escapeHtml(submission.theme.name)}`,
       width: '420px',
       bodyHtml: `
+        ${again ? `${themePreviewHtml(submission.theme)}<p class="admin-form-hint">${escapeHtml(shapeText(submission.theme))}</p>` : ''}
         <label class="theme-field"><span>Add it to draft</span>
           <select id="ta-draft">${drafts.map(v => `<option value="${escapeHtml(v.id)}"${v.id === ctx.selectedVersionId ? ' selected' : ''}>${escapeHtml(v.name)}</option>`).join('')}</select>
         </label>
-        <p class="admin-form-hint">Players see it after you publish and deploy that draft. ${escapeHtml(submission.author)} is told now that it was accepted.</p>
-        <div class="admin-modal-actions"><button class="admin-btn" id="ta-ok" type="button">Accept</button></div>`,
+        <p class="admin-form-hint">Players see it after you publish and deploy that draft. ${again ? 'Use this when the draft it was in is gone. Its author isn\'t told again.' : `${escapeHtml(submission.author)} is told now that it was accepted.`}</p>
+        <div class="admin-modal-actions"><button class="admin-btn" id="ta-ok" type="button">${again ? 'Add' : 'Accept'}</button></div>`,
     });
     const button = modal.body.querySelector<HTMLButtonElement>('#ta-ok')!;
     button.addEventListener('click', async () => {
@@ -207,9 +215,7 @@ export class ThemesTab implements Tab {
       try {
         await postAdmin(`${API}/${encodeURIComponent(submission.id)}/accept`, { versionId });
         modal.close();
-        this.loadedAt = 0;
-        if (versionId === ctx.selectedVersionId) await ctx.selectVersion(versionId);
-        else await this.loadSubmissions(ctx);
+        await Promise.all([this.loadSubmissions(ctx), versionId === ctx.selectedVersionId && ctx.selectVersion(versionId)]);
       } catch (err) {
         button.disabled = false;
         complain(err);

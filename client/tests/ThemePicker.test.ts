@@ -179,6 +179,53 @@ describe('making a theme', () => {
     expect(el<HTMLInputElement>('[data-hex="accent"]').value).toBe('#ffcb3d');
   });
 
+  it('discarding an edit goes back to the saved theme, also after closing and after Reset', async () => {
+    const own = choiceOf(MOSS).design;
+    saveOwnTheme(own);
+    await open();
+    click('.theme-make');
+    expect(el('.theme-discard').hidden).toBe(true);
+    type('[data-hex="accent"]', '#ffb36b');
+    expect(el('.theme-discard').hidden).toBe(false);
+    click('.theme-editor-modal .player-options-close');
+    click('.theme-make');
+    expect(el('.theme-discard').hidden).toBe(false);
+    click('.theme-discard');
+    expect(el<HTMLInputElement>('[data-hex="accent"]').value).toBe('#e8c65a');
+    expect(el('.theme-discard').hidden).toBe(true);
+    expect(document.activeElement).toBe(el('.theme-name'));
+    click('.theme-reset');
+    click('.theme-discard');
+    click('.theme-save');
+    expect(ownTheme()).toEqual(own);
+  });
+
+  it('has nothing to discard before a theme is saved', async () => {
+    await open();
+    click('.theme-make');
+    type('[data-hex="accent"]', '#ffb36b');
+    expect(el('.theme-discard').hidden).toBe(true);
+  });
+
+  it('puts a description of several lines on one, and says plainly what text can\'t be used', async () => {
+    await open();
+    answer({ type: 'theme_submissions', canSubmit: true, submissions: [] });
+    click('.theme-make');
+    const problems = () => el('.theme-form-problems').textContent;
+    type('.theme-description', 'Dark\n\n and\tcalm. ');
+    expect(el<HTMLButtonElement>('.theme-save').disabled).toBe(false);
+    type('.theme-name', '\u3164');
+    expect(problems()).toMatch(/^Name: it holds characters that can't be seen/);
+    type('.theme-name', '<b');
+    expect(problems()).toBe('Name: leave out the “<”, or put a space after it.');
+    type('.theme-name', 'Dusk');
+    type('.theme-description', 'a\u202eb');
+    expect(problems()).toMatch(/^Description: it holds characters/);
+    type('.theme-description', 'Dark\nand calm.');
+    click('.theme-save');
+    expect(ownTheme()?.description).toBe('Dark and calm.');
+  });
+
   it('deleting it takes it off', async () => {
     saveOwnTheme(choiceOf(MOSS).design);
     saveTheme({ id: 'custom', design: choiceOf(MOSS).design });

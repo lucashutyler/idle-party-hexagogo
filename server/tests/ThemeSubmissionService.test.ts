@@ -114,6 +114,42 @@ describe('ThemeSubmissionService', () => {
     expect(ids[0]).toBe(ids[1]);
   });
 
+  it('keeps a submission it could not delete, so deleting can be tried again', async () => {
+    await submit();
+    now += 1;
+    await submit('Mira');
+    const before = service.list();
+    vi.spyOn(JsonThemeSubmissionStore.prototype, 'save').mockRejectedValueOnce(new Error('disk full'));
+    await expect(service.remove(before[1].id)).rejects.toThrow('disk full');
+    expect(service.list()).toEqual(before);
+    expect(await service.remove(before[1].id)).toBe(true);
+    expect(JSON.parse(await fs.readFile(file, 'utf8'))).toHaveLength(1);
+  });
+
+  it('tries again to delete old ones when saving failed', async () => {
+    await submit();
+    await service.decline(first().id, 'boss', 'No.');
+    now += DECIDED_THEME_KEEP_MS + 1;
+    vi.spyOn(JsonThemeSubmissionStore.prototype, 'save').mockRejectedValueOnce(new Error('disk full'));
+    await expect(service.prune()).rejects.toThrow('disk full');
+    await service.prune();
+    expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual([]);
+  });
+
+  it('writes an accepted theme again under the same id, keeping the first answer', async () => {
+    await submit();
+    const { id } = first();
+    const written: [string, boolean][] = [];
+    const write = async (theme: { id: string }, again: boolean) => { written.push([theme.id, again]); return null; };
+    expect(await service.accept(id, 'boss', write)).toMatchObject({ again: false });
+    const { decision } = structuredClone(first());
+    now += 1000;
+    expect(await service.accept(id, 'other', write)).toMatchObject({ success: true, again: true });
+    expect(written).toEqual([[decision!.themeId, false], [decision!.themeId, true]]);
+    expect(first()).toMatchObject({ status: 'accepted', decision });
+    expect(service.waitingCount).toBe(0);
+  });
+
   it('tells the player when a theme could not be stored', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(JsonThemeSubmissionStore.prototype, 'save').mockRejectedValueOnce(new Error('disk full'));

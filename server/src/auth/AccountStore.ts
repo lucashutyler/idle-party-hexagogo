@@ -51,7 +51,8 @@ export const RESERVED_NAME_REFUSAL = 'That name is reserved';
 export class AccountStore {
   // Only setUsername may change a username: accounts are handed out live, and this index would go stale.
   private accountsByLowerUsername = new Map<string, Account>();
-  private accounts: AccountsData = {};
+  // Without a prototype, so an address like "__proto__" or "constructor" finds no account.
+  private accounts: AccountsData = Object.create(null);
   private writeQueue: Promise<void> = Promise.resolve();
 
   /** Starts empty only when there is no file; a damaged one throws, so new sign-ins can't claim existing names. */
@@ -65,7 +66,7 @@ export class AccountStore {
       }
       throw err;
     }
-    this.accounts = saved ?? {};
+    this.accounts = Object.assign(Object.create(null), saved);
     if (saved !== undefined) console.log(`[AccountStore] Loaded ${Object.keys(this.accounts).length} accounts`);
     this.rebuildUsernameIndex();
     for (const account of Object.values(this.accounts)) {

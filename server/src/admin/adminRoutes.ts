@@ -245,6 +245,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       uptime: Math.floor(process.uptime()),
       openReports: reports?.openCount ?? 0,
       sharedDevicesToReview: deviceReviews?.unreviewedCount ?? 0,
+      themesWaiting: themeSubmissions?.waitingCount ?? 0,
     });
   });
 

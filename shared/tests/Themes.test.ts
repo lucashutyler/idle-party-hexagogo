@@ -46,6 +46,16 @@ describe('themeProblems', () => {
     expect(themeProblems(theme(extra)).join(' ')).toContain(message);
   });
 
+  it.each(['\u200b', '\u3164', '\u115f \uffa0', '\u2800', '\u200d\ufe0f', '\u00ad'])('refuses the text %j, which nobody can see', (text) => {
+    for (const field of ['name', 'description', 'credit']) {
+      expect(themeProblems(theme({ [field]: text }))).toEqual([`${field} needs at least one character that can be seen.`]);
+    }
+  });
+
+  it.each(['\u{1f468}\u200d\u{1f469}\u200d\u{1f467}', '\u2764\ufe0f', '\ud55c\uad6d', '!', 'na\u200dme'])('accepts the name %j', (name) => {
+    expect(themeProblems(theme({ name }))).toEqual([]);
+  });
+
   it.each([null, undefined, 'x', 3, []])('refuses %j instead of a theme', (raw) => {
     expect(themeProblems(raw)).toEqual(['A theme must be an object.']);
     expect(themeDesignProblems(raw)).toEqual(['A theme must be an object.']);

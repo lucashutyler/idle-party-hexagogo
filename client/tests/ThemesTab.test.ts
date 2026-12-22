@@ -103,6 +103,45 @@ describe('ThemesTab', () => {
     expect(document.querySelector('#ta-ok')).toBeNull();
   });
 
+  it('adds an accepted theme to another draft, showing what it looks like', async () => {
+    serve([{ ...WAITING, status: 'accepted', decision: { at: 2, by: 'staff', themeId: 'player-1' } }, DECLINED]);
+    const ctx = context();
+    const page = await show(ctx);
+    expect(page.querySelectorAll('[data-act="accept"]')).toHaveLength(1);
+    press(page, '[data-act="accept"]');
+    expect(document.querySelector('.admin-modal-overlay .theme-preview')).not.toBeNull();
+    expect(document.querySelector('.admin-modal-overlay')!.textContent).toContain('isn\'t told again');
+    press(document, '#ta-ok');
+    await vi.waitFor(() => expect(ctx.selectVersion).toHaveBeenCalledWith('v1'));
+    expect(sent).toEqual([{ url: '/api/admin/theme-submissions/s1/accept', method: 'POST', body: { versionId: 'v1' } }]);
+  });
+
+  it('asks once when a reply takes long, and shows the newest reply', async () => {
+    vi.useFakeTimers();
+    try {
+      serve([WAITING]);
+      const reply = fetch;
+      const slow = vi.fn(async (...args: Parameters<typeof fetch>) => {
+        await new Promise(resolve => setTimeout(resolve, 6_000));
+        return reply(...args);
+      });
+      vi.stubGlobal('fetch', slow);
+      const page = document.body.appendChild(document.createElement('div'));
+      const tab = new ThemesTab();
+      tab.render(page, context());
+      await vi.advanceTimersByTimeAsync(5_500);
+      tab.render(page, context());
+      expect(slow).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(slow).toHaveBeenCalledTimes(1);
+      expect(page.textContent).toContain('From ann<i>');
+      tab.render(page, context());
+      expect(slow).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('declines only with a reason, and shows a refusal without closing', async () => {
     serve([WAITING], 'No longer waiting');
     const page = await show(context());

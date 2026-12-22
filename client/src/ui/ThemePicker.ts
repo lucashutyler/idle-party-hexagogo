@@ -251,6 +251,8 @@ export function openThemePicker(gameClient: GameClient, onChange: () => void): (
   return close;
 }
 
+const ownChoice = (design: ThemeDesign): ThemeChoice => ({ id: OWN_THEME_ID, design });
+
 /** Work in progress outlives the window, so closing it by mistake loses nothing. */
 let draft: ThemeDesign | null = null;
 
@@ -264,6 +266,7 @@ function openThemeEditor(description: boolean, onDone: (saved: ThemeDesign | nul
       <div class="theme-form-host"></div>
       <div class="theme-editor-buttons">
         <button type="button" class="pixel-btn theme-reset">${tHtml('theme.reset')}</button>
+        <button type="button" class="pixel-btn theme-discard" hidden>${tHtml('theme.discard')}</button>
         ${own ? `<button type="button" class="pixel-btn danger theme-delete">${tHtml('theme.delete')}</button>` : ''}
         <button type="button" class="pixel-btn confirm-ok theme-save">${tHtml('theme.save')}</button>
       </div>
@@ -273,7 +276,13 @@ function openThemeEditor(description: boolean, onDone: (saved: ThemeDesign | nul
     description,
     onChange: (problems) => { save.disabled = problems.length > 0; },
   });
-  overlay.addEventListener('input', () => { draft = form.design(); });
+  const discard = overlay.querySelector<HTMLButtonElement>('.theme-discard')!;
+  const offerDiscard = (): void => { discard.hidden = !own || sameTheme(ownChoice(form.design()), ownChoice(own)); };
+  offerDiscard();
+  overlay.addEventListener('input', () => {
+    draft = form.design();
+    offerDiscard();
+  });
 
   const finish = (saved: ThemeDesign | null): void => {
     draft = null;
@@ -285,6 +294,13 @@ function openThemeEditor(description: boolean, onDone: (saved: ThemeDesign | nul
   overlay.querySelector('.theme-reset')!.addEventListener('click', () => {
     draft = null;
     form.set({ ...standard, name: form.design().name });
+    offerDiscard();
+  });
+  discard.addEventListener('click', () => {
+    draft = null;
+    form.set(own!);
+    overlay.querySelector<HTMLElement>('.theme-name')!.focus({ preventScroll: true });
+    offerDiscard();
   });
   overlay.querySelector('.theme-delete')?.addEventListener('click', async () => {
     if (await confirmDialog({ title: t('theme.delete.ask'), confirmLabel: t('theme.delete'), danger: true })) finish(null);

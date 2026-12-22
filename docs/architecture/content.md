@@ -449,7 +449,7 @@ A theme changes how the interface looks. `ThemeDefinition` (`shared/src/systems/
 - **Contrast.** Themes are dark. `panel` and `background` may have a relative luminance of at most 0.028, because danger red drops under 4.5:1 on anything lighter, and the top of a window is kept under 0.05 for the rarity colours. Text needs 7:1, muted text and accent 4.5:1 and action 3:1, on the background and on the lightest surface they are used on. Labels on buttons are picked by the code, so they can always be read.
 - **Shades.** `themeTokens` works out every other colour from the six (`client.md` → Themes).
 - **Drafts from before themes.** A snapshot without the `themes` key keeps the live ones when it is deployed, and reads and checks show them; `[]` clears them. The first edit copies them into the draft.
-- **Players** get the live ones from `GET /api/themes`, which needs no sign-in, since the sign-in screen has a theme too. An entry that fails the checks is left out.
+- **Players** get the live ones from `GET /api/themes`, which needs no sign-in, since the sign-in screen has a theme too. An entry that fails the checks is left out; each entry is checked once, not on every request.
 - **Advice**: themes whose colours are nearly the same.
 
 ### Themes sent in by players
@@ -459,6 +459,7 @@ Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-autho
 - `submit_theme { theme, showName }`, `withdraw_theme { id }` and `request_theme_submissions` are all answered with `theme_submissions { canSubmit, submissions, error? }`, holding only the player's own.
 - `ThemeSubmissionService` (`server/src/themes/`) checks the choice above, `themeDesignProblems`, the word filter on name and description, 3 waiting at once and 5 a day. The day's count reads the saved submissions, so a restart doesn't reset it. The id and the credit are never taken from the message.
 - Staff read them with `GET /api/admin/theme-submissions`, and answer with `POST …/:id/accept { versionId }` or `…/:id/decline { reason }`. Accepting writes the theme into that draft as `player-<8 hex digits>`, with the author's name as credit only if they asked. It never goes live by itself. The author gets a notification either way.
+- An accepted theme can be added to another draft with the same call, for when the first draft was deleted or never deployed. It keeps its id, the author isn't told again, and a draft that already has it refuses (409), so staff edits stay.
 - The draft is written first and the submission marked after. The theme's id comes from the submission's, so trying again after a failure writes the same entry, not a second one.
 - `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
 - A renamed player keeps their submissions; a credit already in the content stays as it was.

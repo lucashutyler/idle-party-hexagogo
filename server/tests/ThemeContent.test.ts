@@ -7,10 +7,16 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'os';
 import path from 'path';
+import * as shared from '@idle-party-rpg/shared';
 import { MAX_THEMES, themeProblems } from '@idle-party-rpg/shared';
 import type { ThemeSubmission } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 import { testTheme } from './testTheme.js';
+
+vi.mock('@idle-party-rpg/shared', async load => {
+  const real = await load<typeof shared>();
+  return { ...real, themeProblems: vi.fn(real.themeProblems) };
+});
 
 type Json = Record<string, any>;
 
@@ -64,7 +70,7 @@ beforeEach(async () => {
   app.use('/api/themes', m.createThemeRoutes(() => content));
   const assetStore = new m.AssetStore();
   app.use(m.createAdminRoutes({
-    playerManager: () => ({ notifyThemeDecided: notified }), accountStore: { setThemeAuthor }, inviteListStore: {}, apiTokenStore: {}, mcpOAuthStore: {}, assetStore,
+    playerManager: () => ({ notifyThemeDecided: notified, getOnlinePlayers: () => [] }), accountStore: { setThemeAuthor, getAllAccounts: () => [] }, inviteListStore: {}, apiTokenStore: {}, mcpOAuthStore: {}, assetStore,
     adminAuth: { requireAdmin: allow, requireSuperAdmin: allow, requireSession: allow }, themeSubmissions: submissions,
     contentStore: () => content, versionStore: () => versions, rebuildGrid: () => 0, deployVersion: async () => ({ success: true }),
   } as never));
@@ -172,6 +178,25 @@ describe('themes as content', () => {
     expect(problems).toContain("Unknown field 'css'");
   });
 
+  it('checks each theme once, however often they are asked for, and again after an edit', async () => {
+    await content.addOrUpdateTheme(testTheme());
+    const get = async () => (await call('GET', '/api/themes')).body.themes;
+    const checked = vi.mocked(shared.themeProblems);
+    await get();
+    checked.mockClear();
+    expect(await get()).toEqual([testTheme()]);
+    expect(checked).not.toHaveBeenCalled();
+    await content.addOrUpdateTheme(testTheme({ name: 'Changed' }));
+    expect(await get()).toEqual([testTheme({ name: 'Changed' })]);
+    expect(checked).toHaveBeenCalledTimes(1);
+    await content.addOrUpdateTheme({ ...testTheme(), css: 'x' } as never);
+    expect(await get()).toEqual([]);
+    await content.replaceAll({ ...content.toSnapshot(), themes: [testTheme({ id: 'next' })] });
+    expect(await get()).toEqual([testTheme({ id: 'next' })]);
+    await content.deleteTheme('next');
+    expect(await get()).toEqual([]);
+  });
+
   it('points out two themes with nearly the same colours', async () => {
     const near = testTheme({ id: 'near', colors: { ...testTheme().colors, panel: '#183220' } });
     const far = testTheme({ id: 'far', colors: { ...testTheme().colors, action: '#b04fd0' } });
@@ -243,6 +268,29 @@ describe('answering a theme a player sent in', () => {
     expect((await call('POST', `/theme-submissions/${id}/decline`, { reason: 'No.' })).status).toBe(409);
     expect(notified).toHaveBeenCalledTimes(1);
     expect(notified.mock.calls[0][0]).toBe('Fern');
+  });
+
+  it('adds an accepted theme to another draft when the first is lost, without telling the author again', async () => {
+    const { id } = await send();
+    const lost = await draft();
+    const accept = (versionId: string) => call('POST', `/theme-submissions/${id}/accept`, { versionId });
+    const { themeId } = (await accept(lost)).body;
+    const next = await draft();
+    expect((await accept(next)).body).toEqual({ success: true, themeId });
+    expect(await saved(next)).toEqual([{ ...design, id: themeId, credit: 'Fern' }]);
+    expect(notified).toHaveBeenCalledTimes(1);
+    await call('PUT', `/themes/${themeId}?versionId=${next}`, testTheme({ name: 'Edited by staff' }));
+    expect(await accept(next)).toMatchObject({ status: 409, body: { error: 'That draft already has this theme.' } });
+    expect((await saved(next))?.[0].name).toBe('Edited by staff');
+  });
+
+  it('counts the ones waiting on the overview', async () => {
+    const waiting = async () => (await call('GET', '/overview')).body.themesWaiting;
+    expect(await waiting()).toBe(0);
+    const { id } = await send();
+    expect(await waiting()).toBe(1);
+    await call('POST', `/theme-submissions/${id}/decline`, { reason: 'No.' });
+    expect(await waiting()).toBe(0);
   });
 
   it('names the author only when they asked for it', async () => {

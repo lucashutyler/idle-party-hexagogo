@@ -46,11 +46,28 @@ const DESIGN_FIELDS = ['name', 'description', 'colors', ...Object.keys(CHOICES)]
 type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** Hangul fillers count as letters and the blank braille cell as a symbol, yet neither shows. */
+const VISIBLE_CHARACTER = /[^\s\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u{2800}]/u;
+
+export type ThemeTextIssue = 'invisible' | 'long' | 'hidden' | 'html';
+
+/** What is wrong with a theme's name, description or credit. */
+export function themeTextIssue(text: string, max: number): ThemeTextIssue | null {
+  if (!VISIBLE_CHARACTER.test(text)) return 'invisible';
+  if (text.length > max) return 'long';
+  if (/\p{Cc}/u.test(text) || hasTextDirectionControls(text)) return 'hidden';
+  return HTML_TAG.test(text) ? 'html' : null;
+}
+
 function textProblem(label: string, value: unknown, max: number): string[] {
   if (typeof value !== 'string' || !value.trim()) return [`${label} must be text.`];
-  if (value.length > max) return [`${label} can have at most ${max} characters.`];
-  if (/\p{Cc}/u.test(value) || hasTextDirectionControls(value)) return [`${label} holds hidden characters.`];
-  return HTML_TAG.test(value) ? [`${label} can't hold HTML.`] : [];
+  const issue = themeTextIssue(value, max);
+  return issue ? [`${label} ${{
+    invisible: 'needs at least one character that can be seen',
+    long: `can have at most ${max} characters`,
+    hidden: 'holds hidden characters',
+    html: 'can\'t hold HTML',
+  }[issue]}.`] : [];
 }
 
 function unknownFields(value: Fields, known: readonly string[], where: string): string[] {

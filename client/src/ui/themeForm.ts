@@ -1,5 +1,5 @@
 import {
-  MAX_THEME_DESCRIPTION, MAX_THEME_NAME, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS, themeColorIssues, themeDesignProblems,
+  MAX_THEME_DESCRIPTION, MAX_THEME_NAME, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS, themeColorIssues, themeDesignProblems, themeTextIssue,
 } from '@idle-party-rpg/shared';
 import type { ThemeColor, ThemeColorIssue, ThemeDesign } from '@idle-party-rpg/shared';
 import { formatNumber, t, tHtml } from '../i18n';
@@ -31,9 +31,17 @@ function issueText({ color, faint }: ThemeColorIssue): string {
   return faint.on === 'panels' ? t('theme.issue.faintPanels', amounts) : t('theme.issue.faintBackground', amounts);
 }
 
+function textProblem(field: string, text: string, max: number): string[] {
+  const issue = themeTextIssue(text, max);
+  if (!issue) return [];
+  if (issue === 'long') return [t('theme.issue.long', { field, max })];
+  return [t(issue === 'html' ? 'theme.issue.html' : 'theme.issue.hidden', { field })];
+}
+
 /** Why a theme being made can't be saved yet, in a player's words. */
 export function themeFormProblems(design: ThemeDesign): string[] {
-  const problems = design.name ? [] : [t('theme.issue.name')];
+  const problems = design.name ? textProblem(t('theme.name'), design.name, MAX_THEME_NAME) : [t('theme.issue.name')];
+  if (design.description) problems.push(...textProblem(t('theme.description.short'), design.description, MAX_THEME_DESCRIPTION));
   const malformed = THEME_COLORS.filter(color => !HEX.test(design.colors[color]));
   problems.push(...malformed.map(color => t('theme.issue.hex', { color: t(COLOR_LABELS[color]) })));
   if (malformed.length === 0) problems.push(...themeColorIssues(design.colors).map(issueText));
@@ -68,6 +76,8 @@ export interface ThemeForm {
   set(design: ThemeDesign): void;
 }
 
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
 /** The fields of a theme with a live sample and what is wrong with it. Used in the game and in the World Manager. */
 export function mountThemeForm(host: HTMLElement, initial: ThemeDesign, options: { description: boolean; onChange: (problems: string[]) => void }): ThemeForm {
   const field = <T extends HTMLElement>(selector: string): T => host.querySelector<T>(selector)!;
@@ -75,9 +85,9 @@ export function mountThemeForm(host: HTMLElement, initial: ThemeDesign, options:
   let base = initial;
 
   const design = (): ThemeDesign => {
-    const description = options.description ? field<HTMLTextAreaElement>('.theme-description').value.trim() : base.description;
+    const description = options.description ? oneLine(field<HTMLTextAreaElement>('.theme-description').value) : base.description;
     const next: ThemeDesign = {
-      name: field<HTMLInputElement>('.theme-name').value.trim(),
+      name: oneLine(field<HTMLInputElement>('.theme-name').value),
       ...(description && { description }),
       colors: Object.fromEntries(THEME_COLORS.map((color) => {
         const typed = field<HTMLInputElement>(`[data-hex="${color}"]`).value.trim().toLowerCase();

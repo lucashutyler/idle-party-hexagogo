@@ -144,6 +144,12 @@ describe('viewing a player', () => {
     expect(new Set(ws.sent.map(msg => msg.type))).toEqual(new Set(['state', 'combat', 'bestiary', 'codex', 'error']));
   });
 
+  it('says nothing when the themes window asks for the player\'s submissions', async () => {
+    const { ws } = await open();
+    ws.say({ type: 'request_theme_submissions' });
+    expect(new Set(ws.sent.map(msg => msg.type))).toEqual(new Set(['state', 'combat']));
+  });
+
   it('answers nothing about cutscenes, and acks none for the player', async () => {
     const intro = { id: 'intro', name: 'Intro', triggers: [], cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }] };
     Object.assign(world.content, { contentEpoch: 99, getAllCutscenes: () => ({ intro }) });

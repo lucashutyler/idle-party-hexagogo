@@ -400,7 +400,7 @@ export type { CutsceneStageState } from './systems/CutsceneStage.js';
 export {
   THEME_COLORS, THEME_CORNERS, THEME_BUTTONS, THEME_CHAT_SIDES, RESERVED_THEME_IDS,
   MAX_THEMES, MAX_THEME_ID, MAX_THEME_NAME, MAX_THEME_DESCRIPTION, MAX_THEME_CREDIT, MAX_WAITING_THEMES, MAX_THEME_DECLINE_REASON,
-  themeProblems, themeDesignProblems, themeCountProblem,
+  themeProblems, themeDesignProblems, themeCountProblem, themeTextIssue,
 } from './systems/ThemeTypes.js';
 export type {
   ThemeColor, ThemeColors, ThemeDesign, ThemeDefinition, ThemeSubmission, ThemeSubmissionStatus, OwnThemeSubmission,

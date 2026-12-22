@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import type {
-  ClientRequestThemeSubmissionsMessage, ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ServerThemeSubmissionsMessage, ThemeDefinition, ThemeDesign, ThemeSubmission,
+  ClientRequestThemeSubmissionsMessage, ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ServerThemeSubmissionsMessage, ThemeDefinition, ThemeDesign, ThemeSubmission, ThemeSubmissionStatus,
 } from '@idle-party-rpg/shared';
 import { MAX_WAITING_THEMES, themeDesignProblems } from '@idle-party-rpg/shared';
 import { hasBlockedTerm, hasBlockedTermInText } from '../auth/nameFilter.js';
@@ -18,7 +18,7 @@ export const NOT_WAITING = 'That theme is no longer waiting for an answer.';
 const FAILED = 'That didn\'t work. Please try again.';
 
 type ThemeMessage = ClientSubmitThemeMessage | ClientWithdrawThemeMessage | ClientRequestThemeSubmissionsMessage;
-export type ThemeDecision = { success: true; submission: ThemeSubmission } | { success: false; status: number; error: string };
+export type ThemeDecision = { success: true; submission: ThemeSubmission; again: boolean } | { success: false; status: number; error: string };
 
 const GONE: ThemeDecision = { success: false, status: 409, error: NOT_WAITING };
 
@@ -47,10 +47,11 @@ export class ThemeSubmissionService {
   /** Deletes answered and withdrawn submissions whose time is up. */
   async prune(): Promise<void> {
     const cutoff = this.now() - DECIDED_THEME_KEEP_MS;
-    const kept = this.submissions.filter(s => !s.decision || s.decision.at > cutoff);
-    if (kept.length === this.submissions.length) return;
-    this.submissions = kept;
-    await this.save();
+    await this.drop(this.submissions.filter(s => s.decision && s.decision.at <= cutoff));
+  }
+
+  get waitingCount(): number {
+    return this.submissions.filter(s => s.status === 'waiting').length;
   }
 
   list(): ThemeSubmission[] {
@@ -77,34 +78,38 @@ export class ThemeSubmissionService {
     };
   }
 
-  /** Writes the theme into a draft with `write`, then marks it accepted. A retry after a failure uses the same theme id. */
-  async accept(id: string, by: string, write: (theme: ThemeDefinition) => Promise<{ status: number; error: string } | null>): Promise<ThemeDecision> {
-    const submission = this.waiting(id);
+  /**
+   * Writes the theme into a draft with `write`, then marks it accepted. A retry after a failure uses the same theme id.
+   * One accepted before is only written, so a lost draft can be made good; `again` tells `write` and the caller.
+   */
+  async accept(id: string, by: string, write: (theme: ThemeDefinition, again: boolean) => Promise<{ status: number; error: string } | null>): Promise<ThemeDecision> {
+    const submission = this.open(id, 'waiting', 'accepted');
     if (!submission) return GONE;
+    const again = submission.status === 'accepted';
     const { theme, showName, author } = submission;
     const themeId = `player-${id.replace(/-/g, '').slice(0, 8)}`;
     this.accepting.add(id);
     try {
-      const refused = await write({ ...theme, id: themeId, ...(showName && { credit: author }) });
+      const refused = await write({ ...theme, id: themeId, ...(showName && { credit: author }) }, again);
       if (refused) return { success: false, ...refused };
-      await this.decide(submission, 'accepted', { at: this.now(), by, themeId });
-      return { success: true, submission };
+      if (!again) await this.decide(submission, 'accepted', { at: this.now(), by, themeId });
+      return { success: true, submission, again };
     } finally {
       this.accepting.delete(id);
     }
   }
 
   async decline(id: string, by: string, reason: string): Promise<ThemeDecision> {
-    const submission = this.waiting(id);
+    const submission = this.open(id, 'waiting');
     if (!submission) return GONE;
     await this.decide(submission, 'declined', { at: this.now(), by, reason });
-    return { success: true, submission };
+    return { success: true, submission, again: false };
   }
 
   async remove(id: string): Promise<boolean> {
-    if (this.accepting.has(id) || !this.submissions.some(s => s.id === id)) return false;
-    this.submissions = this.submissions.filter(s => s.id !== id);
-    await this.save();
+    const submission = this.submissions.find(s => s.id === id);
+    if (!submission || this.accepting.has(id)) return false;
+    await this.drop([submission]);
     return true;
   }
 
@@ -135,14 +140,26 @@ export class ThemeSubmissionService {
   }
 
   private async withdraw(author: string, id: string): Promise<string | null> {
-    const submission = this.waiting(id);
+    const submission = this.open(id, 'waiting');
     if (submission?.author !== author) return NOT_WAITING;
     await this.decide(submission, 'withdrawn', { at: this.now() });
     return null;
   }
 
-  private waiting(id: string): ThemeSubmission | undefined {
-    return this.accepting.has(id) ? undefined : this.submissions.find(s => s.id === id && s.status === 'waiting');
+  private open(id: string, ...statuses: ThemeSubmissionStatus[]): ThemeSubmission | undefined {
+    return this.accepting.has(id) ? undefined : this.submissions.find(s => s.id === id && statuses.includes(s.status));
+  }
+
+  /** Puts them back when saving fails: they are still in the file. */
+  private async drop(gone: readonly ThemeSubmission[]): Promise<void> {
+    if (gone.length === 0) return;
+    this.submissions = this.submissions.filter(s => !gone.includes(s));
+    try {
+      await this.save();
+    } catch (err) {
+      this.submissions = [...this.submissions, ...gone].sort((a, b) => a.createdAt - b.createdAt);
+      throw err;
+    }
   }
 
   private async decide(submission: ThemeSubmission, status: ThemeSubmission['status'], decision: NonNullable<ThemeSubmission['decision']>): Promise<void> {

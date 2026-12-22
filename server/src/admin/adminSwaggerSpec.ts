@@ -714,6 +714,7 @@ export const adminSwaggerSpec = {
                 uptime: { type: 'number' },
                 openReports: { type: 'number' },
                 sharedDevicesToReview: { type: 'number' },
+                themesWaiting: { type: 'number' },
               },
             } } },
           },
@@ -1181,11 +1182,11 @@ export const adminSwaggerSpec = {
     '/api/admin/theme-submissions/{id}/accept': {
       post: {
         tags: ['Themes'],
-        summary: 'Add a waiting theme to a draft',
-        description: 'Never live: the theme reaches players when that draft is published and deployed. Its id is made by the server, and its credit is the author\'s name only if they asked for that. The author is told.',
+        summary: 'Add a waiting theme to a draft, or an accepted one to another draft',
+        description: 'Never live: the theme reaches players when that draft is published and deployed. Its id is made by the server, and its credit is the author\'s name only if they asked for that. The author is told the first time only.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['versionId'], properties: { versionId: { type: 'string', description: 'A draft' } } } } } },
-        responses: { 200: { description: 'themeId: the theme it became' }, 400: { description: 'No draft given, the version is published, or the theme no longer passes the checks' }, 404: { description: 'No such version' }, 409: { description: 'Already answered, or gone' } },
+        responses: { 200: { description: 'themeId: the theme it became' }, 400: { description: 'No draft given, the version is published, or the theme no longer passes the checks' }, 404: { description: 'No such version' }, 409: { description: 'Declined, withdrawn or gone, or accepted before and already in that draft' } },
       },
     },
     '/api/admin/theme-submissions/{id}/decline': {

@@ -138,6 +138,17 @@ test('an author makes a theme and sends it in, and staff accept it into a draft'
   await expect(picker.getByText('Waiting for an answer')).toBeVisible();
   await check(page, 'sending a theme in');
 
+  await picker.getByRole('button', { name: 'Edit your theme' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit your theme' });
+  await edit.getByLabel('Description (optional)').fill('Late evening,\nlast light.');
+  await expect(edit.getByRole('button', { name: 'Save and try it' })).toBeEnabled();
+  await edit.getByRole('button', { name: 'Discard changes' }).scrollIntoViewIfNeeded();
+  await check(page, 'editing a saved theme');
+  await edit.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(edit.getByLabel('Description (optional)')).toHaveValue('');
+  await expect(edit.getByLabel('Name')).toBeFocused();
+  await edit.getByRole('button', { name: 'Close' }).click();
+
   const { baseURL, viewport } = test.info().project.use;
   const staff = await (await browser.newContext({ baseURL, viewport, serviceWorkers: 'block' })).newPage();
   await signInByApi(staff, ADMIN_EMAIL);
@@ -155,6 +166,18 @@ test('an author makes a theme and sends it in, and staff accept it into a draft'
   await staff.locator('#ta-ok').click();
   await expect(card.getByRole('button', { name: 'Edit' })).toBeVisible();
   await expect(card).toContainText(/player-[0-9a-f]{8} · by author_/);
+  await staff.locator('tr').filter({ hasText: name }).getByRole('button', { name: 'Add to a draft' }).click();
+  await expect(staff.locator('.admin-modal-overlay .theme-preview')).toBeVisible();
+  await staff.screenshot({ path: test.info().outputPath('add-again.png') });
+  await expectNoSidewaysScroll(staff);
+  await staff.locator('#ta-ok').scrollIntoViewIfNeeded();
+  const refusal = staff.waitForEvent('dialog').then(async (dialog) => {
+    const text = dialog.message();
+    await dialog.accept();
+    return text;
+  });
+  await staff.locator('#ta-ok').click();
+  expect(await refusal).toBe('That draft already has this theme.');
   await staff.close();
 
   const live = await (await page.request.get('/api/themes')).json() as { themes: { name: string }[] };
