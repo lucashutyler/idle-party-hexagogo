@@ -130,6 +130,7 @@ export class NpcTalkPopup {
 
   show(npc: NpcDefinition): void {
     if (this.npc && this.npc.id !== npc.id) this.resetConversation();
+    if (this.npc?.id !== npc.id) this.gameClient.sendNpcTalked(npc.id);
     this.npc = npc;
     this.modal.setAttribute('aria-label', npc.name);
     setHtml(this.regions.header, this.headerHtml(npc));

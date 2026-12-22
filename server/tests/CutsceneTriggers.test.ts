@@ -323,6 +323,7 @@ describe('the scenes waiting', () => {
     }
     expect(waiting(alice)).toEqual([]);
     expect(lines(alice)).toEqual(['New cutscene in your Codex: The it scene.']);
+    expect(alice.toSaveData().combatLog.find(line => line.text.startsWith('New cutscene'))!.codex).toEqual({ kind: 'cutscene', id: 'it' });
   });
 
   it('says so when one waited too long or the queue is emptied', async () => {
@@ -411,6 +412,8 @@ describe('what the player is told', () => {
     expect(pm.handleAckCutscene('alice', 'it', at)).toBe(true);
     expect(pm.handleAckCutscene('alice', 'it', at)).toBe(false);
     expect([told(), told(second)]).toEqual(Array(2).fill([{ type: 'cutscene_watched', cutsceneId: 'it', at }]));
+    expect(pm.handleAckCutscene('alice', 'it', at, second as never)).toBe(false);
+    expect([told().length, told(second).length]).toEqual([1, 2]);
     expect(marker()).not.toBe(queued);
   });
 });

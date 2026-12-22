@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { bringToFront, dismissModals, dismissTop, registerDismiss, release, setRaised, suspendDismiss, wireFocusOnInteract } from '../src/ui/ModalStack';
+import { bringToFront, dismissModals, dismissTop, hasOpenWindow, registerDismiss, release, setRaised, suspendDismiss, wireFocusOnInteract } from '../src/ui/ModalStack';
 
 function makeEl(): HTMLElement {
   const el = document.createElement('div');
@@ -363,5 +363,22 @@ describe('ModalStack', () => {
       expect(closed).toBe(1);
       expect(back).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('hasOpenWindow', () => {
+  it('counts windows that can be closed, except docked ones', () => {
+    document.body.innerHTML = '';
+    expect(hasOpenWindow('.docked')).toBe(false);
+    const docked = makeEl();
+    docked.className = 'docked';
+    bringToFront(docked, () => {});
+    expect(hasOpenWindow('.docked')).toBe(false);
+    const open = makeEl();
+    bringToFront(open, () => {});
+    expect(hasOpenWindow('.docked')).toBe(true);
+    release(open);
+    expect(hasOpenWindow('.docked')).toBe(false);
+    release(docked);
   });
 });

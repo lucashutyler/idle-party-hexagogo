@@ -1349,7 +1349,7 @@ wss.on('connection', (ws, req) => {
       }
 
       if (msg.type === 'ack_cutscene') {
-        playerManager.handleAckCutscene(username, msg.cutsceneId, msg.at);
+        playerManager.handleAckCutscene(username, msg.cutsceneId, msg.at, ws);
         return;
       }
 

@@ -411,7 +411,7 @@ Timed bosses don't exist yet.
 
 ## Cutscenes
 
-A cutscene is a short story scene. The server decides when a player reaches one and queues it; the client part that plays it isn't built yet.
+A cutscene is a short story scene. The server decides when a player reaches one and queues it; the client decides when it plays (`client.md` → Cutscenes).
 
 `CutsceneDefinition` (`shared/src/systems/CutsceneTypes.ts`, `data/cutscenes.json`, never seeded) has a name, up to 4 `triggers` (any of them plays it), an optional `repeat` (`everyMinutes`; absent means once per player), a `cast` and up to 60 `steps`. `CutsceneCatalog.ts` describes every trigger and step kind, and the limits sit beside the types. Every step has an id, so one step can be edited on its own; a step saved without one gets the lowest free `s1`, `s2`, ….
 
@@ -452,7 +452,7 @@ Rules, in `CutsceneProgress` (pure):
 
 - `ServerStateMessage.cutscenes`: `next` (`{ id, at }`) and `autoPlay: false`, absent when there is nothing to say. `at` is when the scene was reached and names one showing, since a repeating scene comes back with the same id. `next` can also go away without the scene being watched (automatic scenes turned off, a deploy, 7 days).
 - `request_cutscene { cutsceneId }` → `cutscene { cutsceneId, scene }` to that socket. `scene` is null for an unknown, deleted or unreached id alike. Triggers are never sent, since they name other content, and scenes are in no catalogue or `/api` route for players.
-- `ack_cutscene { cutsceneId, at }`: watched or skipped. Another `at` changes nothing. Every tab of the player gets `cutscene_watched { cutsceneId, at }`, the only sign that a scene still on screen should close, and a state push.
+- `ack_cutscene { cutsceneId, at }`: watched or skipped. Another `at`, or a second ack, changes nothing and is answered with `cutscene_watched` to that socket alone, so a repeated ack settles. Otherwise every tab of the player gets `cutscene_watched { cutsceneId, at }`, the only sign that a scene still on screen should close, and a state push.
 - `npc_talked { npcId }` and `set_cutscene_autoplay { enabled }`. Turning it off empties the queue.
 - Viewing a player (`PlayerWatch`) shows no `cutscenes` and answers none of these; the Codex list shows.
 - Pictures are public by id like all artwork, so ids should not give the story away.

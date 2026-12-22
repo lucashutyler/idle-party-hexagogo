@@ -3,7 +3,7 @@ import type { MonsterTier } from './MonsterTypes.js';
 import type { WorldTileDefinition } from '../hex/MapSchema.js';
 import type { CodexCutscene } from './CutsceneTypes.js';
 
-export const CODEX_KINDS = ['monster', 'item', 'room', 'shop'] as const;
+export const CODEX_KINDS = ['monster', 'item', 'room', 'shop', 'cutscene'] as const;
 export type CodexKind = typeof CODEX_KINDS[number];
 
 export interface CodexRef {

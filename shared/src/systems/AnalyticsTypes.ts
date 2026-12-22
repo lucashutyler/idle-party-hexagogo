@@ -22,6 +22,7 @@ export const ANALYTICS_VIEWS = {
   bestiary: 'Bestiary',
   chat: 'Chat',
   codex: 'Codex',
+  cutscene: 'Cutscene',
   dungeon_entry: 'Dungeon entry',
   dungeon_result: 'Dungeon result',
   enhance: 'Enhance picker',

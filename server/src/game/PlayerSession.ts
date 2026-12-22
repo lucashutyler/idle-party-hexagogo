@@ -2144,7 +2144,7 @@ export class PlayerSession {
   private announceCutscenes(ids: readonly string[]): void {
     for (const id of ids) {
       const name = cutsceneIndexOf(this.content).scenes.get(id)?.name;
-      if (name) this.addLogEntry(`New cutscene in your Codex: ${name}.`, 'codex');
+      if (name) this.addLogEntry(`New cutscene in your Codex: ${name}.`, 'codex', { codex: { kind: 'cutscene', id } });
     }
   }
 

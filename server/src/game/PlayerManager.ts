@@ -1816,10 +1816,14 @@ export class PlayerManager {
   }
 
   /** The player watched or skipped a scene; every tab hears it, so one still showing it closes. */
-  handleAckCutscene(username: string, id: string, at: number): boolean {
-    const session = this.sessions.get(username);
-    if (!session?.ackCutscene(id, at)) return false;
-    this.pushToPlayer(username, { type: 'cutscene_watched', cutsceneId: id, at });
+  /** An ack that changes nothing is answered too, to `from` alone, or that tab would send it again on every connect. */
+  handleAckCutscene(username: string, id: string, at: number, from?: WebSocket): boolean {
+    const answer = { type: 'cutscene_watched', cutsceneId: id, at } as const;
+    if (!this.sessions.get(username)?.ackCutscene(id, at)) {
+      from?.send(JSON.stringify(answer));
+      return false;
+    }
+    this.pushToPlayer(username, answer);
     this.sendStateToPlayer(username);
     return true;
   }

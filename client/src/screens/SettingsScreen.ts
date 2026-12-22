@@ -169,6 +169,7 @@ export class SettingsScreen implements Screen {
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
           ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
           ${deviceOptionRow('suggestions', 'Party suggestions', PARTY_SUGGESTION_OPTIONS, savedPartySuggestions(), "On the map, offer to invite players in your room when neither of you is in a party. Saved on this device.")}
+          ${deviceOptionRow('cutscenes', tHtml('settings.cutscenes'), [{ id: 'on', label: tHtml('settings.cutscenes.on') }, { id: 'off', label: tHtml('settings.cutscenes.off') }], this.cutsceneChoice(), tHtml('settings.cutscenes.sub'))}
           ${this.languageRow()}
         </ul>
       </div>
@@ -182,7 +183,10 @@ export class SettingsScreen implements Screen {
       if (e.target === overlay) close();
     });
     overlay.querySelector('.player-options-close')!.addEventListener('click', close);
-    this.optionsUnsubscribe = this.gameClient.subscribe(() => this.refreshAutoRetreatNote(overlay));
+    this.optionsUnsubscribe = this.gameClient.subscribe(() => {
+      this.refreshAutoRetreatNote(overlay);
+      deferWhilePressed(overlay, () => this.markCutsceneChoice(overlay));
+    });
 
     this.wireSegments(overlay.querySelector('.settings-option-row-retreat'), btn =>
       this.gameClient.sendSetCombatPrefs(Number(btn.dataset.retreat) as AutoRetreatPct));
@@ -192,10 +196,27 @@ export class SettingsScreen implements Screen {
     this.wireSegments(overlay.querySelector('.settings-option-row-arrivals'), btn => setArrivalNotices(btn.dataset.choice as ArrivalNoticesId));
     this.wireSegments(overlay.querySelector('.settings-option-row-suggestions'), btn => setPartySuggestions(btn.dataset.choice as PartySuggestionsId));
 
+    this.wireSegments(overlay.querySelector('.settings-option-row-cutscenes'), (btn) => {
+      if (this.gameClient.sendSetCutsceneAutoplay(btn.dataset.choice === 'on')) return;
+      this.markCutsceneChoice(overlay);
+      showMapToast(document.body, t('settings.cutscenes.offline'));
+    });
+
     this.wireSegments(overlay.querySelector('.settings-option-row-language'), btn => changeLocale(btn.dataset.choice!));
 
     bringToFront(overlay, close, { view: 'options' });
     wireFocusOnInteract(overlay);
+  }
+
+  private cutsceneChoice(): 'on' | 'off' {
+    return this.gameClient.lastState?.cutscenes?.autoPlay === false ? 'off' : 'on';
+  }
+
+  private markCutsceneChoice(overlay: HTMLElement): void {
+    const choice = this.cutsceneChoice();
+    for (const btn of overlay.querySelectorAll<HTMLButtonElement>('.settings-option-row-cutscenes .settings-seg-btn')) {
+      this.markSegment(btn, btn.dataset.choice === choice);
+    }
   }
 
   /** Shown once players can choose between languages. */

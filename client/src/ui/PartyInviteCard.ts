@@ -5,6 +5,7 @@ import { PartyPrompts } from './PartyPrompts';
 import { PartySuggestion } from './PartySuggestion';
 import { acceptInviteWithConfirm, inviteWhereText } from './partyInviteActions';
 import { deferWhilePressed, setHtml } from './render';
+import { onCutsceneChange } from './stageGate';
 
 const MAX_CARDS = 2;
 
@@ -44,6 +45,7 @@ export class PartyInviteCard {
     this.invitesEl.className = 'party-invite-list';
     this.invitesEl.setAttribute('aria-live', 'polite');
     this.invitesEl.setAttribute('aria-relevant', 'additions');
+    onCutsceneChange(showing => this.invitesEl.setAttribute('aria-live', showing ? 'off' : 'polite'));
     this.root.append(this.invitesEl, new PartyPrompts(gameClient).root, new PartySuggestion(gameClient, openPeopleHere).root);
     this.invitesEl.addEventListener('click', (e) => this.onClick(e));
     this.gameClient.subscribe((state) => {

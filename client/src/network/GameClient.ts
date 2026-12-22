@@ -8,10 +8,11 @@ import type {
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
-  ChatLineReactions, ChatReactionChange, ChatReactionEmoji, MessageRequest, PlayerPlace, PrivacySettings, ServerPlayerLocationsMessage,
+  ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerPlayerLocationsMessage,
 } from '@idle-party-rpg/shared';
 import { NO_TRACKING_PARAM, PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
+import { CutsceneAcks } from './CutsceneAcks';
 import { asksNotToBeTracked } from './trackingSignal';
 
 const RECONNECT_DELAY = 2000;
@@ -65,6 +66,8 @@ type CombatListener = (message: ServerCombatMessage, receivedAt: number) => void
 type ForecastListener = (message: ServerForecastMessage) => void;
 type BestiaryListener = (message: ServerBestiaryMessage) => void;
 type CodexListener = (message: ServerCodexMessage) => void;
+type CutsceneListener = (message: ServerCutsceneMessage) => void;
+type CutsceneWatchedListener = (showing: CutsceneShowing) => void;
 type GuildBankListener = (message: ServerGuildBankMessage) => void;
 type GuildAchievementsListener = (message: ServerGuildAchievementsMessage) => void;
 type GuildLogListener = (message: ServerGuildLogMessage) => void;
@@ -130,6 +133,9 @@ export class GameClient {
   private forecastListeners = new Set<ForecastListener>();
   private bestiaryListeners = new Set<BestiaryListener>();
   private codexListeners = new Set<CodexListener>();
+  private cutsceneListeners = new Set<CutsceneListener>();
+  private cutsceneWatchedListeners = new Set<CutsceneWatchedListener>();
+  private cutsceneAcks = new CutsceneAcks();
   private guildBankListeners = new Set<GuildBankListener>();
   private guildAchievementsListeners = new Set<GuildAchievementsListener>();
   private guildLogListeners = new Set<GuildLogListener>();
@@ -185,8 +191,12 @@ export class GameClient {
   /** Server version from first state message — reload if it changes. */
   private knownServerVersion: string | null = null;
 
+  /** This page only watches another player's game, and the server refuses anything it asks for. */
+  readonly viewing: boolean;
+
   /** `viewId` watches another player's game instead of connecting to this account's own. */
   constructor(viewId?: string) {
+    this.viewing = viewId !== undefined;
     const host = window.location.hostname || 'localhost';
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     // Dev: Vite on :3000, server on :3001 — WS connects to :3001
@@ -312,6 +322,7 @@ export class GameClient {
         this.lastStateAt = Date.now();
         this.combatLog.ingestJournal(msg.combatLog ?? []);
         this.updateRecap(msg as ServerStateMessage);
+        this.resendCutsceneAck(msg as ServerStateMessage);
 
         // Resolve pending connect on first state message
         if (this.connectResolve) {
@@ -335,6 +346,12 @@ export class GameClient {
         this.handleBestiary(msg as ServerBestiaryMessage);
       } else if (msg.type === 'codex') {
         this.handleCodex(msg as ServerCodexMessage);
+      } else if (msg.type === 'cutscene') {
+        this.announce('cutscene', this.cutsceneListeners, listener => listener(msg));
+      } else if (msg.type === 'cutscene_watched') {
+        const showing: CutsceneShowing = { id: msg.cutsceneId, at: msg.at };
+        this.cutsceneAcks.confirm(showing);
+        this.announce('cutscene watched', this.cutsceneWatchedListeners, listener => listener(showing));
       } else if (msg.type === 'chat_message') {
         for (const listener of this.chatListeners) {
           try {
@@ -609,6 +626,8 @@ export class GameClient {
   }
 
   private updateRecap(state: ServerStateMessage): void {
+    // Still in the state: the ack never got there.
+    if (state.awayRecap && this.ackedRecapIds.has(state.awayRecap.id)) this.sendRaw({ type: 'ack_recap', id: state.awayRecap.id });
     const recap = state.awayRecap && !this.ackedRecapIds.has(state.awayRecap.id) ? state.awayRecap : null;
     this.lastRecap = recap;
     this.lastRecapItemDefinitions = recap ? (state.awayRecapItemDefinitions ?? {}) : {};
@@ -630,6 +649,7 @@ export class GameClient {
 
   private resendPending(): void {
     const now = Date.now();
+    for (const showing of this.cutsceneAcks.toResend()) this.sendCutsceneAck(showing);
     for (const [targetKey, pending] of this.forecastPending) {
       pending.sentAt = now;
       pending.inFlight = 1;
@@ -1002,6 +1022,50 @@ export class GameClient {
 
   sendCraftCancel(index: number): void {
     this.sendRaw({ type: 'craft_cancel', index });
+  }
+
+  // --- Cutscenes ---
+
+  sendRequestCutscene(cutsceneId: string): boolean {
+    return this.sendRaw({ type: 'request_cutscene', cutsceneId });
+  }
+
+  onCutscene(listener: CutsceneListener): () => void {
+    this.cutsceneListeners.add(listener);
+    return () => { this.cutsceneListeners.delete(listener); };
+  }
+
+  /** The player finished this showing here or in another tab. */
+  onCutsceneWatched(listener: CutsceneWatchedListener): () => void {
+    this.cutsceneWatchedListeners.add(listener);
+    return () => { this.cutsceneWatchedListeners.delete(listener); };
+  }
+
+  /** Watched or skipped. Sent again after a lost connection until the server confirms it. */
+  ackCutscene(showing: CutsceneShowing): void {
+    this.cutsceneAcks.add(showing);
+    this.sendCutsceneAck(showing);
+  }
+
+  isCutsceneAcked(showing: CutsceneShowing): boolean {
+    return this.cutsceneAcks.has(showing);
+  }
+
+  sendNpcTalked(npcId: string): boolean {
+    return !this.viewing && this.sendRaw({ type: 'npc_talked', npcId });
+  }
+
+  sendSetCutsceneAutoplay(enabled: boolean): boolean {
+    return this.sendRaw({ type: 'set_cutscene_autoplay', enabled });
+  }
+
+  private sendCutsceneAck({ id, at }: CutsceneShowing): void {
+    this.sendRaw({ type: 'ack_cutscene', cutsceneId: id, at });
+  }
+
+  private resendCutsceneAck(state: ServerStateMessage): void {
+    const next = state.cutscenes?.next;
+    if (next && this.cutsceneAcks.has(next)) this.sendCutsceneAck(next);
   }
 
   // --- Quests ---
@@ -1536,6 +1600,8 @@ export class GameClient {
     this.forecastListeners.clear();
     this.bestiaryListeners.clear();
     this.codexListeners.clear();
+    this.cutsceneListeners.clear();
+    this.cutsceneWatchedListeners.clear();
     this.guildLogListeners.clear();
     this.guildBankListeners.clear();
     this.guildAchievementsListeners.clear();

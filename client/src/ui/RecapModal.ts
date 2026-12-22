@@ -23,6 +23,7 @@ import type { GameClient } from '../network/GameClient';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderItemIcon } from './ItemIcon';
 import { reducedMotion } from './motion';
+import { cutsceneShowing, onCutsceneChange } from './stageGate';
 import { OPEN_OPTIONS_ATTR } from './ForecastChip';
 import type { Toast } from './Toast';
 import { showToast } from './Toast';
@@ -332,7 +333,7 @@ export class RecapModal {
   private overlay: HTMLElement | null = null;
   private toast: Toast | null = null;
   private shownId: string | null = null;
-  private unsubscribe: () => void;
+  private unsubscribes: (() => void)[];
   private keyHandler = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape' || !this.isTopmost()) return;
     e.preventDefault();
@@ -340,11 +341,14 @@ export class RecapModal {
   };
 
   constructor(private gameClient: GameClient, private opts: RecapModalOptions = {}) {
-    this.unsubscribe = gameClient.onRecap(recap => this.handle(recap));
+    this.unsubscribes = [
+      gameClient.onRecap(recap => this.handle(recap)),
+      onCutsceneChange(showing => { if (!showing) this.handle(gameClient.lastRecap); }),
+    ];
   }
 
   destroy(): void {
-    this.unsubscribe();
+    for (const unsubscribe of this.unsubscribes) unsubscribe();
     this.closeAll();
   }
 
@@ -358,7 +362,7 @@ export class RecapModal {
       this.shownId = null;
       return;
     }
-    if (recap.id === this.shownId) return;
+    if (recap.id === this.shownId || cutsceneShowing()) return;
     this.closeAll();
     this.shownId = recap.id;
     if (awayRecapStyle(recap, this.now()) === 'toast') this.showToast(recap);

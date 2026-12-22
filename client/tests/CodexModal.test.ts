@@ -54,7 +54,7 @@ function fakeClient(state: ServerStateMessage, codex: ServerCodexMessage | null)
 
 let world: WorldCache;
 let client: ReturnType<typeof fakeClient>;
-let host: { showRoom: ReturnType<typeof vi.fn>; goToRoom: ReturnType<typeof vi.fn> };
+let host: { showRoom: ReturnType<typeof vi.fn>; goToRoom: ReturnType<typeof vi.fn>; watchCutscene?: ReturnType<typeof vi.fn> };
 let modal: CodexModal;
 let removeDelegate: () => void;
 
@@ -67,7 +67,7 @@ const click = (selector: string) => document.querySelector<HTMLElement>(selector
 
 function mount(state = codexState(), codex: ServerCodexMessage | null = codexReply()): void {
   client = fakeClient(state, codex);
-  host = { showRoom: vi.fn(), goToRoom: vi.fn() };
+  host = { showRoom: vi.fn(), goToRoom: vi.fn(), watchCutscene: vi.fn() };
   modal = new CodexModal({ gameClient: client as unknown as GameClient, worldCache: world, ...host });
   removeDelegate = installCodexDelegate((target: CodexTarget) => modal.open(target));
 }
@@ -446,6 +446,48 @@ describe('CodexModal', () => {
     modal.close();
     modal.open({ kind: 'home' });
     expect(tagged()).toEqual([]);
+  });
+});
+
+describe('cutscenes in the Codex', () => {
+  const NEW_SCENE = { id: 'shore', name: 'A New Shore', at: 200, watched: false };
+  const OLD_SCENE = { id: 'quiet', name: 'The Quiet Harbor', at: 100, watched: true };
+  const texts = (selector: string) => [...body().querySelectorAll(selector)].map(el => el.textContent);
+  const link = '[data-codex="list:cutscene"]';
+
+  it('are not mentioned before the first one', () => {
+    mount();
+    modal.open({ kind: 'home' });
+    expect(body().querySelector(link)).toBeNull();
+    expect(body().textContent).not.toMatch(/cutscene/i);
+  });
+
+  it('are listed newest first and can be watched', () => {
+    mount(codexState(), codexReply({ cutscenes: [NEW_SCENE, OLD_SCENE] }));
+    modal.open({ kind: 'home' });
+    click(link);
+    expect(texts('.codex-row-name')).toEqual(['A New Shore', 'The Quiet Harbor']);
+    expect(texts('.codex-row-sub')[0]).toContain('Not watched');
+    modal.open({ kind: 'cutscene', id: 'shore' });
+    expect(texts('[data-codex-watch]')).toEqual(['Watch']);
+    click('[data-codex-watch]');
+    expect(host.watchCutscene).toHaveBeenCalledWith(NEW_SCENE);
+    modal.open({ kind: 'cutscene', id: 'quiet' });
+    expect(texts('[data-codex-watch]')).toEqual(['Watch again']);
+  });
+
+  it('say nothing about one that was not reached', () => {
+    mount(codexState(), codexReply({ cutscenes: [OLD_SCENE] }));
+    modal.open({ kind: 'cutscene', id: 'secret' });
+    expect(body().textContent).not.toContain('secret');
+    expect(body().querySelector('[data-codex-watch]')).toBeNull();
+  });
+
+  it('have no Watch button where scenes cannot be played', () => {
+    mount(codexState(), codexReply({ cutscenes: [OLD_SCENE] }));
+    modal = new CodexModal({ gameClient: client as unknown as GameClient, worldCache: world, showRoom: vi.fn(), goToRoom: vi.fn() });
+    modal.open({ kind: 'cutscene', id: 'quiet' });
+    expect(body().querySelector('[data-codex-watch]')).toBeNull();
   });
 });
 
