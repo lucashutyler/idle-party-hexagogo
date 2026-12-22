@@ -90,16 +90,30 @@ describe('MapBaker with scenery', () => {
       return fills('#abcdef') === 3;
     };
 
-    it('asks once more by itself', async () => {
-      vi.advanceTimersByTime(5000);
-      expect(sheets()).toHaveLength(2);
-      sheets()[1].onerror?.();
-      vi.advanceTimersByTime(60_000);
-      expect(sheets()).toHaveLength(2);
+    it('asks again by itself, waiting longer each time, and stops in the end', async () => {
+      const waits = [5, 20, 60, 300];
+      waits.forEach((seconds, i) => {
+        vi.advanceTimersByTime(seconds * 1000 - 1);
+        expect(sheets()).toHaveLength(i + 1);
+        vi.advanceTimersByTime(1);
+        expect(sheets()).toHaveLength(i + 2);
+        sheets().at(-1)!.onerror?.();
+      });
+      vi.advanceTimersByTime(3_600_000);
+      expect(sheets()).toHaveLength(5);
       baker.retrySheet();
       expect(await drawsNow()).toBe(true);
       baker.retrySheet();
-      expect(sheets()).toHaveLength(3);
+      expect(sheets()).toHaveLength(6);
+    });
+
+    it('still draws the tints of the map', () => {
+      baker.setScenery(withTree(rooms, { tints: [{ types: ['plains'], color: '#fedcba' }] }));
+      sheets().at(-1)!.onerror?.();
+      log.length = 0;
+      bakeAll(baker);
+      expect(fills('#abcdef')).toBe(0);
+      expect(fills('#fedcba')).toBe(3);
     });
 
     it('asks again after a find', async () => {
@@ -145,6 +159,44 @@ describe('MapBaker with scenery', () => {
     expect(baker.hasPendingArt).toBe(false);
     FakeImage.named('test_lost').onerror?.();
     expect(baker.hasPendingArt).toBe(true);
+  });
+
+  describe('what a map says for rooms without a style', () => {
+    const TINT = '#fedcba';
+    const dirty = (baker: MapBaker) => [...(baker as unknown as { dirtyRooms: Set<BakeRoom> }).dirtyRooms].map(room => room.index);
+
+    it('tints rooms out of sight and rooms no style fits, by the first tint for their type', () => {
+      const rooms = linkRooms([...row(3), { col: 3, row: 0, type: 'water' }, { col: 4, row: 0, type: 'water' }, { col: 5, row: 0, type: 'water' }]);
+      const baker = bakerFor(rooms);
+      const listed: MapSceneryView['rooms'] = [[0, 0, 0], [1, 0, -1], [3, 0, 0], [4, 0, -1]];
+      baker.setScenery(viewOf(rooms, { rooms: listed, tints: [{ types: ['water'], color: TINT }, { types: ['water', 'plains'], color: '#112233' }] }));
+      expect(dirty(baker)).toEqual([0, 1, 2, 3, 4, 5]);
+      bakeAll(baker);
+      expect([fills('#abcdef'), fills(TINT), fills('#112233')]).toEqual([2, 2, 2]);
+      baker.setScenery(viewOf(rooms, { rooms: listed, tints: [{ types: ['water'], color: TINT }] }));
+      expect(dirty(baker)).toEqual([0, 1, 2]);
+    });
+
+    it('puts enclosed landmarks on the usual ground it names, once its picture is in', async () => {
+      const rooms = linkRooms([{ col: 0, row: 0, type: 'dungeon' }, { col: 5, row: 0 }]);
+      const baker = bakerFor(rooms);
+      baker.requestArt(WHOLE_MAP);
+      await FakeImage.named('plains').arrive();
+      bakeAll(baker);
+      const view = viewOf(rooms, { rooms: [], usualGround: 'beach' });
+      baker.setScenery(view);
+      expect(dirty(baker)).toEqual([]);
+      await FakeImage.named('beach').arrive();
+      expect(dirty(baker)).toEqual([0]);
+      patchAll(baker);
+      const { layouts } = baker as unknown as { layouts: Map<BakeRoom, { ground?: string }> };
+      expect(layouts.get(rooms[0])!.ground).toBe('beach');
+      baker.setRooms(rooms, new Set(), () => true, false);
+      expect((baker as unknown as { layouts: typeof layouts }).layouts.get(rooms[0])!.ground).toBe('beach');
+      baker.setScenery(null);
+      expect(dirty(baker)).toContain(0);
+      expect((baker as unknown as { layouts: typeof layouts }).layouts.get(rooms[0])!.ground).toBe('plains');
+    });
   });
 
   it('draws without waiting when no picture is used', () => {

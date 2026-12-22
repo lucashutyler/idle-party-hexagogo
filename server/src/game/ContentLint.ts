@@ -154,11 +154,17 @@ function lookalikeThemes(themes: readonly ThemeDefinition[]): ThemeDefinition[] 
     .map(({ theme }) => theme);
 }
 
+/** The sound looks of these types, else the built-in ones. */
+function looksById(tileTypes: readonly TileTypeDefinition[]): Map<string, TileTypeDefinition['look']> {
+  const authored = new Set(tileTypes.filter(type => type.look).map(type => type.id));
+  const sound = tileTypes.filter(({ id, look }) => look && tileLookProblems(id, look).length === 0);
+  return new Map([...SEED_TILE_TYPES.filter(type => !authored.has(type.id)), ...sound].map(({ id, look }) => [id, look]));
+}
+
 /** A field takes the picture of its ground, but not the ground below that. A stamp's ground is drawn in full. */
 function withOddGround(tileTypes: readonly TileTypeDefinition[]): TileTypeDefinition[] {
   const sound = tileTypes.filter(({ id, look }) => look && tileLookProblems(id, look).length === 0);
-  const authored = new Set(tileTypes.filter(type => type.look).map(type => type.id));
-  const looks = new Map([...SEED_TILE_TYPES.filter(type => !authored.has(type.id)), ...sound].map(({ id, look }) => [id, look]));
+  const looks = looksById(tileTypes);
   const known = new Set(tileTypes.map(type => type.id));
   return sound.filter(({ look }) => {
     if (!look?.ground || !known.has(look.ground)) return false;
@@ -176,6 +182,7 @@ async function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: Content
   for (const { mapId, col, row, type } of world.tiles) roomsOf.get(mapId)?.push({ col, row, type, walkable: isTileTraversable(type, types.get(type)) });
   const advice: ContentAdvice[] = [];
   const breather = new Breather();
+  const looks = looksById(tileTypes);
   for (const scenery of mapScenery) {
     await breather.breathe();
     const map = maps.get(scenery.id);
@@ -186,13 +193,16 @@ async function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: Content
       advice.push({ rule, type: 'mapScenery', title: `${title} on '${map.name}' (${found.slice(0, LISTED_IDS).join(', ')}${more})`, ids: [scenery.id] });
     };
     const rooms = roomsOf.get(map.id)!;
-    const { styles, features = [] } = scenery;
+    const { styles, features = [], usualGround } = scenery;
     const prepared = prepareScenery(scenery, rooms);
     const unseen = unseenScenery(prepared);
     add('scenery-feature-lost', 'Scenery pictures nobody can see, because their middle is off the map or too deep in rooms nobody can enter', unseen.features);
     add('scenery-pattern-lost', 'Scenery patterns nobody can see, because they are off the map or too deep in rooms nobody can enter', unseen.placed);
     add('scenery-reveal-never', 'Scenery pictures that wait for a room nobody can find',
       features.filter(f => f.revealAt && !rooms.some(r => r.walkable && r.col === f.revealAt![0] && r.row === f.revealAt![1])).map(f => f.id));
+    if (usualGround !== undefined && types.has(usualGround) && looks.get(usualGround)?.as !== 'field') {
+      add('scenery-usual-ground', 'Usual ground that isn\'t a field, so landmarks stand on plain color', [usualGround]);
+    }
     if (styles.length === 0) continue;
     add('scenery-style-unused', 'Scenery styles that no room players can see gets', unseen.styles.map(i => `styles[${i}]`));
     const isStyled = (_: SceneryRoom, i: number) => prepared.styleOfRoom[i] >= 0;

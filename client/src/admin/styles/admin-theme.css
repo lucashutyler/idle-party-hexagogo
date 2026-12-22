@@ -941,8 +941,12 @@ body.admin-modal-open { overflow: hidden; }
 .scenery-problems ul { margin: 4px 0 0; padding-left: 18px; }
 .scenery-features tr.selected { background: var(--admin-accent-bg); }
 .scenery-features th, .scenery-features td { padding-left: 4px; padding-right: 4px; }
-.scenery-features input[type="number"] { width: 4.2em; }
-.scenery-features input[type="text"] { width: 4.2em; }
+.scenery-features input[type="number"], .scenery-features input[type="text"] { width: 5em; }
+.scenery-features .admin-actions-cell { display: table-cell; min-width: 92px; white-space: normal; }
+.scenery-features .admin-actions-cell .admin-btn { margin: 2px; }
+#sce-move[aria-pressed="true"] { background: var(--admin-accent-bg); border-color: var(--admin-accent); }
+.scenery-features td input + input { display: block; margin-top: 4px; }
+.scenery-feature-id { display: block; max-width: 8em; margin-top: 4px; font-size: 0.85em; color: var(--admin-text-muted); overflow-wrap: anywhere; }
 .scenery-features select { min-width: 5.5em; max-width: 8em; }
 .scenery-sheet { position: relative; display: grid; max-width: 480px; margin-bottom: var(--admin-gap); border: 1px solid var(--admin-border); background: var(--admin-bg-2); }
 .scenery-sheet-picture { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -1243,6 +1247,8 @@ body.admin-modal-open { overflow: hidden; }
 .tile-look-color { display: flex; gap: var(--admin-gap-tight); }
 .tile-look-color input[type="color"] { flex: none; }
 .tile-look-color input[type="text"] { flex: 1; min-width: 0; }
+.tile-look-shores { display: flex; flex-wrap: wrap; gap: var(--admin-gap-tight); margin-bottom: var(--admin-gap-tight); }
+.tile-look-shores:empty { display: none; }
 .tile-look textarea { font-family: ui-monospace, monospace; }
 
 /* Tile-type form preview */

@@ -15,6 +15,7 @@ const FULL_FIELD: TileTypeLook = {
 describe('tile looks', () => {
   it.each<TileTypeLook>([
     {}, FULL_FIELD, { as: 'stamp' }, { as: 'stamp', ground: 'test_moss', varied: true }, { as: 'stamp', size: 64 },
+    { as: 'field', specks: { ...FULL_FIELD.specks!, shape: 'brick', count: TILE_LOOK_LIMITS.specks / 2 } },
     { varied: true, turn: 'along', light: { tint: '#fff', shade: '#000' } },
   ])('accepts %j', look => expect(problems(look)).toEqual([]));
 
@@ -33,6 +34,7 @@ describe('tile looks', () => {
     ['a crop beside the picture', { as: 'field', crop: [0.8, 0, 0.5, 1] }, 'look.crop leaves the picture'],
     ['a cutting beside the picture', { as: 'field', scraps: { chance: 1, size: 9, cuts: [[0, 0.9, 0.2, 0.2]] } }, 'look.scraps.cuts[0] leaves the picture'],
     ['too many specks', { as: 'field', specks: { ...FULL_FIELD.specks, count: TILE_LOOK_LIMITS.specks + 1 } }, 'look.specks.count'],
+    ['cracks that count twice', { as: 'field', specks: { ...FULL_FIELD.specks, shape: 'crack', count: TILE_LOOK_LIMITS.specks / 2 + 1 } }, 'draws 152 shapes a room; the limit is 150'],
     ['specks without a place', { as: 'field', specks: { ...FULL_FIELD.specks, box: undefined } }, 'must give reach or box'],
     ['a color that is code', { as: 'field', wash: 'url(x)' }, 'look.wash must be a color'],
   ])('refuses %s', (_what, look, message) => expect(problems(look).join(' ')).toContain(message));

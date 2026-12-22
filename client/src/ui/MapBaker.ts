@@ -1,5 +1,5 @@
 import {
-  DISTRICTS, POMPERLY_ATLAS, hasLegacyScenery, isLegacyCity, isLegacyQuay, isRoof, legacyGroundOf, legacyWaterTint, paintBuilding, paintDistrict, paintLegacyStreet, replacesScene,
+  DISTRICTS, POMPERLY_ATLAS, isLegacyCity, isLegacyQuay, isRoof, legacyGroundOf, legacyWaterTint, paintBuilding, paintDistrict, paintLegacyStreet, replacesScene,
 } from './legacyLooks';
 import { crossingRotation, hexArt, landmarkStamp, paintShore, stampFade, stampSize, usualGround } from './mapHexArt';
 import type { HexArt } from './mapHexArt';
@@ -47,7 +47,8 @@ const SHALLOWS_WIDTHS = [96, 40] as const;
 const EDGE_BATCH = 96;
 /** Past this share of the map, a full re-bake is cheaper than patching rooms one by one. */
 const REBAKE_SHARE = 0.3;
-const SHEET_RETRY_MS = 5000;
+/** Waits before asking again for a sheet that couldn't be loaded. */
+const SHEET_RETRY_MS = [5000, 20_000, 60_000, 300_000] as const;
 const BUILT_IN_LOOKS = lookBookOf();
 /** Most room images in memory at once, loading or waiting to be painted. */
 const ROOM_ART_HELD_MAX = 12;
@@ -384,10 +385,12 @@ export class MapBaker {
   /** What the server last sent, drawn once its sheet is in. */
   private sceneryView: MapSceneryView | null = null;
   private scenery: SceneryLayer | null = null;
+  /** Gives the map's usual ground and tints, even while its scenery isn't drawn because the sheet is missing. */
+  private mapFacts: SceneryLayer | null = null;
   /** The last view sorted by room, until its sheet and pictures are in. */
   private nextScenery: { layer: SceneryLayer | null; waitsForArt: boolean } | null = null;
   private sheetTimer: ReturnType<typeof setTimeout> | null = null;
-  private sheetRetried = false;
+  private sheetRetries = 0;
   private stopped = false;
   private patch: Patch | null = null;
 
@@ -414,8 +417,8 @@ export class MapBaker {
     this.rooms = rooms;
     this.looks = looks;
     this.towns = planTowns(rooms);
-    const usual = legacyGroundOf(rooms[0]?.mapId) ?? usualGround(rooms, looks);
-    this.layouts = new Map(rooms.map(room => [room, hexArt(room, looks, usual)]));
+    if (mapChanged) this.mapFacts = null;
+    this.layOut();
     this.ordered = [...rooms].sort((a, b) => a.y - b.y || a.x - b.x);
     this.landmarkTypes = landmarkTypes;
     this.isExplored = isExplored;
@@ -440,14 +443,14 @@ export class MapBaker {
   setScenery(view: MapSceneryView | null): void {
     this.sceneryView = view;
     this.stopSheetTimer();
-    this.sheetRetried = false;
+    this.sheetRetries = 0;
     if (view?.sheet) this.forgetFailed(view.sheet.url);
     this.updateScenery();
   }
 
   /** Asks again for a sheet that couldn't be loaded. */
   retrySheet(): void {
-    this.sheetRetried = false;
+    this.sheetRetries = 0;
     this.loadFailedSheet();
   }
 
@@ -709,6 +712,7 @@ export class MapBaker {
   private paintPlainRoom(ctx: Ctx, room: BakeRoom, x: number, y: number): void {
     const layout = this.layouts.get(room)!;
     const field = this.fieldPicture(layout);
+    const tint = this.tintOf(room);
     const isOldCity = this.isOldCity(room);
     const district = isOldCity ? this.readyTypeArt(DISTRICTS) : null;
     if (field || layout.landmark || (district && layout.ground && this.looks.isField(layout.ground))) {
@@ -721,11 +725,7 @@ export class MapBaker {
       const rand = seededRandom(hashText(`${room.mapId}:${room.col},${room.row}`));
       if (field) this.paintTurnedField(ctx, room, field, layout.ground!, rand);
       else this.fillRoom(ctx, room);
-      const tint = this.scenery ? undefined : legacyWaterTint(room);
-      if (tint) {
-        ctx.fillStyle = tint;
-        ctx.fillRect(-HEX_SIZE, -HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
-      }
+      if (tint) this.layTint(ctx, tint);
       this.paintShoreOf(ctx, room, rand);
       if (isOldCity) paintLegacyStreet(ctx, room, rand);
       const showLandmark = layout.landmark && !(district && replacesScene(room));
@@ -741,6 +741,40 @@ export class MapBaker {
       return;
     }
     this.paintSprite(ctx, room, x, y);
+    if (!tint) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(this.scale, this.scale);
+    ctx.beginPath();
+    traceHex(ctx, 0, 0, HEX_SIZE + .5);
+    ctx.clip();
+    this.layTint(ctx, tint);
+    ctx.restore();
+  }
+
+  private layTint(ctx: Ctx, tint: string): void {
+    ctx.fillStyle = tint;
+    ctx.fillRect(-HEX_SIZE, -HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
+  }
+
+  /** What is laid over a room without a style. */
+  private tintOf(room: BakeRoom): string | null | undefined {
+    const tint = this.mapFacts?.tintOf(room.type);
+    return tint === undefined ? legacyWaterTint(room) : tint;
+  }
+
+  private layOut(): void {
+    const usual = this.mapFacts?.usualGround ?? legacyGroundOf(this.rooms[0]?.mapId) ?? usualGround(this.rooms, this.looks);
+    this.layouts = new Map(this.rooms.map(room => [room, hexArt(room, this.looks, usual)]));
+  }
+
+  /** Takes the usual ground and tints of new scenery, and returns the rooms they change. */
+  private takeMapFacts(layer: SceneryLayer | null): Set<BakeRoom> {
+    const { layouts, mapFacts: before } = this;
+    const tints = new Map(this.rooms.map(room => [room, this.tintOf(room)]));
+    this.mapFacts = layer;
+    if (before?.usualGround !== layer?.usualGround) this.layOut();
+    return new Set(this.rooms.filter(room => (tints.get(room) ?? null) !== (this.tintOf(room) ?? null) || layouts.get(room)!.ground !== this.layouts.get(room)!.ground));
   }
 
   /** Only the picture turns, so that the shore stays on its side. */
@@ -802,7 +836,7 @@ export class MapBaker {
     this.showScenery();
   }
 
-  /** Without its sheet the map is drawn plain, so no tint shows without its pictures. */
+  /** Without its sheet the map is drawn plain, so no style shows without its pictures. */
   private showScenery(): void {
     if (!this.nextScenery) return;
     const { layer, waitsForArt } = this.nextScenery;
@@ -813,11 +847,12 @@ export class MapBaker {
     this.nextScenery = null;
     const before = this.scenery;
     this.scenery = sheet === 'failed' ? null : layer;
+    const newBase = this.takeMapFacts(layer);
     if (before?.sheetUrl && before.sheetUrl !== url) this.art.delete(before.sheetUrl);
-    const isNewLook = !before !== !this.scenery && hasLegacyScenery(this.rooms[0]?.mapId);
-    if (isNewLook) this.loadNeededTypeArt();
+    const isNewLook = !before !== !this.scenery && isLegacyCity(this.rooms[0]?.mapId);
+    if (isNewLook || newBase.size > 0) this.loadNeededTypeArt();
     const banksChange = before?.changesBanks || this.scenery?.changesBanks;
-    const changed = this.rooms.filter(room => isNewLook || planChanged(before, this.scenery, room)
+    const changed = this.rooms.filter(room => isNewLook || newBase.has(room) || planChanged(before, this.scenery, room)
       || (banksChange && this.edgesOf(room, before) !== this.edgesOf(room, this.scenery)));
     if (changed.length === 0) return;
     for (const room of changed) this.dirtyRooms.add(room);
@@ -827,9 +862,11 @@ export class MapBaker {
 
   private sheetFailed(url: string): void {
     this.showScenery();
-    if (this.sheetRetried || this.stopped || this.sceneryView?.sheet?.url !== url) return;
-    this.sheetRetried = true;
-    this.sheetTimer = setTimeout(() => this.loadFailedSheet(), SHEET_RETRY_MS);
+    const wait = SHEET_RETRY_MS[this.sheetRetries];
+    if (wait === undefined || this.stopped || this.sceneryView?.sheet?.url !== url) return;
+    this.sheetRetries++;
+    this.stopSheetTimer();
+    this.sheetTimer = setTimeout(() => this.loadFailedSheet(), wait);
   }
 
   private loadFailedSheet(): void {

@@ -309,7 +309,7 @@ const cutscene = selfChecked(cutsceneProblems, /id$/i);
 const lore = selfChecked(loreProblems, /id$/i);
 const theme = selfChecked(themeProblems, /^id$/);
 /** Every map has at most one entry, under its own id. */
-const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes)$/);
+const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes|usualGround)$/);
 
 function checkTexts(value: unknown, path: (string | number)[], idField: RegExp, ctx: z.RefinementCtx): void {
   if (typeof value === 'string') {

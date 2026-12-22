@@ -199,6 +199,8 @@ describe('map scenery', () => {
     ['a tag in a tile type', s => { s.styles[0].where = { types: ['<img src=x>'] }; }, 'may only hold'],
     ['a quote in a ground type', s => { s.styles[0].ground = { type: '" onclick="x' }; }, 'styles.0.ground.type'],
     ['a path in a type an arm avoids', s => { s.styles[0].paint = [{ kind: 'path', look: 'trail', bands: [[20, '#fff']], joins: { notTypes: ['a/../b'], grow: 0 } }]; }, 'joins.notTypes.0'],
+    ['a tag in the usual ground', s => { s.usualGround = '<b>'; }, 'usualGround'],
+    ['a tag in a tinted type', s => { s.tints = [{ types: ['<b>'], color: '#fff8' }]; }, 'tints.0.types.0'],
     ['an unsafe map id', s => { s.id = 'x"y'; }, 'may only hold'],
     ['a reserved map id', s => { s.id = 'constructor'; }, 'id must be'],
     ['a sheet outside its folder', s => { s.sheet!.art = '../secret'; }, 'sheet.art'],

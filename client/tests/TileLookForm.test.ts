@@ -156,6 +156,23 @@ describe('map look of a tile type', () => {
     expect((await save())!.look).toMatchObject({ wash: '#112233d4', shore: { color: '#fed8' } });
   });
 
+  it('adds and removes one shore at a time, and shows which there are', async () => {
+    open('test_full');
+    const chips = () => [...document.querySelectorAll<HTMLElement>('[data-shore-type]')];
+    expect(chips().map(chip => chip.dataset.shoreType)).toEqual(['test_lake', 'water']);
+    set('shore', 'test_marsh');
+    expect(chips()).toHaveLength(2);
+    find('[data-shore-add]').click();
+    chips()[0].click();
+    expect(control('shore').textContent).toContain('Name of test_lake');
+    expect((await save())!.look).toEqual({ ...EVERY_FIELD, shore: { ...EVERY_FIELD.shore, types: ['water', 'test_marsh'] } });
+    open('test_full');
+    chips()[0].click();
+    chips()[0].click();
+    expect(isShown(control('surf'))).toBe(false);
+    expect((await save())!.look).not.toHaveProperty('shore');
+  });
+
   it.each([
     ['extras', '{ "light": ', 'More'],
     ['extras', '{ "wash": "#fff" }', 'its own place'],
@@ -168,6 +185,14 @@ describe('map look of a tile type', () => {
     expect(problems()).toContain(text);
     expect(await save()).toBeUndefined();
     expect(alert).toHaveBeenCalledWith(expect.stringContaining('Map look: '));
+  });
+
+  it('counts a crack or brick twice towards the limit on specks', async () => {
+    open('test_marsh');
+    set('extras', JSON.stringify({ specks: { shape: 'crack', count: 76, reach: 30, width: [1, 2], colors: ['#fff'] } }));
+    expect(await save()).toBeUndefined();
+    set('extras', JSON.stringify({ specks: { shape: 'crack', count: 75, reach: 30, width: [1, 2], colors: ['#fff'] } }));
+    expect(await save()).toBeDefined();
   });
 
   it('refuses a width out of range', async () => {

@@ -1,10 +1,11 @@
 import {
-  MAX_PROBLEMS, SCATTER_FIELDS, bool, color, colorPair, cropShares, describeFields, leavesPicture, list, may, need, num, object, oneOf, oneSpread, typeId, whole,
+  MAX_PROBLEMS, SCATTER_FIELDS, bool, color, colorPair, cropShares, describeFields, leavesPicture, list, may, need, num, object, oneOf, oneSpread, scatterDraws, typeId, whole,
 } from './ContentRules.js';
 import type { Dict, Fields, Rule } from './ContentRules.js';
+import type { SceneryScatter } from './MapSceneryTypes.js';
 import type { TileTypeLook } from './TileLookTypes.js';
 
-export const TILE_LOOK_LIMITS = { lookBytes: 4 * 1024, specks: 150, cuts: 4, shoreTypes: 20 } as const;
+export const TILE_LOOK_LIMITS = { lookBytes: 4 * 1024, /** Shapes, not items. */ specks: 150, cuts: 4, shoreTypes: 20 } as const;
 
 const crop: Rule = {
   ...cropShares,
@@ -16,13 +17,19 @@ const crop: Rule = {
   },
 };
 
+/** A field on another field's picture draws the specks of both. */
+function specksFit(specks: Dict): string | null {
+  const draws = scatterDraws(specks as unknown as SceneryScatter);
+  return draws > TILE_LOOK_LIMITS.specks ? `draws ${draws} shapes a room; the limit is ${TILE_LOOK_LIMITS.specks}. A brick or crack counts twice.` : oneSpread(specks);
+}
+
 const LOOK_FIELDS: Fields = {
   as: may(oneOf('field', 'stamp'), 'field runs on into neighbouring rooms without seams, stamp is a small picture with soft edges on other ground; without it the picture fills its own room'),
   ground: may(typeId, 'another tile type, which has to be a field. A stamp stands on it; without one it takes the commonest walkable field beside it. A field takes its picture, crop, mixing and finish in place of its own'),
   crop: may(crop, 'field only: the part of the picture that is used, as shares of it'),
   mixed: may(bool, 'field only: lays the picture a second time, smaller and turned, so that repeats don\'t show'),
   wash: may(color, 'field only: tint over the picture'),
-  specks: may(object({ ...SCATTER_FIELDS, count: need(whole(1, TILE_LOOK_LIMITS.specks), 'how many') }, oneSpread), 'field only: scattered over the wash'),
+  specks: may(object({ ...SCATTER_FIELDS, count: need(whole(1, TILE_LOOK_LIMITS.specks), 'how many; a brick or crack counts twice towards the limit') }, specksFit), 'field only: scattered over the wash'),
   scraps: may(object({
     chance: need(num(0.01, 1), 'share of rooms that get one'),
     size: need(num(4, 40), 'across'),

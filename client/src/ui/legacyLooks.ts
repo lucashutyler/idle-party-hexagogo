@@ -201,11 +201,6 @@ export function isLegacyCity(mapId: string | undefined): boolean {
   return mapId === LEGACY_CITY;
 }
 
-/** Whether a map is drawn in part by what is in this file, so that content scenery changes even rooms it doesn't style. */
-export function hasLegacyScenery(mapId: string | undefined): boolean {
-  return isLegacyCity(mapId) || waterTints.has(mapId ?? '');
-}
-
 /** Rooms of the old city that stood on other ground than their type says. */
 export function legacyCityArt(room: BakeRoom): Omit<HexArt, 'shore'> | undefined {
   if (!isLegacyCity(room.mapId)) return undefined;

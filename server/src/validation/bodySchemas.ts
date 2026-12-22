@@ -64,7 +64,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /recipes/:id': content({ ingredients: parts, result: part.nullish(), enhance: part.nullish() }),
   'PUT /npcs/:id': content({ emoji: text.nullish(), greeting: longText.nullish(), questIds: z.array(id).nullish() }),
   'PUT /world-events/:id': content({ description: longText.nullish(), icon: text.nullish(), schedule: part.nullish(), modifiers: part.nullish(), announce: z.boolean().nullish() }),
-  'PUT /map-scenery/:id': content({ sheet: part.nullish(), shadow: part.nullish(), keepArt: part.nullish(), styles: parts, placed: parts, features: parts }),
+  'PUT /map-scenery/:id': content({ sheet: part.nullish(), shadow: part.nullish(), keepArt: part.nullish(), usualGround: id.nullish(), tints: parts, styles: parts, placed: parts, features: parts }),
   'PUT /cutscenes/:id': content({ triggers: parts, cast: parts, steps: parts, repeat: part.nullish() }),
   'PUT /lore/:id': content({ title: text.nullish(), text: longText.nullish(), series: text.nullish(), order: number.nullish(), icon: text.nullish(), triggers: parts }),
   'PUT /themes/:id': content({ description: text.nullish(), credit: text.nullish(), colors: part.nullish(), corners: text.nullish(), buttons: text.nullish(), chatSide: text.nullish() }),

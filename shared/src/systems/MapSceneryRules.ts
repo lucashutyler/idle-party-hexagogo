@@ -18,6 +18,7 @@ export const SCENERY_LIMITS = {
   sheetSide: 8,
   sprites: 32,
   styles: 80,
+  tints: 8,
   paintersPerStyle: 12,
   scatterPerStyle: 300,
   drawsPerStyle: 600,
@@ -272,6 +273,11 @@ const ENTRY_FIELDS: Fields = {
     layer: need(oneOf('under', 'over'), 'under the features or above everything'),
   }), 'rooms of these types keep their own picture on top of their style'),
   styles: need(list(object(STYLE_FIELDS), 0, SCENERY_LIMITS.styles), 'the first that fits a room is the one it gets; only the last may lack where'),
+  usualGround: may(typeId, 'what a landmark of this map stands on where its type names no ground and no walkable field is beside it; a tile type that is a field. Default plains if the map has any, else its commonest walkable field'),
+  tints: may(list(object({
+    types: need(types, 'tile types'),
+    color: need(color, 'laid over their ground; give it alpha digits'),
+  }), 0, SCENERY_LIMITS.tints), 'over rooms that have no style, or whose style the player can\'t see yet; the first that fits a room counts'),
   placed: may(list(painters(asRules(PLACED_PAINTERS)), 0, SCENERY_LIMITS.placed), 'patterns at map positions'),
   features: may(list(object(FEATURE_FIELDS), 0, SCENERY_LIMITS.features), 'sprites at map positions, drawn in list order'),
 };

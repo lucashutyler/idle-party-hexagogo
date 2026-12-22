@@ -136,6 +136,8 @@ const MAP_SCENERY_EXAMPLE: MapSceneryDefinition = {
   shadow: { color: '#00000040', dx: 4, dy: 0.32, rx: 0.36, ry: 0.12, tilt: -0.1 },
   softWaterEdges: true,
   keepArt: { types: ['my_shrine'], layer: 'over' },
+  usualGround: 'my_grass',
+  tints: [{ types: ['my_marsh'], color: '#2c4a4080' }],
   styles: [
     { where: { rooms: [[3, 4]] }, ground: { type: 'my_grass' }, paint: [{ kind: 'fill', color: '#ffe0a030' }] },
     {

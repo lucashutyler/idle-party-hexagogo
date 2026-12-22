@@ -77,6 +77,7 @@ test('a tile type gets a map look, with a preview of it', async ({ page }) => {
   await page.getByLabel('Tint, as text').fill('#0000ffff');
   await expect.poll(() => share([0, 0, 255]), 'the tint').toBeGreaterThan(0.2);
   await page.getByLabel('Shore beside').selectOption({ label: 'Water' });
+  await page.locator('[data-shore-add]').click();
   await page.getByLabel('Waves').check();
   await page.getByLabel(/^More, as JSON/).fill('{ "sparkle": 1 }');
   await expect(page.locator('.tile-look-problems')).toContainText('sparkle');
@@ -85,7 +86,7 @@ test('a tile type gets a map look, with a preview of it', async ({ page }) => {
     const edge = window.getBoundingClientRect().right;
     return [...window.querySelectorAll('*')].filter(el => el.checkVisibility() && el.getBoundingClientRect().right > edge).map(el => `${el.tagName} ${el.className} ${el.id}`);
   }), 'nothing sticks out of the window').toEqual([]);
-  await page.getByLabel('Shore beside').scrollIntoViewIfNeeded();
+  await page.locator('[data-shore-add]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('look.png') });
   if (!isPhone()) await expect(page.locator('.tile-look-preview'), 'the preview stays beside its fields').toBeInViewport();
   await page.getByLabel(/^More, as JSON/).fill('');
@@ -95,6 +96,7 @@ test('a tile type gets a map look, with a preview of it', async ({ page }) => {
   await card.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Drawn as')).toHaveValue('field');
   await expect(page.getByLabel('Tint, as text')).toHaveValue('#0000ffff');
+  await expect(page.locator('[data-shore-type]')).toHaveText(/^Water/);
   await expect(page.getByLabel('Waves')).toBeChecked();
   await expect.poll(() => share([0, 0, 255]), 'the saved tint').toBeGreaterThan(0.1);
 });

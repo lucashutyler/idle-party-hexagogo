@@ -62,6 +62,16 @@ export class SceneryLayer {
     this.planFeatures();
   }
 
+  get usualGround(): string | undefined {
+    return this.view.usualGround;
+  }
+
+  /** Undefined when the content has no tints at all, null when none fits this type. */
+  tintOf(type: string): string | null | undefined {
+    const { tints } = this.view;
+    return tints && (tints.find(tint => tint.types.includes(type))?.color ?? null);
+  }
+
   get hidesShores(): boolean {
     return this.view.shores === false;
   }
@@ -72,7 +82,7 @@ export class SceneryLayer {
 
   /** Tile types whose picture some room needs. */
   get art(): Set<string> {
-    const types = new Set<string>();
+    const types = new Set<string>(this.usualGround === undefined ? [] : [this.looks.pictureOf(this.usualGround)]);
     for (const plan of this.plans.values()) plan.art.forEach(type => types.add(type));
     return types;
   }

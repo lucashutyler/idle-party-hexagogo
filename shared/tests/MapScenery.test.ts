@@ -50,6 +50,8 @@ function scenery(over: Partial<MapSceneryDefinition> = {}): MapSceneryDefinition
     shores: false,
     softWaterEdges: true,
     keepArt: { types: ['test_tower'], layer: 'over' },
+    usualGround: 'test_marsh',
+    tints: [{ types: ['test_water'], color: '#28596b66' }],
     styles: [
       { where: { types: ['test_road'], area: { cols: [0, 9] } }, ground: { type: 'test_marsh', wash: '#fff2', crop: [0.1, 0.1, 0.5, 0.9] }, paint: [ROOM_PAINTERS.path], over: [ROOM_PAINTERS.sprite] },
       { ground: { type: 'test_marsh' } },
@@ -80,6 +82,15 @@ function setAt<T>(root: T, path: (string | number)[], value: unknown): T {
 describe('mapSceneryProblems', () => {
   it('accepts an entry that uses every field', () => {
     expect(mapSceneryProblems(scenery())).toEqual([]);
+  });
+
+  it.each<[string, Partial<Record<keyof MapSceneryDefinition, unknown>>, string]>([
+    ['a usual ground that is no id', { usualGround: 5 }, 'usualGround must be a tile type id'],
+    ['a tint without types', { tints: [{ color: '#fff' }] }, 'tints[0].types is missing'],
+    ['a tint that is code', { tints: [{ types: ['test_water'], color: 'url(x)' }] }, 'tints[0].color must be a color'],
+    ['too many tints', { tints: Array(9).fill({ types: ['test_water'], color: '#fff8' }) }, 'tints must be a list of 0 to 8'],
+  ])('refuses %s', (_what, over, message) => {
+    expect(mapSceneryProblems(scenery(over as Partial<MapSceneryDefinition>)).join(' ')).toContain(message);
   });
 
   it.each(Object.values(ROOM_PAINTERS).map(p => [p.kind, p] as const))('accepts the room painter %s and refuses an unknown field in it', (_kind, painter) => {

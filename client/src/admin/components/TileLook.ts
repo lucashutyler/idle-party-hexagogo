@@ -88,7 +88,8 @@ export function mountTileLook(host: HTMLElement, { look: stored, tileTypes, type
       ${check('varied', 'Vary it from room to room', 'picture stamp')}
     </div>
     <div data-for="field">
-      <label class="admin-form-fullrow">Shore beside<select multiple size="4" data-look="shore"></select></label>
+      <label class="admin-form-fullrow">Shore beside<span class="tile-look-color"><select data-look="shore" aria-label="Type to add a shore beside"></select><button type="button" class="admin-btn admin-btn-sm" data-shore-add>Add</button></span></label>
+      <div class="tile-look-shores" role="group" aria-label="Types it has a shore with"></div>
       <div class="admin-form-grid" data-for-shore>
         ${colorField('shoreColor', 'Shore color')}
         ${check('surf', 'Waves', 'field')}
@@ -107,6 +108,8 @@ export function mountTileLook(host: HTMLElement, { look: stored, tileTypes, type
   const problemBox = host.querySelector<HTMLElement>('.tile-look-problems')!;
   const preview = new TileLookPreview(host.querySelector<HTMLElement>('.tile-look-preview')!);
   const grounds: Partial<Record<Kind, string>> = { [kindOf(source)]: source.ground ?? '' };
+  const shores = host.querySelector<HTMLElement>('.tile-look-shores')!;
+  let shoreTypes = [...source.shore?.types ?? []];
   let kind = kindOf(stored);
   let edited = false;
   let extrasEdited = false;
@@ -133,6 +136,13 @@ export function mountTileLook(host: HTMLElement, { look: stored, tileTypes, type
     groundSelect.value = chosen;
   }
 
+  function showShores(): void {
+    const rest = Object.keys(tileTypes).filter(each => each !== id && !shoreTypes.includes(each));
+    shoreSelect.innerHTML = `<option value="">${shoreTypes.length > 0 ? 'Choose another type' : 'None. Choose a type'}</option>${options(rest, [])}`;
+    shores.innerHTML = shoreTypes.map(each =>
+      `<button type="button" class="admin-btn admin-btn-sm" data-shore-type="${escapeHtml(each)}" aria-label="Remove the shore beside ${escapeHtml(label(each))}">${escapeHtml(label(each))} ×</button>`).join('');
+  }
+
   function showExtras(): void {
     if (extrasEdited) return;
     const own: readonly string[] = WITH_CONTROL;
@@ -143,7 +153,7 @@ export function mountTileLook(host: HTMLElement, { look: stored, tileTypes, type
   function showFitting(): void {
     for (const part of host.querySelectorAll<HTMLElement>('[data-for]')) part.hidden = !part.dataset.for!.split(' ').includes(kind);
     if (find('varied').checked) host.querySelector<HTMLElement>('[data-unless-varied]')!.hidden = true;
-    host.querySelector<HTMLElement>('[data-for-shore]')!.hidden = shoreSelect.selectedOptions.length === 0;
+    host.querySelector<HTMLElement>('[data-for-shore]')!.hidden = shoreTypes.length === 0;
     host.querySelector('.tile-look-json-label')!.textContent = `More, as JSON: ${JSON_FIELDS[kind].join(', ')}. Empty for none.`;
     host.querySelector('.tile-look-hint')!.textContent = kind === 'none'
       ? (hasBuiltIn ? 'Saving it like this keeps the look that comes with the game. Pick another choice to change it from there.' : 'This type has no look of its own.')
@@ -173,7 +183,6 @@ export function mountTileLook(host: HTMLElement, { look: stored, tileTypes, type
     const isVaried = !isField && find('varied').checked;
     const size = find('size');
     const text = (name: string) => find(name).value.trim();
-    const shoreTypes = isField ? [...shoreSelect.options].filter(option => option.selected).map(option => option.value) : [];
     const turn = find<HTMLSelectElement>('turn').value as TileTypeLook['turn'] | '';
     const look: TileTypeLook = {
       ...(kind === 'picture' ? {} : { as: kind as 'field' | 'stamp' }),
@@ -184,8 +193,8 @@ export function mountTileLook(host: HTMLElement, { look: stored, tileTypes, type
       ...(kind === 'stamp' && !isVaried && (size.value.trim() || size.validity?.badInput) ? { size: size.value.trim() ? Number(size.value) : NaN } : {}),
       ...(kind !== 'stamp' && turn ? { turn } : {}),
       ...more,
-      ...(shoreTypes.length > 0 ? {
-        shore: { types: shoreTypes, ...(text('shoreColor') ? { color: text('shoreColor') } : {}), ...(find('surf').checked ? { surf: true } : {}) },
+      ...(isField && shoreTypes.length > 0 ? {
+        shore: { types: [...shoreTypes], ...(text('shoreColor') ? { color: text('shoreColor') } : {}), ...(find('surf').checked ? { surf: true } : {}) },
       } : {}),
     };
     return { look, problems };
@@ -231,15 +240,30 @@ export function mountTileLook(host: HTMLElement, { look: stored, tileTypes, type
     changed();
   });
 
+  function setShores(next: string[]): void {
+    edited = true;
+    shoreTypes = next;
+    showShores();
+    showFitting();
+    shoreSelect.focus();
+    changed();
+  }
+
+  shores.addEventListener('click', event => {
+    const removed = (event.target as HTMLElement).closest<HTMLElement>('[data-shore-type]')?.dataset.shoreType;
+    if (removed !== undefined) setShores(shoreTypes.filter(each => each !== removed));
+  });
+  host.querySelector('[data-shore-add]')!.addEventListener('click', () => {
+    if (shoreSelect.value) setShores([...shoreTypes, shoreSelect.value]);
+  });
+
   kindSelect.value = kind;
   find('wash').value = source.wash ?? '';
   find('size').value = source.size === undefined ? '' : String(source.size);
   find<HTMLSelectElement>('turn').value = source.turn ?? '';
   find('mixed').checked = source.mixed === true;
   find('varied').checked = source.varied === true;
-  const shoreTypes = source.shore?.types ?? [];
-  shoreSelect.innerHTML = options(Object.keys(tileTypes).filter(each => each !== id), shoreTypes);
-  for (const option of shoreSelect.options) option.selected = shoreTypes.includes(option.value);
+  showShores();
   find('shoreColor').value = source.shore?.color ?? '';
   find('surf').checked = source.shore?.surf === true;
   paint('wash');
