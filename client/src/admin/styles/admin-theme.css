@@ -911,6 +911,65 @@ body.admin-modal-open { overflow: hidden; }
 .admin-modal-actions-readonly { justify-content: space-between; align-items: center; }
 .admin-modal-readonly-hint { font-style: italic; color: var(--admin-text-muted); }
 
+/* ---- Cutscene editor ---- */
+.cs-modal .admin-modal { overflow: clip; }
+.cs-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.25fr);
+  gap: var(--admin-gap-loose);
+  align-items: start;
+}
+.cs-column { min-width: 0; }
+.cs-column .admin-form-fieldset { margin-top: 0; }
+.cs-preview { position: sticky; top: var(--admin-gap); }
+.cs-preview input[type="checkbox"] { min-width: 0; }
+.cs-stage { width: 100%; overflow: hidden; border-radius: var(--admin-radius-sm); background: var(--admin-bg-2); }
+.cs-frame {
+  --font-display: 'Lilita One', 'Nunito', system-ui, sans-serif;
+  --font-body: 'Nunito', system-ui, sans-serif;
+  position: relative;
+  transform-origin: 0 0;
+  overflow: hidden;
+  cursor: pointer;
+}
+.cs-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--admin-gap-tight);
+  margin-bottom: var(--admin-gap);
+  padding-bottom: var(--admin-gap);
+  border-bottom: 1px solid var(--admin-border);
+}
+.cs-entry .admin-form-fullrow { margin-bottom: 0; }
+.cs-entry-row { display: flex; align-items: center; justify-content: space-between; gap: var(--admin-gap); }
+.cs-entry-row > :is(input, select) { flex: 1; min-width: 0; }
+.cs-check { display: flex; margin: var(--admin-gap) 0; }
+.cs-problem { color: var(--admin-danger); font-size: 0.9em; overflow-wrap: anywhere; }
+.cs-problems { margin-top: var(--admin-gap); }
+.cs-status { flex: 1; align-self: center; color: var(--admin-danger); overflow-wrap: anywhere; }
+.cs-upload .admin-art-preview { max-width: 100%; }
+.cs-steps { list-style: none; margin: 0 0 var(--admin-gap); padding: 0; }
+.cs-step { border: 1px solid var(--admin-border); border-radius: var(--admin-radius-sm); margin-bottom: var(--admin-gap-tight); background: var(--admin-panel); }
+.cs-step.has-problem { border-color: var(--admin-danger); }
+.cs-step.is-selected { border-color: var(--admin-accent); }
+.cs-step.is-playing { background: var(--admin-accent-bg); }
+.cs-step > .cs-problem { padding: 0 var(--admin-gap) var(--admin-gap-tight); }
+.cs-step-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--admin-gap);
+  width: 100%;
+  padding: var(--admin-pad-btn-y) var(--admin-gap);
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.cs-step-icon { flex: none; width: 1.3em; text-align: center; color: var(--admin-text-muted); }
+.cs-step-kind { flex: none; font-weight: 600; }
+.cs-step-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--admin-text-muted); }
+.cs-step-fields { padding: var(--admin-gap); border-top: 1px solid var(--admin-border); }
+
 /* ---- Dungeon floor grid preview ---- */
 .df-floor-grid-wrap {
   margin: var(--admin-gap) 0;
@@ -1566,8 +1625,25 @@ body.admin-modal-open { overflow: hidden; }
   text-align: center;
 }
 
+@media (max-width: 1150px) {
+  .cs-editor { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cs-preview { order: -1; grid-column: 1 / -1; position: static; }
+}
+
 /* ---- Mobile ---- */
 @media (max-width: 900px) {
+  .cs-editor { grid-template-columns: minmax(0, 1fr); }
+  .cs-modal .admin-modal-close { min-width: 44px; min-height: 44px; }
+  .cs-modal .admin-btn,
+  .cs-modal :is(input[type="text"], input[type="file"], input[type="number"], select),
+  .cs-modal .admin-form-row > label,
+  .cs-check,
+  .cs-step-head,
+  .cs-open,
+  .cs-delete { min-height: 44px; }
+  .cs-modal .admin-btn { min-width: 44px; }
+  .cs-step-head { align-items: center; }
+  .cs-upload summary { padding: 13px 0; }
   .admin-sidebar-toggle { display: flex; }
   .admin-topbar-title { display: none; }
   .admin-sidebar {

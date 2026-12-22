@@ -4,8 +4,9 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GAME_VERSION } from '@idle-party-rpg/shared';
-import type { DungeonDefinition, DungeonReward } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, DungeonDefinition, DungeonReward } from '@idle-party-rpg/shared';
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
+import { preserveTileGuids } from '../src/game/TileGuids.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
 import type { ContentSnapshot, ContentVersion } from '../src/game/VersionStore.js';
 
@@ -29,6 +30,7 @@ beforeAll(async () => {
     id: 'first', name: 'First', description: 'Go', scope: 'solo', objectives: [{ kind: 'kill', monsterId: seed.monsters[0].id, count: 1 }, { kind: 'visit', tileId: seed.world.tiles[0].id }],
     rewards: [{ kind: 'gold', amount: 5 }],
   }];
+  seed.cutscenes = [scene()];
 });
 
 afterAll(async () => {
@@ -70,6 +72,34 @@ describe('version numbers', () => {
     expect(needsProblem({ ...server, schemaVersion: '2026.1.1.2' }, server)).toContain('Update the game first.');
     expect(needsProblem({ ...server, gameVersion: 'soon' }, server)).toContain('Bring it over again');
     expect(needsProblem(currentNeeds())).toBeNull();
+  });
+});
+
+const scene = (): CutsceneDefinition => ({
+  id: 'arrival', name: 'Arrival', triggers: [{ kind: 'enter_room', roomId: seed.world.tiles[0].id }], cast: [{ id: 'you', name: 'You', portrait: { kind: 'player' } }],
+  steps: [
+    { id: 's1', kind: 'backdrop', layers: [{ art: { kind: 'room-bg', id: seed.world.tiles[0].id } }] },
+    { id: 's2', kind: 'enter', actorId: 'you', at: 'left' },
+    { id: 's3', kind: 'say', actorId: 'you', text: 'Is 3 < 4? Yes.' },
+  ],
+});
+
+describe('cutscenes', () => {
+  const importing = (edit: (s: CutsceneDefinition) => void) => unpack((_b, c) => edit(c.cutscenes![0]));
+
+  it('refuses tags, unsafe ids and what the game itself refuses', async () => {
+    await expect(importing(s => { s.name = '<img src=x>'; })).rejects.toThrow('HTML tag');
+    await expect(importing(s => { (s.steps[2] as { text: string }).text = 'Hi <b>you</b>'; })).rejects.toThrow('HTML tag');
+    await expect(importing(s => { s.triggers = [{ kind: 'npc_talk', npcId: '" onclick="x' }]; })).rejects.toThrow('npcId');
+    await expect(importing(s => { s.steps = []; })).rejects.toThrow('steps');
+  });
+
+  it('follow a room to its id on this server, pictures included', () => {
+    const tiles = structuredClone(seed.world.tiles);
+    const cutscenes = [scene()];
+    preserveTileGuids(tiles.map((t, i) => (i === 0 ? { ...t, id: 'here' } : t)), tiles, [], cutscenes);
+    expect(cutscenes[0].triggers).toEqual([{ kind: 'enter_room', roomId: 'here' }]);
+    expect(cutscenes[0].steps[0]).toMatchObject({ layers: [{ art: { kind: 'room-bg', id: 'here' } }] });
   });
 });
 

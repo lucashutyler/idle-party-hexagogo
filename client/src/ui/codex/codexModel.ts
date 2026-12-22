@@ -1,4 +1,5 @@
 import type {
+  CodexCutscene,
   CodexKind,
   CodexMonster,
   CodexRef,
@@ -35,6 +36,8 @@ export interface CodexIndex {
   monsters: ReadonlyMap<string, CodexMonster>;
   items: ReadonlyMap<string, CodexItemEntry>;
   shops: ReadonlyMap<string, CodexShop>;
+  /** Reached scenes, newest first. */
+  cutscenes: ReadonlyMap<string, CodexCutscene>;
   /** Found walkable rooms, in the order they were found. */
   rooms: ReadonlyMap<string, WorldTileDefinition>;
   roomsOfMonster: ReadonlyMap<string, readonly string[]>;
@@ -57,6 +60,7 @@ export const CODEX_SORTS: Readonly<Record<CodexListSort, readonly CodexSort[]>> 
   monster: ['newest', 'name', 'level'],
   item: ['newest', 'name', 'rarity'],
   shop: ['newest', 'name'],
+  cutscene: ['newest', 'name'],
 };
 
 export const CODEX_SORT_LABELS: Readonly<Record<CodexSort, string>> = {
@@ -204,6 +208,7 @@ export function buildCodexIndex(codex: ServerCodexMessage | null, state: ServerS
     monsters,
     items,
     shops,
+    cutscenes: new Map((codex?.cutscenes ?? []).map(scene => [scene.id, scene])),
     rooms,
     roomsOfMonster,
     fightsOfRoom,
@@ -226,6 +231,7 @@ export function hasCodexEntry(index: CodexIndex, ref: CodexRef): boolean {
     case 'item': return index.items.has(ref.id);
     case 'shop': return index.shops.has(ref.id);
     case 'room': return index.rooms.has(ref.id);
+    case 'cutscene': return index.cutscenes.has(ref.id);
   }
 }
 
@@ -237,7 +243,7 @@ export function monsterKills(monster: CodexMonster, state: Pick<ServerStateMessa
 
 /** Name matches by kind, each sorted by name. Rooms also match their zone's name. */
 export function searchCodex(index: CodexIndex, query: string, kind?: CodexKind): Record<CodexKind, CodexRef[]> {
-  const found: Record<CodexKind, CodexRef[]> = { monster: [], item: [], room: [], shop: [] };
+  const found: Record<CodexKind, CodexRef[]> = { monster: [], item: [], room: [], shop: [], cutscene: [] };
   const q = query.trim().toLowerCase();
   if (!q) return found;
   const hit = (...names: (string | undefined)[]) => names.some(name => !!name && name.toLowerCase().includes(q));
@@ -254,6 +260,9 @@ export function searchCodex(index: CodexIndex, query: string, kind?: CodexKind):
   }
   if (want('shop')) {
     found.shop = [...index.shops.values()].filter(s => hit(s.name)).sort(byName).map(s => ({ kind: 'shop', id: s.id }));
+  }
+  if (want('cutscene')) {
+    found.cutscene = [...index.cutscenes.values()].filter(c => hit(c.name)).sort(byName).map(c => ({ kind: 'cutscene', id: c.id }));
   }
   return found;
 }
@@ -278,6 +287,11 @@ export function sortItems(list: readonly CodexItemEntry[], sort: CodexSort): Cod
 export function sortShops(list: readonly CodexShop[], sort: CodexSort): CodexShop[] {
   const out = [...list];
   return sort === 'newest' ? out.reverse() : out.sort(byName);
+}
+
+/** Takes them newest first. */
+export function sortCutscenes(list: readonly CodexCutscene[], sort: CodexSort): CodexCutscene[] {
+  return sort === 'newest' ? [...list] : [...list].sort(byName);
 }
 
 /** Found rooms by map (world order), then zone and room by name. */

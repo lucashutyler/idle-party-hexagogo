@@ -29,6 +29,7 @@ export const ASSET_KINDS = [
   'logo',
   'combat-bg',
   'room-bg',
+  'cutscene',
   'class-icon',
   'slot-icon',
   'nav-icon',
@@ -50,6 +51,7 @@ export type AssetIdSource =
   | 'tileTypes'
   | 'npcs'
   | 'henchmen'
+  | 'cutscenes'
   | 'maps'
   | 'classes'
   | 'equipSlots'
@@ -254,6 +256,17 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
     overrideIdSource: 'rooms',
     shape: 'any',
   },
+  cutscene: {
+    label: 'Cutscene picture',
+    description:
+      'Pictures drawn for cutscenes: backdrops, their layers and portraits. A wide painting fits the size limit at about 960x540. '
+      + "Anyone who guesses an id can open the picture, so don't give the story away in it.",
+    dir: 'data/cutscene-artwork',
+    mount: '/cutscene-artwork',
+    idSource: 'cutscenes',
+    idFormat: "The id of a {kind: 'cutscene', id} picture named by a cutscene's layers or portraits",
+    shape: 'any',
+  },
   'class-icon': {
     label: 'Class icon',
     description: 'Small class glyphs used inline in party lists, chat, and leaderboards.',
@@ -308,6 +321,7 @@ export const MANAGED_ASSET_KINDS = [
   'logo',
   'combat-bg',
   'room-bg',
+  'cutscene',
   'class-icon',
   'slot-icon',
   'nav-icon',

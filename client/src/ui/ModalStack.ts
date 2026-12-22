@@ -274,6 +274,14 @@ export function dismissModals(): void {
   for (const entry of modals) entry.dismiss?.();
 }
 
+/** Whether anything Back would close is on screen, leaving out what matches `except`. */
+export function hasOpenWindow(except: string): boolean {
+  for (const [el, entry] of tracked) {
+    if (entry.dismiss && el.isConnected && !el.matches(except) && (el.checkVisibility?.() ?? true)) return true;
+  }
+  return false;
+}
+
 /** Promote `el` on every press while it is open. */
 export function wireFocusOnInteract(el: HTMLElement): void {
   const handler = () => bringToFront(el);

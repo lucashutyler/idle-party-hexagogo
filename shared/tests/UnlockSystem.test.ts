@@ -143,4 +143,44 @@ describe('UnlockSystem', () => {
       expect(system.unlockedCount).toBe(5);
     });
   });
+
+  describe('rooms entered', () => {
+    const ids = { center: 'a', east: 'b', far: 'c' };
+    function named() {
+      const grid = new HexGrid();
+      const tile = (q: number, id: string) => new HexTile(createCube(q, 0), TileType.Plains, 'z', id);
+      const [center, east, far] = [tile(0, ids.center), tile(1, ids.east), tile(2, ids.far)];
+      for (const t of [center, east, far]) grid.addTile(t);
+      return { grid, center, east, far, system: new UnlockSystem(grid, center) };
+    }
+
+    it('tells a room that was found from one that was stood in', () => {
+      const { system, east } = named();
+      expect(system.getUnenteredKeys()).toEqual([ids.center, ids.east]);
+      expect(system.enterRoom(ids.center)).toBe(true);
+      expect(system.enterRoom(ids.center)).toBe(false);
+      system.unlockAdjacentTiles(east);
+      expect(system.getUnenteredKeys()).toEqual([ids.east, ids.far]);
+      expect([...system.enteredIds()]).toEqual([ids.center]);
+    });
+
+    it('counts a room stood in before it was found', () => {
+      const { system, far } = named();
+      expect(system.enterRoom(ids.far)).toBe(true);
+      expect(system.enterRoom(ids.far)).toBe(false);
+      expect(system.isUnlocked(far)).toBe(false);
+      system.forceUnlock(far);
+      expect(system.enterRoom(ids.far)).toBe(false);
+      expect([...system.enteredIds()]).toEqual([ids.far]);
+    });
+
+    it('restores only rooms that are found, and keeps all of it on another map', () => {
+      const { grid, system } = named();
+      expect(UnlockSystem.fromKeys(grid, [ids.center], [ids.center, 'gone']).getUnenteredKeys()).toEqual([ids.center]);
+      expect(UnlockSystem.fromKeys(grid, [ids.center]).getUnenteredKeys()).toEqual([]);
+      system.useGrid(new HexGrid());
+      expect(system.getUnenteredKeys()).toEqual([ids.center, ids.east]);
+      expect(system.unlockedCount).toBe(2);
+    });
+  });
 });

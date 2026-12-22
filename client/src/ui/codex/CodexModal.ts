@@ -1,4 +1,4 @@
-import type { CodexKind, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { CodexCutscene, CodexKind, ServerStateMessage } from '@idle-party-rpg/shared';
 import { CODEX_RECENT_MAX, codexRefKey } from '@idle-party-rpg/shared';
 import { CODEX_RETRY_MS } from '../../network/GameClient';
 import type { GameClient } from '../../network/GameClient';
@@ -32,6 +32,8 @@ export interface CodexHost {
   worldCache: WorldCache;
   showRoom(roomId: string): void;
   goToRoom(roomId: string): void;
+  /** Absent where scenes can't be played. */
+  watchCutscene?(scene: CodexCutscene): void;
 }
 
 interface CodexView {
@@ -88,6 +90,7 @@ export class CodexModal {
     item: listState('newest'),
     room: listState('name'),
     shop: listState('newest'),
+    cutscene: listState('newest'),
   };
   private seenAtOpen: readonly string[] | null = null;
   private memo: { key: readonly unknown[]; index: CodexIndex } | null = null;
@@ -216,16 +219,22 @@ export class CodexModal {
       this.open({ kind: 'home' });
       return;
     }
-    const control = target.closest<HTMLElement>('[data-codex-more], [data-codex-see], [data-codex-zone], [data-codex-expand], [data-codex-go], [data-codex-show], [data-codex-craft]');
+    const control = target.closest<HTMLElement>('[data-codex-more], [data-codex-see], [data-codex-zone], [data-codex-expand], [data-codex-go], [data-codex-show], [data-codex-craft], [data-codex-watch]');
     if (!control || (control as HTMLButtonElement).disabled) return;
     const data = control.dataset;
     if (data.codexGo) this.leaveFor(() => this.host.goToRoom(data.codexGo!));
     else if (data.codexShow) this.leaveFor(() => this.host.showRoom(data.codexShow!));
     else if (data.codexCraft) this.leaveFor(() => navigate('craft'));
+    else if (data.codexWatch) this.watch(data.codexWatch);
     else if (data.codexMore) this.showMore(data.codexMore);
     else if (data.codexSee) this.seeAll(data.codexSee as CodexKind);
     else if (data.codexZone) this.toggleZone(data.codexZone, control.getAttribute('aria-expanded') === 'true');
     else if (data.codexExpand) this.expand();
+  }
+
+  private watch(id: string): void {
+    const scene = this.index(this.host.gameClient.lastState).cutscenes.get(id);
+    if (scene) this.host.watchCutscene?.(scene);
   }
 
   /** Every modal closes first: `navigate` leaves them up. */
@@ -390,7 +399,7 @@ export class CodexModal {
 
   private bodyHtml(view: CodexView, state: ServerStateMessage | null): string {
     const index = this.index(state);
-    const ctx: CodexViewContext = { index, state, world: this.host.worldCache };
+    const ctx: CodexViewContext = { index, state, world: this.host.worldCache, canWatch: !!this.host.watchCutscene };
     const { target } = view;
     if (target.kind === 'home') {
       if (!this.seenAtOpen && state?.username) this.seenAtOpen = readSeen(state.username);

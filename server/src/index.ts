@@ -1350,6 +1350,29 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_cutscene') {
+        if (ws.bufferedAmount > COMBAT_BACKPRESSURE_BYTES) return;
+        const scene = playerManager.buildCutscene(username, msg.cutsceneId);
+        if (scene) ws.send(JSON.stringify(scene));
+        return;
+      }
+
+      if (msg.type === 'ack_cutscene') {
+        if (msg.left) playerManager.handleLeaveCutscene(username, msg.cutsceneId, msg.at);
+        else playerManager.handleAckCutscene(username, msg.cutsceneId, msg.at, ws);
+        return;
+      }
+
+      if (msg.type === 'npc_talked') {
+        playerManager.handleNpcTalked(username, msg.npcId);
+        return;
+      }
+
+      if (msg.type === 'set_cutscene_autoplay') {
+        playerManager.handleSetCutsceneAutoplay(username, msg.enabled);
+        return;
+      }
+
       if (msg.type === 'request_bestiary') {
         const bestiary = playerManager.buildBestiary(username);
         if (bestiary) ws.send(JSON.stringify(bestiary));
