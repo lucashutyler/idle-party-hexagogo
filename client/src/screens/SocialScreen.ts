@@ -12,6 +12,7 @@ import { canCancelGuildEvent, guildEventHtml, openGuildEventForm, unansweredGuil
 import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
 import { placeText } from '../ui/playerPlace';
 import { openGuildFinder } from '../ui/GuildFinder';
+import { openGuildWar } from '../ui/GuildWarWindow';
 import { muteEndText, openGuildInfoForm, openGuildListingForm, openGuildLog, openGuildMemberRank, openGuildMuteForm, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
 import type { WorldCache } from '../network/WorldCache';
 import { RARITY_COLORS, RARITY_ORDER, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
@@ -201,6 +202,8 @@ export class SocialScreen implements Screen {
   private playerIndex = new Map<string, PlayerListEntry>();
   private playerIndexSource: PlayerListEntry[] | undefined;
 
+  private showRoom?: (roomId: string) => void;
+
   private readonly onDocumentDragMove = (e: MouseEvent | TouchEvent): void => this.onGridDragMove(e);
   private readonly onDocumentDragEnd = (e: MouseEvent | TouchEvent): void => this.onGridDragEnd(e);
   private readonly onDocumentDragCancel = (): void => this.cancelGridDrag();
@@ -235,6 +238,11 @@ export class SocialScreen implements Screen {
       this.tradeNotice = 'That offer changed before your confirmation went through. Review the updated offer below, then confirm again.';
       deferWhilePressed(this.tradeModalEl, () => this.refreshTradeModal());
     });
+  }
+
+  /** Brings the map to a room; set by the app. */
+  setShowRoom(showRoom: (roomId: string) => void): void {
+    this.showRoom = showRoom;
   }
 
   onActivate(): void {
@@ -493,6 +501,7 @@ export class SocialScreen implements Screen {
           case 'bank': openGuildBank(this.gameClient); break;
           case 'bank_limits': openGuildBankLimits(this.gameClient); break;
           case 'achievements': openGuildAchievements(this.gameClient); break;
+          case 'rooms': openGuildWar(this.gameClient, { showRoom: this.showRoom }); break;
         }
         return;
       }
@@ -664,6 +673,7 @@ export class SocialScreen implements Screen {
     const onlineSet = new Set(social.onlinePlayers ?? []);
     return JSON.stringify({
       guild: social.guild ?? null,
+      rooms: social.guildWarRev !== undefined,
       self: this.lastState?.username ?? null,
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
       applications: social.guildApplications ?? [],
@@ -1394,7 +1404,7 @@ export class SocialScreen implements Screen {
 
     const muted = new Set((social.guildMutes ?? []).map(m => m.username));
     setHtml(this.panelContainer, `
-      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen)}
+      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined)}
       ${this.guildApplicationsHtml(social)}
       ${this.guildEventsHtml(guild, own, social)}
       ${this.sectionLabel('Members', members.length)}

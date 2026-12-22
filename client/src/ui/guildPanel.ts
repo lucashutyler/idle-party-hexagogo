@@ -54,7 +54,7 @@ function isLong(description: string): boolean {
 }
 
 /** The card at the top of the Guild panel: name, message of the day, description and the buttons this rank has. */
-export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: number, onlineCount: number, descriptionOpen: boolean): string {
+export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: number, onlineCount: number, descriptionOpen: boolean, hasGuildRooms = false): string {
   const motd = guild.motd
     ? `<div class="social-guild-motd">
         <div class="social-guild-label">Message of the day</div>
@@ -75,6 +75,7 @@ export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: n
     `<button type="button" class="social-action-btn social-guild-tool" data-guild-tool="${action}">${label}</button>`;
   const tools = [
     tool('bank', 'Guild bank'),
+    hasGuildRooms ? tool('rooms', 'Guild rooms') : '',
     tool('achievements', 'Achievements'),
     guildRankAllows(guild, own, 'edit_info') ? tool('info', 'Edit guild page') : '',
     own === 'leader' ? tool('tag', guild.tag ? 'Change tag' : 'Set a tag') : '',

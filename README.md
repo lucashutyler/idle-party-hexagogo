@@ -471,7 +471,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
 - [x] Guild rooms and guild war settings (a daily reward per room, when battles are fought and under which rules)
 - [x] Guild room battles on the server (teams, the daily battle, rewards, history and logs)
-- [ ] Guild rooms on the map, in the room sheet and in the guild panel
+- [x] Guild rooms on the map, in the room sheet and in the guild panel
 - [x] World events tab, and room effects in the tile type and room editors
 - [x] Read-only player inspector with JSON export
 - [x] View as player (super admins watch a player's game live, read only, without showing them online; every view is logged)

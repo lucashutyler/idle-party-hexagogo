@@ -1549,3 +1549,124 @@ input.trade-gold-input {
   text-align: right;
 }
 input.trade-gold-input:disabled { opacity: 0.5; }
+
+/* Guild rooms */
+.war-modal .war-top { flex: none; padding: 8px 12px 0; }
+.war-tabs { flex: none; padding: 8px 12px; }
+.war-clock { font-size: var(--fs-sm); line-height: 1.35; }
+.war-clock-teams { font-size: var(--fs-xs); line-height: 1.35; color: var(--text-2); }
+.war-ready {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  background: rgba(6, 9, 24, 0.35);
+  border: 1px solid var(--stroke-hi);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  color: var(--text-1);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.war-ready-text { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.war-ready-name { font-size: var(--fs-sm); font-weight: 800; }
+.war-ready-sub { font-size: var(--fs-xs); line-height: 1.3; color: var(--text-2); }
+.war-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+.war-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  background: var(--text-1);
+  border-radius: 50%;
+}
+.war-ready[aria-checked="true"] .war-switch { background: var(--green); }
+.war-ready[aria-checked="true"] .war-switch::after { left: 23px; }
+.war-rooms { display: flex; flex-direction: column; gap: 8px; }
+.war-room, .war-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  background: rgba(6, 9, 24, 0.35);
+  border: 1px solid rgba(248, 240, 220, 0.18);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  color: var(--text-1);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.war-room[data-own="1"] { border-color: var(--gold); }
+.war-room-text, .war-member-text { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.war-room-name, .war-member-name { font-size: var(--fs-md); font-weight: 800; }
+.war-room-sub, .war-member-sub { font-size: var(--fs-xs); line-height: 1.35; color: var(--text-2); }
+.war-room-stake { font-size: var(--fs-sm); font-weight: 800; color: var(--green); }
+.war-room-stake[data-warn="1"], .war-member-refusal { color: var(--red); }
+.war-room-more { flex: none; font-size: 20px; }
+.war-modal .war-back, .war-modal .war-older, .war-log-more { min-height: 44px; }
+.war-detail-name { margin-top: 10px; font-size: var(--fs-lg); font-weight: 800; overflow-wrap: anywhere; }
+.war-detail-line { font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.war-detail-dim { color: var(--text-2); }
+.war-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.war-detail-actions .social-action-btn { flex: 1 1 120px; min-height: 44px; }
+.war-team-line { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 10px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.war-team-guild { flex-basis: 100%; font-weight: 800; }
+.war-fighter-level { font-size: var(--fs-xs); color: var(--text-2); }
+.war-entry { padding: 10px 0; border-bottom: 1px solid rgba(248, 240, 220, 0.14); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.war-entry-day, .war-round { font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); }
+.war-entry-room { font-weight: 800; }
+.war-round { margin-top: 6px; }
+.war-match { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.war-match-text { flex: 1 1 auto; min-width: 0; }
+.war-read { flex: none; min-height: 44px; }
+.guild-log-filters.war-orders { padding: 0 0 8px; }
+.war-modal .social-rank-row .social-user-name { white-space: normal; overflow-wrap: anywhere; }
+
+.war-team-columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 8px 0 4px; font-size: var(--fs-xs); font-weight: 800; text-align: center; color: var(--text-2); }
+.war-team-grid .social-party-cell { cursor: pointer; touch-action: manipulation; }
+.war-team-grid .social-party-cell.war-selected, .war-member.war-selected { border: 2px solid var(--gold); }
+.war-team-grid .social-party-cell.war-unfit { border-color: var(--red); }
+.war-team-hint { min-height: 2.7em; padding: 8px 0; font-size: var(--fs-sm); line-height: 1.35; }
+.war-team-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.war-team-tools .social-action-btn { min-height: 44px; min-width: 0; overflow-wrap: anywhere; }
+.war-team-count { flex: none; font-size: var(--fs-sm); font-weight: 800; }
+.war-members { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.war-member:disabled { opacity: 0.7; cursor: default; }
+.war-member-refusal, .war-member-on { font-size: var(--fs-xs); font-weight: 700; line-height: 1.3; }
+.war-member-on { color: var(--green); }
+.war-team-foot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid rgba(248, 240, 220, 0.18); }
+.war-team-foot .pixel-btn { flex: 1 1 0; min-height: 44px; }
+.war-team-error { flex-basis: 100%; font-size: var(--fs-sm); font-weight: 800; color: var(--red); }
+.war-team-error[hidden] { display: none; }
+
+.war-lineups { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.war-lineup { min-width: 0; padding: 8px; background: rgba(6, 9, 24, 0.35); border: 1px solid rgba(248, 240, 220, 0.18); border-radius: var(--radius-md); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.war-lineup[data-won="1"] { border-color: var(--gold); }
+.war-lineup-guild { font-weight: 800; }
+.war-lineup-result { font-size: var(--fs-xs); font-weight: 800; color: var(--text-2); }
+.war-lineup[data-won="1"] .war-lineup-result { color: var(--gold); }
+.war-lineup ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.war-lineup li { padding: 2px 0; }
+.war-lineup-sub { display: block; font-size: var(--fs-xs); color: var(--text-2); }
+.war-log-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
+.war-log-filters .social-filter-btn { min-height: 44px; }
+.war-log { font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
+.war-log-more { width: 100%; margin-top: 10px; }

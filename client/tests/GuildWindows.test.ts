@@ -128,6 +128,22 @@ describe('guild forms', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('hides the guild room permission in a world without guild rooms, and keeps it', () => {
+    const t = fakeClient(guild());
+    openGuildRankSettings(t.game);
+    expect(document.querySelector('[value="war"]')).toBeNull();
+    dismissTop();
+    t.client.lastState.social!.guildWarRev = '1';
+    openGuildRankSettings(t.game);
+    expect(field('[name="officer"][value="war"]').checked).toBe(true);
+  });
+
+  it('offers guild rooms only in a world that has them', () => {
+    const html = (has: boolean) => guildHeaderHtml(guild(), 'member', 4, 2, false, has);
+    expect(html(true)).toContain('data-guild-tool="rooms"');
+    expect(html(false)).not.toContain('data-guild-tool="rooms"');
+  });
+
   it('unlists the guild and sets its focus', () => {
     const t = fakeClient(guild());
     openGuildListingForm(t.game);

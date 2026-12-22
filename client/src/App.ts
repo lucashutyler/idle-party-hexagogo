@@ -494,6 +494,7 @@ export class App {
       mapScreen.goToRoomById(roomId);
     };
     const questLog = new QuestLog(this.gameClient, this.worldCache, showRoom);
+    socialScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
     mapScreen.setOpenQuestLog(() => questLog.open());
 
