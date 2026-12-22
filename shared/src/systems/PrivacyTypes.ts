@@ -19,13 +19,13 @@ export interface PrivacySettings {
 
 export const DEFAULT_PRIVACY: Readonly<PrivacySettings> = { directMessages: 'requests', friendRequests: 'everyone', shareLocation: true };
 
-/** Reads settings from a save or a message; anything unknown takes its default. */
-export function sanitizePrivacy(raw: unknown): PrivacySettings {
+/** Reads settings from a save or a message; anything missing or unknown stays as in `base`. */
+export function sanitizePrivacy(raw: unknown, base: Readonly<PrivacySettings> = DEFAULT_PRIVACY): PrivacySettings {
   const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof PrivacySettings, unknown>>;
   return {
-    directMessages: DIRECT_MESSAGE_POLICIES.find(p => p === value.directMessages) ?? DEFAULT_PRIVACY.directMessages,
-    friendRequests: FRIEND_REQUEST_POLICIES.find(p => p === value.friendRequests) ?? DEFAULT_PRIVACY.friendRequests,
-    shareLocation: typeof value.shareLocation === 'boolean' ? value.shareLocation : DEFAULT_PRIVACY.shareLocation,
+    directMessages: DIRECT_MESSAGE_POLICIES.find(p => p === value.directMessages) ?? base.directMessages,
+    friendRequests: FRIEND_REQUEST_POLICIES.find(p => p === value.friendRequests) ?? base.friendRequests,
+    shareLocation: typeof value.shareLocation === 'boolean' ? value.shareLocation : base.shareLocation,
   };
 }
 
@@ -46,7 +46,8 @@ export interface PlayerPlace {
 
 export interface ClientSetPrivacyMessage {
   type: 'set_privacy';
-  privacy: PrivacySettings;
+  /** Only the settings that change, so two quick changes can't undo each other. */
+  privacy: Partial<PrivacySettings>;
 }
 
 export interface ClientAnswerMessageRequestMessage {

@@ -732,6 +732,7 @@ body[data-active-screen="social"] .party-suggestion {
   flex: 1;
   min-width: 0;
   font-weight: 800;
+  overflow-wrap: anywhere;
 }
 .party-suggestion-btn {
   flex: none;

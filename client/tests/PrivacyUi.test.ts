@@ -27,13 +27,13 @@ afterEach(() => {
 });
 
 describe('Privacy settings', () => {
-  it('shows the account\'s choices and sends the whole set on a change', () => {
+  it('shows the account\'s choices and sends only the setting that changed', () => {
     const t = open();
     expect(t.active()).toEqual(['requests', 'everyone', 'on']);
     t.pick('shareLocation', 'off');
-    expect(t.client.sendSetPrivacy).toHaveBeenCalledWith({ ...DEFAULT_PRIVACY, shareLocation: false });
+    expect(t.client.sendSetPrivacy).toHaveBeenCalledWith({ shareLocation: false });
     t.pick('directMessages', 'nobody');
-    expect(t.client.sendSetPrivacy).toHaveBeenLastCalledWith({ ...DEFAULT_PRIVACY, directMessages: 'nobody' });
+    expect(t.client.sendSetPrivacy).toHaveBeenLastCalledWith({ directMessages: 'nobody' });
   });
 
   it('follows a change from another device and stops once closed', () => {

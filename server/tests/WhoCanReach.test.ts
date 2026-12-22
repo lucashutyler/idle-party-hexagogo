@@ -281,6 +281,25 @@ describe('where friends are', () => {
     expect(JSON.stringify(t.sessions.ann.getState([]).combatLog)).toContain('lost track of bob');
     expect(t.pm.goToPlayer('ann', 'bob')).toEqual({ ok: false, refusal: GO_TO_REFUSED });
   });
+
+  it('keeps a hidden or blocking player\'s place out of a request to join them', () => {
+    const asked = () => t.pm.getSocialState('ann').outgoingJoinRequest;
+    expect(t.pm.requestPartyJoin('ann', 'bob')).toBeNull();
+    expect(asked()).toMatchObject({ targetUsername: 'bob', roomName: 'Home' });
+    t.privacy('bob', { shareLocation: false });
+    const hidden = asked();
+    expect(hidden).toMatchObject({ targetUsername: 'bob' });
+    expect(JSON.stringify(hidden)).not.toMatch(/roomName|zoneName|sameMap/);
+    t.privacy('bob', { shareLocation: true });
+    t.pm.blockPlayer('bob', 'ann', 'all');
+    expect(asked()).toEqual(hidden);
+  });
+
+  it('stays hidden when another setting changes right after', () => {
+    t.pm.setPrivacy('bob', { shareLocation: false });
+    t.pm.setPrivacy('bob', { directMessages: 'nobody' });
+    expect(t.sessions.bob.contacts.getPrivacy()).toEqual({ ...DEFAULT_PRIVACY, shareLocation: false, directMessages: 'nobody' });
+  });
 });
 
 describe('players to party with', () => {

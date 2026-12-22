@@ -76,7 +76,8 @@ export class ContactBook {
   }
 
   getPrivacy(): PrivacySettings { return { ...this.privacy }; }
-  setPrivacy(value: unknown): void { this.privacy = sanitizePrivacy(value); }
+  /** Settings left out keep their value. */
+  setPrivacy(changes: unknown): void { this.privacy = sanitizePrivacy(changes, this.privacy); }
 
   isAccepted(name: string): boolean { return this.accepted.includes(name); }
   isDeclined(name: string): boolean { return this.declined.includes(name); }

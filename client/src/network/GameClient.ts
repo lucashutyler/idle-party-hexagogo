@@ -1284,7 +1284,7 @@ export class GameClient {
   }
 
   /** False when the socket isn't open and nothing was sent. */
-  sendSetPrivacy(privacy: PrivacySettings): boolean {
+  sendSetPrivacy(privacy: Partial<PrivacySettings>): boolean {
     return this.sendRaw({ type: 'set_privacy', privacy });
   }
 

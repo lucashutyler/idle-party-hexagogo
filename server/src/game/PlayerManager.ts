@@ -1834,7 +1834,7 @@ export class PlayerManager {
   private canSeePlaceOf(username: string, target: string): boolean {
     if (username === target || this.isTradeBlocked(username, target)) return false;
     const session = this.sessions.get(target);
-    if (!session?.hasCharacter() || !session.contacts.getPrivacy().shareLocation) return false;
+    if (!session?.hasCharacter() || !this.sharesLocation(target)) return false;
     const { isFriend, isGuildmate } = this.autoAcceptFacts(username, target);
     return isFriend || isGuildmate;
   }
@@ -1866,15 +1866,21 @@ export class PlayerManager {
     };
   }
 
+  private sharesLocation(username: string): boolean {
+    return this.sessions.get(username)?.contacts.getPrivacy().shareLocation !== false;
+  }
+
   /** Following a player shows where they are, so one who hides that can only be followed once they asked to join. */
   private hidesFromFollowers(target: string, partyId: string): boolean {
-    if (this.sessions.get(target)?.contacts.getPrivacy().shareLocation !== false) return false;
+    if (this.sharesLocation(target)) return false;
     return !this.parties.getJoinRequests(partyId).some(r => r.requesterUsername === target);
   }
 
   private ownJoinRequest(username: string, session: PlayerSession | undefined): PartyJoinRequest | null {
     const request = this.parties.getJoinRequestBy(username);
     if (!request) return null;
+    const { targetUsername: target } = request;
+    if (this.isTradeBlocked(username, target) || !this.sharesLocation(target)) return { ...request };
     const { sameRoom: _sameRoom, ...place } = this.placeOfParty(request.partyId, session);
     return { ...request, ...place };
   }

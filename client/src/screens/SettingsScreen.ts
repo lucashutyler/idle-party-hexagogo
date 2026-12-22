@@ -14,7 +14,7 @@ import { ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices, setArrivalNotices } from '
 import type { ArrivalNoticesId } from '../ui/arrivalNotices';
 import { PARTY_SUGGESTION_OPTIONS, savedPartySuggestions, setPartySuggestions } from '../ui/partySuggestions';
 import type { PartySuggestionsId } from '../ui/partySuggestions';
-import { PRIVACY_ROWS, changedPrivacy, privacyChoice } from '../ui/privacySettings';
+import { PRIVACY_ROWS, privacyChange, privacyChoice } from '../ui/privacySettings';
 import { showMapToast } from '../ui/MapToast';
 import { DAMAGE_NUMBER_OPTIONS, savedDamageNumbers, setDamageNumbers } from '../ui/damageNumbers';
 import type { DamageNumbersId } from '../ui/damageNumbers';
@@ -311,7 +311,7 @@ export class SettingsScreen implements Screen {
     };
     for (const { key } of PRIVACY_ROWS) {
       this.wireSegments(overlay.querySelector(`.settings-option-row-${key}`), (btn) => {
-        if (this.gameClient.sendSetPrivacy(changedPrivacy(current(), key, btn.dataset.choice!))) return;
+        if (this.gameClient.sendSetPrivacy(privacyChange(key, btn.dataset.choice!))) return;
         paint();
         showMapToast(document.body, 'Not connected. Your privacy setting wasn\'t changed.');
       });

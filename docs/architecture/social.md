@@ -197,7 +197,7 @@ Block lists are plain objects keyed by username, and an older account can be cal
 
 ## Who can reach a player
 
-Settings › Privacy holds three choices (`PrivacySettings`, sent with `set_privacy`, read through `sanitizePrivacy`): who can send direct messages, who can send friend requests, and whether to show where the player is. They live in the player's `ContactBook` (`server/src/game/social/ContactBook.ts`) with the players they accepted (500) or declined (200), open message requests and recent party members.
+Settings › Privacy holds three choices (`PrivacySettings`, sent with `set_privacy`, which carries only what changed, and read through `sanitizePrivacy`): who can send direct messages, who can send friend requests, and whether to show where the player is. They live in the player's `ContactBook` (`server/src/game/social/ContactBook.ts`) with the players they accepted (500) or declined (200), open message requests and recent party members.
 
 `PlayerManager.dmFate` decides what becomes of a DM, in this order:
 
@@ -226,7 +226,7 @@ The sender keeps their own line and is never told which it was. Writing to a pla
 
 `placeOf` names only what the viewer has found: the zone on their own map or where they have found a room, another map where they have found a room, the room once they have found it, and a dungeon once they have found its room or have it in their Codex. Otherwise the row says "In a dungeon" or "Somewhere you haven't found".
 
-With Show where I am off, Go to is refused for that player with `GO_TO_REFUSED`, and a party already following them stops, because following would show where they are. A pick-up still works, and so does Go to for a player who asked to join. Invites and requests to join still say where each side is, and players in the same zone still see each other on the map.
+With Show where I am off, Go to is refused for that player with `GO_TO_REFUSED`, and a party already following them stops, because following would show where they are. A pick-up still works, and so does Go to for a player who asked to join. The player's own request to join someone's party says where that player is only while they show it and neither has blocked the other. An invite, and a request a party receives, still say where the sender is, and players in the same zone still see each other on the map.
 
 ## Renames
 

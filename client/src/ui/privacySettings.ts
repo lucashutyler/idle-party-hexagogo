@@ -1,5 +1,4 @@
 import type { PrivacySettings } from '@idle-party-rpg/shared';
-import { sanitizePrivacy } from '@idle-party-rpg/shared';
 
 export type PrivacyRowKey = keyof PrivacySettings;
 
@@ -43,6 +42,6 @@ export function privacyChoice(privacy: PrivacySettings, key: PrivacyRowKey): str
   return typeof value === 'boolean' ? (value ? 'on' : 'off') : value;
 }
 
-export function changedPrivacy(privacy: PrivacySettings, key: PrivacyRowKey, choice: string): PrivacySettings {
-  return sanitizePrivacy({ ...privacy, [key]: key === 'shareLocation' ? choice === 'on' : choice });
+export function privacyChange(key: PrivacyRowKey, choice: string): Partial<PrivacySettings> {
+  return { [key]: key === 'shareLocation' ? choice === 'on' : choice };
 }
