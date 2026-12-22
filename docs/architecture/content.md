@@ -323,7 +323,7 @@ Fog of war is driven entirely by the existing `unlockedKeys` from `UnlockSystem`
 
 **Fog in a party.** Fog is per player, so a party steps into the next room only when every member, offline ones included, has found it (`PartyBattleManager.foundByAll`, behind the battle timer's `canMoveToNextTile`). That holds after a win too, as for Autorun, walking on after a loss or a Run, an auto-retreat and the end of a regroup hold. Otherwise the party fights again where it stands: a win reveals the room's neighbours for everyone who fought, so it walks on once every member has fought and won there. A member who joined mid-fight sat that fight out, so the party fights once more with them before walking on. Joining reveals nothing: the joiner is already in the party's room. Fog never refuses an order: a walk may be ordered to any walkable room, and door knowledge is shared (see Routes through doors).
 
-Fog is its own layer over the terrain, covering art too, so exploring re-bakes only fog. `computeFogLevels` (`client/src/ui/mapTerrain.ts`) gives each room an ink level: **explored in the current zone** clear, **explored elsewhere** .28, **unexplored in a known zone** .62 (the zone has at least one unlocked room), **unknown zone** .86.
+Fog is its own layer over the terrain, covering art too, so exploring re-bakes only fog. `computeFogLevels` (`shared/src/hex/FogLevels.ts`) gives each room an ink level: **explored in the current zone** clear, **explored elsewhere** .28, **unexplored in a known zone** .62 (the zone has at least one unlocked room), **unknown zone** .86.
 
 Every room renders the same way regardless of unlock state — real artwork if uploaded (per-room `/tile-artwork/{tileId}.png` on explored rooms, then per-type `/tile-type-artwork/{type}.png`), otherwise a procedural sprite from the tile type's `color`: a material stamp derived from the colour (`terrainMaterial`), and the type's `icon` only when the type is rare enough on the map to read as a landmark (`isLandmarkType`). No `placehold.co` fallback at the bake layer. See [`client.md`](client.md) → "World map (three.js)" for layers and bake triggers.
 
@@ -409,6 +409,34 @@ Nothing about a run is saved. `WorldEvents` (`server/src/game/WorldEvents.ts`) w
 
 Timed bosses don't exist yet.
 
+## Map scenery
+
+`MapSceneryDefinition` (`shared/src/systems/MapSceneryTypes.ts`, `data/map-scenery.json`, never seeded) says how one map is drawn. Its id is the map's id, so there is at most one entry per map. The code knows only the kinds of painter; every map id, tile type, color and place is content. **The client doesn't draw it yet.**
+
+- **Styles.** Each has an optional `where` (tile types, walkable or not, an area, named rooms; every part given has to fit), a `ground` picture, and painters under (`paint`) and over (`over`) the pictures. A room gets the first style that fits. Only the last style may lack `where`. A room no style fits keeps its usual look.
+- **Room painters**: `fill`, `path`, `scatter`, `bars`, `blots`, `edge`, `rope`, `sprite`. **Placed painters**, at map positions: `river`, `glow`, `rings`, `gusts`, `bars`, `blots`, `rope`, each with an optional `on` (the same rule as `where`) and `over`.
+- **Features** are sprites at map positions, drawn in list order. Each has an id, made from its sprite's name when none is given. `revealAt` holds one back until that room has been found.
+- **Sheet**: one WebP with a grid of sprites, stored as a `map-sheet` asset. Artwork is live at once, so upload a changed picture under a new id, point a draft at it, and delete the old one after the deploy.
+- **Draw order**: ground, shore, `paint`, `keepArt` with layer `under`, placed, features, `over` and placed painters marked `over`, `keepArt` with layer `over`.
+- **Positions** are `[column, row]`, fractions allowed. The middle of a room in an odd column is at row + 0.5. Lengths are world units: a room is 80 wide.
+
+**Rules.** `MapSceneryRules.ts` holds one table with the range and meaning of every field. `mapSceneryProblems` checks an entry against it and `describeMapScenery` prints it for the MCP cheat sheet, so the two can't disagree. Unknown fields are refused by name. `SCENERY_LIMITS` caps the whole: 64 KB an entry, 80 styles, 200 features, and how much one room and one map may draw, since a room is baked in one go.
+
+**Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. Advice covers pictures nobody can see, styles that fit no room, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
+
+A version without the `mapScenery` key keeps the live scenery on deploy; `[]` clears it.
+
+### What players get
+
+`GET /api/maps/:mapId/scenery` (`mapSceneryRoutes.ts`, at most 60 a minute per player) answers `{ scenery }`, a `MapSceneryView` cut down to what the player may see (`MapSceneryView.ts`), or null for a map without scenery. A map where they have found no room answers 404, just like one that doesn't exist.
+
+- **Rooms**: found rooms, and blocked rooms with fog level 2 or less counted from found rooms only. A walkable room not found yet is never sent. Zones play no part, so the answer changes only when a room is found or the content changes.
+- **Styles and sprites**: only those in use, and styles without their `where`.
+- **Features and points** belong to the room they are in or, off the edge of the map, to the closest room beside them. They are sent when that room is visible and, with `revealAt`, that room is found.
+- **Rivers** are split into steps of at most half a room and cut to the visible stretches, one step longer at each end. Each piece's `from` is how far along the whole river it starts, in world units, so a painter can keep its details in place as more is found.
+
+`/api/world` still sends every room of every map with its name and type, so this hides scenery, not the layout. Sheets are public files like all artwork.
+
 ## WorldCache (client)
 
 `WorldCache` (`client/src/network/WorldCache.ts`) is the client-side cache for world data. Loaded once from `GET /api/world` on login (in parallel with WS connect). Stores all tiles (keyed `mapId:col:row`, since two maps may share a `col,row`), the `maps` registry + `defaultMapId`, start position, tile-type defs, the NPC and dungeon catalogs, and `ShopSummary` per shop (`getShop`). `getAllNpcs()` and `getRoomsWithNpc(npcId)` (any map) back the Quest Log's turn-in locations. It tracks a `currentMapId` (driven by `ServerStateMessage.currentMapId` via `setCurrentMap`) and exposes only the current map: `getTiles()`/`getTile(col,row)` are map-scoped, while `getTileByGuid(id)` resolves across maps (used to name a transition's destination). `updateUnlocked(tileIds)` computes unlock state from `state.unlocked` tile GUIDs on each state message, scoped to the current map; switching maps invalidates the change-detection short-circuit so fog recomputes. `roomsFoundByMap(unlockedIds)` counts walkable rooms found and in all per map, across every map, for Hero > Stats. `ThreeWorldMap` builds its `HexGrid` from the current map's tiles and rebuilds + recenters when `currentMapId` changes.
@@ -417,7 +445,7 @@ Timed bosses don't exist yet.
 
 Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shared/src/assets/AssetKinds.ts`) — the single source of truth for the server's Express static mounts, the admin upload API, the MCP asset tools, the client's `artworkUrl()`, and the vite dev proxy. The kind set used to be written down in five places that had drifted apart (the game served 15 kinds while only 7 could be uploaded); adding a kind is now one row in the registry. Each row carries a `label`, `description`, `dir` (folder under the process working directory), `mount` (public URL prefix), `idSource` (drives the coverage report), `idFormat`, `shape`, and optional `fallbacks`/`overrideIdSource`/`fixedIds`/`lowercaseIds`.
 
-**URL convention**: `<mount>/{id}.png`, served statically from `data/<dir>/`. Most kinds follow `/{kind}-artwork/{id}.png`; the three icon sets predate that convention and keep their own mounts, which is why `dir`/`mount` are spelled out per row rather than derived from the kind name. `assetPublicPath(kind, id)` builds the URL — never hand-concatenate one. `mountAssetDirs(app)` (`server/src/assetMounts.ts`) mounts each kind's folder and puts a 404 handler on the same mount, so missing art is a real 404 rather than the production SPA fallback's `index.html`; the client remembers failed URLs (see `client.md` → Image-everywhere convention).
+**URL convention**: `<mount>/{id}.png` (`.webp` for a kind whose row says `format: 'webp'`, today only `map-sheet`), served statically from `data/<dir>/`. Most kinds follow `/{kind}-artwork/{id}.png`; the three icon sets predate that convention and keep their own mounts, which is why `dir`/`mount` are spelled out per row rather than derived from the kind name. `assetPublicPath(kind, id)` builds the URL — never hand-concatenate one. `mountAssetDirs(app)` (`server/src/assetMounts.ts`) mounts each kind's folder and puts a 404 handler on the same mount, so missing art is a real 404 rather than the production SPA fallback's `index.html`; the client remembers failed URLs (see `client.md` → Image-everywhere convention).
 
 | Kind | Art for | Id | Shape |
 | --- | --- | --- | --- |
@@ -438,6 +466,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |
+| `map-sheet` | Grid of sprites that map scenery is drawn from; WebP, at most 1024 px a side | `MapSceneryDefinition.sheet.art` | any |
 
 `shape: 'square'` rejects non-square uploads; `'any'` accepts any aspect ratio (the wide backdrops and the logo). NPCs and henchmen may skip the folder entirely by pointing `NpcDefinition.artworkUrl` / `HenchmanDefinition.artworkUrl` at any URL.
 
@@ -460,13 +489,15 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 **Artwork is deliberately NOT versioned.** It is not a field on any content type and is not part of `ContentSnapshot`: half the kinds have no owning entity at all (parchment keys on a map id, backdrops on a zone, the logo is a singleton, the icon sets aren't content), and binary blobs would balloon every version snapshot. So artwork is live and global — an upload is visible immediately regardless of draft mode, and publish/rollback never moves a PNG. The trade-off is that rolling a content version back does not roll its art back.
 
-**Storage & API**: `AssetStore` (`server/src/game/AssetStore.ts`) is the swappable store behind `data/<kind>-artwork/` — see [`persistence.md`](persistence.md). It validates every write (PNG signature + `IHDR` chunk, per-kind shape, 512 KB cap) and refuses any id that could escape its folder. Admins reach it through `/api/admin/assets/*` ([`admin-dashboard.md`](admin-dashboard.md)) and AI authoring reaches it through the MCP asset tools ([`mcp.md`](mcp.md)).
+**Storage & API**: `AssetStore` (`server/src/game/AssetStore.ts`) is the swappable store behind `data/<kind>-artwork/` — see [`persistence.md`](persistence.md). It validates every write (PNG signature + `IHDR` chunk or WebP header, per-kind shape and longest side, 512 KB cap) and refuses any id that could escape its folder. Admins reach it through `/api/admin/assets/*` ([`admin-dashboard.md`](admin-dashboard.md)) and AI authoring reaches it through the MCP asset tools ([`mcp.md`](mcp.md)).
+
+**Map sheets in use**: replacing or deleting a `map-sheet` that live scenery names is refused unless `force` is passed, on every REST route and MCP tool (`MapSheets.ts`). The coverage report lists sheets that only a draft or an older version names under `usedByVersions`, not as orphans.
 
 **Coverage report**: `computeAssetCoverage` (`server/src/game/AssetCoverage.ts`) answers "what imagery is missing?" by joining every asset folder against the content that's supposed to have art in it — per kind it reports `required` / `present` / `missing` / `coveredByFallback` (missing its own art but still rendering real art through a fallback) / `overrides` (legitimate per-room files) / `orphans` (files matching no required id and no override shape, usually art left behind by deleted content), plus optional per-id `entries` whose `resolvedVia` says `own`, `fallback:{kind}`, `external` (the entity points at its own artwork URL), or `placeholder`. Accounting for the fallback chains is the whole point: a naive does-the-file-exist check reports thousands of false positives. Served at `GET /api/admin/assets/coverage` and as the `get_asset_coverage` MCP tool.
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 

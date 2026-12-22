@@ -405,6 +405,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] WebSocket auth via session cookie (no WS login messages)
 - [x] Multiple connections per username (same login in multiple tabs stays in sync)
 - [x] World events, once or weekly, that change XP, coins, drops, monster HP and monster damage for everyone while they run
+- [x] Map scenery as content — ground, patterns, rivers and pictures per map, checked, versioned, and sent only for rooms a player has found
+- [ ] Map scenery drawn on the world map, and an editor for it in the World Manager
 - [x] Room effects by tile type or room: small changes to damage, damage taken, HP or speed, some only at certain hours
 - [x] Server-side combat journal (last 1000 entries saved, last 100 in each state push) + live combat stream (batched events/snapshots, only to sockets showing the combat view)
 - [x] Persistent game state across server restarts
@@ -429,7 +431,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Real-time combat screen (action rings, cast bars with telegraphs, status pips, floating numbers, reaction cards, skill bar with charge sweeps, live log ticker, between-fights status chip, art that fills small boards; adapts to portrait/landscape; honours reduced motion)
 - [x] One toast system for refusals, notifications, recaps and unlocks, with a notice when players walk into your room (can be turned off)
 - [x] Combat display options (battle log filters for damage, healing, skills, loot, deaths and rooms; damage numbers on or off; motion follows the device, reduced or full; saved per device)
-- [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 17 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, the splash logo, and the class/slot/nav icon sets — all declared once in a shared registry
+- [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 18 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, the splash logo, the class/slot/nav icon sets, and map sheets — all declared once in a shared registry
 - [x] Nav battle status indicators (ring while fighting, flash on victory/defeat)
 - [x] Server unavailable / offline screen with retry
 - [x] Desktop font scaling (token font scale, larger on desktop via media query)
@@ -484,7 +486,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
 - [x] Skill tree editor (skills as versioned content — composable effect options, editable unlock levels, per-class slot schedules, item/set skill grants)
-- [x] CRM artwork upload pipeline (15 of the 17 asset kinds share one upload API; items / monsters / zones / tile types / map parchment also have an in-modal uploader)
+- [x] CRM artwork upload pipeline (16 of the 18 asset kinds share one upload API; items / monsters / zones / tile types / map parchment also have an in-modal uploader)
 - [ ] Set and shop artwork management (deferred — set art has no render site, and shop art is fetched by zone id rather than shop id)
 - [x] Asset coverage report (which content is still missing artwork, accounting for fallback chains, plus orphaned files)
 - [x] Game designer access only
@@ -495,6 +497,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Design notes — versioned markdown design context alongside AI-authored draft content
 - [x] validate_draft — referential-integrity sweep before publish
 - [x] merge_zones and replace_text — fold zones together without changing any fight, and rename a place everywhere players read it
+- [x] Map scenery tools — whole entries, plus edits to one placed picture or one tile type's style
 - [x] Imagery tools — list asset kinds, upload/delete PNGs, and a coverage report showing which content is still missing art (artwork is live and unversioned, so these write directly rather than into a draft)
 - [x] OAuth sign-in for MCP clients — connect with just the server URL and approve on a consent page while signed in as an admin
 
