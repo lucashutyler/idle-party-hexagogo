@@ -35,6 +35,7 @@ import { mainBeaconRooms, pendingVisitTargets, questMarkerKey } from './QuestTar
 import type { VisitTarget } from './QuestTargets';
 import { lockPreviewKey } from './RoomEntryCheck';
 import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, partyFogPath, sameRoomIds } from './partyFog';
+import { MONSTERS_ICON, metMonstersText } from './metMonsters';
 import { edgeArrowPlacement } from './mapEdgeArrow';
 import type { ScreenRect } from './mapEdgeArrow';
 import { guildTagOf } from './guildTag';
@@ -69,6 +70,10 @@ export interface MapLockChecks {
 }
 
 const MIN_ZOOM = 0.4;
+/** Kept clear around the party and a searched room when both are shown. */
+const FIT_MARGIN_PX = 40;
+const TOOLTIP_MONSTERS = 3;
+const UNKNOWN_DOOR_TEXT = "A door to a room you haven't found";
 const MAX_ZOOM = 2.5;
 const ZOOM_STEPS = [0.4, 0.65, 1.0, 1.5, 2.5] as const;
 const ZOOM_STORAGE_KEY = 'mapZoom2';
@@ -273,6 +278,7 @@ export class ThreeWorldMap {
   private onTrackedRoomClickFn?: (tileId: string) => void;
   private markersDirty = true;
   private lockChecks: MapLockChecks | null = null;
+  private monsterLookup: ((room: WorldTileDefinition) => string[] | null) | null = null;
   private lockKey = '';
   private locksDirty = true;
   /** Rooms with a padlock drawn, keyed by "col,row". */
@@ -460,6 +466,11 @@ export class ThreeWorldMap {
   setLockCheck(checks: MapLockChecks | null): void {
     this.lockChecks = checks;
     this.locksDirty = true;
+  }
+
+  /** Names the monsters met in a found room for its tooltip; null while that isn't known. */
+  setMonsterLookup(lookup: (room: WorldTileDefinition) => string[] | null): void {
+    this.monsterLookup = lookup;
   }
 
   /** Draw `mapId` instead of the party's map from the next state on; null goes back to the party's. */
@@ -758,6 +769,27 @@ export class ThreeWorldMap {
     this.setFollowing(false);
     const px = cubeToPixel(offsetToCube({ col, row }));
     this.animateCamera(px.x, px.y, this.zoom, FOLLOW_TWEEN_MS);
+  }
+
+  /** Pans to a room, zooming out as far as it takes to show the party too. When both can't fit, only the room is shown. */
+  focusWithParty(col: number, row: number, insets: { right: number; bottom: number }): void {
+    const width = this.canvasCssWidth() - insets.right - 2 * FIT_MARGIN_PX;
+    const height = this.canvasCssHeight() - insets.bottom - 2 * FIT_MARGIN_PX;
+    const room = cubeToPixel(offsetToCube({ col, row }));
+    const party = cubeToPixel(offsetToCube({ col: this.partyTargetCol, row: this.partyTargetRow }));
+    const fit = Math.min(
+      width / (Math.abs(room.x - party.x) + 2 * HEX_SIZE),
+      height / (Math.abs(room.y - party.y) + 2 * HEX_SIZE),
+    );
+    if (!this.partyRendered || fit < MIN_ZOOM) {
+      this.focusOn(col, row);
+      return;
+    }
+    this.setFollowing(false);
+    const zoom = Math.min(this.camAnim?.targetZoom ?? this.zoom, fit);
+    const x = (room.x + party.x + insets.right / zoom) / 2;
+    const y = (room.y + party.y + insets.bottom / zoom) / 2;
+    this.animateCamera(x, y, zoom, FOLLOW_TWEEN_MS);
   }
 
   /** Nudges the camera just enough that a room clears the panel docked at the right or bottom. */
@@ -1322,8 +1354,11 @@ export class ThreeWorldMap {
     const lines = [`${zoneName}: ${def?.name || 'Unexplored Room'}`, ...lockLine, ...partyFogLine];
     for (const action of this.roomActions.get(key) ?? []) {
       const detail = action.locked ? LOCKED_DETAIL : action.detail;
-      lines.push(`${action.icon} ${action.name}${detail ? ` · ${detail}` : ''}`);
+      const unknownDoor = action.kind === 'travel' && !this.worldCache.isRoomFound(action.targetId);
+      lines.push(`${action.icon} ${unknownDoor ? UNKNOWN_DOOR_TEXT : action.name}${detail ? ` · ${detail}` : ''}`);
     }
+    const met = def ? this.monsterLookup?.(def) : null;
+    if (met) lines.push(`${MONSTERS_ICON} ${metMonstersText(met, TOOLTIP_MONSTERS)}`);
     lines.push(...questLines);
     const others = this.countOthersAt(off.col, off.row);
     if (others > 0) lines.push(`${ROOM_ICONS.players} ${others} ${others === 1 ? 'player' : 'players'} here`);

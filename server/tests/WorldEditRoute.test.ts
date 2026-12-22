@@ -101,6 +101,15 @@ describe('POST /world/edits', () => {
     expect(world.tiles.map(t => t.type)).toEqual(['forest', 'plains', 'forest']);
   });
 
+  it('sets, clears and checks a waypoint', async () => {
+    const update = (before: unknown, after: unknown) => post({ updates: [{ ids: ['a'], before: { waypoint: before }, after: { waypoint: after } }] });
+    expect((await update(null, { cost: 0, extra: 1 })).status).toBe(200);
+    expect(world.tiles[0].waypoint).toEqual({ cost: 0 });
+    for (const bad of [{ cost: -1 }, { cost: 1.5 }, {}, 5]) expect((await update({ cost: 0 }, bad)).status).toBe(400);
+    expect((await update({ cost: 0 }, null)).status).toBe(200);
+    expect(world.tiles[0].waypoint).toBeUndefined();
+  });
+
   it('only edits drafts', async () => {
     expect((await post(paint(['a']), { version: '' })).status).toBe(400);
     expect((await post(paint(['a']), { version: 'done' })).status).toBe(400);

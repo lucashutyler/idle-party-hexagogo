@@ -43,6 +43,24 @@ describe('RoomView modal pipeline', () => {
     expect(overlay.style.display).toBe('none');
   });
 
+  it('names met monsters in found rooms, and fills them in when they arrive', () => {
+    const view = new RoomView(document.body, () => {});
+    const line = () => document.querySelector<HTMLElement>('.room-view-monsters');
+    for (const isCurrentTile of [true, false]) {
+      view.roomId = 'room-1';
+      view.metMonsters = null;
+      view.show(makeInfo({ isCurrentTile }));
+      expect(line()!.hidden).toBe(true);
+      view.updateMetMonsters('other', ['Rat']);
+      expect(line()!.hidden).toBe(true);
+      view.updateMetMonsters('room-1', ['Rat <b>']);
+      expect(line()!.hidden).toBe(false);
+      expect(line()!.textContent).toBe('⚔️ Rat <b>');
+    }
+    view.show(makeInfo({ isUnlocked: false }));
+    expect(line()).toBeNull();
+  });
+
   it('show() makes the overlay visible (display: flex)', () => {
     const parent = document.createElement('div');
     document.body.appendChild(parent);

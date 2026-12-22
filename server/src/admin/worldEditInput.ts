@@ -1,6 +1,6 @@
-import { ROOM_EDIT_FIELDS } from '@idle-party-rpg/shared';
+import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, isWaypointCost } from '@idle-party-rpg/shared';
 import type {
-  EncounterTableEntry, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, StartRoomChange, WorldEdit, WorldTileDefinition,
+  EncounterTableEntry, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 
 type Raw = Record<string, unknown>;
@@ -35,6 +35,15 @@ export function normalizeTransitions(raw: unknown): MapTransitionLink[] | undefi
       entryRequirements: normalizeRoomRequirements(t.entryRequirements),
     }));
   return links.length > 0 ? links : undefined;
+}
+
+export const WAYPOINT_SHAPE_ERROR = `waypoint needs a cost: a whole number of gold from 0 to ${MAX_WAYPOINT_COST}.`;
+
+/** A room's waypoint from a request body: undefined for none, null when it is malformed. */
+export function normalizeWaypoint(raw: unknown): RoomWaypoint | undefined | null {
+  if (raw === undefined || raw === null) return undefined;
+  const cost = (raw as { cost?: unknown }).cost;
+  return isWaypointCost(cost) ? { cost } : null;
 }
 
 class BadWorldEdit extends Error {}
@@ -72,6 +81,12 @@ function cleanEncounterTable(raw: unknown): EncounterTableEntry[] | null {
   return entries.length > 0 ? entries : null;
 }
 
+function cleanWaypoint(raw: unknown): RoomWaypoint | null {
+  const waypoint = normalizeWaypoint(raw);
+  if (waypoint === null) throw new BadWorldEdit(WAYPOINT_SHAPE_ERROR);
+  return waypoint ?? null;
+}
+
 function cleanFields(raw: Raw): RoomFields {
   const out: Raw = {};
   for (const field of ROOM_EDIT_FIELDS) {
@@ -80,6 +95,7 @@ function cleanFields(raw: Raw): RoomFields {
     switch (field) {
       case 'encounterTable': out[field] = cleanEncounterTable(value); break;
       case 'entryRequirements': out[field] = normalizeRoomRequirements(value) ?? null; break;
+      case 'waypoint': out[field] = cleanWaypoint(value); break;
       case 'transitions': out[field] = normalizeTransitions(value) ?? null; break;
       default:
         if (value !== null && typeof value !== 'string') throw new BadWorldEdit(`${field} must be text.`);

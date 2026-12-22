@@ -9,6 +9,9 @@ import { forecastHeadline } from '../combat/ForecastFormat';
 import { renderAssetImg, roomBackdropUrls } from './assets';
 import { deferWhilePressed, setHtml } from './render';
 import { taggedNameHtml } from './guildTag';
+import { MONSTERS_ICON, metMonstersText } from './metMonsters';
+
+const ROOM_VIEW_MONSTERS = 8;
 
 export type RoomForecastState =
   | {
@@ -32,6 +35,8 @@ export class RoomView {
   private onAction?: (action: RoomAction) => void;
   /** What the room offers. Set externally before showing; buttons on the current room, a list on a remote one. */
   actions: RoomAction[] = [];
+  /** Names of the monsters met here. Set externally before showing; null hides the line. */
+  metMonsters: string[] | null = null;
   /** Whether the party is walking a route. Set externally before showing. */
   isTraveling = false;
   /** Stop here: end the route in whatever room the party has reached, which may be past this one. */
@@ -98,6 +103,24 @@ export class RoomView {
     if (this.overlay.style.display === 'none' || this.shownForecastTileId !== tileId) return;
     const slot = this.modal.querySelector<HTMLElement>('.room-view-forecast');
     if (slot) deferWhilePressed(slot, () => this.fillForecastSlot(slot, state));
+  }
+
+  /** Fills the monsters line in once it is known, when `roomId` is the room on screen. */
+  updateMetMonsters(roomId: string, names: string[] | null): void {
+    if (this.overlay.style.display === 'none' || this.roomId !== roomId) return;
+    this.metMonsters = names;
+    const line = this.modal.querySelector<HTMLElement>('.room-view-monsters');
+    if (!line) return;
+    line.hidden = !names;
+    line.textContent = this.metMonstersLine();
+  }
+
+  private metMonstersLine(): string {
+    return this.metMonsters ? `${MONSTERS_ICON} ${metMonstersText(this.metMonsters, ROOM_VIEW_MONSTERS)}` : '';
+  }
+
+  private metMonstersHtml(): string {
+    return `<div class="room-view-meta room-view-monsters"${this.metMonsters ? '' : ' hidden'}>${this.escapeHtml(this.metMonstersLine())}</div>`;
   }
 
   show(info: TileClickInfo): void {
@@ -178,6 +201,7 @@ export class RoomView {
           <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unnamed Room')}</div>
         </div>
         ${this.forecastSlotHtml()}
+        ${this.metMonstersHtml()}
         <div class="room-view-here-label">You are here</div>
         <div class="room-view-parties">
           ${partySection}
@@ -245,7 +269,7 @@ export class RoomView {
       <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
       ${lockBlock}
       ${this.forecastSlotHtml()}
-      ${info.isUnlocked ? this.renderContentsList(this.actions) : ''}
+      ${info.isUnlocked ? this.metMonstersHtml() + this.renderContentsList(this.actions) : ''}
       ${partiesBlock}
       ${undiscoveredNote}
       <div class="room-view-actions">

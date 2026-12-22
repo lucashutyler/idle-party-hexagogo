@@ -834,6 +834,12 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'use_waypoint' && typeof msg.roomId === 'string') {
+        const result = playerManager.handleUseWaypoint(username, msg.roomId);
+        if (!result.success) ws.send(JSON.stringify(travelRefusal(result.error)));
+        return;
+      }
+
       // --- Loadout messages ---
 
       if (msg.type === 'save_loadout' || msg.type === 'update_loadout' || msg.type === 'rename_loadout' || msg.type === 'delete_loadout') {

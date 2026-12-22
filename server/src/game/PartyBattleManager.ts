@@ -43,6 +43,7 @@ import {
   ROUTE_WARNING_KINDS,
 } from '@idle-party-rpg/shared';
 import type {
+  ClientWaypoint,
   ClientXpGauge,
   GaugeEntry,
   GaugePayInput,
@@ -99,6 +100,7 @@ import { moveRefusalText } from './MoveRefusals.js';
 import type { RouteRefusal } from './MoveRefusals.js';
 import type { PartyRoute, SavedPartyRoute } from './ServerParty.js';
 import { routeIndexOf } from './RouteIndexCache.js';
+import { waypointsOf } from './Waypoints.js';
 import { ServerBattleTimer } from './ServerBattleTimer.js';
 import type { CombatFlush } from './ServerBattleTimer.js';
 import { dungeonForecastKey, liveForecastKey, roomForecastKey } from './ForecastService.js';
@@ -239,6 +241,19 @@ interface MemberRunLoot {
 }
 
 export type PortalResult = { success: true } | { success: false; error: string };
+
+/** What sets one kind of whole-party jump apart from another. */
+export interface PartyJump {
+  /** Checked against the party as it stands once the fight before the trip is settled. */
+  refusal?: () => string | null;
+  notFound: string;
+  arrived: (roomName: string) => string;
+}
+
+const TOWN_PORTAL_JUMP: PartyJump = {
+  notFound: "Someone in your party hasn't found that town yet.",
+  arrived: name => `A town portal took your party to ${name}.`,
+};
 
 interface PartyBattleEntry {
   partyId: string;
@@ -438,6 +453,7 @@ export class PartyBattleManager {
               const rName = tileDef?.name ?? '';
               s.addLogEntry(`Moved to ${zName}${rName ? `, ${rName}` : ''}`, 'move');
               s.quests.applyVisit(tileId, allQuests);
+              s.noteWaypoint(tileId);
             }
           }
           this.onMembersMoved?.(members);
@@ -795,10 +811,10 @@ export class PartyBattleManager {
   }
 
   /**
-   * Take the whole party to a room every member has found and may enter, through a town portal.
+   * Take the whole party to a room every member has found and may enter, by town portal or waypoint.
    * `onLeave` runs once nothing can refuse the trip any more, before the party moves.
    */
-  portalTo(partyId: string, tileId: string, onLeave: () => void): PortalResult {
+  portalTo(partyId: string, tileId: string, onLeave: () => void, jump: PartyJump = TOWN_PORTAL_JUMP): PortalResult {
     const entry = this.entries.get(partyId);
     if (!entry) return { success: false, error: moveRefusalText('no_party') };
     entry.battleTimer.settlePendingResult();
@@ -808,7 +824,9 @@ export class PartyBattleManager {
     const tile = grid?.getTileById(tileId);
     if (!mapId || !grid || !tile?.isTraversable) return { success: false, error: moveRefusalText('gone') };
     if (tile.id === entry.serverParty.tile.id) return { success: false, error: 'Your party is already there.' };
-    if (!this.foundByAll(entry.members, tile.id)) return { success: false, error: "Someone in your party hasn't found that town yet." };
+    const refusal = jump.refusal?.();
+    if (refusal) return { success: false, error: refusal };
+    if (!this.foundByAll(entry.members, tile.id)) return { success: false, error: jump.notFound };
     const failure = this.checkRoomEntry(entry.members, tile.entryRequirements);
     if (failure) return { success: false, error: failure.reason };
 
@@ -816,10 +834,49 @@ export class PartyBattleManager {
     this.clearRetreatHold(partyId);
     entry.doorArrival = undefined;
     entry.serverParty.switchMap(grid, tile, mapId);
-    this.arrive(entry, mapId, tile, `A town portal took your party to ${this.roomName(tile)}.`);
+    this.arrive(entry, mapId, tile, jump.arrived(this.roomName(tile)));
     entry.battleTimer.restartBattle();
     for (const m of entry.members) this.broadcastToMember(m);
     return { success: true };
+  }
+
+  /** The other waypoints `username` has visited; null unless the party stands at one outside a dungeon. */
+  getWaypoints(partyId: string, username: string): ClientWaypoint[] | null {
+    const entry = this.entries.get(partyId);
+    const costs = waypointsOf(this.content);
+    if (costs.size === 0 || !entry || entry.dungeonRun || !costs.has(entry.serverParty.tile.id)) return null;
+    const viewer = this.getSession(username);
+    const index = routeIndexOf(this.content);
+    const list: ClientWaypoint[] = [];
+    for (const [roomId, cost] of costs) {
+      if (roomId === entry.serverParty.tile.id || !viewer?.hasFoundWaypoint(roomId)) continue;
+      const waitingOn = [...entry.members].filter(m => !this.hasVisitedWaypoint(m, roomId));
+      const mapId = index.mapOf(roomId);
+      const room = mapId ? this.grids.get(mapId)?.getTileById(roomId) : undefined;
+      const locked = this.checkRoomEntry(entry.members, room?.entryRequirements) !== null;
+      list.push({ roomId, cost, ...(waitingOn.length > 0 ? { waitingOn } : {}), ...(locked ? { locked: true as const } : {}) });
+    }
+    return list;
+  }
+
+  /** Why the party can't take `payer`'s trip between waypoints from where it stands now, or null. */
+  waypointRefusal(partyId: string, roomId: string, payer: PlayerSession): string | null {
+    const entry = this.entries.get(partyId);
+    if (!entry) return moveRefusalText('no_party');
+    const costs = waypointsOf(this.content);
+    if (!costs.has(entry.serverParty.tile.id)) return 'Your party has to stand at a waypoint first.';
+    const cost = costs.get(roomId);
+    if (cost === undefined) return 'There is no waypoint there.';
+    if (!this.hasVisitedWaypoint(payer.username, roomId)) return "You haven't visited that waypoint yet.";
+    const waitingOn = [...entry.members].filter(m => !this.hasVisitedWaypoint(m, roomId));
+    if (waitingOn.length > 0) return `${waitingOn.join(', ')} ${waitingOn.length === 1 ? "hasn't" : "haven't"} visited that waypoint yet.`;
+    if (payer.getGold() < cost) return `You need ${cost.toLocaleString('en-US')} gold for that trip.`;
+    return null;
+  }
+
+  private hasVisitedWaypoint(username: string, roomId: string): boolean {
+    const session = this.getSession(username);
+    return !!session && session.hasFoundWaypoint(roomId) && session.isTileIdUnlocked(roomId);
   }
 
   /** What every way through a door shares. Never restarts the fight or broadcasts: the door step runs inside the battle loop. */
@@ -837,6 +894,7 @@ export class PartyBattleManager {
       session.switchMapGrid(destTile);
       session.addLogEntry(logLine, 'move');
       session.quests.applyVisit(destTile.id, quests);
+      session.noteWaypoint(destTile.id);
     }
     this.onMembersMoved?.(entry.members);
   }
@@ -1507,6 +1565,7 @@ export class PartyBattleManager {
     }
 
     const tileId = entry.serverParty.tile.id;
+    for (const username of entry.members) this.getSession(username)?.noteWaypoint(tileId);
     this.logSidelinedHires(entry, highestLevel(roster.filter(p => !p.isHenchman)));
     const { table, tile } = this.encounterSource(tileId, zone);
     const rolled = rollEncounter(zone, allMonsters, allZones, allEncounters, table);

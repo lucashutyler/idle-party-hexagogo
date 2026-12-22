@@ -1,5 +1,5 @@
 import type { CodexKind, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe } from '@idle-party-rpg/shared';
+import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials } from '../ItemIcon';
@@ -527,6 +527,7 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
   }
   const dungeon = tile.dungeonId ? world.getDungeon(tile.dungeonId) : undefined;
   if (dungeon) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.dungeon}</span>${escapeHtml(`${dungeon.name} (dungeon)`)}`);
+  if (waypointOf(tile)) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.waypoint}</span>Waypoint`);
   for (const link of tile.transitions ?? []) {
     const dest = index.rooms.get(link.tileId);
     const icon = `<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.travel}</span>`;

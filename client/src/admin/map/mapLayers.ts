@@ -6,6 +6,7 @@ export const MAP_LAYERS = [
   { id: 'npcs', label: 'NPCs', title: 'Rooms with an NPC', on: true },
   { id: 'dungeons', label: 'Dungeons', title: 'Rooms with a dungeon entrance', on: false },
   { id: 'transitions', label: 'Transitions', title: 'Rooms linked to other rooms', on: true },
+  { id: 'waypoints', label: 'Waypoints', title: 'Rooms players can fast travel to', on: true },
   { id: 'gates', label: 'Entry requirements', title: 'Rooms that need an item, level or quest to enter', on: false },
 ] as const;
 

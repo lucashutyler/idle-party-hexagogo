@@ -253,6 +253,8 @@ export interface ServerStateMessage {
   dungeon?: DungeonRunInfo;
   /** Rooms on `currentMapId` this player has explored and another party member hasn't. Absent when there are none. */
   partyFog?: string[];
+  /** The other waypoints this player has visited. Present only while the party stands at a waypoint, outside a dungeon. */
+  waypoints?: import('../hex/Waypoint.js').ClientWaypoint[];
   /** The last finished run, sent until the client acks it with `ack_dungeon_result`. In memory only. */
   dungeonResult?: DungeonRunResult;
   /** In memory only: a restart starts it over. */
@@ -622,6 +624,12 @@ export interface ClientUsePortalMessage {
   itemId: string;
 }
 
+/** Owners and leaders take the party from the waypoint it stands at to another; the sender pays. */
+export interface ClientUseWaypointMessage {
+  type: 'use_waypoint';
+  roomId: string;
+}
+
 /** Save what is worn and equipped now as a new loadout. */
 export interface ClientSaveLoadoutMessage {
   type: 'save_loadout';
@@ -787,6 +795,7 @@ export type ClientMessage =
   | ClientLearnRecipeMessage
   | ClientBindTownMessage
   | ClientUsePortalMessage
+  | ClientUseWaypointMessage
   | ClientSaveLoadoutMessage
   | ClientUpdateLoadoutMessage
   | ClientRenameLoadoutMessage

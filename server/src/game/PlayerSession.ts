@@ -185,7 +185,7 @@ import type {
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import { knowsRecipe, planSalvage, rollSalvage } from '@idle-party-rpg/shared';
-import type { GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
+import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
 import type { PlayerSaveData } from './GameStateStore.js';
@@ -195,6 +195,7 @@ import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
 import { TOWN_ROOM_TYPE, hasPortalItems, portalDestination } from './TownPortal.js';
+import { waypointsOf } from './Waypoints.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
 import { gateIndex, gatesOpenedByLevel } from './GateIndexCache.js';
 import { roomLevelBands } from './RoomLevels.js';
@@ -278,6 +279,7 @@ export class PlayerSession {
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
   private boundRoomId: string | null = null;
+  private foundWaypoints = new Set<string>();
   onXpGained?: (xp: number) => void;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
@@ -338,6 +340,7 @@ export class PlayerSession {
 
   /** Callback to get the rooms this member has explored and the rest of the party hasn't — set by PlayerManager. */
   getPartyFog?: () => string[] | null;
+  getWaypoints?: () => ClientWaypoint[] | null;
 
   constructor(username: string, grids: WorldGrids, content: ContentStore, onQuestEvent?: (event: QuestEvent) => void) {
     this.username = username;
@@ -547,6 +550,18 @@ export class PlayerSession {
     if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
     if (!def.portal) return itemRefusal(`${def.name} opens no portal.`);
     return this.protectedItemRefusal(itemId);
+  }
+
+  /** Remember the room when it is a waypoint; the first visit is journalled. */
+  noteWaypoint(roomId: string): void {
+    if (this.foundWaypoints.has(roomId) || !waypointsOf(this.content).has(roomId)) return;
+    this.foundWaypoints.add(roomId);
+    const name = this.content.getTileById(roomId)?.name;
+    this.addLogEntry(`Waypoint found${name ? `: ${name}` : ''}. Travel here from any other waypoint.`, 'unlock');
+  }
+
+  hasFoundWaypoint(roomId: string): boolean {
+    return this.foundWaypoints.has(roomId);
   }
 
   private learnRecipe(recipe: RecipeDefinition): void {
@@ -1313,6 +1328,7 @@ export class PlayerSession {
       questResolutions: questBlock.questResolutions,
       dungeon: this.getDungeonState?.() ?? undefined,
       partyFog: this.getPartyFog?.() ?? undefined,
+      waypoints: this.character ? this.getWaypoints?.() ?? undefined : undefined,
       dungeonResult: this.dungeonResult ?? undefined,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
       chatSeenAt: this.chatSeenAt,
@@ -2195,6 +2211,7 @@ export class PlayerSession {
     this.loadouts = [];
     this.knownRecipes.clear();
     this.boundRoomId = null;
+    this.foundWaypoints.clear();
 
     this.battleCount = 0;
     this.combatLog = [];
@@ -2279,6 +2296,7 @@ export class PlayerSession {
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
       boundRoomId: this.boundRoomId ?? undefined,
+      foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
       weeklyCompletions: this.quests.toSaveData().weeklyCompletions,
@@ -2436,6 +2454,7 @@ export class PlayerSession {
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
     session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
+    session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time
     session['xpRateStartTime'] = Date.now();

@@ -479,6 +479,15 @@ describe('upsertTiles (writeTools)', () => {
     expect(typeof result.rooms[0].id).toBe('string');
   });
 
+  it('writes a waypoint into the draft and warns when an overwrite drops it', async () => {
+    const { deps, contentStore, versionStore } = await setupDeps();
+    const version = await versionStore.createDraft('tiles', null, contentStore.toSnapshot());
+    await upsertTiles(deps, version.id, [{ ...room, waypoint: { cost: 40 } }]);
+    const saved = (await versionStore.loadSnapshot(version.id)).world.tiles.find(t => t.col === 40 && t.row === 40);
+    expect(saved?.waypoint).toEqual({ cost: 40 });
+    expect(await upsertTiles(deps, version.id, [room])).toMatchObject({ clearedFields: [{ cleared: { waypoint: { cost: 40 } } }] });
+  });
+
   it('reports fields an overwrite dropped, with their old values', async () => {
     const { deps, contentStore, versionStore } = await setupDeps();
     const version = await versionStore.createDraft('tiles', null, contentStore.toSnapshot());

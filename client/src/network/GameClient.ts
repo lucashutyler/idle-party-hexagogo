@@ -858,6 +858,10 @@ export class GameClient {
     return this.sendRaw({ type: 'use_portal', itemId });
   }
 
+  sendUseWaypoint(roomId: string): boolean {
+    return this.sendRaw({ type: 'use_waypoint', roomId });
+  }
+
   // --- Loadouts ---
 
   sendSaveLoadout(name: string): boolean {

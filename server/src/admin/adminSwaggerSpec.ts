@@ -1,4 +1,4 @@
-import { MAX_STATUS_RESIST_PERCENT } from '@idle-party-rpg/shared';
+import { MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST } from '@idle-party-rpg/shared';
 
 const sharedComponents = {
   securitySchemes: {
@@ -252,6 +252,14 @@ const sharedComponents = {
         entryRequirements: {
           $ref: '#/components/schemas/RoomEntryRequirements',
           description: 'Gate on entering this room. Overrides the tile type gate field by field.',
+        },
+        waypoint: {
+          type: 'object',
+          description: 'Makes the room a fast-travel stop. Parties that have visited it can travel here from any other waypoint.',
+          required: ['cost'],
+          properties: {
+            cost: { type: 'integer', minimum: 0, maximum: MAX_WAYPOINT_COST, description: 'Gold the traveler who sends the party here pays. 0 = free' },
+          },
         },
         transitions: {
           type: 'array',

@@ -45,6 +45,8 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     panBy = vi.fn();
     adjustZoom = vi.fn();
     setLockCheck = vi.fn();
+    setMonsterLookup = vi.fn();
+    focusWithParty = vi.fn(() => { this.isFollowing = false; });
     rebuildFromCache = vi.fn();
     trackedClick?: (tileId: string) => void;
     setTrackedRoom = vi.fn();
@@ -166,7 +168,11 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     sendEnterTransition: vi.fn(() => true),
     sendStopTravel: vi.fn(() => true),
     sendInspectLock: vi.fn(() => true),
+    lastCodex: null,
+    onCodex: () => () => {},
+    requestCodex: vi.fn(() => null),
     requestForecast: vi.fn(() => null),
+    sendUseWaypoint: vi.fn(() => true),
     peekForecast: () => null,
   } as unknown as Mounted['gameClient'];
   const screen = new MapScreen('map-screen', gameClient, cache);
@@ -568,6 +574,57 @@ describe('The lock card\'s next step', () => {
     expect(m.map.focusOn).toHaveBeenLastCalledWith(1, 0);
     expect(sheetOpen()).toBe(true);
     expect(m.gameClient.sendMoveTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('traveling by waypoint', () => {
+  async function atWaypoint(cost: number) {
+    const state = partyState({ waypoints: [{ roomId: 'g0', cost }], character: { level: 3, equipment: {}, gold: 100 } as never });
+    const m = await mount(state);
+    (m.screen as unknown as { runAction(a: unknown): void }).runAction({ kind: 'waypoint', icon: '', name: 'Waypoint', targetId: '' });
+    await vi.waitFor(() => { if (!document.querySelector('.waypoint-item')) throw new Error('no list yet'); });
+    document.querySelector<HTMLElement>('.waypoint-item')!.click();
+    await tick();
+    return (m.gameClient as unknown as { sendUseWaypoint: ReturnType<typeof vi.fn> }).sendUseWaypoint;
+  }
+
+  it('sends a free trip at once', async () => {
+    expect(await atWaypoint(0)).toHaveBeenCalledWith('g0');
+  });
+
+  it('asks before spending gold', async () => {
+    const send = await atWaypoint(40);
+    expect(send).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('You pay 40 gold for the whole party.');
+    [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Travel')!.click();
+    await tick();
+    expect(send).toHaveBeenCalledWith('g0');
+  });
+});
+
+describe('map search', () => {
+  async function pick(query: string): Promise<void> {
+    document.querySelector<HTMLElement>('.map-search-btn')!.click();
+    await vi.waitFor(() => { if (!document.querySelector('.map-search-input')) throw new Error('no search yet'); });
+    const input = document.querySelector<HTMLInputElement>('.map-search-input')!;
+    input.value = query;
+    input.dispatchEvent(new Event('input'));
+    document.querySelector<HTMLElement>('.map-search-item')!.click();
+    await tick();
+  }
+
+  it('shows a room on the party\'s map together with the party', async () => {
+    const m = await mount();
+    await pick('room v2');
+    expect((m.map as unknown as { focusWithParty: ReturnType<typeof vi.fn> }).focusWithParty).toHaveBeenCalledWith(2, 0, expect.anything());
+    expect(sheetOpen()).toBe(true);
+  });
+
+  it('opens another map for a room found there', async () => {
+    const m = await mount();
+    await pick('room g1');
+    expect(viewing()).toBe(true);
+    expect((m.map as unknown as { focusWithParty: ReturnType<typeof vi.fn> }).focusWithParty).not.toHaveBeenCalled();
   });
 });
 
