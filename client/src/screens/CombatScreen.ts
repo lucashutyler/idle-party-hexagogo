@@ -1759,7 +1759,7 @@ export class CombatScreen implements Screen {
     const tier = st.tier && st.tier !== 'trash' ? st.tier : undefined;
     const parts: string[] = [];
     if (badge) {
-      parts.push(`<span class="monster-popup-level lvl-badge" data-con="${badge.con}" aria-label="Level ${badge.level}, ${badge.label}">`
+      parts.push(`<span class="monster-popup-level lvl-badge" role="img" data-con="${badge.con}" aria-label="Level ${badge.level}, ${badge.label}">`
         + `<i aria-hidden="true">${escapeHtml(badge.glyph)}</i> L${badge.level}</span>`
         + `<span class="monster-popup-con" data-con="${badge.con}" aria-hidden="true">${escapeHtml(badge.label)}</span>`);
     } else {

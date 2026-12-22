@@ -195,6 +195,13 @@ describe('content advice', () => {
     expect(rules(snapshot)).toEqual({ 'dungeon-grid-unusable': [snapshot.dungeons![0].id] });
   });
 
+  it('points out an encounter with monster counts no fight can use', () => {
+    const snapshot = makeSnapshot();
+    const [encounter] = snapshot.encounters!;
+    Object.assign(encounter, { type: 'random', monsterPool: [{ monsterId: snapshot.monsters[0].id, min: 1, max: 1e17 }] });
+    expect(rules(snapshot)).toEqual({ 'encounter-count-unusable': [encounter.id] });
+  });
+
   it('names what nothing uses, what has no price and what drops nothing', () => {
     const snapshot = makeSnapshot();
     delete snapshot.items[0].value;

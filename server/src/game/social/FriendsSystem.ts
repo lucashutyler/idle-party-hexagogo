@@ -98,6 +98,13 @@ export class FriendsSystem {
     return true;
   }
 
+  /** Make two players friends without a request, closing any request between them. */
+  befriend(a: string, b: string): void {
+    this.addFriendBothWays(a, b);
+    this.removeRequest(a, b);
+    this.removeRequest(b, a);
+  }
+
   /** Decline an incoming friend request. */
   declineRequest(username: string, fromUsername: string): true | string {
     const inMap = this.incomingRequests.get(username);

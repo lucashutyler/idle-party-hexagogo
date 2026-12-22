@@ -152,14 +152,16 @@ function resolveRandom(
 ): MonsterInstance[] {
   if (!encounter.monsterPool?.length) return [];
 
-  const roomMax = grid ? Math.min(encounter.roomMax ?? 9, gridCells(grid)) : encounter.roomMax ?? 9;
+  const cells = gridCells(grid ?? PARTY_GRID);
+  const roomMax = Math.floor(Math.min(encounter.roomMax ?? 9, cells));
 
   // Roll counts for each entry
   const rolled: { monsterId: string; count: number }[] = [];
   for (const entry of encounter.monsterPool) {
     const def = monsters[entry.monsterId];
     if (!def) continue;
-    const count = entry.min + Math.floor(rng() * (entry.max - entry.min + 1));
+    // Capped here so the trim below stays short; it would cut a larger count to this anyway.
+    const count = Math.min(entry.min + Math.floor(rng() * (entry.max - entry.min + 1)), roomMax);
     if (count > 0) {
       rolled.push({ monsterId: entry.monsterId, count });
     }
@@ -196,7 +198,7 @@ function resolveRandom(
   }
 
   // Generate random unique grid positions
-  const allPositions = Array.from({ length: grid ? gridCells(grid) : 9 }, (_, pos) => pos);
+  const allPositions = Array.from({ length: cells }, (_, pos) => pos);
   for (let i = allPositions.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [allPositions[i], allPositions[j]] = [allPositions[j], allPositions[i]];

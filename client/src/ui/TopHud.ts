@@ -55,8 +55,8 @@ export class TopHud {
   private detailEl: HTMLElement;
   private zoneEl: HTMLElement;
   private nameEl: HTMLElement;
-  private statusBtn: HTMLElement;
-  private goldBtn: HTMLElement;
+  private playerBtn: HTMLElement;
+  private goldNameEl: HTMLElement;
   private goldEl: HTMLElement;
   private forcedHidden = false;
   private hasCharacter = false;
@@ -71,6 +71,7 @@ export class TopHud {
         <span class="top-hud-gear">${GEAR_ICON}</span>
       </button>
       <button type="button" class="top-hud-status" data-nav="map">
+        <span class="visually-hidden">Open map</span>
         <span class="top-hud-status-lines">
           <span class="top-hud-room"></span>
           <span class="top-hud-detail"></span>
@@ -80,7 +81,8 @@ export class TopHud {
       </button>
       <button type="button" class="top-hud-gold" data-nav="items">
         <span class="top-hud-gold-coin"></span>
-        <span class="top-hud-gold-amount">0</span>
+        <span class="top-hud-gold-amount" aria-hidden="true">0</span>
+        <span class="top-hud-gold-name visually-hidden"></span>
       </button>
       <div class="top-hud-bell-slot"></div>
     `;
@@ -90,8 +92,8 @@ export class TopHud {
     this.detailEl = this.container.querySelector('.top-hud-detail')!;
     this.zoneEl = this.container.querySelector('.top-hud-zone')!;
     this.nameEl = this.container.querySelector('.top-hud-name')!;
-    this.statusBtn = this.container.querySelector('.top-hud-status')!;
-    this.goldBtn = this.container.querySelector('.top-hud-gold')!;
+    this.playerBtn = this.container.querySelector('.top-hud-player')!;
+    this.goldNameEl = this.container.querySelector('.top-hud-gold-name')!;
     this.goldEl = this.container.querySelector('.top-hud-gold-amount')!;
 
     gameClient.subscribe(() => this.paint(), { replay: true });
@@ -118,12 +120,12 @@ export class TopHud {
     setText(this.detailEl, status.detail);
     setText(this.zoneEl, state.zoneName);
     this.detailEl.toggleAttribute('data-route', isTravelling(state.party) && !state.dungeon);
-    this.statusBtn.setAttribute('aria-label', `Open map, ${status.room}`);
+    this.playerBtn.setAttribute('aria-label', `Settings, level ${char.level}`);
     this.container.toggleAttribute('data-offline', !this.connected);
     setText(this.nameEl, state.username);
     setText(this.levelEl, String(char.level));
     setText(this.goldEl, formatGoldChip(char.gold));
-    this.goldBtn.setAttribute('aria-label', `${char.gold.toLocaleString()} gold`);
+    setText(this.goldNameEl, `${char.gold.toLocaleString()} gold`);
     deferWhilePressed(this.container, () => setHtml(
       this.avatarEl,
       renderTrackedImg(artworkUrl('class', char.className), { className: 'top-hud-avatar-img', alt: char.className })

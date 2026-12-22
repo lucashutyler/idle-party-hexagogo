@@ -48,7 +48,7 @@ export class JsonMailboxStore implements MailboxStore {
   /** Writes run one at a time, so the newest lands last. A failed write doesn't stop the next one. */
   save(mailboxes: Mailboxes): Promise<void> {
     const rows = Array.from(mailboxes, ([username, entries]) => ({ username, entries }));
-    const json = JSON.stringify(rows, null, 2);
+    const json = JSON.stringify(rows);
     // Flushed to disk, because a staff gift is logged as sent once this returns.
     const write = () => writeFileAtomic(this.file, json, { fsync: true });
     this.writeQueue = this.writeQueue.then(write, write);

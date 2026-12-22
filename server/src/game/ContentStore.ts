@@ -15,6 +15,7 @@ import { SEED_MONSTERS, SEED_ITEMS, SEED_ZONES, SEED_ENCOUNTERS, SEED_TILE_TYPES
 import { TileType } from '@idle-party-rpg/shared';
 import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
 import { backUpDataFiles } from './BootBackup.js';
+import { migrateItem } from './migrateItem.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, pathExists, readJsonFile, writeFileAtomic } from './JsonFiles.js';
 import { MANIFEST_FILE } from './VersionStore.js';
@@ -282,6 +283,11 @@ export class ContentStore {
 
   getQuest(id: string): QuestDefinition | undefined {
     return this.quests.get(id);
+  }
+
+  /** The quest that ends the tutorial, or null when none is marked. */
+  getTutorialQuestId(): string | null {
+    return Object.values(this.getQuestCatalog()).find(quest => quest.endsTutorial === true)?.id ?? null;
   }
 
   getAllQuests(): Record<string, QuestDefinition> {
@@ -1232,48 +1238,14 @@ export class ContentStore {
     return migrated;
   }
 
-  /**
-   * Migrate items from old format:
-   * - twoHanded: true + equipSlot: 'mainhand' → equipSlot: 'twohanded'
-   * - twoHanded on non-weapon items → remove property
-   * - dodgeChance → remove
-   * - classRestriction string → string[]
-   * - missing value → set to 1
-   */
   private migrateItems(): boolean {
     let migrated = false;
-
-    for (const item of this.items.values()) {
-      const raw = item as unknown as Record<string, unknown>;
-
-      // twoHanded migration
-      if (raw['twoHanded']) {
-        if (item.equipSlot === 'mainhand') {
-          item.equipSlot = 'twohanded';
-        }
-        delete raw['twoHanded'];
-        migrated = true;
-      }
-
-      // dodgeChance removal
-      if (raw['dodgeChance'] != null) {
-        delete raw['dodgeChance'];
-        migrated = true;
-      }
-
-      // classRestriction string → string[]
-      if (typeof item.classRestriction === 'string') {
-        (item as { classRestriction: string[] }).classRestriction = [item.classRestriction as unknown as string];
-        migrated = true;
-      }
-
-      // Add default value
-      if (item.value == null) {
-        item.value = 1;
-        migrated = true;
-      }
+    for (const [id, item] of this.items) {
+      const next = migrateItem(item);
+      if (next === item) continue;
+      this.items.set(id, next);
+      migrated = true;
     }
-
     if (migrated) {
       console.log('[ContentStore] Migrated items to new format');
     }

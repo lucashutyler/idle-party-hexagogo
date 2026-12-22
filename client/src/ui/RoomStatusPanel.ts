@@ -134,7 +134,10 @@ export class RoomStatusPanel {
     }
     const description = chip.detail ? `${chip.label} · ${chip.detail}` : chip.label;
     el.title = description;
-    el.setAttribute('aria-label', description);
+
+    const name = document.createElement('span');
+    name.className = 'visually-hidden';
+    name.textContent = description;
 
     const icon = document.createElement('span');
     icon.className = chip.pip ? `room-status-chip-icon ${chip.pip}` : 'room-status-chip-icon';
@@ -144,12 +147,13 @@ export class RoomStatusPanel {
     const label = document.createElement('span');
     label.className = 'room-status-chip-label';
     label.textContent = chip.label;
+    label.setAttribute('aria-hidden', 'true');
 
     const short = document.createElement('span');
     short.className = 'room-status-chip-short';
     short.textContent = chip.short;
     short.setAttribute('aria-hidden', 'true');
-    el.append(icon, label, short);
+    el.append(name, icon, label, short);
 
     if (chip.level) {
       const level = document.createElement('span');

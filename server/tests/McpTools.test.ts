@@ -531,6 +531,18 @@ describe('merge_zones and replace_text (writeTools)', () => {
     expect(after.world.tiles.find(t => t.id === 'r_probe')).toMatchObject({ zone: 'darkwood', encounterTable: [{ encounterId: 'darkwood_wolves', weight: 1 }] });
   });
 
+  it('writes and checks the quest that ends the tutorial', async () => {
+    const { deps, contentStore, versionStore } = await setupDeps();
+    const version = await versionStore.createDraft('tutorial', null, contentStore.toSnapshot());
+    await upsertContent(deps, 'quests', version.id, makeQuest('q_end', { endsTutorial: true }) as unknown as Record<string, unknown>);
+    const { quests } = await versionStore.loadSnapshot(version.id);
+    expect(quests?.find(q => q.id === 'q_end')?.endsTutorial).toBe(true);
+    expect((await validateDraft(deps, version.id)).problems).toContain("Quest 'q_end' has endsTutorial but no NPC standing in a room offers it.");
+    expect((await getContentSchema({ type: 'quests' }) as { description: string }).description).toContain('endsTutorial');
+    await contentStore.replaceAll({ ...contentStore.toSnapshot(), quests: [makeQuest('q_a'), makeQuest('q_end', { endsTutorial: true })] });
+    expect(contentStore.getTutorialQuestId()).toBe('q_end');
+  });
+
   it('replace_text defaults to a dry run over quests and npcs', async () => {
     const { deps, contentStore, versionStore } = await setupDeps();
     const snapshot = contentStore.toSnapshot();

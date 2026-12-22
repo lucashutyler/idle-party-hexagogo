@@ -34,6 +34,7 @@ npm run build        # Build shared → client → server
 npm start            # Production: NODE_ENV=production, serves client + WS from one port
 npm run test         # Run all tests (vitest)
 npm run test:shared  # Shared package tests only
+npm run test:e2e     # Browser and accessibility tests (Playwright; once first: npx playwright install chromium)
 npm run typecheck    # tsc --build (all packages)
 ```
 
@@ -99,7 +100,7 @@ Everything in `data/` must be persisted behind a swappable store interface — n
 
 ### Content versioning
 
-When adding a new content type to the game, include it in `ContentSnapshot` (`server/src/game/VersionStore.ts`) and in `ContentStore.toSnapshot()` / `replaceAll()` so it ships in draft/publish/deploy snapshots. It must also be readable with an API token — in the REST export routes and, where MCP can write it, an MCP read tool. When a content interface changes, update the MCP `get_content_schema` cheat sheet and bump `MCP_SCHEMA_VERSION` too. See `docs/architecture/mcp.md` → Data coverage.
+When adding a new content type to the game, include it in `ContentSnapshot` (`server/src/game/VersionStore.ts`) and in `ContentStore.toSnapshot()` / `replaceAll()` so it ships in draft/publish/deploy snapshots. It must also be readable with an API token — in the REST export routes and, where MCP can write it, an MCP read tool. When a content interface changes, list the field in `server/src/game/BundleShapes.ts` (it won't compile otherwise), update the MCP `get_content_schema` cheat sheet and bump `MCP_SCHEMA_VERSION` too. See `docs/architecture/mcp.md` → Data coverage.
 
 ### Privacy Notice
 

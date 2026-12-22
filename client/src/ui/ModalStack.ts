@@ -4,6 +4,8 @@
  */
 
 import type { AnalyticsView } from '@idle-party-rpg/shared';
+import { DIALOG, backdropOf, coverBackground } from './modalBackground';
+import { rememberControl } from './sameControl';
 
 const BASE_Z = 1500;
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -14,7 +16,8 @@ interface StackEntry {
   dismiss?: () => void;
   back?: () => boolean;
   holdsFocus: boolean;
-  returnFocus: HTMLElement | null;
+  /** The opener, or what stands in for it after a repaint. */
+  returnFocus: () => HTMLElement | null;
   view?: AnalyticsView;
 }
 
@@ -36,6 +39,7 @@ export function setStackListener(listener: (() => void) | null): void {
 }
 
 function noteStackChange(): void {
+  queueMicrotask(syncBackground);
   if (onStackChange) queueMicrotask(() => onStackChange?.());
 }
 
@@ -94,6 +98,29 @@ function pruneDetached(keep?: HTMLElement): void {
   }
 }
 
+/** Watches for a window taken off the page without `release`, which would leave the page behind it inert. */
+let removalWatcher: MutationObserver | null = null;
+
+function isRaised(el: HTMLElement): boolean {
+  return el.isConnected && el.style.zIndex !== '' && (el.checkVisibility?.() ?? true);
+}
+
+function syncBackground(): void {
+  removalWatcher?.disconnect();
+  removalWatcher = null;
+  const raised = [...tracked].filter(([el]) => isRaised(el)).sort(([, a], [, b]) => b.order - a.order);
+  for (const [i, [el, entry]] of raised.entries()) {
+    if (!entry.holdsFocus) continue;
+    const backdrop = backdropOf(el, raised.slice(i + 1).map(([lower]) => lower));
+    if (!backdrop) continue;
+    coverBackground(backdrop.getBoundingClientRect(), [backdrop, ...raised.slice(0, i + 1).map(([front]) => front)]);
+    removalWatcher = new MutationObserver(() => { if (!el.isConnected) syncBackground(); });
+    removalWatcher.observe(el.parentElement!, { childList: true });
+    return;
+  }
+  coverBackground(null, []);
+}
+
 function topModal(): HTMLElement | null {
   let top: HTMLElement | null = null;
   let topOrder = -1;
@@ -106,24 +133,31 @@ function topModal(): HTMLElement | null {
   return top;
 }
 
-function focusModal(el: HTMLElement): void {
+/** The dialog in an overlay: only focus on it, not on the backdrop around it, has a screen reader say its name. */
+function dialogOf(el: HTMLElement): HTMLElement {
+  return el.matches(DIALOG) ? el : el.querySelector<HTMLElement>(DIALOG) ?? el;
+}
+
+export function focusModal(el: HTMLElement): void {
   if (!el.isConnected || !tracked.get(el)?.holdsFocus || el.contains(document.activeElement)) return;
   // The panel, not its first control: focusing a text field would raise a phone's keyboard.
-  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
-  el.focus({ preventScroll: true });
+  const panel = dialogOf(el);
+  if (!panel.hasAttribute('tabindex')) panel.setAttribute('tabindex', '-1');
+  if (panel.matches(DIALOG)) panel.setAttribute('aria-modal', 'true');
+  panel.focus({ preventScroll: true });
 }
 
 function restoreFocus(el: HTMLElement, target: HTMLElement | null): void {
   const active = document.activeElement;
   if (active && active !== document.body && !el.contains(active)) return;
-  const next = target?.isConnected ? target : topModal();
+  const next = target?.isConnected && !el.contains(target) ? target : topModal();
   if (!next) return;
   const wouldRaiseKeyboard = next.matches('input, textarea') && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
   if (!wouldRaiseKeyboard) next.focus({ preventScroll: true });
 }
 
 function tabStops(el: HTMLElement): HTMLElement[] {
-  return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.checkVisibility?.() ?? true);
+  return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && (item.checkVisibility?.() ?? true));
 }
 
 function keepTabInsideModal(e: KeyboardEvent): void {
@@ -135,13 +169,16 @@ function keepTabInsideModal(e: KeyboardEvent): void {
   const last = stops[stops.length - 1];
   const active = document.activeElement as HTMLElement | null;
   const inside = !!active && modal.contains(active);
-  const atEdge = e.shiftKey ? active === first || active === modal : active === last;
+  const atEdge = stops.length === 0 || (e.shiftKey ? active === first || active === modal || active === dialogOf(modal) : active === last);
   if (inside && !atEdge) return;
   e.preventDefault();
   (e.shiftKey ? last : first)?.focus({ preventScroll: true });
 }
 
-if (typeof document !== 'undefined') document.addEventListener('keydown', keepTabInsideModal, true);
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', keepTabInsideModal, true);
+  window.addEventListener('resize', syncBackground);
+}
 
 /**
  * Promote `el` to the top. `dismiss` is what Back and Escape call; a re-promotion without one keeps the earlier one.
@@ -160,7 +197,7 @@ export function bringToFront(el: HTMLElement, dismiss?: () => void, options: Bri
     back: options.back ?? existing?.back,
     holdsFocus: existing?.holdsFocus || opensModal,
     view: options.view ?? existing?.view,
-    returnFocus: opensModal ? (opener && !el.contains(opener) ? opener : null) : existing?.returnFocus ?? null,
+    returnFocus: opensModal ? (opener && !el.contains(opener) ? rememberControl(opener) : () => null) : existing?.returnFocus ?? (() => null),
   });
   // A microtask: callers often append or reveal `el` after this call, and it can't take focus until then.
   if (opensModal) queueMicrotask(() => focusModal(el));
@@ -175,7 +212,7 @@ export function registerDismiss(el: HTMLElement, dismiss: () => void): void {
     entry.dismiss = dismiss;
   } else {
     counter++;
-    tracked.set(el, { order: counter, dismiss, holdsFocus: false, returnFocus: null });
+    tracked.set(el, { order: counter, dismiss, holdsFocus: false, returnFocus: () => null });
   }
   syncCloseWatcher();
   noteStackChange();
@@ -188,7 +225,7 @@ export function suspendDismiss(el: HTMLElement): void {
     entry.dismiss = undefined;
   } else {
     counter++;
-    tracked.set(el, { order: counter, holdsFocus: false, returnFocus: null });
+    tracked.set(el, { order: counter, holdsFocus: false, returnFocus: () => null });
   }
   syncCloseWatcher();
   noteStackChange();
@@ -206,7 +243,8 @@ export function release(el: HTMLElement): void {
   el.style.removeProperty('z-index');
   const entry = tracked.get(el);
   tracked.delete(el);
-  if (entry?.holdsFocus) restoreFocus(el, entry.returnFocus);
+  syncBackground();
+  if (entry?.holdsFocus) restoreFocus(el, entry.returnFocus());
   syncCloseWatcher();
   noteStackChange();
 }

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { needsProblem } from './ContentNeeds.js';
 import type { DeployScheduleStore, ScheduledDeploy } from './DeployScheduleStore.js';
 import type { ContentVersion } from './VersionStore.js';
 
@@ -74,6 +75,8 @@ export class DeployScheduler {
       const version = this.deps.versions.get(versionId);
       if (!version) return refuse(404, 'Version not found.');
       if (version.status !== 'published') return refuse(400, 'Only published versions can be scheduled.');
+      const tooNew = needsProblem(version.needs);
+      if (tooNew) return refuse(409, tooNew);
       const time = typeof runAt === 'string' && WITH_TIME_ZONE.test(runAt) ? Date.parse(runAt) : NaN;
       if (!Number.isFinite(time)) return refuse(400, 'runAt must be a date and time with a time zone, like 2026-01-31T18:00:00Z.');
       if (time <= this.now()) return refuse(400, 'Pick a time in the future.');

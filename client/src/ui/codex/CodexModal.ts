@@ -168,7 +168,7 @@ export class CodexModal {
       <div class="player-options-modal codex-modal" role="dialog" aria-modal="true" aria-label="Codex">
         <div class="player-options-header codex-header">
           <button type="button" class="codex-head-btn codex-back" aria-label="Back" hidden>‹</button>
-          <span class="player-options-title codex-title">Codex</span>
+          <h2 class="player-options-title codex-title">Codex</h2>
           <button type="button" class="codex-head-btn codex-home" aria-label="Codex home" hidden>⌂</button>
           <button type="button" class="player-options-close" aria-label="Close">×</button>
         </div>

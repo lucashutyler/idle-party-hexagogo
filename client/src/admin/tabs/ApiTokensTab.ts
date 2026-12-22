@@ -23,6 +23,7 @@ export class ApiTokensTab implements Tab {
         <tr${t.expired ? ' class="admin-row-disabled"' : ''}>
           <td>${escapeHtml(t.label)}</td>
           <td><code>${escapeHtml(t.prefix)}…</code></td>
+          <td>${t.scope ? 'Reads published versions' : 'Everything you can do'}</td>
           <td title="${new Date(t.createdAt).toLocaleString()}">${new Date(t.createdAt).toLocaleDateString()}</td>
           <td>${expiry}</td>
           <td title="${t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : ''}">${formatRelativeTime(t.lastUsedAt)}</td>
@@ -60,15 +61,22 @@ export class ApiTokensTab implements Tab {
             Expires
             <input type="date" id="token-expiry-input">
           </label>
+          <label class="admin-inline-field">
+            Allows
+            <select id="token-scope-input">
+              <option value="">Everything you can do</option>
+              <option value="content-read">Only reading published versions</option>
+            </select>
+          </label>
           <button class="admin-btn admin-btn-primary" id="token-generate-btn">Generate Token</button>
-          <span class="admin-muted">Leave the date empty for a token that never expires.</span>
+          <span class="admin-muted">Leave the date empty for a token that never expires. For a token another server keeps, allow only reading.</span>
         </div>
         <div class="admin-table-wrap">
           <table class="admin-table">
             <thead>
-              <tr><th>Label</th><th>Token</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr>
+              <tr><th>Label</th><th>Token</th><th>Allows</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr>
             </thead>
-            <tbody>${rows || '<tr><td colspan="6"><em>No API tokens yet</em></td></tr>'}</tbody>
+            <tbody>${rows || '<tr><td colspan="7"><em>No API tokens yet</em></td></tr>'}</tbody>
           </table>
         </div>
         <h3>Connected apps <span class="admin-count-badge">${this.grants.length}</span></h3>
@@ -100,23 +108,27 @@ export class ApiTokensTab implements Tab {
     const labelInput = container.querySelector<HTMLInputElement>('#token-label-input');
     const expiryInput = container.querySelector<HTMLInputElement>('#token-expiry-input');
 
+    const scopeInput = container.querySelector<HTMLSelectElement>('#token-scope-input');
+
     const generate = async () => {
       const label = labelInput?.value.trim();
       if (!label) {
         alert('Give the token a label so you can tell it apart later.');
         return;
       }
+      const scope = scopeInput?.value || null;
       try {
         const res = await postAdmin<{ token: string; tokens: ApiTokenData[] }>('/api/admin/api-tokens', {
           label,
           expiresAt: expiryInput?.value || null,
+          scope,
         });
         this.tokens = res.tokens;
         this.loaded = true;
         if (labelInput) labelInput.value = '';
         if (expiryInput) expiryInput.value = '';
         ctx.rerenderTab();
-        this.showSecretModal(label, res.token);
+        this.showSecretModal(label, res.token, scope !== null);
       } catch (err) {
         alert(err instanceof Error ? err.message : 'Failed to generate token');
       }
@@ -159,7 +171,7 @@ export class ApiTokensTab implements Tab {
   }
 
   /** The one and only time the secret is visible — it's stored hashed and can't be shown again. */
-  private showSecretModal(label: string, token: string): void {
+  private showSecretModal(label: string, token: string, limited: boolean): void {
     const mcpConfig = JSON.stringify({
       mcpServers: {
         'idle-party-rpg': {
@@ -184,13 +196,14 @@ export class ApiTokensTab implements Tab {
             <button class="admin-btn admin-btn-primary" id="token-copy-btn">Copy token</button>
           </div>
         </div>
+        ${limited ? '<p>Set it as CONTENT_LINK_TOKEN in the other server\'s .env. It can\'t be used for MCP.</p>' : `
         <div class="token-secret-block">
           <span class="admin-form-label-text">MCP client config</span>
           <pre class="token-config-block"><code>${escapeHtml(mcpConfig)}</code></pre>
           <div class="admin-modal-actions">
             <button class="admin-btn" id="token-copy-config-btn">Copy config</button>
           </div>
-        </div>
+        </div>`}
       `,
       width: '640px',
     });

@@ -103,7 +103,7 @@ async function resumeEmail(): Promise<string | null> {
 
 const HOME_SCREEN_HELP = `
   <div class="notif-quiet notif-home-screen">
-    <h3 class="notif-digest-title">Push on iPhone and iPad</h3>
+    <h2 class="notif-digest-title">Push on iPhone and iPad</h2>
     <p>Push works once the game is on your Home Screen. This needs iOS 16.4 or newer.</p>
     <ol>
       <li>Open the game in Safari and tap Share.</li>
@@ -217,7 +217,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
     <table class="notif-prefs-grid">
       <thead>
         <tr>
-          <th></th>
+          <th><span class="visually-hidden">About</span></th>
           ${ALL_NOTIFICATION_CHANNELS.map(ch => `
             <th>
               <label class="notif-prefs-col-head${disabledReasons[ch] ? ' notif-prefs-off' : ''}">

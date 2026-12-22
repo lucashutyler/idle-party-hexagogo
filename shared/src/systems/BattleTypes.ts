@@ -24,6 +24,7 @@ import type {
 } from './SocialTypes.js';
 import type { ServerChatReactionMessage } from './ChatReactions.js';
 import type { PlayerPlace, ServerMessageRequestsMessage, ServerPlayerLocationsMessage } from './PrivacyTypes.js';
+import type { ServerFriendInvitesMessage } from './FriendInviteTypes.js';
 import type { SkillLoadout } from './SkillTypes.js';
 import type { DungeonRunInfo, DungeonRunResult } from './DungeonTypes.js';
 import type { ClientNotificationMessage, ServerNotificationMessage } from './NotificationTypes.js';
@@ -543,6 +544,7 @@ export type ServerMessage =
   | ServerChatReactionMessage
   | ServerMessageRequestsMessage
   | ServerPlayerLocationsMessage
+  | ServerFriendInvitesMessage
   | ServerLoadoutAppliedMessage
   | ServerReportResultMessage;
 

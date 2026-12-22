@@ -877,6 +877,10 @@ export {
   DEFAULT_SIM_RUNS, MAX_SIM_RUNS, SIM_FIELDS, SIM_FIELD_LABELS, applySimChanges, createSimBatch, openSimFight, prepareSim, simChangeProblem, simChangeValue, simNameOf, stepSimFight,
 } from './systems/FightSim.js';
 export type { SimBatch, SimChange, SimContent, SimFight, SimFighterReport, SimPlace, SimReport, SimSetup, SimTargetKind } from './systems/FightSim.js';
+export {
+  MAX_SIM_LEVEL, encountersAt, firstSkills, freeName, freeSeat, itemOf, missingFrom, newCharacter, placeFor, skillChoices, wearItem,
+} from './systems/SimSetup.js';
+export type { FightKind, SimPlaceContent } from './systems/SimSetup.js';
 
 // Guild finder, applications, chat moderation and scores
 export {
@@ -934,7 +938,7 @@ export type {
 
 // Social types
 export { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, isBlockedUser, partyInviteExpiresAt } from './systems/SocialTypes.js';
-export { PARTY_INVITES_PER_MEMBER, PARTY_JOIN_REQUEST_TTL_MS, MAX_AUTO_ACCEPT_USERS, sanitizePartyAutoAccept, autoAcceptMatches, isAutoAcceptOn } from './systems/SocialTypes.js';
+export { PARTY_INVITES_PER_MEMBER, cappedInvites, PARTY_JOIN_REQUEST_TTL_MS, MAX_AUTO_ACCEPT_USERS, sanitizePartyAutoAccept, autoAcceptMatches, isAutoAcceptOn } from './systems/SocialTypes.js';
 export { CHAT_BUCKETS, SERVER_CHAT_CAPS, CLIENT_CHAT_CAPS, chatBucket, countChatBuckets, trimChatHistory } from './systems/SocialTypes.js';
 export type {
   PlayerListEntry,
@@ -1013,6 +1017,13 @@ export type {
   MailboxEntry,
 } from './systems/SocialTypes.js';
 
+// Invite a friend
+export { FRIEND_INVITE_CODE, FRIEND_INVITE_PARAM, FRIEND_INVITE_SLOTS, FRIEND_INVITE_TTL_MS } from './systems/FriendInviteTypes.js';
+export type {
+  ClientCreateFriendInviteMessage, ClientFriendInviteMessage, ClientRequestFriendInvitesMessage, ClientRevokeFriendInviteMessage,
+  FriendInviteLink, FriendInviteLookup, FriendInviteUse, FriendInviteWait, FriendInviteWaitReason, ServerFriendInvitesMessage,
+} from './systems/FriendInviteTypes.js';
+
 // Staff tools
 export {
   EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, VIEW_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, cleanStaffText,
@@ -1020,6 +1031,12 @@ export {
 export type {
   AudiencePreview, BroadcastPreview, BroadcastTopic, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, PlayerView, StaffAudience, StaffAudienceFilter, StaffToolOptions,
 } from './systems/StaffTypes.js';
+
+// Gift codes
+export {
+  GIFT_CODE_USES_SHOWN, MAX_GIFT_CODES_PER_SET, MAX_GIFT_CODE_LABEL, MAX_GIFT_CODE_LENGTH, MAX_GIFT_CODE_MS, MAX_GIFT_CODE_USES, MIN_GIFT_CODE_LENGTH, normalizeGiftCode,
+} from './systems/GiftCodeTypes.js';
+export type { GiftCodeKind, GiftCodeRequest, GiftCodeReward, GiftCodeSetView, GiftCodeStatus } from './systems/GiftCodeTypes.js';
 
 // Notification framework
 export { DIGEST_CADENCES, DIGEST_PERIOD_MS, parseDigestCadences } from './systems/DigestCadence.js';
@@ -1327,6 +1344,7 @@ export {
   runForecast,
   tableShares,
   encounterMonsterIds,
+  outcomeOf,
   tableMonsterIds,
 } from './systems/Forecast.js';
 export type {
@@ -1347,6 +1365,7 @@ export {
   ANALYTICS_ACTIONS,
   ANALYTICS_FUNNEL,
   ANALYTICS_MILESTONES,
+  FRIEND_INVITE_SOURCE,
   ANALYTICS_MAX_EVENTS,
   ANALYTICS_MAX_STRETCH_MS,
   ANALYTICS_VISIT_GAP_MS,
@@ -1373,6 +1392,8 @@ export type {
   AnalyticsHours,
   AnalyticsLeftRow,
   AnalyticsReport,
+  AnalyticsPathCell,
+  AnalyticsPathRow,
   AnalyticsStepCount,
   AnalyticsPlayerFilter,
   AnalyticsSplit,
@@ -1422,3 +1443,5 @@ export type { DeviceReview, DeviceReviewStatus, SharedDeviceGroup } from './syst
 export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } from './systems/ReportTypes.js';
 export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildEvent, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';
+export type { ServerInfo, ServerRole } from './systems/ServerInfoTypes.js';
+export type { ArtworkList, ArtworkRef, ContentNeeds, FileImportResult, ImportedDraft, LinkedImport, LinkedServerStatus, LinkedVersion } from './systems/ContentTransferTypes.js';

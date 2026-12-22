@@ -1,4 +1,4 @@
-import { DUNGEON_RECORD_METRICS, MAX_GRID_SIDE, MONSTER_TIERS, distinctClassProblems, gridCells, isDungeonRecordMetric, isGridShape, isValidFloorFactor } from '@idle-party-rpg/shared';
+import { DUNGEON_RECORD_METRICS, MAX_GRID_SIDE, MONSTER_TIERS, PARTY_GRID, distinctClassProblems, gridCells, isDungeonRecordMetric, isGridShape, isValidFloorFactor } from '@idle-party-rpg/shared';
 import type { DungeonDefinition, EncounterDefinition, MonsterDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
 
 /** Range checks for level/tier/enrage, shared by the admin routes and validate_draft. */
@@ -74,6 +74,25 @@ export function encounterGridProblems({ id, type, gridShape, placements }: Encou
     taken.add(pos);
     return [];
   });
+}
+
+export const MAX_POOL_COUNT = 99;
+
+/** Monster counts no fight can use. The game trims them to fit; `findContentAdvice` points them out. */
+export function encounterCountProblems({ id, type, gridShape, placements, monsterPool, roomMax }: EncounterDefinition): string[] {
+  const label = `Encounter '${id}'`;
+  const most = gridCells(PARTY_GRID);
+  if (type === 'explicit') {
+    const placed = placements?.length ?? 0;
+    return gridShape === undefined && placed > most ? [`${label} places ${placed} monsters, but its grid holds ${most}.`] : [];
+  }
+  const problems = (monsterPool ?? []).flatMap((entry, index) => (['min', 'max'] as const)
+    .filter(key => !isIntegerInRange(entry[key], 0, MAX_POOL_COUNT))
+    .map(key => `${label} monster pool entry ${index} (${entry.monsterId}) ${key} must be a whole number from 0 to ${MAX_POOL_COUNT} (got ${String(entry[key])}).`));
+  if (roomMax != null && !isIntegerInRange(roomMax, 1, most)) {
+    problems.push(`${label} roomMax must be a whole number from 1 to ${most}, or omitted for ${most} (got ${String(roomMax)}).`);
+  }
+  return problems;
 }
 
 function enrageProblems(enrage: unknown, label: string): string[] {

@@ -16,7 +16,7 @@ import { CombatLogBuffer } from '../src/combat/CombatLogBuffer';
 import { dismissTop } from '../src/ui/ModalStack';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
-import { unnamedControls } from './accessibleNames';
+import { accessibleName, unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 type CombatListener = (msg: ServerCombatMessage, receivedAt: number) => void;
@@ -1196,7 +1196,7 @@ describe('CombatScreen for screen readers', () => {
     const t = setup();
     t.pushState(1, GOBLIN);
     vi.advanceTimersByTime(FRAME_MS);
-    expect(t.enemyCard(1)!.getAttribute('aria-label')).toBe('Goblin');
+    expect(accessibleName(t.enemyCard(1)!)).toBe('Goblin');
     expect(t.enemyCard(1)!.getAttribute('role')).toBe('button');
     const health = document.getElementById(t.enemyCard(1)!.getAttribute('aria-describedby') ?? '');
     expect(t.enemyCard(1)!.contains(health)).toBe(true);

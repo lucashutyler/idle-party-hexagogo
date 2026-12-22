@@ -2,7 +2,8 @@ import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, GuildMemberEntry, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
 import type { GuildEventAnswer, GuildInfo, GuildRank } from '@idle-party-rpg/shared';
 import { GIFT_EXPIRY_MS, MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
-import type { PlayerPlace } from '@idle-party-rpg/shared';
+import { cappedInvites } from '@idle-party-rpg/shared';
+import type { FriendInviteWait, PlayerPlace } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
@@ -14,7 +15,7 @@ import { placeText } from '../ui/playerPlace';
 import { openGuildFinder } from '../ui/GuildFinder';
 import { muteEndText, openGuildInfoForm, openGuildListingForm, openGuildLog, openGuildMemberRank, openGuildMuteForm, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
 import type { WorldCache } from '../network/WorldCache';
-import { RARITY_COLORS, RARITY_ORDER, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
+import { RARITY_COLORS, RARITY_ORDER, escapeHtml, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
 import { renderItemPopupContent } from '../ui/ItemPopup';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import type { ConfirmDialogOptions } from '../ui/ConfirmDialog';
@@ -27,6 +28,7 @@ import { partyGridCell } from '../ui/partyGridLayout';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
+import { openFriendInvites } from '../ui/FriendInvitesWindow';
 import { LeaderboardModal } from '../ui/LeaderboardModal';
 import { patchRows, playerRowHtml, statusDotHtml } from '../ui/playerRow';
 import type { PlayerRowOptions } from '../ui/playerRow';
@@ -97,6 +99,18 @@ interface GoldEntry {
 
 const NO_GOLD: GoldEntry = { typed: 0, shown: 0 };
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What a player who came by an invite link waits for, around the inviter's name. */
+function friendInviteWaitText({ username, waitingFor, quest }: FriendInviteWait): { title: string; sub: string } {
+  const who = `<strong>${escapeHtml(username)}</strong>`;
+  switch (waitingFor) {
+    case 'tutorial': return { title: `${who} is waiting for you`, sub: `Finish ${quest ? `the quest "${escapeHtml(quest)}"` : 'the tutorial'} to join their party.` };
+    case 'free': return { title: `${who} is waiting for you`, sub: 'You join their party after this dungeon.' };
+    case 'inviter_online': return { title: `${who} is away`, sub: 'You join their party when they\'re back.' };
+    case 'seat': return { title: `${who}'s party is full`, sub: 'You join when a seat is free.' };
+    case 'answer': return { title: `You asked to join ${who}'s party`, sub: 'Waiting for their owner or a leader.' };
+  }
+}
 
 function goldFrom(text: string, available: number): number {
   const digits = text.replace(/\D/g, '');
@@ -437,6 +451,7 @@ export class SocialScreen implements Screen {
         this.setSubTab('people');
         return;
       }
+      if (btn.matches('.friend-invites-open')) { openFriendInvites(this.gameClient); return; }
       if (btn.matches('.party-hero-friends')) { this.setSubTab('friends'); return; }
       if (btn.matches('.party-rule-chip')) {
         this.toggleAutoAccept(btn.dataset.kind as AutoAcceptKind, btn.dataset.scope as AutoAcceptScope);
@@ -705,6 +720,7 @@ export class SocialScreen implements Screen {
       requests: (social.joinRequests ?? []).map(r => `${r.requesterUsername}:${inviteWhereText(r) ?? ''}:${r.canPickUp ? 1 : 0}:${r.pickUpBlocked ?? ''}`),
       heading: social.partyHeadingTo ? `${social.partyHeadingTo.username}:${social.partyHeadingTo.pickUp ? 1 : 0}` : null,
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
+      inviteWait: social.friendInviteWait ?? null,
       rules: social.partyAutoAccept ?? null,
       guild: !!social.guild,
       friends: (social.friends ?? []).length > 0,
@@ -1260,7 +1276,10 @@ export class SocialScreen implements Screen {
     if (query || filter !== 'recent') names.sort(byOnlineThenLevel);
 
     if (names.length === 0) {
-      rows.push(`<div class="ui-empty">${this.escapeHtml(empty)}</div>`);
+      const invite = filter === 'friends' && !query
+        ? '<br><button type="button" class="social-action-btn add-friend friend-invites-open">Invite a friend</button>'
+        : '';
+      rows.push(`<div class="ui-empty">${this.escapeHtml(empty)}${invite}</div>`);
     } else {
       rows.push(header(query ? 'Players' : PEOPLE_FILTER_TITLES[filter], names.length));
       const outgoingFriend = new Set((social.outgoingFriendRequests ?? []).map(r => r.toUsername));
@@ -1346,7 +1365,7 @@ export class SocialScreen implements Screen {
     const seats = this.partySeatsUsed(party);
     if (seats >= MAX_PARTY_SIZE) return `Your party is full (${seats}/${MAX_PARTY_SIZE}). Henchmen take a seat too`;
     const cap = party.members.length * PARTY_INVITES_PER_MEMBER;
-    if ((social.partyOutgoingInvites ?? []).length >= cap) {
+    if (cappedInvites(social.partyOutgoingInvites ?? []).length >= cap) {
       return cap === 1
         ? 'Your party can have one invite out at a time. Take it back or wait for an answer'
         : `Your party can have ${cap} invites out at a time, one per member`;
@@ -1729,6 +1748,7 @@ export class SocialScreen implements Screen {
         <div class="party-hero-actions">
           <button type="button" class="social-action-btn add-friend party-hero-find">${findLabel}</button>
           ${social.friends?.length ? '<button type="button" class="social-action-btn party-hero-friends">Friends</button>' : ''}
+          <button type="button" class="social-action-btn friend-invites-open">Invite a friend</button>
         </div>
       </section>
     `;
@@ -1772,7 +1792,7 @@ export class SocialScreen implements Screen {
         ? `<span class="party-invite-blocked"><span aria-hidden="true">🔒</span> ${this.escapeHtml(inv.tripBlocked)}</span>`
         : '';
       cards.push(card('party-need-invite', '✉️',
-        inv.requested ? `<strong>${who}</strong> said yes to your request` : `<strong>${who}</strong> invited you`,
+        inv.requested && !inv.byLink ? `<strong>${who}</strong> said yes to your request` : `<strong>${who}</strong> invited you`,
         this.escapeHtml([inviteWhereText(inv), inv.comingForYou ? 'They\'re coming to pick you up.' : null].filter(Boolean).join(' · ')) + blocked || null,
         button('social-accept-invite', inv.sameRoom ? 'Join' : 'Travel', inv.tripBlocked ? `${partyId} disabled` : partyId, 'add-friend')
           + button('social-decline-invite', 'Decline', partyId)));
@@ -1798,8 +1818,14 @@ export class SocialScreen implements Screen {
         this.escapeHtml(inviteWhereText(asked) ?? 'Waiting for their owner or a leader'),
         button('social-request-withdraw', 'Withdraw', '')));
     }
-    if (cards.length === 0) return '';
-    return `<section class="party-needs" aria-label="Waiting on you">${this.sectionLabel('Waiting on you', cards.length)}${cards.join('')}</section>`;
+    const wait = social.friendInviteWait;
+    let waiting = '';
+    if (wait && !(asked && wait.waitingFor === 'answer')) {
+      const { title, sub } = friendInviteWaitText(wait);
+      waiting = `<section class="party-needs" aria-label="Joining a friend">${card('party-need-asked party-need-friend', '👋', title, sub, '')}</section>`;
+    }
+    if (cards.length === 0) return waiting;
+    return `<section class="party-needs" aria-label="Waiting on you">${this.sectionLabel('Waiting on you', cards.length)}${cards.join('')}</section>${waiting}`;
   }
 
   private blockedLineHtml(reason: string | undefined): string {
@@ -1819,7 +1845,8 @@ export class SocialScreen implements Screen {
       const fetching = !!heading?.pickUp && heading.username === inv.targetUsername;
       const status = inv.accepted ? 'On the way'
         : fetching ? 'Your party is on its way to them'
-          : inv.requested ? 'Said yes to their request' : `Waiting for an answer · sent by ${inv.inviterUsername}`;
+          : inv.byLink ? 'Came by an invite link'
+            : inv.requested ? 'Said yes to their request' : `Waiting for an answer · sent by ${inv.inviterUsername}`;
       const canStop = isLeaderOrOwner && fetching && !inv.accepted;
       const canFetch = isLeaderOrOwner && !fetching && !!inv.canPickUp;
       let fetchButton = '';
@@ -1837,7 +1864,7 @@ export class SocialScreen implements Screen {
     const empty = out.length === 0
       ? `<div class="social-list-note">Your party can have ${cap === 1 ? 'one invite' : `${cap} invites`} out at a time, one per member.</div>`
       : '';
-    return `${this.sectionLabel(`Invites out ${out.length}/${cap}`)}${rows ? `<div class="social-user-list">${rows}</div>` : ''}${empty}`;
+    return `${this.sectionLabel(`Invites out ${cappedInvites(out).length}/${cap}`)}${rows ? `<div class="social-user-list">${rows}</div>` : ''}${empty}`;
   }
 
   /** Auto-accept: whose invites the player takes, and whose requests to join they say yes to. */

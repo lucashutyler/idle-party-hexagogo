@@ -11,6 +11,7 @@ const INVITE_LIST_FILE = path.join(DATA_DIR, 'invite-list.json');
  */
 export class InviteListStore {
   private emails = new Set<string>();
+  private writes: Promise<void> = Promise.resolve();
 
   async load(): Promise<void> {
     if (!existsSync(INVITE_LIST_FILE)) {
@@ -28,7 +29,13 @@ export class InviteListStore {
     }
   }
 
-  private async save(): Promise<void> {
+  /** Writes run one at a time: they share a temp file, and an overlapping rename would fail. */
+  private save(): Promise<void> {
+    this.writes = this.writes.then(() => this.writeNow(), () => this.writeNow());
+    return this.writes;
+  }
+
+  private async writeNow(): Promise<void> {
     await mkdir(DATA_DIR, { recursive: true });
     const tmp = INVITE_LIST_FILE + '.tmp';
     await writeFile(tmp, JSON.stringify(this.getAll(), null, 2), 'utf-8');

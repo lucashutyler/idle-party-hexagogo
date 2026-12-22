@@ -6,7 +6,7 @@ const DEVICES: readonly AnalyticsDevice[] = ['phone', 'tablet', 'desktop'];
 const YES_NO: Record<string, boolean> = { yes: true, no: false };
 const MAX_SOURCE_LENGTH = 60;
 
-/** Reads `class`, `device`, `source`, `levels`, `partied` and `guild`. Null when one makes no sense. */
+/** Reads `class`, `device`, `source`, `levels`, `partied`, `guild` and `invited`. Null when one makes no sense. */
 export function parsePlayerFilter(query: Record<string, unknown>): AnalyticsPlayerFilter | null {
   const filter: AnalyticsPlayerFilter = {};
   const read = (name: string, apply: (value: string) => boolean): boolean => {
@@ -26,6 +26,7 @@ export function parsePlayerFilter(query: Record<string, unknown>): AnalyticsPlay
     && read('levels', oneOf(LEVEL_BAND_LABELS, value => { filter.levels = value; }))
     && read('partied', yesNo(value => { filter.partied = value; }))
     && read('guild', yesNo(value => { filter.guilded = value; }))
+    && read('invited', yesNo(value => { filter.invited = value; }))
     && read('source', value => {
       filter.source = value;
       return value.length <= MAX_SOURCE_LENGTH;
