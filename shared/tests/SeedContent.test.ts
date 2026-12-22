@@ -7,6 +7,7 @@ import { SEED_DUNGEONS } from '../src/systems/DungeonTypes';
 import { MONSTER_SKILL_CATALOG } from '../src/systems/MonsterSkills';
 import { effectiveMonsterLevel, effectiveMonsterTier } from '../src/systems/MonsterLevels';
 import { suggestMonsterStats } from '../src/systems/MonsterTemplates';
+import { defendableProblems } from '../src/hex/DefendableRoom';
 import { cutsceneProblems } from '../src/systems/CutsceneTypes';
 import { DEV_MIXED_ENCOUNTER_ID, DEV_RAID_DUNGEON_ID, DEV_SEED_MARKER_ZONE_ID, DEV_SEED_VERSION, generateDevWorld } from '../src/seed/SeedDevWorld';
 
@@ -79,7 +80,13 @@ describe('dev world seed', () => {
   const themed = world.zones.filter(z => z.encounterTable.length > 0);
 
   it('bumps the seed version', () => {
-    expect(DEV_SEED_VERSION).toBe(3);
+    expect(DEV_SEED_VERSION).toBe(4);
+  });
+
+  it('marks a few rooms for guilds to fight over', () => {
+    const rooms = world.tiles.filter(t => t.defendable);
+    expect(rooms).toHaveLength(3);
+    for (const room of rooms) expect(defendableProblems(room.defendable)).toEqual([]);
   });
 
   it('gives each themed zone its own encounters, and keeps the road zone peaceful', () => {

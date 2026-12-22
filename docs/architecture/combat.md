@@ -54,7 +54,7 @@ The old trip counter stays beside it: `ClientCharacterState.xpRate` (`startTime`
 
 ## Combat engine (real-time timeline)
 
-Pure, deterministic functions in `shared/src/systems/CombatEngine.ts`, with helpers split into `shared/src/systems/combat/` (`CombatTargeting`, `CombatPassives`, `CombatNeeds`, `CombatSnapshot`). Every timing constant lives in `CombatTiming.ts` and the game's speed in `CombatPace.ts`; events and client snapshot types live in `CombatEvents.ts`. Engine time is only `state.elapsedMs` — the engine never reads a wall clock.
+Pure, deterministic functions in `shared/src/systems/CombatEngine.ts`, with helpers split into `shared/src/systems/combat/` (`CombatTargeting`, `CombatPassives`, `CombatNeeds`, `CombatSnapshot`, and `Duel` for [players against players](#duels)). Every timing constant lives in `CombatTiming.ts` and the game's speed in `CombatPace.ts`; events and client snapshot types live in `CombatEvents.ts`. Engine time is only `state.elapsedMs` — the engine never reads a wall clock.
 
 Public API: `createPartyCombatState(PartyCombatantInit[], MonsterInstance[], setup?: CombatSetup)` (`setup.pace`, see [Combat pace](#combat-pace)), `processCombatStep(state, dtMs?, rng?)` (dt clamped to `(0, COMBAT_STEP_MS]`), `advanceCombat(state, ms, rng?)` (runs `ceil(ms / 100)` steps, stops when finished), `cloneCombatState(state)`, `buildClientCombatSnapshot(state, battleId, full)`, `combatRealStepMs(state)`, `combatRealElapsedMs(state)`, plus `findTarget`, `applyMonsterResistance`, `wouldHaveEffect`, `effectiveCooldownMs`. Each step returns a `TickResult` (`logEntries`, `events`, `finished`, `result`).
 
@@ -442,6 +442,46 @@ World events, room effects and personal boosters all go through one module, `sha
 **Pay.** `payVictory` and the XP gauge both pass `rewardFactor('xpPercent', …)` to `fightXp` as `boost`. Coins are multiplied per member after the split. Drops are rolled once for the party, so the best drop booster among its players counts (`partyDropFactor`). A dungeon's floor and first-clear rewards are never multiplied.
 
 **Keys.** `fightKey(players, conditions)` is `partyKey` plus the conditions' key. Room, dungeon and live forecasts, `GamePartyInfo.forecastKey`, the gauge's tally and its context all use it, so a start, an end, or the turn of an hour while any room effect has hours never reuses an old answer. The key is empty and `fightModifiers` returns nothing while no event runs, and a booster is in `partyKey` only when there is one, so a world that authors none of this has the keys, fights and pay it had before.
+
+## Duels
+
+A duel is a fight between two teams of players (`shared/src/systems/combat/Duel.ts`). `createDuel(teamA, teamB, rules?, pace?)`, then `stepDuel(duel, rng)` until `duel.result` is set. Hires, walls and monsters never take part. Nothing outside the duel is read or changed: teams come in as `PartyCombatantInit` and are copied.
+
+**One engine, two views.** Each side has an ordinary `PartyCombatState`. A fighter is a single object that sits in `players` of its own view and in `monsters` of the other's, so skills aimed at a monster hit the fighter itself and nothing has to be synced. `state.duel` marks a view, and every duel rule in `CombatEngine.ts` sits behind it. Side A reads as `player` in events and refs, side B as `monster`. Both views and the event ids share one `DuelMatch`.
+
+**The PvE rule.** An edit for duels must never add a key to a monster fight's state, or move or add an `rng()` call outside a `state.duel` branch. `CombatGolden.test.ts` hashes 400 fights against monsters that cover every seed skill and monster skill; it only changes when fights against monsters are meant to change.
+
+**Step order.** Status pass for both sides, end check, interrupts due, fighters seat by seat, level triggers. A coin per step picks the side that goes first, because always going first wins about 72 % of even fights.
+
+**Damage.** `hitDuelist` is the only way damage from a fighter reaches a fighter: enemy debuffs on the attacker (Unnerve, Lullaby, Crippling Shot), Intercept, dodge, mitigation, shield, HP, on-hit passives, Shield Bash, Martyr, death or Resurrection, then `self_hit` reactions. Damage over time goes through `pulsePlayer` and, as against monsters, skips shields and dodge. **A new active effect that lowers a monster's HP itself has to branch to `hitDuelist` in a duel**, or it skips shields, dodges and revives. `Duel.test.ts` runs every kind in `ALL_ACTIVE_EFFECT_KINDS` against all three, so a new kind fails there until it is covered.
+
+- A dodge drops riders (stun, poison, mark, debuff). When Intercept moves a hit, the riders go with it. The damage was rolled against the fighter aimed at.
+- Reflected and Overflow damage (`echo`) and a Chaos blow set off no reactions, so nothing loops.
+- Chaos makes the next action a basic hit on a random member of the fighter's own side, itself included.
+- A stun pauses a cast, as for any player; only an `enemy_cast` instant cancels one. From the moment it lands a fighter can't be stunned again until `stunGuardSeconds` after it ends.
+- Targeting mirrors a party against a party: the high column is the front on both sides.
+- Dispel hits but strips nothing: War Song belongs to a party, not to a fighter.
+- Potions, boosters and mastery are dropped. **An elixir can't be**, since `buildPlayerCombatant` folds it into health and bonuses: build duel teams from a source with no `elixirItemId`.
+
+**Rules** (`DuelRules`, times in real seconds, `DEFAULT_DUEL_RULES`):
+
+| Rule | Default | What it does |
+|---|---|---|
+| `healthScale` | 10 | On max health. At 1 an even fight lasts about 5 s. |
+| `damageScale` | 1 | On all damage. |
+| `healingScale` | 0.5 | On heals, shields and revives. |
+| `buffCopyShare` | 0 | What each further copy of Rally, Nimble, Unnerve or Blessed Arms counts for, of the one before it. Passives whose content sets a `stackGroup` keep their own. |
+| `levelGap` | false | Whether the level-gap factor applies. Better stats count either way. |
+| `stunGuardSeconds` | 3.6 | See above. |
+| `suddenDeathSeconds` | 45 | From here all damage grows by 10 % at once and again every 3 s. |
+| `timeLimitSeconds` | 180 | Then the side with the larger share of its health left wins, in basis points. |
+| `headStartSeconds` | 0.2 | How long side B holds the first action any of its fighters has ready. One combat step at least, unless 0. |
+
+A mutual wipe is a draw, and so is an exact tie at the time limit (`winner: null`).
+
+**Measured** with the defaults, on seed skills, random legal loadouts and levels 15 to 50; live gear and skills will differ, so measure again before relying on them. No head start: 47 to 52 % for side A. Default head start: 53 to 63 % by level, 56 % on average (holding back every fighter instead gave 62 %). Median length 17 to 27 s. A mixed team of five beats five Knights 74 to 86 %, five Priests 73 to 99 %, and five Archers, Mages or Bards at least 98 % of the time. Repeated Blessed Arms was what made five Priests win: with copies adding up they still won 55 % with no healing at all. Two levels more on every fighter wins 60 %, five more 68 %. Five against four wins 88 %.
+
+**A room's battle** (`shared/src/systems/GuildWarBracket.ts`). `createRoomBattle({ attackers, holder?, rules?, seed })` plays the attackers' single-elimination bracket and then its winner against the holder, who alone gives a head start. `advance(maxSteps)` slices it and never changes the outcome. Lowest summed level sits out the first round, the weakest meet, and equal levels are ordered at random. A drawn match goes to the holder; between attackers, to the lower summed level, then to a coin. A team with no fighters is no team. Up to 3,000 log lines are kept per match. Whoever knows the seed can work out the result, so it stays on the server.
 
 ## Codex recording
 

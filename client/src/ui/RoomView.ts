@@ -12,6 +12,8 @@ import { WANTS_PARTY_TEXT, taggedNameHtml } from './guildTag';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
+import { guildRoomButtonHtml } from './guildWarText';
+import type { GuildRoomSummary } from './guildWarText';
 
 const ROOM_VIEW_MONSTERS = 8;
 
@@ -41,6 +43,9 @@ export class RoomView {
   metMonsters: string[] | null = null;
   /** What the room does to fights in it. */
   effects: RoomEffectLine[] = [];
+  /** Who holds the room, when guilds fight over it. Set externally before showing. */
+  guildRoom: GuildRoomSummary | null = null;
+  onGuildRoom: (roomId: string) => void = () => {};
   /** Whether the party is walking a route. Set externally before showing. */
   isTraveling = false;
   /** Stop here: end the route in whatever room the party has reached, which may be past this one. */
@@ -80,6 +85,7 @@ export class RoomView {
     }
     this.overlay.addEventListener('click', (e) => {
       if (e.target === this.overlay) this.hide();
+      else if (this.roomId && (e.target as Element).closest('.guild-room-link')) this.onGuildRoom(this.roomId);
     });
     wireFocusOnInteract(this.overlay);
 
@@ -97,6 +103,10 @@ export class RoomView {
 
   private static classIcon(className?: string): string {
     return classIconHtml(className);
+  }
+
+  get isOpen(): boolean {
+    return this.overlay.style.display !== 'none';
   }
 
   /** Room whose forecast is on screen right now (null when hidden or without a forecast). */
@@ -117,6 +127,18 @@ export class RoomView {
     this.metMonsters = names;
     // On the modal, not the line: showing the line moves every button below it.
     deferWhilePressed(this.modal, () => this.fillMetMonsters());
+  }
+
+  /** Follows the guild room on screen, when `summary` is about it. */
+  updateGuildRoom(summary: GuildRoomSummary): void {
+    if (this.overlay.style.display === 'none' || this.roomId !== summary.roomId) return;
+    this.guildRoom = summary;
+    const slot = this.modal.querySelector<HTMLElement>('.room-view-guild');
+    if (slot) deferWhilePressed(slot, () => setHtml(slot, guildRoomButtonHtml(summary)));
+  }
+
+  private guildRoomSlotHtml(): string {
+    return this.guildRoom ? '<div class="room-view-guild"></div>' : '';
   }
 
   private fillMetMonsters(): void {
@@ -155,6 +177,7 @@ export class RoomView {
     this.overlay.classList.toggle('room-view-overlay-current', isCurrent);
     bringToFront(this.overlay, () => this.hide(), { view: 'room' });
     this.initForecastSlot();
+    if (this.guildRoom) this.updateGuildRoom(this.guildRoom);
 
     // If we just transitioned from a remote popup at this same tile, animate
     // the modal expanding from compact → full ("you have arrived").
@@ -220,6 +243,7 @@ export class RoomView {
         ${this.forecastSlotHtml()}
         ${this.metMonstersHtml()}
         ${this.effectsHtml()}
+        ${this.guildRoomSlotHtml()}
         <div class="room-view-here-label">You are here</div>
         <div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
           ${partySection}
@@ -287,7 +311,7 @@ export class RoomView {
       <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
       ${lockBlock}
       ${this.forecastSlotHtml()}
-      ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.renderContentsList(this.actions) : ''}
+      ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
       ${partiesBlock}
       ${undiscoveredNote}
       <div class="room-view-actions">

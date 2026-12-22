@@ -432,12 +432,31 @@ export class PlayerSession {
       monsterKills: this.monsterKills,
       potionBelt: this.potionBelt,
       inventory,
-    }, {
+    }, this.combatContent());
+  }
+
+  /** For a guild room battle: the character as it stands, without what is drunk or carried. */
+  getDuelInfo(gridPosition: PartyGridPosition): PartyCombatantInit {
+    if (!this.character) throw new Error('getDuelInfo called on characterless session');
+    const { className, level, equipment, skillLoadout } = this.character;
+    return buildPlayerCombatant({
+      username: this.username,
+      className,
+      level,
+      equipment,
+      equippedSkills: skillLoadout.equippedSkills,
+      actionOrder: skillLoadout.actionOrder,
+      gridPosition,
+    }, this.combatContent());
+  }
+
+  private combatContent(): Parameters<typeof buildPlayerCombatant>[1] {
+    return {
       items: this.content.itemTable(),
       sets: this.content.getAllSets(),
       skills: this.content.getAllSkills(),
       tierOf: id => this.monsterTier(id),
-    });
+    };
   }
 
   private runningElixirId(): string | undefined {
@@ -867,7 +886,7 @@ export class PlayerSession {
       startTile: world.startTile,
       defaultMapId: world.defaultMapId,
       maps: world.maps,
-      tiles: world.tiles.map(wt => {
+      tiles: world.tiles.map(({ defendable: _secret, ...wt }) => {
         const zone = getZone(wt.zone, allZones);
         return {
           ...wt,

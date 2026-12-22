@@ -52,6 +52,7 @@ import type { CopiedRooms, PastePlan } from '../map/mapClipboard';
 import { renderEncounterRows } from '../map/EncounterRows';
 import { WorldEditRefused, conflictQuestion, postWorldEdit } from '../map/worldEditApi';
 import { mountRoomEffects } from '../components/RoomEffects';
+import { mountDefendableRoom } from '../components/DefendableRoomEditor';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
 
 // Maps CUBE_DIRECTIONS index → hex corner indices for the shared edge.
@@ -1108,6 +1109,7 @@ export class MapTab implements Tab {
     glyph('dungeons', def.dungeonId ? '🏰' : null, 0.4, 0.4);
     glyph('encounters', def.encounterTable?.length ? '⚔️' : null, 0, 0.6);
     glyph('waypoints', def.waypoint ? '💠' : null, 0.6, 0);
+    glyph('guildRooms', def.defendable ? '🚩' : null, -0.6, 0);
     glyph('gates', isRoomGateEmpty(gate) ? null : '🔒', 0, -0.6);
   }
 
@@ -1337,6 +1339,7 @@ export class MapTab implements Tab {
           </select>
         </label>
         <div id="sidebar-effects"></div>
+        <div id="sidebar-defendable"></div>
         <div class="admin-form-coords">Coordinates (${tile.col}, ${tile.row})</div>
         <label class="admin-form-checkbox">
           <input type="checkbox" id="sidebar-custom-encounters" ${tile.encounterTable?.length ? 'checked' : ''}${disabled}>
@@ -1397,6 +1400,18 @@ export class MapTab implements Tab {
     waypointCheck?.addEventListener('change', applyWaypoint);
     waypointCost?.addEventListener('input', applyWaypoint);
     this.wireRoomEffects(ctx);
+    mountDefendableRoom(document.getElementById('sidebar-defendable')!, {
+      defendable: tile.defendable,
+      items: Object.values(content?.items ?? {}),
+      readOnly,
+      onChange: defendable => {
+        if (!this.selectedTile) return;
+        if (defendable) this.selectedTile.defendable = defendable;
+        else delete this.selectedTile.defendable;
+        this.scheduleSave(ctx);
+        this.draw(ctx);
+      },
+    });
     const applyEntryRequirements = (): void => {
       if (!this.selectedTile) return;
       const reqs = readEntryRequirements('sidebar-req');

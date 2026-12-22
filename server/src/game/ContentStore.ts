@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import type { MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, WorldTileDefinition, WorldMapMeta, WorldMapChange, EncounterDefinition, EncounterTableEntry, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { SetDefinition } from '@idle-party-rpg/shared';
 import type { ShopDefinition } from '@idle-party-rpg/shared';
-import { changedMap, mapsWithout, zoneMapConflict, isVariantKey, itemTableOf, resolveItemVariant } from '@idle-party-rpg/shared';
+import { changeGuildWarSettings, changedMap, mapsWithout, roomRewarding, zoneMapConflict, isVariantKey, itemTableOf, resolveItemVariant } from '@idle-party-rpg/shared';
 import type { HenchmanDefinition } from '@idle-party-rpg/shared';
 import type { RecipeDefinition } from '@idle-party-rpg/shared';
 import type { NpcDefinition } from '@idle-party-rpg/shared';
@@ -443,6 +443,15 @@ export class ContentStore {
     return { success: true };
   }
 
+  /** Changes the guild war settings; null puts one back to its default. */
+  async setGuildWarSettings(change: unknown): Promise<{ success: boolean; error?: string }> {
+    const changed = changeGuildWarSettings(this.world.guildWar, change);
+    if ('error' in changed) return { success: false, error: changed.error };
+    this.world.guildWar = changed.settings;
+    await this.save();
+    return { success: true };
+  }
+
   // --- Map CRUD ---
 
   getMaps(): WorldMapMeta[] {
@@ -522,6 +531,8 @@ export class ContentStore {
         return { success: false, error: `Cannot delete: ${item.name} is salvaged into this item.` };
       }
     }
+    const rewarding = roomRewarding(this.world, id);
+    if (rewarding) return { success: false, error: `Cannot delete: item is a guild reward of room ${rewarding.name}.` };
     this.items.delete(id);
     await this.save();
     return { success: true };

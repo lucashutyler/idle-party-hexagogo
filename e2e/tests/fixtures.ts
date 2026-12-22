@@ -14,10 +14,15 @@ export const test = base.extend<{ quiet: void }>({
   }, { auto: true }],
 });
 
-/** No outside requests, and no "Form a party?" card, which comes and goes with the other tests' heroes and covers what is under it. */
+/** No outside requests, and nothing that comes and goes and covers what is under it: the "Form a party?" card, and the "While you were away" toast once a run is five minutes old. */
 async function quieten(context: BrowserContext): Promise<void> {
   await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
-  await context.addInitScript(() => localStorage.setItem('partySuggestions', 'off'));
+  await context.addInitScript(() => {
+    localStorage.setItem('partySuggestions', 'off');
+    document.addEventListener('DOMContentLoaded', () => {
+      document.head.appendChild(document.createElement('style')).textContent = '.recap-toast { display: none !important; }';
+    });
+  });
 }
 
 export async function signInByApi(page: Page, email: string): Promise<void> {

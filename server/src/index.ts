@@ -305,6 +305,17 @@ app.get('/api/dungeons', requireAuth, (_req, res) => {
   res.json({ dungeons: gameLoop.contentStore.getAllDungeons() });
 });
 
+// One refusal for a log that is gone and one the reader may not see
+app.get('/api/guild-war/battles/:id', requireAuth, (req, res, next) => {
+  const viewId = viewIdOf(req.url);
+  const reader = viewId ? playerWatch.usernameViewedIn(viewId, req.session!.email) : req.session!.username!;
+  const reading = reader ? playerManager.readGuildWarBattle(reader, req.params.id) : Promise.resolve(undefined);
+  reading.then((battle) => {
+    if (battle) res.json(battle);
+    else res.status(404).json({ error: 'That battle log isn\'t available.' });
+  }).catch(next);
+});
+
 // Public VAPID key for browser push subscription — null if push isn't configured server-side
 app.get('/api/notifications/vapid-public-key', requireAuth, (_req, res) => {
   res.json({ publicKey: getVapidPublicKey() });
@@ -1681,6 +1692,28 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'request_guild_achievements') {
         const reply = playerManager.buildGuildAchievements(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'request_guild_war') {
+        const reply = playerManager.buildGuildWar(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'set_guild_war_ready' || msg.type === 'set_guild_war_team') {
+        const refusal = msg.type === 'set_guild_war_ready'
+          ? playerManager.setGuildWarReady(username, msg.ready)
+          : playerManager.setGuildWarTeam(username, msg.roomId, msg.fighters);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        const reply = playerManager.buildGuildWar(username, { answering: true });
+        if (typeof reply !== 'string') ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'request_guild_war_history') {
+        const reply = playerManager.buildGuildWarHistory(username, msg.roomId, msg.before);
         ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
         return;
       }

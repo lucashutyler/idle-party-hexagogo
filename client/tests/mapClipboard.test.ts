@@ -40,6 +40,13 @@ describe('copying rooms', () => {
     });
   });
 
+  it('copies a guild room with its reward, and refuses where the item is missing', () => {
+    const source = room('a', 0, 0, { defendable: { items: [{ itemId: 'key', quantity: 2 }], to: 'bank' } });
+    const copied = copyRooms([source])!;
+    expect(planPaste(copied, { col: 5, row: 5 }, 'main', null, content([source])).creates[0].defendable).toEqual(source.defendable);
+    expect(planPaste(copied, { col: 5, row: 5 }, 'main', null, content([source], { items: {} })).problem).toContain('the item "key"');
+  });
+
   it('copies nothing from nothing', () => expect(copyRooms([])).toBeNull());
 });
 
