@@ -100,6 +100,10 @@ Everything in `data/` must be persisted behind a swappable store interface — n
 
 When adding a new content type to the game, include it in `ContentSnapshot` (`server/src/game/VersionStore.ts`) and in `ContentStore.toSnapshot()` / `replaceAll()` so it ships in draft/publish/deploy snapshots. It must also be readable with an API token — in the REST export routes and, where MCP can write it, an MCP read tool. When a content interface changes, update the MCP `get_content_schema` cheat sheet too. See `docs/architecture/mcp.md` → Data coverage.
 
+### Privacy Notice
+
+When a change affects what is collected about players, who receives it or how long it is kept, update `client/public/privacy.html` and its date in the same PR.
+
 ### Seed data is not live content
 
 The game is content-managed: `ContentStore.load()` seeds defaults **only** when no data files exist at all. After first boot, each server's content is whatever lives in its own `data/`, authored through the World Manager and MCP and shipped via draft → publish → deploy. Different live servers can hold entirely different content.

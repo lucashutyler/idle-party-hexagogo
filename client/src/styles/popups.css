@@ -69,6 +69,7 @@
   color: inherit;
   font-family: var(--font-body);
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;

@@ -25,6 +25,19 @@ function settingsRow(id: string, glyph: string, title: string, sub: string, extr
   `;
 }
 
+function settingsLinkRow(href: string, glyph: string, title: string, sub: string): string {
+  return `
+    <a class="ui-row settings-row" href="${href}" target="_blank" rel="noopener">
+      <span class="ui-row-media settings-row-glyph" aria-hidden="true">${glyph}</span>
+      <span class="ui-row-main">
+        <span class="ui-row-title">${title}</span>
+        <span class="ui-row-sub">${sub}</span>
+      </span>
+      <span class="settings-row-chevron" aria-hidden="true">›</span>
+    </a>
+  `;
+}
+
 export class SettingsScreen implements Screen {
   private container: HTMLElement;
   private optionsOverlay: HTMLElement | null = null;
@@ -57,6 +70,8 @@ export class SettingsScreen implements Screen {
           <div class="ui-section-label">About</div>
           <div class="settings-group">
             ${settingsRow('btn-patch-notes', '📜', 'Patch Notes', `Version ${escapeHtml(GAME_VERSION)}`)}
+            ${settingsLinkRow('/privacy.html', '🔒', 'Privacy Notice', 'What we collect, and why')}
+            ${settingsLinkRow('/terms.html', '📄', 'Terms of Service', 'The rules for playing')}
           </div>
           <div class="ui-section-label">Account</div>
           <div class="settings-group">

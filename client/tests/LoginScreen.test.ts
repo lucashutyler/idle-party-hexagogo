@@ -189,3 +189,12 @@ describe('LoginScreen', () => {
     });
   });
 });
+
+describe('LoginScreen legal links', () => {
+  it('links the terms and privacy notice, and says where the game is not available', () => {
+    const t = mount();
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('.login-legal a')].map(a => a.getAttribute('href'));
+    expect(links).toEqual(['/terms.html', '/privacy.html']);
+    expect(t.q('.login-legal').textContent).toContain('Not available in the EU, EEA or UK');
+  });
+});

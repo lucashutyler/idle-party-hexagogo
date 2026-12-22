@@ -123,9 +123,10 @@ describe('Settings list', () => {
   it('groups its rows and shows the current values', () => {
     const screen = mount(fakeClient({ pct: 40 }));
     screen.onActivate();
-    expect([...document.querySelectorAll('.settings-group')].map(g => g.querySelectorAll('.settings-row').length)).toEqual([5, 1, 1]);
+    expect([...document.querySelectorAll('.settings-group')].map(g => g.querySelectorAll('.settings-row').length)).toEqual([5, 3, 1]);
     expect(document.querySelector('#btn-player-options .ui-row-sub')!.textContent).toBe('Auto-retreat: below 40 %');
     expect(document.querySelector('#btn-sign-out .ui-row-sub')!.textContent).toBe('Signed in as me');
+    expect([...document.querySelectorAll('a.settings-row')].map(a => a.getAttribute('href'))).toEqual(['/privacy.html', '/terms.html']);
   });
 
   it('keeps row values current only while the screen is active', () => {
