@@ -768,6 +768,9 @@ export {
 // Crafting types
 export {
   MAX_CRAFT_QUEUE,
+  MAX_STATION_TYPES,
+  stationBlock,
+  stationProblems,
   CRAFT_SUCCESS_BY_MARGIN,
   FAILED_CRAFT_XP_SHARE,
   ARTISAN_SUCCESS_CHANCE,

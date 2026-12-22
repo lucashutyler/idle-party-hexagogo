@@ -384,6 +384,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Consumables: a potion belt drunk automatically in combat (heal, cure, revive) and timed one-class elixirs
 - [x] Recipes learned from dropped scrolls or quest rewards
 - [x] Harvest nodes on tile types and rooms: gather materials by hand, with a wait per player
+- [x] Recipes that can only be started in a certain kind of room
 - [x] Craft success chance by craft level; a failure uses up materials, never equipment
 - [x] Cross-class enhancements: upgrades (+1 to +3) by material, sockets and gems, enchants, all as enhanced item copies
 - [x] Commissions (ask a party member, friend or guildmate to work on your item; escrow, tips, auto return) and town artisans in shops

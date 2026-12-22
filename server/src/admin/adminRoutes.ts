@@ -12,7 +12,7 @@ import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
-  ALL_CLASS_NAMES, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
+  ALL_CLASS_NAMES, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems,
 } from '@idle-party-rpg/shared';
@@ -1195,6 +1195,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
     if (recipe.result && (!recipe.result.itemId || typeof recipe.result.quantity !== 'number' || recipe.result.quantity <= 0)) {
       res.status(400).json({ error: 'result requires: itemId, quantity > 0' });
+      return;
+    }
+    const wrongStations = stationProblems(recipe.stationTypeIds);
+    if (wrongStations.length > 0) {
+      res.status(400).json({ error: wrongStations.join(' ') });
       return;
     }
 

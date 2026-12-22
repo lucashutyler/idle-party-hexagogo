@@ -408,7 +408,7 @@ The player's window is `client/src/ui/RedeemCodeWindow.ts`, opened from Settings
 
 A player can ask a party member, friend or guildmate (`PlayerManager.commissionCrafters`, leaving out blocks and suspended accounts) to do an enhancement on their item. `commission_request { crafter, recipeId, choice, tipGold? }` checks the crafter's class, level and craft level against the recipe, and the owner's bags against the job (`canQueueRecipe` on an empty queue). It then moves the item, any gem or enchant and the materials into escrow (`PlayerSession.takeEscrow`) and the tip out of the owner's gold.
 
-- The crafter gets a `commission_received` notification and answers with `commission_respond`. Accepting puts the job in their craft queue (`commissionJob`, `CraftJob.commission`), where it rolls on their craft level and earns them the craft XP.
+- The crafter gets a `commission_received` notification and answers with `commission_respond`. Accepting puts the job in their craft queue (`commissionJob`, `CraftJob.commission`), where it rolls on their craft level and earns them the craft XP. A recipe with `stationTypeIds` can only be accepted while the crafter stands in such a room (`content.md` → Crafting and enhancements).
 - The owner can `commission_withdraw` until it is accepted. A request nobody answers in `COMMISSION_EXPIRY_MS` (48 h) goes back on the craft tick.
 - At most `MAX_COMMISSIONS_OUT` (3) are out per owner and `MAX_COMMISSIONS_IN` (5) wait on one crafter.
 

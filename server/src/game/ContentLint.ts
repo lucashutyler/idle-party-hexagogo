@@ -13,7 +13,7 @@ import {
   THEME_COLORS,
   themeProblems,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, SceneryRoom, ThemeDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -107,10 +107,13 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   const reachable = world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id));
   const foundRooms = new Set(reachable.map(t => t.id));
   const harvestedTypes = new Set(reachable.filter(t => !t.harvest).map(t => t.type));
+  const reachableTypes = new Set(reachable.map(t => t.type));
+  const canStart = (recipe: RecipeDefinition) => !recipe.stationTypeIds || recipe.stationTypeIds.some(id => reachableTypes.has(id));
+  add('recipe-station-nowhere', 'recipes', 'Recipes that start in a kind of room players can\'t get to', recipes.filter(r => !canStart(r)));
   const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
   const obtainable = indexItemSources({
     monsters: monsters.filter(m => foughtMonsters.has(m.id)), dungeons: dungeons.filter(d => placedDungeons.has(d.id)),
-    shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes, items,
+    shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes: recipes.filter(canStart), items,
     tileTypes: (snapshot.tileTypes ?? []).filter(type => harvestedTypes.has(type.id)), rooms: reachable,
   });
   const canHappen = (trigger: LoreTrigger): boolean => {

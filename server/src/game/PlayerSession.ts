@@ -1691,7 +1691,16 @@ export class PlayerSession {
   }
 
   crafterContext(): CrafterContext {
-    return { craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id), knownRecipeIds: [...this.knownRecipes] };
+    return {
+      craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id), knownRecipeIds: [...this.knownRecipes],
+      roomTypeId: this.getRoomTypeId(),
+    };
+  }
+
+  /** Tile type of the room this player stands in; undefined in a dungeon, where the saved room is only the entrance. */
+  getRoomTypeId(): string | undefined {
+    const roomId = this.getDungeonState?.() ? undefined : this.getCurrentTile?.()?.id;
+    return roomId ? this.content.getTileById(roomId)?.type : undefined;
   }
 
   /** Start a job whose items are already held elsewhere (a commission this player accepted). */

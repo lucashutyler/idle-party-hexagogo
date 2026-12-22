@@ -7,7 +7,7 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'warden', 'veteran', 'reader', 'colours', 'themes', 'author'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'warden', 'veteran', 'reader', 'colours', 'themes', 'author'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'warden', 'reader', 'author'];
@@ -31,9 +31,10 @@ export const UNFOUND_ROOM = { col: 4, row: 1 };
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
 const HARVEST_ROOM = { col: 3, row: 2 };
+const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY };
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -151,6 +152,11 @@ export async function writeContent(): Promise<void> {
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   await put(`themes/${TEST_THEME.id}`, TEST_THEME);
+  await put('tile-types/e2e_forge', { id: 'e2e_forge', name: 'Old Dwarven Smelting Hall', icon: '🔥', color: '#883300', traversable: true });
+  await put('recipes/e2e_vest', {
+    id: 'e2e_vest', name: 'Vest from the Forge', durationSeconds: 600, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'leather_vest', quantity: 1 },
+    stationTypeIds: ['e2e_forge', 'town'],
+  });
   for (const room of ROOMS) await put('world/tile', room);
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {

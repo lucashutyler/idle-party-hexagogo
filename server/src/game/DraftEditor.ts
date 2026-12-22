@@ -32,8 +32,9 @@ import type {
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
+import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { cutscenesOf, liveContentOf, loreOf, mapSceneryOf } from './LiveContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
@@ -434,6 +435,8 @@ export class DraftEditor {
   // --- Recipe CRUD ---
 
   private upsertRecipeCore(snapshot: ContentSnapshot, recipe: RecipeDefinition): string | null {
+    const problems = stationProblems(recipe.stationTypeIds);
+    if (problems.length > 0) return problems.join(' ');
     if (!snapshot.recipes) snapshot.recipes = [];
     const idx = snapshot.recipes.findIndex(r => r.id === recipe.id);
     if (idx >= 0) snapshot.recipes[idx] = recipe; else snapshot.recipes.push(recipe);
@@ -442,7 +445,8 @@ export class DraftEditor {
 
   upsertRecipe(versionId: string, recipe: RecipeDefinition): Promise<DraftResult<RecipeDefinition>> {
     return this.editDraft<DraftResult<RecipeDefinition>>(versionId, async snapshot => {
-      this.upsertRecipeCore(snapshot, recipe);
+      const err = this.upsertRecipeCore(snapshot, recipe);
+      if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: snapshot.recipes ?? [] };
     });
@@ -685,7 +689,8 @@ export class DraftEditor {
     }
     const referencingTile = snapshot.world.tiles.find(t => t.type === id);
     if (referencingTile) return `Cannot delete: tile type is used by room "${referencingTile.name}" at (${referencingTile.col}, ${referencingTile.row}).`;
-    const needed = sceneryNeedsType(mapSceneryOf(snapshot, liveContentOf(this.liveContent())), id, snapshot.world);
+    const needed = recipeNeedsType(snapshot.recipes ?? [], id)
+      ?? sceneryNeedsType(mapSceneryOf(snapshot, liveContentOf(this.liveContent())), id, snapshot.world);
     if (needed) return needed;
     snapshot.tileTypes = snapshot.tileTypes.filter(t => t.id !== id);
     return null;

@@ -3,6 +3,7 @@ import {
   rewardPercentProblems,
   roomEffectProblems,
   harvestProblems,
+  stationProblems,
   worldEventProblems,
   themeCountProblem,
   themeProblems,
@@ -588,6 +589,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     for (const material of recipe.enhance?.materials ?? []) {
       if (!ITEM_MATERIALS.includes(material)) problems.push(`Recipe '${recipe.id}' names an unknown material '${material}'.`);
+    }
+    const stations = recipe.stationTypeIds ?? [];
+    const wrongStations = stationProblems(recipe.stationTypeIds);
+    problems.push(...wrongStations.map(problem => `Recipe '${recipe.id}' ${problem}`));
+    // Deploying a version without tile types keeps the live ones.
+    if (wrongStations.length > 0 || tileTypes.size === 0) continue;
+    const fixable = stations.some(id => tileTypeIds.has(id));
+    for (const id of stations) {
+      if (!tileTypeIds.has(id)) problems.brokenLink(`Recipe '${recipe.id}' stationTypeIds references unknown tile type '${id}'.`, fixable);
+      else if (!isTileTraversable(id, tileTypes.get(id))) problems.push(`Recipe '${recipe.id}' has to be started in tile type '${id}', which can't be walked into.`);
     }
   }
 

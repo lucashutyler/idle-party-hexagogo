@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
-import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
+import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, stationBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
 import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
@@ -4309,7 +4309,7 @@ export class PlayerManager {
     if (this.commissions.waitingOn(crafter.username).length >= MAX_COMMISSIONS_IN) return `${crafter.username} has too many requests waiting.`;
     const check = canQueueRecipe(
       recipe, ownerSession.getInventory(), emptyCraftQueue(), crafter.className, crafter.level,
-      { craftLevel: crafter.craftLevel, lookup: id => this.content.getItem(id), knownRecipeIds: crafter.knownRecipeIds }, choice,
+      { craftLevel: crafter.craftLevel, lookup: id => this.content.getItem(id), knownRecipeIds: crafter.knownRecipeIds, skipStation: true }, choice,
     );
     if (!check.ok) {
       if (check.reason === 'class_restricted') return `${crafter.username} can't do that work.`;
@@ -4368,7 +4368,8 @@ export class PlayerManager {
     }
     const session = this.sessions.get(crafter);
     if (!session || !recipe) return ENQUEUE_ERROR_TEXT.unknown_recipe;
-    const block = crafterBlock(recipe, session.getClassName(), session.getLevel(), session.getCraftLevel(), session.getKnownRecipeIds());
+    const block = crafterBlock(recipe, session.getClassName(), session.getLevel(), session.getCraftLevel(), session.getKnownRecipeIds())
+      ?? stationBlock(recipe, session.getRoomTypeId());
     if (block) return ENQUEUE_ERROR_TEXT[block];
     if (!session.pushCommissionJob(commissionJob(commission), now)) return ENQUEUE_ERROR_TEXT.queue_full;
     this.commissions.markAccepted(id, now);

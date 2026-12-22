@@ -20,6 +20,7 @@ import {
   enhanceTargets,
   getEquippedItemIds,
   getOwnedItemIds,
+  stationBlock,
   MAX_CRAFT_QUEUE,
 } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
@@ -29,6 +30,7 @@ import { RARITY_COLORS, escapeHtml, rarityKey, rarityWordHtml, renderItemIcon, w
 import { closeItemPopup, showItemPopup } from '../ui/ItemPopup';
 import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, renderTrackedImg, withoutArtLoadState } from '../ui/assets';
+import { roomTypeHere, stationNamesHtml } from '../ui/craftStation';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import {
   ENHANCE_ACTION_GLYPHS,
@@ -65,6 +67,8 @@ const NOTHING_QUEUED: CraftQueueState = { activeStartedAtMs: null, jobs: [] };
 
 /** Blocked recipes sink in this order: the closer to craftable, the higher. */
 const BLOCK_RANK: Record<string, number> = {
+  // Level with craftable, or the list would jump as the party walks.
+  wrong_station: 0,
   missing_ingredients: 1, no_target: 1, craft_level_too_low: 2, level_too_low: 2, not_learned: 3, class_restricted: 3,
 };
 
@@ -96,6 +100,8 @@ export class CraftingScreen implements Screen {
   private lastLevel = 0;
   private lastGold = 0;
   private knownRecipeIds: string[] = [];
+  private roomTypeId: string | undefined;
+  private inDungeon = false;
   private lastUsername = '';
   private lastCommissions: ClientCommission[] = [];
   private lastCrafters: CommissionCrafter[] = [];
@@ -174,6 +180,8 @@ export class CraftingScreen implements Screen {
     this.lastLevel = state.character?.level ?? 0;
     this.lastGold = state.character?.gold ?? 0;
     this.knownRecipeIds = state.character?.knownRecipeIds ?? [];
+    this.roomTypeId = roomTypeHere(state, this.worldCache);
+    this.inDungeon = !!state.dungeon;
     this.lastUsername = state.username ?? '';
     this.lastCommissions = state.social?.commissions ?? [];
     this.lastCrafters = (state.social?.commissionCrafters ?? []).filter(c => c.username !== this.lastUsername);
@@ -281,7 +289,7 @@ export class CraftingScreen implements Screen {
     }
     this.openPicker(recipe, {
       kind: 'self', queue: c.queue, className: this.lastClassName, level: this.lastLevel, craftLevel: this.craftLevel,
-      knownRecipeIds: this.knownRecipeIds,
+      knownRecipeIds: this.knownRecipeIds, roomTypeId: this.roomTypeId,
     }, ({ choice }) => this.gameClient.sendCraftQueue(recipe.id, choice));
   }
 
@@ -411,10 +419,11 @@ export class CraftingScreen implements Screen {
       craftLevel: this.craftLevel,
       lookup: this.lookup,
       knownRecipeIds: this.knownRecipeIds,
+      roomTypeId: this.roomTypeId,
     });
     if (check.ok) return null;
     if (check.reason === 'no_target' && recipe.enhance) {
-      return enhanceTargets(recipe, this.lastInventory, this.lookup).length > 0 ? null : 'no_target';
+      return enhanceTargets(recipe, this.lastInventory, this.lookup).length > 0 ? stationBlock(recipe, this.roomTypeId) : 'no_target';
     }
     return check.reason;
   }
@@ -450,6 +459,18 @@ export class CraftingScreen implements Screen {
       const art = renderTrackedImg(artworkUrl('item', ing.itemId), { className: 'craft-ing-img', lazy: true });
       return `<span class="${cls}"><span class="craft-ing-icon" style="--rarity:${color}">${art}</span><span class="rarity-name">${escapeHtml(name)}${def ? rarityWordHtml(def.rarity) : ''} ${have}/${ing.quantity}</span></span>`;
     }).join('');
+  }
+
+  /** Where the job has to be started, and whether the player is there. */
+  private stationLine(recipe: RecipeDefinition): string {
+    const names = stationNamesHtml(recipe, this.worldCache);
+    if (!names) return '';
+    const here = stationBlock(recipe, this.roomTypeId) === null;
+    return `<div class="craft-station${here ? ' here' : ''}">Start it in: ${names}${here ? '. You are there now.' : ''}</div>`;
+  }
+
+  private stationReason(): string {
+    return `${this.inDungeon ? 'Leave the dungeon and go' : 'Go'} there to start this. You can leave once it's queued.`;
   }
 
   private classTag(recipe: RecipeDefinition): string {
@@ -501,6 +522,7 @@ export class CraftingScreen implements Screen {
         <div class="craft-recipe-media" role="button" tabindex="0"><span class="visually-hidden">${escapeHtml(mediaLabel)}</span><span class="craft-recipe-art" aria-hidden="true">${media}</span></div>
         <div class="craft-recipe-info">
           <div class="craft-recipe-name">${escapeHtml(recipe.name)}${this.classTag(recipe)}</div>
+          ${this.stationLine(recipe)}
           <div class="craft-recipe-meta">${meta}</div>
           ${recipe.ingredients.length > 0 ? `<div class="craft-recipe-ings">${this.ingredientsHtml(recipe)}</div>` : ''}
           ${resultLine}
@@ -522,6 +544,7 @@ export class CraftingScreen implements Screen {
       case 'class_restricted': return `${(recipe.classRestriction ?? []).join(', ')} only`;
       case 'not_learned': return 'Not learned yet: find its recipe first';
       case 'missing_ingredients': return 'Missing materials';
+      case 'wrong_station': return this.stationReason();
       case 'no_target': return 'Nothing in your bags it can work on';
       default: return ENQUEUE_ERROR_TEXT[reason as keyof typeof ENQUEUE_ERROR_TEXT] ?? '';
     }
@@ -562,16 +585,22 @@ export class CraftingScreen implements Screen {
       `${side === 'in' ? 'Your' : 'Their'} chance ${percentText(cm.successChance)}`,
     ].filter(Boolean).join(' · ');
     const id = escapeHtml(cm.id);
+    const recipe = cm.accepted ? undefined : this.findRecipe(cm.recipeId);
+    const away = side === 'in' && !!recipe && stationBlock(recipe, this.roomTypeId) !== null;
+    let station = '';
+    if (recipe && side === 'in') station = this.stationLine(recipe) + (away ? `<div class="craft-recipe-reason" data-reason="wrong_station">${this.stationReason()}</div>` : '');
+    else if (recipe?.stationTypeIds?.length) station = `<div class="craft-station">${escapeHtml(who)} has to start it in: ${stationNamesHtml(recipe, this.worldCache)}</div>`;
     const actions = cm.accepted
       ? ''
       : side === 'in'
-        ? `<button class="craft-queue-btn" data-commission="${id}" data-answer="accept">Accept</button><button class="craft-cancel-btn" data-commission="${id}" data-answer="decline">Decline</button>`
+        ? `<button class="craft-queue-btn" data-commission="${id}" data-answer="accept"${away ? ' disabled' : ''}>Accept</button><button class="craft-cancel-btn" data-commission="${id}" data-answer="decline">Decline</button>`
         : `<button class="craft-cancel-btn" data-commission="${id}" data-answer="withdraw">Withdraw</button>`;
     return `<div class="craft-commission-row">
       ${this.itemIcon(cm.targetKey, 'craft-queue-icon')}
       <div class="craft-queue-text">
         <div class="craft-queue-name">${escapeHtml(title)}</div>
         <div class="craft-queue-status">${escapeHtml(facts)}</div>
+        ${station}
       </div>
       ${actions ? `<div class="craft-commission-actions">${actions}</div>` : ''}
     </div>`;

@@ -90,7 +90,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'craft',
     title: 'Crafting',
     body: [
-      'The Craft screen turns materials from fights into items. Jobs wait in a queue and finish on their own.',
+      'The Craft screen turns materials from fights into items. Jobs wait in a queue and finish on their own. A recipe that says "Start it in" needs you in that kind of room when you queue it; after that you can go anywhere.',
       'Each class also works on gear: upgrades, sockets, gems and enchants. Work can fail; a failure uses up the materials, never the gear.',
       'For work your class can\'t do, ask a party member, friend or guildmate under Commissions, or pay a town artisan.',
     ],

@@ -4,6 +4,8 @@ import type { ItemMaterial } from './ItemVariants.js';
 import { MAX_UPGRADE_LEVEL, buildItemKey, maxSocketsFor, parseItemKey } from './ItemVariants.js';
 
 export const MAX_CRAFT_QUEUE = 99;
+/** Most kinds of room one recipe may name in `stationTypeIds`. */
+export const MAX_STATION_TYPES = 5;
 
 /** Success chance by how many craft levels the worker is above the job's requirement: 0, 1, 2, 3+. */
 export const CRAFT_SUCCESS_BY_MARGIN = [0.10, 0.25, 0.50, 1];
@@ -67,6 +69,8 @@ export interface RecipeDefinition {
   enhance?: EnhanceSpec;
   /** Only players who learned it, from a recipe scroll or a quest, can do it. Town artisans always can. */
   mustLearn?: boolean;
+  /** Tile types; the worker must stand in a room of one of them to start the job, not while it runs. Town artisans needn't. */
+  stationTypeIds?: string[];
 }
 
 /** What the player picks when queueing an enhancement. */
@@ -127,6 +131,7 @@ export type EnqueueError =
   | 'class_restricted'
   | 'not_learned'
   | 'missing_ingredients'
+  | 'wrong_station'
   | EnhanceError;
 
 /** Player-facing text for each reason a job can't be queued. */
@@ -139,6 +144,7 @@ export const ENQUEUE_ERROR_TEXT: Record<EnqueueError | 'no_character' | 'unknown
   class_restricted: 'Your class cannot do this work.',
   not_learned: 'You have not learned this recipe yet.',
   missing_ingredients: 'Missing materials.',
+  wrong_station: 'Start this in a kind of room its recipe names, outside a dungeon.',
   no_target: 'Pick an item from your bags to work on.',
   not_enhanceable: 'That item cannot be worked on.',
   wrong_material: 'This work needs an item of a different material.',
@@ -160,6 +166,10 @@ export interface CrafterContext {
   /** A town artisan does the work: no class or craft-level gate, artisan caps instead. */
   artisan?: ArtisanOrder;
   knownRecipeIds?: readonly string[];
+  /** Tile type of the room the worker stands in; absent in a dungeon. */
+  roomTypeId?: string;
+  /** The work is only being asked for, so where the worker stands doesn't matter yet. */
+  skipStation?: boolean;
 }
 
 const MAX_CHOICE_KEY_LENGTH = 200;
@@ -216,6 +226,20 @@ export function artisanBlock(recipe: RecipeDefinition, choice: EnhanceChoice | u
 /** Whether a player who learned `knownRecipeIds` has this recipe. One that needn't be learned is everyone's. */
 export function knowsRecipe(recipe: RecipeDefinition, knownRecipeIds: readonly string[] | undefined): boolean {
   return !recipe.mustLearn || !!knownRecipeIds?.includes(recipe.id);
+}
+
+/** Why the job can't start in a room of this tile type, or null. */
+export function stationBlock(recipe: RecipeDefinition, roomTypeId: string | undefined): 'wrong_station' | null {
+  if (!recipe.stationTypeIds?.length) return null;
+  return roomTypeId !== undefined && recipe.stationTypeIds.includes(roomTypeId) ? null : 'wrong_station';
+}
+
+/** What is wrong with a recipe's `stationTypeIds`, from untrusted input. Whether the tile types exist is not checked. */
+export function stationProblems(raw: unknown): string[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || !raw.every(id => typeof id === 'string' && id.length > 0)) return ['stationTypeIds must be a list of tile type ids.'];
+  if (raw.length === 0 || raw.length > MAX_STATION_TYPES) return [`stationTypeIds needs 1 to ${MAX_STATION_TYPES} tile types; leave it out for a recipe that can be started anywhere.`];
+  return new Set(raw).size < raw.length ? ['stationTypeIds names a tile type twice.'] : [];
 }
 
 /** Who may do the recipe and whether they know it and are skilled enough, ignoring materials and the queue. */
@@ -292,7 +316,8 @@ export function canQueueRecipe(
     if (!choice || (inventory[choice.targetKey] ?? 0) < 1) return { ok: false, reason: 'no_target' };
     if (needsInsert(recipe.enhance) && !holdsInsert(inventory, choice)) return { ok: false, reason: 'missing_insert' };
   }
-  return { ok: true };
+  const away = crafter.artisan || crafter.skipStation ? null : stationBlock(recipe, crafter.roomTypeId);
+  return away ? { ok: false, reason: away } : { ok: true };
 }
 
 function needsInsert(spec: EnhanceSpec): boolean {

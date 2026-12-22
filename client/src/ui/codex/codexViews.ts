@@ -3,6 +3,7 @@ import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, public
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { formatDate, t, tHtml } from '../../i18n';
+import { stationNamesHtml } from '../craftStation';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials, rarityKey, rarityLabel } from '../ItemIcon';
 import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
@@ -556,7 +557,9 @@ export function codexItemHtml(itemId: string, ctx: CodexViewContext): string {
       });
       const level = recipe.requiredLevel ? `<p class="codex-meta">Requires level ${n(recipe.requiredLevel)}</p>` : '';
       const learn = knowsRecipe(recipe, state?.character?.knownRecipeIds) ? '' : '<p class="codex-meta">You have not learned this recipe yet</p>';
-      return `<div class="codex-recipe"><div class="codex-recipe-name">${escapeHtml(recipe.name)}</div>${lines(ingredients)}${level}${learn}</div>`;
+      const station = stationNamesHtml(recipe, ctx.world);
+      const where = station ? `<p class="codex-meta">Start it in: ${station}</p>` : '';
+      return `<div class="codex-recipe"><div class="codex-recipe-name">${escapeHtml(recipe.name)}</div>${lines(ingredients)}${level}${where}${learn}</div>`;
     }).join('');
     sources.push(section('Crafted from', `${recipes}<div class="codex-actions"><button type="button" class="codex-btn" data-codex-craft="1">Open Craft</button></div>`));
   }
