@@ -43,6 +43,7 @@ export class JsonStaffLogStore<T> implements StaffLogStore<T> {
 export class StaffLog<T extends { id: string }> {
   private entries: readonly T[] = [];
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly rewrites: ((entry: T) => T)[] = [];
 
   constructor(private readonly store: StaffLogStore<T>) {}
 
@@ -66,11 +67,26 @@ export class StaffLog<T extends { id: string }> {
     return this.change(entries => entries.map(old => (old.id === entry.id ? entry : old)));
   }
 
+  /** Edits entries in memory at once and on disk soon after. `edit` returns an entry it leaves alone as it is. */
+  rewrite(edit: (entry: T) => T): void {
+    this.rewrites.push(edit);
+    const next = this.entries.map(edit);
+    if (next.every((entry, i) => entry === this.entries[i])) return;
+    this.entries = next;
+    this.change(entries => entries).catch(err => console.error('[StaffLogStore] Could not save an edit:', err));
+  }
+
+  private rewrittenSince(count: number, entries: readonly T[]): readonly T[] {
+    return this.rewrites.slice(count).reduce((edited, rewrite) => edited.map(rewrite), entries);
+  }
+
   private change(edit: (entries: readonly T[]) => readonly T[]): Promise<void> {
+    const asked = this.rewrites.length;
     const done = this.queue.then(async () => {
-      const next = edit(this.entries);
+      const next = this.rewrittenSince(asked, edit(this.entries));
+      const started = this.rewrites.length;
       await this.store.save(next);
-      this.entries = next;
+      this.entries = this.rewrittenSince(started, next);
     });
     this.queue = done.catch(() => {});
     return done;

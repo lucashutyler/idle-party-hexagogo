@@ -1,4 +1,5 @@
 import type { ChatChannelType, ChatRefusalCount } from '@idle-party-rpg/shared';
+import { renameMapKey } from '../UsernameKeyed.js';
 import type { ChatLine } from './chatCommands.js';
 
 export const REPEATED_MESSAGE_REFUSAL = 'You\'ve said that a few times already. Wait a minute before you send it again.';
@@ -103,6 +104,10 @@ export class ChatSpamGuard {
   refusalsOf(username: string): ChatRefusalCount | null {
     const refusals = this.senders.get(username)?.refusals;
     return refusals && refusals.spam + refusals.tooFast > 0 && refusals.lastAt > this.now() - KEEP_COUNT_MS ? { ...refusals } : null;
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    renameMapKey(this.senders, oldUsername, newUsername);
   }
 
   get senderCount(): number {

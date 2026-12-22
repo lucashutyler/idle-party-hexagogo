@@ -162,4 +162,7 @@ export interface GameStateStore {
 
   /** Delete a player's save data. */
   delete(username: string): Promise<void>;
+
+  /** Whether two names that differ only by case share one save here. Without this, they don't. */
+  isSameSave?(a: string, b: string): Promise<boolean>;
 }

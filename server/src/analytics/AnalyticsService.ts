@@ -5,6 +5,8 @@ import {
 import type {
   AnalyticsAction, AnalyticsBatch, AnalyticsDevice, AnalyticsEvent, AnalyticsMilestone, AnalyticsPlayerFilter, AnalyticsRange, AnalyticsReport, AnalyticsStep, ClassName,
 } from '@idle-party-rpg/shared';
+import { nameOf, renamed } from '../game/UsernameKeyed.js';
+import type { LiveName } from '../game/UsernameKeyed.js';
 import type { AnalyticsPerson, AnalyticsState, AnalyticsStore, AnalyticsVisit } from './AnalyticsStore.js';
 import { LEVEL_STEPS, buildAnalyticsReport } from './AnalyticsReport.js';
 import { DAY_MS, dayNumber } from './days.js';
@@ -150,12 +152,12 @@ export class AnalyticsService {
   }
 
   /** What to record of one game connection: nothing when its browser asks not to be tracked. */
-  connect(username: string, requestUrl: string | undefined): TrackedConnection {
+  connect(name: LiveName, requestUrl: string | undefined): TrackedConnection {
     if (!new URLSearchParams(requestUrl?.split('?')[1] ?? '').has(NO_TRACKING_PARAM)) {
-      return { action: type => this.noteAction(username, type), closed: () => this.samplePlayer(username) };
+      return { action: type => this.noteAction(nameOf(name), type), closed: () => this.samplePlayer(nameOf(name)) };
     }
-    this.markUntracked(username);
-    return { action: () => this.markUntracked(username), closed: () => {} };
+    this.markUntracked(nameOf(name));
+    return { action: () => this.markUntracked(nameOf(name)), closed: () => {} };
   }
 
   /** Counts a player's WebSocket request. Only people with a recorded visit are tracked. */
@@ -176,6 +178,19 @@ export class AnalyticsService {
     this.sample(accountId(username));
   }
 
+  /** Visits already on disk are matched up when they are read. */
+  rename(oldUsername: string, newUsername: string): void {
+    const [from, to] = [accountId(oldUsername), accountId(newUsername)];
+    const person = this.personOf(from);
+    if (!this.enabled || !person) return;
+    delete this.state.people[from];
+    this.state.people[to] = { ...person, username: newUsername };
+    for (const [device, id] of Object.entries(this.state.aliases)) this.state.aliases[device] = renamed(id, from, to);
+    for (const visit of [...this.finished, ...Object.values(this.state.openVisits)]) visit.personId = renamed(visit.personId, from, to);
+    (this.state.renames ??= []).push({ from, to, at: this.now() });
+    this.dirty = true;
+  }
+
   /** Which quest finishes the tutorial, null for the one marked in content. False when recording is off. */
   setTutorialQuest(questId: string | null): boolean {
     if (!this.enabled) return false;
@@ -193,7 +208,7 @@ export class AnalyticsService {
     // Before the read, by id: a visit saved while the files are read is in both.
     const visits = new Map([...this.finished, ...Object.values(this.state.openVisits)].map(visit => [visit.id, visit]));
     for (const visit of await this.store.readVisits(since)) {
-      if (!visits.has(visit.id)) visits.set(visit.id, visit);
+      if (!visits.has(visit.id)) visits.set(visit.id, { ...visit, personId: this.personIdNow(visit) });
     }
     return buildAnalyticsReport({
       now,
@@ -249,6 +264,11 @@ export class AnalyticsService {
     await this.store.saveState(this.state);
   }
 
+  /** A visit from after a rename belongs to whoever took the old name. */
+  private personIdNow({ personId, end }: AnalyticsVisit): string {
+    return (this.state.renames ?? []).filter(({ at }) => end <= at).reduce((id, { from, to }) => renamed(id, from, to), personId);
+  }
+
   /** Browsers that never signed in are forgotten with their visits; accounts keep their first and later steps. */
   private prunePeople(today: number): void {
     for (const [id, person] of Object.entries(this.state.people)) {
@@ -258,6 +278,7 @@ export class AnalyticsService {
     for (const [device, id] of Object.entries(this.state.aliases)) {
       if (!this.state.people[id]) delete this.state.aliases[device];
     }
+    if (this.state.renames) this.state.renames = this.state.renames.filter(({ at }) => dayNumber(at) >= today - VISIT_RETENTION_DAYS);
     this.dirty = true;
   }
 

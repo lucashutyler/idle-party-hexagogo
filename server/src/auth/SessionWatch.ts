@@ -1,3 +1,4 @@
+import { renameFields } from '../game/UsernameKeyed.js';
 import type { JsonSessionStore } from './JsonSessionStore.js';
 import { SESSION_DESTROYED, SESSION_ROTATED } from './JsonSessionStore.js';
 
@@ -43,6 +44,14 @@ export class SessionWatch {
 
   watch(ws: WatchedSocket, { username, sessionId, expiresAt }: Omit<Watched, 'misses'>): void {
     this.sockets.set(ws, { username, sessionId, expiresAt, misses: 0 });
+  }
+
+  usernameOf(ws: WatchedSocket): string | undefined {
+    return this.sockets.get(ws)?.username;
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const watched of this.sockets.values()) renameFields(watched, ['username'], oldUsername, newUsername);
   }
 
   forget(ws: WatchedSocket): void {

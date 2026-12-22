@@ -2,10 +2,11 @@ import { EVERYONE_CONFIRMATION, STAFF_SENDER_NAME } from '@idle-party-rpg/shared
 import type { GiftBatchView, GiftPreview, MailboxContents, MailboxEntry, StaffAudience } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { PlayerManager } from '../game/PlayerManager.js';
+import { renamed } from '../game/UsernameKeyed.js';
 import { StaffLog } from './StaffLogStore.js';
 import type { StaffLogStore } from './StaffLogStore.js';
 import { StaffPreviews, StaffRefusal } from './StaffPreviews.js';
-import { parseStaffAudience } from './StaffAudience.js';
+import { parseStaffAudience, renameInAudience } from './StaffAudience.js';
 import type { StaffAudiences } from './StaffAudience.js';
 import { parseStaffContents } from './staffContents.js';
 
@@ -107,8 +108,19 @@ export class GiftService {
     return this.run(batch, async () => {
       await this.log.add(batch);
       console.log(`[Gifts] ${actor.label} is sending gift ${batch.id} to ${batch.recipients.length} player(s)`);
-      return this.deliver(batch);
+      return this.deliver(this.log.find(batch.id) ?? batch);
     });
+  }
+
+  /** Gifts still to go out follow their players; a finished send keeps the names it went to. */
+  rename(oldUsername: string, newUsername: string): void {
+    const move = <T extends Pick<GiftBatch, 'audience' | 'recipients'>>(gift: T): T => ({
+      ...gift,
+      audience: renameInAudience(gift.audience, oldUsername, newUsername),
+      recipients: gift.recipients.map(name => renamed(name, oldUsername, newUsername)),
+    });
+    this.previews.rewrite(move);
+    this.log.rewrite(batch => (batch.status === 'sending' && batch.recipients.includes(oldUsername) ? move(batch) : batch));
   }
 
   /** Finishes a send that stopped before anyone got it. A finished one is left alone. */
