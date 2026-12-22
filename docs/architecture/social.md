@@ -225,7 +225,7 @@ A gift must arrive exactly once, also if the server stops half way:
 2. The send is logged as `sending` with every recipient. If that fails, nothing is sent.
 3. `PlayerManager.deliverStaffGifts` writes every gift to the mailbox file in one atomic write, then marks the log `sent`, and only then can players see or take them.
 
-So all recipients get it or none do. At startup, a `sending` gift that is in the mailbox file had arrived and is marked `sent`. One that isn't reached nobody, and a super admin can finish it from the Gifts tab, for the recipients who can still receive.
+So all recipients get it or none do. At startup, a `sending` gift that is in the mailbox file had arrived and is marked `sent`. One that isn't reached nobody, and a super admin can finish it from the Gifts tab, for the recipients who can still receive, as long as the item is still in the game.
 
 ## Commissions
 

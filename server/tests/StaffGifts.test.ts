@@ -123,6 +123,16 @@ describe('staff gifts', () => {
     expect(mailbox('Bert')).toEqual([]);
   });
 
+  it('won\'t continue a send whose item has left the game', async () => {
+    vi.spyOn(world.mailboxStore, 'save').mockRejectedValueOnce(new Error('killed'));
+    await expect(sendToAll()).rejects.toThrow('killed');
+    const [{ id }] = gifts.list();
+    vi.spyOn(world.content, 'getItem').mockReturnValue(undefined);
+    await expect(gifts.continue(id)).rejects.toThrow('not in the live game');
+    expect(mailbox('Anna')).toEqual([]);
+    expect(gifts.list()[0].status).toBe('sending');
+  });
+
   it('never sends twice when it stopped between the mailboxes and the record', async () => {
     const save = log.save;
     vi.spyOn(log, 'save').mockImplementationOnce(save).mockRejectedValueOnce(new Error('killed'));

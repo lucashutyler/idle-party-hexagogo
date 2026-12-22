@@ -84,6 +84,8 @@ export function wireAudienceFields(root: HTMLElement, form: AudienceForm, onChan
   }));
 }
 
+export const FORM_CHANGED = 'You changed the form while the preview was loading. Preview it again.';
+
 export function playerCount(count: number): string {
   return `${count.toLocaleString()} player${count === 1 ? '' : 's'}`;
 }

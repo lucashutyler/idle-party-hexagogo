@@ -3,7 +3,7 @@ import type { BroadcastPreview, BroadcastView, OutboundChannel, StaffToolOptions
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
-import { audienceFieldsHtml, emptyAudienceForm, playerCount, recipientsHtml, toAudience, wireAudienceFields } from '../components/AudiencePicker';
+import { FORM_CHANGED, audienceFieldsHtml, emptyAudienceForm, playerCount, recipientsHtml, toAudience, wireAudienceFields } from '../components/AudiencePicker';
 
 const STALE_AFTER_MS = 5_000;
 const CHANNEL_LABELS: Record<OutboundChannel, string> = { browser_push: 'Push', email: 'Email' };
@@ -73,9 +73,16 @@ export class BroadcastTab implements Tab {
 
     container.querySelector('#broadcast-refresh')!.addEventListener('click', () => void this.refresh(ctx));
     container.querySelector('#broadcast-preview-btn')!.addEventListener('click', () => void this.run(ctx, async () => {
-      this.preview = await postAdmin<BroadcastPreview>('/api/admin/broadcasts/preview', { ...this.message, audience: toAudience(this.audience) });
+      const asked = this.request();
+      const preview = await postAdmin<BroadcastPreview>('/api/admin/broadcasts/preview', asked);
+      if (JSON.stringify(this.request()) !== JSON.stringify(asked)) throw new Error(FORM_CHANGED);
+      this.preview = preview;
     }));
     container.querySelector('#broadcast-send-btn')?.addEventListener('click', () => void this.send(ctx));
+  }
+
+  private request() {
+    return { ...this.message, audience: toAudience(this.audience) };
   }
 
   private async send(ctx: AdminContext): Promise<void> {

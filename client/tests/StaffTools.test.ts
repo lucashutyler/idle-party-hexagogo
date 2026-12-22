@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GiftBatchView, GiftPreview, PlayerInspection } from '@idle-party-rpg/shared';
 import { emptyAudienceForm, toAudience } from '../src/admin/components/AudiencePicker';
 import { inspectionHtml } from '../src/admin/components/PlayerInspector';
-import { broadcastHistoryHtml, broadcastPreviewHtml } from '../src/admin/tabs/BroadcastTab';
-import { giftHistoryHtml, giftPreviewHtml } from '../src/admin/tabs/GiftsTab';
+import type { AdminContext } from '../src/admin/AdminContext';
+import { BroadcastTab, broadcastHistoryHtml, broadcastPreviewHtml } from '../src/admin/tabs/BroadcastTab';
+import { GiftsTab, giftHistoryHtml, giftPreviewHtml } from '../src/admin/tabs/GiftsTab';
 
 const EVIL = '<img src=x>';
 const reach = { previewId: 'p', expiresAt: 1, audienceLabel: EVIL, count: 2, sample: [EVIL], unknownNames: [EVIL], unreachableNames: [EVIL] };
@@ -46,6 +47,48 @@ describe('broadcast preview and history', () => {
   it('escapes the text', () => {
     expect(broadcastPreviewHtml({ ...reach, text: EVIL, critical: true, channels: ['email'], optedIn: { email: 1 } }, false)).not.toContain('<img');
     expect(broadcastHistoryHtml([{ id: 'a', by: EVIL, createdAt: 1, audienceLabel: EVIL, text: EVIL, critical: false, channels: [], recipientCount: 1 }], true)).not.toContain('<img');
+  });
+});
+
+describe('a preview that comes back after the form changed', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['gifts', () => new GiftsTab(), '#gift-gold', '#gift-preview-btn', '#gift-send-btn', { ...reach, contents: { gold: 5 } }],
+    ['broadcasts', () => new BroadcastTab(), '#broadcast-text', '#broadcast-preview-btn', '#broadcast-send-btn', { ...reach, text: '5', critical: false, channels: [], optedIn: {} }],
+  ] as const)('is dropped in %s, and kept when nothing changed', async (_name, newTab, field, previewBtn, sendBtn, reply) => {
+    let answerPreview = () => {};
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      const ok = (body: object) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (String(url).endsWith('/preview')) return new Promise<Response>(resolve => { answerPreview = () => resolve(ok(reply)); });
+      return Promise.resolve(ok({ guilds: [], zones: [], items: [], gifts: [], broadcasts: [] }));
+    }));
+    document.body.innerHTML = '<div id="admin-content"></div>';
+    const root = document.querySelector<HTMLElement>('#admin-content')!;
+    const tab = newTab();
+    const ctx = { rerenderTab: () => tab.render(root, ctx) } as unknown as AdminContext;
+    const type = (value: string) => {
+      const input = root.querySelector<HTMLInputElement>(field)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    tab.render(root, ctx);
+    await vi.waitFor(() => expect(root.textContent).toContain('Nothing has been sent yet.'));
+
+    type('5');
+    root.querySelector<HTMLButtonElement>(previewBtn)!.click();
+    type('6');
+    answerPreview();
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>(previewBtn)!.disabled).toBe(false));
+    expect(root.querySelector(sendBtn)).toBeNull();
+    expect(root.querySelector('[role="alert"]')!.textContent).toContain('Preview it again');
+
+    root.querySelector<HTMLButtonElement>(previewBtn)!.click();
+    answerPreview();
+    await vi.waitFor(() => expect(root.querySelector(sendBtn)).not.toBeNull());
   });
 });
 

@@ -119,6 +119,7 @@ export class GiftService {
     const batch = this.log.find(id);
     if (!batch) throw new StaffRefusal('That gift is not in the log.', 404);
     if (batch.status === 'sent') return toView(batch);
+    this.parseContents(batch.contents);
     return this.run(batch, () => this.deliver(batch));
   }
 

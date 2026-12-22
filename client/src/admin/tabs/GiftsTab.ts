@@ -3,7 +3,7 @@ import type { GiftBatchView, GiftPreview, MailboxContents, StaffToolOptions } fr
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
-import { audienceFieldsHtml, emptyAudienceForm, playerCount, recipientsHtml, toAudience, wireAudienceFields } from '../components/AudiencePicker';
+import { FORM_CHANGED, audienceFieldsHtml, emptyAudienceForm, playerCount, recipientsHtml, toAudience, wireAudienceFields } from '../components/AudiencePicker';
 
 const STALE_AFTER_MS = 5_000;
 
@@ -82,16 +82,22 @@ export class GiftsTab implements Tab {
 
     container.querySelector('#gifts-refresh')!.addEventListener('click', () => void this.refresh(ctx));
     container.querySelector('#gift-preview-btn')!.addEventListener('click', () => void this.run(ctx, async () => {
-      this.preview = await postAdmin<GiftPreview>('/api/admin/gifts/preview', { audience: toAudience(this.audience), contents: this.contents() });
+      const asked = this.request();
+      const preview = await postAdmin<GiftPreview>('/api/admin/gifts/preview', asked);
+      if (JSON.stringify(this.request()) !== JSON.stringify(asked)) throw new Error(FORM_CHANGED);
+      this.preview = preview;
     }));
     const typed = container.querySelector<HTMLInputElement>('#gift-confirmation');
     const send = container.querySelector<HTMLButtonElement>('#gift-send-btn');
     typed?.addEventListener('input', () => { send!.disabled = typed.value !== this.preview?.confirmation; });
     send?.addEventListener('click', () => void this.send(typed?.value, ctx));
-    container.querySelectorAll<HTMLButtonElement>('[data-continue]').forEach(btn => btn.addEventListener('click', () => void this.run(ctx, async () => {
-      const { gift } = await postAdmin<{ gift: GiftBatchView }>(`/api/admin/gifts/${encodeURIComponent(btn.dataset.continue!)}/continue`, {});
-      this.notice = `Sent to ${playerCount(gift.sentCount ?? 0)}.`;
-    })));
+    container.querySelectorAll<HTMLButtonElement>('[data-continue]').forEach(btn => btn.addEventListener('click', () => {
+      if (!confirm('Send this unfinished gift now? This can\'t be taken back.')) return;
+      void this.run(ctx, async () => {
+        const { gift } = await postAdmin<{ gift: GiftBatchView }>(`/api/admin/gifts/${encodeURIComponent(btn.dataset.continue!)}/continue`, {});
+        this.notice = `Sent to ${playerCount(gift.sentCount ?? 0)}.`;
+      });
+    }));
   }
 
   private contents(): MailboxContents {
@@ -101,6 +107,10 @@ export class GiftsTab implements Tab {
       ...(gold ? { gold: Number(gold) } : {}),
       ...(message.trim() ? { message } : {}),
     };
+  }
+
+  private request() {
+    return { audience: toAudience(this.audience), contents: this.contents() };
   }
 
   private async send(confirmation: string | undefined, ctx: AdminContext): Promise<void> {
