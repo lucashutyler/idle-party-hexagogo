@@ -25,7 +25,7 @@ export const EN = {
   'settings.codex': 'Codex',
   'settings.codex.sub': "Monsters, items and rooms you've discovered",
   'settings.leaderboard': 'Leaderboard',
-  'settings.leaderboard.sub': 'Every player, ranked by level',
+  'settings.leaderboard.sub': 'Players, guilds and dungeon records',
   'settings.options': 'Player Options',
   'settings.options.retreatOff': 'Auto-retreat: off',
   'settings.options.retreatBelow': 'Auto-retreat: below {percent}',

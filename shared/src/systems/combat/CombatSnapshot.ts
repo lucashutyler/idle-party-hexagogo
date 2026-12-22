@@ -46,6 +46,7 @@ export function buildClientCombatSnapshot(state: PartyCombatState, battleId: num
     finished: state.finished,
     result: state.result,
     units,
+    ...(full && state.monsterGrid ? { monsterGrid: state.monsterGrid } : {}),
   };
 }
 
@@ -176,7 +177,7 @@ function skillViews(
         ? baseCycleMs(state.pace, player, skill)
         : actionTimeMs(player, skill, Math.max(MIN_COOLDOWN_MS, baseCooldownMs(skill))));
       view.useCooldownMs = real(useCooldownMs(state.pace, player, skill, state.players));
-      addTimedFields(state, skill, view, real);
+      addTimedFields(state, player, skill, view, real);
     }
     views.push(view);
   }
@@ -204,15 +205,15 @@ function attackView(
     view.castTimeMs = 0;
     view.baseCooldownMs = real(baseCycleMs(state.pace, player, attack));
     view.useCooldownMs = real(useCooldownMs(state.pace, player, attack, state.players));
-    addTimedFields(state, attack, view, real);
+    addTimedFields(state, player, attack, view, real);
   }
   return view;
 }
 
-function addTimedFields(state: PartyCombatState, skill: SkillDefinition, view: ClientCombatSkill, real: RealMs): void {
+function addTimedFields(state: PartyCombatState, player: PartyCombatant, skill: SkillDefinition, view: ClientCombatSkill, real: RealMs): void {
   if (!isTimedSkill(skill)) return;
-  view.chargeMs = real(skillChargeMs(state.pace, skill));
-  view.recoveryMs = real(skillRecoveryMs(state.pace, skill));
+  view.chargeMs = real(skillChargeMs(state.pace, player, skill));
+  view.recoveryMs = real(skillRecoveryMs(state.pace, player, skill));
 }
 
 function pulseRemainingMs(ticksRemaining: number, pulseRemaining: number): number {

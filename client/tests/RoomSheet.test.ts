@@ -121,6 +121,14 @@ describe('RoomSheet', () => {
     expect(parent.querySelector('.room-sheet-sub-noxp')).toBeNull();
   });
 
+  it('names the fight effects at work, and leaves out those outside their hours', () => {
+    const [mist, dusk] = [{ short: 'Mist <b>', text: 'Mist: …', open: true }, { short: 'Dusk', text: 'Dusk: …', open: false }];
+    sheet.show(makeModel({ effects: [dusk] }));
+    expect(parent.querySelector('.room-sheet-sub-effects')).toBeNull();
+    sheet.update(makeModel({ effects: [mist, dusk] }));
+    expect(q('.room-sheet-sub-effects').textContent).toBe('✨ Mist <b>');
+  });
+
   describe('monster levels', () => {
     const subParts = () => [...q('.room-sheet-sub').children].map(child => child.textContent);
 

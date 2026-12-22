@@ -64,6 +64,7 @@ function setup() {
     requestPlayerLocations: vi.fn(() => true),
     onPlayerProfile: (l: (profile: unknown) => void) => { profileListener = l; return () => {}; },
     onGuildList: () => () => {},
+    onDungeonRecords: () => () => {},
     onGuildLeaderboard: (l: (message: unknown) => void) => { scoresListener = l; return () => {}; },
   }, {
     get(target, prop: string) {

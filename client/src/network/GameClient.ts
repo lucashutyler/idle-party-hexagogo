@@ -4,7 +4,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerGuildLeaderboardMessage, ServerGuildListMessage,
+  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage,
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
@@ -35,6 +35,7 @@ type MessageRequestsListener = (requests: MessageRequest[], full: boolean) => vo
 type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => void;
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
+type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
 type ConnectionListener = (connected: boolean) => void;
 type WorldUpdateListener = () => void;
@@ -109,6 +110,7 @@ export class GameClient {
   private playerLocationsListeners = new Set<PlayerLocationsListener>();
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
+  private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
   private worldUpdateListeners = new Set<WorldUpdateListener>();
   private equipBlockedListeners = new Set<EquipBlockedListener>();
@@ -464,6 +466,8 @@ export class GameClient {
             console.error('[GameClient] error in guild leaderboard listener:', err);
           }
         }
+      } else if (msg.type === 'dungeon_records') {
+        for (const listener of this.dungeonRecordsListeners) listener(msg);
       } else if (msg.type === 'loadout_applied') {
         for (const listener of this.loadoutAppliedListeners) listener(msg);
       } else if (msg.type === 'report_result') {
@@ -931,6 +935,10 @@ export class GameClient {
     return this.sendRaw({ type: 'use_waypoint', roomId });
   }
 
+  sendRecall(): boolean {
+    return this.sendRaw({ type: 'recall' });
+  }
+
   // --- Loadouts ---
 
   sendSaveLoadout(name: string): boolean {
@@ -1200,6 +1208,15 @@ export class GameClient {
     return () => { this.guildLeaderboardListeners.delete(listener); };
   }
 
+  sendRequestDungeonRecords(dungeonId?: string): boolean {
+    return this.sendRaw({ type: 'request_dungeon_records', ...(dungeonId ? { dungeonId } : {}) });
+  }
+
+  onDungeonRecords(listener: DungeonRecordsListener): () => void {
+    this.dungeonRecordsListeners.add(listener);
+    return () => { this.dungeonRecordsListeners.delete(listener); };
+  }
+
   sendApplyGuild(guildId: string): boolean {
     return this.sendRaw({ type: 'apply_guild', guildId });
   }
@@ -1460,20 +1477,21 @@ export class GameClient {
 
   // --- Trade ---
 
-  sendProposeTrade(targetUsername: string, items: TradeOfferItem[]): void {
-    console.log('[Trade] sendProposeTrade →', targetUsername, items);
-    this.sendRaw({ type: 'propose_trade', targetUsername, items });
+  sendProposeTrade(targetUsername: string, items: TradeOfferItem[], gold = 0): void {
+    console.log('[Trade] sendProposeTrade →', targetUsername, items, gold);
+    this.sendRaw({ type: 'propose_trade', targetUsername, items, ...(gold > 0 ? { gold } : {}) });
   }
 
-  sendCounterTrade(tradeId: string, items: TradeOfferItem[]): void {
-    console.log('[Trade] sendCounterTrade →', tradeId, items);
-    this.sendRaw({ type: 'counter_trade', tradeId, items });
+  /** `gold` always goes along: it tells the server this page shows gold. */
+  sendCounterTrade(tradeId: string, items: TradeOfferItem[], gold = 0): void {
+    console.log('[Trade] sendCounterTrade →', tradeId, items, gold);
+    this.sendRaw({ type: 'counter_trade', tradeId, items, gold });
   }
 
   /** `nonce` must be the one from the offer the player is looking at — the server
-   *  rejects a confirm whose nonce no longer matches the current offer. */
-  sendConfirmTrade(tradeId: string, nonce: string): void {
-    this.sendRaw({ type: 'confirm_trade', tradeId, nonce });
+   *  rejects a confirm whose nonce no longer matches the current offer, or whose gold isn't the gold on screen. */
+  sendConfirmTrade(tradeId: string, nonce: string, gold = { give: 0, get: 0 }): void {
+    this.sendRaw({ type: 'confirm_trade', tradeId, nonce, gold });
   }
 
   sendCancelTrade(tradeId: string): void {
@@ -1486,12 +1504,17 @@ export class GameClient {
     this.sendRaw({ type: 'send_gift', targetUsername, itemId, quantity });
   }
 
+  sendGoldGift(targetUsername: string, gold: number): void {
+    this.sendRaw({ type: 'send_gift', targetUsername, gold });
+  }
+
   sendAcceptGift(entryId: string): void {
     this.sendRaw({ type: 'accept_gift', entryId });
   }
 
-  sendDenyGift(entryId: string): void {
-    this.sendRaw({ type: 'deny_gift', entryId });
+  /** `discard` throws away a gift that already came back to this player. */
+  sendDenyGift(entryId: string, discard = false): void {
+    this.sendRaw({ type: 'deny_gift', entryId, ...(discard ? { discard } : {}) });
   }
 
   destroy(): void {
@@ -1517,6 +1540,7 @@ export class GameClient {
     this.guildAchievementsListeners.clear();
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
+    this.dungeonRecordsListeners.clear();
     this.chatRemovedListeners.clear();
     this.chatReactionListeners.clear();
     this.syncReactionsListeners.clear();

@@ -24,6 +24,7 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'tile-types',
   'trades',
   'world',
+  'world-events',
   'zones',
 ]);
 

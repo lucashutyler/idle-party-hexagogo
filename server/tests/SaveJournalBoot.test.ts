@@ -39,6 +39,29 @@ describe('a server start after a cut-short save', () => {
     expect(couldSave).toBe(false);
   }, 30_000);
 
+  it('keeps the saved trades and their gold when it is told to stop half way through', async () => {
+    const trade = {
+      id: 't1', status: 'pending', timestamp: 1, lastUpdatedBy: 'Ada', nonce: 'n1',
+      initiator: { username: 'Ada', items: [], gold: 300 }, target: { username: 'Bo', items: [] },
+    };
+    await writeFile(join(dir, 'data', 'trades.json'), JSON.stringify([trade]));
+    const { GameLoop } = await import('../src/game/GameLoop.js');
+    const { JsonFileStore } = await import('../src/game/JsonFileStore.js');
+    const { AccountStore } = await import('../src/auth/AccountStore.js');
+    const { TradeStore } = await import('../src/game/social/TradeStore.js');
+    const loop = new GameLoop(new JsonFileStore());
+    const load = TradeStore.prototype.load;
+    vi.spyOn(TradeStore.prototype, 'load').mockImplementation(async function (this: InstanceType<typeof TradeStore>) {
+      const trades = await load.call(this);
+      await loop.shutdown();
+      return trades;
+    });
+    await loop.init(new AccountStore());
+    expect(JSON.parse(await readFile(join(dir, 'data', 'trades.json'), 'utf8'))).toEqual([trade]);
+    await loop.shutdown();
+    expect(JSON.parse(await readFile(join(dir, 'data', 'trades.json'), 'utf8'))).toEqual([trade]);
+  }, 30_000);
+
   it('finishes it, and later passes save the guilds', async () => {
     const guild = {
       info: { id: 'g1', name: 'Lanterns', leaderUsername: 'Ada', createdAt: 1 },

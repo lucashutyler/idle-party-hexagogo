@@ -261,6 +261,7 @@ export {
   buildItemKey,
   parseItemKey,
   resolveItemVariant,
+  itemTableOf,
   describeVariant,
 } from './systems/ItemVariants.js';
 export type { ItemMaterial, ItemVariantParts } from './systems/ItemVariants.js';
@@ -284,6 +285,59 @@ export {
   combatPotionsFor,
 } from './systems/ConsumableTypes.js';
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
+
+// Fight modifiers (world events, room effects, boosters)
+export {
+  REWARD_FIELDS,
+  MAX_EVENT_REWARD_PERCENT,
+  MAX_BOOSTER_REWARD_PERCENT,
+  MAX_EVENT_MONSTER_PERCENT,
+  ROOM_EFFECT_STATS,
+  MAX_ROOM_EFFECT_PERCENT,
+  MAX_ROOM_EFFECT_TOTAL_PERCENT,
+  MAX_CLASS_PENALTY_PERCENT,
+  MAX_ROOM_FAVOR_PERCENT,
+  MAX_ROOM_EFFECTS,
+  MAX_ROOM_EFFECT_NAME,
+  NO_CONDITIONS,
+  combineEventModifiers,
+  boosterRewards,
+  rewardFactor,
+  boostedCoins,
+  partyDropFactor,
+  isWindowOpen,
+  effectsOfRoom,
+  boundRoomEffects,
+  fightModifiers,
+  combatFactors,
+  factoredMaxHp,
+  rewardPercentProblems,
+  roomEffectProblems,
+  cleanRoomEffects,
+  signedPercent,
+  describeRoomEffect,
+  describeRewards,
+} from './systems/FightModifiers.js';
+export type {
+  RewardPercents, RewardField, RoomEffect, RoomEffectStat, RoomEffectTarget, RoomEffectsOverride, HourWindow,
+  EventModifiers, FightConditions, FightModifiers, CombatFactors, ModifiedFighter,
+} from './systems/FightModifiers.js';
+export {
+  MAX_WORLD_EVENT_NAME,
+  MAX_WORLD_EVENT_TEXT,
+  MAX_WORLD_EVENT_MINUTES,
+  WORLD_EVENT_WEEKDAYS,
+  currentOccurrence,
+  nextStart,
+  activeWorldEvents,
+  occurrenceId,
+  isWorldEventNotice,
+  worldEventNoticeId,
+  fightConditions,
+  worldEventProblems,
+  describeEventModifiers,
+} from './systems/WorldEventTypes.js';
+export type { WorldEventDefinition, WorldEventSchedule, EventOccurrence, ActiveWorldEvent } from './systems/WorldEventTypes.js';
 
 // Inventory views (read-only helpers over inventory + equipment)
 export {
@@ -329,10 +383,12 @@ export {
   SEED_ENCOUNTERS,
   resolveEncounter,
   createEncounter,
+  createPack,
   pickWeightedEncounter,
 } from './systems/EncounterTypes.js';
 export type {
   RandomMonsterEntry,
+  RolledPack,
   ExplicitPlacement,
   EncounterDefinition,
 } from './systems/EncounterTypes.js';
@@ -730,6 +786,8 @@ export type {
   QuestDefinition,
   QuestProgressEntry,
   CompletedQuestEntry,
+  QuestChainView,
+  QuestChainNext,
 } from './systems/QuestTypes.js';
 
 // Dungeon types
@@ -758,6 +816,23 @@ export type {
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
 
+export { MAX_GRID_SIDE, PARTY_GRID, facingRow, gridCells, gridShapeText, isGridShape, monsterGridOf } from './systems/GridShape.js';
+export type { GridShape } from './systems/GridShape.js';
+export {
+  DUNGEON_RECORD_LABELS, DUNGEON_RECORD_METRICS, DUNGEON_RECORD_ROWS, compareRecordValues, dungeonRecordMetrics, isDungeonRecordMetric,
+} from './systems/DungeonRecordTypes.js';
+export type {
+  ClientRequestDungeonRecordsMessage, DungeonRecordBoard, DungeonRecordHolder, DungeonRecordMetric, DungeonRecordRow, ServerDungeonRecordsMessage,
+} from './systems/DungeonRecordTypes.js';
+export { emptyDamageTally, noteDamage } from './systems/DamageTally.js';
+export type { DamageTally } from './systems/DamageTally.js';
+export { buildPlayerCombatant, playerBaseStats, withHires } from './systems/PlayerCombatant.js';
+export type { PlayerBaseStats, PlayerCombatContent, PlayerCombatSource } from './systems/PlayerCombatant.js';
+export {
+  DEFAULT_SIM_RUNS, MAX_SIM_RUNS, SIM_FIELDS, SIM_FIELD_LABELS, applySimChanges, createSimBatch, openSimFight, prepareSim, simChangeProblem, simChangeValue, simNameOf, stepSimFight,
+} from './systems/FightSim.js';
+export type { SimBatch, SimChange, SimContent, SimFight, SimFighterReport, SimPlace, SimReport, SimSetup, SimTargetKind } from './systems/FightSim.js';
+
 // Guild finder, applications, chat moderation and scores
 export {
   GUILD_LOG_STAFF, GUILD_MUTE_MINUTES, GUILD_APPLICATION_TTL_MS, MAX_GUILD_APPLICATION_QUEUE, MAX_OPEN_GUILD_APPLICATIONS, STAFF_CLEARABLE_GUILD_FIELDS,
@@ -771,6 +846,8 @@ export type { GuildActivityFilter, GuildFocus, GuildListQuery, GuildListing, Gui
 export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/GuildScoreTypes.js';
 export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
 export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
+export { GIFT_EXPIRY_MS, MAX_GOLD_GIFTS_WAITING } from './systems/SocialTypes.js';
+export { RECALL_COOLDOWN_MS } from './systems/BattleTypes.js';
 export type { ChatRemover, RemovedChatLine, ServerChatRemovedMessage } from './systems/SocialTypes.js';
 export {
   CHAT_REACTIONS, CHAT_REACTION_LABELS, MAX_CHAT_REACTIONS, applyChatReaction, canReactTo, countChatReactions, hasChatReaction, isChatReaction,
@@ -1195,6 +1272,7 @@ export {
   summarize,
   seedFromKey,
   partyKey,
+  fightKey,
   formatForecastClock,
   nearestShareFraction,
   fightsShareText,

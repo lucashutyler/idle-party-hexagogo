@@ -1,6 +1,7 @@
 import { TileType } from './HexTile.js';
 import type { EncounterTableEntry } from '../systems/ZoneTypes.js';
 import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
+import type { RoomEffectsOverride } from '../systems/FightModifiers.js';
 import type { RoomWaypoint } from './Waypoint.js';
 
 /**
@@ -67,6 +68,8 @@ export interface WorldTileDefinition {
   transitions?: MapTransitionLink[];
   /** Makes the room a fast-travel stop for parties that have visited it. */
   waypoint?: RoomWaypoint;
+  /** Replaces the tile type's effects on fights here; 'none' only takes them away. */
+  effects?: RoomEffectsOverride;
 }
 
 /**

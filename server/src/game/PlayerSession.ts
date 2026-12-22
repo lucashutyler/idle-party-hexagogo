@@ -5,15 +5,11 @@ import {
   offsetToCube,
   createCharacter,
   ALL_CLASS_NAMES,
-  CLASS_DEFINITIONS,
   addXp,
   addGold,
-  calculateMaxHp,
-  calculateBaseDamage,
+  playerBaseStats,
+  buildPlayerCombatant,
   xpForNextLevel,
-  computeEquipmentBonuses,
-  computeActiveSetBonuses,
-  mergeSetBonusesIntoEquip,
   MAX_STACK,
   addItemToInventory,
   equipItem,
@@ -57,12 +53,11 @@ import {
   emptyPotionBelt,
   normalizePotionBelt,
   isElixirActive,
-  addBonuses,
-  combatPotionsFor,
   describeElixirBonuses,
   withArticle,
   POTION_BELT_SLOTS,
   MAX_ELIXIR_MINUTES,
+  RECALL_COOLDOWN_MS,
   addCraftXp,
   xpForCraftLevel,
   getCraftSkillName,
@@ -74,7 +69,6 @@ import {
   sanitizePartyAutoAccept,
   isAutoAcceptOn,
   masteryRank,
-  masteryRanks,
   masteryBonus,
   isMasteryMoment,
   buildMasteryEntry,
@@ -161,7 +155,6 @@ import type {
   ItemDefinition,
   SetDefinition,
   ShopDefinition,
-  SkillDefinition,
   SkillLoadout,
   SkillContent,
   MailboxEntry,
@@ -171,7 +164,6 @@ import type {
   EnhanceChoice,
   ItemStack,
   RecipeDefinition,
-  SetBonuses,
   ActiveElixir,
   ClientCraftingCatalog,
   ClientCraftingProgress,
@@ -194,9 +186,11 @@ import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
-import { TOWN_ROOM_TYPE, hasPortalItems, portalDestination } from './TownPortal.js';
+import { TOWN_ROOM_TYPE, portalDestination } from './TownPortal.js';
 import { waypointsOf } from './Waypoints.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
+import { questChains, questGiverRooms, questsOpenedNext } from './QuestChains.js';
+import type { QuestChainInput } from './QuestChains.js';
 import { gateIndex, gatesOpenedByLevel } from './GateIndexCache.js';
 import type { GameOutcomeSink } from './GameOutcomes.js';
 import { roomLevelBands } from './RoomLevels.js';
@@ -207,7 +201,7 @@ import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
-import type { LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
+import type { ActiveWorldEvent, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
   chatBucket,
@@ -286,6 +280,7 @@ export class PlayerSession {
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
   private boundRoomId: string | null = null;
+  private recallReadyAt = 0;
   private foundWaypoints = new Set<string>();
   outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number) => void;
@@ -348,6 +343,7 @@ export class PlayerSession {
 
   /** Callback to get the rooms this member has explored and the rest of the party hasn't — set by PlayerManager. */
   getPartyFog?: () => string[] | null;
+  getWorldEvents?: () => ActiveWorldEvent[];
   getWaypoints?: () => ClientWaypoint[] | null;
 
   constructor(username: string, grids: WorldGrids, content: ContentStore, onQuestEvent?: (event: QuestEvent) => void) {
@@ -402,55 +398,29 @@ export class PlayerSession {
   /** Get combat info for the party combat system. Requires character to exist. Without `gridPosition` it is read from the party. */
   getCombatInfo(gridPosition?: PartyGridPosition): PartyCombatantInit {
     if (!this.character) throw new Error('getCombatInfo called on characterless session');
-    const baseMaxHp = calculateMaxHp(this.character.level, this.character.className);
-    let baseDamage = calculateBaseDamage(this.character.level, this.character.className);
-    const rawEquipBonuses = computeEquipmentBonuses(this.character.equipment, this.content.itemTable(), this.character.level);
-    const playerDamageType = CLASS_DEFINITIONS[this.character.className].damageType;
-
-    // Compute set bonuses (filtered by class) and merge flat DR/MR/attack into equipBonuses.
-    // Multiplicative bonuses (damagePercent, damageResistancePercent, cooldownReduction)
-    // ride along on `setBonuses` so the combat engine can consume them at the right time.
-    const setResult = computeActiveSetBonuses(this.character.equipment, this.content.getAllSets(), this.character.className);
-    const bonuses = this.withElixir(setResult.bonuses);
-    const equipBonuses = mergeSetBonusesIntoEquip(rawEquipBonuses, bonuses);
-    const flatHp = bonuses.flatHp ?? 0;
-    const percentHp = bonuses.percentHp ?? 0;
-    const maxHp = Math.max(1, Math.floor((baseMaxHp + flatHp) * (1 + percentHp / 100)));
-
-    // Resolve equipped skill definitions from live content. Grants are NOT
-    // auto-appended here — they only gate which skills can occupy a slot.
-    const equippedSkills: (SkillDefinition | null)[] = this.character.skillLoadout.equippedSkills.map(
-      id => id ? this.content.getSkill(id) ?? null : null
-    );
-
-    const info: PartyCombatantInit = {
+    const { className, level, equipment, skillLoadout, inventory } = this.character;
+    return buildPlayerCombatant({
       username: this.username,
-      maxHp,
-      baseDamage,
-      playerDamageType,
-      equipBonuses,
-      setBonuses: bonuses,
+      className,
+      level,
+      equipment,
+      equippedSkills: skillLoadout.equippedSkills,
+      actionOrder: skillLoadout.actionOrder,
       gridPosition: gridPosition ?? this.partyGridPosition(),
-      className: this.character.className,
-      level: this.character.level,
-      equippedSkills,
-    };
-    const attack = findAttackSkill(this.character.className, this.content.getAllSkills());
-    if (attack) info.attack = attack;
-    const actionOrder = this.character.skillLoadout.actionOrder;
-    if (actionOrder?.length) info.actionOrder = [...actionOrder];
-    const mastery = masteryRanks(this.monsterKills, id => this.monsterTier(id));
-    if (Object.keys(mastery).length > 0) info.mastery = mastery;
-    const potions = combatPotionsFor(this.potionBelt, this.character.inventory, id => this.content.getItem(id));
-    if (potions.length > 0) info.potions = potions;
-    return info;
+      elixirItemId: this.runningElixirId(),
+      monsterKills: this.monsterKills,
+      potionBelt: this.potionBelt,
+      inventory,
+    }, {
+      items: this.content.itemTable(),
+      sets: this.content.getAllSets(),
+      skills: this.content.getAllSkills(),
+      tierOf: id => this.monsterTier(id),
+    });
   }
 
-  /** Set bonuses plus the active elixir's buff. */
-  private withElixir(bonuses: SetBonuses): SetBonuses {
-    if (!isElixirActive(this.activeElixir, Date.now())) return bonuses;
-    const def = this.content.getItem(this.activeElixir.itemId);
-    return def?.elixir ? addBonuses(bonuses, def.elixir.bonuses) : bonuses;
+  private runningElixirId(): string | undefined {
+    return isElixirActive(this.activeElixir, Date.now()) ? this.activeElixir.itemId : undefined;
   }
 
   /** Take the potions a finished fight drank out of the bags. */
@@ -552,14 +522,23 @@ export class PlayerSession {
     if (this.getDungeonState?.()) return itemRefusal('Leave the dungeon first.');
     const roomId = this.getCurrentTile?.()?.id;
     const room = roomId ? this.content.getTileById(roomId) : undefined;
-    if (room?.type !== TOWN_ROOM_TYPE) return itemRefusal('You can only bind yourself in a town.');
+    if (room?.type !== TOWN_ROOM_TYPE) return itemRefusal('Only a town can be your town.');
     this.boundRoomId = room.id;
-    this.addLogEntry(`Town portals will now bring you to ${room.name}.`, 'unlock');
+    this.addLogEntry(`${room.name} is now your town. Returning to town and town portals bring you here.`, 'unlock');
     return null;
   }
 
   getPortalRoomId(): string | undefined {
-    return portalDestination(this.content, this.boundRoomId)?.id;
+    return portalDestination(this.content, this.grids, this.boundRoomId);
+  }
+
+  /** When this player can next return to town. A clock set back can't make the wait longer than a whole one. */
+  getRecallReadyAt(now: number): number {
+    return Math.min(this.recallReadyAt, now + RECALL_COOLDOWN_MS);
+  }
+
+  startRecallCooldown(readyAt: number): void {
+    this.recallReadyAt = readyAt;
   }
 
   /** Why the scroll can't be read, whoever leads the party; null when it can. */
@@ -1050,11 +1029,14 @@ export class PlayerSession {
   ): QuestGuide | undefined {
     if (!this.character) return undefined;
     const mapId = this.getMapId();
-    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${mapId}`;
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${mapId}:${this.unlockSystem.unlockedCount}`;
     const now = Date.now();
     const cached = this.questGuide;
     if (cached && cached.key === key && now >= cached.computedAt && now < cached.staleAt) return cached.guide;
 
+    const chainInput = this.questChainInput(now);
+    const chains = questChains(chainInput);
+    const next = questsOpenedNext(chainInput);
     const guide = buildQuestGuide({
       catalog: allQuests,
       completedIds: this.quests.getCompletedQuestIds(),
@@ -1066,8 +1048,23 @@ export class PlayerSession {
       currentMapId: mapId,
       limitQuestId: this.levelLimit()?.questId,
     }, availableQuestIds);
+    if (chains.length > 0) guide.chains = chains;
+    if (next.length > 0) guide.next = next;
     this.questGuide = { key, guide, computedAt: now, staleAt: nextWeeklyReopening(weeklyCompletions, now) };
     return guide;
+  }
+
+  private questChainInput(now: number): QuestChainInput {
+    return {
+      catalog: this.content.getQuestCatalog(),
+      completedIds: this.quests.getCompletedQuestIds(),
+      activeIds: this.quests.getActiveQuestIds(),
+      level: this.getLevel(),
+      weeklyCompletions: this.quests.getWeeklyCompletions(),
+      now: new Date(now),
+      givers: questGiverRooms(this.content),
+      isRoomFound: roomId => this.isTileIdUnlocked(roomId),
+    };
   }
 
   /** Quest data block for the state message: active progress, completed history, defs, offered IDs. */
@@ -1262,6 +1259,10 @@ export class PlayerSession {
       this.logLevelUps(levelsGained);
     }
     this.addLogEntry(`Completed quest: ${def.name}`, 'victory');
+    for (const next of questsOpenedNext(this.questChainInput(Date.now()))) {
+      if (next.afterId !== questId || !next.name) continue;
+      this.addLogEntry(`Next quest: ${questTitle({ name: next.name })}. Talk to ${next.npcName}.`, 'unlock', { roomId: next.roomId });
+    }
     this.announceOpenings(before);
     return { success: true };
   }
@@ -1274,22 +1275,20 @@ export class PlayerSession {
 
     let charState: ClientCharacterState | null = null;
     if (this.character) {
-      const baseMaxHp = calculateMaxHp(this.character.level, this.character.className);
-      const setResult = computeActiveSetBonuses(this.character.equipment, this.content.getAllSets(), this.character.className);
-      const bonuses = this.withElixir(setResult.bonuses);
-      const flatHp = bonuses.flatHp ?? 0;
-      const percentHp = bonuses.percentHp ?? 0;
-      const maxHp = Math.max(1, Math.floor((baseMaxHp + flatHp) * (1 + percentHp / 100)));
+      const stats = playerBaseStats(
+        { ...this.character, elixirItemId: this.runningElixirId() },
+        { items: this.content.itemTable(), sets: this.content.getAllSets() },
+      );
 
       charState = {
         className: this.character.className,
         level: this.character.level,
         xp: this.character.xp,
         xpForNextLevel: xpForNextLevel(this.character.level),
-        maxHp,
+        maxHp: stats.maxHp,
         gold: this.character.gold,
-        baseDamage: calculateBaseDamage(this.character.level, this.character.className),
-        damageType: CLASS_DEFINITIONS[this.character.className].damageType,
+        baseDamage: stats.baseDamage,
+        damageType: stats.playerDamageType,
         skillLoadout: this.character.skillLoadout,
         grantedSkillIds: this.getGrantedSkillIds(),
         inventory: { ...this.character.inventory },
@@ -1305,10 +1304,9 @@ export class PlayerSession {
       if (isElixirActive(this.activeElixir, Date.now())) charState.activeElixir = { ...this.activeElixir };
       if (this.loadouts.length > 0) charState.loadouts = this.loadouts;
       if (this.knownRecipes.size > 0) charState.knownRecipeIds = [...this.knownRecipes];
-      if (hasPortalItems(this.content)) {
-        const boundRoomId = this.getPortalRoomId();
-        if (boundRoomId) charState.boundRoomId = boundRoomId;
-      }
+      const boundRoomId = this.getPortalRoomId();
+      if (boundRoomId) charState.boundRoomId = boundRoomId;
+      if (this.recallReadyAt > Date.now()) charState.recallReadyAt = this.recallReadyAt;
       const levelLimit = this.levelLimit();
       if (levelLimit) charState.levelLimit = levelLimit;
       const inventory = this.character.inventory;
@@ -1362,7 +1360,13 @@ export class PlayerSession {
       dungeonResult: this.dungeonResult ?? undefined,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
       chatSeenAt: this.chatSeenAt,
+      worldEvents: this.worldEventsNow(),
     };
+  }
+
+  private worldEventsNow(): ActiveWorldEvent[] | undefined {
+    const active = this.getWorldEvents?.() ?? [];
+    return active.length > 0 ? active : undefined;
   }
 
   private recapBlock(recap: AwayLedger): Pick<ServerStateMessage, 'awayRecap' | 'awayRecapItemDefinitions'> {
@@ -2291,6 +2295,7 @@ export class PlayerSession {
     this.loadouts = [];
     this.knownRecipes.clear();
     this.boundRoomId = null;
+    this.recallReadyAt = 0;
     this.foundWaypoints.clear();
 
     this.battleCount = 0;
@@ -2377,6 +2382,7 @@ export class PlayerSession {
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
       boundRoomId: this.boundRoomId ?? undefined,
+      recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -2536,6 +2542,9 @@ export class PlayerSession {
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
     session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
+    session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
+      ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
+      : 0;
     session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time

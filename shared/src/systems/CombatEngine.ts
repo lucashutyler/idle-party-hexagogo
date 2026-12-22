@@ -6,6 +6,8 @@ import type { MonsterSkillDefinition } from './MonsterSkills.js';
 import type { SetBonuses } from './SetTypes.js';
 import { statusResistFactor } from './StatusResist.js';
 import type { PartyGridPosition } from './SocialTypes.js';
+import { PARTY_GRID, monsterGridOf } from './GridShape.js';
+import type { GridShape } from './GridShape.js';
 import type { ActiveEffect, SkillDefinition, SkillTrigger } from './SkillTypes.js';
 import { getSkillCardType, getSkillTrigger, isTimedSkill, resolveActionOrder } from './SkillTypes.js';
 import type { CombatLineKind } from './BattleTypes.js';
@@ -44,13 +46,14 @@ import {
   scaleDamage,
 } from './CombatScaling.js';
 import type { CombatLevel } from './CombatScaling.js';
+import { combatFactors, factoredMaxHp } from './FightModifiers.js';
+import type { CombatFactors, FightModifiers, RewardPercents } from './FightModifiers.js';
 import {
   aliveOrUndefined,
   assassinateTarget,
   cureTarget,
   findLiveMonsterAt,
   findLivePlayerAt,
-  findTarget,
   getCol,
   getRow,
   gridEnemyTarget,
@@ -220,6 +223,9 @@ export interface PartyCombatant {
   actionOrder?: string[];
   /** Belted potions. See docs/architecture/combat.md → Potions. */
   potions?: CombatPotion[];
+  /** This player's booster as the fight began. Only pay reads it. */
+  rewards?: RewardPercents;
+  factors?: CombatFactors;
   /** Potions drunk this fight, by item id. */
   potionsUsed: Record<string, number>;
   /** Engine ms until this player can drink again. */
@@ -264,7 +270,7 @@ type EngineTimerField =
   | 'stunRemainingMs' | 'stunTotalMs' | 'stunSource' | 'cast' | 'skillCooldowns' | 'skillCooldownTotals' | 'potionCooldownMs';
 
 type EngineResetField =
-  | 'currentHp' | 'attackCount' | 'hasResolvedCast' | 'dots' | 'hots' | 'damageShield' | 'debuffs' | 'consecutiveHits'
+  | 'factors' | 'currentHp' | 'attackCount' | 'hasResolvedCast' | 'dots' | 'hots' | 'damageShield' | 'debuffs' | 'consecutiveHits'
   | 'lastTargetId' | 'hasResurrected' | 'martyrBonus' | 'activeSkillCount' | 'potionsUsed';
 
 /** What callers hand `createPartyCombatState`; the engine owns (and resets) every per-battle field. */
@@ -292,6 +298,7 @@ export interface CombatMonster extends MonsterInstance {
   pulseRemainingMs: number;
   cast: CombatCast | null;
   enrageState: CombatEnrage | null;
+  factors?: CombatFactors;
 }
 
 /** A monster's enrage clock in battle time (see `enrageStacksAt`). */
@@ -306,11 +313,17 @@ export interface CombatEnrage {
 export interface CombatSetup {
   /** Default AUTHORED_PACE. Real fights pass COMBAT_PACE. */
   pace?: CombatPace;
+  /** What the room and running world events change. See docs/architecture/combat.md → Fight modifiers. */
+  modifiers?: FightModifiers;
+  /** The monsters' grid. Absent, or a shape that can't be used, is 3x3. The party's is always 3x3. */
+  monsterGrid?: GridShape;
 }
 
 export interface PartyCombatState {
   /** Fixed for the whole fight: engine time stays in authored units, and clients get it through paceRealMs. */
   pace: CombatPace;
+  /** Set only when the monsters' grid isn't 3x3. */
+  monsterGrid?: GridShape;
   players: PartyCombatant[];
   monsters: CombatMonster[];
   /** Steps processed. */
@@ -385,6 +398,8 @@ export function createPartyCombatState(
   setup: CombatSetup = {},
 ): PartyCombatState {
   const pace = setup.pace ?? AUTHORED_PACE;
+  const monsterGrid = monsterGridOf(setup.monsterGrid);
+  const monsterCols = (monsterGrid ?? PARTY_GRID).cols;
   const sortedPlayers: PartyCombatant[] = players.map(p => ({
     ...p,
     attack: p.attack?.type === 'attack' && isTimedSkill(p.attack) ? p.attack : undefined,
@@ -414,6 +429,7 @@ export function createPartyCombatState(
     cast: null,
     skillCooldowns: {},
     skillCooldownTotals: {},
+    factors: combatFactors(setup.modifiers, { side: 'player', className: p.className }),
     potions: p.potions?.map(potion => ({ ...potion })),
     potionsUsed: {},
     potionCooldownMs: 0,
@@ -430,6 +446,11 @@ export function createPartyCombatState(
     for (const effect of getPassiveEffects(p, 'max_hp_percent')) {
       p.maxHp += Math.floor(p.maxHp * (effect.valuePerLevel ?? 0) * p.level / 100);
       p.currentHp = p.maxHp;
+    }
+    if (p.factors) {
+      p.maxHp = factoredMaxHp(p.maxHp, p.factors);
+      p.currentHp = p.maxHp;
+      p.actionIntervalMs = Math.round(p.actionIntervalMs / p.factors.speed);
     }
   }
 
@@ -473,23 +494,31 @@ export function createPartyCombatState(
     cast: null,
     enrageState: m.passive ? null : initialEnrage(m),
   }));
+  for (const m of builtMonsters) {
+    m.factors = combatFactors(setup.modifiers, { side: 'monster', id: m.id });
+    if (!m.factors) continue;
+    const full = m.currentHp >= m.maxHp;
+    m.maxHp = factoredMaxHp(m.maxHp, m.factors);
+    if (full) m.currentHp = m.maxHp;
+  }
   const sortedMonsters = [...builtMonsters].sort((a, b) => {
-    const colDiff = getCol(a.gridPosition) - getCol(b.gridPosition);
+    const colDiff = getCol(a.gridPosition, monsterCols) - getCol(b.gridPosition, monsterCols);
     if (colDiff !== 0) return colDiff;
-    return getRow(a.gridPosition) - getRow(b.gridPosition);
+    return getRow(a.gridPosition, monsterCols) - getRow(b.gridPosition, monsterCols);
   });
 
   sortedMonsters.forEach((m, i) => {
     const offset = FIRST_ACTION_MONSTER_MS + FIRST_ACTION_STAGGER_MS * Math.min(i, MONSTER_STAGGER_CAP);
     m.pulseRemainingMs = offset;
     if (m.passive) return;
-    m.actionIntervalMs = monsterActionIntervalMs(m.attackInterval);
+    m.actionIntervalMs = monsterActionIntervalMs(m.attackInterval, m.factors?.speed);
     m.actionRemainingMs = offset;
     m.actionTotalMs = offset;
   });
 
   const state: PartyCombatState = {
     pace,
+    ...(monsterGrid ? { monsterGrid } : {}),
     players: sortedPlayers,
     monsters: sortedMonsters,
     tickCount: 0,
@@ -769,7 +798,18 @@ function mitigateHitOnPlayer(
   const { gap, mitigationLevel } = pairScaling(attacker ? monsterLevel(attacker) : { ...defender, derived: true }, defender);
   const mastery = attacker ? masteryFactor(target.mastery?.[attacker.id], 'taken') : 1;
   const mitigation = ratingMitigation(incomingRating(target, damageType, state.players), mitigationLevel);
-  return scaleDamage(raw, gap * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent) * factor);
+  return scaleDamage(raw, gap * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent) * factor * strikeFactor(attacker, target));
+}
+
+/** Room effects and world events on both sides of a hit. */
+function strikeFactor(attacker: { factors?: CombatFactors } | undefined, target: { factors?: CombatFactors }): number {
+  return (attacker?.factors?.damage ?? 1) * (target.factors?.damageTaken ?? 1);
+}
+
+/** For the few hits that skip gap, mastery and resistance. */
+function modifiedHit(damage: number, attacker: { factors?: CombatFactors }, target: { factors?: CombatFactors }): number {
+  const factor = strikeFactor(attacker, target);
+  return factor === 1 ? damage : scaleDamage(damage, factor);
 }
 
 /** A player's damage to a monster: gap × mastery × the monster's resistance, floor 1. */
@@ -782,7 +822,7 @@ function mitigateHitOnMonster(
   const defender = monsterLevel(target);
   const { gap, mitigationLevel } = pairScaling(attacker ? playerLevel(attacker) : { ...defender, derived: true }, defender);
   const mastery = attacker ? masteryFactor(attacker.mastery?.[target.id], 'dealt') : 1;
-  return scaleDamage(raw, gap * mastery * monsterResistFactor(target.resistances, damageType, mitigationLevel));
+  return scaleDamage(raw, gap * mastery * monsterResistFactor(target.resistances, damageType, mitigationLevel) * strikeFactor(attacker, target));
 }
 
 function playerFromRef(state: PartyCombatState, ref: CombatRef | undefined): PartyCombatant | undefined {
@@ -793,9 +833,9 @@ function monsterFromRef(state: PartyCombatState, ref: CombatRef | undefined): Co
   return ref?.side === 'monster' ? state.monsters.find(m => m.gridPosition === ref.pos) : undefined;
 }
 
-function monsterActionIntervalMs(attackInterval: number | undefined): number {
+function monsterActionIntervalMs(attackInterval: number | undefined, speed = 1): number {
   const seconds = attackInterval !== undefined && Number.isFinite(attackInterval) ? attackInterval : 1;
-  return Math.max(MIN_MONSTER_ACTION_INTERVAL_MS, Math.round(seconds * 1000));
+  return Math.max(MIN_MONSTER_ACTION_INTERVAL_MS, Math.round(seconds * 1000 / speed));
 }
 
 function unitKey(state: PartyCombatState, unit: PartyCombatant | CombatMonster): string {
@@ -1034,7 +1074,7 @@ function useActiveAsAction(step: Step, player: PartyCombatant, skill: SkillDefin
   const castMs = playerCastMs(player, skill);
   if (castMs > 0) {
     if (timed) {
-      const wait = castMs + skillRecoveryMs(state.pace, skill);
+      const wait = castMs + skillRecoveryMs(state.pace, player, skill);
       player.actionRemainingMs = wait;
       player.actionTotalMs = wait;
     } else {
@@ -1048,7 +1088,7 @@ function useActiveAsAction(step: Step, player: PartyCombatant, skill: SkillDefin
   else scheduleNextAction(player, 0);
   const use = emit(step, 'attack', {
     src: playerRef(player), dst: primaryTargetRef(player, skill, state, {}), skill: skill.name, skillId: skill.id,
-    ...recoveryField(step, skill),
+    ...recoveryField(step, player, skill),
   });
   const effective = executeAction(step, player, skill, {});
   stampNextAction(step, player, use);
@@ -1060,13 +1100,13 @@ function useActiveAsAction(step: Step, player: PartyCombatant, skill: SkillDefin
 
 function useAttack(step: Step, player: PartyCombatant, attack: SkillDefinition): void {
   startPlayerCooldown(step, player, attack);
-  startRecovery(player, skillRecoveryMs(step.state.pace, attack));
+  startRecovery(player, skillRecoveryMs(step.state.pace, player, attack));
   playerAutoAttack(step, player, attack);
 }
 
 /** Without an attack skill the next action is an auto, always ready, so this action's wait must end on a whole step to keep its interval on the grid. */
 function startActionRecovery(step: Step, player: PartyCombatant, skill: SkillDefinition): void {
-  startRecovery(player, skillRecoveryMs(step.state.pace, skill));
+  startRecovery(player, skillRecoveryMs(step.state.pace, player, skill));
   if (!player.attack) player.actionRemainingMs = Math.max(COMBAT_STEP_MS, player.actionRemainingMs);
 }
 
@@ -1081,8 +1121,8 @@ function startRecovery(player: PartyCombatant, ms: number): void {
   }
 }
 
-function recoveryField(step: Step, skill: SkillDefinition): Pick<EventFields, 'recoveryMs'> {
-  return isTimedSkill(skill) ? { recoveryMs: skillRecoveryMs(step.state.pace, skill) } : {};
+function recoveryField(step: Step, player: PartyCombatant, skill: SkillDefinition): Pick<EventFields, 'recoveryMs'> {
+  return isTimedSkill(skill) ? { recoveryMs: skillRecoveryMs(step.state.pace, player, skill) } : {};
 }
 
 /** Call once this action's timers are set and its effects have landed, which can end the need for the next skill. */
@@ -1093,13 +1133,13 @@ function stampNextAction(step: Step, player: PartyCombatant, event: CombatEvent)
 }
 
 function playerAutoAttack(step: Step, player: PartyCombatant, attack?: SkillDefinition): void {
-  const target = findTarget(player.gridPosition, step.state.monsters, false);
+  const target = gridEnemyTarget(player, step.state);
   if (!target) return;
   step.kit = player.kit;
   const { amount, crit } = rollDamage(step, player, target);
   const use = emit(step, 'attack', {
     src: playerRef(player), dst: monsterRef(target),
-    ...(attack ? { skillId: attack.id, ...recoveryField(step, attack) } : {}),
+    ...(attack ? { skillId: attack.id, ...recoveryField(step, player, attack) } : {}),
   });
   applyDamageToMonster(step, amount, crit, target, player, false);
   step.kit = 1;
@@ -1139,7 +1179,7 @@ function startPlayerCast(step: Step, player: PartyCombatant, skill: SkillDefinit
   player.cast = { skillId: skill.id, skillName: skill.name, totalMs: castMs, remainingMs: castMs, target };
   const { pace } = step.state;
   const nextActionMs = isTimedSkill(skill)
-    ? paceRealMs(pace, castMs + skillRecoveryMs(pace, skill))
+    ? paceRealMs(pace, castMs + skillRecoveryMs(pace, player, skill))
     : pace.castsAddTime ? paceRealMs(pace, player.actionIntervalMs + castMs) : undefined;
   const start = emit(step, 'cast_start', {
     src: playerRef(player), dst: target, skill: skill.name, skillId: skill.id, durationMs: castMs,
@@ -1156,10 +1196,10 @@ function resolvePlayerCast(step: Step, player: PartyCombatant): void {
   const skill = player.equippedSkills.find(s => s?.id === cast.skillId);
   if (skill && isTimedSkill(skill)) {
     player.hasResolvedCast = true;
-    startRecovery(player, skillRecoveryMs(step.state.pace, skill));
+    startRecovery(player, skillRecoveryMs(step.state.pace, player, skill));
   }
   emit(step, 'cast_end', {
-    src: playerRef(player), skill: cast.skillName, skillId: cast.skillId, ...(skill ? recoveryField(step, skill) : {}),
+    src: playerRef(player), skill: cast.skillName, skillId: cast.skillId, ...(skill ? recoveryField(step, player, skill) : {}),
   });
   if (!skill) return;
   const ctx: EffectContext = {
@@ -1198,7 +1238,7 @@ function optionTargetRef(
   let ally: PartyCombatant | null = null;
   switch (effect.kind) {
     case 'stun_single':
-      monster = stunSingleTarget(player, state.monsters, ctx.enemy);
+      monster = stunSingleTarget(player, state, ctx.enemy);
       break;
     case 'target_lowest_hp':
       monster = lowestHpEnemyTarget(state.monsters, ctx.enemy);
@@ -1212,7 +1252,7 @@ function optionTargetRef(
     case 'smite':
     case 'damage_percent':
     case 'high_damage_single':
-      monster = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      monster = gridEnemyTarget(player, state, ctx.enemy);
       break;
     case 'heal_lowest':
     case 'hot_lowest':
@@ -1504,7 +1544,7 @@ function executeEffect(
 
   switch (effect.kind) {
     case 'stun_single': {
-      const target = stunSingleTarget(player, state.monsters, ctx.enemy);
+      const target = stunSingleTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult);
       const stunMs = isAlive(target) ? rollActionStunMs(step, effect.stunChance ?? 0) : 0;
@@ -1538,7 +1578,7 @@ function executeEffect(
       const perHit = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 0.30)));
       let hit = false;
       for (let i = 0; i < hitCount; i++) {
-        const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+        const target = gridEnemyTarget(player, state, ctx.enemy);
         if (!target) break;
         applyDamageToMonster(step, perHit, crit, target, player, false, skill);
         hit = true;
@@ -1569,11 +1609,12 @@ function executeEffect(
     case 'brace_reflect': {
       const hit = ctx.hit;
       if (ctx.trigger !== 'self_hit' || !hit || hit.damageType !== 'physical') return false;
-      const reflect = Math.max(1, Math.floor(hit.amount * (effect.reflectPercent ?? 0.10))) * arcaneMult;
+      const baseReflect = Math.max(1, Math.floor(hit.amount * (effect.reflectPercent ?? 0.10))) * arcaneMult;
       let any = false;
       for (const monster of state.monsters) {
         if (!isAlive(monster)) continue;
         any = true;
+        const reflect = modifiedHit(baseReflect, player, monster);
         monster.currentHp = Math.max(0, monster.currentHp - reflect);
         emit(step, 'damage', { src, dst: monsterRef(monster), amount: reflect, dmgType: 'physical', skill: sn });
         logLine(step, 'damage', `${player.username}'s ${sn} reflects ${reflect} damage to ${monster.name}`);
@@ -1586,7 +1627,7 @@ function executeEffect(
     }
 
     case 'stacking_mark': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target)) {
@@ -1608,7 +1649,7 @@ function executeEffect(
     }
 
     case 'remove_buffs': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target) && target.buffs.length > 0) {
@@ -1635,10 +1676,10 @@ function executeEffect(
     }
 
     case 'ignore_dr_single': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       const { amount, crit } = rollDamage(step, player, target, { isActive: true });
-      const damage = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 2.0)));
+      const damage = modifiedHit(Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 2.0))), player, target);
       const prevHp = target.currentHp;
       target.currentHp = Math.max(0, target.currentHp - damage);
       emit(step, 'damage', {
@@ -1654,7 +1695,7 @@ function executeEffect(
     }
 
     case 'dot_attack': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       const dealt = strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target)) {
@@ -1676,7 +1717,7 @@ function executeEffect(
     }
 
     case 'debuff_attack': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target)) {
@@ -1691,7 +1732,7 @@ function executeEffect(
     }
 
     case 'smite': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       // TODO: add bonus holy damage vs undead (level × holyMultiplier) when the undead system exists.
       strikeMonster(step, player, skill, target, arcaneMult);
@@ -1744,7 +1785,7 @@ function executeEffect(
     }
 
     case 'damage_percent': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult, effect.damagePercent ?? 0.75);
       return true;
@@ -1754,10 +1795,11 @@ function executeEffect(
       let any = false;
       if (effect.damagePerLevel) {
         const sameClassFactor = effect.sameClassBonus ? 1 + effect.sameClassBonus * sameClassHumanAllies(player, state.players) : 1;
-        const damage = Math.max(1, Math.floor(effect.damagePerLevel * player.level * step.kit * sameClassFactor)) * arcaneMult;
+        const baseDamage = Math.max(1, Math.floor(effect.damagePerLevel * player.level * step.kit * sameClassFactor)) * arcaneMult;
         for (const monster of state.monsters) {
           if (!isAlive(monster)) continue;
           any = true;
+          const damage = modifiedHit(baseDamage, player, monster);
           monster.currentHp = Math.max(0, monster.currentHp - damage);
           emit(step, 'damage', { src, dst: monsterRef(monster), amount: damage, dmgType: player.playerDamageType, skill: sn });
           logLine(step, 'damage', `${player.username}'s ${sn} hits ${monster.name} for ${damage} damage`);
@@ -1779,7 +1821,7 @@ function executeEffect(
     }
 
     case 'high_damage_single': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult, effect.damagePercent ?? 2.50);
       return true;
@@ -1938,7 +1980,7 @@ function monsterCastTarget(state: PartyCombatState, monster: CombatMonster, def:
   if ((def.effect === 'damage' || def.effect === 'dot') && def.targeting === 'lowest_hp_enemy') {
     target = assassinateTarget(state.players);
   } else if ((def.effect === 'damage' || def.effect === 'dot') && def.targeting === 'standard') {
-    target = monsterGridTarget(monster, state.players);
+    target = monsterGridTarget(monster, state);
   }
   return target ? playerRef(target) : undefined;
 }
@@ -2012,7 +2054,7 @@ function resolveMonsterSkill(
       }
       if (def.targeting === 'lowest_hp_enemy' || def.targeting === 'standard') {
         const target = def.targeting === 'standard'
-          ? monsterGridTarget(monster, state.players, locked)
+          ? monsterGridTarget(monster, state, locked)
           : assassinateTarget(state.players, locked);
         if (!target) return false;
         monsterSingleTargetAttack(step, monster, target, {
@@ -2071,7 +2113,7 @@ function resolveMonsterSkill(
         return true;
       }
       let target: PartyCombatant | null = null;
-      if (def.targeting === 'standard') target = monsterGridTarget(monster, state.players, locked);
+      if (def.targeting === 'standard') target = monsterGridTarget(monster, state, locked);
       else if (def.targeting === 'lowest_hp_enemy') target = assassinateTarget(state.players, locked);
       if (!target) return false;
       emit(step, 'attack', { src, dst: playerRef(target), skill: def.name, skillId: entry.skillId });
@@ -2135,7 +2177,7 @@ function healMonster(
 }
 
 function monsterAutoAttack(step: Step, monster: CombatMonster): void {
-  const target = findTarget(monster.gridPosition, step.state.players, true);
+  const target = monsterGridTarget(monster, step.state);
   if (!target) return;
   monsterSingleTargetAttack(step, monster, target, {
     damageType: monster.damageType, lockedCast: false, label: `${monster.name} hits`,
@@ -2189,7 +2231,7 @@ function chaosStrike(step: Step, monster: CombatMonster): void {
   const alive = state.monsters.filter(isAlive);
   if (alive.length === 0) return;
   const target = alive[Math.floor(step.rng() * alive.length)];
-  const damage = getMonsterDamage(monster, state);
+  const damage = modifiedHit(getMonsterDamage(monster, state), monster, target);
   target.currentHp = Math.max(0, target.currentHp - damage);
   const src = monsterRef(monster);
   emit(step, 'attack', { src, dst: monsterRef(target) });

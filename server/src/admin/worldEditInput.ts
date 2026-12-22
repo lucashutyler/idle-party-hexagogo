@@ -1,6 +1,6 @@
-import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, isWaypointCost } from '@idle-party-rpg/shared';
+import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanRoomEffects, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
 import type {
-  EncounterTableEntry, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
+  EncounterTableEntry, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 
 type Raw = Record<string, unknown>;
@@ -46,6 +46,16 @@ export function normalizeWaypoint(raw: unknown): RoomWaypoint | undefined | null
   return isWaypointCost(cost) ? { cost } : null;
 }
 
+/** A room's effects from a request body: undefined for "as its tile type". */
+export function parseRoomEffects(raw: unknown): { effects: RoomEffectsOverride | undefined } | { error: string } {
+  if (raw === undefined || raw === null) return { effects: undefined };
+  if (raw === 'none') return { effects: 'none' };
+  const problems = roomEffectProblems(raw);
+  if (problems.length > 0) return { error: `Room effects: ${problems.join(' ')}` };
+  const effects = cleanRoomEffects(raw as RoomEffect[]);
+  return { effects: effects.length > 0 ? effects : undefined };
+}
+
 class BadWorldEdit extends Error {}
 
 function asRecord(raw: unknown, what: string): Raw {
@@ -87,6 +97,12 @@ function cleanWaypoint(raw: unknown): RoomWaypoint | null {
   return waypoint ?? null;
 }
 
+function cleanEffects(raw: unknown): RoomEffectsOverride | null {
+  const parsed = parseRoomEffects(raw);
+  if ('error' in parsed) throw new BadWorldEdit(parsed.error);
+  return parsed.effects ?? null;
+}
+
 function cleanFields(raw: Raw): RoomFields {
   const out: Raw = {};
   for (const field of ROOM_EDIT_FIELDS) {
@@ -95,6 +111,7 @@ function cleanFields(raw: Raw): RoomFields {
     switch (field) {
       case 'encounterTable': out[field] = cleanEncounterTable(value); break;
       case 'entryRequirements': out[field] = normalizeRoomRequirements(value) ?? null; break;
+      case 'effects': out[field] = cleanEffects(value); break;
       case 'waypoint': out[field] = cleanWaypoint(value); break;
       case 'transitions': out[field] = normalizeTransitions(value) ?? null; break;
       default:

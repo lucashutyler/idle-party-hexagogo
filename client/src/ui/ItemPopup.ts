@@ -50,7 +50,7 @@ function itemUseText(def: ItemDefinition): string | null {
   if (def.potion) return 'Put it on your potion belt; you drink it in a fight when it is needed.';
   if (def.elixir) return 'Drink it from your bags for a timed buff.';
   if (def.teachesRecipeId) return 'Read it from your bags to learn the recipe for good.';
-  if (def.portal) return 'The party owner or a leader reads it to take the whole party to their bound town. Bind yourself in the town\'s room details on the map.';
+  if (def.portal) return 'The party owner or a leader reads it to take the whole party to their town. Choose yours with "Make this your town" in that town\'s room details on the map.';
   if (def.socketable) return 'A crafter sets it into a socket on your gear.';
   if (def.enchantment) return 'A Priest puts it on your gear.';
   return def.consumable ? COMING_SOON : null;

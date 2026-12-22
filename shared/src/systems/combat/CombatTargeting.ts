@@ -1,14 +1,15 @@
-import type { PartyGridPosition } from '../SocialTypes.js';
+import { PARTY_GRID, facingRow } from '../GridShape.js';
+import type { GridShape } from '../GridShape.js';
 import type { CombatRef } from '../CombatEvents.js';
 import type { CombatMonster, PartyCombatant, PartyCombatState } from '../CombatEngine.js';
 import { HEAL_NEEDED_THRESHOLD, LOW_HP_THRESHOLD } from '../CombatTiming.js';
 
-export function getRow(pos: PartyGridPosition): number {
-  return Math.floor(pos / 3);
+export function getRow(pos: number, cols: number = PARTY_GRID.cols): number {
+  return Math.floor(pos / cols);
 }
 
-export function getCol(pos: PartyGridPosition): number {
-  return pos % 3;
+export function getCol(pos: number, cols: number = PARTY_GRID.cols): number {
+  return pos % cols;
 }
 
 export function playerRef(player: PartyCombatant): CombatRef {
@@ -36,46 +37,51 @@ export function hpFraction(unit: { currentHp: number; maxHp: number }): number {
  *    - Players attacking monsters: prefer low column (col 0 is closest)
  *    - Monsters attacking players: prefer high column (col 2 is closest)
  * 3. If no targets in same row, scan UP first (lower row index), then DOWN
+ * On grids of different heights, "same row" is the row facing the attacker's.
  */
-export function findTarget<T extends { currentHp: number; gridPosition: PartyGridPosition }>(
-  attackerPos: PartyGridPosition,
+export function findTarget<T extends { currentHp: number; gridPosition: number }>(
+  attackerPos: number,
   targets: T[],
   preferHighCol: boolean,
+  attackerGrid: GridShape = PARTY_GRID,
+  targetGrid: GridShape = PARTY_GRID,
 ): T | null {
   const alive = targets.filter(t => t.currentHp > 0);
   if (alive.length === 0) return null;
 
-  const attackerRow = getRow(attackerPos);
+  const attackerRow = facingRow(getRow(attackerPos, attackerGrid.cols), attackerGrid.rows, targetGrid.rows);
+  const { cols } = targetGrid;
 
-  const sameRow = alive.filter(t => getRow(t.gridPosition) === attackerRow);
+  const sameRow = alive.filter(t => getRow(t.gridPosition, cols) === attackerRow);
   if (sameRow.length > 0) {
-    return pickByCol(sameRow, preferHighCol);
+    return pickByCol(sameRow, preferHighCol, cols);
   }
 
   for (let row = attackerRow - 1; row >= 0; row--) {
-    const rowTargets = alive.filter(t => getRow(t.gridPosition) === row);
+    const rowTargets = alive.filter(t => getRow(t.gridPosition, cols) === row);
     if (rowTargets.length > 0) {
-      return pickByCol(rowTargets, preferHighCol);
+      return pickByCol(rowTargets, preferHighCol, cols);
     }
   }
 
-  for (let row = attackerRow + 1; row <= 2; row++) {
-    const rowTargets = alive.filter(t => getRow(t.gridPosition) === row);
+  for (let row = attackerRow + 1; row < targetGrid.rows; row++) {
+    const rowTargets = alive.filter(t => getRow(t.gridPosition, cols) === row);
     if (rowTargets.length > 0) {
-      return pickByCol(rowTargets, preferHighCol);
+      return pickByCol(rowTargets, preferHighCol, cols);
     }
   }
 
   return null;
 }
 
-function pickByCol<T extends { gridPosition: PartyGridPosition }>(
+function pickByCol<T extends { gridPosition: number }>(
   targets: T[],
   preferHighCol: boolean,
+  cols: number,
 ): T {
   return targets.reduce((best, t) => {
-    const bestCol = getCol(best.gridPosition);
-    const tCol = getCol(t.gridPosition);
+    const bestCol = getCol(best.gridPosition, cols);
+    const tCol = getCol(t.gridPosition, cols);
     if (preferHighCol ? tCol > bestCol : tCol < bestCol) return t;
     return best;
   });
@@ -109,23 +115,23 @@ export function firstCastingMonster(monsters: CombatMonster[]): CombatMonster | 
   return monsters.find(m => isAlive(m) && m.cast !== null) ?? null;
 }
 
-export function gridEnemyTarget(player: PartyCombatant, monsters: CombatMonster[], preferred?: CombatMonster): CombatMonster | null {
-  return aliveOrUndefined(preferred) ?? findTarget(player.gridPosition, monsters, false);
+export function gridEnemyTarget(player: PartyCombatant, { monsters, monsterGrid }: PartyCombatState, preferred?: CombatMonster): CombatMonster | null {
+  return aliveOrUndefined(preferred) ?? findTarget(player.gridPosition, monsters, false, PARTY_GRID, monsterGrid);
 }
 
-export function stunSingleTarget(player: PartyCombatant, monsters: CombatMonster[], preferred?: CombatMonster): CombatMonster | null {
-  return aliveOrUndefined(preferred) ?? firstCastingMonster(monsters) ?? findTarget(player.gridPosition, monsters, false);
+export function stunSingleTarget(player: PartyCombatant, state: PartyCombatState, preferred?: CombatMonster): CombatMonster | null {
+  return aliveOrUndefined(preferred) ?? firstCastingMonster(state.monsters) ?? gridEnemyTarget(player, state);
 }
 
 export function lowestHpEnemyTarget(monsters: CombatMonster[], preferred?: CombatMonster): CombatMonster | null {
   return aliveOrUndefined(preferred) ?? findLowestHp(monsters);
 }
 
-export function findLiveMonsterAt(state: PartyCombatState, pos: PartyGridPosition): CombatMonster | undefined {
+export function findLiveMonsterAt(state: PartyCombatState, pos: number): CombatMonster | undefined {
   return state.monsters.find(m => m.gridPosition === pos && isAlive(m));
 }
 
-export function findLivePlayerAt(state: PartyCombatState, pos: PartyGridPosition): PartyCombatant | undefined {
+export function findLivePlayerAt(state: PartyCombatState, pos: number): PartyCombatant | undefined {
   return state.players.find(p => p.gridPosition === pos && isAlive(p));
 }
 
@@ -165,8 +171,8 @@ export function assassinateTarget(players: PartyCombatant[], preferred?: PartyCo
   return aliveOrUndefined(preferred) ?? findLowestHp(players);
 }
 
-export function monsterGridTarget(monster: CombatMonster, players: PartyCombatant[], preferred?: PartyCombatant): PartyCombatant | null {
-  return aliveOrUndefined(preferred) ?? findTarget(monster.gridPosition, players, true);
+export function monsterGridTarget(monster: CombatMonster, { players, monsterGrid }: PartyCombatState, preferred?: PartyCombatant): PartyCombatant | null {
+  return aliveOrUndefined(preferred) ?? findTarget(monster.gridPosition, players, true, monsterGrid);
 }
 
 /** Wounded, living, non-passive monsters (the caster included); lowest absolute HP first. */

@@ -1457,3 +1457,64 @@
 :where(:root[data-motion="reduced"]) .craft-skill-xpfill {
   transition: none;
 }
+
+/* ── Dragging items ──────────────────────────────────────── */
+.items-equip-slot-square[data-slot],
+.items-inv-grid .item-cell {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+:is(.items-equip-panel, .items-inv-grid) img { -webkit-user-drag: none; }
+.item-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100000;
+  pointer-events: none;
+  will-change: transform;
+}
+.item-drag-ghost > * {
+  margin: 0;
+  transform: translate(-50%, -70%) scale(1.1);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.55);
+}
+.item-drag-source { opacity: 0.35; }
+body.item-dragging,
+body.item-dragging * { cursor: grabbing; }
+.items-equip-slot-square.item-drop-ok { box-shadow: 0 0 0 2px var(--cyan); }
+.items-equip-slot-square.item-drop-blocked { opacity: 0.45; box-shadow: 0 0 0 2px var(--text-3); }
+.items-equip-slot-square.item-drag-over { box-shadow: 0 0 0 3px var(--gold); }
+.hero-inventory.item-drop-ok {
+  outline: 2px dashed var(--cyan);
+  outline-offset: 4px;
+  border-radius: var(--radius-md);
+}
+.hero-inventory.item-drag-over { outline-color: var(--gold); }
+.items-sell-zone {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  padding: 8px 12px;
+  background: var(--bg-2);
+  border: 2px dashed var(--text-3);
+  border-radius: var(--radius-md);
+  color: var(--text-3);
+  font-size: var(--fs-md);
+  font-weight: 800;
+  text-align: center;
+}
+.items-sell-zone[hidden] { display: none; }
+/* The party card floats over the sell bar. */
+body:has(> .item-drag-ghost) .party-invite-overlay { visibility: hidden; }
+.items-sell-zone.item-drop-ok { border-color: var(--gold); color: var(--gold); }
+.items-sell-zone.item-drag-over { border-style: solid; background: var(--surface-3); }
+.items-modal-warning { color: var(--gold); font-size: var(--fs-sm); font-weight: 800; }
+.mailbox-expiry { font-size: var(--fs-xs); color: var(--text-3); }
+.trade-gold { color: var(--gold); }

@@ -4,6 +4,7 @@ import type {
   CombatEvent,
   DungeonRunInfo,
   ForecastResult,
+  GridShape,
   MasteryEntry,
   ServerCombatMessage,
   ServerForecastMessage,
@@ -17,6 +18,8 @@ import {
   isTimedSkill,
   getSkillTrigger,
   henchmanDisplayNames,
+  monsterGridOf,
+  PARTY_GRID,
   RUN_AVAILABLE_MS,
   COMBAT_PACE,
   paceSkillSeconds,
@@ -45,6 +48,7 @@ import { isJournalLine } from '../combat/CombatLogBuffer';
 import { CombatLogFormatter } from '../combat/CombatLogFormatter';
 import { CombatLogView } from '../combat/CombatLogView';
 import { CombatSkillBar } from '../combat/CombatSkillBar';
+import { WorldBar } from '../ui/WorldBar';
 import { classAttackSkill } from '../ui/SkillCardChip';
 import type { SkillBarLayout, SkillBarState } from '../combat/CombatSkillBar';
 import { UnitCard } from '../combat/CombatUnitCard';
@@ -89,25 +93,31 @@ const ROOMY_SIDE_UNITS = 2;
 /** Past this many cards on the board, per-hit motion plays only on the player's own card. */
 const FULL_FX_MAX_CARDS = 6;
 const GRID_LINES = [0, 1, 2];
+const COLLAPSED = '0';
+const MONSTER_GRID_VARS = ['--enemy-cols', '--enemy-rows', '--enemy-depth', '--enemy-depth-reversed', '--enemy-lanes'] as const;
 const LANE_USED = 'minmax(0, 1fr)';
 const LANE_EMPTY = 'minmax(0, 0.25fr)';
-const LANE_STRIPS = '<div class="combat-lanes" aria-hidden="true"><span></span><span></span><span></span></div>';
+const LANE_STRIPS = `<div class="combat-lanes" aria-hidden="true">${'<span></span>'.repeat(PARTY_GRID.rows)}</div>`;
 
 function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unknown';
 }
 
-/** The grid tracks a side actually uses; a seat's row is `pos / 3` and its column `pos % 3`. */
-export function usedGridTracks(positions: readonly number[]): { rows: boolean[]; cols: boolean[] } {
+function lines(count: number): number[] {
+  return Array.from({ length: count }, (_, line) => line);
+}
+
+/** The grid tracks a side actually uses; a seat's row is `pos / cols` and its column `pos % cols`. */
+export function usedGridTracks(positions: readonly number[], { cols, rows }: GridShape = PARTY_GRID): { rows: boolean[]; cols: boolean[] } {
   return {
-    rows: GRID_LINES.map(line => positions.some(pos => Math.floor(pos / 3) === line)),
-    cols: GRID_LINES.map(line => positions.some(pos => pos % 3 === line)),
+    rows: lines(rows).map(line => positions.some(pos => Math.floor(pos / cols) === line)),
+    cols: lines(cols).map(line => positions.some(pos => pos % cols === line)),
   };
 }
 
 /** A lane is one grid row. Every unit on the board shares the tracks, so an empty lane stays visible as a strip. */
-export function laneTracks(positions: readonly number[]): string[] {
-  const { rows } = usedGridTracks(positions);
+export function laneTracks(positions: readonly number[], grid: GridShape = PARTY_GRID): string[] {
+  const { rows } = usedGridTracks(positions, grid);
   const anyUsed = rows.includes(true);
   return rows.map(used => (used || !anyUsed ? LANE_USED : LANE_EMPTY));
 }
@@ -157,6 +167,7 @@ export class CombatScreen implements Screen {
   private statusEl!: HTMLElement;
   private playerSide!: HTMLElement;
   private enemySide!: HTMLElement;
+  private enemyLanes!: HTMLElement;
   private telegraphSvg!: SVGSVGElement;
   private header!: HTMLElement;
   private locationLabel!: HTMLElement;
@@ -312,6 +323,7 @@ export class CombatScreen implements Screen {
       </div>
       <div class="combat-quest-tracker"></div>
       <div class="combat-dungeon-track" hidden></div>
+      <div class="combat-world-bar" hidden></div>
       <div class="combat-stage">
         <div class="combat-stage-bg"></div>
         <div class="combat-stage-scrim"></div>
@@ -366,6 +378,7 @@ export class CombatScreen implements Screen {
     this.statusEl = this.container.querySelector('.combat-status')!;
     this.playerSide = this.container.querySelector('.combat-player-side')!;
     this.enemySide = this.container.querySelector('.combat-enemy-side')!;
+    this.enemyLanes = this.container.querySelector('.combat-block-enemy .combat-lanes')!;
     this.telegraphSvg = this.container.querySelector('.combat-telegraph')!;
     this.skillBarRoot = this.container.querySelector('.combat-skillbar')!;
     this.logWrapper = this.container.querySelector('.combat-log-wrapper')!;
@@ -376,6 +389,7 @@ export class CombatScreen implements Screen {
       this.container.querySelector('.combat-banner')!,
     );
     this.questTracker = new QuestTracker(this.container.querySelector('.combat-quest-tracker')!, this.gameClient, this.worldCache);
+    new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache);
     this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor));
     this.logView = new CombatLogView(this.logWrapper, this.gameClient.combatLog, this.formatter);
     this.logView.setOnOpenChange(() => {
@@ -666,7 +680,52 @@ export class CombatScreen implements Screen {
   private layoutBlocks(): void {
     const sides = [this.playerSide, this.enemySide];
     for (const side of sides) this.layoutBlock(side);
-    this.layoutLanes(sides.flatMap(side => this.seatsOn(side)));
+    this.layoutMonsterGrid();
+    // On another grid the two sides' rows don't line up, so each side keeps its own strips.
+    this.layoutLanes(this.stageGrid.dataset.monsterGrid ? [] : sides.flatMap(side => this.seatsOn(side)));
+  }
+
+  /** Lay the enemy side out on this fight's own grid; the stylesheet handles the usual 3x3. */
+  private layoutMonsterGrid(): void {
+    const positions = this.seatsOn(this.enemySide);
+    // Between fights the last board's monsters stay up, on the grid they fought on.
+    if (this.playback.units.length === 0 && positions.length > 0) return;
+    const grid = this.playback.monsterGrid;
+    const shaped = monsterGridOf(grid) !== undefined;
+    if (shaped) this.placeMonsterCards(grid);
+    const key = shaped ? `${grid.cols}x${grid.rows}:${positions.join(',')}` : '';
+    if ((this.stageGrid.dataset.monsterGrid ?? '') === key) return;
+    this.centresDirty = true;
+    this.enemyLanes.innerHTML = '<span></span>'.repeat(grid.rows);
+    if (!key) {
+      delete this.stageGrid.dataset.monsterGrid;
+      delete this.stageGrid.dataset.manyRows;
+      for (const name of MONSTER_GRID_VARS) this.stageGrid.style.removeProperty(name);
+      return;
+    }
+    this.stageGrid.dataset.monsterGrid = key;
+    this.stageGrid.toggleAttribute('data-many-rows', grid.rows > PARTY_GRID.rows);
+    const roomy = positions.length <= ROOMY_SIDE_UNITS;
+    const depth = usedGridTracks(positions, grid).cols.map(used => (used || !roomy ? LANE_USED : COLLAPSED));
+    const vars: Record<(typeof MONSTER_GRID_VARS)[number], string> = {
+      '--enemy-cols': String(Math.max(PARTY_GRID.cols, grid.cols)),
+      '--enemy-rows': String(Math.max(PARTY_GRID.rows, grid.rows)),
+      '--enemy-depth': depth.join(' '),
+      '--enemy-depth-reversed': [...depth].reverse().join(' '),
+      '--enemy-lanes': laneTracks(positions, grid).join(' '),
+    };
+    for (const [name, value] of Object.entries(vars)) this.stageGrid.style.setProperty(name, value);
+  }
+
+  private placeMonsterCards(grid: GridShape): void {
+    for (const el of this.enemySide.children) {
+      const card = el as HTMLElement;
+      const pos = Number(card.dataset.grid);
+      const col = pos % grid.cols;
+      card.style.setProperty('--cell-col', String(col + 1));
+      card.style.setProperty('--cell-col-reversed', String(grid.cols - col));
+      card.style.setProperty('--cell-row', String(Math.floor(pos / grid.cols) + 1));
+    }
   }
 
   private seatsOn(side: HTMLElement): number[] {
@@ -694,7 +753,7 @@ export class CombatScreen implements Screen {
     else delete block.dataset.roomy;
     const { cols } = usedGridTracks(positions);
     GRID_LINES.forEach((line) => {
-      side.style.setProperty(`--track-col${line}`, cols[line] ? 'minmax(0, 1fr)' : '0');
+      side.style.setProperty(`--track-col${line}`, cols[line] ? LANE_USED : COLLAPSED);
     });
   }
 

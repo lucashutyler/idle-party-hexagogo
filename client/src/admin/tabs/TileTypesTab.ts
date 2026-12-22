@@ -5,6 +5,8 @@ import { toRoomRequirements } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin, postAdmin } from '../api';
 import { openModal } from '../components/Modal';
 import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
+import { mountRoomEffects } from '../components/RoomEffects';
+import type { RoomEffectsEditor } from '../components/RoomEffects';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
 
 export class TileTypesTab implements Tab {
@@ -123,6 +125,11 @@ export class TileTypesTab implements Tab {
         })}
       </div>
       <fieldset class="admin-form-fieldset">
+        <legend>Fight effects</legend>
+        <div class="admin-form-hint">Small changes to fights in every room of this type. A room can have its own instead.</div>
+        <div id="ttf-effects"></div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
         <legend>Artwork</legend>
         ${renderArtworkSection({ kind: 'tile-type', id })}
       </fieldset>
@@ -166,6 +173,9 @@ export class TileTypesTab implements Tab {
     });
 
     wireArtworkSection(root, { kind: 'tile-type', id });
+    const effectsEditor: RoomEffectsEditor = mountRoomEffects(root.querySelector<HTMLElement>('#ttf-effects')!, {
+      effects: existing?.effects, monsters: Object.values(content.monsters), readOnly,
+    });
 
     root.querySelector('#ttf-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#ttf-save')?.addEventListener('click', async () => {
@@ -177,12 +187,14 @@ export class TileTypesTab implements Tab {
       const entryRequirements = readEntryRequirements('ttf-req', root);
       if (!id) { alert('ID is required.'); return; }
       if (!name) { alert('Name is required.'); return; }
+      const { effects, problems } = effectsEditor.read();
+      if (problems.length > 0) { alert(problems.join('\n')); return; }
       try {
         const data = await putAdmin<{ tileTypes: Record<string, TileTypeDefinition> }>(
           `/api/admin/tile-types/${encodeURIComponent(id)}${ctx.versionQueryParam()}`,
           // The legacy scalar is folded into entryRequirements above, so it is
           // deliberately not sent back — the gate is the single source now.
-          { name, icon, color, traversable, entryRequirements });
+          { name, icon, color, traversable, entryRequirements, effects });
         ctx.patchVersionContent({ tileTypes: data.tileTypes });
         modal.close();
         ctx.rerenderTab();

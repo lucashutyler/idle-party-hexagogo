@@ -91,6 +91,7 @@ export const ANALYTICS_ACTIONS = {
   bind_town: 'Bind to a town',
   use_portal: 'Use a town portal',
   use_waypoint: 'Travel by waypoint',
+  recall: 'Return to town',
   craft_queue: 'Craft an item',
   artisan_order: 'Order from an artisan',
   commission_request: 'Commission a player',

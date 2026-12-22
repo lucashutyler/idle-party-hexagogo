@@ -70,6 +70,7 @@ export function recapContent(spec: RecapContent): MutableContent {
     getDungeon: () => undefined,
     getAllDungeons: () => ({}),
     ...fakeSkillContent(),
+    getTileType: () => undefined,
   };
   return content as unknown as MutableContent;
 }

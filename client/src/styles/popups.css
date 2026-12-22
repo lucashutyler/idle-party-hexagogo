@@ -1270,3 +1270,32 @@ div.quest-log-step {
 :where(:root[data-motion="reduced"]) .shop-opening .shop-popup {
   animation: none;
 }
+
+/* ── Quest chains ────────────────────────────────────────── */
+.quest-chain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 2px 0 4px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+.quest-chain-step {
+  min-width: 0;
+  padding: 1px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+.quest-chain-step + .quest-chain-step::before {
+  content: '›';
+  margin-right: 6px;
+  color: var(--text-3);
+}
+.quest-chain-now { border-color: var(--gold); color: var(--gold); font-weight: 800; }
+.quest-chain-more { border-style: dashed; }
+.quest-log-next-row { line-height: 1.4; }
+.npc-talk-completion-next { font-size: var(--fs-sm); line-height: 1.5; color: var(--text-1); }

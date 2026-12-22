@@ -1,4 +1,8 @@
 import {
+  MAX_BOOSTER_REWARD_PERCENT,
+  rewardPercentProblems,
+  roomEffectProblems,
+  worldEventProblems,
   ENHANCE_ACTIONS,
   ITEM_MATERIALS,
   MAX_UPGRADE_LEVEL,
@@ -28,10 +32,12 @@ import {
   validateSkillDefinition,
   mapPlacementProblem,
 } from '@idle-party-rpg/shared';
-import type { ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses } from '@idle-party-rpg/shared';
+import type { RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
+  dungeonRecordProblems,
+  encounterGridProblems,
   monsterScalingProblems,
   zoneProblems,
 } from '../admin/contentChecks.js';
@@ -226,6 +232,23 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
   };
 
+  const checkEffects = (effects: RoomEffectsOverride | undefined, label: string): void => {
+    if (effects === undefined || effects === 'none') return;
+    const shape = roomEffectProblems(effects);
+    problems.push(...shape.map(problem => `${label} ${problem}`));
+    if (shape.length > 0) return;
+    for (const { target } of effects) {
+      if (target.kind !== 'monster_ids') continue;
+      for (const id of target.monsterIds) if (!monsterIds.has(id)) problems.push(`${label} effects reference unknown monster '${id}'.`);
+    }
+  };
+
+  // --- World events ---
+  for (const event of snapshot.worldEvents ?? []) {
+    problems.about('worldEvents', event.id);
+    problems.push(...worldEventProblems(event).map(problem => `World event '${event.id}' ${problem}`));
+  }
+
   // --- Zones ---
   for (const zone of snapshot.zones) {
     problems.about('zones', zone.id);
@@ -267,6 +290,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       problems.push(`Room '${tile.name}' (${tile.id}) references unknown map '${tile.mapId}'.`);
     }
     checkRoomRequirements(tile.entryRequirements, `Room '${tile.name}' (${tile.id})`);
+    checkEffects(tile.effects, `Room '${tile.name}' (${tile.id})`);
     if (tile.waypoint) {
       if (!isWaypointCost(tile.waypoint.cost)) {
         problems.push(`Room '${tile.name}' (${tile.id}) waypoint cost must be a whole number from 0 to ${MAX_WAYPOINT_COST}.`);
@@ -287,6 +311,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Encounters ---
   for (const encounter of snapshot.encounters ?? []) {
     problems.about('encounters', encounter.id);
+    problems.push(...encounterGridProblems(encounter));
     (encounter.monsterPool ?? []).forEach((entry, index) => {
       if (!monsterIds.has(entry.monsterId)) {
         problems.push(`Encounter '${encounter.id}' monster pool references unknown monster '${entry.monsterId}' (index ${index}).`);
@@ -348,7 +373,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Dungeons ---
   for (const dungeon of snapshot.dungeons ?? []) {
     problems.about('dungeons', dungeon.id);
-    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon));
+    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonRecordProblems(dungeon));
     dungeon.floors.forEach((floor, floorIndex) => {
       floor.encounterTable.forEach((entry, entryIndex) => {
         if (!encounterIds.has(entry.encounterId)) {
@@ -378,6 +403,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       problems.push(`Tile type '${tileType.id}' requiredItemId references unknown item '${tileType.requiredItemId}'.`);
     }
     checkRoomRequirements(tileType.entryRequirements, `Tile type '${tileType.id}'`);
+    checkEffects(tileType.effects, `Tile type '${tileType.id}'`);
   }
 
   // --- Shops ---
@@ -571,6 +597,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (item.potion && item.elixir) problems.push(`Item '${item.id}' can't be both a combat potion and an elixir.`);
     for (const problem of statusResistProblems(item)) problems.push(`Item '${item.id}' ${problem}`);
     for (const problem of statusResistProblems(item.elixir?.bonuses)) problems.push(`Item '${item.id}' elixir ${problem}`);
+    for (const problem of rewardPercentProblems(item.elixir?.bonuses, MAX_BOOSTER_REWARD_PERCENT)) problems.push(`Item '${item.id}' elixir ${problem}`);
     for (const problem of salvageProblems(item, itemIds)) problems.push(`Item '${item.id}' ${problem}`);
     if (item.teachesRecipeId !== undefined) {
       const problem = taughtRecipeProblem(item.teachesRecipeId, recipeById);

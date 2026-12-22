@@ -8,6 +8,7 @@ import type {
   CombatRef,
   CombatResult,
   CombatSide,
+  GridShape,
   MonsterLevelSource,
   MonsterTier,
   SkillCardType,
@@ -25,9 +26,11 @@ import {
   isBossTier,
   isTimedSkill,
   MIN_COOLDOWN_MS,
+  monsterGridOf,
   paceEngineMs,
   paceRealMs,
   paceSkillSeconds,
+  PARTY_GRID,
   PLAYBACK_DELAY_MS,
 } from '@idle-party-rpg/shared';
 
@@ -188,6 +191,7 @@ export class CombatPlayback {
   private isFinished = false;
   private battleResult: CombatResult | null = null;
   private bossPos: number[] = [];
+  private grid: GridShape = PARTY_GRID;
   private structureVersion = 0;
   private newestEventT = -Infinity;
   private syncUntil = 0;
@@ -222,6 +226,11 @@ export class CombatPlayback {
 
   get result(): CombatResult | null {
     return this.battleResult;
+  }
+
+  /** The grid the monsters of this fight stand on. */
+  get monsterGrid(): GridShape {
+    return this.grid;
   }
 
   /** Grid positions of the fight's non-passive boss and raid monsters; empty without any. */
@@ -438,6 +447,7 @@ export class CombatPlayback {
     this.isFinished = false;
     this.battleResult = null;
     this.bossPos = [];
+    this.grid = PARTY_GRID;
     this.newestEventT = -Infinity;
     this.syncUntil = 0;
     this.structureVersion++;
@@ -478,6 +488,7 @@ export class CombatPlayback {
   }
 
   private cacheStatics(snapshot: ClientCombatSnapshot): void {
+    this.grid = monsterGridOf(snapshot.monsterGrid) ?? PARTY_GRID;
     this.bossPos = snapshot.units.filter(u => u.side === 'monster' && !u.passive && isBossTier(u.tier)).map(u => u.pos);
     for (const u of snapshot.units) {
       const key = unitKey(u.side, u.pos);

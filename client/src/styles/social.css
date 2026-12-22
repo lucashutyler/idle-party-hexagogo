@@ -1432,7 +1432,8 @@ button.party-rule-user-remove {
   flex: none;
   padding: 0 12px;
 }
-.leaderboard-guilds {
+.leaderboard-guilds,
+.leaderboard-dungeons {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden auto;
@@ -1466,6 +1467,56 @@ button.party-rule-user-remove {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.dungeon-record-pick {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--stroke-hi);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 16px;
+}
+.dungeon-record-players {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.dungeon-record-player.social-user-name-clickable {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  text-align: left;
+}
+.dungeon-record-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dungeon-record-level {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.dungeon-record-value {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.dungeon-record-value > span {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
 .guild-winners {
   margin-top: 10px;
   padding: 8px 10px;
@@ -1475,3 +1526,26 @@ button.party-rule-user-remove {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+
+/* ── Gold in trades and gifts ────────────────────────────── */
+.trade-gold-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.trade-gold-label { display: flex; flex-direction: column; min-width: 0; font-weight: 800; color: var(--gold); }
+input.trade-gold-input {
+  flex: 0 1 150px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--bg-2);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-size: 16px;
+  text-align: right;
+}
+input.trade-gold-input:disabled { opacity: 0.5; }

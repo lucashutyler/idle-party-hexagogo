@@ -1,4 +1,5 @@
-import type { PartyGridPosition } from './SocialTypes.js';
+import { PARTY_GRID, gridCells, monsterGridOf } from './GridShape.js';
+import type { GridShape } from './GridShape.js';
 import type { MonsterDefinition, MonsterInstance } from './MonsterTypes.js';
 import { createMonsterInstance } from './MonsterTypes.js';
 import type { EncounterTableEntry, ZoneDefinition } from './ZoneTypes.js';
@@ -13,7 +14,8 @@ export interface RandomMonsterEntry {
 
 export interface ExplicitPlacement {
   monsterId: string;
-  gridPosition: PartyGridPosition;
+  /** `row * cols + col` on the encounter's grid. */
+  gridPosition: number;
 }
 
 export interface EncounterDefinition {
@@ -23,6 +25,8 @@ export interface EncounterDefinition {
   monsterPool?: RandomMonsterEntry[];
   roomMax?: number;
   placements?: ExplicitPlacement[];
+  /** The grid `placements` are numbered on, and the one they fight on. Absent is 3x3. Explicit only. */
+  gridShape?: GridShape;
 }
 
 // --- Seed data ---
@@ -101,11 +105,12 @@ export function resolveEncounter(
   encounter: EncounterDefinition,
   monsters: Record<string, MonsterDefinition>,
   rng: () => number = Math.random,
+  randomGrid?: GridShape,
 ): MonsterInstance[] {
   if (encounter.type === 'explicit') {
     return resolveExplicit(encounter, monsters);
   }
-  return resolveRandom(encounter, monsters, rng);
+  return resolveRandom(encounter, monsters, rng, monsterGridOf(randomGrid));
 }
 
 function resolveExplicit(
@@ -114,8 +119,10 @@ function resolveExplicit(
 ): MonsterInstance[] {
   if (!encounter.placements?.length) return [];
 
+  const grid = monsterGridOf(encounter.gridShape);
+  const placements = encounter.gridShape === undefined ? encounter.placements : seatOnGrid(encounter.placements, gridCells(grid ?? PARTY_GRID));
   const result: MonsterInstance[] = [];
-  for (const placement of encounter.placements) {
+  for (const placement of placements) {
     const def = monsters[placement.monsterId];
     if (def) {
       result.push(createMonsterInstance(def, placement.gridPosition));
@@ -124,14 +131,28 @@ function resolveExplicit(
   return result;
 }
 
+/** A placement off the grid, or on a taken cell, moves to the first free one. With none left it is dropped. */
+function seatOnGrid(placements: readonly ExplicitPlacement[], cells: number): ExplicitPlacement[] {
+  const taken = new Set<number>();
+  const onGrid = placements.filter(({ gridPosition: pos }) => {
+    const fits = Number.isInteger(pos) && pos >= 0 && pos < cells && !taken.has(pos);
+    if (fits) taken.add(pos);
+    return fits;
+  });
+  const free = Array.from({ length: cells }, (_, pos) => pos).filter(pos => !taken.has(pos));
+  const moved = placements.filter(p => !onGrid.includes(p)).slice(0, free.length);
+  return [...onGrid, ...moved.map((p, i) => ({ ...p, gridPosition: free[i] }))];
+}
+
 function resolveRandom(
   encounter: EncounterDefinition,
   monsters: Record<string, MonsterDefinition>,
   rng: () => number,
+  grid: GridShape | undefined,
 ): MonsterInstance[] {
   if (!encounter.monsterPool?.length) return [];
 
-  const roomMax = encounter.roomMax ?? 9;
+  const roomMax = grid ? Math.min(encounter.roomMax ?? 9, gridCells(grid)) : encounter.roomMax ?? 9;
 
   // Roll counts for each entry
   const rolled: { monsterId: string; count: number }[] = [];
@@ -175,7 +196,7 @@ function resolveRandom(
   }
 
   // Generate random unique grid positions
-  const allPositions: PartyGridPosition[] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  const allPositions = Array.from({ length: grid ? gridCells(grid) : 9 }, (_, pos) => pos);
   for (let i = allPositions.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [allPositions[i], allPositions[j]] = [allPositions[j], allPositions[i]];
@@ -206,12 +227,15 @@ export function pickWeightedEncounter(table: EncounterTableEntry[], rng: () => n
 }
 
 /** Default grid positions for fallback encounters. */
-const FALLBACK_POSITIONS: PartyGridPosition[] = [4, 1];
+const FALLBACK_POSITIONS = [4, 1];
 
-/**
- * Create an encounter for the given zone, with optional room-level override.
- * Priority: roomEncounterTable → zone's encounterTable → goblin fallback.
- */
+/** A rolled pack and the grid it stands on; no grid is 3x3. */
+export interface RolledPack {
+  monsters: MonsterInstance[];
+  monsterGrid?: GridShape;
+}
+
+/** The monsters of {@link createPack}, for callers on a 3x3 grid or with no use for it. */
 export function createEncounter(
   zoneId: string | undefined,
   monsters: Record<string, MonsterDefinition>,
@@ -220,8 +244,26 @@ export function createEncounter(
   roomEncounterTable?: EncounterTableEntry[],
   rng: () => number = Math.random,
 ): MonsterInstance[] {
+  return createPack(zoneId, monsters, zones, encounters, roomEncounterTable, rng).monsters;
+}
+
+/**
+ * Create an encounter for the given zone, with optional room-level override.
+ * Priority: roomEncounterTable → zone's encounterTable → goblin fallback.
+ * `floorGrid` is where a random pack stands. A placed encounter stands on its own grid, and the fallback on 3x3.
+ */
+export function createPack(
+  zoneId: string | undefined,
+  monsters: Record<string, MonsterDefinition>,
+  zones: Record<string, ZoneDefinition>,
+  encounters: Record<string, EncounterDefinition>,
+  roomEncounterTable?: EncounterTableEntry[],
+  rng: () => number = Math.random,
+  floorGrid?: GridShape,
+): RolledPack {
   const fallbackDef = monsters['goblin'] ?? Object.values(monsters)[0];
-  if (!fallbackDef) return [];
+  if (!fallbackDef) return { monsters: [] };
+  const fallback = (): RolledPack => ({ monsters: FALLBACK_POSITIONS.map(pos => createMonsterInstance(fallbackDef, pos)) });
 
   // Determine which encounter table to use: room override → zone default
   let encounterTable: EncounterTableEntry[] | undefined = roomEncounterTable?.length ? roomEncounterTable : undefined;
@@ -234,28 +276,20 @@ export function createEncounter(
   }
 
   if (!encounterTable || encounterTable.length === 0) {
-    return [
-      createMonsterInstance(fallbackDef, FALLBACK_POSITIONS[0]),
-      createMonsterInstance(fallbackDef, FALLBACK_POSITIONS[1]),
-    ];
+    return fallback();
   }
 
   const entry = pickWeightedEncounter(encounterTable, rng);
   const encounterDef = encounters[entry.encounterId];
   if (!encounterDef) {
-    return [
-      createMonsterInstance(fallbackDef, FALLBACK_POSITIONS[0]),
-      createMonsterInstance(fallbackDef, FALLBACK_POSITIONS[1]),
-    ];
+    return fallback();
   }
 
-  const result = resolveEncounter(encounterDef, monsters, rng);
+  const monsterGrid = monsterGridOf(encounterDef.type === 'explicit' ? encounterDef.gridShape : floorGrid);
+  const result = resolveEncounter(encounterDef, monsters, rng, monsterGrid);
   if (result.length === 0) {
-    return [
-      createMonsterInstance(fallbackDef, FALLBACK_POSITIONS[0]),
-      createMonsterInstance(fallbackDef, FALLBACK_POSITIONS[1]),
-    ];
+    return fallback();
   }
 
-  return result;
+  return { monsters: result, ...(monsterGrid ? { monsterGrid } : {}) };
 }

@@ -32,7 +32,6 @@ import { createAuthRoutes } from './auth/authRoutes.js';
 import { createAdminRoutes } from './admin/adminRoutes.js';
 import { createMcpRouter } from './mcp/McpEndpoint.js';
 import { createMcpOAuth, resolveMcpPublicUrl } from './mcp/oauth/mcpOAuth.js';
-import { TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, swapTradeItems } from './game/social/TradeSystem.js';
 import { AssetStore } from './game/AssetStore.js';
 import { ReportService, REPORT_UNKNOWN_PLAYER } from './moderation/ReportService.js';
 import { JsonReportStore } from './moderation/ReportStore.js';
@@ -917,6 +916,12 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'recall') {
+        const result = playerManager.handleRecall(username);
+        if (!result.success) ws.send(JSON.stringify(travelRefusal(result.error)));
+        return;
+      }
+
       // --- Loadout messages ---
 
       if (msg.type === 'save_loadout' || msg.type === 'update_loadout' || msg.type === 'rename_loadout' || msg.type === 'delete_loadout') {
@@ -1582,6 +1587,12 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_dungeon_records') {
+        const reply = playerManager.buildDungeonRecords(username, msg.dungeonId);
+        ws.send(JSON.stringify(typeof reply === 'string' ? { type: 'error', message: reply, code: 'dungeon_records_refused' } : reply));
+        return;
+      }
+
       if (msg.type === 'request_guild_bank' && typeof msg.guildId === 'string') {
         const reply = playerManager.buildGuildBank(username, msg.guildId, { log: msg.log === true });
         ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
@@ -1951,153 +1962,34 @@ wss.on('connection', (ws, req) => {
       // --- Trade messages (asynchronous) ---
 
       if (msg.type === 'propose_trade' && typeof msg.targetUsername === 'string') {
-        const targetAccount = accountStore.findByUsername(msg.targetUsername);
-        if (!targetAccount) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Player not found' }));
-          return;
-        }
-        const offer = playerManager.tradeOffer(username, msg.items);
-        if (!Array.isArray(offer)) {
-          ws.send(JSON.stringify(offer));
-          return;
-        }
-        console.log(`[Trade] ${username} proposing trade with ${msg.targetUsername}:`, offer);
-        const result = playerManager.trades.proposeTrade(
-          username,
-          msg.targetUsername,
-          offer,
-          (u, itemId, qty) => playerManager.hasItemInInventory(u, itemId, qty),
-          (a, b) => playerManager.isTradeBlocked(a, b),
-        );
-        if (typeof result === 'string') {
-          ws.send(JSON.stringify({ type: 'error', message: result }));
-          return;
-        }
-        playerManager.notifyTrade(msg.targetUsername, 'proposed', username, result.id);
-        playerManager.sendStateToPlayer(username);
-        playerManager.sendStateToPlayer(msg.targetUsername);
+        const refusal = playerManager.proposeTrade(username, msg.targetUsername, msg.items, msg.gold);
+        if (refusal) ws.send(JSON.stringify(refusal));
         return;
       }
 
       if (msg.type === 'counter_trade' && typeof msg.tradeId === 'string') {
-        const offer = playerManager.tradeOffer(username, msg.items);
-        if (!Array.isArray(offer)) {
-          ws.send(JSON.stringify(offer));
-          return;
-        }
-        console.log(`[Trade] ${username} countering trade ${msg.tradeId}:`, offer);
-        const result = playerManager.trades.counterTrade(
-          msg.tradeId,
-          username,
-          offer,
-          (u, itemId, qty) => playerManager.hasItemInInventory(u, itemId, qty),
-        );
-        if (typeof result === 'string') {
-          ws.send(JSON.stringify({ type: 'error', message: result }));
-          return;
-        }
-        const partner = playerManager.trades.getTradePartner(msg.tradeId, username);
-        if (partner) playerManager.notifyTrade(partner, 'countered', username, msg.tradeId);
-        playerManager.sendStateToPlayer(username);
-        if (partner) playerManager.sendStateToPlayer(partner);
+        const refusal = playerManager.counterTrade(username, msg.tradeId, msg.items, msg.gold);
+        if (refusal) ws.send(JSON.stringify(refusal));
         return;
       }
 
       if (msg.type === 'confirm_trade' && typeof msg.tradeId === 'string') {
-        console.log(`[Trade] ${username} confirming trade ${msg.tradeId}`);
-        const partner = playerManager.trades.getTradePartner(msg.tradeId, username);
-        // A missing nonce is treated as a stale one — an old or hand-rolled client
-        // gets the same "review the updated offer" rejection as a replayed frame.
-        const nonce = typeof msg.nonce === 'string' ? msg.nonce : '';
-        const result = playerManager.trades.confirmTrade(
-          msg.tradeId,
-          username,
-          nonce,
-          (u, itemId, qty) => playerManager.hasItemInInventory(u, itemId, qty),
-          (u, itemId) => playerManager.getSessionByUsername(u)?.getInventoryCount(itemId) ?? 0,
-        );
-
-        if (typeof result === 'string') {
-          ws.send(JSON.stringify({
-            type: 'error',
-            message: result,
-            // Tagged so the trade modal can explain the rejection rather than
-            // looking like a dead button.
-            ...(result === TRADE_NONCE_MISMATCH ? { code: 'trade_nonce_mismatch' } : {}),
-          }));
-          // Re-sync so a client that rejected on a stale nonce repaints with the
-          // current offer (and its current nonce) instead of retrying the old one.
-          playerManager.sendStateToPlayer(username);
-          if (result === TRADE_NO_LONGER_VALID && partner) playerManager.sendStateToPlayer(partner);
-          return;
-        }
-
-        if ('success' in result) {
-          const initiatorMsg = result.affectedPlayer === 'initiator'
-            ? 'Your inventory is full for that item (max 99)'
-            : 'Their inventory is full for that item (max 99)';
-          const partnerMsg = result.affectedPlayer === 'target'
-            ? 'Your inventory is full for that item (max 99)'
-            : 'Their inventory is full for that item (max 99)';
-          ws.send(JSON.stringify({ type: 'error', message: initiatorMsg }));
-          if (partner) playerManager.sendErrorToPlayer(partner, partnerMsg);
-          playerManager.sendStateToPlayer(username);
-          if (partner) playerManager.sendStateToPlayer(partner);
-          return;
-        }
-
-        const { initiatorOffer, targetOffer } = result;
-        const initiatorSession = playerManager.getSessionByUsername(initiatorOffer.username);
-        const targetSession = playerManager.getSessionByUsername(targetOffer.username);
-
-        if (!initiatorSession || !targetSession) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Session not found' }));
-          return;
-        }
-
-        playerManager.saveTogether(initiatorOffer.username, targetOffer.username);
-        const swapFailure = swapTradeItems(initiatorSession, initiatorOffer.items, targetSession, targetOffer.items);
-        if (swapFailure) {
-          const message = swapFailure === 'inventory_full' ? 'Trade failed — inventory full' : 'Trade failed — item no longer available';
-          ws.send(JSON.stringify({ type: 'error', message }));
-          playerManager.sendStateToPlayer(initiatorOffer.username);
-          playerManager.sendStateToPlayer(targetOffer.username);
-          return;
-        }
-
-        const describeItems = (items: typeof initiatorOffer.items) =>
-          items.map(({ itemId, quantity }) => {
-            const def = gameLoop.contentStore.getItem(itemId);
-            const name = def?.name ?? itemId;
-            return quantity > 1 ? `${name} x${quantity}` : name;
-          }).join(', ');
-
-        initiatorSession.addLogEntry(`Trade complete: received ${describeItems(targetOffer.items)} from ${targetOffer.username}`, 'loot');
-        targetSession.addLogEntry(`Trade complete: received ${describeItems(initiatorOffer.items)} from ${initiatorOffer.username}`, 'loot');
-
-        console.log(`[Trade] Swap complete: ${initiatorOffer.username} ↔ ${targetOffer.username}`);
-
-        if (partner) playerManager.notifyTrade(partner, 'completed', username, msg.tradeId);
-        playerManager.sendStateToPlayer(initiatorOffer.username);
-        playerManager.sendStateToPlayer(targetOffer.username);
+        // A missing nonce is treated as a stale one.
+        const refusal = playerManager.confirmTrade(username, msg.tradeId, typeof msg.nonce === 'string' ? msg.nonce : '', msg.gold);
+        if (refusal) ws.send(JSON.stringify(refusal));
         return;
       }
 
       if (msg.type === 'cancel_trade' && typeof msg.tradeId === 'string') {
-        const partner = playerManager.trades.getTradePartner(msg.tradeId, username);
-        const cancelled = playerManager.trades.cancelTrade(msg.tradeId, username, 'Trade cancelled');
-        if (cancelled && partner) {
-          playerManager.notifyTrade(partner, 'cancelled', username, msg.tradeId);
-          playerManager.sendStateToPlayer(partner);
-        }
-        playerManager.sendStateToPlayer(username);
+        playerManager.cancelTrade(username, msg.tradeId);
         return;
       }
 
       // --- Gift / Mailbox messages ---
 
-      if (msg.type === 'send_gift' && typeof msg.targetUsername === 'string' && typeof msg.itemId === 'string' && typeof msg.quantity === 'number') {
-        const refusal = playerManager.sendGift(username, msg.targetUsername, msg.itemId, msg.quantity);
+      if (msg.type === 'send_gift' && typeof msg.targetUsername === 'string') {
+        const itemId = typeof msg.itemId === 'string' ? msg.itemId : null;
+        const refusal = playerManager.sendGift(username, msg.targetUsername, itemId, msg.quantity ?? 0, msg.gold ?? 0);
         if (refusal) ws.send(JSON.stringify(typeof refusal === 'string' ? giftRefusal(refusal) : refusal));
         return;
       }
@@ -2109,7 +2001,7 @@ wss.on('connection', (ws, req) => {
       }
 
       if (msg.type === 'deny_gift' && typeof msg.entryId === 'string') {
-        const refusal = playerManager.denyGift(username, msg.entryId);
+        const refusal = playerManager.denyGift(username, msg.entryId, msg.discard === true);
         if (refusal) ws.send(JSON.stringify(giftRefusal(refusal)));
         return;
       }
@@ -2167,6 +2059,7 @@ async function start() {
   playerManager.setOutcomeSink(outcomes);
   await gifts.load();
   await broadcasts.load();
+  playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
   await playerWatch.load();
   analytics.start();
   outcomes.start();

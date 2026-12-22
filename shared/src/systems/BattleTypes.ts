@@ -2,6 +2,7 @@ import type { ServerReportResultMessage } from './ReportTypes.js';
 import type { ServerGuildLogMessage } from './GuildTypes.js';
 import type { ServerGuildListMessage } from './GuildFinderTypes.js';
 import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
+import type { ClientRequestDungeonRecordsMessage, ServerDungeonRecordsMessage } from './DungeonRecordTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
@@ -140,8 +141,10 @@ export interface ClientCharacterState {
   loadouts?: import('./LoadoutTypes.js').GearLoadout[];
   /** Recipes this player learned. Absent when none. */
   knownRecipeIds?: string[];
-  /** The town room a portal scroll takes them to. Absent when they have nowhere to go. */
+  /** The town room a portal scroll or a return to town takes them to. Absent when they have nowhere to go. */
   boundRoomId?: string;
+  /** When this player can next return to town (epoch ms). Absent when they can now. */
+  recallReadyAt?: number;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -263,6 +266,8 @@ export interface ServerStateMessage {
   xpGauge?: ClientXpGauge;
   /** Timestamp of the newest chat line the player has seen on any device; 0 until one says. */
   chatSeenAt?: number;
+  /** World events running now. Absent when there are none. */
+  worldEvents?: import('./WorldEventTypes.js').ActiveWorldEvent[];
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */
@@ -484,7 +489,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -522,6 +527,7 @@ export type ServerMessage =
   | ServerGuildLogMessage
   | ServerGuildListMessage
   | ServerGuildLeaderboardMessage
+  | ServerDungeonRecordsMessage
   | ServerChatRemovedMessage
   | ServerChatReactionMessage
   | ServerMessageRequestsMessage
@@ -636,6 +642,13 @@ export interface ClientUseWaypointMessage {
   type: 'use_waypoint';
   roomId: string;
 }
+
+/** Take the party back to this player's town, for free, once per RECALL_COOLDOWN_MS. */
+export interface ClientRecallMessage {
+  type: 'recall';
+}
+
+export const RECALL_COOLDOWN_MS = 30 * 60 * 1000;
 
 /** Save what is worn and equipped now as a new loadout. */
 export interface ClientSaveLoadoutMessage {
@@ -803,6 +816,7 @@ export type ClientMessage =
   | ClientBindTownMessage
   | ClientUsePortalMessage
   | ClientUseWaypointMessage
+  | ClientRecallMessage
   | ClientSaveLoadoutMessage
   | ClientUpdateLoadoutMessage
   | ClientRenameLoadoutMessage
@@ -832,4 +846,5 @@ export type ClientMessage =
   | ClientAckDungeonResultMessage
   | ClientPresenceMessage
   | ClientSocialMessage
+  | ClientRequestDungeonRecordsMessage
   | ClientNotificationMessage;

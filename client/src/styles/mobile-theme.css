@@ -2176,6 +2176,19 @@ button.room-view-action {
   color: var(--text-1);
 }
 
+.dungeon-entry-records {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--stroke-hi);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  cursor: pointer;
+}
 .dungeon-entry-meta {
   font-size: var(--fs-xs);
   font-weight: 700;
@@ -4250,6 +4263,7 @@ button.recap-quests-action {
 
 .dungeon-result-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   padding: 12px 16px 16px;

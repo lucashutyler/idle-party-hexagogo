@@ -6,8 +6,19 @@ import type {
   ExplicitPlacement,
   MonsterDefinition,
 } from '@idle-party-rpg/shared';
+import { MAX_GRID_SIDE, PARTY_GRID, gridCells, monsterGridOf } from '@idle-party-rpg/shared';
+import type { GridShape } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal, type ModalHandle } from '../components/Modal';
+
+/** The same rows and columns on another grid; what falls outside it is dropped. */
+export function regridPlacements(placements: readonly ExplicitPlacement[], from: GridShape, to: GridShape): ExplicitPlacement[] {
+  return placements.flatMap(({ monsterId, gridPosition }) => {
+    const col = gridPosition % from.cols;
+    const row = Math.floor(gridPosition / from.cols);
+    return col < to.cols && row < to.rows ? [{ monsterId, gridPosition: row * to.cols + col }] : [];
+  });
+}
 
 export class EncountersTab implements Tab {
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -171,8 +182,9 @@ export class EncountersTab implements Tab {
       });
       this.wirePoolRemovers(body);
     } else {
+      const grid = monsterGridOf(enc.gridShape) ?? PARTY_GRID;
       const cells: string[] = [];
-      for (let pos = 0; pos < 9; pos++) {
+      for (let pos = 0; pos < gridCells(grid); pos++) {
         const placement = (enc.placements ?? []).find(p => p.gridPosition === pos);
         const selectedId = placement?.monsterId ?? '';
         const options = `<option value="">Empty</option>` + Object.values(monsters).map(m =>
@@ -187,11 +199,37 @@ export class EncountersTab implements Tab {
       }
       body.innerHTML = `
         <fieldset class="admin-form-fieldset">
-          <legend>Monster Placements (3x3 Grid)</legend>
-          <div class="enc-grid">${cells.join('')}</div>
+          <legend>Monster Placements</legend>
+          <div class="admin-form-grid">
+            <label>Grid Cols<input type="number" id="enc-grid-cols" value="${grid.cols}" min="1" max="${MAX_GRID_SIDE}"></label>
+            <label>Grid Rows<input type="number" id="enc-grid-rows" value="${grid.rows}" min="1" max="${MAX_GRID_SIDE}"></label>
+          </div>
+          <div class="admin-form-hint">The left column is nearest the party. Monsters fight on this grid wherever the encounter is used; the party's is always 3x3. Shrinking it removes monsters that no longer fit.</div>
+          <div class="enc-grid" style="grid-template-columns: repeat(${grid.cols}, minmax(90px, 1fr))">${cells.join('')}</div>
         </fieldset>
       `;
+      for (const input of body.querySelectorAll('#enc-grid-cols, #enc-grid-rows')) {
+        input.addEventListener('change', () => {
+          const next = this.readGrid(body);
+          this.renderBody(root, { ...enc, gridShape: next, placements: regridPlacements(this.readPlacements(body), grid, next) }, ctx);
+        });
+      }
     }
+  }
+
+  private readGrid(root: HTMLElement): GridShape {
+    const side = (id: string, usual: number): number => {
+      const value = parseInt((root.querySelector(id) as HTMLInputElement).value);
+      return Number.isFinite(value) ? Math.min(MAX_GRID_SIDE, Math.max(1, value)) : usual;
+    };
+    return { cols: side('#enc-grid-cols', PARTY_GRID.cols), rows: side('#enc-grid-rows', PARTY_GRID.rows) };
+  }
+
+  private readPlacements(root: HTMLElement): ExplicitPlacement[] {
+    return [...root.querySelectorAll<HTMLElement>('.enc-grid-cell')].flatMap((cell) => {
+      const monsterId = (cell.querySelector('.enc-grid-monster') as HTMLSelectElement).value;
+      return monsterId ? [{ monsterId, gridPosition: Number(cell.dataset.pos) }] : [];
+    });
   }
 
   private poolRowHtml(index: number, entry: RandomMonsterEntry, monsters: Record<string, MonsterDefinition>): string {
@@ -233,13 +271,9 @@ export class EncountersTab implements Tab {
       encounter.monsterPool = pool;
       encounter.roomMax = parseInt((root.querySelector('#enc-room-max') as HTMLInputElement)?.value) || 9;
     } else {
-      const placements: ExplicitPlacement[] = [];
-      root.querySelectorAll('.enc-grid-cell').forEach(cell => {
-        const pos = parseInt((cell as HTMLElement).dataset.pos!) as ExplicitPlacement['gridPosition'];
-        const monsterId = (cell.querySelector('.enc-grid-monster') as HTMLSelectElement).value;
-        if (monsterId) placements.push({ monsterId, gridPosition: pos });
-      });
-      encounter.placements = placements;
+      encounter.placements = this.readPlacements(root);
+      const gridShape = monsterGridOf(this.readGrid(root));
+      if (gridShape) encounter.gridShape = gridShape;
     }
 
     try {
