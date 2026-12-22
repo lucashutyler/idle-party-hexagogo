@@ -135,6 +135,8 @@ describe('friend invite links', () => {
 
   it('moves a damaged file aside and starts empty', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Files set aside are named by the millisecond.
+    vi.spyOn(Date, 'now').mockImplementation(() => ++now);
     const dir = await mkdtemp(path.join(tmpdir(), 'friend-invites-'));
     try {
       const file = path.join(dir, 'invites.json');
