@@ -621,6 +621,28 @@
   border-radius: var(--radius-xl);
 }
 
+.login-legal {
+  max-width: 340px;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.login-legal-links {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+}
+
+.login-legal-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
 button.login-button {
   width: 100%;
   min-height: 48px;

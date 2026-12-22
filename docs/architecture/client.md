@@ -388,7 +388,13 @@ Notification channel/category preferences are a modal opened from the Notificati
 
 ## Settings screen
 
-`SettingsScreen` is a grouped list of `.ui-row` buttons: Game (Help, Codex, Leaderboard, Player Options, Notifications), About (Patch Notes, with the version), Account (Sign Out with "Signed in as…", confirmed through `confirmDialog`). Row values repaint under `deferWhilePressed` and only while the screen is active. The Codex row is a `data-codex="home"` link, hidden until the state carries `character.codexVersion`, so a server without the Codex shows no dead row. Leaderboard calls `setOnOpenLeaderboard`'s callback, which `App` wires to the Party screen's `openLeaderboard` (see Leaderboard). Patch notes are imported from `client/src/screens/PatchNotes.ts` on open and shown in a modal, which keeps them out of the main chunk; a failed import shows a message. `openPlayerOptions()` stays public (see Auto-retreat control).
+`SettingsScreen` is a grouped list of `.ui-row` buttons: Game (Help, Codex, Leaderboard, Player Options, Notifications), About (Patch Notes, with the version, and links to the Privacy Notice and Terms of Service), Account (Sign Out with "Signed in as…", confirmed through `confirmDialog`). Row values repaint under `deferWhilePressed` and only while the screen is active. The Codex row is a `data-codex="home"` link, hidden until the state carries `character.codexVersion`, so a server without the Codex shows no dead row. Leaderboard calls `setOnOpenLeaderboard`'s callback, which `App` wires to the Party screen's `openLeaderboard` (see Leaderboard). Patch notes are imported from `client/src/screens/PatchNotes.ts` on open and shown in a modal, which keeps them out of the main chunk; a failed import shows a message. `openPlayerOptions()` stays public (see Auto-retreat control).
+
+## Privacy Notice and Terms of Service
+
+`client/public/privacy.html` and `terms.html` are plain static pages, linked from the sign-in screen, Settings › About and the landing page's footer. They load no game code and no outside fonts, and `legal.js` fills in the contact address. The game isn't offered in the EU, EEA or UK. Both pages, the sign-in screen and the landing page say so; nothing blocks those countries.
+
+The Privacy Notice describes what the code does. A change to what is collected, stored, shared or kept, or for how long, updates it and its date in the same PR.
 
 ## Help
 

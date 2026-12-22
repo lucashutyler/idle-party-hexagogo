@@ -158,6 +158,13 @@ export class LoginScreen implements Screen {
           </div>
           <div class="login-error" role="alert"></div>
         </form>
+        <div class="login-legal">
+          <p>By signing in, you agree to the Terms of Service and Privacy Notice. Not available in the EU, EEA or UK.</p>
+          <nav class="login-legal-links" aria-label="Legal">
+            <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a>
+            <a href="/privacy.html" target="_blank" rel="noopener">Privacy Notice</a>
+          </nav>
+        </div>
       </div>
     `;
 

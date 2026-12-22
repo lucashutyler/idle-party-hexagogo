@@ -1,5 +1,13 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.21.1',
+    notes: [
+      'The game now has a Privacy Notice and Terms of Service. Read them from the sign-in screen, or in Settings under About.',
+      'We now record which screens people open and how far they get, to find where new players get stuck. The Privacy Notice explains what is kept.',
+      'The game isn\'t offered in the EU, EEA or UK. If you play from there, please stop and email us to have your account deleted. The address is in the Privacy Notice.',
+    ],
+  },
+  {
     version: '2026.12.14.1',
     notes: [
       'Pomperly has a new look. Follow the grand avenue to the palace, explore neighborhoods with distinctive rooftops, and spot ships moored along the waterfront.',
