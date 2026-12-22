@@ -92,6 +92,7 @@ function readUse(root: ParentNode, kind: string, number: (selector: string) => n
   delete item.elixir;
   delete item.teachesRecipeId;
   delete item.portal;
+  delete item.rune;
   if (kind === 'potion') {
     const effect = root.querySelector<HTMLSelectElement>('#if-potion-kind')?.value;
     const belowHpPercent = number('#if-potion-below') || undefined;
@@ -109,6 +110,8 @@ function readUse(root: ParentNode, kind: string, number: (selector: string) => n
     item.teachesRecipeId = root.querySelector<HTMLSelectElement>('#if-teaches')?.value || teachesRecipeId || '?';
   } else if (kind === 'portal') {
     item.portal = true;
+  } else if (kind === 'rune') {
+    item.rune = true;
   }
 }
 

@@ -1,5 +1,6 @@
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
+import type { MapSearch } from '../ui/MapSearch';
 import type {
   ServerStateMessage,
   RecipeDefinition,
@@ -20,10 +21,12 @@ import {
   enhanceTargets,
   getEquippedItemIds,
   getOwnedItemIds,
+  makesRune,
   stationBlock,
   MAX_CRAFT_QUEUE,
 } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
+import { OFFLINE_NOTICE } from '../network/GameClient';
 import { noteSubView } from '../network/ActivityTracker';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { RARITY_COLORS, escapeHtml, rarityKey, rarityWordHtml, renderItemIcon, wireRoleButtons } from '../ui/ItemIcon';
@@ -31,6 +34,9 @@ import { closeItemPopup, showItemPopup } from '../ui/ItemPopup';
 import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, renderTrackedImg, withoutArtLoadState } from '../ui/assets';
 import { roomTypeHere, stationNamesHtml } from '../ui/craftStation';
+import { confirmDialog } from '../ui/ConfirmDialog';
+import { showMapToast } from '../ui/MapToast';
+import { runePlace } from '../ui/runes';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import {
   ENHANCE_ACTION_GLYPHS,
@@ -90,6 +96,7 @@ export class CraftingScreen implements Screen {
   private lastRecipesKey = '';
   private detailOverlay: HTMLElement | null = null;
   private closePicker: (() => void) | null = null;
+  private roomPicker: MapSearch | null = null;
 
   private lastState: ClientCraftingState | null = null;
   private lastInventory: Record<string, number> = {};
@@ -154,6 +161,8 @@ export class CraftingScreen implements Screen {
     this.closeDetails();
     this.closePicker?.();
     this.closePicker = null;
+    this.roomPicker?.close();
+    this.roomPicker = null;
   }
 
   prebuild(): void {
@@ -283,6 +292,10 @@ export class CraftingScreen implements Screen {
     const recipe = this.findRecipe(recipeId);
     const c = this.lastState;
     if (!recipe || !c) return;
+    if (makesRune(recipe, this.lookup)) {
+      void this.pickRuneRoom(recipe);
+      return;
+    }
     if (!recipe.enhance) {
       this.gameClient.sendCraftQueue(recipe.id);
       return;
@@ -291,6 +304,35 @@ export class CraftingScreen implements Screen {
       kind: 'self', queue: c.queue, className: this.lastClassName, level: this.lastLevel, craftLevel: this.craftLevel,
       knownRecipeIds: this.knownRecipeIds, roomTypeId: this.roomTypeId,
     }, ({ choice }) => this.gameClient.sendCraftQueue(recipe.id, choice));
+  }
+
+  private async pickRuneRoom(recipe: RecipeDefinition): Promise<void> {
+    const loaded = await import('../ui/MapSearch').catch(() => null);
+    if (!loaded) {
+      showMapToast(document.body, OFFLINE_NOTICE);
+      return;
+    }
+    if (!this.isActive || !this.worldCache) return;
+    this.roomPicker?.close();
+    this.roomPicker = new loaded.MapSearch(this.gameClient, this.worldCache, roomId => void this.confirmRune(recipe, roomId), {
+      title: 'Where should it lead?',
+      note: 'Type to find any room you have found, on every map.',
+    });
+    this.roomPicker.open();
+  }
+
+  private async confirmRune(recipe: RecipeDefinition, roomId: string): Promise<void> {
+    const what = this.lookupItem(recipe.result?.itemId ?? '')?.name ?? recipe.name;
+    const go = await confirmDialog({
+      title: `Make ${what} to ${this.runePlace(roomId)}?`,
+      body: "This can't be changed later. Everyone in the party must have found the room to use it.",
+      confirmLabel: 'Make it',
+    });
+    if (go) this.gameClient.sendCraftRune(recipe.id, roomId);
+  }
+
+  private runePlace(roomId: string): string {
+    return this.worldCache ? runePlace(roomId, new Set(this.gameClient.lastState?.unlocked), this.worldCache) : 'a room';
   }
 
   private askSomeone(recipeId: string): void {
@@ -381,7 +423,8 @@ export class CraftingScreen implements Screen {
     const rows = stackJobs(c.queue.jobs).map(({ job, index: idx, count }) => {
       const recipe = this.findRecipe(job.recipeId);
       const target = job.targetKey ? ` on ${itemKeyName(job.targetKey, this.lookup)}` : '';
-      const name = `${recipe ? recipe.name : job.recipeId}${target}`;
+      const place = job.destinationTileId ? ` to ${this.runePlace(job.destinationTileId)}` : '';
+      const name = `${recipe ? recipe.name : job.recipeId}${target}${place}`;
       const active = idx === 0 ? c.activeProgress : null;
       let progressBlock = '';
       let statusText = '';
@@ -515,7 +558,7 @@ export class CraftingScreen implements Screen {
     const askBtn = canAsk
       ? `<button class="craft-ask-btn" data-recipe-id="${escapeHtml(recipe.id)}">Ask someone</button>`
       : '';
-    const queueLabel = recipe.enhance ? 'Choose' : 'Queue';
+    const queueLabel = recipe.enhance ? 'Choose' : makesRune(recipe, this.lookup) ? 'Pick room' : 'Queue';
 
     return `
       <div class="craft-recipe-card${ownBlock ? ' blocked' : ''}"${detailAttr}>

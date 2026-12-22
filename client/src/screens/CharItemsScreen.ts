@@ -1564,6 +1564,7 @@ export class CharItemsScreen implements Screen {
       const kept = this.questKeptItemIds.has(itemId);
       if (def.teachesRecipeId && count > 0 && !kept) actionsHtml += this.learnButtonHtml(def.teachesRecipeId);
       if (def.portal && count > 0 && !kept) actionsHtml += '<button class="popup-action-portal">Open portal</button>';
+      if (def.variant?.destinationTileId && count > 0 && !kept) actionsHtml += '<button class="popup-action-portal">Use rune</button>';
       if (this.questKeptItemIds.has(itemId)) {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
@@ -1691,9 +1692,16 @@ export class CharItemsScreen implements Screen {
 
   private async openPortal(itemId: string, def: ItemDefinition): Promise<void> {
     const state = this.gameClient.lastState;
-    const room = this.worldCache.getTileByGuid(state?.character?.boundRoomId ?? '');
+    const runeRoomId = def.variant?.destinationTileId;
+    const room = this.worldCache.getTileByGuid(runeRoomId ?? state?.character?.boundRoomId ?? '');
     if (!state || !room) {
-      this.showNotice(def.name, 'You have no town to go to yet. Stand in a town and choose "Make this your town" first.');
+      this.showNotice(def.name, runeRoomId
+        ? 'The room it leads to is gone. You can still sell it.'
+        : 'You have no town to go to yet. Stand in a town and choose "Make this your town" first.');
+      return;
+    }
+    if (runeRoomId && !state.unlocked?.includes(runeRoomId)) {
+      this.showNotice(def.name, 'Everyone in your party has to find the room it leads to first, and you haven\'t yet.');
       return;
     }
     if (state.dungeon) {
@@ -1702,13 +1710,13 @@ export class CharItemsScreen implements Screen {
     }
     const me = state.social?.party?.members.find(m => m.username === state.username);
     if (me?.role === 'member') {
-      this.showNotice(def.name, 'Only the party owner or a leader can open a portal.');
+      this.showNotice(def.name, `Only the party owner or a leader can ${runeRoomId ? 'use a teleport rune' : 'open a portal'}.`);
       return;
     }
     this.hideModal();
     const hires = doorHiresText(state, this.worldCache.getMaps(), room.mapId);
     const go = await confirmDialog({
-      title: `Open a portal to ${room.name}?`,
+      title: runeRoomId ? `Use the rune to ${room.name || 'Unnamed Room'}?` : `Open a portal to ${room.name}?`,
       body: `Your whole party goes there right away. This uses up one ${def.name}.`,
       note: hires ? { text: hires, danger: true } : undefined,
       confirmLabel: 'Go',

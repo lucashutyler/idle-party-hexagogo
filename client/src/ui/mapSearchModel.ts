@@ -75,6 +75,21 @@ export function searchFoundRooms(
   return { shown: matches.slice(0, MAX_SEARCH_RESULTS).map(m => m.result), total: matches.length };
 }
 
+/** The room the party stands in, when this player has found it. */
+export function foundRoomHere(
+  state: Pick<ServerStateMessage, 'unlocked' | 'currentMapId' | 'party'> | null,
+  lookups: Pick<MapSearchLookups, 'getTileByGuid' | 'isWalkableRoom'>,
+): MapSearchResult | null {
+  for (const id of state?.unlocked ?? []) {
+    const room = lookups.getTileByGuid(id);
+    if (!room || room.mapId !== state!.currentMapId || room.col !== state!.party.col || room.row !== state!.party.row) continue;
+    return lookups.isWalkableRoom(room)
+      ? { roomId: room.id, name: room.name || UNNAMED_ROOM, place: room.zoneName ?? '', contents: [], partyHere: true }
+      : null;
+  }
+  return null;
+}
+
 function contentNames(room: WorldTileDefinition, lookups: MapSearchLookups): string[] {
   const names = [
     room.npcId ? lookups.getNpc(room.npcId)?.name : undefined,

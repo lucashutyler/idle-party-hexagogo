@@ -32,7 +32,7 @@ import type {
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
@@ -244,6 +244,8 @@ export class DraftEditor {
   // --- Item CRUD ---
 
   private upsertItemCore(snapshot: ContentSnapshot, item: ItemDefinition): string | null {
+    const wrongRune = runeProblems(item);
+    if (wrongRune.length > 0) return `Item '${item.id}' ${wrongRune.join(' ')}`;
     const grantedSkillIds = item.grantedSkillIds ?? [];
     if (grantedSkillIds.length > 0) {
       // Snapshots that predate skills have no skills key — materialize live skills into

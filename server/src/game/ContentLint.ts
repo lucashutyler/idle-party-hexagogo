@@ -51,6 +51,9 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
   add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id) && !guildRewards.has(i.id)));
 
+  const givenBlank = (id: string) => guildRewards.has(id) || (sources.get(id) ?? []).some(source => source.kind !== 'recipe');
+  add('rune-given-blank', 'items', 'Teleport runes given by something other than a recipe, so those copies lead nowhere', items.filter(i => i.rune && givenBlank(i.id)));
+
   const tables: (EncounterTableEntry[] | undefined)[] = [
     ...zones.map(z => z.encounterTable),
     ...world.tiles.map(t => t.encounterTable),

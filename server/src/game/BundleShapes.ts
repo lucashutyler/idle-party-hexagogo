@@ -100,7 +100,7 @@ const item = object<Omit<ItemDefinition, 'variant'>>({
   material: z.enum(ITEM_MATERIALS).optional(), socketable: flag.optional(), enchantment: flag.optional(),
   iconEmoji: emoji.optional(), iconColor: color.optional(), grantedSkillIds: ids(100).optional(),
   salvage: list(z.strictObject({ itemId: safeId, quantity: number, chance: number.optional() })).optional(),
-  teachesRecipeId: safeId.optional(), portal: flag.optional(),
+  teachesRecipeId: safeId.optional(), portal: flag.optional(), rune: flag.optional(),
 });
 
 const monster = object<MonsterDefinition>({

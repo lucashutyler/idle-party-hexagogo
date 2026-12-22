@@ -82,6 +82,7 @@ const sharedComponents = {
           },
         },
         portal: { type: 'boolean', description: 'A town portal scroll: takes the whole party to the reader\'s bound town' },
+        rune: { type: 'boolean', enum: [true], description: 'A teleport rune, made by a recipe whose result it is: the crafter picks a found room when queueing, and using the rune takes the whole party there. Not with equipSlot, potion, elixir, teachesRecipeId, portal, socketable or enchantment' },
       },
     },
     MonsterDefinition: {

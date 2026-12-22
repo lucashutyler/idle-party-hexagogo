@@ -50,6 +50,7 @@ import {
   craftXpFor,
   baseItemId,
   parseItemKey,
+  isTileTraversable,
   canClassEquipItem,
   emptyPotionBelt,
   normalizePotionBelt,
@@ -585,12 +586,18 @@ export class PlayerSession {
     this.recallReadyAt = readyAt;
   }
 
-  /** Why the scroll can't be read, whoever leads the party; null when it can. */
+  /** The room a teleport rune this player holds was made for. */
+  runeDestination(itemId: string): string | undefined {
+    return this.getInventoryCount(itemId) > 0 ? this.content.getItem(itemId)?.variant?.destinationTileId : undefined;
+  }
+
+  /** Why the scroll or rune can't be used, whoever leads the party; null when it can. */
   portalScrollRefusal(itemId: string): ServerErrorMessage | null {
     if (!this.character) return itemRefusal('Pick a class first.');
     const def = hasOwn(this.character.inventory, itemId) ? this.content.getItem(itemId) : undefined;
-    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
-    if (!def.portal) return itemRefusal(`${def.name} opens no portal.`);
+    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that item.");
+    if (def.rune && !def.variant?.destinationTileId) return itemRefusal(`This ${def.name} leads nowhere. Only a crafted one is made for a room.`);
+    if (!def.portal && !def.rune) return itemRefusal(`${def.name} opens no portal.`);
     return this.protectedItemRefusal(itemId);
   }
 
@@ -1545,7 +1552,7 @@ export class PlayerSession {
     if (!this.character) return false;
     if (this.craftQueue.jobs.length === 0) return false;
     const recipes = this.content.getAllRecipes();
-    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel);
+    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id));
     if (events.length === 0) return false;
     let totalCraftXp = 0;
     let produced = false;
@@ -1616,6 +1623,7 @@ export class PlayerSession {
     recipeId: string,
     now: number = Date.now(),
     choice?: EnhanceChoice,
+    destinationTileId?: string,
   ): { ok: true } | { ok: false; reason: EnqueueError | 'no_character' | 'unknown_recipe' } | { ok: false; reason: 'item_protected'; refusal: ServerErrorMessage } {
     if (!this.character) return { ok: false, reason: 'no_character' };
     const recipe = this.content.getRecipe(recipeId);
@@ -1631,13 +1639,18 @@ export class PlayerSession {
       this.character.className,
       this.character.level,
       now,
-      this.crafterContext(),
+      { ...this.crafterContext(), destinationTileId: this.canLeadTo(destinationTileId) ? destinationTileId : undefined },
       choice,
     );
     if (!result.ok) return result;
     const target = result.job.targetKey ? this.content.getItem(result.job.targetKey)?.name : undefined;
     this.addLogEntry(target ? `Started ${recipe.name} on ${target}.` : `Started crafting ${recipe.name}.`, 'battle');
     return { ok: true };
+  }
+
+  private canLeadTo(roomId: string | undefined): boolean {
+    const room = roomId && this.isTileIdUnlocked(roomId) ? this.content.getTileById(roomId) : undefined;
+    return !!room && isTileTraversable(room.type, this.content.getTileType(room.type));
   }
 
   /** Hire the current shop's artisan: the job runs in this player's queue, paid up front. */

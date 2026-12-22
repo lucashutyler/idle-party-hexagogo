@@ -2,13 +2,19 @@ import type { ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/sh
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import { escapeHtml } from './ItemIcon';
-import { searchFoundRooms } from './mapSearchModel';
+import { foundRoomHere, searchFoundRooms } from './mapSearchModel';
 import type { MapSearchResult } from './mapSearchModel';
 import { bringToFront, release } from './ModalStack';
 import { deferWhilePressed, setHtml } from './render';
 import { previewRoomLock, roomRequirements } from './RoomEntryCheck';
 
 const MAX_QUERY_LENGTH = 60;
+
+/** Asks for a room instead of showing one: the party's own room is offered before anything is typed. */
+export interface MapSearchChoice {
+  title: string;
+  note: string;
+}
 
 /** The Search sheet: find a room the player has found by its name, zone or what stands in it. */
 export class MapSearch {
@@ -22,16 +28,18 @@ export class MapSearch {
     private readonly gameClient: GameClient,
     private readonly worldCache: WorldCache,
     private readonly onPick: (roomId: string) => void,
+    private readonly choice?: MapSearchChoice,
   ) {}
 
   open(): void {
     if (this.overlay) return;
     const overlay = document.createElement('div');
+    const title = escapeHtml(this.choice?.title ?? 'Search the map');
     overlay.className = 'player-options-overlay map-list-overlay';
     overlay.innerHTML = `
-      <div class="player-options-modal map-list-modal map-search-modal" role="dialog" aria-label="Search the map">
+      <div class="player-options-modal map-list-modal map-search-modal" role="dialog" aria-label="${title}">
         <div class="player-options-header">
-          <span class="player-options-title">Search the map</span>
+          <span class="player-options-title">${title}</span>
           <button type="button" class="player-options-close" aria-label="Close">×</button>
         </div>
         <div class="map-list-body">
@@ -98,7 +106,9 @@ export class MapSearch {
     const state = this.gameClient.lastState;
     this.shownFor = state;
     if (!this.query.trim()) {
-      setHtml(this.results, '<p class="map-search-note">Finds any room you have found, on every map.</p>');
+      const here = this.choice && !state?.dungeon ? foundRoomHere(state, this.worldCache) : null;
+      const list = here ? `<ul class="map-list">${resultHtml(here, 'This room')}</ul>` : '';
+      setHtml(this.results, `${list}<p class="map-search-note">${escapeHtml(this.choice?.note ?? 'Finds any room you have found, on every map.')}</p>`);
       return;
     }
     const isLocked = (room: WorldTileDefinition) => previewRoomLock(roomRequirements(room, this.worldCache), state) !== null;
@@ -108,12 +118,12 @@ export class MapSearch {
       return;
     }
     const more = total > shown.length ? `<p class="map-search-note">${total - shown.length} more. Type more to narrow it down.</p>` : '';
-    setHtml(this.results, `<ul class="map-list">${shown.map(resultHtml).join('')}</ul>${more}`);
+    setHtml(this.results, `<ul class="map-list">${shown.map(result => resultHtml(result)).join('')}</ul>${more}`);
   }
 }
 
-function resultHtml(result: MapSearchResult): string {
-  const tag = result.partyHere ? '<span class="map-list-tag">Your party is here</span>' : '';
+function resultHtml(result: MapSearchResult, hereText = 'Your party is here'): string {
+  const tag = result.partyHere ? `<span class="map-list-tag">${hereText}</span>` : '';
   const lines = [result.place, result.contents.join(', ')].filter(Boolean);
   return `<li><button type="button" class="map-list-item map-search-item" data-room-id="${escapeHtml(result.roomId)}">`
     + `<span class="map-list-name">${escapeHtml(result.name)}</span>${tag}`

@@ -29,6 +29,8 @@ export interface ItemVariantParts {
   /** One entry per opened socket: the gem's item id, or null while empty. */
   sockets: (string | null)[];
   enchantId: string | null;
+  /** A crafted teleport rune: the id of the room it leads to. */
+  destinationTileId?: string;
 }
 
 const SOCKETS_BY_SLOT: Partial<Record<EquipSlot, number>> = { mainhand: 2, twohanded: 2, chest: 2 };
@@ -53,12 +55,28 @@ export function baseItemId(key: string): string {
   return at < 0 ? key : key.slice(0, at);
 }
 
-/** Canonical key: base id, then `~uN`, `~s<gem|_>,…` and `~e<id>` for whatever the copy has. */
+const ROOM_ID = /^[\w-]{1,64}$/;
+
+/** The key of a teleport rune made for `roomId`. Null for an id a key can't hold. */
+export function runeKey(baseId: string, roomId: string): string | null {
+  return ROOM_ID.test(roomId) ? buildItemKey({ ...plainVariant(baseId), destinationTileId: roomId }) : null;
+}
+
+/** What is wrong with an item's `rune` field, from untrusted input. */
+export function runeProblems(item: Partial<Record<keyof ItemDefinition, unknown>>): string[] {
+  if (item.rune === undefined) return [];
+  if (item.rune !== true) return ['rune must be true, or left out.'];
+  const others = (['equipSlot', 'potion', 'elixir', 'teachesRecipeId', 'portal', 'socketable', 'enchantment'] as const).filter(field => item[field]);
+  return others.length > 0 ? [`can't be a teleport rune and have ${others.join(', ')} too.`] : [];
+}
+
+/** Canonical key: base id, then `~uN`, `~s<gem|_>,…`, `~e<id>` and `~t<room id>` for whatever the copy has. */
 export function buildItemKey(parts: ItemVariantParts): string {
   let key = parts.baseId;
   if (parts.upgrade > 0) key += `${KEY_SEP}u${parts.upgrade}`;
   if (parts.sockets.length > 0) key += `${KEY_SEP}s${parts.sockets.map(g => g ?? EMPTY_SOCKET).join(SOCKET_SEP)}`;
   if (parts.enchantId) key += `${KEY_SEP}e${parts.enchantId}`;
+  if (parts.destinationTileId) key += `${KEY_SEP}t${parts.destinationTileId}`;
   return key;
 }
 
@@ -82,6 +100,9 @@ export function parseItemKey(key: string): ItemVariantParts | null {
     } else if (tag === 'e') {
       if (!body) return null;
       parts.enchantId = body;
+    } else if (tag === 't') {
+      if (!ROOM_ID.test(body)) return null;
+      parts.destinationTileId = body;
     } else {
       return null;
     }
@@ -112,7 +133,7 @@ export function itemTableOf(find: (id: string) => ItemDefinition | undefined): R
 /**
  * The effective definition of one copy: base stats raised by its upgrade, plus its gems and enchant.
  * A gem or enchant missing from content is skipped, never fatal. Undefined for an unknown base,
- * a malformed key, or modifiers on an item that can't be equipped.
+ * a malformed key, modifiers on an item that can't be equipped, or a destination on one that isn't a rune.
  */
 export function resolveItemVariant(
   key: string,
@@ -123,6 +144,9 @@ export function resolveItemVariant(
   const base = lookup(parts.baseId);
   if (!base) return undefined;
   if (!isVariantKey(key)) return base;
+  if (parts.destinationTileId) {
+    return base.rune && key === runeKey(base.id, parts.destinationTileId) ? { ...base, id: key, variant: parts } : undefined;
+  }
   if (!base.equipSlot || parts.sockets.length > maxSocketsFor(base)) return undefined;
 
   const def: ItemDefinition = { ...base, id: key, variant: parts };

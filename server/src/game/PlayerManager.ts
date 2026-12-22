@@ -37,7 +37,7 @@ import { notificationEmailsPerDay } from '../auth/EmailService.js';
 import { withoutEmail } from '../email/unsubscribe.js';
 import type { UnsubscribeScope } from '../email/unsubscribe.js';
 import { PartyBattleManager } from './PartyBattleManager.js';
-import type { CombatSendOptions, PortalResult, RoomMoveResult } from './PartyBattleManager.js';
+import type { CombatSendOptions, PartyJump, PortalResult, RoomMoveResult } from './PartyBattleManager.js';
 import { LEADERS_ONLY, moveRefusalText } from './MoveRefusals.js';
 import { routeIndexOf } from './RouteIndexCache.js';
 import { waypointsOf } from './Waypoints.js';
@@ -233,6 +233,11 @@ export interface PartyDeparture {
   others: string[];
   wasOwner: boolean;
 }
+
+const RUNE_JUMP: PartyJump = {
+  notFound: "Someone in your party hasn't found that room yet.",
+  arrived: name => `A teleport rune took your party to ${name}.`,
+};
 
 export class PlayerManager {
   private sessions = new Map<string, PlayerSession>();
@@ -3384,18 +3389,19 @@ export class PlayerManager {
     return this.partyBattles.enterTransition(partyId, targetTileId);
   }
 
-  /** Read a portal scroll: the whole party goes to this player's bound town. Refused, the scroll stays. */
+  /** Read a portal scroll or use a rune: the whole party goes to this player's bound town or the rune's room. Refused, the item stays. */
   handleUsePortal(username: string, itemId: string): PortalResult {
     const session = this.sessions.get(username);
     const partyId = session?.getPartyId();
     if (!session || !partyId) return { success: false, error: moveRefusalText('no_party') };
     const member = this.parties.getParty(partyId)?.members.find(m => m.username === username);
-    if (member && !canMove(member.role)) return { success: false, error: LEADERS_ONLY.portal };
+    const runeRoomId = session.runeDestination(itemId);
+    if (member && !canMove(member.role)) return { success: false, error: runeRoomId ? LEADERS_ONLY.rune : LEADERS_ONLY.portal };
     const scroll = session.portalScrollRefusal(itemId);
     if (scroll) return { success: false, error: scroll.message };
-    const roomId = session.getPortalRoomId();
+    const roomId = runeRoomId ?? session.getPortalRoomId();
     if (!roomId) return { success: false, error: moveRefusalText('gone') };
-    const result = this.partyBattles.portalTo(partyId, roomId, () => session.removeFromInventory(itemId, 1));
+    const result = this.partyBattles.portalTo(partyId, roomId, () => session.removeFromInventory(itemId, 1), runeRoomId ? RUNE_JUMP : undefined);
     if (result.success) {
       this.outcomes?.item(username, itemId, 'used');
       this.noteOwnTravelOrder(username);

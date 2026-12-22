@@ -1,7 +1,7 @@
 import { MAX_STACK } from './ItemTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
 import type { ItemMaterial } from './ItemVariants.js';
-import { MAX_UPGRADE_LEVEL, buildItemKey, maxSocketsFor, parseItemKey } from './ItemVariants.js';
+import { MAX_UPGRADE_LEVEL, buildItemKey, maxSocketsFor, parseItemKey, runeKey } from './ItemVariants.js';
 
 export const MAX_CRAFT_QUEUE = 99;
 /** Most kinds of room one recipe may name in `stationTypeIds`. */
@@ -90,6 +90,8 @@ export interface CraftJob extends Partial<EnhanceChoice> {
   commission?: { id: string; owner: string };
   /** Work a town artisan does for this player, paid in gold up front. */
   artisan?: ArtisanOrder;
+  /** The room the teleport rune being made will lead to. */
+  destinationTileId?: string;
 }
 
 export interface ArtisanOrder {
@@ -132,6 +134,7 @@ export type EnqueueError =
   | 'not_learned'
   | 'missing_ingredients'
   | 'wrong_station'
+  | 'no_destination'
   | EnhanceError;
 
 /** Player-facing text for each reason a job can't be queued. */
@@ -145,6 +148,7 @@ export const ENQUEUE_ERROR_TEXT: Record<EnqueueError | 'no_character' | 'unknown
   not_learned: 'You have not learned this recipe yet.',
   missing_ingredients: 'Missing materials.',
   wrong_station: 'Start this in a kind of room its recipe names, outside a dungeon.',
+  no_destination: 'Pick a room you have found for the rune to lead to.',
   no_target: 'Pick an item from your bags to work on.',
   not_enhanceable: 'That item cannot be worked on.',
   wrong_material: 'This work needs an item of a different material.',
@@ -170,6 +174,8 @@ export interface CrafterContext {
   roomTypeId?: string;
   /** The work is only being asked for, so where the worker stands doesn't matter yet. */
   skipStation?: boolean;
+  /** For a teleport rune: the room picked for it, once checked. */
+  destinationTileId?: string;
 }
 
 const MAX_CHOICE_KEY_LENGTH = 200;
@@ -188,6 +194,11 @@ export function parseEnhanceChoice(value: unknown): EnhanceChoice | undefined {
 
 export function isEnhanceRecipe(recipe: RecipeDefinition): recipe is RecipeDefinition & { enhance: EnhanceSpec } {
   return !!recipe.enhance;
+}
+
+/** Whether the recipe makes teleport runes, so queueing it needs a room to lead to. */
+export function makesRune(recipe: RecipeDefinition, lookup: ItemLookup | undefined): boolean {
+  return !recipe.enhance && !!recipe.result && !!lookup?.(recipe.result.itemId)?.rune;
 }
 
 /** Chance a job succeeds for a worker at `craftLevel`. 0 when below the requirement. */
@@ -377,6 +388,10 @@ export function enqueueRecipe(
   const check = canQueueRecipe(recipe, inventory, queue, className, level, crafter, choice);
   if (!check.ok) return check;
   const job = buildJob(recipe, choice);
+  if (makesRune(recipe, crafter.lookup)) {
+    if (!crafter.destinationTileId || !runeKey(recipe.result!.itemId, crafter.destinationTileId)) return { ok: false, reason: 'no_destination' };
+    job.destinationTileId = crafter.destinationTileId;
+  }
   if (crafter.artisan) job.artisan = { ...crafter.artisan };
   for (const held of jobHeldItems(recipe, job)) takeFromInventory(inventory, held.itemId, held.quantity);
   pushJob(queue, job, now);
@@ -453,9 +468,12 @@ export interface CompletedJobEvent {
 }
 
 /** What a job hands back when it ends. Ingredients are always used up; equipment never is. */
-export function jobOutputs(recipe: RecipeDefinition, job: CraftJob, success: boolean): ItemStack[] {
+export function jobOutputs(recipe: RecipeDefinition, job: CraftJob, success: boolean, lookup?: ItemLookup): ItemStack[] {
   if (!recipe.enhance) {
-    return success && recipe.result ? [{ itemId: recipe.result.itemId, quantity: recipe.result.quantity }] : [];
+    if (!success || !recipe.result) return [];
+    const { itemId, quantity } = recipe.result;
+    const rune = job.destinationTileId && makesRune(recipe, lookup) ? runeKey(itemId, job.destinationTileId) : null;
+    return [{ itemId: rune ?? itemId, quantity }];
   }
   if (!job.targetKey) return [];
   const parts = parseItemKey(job.targetKey);
@@ -504,6 +522,7 @@ export function processCompletions(
   now: number,
   craftLevel: number = 1,
   rng: () => number = Math.random,
+  lookup?: ItemLookup,
 ): CompletedJobEvent[] {
   const events: CompletedJobEvent[] = [];
   while (queue.jobs.length > 0 && queue.activeStartedAtMs !== null) {
@@ -520,7 +539,7 @@ export function processCompletions(
     const completesAt = queue.activeStartedAtMs + recipe.durationSeconds * 1000;
     if (completesAt > now) break;
     const success = rng() < jobSuccessChance(recipe, head, craftLevel);
-    events.push(deliver(inventory, recipe.id, head, success, jobOutputs(recipe, head, success)));
+    events.push(deliver(inventory, recipe.id, head, success, jobOutputs(recipe, head, success, lookup)));
     queue.jobs.shift();
     queue.activeStartedAtMs = queue.jobs.length > 0 ? completesAt : null;
   }

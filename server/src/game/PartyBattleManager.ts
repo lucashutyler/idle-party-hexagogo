@@ -885,7 +885,7 @@ export class PartyBattleManager {
   }
 
   /**
-   * Take the whole party to a room every member has found and may enter, by town portal or waypoint.
+   * Take the whole party to a room every member has found and may enter, by town portal, waypoint or teleport rune.
    * `onLeave` runs once nothing can refuse the trip any more, before the party moves.
    */
   portalTo(partyId: string, tileId: string, onLeave: () => void, jump: PartyJump = TOWN_PORTAL_JUMP): PortalResult {
