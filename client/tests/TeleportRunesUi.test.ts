@@ -11,7 +11,7 @@ import { createItemNamer, runeDestination } from '../src/ui/runes';
 
 const ROOMS = [
   { id: 'square', mapId: 'm', col: 0, row: 0, type: 'plains', zone: 'z', zoneName: 'Vale', name: 'Square' },
-  { id: 'mill', mapId: 'm', col: 1, row: 0, type: 'plains', zone: 'z', zoneName: 'Vale', name: 'Old Mill <b>' },
+  { id: 'mill', mapId: 'm', col: 1, row: 0, type: 'plains', zone: 'z', zoneName: 'Vale', name: 'Old Mill <b>', entryRequirements: { minLevel: 50 } },
   { id: 'cave', mapId: 'm', col: 2, row: 0, type: 'plains', zone: 'z', zoneName: 'Vale', name: 'Hidden Cave' },
 ] as WorldTileDefinition[];
 const RUNE: ItemDefinition = { id: 'rune', name: 'Teleport Rune', rarity: 'common', value: 5, rune: true };
@@ -55,6 +55,7 @@ describe('naming a rune for the player who reads it', () => {
     document.body.innerHTML = renderItemCell(a.id, a) + renderItemPopupContent(a);
     expect(q('.item-cell-name')!.textContent).toBe('To Old Mill <b>');
     expect(q('.item-popup-leads')!.textContent).toBe('Leads toOld Mill <b>');
+    expect(document.body.textContent).toContain('found the room and be allowed in');
     expect(runeDestination(b)).toBe("a room you haven't found");
     expect(renderItemPopupContent(RUNE)).not.toContain('Leads to');
   });
@@ -116,7 +117,9 @@ describe('crafting a rune', () => {
       input.dispatchEvent(new Event('input'));
       expect(document.querySelectorAll('.map-search-item')).toHaveLength(count);
     }
+    expect(q('.map-search-item')!.textContent).toContain('Locked to your party for now');
     q('.map-search-item')!.click();
+    expect(q('.confirm-overlay')!.textContent).toContain('found the room and be allowed in');
     q('.confirm-ok')!.click();
     await vi.waitFor(() => expect(client.sendCraftRune).toHaveBeenCalledWith('carve', 'mill'));
     expect(client.sendCraftQueue).not.toHaveBeenCalled();

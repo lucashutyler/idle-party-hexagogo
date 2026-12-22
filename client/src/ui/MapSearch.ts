@@ -9,6 +9,7 @@ import { deferWhilePressed, setHtml } from './render';
 import { previewRoomLock, roomRequirements } from './RoomEntryCheck';
 
 const MAX_QUERY_LENGTH = 60;
+const LOCKED_CHOICE_TEXT = '🔒 Locked to your party for now';
 
 /** Asks for a room instead of showing one: the party's own room is offered before anything is typed. */
 export interface MapSearchChoice {
@@ -31,8 +32,10 @@ export class MapSearch {
     private readonly choice?: MapSearchChoice,
   ) {}
 
-  open(): void {
+  /** With `query`, as if the player had typed it. */
+  open(query?: string): void {
     if (this.overlay) return;
+    if (query !== undefined) this.query = query.slice(0, MAX_QUERY_LENGTH);
     const overlay = document.createElement('div');
     const title = escapeHtml(this.choice?.title ?? 'Search the map');
     overlay.className = 'player-options-overlay map-list-overlay';
@@ -105,26 +108,26 @@ export class MapSearch {
     if (!this.results) return;
     const state = this.gameClient.lastState;
     this.shownFor = state;
+    const isLocked = (room: WorldTileDefinition) => previewRoomLock(roomRequirements(room, this.worldCache), state) !== null;
     if (!this.query.trim()) {
-      const here = this.choice && !state?.dungeon ? foundRoomHere(state, this.worldCache) : null;
-      const list = here ? `<ul class="map-list">${resultHtml(here, 'This room')}</ul>` : '';
+      const here = this.choice && !state?.dungeon ? foundRoomHere(state, this.worldCache, isLocked) : null;
+      const list = here ? `<ul class="map-list">${resultHtml(here, true)}</ul>` : '';
       setHtml(this.results, `${list}<p class="map-search-note">${escapeHtml(this.choice?.note ?? 'Finds any room you have found, on every map.')}</p>`);
       return;
     }
-    const isLocked = (room: WorldTileDefinition) => previewRoomLock(roomRequirements(room, this.worldCache), state) !== null;
     const { shown, total } = searchFoundRooms(this.query, state, this.worldCache, isLocked);
     if (total === 0) {
       setHtml(this.results, '<p class="map-search-note">No room you have found matches.</p>');
       return;
     }
     const more = total > shown.length ? `<p class="map-search-note">${total - shown.length} more. Type more to narrow it down.</p>` : '';
-    setHtml(this.results, `<ul class="map-list">${shown.map(result => resultHtml(result)).join('')}</ul>${more}`);
+    setHtml(this.results, `<ul class="map-list">${shown.map(result => resultHtml(result, !!this.choice)).join('')}</ul>${more}`);
   }
 }
 
-function resultHtml(result: MapSearchResult, hereText = 'Your party is here'): string {
-  const tag = result.partyHere ? `<span class="map-list-tag">${hereText}</span>` : '';
-  const lines = [result.place, result.contents.join(', ')].filter(Boolean);
+function resultHtml(result: MapSearchResult, choosing: boolean): string {
+  const tag = result.partyHere ? `<span class="map-list-tag">${choosing ? 'This room' : 'Your party is here'}</span>` : '';
+  const lines = [result.place, result.contents.join(', '), choosing && result.locked ? LOCKED_CHOICE_TEXT : ''].filter(Boolean);
   return `<li><button type="button" class="map-list-item map-search-item" data-room-id="${escapeHtml(result.roomId)}">`
     + `<span class="map-list-name">${escapeHtml(result.name)}</span>${tag}`
     + lines.map(line => `<span class="map-list-count">${escapeHtml(line)}</span>`).join('')

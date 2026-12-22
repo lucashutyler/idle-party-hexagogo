@@ -543,6 +543,7 @@ export class App {
     };
     const questLog = new QuestLog(this.gameClient, this.worldCache, showRoom);
     socialScreen.setShowRoom(showRoom);
+    craftingScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
     mapScreen.setOpenQuestLog(() => questLog.open());
 

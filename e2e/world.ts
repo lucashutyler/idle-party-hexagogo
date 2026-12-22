@@ -127,6 +127,7 @@ const ROOMS = [
   },
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
   { col: 3, row: 1, type: 'plains', zone: 'hatchetmill', name: 'Old Watchtower', defendable: { gold: 250, items: [{ itemId: 'leather_vest', quantity: 1, chance: 0.5 }], to: 'bank' } },
+  { ...SMITHY, type: 'e2e_forge', zone: 'hatchetmill', name: 'Ember Row' },
   // Nobody has found this one, so nothing may give its name or that guilds fight over it.
   { ...UNFOUND_ROOM, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 }, defendable: { gold: 999, to: 'bank' } },
 ];

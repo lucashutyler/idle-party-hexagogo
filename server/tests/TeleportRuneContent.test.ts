@@ -89,6 +89,26 @@ describe('through the MCP server', () => {
     await server.loop.versionStore.saveSnapshot(versionId, content);
     expect(await check()).toEqual({ problems: [expect.stringContaining('portal')], blank: [expect.stringContaining(RUNE.id)] });
   });
+
+  it('validate_draft reports everything that asks for a rune, which no crafted copy can answer', async () => {
+    const wanted = async () => (await use('validate_draft', { versionId })).problems.filter((line: string) => line.includes('asks for teleport rune'));
+    expect(await wanted()).toEqual([]);
+    const content = await snapshot();
+    const gate = { requiredItemId: RUNE.id };
+    content.recipes!.push({ ...CARVE, id: 'test_melt', ingredients: [{ itemId: RUNE.id, quantity: 1 }], result: { itemId: DUST.id, quantity: 1 } });
+    content.quests!.push({ id: 'test_fetch', name: 'Fetch', description: '', objectives: [{ kind: 'collect', itemId: RUNE.id, quantity: 1 }], rewards: [] } as never);
+    const [first, second] = content.world.tiles;
+    Object.assign(first, gate);
+    second.entryRequirements = gate;
+    content.dungeons!.push({ id: 'test_den', name: 'Den', floors: [], entryRequirements: gate } as never);
+    content.tileTypes!.push({ id: 'test_gate', name: 'Gate', icon: '', color: '#000000', traversable: true, ...gate });
+    await server.loop.versionStore.saveSnapshot(versionId, content);
+    const found = await wanted();
+    for (const where of ["Recipe 'test_melt' ingredient", "Quest 'test_fetch' objective 0", first.id, second.id, "Dungeon 'test_den'", "Tile type 'test_gate'"]) {
+      expect(found.filter((line: string) => line.includes(where)), where).toHaveLength(1);
+    }
+    expect(found).toHaveLength(6);
+  });
 });
 
 describe('over REST', () => {

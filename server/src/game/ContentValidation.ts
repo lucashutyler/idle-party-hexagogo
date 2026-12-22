@@ -260,6 +260,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
 
   const monsterIds = new Set(snapshot.monsters.map(m => m.id));
   const itemIds = new Set(snapshot.items.map(i => i.id));
+  const runeIds = new Set(snapshot.items.filter(i => i.rune).map(i => i.id));
   const zoneIds = new Set(snapshot.zones.map(z => z.id));
   const encounterIds = new Set((snapshot.encounters ?? []).map(e => e.id));
   const shopIds = new Set((snapshot.shops ?? []).map(s => s.id));
@@ -273,12 +274,17 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   const mapIds = new Set(snapshot.world.maps.map(m => m.id));
   const tileById = new Map(snapshot.world.tiles.map(t => [t.id, t]));
 
+  /** Why nobody can hand in, wear or use up this item; null when they can. */
+  const wantedItemProblem = (id: string): string | null => {
+    if (!itemIds.has(id)) return `references unknown item '${id}'`;
+    return runeIds.has(id) ? `asks for teleport rune '${id}', which nobody can ever have: each crafted copy belongs to one room` : null;
+  };
+
   /** Referential + range checks for a room/transition entry gate. */
   const checkRoomRequirements = (reqs: RoomEntryRequirements | undefined, label: string): void => {
     if (!reqs) return;
-    if (reqs.requiredItemId && !itemIds.has(reqs.requiredItemId)) {
-      problems.push(`${label} entryRequirements.requiredItemId references unknown item '${reqs.requiredItemId}'.`);
-    }
+    const itemProblem = reqs.requiredItemId ? wantedItemProblem(reqs.requiredItemId) : null;
+    if (itemProblem) problems.push(`${label} entryRequirements.requiredItemId ${itemProblem}.`);
     (reqs.requiredQuestIds ?? []).forEach((questId, index) => {
       if (!questIds.has(questId)) {
         problems.push(`${label} entryRequirements.requiredQuestIds references unknown quest '${questId}' (index ${index}).`);
@@ -398,9 +404,8 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (tile.dungeonId && !dungeonIds.has(tile.dungeonId)) {
       problems.brokenLink(`Room '${tile.name}' (${tile.id}) references unknown dungeon '${tile.dungeonId}'.`);
     }
-    if (tile.requiredItemId && !itemIds.has(tile.requiredItemId)) {
-      problems.push(`Room '${tile.name}' (${tile.id}) requiredItemId references unknown item '${tile.requiredItemId}'.`);
-    }
+    const gateProblem = tile.requiredItemId ? wantedItemProblem(tile.requiredItemId) : null;
+    if (gateProblem) problems.push(`Room '${tile.name}' (${tile.id}) requiredItemId ${gateProblem}.`);
     if (!mapIds.has(tile.mapId)) {
       problems.push(`Room '${tile.name}' (${tile.id}) references unknown map '${tile.mapId}'.`);
     }
@@ -504,9 +509,9 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         for (const problem of rewardQuantityProblems(reward)) problems.push(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} ${problem}`);
       });
     });
-    if (dungeon.entryRequirements?.requiredItemId && !itemIds.has(dungeon.entryRequirements.requiredItemId)) {
-      problems.push(`Dungeon '${dungeon.id}' entryRequirements.requiredItemId references unknown item '${dungeon.entryRequirements.requiredItemId}'.`);
-    }
+    const gateItem = dungeon.entryRequirements?.requiredItemId;
+    const gateProblem = gateItem ? wantedItemProblem(gateItem) : null;
+    if (gateProblem) problems.push(`Dungeon '${dungeon.id}' entryRequirements.requiredItemId ${gateProblem}.`);
     (dungeon.firstClearRewards ?? []).forEach((reward, index) => {
       if (!itemIds.has(reward.itemId)) {
         problems.brokenLink(`Dungeon '${dungeon.id}' firstClearRewards ${index} references unknown item '${reward.itemId}'.`);
@@ -518,9 +523,8 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Tile types ---
   for (const tileType of snapshot.tileTypes ?? []) {
     problems.about('tileTypes', tileType.id);
-    if (tileType.requiredItemId && !itemIds.has(tileType.requiredItemId)) {
-      problems.push(`Tile type '${tileType.id}' requiredItemId references unknown item '${tileType.requiredItemId}'.`);
-    }
+    const gateProblem = tileType.requiredItemId ? wantedItemProblem(tileType.requiredItemId) : null;
+    if (gateProblem) problems.push(`Tile type '${tileType.id}' requiredItemId ${gateProblem}.`);
     checkRoomRequirements(tileType.entryRequirements, `Tile type '${tileType.id}'`);
     checkEffects(tileType.effects, `Tile type '${tileType.id}'`);
     checkHarvest(tileType.harvest, `Tile type '${tileType.id}'`);
@@ -566,9 +570,8 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   for (const recipe of snapshot.recipes ?? []) {
     problems.about('recipes', recipe.id);
     recipe.ingredients.forEach((ing, index) => {
-      if (!itemIds.has(ing.itemId)) {
-        problems.push(`Recipe '${recipe.id}' ingredient references unknown item '${ing.itemId}' (index ${index}).`);
-      }
+      const problem = wantedItemProblem(ing.itemId);
+      if (problem) problems.push(`Recipe '${recipe.id}' ingredient ${problem} (index ${index}).`);
     });
     if (recipe.result && !itemIds.has(recipe.result.itemId)) {
       problems.push(`Recipe '${recipe.id}' result references unknown item '${recipe.result.itemId}'.`);
@@ -619,8 +622,9 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   for (const quest of snapshot.quests ?? []) {
     problems.about('quests', quest.id);
     quest.objectives.forEach((obj, index) => {
-      if (obj.kind === 'collect' && !itemIds.has(obj.itemId)) {
-        problems.push(`Quest '${quest.id}' objective ${index} (collect) references unknown item '${obj.itemId}'.`);
+      const collectProblem = obj.kind === 'collect' ? wantedItemProblem(obj.itemId) : null;
+      if (collectProblem) {
+        problems.push(`Quest '${quest.id}' objective ${index} (collect) ${collectProblem}.`);
       } else if (obj.kind === 'kill' && !monsterIds.has(obj.monsterId)) {
         problems.push(`Quest '${quest.id}' objective ${index} (kill) references unknown monster '${obj.monsterId}'.`);
       } else if (obj.kind === 'visit' && !tileById.has(obj.tileId)) {

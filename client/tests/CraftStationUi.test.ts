@@ -6,6 +6,7 @@ import { RecipesTab } from '../src/admin/tabs/RecipesTab';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
 import { CraftingScreen } from '../src/screens/CraftingScreen';
+import { stationNote } from '../src/ui/craftStation';
 import { unnamedControls } from './accessibleNames';
 
 const TYPES: Record<string, TileTypeDefinition> = {
@@ -25,24 +26,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-interface Scene { here?: string; dungeon?: boolean; ore?: number; recipes?: RecipeDefinition[]; commissions?: Partial<ClientCommission>[] }
+interface Scene { here?: string; dungeon?: boolean; ore?: number; recipes?: RecipeDefinition[]; crafters?: object[]; commissions?: Partial<ClientCommission>[] }
 
 function open(scene: Scene) {
   document.body.innerHTML = '<div id="craft"></div>';
   let listener = () => {};
-  const stateOf = ({ dungeon, ore = 3, recipes = [BAR, LOOSE], commissions = [] }: Scene) => ({
+  const stateOf = ({ dungeon, ore = 3, recipes = [BAR, LOOSE], commissions = [], crafters = [] }: Scene) => ({
     username: 'ann', currentMapId: 'm', party: { col: 0, row: 0 }, dungeon: dungeon ? {} : undefined,
     crafting: { queue: { activeStartedAtMs: null, jobs: [] }, activeProgress: null, skillName: 'Smithing', skillLevel: 1, skillXp: 0, skillXpForNext: 100 },
     craftingCatalog: { recipes, itemDefs: { ore: { id: 'ore', name: 'Ore', rarity: 'common' }, bar: { id: 'bar', name: 'Bar', rarity: 'common' }, sword: SWORD } },
     character: { inventory: { ore, sword: 1 }, equipment: {}, className: 'Knight', level: 5 }, itemDefinitions: { sword: SWORD },
-    social: { commissions },
+    social: { commissions, commissionCrafters: crafters }, unlocked: ['hall'],
   }) as unknown as ServerStateMessage;
   let now = scene;
   const client = {
     get lastState() { return stateOf(now); },
-    subscribe: (l: () => void) => { listener = l; return () => {}; }, sendCraftQueue: vi.fn(), sendCommissionRespond: vi.fn(),
+    subscribe: (l: () => void) => { listener = l; return () => {}; }, sendCraftQueue: vi.fn(), sendCommissionRespond: vi.fn(), sendCommissionRequest: vi.fn(),
   };
-  const world = { getTileOn: () => ({ type: now.here ?? 'plains' }), getTileTypeDef: (id: string) => TYPES[id] } as unknown as WorldCache;
+  const world = { getTileOn: () => ({ type: now.here ?? 'plains' }), getTileTypeDef: (id: string) => TYPES[id], getTileByGuid: (id: string) => (id === 'hall' ? { id, mapId: 'm', col: 4, row: 4, type: 'forge', zoneName: 'Vale', name: 'Ember Hall' } : undefined), getMaps: () => [], isWalkableRoom: () => true } as unknown as WorldCache;
   const screen = new CraftingScreen('craft', client as unknown as GameClient, world);
   screen.onActivate();
   const card = (id: string) => document.querySelector(`.craft-queue-btn[data-recipe-id="${id}"]`)!.closest<HTMLElement>('.craft-recipe-card')!;
@@ -108,6 +109,44 @@ describe('Craft screen', () => {
     t.move({ here: 'forge' });
     accept().click();
     expect(t.client.sendCommissionRespond).toHaveBeenCalledWith('c1', true);
+  });
+
+  it('says where the crafter has to be before anything is sent to them', () => {
+    const cy = { username: 'cy', className: 'Knight', level: 5, craftLevel: 1 };
+    const t = open({ recipes: [HONE], crafters: [cy] });
+    document.querySelector<HTMLButtonElement>('.craft-ask-btn')!.click();
+    expect(t.station(document.querySelector('.enhance-picker')!)).toBe('To accept, cy has to be in: 🔥 Forge <1>');
+    document.querySelector<HTMLButtonElement>('.enhance-confirm')!.click();
+    expect(t.client.sendCommissionRequest).toHaveBeenCalledWith('cy', 'hone', { targetKey: 'sword' }, 0);
+    const anywhere = open({ recipes: [{ ...HONE, stationTypeIds: undefined }], crafters: [cy] });
+    document.querySelector<HTMLButtonElement>('.craft-ask-btn')!.click();
+    expect(anywhere.station(document.querySelector('.enhance-picker')!)).toBeUndefined();
+  });
+
+  it('finds a room of that kind on the map from the recipe, whatever the room is called', async () => {
+    const t = open({});
+    const showRoom = vi.fn();
+    t.screen.setShowRoom(showRoom);
+    t.move({ ore: 2 });
+    expect(t.station(t.card('bar'))).toBe('Start it in: 🔥 Forge <1> or Alchemy Lab');
+    t.card('bar').querySelector<HTMLButtonElement>('.craft-station-find')!.click();
+    await vi.waitFor(() => expect(document.querySelector('.map-search-item')).toBeTruthy(), 20_000);
+    expect(document.querySelector<HTMLInputElement>('.map-search-input')!.value).toBe('Forge <1>');
+    expect(document.querySelector('.map-search-item')!.textContent).toBe('Ember HallValeForge <1>');
+    document.querySelector<HTMLElement>('.map-search-item')!.click();
+    expect(showRoom).toHaveBeenCalledWith('hall');
+    expect(t.client.sendCraftQueue).not.toHaveBeenCalled();
+  }, 30_000);
+});
+
+describe('stationNote', () => {
+  it('speaks only of kinds of room a recipe the player sees starts in', () => {
+    const state = { craftingCatalog: { recipes: [BAR], commissionRecipes: [HONE], itemDefs: {} } } as never;
+    const world = { getTileTypeDef: (id: string) => TYPES[id] };
+    expect(stationNote('forge', state, world)).toBe('🔥 Forge <1>: some recipes start here');
+    expect(stationNote('lab', state, world)).toBe('Alchemy Lab: some recipes start here');
+    for (const typeId of ['plains', undefined]) expect(stationNote(typeId, state, world)).toBeNull();
+    expect(stationNote('forge', null, world)).toBeNull();
   });
 });
 

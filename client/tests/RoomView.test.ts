@@ -95,6 +95,15 @@ describe('RoomView modal pipeline', () => {
     expect(document.querySelector('.room-view')!.textContent).not.toContain('Mist');
   });
 
+  it('says that recipes start here', () => {
+    const view = new RoomView(document.body, () => {});
+    view.station = 'Forge <b>: some recipes start here';
+    for (const isCurrentTile of [true, false]) {
+      view.show(makeInfo({ isCurrentTile }));
+      expect(document.querySelector('.room-view-station')!.textContent).toBe(view.station);
+    }
+  });
+
   it('waits for a press on a button to end before the monsters line moves it', () => {
     const view = new RoomView(document.body, () => {});
     view.roomId = 'room-1';

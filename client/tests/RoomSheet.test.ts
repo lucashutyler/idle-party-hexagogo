@@ -143,6 +143,14 @@ describe('RoomSheet', () => {
     expect(q('.room-sheet-sub-effects').textContent).toBe('✨ Mist <b>');
   });
 
+  it('says that recipes start here, only once the room is explored', () => {
+    const station = 'Forge <b>: some recipes start here';
+    sheet.show(makeModel({ station }));
+    expect(q('.room-sheet-sub-station').textContent).toBe(station);
+    sheet.show(makeModel({ station, info: makeInfo({ col: 6, isUnlocked: false }) }));
+    expect(parent.querySelector('.room-sheet-sub-station')).toBeNull();
+  });
+
   describe('monster levels', () => {
     const subParts = () => [...q('.room-sheet-sub').children].map(child => child.textContent);
 

@@ -25,6 +25,27 @@ test('a recipe says where it starts and can\'t be started elsewhere', async ({ p
   await page.screenshot({ path: test.info().outputPath('away.png') });
 });
 
+test('the name of the kind of room finds one on the map', async ({ page }) => {
+  const card = await openCard(page, 'craft');
+  const find = card.getByRole('button', { name: 'Old Dwarven Smelting Hall' });
+  expect((await find.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  await find.click();
+  const search = page.getByRole('dialog', { name: 'Search the map' });
+  await expect(search.locator('.map-search-item')).toHaveText(/Ember Row.*Old Dwarven Smelting Hall/s);
+  await expectNoAxeProblems(page, 'finding where a recipe starts');
+  await expectNoSidewaysScroll(page);
+  await page.screenshot({ path: test.info().outputPath('find.png') });
+  await search.locator('.map-search-item').click();
+  const sheet = page.locator('.room-sheet');
+  await expect(sheet.locator('.room-sheet-name')).toHaveText('Ember Row');
+  await expect(sheet.locator('.room-sheet-sub-station')).toHaveText('🔥 Old Dwarven Smelting Hall: some recipes start here');
+  await page.screenshot({ path: test.info().outputPath('sheet.png') });
+  await sheet.getByRole('button', { name: 'Details' }).click();
+  await expect(page.locator('.room-view-station')).toBeVisible();
+  await expectNoAxeProblems(page, 'a room recipes start in');
+  await page.screenshot({ path: test.info().outputPath('details.png') });
+});
+
 test('a recipe starts in the kind of room it names', async ({ page }) => {
   const card = await openCard(page, 'smith');
   await expect(card.locator('.craft-station')).toContainText('You are there now.');

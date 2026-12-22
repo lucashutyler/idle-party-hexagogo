@@ -53,8 +53,8 @@ function itemUseText(def: ItemDefinition): string | null {
   if (def.elixir) return 'Drink it from your bags for a timed buff.';
   if (def.teachesRecipeId) return 'Read it from your bags to learn the recipe for good.';
   if (def.portal) return 'The party owner or a leader reads it to take the whole party to their town. Choose yours with "Make this your town" in that town\'s room details on the map.';
-  if (def.rune && def.variant) return 'The party owner or a leader uses it up to take the whole party there. Everyone in the party must have found the room.';
-  if (def.rune) return 'Whoever crafts it picks a room they have found. It takes the whole party there once.';
+  if (def.rune && def.variant) return 'The party owner or a leader uses it up to take the whole party there. Everyone in the party must have found the room and be allowed in.';
+  if (def.rune) return 'Whoever crafts it picks a room they have found. It takes the whole party there once, if everyone has found that room and is allowed in.';
   if (def.socketable) return 'A crafter sets it into a socket on your gear.';
   if (def.enchantment) return 'A Priest puts it on your gear.';
   return def.consumable ? COMING_SOON : null;

@@ -465,6 +465,8 @@ export interface CompletedJobEvent {
   delivered: ItemStack[];
   /** Output quantity lost to MAX_STACK overflow. */
   quantityLost: number;
+  /** The recipe came to need a room after this was queued, so the materials went back instead. */
+  handedBack?: true;
 }
 
 /** What a job hands back when it ends. Ingredients are always used up; equipment never is. */
@@ -538,8 +540,12 @@ export function processCompletions(
     }
     const completesAt = queue.activeStartedAtMs + recipe.durationSeconds * 1000;
     if (completesAt > now) break;
-    const success = rng() < jobSuccessChance(recipe, head, craftLevel);
-    events.push(deliver(inventory, recipe.id, head, success, jobOutputs(recipe, head, success, lookup)));
+    if (makesRune(recipe, lookup) && !head.destinationTileId) {
+      events.push({ ...deliver(inventory, recipe.id, head, false, jobHeldItems(recipe, head)), handedBack: true });
+    } else {
+      const success = rng() < jobSuccessChance(recipe, head, craftLevel);
+      events.push(deliver(inventory, recipe.id, head, success, jobOutputs(recipe, head, success, lookup)));
+    }
     queue.jobs.shift();
     queue.activeStartedAtMs = queue.jobs.length > 0 ? completesAt : null;
   }

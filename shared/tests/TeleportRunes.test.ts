@@ -69,6 +69,17 @@ describe('crafting a teleport rune', () => {
     expect(carve(ROOM, plain).result).toEqual({ ok: true, job: { recipeId: 'carve' } });
   });
 
+  it('hands the materials back when the recipe came to make runes after the job was queued', () => {
+    const inventory: Record<string, number> = { dust: 3 };
+    const queue = emptyCraftQueue();
+    enqueueRecipe({ ...CARVE, result: { itemId: 'sword', quantity: 1 } }, inventory, queue, 'Mage', 1, 0, { lookup });
+    expect(inventory).toEqual({ dust: 2 });
+    const [ended] = processCompletions({ carve: CARVE }, inventory, queue, 10_000, 1, Math.random, lookup);
+    expect(ended).toMatchObject({ success: false, handedBack: true, outputs: [{ itemId: 'dust', quantity: 1 }] });
+    expect(inventory).toEqual({ dust: 3 });
+    expect(queue.jobs).toEqual([]);
+  });
+
   it('hands over the plain item when the recipe stopped making runes meanwhile', () => {
     const { inventory, queue } = carve(ROOM);
     processCompletions({ carve: { ...CARVE, result: { itemId: 'sword', quantity: 1 } } }, inventory, queue, 10_000, 1, Math.random, lookup);

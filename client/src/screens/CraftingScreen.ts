@@ -1,6 +1,6 @@
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
-import type { MapSearch } from '../ui/MapSearch';
+import type { MapSearch, MapSearchChoice } from '../ui/MapSearch';
 import type {
   ServerStateMessage,
   RecipeDefinition,
@@ -97,6 +97,7 @@ export class CraftingScreen implements Screen {
   private detailOverlay: HTMLElement | null = null;
   private closePicker: (() => void) | null = null;
   private roomPicker: MapSearch | null = null;
+  private showRoom?: (roomId: string) => void;
 
   private lastState: ClientCraftingState | null = null;
   private lastInventory: Record<string, number> = {};
@@ -139,6 +140,10 @@ export class CraftingScreen implements Screen {
       this.setSubTab(id);
       this.render();
     });
+  }
+
+  setShowRoom(showRoom: (roomId: string) => void): void {
+    this.showRoom = showRoom;
   }
 
   onActivate(): void {
@@ -266,6 +271,8 @@ export class CraftingScreen implements Screen {
       if (commissionId) {
         if (btn.dataset.answer === 'withdraw') this.gameClient.sendCommissionWithdraw(commissionId);
         else this.gameClient.sendCommissionRespond(commissionId, btn.dataset.answer === 'accept');
+      } else if (btn.dataset.station) {
+        void this.findStation(btn.dataset.station);
       } else if (btn.matches('.craft-queue-btn') && recipeId) {
         this.queueRecipe(recipeId);
       } else if (btn.matches('.craft-ask-btn') && recipeId) {
@@ -306,7 +313,18 @@ export class CraftingScreen implements Screen {
     }, ({ choice }) => this.gameClient.sendCraftQueue(recipe.id, choice));
   }
 
-  private async pickRuneRoom(recipe: RecipeDefinition): Promise<void> {
+  private pickRuneRoom(recipe: RecipeDefinition): Promise<void> {
+    return this.openRoomSearch(roomId => void this.confirmRune(recipe, roomId), {
+      title: 'Where should it lead?',
+      note: 'Type to find any room you have found, on every map.',
+    });
+  }
+
+  private findStation(typeName: string): Promise<void> {
+    return this.openRoomSearch(roomId => this.showRoom?.(roomId), undefined, typeName);
+  }
+
+  private async openRoomSearch(onPick: (roomId: string) => void, choice?: MapSearchChoice, query?: string): Promise<void> {
     const loaded = await import('../ui/MapSearch').catch(() => null);
     if (!loaded) {
       showMapToast(document.body, OFFLINE_NOTICE);
@@ -314,18 +332,15 @@ export class CraftingScreen implements Screen {
     }
     if (!this.isActive || !this.worldCache) return;
     this.roomPicker?.close();
-    this.roomPicker = new loaded.MapSearch(this.gameClient, this.worldCache, roomId => void this.confirmRune(recipe, roomId), {
-      title: 'Where should it lead?',
-      note: 'Type to find any room you have found, on every map.',
-    });
-    this.roomPicker.open();
+    this.roomPicker = new loaded.MapSearch(this.gameClient, this.worldCache, onPick, choice);
+    this.roomPicker.open(query);
   }
 
   private async confirmRune(recipe: RecipeDefinition, roomId: string): Promise<void> {
     const what = this.lookupItem(recipe.result?.itemId ?? '')?.name ?? recipe.name;
     const go = await confirmDialog({
       title: `Make ${what} to ${this.runePlace(roomId)}?`,
-      body: "This can't be changed later. Everyone in the party must have found the room to use it.",
+      body: "This can't be changed later. To use it, everyone in the party must have found the room and be allowed in.",
       confirmLabel: 'Make it',
     });
     if (go) this.gameClient.sendCraftRune(recipe.id, roomId);
@@ -340,13 +355,14 @@ export class CraftingScreen implements Screen {
     if (!recipe) return;
     this.openPicker(recipe, { kind: 'commission', crafters: this.lastCrafters, gold: this.lastGold }, ({ choice, crafter, tipGold }) => {
       if (crafter) this.gameClient.sendCommissionRequest(crafter, recipe.id, choice, tipGold);
-    });
+    }, stationNamesHtml(recipe, this.worldCache));
   }
 
   private openPicker(
     recipe: RecipeDefinition,
     mode: Parameters<typeof openEnhancePicker>[0]['mode'],
     onConfirm: Parameters<typeof openEnhancePicker>[0]['onConfirm'],
+    stationHtml?: string,
   ): void {
     this.closePicker?.();
     this.closePicker = openEnhancePicker({
@@ -354,6 +370,7 @@ export class CraftingScreen implements Screen {
       mode,
       inventory: this.lastInventory,
       itemDefs: { ...this.lastState?.itemDefs, ...this.lastItemDefs },
+      stationHtml,
       onConfirm,
     });
   }
@@ -506,7 +523,7 @@ export class CraftingScreen implements Screen {
 
   /** Where the job has to be started, and whether the player is there. */
   private stationLine(recipe: RecipeDefinition): string {
-    const names = stationNamesHtml(recipe, this.worldCache);
+    const names = stationNamesHtml(recipe, this.worldCache, !!this.showRoom);
     if (!names) return '';
     const here = stationBlock(recipe, this.roomTypeId) === null;
     return `<div class="craft-station${here ? ' here' : ''}">Start it in: ${names}${here ? '. You are there now.' : ''}</div>`;

@@ -1558,8 +1558,10 @@ export class PlayerSession {
     let produced = false;
     for (const ev of events) {
       const recipe = recipes[ev.recipeId];
-      if (recipe) this.noteCraftOutcome(recipe, ev);
-      if (ev.job.commission) {
+      if (recipe && !ev.handedBack) this.noteCraftOutcome(recipe, ev);
+      if (ev.handedBack) {
+        this.addLogEntry(`${recipe?.name ?? 'A recipe'} now needs a room to lead to. You have your materials back.`, 'battle');
+      } else if (ev.job.commission) {
         this.onCommissionEnded?.(ev.job, ev.outputs, ev.success ? 'success' : 'failure');
         const verb = ev.success ? 'Finished' : 'Failed at';
         this.addLogEntry(`${verb} ${recipe?.name ?? 'a commission'} for ${ev.job.commission.owner}. Their item is on its way back to them.`, ev.success ? 'unlock' : 'battle');
@@ -1575,7 +1577,7 @@ export class PlayerSession {
         const lostName = lost ? this.content.getItem(lost.itemId)?.name ?? lost.itemId : 'Items';
         this.noteItemsLeftBehind(ev.quantityLost, `${lostName}${ev.quantityLost > 1 ? ` x${ev.quantityLost}` : ''} from crafting`);
       }
-      if (recipe) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
+      if (recipe && !ev.handedBack) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
     }
     if (produced) this.refreshCollectQuests();
     if (totalCraftXp > 0) {

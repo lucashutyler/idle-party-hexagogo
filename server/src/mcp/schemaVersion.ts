@@ -2,4 +2,4 @@
 export const MCP_SCHEMA_VERSION = '2026.12.22.12';
 
 /** McpSchemaVersion.test.ts fails, printing the new value, when the schemas no longer match this. */
-export const MCP_SCHEMA_HASH = '6ac37d031d81';
+export const MCP_SCHEMA_HASH = 'd441cd65c5b6';

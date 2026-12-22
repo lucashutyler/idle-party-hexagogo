@@ -49,6 +49,21 @@ describe('crafting a teleport rune', () => {
     expect(t.sessions.ann.getInventoryCount('rune')).toBe(0);
   });
 
+  it('ends a job queued before the recipe made runes with the materials back, no XP and a plain word', async () => {
+    const t = await runeWorld(['ann']);
+    t.reveal('ann', 'e1');
+    carve(t, 'ann', ROOM.e1);
+    const save = structuredClone(t.sessions.ann.toSaveData());
+    delete save.craftQueue!.jobs[0].destinationTileId;
+    const back = PlayerSession.fromSaveData(save, t.grids, t.content);
+    const xp = back.toSaveData().character!.craftXp;
+    back.processCraftCompletions(10_000);
+    expect(back.getInventoryCount('dust')).toBe(5);
+    expect(back.getInventoryCount('rune')).toBe(0);
+    expect(back.toSaveData().character!.craftXp).toBe(xp);
+    expect(JSON.stringify(back.getState([]))).toContain('Carve a Rune now needs a room to lead to. You have your materials back.');
+  });
+
   it('finishes offline for the room picked before a restart', async () => {
     const t = await runeWorld(['ann']);
     t.reveal('ann', 'e1');

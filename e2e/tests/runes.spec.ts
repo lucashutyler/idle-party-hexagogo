@@ -16,6 +16,10 @@ test('a player carves a rune for a room they pick, then takes the party there', 
   await shot('picker');
   await picker.getByRole('searchbox').fill('mossy');
   await expect(picker).toContainText('No room you have found matches.');
+  await picker.getByRole('searchbox').fill('healer');
+  await expect(picker.locator('.map-search-item')).toContainText('Locked to your party for now');
+  await expectNoAxeProblems(page, 'a locked room for a rune');
+  await shot('locked');
   await picker.getByRole('searchbox').fill('pond');
   await expect(picker.locator('.map-search-item')).toHaveCount(1);
   expect((await picker.locator('.map-search-item').boundingBox())!.height).toBeGreaterThanOrEqual(44);
