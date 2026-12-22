@@ -6,6 +6,8 @@ import { dismissTop } from '../src/ui/ModalStack';
 import { DUNGEON_TRAVEL_LOCK_TEXT, ROOM_SHEET_FORECAST_DEBOUNCE_MS, RoomSheet, SETTING_OFF_TEXT } from '../src/ui/RoomSheet';
 import type { RoomSheetHandlers, RoomSheetModel } from '../src/ui/RoomSheet';
 import type { RoomForecastProvider } from '../src/ui/RoomView';
+import { UNKNOWN_DOOR_TEXT } from '../src/ui/RoomActions';
+import type { RoomAction } from '../src/ui/RoomActions';
 import { LOCKED_DOOR_WAY_TEXT, NO_KNOWN_WAY_TEXT } from '../src/ui/routePreview';
 import type { TileClickInfo } from '../src/ui/ThreeWorldMap';
 
@@ -135,6 +137,17 @@ describe('RoomSheet', () => {
     expect(parent.querySelector('.room-sheet-sub-noxp')).toBeNull();
   });
 
+  it('spends none of the line on an exit to an unfound room, so the no-XP warning stays in view', () => {
+    const unknown: RoomAction = { kind: 'travel', icon: '🌀', name: UNKNOWN_DOOR_TEXT, targetId: 'sewers', unknownDoor: true };
+    const known: RoomAction = { kind: 'travel', icon: '🌀', name: 'Mill', targetId: 'mill' };
+    const parts = () => [...q('.room-sheet-sub').children].map(child => child.textContent);
+    sheet.show(makeModel({ actions: [unknown], paysNoXp: true }));
+    expect(parts()).toEqual(['Hatchetmill', 'Fights here pay no XP']);
+    expect(q('.room-sheet-action-name').textContent).toBe(UNKNOWN_DOOR_TEXT);
+    sheet.show(makeModel({ actions: [unknown, known], paysNoXp: true }));
+    expect(parts()).toEqual(['Travel to Mill', 'Hatchetmill', 'Fights here pay no XP']);
+  });
+
   it('names the fight effects at work, and leaves out those outside their hours', () => {
     const [mist, dusk] = [{ short: 'Mist <b>', text: 'Mist: …', open: true }, { short: 'Dusk', text: 'Dusk: …', open: false }];
     sheet.show(makeModel({ effects: [dusk] }));
@@ -144,9 +157,10 @@ describe('RoomSheet', () => {
   });
 
   it('says that recipes start here, only once the room is explored', () => {
-    const station = 'Forge <b>: some recipes start here';
+    const station = { icon: '🔥 ', name: 'Forge <b>' };
     sheet.show(makeModel({ station }));
-    expect(q('.room-sheet-sub-station').textContent).toBe(station);
+    expect(q('.room-sheet-sub-station').textContent).toBe('🔥 Forge <b>: some recipes start here');
+    expect(q('.room-sheet-station-kind').textContent).toBe('Forge <b>: ');
     sheet.show(makeModel({ station, paysNoXp: true }));
     expect(q('.room-sheet-sub-noxp').nextElementSibling).toBe(q('.room-sheet-sub-station'));
     sheet.show(makeModel({ station, info: makeInfo({ col: 6, isUnlocked: false }) }));
@@ -273,6 +287,19 @@ describe('RoomSheet', () => {
       expect(q('.room-sheet-lock').classList.contains('room-sheet-lock-pulse')).toBe(true);
       q('.room-sheet-lock').dispatchEvent(new Event('animationend'));
       expect(q('.room-sheet-lock').classList.contains('room-sheet-lock-pulse')).toBe(false);
+    });
+
+    it('marks what the bottom sheet leaves out, with one exit for several, and counts it', () => {
+      const action = (kind: RoomAction['kind'], name: string) => ({ kind, icon: '🌀', name, targetId: name });
+      const exits = [action('travel', 'Cellar'), action('travel', 'Attic')];
+      const leftOut = () => [...parent.querySelectorAll('[data-left-out] .room-sheet-action-name')].map(el => el.textContent);
+      sheet.show(makeModel({ actions: [action('npc', 'Mira'), action('shop', 'Store'), action('dungeon', 'Caves'), ...exits] }));
+      expect(parent.querySelectorAll('.room-sheet-action')).toHaveLength(5);
+      expect(leftOut()).toEqual(['Cellar', 'Attic']);
+      expect(q('.room-sheet-actions-more').textContent).toBe('+1');
+      sheet.show(makeModel({ actions: [action('npc', 'Mira'), ...exits] }));
+      expect(leftOut()).toEqual(['Attic']);
+      expect(parent.querySelector('.room-sheet-actions-more')).toBeNull();
     });
 
     it('marks a locked exit among the action icons', () => {

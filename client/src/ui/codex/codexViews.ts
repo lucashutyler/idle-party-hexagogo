@@ -8,7 +8,7 @@ import { stationNamesHtml } from '../craftStation';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials, rarityKey, rarityLabel } from '../ItemIcon';
 import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
-import { ROOM_ICONS } from '../RoomActions';
+import { ROOM_ICONS, UNKNOWN_DOOR_TEXT } from '../RoomActions';
 import { isLevelDanger, levelBandText, partyBestLevel, travelLevelNote } from '../roomLevels';
 import type { LoreText } from './LorePages';
 import type { CodexIndex, CodexItemEntry, CodexLoreGroup, CodexSort, CodexTravelBlock, CodexWorld } from './codexModel';
@@ -610,7 +610,7 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
     const icon = `<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.travel}</span>`;
     out.push(dest
       ? `${icon}<span>Door to ${codexLinkHtml({ kind: 'room', id: dest.id }, roomName(dest))}</span>`
-      : `${icon}A door to a room you haven't found`);
+      : `${icon}${UNKNOWN_DOOR_TEXT}`);
   }
   return out;
 }
