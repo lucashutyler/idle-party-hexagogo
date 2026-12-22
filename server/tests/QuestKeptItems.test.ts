@@ -115,6 +115,14 @@ describe('questOnlyCollectItems', () => {
     expect(kept.has('worn_hat')).toBe(false);
   });
 
+  it.each(['tile type', 'room'])('does not keep an item a %s\'s harvest node gives', where => {
+    const harvest = { name: 'Pool', waitMinutes: 60, loot: [{ itemId: 'moon_key', chance: 0.1 }] };
+    const live = Object.assign(content(), where === 'room'
+      ? { getWorld: () => ({ tiles: [{ id: 'r', harvest }] }) }
+      : { getAllTileTypes: () => ({ pool: { id: 'pool', harvest } }) });
+    expect(questOnlyCollectItems(live).has('moon_key')).toBe(false);
+  });
+
   it('is rebuilt once the content changes', () => {
     const live = content();
     const before = questOnlyCollectItems(live);

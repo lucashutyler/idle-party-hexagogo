@@ -42,7 +42,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   add('gear-no-value', 'items', 'Gear with no gold value set, so it sells for 1', items.filter(i => i.equipSlot && i.value === undefined));
   add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
 
-  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items });
+  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items, tileTypes: snapshot.tileTypes ?? [], rooms: world.tiles });
   add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id)));
 
   const tables: (EncounterTableEntry[] | undefined)[] = [

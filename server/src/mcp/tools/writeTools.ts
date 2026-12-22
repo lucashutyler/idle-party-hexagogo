@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT, MAX_WAYPOINT_COST } from '@idle-party-rpg/shared';
-import type { RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES } from '@idle-party-rpg/shared';
+import type { HarvestOverride, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
@@ -55,6 +55,21 @@ const ROOM_EFFECT_SCHEMA = z.object({
   speedPercent: EFFECT_PERCENT,
 });
 
+const HARVEST_SCHEMA = z.strictObject({
+  name: z.string().min(1).max(MAX_HARVEST_NAME).describe("What players read, such as 'Iron vein'."),
+  icon: z.string().optional().describe('One emoji.'),
+  verb: z.string().min(1).max(MAX_HARVEST_VERB).optional().describe("The button's word, such as 'Mine'. Absent = 'Harvest'."),
+  waitMinutes: z.number().int().min(MIN_HARVEST_WAIT_MINUTES).max(MAX_HARVEST_WAIT_MINUTES).describe('How long each player waits before using it again.'),
+  minLevel: z.number().int().min(1).optional(),
+  loot: z.array(z.strictObject({
+    itemId: z.string(),
+    chance: z.number().gt(0).max(1),
+    minQty: z.number().int().min(1).max(MAX_STACK).optional(),
+    maxQty: z.number().int().min(1).max(MAX_STACK).optional(),
+    classRestriction: z.array(z.enum(ALL_CLASS_NAMES as [ClassName, ...ClassName[]])).optional(),
+  })).min(1).max(MAX_HARVEST_LOOT),
+});
+
 const TILE_INPUT_SHAPE = {
   mapId: z.string().optional(),
   col: z.number(),
@@ -83,6 +98,8 @@ const TILE_INPUT_SHAPE = {
     .describe('Makes the room a fast-travel stop. A party standing at any waypoint can travel to another one every member has already stood in and may enter. Needs a walkable room, and at least two waypoints to be of use.'),
   effects: z.union([z.literal('none'), z.array(ROOM_EFFECT_SCHEMA).max(MAX_ROOM_EFFECTS)]).optional()
     .describe('Small changes to fights in this room, in place of its tile type\'s effects; \'none\' only takes those away. See the tileTypes schema for the caps.'),
+  harvest: z.union([z.literal('none'), HARVEST_SCHEMA]).optional()
+    .describe('A node each player can gather from by hand in this room, in place of its tile type\'s; \'none\' only takes that away. See the tileTypes schema.'),
 };
 
 export async function upsertContent(deps: McpToolDeps, type: DraftContentType, versionId: string, entry: Record<string, unknown>) {
@@ -131,6 +148,7 @@ interface UpsertTileInput {
   transitions?: MapTransitionLink[];
   waypoint?: RoomWaypoint;
   effects?: RoomEffectsOverride;
+  harvest?: HarvestOverride;
 }
 
 interface ClearedRoomFields {
@@ -371,7 +389,7 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'upsert_tiles',
     {
-      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, effects, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
+      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, effects, harvest, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
       inputSchema: {
         versionId: z.string(),
         tiles: z.array(z.object(TILE_INPUT_SHAPE)),

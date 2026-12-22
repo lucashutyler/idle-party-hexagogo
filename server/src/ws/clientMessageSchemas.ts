@@ -51,6 +51,7 @@ const SCHEMAS = {
   use_portal: withItem,
   use_waypoint: message({ roomId: id }),
   recall: empty,
+  harvest: empty,
   bind_town: empty,
 
   request_state: empty,

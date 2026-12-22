@@ -39,7 +39,7 @@ import { serverInfo } from '../serverInfo.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
-import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseHarvest, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -571,12 +571,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: roomEffects.error });
       return;
     }
+    const roomHarvest = parseHarvest(req.body.harvest);
+    if ('error' in roomHarvest) {
+      res.status(400).json({ error: roomHarvest.error });
+      return;
+    }
 
     // Only include encounterTable if it has entries
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, effects: roomEffects.effects };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, effects: roomEffects.effects, harvest: roomHarvest.harvest };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -1596,6 +1601,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: 'error' in typeEffects ? typeEffects.error : 'A tile type without effects leaves them out.' });
       return;
     }
+    const typeHarvest = parseHarvest(req.body.harvest);
+    if ('error' in typeHarvest || typeHarvest.harvest === 'none') {
+      res.status(400).json({ error: 'error' in typeHarvest ? typeHarvest.error : 'A tile type without a harvest node leaves it out.' });
+      return;
+    }
 
     const def = {
       id: tileTypeId,
@@ -1606,6 +1616,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       requiredItemId: requiredItemId || undefined,
       entryRequirements: normalizeRoomRequirements(entryRequirements),
       effects: typeEffects.effects,
+      harvest: typeHarvest.harvest,
     };
 
     if (versionId) {

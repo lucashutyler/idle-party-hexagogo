@@ -15,6 +15,7 @@ import { SEED_MONSTERS, SEED_ITEMS, SEED_ZONES, SEED_ENCOUNTERS, SEED_TILE_TYPES
 import { TileType } from '@idle-party-rpg/shared';
 import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
 import { backUpDataFiles } from './BootBackup.js';
+import { findHarvestOf } from './HarvestContent.js';
 import { migrateItem } from './migrateItem.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, pathExists, readJsonFile, writeFileAtomic } from './JsonFiles.js';
@@ -512,6 +513,8 @@ export class ContentStore {
         return { success: false, error: `Cannot delete: ${item.name} is salvaged into this item.` };
       }
     }
+    const harvestedFrom = findHarvestOf(id, this.tileTypes.values(), this.world.tiles);
+    if (harvestedFrom) return { success: false, error: `Cannot delete: item is harvested from ${harvestedFrom}.` };
     this.items.delete(id);
     await this.save();
     return { success: true };

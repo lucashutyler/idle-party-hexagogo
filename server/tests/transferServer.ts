@@ -42,6 +42,7 @@ export async function startServer(dir: string) {
   const admin = createAdminRoutes({
     playerManager: () => loop.playerManager, accountStore, contentStore: () => loop.contentStore, versionStore: () => loop.versionStore,
     apiTokenStore, assetStore, adminAuth, staff: {}, deployVersion: (id: string) => loop.deployVersion(id), deploySchedule: loop.deploySchedule,
+    rebuildGrid: () => 0,
   } as unknown as Parameters<typeof createAdminRoutes>[0]);
   app.use('/api/admin', admin);
   app.use('/mcp', createMcpRouter({ contentStore: () => loop.contentStore, versionStore: () => loop.versionStore, assetStore, adminAuth } as never));

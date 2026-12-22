@@ -15,6 +15,8 @@ describe('indexItemSources', () => {
       recipes: [{ id: 'tan', name: 'Tan', result: { itemId: 'hide', quantity: 4 } }, { id: 'sharpen', name: 'Sharpen' }],
       quests: [{ id: 'q', name: 'Q', rewards: [{ kind: 'item', itemId: 'hide', quantity: 5 }, { kind: 'gold', amount: 9 }] }],
       items: [{ id: 'boots', name: 'Boots', salvage: [{ itemId: 'hide', quantity: 1 }] }, { id: 'hide', name: 'Hide' }],
+      tileTypes: [{ id: 'den', name: 'Den', harvest: { loot: [{ itemId: 'hide', chance: 0.5, maxQty: 2 }] } }, { id: 'road', name: 'Road' }],
+      rooms: [{ id: 'r1', name: 'Lair', harvest: { loot: [{ itemId: 'hide', chance: 1 }] } }, { id: 'r2', name: 'Yard', harvest: 'none' }],
     } as unknown as ItemSourceContent;
 
     const index = indexItemSources(content);
@@ -27,6 +29,8 @@ describe('indexItemSources', () => {
       { kind: 'recipe', id: 'tan', name: 'Tan', minQty: 4, maxQty: 4 },
       { kind: 'quest', id: 'q', name: 'Q', minQty: 5, maxQty: 5 },
       { kind: 'salvage', id: 'boots', name: 'Boots', chance: 1, minQty: 1, maxQty: 1 },
+      { kind: 'harvest', id: 'den', name: 'Den', chance: 0.5, minQty: 1, maxQty: 2 },
+      { kind: 'harvest', id: 'r1', name: 'Lair', chance: 1, minQty: 1, maxQty: 1 },
     ]);
   });
 });

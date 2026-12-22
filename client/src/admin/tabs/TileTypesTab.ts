@@ -194,7 +194,7 @@ export class TileTypesTab implements Tab {
           `/api/admin/tile-types/${encodeURIComponent(id)}${ctx.versionQueryParam()}`,
           // The legacy scalar is folded into entryRequirements above, so it is
           // deliberately not sent back — the gate is the single source now.
-          { name, icon, color, traversable, entryRequirements, effects });
+          { name, icon, color, traversable, entryRequirements, effects, harvest: existing?.harvest });
         ctx.patchVersionContent({ tileTypes: data.tileTypes });
         modal.close();
         ctx.rerenderTab();

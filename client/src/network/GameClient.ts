@@ -964,6 +964,10 @@ export class GameClient {
     return this.sendRaw({ type: 'recall' });
   }
 
+  sendHarvest(): boolean {
+    return this.sendRaw({ type: 'harvest' });
+  }
+
   // --- Loadouts ---
 
   sendSaveLoadout(name: string): boolean {

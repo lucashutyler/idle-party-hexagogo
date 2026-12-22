@@ -178,6 +178,8 @@ import type {
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import { knowsRecipe, planSalvage, rollSalvage } from '@idle-party-rpg/shared';
+import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
+import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
@@ -189,6 +191,7 @@ import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
 import { TOWN_ROOM_TYPE, portalDestination } from './TownPortal.js';
 import { waypointsOf } from './Waypoints.js';
+import { harvestWaitsToSave, restoreHarvestWaits } from './HarvestWaits.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
 import { questChains, questGiverRooms, questsOpenedNext } from './QuestChains.js';
 import type { QuestChainInput } from './QuestChains.js';
@@ -297,6 +300,7 @@ export class PlayerSession {
   private knownRecipes = new Set<string>();
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
+  private harvestReadyAt = new Map<string, number>();
   private foundWaypoints = new Set<string>();
   outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number) => void;
@@ -564,6 +568,72 @@ export class PlayerSession {
     if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
     if (!def.portal) return itemRefusal(`${def.name} opens no portal.`);
     return this.protectedItemRefusal(itemId);
+  }
+
+  /** The node this player can work where the party stands. Rooms where nobody may harvest belong in this check. */
+  private harvestSpotHere(): HarvestSpot | null {
+    if (!this.character || this.getDungeonState?.()) return null;
+    const roomId = this.getCurrentTile?.()?.id;
+    const room = roomId ? this.content.getTileById(roomId) : undefined;
+    return room ? harvestSpotOf(room, this.content.getTileType(room.type)) : null;
+  }
+
+  /** A shorter wait authored since, or a clock set back, never leaves more than one whole wait. */
+  private harvestWait({ key, node }: HarvestSpot, now: number): number {
+    return Math.min((this.harvestReadyAt.get(key) ?? 0) - now, node.waitMinutes * 60_000);
+  }
+
+  private harvestState(now: number): ClientHarvest | undefined {
+    const spot = this.harvestSpotHere();
+    if (!spot) return undefined;
+    const { name, icon, verb = DEFAULT_HARVEST_VERB, minLevel = 1 } = spot.node;
+    const wait = this.harvestWait(spot, now);
+    return {
+      name, icon, verb,
+      ...(wait > 0 ? { readyAt: now + wait } : {}),
+      ...(this.getLevel() < minLevel ? { lockedLevel: minLevel } : {}),
+    };
+  }
+
+  /** Gather from the node in the party's room, for this player alone. Refused, no wait starts. */
+  handleHarvest(now: number = Date.now(), rng: () => number = Math.random): ServerErrorMessage | null {
+    if (!this.character) return harvestRefusal('Pick a class first.');
+    if (this.getDungeonState?.()) return harvestRefusal('Leave the dungeon first.');
+    const spot = this.harvestSpotHere();
+    if (!spot) return harvestRefusal('There is nothing to harvest here.');
+    const { name, minLevel = 1, loot, waitMinutes } = spot.node;
+    if (this.character.level < minLevel) return harvestRefusal(`${name} needs level ${minLevel}.`);
+    const wait = this.harvestWait(spot, now);
+    if (wait > 0) return harvestRefusal(`You can use ${name} again in ${waitText(wait)}.`);
+    const { className } = this.character;
+    const possible = loot.filter(entry => rewardAppliesToClass(entry, className) && this.content.getItem(entry.itemId));
+    if (possible.length === 0) return harvestRefusal('There is nothing here your class can use.');
+    if (possible.every(entry => this.getInventoryCount(entry.itemId) >= MAX_STACK)) {
+      return harvestRefusal('Your bags have no room for anything found here.');
+    }
+
+    for (const [key, readyAt] of this.harvestReadyAt) if (readyAt <= now) this.harvestReadyAt.delete(key);
+    this.harvestReadyAt.set(spot.key, now + waitMinutes * 60_000);
+    this.storeHarvest(name, rollDungeonRewards(possible, rng));
+    return null;
+  }
+
+  private storeHarvest(nodeName: string, drops: readonly { itemId: string; quantity: number }[]): void {
+    const gathered = new Map<string, number>();
+    let leftBehind = 0;
+    for (const { itemId, quantity } of drops) {
+      for (let i = 0; i < quantity; i++) {
+        const reward = this.storeRewardItem(itemId);
+        if (!reward) break;
+        this.noteItem(itemId, reward.stored ? 'reward' : 'left');
+        if (reward.stored) gathered.set(reward.def.name, (gathered.get(reward.def.name) ?? 0) + 1);
+        else leftBehind++;
+      }
+    }
+    const found = [...gathered].map(([name, count]) => `${count} ${name}`).join(', ');
+    if (found || leftBehind === 0) this.addLogEntry(`${nodeName}: ${found || 'You found nothing this time.'}`, 'loot');
+    this.noteItemsLeftBehind(leftBehind);
+    if (found) this.refreshCollectQuests();
   }
 
   /** Remember the room when it is a waypoint; the first visit is journalled. */
@@ -847,7 +917,8 @@ export class PlayerSession {
     startTile: { col: number; row: number };
     defaultMapId: string;
     maps: WorldMapMeta[];
-    tiles: WorldTileDefinition[];
+    tiles: (Omit<WorldTileDefinition, 'harvest'> & { harvest?: PublicHarvestNode | 'none' })[];
+    tileTypes: Record<string, Omit<TileTypeDefinition, 'harvest'> & { harvest?: PublicHarvestNode | 'none' }>;
     /** Authored monster levels of each zone's encounter table; zones without any are left out. */
     zoneLevels: Record<string, LevelBand>;
   } {
@@ -863,12 +934,13 @@ export class PlayerSession {
       tiles: world.tiles.map(wt => {
         const zone = getZone(wt.zone, allZones);
         return {
-          ...wt,
+          ...withoutHarvestLoot(wt),
           zoneName: zone?.displayName ?? wt.zone,
           noXp: noXp.has(wt.id) ? true : undefined,
           levels: levels.rooms.get(wt.id),
         };
       }),
+      tileTypes: Object.fromEntries(Object.entries(this.content.getAllTileTypes()).map(([id, type]) => [id, withoutHarvestLoot(type)])),
       zoneLevels: { ...levels.zones },
     };
   }
@@ -1380,6 +1452,7 @@ export class PlayerSession {
       dungeon: this.getDungeonState?.() ?? undefined,
       partyFog: this.getPartyFog?.() ?? undefined,
       waypoints: this.character ? this.getWaypoints?.() ?? undefined : undefined,
+      harvest: this.harvestState(Date.now()),
       dungeonResult: this.dungeonResult ?? undefined,
       cutscenes,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
@@ -2459,6 +2532,7 @@ export class PlayerSession {
     this.knownRecipes.clear();
     this.boundRoomId = null;
     this.recallReadyAt = 0;
+    this.harvestReadyAt.clear();
     this.foundWaypoints.clear();
     this.craftQueue = emptyCraftQueue();
     this.activeElixir = null;
@@ -2551,6 +2625,7 @@ export class PlayerSession {
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
+      harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -2720,6 +2795,7 @@ export class PlayerSession {
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
       : 0;
+    session['harvestReadyAt'] = restoreHarvestWaits(data.harvestReadyAt, content, Date.now());
     session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time
@@ -3062,6 +3138,10 @@ function loadoutRefusal(message: string): ServerErrorMessage {
 
 function itemRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'item_use_refused' };
+}
+
+function harvestRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'harvest_refused' };
 }
 
 function plainError(message: string): ServerErrorMessage {

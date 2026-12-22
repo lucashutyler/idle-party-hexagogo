@@ -29,7 +29,7 @@ import type {
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { cutscenesOf, liveScenes } from './CutsceneContent.js';
@@ -38,6 +38,7 @@ import type { ContentSection } from './ContentSections.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
 import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
 import type { FeatureChange } from './SceneryEdits.js';
+import { findHarvestOf } from './HarvestContent.js';
 import { sceneryNeedsType, sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
@@ -269,6 +270,8 @@ export class DraftEditor {
     if (referencingMonster) return `Cannot delete: item is referenced in ${referencingMonster.name}'s drop table.`;
     const salvagedFrom = snapshot.items.find(i => i.id !== id && i.salvage?.some(e => e.itemId === id));
     if (salvagedFrom) return `Cannot delete: ${salvagedFrom.name} is salvaged into this item.`;
+    const harvestedFrom = findHarvestOf(id, this.tileTypesOf(snapshot), snapshot.world.tiles);
+    if (harvestedFrom) return `Cannot delete: item is harvested from ${harvestedFrom}.`;
     snapshot.items.splice(idx, 1);
     return null;
   }
@@ -642,8 +645,13 @@ export class DraftEditor {
 
   // --- Tile Type CRUD ---
 
+  /** Deploying a version without tile types keeps the live ones. */
+  private tileTypesOf(snapshot: ContentSnapshot): TileTypeDefinition[] {
+    return snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(this.liveContent().getAllTileTypes());
+  }
+
   private upsertTileTypeCore(snapshot: ContentSnapshot, tileType: TileTypeDefinition): string | null {
-    const problems = roomEffectProblems(tileType.effects);
+    const problems = [...roomEffectProblems(tileType.effects), ...harvestProblems(tileType.harvest)];
     if (problems.length > 0) return problems.join(' ');
     if (!snapshot.tileTypes || snapshot.tileTypes.length === 0) {
       // Old snapshot predates tile types — seed from live content.
@@ -1032,6 +1040,8 @@ export class DraftEditor {
     if (zoneConflict) return zoneConflict;
     const effectProblems = input.effects === 'none' ? [] : roomEffectProblems(input.effects);
     if (effectProblems.length > 0) return effectProblems.join(' ');
+    const wrongHarvest = input.harvest === 'none' ? [] : harvestProblems(input.harvest);
+    if (wrongHarvest.length > 0) return wrongHarvest.join(' ');
 
     const idx = snapshot.world.tiles.findIndex(t => t.mapId === input.mapId && t.col === input.col && t.row === input.row);
     if (idx >= 0) {

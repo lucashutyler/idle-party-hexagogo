@@ -1,6 +1,6 @@
 import {
   describeMapScenery,
-  MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
+  MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MIN_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
@@ -402,6 +402,10 @@ const sharedComponents = {
           description: "Replaces the tile type's effects. 'none' only takes those away.",
           oneOf: [{ type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' } }, { type: 'string', enum: ['none'] }],
         },
+        harvest: {
+          description: "Replaces the tile type's harvest node, with a wait of its own. 'none' only takes it away.",
+          oneOf: [{ $ref: '#/components/schemas/HarvestNode' }, { type: 'string', enum: ['none'] }],
+        },
         waypoint: {
           type: 'object',
           description: 'Makes the room a fast-travel stop. Parties that have visited it can travel here from any other waypoint.',
@@ -480,6 +484,26 @@ const sharedComponents = {
         },
       },
     },
+    HarvestNode: {
+      type: 'object',
+      description: 'Something each player can gather by hand in a room. Players never see the loot.',
+      required: ['name', 'waitMinutes', 'loot'],
+      additionalProperties: false,
+      properties: {
+        name: { type: 'string', maxLength: MAX_HARVEST_NAME, example: 'Iron vein' },
+        icon: { type: 'string', description: 'One emoji' },
+        verb: { type: 'string', maxLength: MAX_HARVEST_VERB, example: 'Mine', description: "The button's word. Absent: Harvest" },
+        waitMinutes: {
+          type: 'integer', minimum: MIN_HARVEST_WAIT_MINUTES, maximum: MAX_HARVEST_WAIT_MINUTES,
+          description: "How long a player waits before using it again. Rooms that share a tile type's node share the wait.",
+        },
+        minLevel: { type: 'integer', minimum: 1 },
+        loot: {
+          type: 'array', minItems: 1, maxItems: MAX_HARVEST_LOOT, items: { $ref: '#/components/schemas/DungeonReward' },
+          description: 'Each entry is rolled on its own. Chance is above 0; quantities are 1 to 99.',
+        },
+      },
+    },
     TileTypeDefinition: {
       type: 'object',
       required: ['id', 'name', 'icon', 'color', 'traversable'],
@@ -498,6 +522,7 @@ const sharedComponents = {
           type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' },
           description: 'Changes to fights in every room of this type that has none of its own.',
         },
+        harvest: { $ref: '#/components/schemas/HarvestNode', description: 'What players can gather in every room of this type that has no node of its own.' },
       },
     },
     AssetKindInfo: {
@@ -2234,7 +2259,7 @@ export const gameSwaggerSpec = {
       get: {
         tags: ['Game'],
         summary: 'Get world data (all tiles)',
-        description: 'Returns all tiles. Client handles fog of war via state.unlocked.',
+        description: 'Returns all tiles. Client handles fog of war via state.unlocked. Harvest nodes come without their loot.',
         responses: { 200: { description: 'World data with tiles and start position' } },
       },
     },

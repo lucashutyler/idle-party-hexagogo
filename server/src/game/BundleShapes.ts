@@ -2,7 +2,7 @@ import {
   ALL_CLASS_NAMES, MAX_CUTSCENES, cutsceneProblems, mapSceneryProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
 } from '@idle-party-rpg/shared';
 import type {
-  ActiveEffect, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec, HenchmanDefinition,
+  ActiveEffect, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec, HarvestNode, HenchmanDefinition,
   ItemDefinition, MapSceneryDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect, QuestDefinition, QuestPartyRule, RecipeDefinition,
   RoomEntryRequirements, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition, TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition,
 } from '@idle-party-rpg/shared';
@@ -235,8 +235,12 @@ const roomEffects = list(z.strictObject({
   damagePercent: number.optional(), damageTakenPercent: number.optional(), hpPercent: number.optional(), speedPercent: number.optional(),
 }), 50);
 
+const harvest = object<HarvestNode>({
+  name, icon: emoji.optional(), verb: name.optional(), waitMinutes: number, minLevel: number.optional(), loot: list(dungeonReward, 100),
+});
+
 const tileType = object<TileTypeDefinition>({
-  id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(),
+  id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(), harvest: harvest.optional(),
 });
 
 const room = object<WorldTileDefinition>({
@@ -246,6 +250,7 @@ const room = object<WorldTileDefinition>({
   transitions: list(object<MapTransitionLink>({ mapId: safeId, tileId: safeId, entryRequirements }), 100).optional(),
   waypoint: z.strictObject({ cost: number }).optional(),
   effects: checkWith(value => (value === 'none' ? z.literal('none') : roomEffects), '').optional(),
+  harvest: checkWith(value => (value === 'none' ? z.literal('none') : harvest), '').optional(),
 });
 
 const map = object<WorldMapMeta>({ id: safeId, name, startTile: position, worldPosition: position.optional(), parentMapId: safeId.optional() });

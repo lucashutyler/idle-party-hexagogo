@@ -277,7 +277,7 @@ app.get('/api/world', requireAuth, (req, res) => {
   const shops = Object.fromEntries(
     Object.values(gameLoop.contentStore.getAllShops()).map(shop => [shop.id, toShopSummary(shop)]),
   );
-  res.json({ ...worldData, tileTypes: gameLoop.contentStore.getAllTileTypes(), shops });
+  res.json({ ...worldData, shops });
 });
 
 app.use('/api/maps', createMapSceneryRoutes({
@@ -898,6 +898,16 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'bind_town') {
         const refusal = playerManager.getSessionByUsername(username)?.handleBindTown();
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'harvest') {
+        const refusal = playerManager.getSessionByUsername(username)?.handleHarvest();
         if (refusal) {
           ws.send(JSON.stringify(refusal));
           return;

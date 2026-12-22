@@ -1,6 +1,6 @@
-import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanRoomEffects, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
+import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanRoomEffects, harvestProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
 import type {
-  EncounterTableEntry, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
+  EncounterTableEntry, HarvestOverride, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 
 type Raw = Record<string, unknown>;
@@ -56,6 +56,14 @@ export function parseRoomEffects(raw: unknown): { effects: RoomEffectsOverride |
   return { effects: effects.length > 0 ? effects : undefined };
 }
 
+/** A room's harvest node from a request body: undefined for "as its tile type". */
+export function parseHarvest(raw: unknown): { harvest: HarvestOverride | undefined } | { error: string } {
+  if (raw === undefined || raw === null) return { harvest: undefined };
+  if (raw === 'none') return { harvest: 'none' };
+  const problems = harvestProblems(raw);
+  return problems.length > 0 ? { error: problems.join(' ') } : { harvest: raw as HarvestOverride };
+}
+
 class BadWorldEdit extends Error {}
 
 function asRecord(raw: unknown, what: string): Raw {
@@ -103,6 +111,12 @@ function cleanEffects(raw: unknown): RoomEffectsOverride | null {
   return parsed.effects ?? null;
 }
 
+function cleanHarvest(raw: unknown): HarvestOverride | null {
+  const parsed = parseHarvest(raw);
+  if ('error' in parsed) throw new BadWorldEdit(parsed.error);
+  return parsed.harvest ?? null;
+}
+
 function cleanFields(raw: Raw): RoomFields {
   const out: Raw = {};
   for (const field of ROOM_EDIT_FIELDS) {
@@ -112,6 +126,7 @@ function cleanFields(raw: Raw): RoomFields {
       case 'encounterTable': out[field] = cleanEncounterTable(value); break;
       case 'entryRequirements': out[field] = normalizeRoomRequirements(value) ?? null; break;
       case 'effects': out[field] = cleanEffects(value); break;
+      case 'harvest': out[field] = cleanHarvest(value); break;
       case 'waypoint': out[field] = cleanWaypoint(value); break;
       case 'transitions': out[field] = normalizeTransitions(value) ?? null; break;
       default:
