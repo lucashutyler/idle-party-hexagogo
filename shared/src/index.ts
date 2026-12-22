@@ -772,6 +772,19 @@ export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js'
 export type { ChatRemover, RemovedChatLine, ServerChatRemovedMessage } from './systems/SocialTypes.js';
 export type { ChatRefusalCount, CurrentGuildText } from './systems/ReportTypes.js';
 
+// Guild bank, events and achievements
+export {
+  DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_LOG_CAP, GUILD_BANK_LOG_KEEP_MS, GUILD_BANK_MAX_STACK, GUILD_BANK_SLOTS, NO_GUILD_BANK_LIMIT, guildBankDay, parseGuildBankLimits,
+} from './systems/GuildBankTypes.js';
+export type { GuildBankLimit, GuildBankLimits, GuildBankLogEntry, ServerGuildBankMessage } from './systems/GuildBankTypes.js';
+export {
+  GUILD_EVENT_ANSWERS, GUILD_EVENT_ANSWER_LABELS, GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, MAX_GUILD_EVENTS,
+  MAX_GUILD_EVENT_TITLE, cleanGuildEventTitle, isGuildEventAnswer,
+} from './systems/GuildEventTypes.js';
+export type { GuildEventAnswer, GuildEventInfo, GuildEventReply } from './systems/GuildEventTypes.js';
+export { GUILD_ACHIEVEMENTS } from './systems/GuildAchievementTypes.js';
+export type { GuildAchievementDefinition, GuildAchievementMeasure, GuildAchievementView, ServerGuildAchievementsMessage } from './systems/GuildAchievementTypes.js';
+
 // Guild types
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';
 export {

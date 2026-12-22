@@ -22,7 +22,7 @@ describe('resolveNotificationNavigation', () => {
 
   it('routes every guild-category event to the guild target', () => {
     const guildEvents = NOTIFICATION_EVENT_REGISTRY.filter(d => d.category === 'guild').map(d => d.eventKey);
-    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_rank_changed', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined']);
+    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_promoted', 'guild_demoted', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined', 'guild_achievement', 'guild_event_reminder']);
     for (const eventKey of guildEvents) {
       expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'guild' });
     }

@@ -43,9 +43,19 @@ import { prepareStatePush, encodeStatePush } from './StatePush.js';
 import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
-import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, guildRankOf, parseGuildListQuery } from '@idle-party-rpg/shared';
+import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, parseGuildListQuery } from '@idle-party-rpg/shared';
 import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ServerChatRemovedMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
+import {
+  GUILD_BANK_LIMIT, GUILD_BANK_LIMIT_REFUSAL, GUILD_EVENT_ANSWER_LIMIT, GUILD_EVENT_ANSWER_LIMIT_REFUSAL, GUILD_EVENT_LIMIT, GUILD_EVENT_LIMIT_REFUSAL,
+} from './social/ChatRateLimiter.js';
+import { MAX_GOLD, MAX_STACK, outranks } from '@idle-party-rpg/shared';
+import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage } from '@idle-party-rpg/shared';
+import { GuildAchievements } from './social/GuildAchievements.js';
+import { GuildBanks } from './social/GuildBank.js';
+import type { GuildBankMove } from './social/GuildBank.js';
+import { GuildEvents } from './social/GuildEvents.js';
+import type { SaveJournalEntry, SaveJournalStore } from './SaveJournal.js';
 import { ChatSpamGuard } from './social/ChatSpamGuard.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
@@ -77,6 +87,9 @@ export const GUILD_LIST_REQUEST_GAP_MS = 1_000;
 export const GUILD_LEADERBOARD_REQUEST_BURST = 5;
 export const GUILD_LEADERBOARD_REQUEST_GAP_MS = 2_000;
 const GUILD_LOOKUP_BUSY = 'Wait a few seconds, then try again.';
+export const GUILD_BANK_REQUEST_BURST = 10;
+export const GUILD_BANK_REQUEST_GAP_MS = 1_000;
+const GUILD_BANK_CHANGED_GUILD = 'You\'re not in that guild any more.';
 const GUILD_CHECK_MS = 60_000;
 const CHAT_ENTRY_LAG_MS = 1_000;
 
@@ -186,6 +199,8 @@ export class PlayerManager {
   private guildLogBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildListBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildLeaderboardBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private guildBankBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private guildAchievementsBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildsCheckedAt = 0;
   private tripChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
   /** Per viewer, by target player: whether their party could go and pick them up, rebuilt on every state push. */
@@ -212,6 +227,9 @@ export class PlayerManager {
   private readonly guildEditLimits = new RequestLimiter(GUILD_EDIT_LIMIT);
   private readonly guildRankLimits = new RequestLimiter(GUILD_RANK_LIMIT);
   private readonly guildMemberRankLimits = new RequestLimiter(GUILD_MEMBER_RANK_LIMIT);
+  private readonly guildBankLimits = new RequestLimiter(GUILD_BANK_LIMIT);
+  private readonly guildEventLimits = new RequestLimiter(GUILD_EVENT_LIMIT);
+  private readonly guildEventAnswerLimits = new RequestLimiter(GUILD_EVENT_ANSWER_LIMIT);
   private readonly joinRequestLimits = new RequestLimiter(JOIN_REQUEST_LIMIT);
   private trips = new Map<string, PartyTrip>();
   /** By party id. */
@@ -224,9 +242,17 @@ export class PlayerManager {
   private saveQueue: Promise<void> = Promise.resolve();
   /** What the mailbox file holds, as far as this process knows. */
   private savedMailboxes: Mailboxes = new Map();
+  /** Players whose next save must land together with the guilds'. See docs/architecture/persistence.md → Save journal. */
+  private savedTogether = new Set<string>();
+  private journalOnDisk = false;
+  /** Being suspended: their save is already being taken, so nothing may move between them and a guild bank. */
+  private readonly suspending = new Set<string>();
   readonly friends: FriendsSystem;
   readonly guilds: GuildSystem;
   readonly guildScores: GuildScores;
+  readonly guildBanks: GuildBanks;
+  readonly guildEvents: GuildEvents;
+  readonly guildAchievements: GuildAchievements;
   readonly chat: ChatSystem;
   readonly parties: PartySystem;
   readonly trades: TradeSystem;
@@ -240,7 +266,7 @@ export class PlayerManager {
   private outcomes?: GameOutcomeSink;
   private readonly serverVersion = Date.now().toString();
 
-  constructor(grids: WorldGrids, content: ContentStore, guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore) {
+  constructor(grids: WorldGrids, content: ContentStore, private readonly guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore, private readonly saveJournal?: SaveJournalStore) {
     this.mailboxStore = mailboxStore;
     this.grids = grids;
     this.content = content;
@@ -250,6 +276,9 @@ export class PlayerManager {
     this.chat = new ChatSystem();
     this.guilds = new GuildSystem(guildStore);
     this.guildScores = new GuildScores(guildId => guildStore.get(guildId)?.info);
+    this.guildBanks = new GuildBanks(this.guilds);
+    this.guildEvents = new GuildEvents(this.guilds);
+    this.guildAchievements = new GuildAchievements(this.guilds, () => Object.keys(content.getAllDungeons()));
     this.parties = new PartySystem();
     this.trades = new TradeSystem();
     this.mailboxes = new MailboxSystem();
@@ -290,7 +319,8 @@ export class PlayerManager {
     );
     this.partyBattles.setAutoRetreatPolicy((partyId) => this.autoRetreatPolicy(partyId));
     this.partyBattles.setAutoRunPolicy((partyId) => this.parties.isAutoRun(partyId));
-    this.partyBattles.setDungeonClearListener(members => this.creditDungeonClear(members));
+    this.partyBattles.setDungeonClearListener((members, dungeonId) => this.creditDungeonClear(members, dungeonId));
+    this.partyBattles.setKillListener((members, tiers) => this.creditKills(members, tiers));
     this.partyBattles.setNotifier((username, eventKey, vars) => this.notify.notify(username, eventKey, vars));
   }
 
@@ -414,6 +444,15 @@ export class PlayerManager {
    * Called by admin deactivation — fully vanishes the player from the game.
    */
   async banPlayer(username: string, store?: GameStateStore): Promise<void> {
+    this.suspending.add(username);
+    try {
+      await this.removeFromGame(username, store);
+    } finally {
+      this.suspending.delete(username);
+    }
+  }
+
+  private async removeFromGame(username: string, store?: GameStateStore): Promise<void> {
     const saveStore = store ?? this.store;
     const session = this.sessions.get(username);
 
@@ -980,6 +1019,39 @@ export class PlayerManager {
     this.guildsCheckedAt = now;
     this.guildScores.rollOver();
     this.guilds.prune();
+    this.guildBanks.prune();
+    for (const guild of this.guildEvents.prune()) this.sendStateToGuild(guild);
+    // Also runs at boot before anyone is restored, when a notice would be lost.
+    if (this.sessions.size === 0) return;
+    this.sendEventReminders(now);
+    for (const guild of this.guilds.getAll()) this.announceAchievements(guild, this.guildAchievements.award(guild));
+  }
+
+  private sendEventReminders(now: number): void {
+    for (const { guild, event, usernames } of this.guildEvents.takeDueReminders()) {
+      const minutes = Math.max(1, Math.round((event.startsAt - now) / 60_000));
+      for (const username of usernames) {
+        this.notify.notify(username, 'guild_event_reminder', {
+          title: 'Guild event soon',
+          body: `${event.title} starts in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`,
+          payload: { guildId: guild.info.id, eventId: event.id },
+        });
+      }
+    }
+  }
+
+  private announceAchievements(guild: GuildData, earned: readonly GuildAchievementDefinition[]): void {
+    for (const { id, name } of earned) {
+      const recipients = guild.members.map(({ username }) => ({ username, send: (m: ChatMessage) => this.sendChatToPlayer(username, m) }));
+      this.chat.sendMessage('Server', 'guild', guild.info.id, `Your guild earned an achievement: ${name}!`, recipients);
+      for (const { username } of guild.members) {
+        this.notify.notify(username, 'guild_achievement', {
+          title: 'Guild achievement',
+          body: `${guild.info.name} earned ${name}.`,
+          payload: { guildId: guild.info.id, achievementId: id },
+        });
+      }
+    }
   }
 
   private creditGuildXp(session: PlayerSession, xp: number): void {
@@ -987,11 +1059,21 @@ export class PlayerManager {
     if (guildId) this.guildScores.addXp(guildId, xp);
   }
 
-  private creditDungeonClear(members: readonly string[]): void {
-    const guildIds = members.map(name => this.memberGuildId(this.sessions.get(name)));
-    for (const guildId of new Set(guildIds)) {
-      if (guildId) this.guildScores.addClear(guildId);
+  private creditDungeonClear(members: readonly string[], dungeonId: string): void {
+    for (const guild of this.guildsAmong(members)) {
+      this.guildScores.addClear(guild.info.id);
+      this.announceAchievements(guild, this.guildAchievements.addClear(guild, dungeonId));
     }
+  }
+
+  private creditKills(members: readonly string[], tiers: readonly MonsterTier[]): void {
+    for (const guild of this.guildsAmong(members)) this.announceAchievements(guild, this.guildAchievements.addKills(guild, tiers));
+  }
+
+  /** Each guild with a member among these players, once. */
+  private guildsAmong(members: readonly string[]): GuildData[] {
+    const ids = new Set(members.map(name => this.memberGuildId(this.sessions.get(name))));
+    return [...ids].flatMap(id => (id && this.guilds.getGuild(id)) || []);
   }
 
   /** Called for every XP gain, so it starts from the session instead of searching every guild. */
@@ -1053,16 +1135,19 @@ export class PlayerManager {
     if (!this.guildRankLimits.allows(username)) return GUILD_EDIT_LIMIT_REFUSAL;
     const sharesGuild = this.guilds.getPlayerGuild(username)?.members.some(m => m.username === target);
     if (sharesGuild && !this.guildMemberRankLimits.allows(target)) return GUILD_MEMBER_RANK_LIMIT_REFUSAL;
+    const before = this.guilds.getPlayerGuild(target);
+    const oldRank = before && this.guilds.rankOf(before, target);
     const guild = this.guilds.setRank(username, target, rank);
     if (typeof guild === 'string') return guild;
     this.guildRankLimits.take(username);
     this.guildMemberRankLimits.take(target);
 
     this.sendStateToGuild(guild);
-    const label = GUILD_RANK_LABELS[guildRankOf(guild.info, guild.members.find(m => m.username === target)!)];
-    this.notify.notify(target, 'guild_rank_changed', {
-      title: 'Guild rank changed',
-      body: `Your rank in ${guild.info.name} is now ${label}.`,
+    const newRank = this.guilds.rankOf(guild, target);
+    const promoted = !!oldRank && outranks(newRank, oldRank);
+    this.notify.notify(target, promoted ? 'guild_promoted' : 'guild_demoted', {
+      title: promoted ? 'Promoted in your guild' : 'Guild rank lowered',
+      body: `Your rank in ${guild.info.name} is now ${GUILD_RANK_LABELS[newRank]}.`,
       payload: { guildId: guild.info.id },
     });
     return null;
@@ -1111,6 +1196,122 @@ export class PlayerManager {
     this.guildEditLimits.take(username);
     this.sendStateToGuild(guild);
     return null;
+  }
+
+  /** Moves an item, or gold when `itemId` is null, between the player's bags and their guild's bank. All of it moves or none does. */
+  moveGuildBank(username: string, kind: 'deposit' | 'withdraw', guildId: string, itemId: string | null, amount: unknown): string | ServerErrorMessage | null {
+    const session = this.sessions.get(username);
+    if (!session?.hasCharacter()) return 'Pick a class first.';
+    const guild = this.guilds.getPlayerGuild(username);
+    if (!guild) return NOT_IN_A_GUILD;
+    if (guild.info.id !== guildId || this.suspending.has(username)) return GUILD_BANK_CHANGED_GUILD;
+    if (!isWholeItemCount(amount)) return 'Pick a whole number.';
+    if (!this.guildBankLimits.allows(username)) return GUILD_BANK_LIMIT_REFUSAL;
+
+    const move: GuildBankMove = { itemId, amount, ...(itemId === null ? {} : { itemName: this.itemName(itemId) }) };
+    const refusal = kind === 'deposit' ? this.depositToBank(session, guild, move) : this.withdrawFromBank(session, guild, move);
+    if (refusal) return refusal;
+
+    this.guildBankLimits.take(username);
+    this.saveTogether(username);
+    const what = itemId === null ? `${amount.toLocaleString('en-US')} gold` : this.giftLabel(itemId, amount);
+    session.addLogEntry(kind === 'deposit' ? `Put ${what} in the guild bank.` : `Took ${what} from the guild bank.`, 'notice');
+    this.sendStateToGuild(guild);
+    return null;
+  }
+
+  private depositToBank(session: PlayerSession, guild: GuildData, move: GuildBankMove): string | ServerErrorMessage | null {
+    const { itemId, amount } = move;
+    if (itemId === null && session.getGold() < amount) return 'You don\'t have that much gold.';
+    const kept = itemId === null ? null : session.bankDepositRefusal(itemId, amount);
+    const refusal = kept ?? this.guildBanks.depositRefusal(guild, move);
+    if (refusal) return refusal;
+    if (!(itemId === null ? session.deductGold(amount) : session.removeFromInventory(itemId, amount))) return 'You don\'t have that any more.';
+    this.guildBanks.deposit(guild, session.username, move);
+    return null;
+  }
+
+  private withdrawFromBank(session: PlayerSession, guild: GuildData, move: GuildBankMove): string | null {
+    const { itemId, amount } = move;
+    const refusal = this.guildBanks.withdrawRefusal(guild, session.username, move);
+    if (refusal) return refusal;
+    if (itemId === null) {
+      if (session.getGold() + amount > MAX_GOLD) return 'You can\'t carry that much gold.';
+      session.grantGold(amount);
+    } else if (!session.takeFromBank(itemId, amount)) {
+      return `Your bags have no room for that. You can carry ${MAX_STACK} of one item.`;
+    }
+    this.guildBanks.withdraw(guild, session.username, move);
+    return null;
+  }
+
+  /** Has these players' next save land in one step with the guilds'. */
+  saveTogether(...usernames: string[]): void {
+    for (const username of usernames) this.savedTogether.add(username);
+  }
+
+  /** `answering` is a reply to the player's own move, which its own limit covers. */
+  buildGuildBank(username: string, guildId: string, { log = false, answering = false } = {}, now = Date.now()): ServerGuildBankMessage | string {
+    const session = this.sessions.get(username);
+    const guild = this.guilds.getPlayerGuild(username);
+    if (!session || !guild) return NOT_IN_A_GUILD;
+    if (guild.info.id !== guildId) return GUILD_BANK_CHANGED_GUILD;
+    if (!answering && !takeToken(this.guildBankBudget, session, now, GUILD_BANK_REQUEST_BURST, GUILD_BANK_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    const items = guild.bank?.items ?? [];
+    const itemDefinitions: Record<string, ItemDefinition> = {};
+    for (const { itemId } of items) {
+      const def = this.content.getItem(itemId);
+      if (def) itemDefinitions[itemId] = def;
+    }
+    return {
+      type: 'guild_bank',
+      guildId,
+      rev: guild.bank?.rev ?? 0,
+      gold: guild.bank?.gold ?? 0,
+      items,
+      itemDefinitions,
+      left: this.guildBanks.leftToday(guild, username),
+      ...(log ? { log: this.guildBanks.log(guild) } : {}),
+    };
+  }
+
+  setGuildBankLimits(username: string, limits: unknown): string | null {
+    return this.editGuild(username, () => this.guildBanks.setLimits(username, limits));
+  }
+
+  createGuildEvent(username: string, title: string, startsAt: number, dungeonId?: string): string | null {
+    if (dungeonId !== undefined && !this.content.getDungeon(dungeonId)) return 'That dungeon is gone. Pick another.';
+    return this.changeGuildEvents(username, () => this.guildEvents.create(username, title, startsAt, dungeonId));
+  }
+
+  cancelGuildEvent(username: string, id: string): string | null {
+    return this.changeGuildEvents(username, () => this.guildEvents.cancel(username, id));
+  }
+
+  private changeGuildEvents(username: string, change: () => GuildData | string): string | null {
+    if (!this.guildEventLimits.allows(username)) return GUILD_EVENT_LIMIT_REFUSAL;
+    const guild = change();
+    if (typeof guild === 'string') return guild;
+    this.guildEventLimits.take(username);
+    this.sendStateToGuild(guild);
+    return null;
+  }
+
+  answerGuildEvent(username: string, id: string, answer: unknown): string | null {
+    if (!this.guildEventAnswerLimits.allows(username)) return GUILD_EVENT_ANSWER_LIMIT_REFUSAL;
+    const guild = this.guildEvents.answer(username, id, answer);
+    if (typeof guild === 'string') return guild;
+    this.guildEventAnswerLimits.take(username);
+    this.sendStateToGuild(guild);
+    return null;
+  }
+
+  buildGuildAchievements(username: string, now = Date.now()): ServerGuildAchievementsMessage | string {
+    const session = this.sessions.get(username);
+    const guild = this.guilds.getPlayerGuild(username);
+    if (!session || !guild) return NOT_IN_A_GUILD;
+    if (!takeToken(this.guildAchievementsBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    return { type: 'guild_achievements', guildId: guild.info.id, achievements: this.guildAchievements.view(guild) };
   }
 
   /** The guild's log for one of its members, or why not. */
@@ -1491,6 +1692,8 @@ export class PlayerManager {
       guildApplications: guildData ? this.applicationsFor(username, guildData) : [],
       ownGuildApplications: guildData ? [] : this.guilds.getApplicationsBy(username),
       guildMutes: guildData ? this.guilds.mutesFor(username) : [],
+      guildBankRev: guildData?.bank?.rev,
+      guildEvents: guildData ? this.guildEvents.view(guildData) : [],
       party: partyData && {
         ...partyData,
         members: this.resolvePartyMembers(partyData.members),
@@ -3521,6 +3724,26 @@ export class PlayerManager {
     }
   }
 
+  /** Without it the pass goes on, unless an older journal is still on disk: that one would undo this pass at the next boot. */
+  private async writeJournal(entry: SaveJournalEntry): Promise<void> {
+    try {
+      await this.saveJournal!.save(entry);
+      this.journalOnDisk = true;
+    } catch (err) {
+      if (this.journalOnDisk) throw err;
+      console.error('[PlayerManager] Failed to write the save journal:', err);
+    }
+  }
+
+  private async clearJournal(): Promise<void> {
+    try {
+      await this.saveJournal!.clear();
+      this.journalOnDisk = false;
+    } catch (err) {
+      console.error('[PlayerManager] Failed to clear the save journal:', err);
+    }
+  }
+
   /** What `username` may offer in a trade, one whole-number line per item, or why it's refused. */
   tradeOffer(username: string, rawItems: unknown): TradeOfferItem[] | ServerErrorMessage {
     const items = parseOfferItems(rawItems);
@@ -3540,18 +3763,37 @@ export class PlayerManager {
     return session.getInventoryCount(itemId) >= quantity;
   }
 
-  /**
-   * Save all sessions to the store.
-   */
+  /** Saves every session, the mailboxes and, with a journal, the guilds. See docs/architecture/persistence.md → Save journal. */
   saveAll(store: GameStateStore): Promise<void> {
     return this.inSaveOrder(async () => {
       this.pruneExpiredInvites();
       const boxes = this.mailboxes.snapshot();
       const data = this.getAllSaveData();
+      const guilds = this.saveJournal ? this.guildStore.snapshot() : null;
+      const together = this.savedTogether;
+      this.savedTogether = new Set();
       // New entries land before player files change, and old ones go after, so a crash mid-pass can't lose a gift.
       const onDiskOrRemoved = mailboxesWithEntriesFrom(this.savedMailboxes, this.mailboxes.takeRemoved());
-      await this.writeMailboxes(mailboxesWithEntriesFrom(onDiskOrRemoved, boxes));
-      if (data.length > 0) await store.saveAll(data);
+      const withNewEntries = mailboxesWithEntriesFrom(onDiskOrRemoved, boxes);
+      try {
+        if (guilds && (together.size > 0 || this.journalOnDisk)) {
+          await this.writeJournal({
+            guilds,
+            players: data.filter(({ username }) => together.has(username)),
+            mailboxes: Array.from(withNewEntries, ([username, entries]) => ({ username, entries })),
+          });
+        }
+        const mailboxesSaved = await this.writeMailboxes(withNewEntries);
+        const guildFault = guilds ? await faultOf(this.guildStore.save(guilds)) : undefined;
+        const halfSaved = guildFault !== undefined && !this.journalOnDisk;
+        const players = halfSaved ? data.filter(({ username }) => !together.has(username)) : data;
+        if (players.length > 0) await store.saveAll(players);
+        if (guildFault !== undefined) throw guildFault;
+        if (this.journalOnDisk && mailboxesSaved) await this.clearJournal();
+      } catch (err) {
+        this.saveTogether(...together);
+        throw err;
+      }
       if (!await this.writeMailboxes(boxes)) return;
       for (const { username, claimedGiftIds } of data) {
         if (claimedGiftIds) this.sessions.get(username)?.forgetClaimedGifts(claimedGiftIds);
@@ -3618,6 +3860,15 @@ export class PlayerManager {
       .filter(([u, s]) => s.hasCharacter() && (!only || only.has(u)))
       .map(([u]) => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
     this.chat.sendMessage('Server', 'server', 'server', text, recipients);
+  }
+}
+
+async function faultOf(work: Promise<void>): Promise<unknown> {
+  try {
+    await work;
+    return undefined;
+  } catch (err) {
+    return err ?? new Error('Save failed');
   }
 }
 

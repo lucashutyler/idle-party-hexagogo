@@ -12,6 +12,8 @@ import type { GuildScoreStore } from './social/GuildScoreStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
+import { JsonSaveJournalStore, replaySaveJournal } from './SaveJournal.js';
+import type { SaveJournalStore } from './SaveJournal.js';
 import { JsonOutboxStore } from './social/OutboxStore.js';
 import type { OutboxStore } from './social/OutboxStore.js';
 import { ContentStore } from './ContentStore.js';
@@ -43,6 +45,7 @@ export class GameLoop {
   private tradeStore: TradeStore;
   private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
+  private readonly saveJournal: SaveJournalStore = new JsonSaveJournalStore();
   private outboxStore: OutboxStore;
   private saveInterval?: ReturnType<typeof setInterval>;
   private craftTickInterval?: ReturnType<typeof setInterval>;
@@ -134,7 +137,13 @@ export class GameLoop {
     this.grids = new WorldGrids(this.contentStore);
     console.log(`[Startup] World grids built (${this.grids.totalSize()} tiles across ${this.grids.mapIds().length} map(s)) in ${(performance.now() - t).toFixed(1)}ms`);
 
-    // Loaded before the player manager exists, so a shutdown signal can't save an empty set over the file.
+    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore });
+    if (replayed) console.log('[Startup] Finished a save that was cut short');
+
+    // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
+    t = performance.now();
+    await this.guildStore.load();
+    console.log(`[Startup] GuildStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
     t = performance.now();
     const savedMailboxes = await this.mailboxStore.load();
     const savedGuildScores = await this.guildScoreStore.load();
@@ -148,6 +157,7 @@ export class GameLoop {
       accountStore,
       this.store,
       this.mailboxStore,
+      this.saveJournal,
     );
     this.playerManager.partyBattles.setForecaster(this.forecaster);
 
@@ -155,9 +165,6 @@ export class GameLoop {
     await this.playerManager.outbox.open(this.outboxStore);
     this.playerManager.guildScores.restore(savedGuildScores);
 
-    t = performance.now();
-    await this.guildStore.load();
-    console.log(`[Startup] GuildStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
     this.playerManager.tickGuilds();
 
     t = performance.now();
@@ -329,7 +336,6 @@ export class GameLoop {
     const started = performance.now();
     await this.playerManager.saveAll(this.store);
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
-    await this.guildStore.save();
     await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
     await this.tradeStore.save(this.playerManager.trades.getAllTrades());
     await this.commissionStore.save(this.playerManager.commissions.snapshot());

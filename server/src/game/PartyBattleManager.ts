@@ -78,6 +78,7 @@ import type {
   EncounterTableEntry,
   MonsterDefinition,
   MonsterInstance,
+  MonsterTier,
   ZoneDefinition,
   ForecastRequestTarget,
   ForecastResult,
@@ -329,7 +330,8 @@ export class PartyBattleManager {
   private autoRetreatPolicy: (partyId: string) => PartyAutoRetreatInfo | null = () => null;
   private autoRunPolicy: (partyId: string) => boolean = () => false;
   private notify: Notifier = () => {};
-  private onDungeonCleared: (members: readonly string[]) => void = () => {};
+  private onDungeonCleared: (members: readonly string[], dungeonId: string) => void = () => {};
+  private onMonstersKilled: (members: readonly string[], tiers: readonly MonsterTier[]) => void = () => {};
   private outcomes?: GameOutcomeSink;
   private keyingParty = false;
   private gaugeRooms = new Map<string, GaugeRoom>();
@@ -363,8 +365,13 @@ export class PartyBattleManager {
     this.delivery = delivery;
   }
 
-  setDungeonClearListener(listener: (members: readonly string[]) => void): void {
+  setDungeonClearListener(listener: (members: readonly string[], dungeonId: string) => void): void {
     this.onDungeonCleared = listener;
+  }
+
+  /** Called once for each fight won, with the tier of every monster killed in it. */
+  setKillListener(listener: (members: readonly string[], tiers: readonly MonsterTier[]) => void): void {
+    this.onMonstersKilled = listener;
   }
 
   /** Wire the party roster's grid positions. Unwired, each session reads its own from social state. */
@@ -1768,6 +1775,8 @@ export class PartyBattleManager {
       if (closeCall) session.recordCloseCall(closeCall);
     }
 
+    if (killed.length > 0) this.onMonstersKilled(humans.map(p => p.username), killed.map(m => m.tier ?? 'trash'));
+
     const allQuests = this.content.getQuestCatalog();
     const zoneId = entry.dungeonRun ? undefined : entry.serverParty.tile.zone;
     for (const m of combat.monsters) {
@@ -2698,7 +2707,7 @@ export class PartyBattleManager {
           }
         }
       }
-      this.onDungeonCleared([...entry.members]);
+      this.onDungeonCleared([...entry.members], dungeon.id);
       this.recordDungeonOutcome(entry, dungeon, 'cleared');
       this.publishRunResults(entry, dungeon, 'cleared', run.currentFloorIndex);
       this.exitDungeon(entry, this.resolveEntranceTile(entry));
