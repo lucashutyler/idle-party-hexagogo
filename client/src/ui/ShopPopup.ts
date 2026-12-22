@@ -450,7 +450,13 @@ export class ShopPopup {
     const pending = this.pendingBulkSale;
     const char = this.gameClient.lastState?.character;
     if (!pending || !char) return;
-    const waiting = Object.entries(pending.startCounts).some(([itemId, start]) => getUnequippedCount(itemId, char.inventory) >= start);
+    let waiting = false;
+    for (const [itemId, start] of Object.entries(pending.startCounts)) {
+      const count = getUnequippedCount(itemId, char.inventory);
+      if (count < start) continue;
+      waiting = true;
+      pending.startCounts[itemId] = count;
+    }
     if (waiting) return;
     this.pendingBulkSale = null;
     this.setNotice(`You sold ${pending.count === 1 ? '1 item' : `${pending.count.toLocaleString()} items`} for ${pending.gold.toLocaleString()} gold.`);
@@ -467,7 +473,7 @@ export class ShopPopup {
   /** Sells exactly what the prompt listed: if the bags changed meanwhile, nothing is sent. */
   private async sellSelected(): Promise<void> {
     const state = this.gameClient.lastState;
-    if (!state || !this.selected || this.pendingBulkSale) return;
+    if (!state || !this.selected) return;
     const lines = saleLines(state, this.selected);
     if (lines.length === 0) return;
     if (lines.length > MAX_SELL_LINES) {

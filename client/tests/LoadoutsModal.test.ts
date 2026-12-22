@@ -70,6 +70,19 @@ describe('LoadoutsModal', () => {
     ]);
   });
 
+  it('keeps the button under a press when the reply arrives with new state', () => {
+    const t = setup();
+    const button = t.act('b', 'rename');
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    t.push([BOSS, { ...FARM, name: 'Farming' }]);
+    for (const l of t.applied) l({ type: 'loadout_applied', name: 'Boss', skipped: [] });
+    for (const l of t.errors) l('That loadout is gone.', 'loadout_refused');
+    expect(button.isConnected).toBe(true);
+    button.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    expect(button.isConnected).toBe(false);
+    expect(t.notice()).toBe('That loadout is gone.');
+  });
+
   it('asks before replacing or deleting', async () => {
     const t = setup();
     t.act('b', 'update').click();

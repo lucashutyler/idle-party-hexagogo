@@ -194,6 +194,8 @@ export function planLoadoutEquipment(input: LoadoutEquipmentInput): LoadoutEquip
     return { inventory, equipment, skipped };
   }
 
+  if (main === undefined && saved.offhand === saved.mainhand) return { inventory, equipment, skipped };
+
   const off = resolve('offhand', saved.offhand === saved.mainhand ? undefined : saved.offhand);
   const bothHandsHeld = !!equipment.mainhand && (equipment.mainhand === equipment.offhand || isTwoHander(equipment.mainhand));
   if (!bothHandsHeld) {

@@ -69,6 +69,15 @@ describe('planLoadoutEquipment', () => {
     expect(result.skipped).toEqual([{ name: 'SWORD', reason: 'missing' }, { name: 'SHIELD', reason: 'needs_main_hand' }]);
   });
 
+  it('keeps both one-handers on when the saved two-hander is gone or unusable', () => {
+    const worn = { mainhand: 'sword', offhand: 'shield' };
+    const result = plan({ mainhand: 'axe', offhand: 'axe' }, worn, {});
+    expect(result.equipment).toMatchObject(worn);
+    expect(result.inventory).toEqual({});
+    expect(result.skipped).toEqual([{ name: 'AXE', reason: 'missing' }]);
+    expect(plan({ mainhand: 'axe', offhand: 'axe' }, { mainhand: null, offhand: 'shield' }, {}).equipment.offhand).toBe('shield');
+  });
+
   it('leaves a slot alone when what comes off would overflow its stack', () => {
     const result = plan({ head: 'helm', foot: 'sandals' }, { head: 'cap', foot: 'boots' }, { cap: MAX_STACK, helm: 1, sandals: 1 });
     expect(result.equipment).toMatchObject({ head: 'cap', foot: 'sandals' });

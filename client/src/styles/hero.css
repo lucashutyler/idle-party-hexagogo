@@ -421,6 +421,7 @@
 .loadouts-row-actions,
 .loadouts-form-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .loadouts-dialog .pixel-btn {
@@ -432,8 +433,7 @@
   min-width: 72px;
 }
 :is(.loadouts-row-actions, .loadouts-form-actions) .pixel-btn {
-  flex: 1;
-  min-width: 0;
+  flex: 1 0 auto;
 }
 .loadouts-form {
   display: flex;

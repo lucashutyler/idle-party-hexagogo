@@ -546,6 +546,28 @@ describe('ShopPopup', () => {
       expect(text('.shop-notice')).toContain('nothing was sold');
     });
 
+    it('reports a sale when another of the item dropped just before it went through', async () => {
+      const t = picking();
+      cell('potion').click();
+      t.q('.shop-bulk-sell')!.click();
+      await answer('.confirm-ok');
+      t.push({ inventory: { gem: 3, potion: 2 } });
+      expect(t.q('.shop-notice')).toBeNull();
+      t.push({ inventory: { gem: 3, potion: 1 } });
+      expect(text('.shop-notice')).toBe('You sold 1 item for 1 gold.');
+    });
+
+    it('can sell again when the last sale was never answered', async () => {
+      const t = picking();
+      for (const itemId of ['potion', 'gem']) {
+        if (itemId === 'gem') t.q('.shop-bulk-start')!.click();
+        cell(itemId).click();
+        t.q('.shop-bulk-sell')!.click();
+        await answer('.confirm-ok');
+      }
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledTimes(2);
+    });
+
     it('shows a refusal', async () => {
       const t = picking();
       cell('gem').click();

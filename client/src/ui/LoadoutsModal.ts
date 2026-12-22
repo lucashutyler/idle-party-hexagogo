@@ -52,6 +52,7 @@ export class LoadoutsModal {
   private overlay: HTMLElement | null = null;
   private renamingId: string | null = null;
   private notice: { lines: string[]; warn: boolean } | null = null;
+  private noticeIsNew = false;
   private pendingName: { name: string; knownIds: ReadonlySet<string> } | null = null;
   private unsubscribers: (() => void)[] = [];
 
@@ -103,9 +104,14 @@ export class LoadoutsModal {
 
     this.unsubscribers = [
       this.gameClient.subscribe(() => deferWhilePressed(overlay, () => this.render())),
-      this.gameClient.onLoadoutApplied(msg => this.onApplied(msg)),
+      this.gameClient.onLoadoutApplied(msg => {
+        this.onApplied(msg);
+        deferWhilePressed(overlay, () => this.render());
+      }),
       this.gameClient.onServerError((message, code) => {
-        if (code === 'loadout_refused') this.setNotice([message], true);
+        if (code !== 'loadout_refused') return;
+        this.recordNotice([message], true);
+        deferWhilePressed(overlay, () => this.render());
       }),
     ];
     this.render();
@@ -202,16 +208,20 @@ export class LoadoutsModal {
 
   private onApplied(msg: ServerLoadoutAppliedMessage): void {
     const { name, skipped } = msg;
-    this.setNotice(skipped.length === 0
+    this.recordNotice(skipped.length === 0
       ? [`You switched to "${name}".`]
       : [`You switched to "${name}", except:`, ...skipped.map(loadoutSkipText)], skipped.length > 0);
   }
 
   private setNotice(lines: string[], warn: boolean): void {
-    this.notice = lines.length > 0 ? { lines, warn } : null;
-    if (warn) this.pendingName = null;
+    this.recordNotice(lines, warn);
     this.render();
-    if (this.notice) this.overlay?.querySelector('.loadouts-notice')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private recordNotice(lines: string[], warn: boolean): void {
+    this.notice = lines.length > 0 ? { lines, warn } : null;
+    this.noticeIsNew = this.notice !== null;
+    if (warn) this.pendingName = null;
   }
 
   private render(): void {
@@ -242,6 +252,9 @@ export class LoadoutsModal {
     overlay.querySelector('.loadouts-form-label')!.textContent = renaming ? `New name for "${renaming.name}"` : 'Save what you have on now as a new loadout';
     overlay.querySelector<HTMLElement>('.loadouts-rename-cancel')!.hidden = !renaming;
     overlay.querySelector('.loadouts-save')!.textContent = renaming ? 'Rename' : 'Save';
+
+    if (this.noticeIsNew) noticeEl.scrollIntoView({ block: 'nearest' });
+    this.noticeIsNew = false;
   }
 
   private rowHtml(loadout: GearLoadout, char: ClientCharacterState, inUse: boolean): string {
