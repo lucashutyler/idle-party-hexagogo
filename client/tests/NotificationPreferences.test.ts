@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationPreferences } from '@idle-party-rpg/shared';
 import { deviceTimeZone, minuteToTime, renderQuietHours, timeToMinute } from '../src/ui/QuietHoursSettings';
-import { resolvePreferences } from '../src/ui/NotificationPreferences';
+import { renderNotificationPreferences, resolvePreferences } from '../src/ui/NotificationPreferences';
+import { needsHomeScreenForPush } from '../src/network/PushNotifications';
+import type { GameClient } from '../src/network/GameClient';
 
 describe('resolvePreferences', () => {
   it('starts an event the player has never seen on its default channels', () => {
@@ -76,5 +78,68 @@ describe('quiet hours settings', () => {
     expect(minuteToTime(65)).toBe('01:05');
     expect(timeToMinute('23:59')).toBe(1439);
     expect(timeToMinute('24:00')).toBeNull();
+  });
+});
+
+describe('notification settings window', () => {
+  const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1';
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15';
+  let container: HTMLElement;
+  let send: ReturnType<typeof vi.fn>;
+  let replies: Record<string, { status?: number; body: unknown }>;
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const open = (saved?: NotificationPreferences) => {
+    const client = { lastState: { social: { notificationPreferences: saved } }, sendSetNotificationPreferences: send };
+    renderNotificationPreferences(container, client as unknown as GameClient);
+  };
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    send = vi.fn();
+    replies = { '/api/notifications/email-configured': { body: { configured: true, problem: null } } };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const { status = 200, body } = replies[url] ?? { body: { publicKey: null } };
+      return new Response(JSON.stringify(body), { status });
+    }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    document.body.innerHTML = '';
+  });
+
+  it('shows and saves how often each channel sends', () => {
+    open({ events: {}, channelDisabled: {}, cadence: { email: 'daily' } });
+    const select = (channel: string) => container.querySelector<HTMLSelectElement>(`[data-cadence="${channel}"]`)!;
+    expect([select('browser_push').value, select('email').value]).toEqual(['instant', 'daily']);
+    select('browser_push').value = 'hourly';
+    select('browser_push').dispatchEvent(new Event('change'));
+    expect(send.mock.calls[0][0].cadence).toEqual({ email: 'daily', browser_push: 'hourly' });
+  });
+
+  it('says why email stopped, and can start it again', async () => {
+    replies['/api/notifications/email-configured'].body = { configured: true, problem: 'bounce' };
+    replies['/api/notifications/email-resume'] = { status: 429, body: { error: 'Try again tomorrow.' } };
+    open();
+    await settle();
+    const box = container.querySelector<HTMLElement>('.notif-email-problem')!;
+    expect(box.hidden).toBe(false);
+    expect(box.textContent).toContain('sent one back');
+    box.querySelector('button')!.click();
+    await settle();
+    expect(box.textContent).toContain('Try again tomorrow.');
+    replies['/api/notifications/email-resume'] = { body: { success: true } };
+    box.querySelector('button')!.click();
+    await settle();
+    expect(box.hidden).toBe(true);
+  });
+
+  it.each([[IPHONE, 5, true], [MAC, 5, true], [MAC, 0, false]])('%s with %i touch points needs the Home Screen: %s', (userAgent, maxTouchPoints, needs) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+    vi.spyOn(navigator, 'maxTouchPoints', 'get').mockReturnValue(maxTouchPoints);
+    expect(needsHomeScreenForPush()).toBe(needs);
+    open();
+    expect(container.textContent!.includes('Add to Home Screen')).toBe(needs);
   });
 });

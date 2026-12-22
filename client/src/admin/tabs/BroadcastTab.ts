@@ -1,5 +1,5 @@
 import { MAX_BROADCAST_TEXT, OUTBOUND_CHANNELS } from '@idle-party-rpg/shared';
-import type { BroadcastPreview, BroadcastView, OutboundChannel, StaffToolOptions } from '@idle-party-rpg/shared';
+import type { BroadcastPreview, BroadcastTopic, BroadcastView, OutboundChannel, StaffToolOptions } from '@idle-party-rpg/shared';
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
@@ -8,7 +8,12 @@ import { FORM_CHANGED, audienceFieldsHtml, emptyAudienceForm, playerCount, recip
 const STALE_AFTER_MS = 5_000;
 const CHANNEL_LABELS: Record<OutboundChannel, string> = { browser_push: 'Push', email: 'Email' };
 
-const emptyMessage = () => ({ text: '', critical: false, channels: ['browser_push'] as OutboundChannel[] });
+const TOPIC_LABELS: Record<BroadcastTopic, string> = {
+  general: 'General: maintenance, updates and other news',
+  world_event: 'World event: only players who have world event news on, a few times a day at most',
+};
+
+const emptyMessage = () => ({ text: '', critical: false, topic: 'general' as BroadcastTopic, channels: ['browser_push'] as OutboundChannel[] });
 
 export class BroadcastTab implements Tab {
   private options: StaffToolOptions = { guilds: [], zones: [], items: [] };
@@ -22,7 +27,7 @@ export class BroadcastTab implements Tab {
   private busy = false;
 
   render(container: HTMLElement, ctx: AdminContext): void {
-    const { text, critical, channels } = this.message;
+    const { text, critical, channels, topic } = this.message;
     container.innerHTML = `
       <div class="admin-page">
         <div class="admin-page-header"><h2>Broadcast</h2><button class="admin-btn admin-btn-sm" id="broadcast-refresh">Refresh</button></div>
@@ -33,10 +38,12 @@ export class BroadcastTab implements Tab {
           <legend>Announcement</legend>
           <label class="admin-form-fullrow">Text, up to ${MAX_BROADCAST_TEXT} characters
             <textarea id="broadcast-text" rows="3" maxlength="${MAX_BROADCAST_TEXT}">${escapeHtml(text)}</textarea></label>
+          <label class="admin-form-fullrow">Kind
+            <select id="broadcast-topic">${(Object.keys(TOPIC_LABELS) as BroadcastTopic[]).map(key => `<option value="${key}"${key === topic ? ' selected' : ''}>${TOPIC_LABELS[key]}</option>`).join('')}</select></label>
           <div class="admin-form-row">Also send to players who turned it on:
             ${OUTBOUND_CHANNELS.map(channel => `<label class="admin-checkbox"><input type="checkbox" data-channel="${channel}"${channels.includes(channel) ? ' checked' : ''}> ${CHANNEL_LABELS[channel]}</label>`).join('')}
           </div>
-          <label class="admin-checkbox"><input type="checkbox" id="broadcast-critical"${critical ? ' checked' : ''}> Critical: the in-game notification also reaches players who turned announcements off</label>
+          <label class="admin-checkbox"><input type="checkbox" id="broadcast-critical"${critical ? ' checked' : ''}${topic === 'world_event' ? ' disabled' : ''}> Critical: the in-game notification also reaches players who turned announcements off</label>
         </fieldset>
         ${audienceFieldsHtml(this.audience, this.options)}
         <button class="admin-btn admin-btn-primary" id="broadcast-preview-btn"${this.busy ? ' disabled' : ''}>Preview</button>
@@ -59,7 +66,14 @@ export class BroadcastTab implements Tab {
       this.message.text = (e.target as HTMLTextAreaElement).value;
       edited();
     });
-    container.querySelector<HTMLInputElement>('#broadcast-critical')!.addEventListener('change', e => {
+    const criticalBox = container.querySelector<HTMLInputElement>('#broadcast-critical')!;
+    container.querySelector<HTMLSelectElement>('#broadcast-topic')!.addEventListener('change', e => {
+      this.message.topic = (e.target as HTMLSelectElement).value as BroadcastTopic;
+      criticalBox.disabled = this.message.topic === 'world_event';
+      if (criticalBox.disabled) this.message.critical = criticalBox.checked = false;
+      edited();
+    });
+    criticalBox.addEventListener('change', e => {
       this.message.critical = (e.target as HTMLInputElement).checked;
       edited();
     });
@@ -134,6 +148,7 @@ export function broadcastPreviewHtml(preview: BroadcastPreview, busy: boolean): 
   return `<div class="admin-info-box">
     <strong>Check this before you send it</strong>
     <p>${escapeHtml(preview.text)}</p>
+    ${preview.topic === 'world_event' ? '<p>World event: only players who have this news on are counted below.</p>' : ''}
     ${preview.critical ? '<p>Critical: everyone below gets the in-game notification.</p>' : ''}
     ${recipientsHtml(preview)}
     ${outside}
@@ -150,7 +165,7 @@ export function broadcastHistoryHtml(history: readonly BroadcastView[], loaded: 
     <td>${escapeHtml(entry.by)}</td>
     <td>${escapeHtml(entry.text)}</td>
     <td>${escapeHtml(entry.audienceLabel)} (${playerCount(entry.recipientCount)})</td>
-    <td>${['In game', ...entry.channels.map(channel => CHANNEL_LABELS[channel])].join(', ')}${entry.critical ? ' <span class="admin-pill admin-pill-gold">Critical</span>' : ''}</td>
+    <td>${['In game', ...entry.channels.map(channel => CHANNEL_LABELS[channel])].join(', ')}${entry.critical ? ' <span class="admin-pill admin-pill-gold">Critical</span>' : ''}${entry.topic === 'world_event' ? ' <span class="admin-pill">World event</span>' : ''}</td>
   </tr>`).join('');
   return `<div class="admin-table-wrap"><table class="admin-table">
     <thead><tr><th>When</th><th>Sent by</th><th>Text</th><th>For</th><th>Through</th></tr></thead><tbody>${rows}</tbody>

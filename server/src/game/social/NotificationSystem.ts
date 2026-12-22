@@ -12,6 +12,8 @@ const MAX_NOTIFICATIONS = 50;
  */
 export class NotificationSystem {
   private inboxes = new Map<string, NotificationEntry[]>();
+  /** Hears which entries a player read or removed. An entry pushed out by newer ones is neither. */
+  onSettled?: (username: string, ids: ReadonlySet<string>) => void;
 
   /** Restore inbox contents at startup. */
   setInbox(username: string, entries: NotificationEntry[]): void {
@@ -40,6 +42,7 @@ export class NotificationSystem {
     const entry = this.inboxes.get(username)?.find(n => n.id === id);
     if (!entry || entry.readAt !== null) return false;
     entry.readAt = Date.now();
+    this.onSettled?.(username, new Set([id]));
     return true;
   }
 
@@ -50,6 +53,7 @@ export class NotificationSystem {
     for (const entry of list) {
       if (entry.readAt === null) entry.readAt = now;
     }
+    this.onSettled?.(username, new Set(list.map(entry => entry.id)));
   }
 
   /** Replaces the quote in every entry about a chat line that was taken down. False when there was none. */
@@ -67,12 +71,15 @@ export class NotificationSystem {
     if (idx < 0) return false;
     list.splice(idx, 1);
     if (list.length === 0) this.inboxes.delete(username);
+    this.onSettled?.(username, new Set([id]));
     return true;
   }
 
   /** Remove every entry for a user (bulk clear). */
   clearAll(username: string): void {
+    const ids = new Set(this.getInbox(username).map(entry => entry.id));
     this.inboxes.delete(username);
+    this.onSettled?.(username, ids);
   }
 
   /** All current usernames with inbox entries. */

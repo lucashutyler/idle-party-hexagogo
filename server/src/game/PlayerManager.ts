@@ -3,7 +3,7 @@ import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
 import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
-import { areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
+import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession } from './PlayerSession.js';
@@ -28,6 +28,10 @@ import { NotificationService, GUILD_APPLICATION_NOTICE_WINDOW_MS, GUILD_INVITE_N
 import { InAppNotificationDriver } from './social/InAppNotificationDriver.js';
 import { BrowserPushNotificationDriver } from './social/BrowserPushNotificationDriver.js';
 import { EmailNotificationDriver } from './social/EmailNotificationDriver.js';
+import { NotificationOutbox } from './social/NotificationOutbox.js';
+import { notificationEmailsPerDay } from '../auth/EmailService.js';
+import { withoutEmail } from '../email/unsubscribe.js';
+import type { UnsubscribeScope } from '../email/unsubscribe.js';
 import { PartyBattleManager } from './PartyBattleManager.js';
 import type { CombatSendOptions, PortalResult, RoomMoveResult } from './PartyBattleManager.js';
 import { LEADERS_ONLY, moveRefusalText } from './MoveRefusals.js';
@@ -74,6 +78,7 @@ export const GUILD_LEADERBOARD_REQUEST_BURST = 5;
 export const GUILD_LEADERBOARD_REQUEST_GAP_MS = 2_000;
 const GUILD_LOOKUP_BUSY = 'Wait a few seconds, then try again.';
 const GUILD_CHECK_MS = 60_000;
+const CHAT_ENTRY_LAG_MS = 1_000;
 
 interface TokenBucket {
   tokens: number;
@@ -229,6 +234,7 @@ export class PlayerManager {
   readonly commissions = new CommissionSystem();
   readonly notifications: NotificationSystem;
   readonly notify: NotificationService;
+  readonly outbox: NotificationOutbox;
   readonly partyBattles: PartyBattleManager;
   private getAllUsernames: () => string[];
   private outcomes?: GameOutcomeSink;
@@ -248,6 +254,8 @@ export class PlayerManager {
     this.trades = new TradeSystem();
     this.mailboxes = new MailboxSystem();
     this.notifications = new NotificationSystem();
+    this.outbox = new NotificationOutbox(Date.now, notificationEmailsPerDay);
+    this.notifications.onSettled = (username, ids) => this.outbox.forget(username, ids);
     this.notify = new NotificationService(
       (username) => this.sessions.get(username)?.getNotificationPreferences(),
       [
@@ -256,8 +264,10 @@ export class PlayerManager {
           (username) => this.sessions.get(username)?.getPushSubscriptions() ?? [],
           (username, endpoint) => this.sessions.get(username)?.removePushSubscription(endpoint),
         ),
-        new EmailNotificationDriver((username) => accountStore.findByUsername(username)?.email ?? null),
+        new EmailNotificationDriver(accountStore),
       ],
+      Date.now,
+      { outbox: this.outbox, isRead: (username, entry) => this.hasSeen(username, entry) },
     );
     this.getAllUsernames = () => accountStore.getAllUsernames();
     this.partyBattles = new PartyBattleManager(
@@ -484,6 +494,7 @@ export class PlayerManager {
   renamePlayer(oldUsername: string, newUsername: string): boolean {
     this.mailboxes.rename(oldUsername, newUsername);
     this.commissions.rename(oldUsername, newUsername);
+    this.outbox.rename(oldUsername, newUsername);
 
     const session = this.sessions.get(oldUsername);
     if (session) this.rekeySession(session, oldUsername, newUsername);
@@ -658,6 +669,33 @@ export class PlayerManager {
     for (const ws of wsSet) {
       if (ws.readyState === WebSocket.OPEN) ws.send(payload);
     }
+  }
+
+  /** Read in the bell, or for chat, on screen since. The read point is a line's own time, just before its entry's. */
+  private hasSeen(username: string, { id, eventKey, createdAt }: NotificationEntry): boolean {
+    if (this.notifications.getInbox(username).some(entry => entry.id === id && entry.readAt !== null)) return true;
+    if (eventKey !== 'dm_received' && eventKey !== 'chat_mention') return false;
+    return createdAt - CHAT_ENTRY_LAG_MS <= (this.sessions.get(username)?.getChatSeenAt() ?? 0);
+  }
+
+  /** Turns email off, for good and on disk, for a player who may be offline or suspended. Never turns anything on. */
+  async turnOffEmail(username: string, scope: UnsubscribeScope): Promise<void> {
+    const session = this.sessions.get(username);
+    if (!session) {
+      await this.inSaveOrder(async () => {
+        const data = await this.store.load(username);
+        if (!data) return;
+        data.notificationPreferences = withoutEmail(parseNotificationPreferences(data.notificationPreferences), scope);
+        await this.store.save(data);
+      });
+      return;
+    }
+    const before = session.getNotificationPreferences();
+    const after = withoutEmail(before, scope);
+    if (after === before) return;
+    session.setNotificationPreferences(after);
+    this.sendStateToPlayer(username);
+    await this.saveAll(this.store);
   }
 
   /** Moves the player's chat read point and tells their other connections. See docs/architecture/social.md → Chat. */

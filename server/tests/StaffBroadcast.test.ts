@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationPreferences } from '@idle-party-rpg/shared';
-import { BROADCASTS_PER_HOUR, BroadcastService, OUTBOUND_PER_SECOND } from '../src/staff/BroadcastService.js';
+import { BROADCASTS_PER_HOUR, BroadcastService, OUTBOUND_PER_SECOND, WORLD_EVENTS_PER_DAY } from '../src/staff/BroadcastService.js';
 import type { BroadcastRecord } from '../src/staff/BroadcastService.js';
 import { parseStaffAudience } from '../src/staff/StaffAudience.js';
 import { StaffWorld, memoryLog } from './staffFixture.js';
@@ -114,6 +114,44 @@ describe('staff broadcasts', () => {
     expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(BROADCASTS_PER_HOUR);
   });
 
+  it('sends world event news only to players who have it on, chat line included', async () => {
+    prefer('Anna', { events: { world_announcement: [] } });
+    expect(broadcasts.preview(BOSS, { audience: EVERYONE, text: 'Boss!', topic: 'world_event' })).toMatchObject({ count: 1, sample: ['Bert'] });
+    await send({ text: 'Boss!', topic: 'world_event' });
+    expect([serverLines('Anna'), inbox('Anna')]).toEqual([[], []]);
+    expect([serverLines('Bert'), inbox('Bert')]).toEqual([['Boss!'], [['world_announcement', 'Boss!']]]);
+    prefer('Anna', { events: { world_announcement: ['email'] } });
+    expect(broadcasts.preview(BOSS, { audience: EVERYONE, text: 'x', topic: 'world_event', channels: ['email'] })).toMatchObject({ count: 2, optedIn: { email: 1 } });
+  });
+
+  it('allows a few pieces of world event news a day, across a restart, and never counts general ones', async () => {
+    const HOUR = 60 * 60_000;
+    for (let i = 0; i < WORLD_EVENTS_PER_DAY; i++) {
+      await send({ text: `Event ${i}`, topic: 'world_event' });
+      now += 2 * HOUR;
+    }
+    await newService();
+    await expect(send({ text: 'More', topic: 'world_event' })).rejects.toMatchObject({ status: 429 });
+    await send({ text: 'Down at ten' });
+    now += 24 * HOUR;
+    await send({ text: 'More', topic: 'world_event' });
+  });
+
+  it('counts world event news that is still being recorded', async () => {
+    const ids = Array.from({ length: WORLD_EVENTS_PER_DAY + 1 }, () => broadcasts.preview(BOSS, { audience: EVERYONE, text: 'x', topic: 'world_event' }).previewId);
+    const results = await Promise.allSettled(ids.map(id => broadcasts.send(BOSS, id)));
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(WORLD_EVENTS_PER_DAY);
+  });
+
+  it('gives the email the same id as the bell, so reading one drops the other from a summary', async () => {
+    world.accounts.Anna.email = 'anna@x.test';
+    prefer('Anna', { events: { server_announcement: ['in_app', 'email'] }, cadence: { email: 'daily' } });
+    await send({ text: 'Down now', critical: true, channels: ['email'] });
+    expect(world.pm.outbox.ready()).toHaveLength(1);
+    world.pm.notifications.markAllRead('Anna');
+    expect(world.pm.outbox.ready()).toEqual([]);
+  });
+
   it('sends nothing when it can\'t be recorded', async () => {
     vi.spyOn(log, 'save').mockRejectedValueOnce(new Error('disk full'));
     await expect(send({ text: 'Hi' })).rejects.toThrow('disk full');
@@ -125,6 +163,8 @@ describe('staff broadcasts', () => {
     [{ text: 'x'.repeat(501) }, '500'],
     [{ text: 'x', channels: ['sms'] }, 'channels'],
     [{ text: 'x', critical: 'yes' }, 'critical'],
+    [{ text: 'x', topic: 'toString' }, 'topic'],
+    [{ text: 'x', topic: 'world_event', critical: true }, 'critical'],
     [{ text: 'x', audience: undefined }, 'who this goes to'],
   ])('refuses %j', (raw, reason) => {
     expect(() => broadcasts.preview(BOSS, { audience: EVERYONE, ...raw })).toThrow(reason);

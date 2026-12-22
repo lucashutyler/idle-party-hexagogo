@@ -12,6 +12,8 @@ import type { GuildScoreStore } from './social/GuildScoreStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
+import { JsonOutboxStore } from './social/OutboxStore.js';
+import type { OutboxStore } from './social/OutboxStore.js';
 import { ContentStore } from './ContentStore.js';
 import { VersionStore } from './VersionStore.js';
 import { ForecastService } from './ForecastService.js';
@@ -41,6 +43,7 @@ export class GameLoop {
   private tradeStore: TradeStore;
   private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
+  private outboxStore: OutboxStore;
   private saveInterval?: ReturnType<typeof setInterval>;
   private craftTickInterval?: ReturnType<typeof setInterval>;
   private saveChain: Promise<void> = Promise.resolve();
@@ -61,6 +64,7 @@ export class GameLoop {
     this.commissionStore = new JsonCommissionStore();
     this.forecaster = new ForecastService({ logEveryMs: FORECAST_LOG_EVERY_MS });
     this.mailboxStore = new JsonMailboxStore();
+    this.outboxStore = new JsonOutboxStore();
     this.store = store;
   }
 
@@ -148,6 +152,7 @@ export class GameLoop {
     this.playerManager.partyBattles.setForecaster(this.forecaster);
 
     this.playerManager.mailboxes.restore(savedMailboxes);
+    await this.playerManager.outbox.open(this.outboxStore);
     this.playerManager.guildScores.restore(savedGuildScores);
 
     t = performance.now();
@@ -212,6 +217,7 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] Weekly quest tick failed:', err); }
       try { this.playerManager.tickGuilds(); }
       catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
+      this.playerManager.notify.flushDigests().catch(err => console.error('[GameLoop] Notification summaries failed:', err));
       this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
     }, CRAFT_TICK_MS);
 
@@ -247,6 +253,7 @@ export class GameLoop {
 
     this.playerManager.addShutdownLog();
     await this.saveAll();
+    await this.playerManager.notify.stopDigests().catch(err => console.error('[GameLoop] Waiting summaries could not be saved:', err));
     console.log('[GameLoop] State saved on shutdown');
   }
 

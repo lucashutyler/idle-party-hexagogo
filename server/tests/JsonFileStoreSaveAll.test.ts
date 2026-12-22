@@ -105,6 +105,7 @@ describe('GameLoop.saveAll', () => {
       commissions: { snapshot: () => [] },
       guildScores: { snapshot: () => ({ weekStart: 0, scores: [] }) },
       tickAllCrafting: () => {},
+      notify: { stopDigests: async () => {} },
       addShutdownLog: () => events.push('shutdown log'),
       saveAll: async () => {
         const pass = ++passes;

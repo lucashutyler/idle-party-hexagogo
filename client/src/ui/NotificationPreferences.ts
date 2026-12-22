@@ -7,8 +7,9 @@ import type { NotificationChannel, NotificationPreferences } from '@idle-party-r
 import type { GameClient } from '../network/GameClient';
 import { confirmDialog } from './ConfirmDialog';
 import { renderQuietHours } from './QuietHoursSettings';
+import { renderDigestSettings } from './DigestSettings';
 import { deferWhilePressed } from './render';
-import { subscribeToPush, unsubscribeFromPush, getPushPermission, isPushSupported, isPushConfiguredOnServer } from '../network/PushNotifications';
+import { subscribeToPush, unsubscribeFromPush, getPushPermission, isPushSupported, needsHomeScreenForPush, isPushConfiguredOnServer } from '../network/PushNotifications';
 
 const CHANNEL_LABELS: Record<NotificationChannel, string> = {
   in_app: 'In-App',
@@ -32,6 +33,7 @@ export function resolvePreferences(saved: NotificationPreferences | undefined): 
     events,
     channelDisabled: { ...(saved?.channelDisabled ?? {}) },
     ...(saved?.quietHours ? { quietHours: { ...saved.quietHours } } : {}),
+    ...(saved?.cadence ? { cadence: { ...saved.cadence } } : {}),
   };
 }
 
@@ -45,19 +47,71 @@ function syncChannelDisabled(prefs: NotificationPreferences, channel: Notificati
   prefs.channelDisabled[channel] = !OPTIONAL_NOTIFICATION_EVENTS.some(def => prefs.events[def.eventKey].includes(channel));
 }
 
-// Cached for the page's lifetime, mirroring isPushConfiguredOnServer's caching rationale.
-let cachedEmailConfigured: boolean | undefined;
-async function isEmailConfiguredOnServer(): Promise<boolean> {
-  if (cachedEmailConfigured !== undefined) return cachedEmailConfigured;
+type EmailProblem = 'bounce' | 'complaint';
+
+interface EmailStatus {
+  configured: boolean;
+  problem?: EmailProblem | null;
+}
+
+// Not cached: a bounce can stop email at any time.
+async function fetchEmailStatus(): Promise<EmailStatus> {
   try {
     const res = await fetch('/api/notifications/email-configured', { credentials: 'include' });
-    const { configured } = await res.json() as { configured: boolean };
-    cachedEmailConfigured = configured;
+    return await res.json() as EmailStatus;
   } catch {
-    cachedEmailConfigured = false;
+    return { configured: false };
   }
-  return cachedEmailConfigured;
 }
+
+const EMAIL_PROBLEMS: Readonly<Record<EmailProblem, string>> = {
+  bounce: 'We stopped sending you notification emails because your address sent one back.',
+  complaint: 'We stopped sending you notification emails because one was marked as spam.',
+};
+
+function renderEmailProblem(container: HTMLElement, problem: EmailProblem): void {
+  container.hidden = false;
+  container.innerHTML = `
+    <p>${EMAIL_PROBLEMS[problem]} Sign-in codes still go out.</p>
+    <button type="button" class="pixel-btn notif-email-resume">Send me email again</button>
+  `;
+  const button = container.querySelector('button')!;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    const refusal = await resumeEmail();
+    if (!refusal) {
+      container.hidden = true;
+      return;
+    }
+    button.disabled = false;
+    container.querySelector('p')!.textContent = refusal;
+  });
+}
+
+/** Why it didn't work, or null when email is on again. */
+async function resumeEmail(): Promise<string | null> {
+  try {
+    const res = await fetch('/api/notifications/email-resume', { method: 'POST', credentials: 'include' });
+    if (res.ok) return null;
+    const { error } = await res.json() as { error?: string };
+    return error ?? 'That didn\'t work. Try again.';
+  } catch {
+    return 'Could not reach the server. Try again.';
+  }
+}
+
+const HOME_SCREEN_HELP = `
+  <div class="notif-quiet notif-home-screen">
+    <h3 class="notif-digest-title">Push on iPhone and iPad</h3>
+    <p>Push works once the game is on your Home Screen. This needs iOS 16.4 or newer.</p>
+    <ol>
+      <li>Open the game in Safari and tap Share.</li>
+      <li>Tap Add to Home Screen.</li>
+      <li>Open the game from its new icon and sign in.</li>
+      <li>Come back to this window and turn on Push.</li>
+    </ol>
+  </div>
+`;
 
 /** Why a channel can't be used right now, keyed by channel. Absent = usable. Mutated in place as async checks resolve. */
 type DisabledReasons = Partial<Record<NotificationChannel, string>>;
@@ -67,9 +121,16 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
   for (const ch of ALL_NOTIFICATION_CHANNELS) syncChannelDisabled(prefs, ch);
 
   const disabledReasons: DisabledReasons = {};
-  if (!isPushSupported()) disabledReasons.browser_push = 'Not supported in this browser';
-  container.innerHTML = '<div class="notif-quiet"></div><div class="notif-prefs-channels"></div>';
-  renderQuietHours(container.querySelector('.notif-quiet') as HTMLElement, prefs, () => gameClient.sendSetNotificationPreferences(prefs));
+  if (!isPushSupported()) disabledReasons.browser_push = needsHomeScreenForPush() ? 'Needs the game on your Home Screen' : 'Not supported in this browser';
+  container.innerHTML = `
+    <div class="notif-quiet notif-email-problem" role="status" hidden></div>
+    ${needsHomeScreenForPush() ? HOME_SCREEN_HELP : ''}
+    <div class="notif-quiet notif-quiet-hours"></div>
+    <div class="notif-quiet notif-digest"></div>
+    <div class="notif-prefs-channels"></div>
+  `;
+  renderQuietHours(container.querySelector('.notif-quiet-hours') as HTMLElement, prefs, () => gameClient.sendSetNotificationPreferences(prefs));
+  renderDigestSettings(container.querySelector('.notif-digest') as HTMLElement, prefs, () => gameClient.sendSetNotificationPreferences(prefs));
   const channels = container.querySelector('.notif-prefs-channels') as HTMLElement;
   renderGrid(channels, gameClient, prefs, disabledReasons);
 
@@ -78,8 +139,9 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
     : isPushConfiguredOnServer().then((configured) => {
       if (!configured) disabledReasons.browser_push = 'Not set up on this server';
     });
-  const emailCheck = isEmailConfiguredOnServer().then((configured) => {
+  const emailCheck = fetchEmailStatus().then(({ configured, problem }) => {
     if (!configured) disabledReasons.email = 'Not set up on this server';
+    else if (problem && container.isConnected) renderEmailProblem(container.querySelector('.notif-email-problem') as HTMLElement, problem);
   });
 
   Promise.all([pushCheck, emailCheck]).then(() => {

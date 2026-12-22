@@ -1,30 +1,41 @@
-import type { NotificationEntry } from '@idle-party-rpg/shared';
-import { sendNotificationEmail } from '../../auth/EmailService.js';
+import type { Account, AccountStore } from '../../auth/AccountStore.js';
+import { notificationEmailsOn, sendNotificationEmail } from '../../auth/EmailService.js';
+import type { NotificationMail } from '../../auth/EmailService.js';
 import type { NotificationChannelDriver, NotificationDeliveryContext } from './NotificationService.js';
-
-const CHAT_EMAIL_BODY: Record<string, string> = {
-  dm_received: 'You have a new direct message. Open the game to read it.',
-  chat_mention: 'Someone said your name in chat. Open the game to read it.',
-};
-
-/** What an email says for `entry`: another player's own words never leave the game. */
-function emailBodyFor(entry: NotificationEntry): string {
-  return CHAT_EMAIL_BODY[entry.eventKey] ?? entry.body;
-}
+import { outsideBody } from './OutsideText.js';
+import type { DigestText } from './OutsideText.js';
 
 /** Sends via the account's verified login email (reuses the SES-backed EmailService). */
 export class EmailNotificationDriver implements NotificationChannelDriver {
   readonly channel = 'email' as const;
 
-  constructor(private getEmail: (username: string) => string | null) {}
+  constructor(private readonly accounts: Pick<AccountStore, 'findByUsername' | 'mailIdFor'>) {}
 
-  async deliver(ctx: NotificationDeliveryContext): Promise<void> {
-    const email = this.getEmail(ctx.username);
-    if (!email) return;
+  canReach(username: string): boolean {
+    return this.recipient(username) !== null;
+  }
+
+  deliver({ username, entry }: NotificationDeliveryContext): Promise<void> {
+    return this.send(username, { title: entry.title, lines: [outsideBody(entry)], category: entry.category });
+  }
+
+  deliverDigest(username: string, { title, lines }: DigestText): Promise<void> {
+    return this.send(username, { title, lines });
+  }
+
+  private async send(username: string, mail: Omit<NotificationMail, 'mailId'>): Promise<void> {
+    const account = this.recipient(username);
+    if (!account) return;
     try {
-      await sendNotificationEmail(email, ctx.entry.title, emailBodyFor(ctx.entry));
+      await sendNotificationEmail(account.email, { ...mail, mailId: await this.accounts.mailIdFor(account) });
     } catch (err) {
-      console.error(`[EmailNotificationDriver] send failed for ${ctx.username}:`, err);
+      console.error(`[EmailNotificationDriver] send failed for ${username}:`, err);
     }
+  }
+
+  private recipient(username: string): Account | null {
+    if (!notificationEmailsOn()) return null;
+    const account = this.accounts.findByUsername(username);
+    return account?.email && !account.deactivated && !account.emailProblem ? account : null;
   }
 }

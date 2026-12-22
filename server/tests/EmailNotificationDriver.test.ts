@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NotificationEntry } from '@idle-party-rpg/shared';
+import type { Account, AccountStore } from '../src/auth/AccountStore.js';
+import type { NotificationMail } from '../src/auth/EmailService.js';
 import { EmailNotificationDriver } from '../src/game/social/EmailNotificationDriver.js';
 
-const sendNotificationEmail = vi.hoisted(() => vi.fn<(email: string, title: string, body: string) => Promise<void>>());
-vi.mock('../src/auth/EmailService.js', () => ({ sendNotificationEmail }));
+const { sendNotificationEmail, notificationEmailsOn } = vi.hoisted(() => ({
+  sendNotificationEmail: vi.fn<(email: string, mail: NotificationMail) => Promise<void>>(),
+  notificationEmailsOn: vi.fn(() => true),
+}));
+vi.mock('../src/auth/EmailService.js', () => ({ sendNotificationEmail, notificationEmailsOn }));
 
 const EMAIL = 'bob@example.test';
 
@@ -20,37 +25,56 @@ function entry(eventKey: string, title: string, body: string): NotificationEntry
 }
 
 describe('EmailNotificationDriver', () => {
-  const driver = new EmailNotificationDriver(username => (username === 'bob' ? EMAIL : null));
+  let account: Partial<Account>;
+  let driver: EmailNotificationDriver;
 
   beforeEach(() => {
     sendNotificationEmail.mockReset();
     sendNotificationEmail.mockResolvedValue(undefined);
+    notificationEmailsOn.mockReturnValue(true);
+    account = { email: EMAIL, username: 'bob' };
+    driver = new EmailNotificationDriver({
+      findByUsername: (name: string) => (name === 'bob' ? account : null),
+      mailIdFor: async () => 'mail-1',
+    } as unknown as AccountStore);
   });
 
   it('leaves a direct message out of the email', async () => {
     await driver.deliver({ username: 'bob', entry: entry('dm_received', 'Message from alice', 'meet me at <b>the docks</b>') });
 
-    expect(sendNotificationEmail).toHaveBeenCalledWith(
-      EMAIL,
-      'Message from alice',
-      'You have a new direct message. Open the game to read it.',
-    );
+    expect(sendNotificationEmail).toHaveBeenCalledWith(EMAIL, {
+      title: 'Message from alice',
+      lines: ['You have a new direct message. Open the game to read it.'],
+      category: 'dm',
+      mailId: 'mail-1',
+    });
   });
 
   it('leaves the line someone was named in out of the email', async () => {
     await driver.deliver({ username: 'bob', entry: entry('chat_mention', 'alice mentioned you', 'bob, secret') });
-    expect(sendNotificationEmail.mock.calls[0][2]).not.toContain('secret');
+    expect(JSON.stringify(sendNotificationEmail.mock.calls)).not.toContain('secret');
   });
 
   it('sends other events with their own body', async () => {
     await driver.deliver({ username: 'bob', entry: entry('party_invite_received', 'Party invite', 'alice invited you to a party') });
-
-    expect(sendNotificationEmail).toHaveBeenCalledWith(EMAIL, 'Party invite', 'alice invited you to a party');
+    expect(sendNotificationEmail.mock.calls[0][1]).toMatchObject({ title: 'Party invite', lines: ['alice invited you to a party'], category: 'party' });
   });
 
-  it('sends nothing when the account has no email', async () => {
-    await driver.deliver({ username: 'nobody', entry: entry('dm_received', 'Message from alice', 'hi') });
-
+  it.each<[string, string, Partial<Account>]>([
+    ['the account has no email', 'nobody', {}],
+    ['the address bounced', 'bob', { emailProblem: { kind: 'bounce', at: '' } }],
+    ['a player marked one as spam', 'bob', { emailProblem: { kind: 'complaint', at: '' } }],
+    ['the account is suspended', 'bob', { deactivated: true }],
+  ])('sends nothing when %s', async (_why, username, change) => {
+    Object.assign(account, change);
+    expect(driver.canReach(username)).toBe(false);
+    await driver.deliver({ username, entry: entry('party_invite_received', 'Party invite', 'hi') });
+    await driver.deliverDigest(username, { title: '2 new notifications', lines: ['a', 'b'] });
     expect(sendNotificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the operator turned notification emails off', () => {
+    notificationEmailsOn.mockReturnValue(false);
+    expect(driver.canReach('bob')).toBe(false);
   });
 });
