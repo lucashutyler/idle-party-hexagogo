@@ -47,3 +47,7 @@ Help is welcome, whatever you're good at:
 - **Playing:** [report a bug or suggest an idea](https://github.com/lucashutyler/idle-party-hexagogo/issues/new).
 
 It's TypeScript throughout: `shared/` holds the rules, `server/` runs the game and `client/` draws it. The details are in [docs/architecture](docs/architecture).
+
+## License
+
+[MIT](LICENSE). It covers what's in this repo, and contributions come under it too. The artwork and content of the world at play.idlepartyrpg.com are not included.

@@ -2,6 +2,7 @@
   "name": "idle-party-rpg",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Idle Party RPG with hexagonal world map",
   "type": "module",
   "workspaces": [
