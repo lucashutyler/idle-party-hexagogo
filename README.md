@@ -267,6 +267,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Unread message indicators
 - [x] Chat strip keeps an unread line from another player over server notices, shows your own message after you send one, and marks mentions of your name in gold
 - [x] Social badge notifications (nav dot + segment counts for friend requests, party invites and guild invites; unread count on the chat strip and rail)
+- [x] Report a player, with an admin queue to dismiss, warn or suspend
 - [x] User popup menu (click username → Chat, Guild Invite, Friend, Party Invite, Trade, Gift, Block; a bottom sheet on phones)
 - [x] Party invites anywhere: an on-screen invite card with Join / Decline / Later, anyone invitable from any room, invites that survive moving and restarts and last 24 hours
 - [x] Travel to join: accepting from another room sends your party to the inviting party, following it if it moves, and you join on arrival; one invite out per member; owners and leaders take invites back

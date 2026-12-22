@@ -1,5 +1,11 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.21.7',
+    notes: [
+      'You can now report a player: tap their name and choose Report. The people who run the game will look at it, and the player isn\'t told who reported them.',
+    ],
+  },
+  {
     version: '2026.12.21.6',
     notes: [
       'New notifications you can turn on in Settings > Notifications: a quest is ready to turn in, a quest moved to its next step, a weekly quest is available again, and someone joined your guild.',

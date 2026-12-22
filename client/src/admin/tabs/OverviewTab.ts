@@ -40,6 +40,10 @@ export class OverviewTab implements Tab {
             <span class="admin-stat-label">Uptime</span>
             <span class="admin-stat-value">${uptimeStr}</span>
           </div>
+          <div class="admin-stat">
+            <span class="admin-stat-label">Open reports</span>
+            <span class="admin-stat-value">${data ? data.openReports : '—'}</span>
+          </div>
         </div>
       </div>
     `;

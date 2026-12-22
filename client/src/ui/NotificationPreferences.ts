@@ -1,5 +1,5 @@
 import {
-  NOTIFICATION_EVENT_REGISTRY,
+  OPTIONAL_NOTIFICATION_EVENTS,
   NOTIFICATION_CATEGORY_META,
   ALL_NOTIFICATION_CHANNELS,
 } from '@idle-party-rpg/shared';
@@ -17,14 +17,14 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
 
 /** Every category that has at least one registered event — categories with none stay hidden (no dead rows). */
 function activeCategories(): { category: string; label: string }[] {
-  const withEvents = new Set(NOTIFICATION_EVENT_REGISTRY.map(e => e.category));
+  const withEvents = new Set(OPTIONAL_NOTIFICATION_EVENTS.map(e => e.category));
   return NOTIFICATION_CATEGORY_META.filter(c => withEvents.has(c.category));
 }
 
 /** Fills in registry defaults for any event the player hasn't explicitly touched yet. */
 function resolvePreferences(saved: NotificationPreferences | undefined): NotificationPreferences {
   const events: Record<string, NotificationChannel[]> = {};
-  for (const def of NOTIFICATION_EVENT_REGISTRY) {
+  for (const def of OPTIONAL_NOTIFICATION_EVENTS) {
     events[def.eventKey] = [...(saved?.events[def.eventKey] ?? def.defaultChannels)];
   }
   return { events, channelDisabled: { ...(saved?.channelDisabled ?? {}) } };
@@ -37,7 +37,7 @@ function resolvePreferences(saved: NotificationPreferences | undefined): Notific
  * regardless of whether it changed via the master, a bulk button, or a single per-event checkbox.
  */
 function syncChannelDisabled(prefs: NotificationPreferences, channel: NotificationChannel): void {
-  prefs.channelDisabled[channel] = !NOTIFICATION_EVENT_REGISTRY.some(def => prefs.events[def.eventKey].includes(channel));
+  prefs.channelDisabled[channel] = !OPTIONAL_NOTIFICATION_EVENTS.some(def => prefs.events[def.eventKey].includes(channel));
 }
 
 // Cached for the page's lifetime, mirroring isPushConfiguredOnServer's caching rationale.
@@ -123,7 +123,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
       ${categories.map(cat => `
         <tbody>
           <tr class="notif-prefs-cat-row"><td colspan="${ALL_NOTIFICATION_CHANNELS.length + 1}">${cat.label}</td></tr>
-          ${NOTIFICATION_EVENT_REGISTRY.filter(e => e.category === cat.category).map(evt => `
+          ${OPTIONAL_NOTIFICATION_EVENTS.filter(e => e.category === cat.category).map(evt => `
             <tr>
               <td class="notif-prefs-event-label">${evt.label}</td>
               ${ALL_NOTIFICATION_CHANNELS.map(ch => `
@@ -210,7 +210,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
         await unsubscribeFromPush(gameClient);
       }
 
-      for (const def of NOTIFICATION_EVENT_REGISTRY) {
+      for (const def of OPTIONAL_NOTIFICATION_EVENTS) {
         const list = new Set(prefs.events[def.eventKey]);
         if (box.checked) list.add(channel); else list.delete(channel);
         prefs.events[def.eventKey] = Array.from(list);
@@ -227,7 +227,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
       const enable = btn.dataset.bulk === 'enable';
       // Enabling never turns on a channel the player can't actually use.
       const enableChannels = ALL_NOTIFICATION_CHANNELS.filter(ch => !disabledReasons[ch]);
-      for (const def of NOTIFICATION_EVENT_REGISTRY) {
+      for (const def of OPTIONAL_NOTIFICATION_EVENTS) {
         prefs.events[def.eventKey] = enable ? [...enableChannels] : [];
       }
       for (const ch of ALL_NOTIFICATION_CHANNELS) syncChannelDisabled(prefs, ch);

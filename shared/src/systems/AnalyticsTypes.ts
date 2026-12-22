@@ -97,6 +97,7 @@ export const ANALYTICS_ACTIONS = {
   hire_henchman: 'Hire a henchman',
   dismiss_henchman: 'Dismiss a henchman',
   send_chat: 'Send a chat message',
+  report_player: 'Report a player',
 } as const;
 
 export type AnalyticsAction = keyof typeof ANALYTICS_ACTIONS;

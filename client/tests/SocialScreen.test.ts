@@ -55,6 +55,7 @@ function setup() {
     subscribe: (l: StateListener) => { listeners.add(l); return () => { listeners.delete(l); }; },
     onResume: () => () => {},
     onServerError: (l: typeof serverError) => { serverError = l; return () => {}; },
+    onReportResult: () => {},
     onPlayerProfile: () => () => {},
   }, {
     get(target, prop: string) {

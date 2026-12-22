@@ -69,7 +69,7 @@ export class NotificationService {
     if (dedupe && this.isDuplicate(username, eventKey, dedupe)) return;
 
     const prefs = this.getPreferences(username);
-    const channels = resolveEnabledChannels(eventKey, def.defaultChannels, prefs);
+    const channels = def.required ? def.defaultChannels : resolveEnabledChannels(eventKey, def.defaultChannels, prefs);
     if (channels.length === 0) return;
 
     const entry: NotificationEntry = {

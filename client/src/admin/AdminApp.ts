@@ -39,6 +39,7 @@ import { MapsTab } from './tabs/MapsTab';
 import { VersionsTab } from './tabs/VersionsTab';
 import { SkillsTab } from './tabs/SkillsTab';
 import { XpTableTab } from './tabs/XpTableTab';
+import { ReportsTab } from './tabs/ReportsTab';
 import { ApiTokensTab } from './tabs/ApiTokensTab';
 
 export class AdminApp implements AdminContext {
@@ -59,6 +60,7 @@ export class AdminApp implements AdminContext {
     'overview':   new OverviewTab(),
     'analytics':  new AnalyticsTab(),
     'accounts':   new AccountsTab(),
+    'reports':    new ReportsTab(),
     'invite-list': new InviteListTab(),
     'monsters':   new MonstersTab(),
     'items':      new ItemsTab(),

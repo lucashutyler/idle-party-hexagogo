@@ -782,6 +782,7 @@ export {
   ALL_NOTIFICATION_CHANNELS,
   NOTIFICATION_CATEGORY_META,
   NOTIFICATION_EVENT_REGISTRY,
+  OPTIONAL_NOTIFICATION_EVENTS,
   getNotificationEventDefinition,
   emptyNotificationPreferences,
   resolveNotificationNavigation,
@@ -1112,3 +1113,5 @@ export type {
   AnalyticsCohort,
   AnalyticsReport,
 } from './systems/AnalyticsTypes.js';
+export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } from './systems/ReportTypes.js';
+export type { ReportReason, ReportOutcome, ReportedMessage, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';

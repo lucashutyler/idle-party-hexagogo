@@ -43,6 +43,8 @@ export interface NotificationEventDefinition {
   label: string;
   /** Channels enabled the first time a player sees this event — only in_app is ever on by default. */
   defaultChannels: NotificationChannel[];
+  /** Always sent on `defaultChannels`, and left out of the player's settings. */
+  required?: true;
 }
 
 /** Every notification the server can currently emit. Add an entry here + a notify() call to add a new type. */
@@ -70,7 +72,10 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'commission_answered', category: 'trade', label: 'A crafter took on or turned down your request', defaultChannels: ['in_app'] },
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
+  { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
 ];
+
+export const OPTIONAL_NOTIFICATION_EVENTS = NOTIFICATION_EVENT_REGISTRY.filter(e => !e.required);
 
 export function getNotificationEventDefinition(eventKey: string): NotificationEventDefinition | undefined {
   return NOTIFICATION_EVENT_REGISTRY.find(d => d.eventKey === eventKey);

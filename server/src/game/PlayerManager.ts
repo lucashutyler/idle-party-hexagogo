@@ -716,6 +716,10 @@ export class PlayerManager {
     return null;
   }
 
+  sendStaffWarning(username: string, text: string): void {
+    this.notify.notify(username, 'staff_warning', { title: 'Warning from the game staff', body: text });
+  }
+
   /** Tells players about weekly quests that opened again since the last check. */
   tickWeeklyQuests(now: number = Date.now()): void {
     if (now - this.weeklyCheckedAt < WEEKLY_CHECK_MS) return;

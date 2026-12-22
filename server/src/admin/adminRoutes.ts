@@ -3,10 +3,11 @@ import type { Request, Response } from 'express';
 import multer from 'multer';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import type { AccountStore } from '../auth/AccountStore.js';
+import type { ReportService } from '../moderation/ReportService.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
-import { ALL_CLASS_NAMES, ANALYTICS_RANGES, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_REPORT_NOTE, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
 import type { ClassName, SkillDefinition, SkillSlot, SkillSlotType, RoomEntryRequirements } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -53,6 +54,7 @@ interface AdminRouteOptions {
   versionStore: () => VersionStore;
   assetStore: AssetStore;
   analytics?: AnalyticsService;
+  reports?: ReportService;
   rebuildGrid: () => number;
   deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number }>;
 }
@@ -96,7 +98,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, reports, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
   const router = Router();
   router.use(adminAuth.requireAdmin);
   const draftEditor = new DraftEditor(getVersionStore(), getContentStore);
@@ -223,6 +225,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       totalConnections: pm.connectionCount,
       totalAccounts: accountStore.getAllAccounts().length,
       uptime: Math.floor(process.uptime()),
+      openReports: reports?.openCount ?? 0,
     });
   });
 
@@ -312,6 +315,12 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     res.json({ success: true, emails: inviteListStore.getAll() });
   });
 
+  const suspend = async (email: string, username: string): Promise<void> => {
+    await accountStore.setDeactivated(email, true);
+    await getPlayerManager().banPlayer(username);
+    console.log(`[Admin] Deactivated "${username}"`);
+  };
+
   /** Deactivate a player account. Fully removes them from the game world. */
   router.post('/players/:username/deactivate', async (req, res) => {
     const { username } = req.params;
@@ -320,10 +329,47 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(404).json({ error: `Account for "${username}" not found` });
       return;
     }
-    await accountStore.setDeactivated(account.email, true);
-    const pm = getPlayerManager();
-    await pm.banPlayer(username);
-    console.log(`[Admin] Deactivated "${username}"`);
+    await suspend(account.email, username);
+    res.json({ success: true });
+  });
+
+  router.get('/reports', (_req, res) => {
+    res.json({ reports: reports?.list() ?? [] });
+  });
+
+  /** Decide an open report: `{ outcome: 'dismissed' | 'warned' | 'suspended', note }`. A warning sends `note` to the player. */
+  router.post('/reports/:id/resolve', async (req, res) => {
+    const { outcome, note } = req.body ?? {};
+    if (!reports) { res.status(503).json({ error: 'Reports are not running.' }); return; }
+    if (outcome !== 'dismissed' && outcome !== 'warned' && outcome !== 'suspended') {
+      res.status(400).json({ error: 'outcome must be dismissed, warned or suspended' });
+      return;
+    }
+    if (note !== undefined && (typeof note !== 'string' || note.length > MAX_REPORT_NOTE)) {
+      res.status(400).json({ error: `note must be text of at most ${MAX_REPORT_NOTE} characters` });
+      return;
+    }
+    const text = (note ?? '').trim();
+    const report = reports.getOpen(req.params.id);
+    if (!report) { res.status(404).json({ error: 'That report is already decided or doesn\'t exist.' }); return; }
+    if (outcome === 'warned') {
+      if (!text) { res.status(400).json({ error: 'A warning needs a message.' }); return; }
+      if (!getPlayerManager().getSessionByUsername(report.target)) {
+        res.status(409).json({ error: `${report.target} can't be warned: the account is suspended or gone.` });
+        return;
+      }
+    }
+    const account = outcome === 'suspended' ? accountStore.findByUsername(report.target) : null;
+    if (outcome === 'suspended' && !account) {
+      res.status(404).json({ error: `Account for "${report.target}" not found` });
+      return;
+    }
+    if (!await reports.resolve(report.id, outcome, text, req.adminPrincipal!.label)) {
+      res.status(404).json({ error: 'That report is already decided or doesn\'t exist.' });
+      return;
+    }
+    if (outcome === 'warned') getPlayerManager().sendStaffWarning(report.target, text);
+    if (account && !account.deactivated) await suspend(account.email, report.target);
     res.json({ success: true });
   });
 

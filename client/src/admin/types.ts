@@ -23,6 +23,7 @@ export interface OverviewData {
   totalConnections: number;
   totalAccounts: number;
   uptime: number;
+  openReports: number;
 }
 
 export interface SessionRecord {
@@ -124,6 +125,7 @@ export type TabId =
   | 'overview'
   | 'analytics'
   | 'accounts'
+  | 'reports'
   | 'invite-list'
   | 'monsters'
   | 'items'
@@ -156,6 +158,7 @@ export const TABS: TabDef[] = [
   { id: 'overview',   label: 'Overview',   icon: '≡' },
   { id: 'analytics',  label: 'Analytics',  icon: '◔' },
   { id: 'accounts',   label: 'Accounts',   icon: '⌂' },
+  { id: 'reports',    label: 'Reports',    icon: '⚑' },
   { id: 'invite-list', label: 'Invite List', icon: '✉' },
   { id: 'monsters',   label: 'Monsters',   icon: '☠' },
   { id: 'items',      label: 'Items',      icon: '❖' },

@@ -33,6 +33,8 @@ import { createMcpRouter } from './mcp/McpEndpoint.js';
 import { createMcpOAuth, resolveMcpPublicUrl } from './mcp/oauth/mcpOAuth.js';
 import { TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, swapTradeItems } from './game/social/TradeSystem.js';
 import { AssetStore } from './game/AssetStore.js';
+import { ReportService, REPORT_UNKNOWN_PLAYER } from './moderation/ReportService.js';
+import { JsonReportStore } from './moderation/ReportStore.js';
 import { AnalyticsService } from './analytics/AnalyticsService.js';
 import { JsonAnalyticsStore } from './analytics/AnalyticsStore.js';
 import { createAnalyticsSources } from './analytics/analyticsSources.js';
@@ -42,7 +44,7 @@ import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
 import { JsonSessionStore } from './auth/JsonSessionStore.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
-import { ENQUEUE_ERROR_TEXT, parseEnhanceChoice } from '@idle-party-rpg/shared';
+import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice } from '@idle-party-rpg/shared';
 import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, isQuestScreen, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
 import { LEADERS_ONLY, moveRefusalText } from './game/MoveRefusals.js';
 import { canMove } from './game/social/PartySystem.js';
@@ -130,6 +132,7 @@ const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
 const gameLoop = new GameLoop(store);
+const reports = new ReportService(new JsonReportStore());
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
 // playerManager is set during init(), use gameLoop.playerManager after init
 let playerManager: typeof gameLoop.playerManager;
@@ -267,6 +270,7 @@ app.use('/api/admin', createAdminRoutes({
   versionStore: () => gameLoop.versionStore,
   assetStore,
   analytics,
+  reports,
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
 }));
@@ -1094,6 +1098,23 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'report_player' && typeof msg.username === 'string' && isReportReason(msg.reason) && typeof msg.details === 'string') {
+        const session = playerManager.getSessionByUsername(username);
+        if (!session) return;
+        const reply = (ok: boolean, message: string): void => ws.send(JSON.stringify({ type: 'report_result', ok, message }));
+        if (!playerManager.getSessionByUsername(msg.username)) {
+          reply(false, REPORT_UNKNOWN_PLAYER);
+          return;
+        }
+        reports.submit({ reporter: username, target: msg.username, reason: msg.reason, details: msg.details, history: session.getChatHistory() })
+          .then(refusal => reply(!refusal, refusal ?? 'Report sent. Thank you.'))
+          .catch(err => {
+            console.error('[Reports] Could not store a report:', err);
+            reply(false, 'Your report couldn\'t be sent. Please try again.');
+          });
+        return;
+      }
+
       if (msg.type === 'unblock_user' && typeof msg.username === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) return;
@@ -1779,6 +1800,7 @@ async function start() {
   await apiTokenStore.load();
   await mcpOAuthStore.load();
   await analytics.load();
+  await reports.load();
 
   tokenStore.start();
   apiTokenStore.startFlush();

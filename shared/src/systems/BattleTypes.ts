@@ -1,3 +1,4 @@
+import type { ServerReportResultMessage } from './ReportTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
@@ -32,7 +33,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.21.6'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.21.7'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -497,7 +498,8 @@ export type ServerMessage =
   | ServerForecastMessage
   | ServerBestiaryMessage
   | ServerCodexMessage
-  | ServerErrorMessage;
+  | ServerErrorMessage
+  | ServerReportResultMessage;
 
 export interface ServerErrorMessage {
   type: 'error';
