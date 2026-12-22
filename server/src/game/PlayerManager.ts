@@ -35,7 +35,7 @@ import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
 import { GUILD_RANK_LABELS, chatBucket, guildRankOf } from '@idle-party-rpg/shared';
 import type { ServerGuildLogMessage } from '@idle-party-rpg/shared';
-import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_RANK_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
+import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_RANK_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
 export const COMBAT_BACKPRESSURE_BYTES = 256 * 1024;
@@ -185,6 +185,7 @@ export class PlayerManager {
   private readonly guildInviteLimits = new RequestLimiter(GUILD_INVITE_LIMIT);
   private readonly guildEditLimits = new RequestLimiter(GUILD_EDIT_LIMIT);
   private readonly guildRankLimits = new RequestLimiter(GUILD_RANK_LIMIT);
+  private readonly guildMemberRankLimits = new RequestLimiter(GUILD_MEMBER_RANK_LIMIT);
   private readonly joinRequestLimits = new RequestLimiter(JOIN_REQUEST_LIMIT);
   private trips = new Map<string, PartyTrip>();
   /** By party id. */
@@ -747,9 +748,12 @@ export class PlayerManager {
 
   setGuildRank(username: string, target: string, rank: unknown): string | null {
     if (!this.guildRankLimits.allows(username)) return GUILD_EDIT_LIMIT_REFUSAL;
+    const sharesGuild = this.guilds.getPlayerGuild(username)?.members.some(m => m.username === target);
+    if (sharesGuild && !this.guildMemberRankLimits.allows(target)) return GUILD_MEMBER_RANK_LIMIT_REFUSAL;
     const guild = this.guilds.setRank(username, target, rank);
     if (typeof guild === 'string') return guild;
     this.guildRankLimits.take(username);
+    this.guildMemberRankLimits.take(target);
 
     this.sendStateToGuild(guild);
     const label = GUILD_RANK_LABELS[guildRankOf(guild.info, guild.members.find(m => m.username === target)!)];
@@ -757,7 +761,7 @@ export class PlayerManager {
       title: 'Guild rank changed',
       body: `Your rank in ${guild.info.name} is now ${label}.`,
       payload: { guildId: guild.info.id },
-    }, { dedupeKey: `${guild.info.id}:${label}`, withinMs: GUILD_INVITE_NOTICE_WINDOW_MS });
+    });
     return null;
   }
 

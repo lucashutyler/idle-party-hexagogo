@@ -25,7 +25,10 @@ export interface ReportedMessage {
   timestamp: number;
 }
 
-/** The target's guild when the report was sent. The message and description are only there if the target wrote them and the reporter could read them. */
+/**
+ * The message and description are only there if the target wrote them and the reporter could read them, and then `name`
+ * and `tag` are the reporter's guild, which the target may have left. Otherwise they are the target's guild.
+ */
 export interface ReportedGuildText {
   name: string;
   tag?: string;

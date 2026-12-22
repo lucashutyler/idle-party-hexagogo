@@ -296,16 +296,14 @@ export class GuildSystem {
 
   /** What a report on `target` should hold: see `ReportedGuildText`. */
   reportedText(target: string, reporter: string): ReportedGuildText | undefined {
-    const guild = this.store.findByMember(target);
-    if (!guild) return undefined;
-    const { name, tag, motd, motdBy, description, descriptionBy } = guild.info;
-    const canRead = guild.members.some(m => m.username === reporter);
-    return {
-      name,
-      ...(tag ? { tag } : {}),
-      ...(canRead && motd && motdBy === target ? { motd } : {}),
-      ...(canRead && description && descriptionBy === target ? { description } : {}),
+    const readable = this.store.findByMember(reporter)?.info;
+    const written = {
+      ...(readable?.motd && readable.motdBy === target ? { motd: readable.motd } : {}),
+      ...(readable?.description && readable.descriptionBy === target ? { description: readable.description } : {}),
     };
+    const info = Object.keys(written).length > 0 ? readable : this.store.findByMember(target)?.info;
+    if (!info) return undefined;
+    return { name: info.name, ...(info.tag ? { tag: info.tag } : {}), ...written };
   }
 
   findInvite(username: string, guildId: string): GuildInvite | undefined {
@@ -385,7 +383,7 @@ export class GuildSystem {
     const invites = guild.invites;
     if (!invites) return [];
     const cutoff = this.now() - GUILD_INVITE_TTL_MS;
-    const inviters = new Set(guild.members.map(m => m.username).filter(username => this.allows(guild, username, 'invite')));
+    const inviters = new Set(guild.members.filter(m => guildRankAllows(guild.info, guildRankOf(guild.info, m), 'invite')).map(m => m.username));
     const open = invites.filter(invite => invite.createdAt > cutoff && inviters.has(invite.inviterUsername));
     if (open.length !== invites.length) this.setInvites(guild, open);
     return open;

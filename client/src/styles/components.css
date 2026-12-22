@@ -366,7 +366,7 @@
   font-size: var(--fs-sm);
   font-weight: 800;
 }
-.guild-form-transfer {
+.guild-form .guild-form-transfer {
   min-height: 44px;
 }
 .guild-form-error[hidden] {

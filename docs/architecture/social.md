@@ -93,7 +93,7 @@ The Guild panel always shows both. `PlayerManager.showGuildMotd` also puts the m
 
 **Log.** `GuildData.log` records founding, invites, joins, departures, removals, rank changes, handovers, edits (which field, not the text) and rank settings. Refused and unchanged edits aren't recorded. Each kind keeps its newest `GUILD_LOG_KIND_CAP` (50) entries, so repeating one action can't push a removal out. Any member can read it: `request_guild_log` is answered with `guild_log`, newest first, and refused past 5 requests at once or one every 2 seconds after. `openGuildLog` shows it with filter chips.
 
-**Limits.** 20 edits (message, description, tag and rank settings together) and 100 rank changes per player in any 10 minutes. Only those that went through count.
+**Limits.** 20 edits (message, description, tag and rank settings together) and 100 rank changes per player in any 10 minutes, and 10 rank changes to any one member, since each notifies them. Only those that went through count.
 
 The windows are in `client/src/ui/GuildWindows.ts`. A form stays open with what was typed until the pushed guild shows the change, and shows a refusal, no answer or being offline inside it. The panel's markup and the per-rank buttons are in `client/src/ui/guildPanel.ts`.
 
@@ -136,7 +136,7 @@ What the player has read is one timestamp per account, so a line read on one dev
 
 ### Chat text
 
-`ChatSystem.sendMessage` removes text direction controls (U+202A–U+202E, U+2066–U+2069) before the 500-character check, so a message made only of them is dropped. Zero-width joiners stay. The DM notification uses the cleaned text. `stripTextDirectionControls` and `hasTextDirectionControls` live in `shared/src/systems/SocialTypes.ts`; `ChatPopout` strips the same characters before sending, so the echo matches the send it answers and a message made only of them is never sent.
+`ChatSystem.sendMessage` removes text direction controls (U+202A–U+202E, U+2066–U+2069) before the 500-character check, so a message made only of them is dropped. Zero-width joiners stay. The DM notification uses the cleaned text. `stripTextDirectionControls` and `hasTextDirectionControls` live in `shared/src/systems/TextControls.ts`; `ChatPopout` strips the same characters before sending, so the echo matches the send it answers and a message made only of them is never sent.
 
 **Commands.** `parseChatLine` (`server/src/game/social/chatCommands.ts`) reads `/roll`, `/roll N`, `/roll XdY` and `/me text` on the server and sets `ChatMessage.kind` (`roll` or `action`; `motd` is a guild's message of the day), which the client draws without a colon and in its own style. Only the server sets `kind`, so a typed line can't pass for a roll. A line shaped like a command but unknown or malformed is refused with a hint, and the refusal carries `sendLimited` so the client doesn't read it as a wrong recipient. To add a command, add it to `COMMANDS`.
 
@@ -267,6 +267,6 @@ The two rosters **share** the nine grid squares. `PartySystem` allocates across 
 
 ## Reports
 
-The user popup ends with Report, which opens `reportDialog` (a reason and optional details) and sends `report_player`. `ReportService` (`server/src/moderation/`) stores it with the target's last 20 messages from the reporter's own chat history, never anything the reporter couldn't see. It also keeps the target's guild name and tag, and the guild's message of the day and description if the target wrote them and the reporter is in that guild (`GuildSystem.reportedText`). Admins have no tool to clear guild text or a tag yet. The answer is a `report_result` toast. One open report per reporter and target, five an hour per reporter. The target isn't told.
+The user popup ends with Report, which opens `reportDialog` (a reason and optional details) and sends `report_player`. `ReportService` (`server/src/moderation/`) stores it with the target's last 20 messages from the reporter's own chat history, never anything the reporter couldn't see. It also keeps the target's guild name and tag. If the target wrote the message of the day or description of the reporter's guild, it keeps that text and that guild's name and tag instead, even if the target has since left (`GuildSystem.reportedText`). Admins have no tool to clear guild text or a tag yet. The answer is a `report_result` toast. One open report per reporter and target, five an hour per reporter. The target isn't told.
 
 Admins decide in the World Manager's Reports tab (`GET /api/admin/reports`, `POST /api/admin/reports/:id/resolve`). Dismissing and suspending store a staff note; warning sends the text as a `staff_warning` notification. Suspending is the same action as in Accounts, and undone there. The outcome, note, admin and time stay on the report for a year. Reports name players by username, so renames would need to carry them over.

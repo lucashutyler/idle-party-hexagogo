@@ -5,7 +5,7 @@ import { looksLikeStaffTag } from '../src/auth/reservedUsernames.js';
 import { GUILD_LOG_REQUEST_BURST } from '../src/game/PlayerManager.js';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import { PlayerSession } from '../src/game/PlayerSession.js';
-import { GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_RANK_LIMIT } from '../src/game/social/ChatRateLimiter.js';
+import { GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_RANK_LIMIT } from '../src/game/social/ChatRateLimiter.js';
 import { GuildStore } from '../src/game/social/GuildStore.js';
 import {
   GUILD_INVITE_NOT_FOUND, GUILD_LEADER_ONLY, GUILD_TAG_SHAPE, GUILD_TAG_TAKEN, GUILD_TAG_UNAVAILABLE, GUILD_TEXT_BLOCKED, GuildSystem, NOT_IN_A_GUILD, NOT_IN_YOUR_GUILD, OUTRANKED,
@@ -231,6 +231,16 @@ describe('guild ranks', () => {
     expect(guilds.reportedText('Quill', 'Mira')).toBeUndefined();
   });
 
+  it('still puts text in a report after its author has left', () => {
+    guilds.setInfo('Ofelia', { description: 'Mean words' });
+    guilds.leaveGuild('Ofelia');
+    expect(guilds.reportedText('Ofelia', 'Mira')).toEqual({ name: 'Lanterns', description: 'Mean words' });
+    expect(guilds.reportedText('Ofelia', 'Quill')).toBeUndefined();
+    guilds.createGuild('Ofelia', 'Ravens', MIN_GUILD_LEVEL);
+    expect(guilds.reportedText('Ofelia', 'Mira')).toEqual({ name: 'Lanterns', description: 'Mean words' });
+    expect(guilds.reportedText('Ofelia', 'Quill')).toEqual({ name: 'Ravens' });
+  });
+
   it('gives a guild from an old file every ability it had', () => {
     const store = new GuildStore();
     const old = {
@@ -325,8 +335,28 @@ describe('guild ranks through PlayerManager', () => {
     expect(pm.setGuildInfo(LEAD, { motd: 'One more' })).toBe(GUILD_EDIT_LIMIT_REFUSAL);
     expect(pm.setGuildTag(LEAD, 'lan')).toBe(GUILD_EDIT_LIMIT_REFUSAL);
 
-    for (let i = 0; i < GUILD_RANK_LIMIT.limit; i++) expect(pm.setGuildRank(LEAD, 'Mira', i % 2 ? 'member' : 'recruit')).toBeNull();
-    expect(pm.setGuildRank(LEAD, 'Mira', 'officer')).toBe(GUILD_EDIT_LIMIT_REFUSAL);
+    for (let i = 1; i < GUILD_RANK_LIMIT.limit; i++) pm['guildRankLimits'].take(LEAD);
+    expect(pm.setGuildRank(LEAD, 'Mira', 'member')).toBe('They already have that rank.');
+    expect(pm.setGuildRank(LEAD, 'Mira', 'officer')).toBeNull();
+    expect(pm.setGuildRank(LEAD, 'Mira', 'member')).toBe(GUILD_EDIT_LIMIT_REFUSAL);
+  });
+
+  it('ends on a notice with the rank the member really has', () => {
+    for (const rank of ['officer', 'recruit', 'officer']) pm.setGuildRank(LEAD, 'Mira', rank);
+    const bodies = inbox('Mira', 'guild_rank_changed').map(entry => entry.body);
+    expect(bodies).toHaveLength(3);
+    expect(bodies.filter(body => body.endsWith('Officer.'))).toHaveLength(2);
+  });
+
+  it('limits how often one member\'s rank can change, whoever changes it', () => {
+    join('Oskar');
+    pm.setGuildRank(LEAD, 'Oskar', 'officer');
+    for (let i = 0; i < GUILD_MEMBER_RANK_LIMIT.limit; i++) {
+      expect(pm.setGuildRank(i % 2 ? 'Oskar' : LEAD, 'Mira', i % 2 ? 'member' : 'recruit')).toBeNull();
+    }
+    expect(pm.setGuildRank('Oskar', 'Mira', 'recruit')).toBe(GUILD_MEMBER_RANK_LIMIT_REFUSAL);
+    expect(inbox('Mira', 'guild_rank_changed')).toHaveLength(GUILD_MEMBER_RANK_LIMIT.limit);
+    expect(pm.setGuildRank('Quill', 'Mira', 'recruit')).toBe(NOT_IN_A_GUILD);
   });
 
   it('answers a member\'s request for the log, up to a point, and no one else\'s', () => {
