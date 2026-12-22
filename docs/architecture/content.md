@@ -432,7 +432,7 @@ Timed bosses don't exist yet.
 
 **Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes and lore it would keep (`loadForChecks`).
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore and themes it would keep (`loadForChecks`).
 
 **Checking many entries.** An entry at every limit takes a few milliseconds to check and a version can hold 500, so `checkSceneryAhead` (`SceneryChecks.ts`) checks them with pauses and remembers each result, and `sceneryProblems` answers from that. It is remembered per object: replace an entry, never edit one in place. Call `checkSceneryAhead` before anything that goes through a whole version's scenery at once.
 

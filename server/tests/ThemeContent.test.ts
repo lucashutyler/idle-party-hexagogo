@@ -178,6 +178,16 @@ describe('themes as content', () => {
     expect(problems).toContain("Unknown field 'css'");
   });
 
+  it('checks an old draft with the live themes it would keep', async () => {
+    await content.addOrUpdateTheme({ ...testTheme(), css: 'x' } as never);
+    const problem = "Theme 'moss': Unknown field 'css'.";
+    const old = await draft(() => {}, true);
+    expect((await call('GET', `/versions/${old}/problems`)).body.problems).toContainEqual(expect.objectContaining({ message: problem }));
+    expect((await m.callTool(client, 'validate_draft', { versionId: old })).problems).toContain(problem);
+    const cleared = await draft(s => { s.themes = []; });
+    expect((await call('GET', `/versions/${cleared}/problems`)).body.problems).not.toContainEqual(expect.objectContaining({ message: problem }));
+  });
+
   it('checks each theme once, however often they are asked for, and again after an edit', async () => {
     await content.addOrUpdateTheme(testTheme());
     const get = async () => (await call('GET', '/api/themes')).body.themes;
