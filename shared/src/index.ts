@@ -339,6 +339,50 @@ export {
 } from './systems/WorldEventTypes.js';
 export type { WorldEventDefinition, WorldEventSchedule, EventOccurrence, ActiveWorldEvent } from './systems/WorldEventTypes.js';
 
+// Cutscenes
+export {
+  CUTSCENE_ART_KINDS,
+  CUTSCENE_PLACES,
+  CUTSCENE_MOVES,
+  CUTSCENE_VEILS,
+  CUTSCENE_PLAYER_TOKEN,
+  MAX_CUTSCENE_ID,
+  MAX_CUTSCENE_NAME,
+  MAX_CUTSCENE_ACTOR_NAME,
+  MAX_CUTSCENE_ALT,
+  MAX_CUTSCENE_LINE,
+  MAX_CUTSCENE_STEPS,
+  MAX_CUTSCENE_CAST,
+  MAX_CUTSCENE_LAYERS,
+  MAX_CUTSCENE_TRIGGERS,
+  MAX_CUTSCENE_SECONDS,
+  DEFAULT_CUTSCENE_SECONDS,
+  DEFAULT_CUTSCENE_CAMERA_SECONDS,
+  MIN_CUTSCENE_ZOOM,
+  MAX_CUTSCENE_ZOOM,
+  MIN_CUTSCENE_REPEAT_MINUTES,
+  MAX_CUTSCENE_REPEAT_MINUTES,
+  MAX_CUTSCENE_JSON,
+  MAX_CUTSCENES,
+  cutsceneProblems,
+  cutsceneCountProblem,
+  cutsceneLineText,
+  cutsceneArts,
+  cutsceneTriggers,
+  nextCutsceneStepId,
+  withCutsceneStepIds,
+} from './systems/CutsceneTypes.js';
+export type {
+  CutsceneTrigger, CutsceneTriggerKind, CutsceneArt, CutsceneArtKind, CutsceneActor, CutsceneLayer, CutscenePlace, CutsceneMove,
+  CutsceneVeil, CutsceneStep, CutsceneStepKind, CutsceneDefinition, CutsceneScript,
+  CutsceneShowing, ClientCutscenes, CodexCutscene, CutsceneSaveData, ClientRequestCutsceneMessage, ClientAckCutsceneMessage,
+  ClientNpcTalkedMessage, ClientSetCutsceneAutoplayMessage, ServerCutsceneMessage, ServerCutsceneWatchedMessage,
+} from './systems/CutsceneTypes.js';
+export { CUTSCENE_TRIGGER_INFO, CUTSCENE_STEP_INFO } from './systems/CutsceneCatalog.js';
+export type { CutsceneTriggerInfo, CutsceneStepInfo, CutsceneTargetType } from './systems/CutsceneCatalog.js';
+export { cutsceneStageAt, EMPTY_CUTSCENE_STAGE } from './systems/CutsceneStage.js';
+export type { CutsceneStageState } from './systems/CutsceneStage.js';
+
 // Inventory views (read-only helpers over inventory + equipment)
 export {
   getEquippedCount,

@@ -1,7 +1,8 @@
-import type { CodexKind, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { CodexCutscene, CodexKind, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
+import { formatDate, t, tHtml } from '../../i18n';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials } from '../ItemIcon';
 import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
@@ -18,6 +19,7 @@ import {
   roomGroups,
   roomName,
   searchCodex,
+  sortCutscenes,
   sortItems,
   sortMonsters,
   sortShops,
@@ -34,9 +36,10 @@ export const LIST_TITLES: Readonly<Record<CodexKind, string>> = {
   item: 'Items',
   room: 'Rooms',
   shop: 'Shops',
+  cutscene: t('codex.cutscenes'),
 };
 
-const LIST_ORDER: readonly CodexKind[] = ['monster', 'item', 'room', 'shop'];
+const LIST_ORDER: readonly CodexKind[] = ['monster', 'item', 'room', 'shop', 'cutscene'];
 const ADDED_AS_YOU_PLAY = 'Drops, fights and shop visits are added as you play.';
 const NOTHING_YET = 'Nothing here yet. Fight, explore and shop, and what you find is written down here.';
 
@@ -45,6 +48,7 @@ const MISSING_HINTS: Readonly<Record<CodexKind, string>> = {
   item: "Items appear here once you've had one, or seen it in a shop or a recipe.",
   room: "Rooms appear here once you've found them on the map.",
   shop: 'Shops appear here once your party has stood in their room.',
+  cutscene: t('codex.cutscenes.hint'),
 };
 
 export const TRAVEL_BLOCK_TEXT: Readonly<Record<Exclude<CodexTravelBlock, null>, string>> = {
@@ -56,6 +60,8 @@ export interface CodexViewContext {
   index: CodexIndex;
   state: ServerStateMessage | null;
   world: CodexWorld;
+  /** False where the player's game is only being looked at. */
+  canWatch?: boolean;
 }
 
 export interface CodexHomeOptions {
@@ -221,6 +227,15 @@ function shopRow(shop: CodexShop, ctx: CodexViewContext, tags = ''): string {
   return rowButton({ kind: 'shop', id: shop.id }, art, title, escapeHtml(shopSummaryText(shop, ctx)), tags);
 }
 
+function cutsceneText(scene: CodexCutscene): string {
+  return `${formatDate(scene.at)} · ${t(scene.watched ? 'codex.cutscene.watched' : 'codex.cutscene.notWatched')}`;
+}
+
+function cutsceneRow(scene: CodexCutscene, tags = ''): string {
+  const art = '<span class="codex-row-art codex-cutscene-art" aria-hidden="true">🎬</span>';
+  return rowButton({ kind: 'cutscene', id: scene.id }, art, `<span class="codex-row-name">${escapeHtml(scene.name)}</span>`, escapeHtml(cutsceneText(scene)), tags);
+}
+
 function refRow(ref: CodexRef, ctx: CodexViewContext, tags = ''): string {
   switch (ref.kind) {
     case 'monster': {
@@ -238,6 +253,10 @@ function refRow(ref: CodexRef, ctx: CodexViewContext, tags = ''): string {
     case 'shop': {
       const shop = ctx.index.shops.get(ref.id);
       return shop ? shopRow(shop, ctx, tags) : '';
+    }
+    case 'cutscene': {
+      const scene = ctx.index.cutscenes.get(ref.id);
+      return scene ? cutsceneRow(scene, tags) : '';
     }
   }
 }
@@ -295,8 +314,10 @@ export function codexHomeHtml(ctx: CodexViewContext, opts: CodexHomeOptions): st
     item: index.items.size,
     room: index.rooms.size,
     shop: index.shops.size,
+    cutscene: index.cutscenes.size,
   };
-  const lists = LIST_ORDER.map(kind =>
+  // Nobody is told about cutscenes before their first one.
+  const lists = LIST_ORDER.filter(kind => kind !== 'cutscene' || counts.cutscene > 0).map(kind =>
     `<button type="button" class="codex-list-link" data-codex="${codexTargetAttr({ kind: 'list', list: kind })}">`
     + `<span class="codex-list-name">${LIST_TITLES[kind]}</span><span class="codex-list-count">${n(counts[kind])}</span>`
     + '<span class="codex-row-chevron" aria-hidden="true">›</span></button>').join('');
@@ -370,6 +391,9 @@ export function codexListHtml(kind: CodexKind, ctx: CodexViewContext, opts: Code
   } else if (kind === 'item') {
     const list = memoised(index, key, () => sortItems([...index.items.values()].filter(i => matches(i.def.name, opts.query)), opts.sort));
     html = list.length > 0 ? pagedRows(list, opts.shown, 'list', i => itemRow(i, ctx)) : null;
+  } else if (kind === 'cutscene') {
+    const list = memoised(index, key, () => sortCutscenes([...index.cutscenes.values()].filter(c => matches(c.name, opts.query)), opts.sort));
+    html = list.length > 0 ? pagedRows(list, opts.shown, 'list', c => cutsceneRow(c)) : null;
   } else {
     const list = memoised(index, key, () => sortShops([...index.shops.values()].filter(s => matches(s.name, opts.query)), opts.sort));
     html = list.length > 0 ? pagedRows(list, opts.shown, 'list', s => shopRow(s, ctx)) : null;
@@ -614,11 +638,22 @@ export function codexShopHtml(shopId: string, ctx: CodexViewContext): string {
   return `<div class="codex-entry">${parts.join('')}</div>`;
 }
 
+export function codexCutsceneHtml(id: string, ctx: CodexViewContext): string {
+  const scene = ctx.index.cutscenes.get(id);
+  if (!scene) return codexMissingHtml('cutscene');
+  const watch = ctx.canWatch
+    ? `<div class="codex-actions"><button type="button" class="codex-btn codex-btn-primary" data-codex-watch="${escapeHtml(scene.id)}">${tHtml(scene.watched ? 'codex.cutscene.watchAgain' : 'codex.cutscene.watch')}</button></div>`
+    : '';
+  return `<div class="codex-entry"><h2 class="codex-hero-name">${escapeHtml(scene.name)}</h2>`
+    + `<p class="codex-sub">${escapeHtml(cutsceneText(scene))}</p>${watch}</div>`;
+}
+
 export function codexEntryHtml(ref: CodexRef, ctx: CodexViewContext, expanded: boolean): string {
   switch (ref.kind) {
     case 'monster': return codexMonsterHtml(ref.id, ctx, expanded);
     case 'item': return codexItemHtml(ref.id, ctx);
     case 'room': return codexRoomHtml(ref.id, ctx);
     case 'shop': return codexShopHtml(ref.id, ctx);
+    case 'cutscene': return codexCutsceneHtml(ref.id, ctx);
   }
 }

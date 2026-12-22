@@ -5,7 +5,7 @@ import { closeAllModals } from '../src/admin/components/Modal';
 import { VersionsTab } from '../src/admin/tabs/VersionsTab';
 import { changeListHtml, changeSummaryHtml } from '../src/admin/versions/changes';
 import { checksHtml } from '../src/admin/versions/checks';
-import { openReview, scheduleWarningHtml } from '../src/admin/versions/review';
+import { deployedText, openReview, scheduleWarningHtml } from '../src/admin/versions/review';
 import { formatCountdown, openSchedule, scheduleHtml, toLocalInput } from '../src/admin/versions/schedule';
 import type { ContentChecks, ScheduledDeploy, SectionDiff } from '../src/admin/versions/versionApi';
 
@@ -127,6 +127,18 @@ describe('publish and deploy windows', () => {
     expect(button('version-review-go').disabled).toBe(false);
   });
 
+  it('lists what a deploy left broken', async () => {
+    const said = vi.fn();
+    vi.stubGlobal('alert', said);
+    replies['POST /deploy'] = { body: { success: true, relocated: 1, warnings: Array.from({ length: 12 }, (_, i) => `Scene ${i} names nobody.`) } };
+    openReview(ctx, 'v2', 'deploy');
+    button('version-review-go').click();
+    await settle();
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(said.mock.calls[0][0]).toMatch(/^Deployed\. 1 party was moved[^]*now broken:\n- Scene 0 names nobody\.[^]*- Scene 9 names nobody\.\nAnd 2 more\.$/);
+    expect(deployedText({ relocated: 0, warnings: [] })).toBe('Deployed. 0 parties were moved to the starting room.');
+  });
+
   it('warns about a deploy already waiting', () => {
     expect(scheduleWarningHtml(undefined, 'v2')).toBe('');
     expect(scheduleWarningHtml(deploy(), 'v2')).toContain("that one won't run");
@@ -151,6 +163,13 @@ describe('scheduled deploys', () => {
     expect(html).toContain('will be refused');
     expect(html).toContain('data-cancel="s1"');
     expect(scheduleHtml([deploy({ status: 'running' })], NOW)).not.toContain('data-cancel');
+  });
+
+  it('points at a finished one that left something broken', () => {
+    const html = scheduleHtml([deploy({ status: 'done', note: 'Now broken in the live game: x.' })], NOW);
+    expect(html).toContain('the last one needs a look');
+    expect(html).toContain('Now broken in the live game: x.');
+    expect(scheduleHtml([deploy({ status: 'done' })], NOW)).not.toContain('needs a look');
   });
 
   it('shows why the last one did not run', () => {

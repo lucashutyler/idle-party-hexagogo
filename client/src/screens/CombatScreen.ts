@@ -73,6 +73,7 @@ import {
 import { OPEN_OPTIONS_ATTR, renderForecastPopover, renderForecastRing } from '../ui/ForecastChip';
 import { QuestTracker, type QuestTrackerActions } from '../ui/QuestTracker';
 import { guildTagOf } from '../ui/guildTag';
+import { cutsceneShowing } from '../ui/stageGate';
 
 type Axis = 'x' | 'y';
 
@@ -1100,13 +1101,13 @@ export class CombatScreen implements Screen {
   }
 
   private announce(text: string): void {
-    if (!this.isActive) return;
+    if (!this.isActive || cutsceneShowing()) return;
     this.announceQueue.push(text);
     if (this.announceTimer) return;
     this.announcer.textContent = '';
     this.announceTimer = setTimeout(() => {
       this.announceTimer = undefined;
-      this.announcer.textContent = this.announceQueue.join('. ');
+      if (!cutsceneShowing()) this.announcer.textContent = this.announceQueue.join('. ');
       this.announceQueue = [];
     }, ANNOUNCE_DELAY_MS);
   }

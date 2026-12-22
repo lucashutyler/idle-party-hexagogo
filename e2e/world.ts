@@ -6,12 +6,13 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene'];
 
 const START = { col: 2, row: 2 };
+const STORY_ROOM = { col: 1, row: 1 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
@@ -44,7 +45,7 @@ export function writePlayers(dataDir: string): void {
         battleCount: 0,
         combatLog: [],
         unlockedKeys: EXPLORED.map(cubeKey),
-        position: START,
+        position: role === 'scene' ? STORY_ROOM : START,
         target: null,
         movementQueue: [],
         partyAutoRun: false,
@@ -61,6 +62,7 @@ export function writePlayers(dataDir: string): void {
 
 const ROOMS = [
   { ...START, type: 'plains', zone: 'hatchetmill', name: 'Town Square', shopId: 'e2e_shop', npcId: 'e2e_npc' },
+  { ...STORY_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Story Corner', npcId: 'e2e_teller' },
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
   { col: 4, row: 1, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 } },
 ];
@@ -80,5 +82,17 @@ export async function writeContent(): Promise<void> {
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
+  await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   for (const room of ROOMS) await put('world/tile', room);
+  await put('cutscenes/e2e_tale', {
+    id: 'e2e_tale', name: 'The Old Tale', triggers: [{ kind: 'npc_talk', npcId: 'e2e_teller' }],
+    cast: [{ id: 'teller', name: 'Test Teller', portrait: { kind: 'npc', id: 'e2e_teller' } }, { id: 'you', name: 'You', portrait: { kind: 'player' } }],
+    steps: [
+      { id: 's1', kind: 'backdrop', layers: [{ art: { kind: 'zone', id: 'hatchetmill' } }] },
+      { id: 's2', kind: 'enter', actorId: 'teller', at: 'left' },
+      { id: 's3', kind: 'enter', actorId: 'you', at: 'right' },
+      { id: 's4', kind: 'say', actorId: 'teller', text: 'Long ago, {player}, this town had no name, and the road ran past it without a single house to stop at.' },
+      { id: 's5', kind: 'say', actorId: 'you', text: 'What changed?' },
+    ],
+  });
 }

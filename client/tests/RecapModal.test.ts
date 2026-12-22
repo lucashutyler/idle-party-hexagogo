@@ -15,6 +15,7 @@ import {
 import { setReducedMotionOverride } from '../src/ui/motion';
 import type { GameClient } from '../src/network/GameClient';
 import { showToast } from '../src/ui/Toast';
+import { setCutsceneShowing } from '../src/ui/stageGate';
 
 const P = ' %';
 const NOW = 1_700_000_000_000;
@@ -233,6 +234,7 @@ function questState(ids: string[], ready: string[]): RecapState {
 
 interface FakeClient {
   recapListener: ((recap: AwayLedger | null) => void) | null;
+  lastRecap: AwayLedger | null;
   lastRecapItemDefinitions: Record<string, unknown>;
   lastState: ({ zoneName: string } & Partial<RecapState>) | null;
   onRecap: (cb: (recap: AwayLedger | null) => void) => () => void;
@@ -242,6 +244,7 @@ interface FakeClient {
 function fakeClient(): FakeClient {
   const c: FakeClient = {
     recapListener: null,
+    lastRecap: null,
     lastRecapItemDefinitions: {},
     lastState: { zoneName: 'Old Mill' },
     onRecap(cb) {
@@ -276,6 +279,18 @@ describe('RecapModal', () => {
     (overlay.querySelector('.recap-continue') as HTMLButtonElement).click();
     expect(client.sendAckRecap).toHaveBeenCalledWith('r1');
     expect(document.querySelector('.recap-overlay')).toBeNull();
+    modal.destroy();
+  });
+
+  it('waits for a cutscene to end', () => {
+    const client = fakeClient();
+    const modal = new RecapModal(client as unknown as GameClient, { now: () => NOW });
+    setCutsceneShowing(true);
+    client.lastRecap = ledger({ battles: 120 });
+    client.recapListener!(client.lastRecap);
+    expect(document.querySelector('.recap-overlay')).toBeNull();
+    setCutsceneShowing(false);
+    expect(document.querySelector('.recap-overlay')).not.toBeNull();
     modal.destroy();
   });
 

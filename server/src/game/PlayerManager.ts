@@ -5,7 +5,7 @@ import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
-import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, ServerStateMessage, TradeOffer, TradeState, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
+import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, ServerCutsceneMessage, ServerCutsceneWatchedMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, ServerStateMessage, TradeOffer, TradeState, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession, withoutCommissionJobs } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
@@ -832,7 +832,7 @@ export class PlayerManager {
     return readers.filter(u => !this.isChatBlocked(u, username, channelType));
   }
 
-  private pushToPlayer(username: string, message: ServerMessageRequestsMessage | ServerChatReactionMessage): void {
+  private pushToPlayer(username: string, message: ServerMessageRequestsMessage | ServerChatReactionMessage | ServerCutsceneWatchedMessage): void {
     const payload = JSON.stringify(message);
     for (const ws of this.playerConnections.get(username) ?? []) {
       if (ws.readyState === WebSocket.OPEN) ws.send(payload);
@@ -1826,6 +1826,45 @@ export class PlayerManager {
     if (!session?.ackDungeonResult(id)) return false;
     this.sendStateToPlayer(username);
     return true;
+  }
+
+  /** One scene's script for the player to play. Null without a session. */
+  buildCutscene(username: string, id: string): ServerCutsceneMessage | null {
+    const session = this.sessions.get(username);
+    return session ? { type: 'cutscene', cutsceneId: id, scene: session.cutsceneScript(id) } : null;
+  }
+
+  /**
+   * The player watched or skipped a scene; every tab hears it, so one still showing it closes. An ack that changes nothing
+   * is answered too, to `from` alone, or that tab would send it again on every connect.
+   */
+  handleAckCutscene(username: string, id: string, at: number, from?: WebSocket): boolean {
+    const answer = { type: 'cutscene_watched', cutsceneId: id, at } as const;
+    if (!this.sessions.get(username)?.ackCutscene(id, at)) {
+      from?.send(JSON.stringify(answer));
+      return false;
+    }
+    this.pushToPlayer(username, answer);
+    this.sendStateToPlayer(username);
+    return true;
+  }
+
+  /** Other tabs may go on showing it. */
+  handleLeaveCutscene(username: string, id: string, at: number): boolean {
+    if (!this.sessions.get(username)?.leaveCutscene(id, at)) return false;
+    this.sendStateToPlayer(username);
+    return true;
+  }
+
+  handleNpcTalked(username: string, npcId: string): boolean {
+    if (!this.sessions.get(username)?.noteNpcTalk(npcId)) return false;
+    this.sendStateToPlayer(username);
+    return true;
+  }
+
+  handleSetCutsceneAutoplay(username: string, enabled: boolean): void {
+    this.sessions.get(username)?.setCutsceneAutoplay(enabled);
+    this.sendStateToPlayer(username);
   }
 
   /** Change the player's auto-retreat threshold. Party members see the owner's setting, so they all get state. */

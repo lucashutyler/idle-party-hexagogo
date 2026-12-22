@@ -87,6 +87,7 @@ function setup(initial: StateParts) {
   const errorListeners = new Set<ErrorListener>();
   let lastState = makeState(initial);
   const sendAcceptQuest = vi.fn((_questId: string) => true);
+  const sendNpcTalked = vi.fn((_npcId: string) => true);
   const sendTurnInQuest = vi.fn((_questId: string) => true);
 
   const gameClient = {
@@ -94,6 +95,7 @@ function setup(initial: StateParts) {
     subscribe: (l: StateListener) => { stateListeners.add(l); return () => { stateListeners.delete(l); }; },
     onServerError: (l: ErrorListener) => { errorListeners.add(l); return () => { errorListeners.delete(l); }; },
     sendAcceptQuest,
+    sendNpcTalked,
     sendTurnInQuest,
   } as unknown as GameClient;
 
@@ -111,6 +113,7 @@ function setup(initial: StateParts) {
     push,
     serverError,
     sendAcceptQuest,
+    sendNpcTalked,
     sendTurnInQuest,
     listenerCount: () => stateListeners.size + errorListeners.size,
   };
@@ -628,6 +631,19 @@ describe('quest and NPC popup font sizes', () => {
   });
 });
 
+describe('NPC popup conversations', () => {
+  it('tells the server once each time one starts', () => {
+    const t = setup({ offeredQuestIds: [] });
+    t.popup.show(GIVER);
+    t.popup.show(GIVER);
+    t.push({ offeredQuestIds: [] });
+    expect(t.sendNpcTalked.mock.calls).toEqual([['mara']]);
+    dismissTop();
+    t.popup.show(GIVER);
+    expect(t.sendNpcTalked).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('NPC popup closing', () => {
   const overlay = () => document.querySelector('.npc-talk-overlay') as HTMLElement;
 
@@ -638,6 +654,7 @@ describe('NPC popup closing', () => {
       lastState,
       subscribe: () => () => {},
       onServerError: () => () => {},
+      sendNpcTalked: () => true,
     } as unknown as GameClient;
     new NpcTalkPopup(client).show(GIVER);
   }

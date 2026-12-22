@@ -15,6 +15,7 @@ export const REPLACE_TEXT_FIELDS = {
   encounters: ['name'],
   rooms: ['name'],
   worldEvents: ['name', 'description'],
+  cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
 } as const;
 
 export type ReplaceTextType = keyof typeof REPLACE_TEXT_FIELDS;
@@ -61,8 +62,13 @@ interface TextSlot {
   write: (text: string) => void;
 }
 
-/** The strings of a field: the field itself, or each string of a list field as `field[i]`. */
+/** The strings of a field: the field itself, each string of a list as `field[i]`, or for `list[].field` that field of each entry as `list[id].field`. */
 function textSlots(entry: Record<string, unknown>, field: string): TextSlot[] {
+  const [list, inner] = field.split('[].');
+  if (inner) {
+    const rows = Array.isArray(entry[list]) ? entry[list] as Record<string, unknown>[] : [];
+    return rows.flatMap(row => textSlots(row, inner).map(slot => ({ ...slot, label: `${list}[${String(row.id)}].${slot.label}` })));
+  }
   const value = entry[field];
   if (typeof value === 'string') return [{ label: field, text: value, write: text => { entry[field] = text; } }];
   if (!Array.isArray(value)) return [];

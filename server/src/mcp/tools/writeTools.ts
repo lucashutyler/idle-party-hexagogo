@@ -14,6 +14,7 @@ import {
   REPLACE_TEXT_MIN_FIND_LENGTH,
   REPLACE_TEXT_TYPES,
 } from '../../game/TextReplace.js';
+import type { CutsceneChange, DraftCutsceneResult } from '../../game/DraftEditor.js';
 import type { ReplaceTextType } from '../../game/TextReplace.js';
 
 const ENCOUNTER_TABLE_SCHEMA = z.array(z.object({ encounterId: z.string(), weight: z.number() }));
@@ -32,6 +33,9 @@ const ROOM_REQUIREMENTS_SCHEMA = z.object({
   requiredQuestIds: z.array(z.string()).optional()
     .describe('Quests every party member must have completed (turned in).'),
 });
+
+/** Loose on purpose: `cutsceneProblems` checks it and says what is wrong. */
+const CUTSCENE_PART = z.record(z.string(), z.unknown());
 
 const EFFECT_PERCENT = z.number().int().min(-MAX_ROOM_EFFECT_PERCENT).max(MAX_ROOM_EFFECT_PERCENT).optional();
 const EFFECT_HOUR = z.number().int().min(0).max(23);
@@ -232,8 +236,8 @@ export async function mergeZones(deps: McpToolDeps, versionId: string, input: Me
   try {
     const result = await deps.draftEditor.mergeZones(versionId, input);
     if (!result.success) return { error: result.error };
-    const { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned, huntsRepointed } = result;
-    return { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned, huntsRepointed };
+    const { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned, huntsRepointed, cutscenesRepointed } = result;
+    return { success, zone, removedZoneIds, roomsRepointed, roomsPinned, dungeonFloorsPinned, huntsRepointed, cutscenesRepointed };
   } catch (err) {
     return { error: errorMessage(err) };
   }
@@ -267,6 +271,33 @@ export async function replaceText(deps: McpToolDeps, versionId: string, input: R
   } catch (err) {
     return { error: errorMessage(err) };
   }
+}
+
+async function cutsceneEdit(edit: () => Promise<DraftCutsceneResult & { stepId?: string }>) {
+  try {
+    const result = await edit();
+    if (!result.success) return { error: result.error };
+    const { scene, stepId } = result;
+    return { success: true, id: scene.id, ...(stepId === undefined ? {} : { stepId }), stepIds: scene.steps.map(step => step.id) };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+export function updateCutscene(deps: McpToolDeps, versionId: string, id: string, set: CutsceneChange) {
+  return cutsceneEdit(() => deps.draftEditor.updateCutscene(versionId, id, set));
+}
+
+export function upsertCutsceneStep(deps: McpToolDeps, versionId: string, id: string, step: Record<string, unknown>, afterStepId?: string) {
+  return cutsceneEdit(() => deps.draftEditor.upsertCutsceneStep(versionId, id, step, afterStepId));
+}
+
+export function moveCutsceneStep(deps: McpToolDeps, versionId: string, id: string, stepId: string, afterStepId: string) {
+  return cutsceneEdit(() => deps.draftEditor.moveCutsceneStep(versionId, id, stepId, afterStepId));
+}
+
+export function deleteCutsceneStep(deps: McpToolDeps, versionId: string, id: string, stepId: string) {
+  return cutsceneEdit(() => deps.draftEditor.deleteCutsceneStep(versionId, id, stepId));
 }
 
 interface SetSkillSlotsInput {
@@ -427,7 +458,7 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'merge_zones',
     {
-      description: 'Fold one or more zones into one in a draft version, in one atomic save. Every `from` zone is absorbed and deleted and its rooms are repointed to `into.id`. `into.id` may be an existing zone (kept; given fields update it) or a new one (then displayName is required). All zones involved must sit on one map and share one starterZone flag, or the merge is refused. Fights never change: with pinEncounterTables (default true) every walkable room with no encounter table of its own whose zone table would differ gets its old zone table copied onto it, and dungeon floors with no table of their own get their entrance zone table. The merged zone defaults to the union level range and to the existing target\'s table, else the first absorbed zone\'s. Zone artwork (zone, combat-bg and room-bg art filed under a zone id, and legacy per-room art filed as zoneId-col-row) is not moved: re-upload it under the merged zone or room ids. Players in rooms of the merged zone share one zone chat and see each other. Returns the merged zone, removed ids and counts only.',
+      description: 'Fold one or more zones into one in a draft version, in one atomic save. Every `from` zone is absorbed and deleted and its rooms are repointed to `into.id`. `into.id` may be an existing zone (kept; given fields update it) or a new one (then displayName is required). All zones involved must sit on one map and share one starterZone flag, or the merge is refused. Fights never change: with pinEncounterTables (default true) every walkable room with no encounter table of its own whose zone table would differ gets its old zone table copied onto it, and dungeon floors with no table of their own get their entrance zone table. Hunt objectives and cutscene triggers that name an absorbed zone now name the merged one. The merged zone defaults to the union level range and to the existing target\'s table, else the first absorbed zone\'s. Zone artwork (zone, combat-bg and room-bg art filed under a zone id, and legacy per-room art filed as zoneId-col-row) is not moved: re-upload it under the merged zone or room ids. Players in rooms of the merged zone share one zone chat and see each other. Returns the merged zone, removed ids and counts only.',
       inputSchema: {
         versionId: z.string(),
         into: z.object({
@@ -468,6 +499,65 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
       const result = await replaceText(deps, args.versionId, args);
       return toolResult(result);
     },
+  );
+
+  server.registerTool(
+    'update_cutscene',
+    {
+      description: "Change a cutscene's name, triggers, repeat or cast in a draft version. Only the fields in `set` change, each replaced as a whole; its steps are untouched. repeat: null makes it play once per player. Refused, with the reasons, if the scene would break a rule. Create a scene with upsert_content; see get_content_schema for the fields.",
+      inputSchema: {
+        versionId: z.string(),
+        id: z.string().describe('Cutscene id.'),
+        set: z.strictObject({
+          name: z.string().optional(),
+          triggers: z.array(CUTSCENE_PART).optional(),
+          repeat: z.object({ everyMinutes: z.number() }).nullable().optional(),
+          cast: z.array(CUTSCENE_PART).optional(),
+        }),
+      },
+    },
+    async (args) => toolResult(await updateCutscene(deps, args.versionId, args.id, args.set)),
+  );
+
+  server.registerTool(
+    'upsert_cutscene_step',
+    {
+      description: "Add or replace one step of a cutscene in a draft version. A step whose id already exists is replaced where it stands (leave out afterStepId). Any other is added after afterStepId: '' puts it first, left out puts it last; without an id it gets the lowest free s1, s2, …. Returns its stepId and every step id in order. Refused, with the reasons, if the scene would break a rule.",
+      inputSchema: {
+        versionId: z.string(),
+        id: z.string().describe('Cutscene id.'),
+        step: CUTSCENE_PART.describe("The whole step, e.g. {kind: 'say', actorId: 'guide', text: 'Hello.'}. See cutsceneSteps in get_content_schema."),
+        afterStepId: z.string().optional(),
+      },
+    },
+    async (args) => toolResult(await upsertCutsceneStep(deps, args.versionId, args.id, args.step, args.afterStepId)),
+  );
+
+  server.registerTool(
+    'move_cutscene_step',
+    {
+      description: "Move one step of a cutscene in a draft version to just after another; afterStepId '' moves it to the front. Returns every step id in order.",
+      inputSchema: {
+        versionId: z.string(),
+        id: z.string().describe('Cutscene id.'),
+        stepId: z.string(),
+        afterStepId: z.string(),
+      },
+    },
+    async (args) => toolResult(await moveCutsceneStep(deps, args.versionId, args.id, args.stepId, args.afterStepId)),
+  );
+
+  server.registerTool(
+    'delete_cutscene_step',
+    {
+      description: 'Remove one step of a cutscene from a draft version. Returns the step ids left, in order.',
+      inputSchema: {
+        versionId: z.string(),
+        id: z.string().describe('Cutscene id.'),
+        stepId: z.string(),
+      },
+    },
+    async (args) => toolResult(await deleteCutsceneStep(deps, args.versionId, args.id, args.stepId)),
   );
 
   server.registerTool(

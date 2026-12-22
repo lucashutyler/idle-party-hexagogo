@@ -14,7 +14,7 @@ const ALL_ROOMS = ['field', 'mill', 'den', 'gate', 'pond', 'ridge'];
 
 function build(content: CodexContent, save: CodexSaveData, unlocked: readonly string[] = ALL_ROOMS, kills: Record<string, number> = {}): { reply: ServerCodexMessage; knowledge: CodexKnowledge } {
   const knowledge = CodexKnowledge.fromSave(save);
-  return { reply: buildCodexMessage({ knowledge, unlocked, kills, version: 'v1' }, content), knowledge };
+  return { reply: buildCodexMessage({ knowledge, unlocked, kills, version: 'v1', cutscenes: [] }, content), knowledge };
 }
 
 describe('Codex reply secrecy', () => {

@@ -454,7 +454,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Real-time combat screen (action rings, cast bars with telegraphs, status pips, floating numbers, reaction cards, skill bar with charge sweeps, live log ticker, between-fights status chip, art that fills small boards; adapts to portrait/landscape; honours reduced motion)
 - [x] One toast system for refusals, notifications, recaps and unlocks, with a notice when players walk into your room (can be turned off)
 - [x] Combat display options (battle log filters for damage, healing, skills, loot, deaths and rooms; damage numbers on or off; motion follows the device, reduced or full; saved per device)
-- [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 17 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, the splash logo, and the class/slot/nav icon sets — all declared once in a shared registry
+- [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 18 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, cutscenes, the splash logo, and the class/slot/nav icon sets — all declared once in a shared registry
 - [x] Nav battle status indicators (ring while fighting, flash on victory/defeat)
 - [x] Server unavailable / offline screen with retry
 - [x] Desktop font scaling (token font scale, larger on desktop via media query)
@@ -509,10 +509,11 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Scheduled deploys
 - [x] Move versions between servers: export, import, and pull from a linked server
 - [x] Item preview with upgrades, sources and real drop odds
+- [x] Cutscene editor (Cutscenes tab: moments, cast and steps, with a live preview at phone and computer sizes)
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
 - [x] Skill tree editor (skills as versioned content — composable effect options, editable unlock levels, per-class slot schedules, item/set skill grants)
-- [x] CRM artwork upload pipeline (15 of the 17 asset kinds share one upload API; items / monsters / zones / tile types / map parchment also have an in-modal uploader)
+- [x] CRM artwork upload pipeline (16 of the 18 asset kinds share one upload API; items / monsters / zones / tile types / map parchment / cutscene pictures also have an in-modal uploader)
 - [ ] Set and shop artwork management (deferred — set art has no render site, and shop art is fetched by zone id rather than shop id)
 - [x] Asset coverage report (which content is still missing artwork, accounting for fallback chains, plus orphaned files)
 - [x] Game designer access only
@@ -525,6 +526,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] merge_zones and replace_text — fold zones together without changing any fight, and rename a place everywhere players read it
 - [x] Imagery tools — list asset kinds, upload/delete PNGs, and a coverage report showing which content is still missing art (artwork is live and unversioned, so these write directly rather than into a draft)
 - [x] simulate_battle — test fights over MCP: a made-up party against an encounter, zone, room or dungeon floor, live or draft, with the win rate, a fight log and what-if numbers (#299)
+- [x] Cutscene authoring over MCP: whole scenes, single steps, pictures and checks
+- [x] Cutscene triggers on the server: who reaches which scene and when, a short queue, saving and secrecy
+- [x] Cutscene playback: full-screen scenes that wait for a quiet moment, can always be skipped and can be watched again from the Codex
 - [x] OAuth sign-in for MCP clients — connect with just the server URL and approve on a consent page while signed in as an admin
 
 ### Infrastructure

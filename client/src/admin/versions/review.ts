@@ -5,7 +5,9 @@ import { changeSummaryHtml, openChanges } from './changes';
 import { openChecks } from './checks';
 import { formatWhen } from './schedule';
 import { deployVersion, fetchDiff, fetchSchedule, publishVersion } from './versionApi';
-import type { ScheduledDeploy } from './versionApi';
+import type { DeployOutcome, ScheduledDeploy } from './versionApi';
+
+const WARNINGS_LISTED = 10;
 
 const WORDS = {
   publish: { title: 'Publish', button: 'Publish', text: 'Publishing freezes this draft. It can\'t be edited afterwards, and it doesn\'t go live until it is deployed.' },
@@ -19,6 +21,13 @@ export function scheduleWarningHtml(waiting: ScheduledDeploy | undefined, versio
   return `<div class="admin-warn-box">${waiting.versionId === versionId
     ? `This version is already set to deploy at ${when}. If you deploy it now, that one won't run.`
     : `"${escapeHtml(waiting.versionName)}" is set to deploy at ${when}. If you deploy this now, that one will be refused, because the live version will have changed.`}</div>`;
+}
+
+export function deployedText({ relocated, warnings }: DeployOutcome): string {
+  const moved = `Deployed. ${relocated} ${relocated === 1 ? 'party was' : 'parties were'} moved to the starting room.`;
+  if (warnings.length === 0) return moved;
+  const more = warnings.length - WARNINGS_LISTED;
+  return [moved, '', 'It is live, but these are now broken:', ...warnings.slice(0, WARNINGS_LISTED).map(text => `- ${text}`), ...(more > 0 ? [`And ${more} more.`] : [])].join('\n');
 }
 
 /** Shows what is about to change and asks once more. A refused publish opens the checks. */
@@ -57,12 +66,13 @@ export function openReview(ctx: AdminContext, versionId: string, action: 'publis
     go.disabled = true;
     find('version-review-status').textContent = action === 'publish' ? 'Publishing…' : 'Deploying…';
     try {
-      const moved = action === 'deploy' ? await deployVersion(versionId) : (await publishVersion(versionId), 0);
+      const deployed = action === 'deploy' ? await deployVersion(versionId) : null;
+      if (!deployed) await publishVersion(versionId);
       modal.close();
       await ctx.refreshVersions();
       ctx.refreshStatusBar();
       ctx.rerenderTab();
-      if (action === 'deploy') alert(`Deployed. ${moved} ${moved === 1 ? 'party was' : 'parties were'} moved to the starting room.`);
+      if (deployed) alert(deployedText(deployed));
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'That did not work.';
       if (action === 'publish') {

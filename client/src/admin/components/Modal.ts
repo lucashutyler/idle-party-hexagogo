@@ -3,6 +3,8 @@ export interface ModalHandle {
   overlay: HTMLDivElement;
   body: HTMLDivElement;
   close: () => void;
+  /** Closes as the × does: only if `canClose` agrees. */
+  requestClose: () => void;
 }
 
 export function openModal(opts: {
@@ -10,6 +12,8 @@ export function openModal(opts: {
   bodyHtml: string;
   width?: string;
   onClose?: () => void;
+  /** Asked before ×, Escape or a click beside the window closes it. */
+  canClose?: () => boolean;
 }): ModalHandle {
   const overlay = document.createElement('div');
   overlay.className = 'admin-modal-overlay';
@@ -31,27 +35,30 @@ export function openModal(opts: {
   document.body.classList.add('admin-modal-open');
 
   const close = () => {
+    window.removeEventListener('keydown', onKey);
     overlay.remove();
     document.body.classList.remove('admin-modal-open');
     opts.onClose?.();
   };
 
+  const requestClose = () => {
+    if (opts.canClose?.() ?? true) close();
+  };
+
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
+    if (e.target === overlay) requestClose();
   });
-  modal.querySelector('.admin-modal-close')?.addEventListener('click', close);
+  modal.querySelector('.admin-modal-close')?.addEventListener('click', requestClose);
 
   // Close on Escape
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      window.removeEventListener('keydown', onKey);
-      close();
-    }
+    if (!overlay.isConnected) window.removeEventListener('keydown', onKey);
+    else if (e.key === 'Escape') requestClose();
   };
   window.addEventListener('keydown', onKey);
 
   const body = modal.querySelector<HTMLDivElement>('.admin-modal-body')!;
-  return { overlay, body, close };
+  return { overlay, body, close, requestClose };
 }
 
 export function closeAllModals(): void {
