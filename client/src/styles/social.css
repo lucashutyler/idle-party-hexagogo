@@ -1634,7 +1634,9 @@ input.trade-gold-input:disabled { opacity: 0.5; }
 .war-detail-actions .social-action-btn { flex: 1 1 120px; min-height: 44px; }
 .war-team-line { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 10px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .war-team-guild { flex-basis: 100%; font-weight: 800; }
-.war-fighter-level { font-size: var(--fs-xs); color: var(--text-2); }
+.war-fighter { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.war-fighter .icon-inline { flex: none; }
+.war-fighter-level { flex: none; font-size: var(--fs-xs); color: var(--text-2); }
 .war-entry { padding: 10px 0; border-bottom: 1px solid rgba(248, 240, 220, 0.14); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .war-entry-day, .war-round { font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); }
 .war-entry-room { font-weight: 800; }
@@ -1670,6 +1672,7 @@ input.trade-gold-input:disabled { opacity: 0.5; }
 .war-lineup[data-won="1"] .war-lineup-result { color: var(--gold); }
 .war-lineup ul { margin: 6px 0 0; padding: 0; list-style: none; }
 .war-lineup li { padding: 2px 0; }
+.war-lineup li .icon-inline { margin-right: 4px; vertical-align: middle; }
 .war-lineup-sub { display: block; font-size: var(--fs-xs); color: var(--text-2); }
 .war-log-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
 .war-log-filters .social-filter-btn { min-height: 44px; }

@@ -68,6 +68,13 @@ test('a guild picks a team for a guild room, and the map shows the room', async 
   await expect(link).toContainText('250 gold');
   await expect(page.locator('.three-map-guild-room')).toHaveCount(1);
   await expect(page.locator('.three-map-guild-room')).toBeVisible();
+  const boxes = await page.locator('.three-map-zone-label:visible, .three-map-guild-tag:visible').evaluateAll(els => els.map((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    return { tag: el.matches('.three-map-guild-tag'), left, right, top, bottom };
+  }));
+  const tags = boxes.filter(box => box.tag);
+  expect(tags).toHaveLength(1);
+  expect(boxes.filter(box => !box.tag && tags.some(tag => box.left < tag.right && box.right > tag.left && box.top < tag.bottom && box.bottom > tag.top)), 'zone names over the guild tag').toEqual([]);
   await check(page, 'guild room on the map');
   await link.click();
   await expect(rooms.getByText('Attacking with 1 fighter')).toBeVisible();
@@ -107,5 +114,15 @@ test('a guild\'s past battles, the ranking and a battle\'s log', async ({ page }
   await expectModalKeyboard(page, read, log);
   await read.click();
   await expect(log.locator('.war-log .log-entry')).toHaveCount(5);
+  const offsets = await log.locator('.war-lineup li').evaluateAll(rows => rows.map((row) => {
+    const icon = row.querySelector('.icon-inline')!.getBoundingClientRect();
+    const name = row.querySelector('.war-lineup-name')!.getBoundingClientRect();
+    return { drop: Math.abs((icon.top + icon.bottom - name.top - name.bottom) / 2), gap: name.left - icon.right };
+  }));
+  expect(offsets.length).toBeGreaterThan(0);
+  for (const { drop, gap } of offsets) {
+    expect(drop, 'class icon level with the name').toBeLessThan(3.5);
+    expect(gap, 'space between class icon and name').toBeGreaterThanOrEqual(3);
+  }
   await check(page, 'guild room battle log');
 });

@@ -776,6 +776,32 @@ describe('ThreeWorldMap overlays', () => {
     expect(labels[0].dataset.current).toBe('1');
   });
 
+  it.each([[1, 'normal', 9], [0.6, 'normal', 9], [0.6, 'largest', 9], [0.4, 'normal', 2]])('keeps a zone name off a guild tag next door while tags show (zoom %s, %s text)', async (zoom, size, col) => {
+    localStorage.setItem('mapZoom2', String(zoom));
+    localStorage.setItem('textSize', size);
+    Object.defineProperty(container, 'clientWidth', { value: 400 });
+    Object.defineProperty(container, 'clientHeight', { value: 400 });
+    try {
+      const tiles = [
+        { id: 't-guild', mapId: 'overworld', col: 1, row: 1, type: 'plains', zone: 'z', zoneName: 'Test Meadows', name: 'Tower' },
+        { id: 't-beside', mapId: 'overworld', col: 2, row: 1, type: 'plains', zone: 'z', zoneName: 'Test Meadows', name: 'Beside' },
+        { id: 't-clear', mapId: 'overworld', col: 9, row: 1, type: 'plains', zone: 'z', zoneName: 'Test Meadows', name: 'Clear' },
+      ];
+      const map = new ThreeWorldMap(container, await makeCache([...TILES, ...tiles]));
+      const label = () => container.querySelector<HTMLElement>('.three-map-zone-label')!;
+      const left = (col: number) => `${cubeToPixel(offsetToCube({ col, row: 1 })).x}px`;
+      const state = { party: { col: 20, row: 20, state: 'idle', path: [] } as unknown as ServerStateMessage['party'], unlocked: ['t-guild', 't-beside', 't-clear'] };
+      map.applyServerState(makeState(state));
+      expect(label().style.left).toBe(left(2));
+      map.applyServerState(makeState({ ...state, guildWarRooms: [{ roomId: 't-guild', owner: { guildId: 'g2', name: 'Owls', tag: 'OWL' }, contested: true }] }));
+      expect(label().style.left).toBe(left(col));
+      map.applyServerState(makeState(state));
+      expect(label().style.left).toBe(left(2));
+    } finally {
+      localStorage.clear();
+    }
+  });
+
   it('never rebuilds the grid for exploring or for reopening the tab', async () => {
     const cache = await makeCache();
     const map = new ThreeWorldMap(container, cache);

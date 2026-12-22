@@ -213,6 +213,25 @@ describe('guild rooms window', () => {
     expect(all('.war-fighter').filter(el => el.textContent!.includes('bob'))).toHaveLength(1);
   });
 
+  it('leaves your own guild out of the attackers a room in the list counts', () => {
+    const lineup = (guild: WarGuildRef) => ({ guild, fighters: [{ username: 'x', position: 4 as const, className: 'Mage' as const, level: 12 }] });
+    const RAT: WarGuildRef = { guildId: 'g3', name: 'Rats', tag: 'RAT' };
+    const team = [{ username: 'bob', position: 4 as const }];
+    const mill = (extra: Partial<GuildWarRoomView>) => ({ locked: true, rooms: [room('mill', { owner: OWL, days: 1, ...extra })] });
+    const stakes = () => all('.war-room-stake').map(el => el.textContent);
+    const t = opened(mill({ team, attackers: [lineup(LAN)] }));
+    expect(stakes()).toEqual(['Attacking with 1 fighter']);
+    t.war(mill({ team, attackers: [lineup(LAN), lineup(RAT)] }));
+    vi.advanceTimersByTime(0);
+    expect(stakes()).toEqual(['Attacking with 1 fighter', '⚔ 1 other guild attacks']);
+    t.war(mill({ team, attackers: [lineup(LAN), lineup(RAT), lineup({ guildId: 'g4', name: 'Bats' })] }));
+    vi.advanceTimersByTime(0);
+    expect(stakes()).toEqual(['Attacking with 1 fighter', '⚔ 2 other guilds attack']);
+    t.war(mill({ attackers: [lineup(RAT)] }));
+    vi.advanceTimersByTime(0);
+    expect(stakes()).toEqual(['⚔ 1 guild attacks']);
+  });
+
   it('refuses a new attack over the limit', () => {
     opened({ maxRoomsPerGuild: 1 }, { roomId: 'mill' });
     expect(one('.war-pick')).toBeNull();

@@ -30,7 +30,7 @@ export type GuildWarSettingInfo = { label: string; description: string } & (
 
 /** Every setting with its bounds, for the checks, the World Manager form and the MCP schema. */
 export const GUILD_WAR_SETTING_INFO: Readonly<Record<keyof GuildWarSettings, GuildWarSettingInfo>> = {
-  battleTime: { kind: 'time', label: 'Battle time (UTC)', description: 'When every guild room is fought over, once a day.' },
+  battleTime: { kind: 'time', label: 'Battle time (UTC)', description: 'When every guild room is fought over, once a day. A new time counts from the battle after the one already planned.' },
   lockMinutes: { kind: 'number', min: 0, max: 720, whole: true, label: 'Teams lock (minutes before)', description: 'From then until the battle a team can only lose fighters, and line-ups show to anyone who has found the room.' },
   maxRoomsPerGuild: { kind: 'number', min: 0, max: 50, whole: true, label: 'Rooms per guild', description: 'Rooms a guild may hold and attack at once, added together. 0 means no limit.' },
   minMemberHours: { kind: 'number', min: 0, max: 720, whole: true, label: 'Hours in the guild', description: 'How long a member must have been in the guild before fighting for it.' },

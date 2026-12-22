@@ -57,7 +57,8 @@ function ownStake(room: GuildWarRoomView, ownGuildId: string | undefined): { tex
 function roomRowHtml(room: GuildWarRoomView, data: ServerGuildWarMessage): string {
   const ownGuildId = data.guild?.guildId;
   const stake = ownStake(room, ownGuildId);
-  const attacked = room.attackers?.length ?? 0;
+  const rivals = room.attackers?.filter(({ guild }) => guild.guildId !== ownGuildId) ?? [];
+  const other = rivals.length < (room.attackers?.length ?? 0) ? 'other ' : '';
   return `
     <button type="button" class="war-room" data-room-id="${escapeHtml(room.roomId)}" data-own="${room.owner && room.owner.guildId === ownGuildId ? 1 : 0}">
       <span class="war-room-text">
@@ -65,7 +66,7 @@ function roomRowHtml(room: GuildWarRoomView, data: ServerGuildWarMessage): strin
         <span class="war-room-sub">${escapeHtml(ownerText(room, ownGuildId))}</span>
         <span class="war-room-sub">${escapeHtml(rewardText(room.reward, data.itemDefinitions))} a day</span>
         ${stake ? `<span class="war-room-stake" data-warn="${stake.warn ? 1 : 0}">${escapeHtml(stake.text)}</span>` : ''}
-        ${attacked > 0 ? `<span class="war-room-stake" data-warn="1">${CONTESTED_ICON} ${attacked} ${attacked === 1 ? 'guild attacks' : 'guilds attack'}</span>` : ''}
+        ${rivals.length > 0 ? `<span class="war-room-stake" data-warn="1">${CONTESTED_ICON} ${rivals.length} ${other}${rivals.length === 1 ? 'guild attacks' : 'guilds attack'}</span>` : ''}
       </span>
       <span class="war-room-more" aria-hidden="true">›</span>
     </button>`;

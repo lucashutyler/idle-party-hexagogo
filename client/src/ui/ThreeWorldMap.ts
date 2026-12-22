@@ -28,6 +28,7 @@ import { COAST_OFFSET_Y, COAST_PAD, MapBaker, SEA_COLOR, createSeaFallbackCanvas
 import type { BakeRoom } from './MapBaker';
 import { hexVariant, isLandmarkType, lodForZoom, outsideFollowFrame, pickZoneLabels, terrainMaterial, zoneLabelAnchors } from './mapTerrain';
 import type { LabelObstacle, ZoneLabelAnchor } from './mapTerrain';
+import { textScale } from './textSize';
 import { reducedMotion } from './motion';
 import { escapeHtml } from './ItemIcon';
 import { setHtml } from './render';
@@ -123,6 +124,11 @@ const MARKER_HALF_H = 11;
 const MARKER_PIP_HALF = 6;
 const MARKER_GROW_ZOOM = 0.75;
 const MARKER_MAX_GROW = 1.8;
+const GUILD_TAG_CHAR_HALF_W = 4.5;
+const GUILD_TAG_PAD_HALF_W = 6;
+const GUILD_TAG_HALF_H = 8;
+/** From the middle of the hex up to the middle of the tag; `.three-map-guild-tag` in map.css sets it. */
+const GUILD_TAG_RISE = 26;
 const TOOLTIP_MARGIN = 4;
 const QUEST_TARGET_ICON = '📜';
 const MAIN_STORY_ICON = '★';
@@ -307,6 +313,7 @@ export class ThreeWorldMap {
   private partyFogGrid: HexGrid | null = null;
   private guildRoomsKey = '';
   private guildRoomsGrid: HexGrid | null = null;
+  private guildTagSpots: { x: number; y: number; chars: number }[] = [];
   private guildRoomLines = new Map<string, { tooltip: string; spoken: string }>();
   /** Rooms shaded as explored by the viewer but not by the whole party, keyed by "col,row". */
   private partyFogRooms = new Set<string>();
@@ -869,6 +876,7 @@ export class ThreeWorldMap {
     if (this.baker.isBaking) this.scheduleBakeSlice();
     if (this.baker.hasPendingArt) this.scheduleArtPatch();
     if (this.artUploadPending) this.queueTerrainUpload();
+    this.updateZoneLabels();
     this.requestRender();
   }
 
@@ -1893,20 +1901,29 @@ export class ThreeWorldMap {
     this.updateZoneLabels();
   }
 
-  /** Where each room's markers draw, in world units: their CSS scales them up when zoomed far out. */
-  private markerBoxes(): LabelObstacle[] {
+  /** Where each room's markers and guild tag draw, in world units: their CSS scales them up when zoomed far out. */
+  private labelObstacles(textSize: number): LabelObstacle[] {
     const far = lodForZoom(this.zoom) === 'far';
     const grow = Math.min(MARKER_MAX_GROW, Math.max(1, MARKER_GROW_ZOOM / this.zoom));
-    return this.markerSpots.map(({ x, y, icons }) => ({
+    const markers = this.markerSpots.map(({ x, y, icons }) => ({
       x,
       y,
       halfW: (far ? MARKER_PIP_HALF : icons * MARKER_ICON_HALF_W + MARKER_PAD_HALF_W) * grow,
       halfH: (far ? MARKER_PIP_HALF : MARKER_HALF_H) * grow,
     }));
+    if (far) return markers;
+    const tags = this.guildTagSpots.map(({ x, y, chars }) => ({
+      x,
+      y,
+      halfW: (chars * GUILD_TAG_CHAR_HALF_W * textSize + GUILD_TAG_PAD_HALF_W) * grow,
+      halfH: GUILD_TAG_HALF_H * textSize * grow,
+    }));
+    return [...markers, ...tags];
   }
 
   private updateZoneLabels(): void {
-    const html = pickZoneLabels(this.zoneAnchors, this.zoom, this.currentZone, this.markerBoxes()).map(anchor => {
+    const textSize = textScale();
+    const html = pickZoneLabels(this.zoneAnchors, this.zoom / textSize, this.currentZone, this.labelObstacles(textSize)).map(anchor => {
       const current = anchor.zone === this.currentZone ? ' data-current="1"' : '';
       return `<div class="three-map-zone-label"${current} style="left:${anchor.x}px;top:${anchor.y}px">${escapeHtml(anchor.name)}</div>`;
     });
@@ -2086,6 +2103,7 @@ export class ThreeWorldMap {
     this.guildRoomsKey = key;
     this.guildRoomsGrid = this.grid;
     this.guildRoomLines.clear();
+    this.guildTagSpots = [];
     const layer = document.createDocumentFragment();
     for (const mark of marks) {
       const def = this.worldCache.getTileByGuid(mark.roomId);
@@ -2110,6 +2128,7 @@ export class ThreeWorldMap {
     el.style.left = `${p.x}px`;
     el.style.top = `${p.y}px`;
     const text = `${contested ? `${CONTESTED_ICON} ` : ''}${owner?.tag ?? GUILD_ROOM_ICON}`;
+    this.guildTagSpots.push({ x: p.x, y: p.y - GUILD_TAG_RISE, chars: text.length });
     el.innerHTML = `${contested ? hexOutlineSvg() : ''}<span class="three-map-guild-tag">${escapeHtml(text)}</span>`;
     return el;
   }
