@@ -42,6 +42,10 @@ import type { RosterSnapshot } from './SharedRosters.js';
 import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, guildRankOf, parseGuildListQuery } from '@idle-party-rpg/shared';
 import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ServerChatRemovedMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
+import { NEW_CONTACT_LIMIT, NEW_CONTACT_LIMIT_REFUSAL, REACTION_LIMITS, REACTION_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
+import { applyChatReaction, canReactTo, hasChatReaction, isChatReaction } from '@idle-party-rpg/shared';
+import type { BlockLevel, ChatLineReactions, ChatReactionChange, MessageRequest, PlayerPlace, ServerChatReactionMessage, ServerMessageRequestsMessage, ServerPlayerLocationsMessage } from '@idle-party-rpg/shared';
+import { isStaffAccount } from '../auth/AdminRoles.js';
 import { ChatSpamGuard } from './social/ChatSpamGuard.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
@@ -74,6 +78,12 @@ export const GUILD_LEADERBOARD_REQUEST_BURST = 5;
 export const GUILD_LEADERBOARD_REQUEST_GAP_MS = 2_000;
 const GUILD_LOOKUP_BUSY = 'Wait a few seconds, then try again.';
 const GUILD_CHECK_MS = 60_000;
+/** Location replies one player may ask for at once, and the wait for one more after that. */
+export const LOCATIONS_REQUEST_BURST = 3;
+export const LOCATIONS_REQUEST_GAP_MS = 5_000;
+/** Changed reactions one chat sync carries. */
+const SYNC_REACTIONS_LIMIT = 200;
+export const REACTION_REFUSED = 'You can\'t react to that message.';
 
 interface TokenBucket {
   tokens: number;
@@ -181,6 +191,7 @@ export class PlayerManager {
   private guildLogBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildListBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildLeaderboardBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private locationsBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildsCheckedAt = 0;
   private tripChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
   /** Per viewer, by target player: whether their party could go and pick them up, rebuilt on every state push. */
@@ -208,6 +219,8 @@ export class PlayerManager {
   private readonly guildRankLimits = new RequestLimiter(GUILD_RANK_LIMIT);
   private readonly guildMemberRankLimits = new RequestLimiter(GUILD_MEMBER_RANK_LIMIT);
   private readonly joinRequestLimits = new RequestLimiter(JOIN_REQUEST_LIMIT);
+  private readonly newContactLimits = new RequestLimiter(NEW_CONTACT_LIMIT);
+  private readonly reactionLimits = REACTION_LIMITS.map(limit => new RequestLimiter(limit));
   private trips = new Map<string, PartyTrip>();
   /** By party id. */
   private headings = new Map<string, PartyHeading>();
@@ -487,6 +500,7 @@ export class PlayerManager {
 
     const session = this.sessions.get(oldUsername);
     if (session) this.rekeySession(session, oldUsername, newUsername);
+    for (const other of this.sessions.values()) other.contacts.rename(oldUsername, newUsername);
     this.moveBlocksToNewName(oldUsername, newUsername);
     return session !== undefined;
   }
@@ -547,20 +561,168 @@ export class PlayerManager {
     if (typeof line === 'string') return line;
     const spam = this.chatSpam.refusalFor(username, channelType, line);
     if (spam) return spam;
+    const newContact = channelType === 'dm' && this.isNewContact(session, route.channelId);
+    if (newContact && !this.newContactLimits.allows(username)) return NEW_CONTACT_LIMIT_REFUSAL;
     if (!this.chatLimits.tryTake(username, channelType)) {
       this.chatSpam.noteTooFast(username);
       return CHAT_SEND_LIMIT_REFUSAL;
     }
 
-    const recipients = route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)).map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
+    if (newContact) this.newContactLimits.take(username);
+    const dmFate = channelType === 'dm' ? this.dmFate(route.channelId, username) : 'deliver';
+    if (channelType === 'dm') {
+      if (route.channelId !== username) session.contacts.accept(route.channelId);
+      this.releaseRequest(username, route.channelId);
+      if (dmFate === 'deliver') this.releaseRequest(route.channelId, username);
+    }
+    const reached = dmFate === 'deliver' ? route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)) : [];
+    const recipients = reached.map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
     const message = this.chat.sendMessage(username, channelType, route.channelId, line.text, recipients, { kind: line.kind, senderTag: this.guilds.getTag(username) });
     if (!message) return null;
 
     this.chatSpam.noteSent(username, channelType, line);
     this.sendChatToPlayer(username, message);
-    if (channelType === 'dm') this.notifyDmReceived(route.channelId, username, message.text);
-    else this.notifyMentions(message, route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)));
+    if (dmFate === 'request') this.holdRequest(route.channelId, message);
+    else if (channelType === 'dm' && dmFate === 'deliver') this.notifyDmReceived(route.channelId, username, message.text);
+    else this.notifyMentions(message, reached);
     return null;
+  }
+
+  /** A friend, guildmate or party member. */
+  private knowsPlayer(username: string, other: string): boolean {
+    const { isFriend, isGuildmate } = this.autoAcceptFacts(username, other);
+    if (isFriend || isGuildmate) return true;
+    const partyId = this.partyIdOf(username);
+    return !!partyId && this.partyIdOf(other) === partyId;
+  }
+
+  /** Judged only by what the sender can see, so its refusal tells nothing about the recipient. */
+  private isNewContact(sender: PlayerSession, recipient: string): boolean {
+    const { username, contacts } = sender;
+    if (recipient === username || contacts.isAccepted(recipient) || this.knowsPlayer(username, recipient)) return false;
+    if (isStaffAccount(this.accountStore.findByUsername(username))) return false;
+    return !sender.getChatHistory().some(m => m.channelType === 'dm' && m.senderUsername === recipient);
+  }
+
+  /** What becomes of a direct message under the recipient's blocks and privacy settings. The sender is never told. */
+  private dmFate(recipient: string, sender: string): 'deliver' | 'request' | 'drop' {
+    if (this.isChatBlocked(recipient, sender, 'dm')) return 'drop';
+    const contacts = this.sessions.get(recipient)?.contacts;
+    if (!contacts || recipient === sender || isStaffAccount(this.accountStore.findByUsername(sender))) return 'deliver';
+    const policy = contacts.getPrivacy().directMessages;
+    if (policy === 'everyone') return 'deliver';
+    if (policy === 'nobody') return 'drop';
+    if (this.knowsPlayer(recipient, sender)) return 'deliver';
+    if (policy === 'known') return 'drop';
+    if (contacts.isAccepted(sender)) return 'deliver';
+    return contacts.isDeclined(sender) ? 'drop' : 'request';
+  }
+
+  private holdRequest(recipient: string, message: ChatMessage): void {
+    const changed = this.sessions.get(recipient)?.contacts.holdRequest(message);
+    if (changed) this.pushToPlayer(recipient, this.requestsMessage([changed], false));
+  }
+
+  /** Moves a request's lines into the player's chat, ahead of whatever comes next. */
+  private releaseRequest(username: string, from: string): void {
+    const lines = this.sessions.get(username)?.contacts.takeRequest(from) ?? [];
+    if (lines.length === 0) return;
+    for (const line of lines) this.sendChatToPlayer(username, line);
+    this.pushToPlayer(username, this.requestsMessage([{ username: from, messages: [] }], false));
+  }
+
+  private requestsMessage(requests: MessageRequest[], full: boolean): ServerMessageRequestsMessage {
+    return { type: 'message_requests', requests, full };
+  }
+
+  /** Every message request waiting for the player's answer, oldest first. */
+  messageRequestsFor(username: string): ServerMessageRequestsMessage {
+    const session = this.sessions.get(username);
+    const blocked = session?.getBlockedUsers() ?? {};
+    const open = (session?.contacts.getRequests() ?? []).filter(r => this.sessions.has(r.username) && !isBlockedUser(r.username, blocked));
+    return this.requestsMessage(open, true);
+  }
+
+  /** Declining is silent: the sender's later messages just stop arriving. */
+  answerMessageRequest(username: string, from: string, accept: boolean): void {
+    const contacts = this.sessions.get(username)?.contacts;
+    if (!contacts) return;
+    if (contacts.getRequests().some(r => r.username === from)) {
+      if (accept) {
+        contacts.accept(from);
+        this.releaseRequest(username, from);
+      } else {
+        contacts.decline(from);
+      }
+    }
+    this.pushToPlayer(username, this.messageRequestsFor(username));
+  }
+
+  setPrivacy(username: string, value: unknown): void {
+    const session = this.sessions.get(username);
+    if (!session) return;
+    session.contacts.setPrivacy(value);
+    for (const [partyId, heading] of [...this.headings]) {
+      if (heading.target === username) this.checkHeading(partyId);
+    }
+    this.sendStateToPlayer(username);
+  }
+
+  blockPlayer(username: string, target: string, level: BlockLevel): void {
+    const session = this.sessions.get(username);
+    if (!session) return;
+    session.blockUser(target, level);
+    if (session.contacts.takeRequest(target).length > 0) this.pushToPlayer(username, this.requestsMessage([{ username: target, messages: [] }], false));
+    this.sendStateToPlayer(username);
+  }
+
+  /** Adds or takes back a reaction for everyone who has the line and could read this player there. Returns why not, or null. */
+  reactToChat(username: string, messageId: string, emoji: unknown, on: boolean): string | null {
+    const session = this.sessions.get(username);
+    const message = session?.getChatHistory().find(m => m.id === messageId);
+    if (!session || !message || !canReactTo(message) || !isChatReaction(emoji)) return REACTION_REFUSED;
+    if (hasChatReaction(message.reactions, emoji, username) === on) return null;
+    const change: ChatReactionChange = { messageId, emoji, username, on };
+    if (!applyChatReaction(message.reactions, change)) return 'That message has as many reactions as it can hold.';
+    const audience = on ? this.reactionAudience(session, message) : [...this.sessions.keys()];
+    if (typeof audience === 'string') return audience;
+    if (!this.reactionLimits.every(limit => limit.allows(username))) return REACTION_LIMIT_REFUSAL;
+    for (const limit of this.reactionLimits) limit.take(username);
+
+    const update: ServerChatReactionMessage = { type: 'chat_reaction', change };
+    for (const reader of new Set([username, ...audience])) {
+      if (this.sessions.get(reader)?.applyChatReaction(change)) this.pushToPlayer(reader, update);
+    }
+    return null;
+  }
+
+  private reactionAudience(session: PlayerSession, message: ChatMessage): string[] | string {
+    const { username } = session;
+    const { channelType, channelId, senderUsername } = message;
+    if (channelType === 'server') return REACTION_REFUSED;
+    let readers: string[];
+    if (channelType === 'dm') {
+      readers = [senderUsername, channelId].filter(u => u !== username && this.dmFate(u, username) === 'deliver');
+    } else if (channelType === 'guild') {
+      const guild = this.guilds.getGuild(channelId);
+      if (!guild?.members.some(m => m.username === username)) return 'You aren\'t in that guild';
+      const muted = this.guilds.muteRefusal(guild, username);
+      if (muted) return muted;
+      readers = guild.members.map(m => m.username);
+    } else if (channelType === 'party') {
+      const partyId = session.getPartyId();
+      readers = (partyId ? this.parties.getParty(partyId)?.members ?? [] : []).map(m => m.username);
+    } else {
+      readers = [...this.sessions.keys()];
+    }
+    return readers.filter(u => !this.isChatBlocked(u, username, channelType));
+  }
+
+  private pushToPlayer(username: string, message: ServerMessageRequestsMessage | ServerChatReactionMessage): void {
+    const payload = JSON.stringify(message);
+    for (const ws of this.playerConnections.get(username) ?? []) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(payload);
+    }
   }
 
   /** For staff: chat lines of this player refused lately, or null. */
@@ -681,9 +843,16 @@ export class PlayerManager {
   }
 
   /** Get chat messages for a player since a given message ID (for incremental sync). */
-  syncChatForPlayer(username: string, sinceId?: string): { messages: ChatMessage[]; full: boolean; removed?: RemovedChatLine[] } {
-    const removed = this.sessions.get(username)?.getRemovedChatLines() ?? [];
-    return { ...this.chatSince(username, sinceId), ...(removed.length > 0 ? { removed } : {}) };
+  syncChatForPlayer(username: string, sinceId?: string): { messages: ChatMessage[]; full: boolean; removed?: RemovedChatLine[]; reactions?: ChatLineReactions[] } {
+    const session = this.sessions.get(username);
+    const removed = session?.getRemovedChatLines() ?? [];
+    const since = sinceId ? session?.getChatHistory().find(m => m.id === sinceId) : undefined;
+    const reactions = since && session ? session.getReactionsSince(since.timestamp).slice(-SYNC_REACTIONS_LIMIT) : [];
+    return {
+      ...this.chatSince(username, sinceId),
+      ...(removed.length > 0 ? { removed } : {}),
+      ...(reactions.length > 0 ? { reactions } : {}),
+    };
   }
 
   private chatSince(username: string, sinceId?: string): { messages: ChatMessage[]; full: boolean } {
@@ -908,9 +1077,11 @@ export class PlayerManager {
     return new Map([...this.guilds.removedMessages().keys()].map(id => [id, 'officer']));
   }
 
-  /** The player's chat history as a report should hold it: with the text of guild lines that were taken down since. */
+  /** What a report may copy: the player's chat history, with the text of guild lines taken down since, and their message requests. */
   reportableHistory(username: string): ChatMessage[] {
-    const history = this.sessions.get(username)?.getChatHistory() ?? [];
+    const session = this.sessions.get(username);
+    const requested = session?.contacts.getRequests().flatMap(r => r.messages) ?? [];
+    const history = [...(session?.getChatHistory() ?? []), ...requested];
     if (!history.some(m => m.removed)) return history;
     const originals = this.guilds.removedMessages();
     return history.map((message) => {
@@ -1465,6 +1636,8 @@ export class PlayerManager {
       outgoingJoinRequest: this.ownJoinRequest(username, session),
       partyHeadingTo: partyData ? this.headingInfo(partyData.id) : null,
       partyAutoAccept: session?.getPartyAutoAccept(),
+      privacy: session?.contacts.getPrivacy(),
+      recentPartyMembers: this.recentPartyMembers(session),
       onlinePlayers: withRosters ? this.getOnlinePlayers() : [],
       allPlayers: withRosters ? this.listedPlayers() : [],
       blockedUsers: session?.getBlockedUsers() ?? {},
@@ -1599,6 +1772,7 @@ export class PlayerManager {
     if (!this.sessions.get(target)?.hasCharacter() || !targetPartyId || this.isTradeBlocked(username, target)) return GO_TO_REFUSED;
     if (!partyId) return moveRefusalText('no_party');
     if (targetPartyId === partyId) return 'They\'re already in your party.';
+    if (!pickUp && this.hidesFromFollowers(target, partyId)) return GO_TO_REFUSED;
     const role = this.parties.getParty(partyId)?.members.find(m => m.username === username)?.role;
     if (!role || !canMove(role)) return LEADERS_ONLY.move;
     if (this.partyBattles.isInDungeonRun(partyId)) return moveRefusalText('in_dungeon');
@@ -1624,6 +1798,80 @@ export class PlayerManager {
     };
   }
 
+  /** A player who has gone or whom the player blocked is left out; one who blocked them is not, which would tell. */
+  private recentPartyMembers(session: PlayerSession | undefined): string[] {
+    const blocked = session?.getBlockedUsers() ?? {};
+    return (session?.contacts.getRecentParty() ?? []).filter(name => this.sessions.has(name) && !isBlockedUser(name, blocked));
+  }
+
+  private notePartied(username: string, others: readonly string[]): void {
+    for (const other of others) {
+      if (other === username) continue;
+      this.sessions.get(username)?.contacts.notePartied(other);
+      this.sessions.get(other)?.contacts.notePartied(username);
+    }
+  }
+
+  /** Where the viewer's friends and guildmates are; null when they ask too often. */
+  playerLocations(username: string, now = Date.now()): ServerPlayerLocationsMessage | null {
+    const session = this.sessions.get(username);
+    if (!session || !takeToken(this.locationsBudget, session, now, LOCATIONS_REQUEST_BURST, LOCATIONS_REQUEST_GAP_MS)) return null;
+    const guildmates = this.guilds.getPlayerGuild(username)?.members.map(m => m.username) ?? [];
+    const found = this.foundAreas(session);
+    const places = [...new Set([...this.friends.getFriends(username), ...guildmates])].flatMap((target) => {
+      const place = this.placeOf(session, target, found);
+      return place ? [{ username: target, ...place }] : [];
+    });
+    return { type: 'player_locations', places };
+  }
+
+  /** Where one friend or guildmate is, for their profile. */
+  playerPlace(username: string, target: string): PlayerPlace | undefined {
+    const session = this.sessions.get(username);
+    return (session && this.placeOf(session, target, this.foundAreas(session))) ?? undefined;
+  }
+
+  private canSeePlaceOf(username: string, target: string): boolean {
+    if (username === target || this.isTradeBlocked(username, target)) return false;
+    const session = this.sessions.get(target);
+    if (!session?.hasCharacter() || !session.contacts.getPrivacy().shareLocation) return false;
+    const { isFriend, isGuildmate } = this.autoAcceptFacts(username, target);
+    return isFriend || isGuildmate;
+  }
+
+  /** The zones and maps the player has found a room in. */
+  private foundAreas(session: PlayerSession): { zones: Set<string>; maps: Set<string> } {
+    const rooms = this.content.getWorld().tiles.filter(t => session.isTileIdUnlocked(t.id));
+    return { zones: new Set(rooms.map(t => t.zone)), maps: new Set(rooms.map(t => t.mapId)) };
+  }
+
+  /** Names nothing the viewer hasn't found: zones show on their own map, a room or dungeon only once they have been there. */
+  private placeOf(viewer: PlayerSession, target: string, found: { zones: ReadonlySet<string>; maps: ReadonlySet<string> }): PlayerPlace | null {
+    const partyId = this.partyIdOf(target);
+    const tile = partyId ? this.partyBattles.getTile(partyId) : null;
+    const mapId = partyId ? this.partyBattles.getMapId(partyId) : null;
+    if (!partyId || !tile || !mapId || !this.canSeePlaceOf(viewer.username, target)) return null;
+    const sameMap = mapId === viewer.getMapId();
+    const roomFound = viewer.isTileIdUnlocked(tile.id);
+    const zoneName = sameMap || found.zones.has(tile.zone) ? getZone(tile.zone, this.content.getAllZones())?.displayName : undefined;
+    const mapName = !sameMap && found.maps.has(mapId) ? this.content.getWorld().maps.find(m => m.id === mapId)?.name : undefined;
+    const roomName = roomFound ? this.content.getTileById(tile.id)?.name : undefined;
+    const run = this.partyBattles.getDungeonRunInfo(partyId);
+    return {
+      ...(zoneName ? { zoneName } : {}),
+      ...(mapName ? { mapName } : {}),
+      ...(roomName ? { roomName } : {}),
+      ...(run ? { inDungeon: true as const } : {}),
+      ...(run && (roomFound || viewer.knowsDungeon(run.dungeonId)) ? { dungeonName: run.name } : {}),
+    };
+  }
+
+  /** Following a player shows where they are, so one who hides that can only be followed once they asked to join. */
+  private hidesFromFollowers(target: string, partyId: string): boolean {
+    if (this.sessions.get(target)?.contacts.getPrivacy().shareLocation !== false) return false;
+    return !this.parties.getJoinRequests(partyId).some(r => r.requesterUsername === target);
+  }
+
   private ownJoinRequest(username: string, session: PlayerSession | undefined): PartyJoinRequest | null {
     const request = this.parties.getJoinRequestBy(username);
     if (!request) return null;
@@ -1646,7 +1894,13 @@ export class PlayerManager {
         className: this.sessions.get(u)?.getClassName() ?? undefined,
         level: this.sessions.get(u)?.getLevel(),
         guildTag: tags.get(u),
+        ...(this.wantsParty(u) ? { wantsParty: true as const } : {}),
       }));
+  }
+
+  /** Any invite would bring them along at once. */
+  private wantsParty(username: string): boolean {
+    return !!this.sessions.get(username)?.joinsAnyParty() && !this.parties.getAcceptedInvite(username) && this.isFreeToGo(username);
   }
 
   /** Wire all callbacks onto a session (social state, battle state, position). */
@@ -1803,6 +2057,7 @@ export class PlayerManager {
 
   /** Tell the members left behind that a player has gone, and who owns the party now if that changed. */
   announcePartyDeparture(username: string, { partyId, others, wasOwner }: PartyDeparture): void {
+    this.notePartied(username, others);
     this.broadcastPartyEvent(partyId, username, 'You left your old party.', `${username} left the party.`);
     const newOwner = wasOwner ? this.parties.getParty(partyId)?.members.find(m => m.role === 'owner') : undefined;
     if (newOwner) {
@@ -2271,7 +2526,8 @@ export class PlayerManager {
       this.endHeading(partyId, null, true);
       return;
     }
-    if (!targetPartyId || !this.partyBattles.getTile(targetPartyId) || this.isTradeBlocked(heading.orderedBy, target)) {
+    if (!targetPartyId || !this.partyBattles.getTile(targetPartyId) || this.isTradeBlocked(heading.orderedBy, target)
+      || (!heading.pickUp && this.hidesFromFollowers(target, partyId))) {
       this.endHeading(partyId, `The party lost track of ${target} and stopped.`, true);
       return;
     }
@@ -2359,6 +2615,7 @@ export class PlayerManager {
     this.trips.delete(username);
 
     this.handlePartyJoin(username, partyId, oldPartyId);
+    this.notePartied(username, result.joined.members.map(m => m.username));
     this.broadcastPartyEvent(partyId, username, 'You joined the party.', `${username} joined the party.`);
     for (const m of result.joined.members) {
       this.sendStateToPlayer(m.username);
@@ -2419,6 +2676,7 @@ export class PlayerManager {
     const session = this.sessions.get(username);
     if (!session) return null;
     const partyId = session.getPartyId();
+    const departure = this.partyDeparture(target);
 
     const result = this.parties.kickMember(
       username,
@@ -2428,6 +2686,7 @@ export class PlayerManager {
     );
     if (typeof result === 'string') return result;
 
+    if (departure) this.notePartied(target, departure.others);
     if (partyId) {
       this.broadcastPartyEvent(partyId, target, 'You were kicked from the party.', `${target} was kicked from the party.`);
       this.handlePartyLeave(target, partyId);
@@ -3126,7 +3385,10 @@ export class PlayerManager {
   friendRequestTarget(username: string, name: string): { target: string } | { refusal: string } {
     const target = this.accountStore.findByUsername(name)?.username;
     if (!target) return { refusal: 'Player not found' };
-    if (!this.sessions.get(target)?.hasCharacter() || this.isTradeBlocked(username, target)) return { refusal: FRIEND_REQUEST_REFUSED };
+    const targetSession = this.sessions.get(target);
+    if (!targetSession?.hasCharacter() || this.isTradeBlocked(username, target)) return { refusal: FRIEND_REQUEST_REFUSED };
+    const askedFirst = this.friends.getIncomingRequests(username).some(r => r.fromUsername === target);
+    if (!askedFirst && targetSession.contacts.getPrivacy().friendRequests === 'nobody') return { refusal: FRIEND_REQUEST_REFUSED };
     return { target };
   }
 

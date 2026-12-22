@@ -7,6 +7,9 @@ import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerGuildLeaderboardMessage, ServerGuildListMessage,
   ServerGuildLogMessage,
 } from '@idle-party-rpg/shared';
+import type {
+  ChatLineReactions, ChatReactionChange, ChatReactionEmoji, MessageRequest, PlayerPlace, PrivacySettings, ServerPlayerLocationsMessage,
+} from '@idle-party-rpg/shared';
 import { PARTIAL_STATE_PARAM, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 
@@ -26,6 +29,10 @@ type StateListener = (state: ServerStateMessage) => void;
 type ChatListener = (message: ChatMessage) => void;
 type SyncChatListener = (messages: ChatMessage[], full: boolean) => void;
 type ChatRemovedListener = (lines: RemovedChatLine[]) => void;
+type ChatReactionListener = (change: ChatReactionChange) => void;
+type SyncReactionsListener = (lines: ChatLineReactions[]) => void;
+type MessageRequestsListener = (requests: MessageRequest[], full: boolean) => void;
+type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => void;
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
@@ -94,6 +101,10 @@ export class GameClient {
   private chatListeners = new Set<ChatListener>();
   private syncChatListeners = new Set<SyncChatListener>();
   private chatRemovedListeners = new Set<ChatRemovedListener>();
+  private chatReactionListeners = new Set<ChatReactionListener>();
+  private syncReactionsListeners = new Set<SyncReactionsListener>();
+  private messageRequestsListeners = new Set<MessageRequestsListener>();
+  private playerLocationsListeners = new Set<PlayerLocationsListener>();
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
@@ -325,6 +336,14 @@ export class GameClient {
           }
         }
         if (msg.removed) this.announceRemovedLines(msg.removed);
+        if (msg.reactions) this.announce('sync reactions', this.syncReactionsListeners, listener => listener(msg.reactions));
+      } else if (msg.type === 'chat_reaction') {
+        this.announce('chat reaction', this.chatReactionListeners, listener => listener(msg.change));
+      } else if (msg.type === 'message_requests') {
+        this.announce('message requests', this.messageRequestsListeners, listener => listener(msg.requests, msg.full));
+      } else if (msg.type === 'player_locations') {
+        const places = new Map((msg as ServerPlayerLocationsMessage).places.map(({ username, ...place }) => [username, place]));
+        this.announce('player locations', this.playerLocationsListeners, listener => listener(places));
       } else if (msg.type === 'chat_removed') {
         this.announceRemovedLines(msg.lines);
       } else if (msg.type === 'chat_seen' && typeof msg.seenAt === 'number') {
@@ -992,8 +1011,9 @@ export class GameClient {
     this.sendRaw({ type: 'remove_friend', username });
   }
 
-  sendBlockUser(username: string, level: BlockLevel): void {
-    this.sendRaw({ type: 'block_user', username, level });
+  /** False when the socket isn't open and nothing was sent. */
+  sendBlockUser(username: string, level: BlockLevel): boolean {
+    return this.sendRaw({ type: 'block_user', username, level });
   }
 
   sendReportPlayer(username: string, reason: ReportReason, details: string): boolean {
@@ -1253,6 +1273,25 @@ export class GameClient {
     this.sendRaw({ type: 'sync_chat', sinceId });
   }
 
+  /** False when the socket isn't open and nothing was sent. */
+  sendReactChat(messageId: string, emoji: ChatReactionEmoji, on: boolean): boolean {
+    return this.sendRaw({ type: 'react_chat', messageId, emoji, on });
+  }
+
+  /** False when the socket isn't open and nothing was sent. */
+  sendAnswerMessageRequest(username: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'answer_message_request', username, accept });
+  }
+
+  /** False when the socket isn't open and nothing was sent. */
+  sendSetPrivacy(privacy: PrivacySettings): boolean {
+    return this.sendRaw({ type: 'set_privacy', privacy });
+  }
+
+  requestPlayerLocations(): boolean {
+    return this.sendRaw({ type: 'request_player_locations' });
+  }
+
   sendSetChatPreferences(sendChannel: string, dmTarget: string): void {
     this.sendRaw({ type: 'set_chat_preferences', sendChannel, dmTarget });
   }
@@ -1278,6 +1317,38 @@ export class GameClient {
   onChatRemoved(listener: ChatRemovedListener): () => void {
     this.chatRemovedListeners.add(listener);
     return () => { this.chatRemovedListeners.delete(listener); };
+  }
+
+  onChatReaction(listener: ChatReactionListener): () => void {
+    this.chatReactionListeners.add(listener);
+    return () => { this.chatReactionListeners.delete(listener); };
+  }
+
+  /** Lines held from before a sync whose reactions changed since. */
+  onSyncReactions(listener: SyncReactionsListener): () => void {
+    this.syncReactionsListeners.add(listener);
+    return () => { this.syncReactionsListeners.delete(listener); };
+  }
+
+  onMessageRequests(listener: MessageRequestsListener): () => void {
+    this.messageRequestsListeners.add(listener);
+    return () => { this.messageRequestsListeners.delete(listener); };
+  }
+
+  /** Where friends and guildmates are, by name. Anyone missing isn't shown. */
+  onPlayerLocations(listener: PlayerLocationsListener): () => void {
+    this.playerLocationsListeners.add(listener);
+    return () => { this.playerLocationsListeners.delete(listener); };
+  }
+
+  private announce<L>(what: string, listeners: ReadonlySet<L>, call: (listener: L) => void): void {
+    for (const listener of listeners) {
+      try {
+        call(listener);
+      } catch (err) {
+        console.error(`[GameClient] error in ${what} listener:`, err);
+      }
+    }
   }
 
   private announceRemovedLines(lines: RemovedChatLine[]): void {
@@ -1367,6 +1438,10 @@ export class GameClient {
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
     this.chatRemovedListeners.clear();
+    this.chatReactionListeners.clear();
+    this.syncReactionsListeners.clear();
+    this.messageRequestsListeners.clear();
+    this.playerLocationsListeners.clear();
     this.recapListeners.clear();
   }
 }

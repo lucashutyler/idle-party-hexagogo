@@ -44,7 +44,7 @@ function setup(initial?: ServerStateMessage) {
     sendAnswerPartyJoinRequest,
   } as unknown as GameClient;
   const openParty = vi.fn();
-  const card = new PartyInviteCard(gameClient, openParty);
+  const card = new PartyInviteCard(gameClient, openParty, vi.fn());
   document.body.appendChild(card.root);
 
   const push = (invites: PartyInvite[], social: Patch = {}, top: Patch = {}) => {

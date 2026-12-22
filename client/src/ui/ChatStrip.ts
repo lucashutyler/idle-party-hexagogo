@@ -129,6 +129,7 @@ export class ChatStrip {
       this.slot.classList.toggle('has-preview', !!message);
       this.slot.classList.toggle('has-unread', preview.unread);
       this.slot.classList.toggle('has-mention', preview.mention);
+      this.slot.classList.toggle('has-request', preview.request === true);
       if (message) this.slot.dataset.ch = message.channelType;
       else delete this.slot.dataset.ch;
       setHtml(label, message ? previewHtml(preview, message, arriving) : 'Chat');

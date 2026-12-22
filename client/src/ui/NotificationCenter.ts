@@ -86,6 +86,9 @@ export class NotificationCenter {
     this.inviteCard = new PartyInviteCard(gameClient, () => {
       dismissModals();
       this.onNavigate({ kind: 'party' });
+    }, () => {
+      dismissModals();
+      this.onNavigate({ kind: 'people_here' });
     });
     this.root.appendChild(this.inviteCard.root);
 

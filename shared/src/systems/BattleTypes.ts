@@ -21,6 +21,8 @@ import type {
   ServerTradeCancelledMessage,
   ServerTradeCompletedMessage,
 } from './SocialTypes.js';
+import type { ServerChatReactionMessage } from './ChatReactions.js';
+import type { PlayerPlace, ServerMessageRequestsMessage, ServerPlayerLocationsMessage } from './PrivacyTypes.js';
 import type { SkillLoadout } from './SkillTypes.js';
 import type { DungeonRunInfo, DungeonRunResult } from './DungeonTypes.js';
 import type { ClientNotificationMessage, ServerNotificationMessage } from './NotificationTypes.js';
@@ -482,7 +484,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message';
+  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -521,6 +523,9 @@ export type ServerMessage =
   | ServerGuildListMessage
   | ServerGuildLeaderboardMessage
   | ServerChatRemovedMessage
+  | ServerChatReactionMessage
+  | ServerMessageRequestsMessage
+  | ServerPlayerLocationsMessage
   | ServerLoadoutAppliedMessage
   | ServerReportResultMessage;
 
@@ -555,6 +560,8 @@ export interface PlayerProfileMessage {
   partyMembers: { username: string; className?: string; level?: number }[];
   /** Whether the viewer can send their party to this player; absent when it makes no sense (themself, a party mate). */
   goTo?: { blocked?: string; heading?: true };
+  /** Where they are, for a friend or guildmate who shares it. */
+  place?: PlayerPlace;
 }
 
 /**

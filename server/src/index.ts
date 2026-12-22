@@ -63,7 +63,7 @@ import { canMove } from './game/social/PartySystem.js';
 import { parseForecastRequestTarget } from './game/ForecastService.js';
 import { getVapidPublicKey } from './game/social/BrowserPushNotificationDriver.js';
 import { isEmailConfigured } from './auth/EmailService.js';
-import { CHAT_SEND_LIMIT_REFUSAL, FRIEND_REQUEST_LIMIT, FRIEND_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './game/social/ChatRateLimiter.js';
+import { CHAT_SEND_LIMIT_REFUSAL, FRIEND_REQUEST_LIMIT, FRIEND_REQUEST_LIMIT_REFUSAL, NEW_CONTACT_LIMIT_REFUSAL, RequestLimiter } from './game/social/ChatRateLimiter.js';
 import { isCommandRefusal } from './game/social/chatCommands.js';
 import { FRIEND_REQUEST_NOTICE_WINDOW_MS } from './game/social/NotificationService.js';
 
@@ -112,7 +112,7 @@ function goToPlayerReply(result: GoToPlayerResult, username: string, pickUp: boo
 }
 
 function chatRefusal(message: string): ServerErrorMessage {
-  return message === CHAT_SEND_LIMIT_REFUSAL || isSpamRefusal(message) || isCommandRefusal(message)
+  return message === CHAT_SEND_LIMIT_REFUSAL || message === NEW_CONTACT_LIMIT_REFUSAL || isSpamRefusal(message) || isCommandRefusal(message)
     ? { type: 'error', message, code: 'chat_refused', sendLimited: true }
     : { type: 'error', message, code: 'chat_refused' };
 }
@@ -1104,6 +1104,7 @@ wss.on('connection', (ws, req) => {
           setDefinitions: profileSetDefs,
           partyMembers,
           goTo: playerManager.goToView(username, msg.username),
+          place: playerManager.playerPlace(username, msg.username),
         }));
         return;
       }
@@ -1212,8 +1213,23 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: 'Invalid block level' }));
           return;
         }
-        session.blockUser(msg.username, msg.level);
-        playerManager.sendStateToPlayer(username);
+        playerManager.blockPlayer(username, msg.username, msg.level);
+        return;
+      }
+
+      if (msg.type === 'set_privacy') {
+        playerManager.setPrivacy(username, msg.privacy);
+        return;
+      }
+
+      if (msg.type === 'answer_message_request') {
+        playerManager.answerMessageRequest(username, msg.username, msg.accept);
+        return;
+      }
+
+      if (msg.type === 'request_player_locations') {
+        const reply = playerManager.playerLocations(username);
+        if (reply) ws.send(JSON.stringify(reply));
         return;
       }
 
@@ -1537,7 +1553,15 @@ wss.on('connection', (ws, req) => {
           messages: result.messages,
           full: result.full,
           removed: result.removed,
+          reactions: result.reactions,
         }));
+        ws.send(JSON.stringify(playerManager.messageRequestsFor(username)));
+        return;
+      }
+
+      if (msg.type === 'react_chat') {
+        const refusal = playerManager.reactToChat(username, msg.messageId, msg.emoji, msg.on);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal, code: 'reaction_refused' }));
         return;
       }
 

@@ -38,6 +38,11 @@ export const GUILD_REMOVE_MESSAGE_LIMIT: RequestLimit = { limit: 60, windowMs: 1
 export const GUILD_MODERATION_LIMIT_REFUSAL = 'You\'ve moderated a lot in a short time. Try again in a few minutes.';
 export const JOIN_REQUEST_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const JOIN_REQUEST_LIMIT_REFUSAL = 'You\'ve asked to join a lot of parties. Try again in a few minutes.';
+/** First messages to players the sender has no conversation or tie with. */
+export const NEW_CONTACT_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const NEW_CONTACT_LIMIT_REFUSAL = 'You\'ve messaged a lot of new players. Try again in a few minutes.';
+export const REACTION_LIMITS: readonly RequestLimit[] = [{ limit: 10, windowMs: 10_000 }, { limit: 40, windowMs: 60_000 }];
+export const REACTION_LIMIT_REFUSAL = 'You\'re reacting too fast. Wait a few seconds.';
 
 const PRUNE_EVERY_MS = 60_000;
 

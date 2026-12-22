@@ -217,6 +217,7 @@ export type NotificationNavigationTarget =
   | { kind: 'guild' }
   | { kind: 'quests' }
   | { kind: 'friend_requests' }
+  | { kind: 'people_here' }
   | { kind: 'dm_reply'; username: string }
   | { kind: 'chat' }
   | { kind: 'trade'; tradeId: string }

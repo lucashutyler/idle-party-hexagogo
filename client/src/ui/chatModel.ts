@@ -1,5 +1,7 @@
-import type { BlockLevel, ChatChannelType, ChatMessage, RemovedChatLine, ServerStateMessage } from '@idle-party-rpg/shared';
-import { CLIENT_CHAT_CAPS, isChatMention, removedChatMessage, trimChatHistory } from '@idle-party-rpg/shared';
+import type { BlockLevel, ChatChannelType, ChatLineReactions, ChatMessage, ChatReactionChange, RemovedChatLine, ServerStateMessage } from '@idle-party-rpg/shared';
+import { CLIENT_CHAT_CAPS, applyChatReaction, canReactTo, isChatMention, removedChatMessage, trimChatHistory } from '@idle-party-rpg/shared';
+import { normalizeReactions, reactionChipsHtml } from './chatReactions';
+import type { HidesReactor } from './chatReactions';
 
 export const CHAT_ROW_CAP = 200;
 
@@ -28,6 +30,8 @@ export interface ChatPreview {
   mention: boolean;
   /** The newest timestamp in the log, shown or not. */
   latestAt: number;
+  /** A message request arrived that the player hasn't looked at. */
+  request?: boolean;
 }
 
 export interface DmThread {
@@ -74,6 +78,7 @@ export function escapeChatHtml(value: unknown): string {
 
 /** Saved history outlives the server's `channelId` checks, so nothing on a message can be trusted to be a string. */
 export function normalizeChatMessage(raw: ChatMessage): ChatMessage {
+  const reactions = normalizeReactions(raw.reactions);
   return {
     id: String(raw.id),
     channelType: raw.channelType,
@@ -84,6 +89,7 @@ export function normalizeChatMessage(raw: ChatMessage): ChatMessage {
     ...(raw.kind === 'roll' || raw.kind === 'action' || raw.kind === 'motd' ? { kind: raw.kind } : {}),
     ...(typeof raw.senderTag === 'string' && raw.senderTag ? { senderTag: raw.senderTag } : {}),
     ...(raw.removed === 'officer' || raw.removed === 'staff' ? { removed: raw.removed } : {}),
+    ...(reactions.length > 0 ? { reactions } : {}),
   };
 }
 
@@ -126,6 +132,27 @@ export class ChatLog {
     return changed;
   }
 
+  /** False when the line isn't here or already has it so. */
+  react({ messageId, ...change }: ChatReactionChange): boolean {
+    const index = this.ids.has(messageId) ? this.messages.findIndex(message => message.id === messageId) : -1;
+    if (index < 0 || !isReactable(this.messages[index])) return false;
+    const reactions = applyChatReaction(this.messages[index].reactions, change);
+    if (!reactions) return false;
+    this.messages[index] = { ...this.messages[index], reactions };
+    return true;
+  }
+
+  /** Takes the server's reactions for lines held here; returns the ids it had. */
+  setReactions(lines: readonly ChatLineReactions[]): string[] {
+    const held = new Map(lines.filter(line => this.ids.has(line.id)).map(line => [line.id, normalizeReactions(line.reactions)]));
+    if (held.size === 0) return [];
+    this.messages.forEach((message, i) => {
+      const reactions = held.get(message.id);
+      if (reactions && !message.removed) this.messages[i] = { ...message, reactions };
+    });
+    return [...held.keys()];
+  }
+
   latestId(): string | undefined {
     return this.messages[this.messages.length - 1]?.id;
   }
@@ -133,6 +160,11 @@ export class ChatLog {
   newestTimestamp(): number {
     return this.messages[this.messages.length - 1]?.timestamp ?? 0;
   }
+}
+
+/** Whether a line gets the reaction controls. */
+export function isReactable(message: ChatMessage): boolean {
+  return canReactTo(message);
 }
 
 export function sameUser(a: string, b: string): boolean {
@@ -321,6 +353,8 @@ export interface ChatRowOptions {
   showChannel: boolean;
   /** Set while the reader is moderating: which lines get a Remove button. */
   canRemove?: (message: ChatMessage) => boolean;
+  /** Reactions from these players stay hidden. */
+  hidesReactor?: HidesReactor;
 }
 
 export function renderChatRow(message: ChatMessage, options: ChatRowOptions): string {
@@ -354,7 +388,12 @@ export function renderChatRow(message: ChatMessage, options: ChatRowOptions): st
   const remove = options.canRemove?.(message)
     ? `<button type="button" class="chat-msg-remove" data-message-id="${escapeChatHtml(message.id)}" aria-label="Remove ${sender}'s message: ${text}">Remove</button>`
     : '';
-  return `<div class="${rowClass}" data-ch="${channelType}">${time}${tag}${motdLabel}${names} <span class="chat-msg-text">${text}</span>${remove}</div>`;
+  const id = escapeChatHtml(message.id);
+  const react = isReactable(message)
+    ? `<button type="button" class="chat-msg-react" data-message-id="${id}" aria-label="React to ${sender}'s message">☺</button>`
+    : '';
+  const chips = reactionChipsHtml(message, options.me, options.hidesReactor ?? (() => false));
+  return `<div class="${rowClass}" data-ch="${channelType}" data-line="${id}">${time}${tag}${motdLabel}${names} <span class="chat-msg-text">${text}</span>${react}${remove}${chips}</div>`;
 }
 
 /** Message rows for the view: the newest `CHAT_ROW_CAP`, with day separators. */

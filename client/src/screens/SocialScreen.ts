@@ -1,10 +1,12 @@
 import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, GuildMemberEntry, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
 import { MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
+import type { PlayerPlace } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
-import { guildTagHtml, guildTagOf, taggedNameHtml } from '../ui/guildTag';
+import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
+import { placeText } from '../ui/playerPlace';
 import { openGuildFinder } from '../ui/GuildFinder';
 import { muteEndText, openGuildInfoForm, openGuildListingForm, openGuildLog, openGuildMemberRank, openGuildMuteForm, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
 import type { WorldCache } from '../network/WorldCache';
@@ -26,7 +28,7 @@ import { patchRows, playerRowHtml } from '../ui/playerRow';
 import type { PlayerRowOptions } from '../ui/playerRow';
 
 type SubTab = 'party' | 'people' | 'guild';
-type PeopleFilter = 'here' | 'online' | 'friends' | 'guild' | 'all';
+type PeopleFilter = 'here' | 'online' | 'friends' | 'guild' | 'recent' | 'wants' | 'all';
 type AutoAcceptScope = keyof Pick<AutoAcceptRule, 'everyone' | 'friends' | 'guild'>;
 
 const SUB_TABS: { id: SubTab; label: string }[] = [
@@ -38,20 +40,25 @@ const SUB_TABS: { id: SubTab; label: string }[] = [
 /** Old segment ids, and the People filter each opens on. */
 const LEGACY_SUB_TABS: Record<string, { tab: SubTab; filter?: PeopleFilter }> = {
   friends: { tab: 'people', filter: 'friends' },
+  people_here: { tab: 'people', filter: 'here' },
   users: { tab: 'people', filter: 'friends' },
   friend_requests: { tab: 'people', filter: 'friends' },
   ranks: { tab: 'people', filter: 'all' },
 };
 
-const PEOPLE_FILTERS: readonly PeopleFilter[] = ['here', 'online', 'friends', 'guild', 'all'];
+const PEOPLE_FILTERS: readonly PeopleFilter[] = ['here', 'online', 'friends', 'guild', 'recent', 'wants', 'all'];
 const PEOPLE_FILTER_TITLES: Record<PeopleFilter, string> = {
   here: 'In this room',
   online: 'Online now',
   friends: 'Friends',
   guild: 'Guild',
+  recent: 'Partied with lately',
+  wants: 'Join any party that invites them',
   all: 'Everyone',
 };
 const PEOPLE_ROWS_STEP = 100;
+/** How often the People and Guild tabs ask where friends and guildmates are. */
+export const PLACES_REFRESH_MS = 10_000;
 
 const SHEET_QUERY = '(max-width: 767px), (max-height: 520px)';
 const SEARCH_DEBOUNCE_MS = 120;
@@ -95,6 +102,10 @@ export class SocialScreen implements Screen {
   private peopleRowLimit = PEOPLE_ROWS_STEP;
   private peopleRowsShown: string[] = [];
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Where friends and guildmates are, only while this screen shows them. */
+  private places: ReadonlyMap<string, PlayerPlace> = new Map();
+  private placesAskedAt = 0;
+  private placesTimer: ReturnType<typeof setInterval> | undefined;
   private guildNameDraft = '';
   private guildTagDraft = '';
   private guildDescriptionOpen = false;
@@ -183,6 +194,14 @@ export class SocialScreen implements Screen {
     this.leaderboard = new LeaderboardModal(gameClient, worldCache, (username, anchor) => this.showUserPopup(username, anchor));
     this.buildDOM();
 
+    this.gameClient.onPlayerLocations((places) => {
+      if (!this.isActive) return;
+      this.places = places;
+      deferWhilePressed(this.panelContainer, () => {
+        const state = this.gameClient.lastState;
+        if (this.isActive && state) this.updateFromState(state);
+      });
+    });
     this.gameClient.onReportResult(message => showMapToast(document.body, message));
 
     // A confirm rejected on a stale nonce means the partner's offer moved. The
@@ -206,6 +225,9 @@ export class SocialScreen implements Screen {
         if (this.isActive && state) this.updateFromState(state);
       });
     });
+    clearInterval(this.placesTimer);
+    this.placesTimer = setInterval(() => this.askForPlaces(), PLACES_REFRESH_MS / 4);
+    this.askForPlaces();
     const state = this.gameClient.lastState;
     if (state) {
       this.lastSocial = state.social ?? null;
@@ -221,6 +243,9 @@ export class SocialScreen implements Screen {
     this.unsubscribe = undefined;
     clearTimeout(this.searchTimer);
     clearTimeout(this.gridResyncTimer);
+    clearInterval(this.placesTimer);
+    this.places = new Map();
+    this.placesAskedAt = 0;
     this.cancelGridDrag();
     this.gridMoveFinish?.();
     this.dismissPopup();
@@ -231,6 +256,19 @@ export class SocialScreen implements Screen {
       this.peopleRowsShown = [];
       setHtml(this.panelContainer, '');
     }
+  }
+
+  /** Only the tabs that show places ask for them. */
+  private askForPlaces(): void {
+    if (!this.isActive || document.hidden || (this.activeTab !== 'people' && this.activeTab !== 'guild')) return;
+    const now = Date.now();
+    if (now - this.placesAskedAt < PLACES_REFRESH_MS) return;
+    if (this.gameClient.requestPlayerLocations()) this.placesAskedAt = now;
+  }
+
+  private placeNote(username: string): string | undefined {
+    const place = this.places.get(username);
+    return place && `📍 ${placeText(place)}`;
   }
 
   openLeaderboard(): void {
@@ -284,6 +322,7 @@ export class SocialScreen implements Screen {
     this.lastRenderedGuildKey = '';
     this.lastRenderedPartyKey = '';
     this.peopleRowLimit = PEOPLE_ROWS_STEP;
+    this.askForPlaces();
     if (this.isActive) {
       this.renderPanel();
       this.panelContainer.scrollTop = 0;
@@ -585,6 +624,7 @@ export class SocialScreen implements Screen {
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
       applications: social.guildApplications ?? [],
       mutes: social.guildMutes ?? [],
+      places: (social.guildMembers ?? []).map(m => this.placeNote(m.username) ?? ''),
     });
   }
 
@@ -737,7 +777,7 @@ export class SocialScreen implements Screen {
 
     const relations: string[] = [];
     relations.push(...this.friendPopupItems(username, isFriend));
-    if (!isPartyMember) relations.push(...this.partyPopupItems(username, tileCol, tileRow));
+    if (!isPartyMember) relations.push(...this.goToItems(username), ...this.partyPopupItems(username, tileCol, tileRow));
     if (social.guild && !isGuildMember) relations.push(this.guildInviteItem(username));
     if (isGuildMember) relations.push(...this.guildMateItems(username));
 
@@ -768,6 +808,7 @@ export class SocialScreen implements Screen {
     switch (action) {
       case 'view_player': this.showPlayerProfile(username); break;
       case 'chat': this.startDm(username); break;
+      case 'go_to': this.gameClient.sendGoToPlayer(username); break;
       case 'guild_invite': this.gameClient.sendInviteGuild(username); break;
       case 'guild_rank': this.changeGuildRank(username); break;
       case 'guild_remove': this.removeFromGuild(username); break;
@@ -816,6 +857,16 @@ export class SocialScreen implements Screen {
       case 'trade': this.openTradeModal(username); break;
       case 'gift': this.openGiftModal(username); break;
     }
+  }
+
+  /** For a friend or guildmate whose place is showing. */
+  private goToItems(username: string): string[] {
+    const note = this.placeNote(username);
+    if (!note) return [];
+    if (this.lastSocial && !this.canInvite(this.lastSocial)) {
+      return [this.popupItem('go_to', 'Go to Them', { disabled: true, note: 'Only the party owner or a leader can move the party' })];
+    }
+    return [this.popupItem('go_to', 'Go to Them', { note })];
   }
 
   private friendPopupItems(username: string, isFriend: boolean): string[] {
@@ -1087,6 +1138,8 @@ export class SocialScreen implements Screen {
       { id: 'online', label: 'Online' },
       { id: 'friends', label: (social.incomingFriendRequests?.length ?? 0) > 0 ? `Friends •` : 'Friends' },
       ...(social.guild ? [{ id: 'guild' as const, label: 'Guild' }] : []),
+      { id: 'recent', label: 'Recent' },
+      { id: 'wants', label: WANTS_PARTY_TEXT },
       { id: 'all', label: 'All' },
     ];
     const active = this.activePeopleFilter(social);
@@ -1146,11 +1199,19 @@ export class SocialScreen implements Screen {
     } else if (filter === 'guild') {
       names = (social.guildMembers ?? []).map(m => m.username);
       empty = 'No one else is in your guild yet.';
+    } else if (filter === 'recent') {
+      const partyMates = new Set((social.party?.members ?? []).map(m => m.username));
+      names = (social.recentPartyMembers ?? []).filter(name => !partyMates.has(name));
+      empty = 'No one yet. Players you party with show here after you part ways.';
+    } else if (filter === 'wants') {
+      names = (social.allPlayers ?? []).filter(p => p.wantsParty && online.has(p.username)).map(p => p.username);
+      empty = 'No one online wants a party right now. To show here yourself, turn on Everyone for "Join parties that invite me" on the Party tab.';
     } else {
       names = (social.allPlayers ?? []).map(p => p.username);
       empty = 'No players yet.';
     }
-    names = names.filter(name => name !== self && !incoming.includes(name)).sort(byOnlineThenLevel);
+    names = names.filter(name => name !== self && !incoming.includes(name));
+    if (query || filter !== 'recent') names.sort(byOnlineThenLevel);
 
     if (names.length === 0) {
       rows.push(`<div class="ui-empty">${this.escapeHtml(empty)}</div>`);
@@ -1195,11 +1256,13 @@ export class SocialScreen implements Screen {
       if (size > 1) tags.push(`Party of ${size}`);
     }
     if (friends.has(username)) tags.push('Friend');
+    if (!inMyParty && wantsPartyOf(social, username)) tags.push(WANTS_PARTY_TEXT);
     return this.playerRowHtml({
       username,
       online: online.has(username),
       className: this.getPlayerClassName(username),
       sub: tags.map(t => this.escapeHtml(t)).join(' · '),
+      note: this.placeNote(username),
       actions: actions ?? (inMyParty ? '' : this.peoplePartyAction(username)),
       rowClass: 'social-inline-actions',
     });
@@ -1295,6 +1358,7 @@ export class SocialScreen implements Screen {
           className: this.getPlayerClassName(m.username),
           guildTag: undefined,
           sub: this.playerSub(m.username),
+          note: this.placeNote(m.username),
           trail: `${guildRankBadgeHtml(guildRankOf(guild, m))}${muted.has(m.username) ? '<span class="social-badge">Muted</span>' : ''}`,
           actions: memberActions(m),
         })).join('')}
@@ -1730,7 +1794,7 @@ export class SocialScreen implements Screen {
     return `
       <section class="party-rules" aria-label="Joining rules">
         ${this.sectionLabel('Auto-accept')}
-        ${rule('invites', 'Join parties that invite me', 'Only while you have no other players with you and aren\'t in a dungeon. You set off for their room at once, and hired fighters leave when you join. Add a player from their name: tap it, then Always join their invites.')}
+        ${rule('invites', 'Join parties that invite me', 'Only while you have no other players with you and aren\'t in a dungeon. You set off for their room at once, and hired fighters leave when you join. With Everyone on, other players see that you want a party. Add a player from their name: tap it, then Always join their invites.')}
         ${rule('requests', 'Say yes when players ask to join', isLeaderOrOwner
           ? 'Used while you are the party\'s owner or a leader, as far as your invites allow.'
           : 'Used once you are a party\'s owner or a leader.')}
@@ -2555,6 +2619,10 @@ export class SocialScreen implements Screen {
       + `<span aria-hidden="true">🧭</span> Go to ${who}</button>${note}</div>`;
   }
 
+  private profilePlaceHtml(profile: PlayerProfileMessage): string {
+    return profile.place ? `<div class="profile-place">📍 ${this.escapeHtml(placeText(profile.place))}</div>` : '';
+  }
+
   private profileApplyHtml(profile: PlayerProfileMessage): string {
     return profile.guildApply ? '<div class="profile-goto"><button type="button" class="social-action-btn add-friend profile-goto-btn profile-apply-btn"></button></div>' : '';
   }
@@ -2716,6 +2784,7 @@ export class SocialScreen implements Screen {
         <div class="profile-class">${this.escapeHtml(profile.className)}</div>
         <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}` : 'No Guild'}</div>
         ${this.profileApplyHtml(profile)}
+        ${this.profilePlaceHtml(profile)}
         ${this.profileGoToHtml(profile)}
         <div class="profile-section-label">Equipment</div>
         ${equipHtml}

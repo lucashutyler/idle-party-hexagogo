@@ -57,6 +57,8 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetPotionBelt(0, 'potion'), c => c.sendSetPotionBelt(1, null), c => c.sendDrinkElixir('elixir'), c => c.sendCraftCancel(0),
   c => c.sendAcceptQuest('q'), c => c.sendTurnInQuest('q'), c => c.sendAbandonQuest('q'), c => c.sendQuestScreenOpened('codex'),
   c => c.sendViewPlayer(LONG_NAME),
+  c => c.sendReactChat('m1', '❤️', true), c => c.sendAnswerMessageRequest(LONG_NAME, false), c => c.requestPlayerLocations(),
+  c => c.sendSetPrivacy({ directMessages: 'known', friendRequests: 'nobody', shareLocation: false }),
   c => c.sendFriendRequest('Mira'), c => c.sendAcceptFriendRequest('Mira'), c => c.sendDeclineFriendRequest('Mira'),
   c => c.sendRevokeFriendRequest('Mira'), c => c.sendRemoveFriend('Mira'), c => c.sendBlockUser('Mira', 'all'),
   c => c.sendReportPlayer('Mira', 'spam', 'x'.repeat(500)), c => c.sendUnblockUser('Mira'),

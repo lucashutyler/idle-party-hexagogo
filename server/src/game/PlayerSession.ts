@@ -201,6 +201,8 @@ import { gateIndex, gatesOpenedByLevel } from './GateIndexCache.js';
 import type { GameOutcomeSink } from './GameOutcomes.js';
 import { roomLevelBands } from './RoomLevels.js';
 import type { LevelBand } from './RoomLevels.js';
+import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shared';
+import { ContactBook } from './social/ContactBook.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
@@ -215,6 +217,8 @@ import {
   questStageCount,
   questTitle,
   removedChatMessage,
+  applyChatReaction,
+  canReactTo,
   trimChatHistory,
   xpPaused,
 } from '@idle-party-rpg/shared';
@@ -257,6 +261,7 @@ export class PlayerSession {
   private friends: string[] = [];
   private outgoingFriendRequests: FriendRequest[] = [];
   private blockedUsers: Record<string, BlockLevel> = {};
+  contacts = new ContactBook();
   private guildId: string | null = null;
   private guildMotdSeen: string | undefined;
   private partyId: string | null = null;
@@ -1703,6 +1708,26 @@ export class PlayerSession {
     return changed;
   }
 
+  /** Changes a line's reactions; false when the player doesn't have the line or nothing changed. */
+  applyChatReaction({ messageId, ...change }: ChatReactionChange, now: number = Date.now()): boolean {
+    for (let i = this.chatHistory.length - 1; i >= 0; i--) {
+      const message = this.chatHistory[i];
+      if (message.id !== messageId) continue;
+      if (!canReactTo(message)) return false;
+      const reactions = applyChatReaction(message.reactions, change);
+      if (!reactions) return false;
+      const { reactions: _old, ...rest } = message;
+      this.chatHistory[i] = { ...rest, ...(reactions.length > 0 ? { reactions } : {}), reactedAt: now };
+      return true;
+    }
+    return false;
+  }
+
+  /** Lines whose reactions changed at or after `since`. */
+  getReactionsSince(since: number): ChatLineReactions[] {
+    return this.chatHistory.flatMap(({ id, reactions, reactedAt }) => (reactedAt !== undefined && reactedAt >= since ? [{ id, reactions: reactions ?? [] }] : []));
+  }
+
   /** Every line in the history that was taken down. */
   getRemovedChatLines(): RemovedChatLine[] {
     return this.chatHistory.flatMap(({ id, removed }) => (removed ? [{ id, by: removed }] : []));
@@ -1992,6 +2017,10 @@ export class PlayerSession {
   }
 
   getPartyAutoAccept(): PartyAutoAccept { return sanitizePartyAutoAccept(this.partyAutoAccept); }
+
+  joinsAnyParty(): boolean { return !!this.partyAutoAccept.invites.everyone; }
+
+  knowsDungeon(dungeonId: string): boolean { return this.codex.hasDungeon(dungeonId); }
 
   setPartyAutoAccept(value: unknown): void {
     this.partyAutoAccept = sanitizePartyAutoAccept(value);
@@ -2325,6 +2354,7 @@ export class PlayerSession {
       friends: [...this.friends],
       outgoingFriendRequests: [...this.outgoingFriendRequests],
       blockedUsers: { ...this.blockedUsers },
+      contacts: this.contacts.toSave(),
       guildId: this.guildId,
       guildMotdSeen: this.guildMotdSeen,
       partyId: this.partyId,
@@ -2476,6 +2506,7 @@ export class PlayerSession {
     session['pendingRecap'] = sanitizeLedger(data.pendingRecap, level);
     session['chatHistory'] = trimChatHistory(savedChatHistory(data.chatHistory), SERVER_CHAT_CAPS);
     session['chatBucketCounts'] = countChatBuckets(session['chatHistory']);
+    session.contacts = ContactBook.fromSave(data.contacts, data.username, session['chatHistory']);
     session['chatSendChannel'] = (data.chatSendChannel as ChatChannelType) ?? 'zone';
     session['chatDmTarget'] = data.chatDmTarget ?? '';
     session['chatSeenAt'] = 0;
@@ -2862,9 +2893,13 @@ function withCurrentLogType(entry: CombatLogEntry): CombatLogEntry {
 function withRenamedUser(message: ChatMessage, oldUsername: string, newUsername: string): ChatMessage {
   const isSender = message.senderUsername === oldUsername;
   const isDmPartner = message.channelType === 'dm' && message.channelId === oldUsername;
-  if (!isSender && !isDmPartner) return message;
+  const reactions = message.reactions?.some(r => r.by.includes(oldUsername))
+    ? message.reactions.map(r => ({ ...r, by: r.by.map(name => (name === oldUsername ? newUsername : name)) }))
+    : message.reactions;
+  if (!isSender && !isDmPartner && reactions === message.reactions) return message;
   return {
     ...message,
+    ...(reactions ? { reactions } : {}),
     senderUsername: isSender ? newUsername : message.senderUsername,
     channelId: isDmPartner ? newUsername : message.channelId,
   };

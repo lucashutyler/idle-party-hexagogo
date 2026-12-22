@@ -15,6 +15,22 @@ export function guildTagOf(social: Pick<ClientSocialState, 'allPlayers'> | null 
   return tags.get(username);
 }
 
+const wantingByRoster = new WeakMap<readonly PlayerListEntry[], Set<string>>();
+
+/** Whether a player joins any party that invites them, and is free to. */
+export function wantsPartyOf(social: Pick<ClientSocialState, 'allPlayers'> | null | undefined, username: string): boolean {
+  const players = social?.allPlayers;
+  if (!players) return false;
+  let wanting = wantingByRoster.get(players);
+  if (!wanting) {
+    wanting = new Set(players.flatMap(p => (p.wantsParty ? [p.username] : [])));
+    wantingByRoster.set(players, wanting);
+  }
+  return wanting.has(username);
+}
+
+export const WANTS_PARTY_TEXT = 'Wants a party';
+
 /** Empty without a tag. For running text; a name in a box of its own takes `taggedNameHtml`. */
 export function guildTagHtml(tag: string | undefined): string {
   return tag ? ` <span class="guild-tag">[${escapeHtml(tag)}]</span>` : '';
