@@ -28,7 +28,7 @@ async function sendFile(file: File): Promise<FileImportResult> {
     method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/gzip' }, body: file,
   });
   const data = await res.json().catch(() => ({})) as FileImportResult & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? (res.status === 413 ? 'The web server in front of the game refused a file this large. See the README, "Move content between servers".' : 'Couldn\'t import this file.'));
+  if (!res.ok) throw new Error(data.error ?? (res.status === 413 ? 'The web server in front of the game refused a file this large. See docs/hosting.md, "Move content between servers".' : 'Couldn\'t import this file.'));
   return data;
 }
 
