@@ -35,7 +35,7 @@ import type { QuestMarks, RoomAction } from './RoomActions';
 import { mainBeaconRooms, pendingVisitTargets, questMarkerKey } from './QuestTargets';
 import type { VisitTarget } from './QuestTargets';
 import { lockPreviewKey } from './RoomEntryCheck';
-import { CONTESTED_ICON, GUILD_ROOM_ICON, ownerText } from './guildWarText';
+import { CONTESTED_ICON, GUILD_ROOM_ICON, contestedText, ownerText } from './guildWarText';
 import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, partyFogPath, sameRoomIds } from './partyFog';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
 import { edgeArrowPlacement } from './mapEdgeArrow';
@@ -2001,7 +2001,7 @@ export class ThreeWorldMap {
     for (const mark of marks) {
       const def = this.worldCache.getTileByGuid(mark.roomId);
       if (!def || def.mapId !== this.gridMapId) continue;
-      this.guildRoomLines.set(`${def.col},${def.row}`, `${GUILD_ROOM_ICON} ${ownerText(mark, ownGuildId)}${mark.contested ? ` · ${CONTESTED_ICON} Under attack` : ''}`);
+      this.guildRoomLines.set(`${def.col},${def.row}`, `${GUILD_ROOM_ICON} ${ownerText(mark, ownGuildId)}${mark.contested ? ` · ${CONTESTED_ICON} ${contestedText(mark)}` : ''}`);
       layer.appendChild(this.buildGuildRoom(mark, cubeToPixel(offsetToCube(def)), ownGuildId));
     }
     this.guildRoomsEl.replaceChildren(layer);

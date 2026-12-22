@@ -8,7 +8,7 @@ import { openGuildWarBattle } from './GuildWarBattleWindow';
 import { guildWarFeed } from './guildWarFeed';
 import { openGuildWarTeamEditor } from './GuildWarTeamEditor';
 import {
-  CONTESTED_ICON, battleClockText, historyResultHtml, historyRoomText, ownerText, rewardTargetText, rewardText, warDayText, warGuildHtml,
+  CONTESTED_ICON, battleClockText, historyResultHtml, historyRoomText, ownerText, rewardTargetText, rewardText, roomTitle, warDayText, warGuildHtml,
 } from './guildWarText';
 import { escapeHtml } from './ItemIcon';
 import { showMapToast } from './MapToast';
@@ -61,7 +61,7 @@ function roomRowHtml(room: GuildWarRoomView, data: ServerGuildWarMessage): strin
   return `
     <button type="button" class="war-room" data-room-id="${escapeHtml(room.roomId)}" data-own="${room.owner && room.owner.guildId === ownGuildId ? 1 : 0}">
       <span class="war-room-text">
-        <span class="war-room-name">${escapeHtml(room.name)}</span>
+        <span class="war-room-name">${escapeHtml(roomTitle(room.name))}</span>
         <span class="war-room-sub">${escapeHtml(ownerText(room, ownGuildId))}</span>
         <span class="war-room-sub">${escapeHtml(rewardText(room.reward, data.itemDefinitions))} a day</span>
         ${stake ? `<span class="war-room-stake" data-warn="${stake.warn ? 1 : 0}">${escapeHtml(stake.text)}</span>` : ''}
@@ -111,7 +111,7 @@ export function warRoomHtml(room: GuildWarRoomView, data: ServerGuildWarMessage,
   }).join('');
   return `
     <button type="button" class="social-action-btn war-back">◀ All rooms</button>
-    <div class="war-detail-name">${escapeHtml(room.name)}</div>
+    <div class="war-detail-name">${escapeHtml(roomTitle(room.name))}</div>
     <div class="war-detail-line">${escapeHtml(ownerText(room, guild?.guildId))}</div>
     <div class="war-detail-line">Each day: ${escapeHtml(rewardText(room.reward, data.itemDefinitions))}</div>
     <div class="war-detail-line war-detail-dim">${escapeHtml(rewardTargetText(room.reward))}. The holder is paid only if it had a fighter there.</div>
@@ -185,6 +185,19 @@ interface HistoryPage {
   leaderboard: GuildWarStanding[];
 }
 
+const FOCUS_CLASSES = ['war-ready', 'war-back', 'war-pick', 'war-show', 'war-older', 'guild-log-retry'];
+
+/** Finds a button of the window's body again after a repaint. */
+function focusKeyOf(el: Element | null): string | null {
+  if (!(el instanceof HTMLElement)) return null;
+  const { roomId, battleId, order } = el.dataset;
+  if (roomId) return `[data-room-id="${CSS.escape(roomId)}"]`;
+  if (battleId) return `[data-battle-id="${CSS.escape(battleId)}"]`;
+  if (order) return `[data-order="${order}"]`;
+  const name = FOCUS_CLASSES.find(c => el.classList.contains(c));
+  return name ? `.${name}` : null;
+}
+
 /** Every guild room the player has found, their guild's teams there, past battles and the ranking. */
 export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOptions = {}): void {
   const feed = guildWarFeed(gameClient);
@@ -227,7 +240,7 @@ export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOpti
   const readyHtml = ({ guild }: ServerGuildWarMessage): string => {
     if (!guild) return '<div class="guild-bank-note">Join a guild to fight for these rooms.</div>';
     return `
-      <button type="button" class="war-ready" role="switch" aria-checked="${guild.ready}"${readying ? ' disabled' : ''}>
+      <button type="button" class="war-ready" role="switch" aria-checked="${guild.ready}"${readying ? ' aria-disabled="true"' : ''}>
         <span class="war-ready-text"><span class="war-ready-name">Fight for my guild</span>
         <span class="war-ready-sub">${guild.ready ? 'You can be put on a team.' : 'Turn on to be put on a team.'} You fight as you are, also while you\'re away, and never lose anything.</span></span>
         <span class="war-switch" aria-hidden="true"></span>
@@ -259,7 +272,11 @@ export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOpti
     const [topNow, tabsNow, bodyNow] = [topHtml(), renderSegments(TABS, tab), bodyHtml()];
     deferWhilePressed(top, () => setHtml(top, topNow));
     deferWhilePressed(tabs, () => setHtml(tabs, tabsNow));
-    deferWhilePressed(body, () => setHtml(body, bodyNow));
+    deferWhilePressed(body, () => {
+      const active = document.activeElement;
+      const focused = body.contains(active) ? focusKeyOf(active) : null;
+      if (setHtml(body, bodyNow) && focused) body.querySelector<HTMLElement>(focused)?.focus({ preventScroll: true });
+    });
   };
 
   const askHistory = (before?: number): void => {
@@ -270,12 +287,16 @@ export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOpti
     historyProblem = historyWaiting ? '' : OFFLINE_NOTICE;
   };
   const show = (next: { tab?: Tab; roomId?: string | null }): void => {
+    const left = roomId;
     tab = next.tab ?? tab;
     roomId = next.roomId ?? null;
     const key = wantedHistory();
     if (key !== null) askHistory();
     paint();
     body.scrollTop = 0;
+    if (next.tab) return;
+    const target = roomId ? '.war-back' : left ? `[data-room-id="${CSS.escape(left)}"]` : null;
+    if (target) body.querySelector<HTMLElement>(target)?.focus();
   };
   const stepBack = (): boolean => {
     if (tab !== 'rooms' || !feed.data?.rooms.some(r => r.roomId === roomId)) return false;
@@ -315,7 +336,10 @@ export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOpti
     }),
     gameClient.subscribe(() => feed.ensure()),
   ];
-  const clock = setInterval(paint, CLOCK_MS);
+  const clock = setInterval(() => {
+    paint();
+    feed.ensure();
+  }, CLOCK_MS);
   const close = (): void => {
     clearInterval(clock);
     for (const stop of unsubscribes) stop();
@@ -345,6 +369,7 @@ export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOpti
       askHistory(page?.entries[page.entries.length - 1]?.id);
       paint();
     } else if (target.closest('.war-ready') && feed.data?.guild) {
+      if (readying) return;
       readying = gameClient.sendSetGuildWarReady(!feed.data.guild.ready);
       if (!readying) showMapToast(document.body, OFFLINE_NOTICE);
       paint();
@@ -357,7 +382,7 @@ export function openGuildWar(gameClient: GameClient, options: GuildWarWindowOpti
   document.body.appendChild(overlay);
   bringToFront(overlay, close, { view: 'guild_war', back: stepBack });
   wireFocusOnInteract(overlay);
-  feed.ensure();
+  feed.refresh();
   if (roomId) askHistory();
   paint();
 }

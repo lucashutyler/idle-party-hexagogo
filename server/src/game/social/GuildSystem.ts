@@ -59,6 +59,8 @@ export const RANK_REFUSALS: Readonly<Record<GuildPermission, string>> = {
  * Uses GuildStore for persistence.
  */
 export class GuildSystem {
+  private warTeamChanges = 0;
+
   constructor(private store: GuildStore, private now: () => number = () => Date.now()) {}
 
   /** Create a guild. Returns the new guild or an error string. */
@@ -487,7 +489,13 @@ export class GuildSystem {
     return wasReady;
   }
 
+  /** Changes with any guild's teams. */
+  get warTeamsRev(): number {
+    return this.warTeamChanges;
+  }
+
   setWarTeam(guild: GuildData, roomId: string, fighters: WarFighterSlot[]): void {
+    this.warTeamChanges++;
     const { [roomId]: _replaced, ...others } = guild.warTeams ?? {};
     const teams = fighters.length > 0 ? { ...others, [roomId]: fighters } : others;
     if (Object.keys(teams).length > 0) guild.warTeams = teams;
@@ -496,6 +504,7 @@ export class GuildSystem {
 
   /** For a master reset. */
   clearWar(): void {
+    this.warTeamChanges++;
     for (const guild of this.store.getAll()) {
       delete guild.warTeams;
       delete guild.warRewards;
@@ -623,6 +632,7 @@ export class GuildSystem {
 
   private dropMember(guild: GuildData, username: string): void {
     this.dropFromWar(username);
+    if (guild.warTeams) this.warTeamChanges++;
     guild.members = guild.members.filter(m => m.username !== username);
     if (guild.events) guild.events = guild.events.map(event => ({ ...event, replies: event.replies.filter(r => r.username !== username) }));
   }

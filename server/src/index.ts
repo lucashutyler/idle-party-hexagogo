@@ -283,7 +283,10 @@ app.get('/api/dungeons', requireAuth, (_req, res) => {
 
 // One refusal for a log that is gone and one the reader may not see
 app.get('/api/guild-war/battles/:id', requireAuth, (req, res, next) => {
-  playerManager.readGuildWarBattle(req.session!.username!, req.params.id).then((battle) => {
+  const viewId = viewIdOf(req.url);
+  const reader = viewId ? playerWatch.usernameViewedIn(viewId, req.session!.email) : req.session!.username!;
+  const reading = reader ? playerManager.readGuildWarBattle(reader, req.params.id) : Promise.resolve(undefined);
+  reading.then((battle) => {
     if (battle) res.json(battle);
     else res.status(404).json({ error: 'That battle log isn\'t available.' });
   }).catch(next);

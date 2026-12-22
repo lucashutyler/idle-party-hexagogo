@@ -3,6 +3,8 @@ import { GUILD_WAR_SENDER, MAX_GOLD, MAX_STACK } from '@idle-party-rpg/shared';
 import { nextBattleAt } from '../src/game/GuildWarClock.js';
 import { NOT_A_GUILD_ROOM, TEAMS_LOCKED } from '../src/game/GuildWar.js';
 import { GUILD_BANK_NOT_EMPTY, RANK_REFUSALS } from '../src/game/social/GuildSystem.js';
+import type WebSocket from 'ws';
+import { fakeWs } from './itemRulesFixture.js';
 import { BATTLE, DAY, HOUR, NOON, WarWorld } from './guildWarFixture.js';
 
 let w: WarWorld;
@@ -134,6 +136,38 @@ describe('the daily battle', () => {
     await w.battle();
     expect(w.owner('keep')).toBe('Owls');
     expect(w.war.data.standings).toMatchObject([{ guild: { name: 'Lanterns' }, daysHeld: 2, mostRooms: 1 }, { guild: { name: 'Owls' }, daysHeld: 1 }]);
+  });
+
+  it('keeps the holder of a room whose battle can\'t be set up, and settles the others', async () => {
+    w.assign('Ada', 'keep', 'Ada');
+    await w.battle();
+    w.assign('Dee', 'keep', 'Dee');
+    w.assign('Dee', 'mill', 'Eve');
+    const { getDuelInfo } = w.session('Dee');
+    vi.spyOn(w.session('Dee'), 'getDuelInfo').mockImplementation(function (this: never, place) {
+      return { ...getDuelInfo.call(w.session('Dee'), place), equippedSkills: undefined as never };
+    });
+    await w.battle();
+    expect(w.war.data.lastDay).toBe('2026-06-11');
+    expect([w.owner('keep'), w.owner('mill')]).toEqual(['Lanterns', 'Owls']);
+    expect(w.gold(w.lanterns)).toBe(100);
+    expect(w.war.isLocked()).toBe(false);
+  });
+
+  it('writes a room won, kept, lost and not taken into the guild log as four different things', async () => {
+    const kinds = (name: string) => {
+      const log = w.pm.buildGuildLog(name);
+      return typeof log === 'string' ? log : log.entries.filter(e => e.kind.startsWith('war_') && e.kind !== 'war_team').map(e => e.kind).sort();
+    };
+    w.assign('Ada', 'keep', 'Ada', 'Bo', 'Cy');
+    await w.battle();
+    w.assign('Dee', 'keep', 'Dee');
+    await w.battle();
+    expect(kinds('Dee')).toEqual(['war_failed']);
+    w.assign('Ada', 'keep');
+    await w.battle();
+    expect(kinds('Ada')).toEqual(['war_kept', 'war_lost', 'war_won']);
+    expect(kinds('Dee')).toEqual(['war_failed', 'war_won']);
   });
 
   it('checks every fighter again when it starts', async () => {
@@ -368,6 +402,40 @@ describe('a crash', () => {
     expect(messages('Ada').filter(text => text.includes('guild rooms'))).toHaveLength(1);
   });
 
+  it.each(['Ada', 'Dee'])('or a journal that can\'t be written doesn\'t keep %s in the game when they are suspended, or lose their save', async (name) => {
+    w.setReward('keep', { gold: 100, to: 'defenders' });
+    w.assign('Ada', 'keep', 'Ada');
+    await w.save();
+    vi.setSystemTime(BATTLE);
+    await w.war.tick();
+    expect(w.pm.acceptGift('Ada', w.mail('Ada')[0].id)).toBeNull();
+    w.session(name).grantGold(5, 'gold_gifts');
+    const gold = w.session(name).getGold();
+    w.disk.failAt = write => write === 'journal';
+    await w.pm.banPlayer(name);
+    expect(w.pm.getSessionByUsername(name)).toBeUndefined();
+    expect((await w.pm.readSaveData(name))!.data.character!.gold).toBe(gold);
+
+    w.disk.failAt = () => false;
+    await w.save();
+    expect(w.disk.players.get(name)!.character!.gold).toBe(gold);
+    w.disk.players.get(name)!.character!.gold = 1;
+    await w.save();
+    expect(w.disk.players.get(name)!.character!.gold).toBe(1);
+  });
+
+  it('while a suspended player\'s save is still waiting gives them that save back when they return', async () => {
+    w.session('Dee').grantGold(5, 'gold_gifts');
+    const gold = w.session('Dee').getGold();
+    w.disk.failAt = () => true;
+    await w.pm.banPlayer('Dee');
+    w.disk.failAt = () => false;
+    await w.pm.login(fakeWs() as WebSocket, 'Dee');
+    expect(w.session('Dee').getGold()).toBe(gold);
+    await w.save();
+    expect(w.disk.players.get('Dee')!.character!.gold).toBe(gold);
+  });
+
   it('after a failed save never loses a share that was taken before it', async () => {
     w.setReward('keep', { gold: 100, to: 'defenders' });
     w.assign('Ada', 'keep', 'Ada');
@@ -462,6 +530,46 @@ describe('what players see', () => {
     expect(w.pm.buildWholeState('Bo')!.guildWarRooms![0].contested).toBe(true);
   });
 
+  it('works out each line-up once for many readers while teams are locked, and again when one changes', async () => {
+    w.assign('Ada', 'keep', 'Ada');
+    w.assign('Dee', 'keep', 'Dee', 'Eve');
+    vi.setSystemTime(BATTLE - 10 * 60_000);
+    await w.war.tick();
+    vi.setSystemTime(BATTLE - 9 * 60_000);
+    const lineup = vi.spyOn(w.war, 'lineup');
+    const contested = () => w.pm.buildWholeState('Bo')!.guildWarRooms!.find(r => r.roomId === 'keep')!.contested;
+    for (let i = 0; i < 50; i++) expect(contested()).toBe(true);
+    for (const name of ['Bo', 'Eve']) expect(view(name).rooms[0].attackers).toHaveLength(2);
+    expect(lineup).toHaveBeenCalledTimes(2);
+    w.pm.setGuildWarReady('Eve', false);
+    expect(view('Bo').rooms[0].attackers![1].fighters).toMatchObject([{ username: 'Dee' }]);
+    expect(lineup).toHaveBeenCalledTimes(4);
+    w.assign('Ada', 'keep');
+    w.assign('Dee', 'keep');
+    expect(contested()).toBeUndefined();
+  });
+
+  it('shows guilds under today\'s tag, so one that staff removed is gone from the past too', async () => {
+    const guild = w.guild(w.lanterns);
+    guild.info = { ...guild.info, tag: 'BAD' };
+    w.assign('Ada', 'keep', 'Ada');
+    await w.battle();
+    w.assign('Ada', 'keep', 'Ada');
+    w.assign('Dee', 'keep', 'Dee', 'Eve', 'Fay');
+    await w.battle();
+    const seen = async () => JSON.stringify([history('Dee'), history('Dee', 'keep'), await w.pm.readGuildWarBattle('Dee', w.war.data.history.at(-1)!.matches[0].battleId!)]);
+    expect(await seen()).toContain('BAD');
+    const { tag: _tag, ...info } = guild.info;
+    guild.info = info;
+    expect(await seen()).not.toContain('BAD');
+    expect(await seen()).toContain('Lanterns');
+    guild.info = { ...info, tag: 'BAD' };
+    w.pm.guildBanks.emptyAll();
+    for (const name of ['Cy', 'Bo', 'Ada']) w.pm.leaveGuild(name);
+    expect(w.guild(w.lanterns)).toBeUndefined();
+    expect(await seen()).not.toContain('BAD');
+  });
+
   it('never holds the seed of the next battle', () => {
     const { seed } = w.war.data;
     expect(seed).toMatch(/^[0-9a-f]{32}$/);
@@ -478,6 +586,14 @@ describe('what players see', () => {
     expect(second).not.toBe(first);
     await w.battle();
     expect(rev()).not.toBe(second);
+  });
+
+  it('changes its marker when another guild loses a fighter after the lock', () => {
+    w.assign('Dee', 'keep', 'Dee', 'Eve');
+    vi.setSystemTime(BATTLE - 5 * 60_000);
+    const before = w.pm.getSocialState('Bo').guildWarRev;
+    w.assign('Dee', 'keep', 'Dee');
+    expect(w.pm.getSocialState('Bo').guildWarRev).not.toBe(before);
   });
 
   it('tells those who pick teams why a ready member can\'t fight', () => {

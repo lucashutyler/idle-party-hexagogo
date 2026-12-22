@@ -89,6 +89,7 @@ A guild bank move changes a player file and `data/guilds.json`, a trade changes 
 - **A failed write** later in the pass rejects it, keeps the journal and keeps the players marked, so the next pass writes a newer one. If an older journal can't be replaced, nothing is written, because that journal would undo it at the next boot.
 - **If the first journal can't be written** the pass goes on without it. If the mailbox, trade or guild file then fails as well, the files after it that hold a part of the same move and the marked players' files are left alone, and the players stay marked.
 - **A settled day of guild room battles** needs its journal, because its rewards are in the guild and mailbox files and its day in another. If the first journal can't be written, only players with no part in any move are saved, the pass rejects and the next one tries again. Players are told of the battles once the journal is written.
+- **A suspension** goes ahead when its save fails. The player leaves the game, and their save as it was then (`PlayerManager.unsavedLeavers`) is written with the next pass that works. Until then it is what they get back if they are let in again.
 - **A player file written alone**, as for a block that moves to a new name, leaves out marked players: the next pass has them.
 - `data/commissions.json` is written after the players. Without a journal, a crash between the two can leave a finished job's items only in the crafter's saved queue, so a job with no commission on record still delivers when it ends.
 

@@ -1,5 +1,5 @@
 import type { GuildWarBattleLog, WarLineup } from '@idle-party-rpg/shared';
-import { classIconHtml } from '@idle-party-rpg/shared';
+import { WATCH_PARAM, classIconHtml } from '@idle-party-rpg/shared';
 import { CombatLogFormatter } from '../combat/CombatLogFormatter';
 import { LOG_FILTERS, showsLine, toggleLogFilter } from '../combat/combatLogFilter';
 import type { LogFilterId } from '../combat/combatLogFilter';
@@ -9,6 +9,7 @@ import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { partyGridCell } from './partyGridLayout';
 import { setHtml } from './render';
+import { viewIdFromAddress } from './viewOnly';
 
 const LINES_PER_PAGE = 200;
 const NO_CONNECTION = 'The log couldn\'t be loaded. Check your connection and try again.';
@@ -68,7 +69,8 @@ export function openGuildWarBattle(gameClient: GameClient, battleId: string): vo
   const load = async (): Promise<void> => {
     setHtml(body, '<div class="ui-empty">Loading…</div>');
     try {
-      const res = await fetch(`/api/guild-war/battles/${encodeURIComponent(battleId)}`, { credentials: 'include' });
+      const viewId = viewIdFromAddress();
+      const res = await fetch(`/api/guild-war/battles/${encodeURIComponent(battleId)}${viewId ? `?${WATCH_PARAM}=${encodeURIComponent(viewId)}` : ''}`, { credentials: 'include' });
       if (res.status === 404) {
         fail(NOT_AVAILABLE, false);
         return;

@@ -81,6 +81,15 @@ describe.each(SIDES)('a duelist on side %s', side => {
     });
   });
 
+  it.each([[1, 50], [0.5, 25], [0, 1]])('writes the health a revive really gives at a healing scale of %d', (healingScale, percent) => {
+    const saviour = makePlayer('Saviour', 3, { className: 'Priest', hp: 1e6, baseDamage: 1, skills: [passiveSkill({ id: 'res', passiveEffects: [{ kind: 'resurrection', flatValue: 0.5 }] })] });
+    const duel = duelFrom(side, [hero()], [foe(), saviour], { healingScale });
+    fighterOf(duel, 'Foe').currentHp = 1;
+    const { events, log } = runDuel(duel, steady, () => fighterOf(duel, 'Foe').currentHp > 1 || !!fighterOf(duel, 'Saviour').hasResurrected);
+    expect(ofKind(events, 'revive')[0].amount).toBe(Math.max(1, 5000 * healingScale));
+    expect(log.find(line => line.includes('revives'))).toContain(`revives Foe at ${percent}% HP!`);
+  });
+
   it('puts riders on whoever stepped in', () => {
     for (const kind of ['stun_single', 'stacking_mark', 'dot_attack', 'debuff_attack'] as const) {
       const guard = hero({ hp: 50_000, skills: [activeSkill({ id: 'intercept', trigger: 'ally_targeted', cooldown: 60, activeEffects: [{ kind: 'redirect_hit' }] })] }, 'Guard');

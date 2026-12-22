@@ -1,5 +1,5 @@
 import type {
-  DefendableRoom, GuildWarBattleLog, GuildWarHistoryEntry, GuildWarRoomMark, GuildWarRoomView, ItemDefinition, ServerGuildWarMessage, WarGuildRef,
+  DefendableRoom, GuildWarBattleLog, GuildWarHistoryEntry, GuildWarRoomMark, GuildWarRoomView, ItemDefinition, ServerGuildWarMessage, WarGuildRef, WarLineup,
 } from '@idle-party-rpg/shared';
 import { guildEventTimeText } from './guildEvents';
 import { escapeHtml } from './ItemIcon';
@@ -10,6 +10,15 @@ export const GUILD_ROOM_ICON = '⚑';
 export const CONTESTED_ICON = '⚔';
 export const NO_OWNER_TEXT = 'No guild holds it';
 const UNFOUND_ROOM = 'A room you haven\'t found';
+
+/** A room without a name is "a room in …", which starts a heading here. */
+export function roomTitle(name: string): string {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+export function contestedText({ owner }: Pick<GuildWarRoomMark, 'owner'>): string {
+  return owner ? 'Under attack' : 'Guilds are fighting for it';
+}
 
 export function warGuildHtml(guild: WarGuildRef): string {
   return `${escapeHtml(guild.name)}${guildTagHtml(guild.tag)}`;
@@ -70,7 +79,7 @@ export function warDayText(day: string): string {
 }
 
 export function historyRoomText(entry: GuildWarHistoryEntry): string {
-  return entry.room?.name ?? UNFOUND_ROOM;
+  return entry.room ? roomTitle(entry.room.name) : UNFOUND_ROOM;
 }
 
 export function historyResultHtml({ from, to }: GuildWarHistoryEntry): string {
@@ -79,14 +88,20 @@ export function historyResultHtml({ from, to }: GuildWarHistoryEntry): string {
   return from ? `${warGuildHtml(to)} took it from ${warGuildHtml(from)}` : `${warGuildHtml(to)} took it`;
 }
 
-export function battleReasonText({ reason, round, durationMs }: Pick<GuildWarBattleLog, 'reason' | 'round' | 'durationMs'>): string {
+function levelsOf({ fighters }: Pick<WarLineup, 'fighters'>): number {
+  return fighters.reduce((sum, { level }) => sum + level, 0);
+}
+
+export function battleReasonText({ reason, undecided, round, durationMs, a, b }: Pick<GuildWarBattleLog, 'reason' | 'undecided' | 'round' | 'durationMs' | 'a' | 'b'>): string {
   const seconds = Math.max(1, Math.round(durationMs / 1000));
   const lasted = seconds === 1 ? '1 second' : `${seconds} seconds`;
   if (reason === 'wipe') return `Over in ${lasted}.`;
-  if (reason === 'time') return `Time ran out after ${lasted}. The team with more health left won.`;
-  return round === null
-    ? `Both teams fell together after ${lasted}, so the room's holder won.`
-    : `Both teams fell together after ${lasted}, so the team with the lower levels went through.`;
+  if (reason === 'time' && !undecided) return `Time ran out after ${lasted}. The team with more health left won.`;
+  const how = reason === 'time' ? `Time ran out after ${lasted} with both teams on equal health` : `Both teams fell together after ${lasted}`;
+  if (round === null) return `${how}, so the room's holder won.`;
+  return levelsOf(a) === levelsOf(b)
+    ? `${how}. Their levels were equal too, so the winner was drawn at random.`
+    : `${how}, so the team with the lower levels went through.`;
 }
 
 export interface GuildRoomSummary {
@@ -107,7 +122,7 @@ export function guildRoomSummary(mark: GuildWarRoomMark, data: ServerGuildWarMes
     roomId: mark.roomId,
     owner: ownerText({ owner: mark.owner, ...(view?.owner && view.owner.guildId === mark.owner?.guildId ? { days: view.days } : {}) }, ownGuildId),
     detail: parts.filter(Boolean).join(' · '),
-    ...(mark.contested ? { contested: mark.owner ? 'Under attack' : 'Guilds are fighting for it' } : {}),
+    ...(mark.contested ? { contested: contestedText(mark) } : {}),
     own: !!mark.owner && mark.owner.guildId === ownGuildId,
   };
 }

@@ -293,6 +293,8 @@ export class PlayerManager {
   private savedWarChanges = 0;
   /** Being suspended: their save is already being taken, so nothing may move into or out of their session. */
   private readonly suspending = new Set<string>();
+  /** Suspended while their save failed: written with the next pass that works. */
+  private readonly unsavedLeavers = new Map<string, PlayerSaveData>();
   private nextGiftSweepAt = 0;
   readonly friends: FriendsSystem;
   readonly guilds: GuildSystem;
@@ -436,7 +438,7 @@ export class PlayerManager {
     let session = this.sessions.get(username);
     if (!session) {
       // Try to load saved data from disk (e.g. unbanned player returning)
-      const saveData = await this.store.load(username);
+      const saveData = await this.loadSaveData(username);
       if (saveData) {
         // Session was not in memory (skipped during restore, e.g. was banned).
         // Reset position to start tile and clear party state (party not in memory).
@@ -458,6 +460,7 @@ export class PlayerManager {
         session = new PlayerSession(username, this.grids, this.content);
       }
       this.sessions.set(username, session);
+      this.unsavedLeavers.delete(username);
       this.friends.initPlayer(username, session.getFriends(), session.getOutgoingFriendRequests());
       this.dropFormerFriends(session);
       for (const other of this.friends.dropFromFormerFriends(username)) this.sessions.get(other)?.setFriends(this.friends.getFriends(other));
@@ -553,7 +556,12 @@ export class PlayerManager {
 
     // Save current state before removal (freezes XP/inventory at ban time)
     if (session) {
-      await this.saveAll(saveStore);
+      try {
+        await this.saveAll(saveStore);
+      } catch (err) {
+        console.error(`[PlayerManager] Failed to save "${username}" before their suspension; trying again with the next save:`, err);
+        this.unsavedLeavers.set(username, structuredClone(this.saveDataFor(session)));
+      }
     }
 
     // Remove from party (and its battle entry)
@@ -587,9 +595,10 @@ export class PlayerManager {
     if (departure) this.announcePartyDeparture(username, departure);
 
     // The others' files still hold the run this just ended, which a crash would restore.
-    if (session) await this.saveAll(saveStore);
+    const fault = session ? await faultOf(this.saveAll(saveStore)) : undefined;
+    if (fault !== undefined) console.error(`[PlayerManager] Failed to save after the suspension of "${username}"; trying again with the next save:`, fault);
 
-    console.log(`[PlayerManager] Banned "${username}" — session removed, state saved`);
+    console.log(`[PlayerManager] Banned "${username}" — session removed`);
   }
 
   getSession(ws: WebSocket): PlayerSession | undefined {
@@ -964,10 +973,11 @@ export class PlayerManager {
     const session = this.sessions.get(username);
     if (!session) {
       await this.inSaveOrder(async () => {
-        const data = await this.store.load(username);
-        if (!data) return;
-        data.notificationPreferences = withoutEmail(parseNotificationPreferences(data.notificationPreferences), scope);
-        await this.store.save(data);
+        const saved = await this.store.load(username);
+        for (const data of [this.unsavedLeavers.get(username), saved]) {
+          if (data) data.notificationPreferences = withoutEmail(parseNotificationPreferences(data.notificationPreferences), scope);
+        }
+        if (saved) await this.store.save(saved);
       });
       return;
     }
@@ -1652,17 +1662,19 @@ export class PlayerManager {
     return null;
   }
 
-  /** `answering` is a reply to the player's own change, which its own limit covers. */
-  buildGuildWar(username: string, { answering = false } = {}, now = Date.now()): ServerGuildWarMessage | string {
+  /** `answering` is a reply to the player's own change, which its own limit covers; `watching` is a super admin's view of the player. */
+  buildGuildWar(username: string, { answering = false, watching = false } = {}, now = Date.now()): ServerGuildWarMessage | string {
     const session = this.sessions.get(username);
     if (!session) return GUILD_LOOKUP_BUSY;
-    if (!answering && !takeToken(this.guildWarBudget, session, now, GUILD_WAR_REQUEST_BURST, GUILD_WAR_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    if (!answering && !watching && !takeToken(this.guildWarBudget, session, now, GUILD_WAR_REQUEST_BURST, GUILD_WAR_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
     return this.guildWarViews.roomsFor(username);
   }
 
-  buildGuildWarHistory(username: string, roomId?: string, before?: number, now = Date.now()): ServerGuildWarHistoryMessage | string {
+  /** `watching` is a super admin's view of the player, which mustn't use up the player's own requests. */
+  buildGuildWarHistory(username: string, roomId?: string, before?: number, { watching = false } = {}, now = Date.now()): ServerGuildWarHistoryMessage | string {
     const session = this.sessions.get(username);
-    if (!session || !takeToken(this.guildWarHistoryBudget, session, now, GUILD_WAR_REQUEST_BURST, GUILD_WAR_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    if (!session) return GUILD_LOOKUP_BUSY;
+    if (!watching && !takeToken(this.guildWarHistoryBudget, session, now, GUILD_WAR_REQUEST_BURST, GUILD_WAR_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
     return this.guildWarViews.historyFor(username, roomId, before);
   }
 
@@ -4259,8 +4271,13 @@ export class PlayerManager {
   async readSaveData(username: string): Promise<{ data: PlayerSaveData; live: boolean } | null> {
     const session = this.sessions.get(username);
     if (session) return { data: this.saveDataFor(session), live: true };
-    const data = await this.store.load(username);
+    const data = await this.loadSaveData(username);
     return data ? { data, live: false } : null;
+  }
+
+  private async loadSaveData(username: string): Promise<PlayerSaveData | null> {
+    const unsaved = this.unsavedLeavers.get(username);
+    return unsaved ? structuredClone(unsaved) : this.store.load(username);
   }
 
   private contentsLabel({ itemId, quantity, gold }: MailboxContents): string {
@@ -4498,7 +4515,8 @@ export class PlayerManager {
     return this.inSaveOrder(async () => {
       this.pruneExpiredInvites();
       const boxes = this.mailboxes.snapshot();
-      const data = this.getAllSaveData();
+      const leavers = [...this.unsavedLeavers.values()];
+      const data = [...this.getAllSaveData(), ...leavers];
       const guilds = this.saveJournal ? this.guildStore.snapshot() : null;
       const trades = structuredClone(this.trades.getAllTrades());
       const commissions = this.commissions.snapshot();
@@ -4541,6 +4559,9 @@ export class PlayerManager {
         const halfSaved = (fault !== undefined || !mailboxesSaved) && !canRepair;
         const players = halfSaved ? data.filter(({ username }) => !together.has(username)) : data;
         if (players.length > 0) await store.saveAll(players);
+        for (const leaver of leavers) {
+          if (players.includes(leaver) && this.unsavedLeavers.get(leaver.username) === leaver) this.unsavedLeavers.delete(leaver.username);
+        }
         if (!halfSaved) await this.commissionStore?.save(commissions);
         if (fault !== undefined) throw fault;
         if (halfSaved) this.saveTogether(...together);

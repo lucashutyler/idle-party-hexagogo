@@ -1621,7 +1621,7 @@ input.trade-gold-input:disabled { opacity: 0.5; }
 .war-room-stake { font-size: var(--fs-sm); font-weight: 800; color: var(--green); }
 .war-room-stake[data-warn="1"], .war-member-refusal { color: var(--red); }
 .war-room-more { flex: none; font-size: 20px; }
-.war-modal .war-back, .war-modal .war-older, .war-log-more { min-height: 44px; }
+.war-modal .war-back, .war-modal .war-older, .guild-log-modal .war-log-more { min-height: 44px; }
 .war-detail-name { margin-top: 10px; font-size: var(--fs-lg); font-weight: 800; overflow-wrap: anywhere; }
 .war-detail-line { font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
 .war-detail-dim { color: var(--text-2); }
@@ -1636,7 +1636,7 @@ input.trade-gold-input:disabled { opacity: 0.5; }
 .war-round { margin-top: 6px; }
 .war-match { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .war-match-text { flex: 1 1 auto; min-width: 0; }
-.war-read { flex: none; min-height: 44px; }
+.war-modal .war-read { flex: none; min-height: 44px; }
 .guild-log-filters.war-orders { padding: 0 0 8px; }
 .war-modal .social-rank-row .social-user-name { white-space: normal; overflow-wrap: anywhere; }
 

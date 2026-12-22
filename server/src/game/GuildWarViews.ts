@@ -1,6 +1,6 @@
 import { GUILD_WAR_HISTORY_PAGE } from '@idle-party-rpg/shared';
 import type {
-  GuildWarBattleLog, GuildWarHistoryEntry, GuildWarRoomMark, GuildWarRoomView, GuildWarStanding, ItemDefinition, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarLineup,
+  GuildWarBattleLog, GuildWarHistoryEntry, GuildWarRoomMark, GuildWarRoomView, GuildWarStanding, ItemDefinition, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarGuildRef, WarLineup,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
@@ -28,9 +28,10 @@ export class GuildWarViews {
   marksFor(username: string): GuildWarRoomMark[] | undefined {
     const { war } = this.deps;
     if (!war.enabled) return undefined;
+    const locked = war.isLocked();
     return this.foundRooms(username).map(({ id }) => {
       const owner = war.ownerOf(id)?.guild;
-      return { roomId: id, ...(owner ? { owner } : {}), ...(war.isLocked() && this.attackersOf(id).length > 0 ? { contested: true as const } : {}) };
+      return { roomId: id, ...(owner ? { owner } : {}), ...(locked && war.teamsFor(id).some(({ guild }) => guild.info.id !== owner?.guildId) ? { contested: true as const } : {}) };
     });
   }
 
@@ -96,7 +97,8 @@ export class GuildWarViews {
     const { war, guilds, store } = this.deps;
     const guildId = guilds.getPlayerGuild(username)?.info.id;
     const result = war.data.history.find(r => r.matches.some(m => m.battleId === battleId));
-    return result && guildId && fought(result, guildId) ? store?.loadBattle(battleId) : undefined;
+    const battle = result && guildId && fought(result, guildId) ? await store?.loadBattle(battleId) : undefined;
+    return battle && { ...battle, a: { ...battle.a, guild: this.asNow(battle.a.guild) }, b: { ...battle.b, guild: this.asNow(battle.b.guild) } };
   }
 
   private foundRooms(username: string): WorldTileDefinition[] {
@@ -105,11 +107,11 @@ export class GuildWarViews {
   }
 
   private roomView(room: WorldTileDefinition, guild: GuildData | null, canAssign: boolean): GuildWarRoomView {
-    const { war, guilds } = this.deps;
+    const { war } = this.deps;
     const owner = war.ownerOf(room.id);
     const team = guild?.warTeams?.[room.id];
-    const holder = war.isLocked() && owner ? guilds.getGuild(owner.guild.guildId) : undefined;
-    const defenders = holder ? war.lineup(holder, room.id) : [];
+    const lineups = war.isLocked() ? war.teamsFor(room.id).map(({ guild: fighting, fighters }): WarLineup => ({ guild: refOf(fighting), fighters })) : undefined;
+    const defenders = lineups?.find(lineup => lineup.guild.guildId === owner?.guild.guildId);
     return {
       roomId: room.id,
       mapId: room.mapId,
@@ -123,19 +125,15 @@ export class GuildWarViews {
           return reason ? [{ username, reason }] : [];
         }),
       } : {}),
-      ...(holder && defenders.length > 0 ? { defenders: { guild: refOf(holder), fighters: defenders } } : {}),
-      ...(war.isLocked() ? { attackers: this.attackersOf(room.id) } : {}),
+      ...(defenders ? { defenders } : {}),
+      ...(lineups ? { attackers: lineups.filter(lineup => lineup !== defenders) } : {}),
     };
   }
 
-  private attackersOf(roomId: string): WarLineup[] {
-    const { war, guilds } = this.deps;
-    const ownerId = war.ownerOf(roomId)?.guild.guildId;
-    return guilds.getAll().flatMap((guild) => {
-      if (guild.info.id === ownerId || !guild.warTeams?.[roomId]) return [];
-      const fighters = war.lineup(guild, roomId);
-      return fighters.length > 0 ? [{ guild: refOf(guild), fighters }] : [];
-    });
+  /** Under its name and tag of today, so a tag staff removed is gone from the past too. A closed guild's can't be removed any more, so it has none. */
+  private asNow({ guildId, name }: WarGuildRef): WarGuildRef {
+    const guild = this.deps.guilds.getGuild(guildId);
+    return guild ? refOf(guild) : { guildId, name };
   }
 
   private readyMembers(guild: GuildData): string[] {
@@ -149,9 +147,9 @@ export class GuildWarViews {
       id,
       day,
       ...(name ? { room: { roomId, name } } : {}),
-      ...(from ? { from } : {}),
-      ...(to ? { to } : {}),
-      ...(guildId && fought(result, guildId) ? { matches } : {}),
+      ...(from ? { from: this.asNow(from) } : {}),
+      ...(to ? { to: this.asNow(to) } : {}),
+      ...(guildId && fought(result, guildId) ? { matches: matches.map(match => ({ ...match, a: this.asNow(match.a), b: this.asNow(match.b) })) } : {}),
     };
   }
 
@@ -162,7 +160,7 @@ export class GuildWarViews {
     for (const { guild } of data.owners) rooms.set(guild.guildId, (rooms.get(guild.guildId) ?? 0) + 1);
     const all = data.standings.map(({ guild, daysHeld, mostRooms }) => ({ guild, daysHeld, mostRooms, rooms: rooms.get(guild.guildId) ?? 0 }));
     const top = (by: (s: GuildWarStanding) => number) => [...all].sort((a, b) => by(b) - by(a)).slice(0, STANDINGS_SHOWN);
-    return [...new Set([...top(s => s.daysHeld), ...top(s => s.rooms), ...top(s => s.mostRooms)])];
+    return [...new Set([...top(s => s.daysHeld), ...top(s => s.rooms), ...top(s => s.mostRooms)])].map(standing => ({ ...standing, guild: this.asNow(standing.guild) }));
   }
 }
 

@@ -5,7 +5,7 @@ import type {
 import type { GameClient } from '../src/network/GameClient';
 import { openGuildWar, warHistoryHtml, warStandingsHtml } from '../src/ui/GuildWarWindow';
 import { openGuildWarBattle } from '../src/ui/GuildWarBattleWindow';
-import { sameTeam, takeOff, tapCell, tapMember } from '../src/ui/GuildWarTeamEditor';
+import { lockedDraft, sameTeam, takeOff, tapCell, tapMember } from '../src/ui/GuildWarTeamEditor';
 import { battleClockText, battleInText, battleReasonText, guildRoomButtonHtml, guildRoomSummary, ownerText, rewardText } from '../src/ui/guildWarText';
 import { dismissTop } from '../src/ui/ModalStack';
 import { unnamedControls } from './accessibleNames';
@@ -107,6 +107,58 @@ describe('guild rooms window', () => {
     expect(t.client.sendRequestGuildWar).toHaveBeenCalledTimes(3);
   });
 
+  it('asks once more when it opens again, and now and then while it is open', () => {
+    const t = opened();
+    dismissTop();
+    vi.advanceTimersByTime(HOUR);
+    openGuildWar(t.game);
+    expect(all('.war-room')).toHaveLength(2);
+    vi.advanceTimersByTime(0);
+    expect(t.client.sendRequestGuildWar).toHaveBeenCalledTimes(2);
+    t.war();
+    vi.advanceTimersByTime(30_000);
+    expect(t.client.sendRequestGuildWar).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(30_000);
+    expect(t.client.sendRequestGuildWar).toHaveBeenCalledTimes(3);
+  });
+
+  it('tries again when a newer answer is refused or lost', () => {
+    const t = opened();
+    vi.advanceTimersByTime(5000);
+    t.push({ guildWarRev: '2' });
+    vi.advanceTimersByTime(0);
+    t.refuse('Slow down.', 'rate_limited');
+    vi.advanceTimersByTime(8000);
+    t.push({ guildWarRev: '2' });
+    vi.advanceTimersByTime(0);
+    expect(t.client.sendRequestGuildWar).toHaveBeenCalledTimes(3);
+    expect(all('.war-room')).toHaveLength(2);
+  });
+
+  it('keeps keyboard focus on the switch, and moves it into a room and back to its row', () => {
+    const t = opened();
+    one('.war-ready').focus();
+    one('.war-ready').click();
+    expect(document.activeElement).toBe(one('.war-ready'));
+    one('.war-ready').click();
+    expect(t.client.sendSetGuildWarReady).toHaveBeenCalledTimes(1);
+    t.war({ guild: { ...war().guild!, ready: true } });
+    expect(document.activeElement).toBe(one('.war-ready'));
+    one('[data-room-id="mill"]').click();
+    expect(document.activeElement).toBe(one('.war-back'));
+    dismissTop();
+    expect(document.activeElement).toBe(one('[data-room-id="mill"]'));
+  });
+
+  it('starts headings with a capital in rooms without a name', () => {
+    opened({ rooms: [room('x', { name: 'a room in The Fens' })] });
+    expect(one('.war-room-name').textContent).toBe('A room in The Fens');
+    one('.war-room').click();
+    expect(one('.war-detail-name').textContent).toBe('A room in The Fens');
+    one('.war-pick').click();
+    expect(one('.war-team-modal .player-options-title').textContent).toBe('A room in The Fens');
+  });
+
   it('shows a refusal with a way to try again', () => {
     const t = fakeClient();
     openGuildWar(t.game);
@@ -124,10 +176,10 @@ describe('guild rooms window', () => {
     expect(one('.war-ready').getAttribute('aria-checked')).toBe('false');
     one('.war-ready').click();
     expect(t.client.sendSetGuildWarReady).toHaveBeenCalledWith(true);
-    expect(one<HTMLButtonElement>('.war-ready').disabled).toBe(true);
+    expect(one('.war-ready').getAttribute('aria-disabled')).toBe('true');
     t.war({ guild: { ...war().guild!, ready: true } });
     expect(one('.war-ready').getAttribute('aria-checked')).toBe('true');
-    expect(one<HTMLButtonElement>('.war-ready').disabled).toBe(false);
+    expect(one('.war-ready').hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('offers no switch and no team without a guild', () => {
@@ -275,6 +327,70 @@ describe('team editor', () => {
     expect(one('.war-team-grid [data-pos="2"]').textContent).toContain('ann');
   });
 
+  it('asks for the members as they are now when it opens', () => {
+    const t = opened();
+    vi.advanceTimersByTime(2000);
+    one('[data-room-id="mill"]').click();
+    one('.war-pick').click();
+    vi.advanceTimersByTime(0);
+    expect(t.client.sendRequestGuildWar).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps only who was taken off when teams lock during an edit, and says so', () => {
+    const team = [at('ann', 0), at('bob', 1), at('dan', 2)];
+    const locked = { locked: true, rooms: [room('mill', { team })] };
+    const t = editing({ rooms: [room('mill', { team })] });
+    const pos = (n: number) => one(`.war-team-grid [data-pos="${n}"]`);
+    pos(0).click();
+    pos(8).click();
+    one('[data-member="cat"]').click();
+    pos(4).click();
+    pos(2).click();
+    one('.war-team-off').click();
+    t.war(locked);
+    expect(one('.war-team-error').textContent).toContain('Teams have just locked.');
+    save().click();
+    expect(t.client.sendSetGuildWarTeam).toHaveBeenCalledWith('mill', [at('ann', 0), at('bob', 1)]);
+    expect(lockedDraft(team, [at('cat', 0)])).toEqual([]);
+  });
+
+  it('drops the changes only once the answer to a save is known', () => {
+    const t = editing({ rooms: [room('mill')] });
+    one('[data-member="ann"]').click();
+    one('.war-team-grid [data-pos="2"]').click();
+    save().click();
+    t.war({ locked: true, rooms: [room('mill')] });
+    expect(one('.war-team-grid [data-pos="2"]').textContent).toContain('ann');
+    t.refuse('Teams are locked.');
+    expect(one('.war-team-grid [data-pos="2"]').textContent).toBe('');
+    expect(one('.war-team-error').textContent).toContain('Teams have just locked.');
+  });
+
+  it('marks someone in the draft who isn\'t ready any more', () => {
+    const t = editing({ rooms: [room('mill')] });
+    one('[data-member="cat"]').click();
+    one('.war-team-grid [data-pos="2"]').click();
+    const guild = war().guild!;
+    t.war({ rooms: [room('mill')], guild: { ...guild, members: guild.members.filter(m => m.username !== 'cat') } });
+    const cell = one('.war-team-grid [data-pos="2"]');
+    expect(cell.classList.contains('war-unfit')).toBe(true);
+    expect(cell.getAttribute('aria-label')).toContain('can\'t fight');
+    expect(one('.war-team-hint').textContent).toContain('cat isn\'t ready to fight for your guild any more.');
+  });
+
+  it('brings the grid back into view for a member picked from the list, and the list for a place', () => {
+    editing({ rooms: [room('mill')] });
+    const body = one('.war-team-modal .guild-log-body');
+    body.scrollTop = 300;
+    one('[data-member="ann"]').click();
+    expect(body.scrollTop).toBe(0);
+    one('.war-team-grid [data-pos="2"]').click();
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    one('.war-team-grid [data-pos="4"]').click();
+    expect(scrolled.mock.contexts).toEqual([one('.war-members')]);
+    scrolled.mockRestore();
+  });
+
   it('closes when the right to pick teams is taken away', () => {
     const t = editing();
     t.war({ guild: { ...war().guild!, canAssign: false } });
@@ -304,6 +420,15 @@ describe('battle log', () => {
     expect(all('.war-log .log-entry')).toHaveLength(125);
   });
 
+  it('reads the log as the viewed player in a super admin\'s view', async () => {
+    answer(200, battle(1));
+    window.history.replaceState(null, '', '/?view=look-1');
+    openGuildWarBattle(fakeClient().game, 'b-1');
+    await vi.advanceTimersByTimeAsync(0);
+    window.history.replaceState(null, '', '/');
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('/api/guild-war/battles/b-1?watch=look-1');
+  });
+
   it('says so when the log is gone, and offers another try when it can\'t be reached', async () => {
     answer(404);
     openGuildWarBattle(fakeClient().game, 'b-1');
@@ -330,7 +455,13 @@ describe('guild room text', () => {
     expect(battleInText(NOW - 1, NOW)).toBe('Battle starting now');
     expect(battleClockText({ nextAt: null, lockAt: null, locked: false }, NOW).teams).toBe('');
     expect(battleClockText({ nextAt: NOW + HOUR, lockAt: NOW - 1, locked: true }, NOW).teams).toContain('locked');
-    expect(battleReasonText({ reason: 'draw', round: null, durationMs: 1000 })).toContain('after 1 second, so the room\'s holder won');
+    const side = (...levels: number[]) => ({ guild: LAN, fighters: levels.map(level => ({ username: 'x', position: 0 as const, className: 'Mage' as const, level })) });
+    const reason = (over: object) => battleReasonText({ reason: 'draw', undecided: true, round: 1, durationMs: 1000, a: side(10, 10), b: side(20), ...over });
+    expect(reason({ round: null })).toContain('after 1 second, so the room\'s holder won');
+    expect(reason({})).toContain('drawn at random');
+    expect(reason({ b: side(21) })).toContain('the team with the lower levels went through');
+    expect(reason({ reason: 'time' })).toContain('equal health');
+    expect(reason({ reason: 'time', undecided: undefined })).toContain('more health left won');
   });
 
   it('sums up a room from its mark, with the details once they are known', () => {

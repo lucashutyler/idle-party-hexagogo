@@ -231,6 +231,9 @@ describe('guild log', () => {
     expect(guildLogText({ at: 1, kind: 'info', actor: 'oz', field: 'motd' })).toBe('oz changed the message of the day.');
     expect(guildLogText({ at: 1, kind: 'muted', actor: 'oz', target: 'bob', minutes: 1440 })).toBe('oz muted bob in guild chat for 24 hours.');
     expect(guildLogText({ at: 1, kind: 'muted', actor: 'oz', target: 'bob', minutes: null })).toBe('oz muted bob in guild chat until someone lifts it.');
+    expect((['war_won', 'war_kept', 'war_lost', 'war_failed'] as const).map(kind => guildLogText({ at: 1, kind, actor: 'Owls', detail: 'The keep' }))).toEqual([
+      'Owls won The keep.', 'Owls kept The keep.', 'Owls lost The keep.', 'Owls attacked The keep and didn\'t take it.',
+    ]);
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'tag' })).toBe('Game staff cleared the guild tag.');
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'event' })).toBe('Game staff cleared a planned event.');
     expect(guildLogRowsHtml([], 'all')).toContain('Nothing has been recorded yet.');

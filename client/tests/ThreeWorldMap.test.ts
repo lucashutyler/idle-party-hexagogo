@@ -591,6 +591,8 @@ describe('ThreeWorldMap overlays', () => {
     const [first] = marks();
     map.applyServerState(makeState({ social, guildWarRooms: structuredClone(guildWarRooms) }));
     expect(marks()[0]).toBe(first);
+    map.applyServerState(makeState({ social, guildWarRooms: [{ roomId: 't-shop', contested: true }] }));
+    expect(hoverRoom(container, 1, 0)).toContain('⚑ No guild holds it · ⚔ Guilds are fighting for it');
     map.applyServerState(makeState({ social, guildWarRooms: [{ roomId: 't-home' }] }));
     expect(marks().map(el => [el.dataset.holder, el.textContent])).toEqual([['none', '⚑']]);
     map.applyServerState(makeState());

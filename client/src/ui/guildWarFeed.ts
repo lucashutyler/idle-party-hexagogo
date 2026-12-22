@@ -4,6 +4,8 @@ import type { GameClient } from '../network/GameClient';
 
 const ASK_GAP_MS = 1500;
 const ANSWER_TIMEOUT_MS = 8000;
+/** Members' levels, the rooms they have found and their hours in the guild move without changing the stamp. */
+const ANSWER_LASTS_MS = 45_000;
 const FAILURE_CODES: ReadonlySet<string | undefined> = new Set(['guild_refused', 'rate_limited', 'view_only']);
 
 /** Moves whenever `guild_war` would say something else. `guildWarRev` leaves out who is ready, ranks and newly found rooms. */
@@ -23,6 +25,7 @@ export class GuildWarFeed {
   private latestFor: string | undefined;
   private stamp = '';
   private askedAt = -Infinity;
+  private answeredAt = -Infinity;
   private waiting = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** Why there is nothing to show. */
@@ -35,6 +38,7 @@ export class GuildWarFeed {
       this.latest = message;
       this.latestFor = gameClient.lastState?.username;
       this.stamp = stampOf(gameClient.lastState);
+      this.answeredAt = Date.now();
       this.notify();
     });
     gameClient.onServerError((message, code) => {
@@ -57,9 +61,15 @@ export class GuildWarFeed {
     };
   }
 
+  /** For a window that opens: asks once more, whatever there is already. */
+  refresh(): void {
+    this.answeredAt = -Infinity;
+    this.ensure();
+  }
+
   /** Asks if there is nothing yet, or what there is has aged. Call it on every state push while showing it. */
   ensure(): void {
-    const fresh = this.data !== null && stampOf(this.gameClient.lastState) === this.stamp;
+    const fresh = this.data !== null && Date.now() - this.answeredAt < ANSWER_LASTS_MS && stampOf(this.gameClient.lastState) === this.stamp;
     const settling = (this.waiting || this.problem !== '') && Date.now() - this.askedAt < ANSWER_TIMEOUT_MS;
     if (fresh || this.timer || settling) return;
     this.timer = setTimeout(() => this.ask(), Math.max(0, this.askedAt + ASK_GAP_MS - Date.now()));
@@ -74,8 +84,7 @@ export class GuildWarFeed {
     this.cancelTimer();
     this.askedAt = Date.now();
     this.waiting = this.gameClient.sendRequestGuildWar();
-    if (this.waiting) this.stamp = stampOf(this.gameClient.lastState);
-    else if (!this.data) this.problem = OFFLINE_NOTICE;
+    if (!this.waiting && !this.data) this.problem = OFFLINE_NOTICE;
     this.notify();
   }
 

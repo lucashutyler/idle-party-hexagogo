@@ -159,7 +159,7 @@ export const GUILD_LOG_KINDS = [
   'created', 'invited', 'joined', 'left', 'removed', 'rank', 'leader', 'info', 'permissions',
   'accepted', 'declined', 'muted', 'unmuted', 'message_removed', 'cleared',
   'bank_limits', 'event_planned', 'event_cancelled', 'achievement',
-  'war_team', 'war_won', 'war_lost',
+  'war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed',
 ] as const;
 export type GuildLogKind = typeof GUILD_LOG_KINDS[number];
 

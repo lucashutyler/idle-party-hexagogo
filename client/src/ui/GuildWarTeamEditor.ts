@@ -4,6 +4,7 @@ import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
 import { guildWarFeed } from './guildWarFeed';
 import { escapeHtml } from './ItemIcon';
+import { roomTitle } from './guildWarText';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { partyGridCell } from './partyGridLayout';
 import { deferWhilePressed, setHtml } from './render';
@@ -11,6 +12,7 @@ import { deferWhilePressed, setHtml } from './render';
 const SAVE_TIMEOUT_MS = 8000;
 const NO_ANSWER = 'No answer from the game yet. Try again.';
 const TEAM_FULL = `A team has at most ${MAX_WAR_FIGHTERS} fighters. Take someone off first, or swap them.`;
+const JUST_LOCKED = 'Teams have just locked. Anyone you added or moved is back as they were.';
 const GRID_POSITIONS: readonly PartyGridPosition[] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
 type Selection = { username: string } | { position: PartyGridPosition } | null;
@@ -61,6 +63,11 @@ export function sameTeam(a: readonly WarFighterSlot[], b: readonly WarFighterSlo
   return a.length === b.length && a.every(f => b.some(other => other.username === f.username && other.position === f.position));
 }
 
+/** What is left of a draft once teams lock: the saved team without those taken off. */
+export function lockedDraft(base: readonly WarFighterSlot[], fighters: readonly WarFighterSlot[]): WarFighterSlot[] {
+  return base.filter(slot => fighters.some(f => f.username === slot.username));
+}
+
 interface TeamView {
   draft: TeamDraft;
   members: readonly GuildWarMemberView[];
@@ -82,19 +89,21 @@ function gridHtml({ draft, members, self, locked, refusals }: TeamView): string 
     const className = members.find(m => m.username === fighter?.username)?.className;
     return `<button type="button" class="${classes.filter(Boolean).join(' ')}" data-pos="${position}" aria-pressed="${isSelected}"`
       + ` aria-label="${columnLabel}, row ${Math.floor(position / 3) + 1}: ${name || 'empty'}${refusal ? ', can\'t fight' : ''}"${locked && !fighter ? ' disabled' : ''}>`
-      + (fighter ? `<span class="social-party-cell-name">${classIconHtml(className)}<span class="social-party-cell-label">${name}</span></span>` : '')
+      + (fighter ? `<span class="social-party-cell-name">${className ? classIconHtml(className) : ''}<span class="social-party-cell-label">${name}</span></span>` : '')
       + '</button>';
   }).join('');
   return `<div class="war-team-columns" aria-hidden="true"><span>Back</span><span>Mid</span><span>Front</span></div>
     <div class="social-party-grid war-team-grid">${cells}</div>`;
 }
 
-function hintText(draft: TeamDraft, locked: boolean): string {
+function hintText({ draft, locked, refusals }: TeamView): string {
   if (draft.note) return draft.note;
   const name = selectedName(draft);
   if (locked) return name ? '' : 'Teams are locked. You can only take fighters off.';
   if (name) return `Now tap a place for ${name}.`;
   if (draft.selected) return 'Now tap a member for that place.';
+  const unfit = draft.fighters.map(f => refusals.get(f.username)).find(reason => reason !== undefined);
+  if (unfit) return `${unfit} Take them off, or put someone else there.`;
   return 'Tap a member, then a place on the grid. The front column is hit first.';
 }
 
@@ -118,7 +127,7 @@ export function teamEditorHtml(view: TeamView): string {
   const listed = [...members].sort((a, b) => Number(refusals.has(a.username)) - Number(refusals.has(b.username)) || b.level - a.level || a.username.localeCompare(b.username));
   return `
     ${gridHtml(view)}
-    <div class="war-team-hint" role="status">${escapeHtml(hintText(draft, view.locked))}</div>
+    <div class="war-team-hint" role="status">${escapeHtml(hintText(view))}</div>
     <div class="war-team-tools">
       <span class="war-team-count">${draft.fighters.length} of ${MAX_WAR_FIGHTERS} fighters</span>
       ${taken ? `<button type="button" class="social-action-btn remove-friend war-team-off">Take ${escapeHtml(name!)} off</button>`
@@ -145,7 +154,7 @@ export function openGuildWarTeamEditor(gameClient: GameClient, roomId: string): 
   overlay.innerHTML = `
     <div class="player-options-modal guild-log-modal war-team-modal" role="dialog" aria-label="${escapeHtml(`Team for ${opened.name}`)}">
       <div class="player-options-header">
-        <span class="player-options-title">${escapeHtml(opened.name)}</span>
+        <span class="player-options-title">${escapeHtml(roomTitle(opened.name))}</span>
         <button type="button" class="player-options-close" aria-label="Close">×</button>
       </div>
       <div class="guild-log-body"></div>
@@ -178,7 +187,17 @@ export function openGuildWarTeamEditor(gameClient: GameClient, roomId: string): 
       if (other.roomId === roomId) continue;
       for (const { username } of other.team ?? []) if (!found.has(username)) found.set(username, withPunctuation(`On the team for ${other.name}`));
     }
+    const ready = new Set(data?.guild?.members.map(m => m.username));
+    for (const { username } of draft.fighters) if (!ready.has(username)) found.set(username, `${username} isn't ready to fight for your guild any more.`);
     return found;
+  };
+  /** The server refuses anything else from here on, and nobody could be put back by hand. */
+  const keepToLock = (): void => {
+    if (!feed.data?.locked || saving) return;
+    const fighters = lockedDraft(base, draft.fighters);
+    if (sameTeam(fighters, draft.fighters)) return;
+    draft = { fighters, selected: null };
+    showError(JUST_LOCKED);
   };
   const paint = (): void => {
     const { data } = feed;
@@ -210,12 +229,14 @@ export function openGuildWarTeamEditor(gameClient: GameClient, roomId: string): 
       if (untouched) draft = { fighters: team, selected: null };
       else if (!saving) showError('This team has just been changed by someone else, or a member left it. Saving puts yours in its place.');
     }
+    keepToLock();
     paint();
   });
   const unsubscribeErrors = gameClient.onServerError((message, code) => {
     if (!saving || (code !== 'guild_refused' && code !== 'rate_limited' && code !== 'view_only')) return;
     settle();
     showError(message);
+    keepToLock();
     paint();
   });
   const unsubscribeState = gameClient.subscribe(() => feed.ensure());
@@ -239,6 +260,7 @@ export function openGuildWarTeamEditor(gameClient: GameClient, roomId: string): 
     timer = setTimeout(() => {
       settle();
       showError(NO_ANSWER);
+      keepToLock();
       paint();
     }, SAVE_TIMEOUT_MS);
     paint();
@@ -261,11 +283,13 @@ export function openGuildWarTeamEditor(gameClient: GameClient, roomId: string): 
       else return;
       showError('');
       paint();
+      if (member && selectedName(draft)) body.scrollTop = 0;
+      else if (cell && draft.selected && 'position' in draft.selected) body.querySelector('.war-members')?.scrollIntoView?.({ block: 'nearest' });
     }
   });
   document.body.appendChild(overlay);
   bringToFront(overlay, close, { view: 'guild_war_team' });
   wireFocusOnInteract(overlay);
   paint();
-  feed.ensure();
+  feed.refresh();
 }

@@ -20,6 +20,7 @@ const SLICE_MS = 8;
 const STEPS_PER_CHECK = 20;
 const RETRY_AFTER_MS = 60_000;
 const WARN_BEFORE_LOCK_MS = 60 * 60_000;
+const LINEUPS_LAST_MS = 1_000;
 const HISTORY_PER_ROOM = 60;
 const STANDINGS_KEPT = 500;
 
@@ -73,6 +74,18 @@ interface FrozenRoom {
   failed?: true;
 }
 
+interface StandingTeam {
+  guild: GuildData;
+  fighters: WarFighter[];
+}
+
+interface SharedLineups {
+  builtAt: number;
+  epoch: number;
+  teamsRev: number;
+  byRoom: ReadonlyMap<string, readonly StandingTeam[]>;
+}
+
 interface ContentView {
   epoch: number;
   rooms: ReadonlyMap<string, WorldTileDefinition>;
@@ -87,6 +100,7 @@ export class GuildWar {
   private state: SavedGuildWar = { nextAt: null, lastDay: null, seed: newSeed(), owners: [], standings: [], history: [], nextId: 1 };
   private changes = 0;
   private view: ContentView | null = null;
+  private lineups: SharedLineups | null = null;
   private running: Promise<unknown> | null = null;
   private stopped = false;
   /** Goes up with a master reset, which a battle in progress must not outlive. */
@@ -137,10 +151,10 @@ export class GuildWar {
     return lockAt !== null && this.now() >= lockAt;
   }
 
-  /** Differs whenever the owners, the lock, the content or the reader's guild's teams have changed. */
+  /** Differs whenever the owners, the lock, the content or the reader's guild's teams have changed. Other guilds' teams only count once locked: before that they are secret. */
   revFor(guild: GuildData | null): string {
     const teams = createHash('sha1').update(JSON.stringify(guild?.warTeams ?? null)).digest('base64url').slice(0, 10);
-    return [this.deps.content.contentEpoch, this.sharedRev, teams].join('.');
+    return [this.deps.content.contentEpoch, this.sharedRev, this.isLocked() ? this.deps.guilds.warTeamsRev : '', teams].join('.');
   }
 
   ownerOf(roomId: string): SavedRoomOwner | undefined {
@@ -196,6 +210,17 @@ export class GuildWar {
       const session = this.deps.session(username)!;
       return [{ username, position, className: session.getClassName()!, level: session.getLevel() }];
     });
+  }
+
+  /** Every team that could fight for a room. Shared by all readers and up to a second old, because each state push asks. */
+  teamsFor(roomId: string): readonly StandingTeam[] {
+    const now = this.now();
+    const { contentEpoch: epoch } = this.deps.content;
+    const { warTeamsRev: teamsRev } = this.deps.guilds;
+    const { lineups } = this;
+    const fresh = lineups?.epoch === epoch && lineups.teamsRev === teamsRev && now >= lineups.builtAt && now - lineups.builtAt < LINEUPS_LAST_MS;
+    if (!fresh) this.lineups = { builtAt: now, epoch, teamsRev, byRoom: this.allLineups() };
+    return this.lineups!.byRoom.get(roomId) ?? [];
   }
 
   /** Puts a whole team in place of the last one. `added` are those newly on it. */
@@ -289,6 +314,20 @@ export class GuildWar {
     return this.view;
   }
 
+  private allLineups(): Map<string, StandingTeam[]> {
+    const byRoom = new Map<string, StandingTeam[]>();
+    for (const guild of this.deps.guilds.getAll()) {
+      for (const roomId of Object.keys(guild.warTeams ?? {})) {
+        const fighters = this.rooms.has(roomId) ? this.lineup(guild, roomId) : [];
+        if (fighters.length === 0) continue;
+        const teams = byRoom.get(roomId);
+        if (teams) teams.push({ guild, fighters });
+        else byRoom.set(roomId, [{ guild, fighters }]);
+      }
+    }
+    return byRoom;
+  }
+
   private teamRefusal(guild: GuildData, roomId: string, before: readonly WarFighterSlot[], fighters: readonly WarFighterSlot[]): string | null {
     const { maxRoomsPerGuild, minGuildMembers } = this.settings;
     if (this.isLocked() && !fighters.every(f => before.some(b => b.username === f.username && b.position === f.position))) return TEAMS_LOCKED;
@@ -330,7 +369,7 @@ export class GuildWar {
 
   private async resolve(day: string): Promise<boolean> {
     const { era } = this;
-    const frozen = [...this.rooms.values()].map(room => this.freeze(room));
+    const frozen = [...this.rooms.values()].map(room => this.freezeOrSkip(room));
     for (const room of frozen) {
       if (!await this.fight(room)) return false;
       await this.keepLogs(day, room);
@@ -342,6 +381,16 @@ export class GuildWar {
     outcomes = this.settle(day, frozen);
     await this.dropOldLogs();
     return true;
+  }
+
+  /** A room whose battle can't be set up keeps its holder, and the others are still fought. */
+  private freezeOrSkip(room: WorldTileDefinition): FrozenRoom {
+    try {
+      return this.freeze(room);
+    } catch (err) {
+      console.error(`[GuildWar] The battle for room ${room.id} couldn't start; its holder stays:`, err);
+      return { roomId: room.id, teams: new Map(), reward: { to: 'bank' }, battle: createRoomBattle({ attackers: [], seed: '' }), battleIds: [], failed: true };
+    }
   }
 
   /** Copies everything the battle needs, so nothing that happens during it can change it. */
@@ -406,7 +455,7 @@ export class GuildWar {
       const id = `${day}-${key}-${i + 1}`;
       const side = (guildId: string) => ({ guild: room.teams.get(guildId)!.guild, fighters: room.teams.get(guildId)!.fighters });
       try {
-        await this.deps.store.saveBattle({ id, day, round, a: side(a), b: side(b), winnerId: winner, reason: result.reason, durationMs: result.durationMs, log });
+        await this.deps.store.saveBattle({ id, day, round, a: side(a), b: side(b), winnerId: winner, reason: result.reason, ...(result.winner === null ? { undecided: true } : {}), durationMs: result.durationMs, log });
         room.battleIds[i] = id;
       } catch (err) {
         console.error(`[GuildWar] Failed to save the log of battle ${id}:`, err);
@@ -465,8 +514,9 @@ export class GuildWar {
     for (const { guildId, won, kept, lost, beaten } of outcomes.values()) {
       const guild = guilds.getGuild(guildId);
       if (!guild) continue;
-      for (const roomId of [...won, ...kept]) guilds.record(guild, { kind: 'war_won', actor: guild.info.name, roomId });
-      for (const roomId of [...lost, ...beaten]) guilds.record(guild, { kind: 'war_lost', actor: guild.info.name, roomId });
+      for (const [kind, roomIds] of [['war_won', won], ['war_kept', kept], ['war_lost', lost], ['war_failed', beaten]] as const) {
+        for (const roomId of roomIds) guilds.record(guild, { kind, actor: guild.info.name, roomId });
+      }
     }
     this.change({
       owners,

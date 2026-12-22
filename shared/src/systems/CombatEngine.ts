@@ -2398,7 +2398,8 @@ function checkResurrection(step: Step, player: PartyCombatant): boolean {
     player.currentHp = Math.max(1, step.state.duel ? Math.min(player.maxHp, duelHealing(step.state, revivedHp)) : revivedHp);
     p.hasResurrected = true;
     emit(step, 'revive', { src: playerRef(p), dst: playerRef(player), amount: player.currentHp, skill: resSkill.name });
-    logLine(step, 'heal', `${p.username}'s ${resSkill.name} revives ${player.username} at ${Math.round(revivePercent * 100)}% HP!`);
+    const shownPercent = step.state.duel ? Math.max(1, Math.round(player.currentHp / player.maxHp * 100)) : Math.round(revivePercent * 100);
+    logLine(step, 'heal', `${p.username}'s ${resSkill.name} revives ${player.username} at ${shownPercent}% HP!`);
     return true;
   }
   return false;

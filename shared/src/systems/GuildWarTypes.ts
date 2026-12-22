@@ -21,7 +21,7 @@ export interface WarFighter extends WarFighterSlot {
   level: number;
 }
 
-/** A guild as it was called at the time; it can be gone by now. */
+/** What is saved keeps the name and tag of the time; players are shown today's. The guild can be gone by now. */
 export interface WarGuildRef {
   guildId: string;
   name: string;
@@ -152,6 +152,8 @@ export interface GuildWarBattleLog {
   b: WarLineup;
   winnerId: string;
   reason: 'wipe' | 'time' | 'draw';
+  /** The fight itself had no winner: both fell together, or time ran out with equal health. */
+  undecided?: true;
   durationMs: number;
   log: WarLogLine[];
 }

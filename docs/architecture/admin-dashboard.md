@@ -112,8 +112,8 @@ These use routes in `server/src/admin/staffRoutes.ts`, which all need a signed-i
 
 **Rules to keep:**
 - A view is never registered with `PlayerManager`. It doesn't show the player online, change when they were last active, pick a recap up, or count in analytics. `buildCombatResync` gets `flush: false`, since flushing would send to the player.
-- The server answers `request_state`, `request_bestiary` and `request_codex`. It refuses every other message with `view_only`, so a new message type is refused until someone allows it.
+- The server answers `request_state`, `request_bestiary`, `request_codex`, `request_guild_war` and `request_guild_war_history`. The last two don't count against the player's own request limits. It refuses every other message with `view_only`, so a new message type is refused until someone allows it.
 - State is copied field by field (`VISIBLE_STATE`, `VISIBLE_SOCIAL`), so a new field stays out until someone adds it. Chat, messages on gifts, the players someone blocked, guild mutes, notifications and their settings, privacy settings and recaps stay out.
-- The page uses the admin's own cookie and browser storage, so `lockPageForViewing` stops it sending anything but reads and storing anything. Chat, the bell and Settings are not shown.
+- The page uses the admin's own cookie and browser storage, so `lockPageForViewing` stops it sending anything but reads and storing anything. A guild battle log is read over REST with `?watch=<id>`, so that the player's guild counts and not the admin's; that works only while the view is open. Chat, the bell and Settings are not shown.
 
 A suspended player and one without a character have no running game to view. Use the inspector for a suspended player.
