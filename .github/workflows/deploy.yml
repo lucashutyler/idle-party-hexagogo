@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
 
+# Two deploys at once delete each other's node_modules mid-build.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
