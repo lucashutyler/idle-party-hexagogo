@@ -3,7 +3,7 @@ import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
 import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
-import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
+import { areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession } from './PlayerSession.js';
@@ -2944,110 +2944,59 @@ export class PlayerManager {
   }
 
   /**
-   * After a deploy, find all parties on unreachable tiles — or standing in a
-   * room whose entry requirements they no longer meet — and relocate them.
-   * Returns the number of parties relocated.
-   *
-   * The reachability sweep only runs on the map that holds the world start
-   * tile, where a room counts as reachable when a walk or any chain of doors
-   * (gates ignored) leads there from the start room. See docs/architecture/content.md
-   * → Room entry requirements.
+   * After the world changed, send every party that can't stay where it is to the world start room: its room is gone,
+   * blocked or newly gated, or no door leads in or out of it any more. Returns the number of parties moved.
+   * Anything short of certain leaves the party alone. See docs/architecture/content.md → Room entry requirements.
    */
   relocateDisplacedParties(grids: WorldGrids, content: ContentStore): number {
-    const world = content.getWorld();
-    const defaultMapId = world.defaultMapId;
-    const doorReach = new Map<number, boolean>();
+    const { defaultMapId, startTile } = content.getWorld();
+    const start = grids.get(defaultMapId)?.getTile(offsetToCube(startTile));
+    if (!start) return 0;
+    const cutOff = this.cutOffCheck(content, start);
     let relocated = 0;
 
     for (const partyId of this.partyBattles.getAllPartyIds()) {
       const tile = this.partyBattles.getTile(partyId);
       if (!tile) continue;
       const currentMapId = this.partyBattles.getMapId(partyId) ?? defaultMapId;
-      const grid = grids.get(currentMapId);
+      const room = grids.get(currentMapId)?.getTile(tile.coord);
+      if (room === start) continue;
 
-      let targetMapId = currentMapId;
-      let bestTile: HexTile | null = null;
+      const reason = !room
+        ? 'the room your party was in is gone.'
+        : this.partyBattles.checkPartyRoomEntry(partyId, room)?.reason
+          ?? (!room.isTraversable && start.isTraversable ? 'the room your party was in is blocked now.' : null)
+          ?? (cutOff(room) ? 'no path leads to the room your party was in any more.' : null);
+      if (!reason) continue;
 
-      // A content change can gate the room a party is already standing in.
-      // There is no "nearest room they qualify for" worth computing — the
-      // neighbours are usually gated the same way — so send them to the world
-      // start tile, the one room guaranteed to be ungated.
-      const gateFailure = this.partyBattles.checkPartyRoomEntry(partyId, tile);
-      if (gateFailure) {
-        targetMapId = defaultMapId;
-        bestTile = this.defaultGrid().getTile(offsetToCube(world.startTile)) ?? null;
-        if (bestTile) {
-          this.relocatePartyTo(partyId, bestTile, targetMapId, currentMapId,
-            `The world changed — ${gateFailure.reason} Your party was moved to the starting room.`,
-            'world_room_gated');
-          relocated++;
-          continue;
-        }
-      }
-
-      if (!grid) {
-        // The party's whole map was deleted — drop them at the default map's start.
-        targetMapId = defaultMapId;
-        bestTile = this.defaultGrid().getTile(offsetToCube(world.startTile)) ?? null;
-      } else if (currentMapId !== defaultMapId) {
-        // Off the start tile's map, reachability isn't decidable from one grid
-        // alone — see the note on this method. Existence still is.
-        if (grid.getTile(tile.coord)) continue;
-        const meta = world.maps.find(m => m.id === currentMapId);
-        bestTile = grid.getTile(offsetToCube(meta?.startTile ?? world.startTile)) ?? null;
-        if (!bestTile) {
-          targetMapId = defaultMapId;
-          bestTile = this.defaultGrid().getTile(offsetToCube(world.startTile)) ?? null;
-        }
-      } else {
-        // Reachability is computed within the party's own map.
-        const meta = world.maps.find(m => m.id === currentMapId);
-        const startCoord = offsetToCube(meta?.startTile ?? world.startTile);
-        const reachable = grid.getReachableTiles(startCoord);
-        if (reachable.has(cubeToKey(tile.coord))) continue; // still reachable
-        if (this.reachableThroughDoors(content, grid.getTile(startCoord), tile, doorReach)) continue;
-
-        let bestDist = Infinity;
-        for (const key of reachable) {
-          const candidate = grid.getTileByKey(key);
-          if (!candidate) continue;
-          const dist = cubeDistance(tile.coord, candidate.coord);
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestTile = candidate;
-          }
-        }
-        if (!bestTile) bestTile = grid.getTile(startCoord) ?? null;
-      }
-
-      if (!bestTile) continue;
-      this.relocatePartyTo(partyId, bestTile, targetMapId, currentMapId,
-        'World updated — relocated to a safe room.');
-
+      this.relocatePartyTo(partyId, start, defaultMapId, currentMapId,
+        `The world changed — ${reason} Your party was moved to the starting room.`,
+        'world_room_gated');
       relocated++;
     }
 
     return relocated;
   }
 
-  /** Whether any chain of doors, gates ignored, leads from the start room's area to this room's. Memoised per area in `byArea`. */
-  private reachableThroughDoors(content: ContentStore, start: HexTile | undefined, tile: HexTile, byArea: Map<number, boolean>): boolean {
+  /**
+   * Whether a room is sealed off: no walk or chain of doors, gates ignored, joins it to the start room in either
+   * direction. Never true while the world itself is in doubt (a blocked start room, or two rooms with one id).
+   */
+  private cutOffCheck(content: ContentStore, start: HexTile): (room: HexTile) => boolean {
+    const { tiles } = content.getWorld();
     const index = routeIndexOf(content);
-    const area = index.areaOf(tile.id);
-    if (!start || area === undefined) return false;
-    let reached = byArea.get(area);
-    if (reached === undefined) {
-      reached = planRouteDoors(index, start.id, tile.id, () => true) !== null;
-      byArea.set(area, reached);
-    }
-    return reached;
+    const startArea = index.areaOf(start.id);
+    if (startArea === undefined || new Set(tiles.map(t => t.id)).size !== tiles.length) return () => false;
+    const reachable = areasReachedFrom(index, startArea);
+    return room => {
+      const area = index.areaOf(room.id);
+      return area !== undefined && !reachable.has(area) && !areasLeadInto(index, area, reachable);
+    };
   }
 
   /**
    * Move a party to `tile`, re-seat every member's fog of war, and tell them
-   * why. Passing `eventKey` also raises a notification — used when the move is
-   * something a player would be surprised by on next login, like being sent
-   * back to the start because a room they were standing in became gated.
+   * why, in the log and as an `eventKey` notification for their next login.
    */
   private relocatePartyTo(
     partyId: string,
@@ -3055,7 +3004,7 @@ export class PlayerManager {
     targetMapId: string,
     currentMapId: string,
     logMessage: string,
-    eventKey?: string,
+    eventKey: string,
   ): void {
     const mapChanged = targetMapId !== currentMapId;
     this.partyBattles.relocateParty(partyId, tile, targetMapId);

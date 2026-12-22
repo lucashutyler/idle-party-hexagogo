@@ -71,7 +71,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'quest_ready', category: 'quest', label: 'Quest ready to turn in', defaultChannels: [] },
   { eventKey: 'quest_step', category: 'quest', label: 'Quest moved on to its next step', defaultChannels: [] },
   { eventKey: 'quest_weekly_open', category: 'quest', label: 'Weekly quest available again', defaultChannels: [] },
-  { eventKey: 'world_room_gated', category: 'world_event', label: 'Moved out of a room your party no longer qualifies for', defaultChannels: ['in_app'] },
+  { eventKey: 'world_room_gated', category: 'world_event', label: 'Moved because your room was locked, removed or cut off', defaultChannels: ['in_app'] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
   { eventKey: 'chat_mention', category: 'dm', label: 'Someone said your name in chat', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },
