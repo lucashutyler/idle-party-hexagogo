@@ -25,6 +25,14 @@ export interface ReportedMessage {
   timestamp: number;
 }
 
+/** The target's guild when the report was sent. The message and description are only there if the target wrote them and the reporter could read them. */
+export interface ReportedGuildText {
+  name: string;
+  tag?: string;
+  motd?: string;
+  description?: string;
+}
+
 export interface PlayerReport {
   id: string;
   reporter: string;
@@ -33,6 +41,7 @@ export interface PlayerReport {
   details: string;
   /** The target's latest messages in the reporter's own chat history, oldest first. */
   messages: ReportedMessage[];
+  guild?: ReportedGuildText;
   createdAt: number;
   resolution?: {
     outcome: ReportOutcome;

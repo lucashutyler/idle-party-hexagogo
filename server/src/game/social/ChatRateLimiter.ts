@@ -21,6 +21,11 @@ export interface RequestLimit {
 
 export const FRIEND_REQUEST_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
 export const GUILD_INVITE_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
+/** Edits to a guild's message, description, tag and rank permissions, counted together. */
+export const GUILD_EDIT_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
+/** Enough to sort a full guild in one go. */
+export const GUILD_RANK_LIMIT: RequestLimit = { limit: 100, windowMs: 10 * 60_000 };
+export const GUILD_EDIT_LIMIT_REFUSAL = 'You\'ve changed the guild a lot. Try again in a few minutes.';
 export const JOIN_REQUEST_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const JOIN_REQUEST_LIMIT_REFUSAL = 'You\'ve asked to join a lot of parties. Try again in a few minutes.';
 

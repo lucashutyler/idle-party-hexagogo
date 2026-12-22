@@ -1,4 +1,5 @@
 import type { ServerReportResultMessage } from './ReportTypes.js';
+import type { ServerGuildLogMessage } from './GuildTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
@@ -499,6 +500,7 @@ export type ServerMessage =
   | ServerBestiaryMessage
   | ServerCodexMessage
   | ServerErrorMessage
+  | ServerGuildLogMessage
   | ServerReportResultMessage;
 
 export interface ServerErrorMessage {
@@ -522,6 +524,7 @@ export interface PlayerProfileMessage {
   className: string;
   level: number;
   guildName: string | null;
+  guildTag?: string;
   equipment: Record<string, string | null>;
   skillLoadout: SkillLoadout;
   itemDefinitions: Record<string, ItemDefinition>;

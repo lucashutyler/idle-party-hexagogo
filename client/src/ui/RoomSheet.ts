@@ -16,6 +16,7 @@ import type { TileClickInfo } from './ThreeWorldMap';
 import { routeUnknown } from './routePreview';
 import type { RoutePreview } from './routePreview';
 import type { LevelNote } from './roomLevels';
+import { taggedNameHtml } from './guildTag';
 
 export const ROOM_SHEET_FORECAST_DEBOUNCE_MS = 250;
 export const DUNGEON_TRAVEL_LOCK_TEXT = 'Leave the dungeon before traveling';
@@ -385,7 +386,7 @@ export class RoomSheet {
       + info.playersHere.map(p =>
         `<button type="button" class="room-sheet-player" data-username="${escapeHtml(p.username)}">`
         + `<span class="room-sheet-player-icon">${classIconHtml(p.className)}</span>`
-        + `<span class="room-sheet-player-name">${escapeHtml(p.username)}</span></button>`).join('');
+        + `<span class="room-sheet-player-name">${taggedNameHtml(p.username, p.guildTag)}</span></button>`).join('');
   }
 
   private paintArt({ info, roomId, typeId }: RoomSheetModel, explored: boolean): void {

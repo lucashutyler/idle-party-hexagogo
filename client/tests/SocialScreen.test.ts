@@ -976,6 +976,55 @@ describe('SocialScreen guild invites and members', () => {
     t.screen.onDeactivate();
   });
 
+  it('lets an officer act on lower ranks only, in the list and the popup', () => {
+    stubSheetViewport(false);
+    const t = setup();
+    t.push([], {
+      guild: { id: 'g1', name: 'Lanterns', leaderUsername: 'bob', createdAt: 1 },
+      guildMembers: [['bob', 'leader'], ['alice', 'officer'], ['carol', 'officer'], ['dora', 'member']].map(([username, role]) => ({ username, role, joinedAt: 1 })),
+    });
+    t.screen.setSubTab('guild');
+    t.screen.onActivate();
+    expect([...document.querySelectorAll<HTMLElement>('.social-guild-remove-btn')].map(b => b.dataset.username)).toEqual(['dora']);
+    expect([...document.querySelectorAll<HTMLElement>('.social-guild-rank-btn')].map(b => b.dataset.username)).toEqual(['dora']);
+
+    t.screen.showUserPopup('carol', anchor());
+    expect(popupItem('Remove from Guild')).toBeNull();
+    t.screen.showUserPopup('dora', anchor());
+    expect(popupItem('Change Guild Rank')).not.toBeNull();
+    expect(popupItem('Remove from Guild')).not.toBeNull();
+    t.screen.onDeactivate();
+  });
+
+  it('says why a rank that can\'t invite has no Invite to Guild', () => {
+    stubSheetViewport(false);
+    const t = setup();
+    const social = ledBy('bob');
+    t.push([], { ...social, guild: { ...social.guild, permissions: { officer: [], member: [], recruit: [] } } });
+    t.screen.showUserPopup('dora', anchor());
+    expect(popupItem('Invite to Guild')!.disabled || popupItem('Invite to Guild')!.getAttribute('aria-disabled') === 'true').toBe(true);
+  });
+
+  it('starts a guild with a tag only when the tag fits', () => {
+    const t = setup();
+    t.push([], { guild: null });
+    t.screen.setSubTab('guild');
+    t.screen.onActivate();
+    const type = (selector: string, value: string) => {
+      const input = document.querySelector<HTMLInputElement>(selector)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const create = document.querySelector<HTMLButtonElement>('.social-guild-create-btn')!;
+    type('.social-guild-name-input', 'Lanterns');
+    type('.social-guild-tag-input', 'l');
+    expect(create.disabled).toBe(true);
+    type('.social-guild-tag-input', 'lan');
+    create.click();
+    expect(t.send('sendCreateGuild')).toHaveBeenCalledWith('Lanterns', 'lan');
+    t.screen.onDeactivate();
+  });
+
   it('sends nothing when the leader cancels a removal', async () => {
     const t = setup();
     t.push([], ledBy('alice'));
