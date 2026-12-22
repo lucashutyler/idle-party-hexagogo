@@ -2,6 +2,7 @@ import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import type { AccountData, AdminRole, AccountSortColumn, SortDirection } from '../types';
 import { escapeHtml, fetchAdmin, formatRelativeTime, postAdmin, putAdmin } from '../api';
+import { chatRefusalsText } from '../chatRefusals';
 import { openModal } from '../components/Modal';
 import { openPlayerInspector } from '../components/PlayerInspector';
 
@@ -313,6 +314,7 @@ export class AccountsTab implements Tab {
         <div><dt>Last Active</dt><dd>${account.lastActiveAt ? new Date(account.lastActiveAt).toLocaleString() : '—'}</dd></div>
         <div><dt>Status</dt><dd>${account.isOnline ? '<span class="status-online">Online</span>' : '<span class="status-offline">Offline</span>'}${account.deactivated ? ' <span class="status-banned">SUSPENDED</span>' : ''}</dd></div>
         <div><dt>Class / Level</dt><dd>${account.className ?? '—'} Lv${account.level ?? '—'}</dd></div>
+        <div><dt>Chat refused</dt><dd>${chatRefusalsText(account.chatRefusals)}</dd></div>
         <div><dt>Admin Role</dt><dd>${roleControl}</dd></div>
       </dl>
       <div class="admin-modal-actions">${inspectBtn}${actionBtn}</div>

@@ -1,0 +1,42 @@
+# Input checks and limits
+
+What the server does with input before a handler reads it. Whether an action is *allowed* stays each handler's own check, with its own wording.
+
+## WebSocket messages
+
+`server/src/index.ts` hands every message to a `MessageIntake` (`server/src/ws/MessageIntake.ts`), and a handler only sees what passes. In order:
+
+1. **Overall limit** for the player, before anything is parsed.
+2. **JSON and shape.** `clientMessageProblem` (`server/src/ws/clientMessageSchemas.ts`) looks the type up and checks the fields with zod: right kinds, whole and finite numbers, capped lengths, no id that is a name every object has (`constructor`). Fields it doesn't know are allowed and passed on, so older and newer tabs keep working.
+3. **Limit for that type.**
+
+Analytics counts an action only after these.
+
+**Limits** are token buckets in `WsRateLimiter`, keyed by username, so tabs share them. They are meant to stop a runaway or hostile client, not a quick player.
+
+| What | At once | Then per second |
+|---|---|---|
+| All messages together | 600 | 30 |
+| Each type, unless below | 80 | 8 |
+| `shop_buy` (the client sends one per item, so one tap can be 99) | 500 | 20 |
+| `request_state`, `request_codex`, `request_bestiary`, `sync_chat`, `view_player` | 60 | 2 |
+| Gifts, trades offered, commissions, party invites and asking to join | 40 | 1 |
+| `combat_view`, `presence`, `set_chat_focus` | overall limit only | |
+
+Handlers' own limits (chat, guild invites, friend requests, the guild list) still apply after these.
+
+**Answers.** `{ type: 'error', code: 'rate_limited' | 'invalid_message', message }`, at most one a second per socket, and none for limits on requests the page makes on its own (`BACKGROUND_TYPES`). Neither code is an answer to one particular action: screens waiting on a reply use `isUnreadRefusal` to stop waiting. A socket refused 1,000 times within a minute is closed with 4008; the player's other tabs stay, and the client waits 15 seconds before it reconnects.
+
+**Log.** `RefusalLog` counts refusals per player and writes one line a minute for each at most.
+
+**Adding a message type:** add its schema, or typecheck fails (`satisfies Record<ClientMessage['type'], …>`) or `MessageIntake.test.ts` does. If the client sends it, add the call to `client/tests/GameClientMessages.test.ts`, which runs the real `GameClient` against the schemas. Give it a budget only if 80 at once and 8 a second is wrong. Making a field stricter refuses tabs opened before the deploy.
+
+A push subscription's endpoint must be an `https` address with a host name that isn't an IP address, because the server posts to it. A player keeps the newest 20.
+
+## REST bodies
+
+- `checkBody(schema, message?)` (`server/src/validation/checkBody.ts`) answers 400 `{ error }`. `/auth` routes use it with their own wording.
+- The admin router checks bodies in one place, from the `ADMIN_BODIES` table (`server/src/validation/bodySchemas.ts`), after the caller is known to be an admin. The schemas are loose on purpose: unknown fields and `null` pass, and "name is required" stays with the handler. Every body is also refused for endless numbers, a `__proto__` key and nesting past 60 levels.
+- Every admin route that changes something must be in `ADMIN_BODIES` or `ADMIN_ROUTES_WITHOUT_BODY`; `checkBody.test.ts` compares both with the router.
+- `/api/analytics` and `/mcp` have parsers of their own.
+- `bodyParserErrors` answers bad JSON and oversized bodies in JSON. `catchRejections(router)` sends a rejected async handler to `unexpectedErrors` (500, detail in the log only); without it Express 4 leaves the rejection unhandled, which ends the process.

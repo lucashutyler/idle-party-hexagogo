@@ -1,9 +1,10 @@
 import { MAX_REPORT_NOTE, REPORT_REASONS, STAFF_CLEARABLE_GUILD_FIELDS } from '@idle-party-rpg/shared';
-import type { CurrentGuildText, PlayerReport, ReportOutcome, StaffClearableGuildField } from '@idle-party-rpg/shared';
+import type { ChatRefusalCount, CurrentGuildText, PlayerReport, ReportOutcome, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
 import { openPlayerInspector } from '../components/PlayerInspector';
+import { chatRefusalsText } from '../chatRefusals';
 
 const STALE_AFTER_MS = 5_000;
 const OUTCOME_LABEL: Record<ReportOutcome, string> = { dismissed: 'Dismissed', warned: 'Warned', suspended: 'Suspended' };
@@ -12,6 +13,7 @@ const GUILD_FIELD_LABEL: Record<StaffClearableGuildField, string> = { tag: 'tag'
 export class ReportsTab implements Tab {
   private reports: PlayerReport[] = [];
   private guildsNow: Record<string, CurrentGuildText> = {};
+  private chatRefusals: Record<string, ChatRefusalCount> = {};
   private loaded = false;
   private loadedAt = 0;
   private error = '';
@@ -27,7 +29,7 @@ export class ReportsTab implements Tab {
         </div>
         <p class="admin-page-subtitle">Players reported by other players, oldest first. Decided reports are deleted after a year.</p>
         ${this.error ? `<p class="admin-error">${escapeHtml(this.error)}</p>` : ''}
-        ${open.map(r => reportCardHtml(r, this.reports, this.guildsNow[r.id])).join('') || `<p class="admin-muted">${this.loaded ? 'Nothing to look at.' : 'Loading...'}</p>`}
+        ${open.map(r => reportCardHtml(r, this.reports, this.guildsNow[r.id], this.chatRefusals[r.id])).join('') || `<p class="admin-muted">${this.loaded ? 'Nothing to look at.' : 'Loading...'}</p>`}
         ${closed.length > 0 ? `<h3>Decided</h3>
           <div class="admin-table-wrap"><table class="admin-table">
             <thead><tr><th>Player</th><th>Reason</th><th>Reported by</th><th>Outcome</th><th>Note</th><th>Decided</th><th>Guild text</th></tr></thead>
@@ -84,9 +86,10 @@ export class ReportsTab implements Tab {
 
   private async refresh(ctx: AdminContext): Promise<void> {
     try {
-      const loaded = await fetchAdmin<{ reports: PlayerReport[]; guildsNow?: Record<string, CurrentGuildText> }>('/api/admin/reports');
+      const loaded = await fetchAdmin<{ reports: PlayerReport[]; guildsNow?: Record<string, CurrentGuildText>; chatRefusals?: Record<string, ChatRefusalCount> }>('/api/admin/reports');
       this.reports = loaded.reports;
       this.guildsNow = loaded.guildsNow ?? {};
+      this.chatRefusals = loaded.chatRefusals ?? {};
       this.error = '';
     } catch (err) {
       this.error = err instanceof Error ? err.message : 'Reports could not be loaded.';
@@ -106,7 +109,7 @@ function guildNowHtml(guild: CurrentGuildText): string {
   return rows.length > 0 ? rows.join('') : '<p class="admin-muted">This guild has no tag, message or description now.</p>';
 }
 
-export function reportCardHtml(r: PlayerReport, all: readonly PlayerReport[], guildNow?: CurrentGuildText): string {
+export function reportCardHtml(r: PlayerReport, all: readonly PlayerReport[], guildNow?: CurrentGuildText, refused?: ChatRefusalCount): string {
   const others = all.filter(o => o.id !== r.id && o.target === r.target);
   const past = others.filter(o => o.resolution && o.resolution.outcome !== 'dismissed').length;
   const history = others.length > 0 ? `${others.length} other report${others.length === 1 ? '' : 's'}, ${past} led to action` : 'First report';
@@ -120,6 +123,7 @@ export function reportCardHtml(r: PlayerReport, all: readonly PlayerReport[], gu
     <div class="admin-info-box" data-report="${escapeHtml(r.id)}">
       <strong>${escapeHtml(r.target)}</strong>: ${escapeHtml(REPORT_REASONS[r.reason])}
       <p class="admin-muted">Reported by ${escapeHtml(r.reporter)} on ${new Date(r.createdAt).toLocaleString()} · ${history}</p>
+      ${refused ? `<p class="admin-muted">Chat refused lately: ${chatRefusalsText(refused)}</p>` : ''}
       ${r.details ? `<p>${escapeHtml(r.details)}</p>` : ''}
       ${guildLines}
       ${guildNow ? guildNowHtml(guildNow) : r.guild ? '<p class="admin-muted">This guild no longer exists.</p>' : ''}

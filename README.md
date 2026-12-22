@@ -92,7 +92,8 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | Variable | Description | Required |
 |----------|-------------|----------|
 | `PORT` | Server port (default: 3001) | No |
-| `SESSION_SECRET` | Session encryption key | Yes |
+| `SESSION_SECRET` | Signs the sign-in cookie | Yes |
+| `SESSION_SECRET_PREVIOUS` | The secret before this one, while you replace it, so nobody is signed out. Remove it after 30 days (see `docs/architecture/auth.md` → Session rotation) | No |
 | `APP_URL` | Public URL (e.g. `https://play.hexagogo.com`) | Yes |
 | `AWS_ACCESS_KEY_ID` | AWS credentials for SES | Yes |
 | `AWS_SECRET_ACCESS_KEY` | AWS credentials for SES | Yes |
@@ -266,6 +267,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Guild log (joins, departures, removals, rank changes and edits) with filters
 - [x] Guild finder (search and filters by size, activity and focus) and applications from it or from a player's profile
 - [x] Guild chat moderation (mutes for a set time or until lifted, removing messages)
+- [x] Repeated messages and links refused in public chat, with short waits; staff see the count
 - [x] Weekly guild leaderboard (XP and dungeons cleared, with last week's winners)
 - [x] Chat system (unified timeline, 7 channels: Room/Zone/Party/Guild/Global/DM/Server, per-user persistent history, timestamps, clickable senders + channel tags, All/Party/Guild/DMs tabs, channel filters, DM threads)
 - [x] Chat history kept per channel group (DMs, party and guild, public), so private messages stay however busy public chat is
@@ -354,6 +356,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Per-player game state (independent battle timers, movement, unlocks)
 - [x] Email sign-in (dev auto-verify; prod via AWS SES with a 6-digit code, or the email's link opened in the asking browser)
 - [x] Session cookies (express-session, 30-day expiry, httpOnly)
+- [x] Session ids renewed every week, and the session secret can be replaced without signing anyone out
+- [x] Every message and request from a client is checked, and messages are limited per player
 - [x] Account system (email + username)
 - [x] WebSocket auth via session cookie (no WS login messages)
 - [x] Multiple connections per username (same login in multiple tabs stays in sync)

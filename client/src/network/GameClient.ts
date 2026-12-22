@@ -11,6 +11,10 @@ import { PARTIAL_STATE_PARAM, restoreElidedState } from '@idle-party-rpg/shared'
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 
 const RECONNECT_DELAY = 2000;
+const RECONNECT_DELAY_AFTER_TOO_MANY = 15_000;
+const CLOSE_SUSPENDED = 4001;
+const CLOSE_SIGNED_OUT = 4003;
+const CLOSE_TOO_MANY_MESSAGES = 4008;
 export const FORECAST_TTL_MS = 60_000;
 const FORECAST_RETRY_MS = 15_000;
 const FORECAST_UNAVAILABLE_TTL_MS = 10_000;
@@ -36,6 +40,11 @@ type LockInfoListener = (msg: ServerLockInfoMessage) => void;
 type PlayerProfileListener = (profile: PlayerProfileMessage) => void;
 type NotificationListener = (notification: NotificationEntry) => void;
 export const OFFLINE_NOTICE = "You're offline — reconnecting. Try again in a moment.";
+
+/** The server turned the message away before reading it, so no other answer to it is coming. */
+export function isUnreadRefusal(code: ServerErrorCode | undefined): boolean {
+  return code === 'rate_limited' || code === 'invalid_message';
+}
 
 export interface ServerErrorDetail {
   questId?: string;
@@ -427,11 +436,17 @@ export class GameClient {
       console.log('[GameClient] disconnected', event.code);
 
       // Account suspended — don't reconnect, notify listeners
-      if (event.code === 4001) {
+      if (event.code === CLOSE_SUSPENDED) {
         this.destroyed = true;
         for (const listener of this.suspensionListeners) {
           listener();
         }
+        return;
+      }
+
+      if (event.code === CLOSE_SIGNED_OUT) {
+        this.destroyed = true;
+        location.reload();
         return;
       }
 
@@ -445,7 +460,7 @@ export class GameClient {
         this.connectResolve = undefined;
       }
 
-      this.scheduleReconnect();
+      this.scheduleReconnect(event.code === CLOSE_TOO_MANY_MESSAGES ? RECONNECT_DELAY_AFTER_TOO_MANY : RECONNECT_DELAY);
     };
 
     this.ws.onerror = () => {
@@ -590,7 +605,7 @@ export class GameClient {
     this.reconnectTimer = undefined;
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(delay: number): void {
     if (this.destroyed) return;
     // Only auto-reconnect if we've connected at least once
     if (!this.connected) return;
@@ -600,7 +615,7 @@ export class GameClient {
       this.reconnectTimer = undefined;
       console.log('[GameClient] reconnecting...');
       this.doConnect();
-    }, RECONNECT_DELAY);
+    }, delay);
   }
 
   /** False when the socket isn't open and the message was dropped. */

@@ -24,6 +24,22 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
 
 WebSocket upgrade requests are authenticated by parsing the session cookie server-side. If no valid session/username, the upgrade is rejected with 401. No login messages are sent over WS — identity comes from the cookie. Deactivated accounts are also rejected at WS upgrade.
 
+`SessionWatch` (`server/src/auth/SessionWatch.ts`) remembers which session each open socket belongs to. Signing out closes that session's sockets with code 4003, and the client reloads, which leads to the sign-in screen. Every 5 minutes it also closes sockets of suspended accounts (4001), and sockets whose session file has gone although it wasn't due to run out, on the second look in a row. A session that ran out by itself, can't be read, or whose folder is missing never closes a socket.
+
+## Session rotation
+
+**New id every week.** `rotateSessions` (`server/src/auth/sessionRotation.ts`, right after the session middleware) gives a signed-in session a new id once `sidIssuedAt` is 7 days old, on the next `/auth` or `/api` request. The old id isn't deleted: its file gets `rotatedTo`, and reading it gives the new session and sends the new cookie again. So tabs that ask at once agree on one new id, and an answer lost on the way does no harm. The first request that arrives with the new cookie lets the old id end 7 days later (`JsonSessionStore.retire`). A session from before rotation keeps its id and starts its week on its next request. Signing out ends both ids. If the new id can't be stored, the old one stays.
+
+An open socket keeps running through a rotation, and a WebSocket upgrade with the old cookie still works, but an upgrade never rotates because it can't set a cookie. The client asks `GET /auth/session` every 12 hours while the game is open (`client/src/network/sessionRefresh.ts`), which renews the cookie of a tab nobody reloads.
+
+**Changing the secret.** Nothing has to be done: `SESSION_SECRET` is read as it always was. To replace it without signing anyone out:
+
+1. Set `SESSION_SECRET_PREVIOUS` to the current `SESSION_SECRET` and `SESSION_SECRET` to a new value, then restart. If `SESSION_SECRET` was never set, the previous value is `dev-secret`.
+2. New cookies are signed with the new secret, and old ones are signed again on the player's next visit.
+3. Remove `SESSION_SECRET_PREVIOUS` after 30 days, the life of a cookie.
+
+Several old secrets can be listed with commas. If a secret has leaked, leave `SESSION_SECRET_PREVIOUS` unset: everyone signs in again.
+
 ## Duplicate detection & device fingerprinting
 
 A persistent `_dt` cookie (UUID, 10-year expiry, httpOnly) is set on every request via middleware. It survives logout (only the session cookie is cleared). On every session creation (verify, login-status, login-code), a `SessionRecord` is captured: `{ deviceToken, ip, userAgent, timestamp }`. The last 10 records per account are stored in `accounts.json` via `AccountStore.addSessionRecord()`. The admin dashboard can view session history per account and detect shared device tokens across accounts via `GET /api/admin/duplicate-tokens`.
