@@ -6,14 +6,17 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
+/** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker'];
 
 const START = { col: 2, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-export function heroName(role: HeroRole, project: string): string {
-  return `${role}_${PROJECTS.findIndex(name => name === project)}`;
+export function heroName(role: HeroRole, project: string, retry = 0): string {
+  const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
+  return `${role}_${PROJECTS.findIndex(name => name === project)}${again}`;
 }
 
 export function heroEmail(name: string): string {
@@ -32,8 +35,8 @@ export function writePlayers(dataDir: string): void {
   const account = (email: string, username: string, extra = {}) => ({ email, username, verified: true, createdAt, lastActiveAt: null, ...extra });
   const accounts: Record<string, unknown> = { [ADMIN_EMAIL]: account(ADMIN_EMAIL, 'e2e_admin', { role: 'superadmin' }) };
   for (const project of PROJECTS) {
-    for (const role of HERO_ROLES) {
-      const username = heroName(role, project);
+    for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
+      const username = heroName(role, project, retry);
       accounts[heroEmail(username)] = account(heroEmail(username), username);
       const partner = role === 'people' || role === 'mate';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({

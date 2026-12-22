@@ -323,7 +323,7 @@ body[data-chat-open="1"]:not([data-chat-layout="sheet"]) #utility-strip {
   padding: 0 4px;
   border-radius: var(--radius-pill);
   background: var(--red);
-  color: var(--text-1);
+  color: var(--outline);
   font-weight: 900;
   font-size: var(--fs-2xs);
   line-height: 16px;
@@ -511,7 +511,7 @@ body[data-chat-open="1"]:not([data-chat-layout="sheet"]) #utility-strip {
   height: 17px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  color: var(--text-1);
+  color: var(--outline);
   font-family: var(--font-body);
   font-weight: 900;
   font-size: var(--fs-2xs);
@@ -656,6 +656,10 @@ body[data-chat-open="1"] .party-invite-overlay {
 }
 body:is([data-chat-open="1"][data-chat-layout="full"], [data-chat-open="1"][data-chat-layout="sheet"], [data-chat-typing]) .party-invite-overlay {
   display: none;
+}
+/* Room to scroll a screen's last controls clear of the cards. */
+body :is(.charitems-content, .craft-screen, .settings-content) {
+  padding-bottom: var(--party-notices-height, 0px);
 }
 /* The Party screen lists the same invites and requests itself. */
 body[data-active-screen="social"] .party-invite-list {

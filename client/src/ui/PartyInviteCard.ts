@@ -7,6 +7,7 @@ import { acceptInviteWithConfirm, inviteWhereText } from './partyInviteActions';
 import { deferWhilePressed, setHtml } from './render';
 
 const MAX_CARDS = 2;
+const CARD_GAP_PX = 16;
 
 type PartyCard =
   | { kind: 'trip'; key: string; at: number; invite: PartyInvite }
@@ -48,9 +49,16 @@ export class PartyInviteCard {
     this.invitesEl.setAttribute('aria-relevant', 'additions');
     this.root.append(this.invitesEl, new PartyPrompts(gameClient).root, new PartySuggestion(gameClient, openPeopleHere).root);
     this.invitesEl.addEventListener('click', (e) => this.onClick(e));
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.leaveRoom()).observe(this.root);
     this.gameClient.subscribe((state) => {
       deferWhilePressed(this.invitesEl, () => this.render(state));
     }, { replay: true });
+  }
+
+  /** The screens under the cards scroll this much further. */
+  private leaveRoom(): void {
+    const height = this.root.offsetHeight;
+    document.documentElement.style.setProperty('--party-notices-height', height ? `${height + CARD_GAP_PX}px` : '0px');
   }
 
   private render(state: ServerStateMessage): void {

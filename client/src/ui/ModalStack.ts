@@ -4,6 +4,7 @@
  */
 
 import type { AnalyticsView } from '@idle-party-rpg/shared';
+import { DIALOG, backdropOf, coverBackground } from './modalBackground';
 import { rememberControl } from './sameControl';
 
 const BASE_Z = 1500;
@@ -38,6 +39,7 @@ export function setStackListener(listener: (() => void) | null): void {
 }
 
 function noteStackChange(): void {
+  queueMicrotask(syncBackground);
   if (onStackChange) queueMicrotask(() => onStackChange?.());
 }
 
@@ -58,8 +60,6 @@ interface CloseWatcherLike {
 type CloseWatcherConstructor = new () => CloseWatcherLike;
 
 let closeWatcher: CloseWatcherLike | null = null;
-
-const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 function hasDismissable(): boolean {
   for (const [el, entry] of tracked) {
@@ -96,6 +96,29 @@ function pruneDetached(keep?: HTMLElement): void {
   for (const el of tracked.keys()) {
     if (el !== keep && !el.isConnected) tracked.delete(el);
   }
+}
+
+/** Watches for a window taken off the page without `release`, which would leave the page behind it inert. */
+let removalWatcher: MutationObserver | null = null;
+
+function isRaised(el: HTMLElement): boolean {
+  return el.isConnected && el.style.zIndex !== '' && (el.checkVisibility?.() ?? true);
+}
+
+function syncBackground(): void {
+  removalWatcher?.disconnect();
+  removalWatcher = null;
+  const raised = [...tracked].filter(([el]) => isRaised(el)).sort(([, a], [, b]) => b.order - a.order);
+  for (const [i, [el, entry]] of raised.entries()) {
+    if (!entry.holdsFocus) continue;
+    const backdrop = backdropOf(el, raised.slice(i + 1).map(([lower]) => lower));
+    if (!backdrop) continue;
+    coverBackground(backdrop.getBoundingClientRect(), [backdrop, ...raised.slice(0, i + 1).map(([front]) => front)]);
+    removalWatcher = new MutationObserver(() => { if (!el.isConnected) syncBackground(); });
+    removalWatcher.observe(el.parentElement!, { childList: true });
+    return;
+  }
+  coverBackground(null, []);
 }
 
 function topModal(): HTMLElement | null {
@@ -152,7 +175,10 @@ function keepTabInsideModal(e: KeyboardEvent): void {
   (e.shiftKey ? last : first)?.focus({ preventScroll: true });
 }
 
-if (typeof document !== 'undefined') document.addEventListener('keydown', keepTabInsideModal, true);
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', keepTabInsideModal, true);
+  window.addEventListener('resize', syncBackground);
+}
 
 /**
  * Promote `el` to the top. `dismiss` is what Back and Escape call; a re-promotion without one keeps the earlier one.
@@ -217,6 +243,7 @@ export function release(el: HTMLElement): void {
   el.style.removeProperty('z-index');
   const entry = tracked.get(el);
   tracked.delete(el);
+  syncBackground();
   if (entry?.holdsFocus) restoreFocus(el, entry.returnFocus());
   syncCloseWatcher();
   noteStackChange();

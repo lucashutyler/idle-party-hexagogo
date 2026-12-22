@@ -87,3 +87,49 @@ test('tapping a room shows no keyboard cursor', async ({ page }) => {
   else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator('.three-map-cursor')).toBeHidden();
 });
+
+const partyLeft = (page: Page): Promise<number> => page.locator('.three-map-party').evaluate(el => Math.round(el.getBoundingClientRect().x));
+
+test('focus coming back to the map leaves the view where the player put it', async ({ page }) => {
+  await enterGame(page, 'cursor');
+  await focusMap(page);
+  const start = await partyLeft(page);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => partyLeft(page)).toBeLessThan(start - 150);
+  const panned = await partyLeft(page);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#game-container')).toBeFocused();
+  await expect(spoken(page)).toContainText('Town Square');
+  expect(await partyLeft(page)).toBe(panned);
+});
+
+test('the cursor is on the room picked by search', async ({ page }) => {
+  await enterGame(page, 'cursor');
+  await focusMap(page);
+  await page.getByRole('button', { name: /Search/ }).filter({ visible: true }).first().click();
+  const search = page.getByRole('dialog', { name: 'Search the map' });
+  await search.locator('input').fill('Healer');
+  await expect(search.getByText("Healer's Hut").first()).toBeVisible();
+  await search.locator('input').press('Enter');
+  await expect(page.getByRole('region', { name: /^Selected room: Healer/ })).toBeVisible();
+  const map = page.locator('#game-container');
+  for (let i = 0; i < 40 && !await map.evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Shift+Tab');
+  await expect(spoken(page)).toContainText("Healer's Hut");
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: /^Selected room: Healer/ })).toBeFocused();
+});
+
+test('arriving is announced while the cursor is on the room', async ({ page }) => {
+  await enterGame(page, 'walker');
+  await focusMap(page);
+  await page.keyboard.press('ArrowRight');
+  await expect(spoken(page)).toContainText('1 right from your party');
+  await page.keyboard.press('Enter');
+  const go = page.getByRole('region', { name: /^Selected room/ }).getByRole('button', { name: /^Go/ });
+  await go.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#game-container')).toBeFocused();
+  await expect(spoken(page)).toContainText('You are here', { timeout: 45_000 });
+  await expect(spoken(page)).not.toContainText('Town Square');
+});

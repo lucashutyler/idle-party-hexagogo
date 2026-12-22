@@ -58,6 +58,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-test-results
-          path: e2e/.results
+          path: |
+            e2e/.results
+            e2e/.run/*/game.log
           include-hidden-files: true
           retention-days: 7

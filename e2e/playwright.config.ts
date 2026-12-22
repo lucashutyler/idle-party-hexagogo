@@ -1,9 +1,9 @@
 import { defineConfig } from '@playwright/test';
-import { BASE_URL } from './ports';
+import { BASE_URL, WEB_PORT } from './ports';
 
 export default defineConfig({
   testDir: './tests',
-  outputDir: './.results',
+  outputDir: `./.results/${WEB_PORT}`,
   snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}{ext}',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

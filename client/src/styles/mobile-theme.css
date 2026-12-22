@@ -516,7 +516,9 @@
 
 .craft-class-tag {
   margin-left: 6px;
+  color: #3b1d00;
   background: linear-gradient(180deg, #ffb46b 0%, #e07a1f 100%);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 :is(.charitems-xp-bar, .craft-skill-xpbar, .craft-progress) {
@@ -706,7 +708,7 @@ button.login-button {
 .class-card-passive {
   font-size: var(--fs-xs);
   font-weight: 700;
-  color: var(--purple);
+  color: #c39bff;
 }
 
 .class-confirm-btn {
@@ -1449,7 +1451,7 @@ button.notif-prefs-bulk-btn {
 }
 
 .craft-recipe-ing-missing {
-  color: var(--red);
+  color: #ff8a9e;
   font-weight: 900;
 }
 
@@ -2366,7 +2368,7 @@ button.chat-popout-send {
 .notif-bell-badge {
   line-height: 1;
   font-size: var(--fs-2xs);
-  color: var(--text-1);
+  color: var(--outline);
   background: var(--red);
   box-shadow: 0 0 0 2px var(--text-1), 0 2px 4px rgba(0, 0, 0, 0.4);
 }
@@ -3764,7 +3766,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 }
 
 .bestiary-tier[data-tier="boss"] { background: var(--gold); }
-.bestiary-tier[data-tier="raid"] { color: var(--text-1); background: var(--red); }
+.bestiary-tier[data-tier="raid"] { background: var(--red); }
 
 .bestiary-progress {
   display: flex;

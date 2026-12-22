@@ -150,8 +150,12 @@ export class MapScreen implements Screen {
   /** `lock` is the server's card on show: null until it arrives, and once the server finds the door open. */
   private lockDialog: { dialog: LockDialog; target: Extract<LockTarget, { kind: 'door' }>; key: string; lock: RoomLockInfo | null } | null = null;
   private openQuestLog?: () => void;
-  /** The room the keyboard is on; kept while something else has focus. */
+  /** The room the player moved the keyboard to or picked, kept while something else has focus; null follows the party. */
   private cursor: (OffsetCoord & { mapId: string }) | null = null;
+  /** The map has the keyboard's focus, even while it is still loading. */
+  private cursorShown = false;
+  /** What the last words were about, so a push speaks only when that changed. */
+  private spokenAbout = '';
   /** The sheet was opened from the keyboard, so closing it hands focus back to the map. */
   private sheetFromKeys = false;
   private readonly spokenEl = document.createElement('div');
@@ -173,8 +177,8 @@ export class MapScreen implements Screen {
     gc.setAttribute('aria-describedby', 'map-keys');
     gc.addEventListener('keydown', (e) => this.onMapKey(e));
     gc.addEventListener('focus', () => { if (gc.matches(':focus-visible')) this.showCursor(); });
-    gc.addEventListener('blur', () => this.map?.setCursor(null));
-    gc.addEventListener('pointerdown', () => this.map?.setCursor(null));
+    gc.addEventListener('blur', () => this.hideCursor());
+    gc.addEventListener('pointerdown', () => this.hideCursor());
     this.addSpokenText();
 
     this.gameClient.onMoveBlocked((msg) => { this.onMoveBlocked(msg); });
@@ -236,36 +240,61 @@ export class MapScreen implements Screen {
     this.spokenEl.textContent = this.spokenEl.textContent === text ? `${text}\u00a0` : text;
   }
 
-  /** The cursor's room, or the party's when there is none on the drawn map yet. */
+  /** The cursor's room, else the party's; on a map without the party, the one the view is centred on. */
   private cursorRoom(): OffsetCoord | null {
     const map = this.map;
     if (!map) return null;
     const cursor = this.cursor;
     if (cursor?.mapId === map.drawnMapId && map.getTileInfo(cursor.col, cursor.row)) return cursor;
-    const room = map.getPartyRoom() ?? map.getCentreRoom();
-    this.cursor = room && { ...room, mapId: map.drawnMapId };
-    return room;
+    this.cursor = null;
+    const party = map.getPartyRoom();
+    if (party) return party;
+    const centre = map.getCentreRoom();
+    this.cursor = centre && { ...centre, mapId: map.drawnMapId };
+    return centre;
   }
 
+  /** Never moves the view: focus also comes back to the map by itself, when a window closes. */
   private showCursor(): void {
+    this.cursorShown = true;
     const room = this.cursorRoom();
+    this.map?.setCursor(room);
     if (!room || !this.map) return;
-    this.map.setCursor(room);
-    this.map.keepRoomInView(room, this.coveredInsets());
+    this.spokenAbout = this.cursorKey(room);
     this.speak(this.map.describeRoom(room));
+  }
+
+  private hideCursor(): void {
+    this.cursorShown = false;
+    this.map?.setCursor(null);
+  }
+
+  /** After a push: another map may be drawn, the room may be gone or found, or the party may have come or left. */
+  private refreshCursor(): void {
+    if (!this.cursorShown) return;
+    const room = this.cursorRoom();
+    if (!room) this.map?.setCursor(null);
+    else if (this.cursorKey(room) !== this.spokenAbout) this.showCursor();
+  }
+
+  private cursorKey(room: OffsetCoord): string {
+    const info = this.map?.getTileInfo(room.col, room.row);
+    return [this.map?.drawnMapId, room.col, room.row, info?.isCurrentTile, info?.isUnlocked].join('|');
   }
 
   private moveCursor(direction: CursorDirection): void {
     const from = this.cursorRoom();
     if (!from || !this.map) return;
     const next = nextRoom(this.map.getRooms(), from, direction);
-    if (!next) {
-      this.map.setCursor(from);
-      this.speak(NO_ROOM_TEXT);
+    this.map.keepRoomInView(next ?? from, this.coveredInsets());
+    if (next) {
+      this.cursor = { col: next.col, row: next.row, mapId: this.map.drawnMapId };
+      this.showCursor();
       return;
     }
-    this.cursor = { col: next.col, row: next.row, mapId: this.map.drawnMapId };
-    this.showCursor();
+    this.cursorShown = true;
+    this.map.setCursor(from);
+    this.speak(NO_ROOM_TEXT);
   }
 
   /** Unlike a second tap, a second Enter only goes back to the sheet: Go is a button there. */
@@ -414,6 +443,7 @@ export class MapScreen implements Screen {
   onDeactivate(): void {
     this.active = false;
     if (this.map) this.map.pause();
+    this.hideCursor();
     this.dismissSheet();
     this.closeLockDialog();
     this.pendingTravel = null;
@@ -796,6 +826,7 @@ export class MapScreen implements Screen {
 
   private onRoomTap(info: TileClickInfo): void {
     if (info.isCurrentTile) {
+      this.cursor = null;
       this.dismissSheet();
       this.showRoom(info);
     } else if (this.roomSheet?.isShowing(info.mapId, info.col, info.row)) {
@@ -813,6 +844,8 @@ export class MapScreen implements Screen {
     this.roomSheet?.show(model);
     this.map?.setSelectedRoom({ col: info.col, row: info.row });
     this.sheetMapId = info.mapId;
+    this.cursor = { col: info.col, row: info.row, mapId: info.mapId };
+    this.refreshCursor();
     this.syncScreenLayout();
     if (reveal) this.map?.revealRoom(info.col, info.row, this.sheetInsets());
     const tileDef = this.worldCache.getTileOn(info.mapId, info.col, info.row);
@@ -1492,9 +1525,7 @@ export class MapScreen implements Screen {
     this.dismissSheet();
     this.viewedMapId = mapId;
     this.map.setViewedMap(mapId);
-    this.drawState(state, true);
-    const spot = this.viewFocus(mapId, focusTileId, state);
-    if (spot) this.map.focusOn(spot.col, spot.row);
+    this.drawState(state, true, this.viewFocus(mapId, focusTileId, state));
     this.showViewBanner(mapId);
   }
 
@@ -1593,11 +1624,15 @@ export class MapScreen implements Screen {
     this.showMoveToast(`Your party traveled to ${this.mapName(state.currentMapId)}.`);
   }
 
-  /** Draws a push, and points the edge arrow at the current main-story room when the drawn map holds it. */
-  private drawState(state: ServerStateMessage, snap: boolean): void {
+  /** Draws a push, moves the view to `focus` if given, and points the edge arrow at the current main-story room when the drawn map holds it. */
+  private drawState(state: ServerStateMessage, snap: boolean, focus: OffsetCoord | null = null): void {
     if (!this.map) return;
+    const previousMapId = this.map.drawnMapId;
     this.map.applyServerState(state, snap);
     this.map.setTrackedRoom(this.trackedRoomOnDrawnMap(state));
+    if (focus) this.map.focusOn(focus.col, focus.row);
+    if (this.map.drawnMapId !== previousMapId) this.cursor = null;
+    this.refreshCursor();
   }
 
   private trackedRoomOnDrawnMap(state: ServerStateMessage): string | null {

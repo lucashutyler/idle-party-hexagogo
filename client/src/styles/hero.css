@@ -687,7 +687,7 @@
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .charitems-skill-slot .charitems-skill-slot-name {
   padding-right: 64px;

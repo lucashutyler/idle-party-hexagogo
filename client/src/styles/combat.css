@@ -78,7 +78,7 @@
   border-radius: var(--radius-pill);
   background: linear-gradient(180deg, #3a4680 0%, #273262 100%);
   box-shadow: 0 2px 0 #151c3f, inset 0 1px 0 var(--stroke-hi);
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
@@ -144,7 +144,7 @@
 .combat-dungeon-leave.combat-dungeon-leave-locked {
   background: linear-gradient(180deg, #3a4680 0%, #273262 100%);
   box-shadow: 0 2px 0 #151c3f, inset 0 1px 0 var(--stroke-hi);
-  color: var(--text-3);
+  color: var(--text-1);
   text-shadow: none;
 }
 .combat-run-btn.combat-run-locked::before {
@@ -3007,7 +3007,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
 .monster-popup-hp-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: linear-gradient(180deg, #ff8f8f 0%, #d8243c 100%);
+  background: linear-gradient(180deg, #d9485c 0%, #b51c32 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 .monster-popup-hp span {

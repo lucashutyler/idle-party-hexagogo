@@ -8,7 +8,7 @@ import { writeContent, writePlayers } from './world';
 
 const E2E_DIR = import.meta.dirname;
 const REPO = path.resolve(E2E_DIR, '..');
-const RUN_DIR = path.join(E2E_DIR, '.run');
+const RUN_DIR = path.join(E2E_DIR, '.run', String(WEB_PORT));
 const SITE_DIR = path.join(RUN_DIR, 'site');
 const GAME_CWD = path.join(RUN_DIR, 'game');
 const CLIENT_CONFIG = path.join(REPO, 'client/vite.config.ts');

@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from '@playwright/test';
-import { enterGame, expect, isPhone, openTab, splashGone, test } from './fixtures';
+import { enterGame, expect, expectNoSidewaysScroll, isPhone, openTab, splashGone, test } from './fixtures';
 
 const pageScale = (page: Page): Promise<number> => page.evaluate(() => window.visualViewport!.scale);
 const mapZoom = (page: Page): Promise<string> => page.evaluate(() => {
@@ -68,4 +68,27 @@ test('no text field is small enough for iOS to zoom into', async ({ page }) => {
       expect(await small()).toEqual([]);
     }
   }
+});
+
+test('fields grow with the Text size setting and still fit', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('textSize', 'largest'));
+  await enterGame(page, 'zoom');
+  await openTab(page, 'items');
+  const size = (selector: string) => page.locator(selector).filter({ visible: true }).first().evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size('.items-search-input')).toBeGreaterThan(20);
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: /Open chat/ }).first().click();
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await expect(message).toBeVisible();
+  expect(await size('.chat-popout-input')).toBeGreaterThan(20);
+  const channel = page.locator('.chat-popout-channel');
+  expect(await channel.evaluate((el: HTMLSelectElement) => {
+    const style = getComputedStyle(el);
+    const brush = document.createElement('canvas').getContext('2d')!;
+    brush.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const widest = Math.max(...[...el.options].map(option => brush.measureText(option.text).width));
+    return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - widest;
+  }), 'the channel name fits').toBeGreaterThanOrEqual(0);
+  expect((await message.boundingBox())!.width).toBeGreaterThan(90);
+  await expectNoSidewaysScroll(page);
 });

@@ -1,21 +1,23 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, test } from './fixtures';
 import { heroName } from '../world';
 
 const project = (): string => test.info().project.name;
 
-async function checkWindow(page: Page, name: string, except?: string[]): Promise<void> {
-  await expectNoAxeProblems(page, name, except);
+async function checkWindow(page: Page, name: string): Promise<void> {
+  await expectNoAxeProblems(page, name);
   await expectNoSidewaysScroll(page);
 }
 
-async function openRoomHere(page: Page): Promise<void> {
+async function openRoomHere(page: Page): Promise<Locator> {
   await openTab(page, 'map');
   await expect(page.locator('.three-world-map')).toBeVisible();
   await page.locator('#game-container').focus();
   await page.keyboard.press('Home');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('dialog', { name: /Town Square/ })).toBeVisible();
+  const room = page.getByRole('dialog', { name: /Town Square/ });
+  await expect(room).toBeVisible();
+  return room;
 }
 
 test('room view', async ({ page }) => {
@@ -32,8 +34,8 @@ test('room view', async ({ page }) => {
 
 test('shop, and an item in it', async ({ page }) => {
   await enterGame(page, 'shop');
-  await openRoomHere(page);
-  await page.getByRole('button', { name: /Test Shop/ }).last().focus();
+  const room = await openRoomHere(page);
+  await room.getByRole('button', { name: /Test Shop/ }).focus();
   await page.keyboard.press('Enter');
   const shop = page.getByRole('dialog', { name: 'Test Shop' });
   await expect(shop).toBeVisible();
@@ -51,8 +53,8 @@ test('shop, and an item in it', async ({ page }) => {
 
 test('talking to someone, and the quest log', async ({ page }) => {
   await enterGame(page, 'quests');
-  await openRoomHere(page);
-  await page.getByRole('button', { name: /Test Tanner/ }).last().focus();
+  const room = await openRoomHere(page);
+  await room.getByRole('button', { name: /Test Tanner/ }).focus();
   await page.keyboard.press('Enter');
   const talk = page.locator('.npc-talk-modal');
   await expect(talk).toBeVisible();
@@ -81,8 +83,7 @@ test('item popup', async ({ page }) => {
   const popup = page.locator('.item-popup');
   await expectModalKeyboard(page, item, popup);
   await item.click();
-  // Slots half covered by the popup measure as small targets, but the popup's backdrop takes every press on them.
-  await checkWindow(page, 'item popup', ['.items-equip-slot-square']);
+  await checkWindow(page, 'item popup');
 });
 
 test('crafting', async ({ page }) => {
@@ -141,8 +142,8 @@ test('guild', async ({ page }) => {
   await expect(social.getByRole('button', { name: 'Create Guild' })).toBeVisible();
   await checkWindow(page, 'no guild');
   const fields = social.locator('.social-guild-form input');
-  await fields.nth(0).fill(`Testers ${project().replace('-', ' ')}`);
-  await fields.nth(1).fill(`T${project().length}`);
+  await fields.nth(0).fill(`Testers ${project().replace('-', ' ')}${' again'.repeat(test.info().retry)}`);
+  await fields.nth(1).fill(`T${project().length}${test.info().retry || ''}`);
   await social.getByRole('button', { name: 'Create Guild' }).click();
   const confirm = page.locator('.confirm-dialog');
   if (await confirm.isVisible()) await confirm.getByRole('button').last().click();
@@ -200,6 +201,13 @@ test('map search and map list', async ({ page }) => {
   await expectModalKeyboard(page, search, page.getByRole('dialog', { name: 'Search the map' }));
   await search.click();
   await checkWindow(page, 'map search');
+  await page.keyboard.press('Escape');
+  const maps = page.locator('.map-maps-btn');
+  const list = page.getByRole('dialog', { name: 'Maps' });
+  await expectModalKeyboard(page, maps, list);
+  await maps.click();
+  await expect(list).toBeVisible();
+  await checkWindow(page, 'map list');
 });
 
 test('Codex', async ({ page }) => {

@@ -587,11 +587,13 @@ export class ThreeWorldMap {
     return this.partyRendered ? { col: this.partyTargetCol, row: this.partyTargetRow } : null;
   }
 
-  /** The room nearest the middle of the view. */
+  /** The room nearest the middle of the view, or of where the view is going. */
   getCentreRoom(): OffsetCoord | null {
+    const x = this.camAnim?.targetX ?? this.camWorldX;
+    const y = this.camAnim?.targetY ?? this.camWorldY;
     const distance = (room: OffsetCoord) => {
       const p = cubeToPixel(offsetToCube(room));
-      return Math.hypot(p.x - this.camWorldX, p.y - this.camWorldY);
+      return Math.hypot(p.x - x, p.y - y);
     };
     return this.getRooms().reduce<OffsetCoord | null>((best, room) => (!best || distance(room) < distance(best) ? room : best), null);
   }
@@ -628,18 +630,19 @@ export class ThreeWorldMap {
     if (width <= 0 || height <= 0) return;
     const camX = this.camAnim?.targetX ?? this.camWorldX;
     const camY = this.camAnim?.targetY ?? this.camWorldY;
+    const zoom = this.camAnim?.targetZoom ?? this.zoom;
     const p = cubeToPixel(offsetToCube(room));
-    const sx = this.canvasCssWidth() / 2 + (p.x - camX) * this.zoom;
-    const sy = this.canvasCssHeight() / 2 + (p.y - camY) * this.zoom;
+    const sx = this.canvasCssWidth() / 2 + (p.x - camX) * zoom;
+    const sy = this.canvasCssHeight() / 2 + (p.y - camY) * zoom;
     if (!outsideFollowFrame(sx, sy, width, height)) return;
     this.setFollowing(false);
-    this.animateCamera(p.x + insets.right / 2 / this.zoom, p.y + insets.bottom / 2 / this.zoom, this.zoom, FOLLOW_TWEEN_MS);
+    this.animateCamera(p.x + insets.right / 2 / zoom, p.y + insets.bottom / 2 / zoom, zoom, FOLLOW_TWEEN_MS, this.camAnim?.savesZoom ?? true);
   }
 
   /** Moves the view by screen pixels, for keyboard panning. */
   panBy(dx: number, dy: number): void {
     this.setFollowing(false);
-    this.camAnim = null;
+    this.finishCameraAnim();
     this.camWorldX += dx / this.zoom;
     this.camWorldY += dy / this.zoom;
     this.clampCamWithOverdrag();
@@ -863,7 +866,7 @@ export class ThreeWorldMap {
     this.setFollowing(true);
     if (!this.partyRendered) return;
     const px = cubeToPixel(offsetToCube({ col: this.partyTargetCol, row: this.partyTargetRow }));
-    this.animateCamera(px.x, px.y, this.zoom, FOLLOW_TWEEN_MS);
+    this.animateCamera(px.x, px.y, this.camAnim?.targetZoom ?? this.zoom, FOLLOW_TWEEN_MS);
   }
 
   /** Pans to a room and leaves the camera there, even if the party walks on. */

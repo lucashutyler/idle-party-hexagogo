@@ -401,4 +401,90 @@ describe('ModalStack', () => {
       expect(back).not.toHaveBeenCalled();
     });
   });
+
+  describe('what a window covers', () => {
+    const SCREEN = [0, 0, 400, 800] as const;
+    const place = (el: HTMLElement, [left, top, right, bottom]: readonly [number, number, number, number]) => {
+      const rect = { left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top } as DOMRect;
+      el.getBoundingClientRect = () => rect;
+      el.getClientRects = () => [rect] as unknown as DOMRectList;
+      return el;
+    };
+    const page = () => {
+      const app = place(makeEl(), SCREEN);
+      app.innerHTML = '<button>Behind</button>';
+      return app;
+    };
+    const overlay = () => {
+      const el = place(makeEl(), SCREEN);
+      el.innerHTML = '<div role="dialog"><button>Inside</button></div>';
+      return el;
+    };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    it('is inert until the window closes, and the opener gets focus back', async () => {
+      const app = page();
+      const opener = app.querySelector('button')!;
+      opener.focus();
+      const el = overlay();
+      bringToFront(el, () => release(el));
+      await settle();
+      expect(app.inert).toBe(true);
+      expect(el.inert).toBeFalsy();
+      dismissTop();
+      expect(app.inert).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it('takes in a lower window but never toasts or what is over the window', async () => {
+      const app = page();
+      const toasts = place(makeEl(), [0, 0, 400, 80]);
+      toasts.className = 'toast-stack';
+      const lower = overlay();
+      bringToFront(lower, () => release(lower));
+      const upper = overlay();
+      bringToFront(upper, () => release(upper));
+      const chat = place(makeEl(), [0, 400, 400, 800]);
+      bringToFront(chat, () => release(chat), { holdFocus: false });
+      await settle();
+      expect([app, lower, upper, chat, toasts].map(el => !!el.inert)).toEqual([true, true, false, false, false]);
+      release(upper);
+      expect([app, lower].map(el => !!el.inert)).toEqual([true, false]);
+      release(lower);
+      release(chat);
+    });
+
+    it('stays usable around a window with no backdrop', async () => {
+      const app = page();
+      const panel = place(makeEl(), [200, 50, 400, 300]);
+      panel.setAttribute('role', 'dialog');
+      bringToFront(panel, () => release(panel));
+      await settle();
+      expect(app.inert).toBeFalsy();
+      release(panel);
+    });
+
+    it('is covered by a backdrop beside the window, which can still be pressed', async () => {
+      const app = page();
+      const backdrop = place(makeEl(), SCREEN);
+      const menu = place(makeEl(), [50, 50, 200, 300]);
+      menu.setAttribute('role', 'dialog');
+      bringToFront(backdrop);
+      bringToFront(menu, () => release(menu));
+      await settle();
+      expect([app, backdrop, menu].map(el => !!el.inert)).toEqual([true, false, false]);
+      release(menu);
+      expect(app.inert).toBe(false);
+    });
+
+    it('comes back when the window is taken off the page without being released', async () => {
+      const app = page();
+      const el = overlay();
+      bringToFront(el, () => release(el));
+      await settle();
+      el.remove();
+      await settle();
+      expect(app.inert).toBe(false);
+    });
+  });
 });
