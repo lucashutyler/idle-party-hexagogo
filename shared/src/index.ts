@@ -988,6 +988,12 @@ export type {
   AudiencePreview, BroadcastPreview, BroadcastTopic, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, PlayerView, StaffAudience, StaffAudienceFilter, StaffToolOptions,
 } from './systems/StaffTypes.js';
 
+// Gift codes
+export {
+  GIFT_CODE_USES_SHOWN, MAX_GIFT_CODES_PER_SET, MAX_GIFT_CODE_LABEL, MAX_GIFT_CODE_LENGTH, MAX_GIFT_CODE_MS, MAX_GIFT_CODE_USES, MIN_GIFT_CODE_LENGTH, normalizeGiftCode,
+} from './systems/GiftCodeTypes.js';
+export type { GiftCodeKind, GiftCodeRequest, GiftCodeReward, GiftCodeSetView, GiftCodeStatus } from './systems/GiftCodeTypes.js';
+
 // Notification framework
 export { DIGEST_CADENCES, DIGEST_PERIOD_MS, parseDigestCadences } from './systems/DigestCadence.js';
 export type { DigestCadence, DigestCadences } from './systems/DigestCadence.js';

@@ -1332,3 +1332,28 @@ div.quest-log-step {
 .quest-chain-more { border-style: dashed; }
 .quest-log-next-row { line-height: 1.4; }
 .npc-talk-completion-next { font-size: var(--fs-sm); line-height: 1.5; color: var(--text-1); }
+
+/* ── Redeem a code ───────────────────────────────────────── */
+.redeem-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+}
+.redeem-label { font-size: var(--fs-sm); font-weight: 800; }
+.redeem-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.redeem-form .redeem-code {
+  flex: 1 1 180px;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  font-size: max(16px, var(--fs-md));
+  text-transform: uppercase;
+}
+.redeem-form .pixel-btn { min-height: 44px; }
+.redeem-submit { flex: 1 0 116px; }
+.redeem-error { font-size: var(--fs-sm); font-weight: 700; color: var(--red); }
+.redeem-done { font-size: var(--fs-md); font-weight: 700; overflow-wrap: anywhere; }
+/* Kept in the page, since a live region that was hidden may not be read out; the margin cancels the form's gap. */
+:is(.redeem-error, .redeem-done):empty { margin-top: -8px; }
+.redeem-mailbox[hidden] { display: none; }

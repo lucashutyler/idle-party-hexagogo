@@ -1842,6 +1842,39 @@ export const adminSwaggerSpec = {
         responses: { 200: { description: 'The gift as logged' }, 404: { description: 'Not in the log' } },
       },
     },
+    '/api/admin/gift-codes': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Gift codes, newest first, with how many uses and who used them: everyone for a batch, the last 200 for a shared code (super admin)',
+        responses: { 200: { description: 'The code sets' } },
+      },
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Make gift codes (super admin): one shared code with a number of uses, or up to 500 that each work once',
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['label', 'kind', 'contents', 'expiresAt'],
+          properties: {
+            label: { type: 'string', description: 'For staff only' },
+            kind: { type: 'string', enum: ['shared', 'batch'] },
+            code: { type: 'string', description: 'The word for a shared code. Left out, one is made up' },
+            uses: { type: 'integer', description: 'For a shared code, 1 to 100,000. One use per account either way' },
+            count: { type: 'integer', description: 'How many codes, for a batch' },
+            contents: { type: 'object', properties: { itemId: { type: 'string' }, quantity: { type: 'integer', maximum: 99 }, gold: { type: 'integer' }, message: { type: 'string' } } },
+            startsAt: { type: 'integer', description: 'Milliseconds since 1970' },
+            expiresAt: { type: 'integer', description: 'Milliseconds since 1970, at most a year ahead' },
+          },
+        } } } },
+        responses: { 200: { description: 'The new set, with its codes' }, 400: { description: 'Refused, with the reason' }, 409: { description: 'That word is in use' } },
+      },
+    },
+    '/api/admin/gift-codes/{id}/off': {
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Turn off a set of gift codes for good (super admin). Gifts already sent stay',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'The set' }, 404: { description: 'No such set' } },
+      },
+    },
     '/api/admin/broadcasts': {
       get: {
         tags: ['Staff tools'], security: [{ sessionCookie: [] }],
@@ -2068,6 +2101,17 @@ export const gameSwaggerSpec = {
         tags: ['Game'],
         summary: 'Get skill definitions and per-class slot schedules',
         responses: { 200: { description: 'Returns { skills, slotSchedules } keyed by skill ID / class name' } },
+      },
+    },
+    '/api/gift-codes/redeem': {
+      post: {
+        tags: ['Game'],
+        summary: 'Redeem a gift code. The gift goes to the mailbox',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['code'], properties: { code: { type: 'string' } } } } } },
+        responses: {
+          200: { description: 'Returns { contents, itemName? }' }, 404: { description: 'No such code' },
+          409: { description: 'Expired, used up, already used by this account, or no character yet' }, 429: { description: 'Too many tries' },
+        },
       },
     },
 

@@ -41,9 +41,12 @@ import { DeviceReviewService } from './moderation/DeviceReviewService.js';
 import { JsonDeviceReviewStore } from './moderation/DeviceReviewStore.js';
 import { StaffAudiences } from './staff/StaffAudience.js';
 import { GiftService } from './staff/GiftService.js';
+import { GiftCodeService } from './staff/GiftCodeService.js';
+import { JsonlGiftCodeUseStore } from './staff/GiftCodeUseStore.js';
+import { createGiftCodeRoutes } from './staff/giftCodeRoutes.js';
 import { BroadcastService } from './staff/BroadcastService.js';
 import { PlayerWatch, viewIdOf } from './staff/PlayerWatch.js';
-import { BROADCAST_LOG_FILE, GIFT_LOG_FILE, JsonStaffLogStore, VIEW_LOG_FILE } from './staff/StaffLogStore.js';
+import { BROADCAST_LOG_FILE, GIFT_CODE_FILE, GIFT_LOG_FILE, JsonStaffLogStore, VIEW_LOG_FILE } from './staff/StaffLogStore.js';
 import { AnalyticsService } from './analytics/AnalyticsService.js';
 import { JsonAnalyticsStore } from './analytics/AnalyticsStore.js';
 import { createAnalyticsSources, createOutcomeSources } from './analytics/analyticsSources.js';
@@ -172,6 +175,7 @@ let playerManager: typeof gameLoop.playerManager;
 const staffDeps = { playerManager: () => playerManager, contentStore: () => gameLoop.contentStore };
 const audiences = new StaffAudiences({ ...staffDeps, accountStore });
 const gifts = new GiftService({ ...staffDeps, audiences, store: new JsonStaffLogStore(GIFT_LOG_FILE) });
+const giftCodes = new GiftCodeService({ ...staffDeps, audiences, accountStore, store: new JsonStaffLogStore(GIFT_CODE_FILE), useStore: new JsonlGiftCodeUseStore() });
 const broadcasts = new BroadcastService({ ...staffDeps, audiences, store: new JsonStaffLogStore(BROADCAST_LOG_FILE) });
 const playerWatch = new PlayerWatch({ playerManager: staffDeps.playerManager, accountStore, store: new JsonStaffLogStore(VIEW_LOG_FILE) });
 
@@ -325,6 +329,8 @@ app.use('/api/email', createEmailRoutes({
   topicArn: () => process.env.SES_SNS_TOPIC_ARN?.trim() || undefined,
 }));
 
+app.use('/api/gift-codes', createGiftCodeRoutes(giftCodes, accountStore));
+
 app.use('/api/admin', createAdminRoutes({
   playerManager: () => playerManager,
   accountStore,
@@ -340,7 +346,7 @@ app.use('/api/admin', createAdminRoutes({
   outcomes,
   reports,
   deviceReviews,
-  staff: { audiences, gifts, broadcasts, watch: playerWatch },
+  staff: { audiences, gifts, giftCodes, broadcasts, watch: playerWatch },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
   deploySchedule: gameLoop.deploySchedule,
@@ -2064,6 +2070,7 @@ async function start() {
   playerManager.setOutcomeSink(outcomes);
   playerManager.setFriendInvites(friendInvites);
   await gifts.load();
+  await giftCodes.load();
   await broadcasts.load();
   playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
   await playerWatch.load();

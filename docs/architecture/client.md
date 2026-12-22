@@ -58,7 +58,7 @@ Nav icons are content: `navIconHtml(id, label, glyph)` renders an emoji glyph (`
 - Party (screen id `social`): Party, People and Guild segments.
 - Chat: strip or rail, docked column on desktop.
 - Notifications: the bell.
-- Settings: HUD avatar or rail. Codex, Leaderboard, Player Options, notification preferences, Patch Notes, Sign Out.
+- Settings: HUD avatar or rail. Codex, Leaderboard, Redeem a code, Player Options, notification preferences, Patch Notes, Sign Out.
 - Codex: Settings, or any `data-codex` link (item popups, Bestiary rows, battle monster cards, the room sheet, Quest Log objectives, the full battle log). See [`codex.md`](codex.md) → Client.
 
 ## Per-player game state
@@ -442,7 +442,7 @@ Notification channel/category preferences are a modal opened from the Notificati
 
 ## Settings screen
 
-`SettingsScreen` is a grouped list of `.ui-row` buttons: Game (Help, Codex, Leaderboard, Player Options, Notifications, Privacy), About (Patch Notes, with the version, and links to the Privacy Notice and Terms of Service), Account (Sign Out with "Signed in as…", confirmed through `confirmDialog`). Row values repaint under `deferWhilePressed` and only while the screen is active. The Codex row is a `data-codex="home"` link, hidden until the state carries `character.codexVersion`, so a server without the Codex shows no dead row. Leaderboard calls `setOnOpenLeaderboard`'s callback, which `App` wires to the Party screen's `openLeaderboard` (see Leaderboard). Patch notes are imported from `client/src/screens/PatchNotes.ts` on open and shown in a modal, which keeps them out of the main chunk; a failed import shows a message. `openPlayerOptions()` stays public (see Auto-retreat control).
+`SettingsScreen` is a grouped list of `.ui-row` buttons: Game (Help, Codex, Leaderboard, Redeem a code, Player Options, Notifications, Privacy), About (Patch Notes, with the version, and links to the Privacy Notice and Terms of Service), Account (Sign Out with "Signed in as…", confirmed through `confirmDialog`). Row values repaint under `deferWhilePressed` and only while the screen is active. The Codex row is a `data-codex="home"` link, hidden until the state carries `character.codexVersion`, so a server without the Codex shows no dead row. Leaderboard calls `setOnOpenLeaderboard`'s callback, which `App` wires to the Party screen's `openLeaderboard` (see Leaderboard). Patch notes are imported from `client/src/screens/PatchNotes.ts` on open and shown in a modal, which keeps them out of the main chunk; a failed import shows a message. Redeem a code opens `client/src/ui/RedeemCodeWindow.ts` (see [`social.md`](social.md) → Gift codes). `openPlayerOptions()` stays public (see Auto-retreat control).
 
 ## Privacy Notice and Terms of Service
 

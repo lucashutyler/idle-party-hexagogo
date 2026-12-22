@@ -369,6 +369,24 @@ A gift must arrive exactly once, also if the server stops half way:
 
 So all recipients get it or none do. At startup, a `sending` gift that is in the mailbox file had arrived and is marked `sent`. One that isn't reached nobody, and a super admin can finish it from the Gifts tab, for the recipients who can still receive, as long as the item is still in the game.
 
+### Gift codes
+
+A code is a second way to get a gift from staff. `GiftCodeService` (`server/src/staff/GiftCodeService.ts`) keeps sets of codes in `data/staff/gift-codes.json`, and who used them apart from that in `data/staff/gift-code-uses.jsonl` (`GiftCodeUses`), one line added per save. A set is one shared code with a number of uses, or a batch of up to `MAX_GIFT_CODES_PER_SET` random codes that each work once. A set gives an item stack (1 to 99), gold or both, with a message, and always has an end (at most a year ahead). It can't be edited, only turned off. The sets are records of one server, not content: they are in no draft or export.
+
+`POST /api/gift-codes/redeem { code }` needs a signed-in player who isn't suspended. Every try counts, 10 in 10 minutes for an account and 30 for an IP address. `normalizeGiftCode` ignores capitals, spaces and dashes. Each account, known by its email, gets one gift from a set, whichever of its codes it uses. A word can be used again once its older set is off or over; it then belongs to the newest set.
+
+A gift must arrive exactly once here too. Unknown, off, expired and used-up codes are refused at once. Everything else runs one at a time (`inOrder`) and is checked again there, so two requests can't take the last use. Players who ask while another write is running are handled together, up to 100 in one mailbox write, so a crowd after an announcement doesn't wait for one write each:
+
+1. The use is saved as `pending`, which counts it.
+2. `PlayerManager.deliverStaffGifts` writes the gift to the mailbox file, then the use is saved without `pending`, and only then can the player see the gift. The entry's id comes from the use, so the same one can't be added twice.
+3. If either write fails, the use stays `pending` for that player, since the gift may be on disk already. Asking again, with any code of the set, sends that same gift, even if the set has been turned off or has expired since.
+
+At startup a `pending` use whose gift is in the mailbox file is settled, and one without a gift is dropped, which frees the code.
+
+The World Manager gets the number of uses, plus every use of a batch (to show which codes are left) or the newest `GIFT_CODE_USES_SHOWN` of a shared code.
+
+The player's window is `client/src/ui/RedeemCodeWindow.ts`, opened from Settings.
+
 ## Commissions
 
 A player can ask a party member, friend or guildmate (`PlayerManager.commissionCrafters`, leaving out blocks and suspended accounts) to do an enhancement on their item. `commission_request { crafter, recipeId, choice, tipGold? }` checks the crafter's class, level and craft level against the recipe, and the owner's bags against the job (`canQueueRecipe` on an empty queue). It then moves the item, any gem or enchant and the materials into escrow (`PlayerSession.takeEscrow`) and the tip out of the owner's gold.
