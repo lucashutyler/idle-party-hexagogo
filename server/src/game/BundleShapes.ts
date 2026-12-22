@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems,
 } from '@idle-party-rpg/shared';
@@ -103,7 +103,7 @@ const item = object<Omit<ItemDefinition, 'variant'>>({
   material: z.enum(ITEM_MATERIALS).optional(), socketable: flag.optional(), enchantment: flag.optional(),
   iconEmoji: emoji.optional(), iconColor: color.optional(), grantedSkillIds: ids(100).optional(),
   salvage: list(z.strictObject({ itemId: safeId, quantity: number, chance: number.optional() })).optional(),
-  teachesRecipeId: safeId.optional(), portal: flag.optional(),
+  teachesRecipeId: safeId.optional(), portal: flag.optional(), rune: flag.optional(),
 });
 
 const monster = object<MonsterDefinition>({
@@ -149,7 +149,7 @@ const recipe = object<RecipeDefinition>({
   id: safeId, name, description: longText.optional(), classRestriction: list(className, 50).optional(), requiredLevel: number.optional(), requiredCraftLevel: number.optional(),
   durationSeconds: number, xpReward: number.optional(), ingredients: quantities, result: z.strictObject({ itemId: safeId, quantity: number }).optional(),
   enhance: object<EnhanceSpec>({ action: z.enum(ENHANCE_ACTIONS), materials: list(z.enum(ITEM_MATERIALS), 50).optional(), toLevel: number.optional() }).optional(),
-  mustLearn: flag.optional(),
+  mustLearn: flag.optional(), stationTypeIds: ids(MAX_STATION_TYPES).optional(),
 });
 
 const npc = object<NpcDefinition>({

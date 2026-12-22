@@ -90,7 +90,7 @@ const SCHEMAS = {
   shop_sell_many: message({ lines: z.array(z.looseObject({ itemId: id, quantity: whole })).max(MAX_SELL_LINES * 2) }),
   salvage_items: message({ itemId: id, quantity: whole }),
   learn_recipe: withItem,
-  craft_queue: message({ recipeId: id, choice: enhanceChoice.nullish() }),
+  craft_queue: message({ recipeId: id, choice: enhanceChoice.nullish(), destinationTileId: id.optional() }),
   craft_cancel: message({ index: whole }),
   artisan_order: message({ recipeId: id, choice: enhanceChoice }),
   set_potion_belt: message({ slot: whole, itemId: id.nullable() }),

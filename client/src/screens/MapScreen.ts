@@ -31,6 +31,7 @@ import type { RoomAction, RoomActionLookups, RoomContents } from '../ui/RoomActi
 import { previewRoomLock, previewTravelLock, roomLockLines, roomRequirements } from '../ui/RoomEntryCheck';
 import { ShopPopup } from '../ui/ShopPopup';
 import { roomEffectLines } from '../ui/worldEffects';
+import { stationNote } from '../ui/craftStation';
 import { RoomSheet } from '../ui/RoomSheet';
 import type { RoomSheetModel } from '../ui/RoomSheet';
 import { lockCardKey, lockCardTitle, showLockDialog } from '../ui/LockCard';
@@ -994,6 +995,7 @@ export class MapScreen implements Screen {
       mainStory: info.mainStory?.[0] ?? null,
       partyFog: !!info.partyFog,
       effects: roomEffectLines(tileDef, this.worldCache),
+      station: stationNote(tileDef?.type, state, this.worldCache),
       guildRoom: this.guildRoomOf(tileDef?.id, state) ?? undefined,
       lock: this.roomLock(tileDef, state),
       route,
@@ -1129,6 +1131,7 @@ export class MapScreen implements Screen {
     this.shownForecastKey = state?.social?.party?.forecastKey ?? null;
     this.roomView.metMonsters = info.isUnlocked && tileDef ? this.monstersMetIn(tileDef) : null;
     this.roomView.effects = info.isUnlocked || info.isCurrentTile ? roomEffectLines(tileDef, this.worldCache) : [];
+    this.roomView.station = info.isUnlocked || info.isCurrentTile ? stationNote(tileDef?.type, state, this.worldCache) : null;
     this.roomView.guildRoom = this.guildRoomOf(tileDef?.id, state);
     this.roomView.show(info);
   }

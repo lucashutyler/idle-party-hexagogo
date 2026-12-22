@@ -1000,7 +1000,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: 'No session' }));
           return;
         }
-        const result = session.handleCraftQueue(msg.recipeId, Date.now(), parseEnhanceChoice(msg.choice));
+        const result = session.handleCraftQueue(msg.recipeId, Date.now(), parseEnhanceChoice(msg.choice), msg.destinationTileId);
         if (!result.ok) {
           ws.send(JSON.stringify(result.reason === 'item_protected' ? result.refusal : { type: 'error', message: ENQUEUE_ERROR_TEXT[result.reason] ?? 'Cannot queue recipe' }));
           return;

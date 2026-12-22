@@ -55,6 +55,8 @@ export interface ItemDefinition extends StatusResistBonuses, ElementResistBonuse
   teachesRecipeId?: string;
   /** A town portal scroll: takes the whole party to the reader's bound town. */
   portal?: boolean;
+  /** A teleport rune: takes the whole party to the room its crafter picked. Only a crafted copy has one. */
+  rune?: boolean;
 }
 
 export interface ItemDrop {
@@ -737,6 +739,7 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
   }
   if (def.potion) return describePotion(def.potion);
   if (def.portal) return 'Takes your party to your town';
+  if (def.rune) return 'Takes your party to the room it was made for';
   if (def.teachesRecipeId) return 'Teaches a recipe';
   if (def.elixir) return `Drink: ${describeElixirBonuses(def.elixir.bonuses)} for ${def.elixir.durationMinutes} min${classTag(def)}`;
   if (def.socketable || def.enchantment) {

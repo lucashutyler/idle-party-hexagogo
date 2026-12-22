@@ -1160,6 +1160,29 @@
   line-height: 1.25;
   color: var(--gold);
 }
+.craft-station {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.craft-station.here {
+  color: var(--green);
+}
+.craft-station-find {
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  color: inherit;
+  cursor: pointer;
+}
 .craft-recipe-reason[data-reason='missing_ingredients'] {
   color: var(--red);
 }

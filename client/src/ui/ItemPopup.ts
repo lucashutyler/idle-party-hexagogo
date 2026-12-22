@@ -4,6 +4,7 @@ import { RARITY_COLORS, SLOT_LABELS, SHINY_RARITIES, getItemInitials, escapeHtml
 import { artworkUrl, renderTrackedImg } from './assets';
 import { bringToFront, release } from './ModalStack';
 import { codexTargetAttr } from './codexLinks';
+import { runeDestination } from './runes';
 
 export const ITEM_POPUP_CLOSE_HTML = '<button type="button" class="item-popup-close" aria-label="Close">&times;</button>';
 
@@ -41,6 +42,7 @@ function itemTypeLabel(def: ItemDefinition): string {
   if (def.elixir) return 'Elixir';
   if (def.teachesRecipeId) return 'Recipe scroll';
   if (def.portal) return 'Town portal scroll';
+  if (def.rune) return 'Teleport rune';
   if (def.socketable) return 'Gem';
   if (def.enchantment) return 'Enchant';
   return def.consumable ? 'Consumable' : 'Material';
@@ -51,6 +53,8 @@ function itemUseText(def: ItemDefinition): string | null {
   if (def.elixir) return 'Drink it from your bags for a timed buff.';
   if (def.teachesRecipeId) return 'Read it from your bags to learn the recipe for good.';
   if (def.portal) return 'The party owner or a leader reads it to take the whole party to their town. Choose yours with "Make this your town" in that town\'s room details on the map.';
+  if (def.rune && def.variant) return 'The party owner or a leader uses it up to take the whole party there. Everyone in the party must have found the room and be allowed in.';
+  if (def.rune) return 'Whoever crafts it picks a room they have found. It takes the whole party there once, if everyone has found that room and is allowed in.';
   if (def.socketable) return 'A crafter sets it into a socket on your gear.';
   if (def.enchantment) return 'A Priest puts it on your gear.';
   return def.consumable ? COMING_SOON : null;
@@ -86,6 +90,8 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
   for (const line of describeVariant(def, id => options?.itemDefs?.[id])) {
     statLines.push(`<div class="item-popup-variant"><span class="stat-label">Work</span><span>${escapeHtml(line)}</span></div>`);
   }
+  const place = runeDestination(def);
+  if (place) statLines.push(`<div class="item-popup-leads"><span class="stat-label">Leads to</span><span>${escapeHtml(place)}</span></div>`);
   const use = itemUseText(def);
   if (use) {
     const soon = use === COMING_SOON ? ' class="item-popup-coming-soon"' : '';

@@ -47,7 +47,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendEquipItem('sword'), c => c.sendUnequipItem('mainhand'), c => c.sendDestroyItems('sword', 2), c => c.sendEquipItemForceDestroy('sword'),
   c => c.resetXpRate(),
   c => c.sendShopBuy('herb'), c => c.sendShopSell('herb', 99), c => c.sendShopSellMany(offer), c => c.sendSalvageItems('sword', 1),
-  c => c.sendLearnRecipe('scroll'), c => c.sendBindTown(), c => c.sendUsePortal('portal'), c => c.sendUseWaypoint('room-1'), c => c.sendRecall(), c => c.sendHarvest(),
+  c => c.sendLearnRecipe('scroll'), c => c.sendBindTown(), c => c.sendUsePortal('portal'), c => c.sendUsePortal('rune~troom-1'), c => c.sendCraftRune('carve', 'room-1'), c => c.sendUseWaypoint('room-1'), c => c.sendRecall(), c => c.sendHarvest(),
   c => c.sendSaveLoadout('Tank'), c => c.sendUpdateLoadout('l1'), c => c.sendRenameLoadout('l1', LONG_NAME), c => c.sendDeleteLoadout('l1'),
   c => c.sendApplyLoadout('l1'),
   c => c.sendCraftQueue('potion'), c => c.sendCraftQueue('socket', choice), c => c.sendCraftQueue('sharpen', { targetKey: 'sword' }),

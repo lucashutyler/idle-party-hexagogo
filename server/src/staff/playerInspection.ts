@@ -21,7 +21,11 @@ export interface InspectionContext {
 export function buildPlayerInspection(save: PlayerSaveData, ctx: InspectionContext): PlayerInspection {
   const { content } = ctx;
   const named = (id: string, find: (id: string) => { name: string } | undefined): NamedRef => ({ id, name: find(id)?.name ?? id });
-  const item = (id: string) => named(id, key => content.getItem(key));
+  const item = (id: string) => named(id, key => {
+    const def = content.getItem(key);
+    const roomId = def?.variant?.destinationTileId;
+    return def && roomId ? { name: `${def.name}: ${content.getTileById(roomId)?.name ?? 'a room that is gone'}` } : def;
+  });
   const skills = content.getAllSkills();
   const skill = (id: string) => named(id, key => skills[key]);
   const skillSlot = (id: string | null) => (id ? skill(id) : null);

@@ -27,7 +27,7 @@ import { bringToFront, release } from './ModalStack';
 import { setHtml } from './render';
 
 export type EnhancePickerMode =
-  | { kind: 'self'; queue: CraftQueueState; className: string | null; level: number; craftLevel: number; knownRecipeIds: readonly string[] }
+  | { kind: 'self'; queue: CraftQueueState; className: string | null; level: number; craftLevel: number; knownRecipeIds: readonly string[]; roomTypeId?: string }
   | { kind: 'commission'; crafters: CommissionCrafter[]; gold: number }
   | { kind: 'artisan'; shopId: string; price: number; gold: number; queue: CraftQueueState };
 
@@ -42,6 +42,8 @@ export interface EnhancePickerOptions {
   mode: EnhancePickerMode;
   inventory: Record<string, number>;
   itemDefs: Record<string, ItemDefinition>;
+  /** Commissions only: the rooms the crafter has to be in to accept, as HTML. */
+  stationHtml?: string;
   onConfirm: (result: EnhancePickerResult) => void;
 }
 
@@ -188,7 +190,7 @@ class EnhancePicker {
     const mode = this.options.mode;
     let check: { ok: true } | { ok: false; reason: EnqueueError };
     if (mode.kind === 'self') {
-      check = canQueueRecipe(this.recipe, this.options.inventory, mode.queue, mode.className, mode.level, { craftLevel: mode.craftLevel, lookup: this.lookup, knownRecipeIds: mode.knownRecipeIds }, choice);
+      check = canQueueRecipe(this.recipe, this.options.inventory, mode.queue, mode.className, mode.level, { craftLevel: mode.craftLevel, lookup: this.lookup, knownRecipeIds: mode.knownRecipeIds, roomTypeId: mode.roomTypeId }, choice);
     } else if (mode.kind === 'artisan') {
       if (mode.gold < mode.price) return `You need ${mode.price} gold.`;
       check = canQueueRecipe(this.recipe, this.options.inventory, mode.queue, null, 0, { lookup: this.lookup, artisan: { shopId: mode.shopId, gold: mode.price } }, choice);
@@ -196,7 +198,7 @@ class EnhancePicker {
       const crafter = mode.crafters.find(c => c.username === this.crafter);
       if (!crafter) return 'Pick who should do the work.';
       if (this.tipGold > mode.gold) return 'You don\'t have that much gold for the tip.';
-      check = canQueueRecipe(this.recipe, this.options.inventory, NOTHING_QUEUED, crafter.className, crafter.level, { craftLevel: crafter.craftLevel, lookup: this.lookup, knownRecipeIds: crafter.knownRecipeIds }, choice);
+      check = canQueueRecipe(this.recipe, this.options.inventory, NOTHING_QUEUED, crafter.className, crafter.level, { craftLevel: crafter.craftLevel, lookup: this.lookup, knownRecipeIds: crafter.knownRecipeIds, skipStation: true }, choice);
     }
     return check.ok ? null : ENQUEUE_ERROR_TEXT[check.reason];
   }
@@ -277,10 +279,13 @@ class EnhancePicker {
       : chance >= 1
         ? '<div class="enhance-chance">Success is certain.</div>'
         : `<div class="enhance-chance">Success chance <strong>${percentText(chance)}</strong>. On a failure ${losses} used up; the item comes back unchanged.</div>`;
+    const station = this.options.stationHtml
+      ? `<div class="craft-station">To accept, ${escapeHtml(this.crafter ?? 'the crafter')} has to be in: ${this.options.stationHtml}</div>` : '';
     const label = this.options.mode.kind === 'self' ? 'Queue'
       : this.options.mode.kind === 'artisan' ? `Hire (${this.options.mode.price}g)` : 'Send request';
     setHtml(footer, `
       ${chanceLine}
+      ${station}
       ${blocker ? `<div class="enhance-blocker">${escapeHtml(blocker)}</div>` : ''}
       <div class="item-popup-actions"><button type="button" class="pixel-btn enhance-confirm"${blocker ? ' disabled' : ''}>${escapeHtml(label)}</button></div>
     `);
