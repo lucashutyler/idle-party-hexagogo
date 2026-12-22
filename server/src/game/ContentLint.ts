@@ -11,6 +11,7 @@ import {
   unseenScenery,
   tileLookProblems,
   suggestTierFromHp,
+  SEED_TILE_TYPES,
 } from '@idle-party-rpg/shared';
 import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, SceneryRoom, TileTypeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
@@ -127,7 +128,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
 /** A field takes the picture of its ground, but not the ground below that. A stamp's ground is drawn in full. */
 function withOddGround(tileTypes: readonly TileTypeDefinition[]): TileTypeDefinition[] {
   const sound = tileTypes.filter(({ id, look }) => look && tileLookProblems(id, look).length === 0);
-  const looks = new Map(sound.map(({ id, look }) => [id, look]));
+  const authored = new Set(tileTypes.filter(type => type.look).map(type => type.id));
+  const looks = new Map([...SEED_TILE_TYPES.filter(type => !authored.has(type.id)), ...sound].map(({ id, look }) => [id, look]));
   const known = new Set(tileTypes.map(type => type.id));
   return sound.filter(({ look }) => {
     if (!look?.ground || !known.has(look.ground)) return false;

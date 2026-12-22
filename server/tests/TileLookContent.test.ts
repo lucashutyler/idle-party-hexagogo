@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'os';
 import path from 'path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { SEED_TILE_TYPES } from '@idle-party-rpg/shared';
 import type { TileTypeDefinition, TileTypeLook } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 import { TEST_TYPES, withTestMap } from './sceneryFixture.js';
@@ -171,6 +172,14 @@ describe('checks on looks', () => {
     expect(await odd({ test_marsh: { as: 'field' }, test_road: ROAD_LOOK })).toEqual([]);
     expect(await odd({ test_marsh: marsh, test_shrine: { as: 'stamp', ground: 'test_marsh' } })).toEqual([]);
     expect(await odd({ test_marsh: marsh, test_road: ROAD_LOOK })).toEqual(['test_road']);
+    const { look: _look, ...water } = SEED_TILE_TYPES.find(type => type.id === 'water')!;
+    const onWater = async (look?: TileTypeLook) => {
+      const snapshot = withLooks({ test_marsh: { as: 'field', ground: 'water' } });
+      const tileTypes = [...(snapshot.tileTypes ?? []).filter(type => type.id !== 'water'), { ...water, ...(look ? { look } : {}) }];
+      return (await m.findContentAdvice({ ...snapshot, tileTypes })).find(a => a.rule === 'tile-look-ground')?.ids;
+    };
+    expect(await onWater()).toBeUndefined();
+    expect(await onWater({})).toEqual(['test_marsh']);
     expect(await odd({ test_shrine: { as: 'stamp', ground: MARSH.id } })).toEqual(['test_shrine']);
   });
 
