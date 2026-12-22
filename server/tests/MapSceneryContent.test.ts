@@ -239,6 +239,8 @@ describe('checks on a version', () => {
     const path = { kind: 'path' as const, look: 'trail' as const, bands: [[9, '#fff']] as [number, string][] };
     const snapshot = withScenery(testScenery({
       keepArt: { types: ['lost'], layer: 'under' },
+      usualGround: 'lost',
+      tints: [{ types: ['lost'], color: '#fff8' }, { types: ['test_marsh', 'lost'], color: '#eee8' }],
       styles: [
         { where: { types: ['lost'] } },
         { where: { types: ['lost', 'test_road'] }, ground: { type: 'lost' }, paint: [
@@ -254,14 +256,16 @@ describe('checks on a version', () => {
       ],
     }));
     const issues = sceneryIssues(snapshot);
-    expect(issues).toHaveLength(9);
+    expect(issues).toHaveLength(12);
     expect(issues.every(issue => issue.fixable && issue.message.includes("unknown tile type 'lost'"))).toBe(true);
 
-    expect(m.removeBrokenLinks(snapshot)).toBeGreaterThanOrEqual(9);
+    expect(m.removeBrokenLinks(snapshot)).toBeGreaterThanOrEqual(12);
     expect(sceneryIssues(snapshot)).toEqual([]);
     const [fixed] = snapshot.mapScenery!;
     expect(JSON.stringify(fixed)).not.toContain('lost');
     expect(fixed.keepArt).toBeUndefined();
+    expect(fixed).not.toHaveProperty('usualGround');
+    expect(fixed.tints).toEqual([{ types: ['test_marsh'], color: '#eee8' }]);
     expect(fixed.styles[0]).toEqual({ where: { types: ['test_road'] }, paint: [
       path, { ...path, joins: { grow: 3 } }, { kind: 'edge', toward: { notTypes: [] }, bands: [[0, 1, '#fff']], length: 9 },
     ] });
@@ -304,7 +308,7 @@ describe('checks on a version', () => {
   it('advises on pictures and styles nobody will see, rooms without a style and sheets not uploaded', async () => {
     const { styles } = testScenery();
     const snapshot = withScenery(testScenery({
-      styles: [styles[1], { where: { types: ['test_shrine'] } }],
+      styles: [styles[1], { where: { types: ['test_shrine'] } }, { where: { rooms: [[1, 2]] } }],
       features: [
         { id: 'far_tower', sprite: 'tower', at: [40, 40], size: 40 },
         { id: 'shut_tower', sprite: 'tower', at: [2, 2], size: 40, revealAt: [2, 0] },
@@ -323,6 +327,12 @@ describe('checks on a version', () => {
 
     const draft = await draftOf(snapshot);
     expect((await call('GET', `/versions/${draft.id}/problems`)).body.advice.map((a: { rule: string }) => a.rule)).toContain('scenery-feature-lost');
+  });
+
+  it('advises on a usual ground that is not a field', async () => {
+    const rules = async (usualGround: string) => (await m.findContentAdvice(withScenery(testScenery({ usualGround })))).map(a => a.rule);
+    expect(await rules('test_shrine')).toContain('scenery-usual-ground');
+    expect(await rules('plains')).not.toContain('scenery-usual-ground');
   });
 
   it('gives an old draft the advice on the live scenery it keeps', async () => {

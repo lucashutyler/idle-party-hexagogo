@@ -7,10 +7,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'warden', 'reader', 'author', 'mentor', 'novice'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -41,9 +41,10 @@ export const MENTORING = { mentorMinLevel: HERO_LEVEL, newcomerMaxLevel: 5, xpPe
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
 const HARVEST_ROOM = { col: 3, row: 2 };
+const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, elements: ELEMENT_ROOM };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM };
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -85,7 +86,7 @@ export function writePlayers(dataDir: string): void {
           className: 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
-            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}) },
+            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
         ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : {}),
         ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
@@ -139,6 +140,7 @@ const ROOMS = [
   },
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
   { col: 3, row: 1, type: 'plains', zone: 'hatchetmill', name: 'Old Watchtower', defendable: { gold: 250, items: [{ itemId: 'leather_vest', quantity: 1, chance: 0.5 }], to: 'bank' } },
+  { ...SMITHY, type: 'e2e_forge', zone: 'hatchetmill', name: 'Ember Row' },
   // Nobody has found this one, so nothing may give its name or that guilds fight over it.
   { ...UNFOUND_ROOM, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 }, defendable: { gold: 999, to: 'bank' } },
 ];
@@ -182,6 +184,13 @@ export async function writeContent(): Promise<void> {
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   await put(`themes/${TEST_THEME.id}`, TEST_THEME);
   await put('game-rules', { mentoring: MENTORING });
+  await put('tile-types/e2e_forge', { id: 'e2e_forge', name: 'Old Dwarven Smelting Hall', icon: '🔥', color: '#883300', traversable: true });
+  await put('recipes/e2e_vest', {
+    id: 'e2e_vest', name: 'Vest from the Forge', durationSeconds: 600, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'leather_vest', quantity: 1 },
+    stationTypeIds: ['e2e_forge', 'town'],
+  });
+  await put('items/e2e_rune', { id: 'e2e_rune', name: 'Teleport Rune', rarity: 'uncommon', value: 25, consumable: true, rune: true, iconEmoji: '🌀' });
+  await put('recipes/e2e_carve', { id: 'e2e_carve', name: 'Carve a Teleport Rune', durationSeconds: 1, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'e2e_rune', quantity: 1 } });
   for (const room of ROOMS) await put('world/tile', room);
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {

@@ -720,6 +720,8 @@ export interface ClientCraftQueueMessage {
   recipeId: string;
   /** Enhancement recipes: the item worked on and any gem or enchant. */
   choice?: EnhanceChoice;
+  /** Teleport rune recipes: the found room the rune will lead to. */
+  destinationTileId?: string;
 }
 
 /** Hire the current shop's artisan for one of its services. */

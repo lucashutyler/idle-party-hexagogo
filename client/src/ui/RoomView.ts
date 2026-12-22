@@ -45,6 +45,8 @@ export class RoomView {
   metMonsters: string[] | null = null;
   /** What the room does to fights in it. */
   effects: RoomEffectLine[] = [];
+  /** That recipes start in this kind of room. Set externally before showing. */
+  station: string | null = null;
   /** Who holds the room, when guilds fight over it. Set externally before showing. */
   guildRoom: GuildRoomSummary | null = null;
   onGuildRoom: (roomId: string) => void = () => {};
@@ -181,6 +183,10 @@ export class RoomView {
       `<div class="room-view-meta${effect.open ? '' : ' room-view-meta-dim'}">${ROOM_EFFECT_ICON} ${this.escapeHtml(effect.open ? effect.text : `Not now: ${effect.text}`)}</div>`).join('');
   }
 
+  private stationHtml(): string {
+    return this.station ? `<div class="room-view-meta room-view-station">${this.escapeHtml(this.station)}</div>` : '';
+  }
+
   private metMonstersHtml(): string {
     return `<div class="room-view-meta room-view-monsters"${this.metMonsters ? '' : ' hidden'}>${this.escapeHtml(this.metMonstersLine())}</div>`;
   }
@@ -268,6 +274,7 @@ export class RoomView {
         ${this.forecastSlotHtml()}
         ${this.metMonstersHtml()}
         ${this.effectsHtml()}
+        ${this.stationHtml()}
         ${this.guildRoomSlotHtml()}
         <div class="room-view-here-label">You are here</div>
         <div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
@@ -339,7 +346,7 @@ export class RoomView {
       <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
       ${lockBlock}
       ${this.forecastSlotHtml()}
-      ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
+      ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.stationHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
       ${partiesBlock}
       ${undiscoveredNote}
       <div class="room-view-actions">

@@ -1,7 +1,8 @@
 import {
-  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems, GAME_RULES_SECTIONS,
+  tileLookProblems,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
@@ -103,7 +104,7 @@ const item = object<Omit<ItemDefinition, 'variant'>>({
   material: z.enum(ITEM_MATERIALS).optional(), socketable: flag.optional(), enchantment: flag.optional(),
   iconEmoji: emoji.optional(), iconColor: color.optional(), grantedSkillIds: ids(100).optional(),
   salvage: list(z.strictObject({ itemId: safeId, quantity: number, chance: number.optional() })).optional(),
-  teachesRecipeId: safeId.optional(), portal: flag.optional(),
+  teachesRecipeId: safeId.optional(), portal: flag.optional(), rune: flag.optional(),
 });
 
 const monster = object<MonsterDefinition>({
@@ -149,7 +150,7 @@ const recipe = object<RecipeDefinition>({
   id: safeId, name, description: longText.optional(), classRestriction: list(className, 50).optional(), requiredLevel: number.optional(), requiredCraftLevel: number.optional(),
   durationSeconds: number, xpReward: number.optional(), ingredients: quantities, result: z.strictObject({ itemId: safeId, quantity: number }).optional(),
   enhance: object<EnhanceSpec>({ action: z.enum(ENHANCE_ACTIONS), materials: list(z.enum(ITEM_MATERIALS), 50).optional(), toLevel: number.optional() }).optional(),
-  mustLearn: flag.optional(),
+  mustLearn: flag.optional(), stationTypeIds: ids(MAX_STATION_TYPES).optional(),
 });
 
 const npc = object<NpcDefinition>({
@@ -247,6 +248,13 @@ const harvest = object<HarvestNode>({
 
 const tileType = object<TileTypeDefinition>({
   id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(), harvest: harvest.optional(),
+  look: z.unknown().optional(),
+}).superRefine((entry, ctx) => {
+  const { id, look } = entry as TileTypeDefinition;
+  if (look === undefined) return;
+  const problems = tileLookProblems(id, look);
+  if (problems.length === 0) checkTexts(look, ['look'], /^(ground|types)$/, ctx);
+  for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
 
 const defendable = object<DefendableRoom>({
@@ -302,7 +310,7 @@ const lore = selfChecked(loreProblems, /id$/i);
 const theme = selfChecked(themeProblems, /^id$/);
 export const gameRulesShape = (section: GameRulesSection): z.ZodType => selfChecked(GAME_RULES_SECTIONS[section].problemsOf, /id$/i);
 /** Every map has at most one entry, under its own id. */
-const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes)$/);
+const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes|usualGround)$/);
 
 function checkTexts(value: unknown, path: (string | number)[], idField: RegExp, ctx: z.RefinementCtx): void {
   if (typeof value === 'string') {

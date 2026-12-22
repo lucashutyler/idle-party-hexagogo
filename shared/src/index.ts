@@ -291,6 +291,8 @@ export {
   buildItemKey,
   parseItemKey,
   resolveItemVariant,
+  runeKey,
+  runeProblems,
   itemTableOf,
   describeVariant,
 } from './systems/ItemVariants.js';
@@ -385,6 +387,8 @@ export { REED_HEIGHT, RIVER_DETAIL_STEP, placesNear, riverReach, spriteReach } f
 export { prepareScenery, unseenScenery, visibleScenery } from './systems/MapSceneryView.js';
 export type { PreparedScenery, UnseenScenery } from './systems/MapSceneryView.js';
 export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
+export type { PictureCrop, TileTypeLook } from './systems/TileLookTypes.js';
+export { TILE_LOOK_LIMITS, describeTileLook, tileLookProblems } from './systems/TileLookRules.js';
 
 // Lore
 export {
@@ -798,6 +802,10 @@ export {
 // Crafting types
 export {
   MAX_CRAFT_QUEUE,
+  MAX_STATION_TYPES,
+  stationBlock,
+  stationProblems,
+  makesRune,
   CRAFT_SUCCESS_BY_MARGIN,
   FAILED_CRAFT_XP_SHARE,
   ARTISAN_SUCCESS_CHANCE,

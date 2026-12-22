@@ -5,7 +5,7 @@ import { cellIndex, nearestRoom, neighborsOf, roomAt } from '../hex/RoomCells.js
 import { riverSteps } from './MapSceneryReach.js';
 import { sceneryRoomTest, sceneryStyleIndexes } from './MapSceneryTypes.js';
 import type {
-  MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, RoomSelector, SceneryFeature, SceneryRoom, SceneryStyle,
+  MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, RoomSelector, SceneryFeature, SceneryRoom, SceneryStyle, SceneryTint,
 } from './MapSceneryTypes.js';
 
 /** Blocked rooms with fog up to this thick are drawn. */
@@ -28,6 +28,7 @@ export interface PreparedScenery {
   neighbors: readonly (readonly number[])[];
   def: MapSceneryDefinition;
   styleOfRoom: readonly number[];
+  tints?: readonly SceneryTint[];
   features: readonly (Placed<SceneryFeature> & { waitsFor?: number | null })[];
   placed: readonly PreparedPainter[];
 }
@@ -40,6 +41,7 @@ export function prepareScenery(def: MapSceneryDefinition, rooms: readonly Scener
     neighbors: rooms.map(room => neighborsOf(cells, room)),
     def,
     styleOfRoom: sceneryStyleIndexes(def.styles, rooms),
+    ...(def.tints ? { tints: tintsOnMap(def.tints, rooms) } : {}),
     features: (def.features ?? []).map(feature => ({
       ...placedAt(feature, feature.at),
       ...(feature.revealAt ? { waitsFor: roomAt(cells, ...feature.revealAt) ?? null } : {}),
@@ -51,6 +53,11 @@ export function prepareScenery(def: MapSceneryDefinition, rooms: readonly Scener
       lines: painter.kind === 'river' ? painter.lines.map(line => riverSteps(line).map(({ from, point }) => ({ from, ...placedAt(point, point) }))) : [],
     })),
   };
+}
+
+function tintsOnMap(tints: readonly SceneryTint[], rooms: readonly SceneryRoom[]): SceneryTint[] {
+  const onMap = new Set(rooms.map(room => room.type));
+  return tints.map(tint => ({ ...tint, types: tint.types.filter(type => onMap.has(type)) })).filter(tint => tint.types.length > 0);
 }
 
 function roomsFitting(where: RoomSelector, rooms: readonly SceneryRoom[]): number[] {
@@ -81,7 +88,7 @@ export function visibleScenery(scenery: PreparedScenery, found: readonly boolean
   const styles = usedStyles.map(index => withoutWhere(def.styles[index]));
   const features = scenery.features
     .filter(({ room, waitsFor }) => isVisible(room) && (waitsFor === undefined || (waitsFor !== null && found[waitsFor])))
-    .map(({ value: { sprite, at, size } }) => ({ sprite, at, size }));
+    .map(({ value: { sprite, at, size, height } }) => ({ sprite, at, size, ...(height !== undefined ? { height } : {}) }));
   const sheet = usedSheet(def, styles, features);
   const keptArt = def.keepArt?.types.filter(type => scenery.rooms.some((room, i) => visible[i] && room.type === type)) ?? [];
   return {
@@ -91,6 +98,8 @@ export function visibleScenery(scenery: PreparedScenery, found: readonly boolean
     ...(def.shores !== undefined ? { shores: def.shores } : {}),
     ...(def.softWaterEdges !== undefined ? { softWaterEdges: def.softWaterEdges } : {}),
     ...(def.keepArt && keptArt.length > 0 ? { keepArt: { types: keptArt, layer: def.keepArt.layer } } : {}),
+    ...(def.usualGround !== undefined ? { usualGround: def.usualGround } : {}),
+    ...(scenery.tints ? { tints: [...scenery.tints] } : {}),
     rooms,
     styles,
     placed: scenery.placed.flatMap(painter => visiblePainter(painter, isVisible, roomNumbers) ?? []),

@@ -44,6 +44,7 @@ describe('scenery painters', () => {
       { kind: 'bars', count: 3, step: 6, length: 20, width: 3, colors: ['#111'], angle: 1 },
       { kind: 'edge', toward: 'blocked', bands: [[8, 8, '#112233']], length: 30, fade: true },
       { kind: 'rope', from: [-10, 0], to: [10, 0], bend: [0, 8], strands: [[4, '#111']], posts: 'tall' },
+      { kind: 'masonry', brick: [18, 8], gap: 0.6, mortar: '#111', colors: ['#222', '#333'], light: '#444', shade: '#555' },
     ];
     for (const painter of painters) {
       log.length = 0;
@@ -85,8 +86,25 @@ describe('scenery painters', () => {
     const rand = vi.fn(() => numbers.shift()!);
     paint({ kind: 'scatter', shape: 'dash', count: 1, box: [40, 20], origin: [5, 0], width: [2, 6], height: [3, 3], colors: ['#111'], chance: 0.95 }, NEAR, rand);
     expect(rand).toHaveBeenCalledTimes(4);
-    expect(log.some(line => line.endsWith('translate(-5, 0)'))).toBe(true);
-    expect(log.some(line => line.endsWith('fillRect(0, 0, 2.4, 3)'))).toBe(true);
+    expect(log.some(line => line.endsWith('fillRect(-5, 0, 2.4, 3)'))).toBe(true);
+  });
+
+  it('lays bricks that line up across the side of two rooms and cover each', () => {
+    const wall: RoomPainter = { kind: 'masonry', brick: [18, 8], gap: 1, mortar: '#111', colors: ['#222', '#333'] };
+    const bricks = (spec: RoomSpec) => {
+      const [room] = linkRooms([spec]);
+      log.length = 0;
+      paint(wall, [spec]);
+      return calls('fillRect').slice(1).map(line => {
+        const [x, y, w, h] = /\(([^)]*)\)$/.exec(line)![1].split(', ').map(Number);
+        expect([w, h]).toEqual([17, 7]);
+        return [x + room.x, y + room.y].map(value => value.toFixed(3)).join();
+      });
+    };
+    const left = bricks({ col: 2, row: 2 });
+    const right = new Set(bricks({ col: 3, row: 2 }));
+    expect(left.filter(brick => right.has(brick)).length).toBeGreaterThan(5);
+    expect(left.length).toBeLessThanOrEqual(7 * 13);
   });
 
   it('leaves a painter out by chance', () => {
@@ -143,6 +161,7 @@ describe('scenery painters', () => {
       blots: { kind: 'blots', items: [[0, 0, 1, 1, 0]], color: '#111' },
       edge: { kind: 'edge', toward: 'walkable', bands: [[1, 1, '#111']], length: 9 },
       rope: { kind: 'rope', from: [0, 0], to: [9, 0], bend: [4, 4], strands: [[1, '#111']] },
+      masonry: { kind: 'masonry', brick: [18, 8], gap: 1, mortar: '#111', colors: ['#222'] },
       sprite: { kind: 'sprite', names: ['a'], x: 0, y: 0, size: 9 },
     };
     for (const kind of kinds) {

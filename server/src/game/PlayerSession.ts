@@ -50,6 +50,7 @@ import {
   craftXpFor,
   baseItemId,
   parseItemKey,
+  isTileTraversable,
   canClassEquipItem,
   emptyPotionBelt,
   normalizePotionBelt,
@@ -590,12 +591,18 @@ export class PlayerSession {
     this.recallReadyAt = readyAt;
   }
 
-  /** Why the scroll can't be read, whoever leads the party; null when it can. */
+  /** The room a teleport rune this player holds was made for. */
+  runeDestination(itemId: string): string | undefined {
+    return this.getInventoryCount(itemId) > 0 ? this.content.getItem(itemId)?.variant?.destinationTileId : undefined;
+  }
+
+  /** Why the scroll or rune can't be used, whoever leads the party; null when it can. */
   portalScrollRefusal(itemId: string): ServerErrorMessage | null {
     if (!this.character) return itemRefusal('Pick a class first.');
     const def = hasOwn(this.character.inventory, itemId) ? this.content.getItem(itemId) : undefined;
-    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
-    if (!def.portal) return itemRefusal(`${def.name} opens no portal.`);
+    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that item.");
+    if (def.rune && !def.variant?.destinationTileId) return itemRefusal(`This ${def.name} leads nowhere. Only a crafted one is made for a room.`);
+    if (!def.portal && !def.rune) return itemRefusal(`${def.name} opens no portal.`);
     return this.protectedItemRefusal(itemId);
   }
 
@@ -1550,14 +1557,16 @@ export class PlayerSession {
     if (!this.character) return false;
     if (this.craftQueue.jobs.length === 0) return false;
     const recipes = this.content.getAllRecipes();
-    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel);
+    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id), id => this.canLeadTo(id));
     if (events.length === 0) return false;
     let totalCraftXp = 0;
     let produced = false;
     for (const ev of events) {
       const recipe = recipes[ev.recipeId];
-      if (recipe) this.noteCraftOutcome(recipe, ev);
-      if (ev.job.commission) {
+      if (recipe && !ev.handedBack) this.noteCraftOutcome(recipe, ev);
+      if (ev.handedBack) {
+        this.endHandedBackJob(recipe?.name ?? 'A recipe', ev);
+      } else if (ev.job.commission) {
         this.onCommissionEnded?.(ev.job, ev.outputs, ev.success ? 'success' : 'failure');
         const verb = ev.success ? 'Finished' : 'Failed at';
         this.addLogEntry(`${verb} ${recipe?.name ?? 'a commission'} for ${ev.job.commission.owner}. Their item is on its way back to them.`, ev.success ? 'unlock' : 'battle');
@@ -1573,7 +1582,7 @@ export class PlayerSession {
         const lostName = lost ? this.content.getItem(lost.itemId)?.name ?? lost.itemId : 'Items';
         this.noteItemsLeftBehind(ev.quantityLost, `${lostName}${ev.quantityLost > 1 ? ` x${ev.quantityLost}` : ''} from crafting`);
       }
-      if (recipe) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
+      if (recipe && !ev.handedBack) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
     }
     if (produced) this.refreshCollectQuests();
     if (totalCraftXp > 0) {
@@ -1584,6 +1593,17 @@ export class PlayerSession {
       }
     }
     return true;
+  }
+
+  private endHandedBackJob(name: string, { job, outputs }: CompletedJobEvent): void {
+    const why = job.destinationTileId ? `The room ${name} was to lead to is gone.` : `${name} now needs a room to lead to.`;
+    if (job.artisan) this.grantGold(job.artisan.gold, 'gold_refunds');
+    if (job.commission) {
+      this.onCommissionEnded?.(job, outputs, 'cancelled');
+      this.addLogEntry(`${why} ${job.commission.owner}'s things are on their way back.`, 'battle');
+    } else {
+      this.addLogEntry(`${why} You have your ${job.artisan ? 'things and gold' : 'materials'} back.`, 'battle');
+    }
   }
 
   /** Counted when the job ends: a cancelled one gives everything back. An enhanced item is the same item, so it isn't used or made. */
@@ -1621,6 +1641,7 @@ export class PlayerSession {
     recipeId: string,
     now: number = Date.now(),
     choice?: EnhanceChoice,
+    destinationTileId?: string,
   ): { ok: true } | { ok: false; reason: EnqueueError | 'no_character' | 'unknown_recipe' } | { ok: false; reason: 'item_protected'; refusal: ServerErrorMessage } {
     if (!this.character) return { ok: false, reason: 'no_character' };
     const recipe = this.content.getRecipe(recipeId);
@@ -1636,13 +1657,18 @@ export class PlayerSession {
       this.character.className,
       this.character.level,
       now,
-      this.crafterContext(),
+      { ...this.crafterContext(), destinationTileId: this.canLeadTo(destinationTileId) ? destinationTileId : undefined },
       choice,
     );
     if (!result.ok) return result;
     const target = result.job.targetKey ? this.content.getItem(result.job.targetKey)?.name : undefined;
     this.addLogEntry(target ? `Started ${recipe.name} on ${target}.` : `Started crafting ${recipe.name}.`, 'battle');
     return { ok: true };
+  }
+
+  private canLeadTo(roomId: string | undefined): boolean {
+    const room = roomId && this.isTileIdUnlocked(roomId) ? this.content.getTileById(roomId) : undefined;
+    return !!room && isTileTraversable(room.type, this.content.getTileType(room.type));
   }
 
   /** Hire the current shop's artisan: the job runs in this player's queue, paid up front. */
@@ -1696,7 +1722,16 @@ export class PlayerSession {
   }
 
   crafterContext(): CrafterContext {
-    return { craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id), knownRecipeIds: [...this.knownRecipes] };
+    return {
+      craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id), knownRecipeIds: [...this.knownRecipes],
+      roomTypeId: this.getRoomTypeId(),
+    };
+  }
+
+  /** Tile type of the room this player stands in; undefined in a dungeon, where the saved room is only the entrance. */
+  getRoomTypeId(): string | undefined {
+    const roomId = this.getDungeonState?.() ? undefined : this.getCurrentTile?.()?.id;
+    return roomId ? this.content.getTileById(roomId)?.type : undefined;
   }
 
   /** Start a job whose items are already held elsewhere (a commission this player accepted). */

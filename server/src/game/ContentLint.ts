@@ -12,11 +12,13 @@ import {
   loreProblems,
   prepareScenery,
   unseenScenery,
+  tileLookProblems,
   suggestTierFromHp,
+  SEED_TILE_TYPES,
   THEME_COLORS,
   themeProblems,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, SceneryRoom, ThemeDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -37,8 +39,8 @@ const MAX_SCENES_PER_MOMENT = 2;
 /** Of 255, on every channel of every colour. */
 const LOOKALIKE_STEP = 10;
 
-/** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
-export async function findContentAdvice(snapshot: ContentSnapshot): Promise<ContentAdvice[]> {
+/** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. `liveTypes` shows which looks a deploy would lose. */
+export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Readonly<Record<string, TileTypeDefinition>> = {}): Promise<ContentAdvice[]> {
   const { monsters, items, zones, world } = snapshot;
   const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [], skills = [] } = snapshot;
   const cutscenes = (snapshot.cutscenes ?? []).filter(c => cutsceneProblems(c).length === 0);
@@ -60,6 +62,9 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items, tileTypes: snapshot.tileTypes ?? [], rooms: world.tiles });
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
   add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id) && !guildRewards.has(i.id)));
+
+  const givenBlank = (id: string) => guildRewards.has(id) || (sources.get(id) ?? []).some(source => source.kind !== 'recipe');
+  add('rune-given-blank', 'items', 'Teleport runes given by something other than a recipe, so those copies lead nowhere', items.filter(i => i.rune && givenBlank(i.id)));
 
   const tables: (EncounterTableEntry[] | undefined)[] = [
     ...zones.map(z => z.encounterTable),
@@ -104,6 +109,11 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
     || ((t.kind === 'dungeon_floor' || t.kind === 'dungeon_cleared') && !placedDungeons.has(t.dungeonId)))));
   add('cutscene-crowded', 'cutscenes', `More than ${MAX_SCENES_PER_MOMENT} cutscenes on one moment, so they play one after another`, crowdedCutscenes(cutscenes));
 
+  const { tileTypes = [] } = snapshot;
+  add('tile-look-ground', 'tileTypes', 'Tile types whose map look has a ground that isn\'t a field, or takes a field that has a ground of its own', withOddGround(tileTypes));
+  add('tile-type-look-lost', 'tileTypes', 'Tile types that have a map look live and none in this version, so deploying it takes the look away',
+    tileTypes.filter(type => type.look === undefined && liveTypes[type.id]?.look !== undefined));
+
   add('theme-lookalike', 'themes', 'Themes whose colours are nearly the same as another\'s', lookalikeThemes(snapshot.themes ?? []));
 
   advice.push(...await sceneryAdvice(snapshot));
@@ -117,10 +127,13 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   const reachable = world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id));
   const foundRooms = new Set(reachable.map(t => t.id));
   const harvestedTypes = new Set(reachable.filter(t => !t.harvest).map(t => t.type));
+  const reachableTypes = new Set(reachable.map(t => t.type));
+  const canStart = (recipe: RecipeDefinition) => !recipe.stationTypeIds || recipe.stationTypeIds.some(id => reachableTypes.has(id));
+  add('recipe-station-nowhere', 'recipes', 'Recipes that start in a kind of room players can\'t get to', recipes.filter(r => !canStart(r)));
   const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
   const obtainable = indexItemSources({
     monsters: monsters.filter(m => foughtMonsters.has(m.id)), dungeons: dungeons.filter(d => placedDungeons.has(d.id)),
-    shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes, items,
+    shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes: recipes.filter(canStart), items,
     tileTypes: (snapshot.tileTypes ?? []).filter(type => harvestedTypes.has(type.id)), rooms: reachable,
   });
   const canHappen = (trigger: LoreTrigger): boolean => {
@@ -147,6 +160,25 @@ function lookalikeThemes(themes: readonly ThemeDefinition[]): ThemeDefinition[] 
     .map(({ theme }) => theme);
 }
 
+/** The sound looks of these types, else the built-in ones. */
+function looksById(tileTypes: readonly TileTypeDefinition[]): Map<string, TileTypeDefinition['look']> {
+  const authored = new Set(tileTypes.filter(type => type.look).map(type => type.id));
+  const sound = tileTypes.filter(({ id, look }) => look && tileLookProblems(id, look).length === 0);
+  return new Map([...SEED_TILE_TYPES.filter(type => !authored.has(type.id)), ...sound].map(({ id, look }) => [id, look]));
+}
+
+/** A field takes the picture of its ground, but not the ground below that. A stamp's ground is drawn in full. */
+function withOddGround(tileTypes: readonly TileTypeDefinition[]): TileTypeDefinition[] {
+  const sound = tileTypes.filter(({ id, look }) => look && tileLookProblems(id, look).length === 0);
+  const looks = looksById(tileTypes);
+  const known = new Set(tileTypes.map(type => type.id));
+  return sound.filter(({ look }) => {
+    if (!look?.ground || !known.has(look.ground)) return false;
+    const ground = looks.get(look.ground);
+    return ground?.as !== 'field' || (look.as === 'field' && ground.ground !== undefined);
+  });
+}
+
 /** Sound entries only: `findContentIssues` reports the rest. */
 async function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: ContentSnapshot): Promise<ContentAdvice[]> {
   if (mapScenery.length === 0) return [];
@@ -156,6 +188,7 @@ async function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: Content
   for (const { mapId, col, row, type } of world.tiles) roomsOf.get(mapId)?.push({ col, row, type, walkable: isTileTraversable(type, types.get(type)) });
   const advice: ContentAdvice[] = [];
   const breather = new Breather();
+  const looks = looksById(tileTypes);
   for (const scenery of mapScenery) {
     await breather.breathe();
     const map = maps.get(scenery.id);
@@ -166,17 +199,22 @@ async function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: Content
       advice.push({ rule, type: 'mapScenery', title: `${title} on '${map.name}' (${found.slice(0, LISTED_IDS).join(', ')}${more})`, ids: [scenery.id] });
     };
     const rooms = roomsOf.get(map.id)!;
-    const { styles, features = [] } = scenery;
+    const { styles, features = [], usualGround } = scenery;
     const prepared = prepareScenery(scenery, rooms);
     const unseen = unseenScenery(prepared);
     add('scenery-feature-lost', 'Scenery pictures nobody can see, because their middle is off the map or too deep in rooms nobody can enter', unseen.features);
     add('scenery-pattern-lost', 'Scenery patterns nobody can see, because they are off the map or too deep in rooms nobody can enter', unseen.placed);
     add('scenery-reveal-never', 'Scenery pictures that wait for a room nobody can find',
       features.filter(f => f.revealAt && !rooms.some(r => r.walkable && r.col === f.revealAt![0] && r.row === f.revealAt![1])).map(f => f.id));
+    if (usualGround !== undefined && types.has(usualGround) && looks.get(usualGround)?.as !== 'field') {
+      add('scenery-usual-ground', 'Usual ground that isn\'t a field, so landmarks stand on plain color', [usualGround]);
+    }
     if (styles.length === 0) continue;
     add('scenery-style-unused', 'Scenery styles that no room players can see gets', unseen.styles.map(i => `styles[${i}]`));
-    add('scenery-room-unstyled', 'Walkable rooms no scenery style fits',
-      rooms.filter((room, i) => room.walkable && prepared.styleOfRoom[i] < 0).map(room => `${room.col},${room.row}`));
+    const isStyled = (_: SceneryRoom, i: number) => prepared.styleOfRoom[i] >= 0;
+    const walkable = rooms.filter(room => room.walkable);
+    const unstyled = rooms.filter((room, i) => room.walkable && !isStyled(room, i));
+    if (unstyled.length < walkable.length) add('scenery-room-unstyled', 'Walkable rooms no scenery style fits', unstyled.map(room => `${room.col},${room.row}`));
   }
   return advice;
 }

@@ -3,6 +3,7 @@ import type { MapSceneryView, RoomPainter } from '@idle-party-rpg/shared';
 import { MapBaker } from '../src/ui/MapBaker';
 import type { BakeRoom } from '../src/ui/MapBaker';
 import { SceneryLayer, planChanged } from '../src/ui/scenery/SceneryLayer';
+import { lookBookOf } from '../src/ui/tileLooks';
 import { FakeImage, WHOLE_MAP, bakeAll, linkRooms, patchAll, recordCanvases } from './bakeRecorder';
 import type { RoomSpec } from './bakeRecorder';
 
@@ -89,16 +90,30 @@ describe('MapBaker with scenery', () => {
       return fills('#abcdef') === 3;
     };
 
-    it('asks once more by itself', async () => {
-      vi.advanceTimersByTime(5000);
-      expect(sheets()).toHaveLength(2);
-      sheets()[1].onerror?.();
-      vi.advanceTimersByTime(60_000);
-      expect(sheets()).toHaveLength(2);
+    it('asks again by itself, waiting longer each time, and stops in the end', async () => {
+      const waits = [5, 20, 60, 300];
+      waits.forEach((seconds, i) => {
+        vi.advanceTimersByTime(seconds * 1000 - 1);
+        expect(sheets()).toHaveLength(i + 1);
+        vi.advanceTimersByTime(1);
+        expect(sheets()).toHaveLength(i + 2);
+        sheets().at(-1)!.onerror?.();
+      });
+      vi.advanceTimersByTime(3_600_000);
+      expect(sheets()).toHaveLength(5);
       baker.retrySheet();
       expect(await drawsNow()).toBe(true);
       baker.retrySheet();
-      expect(sheets()).toHaveLength(3);
+      expect(sheets()).toHaveLength(6);
+    });
+
+    it('still draws the tints of the map', () => {
+      baker.setScenery(withTree(rooms, { tints: [{ types: ['plains'], color: '#fedcba' }] }));
+      sheets().at(-1)!.onerror?.();
+      log.length = 0;
+      bakeAll(baker);
+      expect(fills('#abcdef')).toBe(0);
+      expect(fills('#fedcba')).toBe(3);
     });
 
     it('asks again after a find', async () => {
@@ -146,6 +161,44 @@ describe('MapBaker with scenery', () => {
     expect(baker.hasPendingArt).toBe(true);
   });
 
+  describe('what a map says for rooms without a style', () => {
+    const TINT = '#fedcba';
+    const dirty = (baker: MapBaker) => [...(baker as unknown as { dirtyRooms: Set<BakeRoom> }).dirtyRooms].map(room => room.index);
+
+    it('tints rooms out of sight and rooms no style fits, by the first tint for their type', () => {
+      const rooms = linkRooms([...row(3), { col: 3, row: 0, type: 'water' }, { col: 4, row: 0, type: 'water' }, { col: 5, row: 0, type: 'water' }]);
+      const baker = bakerFor(rooms);
+      const listed: MapSceneryView['rooms'] = [[0, 0, 0], [1, 0, -1], [3, 0, 0], [4, 0, -1]];
+      baker.setScenery(viewOf(rooms, { rooms: listed, tints: [{ types: ['water'], color: TINT }, { types: ['water', 'plains'], color: '#112233' }] }));
+      expect(dirty(baker)).toEqual([0, 1, 2, 3, 4, 5]);
+      bakeAll(baker);
+      expect([fills('#abcdef'), fills(TINT), fills('#112233')]).toEqual([2, 2, 2]);
+      baker.setScenery(viewOf(rooms, { rooms: listed, tints: [{ types: ['water'], color: TINT }] }));
+      expect(dirty(baker)).toEqual([0, 1, 2]);
+    });
+
+    it('puts enclosed landmarks on the usual ground it names, once its picture is in', async () => {
+      const rooms = linkRooms([{ col: 0, row: 0, type: 'dungeon' }, { col: 5, row: 0 }]);
+      const baker = bakerFor(rooms);
+      baker.requestArt(WHOLE_MAP);
+      await FakeImage.named('plains').arrive();
+      bakeAll(baker);
+      const view = viewOf(rooms, { rooms: [], usualGround: 'beach' });
+      baker.setScenery(view);
+      expect(dirty(baker)).toEqual([]);
+      await FakeImage.named('beach').arrive();
+      expect(dirty(baker)).toEqual([0]);
+      patchAll(baker);
+      const { layouts } = baker as unknown as { layouts: Map<BakeRoom, { ground?: string }> };
+      expect(layouts.get(rooms[0])!.ground).toBe('beach');
+      baker.setRooms(rooms, new Set(), () => true, false);
+      expect((baker as unknown as { layouts: typeof layouts }).layouts.get(rooms[0])!.ground).toBe('beach');
+      baker.setScenery(null);
+      expect(dirty(baker)).toContain(0);
+      expect((baker as unknown as { layouts: typeof layouts }).layouts.get(rooms[0])!.ground).toBe('plains');
+    });
+  });
+
   it('draws without waiting when no picture is used', () => {
     const rooms = linkRooms(row(3));
     const onArtReady = vi.fn();
@@ -190,6 +243,35 @@ describe('MapBaker with scenery', () => {
     await FakeImage.named(SHEET_URL).arrive();
     bakeAll(baker);
     expect(log.some(line => line.endsWith(`drawImage(image ${SHEET_URL}, 64, 128, 64, 128, -20, -20, 40, 40)`))).toBe(true);
+  });
+
+  it('draws a wide feature with raised light and rings on the water', async () => {
+    const rooms = linkRooms(row(1));
+    const baker = bakerFor(rooms);
+    baker.setScenery(withTree(rooms, {
+      sheet: { url: SHEET_URL, columns: 1, rows: 1, sprites: [{
+        name: 'tree', cell: 0, glow: { color: '#ffffff', radius: 0.5, dy: -0.25 },
+        ripples: { color: '#a1b2c3', width: 2, dy: 0.5, radii: [0.25, 0.5], squash: 0.5, tilt: 0 },
+        pad: { color: TREE, dy: 0.5, rx: 0.5, ry: 0.25, tilt: 0 },
+      }] },
+      features: [{ sprite: 'tree', at: [0, 0], size: 80, height: 40 }],
+    }));
+    await FakeImage.named(SHEET_URL).arrive();
+    log.length = 0;
+    bakeAll(baker);
+    const drawn = log.slice(log.findIndex(line => line.includes('createRadial'))).filter(line => /createRadialGradient|ellipse|drawImage\(image/.test(line)).map(line => line.replace(/^[^.]*\./, '').replace(/ = .*/, ''));
+    expect(drawn).toEqual([
+      'createRadialGradient(0, -10, 0, 0, -10, 40)',
+      'ellipse(0, 20, 20, 5, 0, 0, 6.283185)', 'ellipse(0, 20, 40, 10, 0, 0, 6.283185)', 'ellipse(0, 20, 40, 10, 0, 0, 6.283185)',
+      `drawImage(image ${SHEET_URL}, 0, 0, 256, 256, -40, -20, 80, 40)`,
+    ]);
+  });
+
+  it('repaints a room when only the height of a feature changes', () => {
+    const rooms = linkRooms(row(1));
+    const layer = (height?: number) => new SceneryLayer(withTree(rooms, { features: [{ sprite: 'tree', at: [0, 0], size: 40, ...(height ? { height } : {}) }] }), rooms, null, lookBookOf());
+    expect(planChanged(layer(), layer(60), rooms[0])).toBe(true);
+    expect(planChanged(layer(), layer(40), rooms[0])).toBe(false);
   });
 
   it('keeps a room\'s own artwork on top of scenery', async () => {
@@ -249,12 +331,12 @@ describe('MapBaker with scenery', () => {
   it('repaints a room when a picture comes to stand in it, and not when only the numbering of styles moves', () => {
     const rooms = linkRooms(row(10));
     const fill: RoomPainter[] = [{ kind: 'fill', color: '#abcdef' }];
-    const before = new SceneryLayer(viewOf(rooms, { styles: [{ paint: fill }] }), rooms, null);
-    const renumbered = new SceneryLayer(viewOf(rooms, { styles: [{}, { paint: fill }], rooms: everyRoom(rooms, 1) }), rooms, null);
+    const before = new SceneryLayer(viewOf(rooms, { styles: [{ paint: fill }] }), rooms, null, lookBookOf());
+    const renumbered = new SceneryLayer(viewOf(rooms, { styles: [{}, { paint: fill }], rooms: everyRoom(rooms, 1) }), rooms, null, lookBookOf());
     expect(rooms.filter(room => planChanged(before, renumbered, room))).toEqual([]);
     const lit = new SceneryLayer(viewOf(rooms, {
       placed: [{ kind: 'glow', at: [[5, 0.5]], radius: 25, stops: [[0, '#fff'], [1, '#fff0']] }],
-    }), rooms, null);
+    }), rooms, null, lookBookOf());
     expect(rooms.filter(room => planChanged(before, lit, room)).map(room => room.col)).toEqual([4, 5, 6]);
   });
 
@@ -264,8 +346,8 @@ describe('MapBaker with scenery', () => {
       kind: 'river', bands: [[30, '#123456']], banks: { glint: '#ffffff', reeds: ['#111111', '#222222'] },
       lines: [{ from: from * 60, points: Array.from({ length: (to - from) * 2 + 1 }, (_, i) => [from + i / 2, 0.25]) }],
     }];
-    const before = new SceneryLayer(viewOf(rooms, { placed: course(4, 10) }), rooms, null);
-    const after = new SceneryLayer(viewOf(rooms, { placed: course(2, 10) }), rooms, null);
+    const before = new SceneryLayer(viewOf(rooms, { placed: course(4, 10) }), rooms, null, lookBookOf());
+    const after = new SceneryLayer(viewOf(rooms, { placed: course(2, 10) }), rooms, null, lookBookOf());
     expect(rooms.filter(room => planChanged(before, after, room)).map(room => room.col)).toEqual([1, 2, 3, 4, 5]);
   });
 

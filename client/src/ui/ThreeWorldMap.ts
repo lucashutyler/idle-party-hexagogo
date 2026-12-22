@@ -45,6 +45,7 @@ import type { ScreenRect } from './mapEdgeArrow';
 import { spokenRoom } from './mapCursor';
 import { isPageZoomed } from './pageZoom';
 import { guildTagOf, mentorOf, wantsPartyOf } from './guildTag';
+import { lookBookOf } from './tileLooks';
 
 export interface TileClickInfo {
   /** The map the room is on: the drawn map, which may be one the player is only viewing. */
@@ -963,7 +964,8 @@ export class ThreeWorldMap {
       icon: type => this.worldCache.getTileTypeDef(type)?.icon,
       roomId: (col, row) => this.worldTileDefs.get(`${col},${row}`)?.id,
     });
-    this.baker.setRooms(rooms, landmarks, room => this.worldCache.isUnlocked(room.col, room.row), mapChanged);
+    this.baker.setRooms(rooms, landmarks, room => this.worldCache.isUnlocked(room.col, room.row), mapChanged,
+      lookBookOf(type => this.worldCache.getTileTypeDef(type)));
     if (mapChanged) this.terrainReady = false;
     this.terrainDirty = true;
     this.coastDirty = true;

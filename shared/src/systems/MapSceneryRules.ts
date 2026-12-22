@@ -1,10 +1,15 @@
 import { isValidAssetId } from '../assets/AssetKinds.js';
 import { HEX_HEIGHT, HEX_SIZE } from '../hex/HexUtils.js';
 import { pixelOf } from '../hex/RoomCells.js';
+import {
+  MAX_PROBLEMS, SCATTER_FIELDS, angle, bool, color, colorPair, colors, cropShares, describeFields, fraction, isDict, leavesPicture, list, matching, may, need, num, object,
+  offset, offsetUnit, oneOf, oneSpread, range, rule, scatterDraws, tuple, typeId, types, whole,
+} from './ContentRules.js';
+import type { Dict, Fields, Rule } from './ContentRules.js';
 import { RIVER_DETAIL_STEP, columnsNear, riverReach, riverSteps, spriteReach } from './MapSceneryReach.js';
 import { SCENERY_NAME_LENGTH } from './MapSceneryTypes.js';
 import type {
-  MapPoint, MapSceneryDefinition, PlacedPainter, RoomPainter, SceneryFeature, SceneryScatter, SceneryStyle,
+  MapPoint, MapSceneryDefinition, PlacedPainter, RoomPainter, SceneryFeature, SceneryStyle,
 } from './MapSceneryTypes.js';
 
 export const SCENERY_LIMITS = {
@@ -13,6 +18,7 @@ export const SCENERY_LIMITS = {
   sheetSide: 8,
   sprites: 32,
   styles: 80,
+  tints: 8,
   paintersPerStyle: 12,
   scatterPerStyle: 300,
   drawsPerStyle: 600,
@@ -28,124 +34,9 @@ export const SCENERY_LIMITS = {
 const POSITION_MIN = -4;
 const POSITION_MAX = 512;
 const NEIGHBORS = 6;
-const MAX_PROBLEMS = 20;
-const COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const NAME = new RegExp(`^[a-z0-9][a-z0-9_-]{0,${SCENERY_NAME_LENGTH - 1}}$`, 'i');
 /** One glint and seven reeds. */
 const SHAPES_PER_RIVER_DETAIL = 8;
-
-interface Rule {
-  /** What the value has to be, for messages. */
-  text: string;
-  /** The same in short, for the MCP cheat sheet. */
-  doc: string;
-  /** Adds a message per problem. Returns whether the value can be used. */
-  check(value: unknown, path: string, problems: string[]): boolean;
-}
-interface Field { rule: Rule; note: string; required: boolean }
-type Fields = Record<string, Field>;
-type Dict = Record<string, unknown>;
-
-const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function rule(text: string, fits: (value: unknown) => boolean, doc = text): Rule {
-  return {
-    text,
-    doc,
-    check(value, path, problems) {
-      if (fits(value)) return true;
-      problems.push(`${path} must be ${text}.`);
-      return false;
-    },
-  };
-}
-
-const num = (min: number, max: number): Rule =>
-  rule(`a number from ${min} to ${max}`, v => typeof v === 'number' && v >= min && v <= max, `${min} to ${max}`);
-const whole = (min: number, max: number): Rule =>
-  rule(`a whole number from ${min} to ${max}`, v => Number.isInteger(v) && (v as number) >= min && (v as number) <= max, `whole ${min} to ${max}`);
-const oneOf = (...values: string[]): Rule => rule(values.map(v => `'${v}'`).join(' or '), v => values.includes(v as string), values.map(v => `'${v}'`).join('|'));
-const matching = (text: string, pattern: RegExp, doc: string): Rule => rule(text, v => typeof v === 'string' && pattern.test(v), doc);
-
-const bool = rule('true or false', v => typeof v === 'boolean');
-const color = matching('a color such as #a08040 or #a0804080', COLOR, 'color');
-const name = matching(`1 to ${SCENERY_NAME_LENGTH} letters, digits, _ or -, starting with a letter or digit`, NAME, 'name');
-const typeId = rule('a tile type id', v => typeof v === 'string' && v.length > 0 && v.length <= 100 && !(v in Object.prototype));
-const angle = num(-7, 7);
-const fraction = num(0, 1);
-const offsetUnit = num(-80, 80);
-
-function list(item: Rule, min: number, max: number): Rule {
-  return {
-    text: `a list of ${min} to ${max}`,
-    doc: `list of ${min} to ${max}: ${item.doc}`,
-    check(value, path, problems) {
-      if (!Array.isArray(value) || value.length < min || value.length > max) {
-        problems.push(`${path} must be a list of ${min} to ${max}.`);
-        return false;
-      }
-      return checkAll(value, i => item.check(value[i], `${path}[${i}]`, problems), problems);
-    },
-  };
-}
-
-function tuple(...parts: [label: string, rule: Rule][]): Rule {
-  const text = `[${parts.map(([label]) => label).join(', ')}]`;
-  return {
-    text,
-    doc: `[${parts.map(([label, part]) => (label === part.doc ? label : `${label} ${part.doc}`)).join(', ')}]`,
-    check(value, path, problems) {
-      if (!Array.isArray(value) || value.length !== parts.length) {
-        problems.push(`${path} must be ${text}.`);
-        return false;
-      }
-      return checkAll(parts, i => parts[i][1].check(value[i], `${path}[${i}]`, problems), problems);
-    },
-  };
-}
-
-function checkAll(items: readonly unknown[], checkOne: (index: number) => boolean, problems: string[]): boolean {
-  let fine = true;
-  for (let i = 0; i < items.length && problems.length < MAX_PROBLEMS; i++) fine = checkOne(i) && fine;
-  return fine;
-}
-
-const need = (fieldRule: Rule, note: string): Field => ({ rule: fieldRule, note, required: true });
-const may = (fieldRule: Rule, note: string): Field => ({ rule: fieldRule, note, required: false });
-
-/** `also` looks at fields together, once each is fine by itself. */
-function object(fields: Fields, also?: (value: Dict) => string | null): Rule {
-  const known = new Map(Object.entries(fields));
-  const doc = `{${[...known].map(([key, field]) => `${key}${field.required ? '' : '?'}: ${field.rule.doc} (${field.note})`).join('; ')}}`;
-  return {
-    text: 'an object',
-    doc,
-    check(value, path, problems) {
-      if (!isDict(value)) {
-        problems.push(`${path || 'The entry'} must be an object.`);
-        return false;
-      }
-      const at = (key: string) => (path ? `${path}.${key}` : key);
-      let fine = true;
-      for (const key of Object.keys(value)) {
-        if (known.has(key)) continue;
-        problems.push(`${at(key.slice(0, 40))} is not a field here. Fields: ${[...known.keys()].join(', ')}.`);
-        fine = false;
-      }
-      for (const [key, field] of known) {
-        if (problems.length >= MAX_PROBLEMS) return false;
-        if (value[key] === undefined) {
-          if (!field.required) continue;
-          problems.push(`${at(key)} is missing: ${field.rule.text}.`);
-          fine = false;
-        } else if (!field.rule.check(value[key], at(key), problems)) fine = false;
-      }
-      const together = fine ? also?.(value) : null;
-      if (together) problems.push(`${path || 'The entry'} ${together}`);
-      return fine && !together;
-    },
-  };
-}
 
 function painters(kinds: Record<string, Rule>): Rule {
   const byKind = new Map(Object.entries(kinds));
@@ -165,27 +56,9 @@ function painters(kinds: Record<string, Rule>): Rule {
   };
 }
 
-function range(min: number, max: number, unit = num(min, max)): Rule {
-  const pair = tuple(['min', unit], ['max', unit]);
-  return {
-    text: pair.text,
-    doc: pair.doc,
-    check(value, path, problems) {
-      if (!pair.check(value, path, problems)) return false;
-      const [low, high] = value as [number, number];
-      if (low <= high) return true;
-      problems.push(`${path} must go from low to high.`);
-      return false;
-    },
-  };
-}
-
+const name = matching(`1 to ${SCENERY_NAME_LENGTH} letters, digits, _ or -, starting with a letter or digit`, NAME, 'name');
 const point = tuple(['column', num(POSITION_MIN, POSITION_MAX)], ['row', num(POSITION_MIN, POSITION_MAX)]);
 const room = tuple(['column', whole(POSITION_MIN, POSITION_MAX)], ['row', whole(POSITION_MIN, POSITION_MAX)]);
-const offset = tuple(['x', offsetUnit], ['y', offsetUnit]);
-const colorPair = tuple(['color', color], ['color', color]);
-const colors = list(color, 1, 4);
-const types = list(typeId, 1, 60);
 const atPoints = list(point, 1, SCENERY_LIMITS.placedPoints);
 
 const selector = object({
@@ -197,27 +70,6 @@ const selector = object({
   }, v => (v.cols || v.rows ? null : 'must give cols, rows or both.')), 'the room lies inside, edges included'),
   rooms: may(list(room, 1, 60), 'the room is one of these'),
 }, v => (Object.keys(v).length > 0 ? null : 'must name at least one of types, walkable, area and rooms.'));
-
-const SCATTER_FIELDS: Fields = {
-  shape: need(oneOf('dash', 'pebble', 'ring', 'brick', 'crack'), 'dash is a small bar, pebble a filled oval, ring an open oval, brick a block whose top half is lit, crack a jagged split'),
-  count: need(whole(1, 200), 'how many'),
-  reach: may(num(1, 60), 'spread over a circle of this radius; give reach or box'),
-  box: may(tuple(['width', num(1, 82)], ['height', num(1, 82)]), 'spread over a box; give reach or box'),
-  origin: may(offset, 'middle of the circle or box, from the room\'s middle; default [0, 0]'),
-  width: need(range(0.1, 60), 'random width of each'),
-  height: may(range(0.1, 60), 'random height of each; without height and aspect it equals the width'),
-  aspect: may(num(0.05, 4), 'height as a share of the same random width, in place of height'),
-  tilt: may(angle, 'turn of each, in radians; without it a crack turns at random and the rest lie flat'),
-  colors: need(colors, 'used in turn; a brick takes the first for its shaded side and a crack the second for its outline'),
-  rim: may(object({
-    beyond: need(num(1, 60), 'distance from the middle'),
-    color: need(color, 'colour out there'),
-  }), 'another colour for those far from the middle'),
-};
-const oneSpread = (v: Dict): string | null => {
-  if ((v.reach === undefined) === (v.box === undefined)) return 'must give reach or box, not both.';
-  return v.height !== undefined && v.aspect !== undefined ? 'must give height or aspect, not both.' : null;
-};
 
 const BARS_FIELDS: Fields = {
   angle: may(angle, 'turn of the whole set, in radians; without it bars lie flat and stack downwards'),
@@ -288,6 +140,14 @@ const ROOM_PAINTERS: Record<string, Fields> = {
     fade: may(bool, 'fades out away from the side'),
   },
   rope: ROPE_FIELDS,
+  masonry: {
+    brick: need(tuple(['width', num(6, 60)], ['height', num(3, 40)]), 'one brick with its joint; courses line up from room to room, every second one half a brick along'),
+    gap: need(num(0, 4), 'width of the joints'),
+    mortar: need(color, 'joints, and all that lies under the bricks'),
+    colors: need(colors, 'picked at random for each brick'),
+    light: may(color, 'lit top edge of each brick'),
+    shade: may(color, 'dark bottom edge of each brick'),
+  },
   sprite: {
     names: need(list(name, 1, 8), 'sprites on the sheet; each room takes number (column + 2 x row) mod how many there are'),
     x: need(offsetUnit, 'from the room\'s middle'),
@@ -347,15 +207,24 @@ const SPRITE_FIELDS: Fields = {
   glow: may(object({
     color: need(color, 'in the middle'),
     fadeTo: may(color, 'at the rim; default fully clear'),
-    radius: need(num(0.1, 2), 'as a share of the size'),
+    radius: need(num(0.1, 2), 'as a share of the width'),
+    dy: may(num(-2, 2), 'its middle, below the sprite\'s, as a share of the height; default 0'),
   }), 'light behind it'),
+  ripples: may(object({
+    color: need(color, 'of the lines'),
+    width: need(num(0.2, 10), 'of the lines, in world units'),
+    dy: need(num(-2, 2), 'below the middle'),
+    radii: need(list(num(0.05, 2), 1, 4), 'half the width of each, one line each'),
+    squash: need(num(0.1, 2), 'height as a share of the width'),
+    tilt: need(angle, 'in radians'),
+  }), 'rings on the water around it; lengths are shares of the size'),
   pad: may(object({
     color: need(color, 'of the oval'),
     dy: need(num(-2, 2), 'below the middle'),
     rx: need(num(0, 2), 'half its width'),
     ry: need(num(0, 2), 'half its height'),
     tilt: need(angle, 'in radians'),
-  }), 'a patch of ground under it; lengths are shares of the size'),
+  }), 'a patch of ground under it; lengths are shares of the size, up and down of the height'),
   shadowDy: may(num(-2, 2), 'replaces shadow.dy for this sprite'),
 };
 
@@ -371,8 +240,8 @@ const STYLE_FIELDS: Fields = {
   ground: may(object({
     type: need(typeId, 'its picture covers the ground without seams'),
     wash: may(color, 'tint on the picture'),
-    crop: may(tuple(['x', fraction], ['y', fraction], ['width', num(0.01, 1)], ['height', num(0.01, 1)]), 'part of the picture to use, as shares of it'),
-  }, ({ crop }) => (Array.isArray(crop) && (crop[0] + crop[2] > 1 || crop[1] + crop[3] > 1) ? 'has a crop that leaves the picture.' : null)), 'ground picture; without it the room keeps its usual ground'),
+    crop: may(cropShares, 'part of the picture to use, as shares of it'),
+  }, ({ crop }) => (leavesPicture(crop) ? 'has a crop that leaves the picture.' : null)), 'ground picture; without it the room keeps its usual ground'),
   paint: may(roomPainterList, 'drawn in order, under the features'),
   over: may(roomPainterList, 'drawn in order, over the features'),
 };
@@ -382,6 +251,7 @@ const FEATURE_FIELDS: Fields = {
   sprite: need(name, 'on the sheet'),
   at: need(point, 'middle of the picture'),
   size: need(num(8, 256), 'width and height; a room is 80 wide'),
+  height: may(num(8, 256), 'height where it differs; size is then the width'),
   revealAt: may(room, 'also stays hidden until this room has been found; set it where the picture would give a secret away'),
 };
 
@@ -403,6 +273,11 @@ const ENTRY_FIELDS: Fields = {
     layer: need(oneOf('under', 'over'), 'under the features or above everything'),
   }), 'rooms of these types keep their own picture on top of their style'),
   styles: need(list(object(STYLE_FIELDS), 0, SCENERY_LIMITS.styles), 'the first that fits a room is the one it gets; only the last may lack where'),
+  usualGround: may(typeId, 'what a landmark of this map stands on where its type names no ground and no walkable field is beside it; a tile type that is a field. Default plains if the map has any, else its commonest walkable field'),
+  tints: may(list(object({
+    types: need(types, 'tile types'),
+    color: need(color, 'laid over their ground; give it alpha digits'),
+  }), 0, SCENERY_LIMITS.tints), 'over rooms that have no style, or whose style the player can\'t see yet; the first that fits a room counts'),
   placed: may(list(painters(asRules(PLACED_PAINTERS)), 0, SCENERY_LIMITS.placed), 'patterns at map positions'),
   features: may(list(object(FEATURE_FIELDS), 0, SCENERY_LIMITS.features), 'sprites at map positions, drawn in list order'),
 };
@@ -417,12 +292,13 @@ function scatterItems(painter: RoomPainter): number {
   return painter.kind === 'scatter' ? painter.count * (painter.toward ? NEIGHBORS : 1) : 0;
 }
 
-function scatterDraws({ shape, count }: Pick<SceneryScatter, 'shape' | 'count'>): number {
-  return count * (shape === 'brick' || shape === 'crack' ? 2 : 1);
+function bricksPerRoom([width, height]: [number, number]): number {
+  const side = HEX_SIZE * 2 + 2;
+  return (Math.ceil(side / width) + 2) * (Math.ceil(side / height) + 2);
 }
 
-/** About how many shapes one room draws. */
-function roomDraws(painter: RoomPainter): number {
+/** About how many shapes one room draws. `ripplesOf` counts the rings around a sprite. */
+function roomDraws(painter: RoomPainter, ripplesOf: (sprite: string) => number): number {
   switch (painter.kind) {
     case 'fill': return 1;
     case 'path': {
@@ -437,7 +313,8 @@ function roomDraws(painter: RoomPainter): number {
     case 'blots': return painter.items.length;
     case 'edge': return painter.bands.length * NEIGHBORS;
     case 'rope': return painter.strands.length + (painter.posts ? 6 : 0);
-    case 'sprite': return 3;
+    case 'masonry': return 1 + bricksPerRoom(painter.brick) * (1 + (painter.light ? 1 : 0) + (painter.shade ? 1 : 0));
+    case 'sprite': return 3 + Math.max(...painter.names.map(ripplesOf));
   }
 }
 
@@ -463,7 +340,7 @@ function duplicates(values: readonly string[]): string[] {
   return [...new Set(values.filter((value, i) => values.indexOf(value) !== i))];
 }
 
-function styleProblems(style: SceneryStyle, path: string, isLast: boolean): string[] {
+function styleProblems(style: SceneryStyle, path: string, isLast: boolean, ripplesOf: (sprite: string) => number): string[] {
   const problems: string[] = [];
   if (!style.where && !isLast) problems.push(`${path} has no where, so the styles after it are never used. Only the last style may lack one.`);
   const all = [...(style.paint ?? []), ...(style.over ?? [])];
@@ -472,7 +349,7 @@ function styleProblems(style: SceneryStyle, path: string, isLast: boolean): stri
   if (all.length > paintersPerStyle) problems.push(`${path} has ${all.length} painters in paint and over; the limit is ${paintersPerStyle}.`);
   const items = sum(scatterItems);
   if (items > scatterPerStyle) problems.push(`${path} scatters ${items} items a room; the limit is ${scatterPerStyle}. One with toward counts six times.`);
-  const draws = sum(roomDraws);
+  const draws = sum(painter => roomDraws(painter, ripplesOf));
   if (draws > drawsPerStyle) problems.push(`${path} draws about ${draws} shapes a room; the limit is ${drawsPerStyle}.`);
   return problems;
 }
@@ -553,8 +430,8 @@ function riverDetail(placed: readonly PlacedPainter[]): number {
 /** The first picture that is one too many in some room. */
 function crowdingFeature({ features = [], sheet, shadow }: MapSceneryDefinition): SceneryFeature | undefined {
   const sprites = new Map(sheet?.sprites.map(sprite => [sprite.name, sprite]));
-  const drawn = features.map(({ sprite, at: spot, size }): Drawn =>
-    ({ from: spot, to: spot, reach: spriteReach(sprites.get(sprite) ?? {}, shadow, size), amount: 1 }));
+  const drawn = features.map(({ sprite, at: spot, size, height }): Drawn =>
+    ({ from: spot, to: spot, reach: spriteReach(sprites.get(sprite) ?? {}, shadow, size, height), amount: 1 }));
   const isCrowded = (count: number) => mostInOneRoom(drawn.slice(0, count), SCENERY_LIMITS.featuresPerRoom) > 0;
   if (!isCrowded(features.length)) return undefined;
   let fits: number = SCENERY_LIMITS.featuresPerRoom;
@@ -591,7 +468,7 @@ function placementProblems(def: MapSceneryDefinition): string[] {
   const detail = river > riverRooms ? 0 : riverDetail(placed);
   if (detail > riverDetailPerRoom) problems.push(`placed draws about ${detail} glints and reeds in one room; the limit is ${riverDetailPerRoom}. Spread the rivers with banks out, or leave banks off.`);
   const crowding = crowdingFeature(def);
-  if (crowding) problems.push(`features puts more than ${featuresPerRoom} pictures on top of each other in a room near '${crowding.id}'. Light, ground and shadow count too.`);
+  if (crowding) problems.push(`features puts more than ${featuresPerRoom} pictures on top of each other in a room near '${crowding.id}'. Light, ripples, ground and shadow count too.`);
   return problems;
 }
 
@@ -606,30 +483,29 @@ export function mapSceneryProblems(def: MapSceneryDefinition): string[] {
   if (size > SCENERY_LIMITS.entryBytes) return [`is ${Math.ceil(size / 1024)} KB; the limit is ${SCENERY_LIMITS.entryBytes / 1024} KB.`];
   const problems: string[] = [];
   if (!ENTRY.check(def, '', problems)) return problems.slice(0, MAX_PROBLEMS);
-  const { styles } = def;
-  problems.push(...styles.flatMap((style, i) => styleProblems(style, `styles[${i}]`, i === styles.length - 1)));
+  const { styles, sheet } = def;
+  const ripples = new Map(sheet?.sprites.map(sprite => [sprite.name, sprite.ripples?.radii.length ?? 0]));
+  problems.push(...styles.flatMap((style, i) => styleProblems(style, `styles[${i}]`, i === styles.length - 1, sprite => ripples.get(sprite) ?? 0)));
   problems.push(...sheetProblems(def), ...placementProblems(def));
   return problems.slice(0, MAX_PROBLEMS);
 }
 
 /** Every field with its limits and meaning, for the MCP cheat sheet. */
 export function describeMapScenery() {
-  const describe = (fields: Fields, skip: Record<string, string> = {}) => Object.fromEntries(Object.entries(fields).map(([key, field]) =>
-    [key, `${field.required ? '' : 'optional, '}${skip[key] ?? field.rule.doc}: ${field.note}`]));
-  const kinds = (byKind: Record<string, Fields>) => Object.fromEntries(Object.entries(byKind).map(([kind, fields]) => [kind, describe(fields)]));
+  const kinds = (byKind: Record<string, Fields>) => Object.fromEntries(Object.entries(byKind).map(([kind, fields]) => [kind, describeFields(fields)]));
   return {
-    entry: describe(ENTRY_FIELDS, {
+    entry: describeFields(ENTRY_FIELDS, {
       sheet: 'see sheet',
       styles: `list of up to ${SCENERY_LIMITS.styles}, see style`,
       features: `list of up to ${SCENERY_LIMITS.features}, see feature`,
     }),
-    sheet: describe(SHEET_FIELDS, { sprites: `list of 1 to ${SCENERY_LIMITS.sprites}, see sprite` }),
-    sprite: describe(SPRITE_FIELDS),
-    style: describe(STYLE_FIELDS),
-    feature: describe(FEATURE_FIELDS),
+    sheet: describeFields(SHEET_FIELDS, { sprites: `list of 1 to ${SCENERY_LIMITS.sprites}, see sprite` }),
+    sprite: describeFields(SPRITE_FIELDS),
+    style: describeFields(STYLE_FIELDS),
+    feature: describeFields(FEATURE_FIELDS),
     roomPainters: kinds(ROOM_PAINTERS),
     placedPainters: Object.fromEntries(Object.entries(PLACED_PAINTERS).map(([kind, fields]) =>
-      [kind, describe(fields, { on: 'fields as in a style\'s where' })])),
+      [kind, describeFields(fields, { on: 'fields as in a style\'s where' })])),
     limits: SCENERY_LIMITS,
   };
 }

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { BakeRoom } from '../src/ui/MapBaker';
-import { crossingRotation, hexArt, waterTint } from '../src/ui/mapHexArt';
+import { legacyGroundOf, legacyWaterTint } from '../src/ui/legacyLooks';
+import { crossingRotation as rotationOf, hexArt as artOf } from '../src/ui/mapHexArt';
+import { lookBookOf } from '../src/ui/tileLooks';
+
+const looks = lookBookOf();
+const hexArt = (of: BakeRoom) => artOf(of, looks, legacyGroundOf(of.mapId));
+const crossingRotation = (of: BakeRoom) => rotationOf(of, looks.lookOf(of.type));
 
 function room(type: string, traversable = true, mapId = 'overworld'): BakeRoom {
   return { type, mapId, traversable, neighbors: Array(6).fill(null) } as BakeRoom;
@@ -33,7 +39,7 @@ describe('hex artwork', () => {
   it('uses regional defaults when a landmark is enclosed', () => {
     expect(hexArt(room('dungeon', true, 'wo_whiteout')).ground).toBe('wo_tile_snow_track');
     expect(hexArt(room('bm_tile_herald', true, 'bl_blusters')).ground).toBe('bl_tile_chalk_track');
-    expect(waterTint('sq_squelch')).not.toEqual(waterTint('overworld'));
+    expect(legacyWaterTint(room('water', false, 'sq_squelch'))).not.toEqual(legacyWaterTint(room('water', false)));
   });
 });
 
