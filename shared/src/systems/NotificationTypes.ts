@@ -93,6 +93,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
   { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
+  { eventKey: 'theme_decided', category: 'system', label: 'Staff looked at a theme you sent in', defaultChannels: ['in_app'] },
   { eventKey: 'server_announcement', category: 'system', label: 'Announcement from the game', defaultChannels: ['in_app'] },
   { eventKey: 'server_notice', category: 'system', label: 'Important notice from the game', defaultChannels: ['in_app'], required: true },
 ];

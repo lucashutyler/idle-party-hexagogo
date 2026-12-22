@@ -11,8 +11,8 @@ import type { FriendInvites } from '../game/social/FriendInvites.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
-import { ALL_CLASS_NAMES, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, themeCountProblem, themeProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, ThemeDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { API_TOKEN_SCOPES, isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -31,6 +31,8 @@ import { registerStaffRoutes } from './staffRoutes.js';
 import { catchRejections, createBodyChecks, unexpectedErrors } from '../validation/checkBody.js';
 import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
+import { registerThemeSubmissionRoutes } from './themeSubmissionRoutes.js';
+import type { ThemeSubmissionService } from '../themes/ThemeSubmissionService.js';
 import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import { assertSheetNotLive } from '../game/MapSheets.js';
 import { canSeeVersion, registerTransferRoutes } from './transferRoutes.js';
@@ -58,6 +60,7 @@ interface AdminRouteOptions {
   outcomes?: GameOutcomeRecorder;
   reports?: ReportService;
   deviceReviews?: DeviceReviewService;
+  themeSubmissions?: ThemeSubmissionService;
   staff?: StaffTools;
   rebuildGrid: () => number;
   deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number; warnings?: string[] }>;
@@ -104,7 +107,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, themeSubmissions, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
   const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
   router.use(createBodyChecks(ADMIN_BODIES));
@@ -324,6 +327,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         // here, since reactivating them restores it. Authorization uses resolveAdminRole().
         role: grantedAdminRole(a.email, accountStore),
         roleLocked: isEnvSuperAdmin(a.email),
+        themeAuthor: a.themeAuthor ?? false,
         chatRefusals: (a.username && pm.chatRefusalsOf(a.username)) || null,
         invitedBy: accountStore.findByEmail(inviters.get(a.email) ?? '')?.username ?? null,
       };
@@ -538,6 +542,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       worldEvents: content.getAllWorldEvents(),
       mapScenery: content.getAllMapScenery(),
       cutscenes: content.getAllCutscenes(),
+      themes: content.getAllThemes(),
       world: content.getWorld(),
     });
   });
@@ -1343,6 +1348,48 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── Theme endpoints ──────────────────────────────────────
+
+  router.get('/themes', (_req, res) => {
+    res.json({ themes: getContentStore().getAllThemes() });
+  });
+
+  /** Add or update a theme. Supports ?versionId= for draft editing. */
+  router.put('/themes/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const theme: ThemeDefinition = { ...req.body, id: req.params.id };
+    const problems = themeProblems(theme);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+
+    if (versionId) {
+      const result = await draftEditor.upsertTheme(versionId, theme);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, themes: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const live = content.getAllThemes();
+      const tooMany = theme.id in live ? null : themeCountProblem(Object.keys(live).length + 1);
+      if (tooMany) { res.status(400).json({ error: tooMany }); return; }
+      await content.addOrUpdateTheme(theme);
+      res.json({ success: true, themes: content.getAllThemes() });
+    }
+  });
+
+  /** Delete a theme. Supports ?versionId= for draft editing. */
+  router.delete('/themes/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteTheme(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, themes: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteTheme(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, themes: content.getAllThemes() });
+    }
+  });
+
   // ── Quest endpoints ─────────────────────────────────────
 
   /** List all quests. */
@@ -1787,6 +1834,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   // ── Version endpoints ──────────────────────────────────────
 
+  registerThemeSubmissionRoutes(router, { accountStore, playerManager: getPlayerManager, draftEditor, submissions: themeSubmissions });
+
   registerVersionToolRoutes(router, { adminAuth, versionStore: getVersionStore, contentStore: getContentStore, draftEditor, assetStore, deploySchedule });
   registerTransferRoutes(router, { versionStore: getVersionStore, contentStore: getContentStore, assetStore });
 
@@ -1866,6 +1915,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       : getContentStore().getAllWorldEvents();
     const mapSceneryRecord = toRecord(draftEditor.getContentArray('mapScenery', snapshot) as MapSceneryDefinition[]);
     const cutscenesRecord = toRecord(cutscenesOf(snapshot, liveScenes(getContentStore())) ?? []);
+    const themesRecord = toRecord(draftEditor.getContentArray('themes', snapshot) as ThemeDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
       : getContentStore().getAllHenchmen();
@@ -1877,7 +1927,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, themes: themesRecord, world: snapshot.world });
   });
 
   /** Rename a draft version. */

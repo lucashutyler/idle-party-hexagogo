@@ -15,6 +15,7 @@ export const REPLACE_TEXT_FIELDS = {
   encounters: ['name'],
   rooms: ['name'],
   worldEvents: ['name', 'description'],
+  themes: ['name', 'description'],
   cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
 } as const;
 

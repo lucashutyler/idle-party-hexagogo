@@ -514,6 +514,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Move versions between servers: export, import, and pull from a linked server
 - [x] Item preview with upgrades, sources and real drop odds
 - [x] Cutscene editor (Cutscenes tab: moments, cast and steps, with a live preview at phone and computer sizes)
+- [x] Interface themes as content: six checked colours and three choices, over REST and MCP, with a way for chosen players to send themes in
+- [ ] Pick, edit and send in themes in the game, and manage them in the World Manager
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
 - [x] Skill tree editor (skills as versioned content — composable effect options, editable unlock levels, per-class slot schedules, item/set skill grants)

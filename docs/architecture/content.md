@@ -441,6 +441,28 @@ A version without the `mapScenery` key keeps the live scenery on deploy, without
 
 `/api/world` still sends every room of every map with its name and type, so this hides scenery, not the layout. Sheets are public files like all artwork.
 
+## Themes
+
+A theme changes how the interface looks. `ThemeDefinition` (`shared/src/systems/ThemeTypes.ts`, `data/themes.json`, never seeded, at most 60) is six colours (`background`, `panel`, `text`, `mutedText`, `accent`, `action`), three choices (`corners`, `buttons`, `chatSide`), a name, and an optional description and credit. It is data only: no CSS, fonts, pictures or addresses can be written in one.
+
+- **Checks.** `themeProblems` is the only check, used by the admin routes, the draft editor, imports, publishing and `validate_draft`. It takes anything, never throws and refuses unknown fields by name. Colours are `#rrggbb` only. `themeDesignProblems` is the same for a theme without `id` and `credit`: one a player made.
+- **Contrast.** Themes are dark. `panel` and `background` may have a relative luminance of at most 0.028, because danger red drops under 4.5:1 on anything lighter, and the top of a window is kept under 0.05 for the rarity colours. Text needs 7:1, muted text and accent 4.5:1 and action 3:1, on the background and on the lightest surface they are used on. Labels on buttons are picked by the code, so they can always be read.
+- **Shades.** `themeTokens` works out every other colour from the six (`client.md` → Themes).
+- **Drafts from before themes.** A snapshot without the `themes` key keeps the live ones when it is deployed, and reads and checks show them; `[]` clears them. The first edit copies them into the draft.
+- **Players** get the live ones from `GET /api/themes`, which needs no sign-in, since the sign-in screen has a theme too. An entry that fails the checks is left out.
+- **Advice**: themes whose colours are nearly the same.
+
+### Themes sent in by players
+
+Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-author`, saved as `Account.themeAuthor`). Taking that back keeps what already waits.
+
+- `submit_theme { theme, showName }`, `withdraw_theme { id }` and `request_theme_submissions` are all answered with `theme_submissions { canSubmit, submissions, error? }`, holding only the player's own.
+- `ThemeSubmissionService` (`server/src/themes/`) checks the choice above, `themeDesignProblems`, the word filter on name and description, 3 waiting at once and 5 a day. The day's count reads the saved submissions, so a restart doesn't reset it. The id and the credit are never taken from the message.
+- Staff read them with `GET /api/admin/theme-submissions`, and answer with `POST …/:id/accept { versionId }` or `…/:id/decline { reason }`. Accepting writes the theme into that draft as `player-<8 hex digits>`, with the author's name as credit only if they asked. It never goes live by itself. The author gets a notification either way.
+- The draft is written first and the submission marked after. The theme's id comes from the submission's, so trying again after a failure writes the same entry, not a second one.
+- `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
+- A renamed player keeps their submissions; a credit already in the content stays as it was.
+
 ## Cutscenes
 
 A cutscene is a short story scene. The server decides when a player reaches one and queues it; the client decides when it plays (`client.md` → Cutscenes).

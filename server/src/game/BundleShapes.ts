@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, MAX_CUTSCENES, cutsceneProblems, mapSceneryProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
+  ALL_CLASS_NAMES, MAX_CUTSCENES, MAX_THEMES, cutsceneProblems, themeProblems, mapSceneryProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec, HenchmanDefinition,
@@ -261,6 +261,7 @@ const selfChecked = (problemsOf: (entry: unknown) => string[], idField: RegExp) 
   for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
 const cutscene = selfChecked(cutsceneProblems, /id$/i);
+const theme = selfChecked(themeProblems, /^id$/);
 /** Every map has at most one entry, under its own id. */
 const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes)$/);
 
@@ -304,5 +305,6 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   designNotes: { entry: designNote, max: 10_000, keptWhenAbsent: true },
   worldEvents: { entry: worldEvent, max: 1_000, keptWhenAbsent: true },
   cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
+  themes: { entry: theme, max: MAX_THEMES, keptWhenAbsent: true },
   mapScenery: { entry: mapScenery, max: MAX_MAPS, keptWhenAbsent: true },
 };

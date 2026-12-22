@@ -295,6 +295,8 @@ export class PlayerManager {
   readonly guildBanks: GuildBanks;
   readonly guildEvents: GuildEvents;
   readonly worldEvents: WorldEvents;
+  /** For stores this class doesn't own that keep usernames. */
+  onRenamed?: (oldUsername: string, newUsername: string) => void;
   readonly guildAchievements: GuildAchievements;
   readonly chat: ChatSystem;
   readonly parties: PartySystem;
@@ -607,6 +609,7 @@ export class PlayerManager {
     this.notifications.rename(oldUsername, newUsername);
     this.outbox.rename(oldUsername, newUsername);
     this.dungeonRecords.rename(oldUsername, newUsername);
+    this.onRenamed?.(oldUsername, newUsername);
 
     const session = this.sessions.get(oldUsername);
     if (session) this.rekeySession(session, oldUsername, newUsername);
@@ -1611,6 +1614,10 @@ export class PlayerManager {
 
   sendStaffWarning(username: string, text: string): void {
     this.notify.notify(username, 'staff_warning', { title: 'Warning from the game staff', body: text });
+  }
+
+  notifyThemeDecided(username: string, title: string, body: string): void {
+    this.notify.notify(username, 'theme_decided', { title, body });
   }
 
   tickWorldEvents(): void {

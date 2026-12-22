@@ -3,6 +3,8 @@ import {
   MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
+  DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
+  THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 
@@ -344,6 +346,27 @@ const sharedComponents = {
         },
       },
     },
+    ThemeDefinition: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'name', 'colors'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_THEME_ID, description: `Letters, numbers, - and _. Not ${RESERVED_THEME_IDS.join(', ')}.`, example: 'moss' },
+        name: { type: 'string', maxLength: MAX_THEME_NAME, example: 'Moss' },
+        description: { type: 'string', maxLength: MAX_THEME_DESCRIPTION },
+        credit: { type: 'string', maxLength: MAX_THEME_CREDIT, description: 'The player to thank, shown as "by …"' },
+        colors: {
+          type: 'object',
+          additionalProperties: false,
+          required: [...THEME_COLORS],
+          description: 'Each #rrggbb. Refused, saying which, when a colour would be hard to read.',
+          properties: Object.fromEntries(THEME_COLORS.map(name => [name, { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', example: DEFAULT_THEME_COLORS[name] }])),
+        },
+        corners: { type: 'string', enum: [...THEME_CORNERS] },
+        buttons: { type: 'string', enum: [...THEME_BUTTONS] },
+        chatSide: { type: 'string', enum: [...THEME_CHAT_SIDES] },
+      },
+    },
     WorldEventDefinition: {
       type: 'object',
       required: ['id', 'name', 'description', 'schedule', 'modifiers'],
@@ -662,6 +685,7 @@ export const adminSwaggerSpec = {
     { name: 'World events', description: 'World event definition CRUD' },
     { name: 'Map scenery', description: 'How each map is drawn: one entry per map, keyed by map ID' },
     { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
+    { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
     { name: 'Skills', description: 'Skill definition CRUD and per-class slot schedules' },
@@ -788,6 +812,16 @@ export const adminSwaggerSpec = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/AdminMe' } } },
           },
         },
+      },
+    },
+    '/api/admin/accounts/{email}/theme-author': {
+      put: {
+        tags: ['Themes'],
+        summary: 'Let a player send themes in, or stop it',
+        description: 'Stopping it keeps the themes that are already waiting.',
+        parameters: [{ name: 'email', in: 'path', required: true, schema: { type: 'string' }, description: 'URL-encoded account email' }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['allowed'], properties: { allowed: { type: 'boolean' } } } } } },
+        responses: { 200: { description: 'Saved' }, 400: { description: 'allowed is not true or false' }, 404: { description: 'No such account' } },
       },
     },
     '/api/admin/accounts/{email}/role': {
@@ -1119,6 +1153,56 @@ export const adminSwaggerSpec = {
           200: { description: 'Scenery removed, returns the scenery of all maps' },
           400: { description: 'The map has no scenery' },
         },
+      },
+    },
+
+    // ── Themes ──
+    '/api/admin/themes': {
+      get: { tags: ['Themes'], summary: 'List all themes', responses: { 200: { description: 'All theme definitions keyed by ID' } } },
+    },
+    '/api/admin/themes/{id}': {
+      put: {
+        tags: ['Themes'],
+        summary: 'Add or update a theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ThemeDefinition' } } } },
+        responses: { 200: { description: 'Theme saved, returns all themes' }, 400: { description: 'The problems found, as one error and as a list' } },
+      },
+      delete: {
+        tags: ['Themes'],
+        summary: 'Delete a theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Theme deleted, returns all themes' }, 400: { description: 'Theme not found' } },
+      },
+    },
+    '/api/admin/theme-submissions': {
+      get: { tags: ['Themes'], summary: 'List themes sent in by players', description: 'Answered ones are deleted after 90 days.', responses: { 200: { description: 'submissions: every submission, newest first' } } },
+    },
+    '/api/admin/theme-submissions/{id}/accept': {
+      post: {
+        tags: ['Themes'],
+        summary: 'Add a waiting theme to a draft',
+        description: 'Never live: the theme reaches players when that draft is published and deployed. Its id is made by the server, and its credit is the author\'s name only if they asked for that. The author is told.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['versionId'], properties: { versionId: { type: 'string', description: 'A draft' } } } } } },
+        responses: { 200: { description: 'themeId: the theme it became' }, 400: { description: 'No draft given, the version is published, or the theme no longer passes the checks' }, 404: { description: 'No such version' }, 409: { description: 'Already answered, or gone' } },
+      },
+    },
+    '/api/admin/theme-submissions/{id}/decline': {
+      post: {
+        tags: ['Themes'],
+        summary: 'Decline a waiting theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string', maxLength: MAX_THEME_DECLINE_REASON, description: 'Sent to the author' } } } } } },
+        responses: { 200: { description: 'Declined' }, 400: { description: 'No reason given, or it is too long' }, 409: { description: 'Already answered, or gone' } },
+      },
+    },
+    '/api/admin/theme-submissions/{id}': {
+      delete: {
+        tags: ['Themes'],
+        summary: 'Delete a submission now, for example when its author asks for their data to be deleted',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Deleted. The author is not told.' }, 404: { description: 'No such submission' } },
       },
     },
 

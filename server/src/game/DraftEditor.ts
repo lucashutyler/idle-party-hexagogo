@@ -24,12 +24,13 @@ import type {
   SceneryStyle,
   CutsceneDefinition,
   CutsceneStep,
+  ThemeDefinition,
   WorldTileDefinition,
   WorldMapChange,
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { themeCountProblem, themeProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { cutscenesOf, liveScenes } from './CutsceneContent.js';
@@ -47,7 +48,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents', 'mapScenery', 'cutscenes',
+  'skills', 'designNotes', 'worldEvents', 'mapScenery', 'cutscenes', 'themes',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -893,6 +894,44 @@ export class DraftEditor {
     });
   }
 
+  // --- Theme CRUD ---
+
+  private themesOf(snapshot: ContentSnapshot): ThemeDefinition[] {
+    snapshot.themes ??= Object.values(this.liveContent().getAllThemes());
+    return snapshot.themes;
+  }
+
+  private upsertThemeCore(snapshot: ContentSnapshot, theme: ThemeDefinition): string | null {
+    const problems = themeProblems(theme);
+    if (problems.length > 0) return `Theme '${theme.id}': ${problems.join(' ')}`;
+    const themes = this.themesOf(snapshot);
+    const idx = themes.findIndex(t => t.id === theme.id);
+    const tooMany = idx < 0 ? themeCountProblem(themes.length + 1) : null;
+    if (tooMany) return tooMany;
+    if (idx >= 0) themes[idx] = theme; else themes.push(theme);
+    return null;
+  }
+
+  upsertTheme(versionId: string, theme: ThemeDefinition): Promise<DraftResult<ThemeDefinition>> {
+    return this.editDraft<DraftResult<ThemeDefinition>>(versionId, async snapshot => {
+      const err = this.upsertThemeCore(snapshot, theme);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: this.themesOf(snapshot) };
+    });
+  }
+
+  deleteTheme(versionId: string, id: string): Promise<DraftResult<ThemeDefinition>> {
+    return this.editDraft<DraftResult<ThemeDefinition>>(versionId, async snapshot => {
+      const themes = this.themesOf(snapshot);
+      const idx = themes.findIndex(t => t.id === id);
+      if (idx < 0) return { success: false, status: 400, error: 'Theme not found.' };
+      themes.splice(idx, 1);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: themes };
+    });
+  }
+
   // --- Cutscene CRUD ---
 
   /** Like `worldEventsOf`, with room triggers pointed at the draft's own rooms. */
@@ -1180,15 +1219,16 @@ export class DraftEditor {
         return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
       }
       if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
-      const borrowed = snapshot.cutscenes === undefined && types.includes('cutscenes');
-      if (borrowed) this.cutscenesOf(snapshot);
+      const borrowed = (['cutscenes', 'themes'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
+      if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
+      if (borrowed.includes('themes')) snapshot.themes = structuredClone(this.themesOf(snapshot));
       const plan = planTextReplace(snapshot, find, replace, types);
-      if (borrowed && !plan.changes.some(c => c.type === 'cutscenes')) delete snapshot.cutscenes;
+      for (const type of borrowed) if (!plan.changes.some(c => c.type === type)) delete snapshot[type];
       if (dryRun || plan.changes.length === 0) {
         return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
       }
       plan.apply();
-      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes);
+      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1217,9 +1257,18 @@ export class DraftEditor {
     return null;
   }
 
+  private changedThemeProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'themes').map(c => c.id));
+    for (const theme of snapshot.themes ?? []) {
+      const problems = changedIds.has(theme.id) ? themeProblems(theme) : [];
+      if (problems.length > 0) return `Theme '${theme.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
   // --- Generic dispatch (MCP write tools) ---
 
-  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], scenery to what is live). */
+  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], scenery and themes to what is live). */
   getContentArray(type: DraftContentType, snapshot: ContentSnapshot): unknown[] {
     switch (type) {
       case 'monsters': return snapshot.monsters;
@@ -1239,6 +1288,7 @@ export class DraftEditor {
       case 'worldEvents': return snapshot.worldEvents ?? [];
       case 'mapScenery': return this.mapSceneryOf(snapshot);
       case 'cutscenes': return cutscenesOf(snapshot, liveScenes(this.liveContent())) ?? [];
+      case 'themes': return snapshot.themes ?? Object.values(this.liveContent().getAllThemes());
     }
   }
 
@@ -1266,6 +1316,7 @@ export class DraftEditor {
       case 'worldEvents': return this.upsertWorldEventCore(snapshot, entry as WorldEventDefinition);
       case 'mapScenery': return this.upsertMapSceneryCore(snapshot, entry as MapSceneryDefinition);
       case 'cutscenes': return this.upsertCutsceneCore(snapshot, entry as CutsceneDefinition);
+      case 'themes': return this.upsertThemeCore(snapshot, entry as ThemeDefinition);
     }
   }
 
@@ -1316,6 +1367,7 @@ export class DraftEditor {
       case 'worldEvents': return this.deleteWorldEvent(versionId, id);
       case 'mapScenery': return this.deleteMapScenery(versionId, id);
       case 'cutscenes': return this.deleteCutscene(versionId, id);
+      case 'themes': return this.deleteTheme(versionId, id);
     }
   }
 }

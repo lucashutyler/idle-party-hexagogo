@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServerErrorCode } from '@idle-party-rpg/shared';
-import { DEFAULT_GUILD_PERMISSIONS, emptyNotificationPreferences } from '@idle-party-rpg/shared';
+import { DEFAULT_GUILD_PERMISSIONS, DEFAULT_THEME_COLORS, emptyNotificationPreferences } from '@idle-party-rpg/shared';
 import { GameClient, isUnreadRefusal } from '../src/network/GameClient';
 import { clientMessageProblem } from '../../server/src/ws/clientMessageSchemas';
 import { MessageIntake } from '../../server/src/ws/MessageIntake';
@@ -63,6 +63,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendFriendRequest('Mira'), c => c.sendAcceptFriendRequest('Mira'), c => c.sendDeclineFriendRequest('Mira'),
   c => c.sendRevokeFriendRequest('Mira'), c => c.sendRemoveFriend('Mira'),
   c => c.sendRequestFriendInvites(), c => c.sendCreateFriendInvite(), c => c.sendRevokeFriendInvite('i1'), c => c.sendBlockUser('Mira', 'all'),
+  c => c.sendRequestThemeSubmissions(), c => c.sendWithdrawTheme('s1'), c => c.sendSubmitTheme({ name: 'Moss', colors: DEFAULT_THEME_COLORS }, true),
   c => c.sendReportPlayer('Mira', 'spam', 'x'.repeat(500)), c => c.sendUnblockUser('Mira'),
   c => c.sendMarkNotificationRead('n1'), c => c.sendMarkAllNotificationsRead(), c => c.sendDismissNotification('n1'), c => c.sendClearAllNotifications(),
   c => c.sendSetNotificationPreferences(emptyNotificationPreferences()),

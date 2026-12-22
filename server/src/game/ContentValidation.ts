@@ -3,6 +3,8 @@ import {
   rewardPercentProblems,
   roomEffectProblems,
   worldEventProblems,
+  themeCountProblem,
+  themeProblems,
   ENHANCE_ACTIONS,
   ITEM_MATERIALS,
   MAX_UPGRADE_LEVEL,
@@ -308,6 +310,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     problems.about('worldEvents', event.id);
     problems.push(...worldEventProblems(event).map(problem => `World event '${event.id}' ${problem}`));
   }
+
+  // --- Themes ---
+  const themes = snapshot.themes ?? [];
+  themes.forEach((theme, index) => {
+    const id = String(theme?.id ?? `#${index}`);
+    problems.about('themes', id);
+    problems.push(...themeProblems(theme).map(problem => `Theme '${id}': ${problem}`));
+  });
+  const tooManyThemes = themeCountProblem(themes.length);
+  if (tooManyThemes) problems.push(tooManyThemes);
 
   // --- Cutscenes ---
   for (const { id, message } of findCutsceneIssues(snapshot)) {

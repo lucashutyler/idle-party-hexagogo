@@ -9,8 +9,10 @@ import {
   prepareScenery,
   unseenScenery,
   suggestTierFromHp,
+  THEME_COLORS,
+  themeProblems,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, SceneryRoom } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, SceneryRoom, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -28,6 +30,8 @@ export interface ContentAdvice {
 
 const LISTED_IDS = 20;
 const MAX_SCENES_PER_MOMENT = 2;
+/** Of 255, on every channel of every colour. */
+const LOOKALIKE_STEP = 10;
 
 /** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
 export async function findContentAdvice(snapshot: ContentSnapshot): Promise<ContentAdvice[]> {
@@ -87,10 +91,22 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
     || ((t.kind === 'dungeon_floor' || t.kind === 'dungeon_cleared') && !placedDungeons.has(t.dungeonId)))));
   add('cutscene-crowded', 'cutscenes', `More than ${MAX_SCENES_PER_MOMENT} cutscenes on one moment, so they play one after another`, crowdedCutscenes(cutscenes));
 
+  add('theme-lookalike', 'themes', 'Themes whose colours are nearly the same as another\'s', lookalikeThemes(snapshot.themes ?? []));
+
   advice.push(...await sceneryAdvice(snapshot));
 
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', roomsCutOff(snapshot));
   return advice;
+}
+
+function lookalikeThemes(themes: readonly ThemeDefinition[]): ThemeDefinition[] {
+  const channels = themes.filter(theme => themeProblems(theme).length === 0).map(theme => ({
+    theme,
+    values: THEME_COLORS.flatMap(name => [1, 3, 5].map(at => parseInt(theme.colors[name].slice(at, at + 2), 16))),
+  }));
+  return channels
+    .filter(a => channels.some(b => b !== a && a.values.every((value, i) => Math.abs(value - b.values[i]) <= LOOKALIKE_STEP)))
+    .map(({ theme }) => theme);
 }
 
 /** Sound entries only: `findContentIssues` reports the rest. */

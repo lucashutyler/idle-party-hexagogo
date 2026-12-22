@@ -43,6 +43,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   worldEvents: 'world-events',
   mapScenery: 'maps',
   cutscenes: 'cutscenes',
+  themes: 'versions',
   designNotes: 'versions',
 };
 

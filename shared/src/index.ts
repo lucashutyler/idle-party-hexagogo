@@ -396,6 +396,19 @@ export type { CutsceneTriggerInfo, CutsceneStepInfo, CutsceneTargetType } from '
 export { cutsceneStageAt, EMPTY_CUTSCENE_STAGE } from './systems/CutsceneStage.js';
 export type { CutsceneStageState } from './systems/CutsceneStage.js';
 
+// Themes
+export {
+  THEME_COLORS, THEME_CORNERS, THEME_BUTTONS, THEME_CHAT_SIDES, RESERVED_THEME_IDS,
+  MAX_THEMES, MAX_THEME_ID, MAX_THEME_NAME, MAX_THEME_DESCRIPTION, MAX_THEME_CREDIT, MAX_WAITING_THEMES, MAX_THEME_DECLINE_REASON,
+  themeProblems, themeDesignProblems, themeCountProblem,
+} from './systems/ThemeTypes.js';
+export type {
+  ThemeColor, ThemeColors, ThemeDesign, ThemeDefinition, ThemeSubmission, ThemeSubmissionStatus, OwnThemeSubmission,
+  ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ClientRequestThemeSubmissionsMessage, ServerThemeSubmissionsMessage,
+} from './systems/ThemeTypes.js';
+export { DEFAULT_THEME_COLORS, MAX_PANEL_LUMINANCE, MAX_WINDOW_LUMINANCE, THEME_TOKENS, themeColorProblems, themeTokens } from './systems/ThemeTokens.js';
+export type { ThemeToken } from './systems/ThemeTokens.js';
+
 // Inventory views (read-only helpers over inventory + equipment)
 export {
   getEquippedCount,

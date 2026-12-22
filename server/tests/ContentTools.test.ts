@@ -6,6 +6,7 @@ import { asDeployed, diffSnapshots } from '../src/game/ContentDiff.js';
 import { findContentAdvice, findMonsterAdvice, formatContentAdvice } from '../src/game/ContentLint.js';
 import { CONTENT_SECTIONS } from '../src/game/ContentSections.js';
 import { findContentIssues, findContentProblems } from '../src/game/ContentValidation.js';
+import { testTheme } from './testTheme.js';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 import { fakeWorldMeta } from './testGrids.js';
 
@@ -35,6 +36,7 @@ function makeSnapshot(): ContentSnapshot {
       schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 },
     }],
     mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
+    themes: [testTheme()],
     cutscenes: [{
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
       triggers: [{ kind: 'enter_room', roomId: 'b' }, { kind: 'npc_talk', npcId: 'bob' }],
@@ -120,7 +122,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'themes'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];

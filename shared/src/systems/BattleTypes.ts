@@ -38,6 +38,9 @@ import type {
   ClientAckCutsceneMessage, ClientCutscenes, ClientNpcTalkedMessage, ClientRequestCutsceneMessage, ClientSetCutsceneAutoplayMessage,
   ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './CutsceneTypes.js';
+import type {
+  ClientRequestThemeSubmissionsMessage, ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ServerThemeSubmissionsMessage,
+} from './ThemeTypes.js';
 
 export type BattleTimerState = 'battle' | 'result';
 export type BattleResult = 'victory' | 'defeat';
@@ -546,6 +549,7 @@ export type ServerMessage =
   | ServerPlayerLocationsMessage
   | ServerFriendInvitesMessage
   | ServerLoadoutAppliedMessage
+  | ServerThemeSubmissionsMessage
   | ServerReportResultMessage;
 
 export interface ServerErrorMessage {
@@ -857,6 +861,9 @@ export type ClientMessage =
   | ClientRequestCodexMessage
   | ClientAckRecapMessage
   | ClientAckDungeonResultMessage
+  | ClientSubmitThemeMessage
+  | ClientWithdrawThemeMessage
+  | ClientRequestThemeSubmissionsMessage
   | ClientRequestCutsceneMessage
   | ClientAckCutsceneMessage
   | ClientNpcTalkedMessage

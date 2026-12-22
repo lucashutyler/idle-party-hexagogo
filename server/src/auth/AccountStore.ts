@@ -27,6 +27,8 @@ export interface Account {
    * Emails in ADMIN_EMAILS are super admins regardless of this field — see AdminRoles.ts.
    */
   role?: AdminRole;
+  /** May send in themes. Set by staff; absent = no. */
+  themeAuthor?: true;
   /** Names the account in unsubscribe links, so they hold no email address or name. */
   mailId?: string;
   emailProblem?: EmailProblem;
@@ -190,6 +192,16 @@ export class AccountStore {
     else delete account.role;
     await this.save();
     console.log(`[AccountStore] Set role "${role ?? 'none'}" for "${account.email}"`);
+  }
+
+  /** Returns whether the account exists. */
+  async setThemeAuthor(email: string, allowed: boolean): Promise<boolean> {
+    const account = this.accounts[email.toLowerCase()];
+    if (!account) return false;
+    if (allowed) account.themeAuthor = true;
+    else delete account.themeAuthor;
+    await this.save();
+    return true;
   }
 
   async setReactivationRequest(email: string, text: string): Promise<void> {

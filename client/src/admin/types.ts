@@ -20,6 +20,7 @@ import type {
   WorldEventDefinition,
   MapSceneryDefinition,
   CutsceneDefinition,
+  ThemeDefinition,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -123,6 +124,7 @@ export interface ContentData {
   worldEvents: Record<string, WorldEventDefinition>;
   mapScenery: Record<string, MapSceneryDefinition>;
   cutscenes: Record<string, CutsceneDefinition>;
+  themes: Record<string, ThemeDefinition>;
   world: WorldData;
 }
 

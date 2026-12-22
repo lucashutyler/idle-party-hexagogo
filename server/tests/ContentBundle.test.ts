@@ -8,6 +8,7 @@ import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDe
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
 import { preserveTileGuids } from '../src/game/TileGuids.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
+import { testTheme } from './testTheme.js';
 import type { ContentSnapshot, ContentVersion } from '../src/game/VersionStore.js';
 import { testScenery, withTestMap } from './sceneryFixture.js';
 
@@ -32,6 +33,7 @@ beforeAll(async () => {
     rewards: [{ kind: 'gold', amount: 5 }],
   }];
   seed.cutscenes = [scene()];
+  seed.themes = [testTheme()];
   seed.mapScenery = [testScenery()];
 });
 
@@ -84,6 +86,15 @@ const scene = (): CutsceneDefinition => ({
     { id: 's2', kind: 'enter', actorId: 'you', at: 'left' },
     { id: 's3', kind: 'say', actorId: 'you', text: 'Is 3 < 4? Yes.' },
   ],
+});
+
+describe('themes', () => {
+  it('travel whole, and one that could not be read or holds more than colours is refused', async () => {
+    expect((await unpack()).content.themes).toEqual([testTheme()]);
+    await refusal((_b, c) => { c.themes![0].colors.panel = 'url(https://x.test)'; }).toThrow('colors.panel must be a colour');
+    await refusal((_b, c) => { c.themes![0].colors.panel = '#ffffff'; }).toThrow('too light');
+    await refusal((_b, c) => { c.themes = Array.from({ length: 61 }, (_, i) => testTheme({ id: `t${i}` })); }).toThrow('Themes');
+  });
 });
 
 describe('cutscenes', () => {
@@ -183,6 +194,7 @@ describe('what an import refuses', () => {
 
   it.each([
     ['map scenery', (c: ContentSnapshot) => c.mapScenery![0], /Map scenery, "test_map": sparkle is not a field here\./],
+    ['a theme', (c: ContentSnapshot) => c.themes![0], /Themes, "moss": Unknown field 'sparkle'\.(?!\.)/],
     ['a cutscene', (c: ContentSnapshot) => c.cutscenes![0], /Cutscenes, "arrival": the scene has unknown field\(s\): sparkle\.(?!\.)/],
   ])('a new field in %s, blaming the content only when the update is no newer', async (_what, entryOf, message) => {
     const from = (gameVersion: string) => unpack((b, c) => { b.gameVersion = gameVersion; Object.assign(entryOf(c), { sparkle: 1 }); }).catch((err: Error) => err.message);
