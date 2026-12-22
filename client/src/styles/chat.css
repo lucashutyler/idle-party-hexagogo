@@ -803,7 +803,7 @@ body[data-chat-layout="column"] .chat-filter-pop {
 }
 .chat-popout-composer .chat-popout-channel {
   flex: none;
-  width: max(86px, calc(36px + 3.4em));
+  width: max(86px, calc(36px + 3.8em));
   padding: 0 18px 0 10px;
   font-size: var(--fs-sm);
   font-weight: 800;
@@ -812,7 +812,7 @@ body[data-chat-layout="column"] .chat-filter-pop {
   border-radius: var(--radius-pill);
 }
 .chat-popout-composer .chat-popout-channel:disabled {
-  width: max(70px, calc(18px + 3.4em));
+  width: max(70px, calc(18px + 3.8em));
   padding: 0 0 0 10px;
   background-image: none;
   opacity: 1;
