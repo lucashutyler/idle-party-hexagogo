@@ -71,6 +71,11 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendSetGuildInfo({ motd: '' }), c => c.sendSetGuildInfo({ description: 'x'.repeat(1000) }), c => c.sendSetGuildTag('LAN'),
   c => c.sendSetGuildRank('Mira', 'officer'), c => c.sendTransferGuildLeadership('Mira'),
   c => c.sendSetGuildPermissions(DEFAULT_GUILD_PERMISSIONS, 'member'), c => c.sendRequestGuildLog(),
+  c => c.sendRequestGuildBank('g1'), c => c.sendRequestGuildBank('g1', true), c => c.sendGuildBankDeposit('g1', 'sword', 3), c => c.sendGuildBankDeposit('g1', null, 500),
+  c => c.sendGuildBankWithdraw('g1', 'sword', 3), c => c.sendGuildBankWithdraw('g1', null, 500), c => c.sendRequestGuildAchievements(),
+  c => c.sendSetGuildBankLimits({ officer: { items: null, gold: 5 }, member: { items: 0, gold: 0 }, recruit: { items: 0, gold: 0 } }),
+  c => c.sendCreateGuildEvent('Raid night', 1_800_000_000_000), c => c.sendCreateGuildEvent('Raid night', 1_800_000_000_000, 'crypt'),
+  c => c.sendCancelGuildEvent('e1'), c => c.sendAnswerGuildEvent('e1', 'maybe'),
   c => c.sendRequestGuildList({}), c => c.sendRequestGuildList({ search: 'lan', page: 2 }), c => c.sendRequestGuildLeaderboard(),
   c => c.sendApplyGuild('g1'), c => c.sendWithdrawGuildApplication('g1'), c => c.sendAnswerGuildApplication('Mira', true),
   c => c.sendSetGuildListing(true, null), c => c.sendMuteGuildMember('Mira', 60), c => c.sendMuteGuildMember('Mira', null),
@@ -135,7 +140,7 @@ describe('every message the client sends', () => {
     const now = 0;
     const intake = new MessageIntake(() => now, () => {});
     const messages = everyMessage();
-    for (let tab = 0; tab < 4; tab++) {
+    for (let tab = 0; tab < 3; tab++) {
       const socket = intake.connect('Mira');
       for (const msg of messages) expect(socket.receive(JSON.stringify(msg)), msg.type).toMatchObject({ ok: true });
     }

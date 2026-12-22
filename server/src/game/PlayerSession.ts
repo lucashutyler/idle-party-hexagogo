@@ -1666,9 +1666,9 @@ export class PlayerSession {
 
   getNotificationPreferences(): NotificationPreferences { return this.notificationPreferences; }
   setNotificationPreferences(prefs: NotificationPreferences): void {
-    // keep-when-absent: another device's window may predate the quiet hours; turning them off sends `enabled: false`
-    const quietHours = prefs.quietHours ?? this.notificationPreferences.quietHours;
-    this.notificationPreferences = quietHours ? { ...prefs, quietHours } : prefs;
+    // keep-when-absent: another device's window may predate these; turning quiet hours off sends `enabled: false`
+    const { quietHours, cadence } = this.notificationPreferences;
+    this.notificationPreferences = { ...(quietHours ? { quietHours } : {}), ...(cadence ? { cadence } : {}), ...prefs };
   }
 
   getPushSubscriptions(): WebPushSubscription[] { return this.pushSubscriptions; }
@@ -2823,6 +2823,22 @@ export class PlayerSession {
     const rest = lines.length - names.length;
     this.addLogEntry(`Sold ${names.join(', ')}${rest > 0 ? ` and ${rest} more` : ''} for ${gold} gold`, 'victory');
     return null;
+  }
+
+  /** Why `quantity` copies can't go from the bags into a guild bank; null when they can. */
+  bankDepositRefusal(itemId: string, quantity: number): string | ServerErrorMessage | null {
+    if (!this.character) return 'Pick a class first.';
+    const held = hasOwn(this.character.inventory, itemId) ? this.getInventoryCount(itemId) : 0;
+    const def = held > 0 ? this.content.getItem(itemId) : undefined;
+    if (!def || held < quantity) return `You no longer have ${quantity} ${def?.name ?? 'of that item'}.`;
+    return this.protectedItemRefusal(itemId);
+  }
+
+  /** Items from a guild bank. False, with nothing added, when the bags have no room for all of them. */
+  takeFromBank(itemId: string, quantity: number): boolean {
+    if (!this.addToInventory(itemId, quantity)) return false;
+    this.refreshCollectQuests();
+    return true;
   }
 
   /** Items an unfinished one-time quest collects that nothing repeatable hands out. See docs/architecture/content.md → Quest items. */

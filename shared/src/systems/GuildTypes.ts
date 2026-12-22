@@ -1,3 +1,6 @@
+import type { ClientRequestGuildAchievementsMessage } from './GuildAchievementTypes.js';
+import type { ClientGuildBankMessage, GuildBankLimits } from './GuildBankTypes.js';
+import type { ClientGuildEventMessage } from './GuildEventTypes.js';
 import type { ClientRequestGuildListMessage, ClientSetGuildListingMessage, GuildFocus } from './GuildFinderTypes.js';
 import type { ClientRequestGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import { stripTextDirectionControls } from './TextControls.js';
@@ -9,7 +12,7 @@ export type GuildRank = typeof GUILD_RANKS[number];
 export type AssignableGuildRank = Exclude<GuildRank, 'leader'>;
 /** Ranks a new member can start at. */
 export type GuildJoinRank = 'member' | 'recruit';
-export type GuildPermission = 'invite' | 'kick' | 'promote' | 'edit_info' | 'applications' | 'moderate_chat';
+export type GuildPermission = 'invite' | 'kick' | 'promote' | 'edit_info' | 'applications' | 'moderate_chat' | 'events';
 export type GuildPermissions = Record<AssignableGuildRank, GuildPermission[]>;
 
 export const GUILD_RANK_LABELS: Readonly<Record<GuildRank, string>> = {
@@ -26,19 +29,20 @@ export const GUILD_PERMISSION_LABELS: Readonly<Record<GuildPermission, string>> 
   edit_info: 'Edit the message and description',
   applications: 'Answer applications',
   moderate_chat: 'Mute lower ranks and remove their messages',
+  events: 'Plan events',
 };
 
 export const ASSIGNABLE_GUILD_RANKS: readonly AssignableGuildRank[] = ['officer', 'member', 'recruit'];
 
 /** What each rank can be allowed to do: a permission that could never reach anyone below the rank is left out. */
 export const GRANTABLE_GUILD_PERMISSIONS: Readonly<Record<AssignableGuildRank, readonly GuildPermission[]>> = {
-  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat'],
-  member: ['invite', 'kick', 'edit_info', 'applications', 'moderate_chat'],
-  recruit: ['invite', 'edit_info', 'applications'],
+  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events'],
+  member: ['invite', 'kick', 'edit_info', 'applications', 'moderate_chat', 'events'],
+  recruit: ['invite', 'edit_info', 'applications', 'events'],
 };
 
 export const DEFAULT_GUILD_PERMISSIONS: Readonly<Record<AssignableGuildRank, readonly GuildPermission[]>> = {
-  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat'],
+  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events'],
   member: ['invite'],
   recruit: [],
 };
@@ -67,6 +71,8 @@ export interface GuildInfo {
   permissions?: GuildPermissions;
   /** Absent → `member`. */
   joinRank?: GuildJoinRank;
+  /** Absent → `DEFAULT_GUILD_BANK_LIMITS`. */
+  bankLimits?: GuildBankLimits;
   /** False keeps the guild out of the finder and closes it to applications. Absent → listed. */
   listed?: boolean;
   focus?: GuildFocus;
@@ -148,6 +154,7 @@ export function guildMuteText(mute: Pick<GuildMuteInfo, 'until'>, now: number): 
 export const GUILD_LOG_KINDS = [
   'created', 'invited', 'joined', 'left', 'removed', 'rank', 'leader', 'info', 'permissions',
   'accepted', 'declined', 'muted', 'unmuted', 'message_removed', 'cleared',
+  'bank_limits', 'event_planned', 'event_cancelled', 'achievement',
 ] as const;
 export type GuildLogKind = typeof GUILD_LOG_KINDS[number];
 
@@ -165,6 +172,8 @@ export interface GuildLogEntry {
   field?: 'motd' | 'description' | 'tag' | 'finder';
   /** With `muted`: how long for; null is until someone lifts it. */
   minutes?: GuildMuteMinutes;
+  /** With `event_planned` and `event_cancelled`: the event's title. With `achievement`: its id. */
+  detail?: string;
 }
 
 /** Guild text the game staff can clear. */
@@ -336,6 +345,9 @@ export interface ClientDeleteGuildMessageMessage {
 }
 
 export type ClientGuildMessage =
+  | ClientGuildBankMessage
+  | ClientGuildEventMessage
+  | ClientRequestGuildAchievementsMessage
   | ClientApplyGuildMessage
   | ClientWithdrawGuildApplicationMessage
   | ClientAnswerGuildApplicationMessage

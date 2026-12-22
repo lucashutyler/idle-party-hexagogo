@@ -129,7 +129,7 @@ describe('guild ranks', () => {
 
     it('record nothing when they are saved unchanged', () => {
       const before = kinds().length;
-      guilds.setPermissions(LEAD, { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat'], member: ['invite'], recruit: [] }, 'member');
+      guilds.setPermissions(LEAD, { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events'], member: ['invite'], recruit: [] }, 'member');
       expect(kinds()).toHaveLength(before);
     });
   });
@@ -309,9 +309,9 @@ describe('guild ranks through PlayerManager', () => {
 
   it('tells a player their new rank, and who leads now', () => {
     expect(pm.setGuildRank(LEAD, 'Mira', 'officer')).toBeNull();
-    expect(inbox('Mira', 'guild_rank_changed')).toMatchObject([{ body: 'Your rank in Lanterns is now Officer.' }]);
+    expect(inbox('Mira', 'guild_promoted')).toMatchObject([{ body: 'Your rank in Lanterns is now Officer.' }]);
     expect(pm.setGuildRank('Mira', LEAD, 'recruit')).toBe(OUTRANKED);
-    expect(inbox(LEAD, 'guild_rank_changed')).toEqual([]);
+    expect(inbox(LEAD, 'guild_promoted')).toEqual([]);
     expect(pm.transferGuildLeadership('Mira', LEAD)).toBe(GUILD_LEADER_ONLY);
     expect(pm.transferGuildLeadership(LEAD, 'Mira')).toBeNull();
     expect(inbox('Mira', 'guild_became_leader')).toMatchObject([{ body: 'Testy made you the leader of Lanterns.' }]);
@@ -343,9 +343,8 @@ describe('guild ranks through PlayerManager', () => {
 
   it('ends on a notice with the rank the member really has', () => {
     for (const rank of ['officer', 'recruit', 'officer']) pm.setGuildRank(LEAD, 'Mira', rank);
-    const bodies = inbox('Mira', 'guild_rank_changed').map(entry => entry.body);
-    expect(bodies).toHaveLength(3);
-    expect(bodies.filter(body => body.endsWith('Officer.'))).toHaveLength(2);
+    expect(inbox('Mira', 'guild_promoted').map(entry => entry.body)).toEqual(Array(2).fill('Your rank in Lanterns is now Officer.'));
+    expect(inbox('Mira', 'guild_demoted').map(entry => entry.body)).toEqual(['Your rank in Lanterns is now Recruit.']);
   });
 
   it('limits how often one member\'s rank can change, whoever changes it', () => {
@@ -355,7 +354,7 @@ describe('guild ranks through PlayerManager', () => {
       expect(pm.setGuildRank(i % 2 ? 'Oskar' : LEAD, 'Mira', i % 2 ? 'member' : 'recruit')).toBeNull();
     }
     expect(pm.setGuildRank('Oskar', 'Mira', 'recruit')).toBe(GUILD_MEMBER_RANK_LIMIT_REFUSAL);
-    expect(inbox('Mira', 'guild_rank_changed')).toHaveLength(GUILD_MEMBER_RANK_LIMIT.limit);
+    expect([...inbox('Mira', 'guild_promoted'), ...inbox('Mira', 'guild_demoted')]).toHaveLength(GUILD_MEMBER_RANK_LIMIT.limit);
     expect(pm.setGuildRank('Quill', 'Mira', 'recruit')).toBe(NOT_IN_A_GUILD);
   });
 

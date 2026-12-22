@@ -39,7 +39,7 @@ function setup() {
     sendClearAllNotifications,
   } as unknown as GameClient;
 
-  new NotificationCenter(gameClient, onNavigate);
+  const center = new NotificationCenter(gameClient, onNavigate);
 
   const push = (notifications: NotificationEntry[], pendingInvites?: PartyInvite[]) => {
     lastState = { social: { notifications, pendingInvites } } as unknown as ServerStateMessage;
@@ -52,7 +52,7 @@ function setup() {
   const row = (id: string) => document.querySelector(`.notif-row-main[data-id="${id}"]`) as HTMLButtonElement | null;
   const dismissBtn = (id: string) => document.querySelector(`.notif-row-dismiss[data-id="${id}"]`) as HTMLButtonElement | null;
 
-  return { push, bell, badge, dropdown, row, dismissBtn, sendMarkNotificationRead, sendDismissNotification, sendClearAllNotifications, onNavigate, deliver: (n: NotificationEntry) => deliver(n) };
+  return { center, push, bell, badge, dropdown, row, dismissBtn, sendMarkNotificationRead, sendDismissNotification, sendClearAllNotifications, onNavigate, deliver: (n: NotificationEntry) => deliver(n) };
 }
 
 function press(target: Element): void {
@@ -325,5 +325,28 @@ describe('NotificationCenter bell mount', () => {
     document.body.innerHTML = '<div id="top-hud"><div class="top-hud-bell-slot"></div></div><div id="notification-center-root"></div>';
     new NotificationCenter(makeClient(), vi.fn());
     expect(document.querySelector('.top-hud-bell-slot .notif-bell-btn')).not.toBeNull();
+  });
+});
+
+describe('openFromPush', () => {
+  it('takes the target from the player\'s own inbox entry and marks it read', () => {
+    const { center, push, sendMarkNotificationRead, onNavigate } = setup();
+    push([entry('a', { category: 'dm', eventKey: 'dm_received', payload: { fromUsername: 'bob' } })]);
+    center.openFromPush({ id: 'a', eventKey: 'party_invite_received' });
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'dm_reply', username: 'bob' });
+    expect(sendMarkNotificationRead).toHaveBeenCalledWith('a');
+  });
+
+  it('goes by the event when the entry is gone', () => {
+    const { center, onNavigate } = setup();
+    center.openFromPush({ id: 'gone', eventKey: 'quest_ready' });
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'quests' });
+  });
+
+  it('opens the list for a summary', () => {
+    const { center, onNavigate, dropdown } = setup();
+    center.openFromPush({ id: 'x', eventKey: 'digest' });
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(dropdown()).not.toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import type {
 } from '@idle-party-rpg/shared';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm, hasBlockedTermInText } from '../../auth/nameFilter.js';
 import { looksLikeStaffTag } from '../../auth/reservedUsernames.js';
+import { bankHoldsAnything } from './GuildStore.js';
 import type { GuildStore, GuildData, GuildInvite, RemovedGuildMessage } from './GuildStore.js';
 
 let guildIdCounter = 0;
@@ -35,19 +36,21 @@ export const GUILD_TEXT_BLOCKED = 'That text has a word that can\'t be used.';
 export const GUILD_NOT_TAKING_APPLICATIONS = 'That guild isn\'t taking applications.';
 /** Also the answer when a block hides the application from the member, or the applicant is gone. */
 export const GUILD_APPLICATION_NOT_FOUND = 'That application is no longer open.';
+export const GUILD_BANK_NOT_EMPTY = 'You\'re the last member, so the guild closes when you leave. Take everything out of the guild bank first.';
 export const GUILD_MESSAGE_NOT_FOUND = 'That message can\'t be removed.';
 
 /** How long the text of a removed message is kept for reports. */
 export const REMOVED_TEXT_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_REMOVED_MESSAGES = 500;
 
-const RANK_REFUSALS: Readonly<Record<GuildPermission, string>> = {
+export const RANK_REFUSALS: Readonly<Record<GuildPermission, string>> = {
   invite: 'Your guild rank can\'t invite players.',
   kick: 'Your guild rank can\'t remove members.',
   promote: 'Your guild rank can\'t change ranks.',
   edit_info: 'Your guild rank can\'t edit the guild\'s message or description.',
   applications: 'Your guild rank can\'t answer applications.',
   moderate_chat: 'Your guild rank can\'t moderate guild chat.',
+  events: 'Your guild rank can\'t plan events.',
 };
 
 /**
@@ -334,7 +337,7 @@ export class GuildSystem {
     const refusal = this.reachRefusal(guild, actor, target);
     if (refusal) return refusal;
 
-    guild.members = guild.members.filter(m => m.username !== target);
+    this.dropMember(guild, target);
     this.record(guild, { kind: 'removed', actor, target });
     return guild;
   }
@@ -437,7 +440,9 @@ export class GuildSystem {
     const guild = this.store.findByMember(username);
     if (!guild) return NOT_IN_A_GUILD;
 
-    guild.members = guild.members.filter(m => m.username !== username);
+    if (guild.members.length === 1 && bankHoldsAnything(guild)) return GUILD_BANK_NOT_EMPTY;
+
+    this.dropMember(guild, username);
     if (guild.members.length === 0) {
       this.store.delete(guild.info.id);
       return true;
@@ -529,11 +534,11 @@ export class GuildSystem {
     return this.store.get(guildId);
   }
 
-  private rankOf(guild: GuildData, username: string): GuildRank {
+  rankOf(guild: GuildData, username: string): GuildRank {
     return guildRankOf(guild.info, guild.members.find(m => m.username === username) ?? { username });
   }
 
-  private allows(guild: GuildData, username: string, permission: GuildPermission): boolean {
+  allows(guild: GuildData, username: string, permission: GuildPermission): boolean {
     return guildRankAllows(guild.info, this.rankOf(guild, username), permission);
   }
 
@@ -571,6 +576,11 @@ export class GuildSystem {
     else delete guild.mutes;
   }
 
+  private dropMember(guild: GuildData, username: string): void {
+    guild.members = guild.members.filter(m => m.username !== username);
+    if (guild.events) guild.events = guild.events.map(event => ({ ...event, replies: event.replies.filter(r => r.username !== username) }));
+  }
+
   private admit(guild: GuildData, username: string): void {
     guild.members.push({ username, joinedAt: this.now(), role: guild.info.joinRank ?? 'member' });
     this.closeOffersTo(username);
@@ -597,7 +607,7 @@ export class GuildSystem {
     return taken ? { refusal: GUILD_TAG_TAKEN } : { tag };
   }
 
-  private record(guild: GuildData, entry: Omit<GuildLogEntry, 'at'>): void {
+  record(guild: GuildData, entry: Omit<GuildLogEntry, 'at'>): void {
     const log = [...(guild.log ?? []), { at: this.now(), ...entry }];
     const sameKind = log.filter(e => e.kind === entry.kind);
     const dropped = sameKind.length > GUILD_LOG_KIND_CAP ? sameKind[0] : null;

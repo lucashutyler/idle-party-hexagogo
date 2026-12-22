@@ -68,11 +68,15 @@ export interface GiftBatchView {
 export type OutboundChannel = Exclude<NotificationChannel, 'in_app'>;
 export const OUTBOUND_CHANNELS: readonly OutboundChannel[] = ['browser_push', 'email'];
 
+/** `world_event` news goes only to players who have it on, and a few times a day at most. */
+export type BroadcastTopic = 'general' | 'world_event';
+
 export interface BroadcastPreview extends AudiencePreview {
   text: string;
   critical: boolean;
+  topic: BroadcastTopic;
   channels: OutboundChannel[];
-  /** Recipients who turned announcements on for each chosen channel. */
+  /** Recipients who turned this kind of announcement on for each chosen channel. */
   optedIn: Partial<Record<OutboundChannel, number>>;
 }
 
@@ -83,6 +87,8 @@ export interface BroadcastView {
   audienceLabel: string;
   text: string;
   critical: boolean;
+  /** Absent on announcements from before there was a choice: general. */
+  topic?: BroadcastTopic;
   channels: OutboundChannel[];
   recipientCount: number;
 }

@@ -28,6 +28,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Pages the server makes itself, such as an unsubscribe link's, are never kept.
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
 
   if (req.mode === 'navigate') {
     // Network-first for the HTML shell — players always get the latest build.
@@ -35,8 +37,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          // An address with parameters is a one-off, such as a tapped notification's.
+          if (!url.search) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
           return res;
         })
         .catch(() => caches.match(req).then((cached) => cached ?? caches.match('/'))),
@@ -72,7 +77,7 @@ self.addEventListener('push', (event) => {
       body: data.body ?? '',
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      data: data.payload ?? {},
+      data: { id: data.id, eventKey: data.eventKey },
       ...(data.tag ? { tag: data.tag, renotify: true } : {}),
     }),
   );
@@ -80,12 +85,18 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) return client.focus();
-      }
-      if (self.clients.openWindow) return self.clients.openWindow('/');
-    }),
-  );
+  event.waitUntil(openGame(event.notification.data ?? {}));
 });
+
+/** Hands the notification to a game window that is open, or opens one. The page checks both values and picks the screen. */
+async function openGame({ id, eventKey }) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  // Not the World Manager or the privacy notice: they can't show a notification.
+  const game = windows.find((client) => new URL(client.url).pathname === '/');
+  if (game) {
+    if (id && eventKey) game.postMessage({ type: 'open_notification', id, eventKey });
+    return game.focus();
+  }
+  const query = id && eventKey ? `?${new URLSearchParams({ notif: id, event: eventKey })}` : '';
+  return self.clients.openWindow(`/${query}`);
+}

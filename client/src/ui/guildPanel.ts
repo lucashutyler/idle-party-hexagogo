@@ -74,9 +74,12 @@ export function guildHeaderHtml(guild: GuildInfo, own: GuildRank, memberCount: n
   const tool = (action: string, label: string): string =>
     `<button type="button" class="social-action-btn social-guild-tool" data-guild-tool="${action}">${label}</button>`;
   const tools = [
+    tool('bank', 'Guild bank'),
+    tool('achievements', 'Achievements'),
     guildRankAllows(guild, own, 'edit_info') ? tool('info', 'Edit guild page') : '',
     own === 'leader' ? tool('tag', guild.tag ? 'Change tag' : 'Set a tag') : '',
     own === 'leader' ? tool('ranks', 'Rank settings') : '',
+    own === 'leader' ? tool('bank_limits', 'Bank limits') : '',
     own === 'leader' ? tool('finder', 'Guild finder') : '',
     tool('log', 'Guild log'),
   ].join('');

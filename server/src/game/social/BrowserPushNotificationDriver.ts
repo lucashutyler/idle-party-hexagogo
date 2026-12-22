@@ -1,6 +1,21 @@
 import webpush from 'web-push';
+import { randomUUID } from 'crypto';
 import type { NotificationEntry, WebPushSubscription } from '@idle-party-rpg/shared';
+import { DIGEST_EVENT_KEY } from '@idle-party-rpg/shared';
 import type { NotificationChannelDriver, NotificationDeliveryContext } from './NotificationService.js';
+import type { DigestText } from './OutsideText.js';
+
+const MAX_DIGEST_LINES = 6;
+const MAX_DIGEST_BODY = 600;
+
+/** What `client/public/sw.js` shows, and the id and event key it hands to the game on a tap. */
+interface PushMessage {
+  title: string;
+  body: string;
+  id: string;
+  eventKey: string;
+  tag?: string;
+}
 
 let configured = false;
 let warnedMissingConfig = false;
@@ -45,16 +60,25 @@ export class BrowserPushNotificationDriver implements NotificationChannelDriver 
     private removeSubscription: (username: string, endpoint: string) => void,
   ) {}
 
-  async deliver(ctx: NotificationDeliveryContext): Promise<void> {
+  canReach(username: string): boolean {
+    return this.getSubscriptions(username).length > 0 && ensureConfigured();
+  }
+
+  deliver({ username, entry }: NotificationDeliveryContext): Promise<void> {
+    const { title, body, id, eventKey } = entry;
+    return this.send(username, { title, body, id, eventKey, tag: pushTag(entry) });
+  }
+
+  deliverDigest(username: string, { title, lines }: DigestText): Promise<void> {
+    const body = lines.slice(0, MAX_DIGEST_LINES).join('\n').slice(0, MAX_DIGEST_BODY);
+    return this.send(username, { title, body, id: randomUUID(), eventKey: DIGEST_EVENT_KEY, tag: DIGEST_EVENT_KEY });
+  }
+
+  private async send(username: string, message: PushMessage): Promise<void> {
     if (!ensureConfigured()) return;
 
-    const subscriptions = this.getSubscriptions(ctx.username);
-    const payload = JSON.stringify({
-      title: ctx.entry.title,
-      body: ctx.entry.body,
-      payload: ctx.entry.payload,
-      tag: pushTag(ctx.entry),
-    });
+    const subscriptions = this.getSubscriptions(username);
+    const payload = JSON.stringify(message);
 
     await Promise.all(subscriptions.map(async (sub) => {
       try {
@@ -62,9 +86,9 @@ export class BrowserPushNotificationDriver implements NotificationChannelDriver 
       } catch (err) {
         const statusCode = (err as { statusCode?: number }).statusCode;
         if (statusCode === 404 || statusCode === 410) {
-          this.removeSubscription(ctx.username, sub.endpoint);
+          this.removeSubscription(username, sub.endpoint);
         } else {
-          console.error(`[BrowserPushNotificationDriver] send failed for ${ctx.username}:`, err);
+          console.error(`[BrowserPushNotificationDriver] send failed for ${username}:`, err);
         }
       }
     }));

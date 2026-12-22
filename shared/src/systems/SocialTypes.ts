@@ -350,6 +350,10 @@ export interface ClientSocialState {
   ownGuildApplications?: OwnGuildApplicationInfo[];
   /** Guild chat mutes: every one for members who may lift them, else only the player's own. */
   guildMutes?: GuildMuteInfo[];
+  /** Changes whenever the guild's bank does; absent while the bank has never been used. */
+  guildBankRev?: number;
+  /** The guild's planned events, soonest first. */
+  guildEvents?: import('./GuildEventTypes.js').GuildEventInfo[];
   party: GamePartyInfo | null;
   /** Invites to this player, including the one they are travelling to answer (`accepted`). */
   pendingInvites: PartyInvite[];

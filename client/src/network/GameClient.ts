@@ -5,7 +5,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerGuildLeaderboardMessage, ServerGuildListMessage,
-  ServerGuildLogMessage,
+  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
   ChatLineReactions, ChatReactionChange, ChatReactionEmoji, MessageRequest, PlayerPlace, PrivacySettings, ServerPlayerLocationsMessage,
@@ -63,6 +63,8 @@ type CombatListener = (message: ServerCombatMessage, receivedAt: number) => void
 type ForecastListener = (message: ServerForecastMessage) => void;
 type BestiaryListener = (message: ServerBestiaryMessage) => void;
 type CodexListener = (message: ServerCodexMessage) => void;
+type GuildBankListener = (message: ServerGuildBankMessage) => void;
+type GuildAchievementsListener = (message: ServerGuildAchievementsMessage) => void;
 type GuildLogListener = (message: ServerGuildLogMessage) => void;
 type RecapListener = (recap: AwayLedger | null) => void;
 
@@ -124,6 +126,8 @@ export class GameClient {
   private forecastListeners = new Set<ForecastListener>();
   private bestiaryListeners = new Set<BestiaryListener>();
   private codexListeners = new Set<CodexListener>();
+  private guildBankListeners = new Set<GuildBankListener>();
+  private guildAchievementsListeners = new Set<GuildAchievementsListener>();
   private guildLogListeners = new Set<GuildLogListener>();
   private recapListeners = new Set<RecapListener>();
   private combatViewRequested = false;
@@ -417,6 +421,22 @@ export class GameClient {
             listener(msg as ServerGuildLogMessage);
           } catch (err) {
             console.error('[GameClient] error in guild log listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_bank') {
+        for (const listener of this.guildBankListeners) {
+          try {
+            listener(msg as ServerGuildBankMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild bank listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_achievements') {
+        for (const listener of this.guildAchievementsListeners) {
+          try {
+            listener(msg as ServerGuildAchievementsMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild achievements listener:', err);
           }
         }
       } else if (msg.type === 'guild_list') {
@@ -1104,6 +1124,49 @@ export class GameClient {
     return () => { this.guildLogListeners.delete(listener); };
   }
 
+  sendRequestGuildBank(guildId: string, log = false): boolean {
+    return this.sendRaw({ type: 'request_guild_bank', guildId, ...(log ? { log } : {}) });
+  }
+
+  /** A null `itemId` is gold. */
+  sendGuildBankDeposit(guildId: string, itemId: string | null, amount: number): boolean {
+    return this.sendRaw({ type: 'guild_bank_deposit', guildId, itemId, amount });
+  }
+
+  sendGuildBankWithdraw(guildId: string, itemId: string | null, amount: number): boolean {
+    return this.sendRaw({ type: 'guild_bank_withdraw', guildId, itemId, amount });
+  }
+
+  sendSetGuildBankLimits(limits: GuildBankLimits): boolean {
+    return this.sendRaw({ type: 'set_guild_bank_limits', limits });
+  }
+
+  onGuildBank(listener: GuildBankListener): () => void {
+    this.guildBankListeners.add(listener);
+    return () => { this.guildBankListeners.delete(listener); };
+  }
+
+  sendRequestGuildAchievements(): boolean {
+    return this.sendRaw({ type: 'request_guild_achievements' });
+  }
+
+  onGuildAchievements(listener: GuildAchievementsListener): () => void {
+    this.guildAchievementsListeners.add(listener);
+    return () => { this.guildAchievementsListeners.delete(listener); };
+  }
+
+  sendCreateGuildEvent(title: string, startsAt: number, dungeonId?: string): boolean {
+    return this.sendRaw({ type: 'create_guild_event', title, startsAt, ...(dungeonId ? { dungeonId } : {}) });
+  }
+
+  sendCancelGuildEvent(id: string): boolean {
+    return this.sendRaw({ type: 'cancel_guild_event', id });
+  }
+
+  sendAnswerGuildEvent(id: string, answer: GuildEventAnswer): boolean {
+    return this.sendRaw({ type: 'answer_guild_event', id, answer });
+  }
+
   sendRequestGuildList(query: GuildListQuery): boolean {
     return this.sendRaw({ type: 'request_guild_list', query });
   }
@@ -1435,6 +1498,8 @@ export class GameClient {
     this.bestiaryListeners.clear();
     this.codexListeners.clear();
     this.guildLogListeners.clear();
+    this.guildBankListeners.clear();
+    this.guildAchievementsListeners.clear();
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
     this.chatRemovedListeners.clear();

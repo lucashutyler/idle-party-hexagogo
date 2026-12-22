@@ -62,7 +62,9 @@ import { LEADERS_ONLY, moveRefusalText } from './game/MoveRefusals.js';
 import { canMove } from './game/social/PartySystem.js';
 import { parseForecastRequestTarget } from './game/ForecastService.js';
 import { getVapidPublicKey } from './game/social/BrowserPushNotificationDriver.js';
-import { isEmailConfigured } from './auth/EmailService.js';
+import { notificationEmailsOn } from './auth/EmailService.js';
+import { createEmailRoutes } from './email/emailRoutes.js';
+import { SlidingWindowLimiter } from './RateLimiter.js';
 import { CHAT_SEND_LIMIT_REFUSAL, FRIEND_REQUEST_LIMIT, FRIEND_REQUEST_LIMIT_REFUSAL, NEW_CONTACT_LIMIT_REFUSAL, RequestLimiter } from './game/social/ChatRateLimiter.js';
 import { isCommandRefusal } from './game/social/chatCommands.js';
 import { FRIEND_REQUEST_NOTICE_WINDOW_MS } from './game/social/NotificationService.js';
@@ -146,6 +148,7 @@ const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
 const gameLoop = new GameLoop(store);
+const EMAIL_RESUMES_PER_DAY = 3;
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
@@ -278,10 +281,32 @@ app.get('/api/notifications/vapid-public-key', requireAuth, (_req, res) => {
   res.json({ publicKey: getVapidPublicKey() });
 });
 
-// Whether email notifications can actually be delivered — false only in production without SES configured
-app.get('/api/notifications/email-configured', requireAuth, (_req, res) => {
-  res.json({ configured: isEmailConfigured() });
+// Whether notification emails can be delivered at all, and why they stopped for this player if they did
+app.get('/api/notifications/email-configured', requireAuth, (req, res) => {
+  const account = accountStore.findByUsername(req.session!.username!);
+  res.json({ configured: notificationEmailsOn(), problem: account?.emailProblem?.kind ?? null });
 });
+
+const emailResumes = new SlidingWindowLimiter(EMAIL_RESUMES_PER_DAY, 24 * 60 * 60_000);
+
+app.post('/api/notifications/email-resume', requireAuth, (req, res, next) => {
+  const account = accountStore.findByUsername(req.session!.username!);
+  if (!account?.emailProblem) {
+    res.json({ success: true });
+    return;
+  }
+  if (!emailResumes.tryTake(account.email)) {
+    res.status(429).json({ error: 'That was tried a few times today. Try again tomorrow.' });
+    return;
+  }
+  accountStore.clearEmailProblem(account.email).then(() => res.json({ success: true }), next);
+});
+
+app.use('/api/email', createEmailRoutes({
+  accountStore,
+  turnOffEmail: (username, scope) => playerManager.turnOffEmail(username, scope),
+  topicArn: () => process.env.SES_SNS_TOPIC_ARN?.trim() || undefined,
+}));
 
 app.use('/api/admin', createAdminRoutes({
   playerManager: () => playerManager,
@@ -1537,6 +1562,51 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_guild_bank' && typeof msg.guildId === 'string') {
+        const reply = playerManager.buildGuildBank(username, msg.guildId, { log: msg.log === true });
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
+      if ((msg.type === 'guild_bank_deposit' || msg.type === 'guild_bank_withdraw') && typeof msg.guildId === 'string') {
+        const itemId = typeof msg.itemId === 'string' ? msg.itemId : null;
+        const refusal = playerManager.moveGuildBank(username, msg.type === 'guild_bank_deposit' ? 'deposit' : 'withdraw', msg.guildId, itemId, msg.amount);
+        if (refusal) ws.send(JSON.stringify(typeof refusal === 'string' ? guildRefusal(refusal) : refusal));
+        const reply = playerManager.buildGuildBank(username, msg.guildId, { answering: true });
+        if (typeof reply !== 'string') ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'set_guild_bank_limits') {
+        const refusal = playerManager.setGuildBankLimits(username, msg.limits);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'create_guild_event' && typeof msg.title === 'string' && typeof msg.startsAt === 'number') {
+        const refusal = playerManager.createGuildEvent(username, msg.title, msg.startsAt, typeof msg.dungeonId === 'string' ? msg.dungeonId : undefined);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'cancel_guild_event' && typeof msg.id === 'string') {
+        const refusal = playerManager.cancelGuildEvent(username, msg.id);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'answer_guild_event' && typeof msg.id === 'string') {
+        const refusal = playerManager.answerGuildEvent(username, msg.id, msg.answer);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'request_guild_achievements') {
+        const reply = playerManager.buildGuildAchievements(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
       // --- Chat messages ---
 
       if (msg.type === 'send_chat' && typeof msg.text === 'string') {
@@ -1965,6 +2035,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        playerManager.saveTogether(initiatorOffer.username, targetOffer.username);
         const swapFailure = swapTradeItems(initiatorSession, initiatorOffer.items, targetSession, targetOffer.items);
         if (swapFailure) {
           const message = swapFailure === 'inventory_full' ? 'Trade failed — inventory full' : 'Trade failed — item no longer available';
