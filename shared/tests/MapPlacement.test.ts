@@ -41,6 +41,15 @@ it('a deleted map lets go of the maps inside it', () => {
   expect(mapPlacementProblem(left[0], left)).toBeNull();
 });
 
+it('a map let go of gives up a place another map already has', () => {
+  const left = mapsWithout([
+    map('isle'), map('cave', { parentMapId: 'isle', ...at(2, 2) }), map('crypt', { parentMapId: 'isle', ...at(2, 2) }),
+    map('mine', { parentMapId: 'isle', ...at(3, 3) }), map('far', at(3, 3)),
+  ], 'isle');
+  expect(left.map(m => mapPlacementProblem(m, left))).toEqual([null, null, null, null]);
+  expect(left.filter(m => m.worldPosition).map(m => m.id)).toEqual(['cave', 'far']);
+});
+
 describe('layoutWorld', () => {
   const maps = [
     map('north', at(10, 2)), map('west', at(3, 7)), map('hidden', at(5, 4)), map('east', at(15, 7)),

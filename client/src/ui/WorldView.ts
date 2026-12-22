@@ -111,11 +111,13 @@ export class WorldView {
   private wireZoomIn(): void {
     const scroller = this.el.querySelector<HTMLElement>('.world-view-scroll')!;
     this.el.addEventListener('wheel', (e) => {
+      // A trackpad pinch arrives as ctrl+wheel, and the one that opened this view would go on to zoom the page.
+      if (e.ctrlKey) e.preventDefault();
       const now = performance.now();
       const fresh = now - this.lastWheelAt > NEW_WHEEL_GESTURE_MS;
       this.lastWheelAt = now;
       if (fresh && e.deltaY < 0 && scroller.scrollTop <= 0) this.close();
-    }, { passive: true });
+    }, { passive: false });
     this.el.addEventListener('touchstart', (e) => { this.pinchStart = e.touches.length === 2 ? spread(e.touches) : 0; }, { passive: true });
     this.el.addEventListener('touchmove', (e) => {
       if (this.pinchStart > 0 && e.touches.length === 2 && spread(e.touches) > this.pinchStart * PINCH_IN_RATIO) {

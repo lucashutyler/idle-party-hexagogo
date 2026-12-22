@@ -1160,6 +1160,9 @@ describe('CombatScreen for screen readers', () => {
     vi.advanceTimersByTime(FRAME_MS);
     expect(t.enemyCard(1)!.getAttribute('aria-label')).toBe('Goblin');
     expect(t.enemyCard(1)!.getAttribute('role')).toBe('button');
+    const health = document.getElementById(t.enemyCard(1)!.getAttribute('aria-describedby') ?? '');
+    expect(t.enemyCard(1)!.contains(health)).toBe(true);
+    expect(health?.textContent).toMatch(/^\d+ \/ \d+$/);
     expect(unnamedControls()).toEqual([]);
 
     t.enemyCard(1)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));

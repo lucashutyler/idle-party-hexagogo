@@ -29,6 +29,8 @@ const RING_COARSEST_STEP = 0.1;
 const RING_STEP_MS = 100;
 
 /** One combatant's card. Writes to the DOM only when a value visibly changes. */
+let cardCount = 0;
+
 export class UnitCard {
   readonly el: HTMLElement;
   readonly body: HTMLElement;
@@ -45,6 +47,7 @@ export class UnitCard {
   private readonly tierEl: HTMLElement;
   private readonly ringEl: HTMLElement;
   private readonly castFill: HTMLElement;
+  private readonly hpTextId: string;
   private readonly hpNow: HTMLElement;
   private readonly hpMax: HTMLElement;
   private identityKey = '';
@@ -112,6 +115,8 @@ export class UnitCard {
     this.tierEl = this.el.querySelector('.combat-card-tier')!;
     this.ringEl = this.el.querySelector('.combat-card-ring')!;
     this.castFill = this.el.querySelector('.combat-card-cast-fill')!;
+    this.hpTextId = `combat-card-hp-${++cardCount}`;
+    this.el.querySelector('.combat-card-hp-text')!.id = this.hpTextId;
     this.hpNow = this.el.querySelector('.combat-card-hp-text b')!;
     this.hpMax = this.el.querySelector('.combat-card-hp-text span')!;
   }
@@ -137,14 +142,15 @@ export class UnitCard {
     this.writeLevel(id.level ?? null);
   }
 
-  /** A hire has nothing to open, so its card is not a button. */
+  /** A hire has nothing to open, so its card is not a button. A button's name hides what is inside it, so health is its description. */
   private paintButtonRole(opens: boolean, name: string): void {
     if (opens) {
       this.el.setAttribute('role', 'button');
       this.el.tabIndex = 0;
       this.el.setAttribute('aria-label', name);
+      this.el.setAttribute('aria-describedby', this.hpTextId);
     } else {
-      for (const attr of ['role', 'tabindex', 'aria-label']) this.el.removeAttribute(attr);
+      for (const attr of ['role', 'tabindex', 'aria-label', 'aria-describedby']) this.el.removeAttribute(attr);
     }
   }
 

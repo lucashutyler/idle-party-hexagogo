@@ -44,13 +44,16 @@ export function mapPlacementProblem(map: WorldMapMeta, maps: readonly WorldMapMe
   return other ? `Maps '${map.id}' and '${other.id}' have the same world position (${at.col}, ${at.row}).` : null;
 }
 
-/** The other maps once `mapId` is gone: maps inside it stand on their own. */
+/** The other maps once `mapId` is gone: maps inside it stand on their own, without a place that is already taken. */
 export function mapsWithout(maps: readonly WorldMapMeta[], mapId: string): WorldMapMeta[] {
-  return maps.filter(m => m.id !== mapId).map((map) => {
-    if (map.parentMapId !== mapId) return map;
-    const { parentMapId: _gone, ...rest } = map;
-    return rest;
+  const left = maps.filter(m => m.id !== mapId);
+  left.forEach((map, i) => {
+    if (map.parentMapId !== mapId) return;
+    const { parentMapId: _gone, ...alone } = map;
+    left[i] = alone;
+    if (mapPlacementProblem(alone, left)) delete alone.worldPosition;
   });
+  return left;
 }
 
 export interface PlacedMap {

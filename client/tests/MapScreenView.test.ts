@@ -717,6 +717,20 @@ describe('The world view', () => {
     expect(isOpen()).toBe(false);
   });
 
+  it('keeps the rest of a trackpad pinch from zooming the page, and leaves scrolling alone', async () => {
+    const m = await mount();
+    await zoomPast(m);
+    const wheel = (ctrlKey: boolean) => {
+      const event = new WheelEvent('wheel', { deltaY: 10, cancelable: true });
+      Object.defineProperty(event, 'ctrlKey', { value: ctrlKey });
+      view()!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(wheel(true)).toBe(true);
+    expect(wheel(false)).toBe(false);
+    expect(isOpen()).toBe(true);
+  });
+
   it('adds a map as soon as its first room is found', async () => {
     const m = await mount();
     await zoomPast(m);
