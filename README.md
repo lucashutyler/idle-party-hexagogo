@@ -126,6 +126,20 @@ connection). nginx serves plain HTTP on `:80` behind the proxy.
 
 Pushes to `main` automatically deploy via GitHub Actions. The workflow SSHs into the server, then for **every** instance it finds under `/opt/idle-party-rpg*` it pulls the latest code, builds, syncs nginx, and restarts that instance's service. A new instance is picked up automatically — no workflow change needed. If one instance fails, the rest still deploy and the job reports the failure at the end.
 
+### Client releases and rollback
+
+On servers, `client/dist` is a symlink into `client/releases/`. `deploy/client-release.sh build` makes a new release beside the live one, and `activate` switches the link in one step just before the restart, so a failed build leaves the running client untouched. A new release also carries the previous build's hashed files for pages that are already open. The newest five are kept.
+
+To put an earlier client back without a rebuild:
+
+```bash
+cd /opt/idle-party-rpg
+bash deploy/client-release.sh list
+bash deploy/client-release.sh activate <release>
+```
+
+This changes the client only; the server keeps running the deployed commit. Don't run `npm run build` on a server: it would rebuild inside the live release.
+
 **Required GitHub Secrets** (Settings → Secrets and variables → Actions):
 
 | Secret | Value |

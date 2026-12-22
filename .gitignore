@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# A symlink on servers, which the directory pattern above doesn't match
+client/dist
+client/releases/
 *.swp
 *.swo
 .DS_Store

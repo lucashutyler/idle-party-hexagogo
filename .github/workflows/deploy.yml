@@ -59,7 +59,9 @@ jobs:
                 bash deploy/sync-nginx.sh
 
                 npm ci
-                npm run build
+                bash deploy/client-release.sh build
+                # Next to the restart, so the old server serves the new client only briefly.
+                bash deploy/client-release.sh activate
                 sudo systemctl restart "$NAME"
 
                 # The unit is Type=simple with Restart=always, so restart returns 0

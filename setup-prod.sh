@@ -252,7 +252,8 @@ fi
 echo "Installing dependencies and building..."
 cd "$INSTALL_DIR"
 npm install
-npm run build
+bash deploy/client-release.sh build
+bash deploy/client-release.sh activate
 info "Build complete"
 
 # --- Set ownership ---
