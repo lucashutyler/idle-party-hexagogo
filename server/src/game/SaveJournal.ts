@@ -2,6 +2,7 @@ import { rm } from 'fs/promises';
 import path from 'path';
 import type { GameStateStore, PlayerSaveData } from './GameStateStore.js';
 import { UnreadableDataFileError, isDamagedDataFileError, isJsonObject, moveAside, readJsonFile, writeJsonFileAtomic } from './JsonFiles.js';
+import type { GuildWarStore, SavedGuildWar } from './GuildWarStore.js';
 import type { GuildData, GuildStore } from './social/GuildStore.js';
 import { mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import type { MailboxStore } from './social/MailboxStore.js';
@@ -20,6 +21,8 @@ export interface SaveJournalEntry {
   trades?: TradeState[];
   /** Absent in older journals, which leave the commissions file alone. */
   commissions?: Commission[];
+  /** Who holds the guild rooms and the day last paid. Absent when the file already has it. */
+  guildWar?: SavedGuildWar;
 }
 
 export interface SaveJournalStore {
@@ -63,7 +66,7 @@ export class JsonSaveJournalStore implements SaveJournalStore {
 /** Finishes a save pass that was cut short. Run before anything is loaded; running it twice changes nothing. */
 export async function replaySaveJournal(
   journal: SaveJournalStore,
-  stores: { guilds: Pick<GuildStore, 'save'>; players: GameStateStore; mailboxes: MailboxStore; trades?: Pick<TradeStore, 'save'>; commissions?: Pick<CommissionStore, 'save'> },
+  stores: { guilds: Pick<GuildStore, 'save'>; players: GameStateStore; mailboxes: MailboxStore; trades?: Pick<TradeStore, 'save'>; commissions?: Pick<CommissionStore, 'save'>; guildWar?: Pick<GuildWarStore, 'save'> },
 ): Promise<boolean> {
   const entry = await journal.load();
   if (!entry) return false;
@@ -73,6 +76,7 @@ export async function replaySaveJournal(
   if (entry.trades) await stores.trades?.save(entry.trades);
   if (entry.commissions) await stores.commissions?.save(entry.commissions);
   await stores.guilds.save(entry.guilds);
+  if (entry.guildWar) await stores.guildWar?.save(entry.guildWar);
   await stores.players.saveAll(entry.players);
   await journal.clear();
   return true;

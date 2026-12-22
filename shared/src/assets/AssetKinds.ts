@@ -30,6 +30,7 @@ export const ASSET_KINDS = [
   'combat-bg',
   'room-bg',
   'cutscene',
+  'lore',
   'class-icon',
   'slot-icon',
   'nav-icon',
@@ -53,6 +54,7 @@ export type AssetIdSource =
   | 'npcs'
   | 'henchmen'
   | 'cutscenes'
+  | 'lore'
   | 'maps'
   /** Sheets that map scenery names. */
   | 'mapSheets'
@@ -276,6 +278,17 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
     idFormat: "The id of a {kind: 'cutscene', id} picture named by a cutscene's layers or portraits",
     shape: 'any',
   },
+  lore: {
+    label: 'Lore picture',
+    description:
+      'Optional picture above a lore page in the Codex; a page without one shows its icon. '
+      + "Anyone who guesses an id can open the picture, so don't give the story away in it.",
+    dir: 'data/lore-artwork',
+    mount: '/lore-artwork',
+    idSource: 'lore',
+    idFormat: 'LoreDefinition.id',
+    shape: 'any',
+  },
   'class-icon': {
     label: 'Class icon',
     description: 'Small class glyphs used inline in party lists, chat, and leaderboards.',
@@ -344,6 +357,7 @@ export const MANAGED_ASSET_KINDS = [
   'combat-bg',
   'room-bg',
   'cutscene',
+  'lore',
   'class-icon',
   'slot-icon',
   'nav-icon',

@@ -17,6 +17,10 @@ import type { Screen } from './ScreenManager';
 import type { ServerForecastMessage } from '@idle-party-rpg/shared';
 import { DEFAULT_COMBAT_PREFS } from '@idle-party-rpg/shared';
 import { RoomView } from '../ui/RoomView';
+import { guildWarFeed } from '../ui/guildWarFeed';
+import { guildRoomSummary } from '../ui/guildWarText';
+import type { GuildRoomSummary } from '../ui/guildWarText';
+import { openGuildWar } from '../ui/GuildWarWindow';
 import { autoRunTitle } from '../ui/autoRunText';
 import { AUTO_RUN_FILL_HTML, AutoRunFill } from '../ui/AutoRunFill';
 import type { RoomForecastState } from '../ui/RoomView';
@@ -119,6 +123,7 @@ export class MapScreen implements Screen {
   private waypointList?: WaypointList;
   private codexAskedAt: number | null = null;
   private unsubscribeCodex?: () => void;
+  private unsubscribeGuildRooms?: () => void;
   private readonly autoRunFill = new AutoRunFill();
   private roomView?: RoomView;
   private roomSheet?: RoomSheet;
@@ -280,7 +285,8 @@ export class MapScreen implements Screen {
 
   private cursorKey(room: OffsetCoord): string {
     const info = this.map?.getTileInfo(room.col, room.row);
-    return [this.map?.drawnMapId, room.col, room.row, info?.isCurrentTile, info?.isUnlocked].join('|');
+    const guildRoom = info?.isUnlocked && this.gameClient.lastState?.guildWarRooms?.find(mark => mark.roomId === info.tileId);
+    return JSON.stringify([this.map?.drawnMapId, room.col, room.row, info?.isCurrentTile, info?.isUnlocked, guildRoom || null]);
   }
 
   private moveCursor(direction: CursorDirection): void {
@@ -784,6 +790,7 @@ export class MapScreen implements Screen {
       (tileId) => this.roomForecastState(tileId),
     );
     this.roomView.onStop = () => this.stopTravel();
+    this.roomView.onGuildRoom = (roomId) => { this.openGuildRoom(roomId); };
     this.roomSheet = new RoomSheet(
       this.container,
       {
@@ -792,6 +799,7 @@ export class MapScreen implements Screen {
         onUserClick: (username, anchor, col, row) => { this.onUserClickCallback?.(username, anchor, col, row); },
         onDismiss: () => { this.dismissSheet(); },
         onLockAction: (action) => { this.runLockAction(action); },
+        onGuildRoom: (roomId) => { this.openGuildRoom(roomId); },
       },
       (tileId) => this.roomForecastState(tileId),
     );
@@ -973,12 +981,43 @@ export class MapScreen implements Screen {
       mainStory: info.mainStory?.[0] ?? null,
       partyFog: !!info.partyFog,
       effects: roomEffectLines(tileDef, this.worldCache),
+      guildRoom: this.guildRoomOf(tileDef?.id, state) ?? undefined,
       lock: this.roomLock(tileDef, state),
       route,
       routeLines: routePreviewLines(route, state),
       partyHasOthers: this.partyHasOthers(state),
       lockContext: this.lockContext(state),
     };
+  }
+
+  /** Null for any room but a guild room the player has found. Asks for what the mark leaves out. */
+  private guildRoomOf(roomId: string | undefined, state: ServerStateMessage | null): GuildRoomSummary | null {
+    const mark = roomId ? state?.guildWarRooms?.find(room => room.roomId === roomId) : undefined;
+    if (!mark) return null;
+    const feed = guildWarFeed(this.gameClient);
+    this.unsubscribeGuildRooms ??= feed.onChange(() => this.refreshGuildRoom());
+    feed.ensure();
+    return guildRoomSummary(mark, feed.data, state?.social?.guild?.id);
+  }
+
+  private refreshGuildRoom(): void {
+    if (this.gameClient.lastState?.guildWarRooms?.some(room => room.roomId === this.roomSheet?.selectedRoomId)) this.refreshSheet();
+    this.refreshRoomViewGuild();
+  }
+
+  private refreshRoomViewGuild(): void {
+    const shown = this.roomView?.isOpen && this.roomView.guildRoom ? this.guildRoomOf(this.roomView.roomId ?? undefined, this.gameClient.lastState) : null;
+    if (shown) this.roomView!.updateGuildRoom(shown);
+  }
+
+  private openGuildRoom(roomId: string): void {
+    openGuildWar(this.gameClient, {
+      roomId,
+      showRoom: (id) => {
+        this.roomView?.hide();
+        this.focusRoom(id);
+      },
+    });
   }
 
   private lockContext(state: ServerStateMessage | null): LockCardContext {
@@ -1077,6 +1116,7 @@ export class MapScreen implements Screen {
     this.shownForecastKey = state?.social?.party?.forecastKey ?? null;
     this.roomView.metMonsters = info.isUnlocked && tileDef ? this.monstersMetIn(tileDef) : null;
     this.roomView.effects = info.isUnlocked || info.isCurrentTile ? roomEffectLines(tileDef, this.worldCache) : [];
+    this.roomView.guildRoom = this.guildRoomOf(tileDef?.id, state);
     this.roomView.show(info);
   }
 
@@ -1657,6 +1697,7 @@ export class MapScreen implements Screen {
       this.updateRouteChip(state);
       if (this.arrivedOrOnTheWay(state)) this.dismissSheet();
       this.refreshSheet();
+      this.refreshRoomViewGuild();
       this.refreshDoorLock(state);
       this.syncLockRefresh();
     });

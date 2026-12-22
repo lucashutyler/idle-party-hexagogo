@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MAP_ID } from '@idle-party-rpg/shared';
-import type { WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { LoreDefinition, LoreTrigger, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { removeBrokenLinks } from '../src/game/BrokenLinks.js';
 import { asDeployed, diffSnapshots } from '../src/game/ContentDiff.js';
 import { findContentAdvice, findMonsterAdvice, formatContentAdvice } from '../src/game/ContentLint.js';
@@ -41,6 +41,7 @@ function makeSnapshot(): ContentSnapshot {
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
       triggers: [{ kind: 'enter_room', roomId: 'b' }, { kind: 'npc_talk', npcId: 'bob' }],
     }],
+    lore: [{ id: 'tale', title: 'Tale', text: 'Long ago.', series: 'Tales', order: 1, triggers: [{ kind: 'room', roomId: 'c' }] }],
     world: {
       startTile: { col: 0, row: 0 },
       tiles: [
@@ -61,6 +62,7 @@ describe('diffSnapshots', () => {
     a.transitions![0].tileId = 'c2';
     (after.quests![0].objectives[0] as { tileId: string }).tileId = 'b2';
     after.cutscenes![0].triggers[0] = { kind: 'enter_room', roomId: 'b2' };
+    after.lore![0].triggers[0] = { kind: 'room', roomId: 'c2' };
     expect(diffSnapshots(makeSnapshot(), after)).toEqual([]);
     expect(after.world.tiles[0].id).toBe('a2');
   });
@@ -71,22 +73,23 @@ describe('diffSnapshots', () => {
     const seen = new Set<string>();
     for (const type of CONTENT_SECTIONS) {
       const listOf = (s: ContentSnapshot): Record<string, unknown>[] =>
-        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
+        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' || type === 'guildWar' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
 
       if (type === 'mapScenery') before.world.maps.push({ ...before.world.maps[0], id: 'extra' });
       const changed = structuredClone(before);
       if (type === 'world') changed.world.startTile = { col: 1, row: 0 };
+      else if (type === 'guildWar') changed.world.guildWar = { lockMinutes: 10 };
       else Object.assign(listOf(changed)[0], type === 'sets' ? { name: 'New name' } : { probe: 'x' });
       expect(diffSnapshots(before, changed), type).toMatchObject([{ type, added: 0, removed: 0, changed: 1 }]);
       seen.add(type);
-      if (type === 'world') continue;
+      if (type === 'world' || type === 'guildWar') continue;
 
       const added = structuredClone(before);
       listOf(added).push({ ...listOf(before)[0], id: 'extra', className: 'Extra', col: 90, itemIds: [], transitions: undefined });
       expect(diffSnapshots(before, added), type).toMatchObject([{ type, added: 1, removed: 0, changed: 0 }]);
       expect(diffSnapshots(added, before), type).toMatchObject([{ type, added: 0, removed: 1, changed: 0 }]);
     }
-    expect(seen.size).toBe(Object.keys(makeSnapshot()).length + 2);
+    expect(seen.size).toBe(Object.keys(makeSnapshot()).length + 3);
   });
 
   it('names scenery after its map, and drops scenery of maps a deploy leaves out', () => {
@@ -122,7 +125,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'themes'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -245,8 +248,27 @@ describe('content advice', () => {
       'recipe-untaught': ['secret'],
       'room-cut-off': ['c'],
       'cutscene-unreachable': ['arrival'],
+      'lore-unreachable': ['tale'],
     });
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
+  });
+
+  it('points out a lore page that hangs on a fight, a shop or a dungeon no player can reach', async () => {
+    const snapshot = makeSnapshot();
+    snapshot.monsters.push({ ...snapshot.monsters[0], id: 'ghost', name: 'Ghost', drops: [{ itemId: 'dropped', chance: 1 }] });
+    snapshot.encounters!.push({ id: 'spare', name: 'Spare', type: 'random', monsterPool: [{ monsterId: 'ghost', min: 1, max: 1 }], roomMax: 1 } as never);
+    snapshot.shops!.push({ id: 'shut', name: 'Shut', inventory: [{ itemId: 'sold', price: 1 }] });
+    snapshot.dungeons!.push({ ...snapshot.dungeons![0], id: 'sealed', name: 'Sealed', firstClearRewards: [{ itemId: 'buried', chance: 1 }] });
+    for (const id of ['dropped', 'sold', 'buried']) snapshot.items.push({ id, name: id, rarity: 'common' });
+    const on = (id: string, trigger: LoreTrigger): LoreDefinition => ({ id, title: id, text: 'x', triggers: [trigger] });
+    snapshot.lore = [
+      on('met', { kind: 'monster', monsterId: 'ghost' }), on('drop', { kind: 'item', itemId: 'dropped' }), on('buy', { kind: 'item', itemId: 'sold' }), on('dig', { kind: 'item', itemId: 'buried' }),
+      on('fine', { kind: 'monster', monsterId: snapshot.monsters[0].id }), { ...on('either', { kind: 'item', itemId: 'sold' }), triggers: [{ kind: 'item', itemId: 'sold' }, { kind: 'room', roomId: 'b' }] },
+    ];
+    expect(await rules(snapshot)).toEqual({ 'encounter-unused': ['spare'], 'shop-unplaced': ['shut'], 'dungeon-unplaced': ['sealed'], 'lore-unreachable': ['met', 'drop', 'buy', 'dig'] });
+    snapshot.zones[0].encounterTable.push({ encounterId: 'spare', weight: 1 });
+    Object.assign(snapshot.world.tiles[1], { shopId: 'shut', dungeonId: 'sealed' });
+    expect(await rules(snapshot)).toEqual({});
   });
 
   it('points out cutscenes with no trigger, and more than two on one moment', async () => {
@@ -261,6 +283,26 @@ describe('content advice', () => {
     expect(await rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'] });
     snapshot.cutscenes.push({ ...scene, id: 'three', triggers: [moment] });
     expect(await rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'], 'cutscene-crowded': ['one', 'two', 'three'] });
+  });
+
+  it('points out lore nobody can find, but not a page with one way left, nor a damaged one', async () => {
+    const snapshot = makeSnapshot();
+    const page = (id: string, ...triggers: LoreTrigger[]): LoreDefinition => ({ id, title: id, text: 'Long ago.', triggers });
+    snapshot.monsters.push({ id: 'ghost', name: 'Ghost', passive: true } as never);
+    snapshot.items.push({ id: 'dust', name: 'Dust', rarity: 'common', value: 1 });
+    const dead: LoreTrigger[] = [{ kind: 'monster', monsterId: 'ghost' }, { kind: 'item', itemId: 'dust' }];
+    snapshot.lore = [
+      page('never', ...dead), page('still', ...dead, { kind: 'quest', questId: 'hunt' }),
+      page('den', { kind: 'dungeon', dungeonId: 'den' }), page('rat', { kind: 'monster', monsterId: 'rat', kills: 5 }), { id: 'damaged' } as never,
+    ];
+    expect((await rules(snapshot))['lore-unreachable']).toEqual(['never']);
+  });
+
+  it('points out two lore pages in one place of a series', async () => {
+    const snapshot = makeSnapshot();
+    const [page] = snapshot.lore!;
+    snapshot.lore = [page, { ...page, id: 'twin' }, { ...page, id: 'other', series: 'Others' }, { ...page, id: 'later', order: 2 }, { ...page, id: 'loose', order: undefined }];
+    expect(await rules(snapshot)).toEqual({ 'lore-same-order': ['tale', 'twin'] });
   });
 
   it('groups monsters with no level or tier, and caps the ids it lists', () => {

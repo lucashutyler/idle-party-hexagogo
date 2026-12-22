@@ -5,9 +5,29 @@ import { toRoomRequirements } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin, postAdmin } from '../api';
 import { openModal } from '../components/Modal';
 import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
+import { artUrls } from '../map/roomArt';
 import { mountRoomEffects } from '../components/RoomEffects';
 import type { RoomEffectsEditor } from '../components/RoomEffects';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
+
+function paintPreview(preview: HTMLElement, url: string | null | undefined): void {
+  preview.querySelector('.tile-type-card-art')?.remove();
+  preview.classList.toggle('has-art', !!url);
+  if (!url) return;
+  const image = document.createElement('img');
+  image.className = 'tile-type-card-art';
+  image.alt = '';
+  image.loading = 'lazy';
+  image.onerror = () => paintPreview(preview, null);
+  image.src = url;
+  preview.querySelector('.tile-type-card-hex')?.append(image);
+}
+
+async function showArt(root: HTMLElement): Promise<void> {
+  const urls = await artUrls('tile-type').catch(() => null);
+  if (!urls) return;
+  root.querySelectorAll<HTMLElement>('[data-art-type]').forEach(box => paintPreview(box, urls.get(box.dataset.artType!)));
+}
 
 export class TileTypesTab implements Tab {
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -37,7 +57,7 @@ export class TileTypesTab implements Tab {
       const deleteBtn = readOnly ? '' : `<button class="admin-btn admin-btn-sm admin-btn-danger tile-type-delete-btn" data-id="${escapeHtml(t.id)}">Del</button>`;
       return `
         <div class="tile-type-card">
-          <div class="tile-type-card-preview${blockedClass}" style="--tile-color:${escapeHtml(t.color)}" title="${t.traversable ? '' : 'Non-traversable'}">
+          <div class="tile-type-card-preview${blockedClass}" data-art-type="${escapeHtml(t.id)}" style="--tile-color:${escapeHtml(t.color)}" title="${t.traversable ? '' : 'Non-traversable'}">
             <div class="tile-type-card-hex"></div>
             <div class="tile-type-card-icon">${escapeHtml(t.icon)}</div>
           </div>
@@ -65,6 +85,7 @@ export class TileTypesTab implements Tab {
       </div>
     `;
 
+    void showArt(container);
     container.querySelectorAll<HTMLButtonElement>('.tile-type-edit-btn, .tile-type-view-btn').forEach(btn => {
       btn.addEventListener('click', () => this.openModal(btn.dataset.id!, ctx));
     });
@@ -93,7 +114,7 @@ export class TileTypesTab implements Tab {
     const id = existing?.id ?? crypto.randomUUID();
     const formHtml = `
       <div class="tile-type-form">
-        <div class="tile-type-form-preview tile-type-card-preview${initBlocked ? ' is-blocked' : ''}" style="--tile-color:${escapeHtml(initColor)}">
+        <div class="tile-type-form-preview tile-type-card-preview${initBlocked ? ' is-blocked' : ''}" data-art-type="${escapeHtml(id)}" style="--tile-color:${escapeHtml(initColor)}">
           <div class="tile-type-card-hex"></div>
           <div class="tile-type-card-icon" id="ttf-preview-icon">${escapeHtml(existing?.icon ?? '?')}</div>
         </div>
@@ -172,7 +193,15 @@ export class TileTypesTab implements Tab {
       previewBox?.classList.toggle('is-blocked', !traversableInput.checked);
     });
 
-    wireArtworkSection(root, { kind: 'tile-type', id });
+    void showArt(root);
+    wireArtworkSection(root, {
+      kind: 'tile-type', id, onChange: url => {
+        paintPreview(previewBox, url);
+        document.querySelectorAll<HTMLElement>('.tile-type-card [data-art-type]').forEach(box => {
+          if (box.dataset.artType === id) paintPreview(box, url);
+        });
+      },
+    });
     const effectsEditor: RoomEffectsEditor = mountRoomEffects(root.querySelector<HTMLElement>('#ttf-effects')!, {
       effects: existing?.effects, monsters: Object.values(content.monsters), readOnly,
     });

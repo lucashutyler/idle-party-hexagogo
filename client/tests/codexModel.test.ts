@@ -5,6 +5,8 @@ import {
   buildCodexIndex,
   closestRooms,
   itemQuestLines,
+  loreGroups,
+  loreNeighbours,
   monsterKills,
   newRecentKeys,
   roomGroups,
@@ -123,12 +125,12 @@ describe('searchCodex', () => {
       item: [{ kind: 'item', id: 'pelt' }],
       room: [],
       shop: [],
-      cutscene: [],
+      cutscene: [], lore: [],
     });
     expect(searchCodex(index, 'pinefold').room.map(r => r.id)).toEqual(['g_far', 'g_wood']);
     expect(searchCodex(index, 'mill', 'shop').shop).toEqual([{ kind: 'shop', id: 'mill_post' }]);
     expect(searchCodex(index, 'mill', 'monster').shop).toEqual([]);
-    expect(searchCodex(index, '   ')).toEqual({ monster: [], item: [], room: [], shop: [], cutscene: [] });
+    expect(searchCodex(index, '   ')).toEqual({ monster: [], item: [], room: [], shop: [], cutscene: [], lore: [] });
   });
 
   it('never finds what has no entry', () => {
@@ -210,5 +212,25 @@ describe('itemQuestLines', () => {
     ]);
     expect(itemQuestLines('pelt', state)).toEqual([{ title: 'Fangs for Fern', kind: 'needed', active: true }]);
     expect(itemQuestLines('rope', state)).toEqual([]);
+  });
+});
+
+describe('lore', () => {
+  const page = (id: string, series?: string, order?: number) => ({ id, title: `Title ${id}`, series, order });
+  const FOUND = [page('b2', 'Bells', 2), page('x'), page('a1', 'Ashes', 1), page('b9', 'Bells'), page('b1', 'Bells', 1), page('w')];
+  const shape = (sort: 'newest' | 'name') => loreGroups(FOUND, sort).map(({ series, pages }) => [series, pages.map(p => p.id)]);
+
+  it('groups by series, in its own order whatever the sort', () => {
+    expect(shape('newest')).toEqual([[null, ['w', 'x']], ['Bells', ['b1', 'b2', 'b9']], ['Ashes', ['a1']]]);
+    expect(shape('name')).toEqual([['Ashes', ['a1']], ['Bells', ['b1', 'b2', 'b9']], [null, ['w', 'x']]]);
+  });
+
+  it('finds the pages beside one, and searches by title and series', () => {
+    const index = buildCodexIndex(codexReply({ lore: FOUND }), codexState(), world);
+    expect(loreNeighbours(index, 'b2')).toEqual({ previous: page('b1', 'Bells', 1), next: page('b9', 'Bells') });
+    expect(loreNeighbours(index, 'x')).toEqual({});
+    expect(loreNeighbours(index, 'gone')).toEqual({});
+    expect(searchCodex(index, 'bells').lore.map(ref => ref.id)).toEqual(['b1', 'b2', 'b9']);
+    expect(searchCodex(index, 'title w').lore.map(ref => ref.id)).toEqual(['w']);
   });
 });

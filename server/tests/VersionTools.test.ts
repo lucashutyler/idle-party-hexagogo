@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameLoop as GameLoopType } from '../src/game/GameLoop.js';
-import type { CutsceneDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, LoreDefinition } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 
 let GameLoop: typeof GameLoopType;
@@ -165,6 +165,45 @@ describe('version tools', () => {
     expect(body).toMatchObject({ success: true });
     expect(body.warnings).toBeUndefined();
     expect(loop.contentStore.getCutscene('a')?.triggers).toEqual([{ kind: 'enter_room', roomId: room.id }]);
+  });
+
+  it('checks the live lore a version without any keeps, and warns when a deploy leaves a page pointing at nothing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await loop.contentStore.addOrUpdateNpc({ id: 'keeper', name: 'Keeper', emoji: 'K', greeting: 'Hi.' });
+    const quest = { id: 'errand', name: 'Errand', description: 'Go.', scope: 'solo' as const, objectives: [], rewards: [] };
+    await loop.contentStore.addOrUpdateQuest(quest);
+    const [room] = loop.contentStore.getWorld().tiles;
+    const page: LoreDefinition = { id: 'tale', title: 'Tale', text: 'Long ago.', triggers: [{ kind: 'quest', questId: 'errand' }, { kind: 'room', roomId: room.id }] };
+    await loop.contentStore.addOrUpdateLore(page);
+    const id = await version('Old without the quest', s => {
+      delete s.lore;
+      s.world.tiles.find(t => t.id === room.id)!.id = 'renamed-room';
+      s.quests = [];
+    });
+    const message = "Lore page 'tale' trigger names unknown quest 'errand'.";
+    expect((await call('GET', `/versions/${id}/problems`)).body.problems).toContainEqual({ type: 'lore', id: 'tale', message, fixable: false });
+    expect((await call('POST', `/versions/${id}/deploy`)).body).toMatchObject({ success: true, warnings: [message] });
+    expect(loop.contentStore.getAllLore()).toEqual({ tale: page });
+  });
+
+  it('works out lore for every player right after a deploy', async () => {
+    const session = { autoUnlockSkills: vi.fn(), syncLore: vi.fn(), getPartyId: () => null, toSaveData: () => ({}) };
+    vi.spyOn(loop.playerManager, 'getAllSessions').mockReturnValue([session] as never);
+    const { body } = await call('POST', `/versions/${await version('Next')}/deploy`);
+    expect(body).toMatchObject({ success: true });
+    expect(session.syncLore).toHaveBeenCalledTimes(1);
+  });
+
+  it('points a lore page at the live room when a deploy swaps the ids', async () => {
+    const [room] = loop.contentStore.getWorld().tiles;
+    const id = await version('New ids for lore', s => {
+      s.world.tiles.find(t => t.id === room.id)!.id = 'draft-room';
+      s.lore = [{ id: 'tale', title: 'Tale', text: 'Long ago.', triggers: [{ kind: 'room', roomId: 'draft-room' }] }];
+    });
+    const { body } = await call('POST', `/versions/${id}/deploy`);
+    expect(body).toMatchObject({ success: true });
+    expect(body.warnings).toBeUndefined();
+    expect(loop.contentStore.getLore('tale')?.triggers).toEqual([{ kind: 'room', roomId: room.id }]);
   });
 
   it('schedules and cancels for a signed-in admin only, and keeps a scheduled version from being deleted', async () => {

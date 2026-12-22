@@ -38,6 +38,7 @@ export function fakeSkillContent() {
     getAllSkillSlotSchedules: () => SEED_SKILL_SLOT_SCHEDULES as Record<string, SkillSlot[]>,
     getAllWorldEvents: () => ({}),
     getAllCutscenes: () => ({}),
+    getAllLore: () => ({}),
     hasTimedRoomEffects: () => false,
   };
 }

@@ -1,10 +1,13 @@
 import {
-  ALL_CLASS_NAMES, MAX_CUTSCENES, MAX_THEMES, cutsceneProblems, themeProblems, mapSceneryProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
+  ALL_CLASS_NAMES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
+  mapSceneryProblems,
 } from '@idle-party-rpg/shared';
 import type {
-  ActiveEffect, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec, HenchmanDefinition,
-  ItemDefinition, MapSceneryDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect, QuestDefinition, QuestPartyRule, RecipeDefinition,
-  RoomEntryRequirements, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition, TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition,
+  ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
+  GuildWarSettings, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
+  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition,
+  TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition,
 } from '@idle-party-rpg/shared';
 import { z } from 'zod';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -239,6 +242,31 @@ const tileType = object<TileTypeDefinition>({
   id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(),
 });
 
+const defendable = object<DefendableRoom>({
+  gold: z.number().int().min(1).max(MAX_ROOM_REWARD_GOLD).optional(),
+  items: list(object<RoomRewardItem>({
+    itemId: safeId, quantity: z.number().int().min(1).max(MAX_ROOM_REWARD_QUANTITY), chance: z.number().positive().max(1).optional(),
+  }), MAX_ROOM_REWARD_ITEMS).optional(),
+  to: z.enum(ROOM_REWARD_TARGETS),
+});
+
+/** Within the game's own bounds: they decide how long the daily battles keep the server busy. */
+function warNumber(key: keyof GuildWarSettings): z.ZodType {
+  const info = GUILD_WAR_SETTING_INFO[key];
+  if (info.kind !== 'number') throw new Error(`${key} is not a number`);
+  const bounded = z.number().min(info.min).max(info.max);
+  return (info.whole ? bounded.int() : bounded).optional();
+}
+
+const guildWar = object<GuildWarSettings>({
+  battleTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time such as 20:00').optional(),
+  lockMinutes: warNumber('lockMinutes'), maxRoomsPerGuild: warNumber('maxRoomsPerGuild'), minMemberHours: warNumber('minMemberHours'),
+  minFighterLevel: warNumber('minFighterLevel'), minGuildMembers: warNumber('minGuildMembers'),
+  healthScale: warNumber('healthScale'), damageScale: warNumber('damageScale'), healingScale: warNumber('healingScale'), buffCopyShare: warNumber('buffCopyShare'),
+  levelGap: flag.optional(), stunGuardSeconds: warNumber('stunGuardSeconds'), suddenDeathSeconds: warNumber('suddenDeathSeconds'),
+  timeLimitSeconds: warNumber('timeLimitSeconds'), headStartSeconds: warNumber('headStartSeconds'),
+});
+
 const room = object<WorldTileDefinition>({
   id: safeId, mapId: safeId, col: coordinate, row: coordinate, type: safeId, zone: safeId, name,
   zoneName: name.optional(), noXp: flag.optional(), levels: z.tuple([number, number]).optional(),
@@ -246,11 +274,12 @@ const room = object<WorldTileDefinition>({
   transitions: list(object<MapTransitionLink>({ mapId: safeId, tileId: safeId, entryRequirements }), 100).optional(),
   waypoint: z.strictObject({ cost: number }).optional(),
   effects: checkWith(value => (value === 'none' ? z.literal('none') : roomEffects), '').optional(),
+  defendable: defendable.optional(),
 });
 
 const map = object<WorldMapMeta>({ id: safeId, name, startTile: position, worldPosition: position.optional(), parentMapId: safeId.optional() });
 
-export const WORLD_FIELDS = { startTile: position, defaultMapId: safeId } satisfies Record<Exclude<keyof WorldData, 'maps' | 'tiles'>, z.ZodType>;
+export const WORLD_FIELDS = { startTile: position, defaultMapId: safeId, guildWar: guildWar.optional() } satisfies Record<Exclude<keyof WorldData, 'maps' | 'tiles'>, z.ZodType>;
 const MAX_MAPS = 500;
 export const MAP_LIST = { entry: map, max: MAX_MAPS };
 
@@ -261,6 +290,7 @@ const selfChecked = (problemsOf: (entry: unknown) => string[], idField: RegExp) 
   for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
 const cutscene = selfChecked(cutsceneProblems, /id$/i);
+const lore = selfChecked(loreProblems, /id$/i);
 const theme = selfChecked(themeProblems, /^id$/);
 /** Every map has at most one entry, under its own id. */
 const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes)$/);
@@ -304,7 +334,8 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   skillSlotSchedules: { entry: skillSlotSchedule, max: 100, keptWhenAbsent: true },
   designNotes: { entry: designNote, max: 10_000, keptWhenAbsent: true },
   worldEvents: { entry: worldEvent, max: 1_000, keptWhenAbsent: true },
-  cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
-  themes: { entry: theme, max: MAX_THEMES, keptWhenAbsent: true },
   mapScenery: { entry: mapScenery, max: MAX_MAPS, keptWhenAbsent: true },
+  cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
+  lore: { entry: lore, max: MAX_LORE_PAGES, keptWhenAbsent: true },
+  themes: { entry: theme, max: MAX_THEMES, keptWhenAbsent: true },
 };

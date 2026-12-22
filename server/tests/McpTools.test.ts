@@ -44,7 +44,7 @@ let originalCwd: string;
 const CONTENT_TYPES: DraftContentType[] = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents', 'cutscenes', 'themes',
+  'skills', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes',
 ];
 
 beforeAll(async () => {

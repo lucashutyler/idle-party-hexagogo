@@ -83,6 +83,20 @@ describe('files', () => {
     expect(live.loop.versionStore.getActiveVersionId()).toBe(active);
   });
 
+  it('brings a guild room and the war settings to the same room here, whatever its id was there', async () => {
+    const place = live.loop.contentStore.getWorld().tiles[0];
+    const defendable = { gold: 5, to: 'bank' as const };
+    const id = await staging.version('War', s => {
+      s.world.guildWar = { battleTime: '18:00', maxRoomsPerGuild: 1 };
+      Object.assign(s.world.tiles.find(t => t.mapId === place.mapId && t.col === place.col && t.row === place.row)!, { defendable });
+    });
+    const { body } = await live.call('POST', '/versions/import', (await exported(staging, id)).file);
+    expect(body.draft).toMatchObject({ problems: 0, warnings: [] });
+    const { world } = await live.loop.versionStore.loadSnapshot(body.draft.id);
+    expect(world.guildWar).toEqual({ battleTime: '18:00', maxRoomsPerGuild: 1 });
+    expect(world.tiles.filter(t => t.defendable && t.id === place.id).map(t => t.defendable)).toEqual([defendable]);
+  });
+
   it('lists artwork this server lacks or has another picture of', async () => {
     const [first, second, third] = staging.loop.contentStore.toSnapshot().items.map(item => item.id);
     for (const id of [first, second, third, 'unused_thing']) await staging.assetStore.write('item', id, png(1));
@@ -123,6 +137,14 @@ describe('files', () => {
     await staging.assetStore.write('tile', theirs.id, png(1));
     const { file } = await exported(staging, await staging.version('Art'));
     expect((await live.call('POST', '/versions/import', file)).body.missing).toEqual({ count: 1, shown: [{ kind: 'tile', id: ours.id }] });
+  });
+
+  it('brings lore along, with its rooms under this server\'s ids', async () => {
+    const theirs = staging.loop.contentStore.getWorld().tiles[3];
+    const page = (roomId: string) => ({ id: 'tale', title: 'Tale', text: 'Long ago.', triggers: [{ kind: 'room' as const, roomId }] });
+    const { file } = await exported(staging, await staging.version('Tales', s => { s.lore = [page(theirs.id)]; }));
+    const { draft } = (await live.call('POST', '/versions/import', file)).body;
+    expect((await live.loop.versionStore.loadSnapshot(draft.id)).lore).toEqual([page(roomAt(live, theirs).id)]);
   });
 
   it('refuses a bad file, a wrong type and one that is too large, and makes no draft', async () => {

@@ -17,10 +17,13 @@ import {
   MIN_MONSTER_ACTION_INTERVAL_MS,
   MONSTER_SKILL_CATALOG,
   MONSTER_TIERS,
+  MAX_GUILD_ROOMS,
   QUEST_SCREENS,
   STATUS_RESIST_FIELDS,
   buildRouteIndex,
+  defendableProblems,
   findZonesSpanningMaps,
+  guildWarProblems,
   isAuthoredMonsterLevel,
   isMainQuest,
   isQuestScreen,
@@ -34,7 +37,7 @@ import {
   validateSkillDefinition,
   mapPlacementProblem,
 } from '@idle-party-rpg/shared';
-import type { DungeonReward, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses } from '@idle-party-rpg/shared';
+import type { DefendableRoom, DungeonReward, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
@@ -45,7 +48,8 @@ import {
 } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
-import { unfixableTables } from './BrokenLinks.js';
+import { findLoreIssues } from './LoreContent.js';
+import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -292,6 +296,18 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
   };
 
+  const checkDefendable = (tile: WorldTileDefinition, defendable: DefendableRoom): void => {
+    const label = `Room '${tile.name}' (${tile.id})`;
+    const shape = defendableProblems(defendable);
+    problems.push(...shape.map(problem => `${label} ${problem}`));
+    if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) problems.push(`${label} is defendable but can't be walked into.`);
+    if (shape.length > 0) return;
+    const fixable = keepsRoomReward(defendable, itemIds);
+    for (const { itemId } of defendable.items ?? []) {
+      if (!itemIds.has(itemId)) problems.brokenLink(`${label} guild reward references unknown item '${itemId}'.`, fixable);
+    }
+  };
+
   // --- World events ---
   for (const scenery of snapshot.mapScenery ?? []) {
     problems.about('mapScenery', scenery.id);
@@ -324,6 +340,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Cutscenes ---
   for (const { id, message } of findCutsceneIssues(snapshot)) {
     problems.about('cutscenes', id);
+    problems.push(message);
+  }
+
+  // --- Lore ---
+  for (const { id, message } of findLoreIssues(snapshot)) {
+    problems.about('lore', id);
     problems.push(message);
   }
 
@@ -377,6 +399,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`Room '${tile.name}' (${tile.id}) is a waypoint but can't be walked into.`);
       }
     }
+    if (tile.defendable) checkDefendable(tile, tile.defendable);
     (tile.transitions ?? []).forEach((transition, index) => {
       const target = tileById.get(transition.tileId);
       if (!target || target.mapId !== transition.mapId) {
@@ -680,6 +703,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (uses > 1 && !(item.potion && item.elixir && uses === 2)) problems.push(`Item '${item.id}' can have only one use: a potion, an elixir, a recipe scroll or a town portal.`);
     if (item.equipSlot && (item.teachesRecipeId || item.portal)) problems.push(`Item '${item.id}' can't be both gear and a scroll.`);
   }
+
+  // --- Guild war settings ---
+  problems.about('guildWar', 'guildWar');
+  const guildRooms = snapshot.world.tiles.filter(tile => tile.defendable).length;
+  if (guildRooms > MAX_GUILD_ROOMS) problems.push(`There are ${guildRooms} guild rooms, and the most is ${MAX_GUILD_ROOMS}.`);
+  problems.push(...guildWarProblems(snapshot.world.guildWar).map(problem => `Guild war settings: ${problem}`));
 
   // --- World start tiles ---
   problems.about('world', 'world');

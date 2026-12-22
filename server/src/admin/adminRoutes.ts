@@ -11,8 +11,15 @@ import type { FriendInvites } from '../game/social/FriendInvites.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
-import { ALL_CLASS_NAMES, themeCountProblem, themeProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, ThemeDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import {
+  ALL_CLASS_NAMES, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
+  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
+  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems,
+} from '@idle-party-rpg/shared';
+import type {
+  CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
+  SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition,
+} from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { API_TOKEN_SCOPES, isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -20,7 +27,7 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { findContentProblems, formatPublishRefusal } from '../game/ContentValidation.js';
-import { cutscenesOf, liveScenes } from '../game/CutsceneContent.js';
+import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
 import { loadForChecks } from '../game/VersionChecks.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
@@ -41,7 +48,7 @@ import { serverInfo } from '../serverInfo.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
-import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -543,6 +550,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       worldEvents: content.getAllWorldEvents(),
       mapScenery: content.getAllMapScenery(),
       cutscenes: content.getAllCutscenes(),
+      lore: content.getAllLore(),
       themes: content.getAllThemes(),
       world: content.getWorld(),
     });
@@ -578,11 +586,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
 
+    const guildBattle = parseDefendable(req.body.defendable);
+    if ('error' in guildBattle) {
+      res.status(400).json({ error: guildBattle.error });
+      return;
+    }
+
     // Only include encounterTable if it has entries
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, effects: roomEffects.effects };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, effects: roomEffects.effects, defendable: guildBattle.defendable };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -666,6 +680,34 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         res.status(400).json({ error: result.error });
         return;
       }
+      res.json({ success: true, world: content.getWorld() });
+    }
+  });
+
+  /** Who holds each guild room on this server, and what the last battles changed. */
+  router.get('/world/guild-war', (_req, res) => {
+    const { guildWar } = getPlayerManager();
+    const { nextAt, lastDay, owners, history } = guildWar.data;
+    const status: GuildWarAdminStatus = {
+      nextAt,
+      lastDay,
+      owners: owners.flatMap(({ roomId }) => guildWar.ownerOf(roomId) ?? []),
+      results: history.filter(({ day }) => day === lastDay).map(({ roomId, from, to, matches }) => ({ roomId, from, to, fights: matches.length })),
+    };
+    res.json(status);
+  });
+
+  /** Change the guild war settings: null puts one back to its default. Supports ?versionId= for draft editing. */
+  router.put('/world/guild-war', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.setGuildWarSettings(versionId, req.body);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, world: result.world });
+    } else {
+      const content = getContentStore();
+      const result = await content.setGuildWarSettings(req.body);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
       res.json({ success: true, world: content.getWorld() });
     }
   });
@@ -1349,6 +1391,47 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── Lore endpoints ───────────────────────────────────────
+
+  router.get('/lore', (_req, res) => {
+    res.json({ lore: getContentStore().getAllLore() });
+  });
+
+  /** Add or update a lore page. Supports ?versionId= for draft editing. */
+  router.put('/lore/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const page: LoreDefinition = { ...req.body, id: req.params.id };
+    const problems = loreProblems(page);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+
+    if (versionId) {
+      const result = await draftEditor.upsertLore(versionId, page);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, lore: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const tooMany = content.getLore(page.id) ? null : loreCountProblem(Object.keys(content.getAllLore()).length + 1);
+      if (tooMany) { res.status(400).json({ error: tooMany }); return; }
+      await content.addOrUpdateLore(page);
+      res.json({ success: true, lore: content.getAllLore() });
+    }
+  });
+
+  /** Delete a lore page. Supports ?versionId= for draft editing. */
+  router.delete('/lore/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteLore(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, lore: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteLore(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, lore: content.getAllLore() });
+    }
+  });
+
   // ── Theme endpoints ──────────────────────────────────────
 
   router.get('/themes', (_req, res) => {
@@ -1914,8 +1997,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const worldEventsRecord = snapshot.worldEvents !== undefined
       ? toRecord(snapshot.worldEvents)
       : getContentStore().getAllWorldEvents();
+    const live = liveContentOf(getContentStore());
     const mapSceneryRecord = toRecord(draftEditor.getContentArray('mapScenery', snapshot) as MapSceneryDefinition[]);
-    const cutscenesRecord = toRecord(cutscenesOf(snapshot, liveScenes(getContentStore())) ?? []);
+    const cutscenesRecord = toRecord(cutscenesOf(snapshot, live) ?? []);
+    const loreRecord = toRecord(loreOf(snapshot, live) ?? []);
     const themesRecord = toRecord(draftEditor.getContentArray('themes', snapshot) as ThemeDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
@@ -1928,7 +2013,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, themes: themesRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, world: snapshot.world });
   });
 
   /** Rename a draft version. */

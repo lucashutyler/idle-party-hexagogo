@@ -28,11 +28,14 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_bestiary: SNAPSHOT_REQUEST,
   request_codex: SNAPSHOT_REQUEST,
   request_cutscene: SNAPSHOT_REQUEST,
+  request_lore: SNAPSHOT_REQUEST,
   submit_theme: SNAPSHOT_REQUEST,
   withdraw_theme: SNAPSHOT_REQUEST,
   request_theme_submissions: SNAPSHOT_REQUEST,
   sync_chat: SNAPSHOT_REQUEST,
   view_player: SNAPSHOT_REQUEST,
+  request_guild_war: SNAPSHOT_REQUEST,
+  request_guild_war_history: SNAPSHOT_REQUEST,
 
   // The client sends one per kind of item picked.
   send_gift: { burst: 300, perSecond: 5 },

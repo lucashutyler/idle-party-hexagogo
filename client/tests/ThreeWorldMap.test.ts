@@ -668,6 +668,32 @@ describe('ThreeWorldMap overlays', () => {
     expect(map.getTileInfo(1, 0)!.partyFog).toBeUndefined();
   });
 
+  it('marks guild rooms with their holder, own and attacked ones apart, and only rebuilds on a change', async () => {
+    const map = new ThreeWorldMap(container, await makeCache());
+    const social = { ...makeState().social, guild: { id: 'g1' } } as ServerStateMessage['social'];
+    const guildWarRooms = [
+      { roomId: 't-home', owner: { guildId: 'g1', name: 'Lanterns', tag: 'LAN' } },
+      { roomId: 't-shop', owner: { guildId: 'g2', name: 'Owls', tag: 'OWL' }, contested: true as const },
+      { roomId: 'gone' },
+    ];
+    map.applyServerState(makeState({ social, guildWarRooms }));
+    const marks = () => [...container.querySelectorAll<HTMLElement>('.three-map-guild-room')];
+    expect(marks().map(el => [el.dataset.holder, el.dataset.contested, el.textContent!.trim()])).toEqual([['own', '0', 'LAN'], ['other', '1', '⚔ OWL']]);
+    expect(hoverRoom(container, 1, 0)).toContain('⚑ Held by Owls [OWL] · ⚔ Under attack');
+    expect(map.describeRoom({ col: 0, row: 0 })).toContain('Guild room. Held by your guild.');
+    expect(map.describeRoom({ col: 1, row: 0 })).toContain('Guild room. Held by Owls [OWL]. Under attack.');
+    const [first] = marks();
+    map.applyServerState(makeState({ social, guildWarRooms: structuredClone(guildWarRooms) }));
+    expect(marks()[0]).toBe(first);
+    map.applyServerState(makeState({ social, guildWarRooms: [{ roomId: 't-shop', contested: true }] }));
+    expect(hoverRoom(container, 1, 0)).toContain('⚑ No guild holds it · ⚔ Guilds are fighting for it');
+    map.applyServerState(makeState({ social, guildWarRooms: [{ roomId: 't-home' }] }));
+    expect(marks().map(el => [el.dataset.holder, el.textContent])).toEqual([['none', '⚑']]);
+    map.applyServerState(makeState());
+    expect(marks()).toEqual([]);
+    expect(map.describeRoom({ col: 1, row: 0 })).not.toContain('Guild room');
+  });
+
   it('tooltip lists actions and a player count, never names', async () => {
     const map = new ThreeWorldMap(container, await makeCache());
     map.applyServerState(makeState());
@@ -809,6 +835,32 @@ describe('ThreeWorldMap overlays', () => {
     expect(labels[0].dataset.current).toBe('1');
   });
 
+  it.each([[1, 'normal', 9], [0.6, 'normal', 9], [0.6, 'largest', 9], [0.4, 'normal', 2]])('keeps a zone name off a guild tag next door while tags show (zoom %s, %s text)', async (zoom, size, col) => {
+    localStorage.setItem('mapZoom2', String(zoom));
+    localStorage.setItem('textSize', size);
+    Object.defineProperty(container, 'clientWidth', { value: 400 });
+    Object.defineProperty(container, 'clientHeight', { value: 400 });
+    try {
+      const tiles = [
+        { id: 't-guild', mapId: 'overworld', col: 1, row: 1, type: 'plains', zone: 'z', zoneName: 'Test Meadows', name: 'Tower' },
+        { id: 't-beside', mapId: 'overworld', col: 2, row: 1, type: 'plains', zone: 'z', zoneName: 'Test Meadows', name: 'Beside' },
+        { id: 't-clear', mapId: 'overworld', col: 9, row: 1, type: 'plains', zone: 'z', zoneName: 'Test Meadows', name: 'Clear' },
+      ];
+      const map = new ThreeWorldMap(container, await makeCache([...TILES, ...tiles]));
+      const label = () => container.querySelector<HTMLElement>('.three-map-zone-label')!;
+      const left = (col: number) => `${cubeToPixel(offsetToCube({ col, row: 1 })).x}px`;
+      const state = { party: { col: 20, row: 20, state: 'idle', path: [] } as unknown as ServerStateMessage['party'], unlocked: ['t-guild', 't-beside', 't-clear'] };
+      map.applyServerState(makeState(state));
+      expect(label().style.left).toBe(left(2));
+      map.applyServerState(makeState({ ...state, guildWarRooms: [{ roomId: 't-guild', owner: { guildId: 'g2', name: 'Owls', tag: 'OWL' }, contested: true }] }));
+      expect(label().style.left).toBe(left(col));
+      map.applyServerState(makeState(state));
+      expect(label().style.left).toBe(left(2));
+    } finally {
+      localStorage.clear();
+    }
+  });
+
   it('never rebuilds the grid for exploring or for reopening the tab', async () => {
     const cache = await makeCache();
     const map = new ThreeWorldMap(container, cache);
@@ -887,6 +939,32 @@ describe('ThreeWorldMap overlays', () => {
       document.body.appendChild(el);
       return el;
     }
+
+    it('still arrives at a focused room when the sheet opens during the pan', async () => {
+      localStorage.setItem('mapZoom2', '1');
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+      vi.stubGlobal('cancelAnimationFrame', () => {});
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+      const runFrames = () => { for (const frame of frames.splice(0)) frame(performance.now()); };
+      try {
+        const el = sized();
+        const map = new ThreeWorldMap(el, await makeCache());
+        map.applyServerState(makeState());
+        runFrames();
+        map.focusOn(30, 0);
+        now.mockReturnValue(1010);
+        runFrames();
+        map.revealRoom(30, 0, { right: 0, bottom: 100 });
+        now.mockReturnValue(5000);
+        runFrames();
+        const room = cubeToPixel(offsetToCube({ col: 30, row: 0 }));
+        expect(el.querySelector<HTMLElement>('.three-map-overlay')!.style.transform).toContain(`translate(${-room.x}px, ${-room.y}px)`);
+      } finally {
+        vi.unstubAllGlobals();
+        now.mockRestore();
+      }
+    });
 
     it('stops the camera where it was drawn, draws again, and hits what was on screen', async () => {
       localStorage.setItem('mapZoom2', '1');

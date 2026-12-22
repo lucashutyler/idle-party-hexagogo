@@ -114,7 +114,7 @@ export async function computeVersionAssetCoverage(
 
 /** The content that decides which art is used: the live store, or a snapshot through `artContentOf`. */
 export type ArtContent = Pick<ContentStore,
-  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllMapScenery' | 'getWorld'>;
+  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllLore' | 'getAllMapScenery' | 'getWorld'>;
 
 export function artContentOf(snapshot: ContentSnapshot): ArtContent {
   const byId = <T extends { id: string }>(entries: readonly T[] | undefined): Record<string, T> => Object.fromEntries((entries ?? []).map(e => [e.id, e]));
@@ -129,6 +129,7 @@ export function artContentOf(snapshot: ContentSnapshot): ArtContent {
     getAllHenchmen: () => byId(snapshot.henchmen),
     getAllZones: () => byId(snapshot.zones),
     getAllCutscenes: () => byId(snapshot.cutscenes),
+    getAllLore: () => byId(snapshot.lore),
     getAllMapScenery: () => byId(snapshot.mapScenery),
     getWorld: () => snapshot.world,
   };
@@ -226,6 +227,7 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ArtConten
       }
       return [...labels].map(([id, label]) => ({ id, label }));
     }
+    case 'lore': return fromContent(content.getAllLore());
     case 'equipSlots': return EQUIP_SLOTS.map(slot => ({ id: slot, label: slot }));
     case 'navIcons': return NAV_ICON_IDS.map(id => ({ id, label: id }));
     case 'fixed': return (info.fixedIds ?? []).map(id => ({ id, label: id }));

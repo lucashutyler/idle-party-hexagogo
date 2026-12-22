@@ -1,12 +1,21 @@
 import {
   describeMapScenery,
-  MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
-  MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
+  MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
+  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
+  LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
   THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
+
+const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => {
+  const info = GUILD_WAR_SETTING_INFO[key];
+  const shape = info.kind === 'number' ? { type: info.whole ? 'integer' : 'number', minimum: info.min, maximum: info.max }
+    : { type: info.kind === 'flag' ? 'boolean' : 'string' };
+  return [key, { ...shape, nullable: true, default: GUILD_WAR_DEFAULTS[key], description: info.description }];
+}));
 
 const sharedComponents = {
   securitySchemes: {
@@ -346,6 +355,34 @@ const sharedComponents = {
         },
       },
     },
+    LoreDefinition: {
+      type: 'object',
+      description: 'A page players find by playing and read in their Codex. What each trigger kind means comes with the MCP tool get_content_schema (lore). Unknown fields are refused.',
+      required: ['id', 'title', 'text', 'triggers'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_LORE_ID, example: 'drowned_king_1' },
+        title: { type: 'string', maxLength: MAX_LORE_TITLE, example: 'The Drowned King' },
+        text: { type: 'string', maxLength: MAX_LORE_TEXT, description: 'Plain text; an empty line starts a new paragraph' },
+        series: { type: 'string', maxLength: MAX_LORE_SERIES, description: 'Pages with the same series are listed together' },
+        order: { type: 'integer', minimum: 1, maximum: MAX_LORE_ORDER, description: 'Place in the series' },
+        icon: { type: 'string', maxLength: MAX_LORE_ICON, description: 'One emoji, shown where the page has no picture' },
+        triggers: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_LORE_TRIGGERS,
+          description: 'Any of them finds the page',
+          items: {
+            type: 'object',
+            required: ['kind'],
+            properties: {
+              kind: { type: 'string', enum: Object.keys(LORE_TRIGGER_INFO) },
+              roomId: { type: 'string' }, monsterId: { type: 'string' }, itemId: { type: 'string' }, questId: { type: 'string' }, dungeonId: { type: 'string' },
+              kills: { type: 'integer', minimum: 1, maximum: MAX_LORE_KILLS, description: 'Monster only; absent = meeting it is enough' },
+            },
+          },
+        },
+      },
+    },
     ThemeDefinition: {
       type: 'object',
       additionalProperties: false,
@@ -424,6 +461,28 @@ const sharedComponents = {
         effects: {
           description: "Replaces the tile type's effects. 'none' only takes those away.",
           oneOf: [{ type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' } }, { type: 'string', enum: ['none'] }],
+        },
+        defendable: {
+          type: 'object',
+          description: 'Makes this a guild room: guilds fight over it once a day and the owner gets this reward. Needs gold, items or both.',
+          required: ['to'],
+          properties: {
+            gold: { type: 'integer', minimum: 1, maximum: MAX_ROOM_REWARD_GOLD },
+            items: {
+              type: 'array',
+              maxItems: MAX_ROOM_REWARD_ITEMS,
+              items: {
+                type: 'object',
+                required: ['itemId', 'quantity'],
+                properties: {
+                  itemId: { type: 'string' },
+                  quantity: { type: 'integer', minimum: 1, maximum: MAX_ROOM_REWARD_QUANTITY },
+                  chance: { type: 'number', description: 'Above 0, up to 1. Absent = always.' },
+                },
+              },
+            },
+            to: { type: 'string', enum: [...ROOM_REWARD_TARGETS] },
+          },
         },
         waypoint: {
           type: 'object',
@@ -685,6 +744,7 @@ export const adminSwaggerSpec = {
     { name: 'World events', description: 'World event definition CRUD' },
     { name: 'Map scenery', description: 'How each map is drawn: one entry per map, keyed by map ID' },
     { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
+    { name: 'Lore', description: 'Lore page CRUD' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
@@ -1246,6 +1306,45 @@ export const adminSwaggerSpec = {
       },
     },
 
+    // ── Lore ──
+    '/api/admin/lore': {
+      get: {
+        tags: ['Lore'],
+        summary: 'List all lore pages',
+        responses: { 200: { description: 'All lore pages keyed by ID' } },
+      },
+    },
+    '/api/admin/lore/{id}': {
+      put: {
+        tags: ['Lore'],
+        summary: 'Add or update a lore page',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/LoreDefinition' } } },
+        },
+        responses: {
+          200: { description: 'Page saved, returns all lore pages' },
+          400: { description: 'The problems found, as one error and as a list' },
+        },
+      },
+      delete: {
+        tags: ['Lore'],
+        summary: 'Delete a lore page',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: { description: 'Page deleted, returns all lore pages' },
+          400: { description: 'Lore page not found' },
+        },
+      },
+    },
+
     // ── Dungeons ──
     '/api/admin/dungeons': {
       get: {
@@ -1484,6 +1583,30 @@ export const adminSwaggerSpec = {
         },
       },
     },
+    '/api/admin/world/guild-war': {
+      get: {
+        tags: ['World'],
+        summary: 'Who holds each guild room, and the last day\'s results',
+        description: 'What this server is doing now, whatever version is being edited. The settings and the rooms are in the world data.',
+        responses: { 200: { description: 'nextAt (ms, null without a guild room), lastDay (UTC day), owners and results' } },
+      },
+      put: {
+        tags: ['World'],
+        summary: 'Change the guild war settings',
+        description: 'Only the keys sent change; null puts one back to its default.',
+        parameters: [
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', properties: guildWarProperties, example: { battleTime: '19:30', lockMinutes: 45 } } } },
+        },
+        responses: {
+          200: { description: 'Settings saved, returns world data' },
+          400: { description: 'Unknown setting, or a value out of bounds' },
+        },
+      },
+    },
     '/api/admin/world/map': {
       post: {
         tags: ['World'],
@@ -1572,7 +1695,7 @@ export const adminSwaggerSpec = {
         summary: 'Audit which content is missing artwork',
         description: 'Joins every asset folder against the content expected to have art in it. Accounts for the fallback chains the client actually walks, so an id with no art of its own can still report that it renders real art via another kind.',
         parameters: [
-          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
+          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
           { name: 'includeEntries', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "Set to 'true' to include the per-id entries array on each kind" },
           { name: 'missingOnly', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "With includeEntries, set to 'true' to list only ids that have no art of their own" },
           { name: 'limit', in: 'query', required: false, schema: { type: 'number' }, description: 'Cap on entries per kind. Defaults to 500.' },
@@ -1595,7 +1718,7 @@ export const adminSwaggerSpec = {
         summary: 'List every stored asset of one kind',
         description: 'Reads the kind\'s folder and returns full metadata per file, sorted by id. A kind with no folder yet simply returns an empty list.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
         ],
         responses: {
           200: {
@@ -1620,7 +1743,7 @@ export const adminSwaggerSpec = {
         tags: ['Assets'],
         summary: 'Metadata for one asset',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Format varies by kind — see idFormat on GET /api/admin/assets' },
         ],
         responses: {
@@ -1642,7 +1765,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload or replace an image',
         description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG, or a real WebP for the kind `map-sheet` — the header is verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Letters, numbers, spaces, dots, dashes, and underscores only; no `..` runs' },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -1672,7 +1795,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete an asset',
         description: 'Idempotent — deleting art that is not there still succeeds, with `removed: false`.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -1700,7 +1823,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload artwork (deprecated)',
         description: 'Deprecated alias kept so an older client build does not break mid-deploy. Use POST /api/admin/assets/{kind}/{id}, which returns the stored asset metadata and reports oversized uploads as a JSON 400.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         requestBody: {
@@ -1723,7 +1846,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete artwork (deprecated)',
         description: 'Deprecated alias. Use DELETE /api/admin/assets/{kind}/{id}, which also reports whether a file was actually removed.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {
@@ -1836,7 +1959,7 @@ export const adminSwaggerSpec = {
         tags: ['Versions'],
         summary: 'Deploy a published version to the live game',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Version deployed, returns relocated player count, and warnings when a live cutscene now names something that is gone' } },
+        responses: { 200: { description: 'Version deployed, returns relocated player count, and warnings when a live cutscene or lore page now names something that is gone' } },
       },
     },
 

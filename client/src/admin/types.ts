@@ -20,6 +20,7 @@ import type {
   WorldEventDefinition,
   MapSceneryDefinition,
   CutsceneDefinition,
+  LoreDefinition,
   ThemeDefinition,
 } from '@idle-party-rpg/shared';
 
@@ -127,6 +128,7 @@ export interface ContentData {
   worldEvents: Record<string, WorldEventDefinition>;
   mapScenery: Record<string, MapSceneryDefinition>;
   cutscenes: Record<string, CutsceneDefinition>;
+  lore: Record<string, LoreDefinition>;
   themes: Record<string, ThemeDefinition>;
   world: WorldData;
 }
@@ -164,7 +166,9 @@ export type TabId =
   | 'tile-types'
   | 'dungeons'
   | 'world-events'
+  | 'guild-war'
   | 'cutscenes'
+  | 'lore'
   | 'themes'
   | 'simulator'
   | 'maps'
@@ -203,7 +207,9 @@ export const TABS: TabDef[] = [
   { id: 'tile-types', label: 'Tile Types', icon: '■' },
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
+  { id: 'guild-war',  label: 'Guild War',  icon: '⚐' },
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
+  { id: 'lore',       label: 'Lore',       icon: '¶' },
   { id: 'themes',     label: 'Themes',     icon: '◐' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },

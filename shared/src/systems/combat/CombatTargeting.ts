@@ -13,11 +13,11 @@ export function getCol(pos: number, cols: number = PARTY_GRID.cols): number {
 }
 
 export function playerRef(player: PartyCombatant): CombatRef {
-  return { side: 'player', pos: player.gridPosition };
+  return { side: player.duel?.side ?? 'player', pos: player.gridPosition };
 }
 
 export function monsterRef(monster: CombatMonster): CombatRef {
-  return { side: 'monster', pos: monster.gridPosition };
+  return { side: monster.duel?.side ?? 'monster', pos: monster.gridPosition };
 }
 
 export function isAlive(unit: { currentHp: number }): boolean {
@@ -115,8 +115,8 @@ export function firstCastingMonster(monsters: CombatMonster[]): CombatMonster | 
   return monsters.find(m => isAlive(m) && m.cast !== null) ?? null;
 }
 
-export function gridEnemyTarget(player: PartyCombatant, { monsters, monsterGrid }: PartyCombatState, preferred?: CombatMonster): CombatMonster | null {
-  return aliveOrUndefined(preferred) ?? findTarget(player.gridPosition, monsters, false, PARTY_GRID, monsterGrid);
+export function gridEnemyTarget(player: PartyCombatant, { monsters, monsterGrid, duel }: PartyCombatState, preferred?: CombatMonster): CombatMonster | null {
+  return aliveOrUndefined(preferred) ?? findTarget(player.gridPosition, monsters, !!duel, PARTY_GRID, monsterGrid);
 }
 
 export function stunSingleTarget(player: PartyCombatant, state: PartyCombatState, preferred?: CombatMonster): CombatMonster | null {

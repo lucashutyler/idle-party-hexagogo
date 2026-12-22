@@ -38,6 +38,7 @@ import type {
   ClientAckCutsceneMessage, ClientCutscenes, ClientNpcTalkedMessage, ClientRequestCutsceneMessage, ClientSetCutsceneAutoplayMessage,
   ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './CutsceneTypes.js';
+import type { ClientRequestLoreMessage, ServerLorePageMessage } from './LoreTypes.js';
 import type {
   ClientRequestThemeSubmissionsMessage, ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ServerThemeSubmissionsMessage,
 } from './ThemeTypes.js';
@@ -278,6 +279,8 @@ export interface ServerStateMessage {
   chatSeenAt?: number;
   /** World events running now. Absent when there are none. */
   worldEvents?: import('./WorldEventTypes.js').ActiveWorldEvent[];
+  /** The guild rooms this player has found, on every map. Absent in a world with none. */
+  guildWarRooms?: import('./GuildWarTypes.js').GuildWarRoomMark[];
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */
@@ -538,6 +541,7 @@ export type ServerMessage =
   | ServerCodexMessage
   | ServerCutsceneMessage
   | ServerCutsceneWatchedMessage
+  | ServerLorePageMessage
   | ServerErrorMessage
   | ServerGuildLogMessage
   | ServerGuildListMessage
@@ -865,6 +869,7 @@ export type ClientMessage =
   | ClientWithdrawThemeMessage
   | ClientRequestThemeSubmissionsMessage
   | ClientRequestCutsceneMessage
+  | ClientRequestLoreMessage
   | ClientAckCutsceneMessage
   | ClientNpcTalkedMessage
   | ClientSetCutsceneAutoplayMessage

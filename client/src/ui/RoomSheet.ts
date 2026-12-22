@@ -19,6 +19,8 @@ import type { LevelNote } from './roomLevels';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { WANTS_PARTY_TEXT, taggedNameHtml } from './guildTag';
+import { guildRoomButtonHtml } from './guildWarText';
+import type { GuildRoomSummary } from './guildWarText';
 
 export const ROOM_SHEET_FORECAST_DEBOUNCE_MS = 250;
 export const DUNGEON_TRAVEL_LOCK_TEXT = 'Leave the dungeon before traveling';
@@ -46,6 +48,8 @@ export interface RoomSheetModel {
   partyFog?: boolean;
   /** What the room does to fights in it; shown once it is explored. */
   effects?: RoomEffectLine[];
+  /** Who holds the room, when guilds fight over it and the viewer has found it. */
+  guildRoom?: GuildRoomSummary;
   /** Why the party can't go in, one line per unmet requirement; null when nothing the client can see stops it. */
   lock: string[] | null;
   /** How the party would get there; null when the client can't tell. */
@@ -63,6 +67,7 @@ export interface RoomSheetHandlers {
   onDetails: (info: TileClickInfo) => void;
   onUserClick: (username: string, anchor: HTMLElement, col: number, row: number) => void;
   onDismiss: () => void;
+  onGuildRoom: (roomId: string) => void;
   onLockAction: (action: LockCardAction) => void;
 }
 
@@ -107,6 +112,7 @@ export class RoomSheet {
   private forecastEl: HTMLElement;
   private playersEl: HTMLElement;
   private lockEl: HTMLElement;
+  private guildEl: HTMLElement;
   private goEl: HTMLButtonElement;
   private detailsEl: HTMLButtonElement;
   private codexEl: HTMLButtonElement;
@@ -134,6 +140,7 @@ export class RoomSheet {
       <button type="button" class="room-sheet-close" aria-label="Close">×</button>
       <div class="room-sheet-head"></div>
       <div class="room-sheet-forecast" hidden></div>
+      <div class="room-sheet-guild" hidden></div>
       <div class="room-sheet-players"></div>
       <div class="room-sheet-buttons">
         <div class="room-sheet-lock" role="status" hidden></div>
@@ -148,6 +155,7 @@ export class RoomSheet {
     this.playersEl = this.el.querySelector('.room-sheet-players')!;
     this.lockEl = this.el.querySelector('.room-sheet-lock')!;
     this.lockEl.addEventListener('animationend', () => this.lockEl.classList.remove(LOCK_PULSE_CLASS));
+    this.guildEl = this.el.querySelector('.room-sheet-guild')!;
     this.goEl = this.el.querySelector('.room-sheet-go')!;
     this.detailsEl = this.el.querySelector('.room-sheet-details')!;
     this.codexEl = this.el.querySelector('.room-sheet-codex')!;
@@ -304,6 +312,8 @@ export class RoomSheet {
     const lockAction = lockCardAction(target);
     if (lockAction) {
       this.handlers.onLockAction(lockAction);
+    } else if (target.closest('.guild-room-link')) {
+      if (model.guildRoom) this.handlers.onGuildRoom(model.guildRoom.roomId);
     } else if (target.closest('.room-sheet-close')) {
       this.handlers.onDismiss();
     } else if (target.closest('.room-sheet-go')) {
@@ -325,6 +335,9 @@ export class RoomSheet {
     setHtml(this.playersEl, explored ? this.playerList(info) : '');
     this.paintArt(model, explored);
     this.paintLock(model);
+    this.el.dataset.guild = model.guildRoom ? '1' : '0';
+    this.guildEl.hidden = !model.guildRoom;
+    setHtml(this.guildEl, model.guildRoom ? guildRoomButtonHtml(model.guildRoom) : '');
     this.detailsEl.hidden = !explored;
     this.paintCodexLink(model);
     this.goEl.disabled = model.inDungeon || this.pending;

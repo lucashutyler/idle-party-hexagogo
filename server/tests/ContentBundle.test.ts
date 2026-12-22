@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { GAME_VERSION } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition } from '@idle-party-rpg/shared';
+import { GAME_VERSION, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_GUILD_ROOMS } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition, DefendableRoom, LoreDefinition } from '@idle-party-rpg/shared';
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
 import { preserveTileGuids } from '../src/game/TileGuids.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
@@ -33,6 +33,7 @@ beforeAll(async () => {
     rewards: [{ kind: 'gold', amount: 5 }],
   }];
   seed.cutscenes = [scene()];
+  seed.lore = [page()];
   seed.themes = [testTheme()];
   seed.mapScenery = [testScenery()];
 });
@@ -88,6 +89,28 @@ const scene = (): CutsceneDefinition => ({
   ],
 });
 
+const page = (): LoreDefinition => ({
+  id: 'harbor_1', title: 'The Harbor', text: 'Is 3 < 4? Yes.', series: 'Harbor', order: 1, icon: '🔔', triggers: [{ kind: 'room', roomId: seed.world.tiles[0].id }],
+});
+
+describe('lore', () => {
+  const importing = (edit: (p: LoreDefinition) => void) => unpack((_b, c) => edit(c.lore![0]));
+
+  it('refuses tags, unsafe ids and what the game itself refuses', async () => {
+    await expect(importing(p => { p.title = '<img src=x>'; })).rejects.toThrow('HTML tag');
+    await expect(importing(p => { p.text = 'Hi <b>you</b>'; })).rejects.toThrow('HTML tag');
+    await expect(importing(p => { p.triggers = [{ kind: 'item', itemId: '" onclick="x' }]; })).rejects.toThrow('itemId');
+    await expect(importing(p => { p.triggers = []; })).rejects.toThrow('triggers');
+  });
+
+  it('follows a room to its id on this server', () => {
+    const tiles = structuredClone(seed.world.tiles);
+    const lore = [page()];
+    preserveTileGuids(tiles.map((t, i) => (i === 0 ? { ...t, id: 'here' } : t)), tiles, [], [], lore);
+    expect(lore[0].triggers).toEqual([{ kind: 'room', roomId: 'here' }]);
+  });
+});
+
 describe('themes', () => {
   it('travel whole, and one that could not be read or holds more than colours is refused', async () => {
     expect((await unpack()).content.themes).toEqual([testTheme()]);
@@ -113,6 +136,59 @@ describe('cutscenes', () => {
     preserveTileGuids(tiles.map((t, i) => (i === 0 ? { ...t, id: 'here' } : t)), tiles, [], cutscenes);
     expect(cutscenes[0].triggers).toEqual([{ kind: 'enter_room', roomId: 'here' }]);
     expect(cutscenes[0].steps[0]).toMatchObject({ layers: [{ art: { kind: 'room-bg', id: 'here' } }] });
+  });
+});
+
+describe('guild rooms', () => {
+  const importing = (defendable: unknown) => unpack((_b, c) => { c.world.tiles[0].defendable = defendable as DefendableRoom; });
+  const settings = (guildWar: unknown) => unpack((_b, c) => { c.world.guildWar = guildWar as ContentSnapshot['world']['guildWar']; });
+
+  it('come over with their reward and every setting', async () => {
+    const defendable = (c: ContentSnapshot): DefendableRoom => ({ gold: 500, items: [{ itemId: c.items[0].id, quantity: 495, chance: 0.5 }, { itemId: c.items[1].id, quantity: 1 }], to: 'defenders' });
+    const { content, warnings } = await unpack((_b, c) => {
+      c.world.tiles[0].defendable = defendable(c);
+      c.world.guildWar = { ...GUILD_WAR_DEFAULTS };
+    });
+    expect(content.world.tiles[0].defendable).toEqual(defendable(seed));
+    expect(content.world.guildWar).toEqual(GUILD_WAR_DEFAULTS);
+    expect(warnings).toEqual([]);
+  });
+
+  it.each([
+    ['endless gold', { gold: 1e12, to: 'bank' }, 'defendable.gold'],
+    ['part of a coin', { gold: 0.5, to: 'bank' }, 'defendable.gold'],
+    ['a million stacks to mail', { items: [{ itemId: 'a', quantity: 99e6 }], to: 'defenders' }, 'items.0.quantity'],
+    ['a list without end', { items: Array(6).fill({ itemId: 'a', quantity: 1 }), to: 'bank' }, 'defendable.items'],
+    ['a chance above certain', { items: [{ itemId: 'a', quantity: 1, chance: 2 }], to: 'bank' }, 'items.0.chance'],
+    ['markup in an item', { items: [{ itemId: '<b>', quantity: 1 }], to: 'bank' }, 'items.0.itemId'],
+    ['nobody to pay', { gold: 1 }, 'defendable.to'],
+    ['a mark that is no reward', true, 'defendable'],
+  ])('refuse %s', async (_what, defendable, message) => {
+    await expect(importing(defendable)).rejects.toThrow(message);
+  });
+
+  it('refuse a setting outside the game\'s own bounds, each one', async () => {
+    for (const key of GUILD_WAR_SETTING_KEYS) {
+      const info = GUILD_WAR_SETTING_INFO[key];
+      const wrong = info.kind === 'number' ? [info.min - 1, info.max + 1, '5', ...(info.whole ? [info.min + 0.5] : [])] : info.kind === 'time' ? ['24:00', '20:00\n', 20] : ['yes', 1];
+      for (const value of wrong) await expect(settings({ [key]: value }), `${key}: ${value}`).rejects.toThrow(key);
+    }
+    await expect(settings([])).rejects.toThrow('guildWar');
+  });
+
+  it('drop a setting this game doesn\'t have, and say so', async () => {
+    const { content, warnings } = await settings({ lockMinutes: 5, rounds: 1e9 });
+    expect(content.world.guildWar).toEqual({ lockMinutes: 5 });
+    expect(warnings.join()).toContain('world.guildWar.rounds (1)');
+  });
+
+  it('refuse a world with more of them than the battle can look at', async () => {
+    const world = (count: number) => unpack((_b, c) => {
+      const [tile] = c.world.tiles;
+      c.world.tiles.push(...Array.from({ length: count }, (_, i) => ({ ...tile, id: `g${i}`, col: 5000 + i, defendable: { gold: 1, to: 'bank' as const } })));
+    });
+    await expect(world(MAX_GUILD_ROOMS)).resolves.toMatchObject({ warnings: [] });
+    await expect(world(MAX_GUILD_ROOMS + 1)).rejects.toThrow('201 guild rooms');
   });
 });
 
@@ -194,6 +270,7 @@ describe('what an import refuses', () => {
 
   it.each([
     ['map scenery', (c: ContentSnapshot) => c.mapScenery![0], /Map scenery, "test_map": sparkle is not a field here\./],
+    ['a lore page', (c: ContentSnapshot) => c.lore![0], /Lore[^,]*, "[^"]+": the page has unknown field\(s\): sparkle\.(?!\.)/],
     ['a theme', (c: ContentSnapshot) => c.themes![0], /Themes, "moss": Unknown field 'sparkle'\.(?!\.)/],
     ['a cutscene', (c: ContentSnapshot) => c.cutscenes![0], /Cutscenes, "arrival": the scene has unknown field\(s\): sparkle\.(?!\.)/],
   ])('a new field in %s, blaming the content only when the update is no newer', async (_what, entryOf, message) => {

@@ -2,6 +2,8 @@ import { TileType } from './HexTile.js';
 import type { EncounterTableEntry } from '../systems/ZoneTypes.js';
 import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
 import type { RoomEffectsOverride } from '../systems/FightModifiers.js';
+import type { GuildWarSettings } from '../systems/GuildWarSettings.js';
+import type { DefendableRoom } from './DefendableRoom.js';
 import type { RoomWaypoint } from './Waypoint.js';
 
 /**
@@ -70,6 +72,8 @@ export interface WorldTileDefinition {
   waypoint?: RoomWaypoint;
   /** Replaces the tile type's effects on fights here; 'none' only takes them away. */
   effects?: RoomEffectsOverride;
+  /** Guilds fight over this room once a day. Never sent with the world: the server tells who may know. */
+  defendable?: DefendableRoom;
 }
 
 /**
@@ -114,6 +118,8 @@ export interface WorldData {
   /** Map new players spawn on. Defaults to DEFAULT_MAP_ID. */
   defaultMapId: string;
   tiles: WorldTileDefinition[];
+  /** Only what differs from `GUILD_WAR_DEFAULTS`. */
+  guildWar?: Partial<GuildWarSettings>;
 }
 
 /** Canonical id for the single map every legacy world is normalized into. */

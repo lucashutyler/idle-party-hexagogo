@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { changedMap, mapsWithout } from '@idle-party-rpg/shared';
+import { changeGuildWarSettings, changedMap, defendableProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -24,22 +24,23 @@ import type {
   SceneryStyle,
   CutsceneDefinition,
   CutsceneStep,
+  LoreDefinition,
   ThemeDefinition,
   WorldTileDefinition,
   WorldMapChange,
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { themeCountProblem, themeProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
-import { cutscenesOf, liveScenes } from './CutsceneContent.js';
+import { cutscenesOf, liveContentOf, loreOf, mapSceneryOf } from './LiveContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
 import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
 import type { FeatureChange } from './SceneryEdits.js';
-import { sceneryNeedsType, sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
+import { sceneryNeedsType, sceneryOfMaps } from './SceneryLinks.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
 import type { ReplaceTextType, TextChange } from './TextReplace.js';
@@ -48,7 +49,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents', 'mapScenery', 'cutscenes', 'themes',
+  'skills', 'designNotes', 'worldEvents', 'mapScenery', 'cutscenes', 'lore', 'themes',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -270,6 +271,8 @@ export class DraftEditor {
     if (referencingMonster) return `Cannot delete: item is referenced in ${referencingMonster.name}'s drop table.`;
     const salvagedFrom = snapshot.items.find(i => i.id !== id && i.salvage?.some(e => e.itemId === id));
     if (salvagedFrom) return `Cannot delete: ${salvagedFrom.name} is salvaged into this item.`;
+    const rewarding = roomRewarding(snapshot.world, id);
+    if (rewarding) return `Cannot delete: item is a guild reward of room ${rewarding.name}.`;
     snapshot.items.splice(idx, 1);
     return null;
   }
@@ -669,7 +672,7 @@ export class DraftEditor {
     }
     const referencingTile = snapshot.world.tiles.find(t => t.type === id);
     if (referencingTile) return `Cannot delete: tile type is used by room "${referencingTile.name}" at (${referencingTile.col}, ${referencingTile.row}).`;
-    const needed = sceneryNeedsType(snapshot.mapScenery ?? this.keptScenery(snapshot), id, snapshot.world);
+    const needed = sceneryNeedsType(mapSceneryOf(snapshot, liveContentOf(this.liveContent())), id, snapshot.world);
     if (needed) return needed;
     snapshot.tileTypes = snapshot.tileTypes.filter(t => t.id !== id);
     return null;
@@ -823,13 +826,8 @@ export class DraftEditor {
 
   /** An old draft without the key would keep the live scenery on deploy, so its first edit starts from that. */
   private mapSceneryOf(snapshot: ContentSnapshot): MapSceneryDefinition[] {
-    snapshot.mapScenery ??= this.keptScenery(snapshot);
+    snapshot.mapScenery ??= mapSceneryOf(snapshot, liveContentOf(this.liveContent()));
     return snapshot.mapScenery;
-  }
-
-  private keptScenery(snapshot: ContentSnapshot): MapSceneryDefinition[] {
-    const live = this.liveContent();
-    return sceneryToKeep(Object.values(live.getAllMapScenery()), snapshot.world, snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(live.getAllTileTypes()));
   }
 
   private upsertMapSceneryCore(snapshot: ContentSnapshot, raw: MapSceneryDefinition): string | null {
@@ -938,7 +936,7 @@ export class DraftEditor {
 
   /** Like `worldEventsOf`, with room triggers pointed at the draft's own rooms. */
   private cutscenesOf(snapshot: ContentSnapshot): CutsceneDefinition[] {
-    snapshot.cutscenes ??= cutscenesOf(snapshot, liveScenes(this.liveContent())) ?? [];
+    snapshot.cutscenes ??= cutscenesOf(snapshot, liveContentOf(this.liveContent())) ?? [];
     return snapshot.cutscenes;
   }
 
@@ -971,6 +969,45 @@ export class DraftEditor {
       scenes.splice(idx, 1);
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: scenes };
+    });
+  }
+
+  // --- Lore CRUD ---
+
+  /** Like `cutscenesOf`, for lore pages. */
+  private loreOf(snapshot: ContentSnapshot): LoreDefinition[] {
+    snapshot.lore ??= loreOf(snapshot, liveContentOf(this.liveContent())) ?? [];
+    return snapshot.lore;
+  }
+
+  private upsertLoreCore(snapshot: ContentSnapshot, page: LoreDefinition): string | null {
+    const problems = loreProblems(page);
+    if (problems.length > 0) return `Lore page '${page.id}': ${problems.join(' ')}`;
+    const pages = this.loreOf(snapshot);
+    const idx = pages.findIndex(p => p.id === page.id);
+    const tooMany = idx < 0 ? loreCountProblem(pages.length + 1) : null;
+    if (tooMany) return tooMany;
+    if (idx >= 0) pages[idx] = page; else pages.push(page);
+    return null;
+  }
+
+  upsertLore(versionId: string, page: LoreDefinition): Promise<DraftResult<LoreDefinition>> {
+    return this.editDraft<DraftResult<LoreDefinition>>(versionId, async snapshot => {
+      const err = this.upsertLoreCore(snapshot, page);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.lore ?? [] };
+    });
+  }
+
+  deleteLore(versionId: string, id: string): Promise<DraftResult<LoreDefinition>> {
+    return this.editDraft<DraftResult<LoreDefinition>>(versionId, async snapshot => {
+      const pages = this.loreOf(snapshot);
+      const idx = pages.findIndex(p => p.id === id);
+      if (idx < 0) return { success: false, status: 400, error: 'Lore page not found.' };
+      pages.splice(idx, 1);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: pages };
     });
   }
 
@@ -1073,6 +1110,8 @@ export class DraftEditor {
     if (zoneConflict) return zoneConflict;
     const effectProblems = input.effects === 'none' ? [] : roomEffectProblems(input.effects);
     if (effectProblems.length > 0) return effectProblems.join(' ');
+    const rewardProblems = defendableProblems(input.defendable);
+    if (rewardProblems.length > 0) return rewardProblems.join(' ');
 
     const idx = snapshot.world.tiles.findIndex(t => t.mapId === input.mapId && t.col === input.col && t.row === input.row);
     if (idx >= 0) {
@@ -1171,6 +1210,17 @@ export class DraftEditor {
     });
   }
 
+  /** Changes the guild war settings; null puts one back to its default. */
+  setGuildWarSettings(versionId: string, change: unknown): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      const changed = changeGuildWarSettings(snapshot.world.guildWar, change);
+      if ('error' in changed) return { success: false, status: 400, error: changed.error };
+      snapshot.world.guildWar = changed.settings;
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
+  }
+
   // --- World: maps ---
 
   upsertMap(versionId: string, change: WorldMapChange): Promise<DraftWorldResult> {
@@ -1204,7 +1254,7 @@ export class DraftEditor {
   mergeZones(versionId: string, input: MergeZonesInput): Promise<DraftMergeZonesResult> {
     return this.editDraft<DraftMergeZonesResult>(versionId, async snapshot => {
       const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(this.liveContent().getAllTileTypes());
-      const kept = cutscenesOf(snapshot, liveScenes(this.liveContent()));
+      const kept = cutscenesOf(snapshot, liveContentOf(this.liveContent()));
       if (kept?.some(scene => cutsceneTriggers(scene).some(t => t.kind === 'enter_zone' && input.from.includes(t.zoneId)))) snapshot.cutscenes = kept;
       const outcome = mergeZonesInSnapshot(snapshot, input, tileTypes);
       if (typeof outcome === 'string') return { success: false, status: 400, error: outcome };
@@ -1221,8 +1271,9 @@ export class DraftEditor {
         return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
       }
       if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
-      const borrowed = (['cutscenes', 'themes'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
+      const borrowed = (['cutscenes', 'lore', 'themes'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
       if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
+      if (borrowed.includes('lore')) this.loreOf(snapshot);
       if (borrowed.includes('themes')) snapshot.themes = structuredClone(this.themesOf(snapshot));
       const plan = planTextReplace(snapshot, find, replace, types);
       for (const type of borrowed) if (!plan.changes.some(c => c.type === type)) delete snapshot[type];
@@ -1230,7 +1281,7 @@ export class DraftEditor {
         return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
       }
       plan.apply();
-      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes);
+      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes) ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1259,6 +1310,15 @@ export class DraftEditor {
     return null;
   }
 
+  private changedLoreProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'lore').map(c => c.id));
+    for (const page of snapshot.lore ?? []) {
+      const problems = changedIds.has(page.id) ? loreProblems(page) : [];
+      if (problems.length > 0) return `Lore page '${page.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
   private changedThemeProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
     const changedIds = new Set(changes.filter(c => c.type === 'themes').map(c => c.id));
     for (const theme of snapshot.themes ?? []) {
@@ -1270,7 +1330,7 @@ export class DraftEditor {
 
   // --- Generic dispatch (MCP write tools) ---
 
-  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], scenery and themes to what is live). */
+  /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to [], cutscenes, lore, themes and scenery to what is live). */
   getContentArray(type: DraftContentType, snapshot: ContentSnapshot): unknown[] {
     switch (type) {
       case 'monsters': return snapshot.monsters;
@@ -1289,7 +1349,8 @@ export class DraftEditor {
       case 'designNotes': return snapshot.designNotes ?? [];
       case 'worldEvents': return snapshot.worldEvents ?? [];
       case 'mapScenery': return this.mapSceneryOf(snapshot);
-      case 'cutscenes': return cutscenesOf(snapshot, liveScenes(this.liveContent())) ?? [];
+      case 'cutscenes': return cutscenesOf(snapshot, liveContentOf(this.liveContent())) ?? [];
+      case 'lore': return loreOf(snapshot, liveContentOf(this.liveContent())) ?? [];
       case 'themes': return snapshot.themes ?? Object.values(this.liveContent().getAllThemes());
     }
   }
@@ -1318,6 +1379,7 @@ export class DraftEditor {
       case 'worldEvents': return this.upsertWorldEventCore(snapshot, entry as WorldEventDefinition);
       case 'mapScenery': return this.upsertMapSceneryCore(snapshot, entry as MapSceneryDefinition);
       case 'cutscenes': return this.upsertCutsceneCore(snapshot, entry as CutsceneDefinition);
+      case 'lore': return this.upsertLoreCore(snapshot, entry as LoreDefinition);
       case 'themes': return this.upsertThemeCore(snapshot, entry as ThemeDefinition);
     }
   }
@@ -1369,6 +1431,7 @@ export class DraftEditor {
       case 'worldEvents': return this.deleteWorldEvent(versionId, id);
       case 'mapScenery': return this.deleteMapScenery(versionId, id);
       case 'cutscenes': return this.deleteCutscene(versionId, id);
+      case 'lore': return this.deleteLore(versionId, id);
       case 'themes': return this.deleteTheme(versionId, id);
     }
   }
