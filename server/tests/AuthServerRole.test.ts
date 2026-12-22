@@ -68,6 +68,13 @@ describe('sign-in by server role, in production mode', () => {
     expect(sendMagicLinkEmail).not.toHaveBeenCalled();
   });
 
+  it('takes a role that .env sets after the module has loaded', async () => {
+    await start();
+    vi.stubEnv('SERVER_ROLE', 'staging');
+    expect((await login('me@example.test')).token).toEqual(expect.any(String));
+    expect(sendMagicLinkEmail).not.toHaveBeenCalled();
+  });
+
   it('finds an existing account on staging in any capitals', async () => {
     await start('staging');
     await accounts.createAccount('me@example.test');

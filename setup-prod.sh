@@ -154,6 +154,12 @@ if [[ "$STAGING" == "true" ]]; then
   git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || error "Not a branch name: $BRANCH"
 fi
 
+# On a test server anyone can sign in to any account by typing its email address.
+if [[ "$STAGING" == "true" && -e "$INSTALL_DIR/data" ]] && \
+  ! grep -Eqs '^SERVER_ROLE=staging[[:space:]]*$' "$INSTALL_DIR/.env"; then
+  error "$INSTALL_DIR already holds a game that isn't a test server. Use another --instance name, or move its data/ away first."
+fi
+
 # --- Prompt for configuration ---
 SKIP_ENV=false
 if [[ -f "$INSTALL_DIR/.env" ]]; then

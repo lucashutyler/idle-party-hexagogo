@@ -11,8 +11,8 @@ import { catchRejections, checkBody, unexpectedErrors } from '../validation/chec
 import { AUTH_BODIES } from '../validation/bodySchemas.js';
 
 const isProd = process.env.NODE_ENV === 'production';
-/** Localhost and test servers: an email address signs in at once and nothing is mailed. */
-const signsInWithoutEmail = !isProd || isStaging();
+/** Localhost and test servers: an email address signs in at once and nothing is mailed. Asked per request: `.env` is read after this module loads. */
+const signsInWithoutEmail = () => !isProd || isStaging();
 const isInviteOnly = process.env.INVITE_ONLY === 'true';
 
 const MINUTE_MS = 60 * 1000;
@@ -133,11 +133,11 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
       }
     }
 
-    if (isProd && signsInWithoutEmail && !ipLimiter.tryTake(requestIp(req))) {
+    if (isProd && signsInWithoutEmail() && !ipLimiter.tryTake(requestIp(req))) {
       res.json({ error: TOO_MANY_SIGN_INS });
       return;
     }
-    if (!signsInWithoutEmail && !takeSignInEmail(trimmed, requestIp(req))) {
+    if (!signsInWithoutEmail() && !takeSignInEmail(trimmed, requestIp(req))) {
       res.json({ error: TOO_MANY_SIGN_IN_EMAILS });
       return;
     }
@@ -151,7 +151,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
       return;
     }
 
-    if (signsInWithoutEmail) {
+    if (signsInWithoutEmail()) {
       // Return token directly so client can auto-verify
       res.json({ mode: 'dev', token: tokenStore.create(trimmed) });
       return;
@@ -172,7 +172,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
    * Dev and test servers only: verifies the magic link token, creates a session, returns JSON.
    */
   router.get('/verify', async (req, res) => {
-    if (!signsInWithoutEmail) {
+    if (!signsInWithoutEmail()) {
       res.status(404).json({ error: 'Not found' });
       return;
     }
