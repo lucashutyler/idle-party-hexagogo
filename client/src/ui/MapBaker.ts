@@ -3,8 +3,10 @@ import { isRoof, onAvenue, paintAvenue, paintBuilding, paintWall, POMPERLY_ATLAS
 import { crossingRotation, hexArt, landmarkStamp, paintShore, waterTint } from './mapHexArt';
 import type { HexArt } from './mapHexArt';
 import { paintTown, planTowns } from './mapTown';
-import { continuousSurface, exposedMoor, groundTexture, moorLight, paintField } from './mapSurfaces';
+import { continuousSurface, exposedMoor, groundTexture, moorLight, paintField, paintPicture } from './mapSurfaces';
+import { SceneryLayer, groundPicture, isPlainGround, planChanged } from './scenery/SceneryLayer';
 import { HEX_SIZE, getHexCorners } from '@idle-party-rpg/shared';
+import type { MapSceneryView, SceneryGround } from '@idle-party-rpg/shared';
 import { artworkUrl } from './assets';
 import {
   bakeScale,
@@ -42,6 +44,7 @@ const SHALLOWS_WIDTHS = [96, 40] as const;
 const EDGE_BATCH = 96;
 /** Past this share of the map, a full re-bake is cheaper than patching rooms one by one. */
 const REBAKE_SHARE = 0.3;
+const SHEET_RETRY_MS = 5000;
 /** Most room images in memory at once, loading or waiting to be painted. */
 const ROOM_ART_HELD_MAX = 12;
 const SEA_TILE_PX = 256;
@@ -75,6 +78,9 @@ export interface BakeRoom {
 export interface BakeBounds { minX: number; minY: number; w: number; h: number }
 
 interface Sprite { canvas: HTMLCanvasElement; ox: number; oy: number }
+
+/** A room being patched, with the rooms to paint into its hex and how many are done. */
+interface Patch { room: BakeRoom; near: BakeRoom[]; done: number }
 
 interface ArtEntry { img: HTMLImageElement | null; state: 'loading' | 'ready' | 'painted' | 'failed' }
 
@@ -344,6 +350,10 @@ function roomTint(color: number, material: TerrainMaterial, traversable: boolean
   return { h: hsl.h, s: hsl.s, l };
 }
 
+function isWater(room: BakeRoom): boolean {
+  return room.material === 'water' || room.type === 'pm_tile_harbor_water';
+}
+
 /** Paints all map layers except the sea to offscreen canvases. Owns no GPU state; the map uploads the results. */
 export class MapBaker {
   rooms: BakeRoom[] = [];
@@ -366,6 +376,15 @@ export class MapBaker {
   private roomArtQueue: BakeRoom[] = [];
   private heldRoomArt = new Set<ArtEntry>();
   private typeArtDirty = false;
+  /** What the server last sent, drawn once its sheet is in. */
+  private sceneryView: MapSceneryView | null = null;
+  private scenery: SceneryLayer | null = null;
+  /** The last view sorted by room, until its sheet and pictures are in. */
+  private nextScenery: { layer: SceneryLayer | null; waitsForArt: boolean } | null = null;
+  private sheetTimer: ReturnType<typeof setTimeout> | null = null;
+  private sheetRetried = false;
+  private stopped = false;
+  private patch: Patch | null = null;
 
   private ctx: Ctx | null = null;
   private bakeCursor = -1;
@@ -382,10 +401,10 @@ export class MapBaker {
   }
 
   get hasPendingArt(): boolean {
-    return this.dirtyRooms.size > 0;
+    return this.dirtyRooms.size > 0 || this.patch !== null;
   }
 
-  /** Replaces the map's rooms. Sprites of the previous map are dropped when `mapChanged`. */
+  /** Replaces the map's rooms. Sprites and scenery of the previous map are dropped when `mapChanged`. */
   setRooms(rooms: BakeRoom[], landmarkTypes: Set<string>, isExplored: (room: BakeRoom) => boolean, mapChanged: boolean): void {
     this.rooms = rooms;
     this.towns = planTowns(rooms);
@@ -395,20 +414,45 @@ export class MapBaker {
     this.isExplored = isExplored;
     this.sprites.clear();
     this.artSprites.clear();
-    this.dirtyRooms.clear();
+    this.forgetPatches();
     this.roomArtQueue = [];
-    this.typeArtDirty = false;
-    if (mapChanged) this.forgetLoadedArt();
+    const wasDrawn = this.scenery !== null;
+    this.scenery = null;
+    if (mapChanged) {
+      this.sceneryView = null;
+      this.stopSheetTimer();
+      this.forgetLoadedArt();
+    }
     this.bounds = this.computeBounds();
     this.bakeCursor = -1;
     this.edgeCursor = -1;
+    this.updateScenery(!wasDrawn);
+  }
+
+  /** The map's scenery as far as the player can see it. Only rooms that change are painted again. */
+  setScenery(view: MapSceneryView | null): void {
+    this.sceneryView = view;
+    this.stopSheetTimer();
+    this.sheetRetried = false;
+    if (view?.sheet) this.forgetFailed(view.sheet.url);
+    this.updateScenery();
+  }
+
+  /** Asks again for a sheet that couldn't be loaded. */
+  retrySheet(): void {
+    this.sheetRetried = false;
+    this.loadFailedSheet();
+  }
+
+  /** Ends the wait to ask for a sheet again. */
+  stop(): void {
+    this.stopped = true;
+    this.stopSheetTimer();
   }
 
   /** Forget failed art so newly uploaded files are tried again. */
   forgetFailedArt(): void {
-    for (const [url, entry] of this.art) {
-      if (entry.state === 'failed') this.art.delete(url);
-    }
+    for (const url of this.art.keys()) this.forgetFailed(url);
   }
 
   /**
@@ -428,6 +472,7 @@ export class MapBaker {
       if (!room.guid || dx > view.halfW || dy > view.halfH || !this.isExplored(room)) continue;
       if (!this.art.has(artworkUrl('tile', room.guid))) queue.push({ room, dist: dx * dx + dy * dy });
     }
+    this.scenery?.art.forEach(type => types.add(type));
     for (const type of types) this.loadTypeArt(type);
     this.roomArtQueue = queue.sort((a, b) => b.dist - a.dist).map(item => item.room);
     this.pumpRoomArt();
@@ -454,8 +499,7 @@ export class MapBaker {
     if (!this.ctx) return false;
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.clearRect(0, 0, bw, bh);
-    this.dirtyRooms.clear();
-    this.typeArtDirty = false;
+    this.forgetPatches();
     this.forgetPaintedArt();
     this.bakeCursor = 0;
     this.edgeCursor = -1;
@@ -487,7 +531,7 @@ export class MapBaker {
 
   /**
    * Whether the queued art is better served by a full re-bake than room-by-room patches.
-   * Only for type art: a re-bake forgets painted room art, so doing it for room art would never settle.
+   * Only for type art and scenery: a re-bake forgets painted room art, so doing it for room art would never settle.
    */
   shouldRebakeForArt(): boolean {
     return this.typeArtDirty && this.dirtyRooms.size > this.rooms.length * REBAKE_SHARE;
@@ -496,14 +540,14 @@ export class MapBaker {
   /** Patches queued art rooms into the retained canvas for about `budgetMs`. Returns true when none remain. */
   stepArt(budgetMs: number): boolean {
     const ctx = this.ctx;
-    if (!ctx) { this.dirtyRooms.clear(); return true; }
+    if (!ctx) { this.forgetPatches(); return true; }
     const deadline = performance.now() + budgetMs;
-    for (const room of this.dirtyRooms) {
-      this.dirtyRooms.delete(room);
-      this.repaintRoom(ctx, room);
+    while (this.hasPendingArt) {
+      this.patch ??= this.nextPatch();
+      if (this.patch && !this.stepPatch(ctx, this.patch, deadline)) return false;
       if (performance.now() >= deadline) break;
     }
-    if (this.dirtyRooms.size > 0) return false;
+    if (this.hasPendingArt) return false;
     this.typeArtDirty = false;
     return true;
   }
@@ -618,6 +662,51 @@ export class MapBaker {
       this.releaseRoomArt(entry);
       return;
     }
+    if (this.scenery?.planOf(room)) this.paintSceneryRoom(ctx, room, this.scenery, x, y);
+    else this.paintPlainRoom(ctx, room, x, y);
+  }
+
+  private paintSceneryRoom(ctx: Ctx, room: BakeRoom, scenery: SceneryLayer, x: number, y: number): void {
+    const style = scenery.planOf(room)?.style;
+    const layout = this.layouts.get(room)!;
+    const usualField = continuousSurface(layout.ground) ? this.readyTypeArt(groundTexture(layout.ground)) : null;
+    const hasOwnScene = !usualField && !layout.landmark && !this.towns.has(room);
+    if (!style) this.paintPlainRoom(ctx, room, x, y);
+    else if (!style.ground && hasOwnScene) this.paintSprite(ctx, room, x, y);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(this.scale, this.scale);
+    ctx.beginPath();
+    traceHex(ctx, 0, 0, HEX_SIZE + .5);
+    ctx.clip();
+    const rand = seededRandom(hashText(`${room.mapId}:${room.col},${room.row}`));
+    if (style) {
+      if (style.ground) this.paintSceneryGround(ctx, room, style.ground, rand);
+      else if (usualField) paintField(ctx, usualField, layout.ground, room.x, room.y, rand);
+      else if (!hasOwnScene) this.fillRoom(ctx, room);
+      const shore = this.shoreOf(room);
+      if (shore) paintShore(ctx, shore, room.type, rand);
+    }
+    scenery.paint(ctx, room, {
+      rand,
+      picture: type => this.readyTypeArt(type),
+      ownPicture: () => this.drawStamp(ctx, room, layout.feature === true, rand),
+    });
+    ctx.restore();
+  }
+
+  private paintSceneryGround(ctx: Ctx, room: BakeRoom, ground: SceneryGround, rand: () => number): void {
+    const picture = this.readyTypeArt(groundPicture(ground));
+    if (!picture) this.fillRoom(ctx, room);
+    else if (isPlainGround(ground)) paintField(ctx, picture, ground.type, room.x, room.y, rand);
+    else paintPicture(ctx, picture, room.x, room.y, ground.crop, ground.wash);
+  }
+
+  private fillRoom(ctx: Ctx, room: BakeRoom): void {
+    fillBase(ctx, roomTint(room.color, room.material, room.traversable, room.variant), room.material);
+  }
+
+  private paintPlainRoom(ctx: Ctx, room: BakeRoom, x: number, y: number): void {
     const layout = this.layouts.get(room)!;
     const field = continuousSurface(layout.ground) && this.readyTypeArt(groundTexture(layout.ground));
     const district = room.mapId === 'pm_pomperly' ? this.readyTypeArt(DISTRICTS) : null;
@@ -633,7 +722,7 @@ export class MapBaker {
         ctx.rotate(crossingRotation(room));
       }
       if (field) paintField(ctx, field, layout.ground, room.x, room.y, rand);
-      else fillBase(ctx, roomTint(room.color, room.material, room.traversable, room.variant), room.material);
+      else this.fillRoom(ctx, room);
       if (room.type === 'water' && room.mapId) {
         const tint = waterTint(room.mapId);
         if (tint) {
@@ -641,7 +730,8 @@ export class MapBaker {
           ctx.fillRect(-HEX_SIZE, -HEX_SIZE, HEX_SIZE * 2, HEX_SIZE * 2);
         }
       }
-      if (layout.shore) paintShore(ctx, layout.shore, room.type, rand);
+      const shore = this.shoreOf(room);
+      if (shore) paintShore(ctx, shore, room.type, rand);
       if (room.mapId === 'pm_pomperly') {
         if (wallType(room.type)) paintWall(ctx, room, rand);
         if (onAvenue(room)) paintAvenue(ctx);
@@ -652,30 +742,120 @@ export class MapBaker {
         if (atlas) paintBuilding(ctx, room, atlas, rand);
         else this.drawLandmark(ctx, room.icon || '🏠');
       } else if (showLandmark) {
-        const image = this.readyTypeArt(room.type);
-        if (image) {
-          const dungeon = room.type === 'dungeon';
-          let stamp = this.stamps.get(image);
-          if (!stamp) {
-            stamp = landmarkStamp(image, dungeon);
-            this.stamps.set(image, stamp);
-          }
-          const size = layout.feature ? 51 + rand() * 13 : dungeon ? 42
-            : room.type === 'pm_tile_plinth' ? 64 : 52;
-          if (layout.feature) {
-            ctx.translate((rand() - .5) * 7, (rand() - .5) * 7);
-            if (rand() < .5) ctx.scale(-1, 1);
-          }
-          ctx.drawImage(stamp, -size / 2, -size / 2, size, size);
-        } else if (room.icon) this.drawLandmark(ctx, room.icon);
+        this.drawStamp(ctx, room, layout.feature === true, rand);
       }
       if (district) paintDistrict(ctx, room, district);
       ctx.restore();
       return;
     }
+    this.paintSprite(ctx, room, x, y);
+  }
+
+  private paintSprite(ctx: Ctx, room: BakeRoom, x: number, y: number): void {
     const typeArt = this.typeArtSprite(room);
     const sprite = typeArt ?? this.proceduralSprite(room);
     ctx.drawImage(sprite.canvas, x - sprite.ox, y - sprite.oy);
+  }
+
+  /** The type's picture with soft edges, or its icon while there is none. */
+  private drawStamp(ctx: Ctx, room: BakeRoom, varies: boolean, rand: () => number): void {
+    const image = this.readyTypeArt(room.type);
+    if (!image) {
+      if (room.icon) this.drawLandmark(ctx, room.icon);
+      return;
+    }
+    const dungeon = room.type === 'dungeon';
+    let stamp = this.stamps.get(image);
+    if (!stamp) {
+      stamp = landmarkStamp(image, dungeon);
+      this.stamps.set(image, stamp);
+    }
+    const size = varies ? 51 + rand() * 13 : dungeon ? 42
+      : room.type === 'pm_tile_plinth' ? 64 : 52;
+    if (varies) {
+      ctx.translate((rand() - .5) * 7, (rand() - .5) * 7);
+      if (rand() < .5) ctx.scale(-1, 1);
+    }
+    ctx.drawImage(stamp, -size / 2, -size / 2, size, size);
+  }
+
+  private shoreOf(room: BakeRoom, scenery = this.scenery): number {
+    return scenery?.hidesShores && scenery.planOf(room) ? 0 : this.layouts.get(room)!.shore;
+  }
+
+  /** Asks for the sheet and the pictures of the last view together. `waitsForArt` keeps what is drawn until they are in. */
+  private updateScenery(waitsForArt = true): void {
+    const view = this.sceneryView?.mapId === this.rooms[0]?.mapId ? this.sceneryView : null;
+    const url = view?.sheet?.url;
+    if (url && !this.art.has(url)) this.loadImage(url, () => this.showScenery(), () => this.sheetFailed(url));
+    const sheet = url ? this.art.get(url) : undefined;
+    this.nextScenery = { layer: view && new SceneryLayer(view, this.rooms, sheet?.img ?? null), waitsForArt };
+    if (sheet?.state !== 'failed') this.nextScenery.layer?.art.forEach(type => this.loadTypeArt(type));
+    this.showScenery();
+  }
+
+  /** Without its sheet the map is drawn plain, so no tint shows without its pictures. */
+  private showScenery(): void {
+    if (!this.nextScenery) return;
+    const { layer, waitsForArt } = this.nextScenery;
+    const url = layer?.sheetUrl;
+    const sheet = url ? this.art.get(url)?.state : undefined;
+    const isLoading = (type: string) => this.art.get(this.typeArtUrl(type))?.state === 'loading';
+    if (sheet === 'loading' || (sheet !== 'failed' && waitsForArt && layer && [...layer.art].some(isLoading))) return;
+    this.nextScenery = null;
+    const before = this.scenery;
+    this.scenery = sheet === 'failed' ? null : layer;
+    if (before?.sheetUrl && before.sheetUrl !== url) this.art.delete(before.sheetUrl);
+    const banksChange = before?.changesBanks || this.scenery?.changesBanks;
+    const changed = this.rooms.filter(room => planChanged(before, this.scenery, room)
+      || (banksChange && this.edgesOf(room, before) !== this.edgesOf(room, this.scenery)));
+    if (changed.length === 0) return;
+    for (const room of changed) this.dirtyRooms.add(room);
+    this.typeArtDirty = true;
+    this.onArtReady();
+  }
+
+  private sheetFailed(url: string): void {
+    this.showScenery();
+    if (this.sheetRetried || this.stopped || this.sceneryView?.sheet?.url !== url) return;
+    this.sheetRetried = true;
+    this.sheetTimer = setTimeout(() => this.loadFailedSheet(), SHEET_RETRY_MS);
+  }
+
+  private loadFailedSheet(): void {
+    this.stopSheetTimer();
+    const url = this.sceneryView?.sheet?.url;
+    if (!url || this.art.get(url)?.state !== 'failed') return;
+    this.art.delete(url);
+    this.updateScenery();
+  }
+
+  private stopSheetTimer(): void {
+    if (this.sheetTimer !== null) clearTimeout(this.sheetTimer);
+    this.sheetTimer = null;
+  }
+
+  /** How a room's shore and the lines where it meets water are drawn. */
+  private edgesOf(room: BakeRoom, scenery: SceneryLayer | null): string {
+    const banks = room.neighbors.map((nb, dir) => (nb && isWater(nb) !== isWater(room) && this.isCoast(room, nb, dir, scenery) ? 1 : 0));
+    return `${this.shoreOf(room, scenery)}:${banks.join('')}`;
+  }
+
+  /** Whether this side goes without a bank and foam. */
+  private isCoast(room: BakeRoom, nb: BakeRoom, dir: number, scenery = this.scenery): boolean {
+    const quay = room.mapId === 'pm_pomperly' && (room.type === 'pm_tile_harbor_water' || nb.type === 'pm_tile_harbor_water');
+    return quay || !!scenery?.softens(room, nb)
+      || !!(this.shoreOf(room, scenery) & (1 << dir)) || !!(this.shoreOf(nb, scenery) & (1 << ((dir + 3) % 6)));
+  }
+
+  private forgetPatches(): void {
+    this.dirtyRooms.clear();
+    this.patch = null;
+    this.typeArtDirty = false;
+  }
+
+  private forgetFailed(url: string): void {
+    if (this.art.get(url)?.state === 'failed') this.art.delete(url);
   }
 
   private roomArt(room: BakeRoom): ArtEntry | undefined {
@@ -719,6 +899,9 @@ export class MapBaker {
     this.loadImage(url, () => {
       this.typeArtDirty = true;
       for (const room of this.rooms) {
+        const plan = this.scenery?.planOf(room);
+        if (plan?.art.has(type)) this.dirtyRooms.add(room);
+        if (plan?.style?.ground) continue;
         const layout = this.layouts.get(room)!;
         const overlay = isRoof(room.type) ? POMPERLY_ATLAS : room.type;
         if ((type === DISTRICTS && room.mapId === 'pm_pomperly')
@@ -726,7 +909,8 @@ export class MapBaker {
       }
       this.artSprites.delete(type);
       this.onArtReady();
-    });
+      this.showScenery();
+    }, () => this.showScenery());
   }
 
   private pumpRoomArt(): void {
@@ -925,19 +1109,37 @@ export class MapBaker {
     ctx.fillText(icon, 0, 0);
   }
 
-  private repaintRoom(ctx: Ctx, room: BakeRoom): void {
-    if (this.roomArt(room)?.state === 'painted') return;
-    const { x, y } = this.toBake(room);
+  private nextPatch(): Patch | null {
+    const [room] = this.dirtyRooms;
+    this.dirtyRooms.delete(room);
+    if (this.roomArt(room)?.state === 'painted') return null;
     // A neighbour with its own art shows at most a hairline under this clip, and may no longer have an image to draw.
     const near = [room, ...room.neighbors.filter((n): n is BakeRoom => n !== null && !this.hasOwnArt(n))];
     near.sort((a, b) => a.y - b.y || a.x - b.x);
+    return { room, near, done: 0 };
+  }
+
+  /** Paints the patch's next rooms. Returns true, and forgets the patch, once it is complete. */
+  private stepPatch(ctx: Ctx, patch: Patch, deadline: number): boolean {
+    const { room, near } = patch;
+    const { x, y } = this.toBake(room);
     ctx.save();
     ctx.beginPath();
     traceHex(ctx, x, y, (HEX_SIZE + 0.5) * this.scale);
     ctx.clip();
-    for (const each of near) this.paintRoom(ctx, each);
+    while (patch.done < near.length) {
+      const next = near[patch.done++];
+      // Its own art may have arrived since the patch began, and painting it here would use it up.
+      if (next === room || !this.hasOwnArt(next)) this.paintRoom(ctx, next);
+      if (patch.done < near.length && performance.now() >= deadline) {
+        ctx.restore();
+        return false;
+      }
+    }
     this.drawEdges(ctx, near);
     ctx.restore();
+    this.patch = null;
+    return true;
   }
 
   private hasOwnArt(room: BakeRoom): boolean {
@@ -961,7 +1163,7 @@ export class MapBaker {
     };
 
     for (const room of rooms) {
-      const isWater = room.material === 'water' || room.type === 'pm_tile_harbor_water';
+      const wet = isWater(room);
       for (let dir = 0; dir < 6; dir++) {
         const nb = room.neighbors[dir];
         const [c0, c1] = DIR_TO_EDGE[dir];
@@ -970,12 +1172,10 @@ export class MapBaker {
         const x1 = room.x + CORNERS[c1].x;
         const y1 = room.y + CORNERS[c1].y;
         const isLower = LOWER_DIRS.has(dir);
-        const nbIsWater = nb?.material === 'water' || nb?.type === 'pm_tile_harbor_water';
-        const quay = room.mapId === 'pm_pomperly' && nb && (room.type === 'pm_tile_harbor_water' || nb.type === 'pm_tile_harbor_water');
-        const coast = quay || (this.layouts.get(room)!.shore & (1 << dir))
-          || (nb && (this.layouts.get(nb)!.shore & (1 << ((dir + 3) % 6))));
-        if (!coast && isLower && (!nb || (nbIsWater && !isWater))) {
-          const drop = isWater ? WATER_SKIRT : SKIRT;
+        const nbIsWet = nb !== null && isWater(nb);
+        const coast = nb !== null && this.isCoast(room, nb, dir);
+        if (!coast && isLower && (!nb || (nbIsWet && !wet))) {
+          const drop = wet ? WATER_SKIRT : SKIRT;
           ctx.fillStyle = this.skirtColor(room);
           ctx.beginPath();
           ctx.moveTo(px(x0), py(y0));
@@ -987,8 +1187,8 @@ export class MapBaker {
           if (nb) addLine(foam, x0, y0 + drop, x1, y1 + drop);
         }
         if (!nb || room.index > nb.index) continue;
-        if (isWater !== nbIsWater) {
-          const waterIsAbove = isLower ? isWater : nbIsWater;
+        if (wet !== nbIsWet) {
+          const waterIsAbove = isLower ? wet : nbIsWet;
           if (waterIsAbove && !coast) addLine(foam, x0, y0, x1, y1);
         } else {
           const subtle = room.traversable === nb.traversable && (room.traversable || room.type === nb.type);

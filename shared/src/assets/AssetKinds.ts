@@ -8,7 +8,7 @@
  * be uploaded. Everything now derives from `ASSET_KIND_INFO`: adding a kind is
  * one row here.
  *
- * URL convention is `<mount>/{id}.png`, served from `data/<dir>/`. Most kinds
+ * URL convention is `<mount>/{id}.png` (`.webp` for a kind with that `format`), served from `data/<dir>/`. Most kinds
  * follow `/{kind}-artwork/{id}.png`, but the three icon sets predate that
  * convention and keep their own mounts, so `dir` and `mount` are spelled out
  * per row rather than derived from the kind name.
@@ -34,6 +34,7 @@ export const ASSET_KINDS = [
   'class-icon',
   'slot-icon',
   'nav-icon',
+  'map-sheet',
 ] as const;
 
 export type AssetKind = (typeof ASSET_KINDS)[number];
@@ -55,6 +56,8 @@ export type AssetIdSource =
   | 'cutscenes'
   | 'lore'
   | 'maps'
+  /** Sheets that map scenery names. */
+  | 'mapSheets'
   | 'classes'
   | 'equipSlots'
   | 'navIcons'
@@ -80,12 +83,14 @@ export interface AssetFallback {
   idFrom: 'zoneId' | 'tileType' | 'nameSlug';
 }
 
+export type AssetFormat = 'png' | 'webp';
+
 export interface AssetKindInfo {
   /** Human label for admin UI and API docs. */
   label: string;
   /** What this art is used for — surfaced verbatim in the API and MCP tools. */
   description: string;
-  /** Folder under the process working directory that holds the PNGs. */
+  /** Folder under the process working directory that holds the files. */
   dir: string;
   /** Public URL prefix the client fetches from. */
   mount: string;
@@ -99,6 +104,10 @@ export interface AssetKindInfo {
   overrideIdSource?: AssetOverrideSource;
   /** `square` rejects non-square uploads; `any` accepts any aspect ratio. */
   shape: 'square' | 'any';
+  /** File type, png by default. Also the extension on disk and in the URL. */
+  format?: AssetFormat;
+  /** Longest side allowed, in pixels. */
+  maxSide?: number;
   /** Ordered fallbacks the client walks when an id has no art of its own. */
   fallbacks?: readonly AssetFallback[];
   /**
@@ -310,6 +319,19 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
     idFormat: 'Nav destination id',
     shape: 'square',
   },
+  'map-sheet': {
+    label: 'Map sheet',
+    description:
+      'One picture with a grid of sprites that map scenery cuts its landmarks from. WebP. '
+      + 'Upload a new picture under a new id and point a draft at it: players see a replaced file at once.',
+    dir: 'data/map-sheet-artwork',
+    mount: '/map-sheet-artwork',
+    idSource: 'mapSheets',
+    idFormat: 'MapSceneryDefinition.sheet.art',
+    shape: 'any',
+    format: 'webp',
+    maxSide: 1024,
+  },
 };
 
 /**
@@ -339,6 +361,7 @@ export const MANAGED_ASSET_KINDS = [
   'class-icon',
   'slot-icon',
   'nav-icon',
+  'map-sheet',
 ] as const;
 
 export type ManagedAssetKind = (typeof MANAGED_ASSET_KINDS)[number];
@@ -388,9 +411,13 @@ export function canonicalAssetId(kind: AssetKind, id: string): string {
   return ASSET_KIND_INFO[kind].lowercaseIds ? id.toLowerCase() : id;
 }
 
+export function assetFormat(kind: AssetKind): AssetFormat {
+  return ASSET_KIND_INFO[kind].format ?? 'png';
+}
+
 /** Public URL the client fetches a given asset from. */
 export function assetPublicPath(kind: AssetKind, id: string): string {
-  return `${ASSET_KIND_INFO[kind].mount}/${encodeURIComponent(canonicalAssetId(kind, id))}.png`;
+  return `${ASSET_KIND_INFO[kind].mount}/${encodeURIComponent(canonicalAssetId(kind, id))}.${assetFormat(kind)}`;
 }
 
 /**

@@ -384,6 +384,57 @@ describe('ChatPopout scrollback', () => {
     expect(t.pill().hidden).toBe(true);
   });
 
+  it.each(['Enter', 'Send'])('returns to live chat on %s before the server replies', action => {
+    mockMedia({ column: action === 'Enter', coarse: action === 'Send', fine: action === 'Enter' });
+    const t = setup();
+    t.chat.open();
+    t.receive(message('m1', 'bob'));
+    vi.advanceTimersByTime(32);
+    setLayoutBox(t.timeline(), { scrollHeight: 1000, clientHeight: 200, scrollTop: 100 });
+    t.timeline().dispatchEvent(new Event('scroll'));
+    t.receive(message('m2', 'carol'));
+    t.input().value = 'mine';
+    if (action === 'Enter') t.input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    else t.clickSend();
+    vi.advanceTimersByTime(32);
+    expect(t.timeline().scrollTop).toBeGreaterThanOrEqual(800);
+    expect(t.senderBtn('carol')).not.toBeNull();
+    expect(t.pill().hidden).toBe(true);
+    t.receive(message('m3', 'me', 'mine', { channelType: 'global', channelId: '' }));
+    Object.defineProperty(t.timeline(), 'scrollHeight', { configurable: true, value: 1500 });
+    vi.advanceTimersByTime(32);
+    expect(t.timeline().scrollTop).toBeGreaterThanOrEqual(1300);
+  });
+
+  it('keeps the reading position when sending fails', () => {
+    const t = setup();
+    t.chat.open();
+    vi.advanceTimersByTime(32);
+    setLayoutBox(t.timeline(), { scrollHeight: 1000, clientHeight: 200, scrollTop: 100 });
+    t.timeline().dispatchEvent(new Event('scroll'));
+    t.gameClient.sendChat.mockReturnValue(false);
+    t.input().value = 'mine';
+    t.clickSend();
+    vi.advanceTimersByTime(32);
+    expect(t.timeline().scrollTop).toBe(100);
+  });
+
+  it.each([
+    ['returns to live chat for my own message', 'me', 800],
+    ['holds position for another player\'s message', 'carol', 100],
+  ])('%s when it arrives out of order', (_name, sender, minTop) => {
+    const t = setup();
+    t.chat.open();
+    t.receive(message('m1', 'bob', 'hi', { timestamp: Date.now() }));
+    vi.advanceTimersByTime(32);
+    setLayoutBox(t.timeline(), { scrollHeight: 1000, clientHeight: 200, scrollTop: 100 });
+    t.timeline().dispatchEvent(new Event('scroll'));
+    t.receive(message('m2', sender, 'late', { timestamp: Date.now() - 1000 }));
+    vi.advanceTimersByTime(32);
+    if (sender === 'me') expect(t.timeline().scrollTop).toBeGreaterThanOrEqual(minTop);
+    else expect(t.timeline().scrollTop).toBe(minTop);
+  });
+
   it('jumps to the bottom for my own message', () => {
     const t = setup();
     t.chat.open();

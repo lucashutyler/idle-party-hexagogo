@@ -28,6 +28,7 @@ import { createDeployScheduleStore } from './DeployScheduleStore.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { needsProblem } from './ContentNeeds.js';
+import { checkSceneryAhead } from './SceneryChecks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import { seedDevContent, seedDevPlayers } from './DevSeed.js';
 
@@ -321,6 +322,7 @@ export class GameLoop {
     // 1. Load snapshot and preserve live GUIDs where tiles match by (map, col, row).
     //    This keeps player unlock data valid after deploying an old snapshot.
     const snapshot = await this.versionStore.loadSnapshot(versionId);
+    await checkSceneryAhead(snapshot.mapScenery);
     const liveWorld = this.contentStore.getWorld();
     preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore);
     await this.contentStore.replaceAll(snapshot);

@@ -4,11 +4,12 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GAME_VERSION } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, LoreDefinition, DungeonDefinition, DungeonReward } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, LoreDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition } from '@idle-party-rpg/shared';
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
 import { preserveTileGuids } from '../src/game/TileGuids.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
 import type { ContentSnapshot, ContentVersion } from '../src/game/VersionStore.js';
+import { testScenery, withTestMap } from './sceneryFixture.js';
 
 let createBundle: typeof import('../src/game/ContentBundle.js').createBundle;
 let packBundle: typeof import('../src/game/ContentBundle.js').packBundle;
@@ -25,13 +26,14 @@ beforeAll(async () => {
   const { ContentStore } = await import('../src/game/ContentStore.js');
   const store = new ContentStore();
   await store.load();
-  seed = store.toSnapshot();
+  seed = withTestMap(store.toSnapshot());
   seed.quests = [{
     id: 'first', name: 'First', description: 'Go', scope: 'solo', objectives: [{ kind: 'kill', monsterId: seed.monsters[0].id, count: 1 }, { kind: 'visit', tileId: seed.world.tiles[0].id }],
     rewards: [{ kind: 'gold', amount: 5 }],
   }];
   seed.cutscenes = [scene()];
   seed.lore = [page()];
+  seed.mapScenery = [testScenery()];
 });
 
 afterAll(async () => {
@@ -126,6 +128,37 @@ describe('cutscenes', () => {
   });
 });
 
+describe('map scenery', () => {
+  const importing = (edit: (s: MapSceneryDefinition) => void) => unpack((_b, c) => edit(c.mapScenery![0]));
+
+  it.each([
+    ['a tag in a tile type', s => { s.styles[0].where = { types: ['<img src=x>'] }; }, 'may only hold'],
+    ['a quote in a ground type', s => { s.styles[0].ground = { type: '" onclick="x' }; }, 'styles.0.ground.type'],
+    ['a path in a type an arm avoids', s => { s.styles[0].paint = [{ kind: 'path', look: 'trail', bands: [[20, '#fff']], joins: { notTypes: ['a/../b'], grow: 0 } }]; }, 'joins.notTypes.0'],
+    ['an unsafe map id', s => { s.id = 'x"y'; }, 'may only hold'],
+    ['a reserved map id', s => { s.id = 'constructor'; }, 'id must be'],
+    ['a sheet outside its folder', s => { s.sheet!.art = '../secret'; }, 'sheet.art'],
+    ['a color that ends the style', s => { s.styles[0].ground!.wash = 'red;background:url(x)'; }, 'a color'],
+    ['a pattern without end', s => { s.styles[0].paint = [{ kind: 'bars', count: 1e9, step: 2, length: 1, width: 1, colors: ['#fff'] }]; }, 'count'],
+    ['a field no game update knows', s => { Object.assign(s, { sparkle: 1 }); }, 'sparkle is not a field'],
+    ['more pictures than a map may have', s => { s.features = Array.from({ length: 201 }, (_, i) => ({ id: `f${i}`, sprite: 'tower', at: [i % 20, 2], size: 20 })); }, 'features'],
+    ['no styles', s => { Object.assign(s, { styles: null }); }, 'styles is missing'],
+  ] as [string, (s: MapSceneryDefinition) => void, string][])('refuses %s', async (_what, edit, message) => {
+    await expect(importing(edit)).rejects.toThrow(message);
+  });
+
+  it('refuses two entries for one map, and more entries than there can be maps', async () => {
+    await refusal((_b, c) => { c.mapScenery!.push(testScenery()); }).toThrow('is there twice');
+    await refusal((_b, c) => { c.mapScenery = Array.from({ length: 501 }, (_, i) => ({ id: `m${i}`, styles: [] })); }).toThrow('the most is 500');
+  });
+
+  it('takes an old version without it, and says what a deploy does', async () => {
+    const { content, warnings } = await unpack((_b, c) => { delete c.mapScenery; });
+    expect(content).not.toHaveProperty('mapScenery');
+    expect(warnings.join()).toContain('Map scenery');
+  });
+});
+
 describe('round trip', () => {
   it('brings back every section exactly', async () => {
     const unpacked = await unpack(b => { b.artwork = [{ kind: 'item', id: 'sword', sha256: SHA, bytes: 10 }]; });
@@ -169,6 +202,18 @@ describe('what an import refuses', () => {
     await refusal(b => { b.gameVersion = 'latest'; }).toThrow('gameVersion');
     await refusal((_b, c) => { Object.assign(c, { pets: [] }); }).toThrow('"pets"');
     await refusal((b, c) => { b.gameVersion = '2999.1.1.1'; Object.assign(c.items[0], { sparkle: 1 }); }).toThrow('items.sparkle (1)');
+  });
+
+  it.each([
+    ['map scenery', (c: ContentSnapshot) => c.mapScenery![0], /Map scenery, "test_map": sparkle is not a field here\./],
+    ['a lore page', (c: ContentSnapshot) => c.lore![0], /Lore[^,]*, "[^"]+": the page has unknown field\(s\): sparkle\.(?!\.)/],
+    ['a cutscene', (c: ContentSnapshot) => c.cutscenes![0], /Cutscenes, "arrival": the scene has unknown field\(s\): sparkle\.(?!\.)/],
+  ])('a new field in %s, blaming the content only when the update is no newer', async (_what, entryOf, message) => {
+    const from = (gameVersion: string) => unpack((b, c) => { b.gameVersion = gameVersion; Object.assign(entryOf(c), { sparkle: 1 }); }).catch((err: Error) => err.message);
+    expect(await from(GAME_VERSION)).toMatch(message);
+    expect(await from(GAME_VERSION)).not.toContain('Update the game');
+    expect(await from('2999.1.1.1')).toMatch(message);
+    expect(await from('2999.1.1.1')).toMatch(/It was made with a newer game update\. Update the game first\.$/);
   });
 
   it('missing or wrongly shaped sections', async () => {

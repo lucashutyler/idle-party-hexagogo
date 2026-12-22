@@ -2,7 +2,8 @@ import { migrateLegacySet, sameRoomValue } from '@idle-party-rpg/shared';
 import type { WorldTileDefinition } from '@idle-party-rpg/shared';
 import { CONTENT_SECTIONS, CONTENT_SECTION_LABELS } from './ContentSections.js';
 import type { ContentSection } from './ContentSections.js';
-import { cutscenesOf, loreOf } from './LiveContent.js';
+import { cutscenesOf, loreOf, mapSceneryOf } from './LiveContent.js';
+import { sceneryOfMaps } from './SceneryLinks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -46,6 +47,7 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
     worldEvents: snapshot.worldEvents ?? worldEvents,
     cutscenes: cutscenesOf(snapshot, live),
     lore: loreOf(snapshot, live),
+    mapScenery: sceneryOfMaps(mapSceneryOf(snapshot, live), snapshot.world),
     tileTypes: snapshot.tileTypes?.length ? snapshot.tileTypes : tileTypes,
   };
 }
@@ -76,6 +78,8 @@ function sectionEntries(snapshot: ContentSnapshot, type: ContentSection): Entry[
       return snapshot.world.maps.map(map => toEntry(map.id, map));
     case 'rooms':
       return roomEntries(snapshot.world.tiles);
+    case 'mapScenery':
+      return (snapshot.mapScenery ?? []).map(entry => ({ ...toEntry(entry.id, entry), name: snapshot.world.maps.find(m => m.id === entry.id)?.name ?? entry.id }));
     case 'skillSlotSchedules':
       return (snapshot.skillSlotSchedules ?? []).map(s => ({ id: s.className, name: s.className, value: { ...s } }));
     case 'sets':

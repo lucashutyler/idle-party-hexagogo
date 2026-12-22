@@ -98,12 +98,17 @@ const organic = new Set([
   'wf_tile_hedge', 'lw_tile_hedgerow', 'lw_tile_hedgewall', 'pf_tile_shingle',
 ]);
 
-const fields = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
+type Crop = [x: number, y: number, width: number, height: number];
+
+const fields = new WeakMap<HTMLImageElement, Map<string, HTMLCanvasElement>>();
 
 // Wrap the last strip onto the first with a soft fade on each axis.
 // This keeps wind, waves and shadows facing the same way across repeats.
-function seamless(img: HTMLImageElement, ground: string): CanvasImageSource {
-  const cached = fields.get(img);
+function seamless(img: HTMLImageElement, crop: Crop | undefined): CanvasImageSource {
+  const key = String(crop);
+  const crops = fields.get(img) ?? new Map<string, HTMLCanvasElement>();
+  fields.set(img, crops);
+  const cached = crops.get(key);
   if (cached) return cached;
   const tile = document.createElement('canvas');
   const strip = document.createElement('canvas');
@@ -111,7 +116,6 @@ function seamless(img: HTMLImageElement, ground: string): CanvasImageSource {
   tile.width = tile.height = strip.width = strip.height = size;
   const base = tile.getContext('2d'), edge = strip.getContext('2d');
   if (!base || !edge) return img;
-  const crop = patches.get(ground);
   if (crop) base.drawImage(img, ...crop, 0, 0, size, size);
   else base.drawImage(img, 0, 0, size, size);
   for (const [dx, dy] of [[1, 0], [0, 1]]) {
@@ -128,24 +132,38 @@ function seamless(img: HTMLImageElement, ground: string): CanvasImageSource {
   }
   strip.width = strip.height = period;
   edge.drawImage(tile, 0, 0);
-  fields.set(img, strip);
+  crops.set(key, strip);
   return strip;
+}
+
+function layTiles(ctx: CanvasRenderingContext2D, field: CanvasImageSource, side: number, u: number, v: number): void {
+  const radius = HEX_SIZE + 1;
+  for (let i = Math.floor((u - radius) / side); i * side <= u + radius; i++) {
+    for (let j = Math.floor((v - radius) / side); j * side <= v + radius; j++) {
+      ctx.drawImage(field, i * side - u - .25, j * side - v - .25, side + .5, side + .5);
+    }
+  }
+}
+
+/** Any picture laid without seams. `crop` is in shares of the picture. */
+export function paintPicture(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number,
+  crop?: Crop, wash?: string): void {
+  const { naturalWidth: w, naturalHeight: h } = img;
+  const field = seamless(img, crop && [crop[0] * w, crop[1] * h, crop[2] * w, crop[3] * h]);
+  layTiles(ctx, field, HEX_SIZE * (crop ? 2 : 3.5), x, y);
+  if (!wash) return;
+  const radius = HEX_SIZE + 1;
+  ctx.fillStyle = wash;
+  ctx.fillRect(-radius, -radius, 2 * radius, 2 * radius);
 }
 
 export function paintField(ctx: CanvasRenderingContext2D, img: HTMLImageElement, type: string,
   x: number, y: number, rand: () => number): void {
   const ground = groundTexture(type);
   const radius = HEX_SIZE + 1;
-  const field = seamless(img, ground);
-  const layer = (side: number, u: number, v: number) => {
-    for (let i = Math.floor((u - radius) / side); i * side <= u + radius; i++) {
-      for (let j = Math.floor((v - radius) / side); j * side <= v + radius; j++) {
-        ctx.drawImage(field, i * side - u - .25, j * side - v - .25, side + .5, side + .5);
-      }
-    }
-  };
+  const field = seamless(img, patches.get(ground));
   const side = HEX_SIZE * (patches.has(ground) ? 2 : 3.5);
-  layer(side, x, y);
+  layTiles(ctx, field, side, x, y);
   // Mix a second world-aligned scale into repetitive natural textures.
   // Stagger the axes so the highlights don't repeat on a square grid.
   if (organic.has(ground)) {
@@ -154,7 +172,7 @@ export function paintField(ctx: CanvasRenderingContext2D, img: HTMLImageElement,
     ctx.save();
     ctx.rotate(angle);
     ctx.globalAlpha = .41;
-    layer(side * .73, x * c + y * s, y * c - x * s);
+    layTiles(ctx, field, side * .73, x * c + y * s, y * c - x * s);
     ctx.restore();
   }
   if (ground === 'beach') {

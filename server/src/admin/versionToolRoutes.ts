@@ -1,20 +1,22 @@
 import type { Request, RequestHandler, Response, Router } from 'express';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ContentStore } from '../game/ContentStore.js';
+import type { AssetStore } from '../game/AssetStore.js';
 import type { DraftEditor } from '../game/DraftEditor.js';
 import type { DeployScheduler, ScheduleResult } from '../game/DeployScheduler.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import { asDeployed, diffSnapshots } from '../game/ContentDiff.js';
 import { CONTENT_SECTION_LABELS, isContentSection } from '../game/ContentSections.js';
-import { findContentAdvice, findMonsterAdvice } from '../game/ContentLint.js';
+import { findContentAdvice, findMissingSheets, findMonsterAdvice } from '../game/ContentLint.js';
 import { findContentIssues } from '../game/ContentValidation.js';
-import { liveContentOf, withLiveContent } from '../game/LiveContent.js';
+import { loadForChecks } from '../game/VersionChecks.js';
 
 export interface VersionToolDeps {
   adminAuth: AdminAuth;
   versionStore: () => VersionStore;
   contentStore: () => ContentStore;
   draftEditor: DraftEditor;
+  assetStore: AssetStore;
   deploySchedule?: DeployScheduler;
 }
 
@@ -22,7 +24,7 @@ const LIVE = 'live';
 
 /** Version changes, content checks and scheduled deploys. Schedules need a signed-in admin, never an API token. */
 export function registerVersionToolRoutes(router: Router, deps: VersionToolDeps): void {
-  const { adminAuth, versionStore, contentStore, draftEditor, deploySchedule } = deps;
+  const { adminAuth, versionStore, contentStore, draftEditor, assetStore, deploySchedule } = deps;
 
   router.get('/versions/:id/diff', route(async (req, res) => {
     const versions = versionStore();
@@ -43,11 +45,11 @@ export function registerVersionToolRoutes(router: Router, deps: VersionToolDeps)
       res.status(404).json({ error: 'Version not found.' });
       return;
     }
-    const snapshot = withLiveContent(await versions.loadSnapshot(req.params.id), liveContentOf(contentStore()));
+    const snapshot = await loadForChecks(versions, req.params.id, contentStore());
     res.json({
       labels: CONTENT_SECTION_LABELS,
       problems: findContentIssues(snapshot),
-      advice: [...findContentAdvice(snapshot), ...findMonsterAdvice(snapshot)],
+      advice: [...await findContentAdvice(snapshot), ...findMonsterAdvice(snapshot), ...await findMissingSheets(snapshot, assetStore)],
     });
   }));
 

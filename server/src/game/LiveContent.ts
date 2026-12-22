@@ -1,17 +1,26 @@
 import { cutsceneTriggers, loreTriggers } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, LoreDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, LoreDefinition, MapSceneryDefinition, TileTypeDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
+import { sceneryToKeep } from './SceneryLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
-/** The part of live content an older version, saved before cutscenes or lore existed, borrows from. */
+/** The part of live content an older version, saved before cutscenes, lore or map scenery existed, borrows from. */
 export interface LiveContent {
   cutscenes?: CutsceneDefinition[];
   lore?: LoreDefinition[];
+  mapScenery?: MapSceneryDefinition[];
+  tileTypes?: TileTypeDefinition[];
   world: { tiles: readonly WorldTileDefinition[] };
 }
 
 export function liveContentOf(content: ContentStore): LiveContent {
-  return { cutscenes: Object.values(content.getAllCutscenes()), lore: Object.values(content.getAllLore()), world: content.getWorld() };
+  return {
+    cutscenes: Object.values(content.getAllCutscenes()),
+    lore: Object.values(content.getAllLore()),
+    mapScenery: Object.values(content.getAllMapScenery()),
+    tileTypes: Object.values(content.getAllTileTypes()),
+    world: content.getWorld(),
+  };
 }
 
 /** The scenes that would be live after deploying the snapshot: its own, or a copy of the live ones when it has no such key. */
@@ -36,9 +45,10 @@ export function loreOf(snapshot: ContentSnapshot, live: LiveContent): LoreDefini
   return pages;
 }
 
-/** The snapshot as checks should see it, so an older version still answers for the live scenes and pages it keeps. */
-export function withLiveContent(snapshot: ContentSnapshot, live: LiveContent): ContentSnapshot {
-  return { ...snapshot, cutscenes: cutscenesOf(snapshot, live), lore: loreOf(snapshot, live) };
+/** Like `cutscenesOf`, for map scenery. The live entries themselves, so don't edit them in place. */
+export function mapSceneryOf(snapshot: ContentSnapshot, live: LiveContent): MapSceneryDefinition[] {
+  const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : live.tileTypes;
+  return snapshot.mapScenery ?? sceneryToKeep(live.mapScenery ?? [], snapshot.world, tileTypes ?? []);
 }
 
 /** Turns a live room id into the snapshot's own id for the same place, or leaves it as it is. */

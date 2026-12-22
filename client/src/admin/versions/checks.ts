@@ -14,7 +14,7 @@ function entryName(content: ContentData | null, type: ContentSection, id: string
     const room = content?.world.tiles.find(t => t.id === id);
     return room ? `${room.name} (${room.col}, ${room.row})` : id;
   }
-  if (type === 'maps') return content?.world.maps.find(m => m.id === id)?.name ?? id;
+  if (type === 'maps' || type === 'mapScenery') return content?.world.maps.find(m => m.id === id)?.name ?? id;
   if (type === 'world') return 'World settings';
   const list = content?.[type] as Record<string, { name?: string; displayName?: string }> | undefined;
   const entry = list?.[id];

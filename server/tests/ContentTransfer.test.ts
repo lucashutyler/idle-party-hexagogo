@@ -6,8 +6,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { GAME_VERSION } from '@idle-party-rpg/shared';
 import type { LinkedImport, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
+import { TEST_MAP, testScenery, withTestMap } from './sceneryFixture.js';
 import { png, startServer } from './transferServer.js';
 import type { TransferServer } from './transferServer.js';
+import { makeWebp } from './webpFile.js';
 
 const originalCwd = process.cwd();
 const originalEnv = { ...process.env };
@@ -249,6 +251,45 @@ describe('the linked server', () => {
     expect((await live.call('POST', '/linked-server/artwork', { held: false })).status).toBe(202);
     expect((await finished()).artwork).toMatchObject({ total: 2, copied: 1, failed: { count: 1, shown: [{ kind: 'item', id: 'huge' }] } });
     expect(live.loop.versionStore.getAll()).toHaveLength(versions);
+  });
+
+  it('brings map scenery with its sheet, and holds a sheet players see', async () => {
+    const sheet = makeWebp(64, 32, 'VP8X');
+    await staging.assetStore.write('map-sheet', 'test_sheet', sheet);
+    await staging.assetStore.write('map-sheet', 'unused_sheet', sheet);
+    const withScenery = (s: ContentSnapshot) => { Object.assign(s, withTestMap(s), { mapScenery: [testScenery()] }); };
+
+    const first = await bring(await staging.version('Scenery', withScenery));
+    expect(first).toMatchObject({ status: 'done', draft: { problems: 0, warnings: [] }, artwork: { copied: 1, failed: { count: 0 }, held: { count: 0 } } });
+    expect(await live.assetStore.list('map-sheet')).toMatchObject([{ id: 'test_sheet', width: 64, height: 32, bytes: sheet.length }]);
+    expect(staging.requests.map(r => r.url)).toContain('/map-sheet-artwork/test_sheet.webp');
+
+    expect((await live.call('POST', `/versions/${first.draft!.id}/publish`)).status).toBe(200);
+    expect(await live.loop.deployVersion(first.draft!.id)).toMatchObject({ success: true });
+    expect(live.loop.contentStore.getMapScenery(TEST_MAP)).toEqual(testScenery());
+
+    const redrawn = makeWebp(128, 64);
+    await staging.assetStore.write('map-sheet', 'test_sheet', redrawn);
+    expect((await bring(await staging.version('Redrawn', withScenery))).artwork).toMatchObject({ copied: 0, held: { count: 1, shown: [{ kind: 'map-sheet', id: 'test_sheet' }] } });
+    expect(await live.assetStore.stat('map-sheet', 'test_sheet')).toMatchObject({ width: 64 });
+    await live.call('POST', '/linked-server/artwork', { held: true });
+    expect((await finished()).artwork).toMatchObject({ copied: 1, held: { count: 0 }, failed: { count: 0 } });
+    expect((await live.assetStore.listDigests('map-sheet'))[0].sha256).toBe(await digestOf(redrawn));
+  });
+
+  it('refuses a sheet in another format or over its kind\'s size', async () => {
+    const dir = path.join(tmpDir, 'staging/data/map-sheet-artwork');
+    await fs.mkdir(dir, { recursive: true });
+    const sheets = { png_inside: png(1), too_wide: makeWebp(1025, 64) };
+    for (const [id, file] of Object.entries(sheets)) await fs.writeFile(path.join(dir, `${id}.webp`), file);
+    const id = await staging.version('Odd sheets', s => {
+      Object.assign(s, withTestMap(s));
+      const [first, second] = s.world.maps;
+      s.mapScenery = [[first, 'png_inside'], [second, 'too_wide']].map(([map, art]) =>
+        ({ id: (map as { id: string }).id, sheet: { art: art as string, columns: 1, rows: 1, sprites: [{ name: 'tower' }] }, styles: [] }));
+    });
+    expect((await bring(id)).artwork).toMatchObject({ copied: 0, failed: { count: 2 } });
+    expect(await live.assetStore.listIds('map-sheet')).toEqual([]);
   });
 
   it('runs one import at a time, and reports one that fails', async () => {

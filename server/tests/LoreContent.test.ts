@@ -212,7 +212,7 @@ describe('content checks', () => {
     expect(JSON.stringify((await call('GET', `/versions/${id}/problems`)).body.problems)).toContain("Lore page 'bare'");
     expect((await call('POST', `/versions/${id}/publish`)).status).toBe(400);
     expect((await call('GET', '/assets/coverage?kind=lore')).status).toBe(200);
-    expect(() => m.findContentAdvice(content.toSnapshot() as ContentSnapshot)).not.toThrow();
+    await expect(m.findContentAdvice(content.toSnapshot() as ContentSnapshot)).resolves.toEqual(expect.any(Array));
     expect((await call('PUT', `/lore/two?versionId=${id}`, page())).status).toBe(200);
   });
 });

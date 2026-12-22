@@ -34,6 +34,7 @@ function makeSnapshot(): ContentSnapshot {
       id: 'moon', name: 'Moon', description: 'Red.', modifiers: { xpPercent: 10 },
       schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 },
     }],
+    mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
     cutscenes: [{
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
       triggers: [{ kind: 'enter_room', roomId: 'b' }, { kind: 'npc_talk', npcId: 'bob' }],
@@ -72,7 +73,8 @@ describe('diffSnapshots', () => {
       const listOf = (s: ContentSnapshot): Record<string, unknown>[] =>
         (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
 
-      const changed = make();
+      if (type === 'mapScenery') before.world.maps.push({ ...before.world.maps[0], id: 'extra' });
+      const changed = structuredClone(before);
       if (type === 'world') changed.world.startTile = { col: 1, row: 0 };
       else Object.assign(listOf(changed)[0], type === 'sets' ? { name: 'New name' } : { probe: 'x' });
       expect(diffSnapshots(before, changed), type).toMatchObject([{ type, added: 0, removed: 0, changed: 1 }]);
@@ -85,6 +87,18 @@ describe('diffSnapshots', () => {
       expect(diffSnapshots(added, before), type).toMatchObject([{ type, added: 0, removed: 1, changed: 0 }]);
     }
     expect(seen.size).toBe(Object.keys(makeSnapshot()).length + 2);
+  });
+
+  it('names scenery after its map, and drops scenery of maps a deploy leaves out', () => {
+    const live = makeSnapshot();
+    const draft = makeSnapshot();
+    draft.world.maps[0].name = 'New Isle';
+    draft.mapScenery![0].shores = false;
+    expect(diffSnapshots(live, asDeployed(draft, live)).find(d => d.type === 'mapScenery')?.entries).toMatchObject([{ id: DEFAULT_MAP_ID, name: 'New Isle' }]);
+
+    live.mapScenery!.push({ id: 'gone', styles: [] });
+    delete draft.mapScenery;
+    expect(asDeployed(draft, live).mapScenery).toEqual(makeSnapshot().mapScenery);
   });
 
   it('shows each changed field, names the room a door leads to, and cuts long text around the difference', () => {
@@ -184,27 +198,27 @@ describe('content problems and broken links', () => {
 });
 
 describe('content advice', () => {
-  const rules = (snapshot: ContentSnapshot) => Object.fromEntries(findContentAdvice(snapshot).map(a => [a.rule, a.ids]));
+  const rules = async (snapshot: ContentSnapshot) => Object.fromEntries((await findContentAdvice(snapshot)).map(a => [a.rule, a.ids]));
 
-  it('is empty when everything is used', () => {
-    expect(findContentAdvice(makeSnapshot())).toEqual([]);
+  it('is empty when everything is used', async () => {
+    expect(await findContentAdvice(makeSnapshot())).toEqual([]);
     expect(findMonsterAdvice(makeSnapshot())).toEqual([]);
   });
 
-  it('points out a dungeon whose floor grid can\'t be used', () => {
+  it('points out a dungeon whose floor grid can\'t be used', async () => {
     const snapshot = makeSnapshot();
     snapshot.dungeons![0].floors[0].gridShape = { cols: 9, rows: 3 };
-    expect(rules(snapshot)).toEqual({ 'dungeon-grid-unusable': [snapshot.dungeons![0].id] });
+    expect(await rules(snapshot)).toEqual({ 'dungeon-grid-unusable': [snapshot.dungeons![0].id] });
   });
 
-  it('points out an encounter with monster counts no fight can use', () => {
+  it('points out an encounter with monster counts no fight can use', async () => {
     const snapshot = makeSnapshot();
     const [encounter] = snapshot.encounters!;
     Object.assign(encounter, { type: 'random', monsterPool: [{ monsterId: snapshot.monsters[0].id, min: 1, max: 1e17 }] });
-    expect(rules(snapshot)).toEqual({ 'encounter-count-unusable': [encounter.id] });
+    expect(await rules(snapshot)).toEqual({ 'encounter-count-unusable': [encounter.id] });
   });
 
-  it('names what nothing uses, what has no price and what drops nothing', () => {
+  it('names what nothing uses, what has no price and what drops nothing', async () => {
     const snapshot = makeSnapshot();
     delete snapshot.items[0].value;
     snapshot.monsters[0].drops = [];
@@ -216,7 +230,7 @@ describe('content advice', () => {
     snapshot.shops![0].henchmanIds = [];
     for (const field of ['shopId', 'npcId', 'dungeonId'] as const) delete snapshot.world.tiles[0][field];
     delete snapshot.world.tiles[0].transitions;
-    expect(rules(snapshot)).toEqual({
+    expect(await rules(snapshot)).toEqual({
       'gear-no-value': ['blade'],
       'monster-no-drops': ['rat'],
       'item-no-source': ['relic'],
@@ -236,7 +250,7 @@ describe('content advice', () => {
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
   });
 
-  it('points out a lore page that hangs on a fight, a shop or a dungeon no player can reach', () => {
+  it('points out a lore page that hangs on a fight, a shop or a dungeon no player can reach', async () => {
     const snapshot = makeSnapshot();
     snapshot.monsters.push({ ...snapshot.monsters[0], id: 'ghost', name: 'Ghost', drops: [{ itemId: 'dropped', chance: 1 }] });
     snapshot.encounters!.push({ id: 'spare', name: 'Spare', type: 'random', monsterPool: [{ monsterId: 'ghost', min: 1, max: 1 }], roomMax: 1 } as never);
@@ -248,13 +262,13 @@ describe('content advice', () => {
       on('met', { kind: 'monster', monsterId: 'ghost' }), on('drop', { kind: 'item', itemId: 'dropped' }), on('buy', { kind: 'item', itemId: 'sold' }), on('dig', { kind: 'item', itemId: 'buried' }),
       on('fine', { kind: 'monster', monsterId: snapshot.monsters[0].id }), { ...on('either', { kind: 'item', itemId: 'sold' }), triggers: [{ kind: 'item', itemId: 'sold' }, { kind: 'room', roomId: 'b' }] },
     ];
-    expect(rules(snapshot)).toEqual({ 'encounter-unused': ['spare'], 'shop-unplaced': ['shut'], 'dungeon-unplaced': ['sealed'], 'lore-unreachable': ['met', 'drop', 'buy', 'dig'] });
+    expect(await rules(snapshot)).toEqual({ 'encounter-unused': ['spare'], 'shop-unplaced': ['shut'], 'dungeon-unplaced': ['sealed'], 'lore-unreachable': ['met', 'drop', 'buy', 'dig'] });
     snapshot.zones[0].encounterTable.push({ encounterId: 'spare', weight: 1 });
     Object.assign(snapshot.world.tiles[1], { shopId: 'shut', dungeonId: 'sealed' });
-    expect(rules(snapshot)).toEqual({});
+    expect(await rules(snapshot)).toEqual({});
   });
 
-  it('points out cutscenes with no trigger, and more than two on one moment', () => {
+  it('points out cutscenes with no trigger, and more than two on one moment', async () => {
     const snapshot = makeSnapshot();
     const [scene] = snapshot.cutscenes!;
     const moment = { kind: 'dungeon_floor' as const, dungeonId: 'den', floor: 1 };
@@ -263,12 +277,12 @@ describe('content advice', () => {
       { ...scene, id: 'one', triggers: [moment, moment, moment] },
       { ...scene, id: 'two', triggers: [{ floor: 1, dungeonId: 'den', kind: 'dungeon_floor' }] },
     ];
-    expect(rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'] });
+    expect(await rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'] });
     snapshot.cutscenes.push({ ...scene, id: 'three', triggers: [moment] });
-    expect(rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'], 'cutscene-crowded': ['one', 'two', 'three'] });
+    expect(await rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'], 'cutscene-crowded': ['one', 'two', 'three'] });
   });
 
-  it('points out lore nobody can find, but not a page with one way left, nor a damaged one', () => {
+  it('points out lore nobody can find, but not a page with one way left, nor a damaged one', async () => {
     const snapshot = makeSnapshot();
     const page = (id: string, ...triggers: LoreTrigger[]): LoreDefinition => ({ id, title: id, text: 'Long ago.', triggers });
     snapshot.monsters.push({ id: 'ghost', name: 'Ghost', passive: true } as never);
@@ -278,14 +292,14 @@ describe('content advice', () => {
       page('never', ...dead), page('still', ...dead, { kind: 'quest', questId: 'hunt' }),
       page('den', { kind: 'dungeon', dungeonId: 'den' }), page('rat', { kind: 'monster', monsterId: 'rat', kills: 5 }), { id: 'damaged' } as never,
     ];
-    expect(rules(snapshot)['lore-unreachable']).toEqual(['never']);
+    expect((await rules(snapshot))['lore-unreachable']).toEqual(['never']);
   });
 
-  it('points out two lore pages in one place of a series', () => {
+  it('points out two lore pages in one place of a series', async () => {
     const snapshot = makeSnapshot();
     const [page] = snapshot.lore!;
     snapshot.lore = [page, { ...page, id: 'twin' }, { ...page, id: 'other', series: 'Others' }, { ...page, id: 'later', order: 2 }, { ...page, id: 'loose', order: undefined }];
-    expect(rules(snapshot)).toEqual({ 'lore-same-order': ['tale', 'twin'] });
+    expect(await rules(snapshot)).toEqual({ 'lore-same-order': ['tale', 'twin'] });
   });
 
   it('groups monsters with no level or tier, and caps the ids it lists', () => {
