@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { combatRealElapsedMs } from '../src/systems/CombatEngine';
 import { SEED_ENCOUNTERS } from '../src/systems/EncounterTypes';
 import type { SimChange, SimContent, SimFight, SimSetup } from '../src/systems/FightSim';
+import type { RoomEffect } from '../src/systems/FightModifiers';
 import { SIM_FIELDS, SIM_FIELD_LABELS, applySimChanges, createSimBatch, openSimFight, prepareSim, simChangeProblem, simChangeValue, stepSimFight } from '../src/systems/FightSim';
 import { SEED_ITEMS } from '../src/systems/ItemTypes';
 import { SEED_MONSTERS } from '../src/systems/MonsterTypes';
@@ -65,6 +66,14 @@ describe('prepareSim', () => {
   it('puts the monsters on the floor\'s grid', () => {
     const { state } = openSimFight(ready({ place: { table: [{ encounterId: 'duel', weight: 1 }], floorGrid: { cols: 1, rows: 5 } } }), 1);
     expect(state.monsterGrid).toEqual({ cols: 1, rows: 5 });
+  });
+});
+
+describe('a room with effects', () => {
+  it('fights under them, as the game does', () => {
+    const table = [{ encounterId: 'duel', weight: 1 }];
+    const hp = (effects?: RoomEffect[]) => openSimFight(ready({ place: { table, effects } }), 1).state.monsters[0].maxHp;
+    expect(hp([{ target: { kind: 'monsters' }, hpPercent: 10, window: { fromHour: 1, toHour: 2 } }])).toBe(Math.round(hp() * 1.1));
   });
 });
 

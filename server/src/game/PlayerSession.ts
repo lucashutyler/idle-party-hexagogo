@@ -198,7 +198,7 @@ import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
-import type { LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
+import type { ActiveWorldEvent, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
   chatBucket,
@@ -339,6 +339,7 @@ export class PlayerSession {
 
   /** Callback to get the rooms this member has explored and the rest of the party hasn't — set by PlayerManager. */
   getPartyFog?: () => string[] | null;
+  getWorldEvents?: () => ActiveWorldEvent[];
   getWaypoints?: () => ClientWaypoint[] | null;
 
   constructor(username: string, grids: WorldGrids, content: ContentStore, onQuestEvent?: (event: QuestEvent) => void) {
@@ -1325,7 +1326,13 @@ export class PlayerSession {
       dungeonResult: this.dungeonResult ?? undefined,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
       chatSeenAt: this.chatSeenAt,
+      worldEvents: this.worldEventsNow(),
     };
+  }
+
+  private worldEventsNow(): ActiveWorldEvent[] | undefined {
+    const active = this.getWorldEvents?.() ?? [];
+    return active.length > 0 ? active : undefined;
   }
 
   private recapBlock(recap: AwayLedger): Pick<ServerStateMessage, 'awayRecap' | 'awayRecapItemDefinitions'> {

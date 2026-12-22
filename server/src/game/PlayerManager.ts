@@ -52,6 +52,7 @@ import {
 } from './social/ChatRateLimiter.js';
 import { MAX_GOLD, MAX_STACK, outranks } from '@idle-party-rpg/shared';
 import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage } from '@idle-party-rpg/shared';
+import { WorldEvents } from './WorldEvents.js';
 import { GuildAchievements } from './social/GuildAchievements.js';
 import { GuildBanks } from './social/GuildBank.js';
 import type { GuildBankMove } from './social/GuildBank.js';
@@ -270,6 +271,7 @@ export class PlayerManager {
   readonly dungeonRecords = new DungeonRecords();
   readonly guildBanks: GuildBanks;
   readonly guildEvents: GuildEvents;
+  readonly worldEvents: WorldEvents;
   readonly guildAchievements: GuildAchievements;
   readonly chat: ChatSystem;
   readonly parties: PartySystem;
@@ -288,6 +290,7 @@ export class PlayerManager {
     this.mailboxStore = mailboxStore;
     this.grids = grids;
     this.content = content;
+    this.worldEvents = new WorldEvents(content);
     this.accountStore = accountStore;
     this.store = store;
     this.friends = new FriendsSystem();
@@ -324,6 +327,7 @@ export class PlayerManager {
       (username) => this.sendStateToPlayer(username),
       (members) => this.onPartyMoved(members),
     );
+    this.partyBattles.setFightConditions(() => this.worldEvents.conditions());
     this.partyBattles.setHenchmenCallbacks(
       (partyId) => this.parties.getHenchmen(partyId),
       (partyId, mapId) => this.parties.dismissHenchmenOffMap(partyId, mapId),
@@ -1545,6 +1549,11 @@ export class PlayerManager {
     this.notify.notify(username, 'staff_warning', { title: 'Warning from the game staff', body: text });
   }
 
+  tickWorldEvents(): void {
+    if (!this.worldEvents.tick()) return;
+    for (const username of this.playerConnections.keys()) this.sendStateToPlayer(username);
+  }
+
   /** Tells players about weekly quests that opened again since the last check. */
   tickWeeklyQuests(now: number = Date.now()): void {
     if (now - this.weeklyCheckedAt < WEEKLY_CHECK_MS) return;
@@ -2234,6 +2243,7 @@ export class PlayerManager {
       const partyId = session.getPartyId();
       return partyId ? this.partyBattles.getXpGauge(partyId, session.username) : null;
     };
+    session.getWorldEvents = () => this.worldEvents.active();
     session.getPartyFog = () => {
       const partyId = session.getPartyId();
       return partyId ? this.partyBattles.getPartyFog(partyId, session.username) : null;

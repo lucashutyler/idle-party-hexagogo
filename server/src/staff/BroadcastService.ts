@@ -1,5 +1,5 @@
-import { MAX_BROADCAST_TEXT, OUTBOUND_CHANNELS, cleanStaffText } from '@idle-party-rpg/shared';
-import type { BroadcastPreview, BroadcastTopic, BroadcastView, OutboundChannel, StaffAudience } from '@idle-party-rpg/shared';
+import { MAX_BROADCAST_TEXT, OUTBOUND_CHANNELS, cleanStaffText, describeEventModifiers, isWorldEventNotice, worldEventNoticeId } from '@idle-party-rpg/shared';
+import type { ActiveWorldEvent, BroadcastPreview, BroadcastTopic, BroadcastView, OutboundChannel, StaffAudience } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import type { NotifyVars } from '../game/social/NotificationService.js';
 import { SAMPLE_NAMES } from './GiftService.js';
@@ -15,6 +15,8 @@ export const BROADCASTS_PER_HOUR = 5;
 export const OUTBOUND_PER_SECOND = 10;
 /** World event news in any 24 hours, across all admins. General announcements, such as maintenance, don't count. */
 export const WORLD_EVENTS_PER_DAY = 3;
+/** Starts at the same moment are recorded a little after it. */
+const START_NOTICE_GRACE_MS = 60_000;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -52,6 +54,7 @@ export class BroadcastService {
   private readonly running = new Map<string, Promise<BroadcastView>>();
   private readonly now: () => number;
   private worldEventsBeingRecorded = 0;
+  private readonly runsHandled = new Set<string>();
 
   constructor(private readonly deps: BroadcastServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -110,7 +113,7 @@ export class BroadcastService {
     const { recipients, ...draft } = this.previews.get(previewId, actor.email);
     if (recipients.length === 0) throw new StaffRefusal('Nobody would get this.');
     const since = this.now() - HOUR_MS;
-    if (this.log.all().filter(entry => entry.createdAt > since).length + this.running.size >= BROADCASTS_PER_HOUR) {
+    if (this.log.all().filter(entry => entry.createdAt > since && !isWorldEventNotice(entry.id)).length + this.running.size >= BROADCASTS_PER_HOUR) {
       throw new StaffRefusal(`${BROADCASTS_PER_HOUR} announcements have gone out in the last hour. Wait before you send another.`, 429);
     }
 
@@ -132,6 +135,48 @@ export class BroadcastService {
     });
     this.running.set(previewId, done);
     return done;
+  }
+
+  /** Tells players about each running event once per run. Past the daily limit a run stays without a notice. */
+  announceWorldEvents(events: readonly ActiveWorldEvent[]): void {
+    for (const event of events) {
+      const id = worldEventNoticeId(event);
+      if (this.runsHandled.has(id)) continue;
+      this.runsHandled.add(id);
+      if (this.log.find(id)) continue;
+      if (this.worldEventsSince(this.now() - DAY_MS) >= WORLD_EVENTS_PER_DAY || this.wasHeldBackAtStart(event)) {
+        console.log(`[Broadcast] No notice for world event ${event.id}: ${WORLD_EVENTS_PER_DAY} went out in the last 24 hours`);
+        continue;
+      }
+      this.announceRun(id, event).catch(err => console.error(`[Broadcast] Notice for world event ${event.id} failed:`, err));
+    }
+  }
+
+  /** Read from the log, so a start over the limit stays silent after a restart too. */
+  private wasHeldBackAtStart({ startsAt }: ActiveWorldEvent): boolean {
+    const until = startsAt + START_NOTICE_GRACE_MS;
+    return this.log.all().filter(entry => entry.topic === 'world_event' && entry.createdAt > until - DAY_MS && entry.createdAt <= until).length >= WORLD_EVENTS_PER_DAY;
+  }
+
+  private async announceRun(id: string, event: ActiveWorldEvent): Promise<void> {
+    const channels = [...OUTBOUND_CHANNELS];
+    const { notify } = this.deps.playerManager();
+    const audience: StaffAudience = { kind: 'everyone' };
+    const { usernames, label } = this.deps.audiences.resolve(audience);
+    const recipients = usernames.filter(username => (['in_app', ...channels] as const).some(channel => notify.reaches(username, TOPIC_EVENTS.world_event, channel)));
+    const effects = describeEventModifiers(event.modifiers);
+    const text = cleanStaffText(`${event.name} has started! ${event.description}${effects ? ` (${effects})` : ''}`).slice(0, MAX_BROADCAST_TEXT);
+    const record: BroadcastRecord = {
+      id, by: 'World event', createdAt: this.now(), audience, audienceLabel: label, text,
+      critical: false, topic: 'world_event', channels, recipientCount: recipients.length,
+    };
+    this.worldEventsBeingRecorded++;
+    try {
+      await this.log.add(record);
+    } finally {
+      this.worldEventsBeingRecorded--;
+    }
+    this.deliver(record, recipients);
   }
 
   private worldEventsSince(since: number): number {

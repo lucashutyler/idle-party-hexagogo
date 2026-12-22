@@ -1431,7 +1431,11 @@ body.admin-modal-open { overflow: hidden; }
   font-size: 0.9em;
   color: var(--admin-text-muted);
 }
-.admin-map-sidebar-fields label[hidden] { display: none; }
+.admin-map-sidebar-fields label[hidden],
+.admin-form-grid[hidden],
+.admin-form-grid > [hidden] { display: none; }
+.room-effect-row { padding: 8px; }
+.room-effect-problems { color: var(--admin-danger); }
 .admin-map-sidebar-fields label.admin-form-checkbox {
   flex-direction: row;
   align-items: center;

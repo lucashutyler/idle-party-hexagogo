@@ -76,6 +76,12 @@ describe('simulator party', () => {
     expect(placeFor('floor', '1:hall', CONTENT)).toEqual({ zoneId: 'friendly_forest', table: FLOOR.encounterTable, floorGrid: { cols: 4, rows: 2 }, dungeon: true });
     expect(fightChoices('room', CONTENT).map(c => c.id)).toEqual(['den']);
     expect(placeFor('room', 'den', CONTENT)).toEqual({ zoneId: 'friendly_forest', table: FLOOR.encounterTable });
+    const mist = { target: { kind: 'monsters' as const }, damagePercent: 10 };
+    const dusk = { target: { kind: 'party' as const }, speedPercent: -5, window: { fromHour: 18, toHour: 22 } };
+    const misty = { ...CONTENT, tileTypes: { dungeon: { effects: [mist, dusk] } } } as unknown as ContentData;
+    expect(fightChoices('room', misty).map(c => c.id).sort()).toEqual(['den', 'gate']);
+    expect(placeFor('room', 'gate', misty, 12)).toEqual({ zoneId: 'friendly_forest', table: undefined, effects: [mist] });
+    expect(placeFor('room', 'gate', misty, 19)?.effects).toEqual([mist, dusk]);
     expect(placeFor('encounter', 'gone', CONTENT)).toBeUndefined();
     expect(placeFor('floor', '7:hall', CONTENT)).toBeUndefined();
   });
@@ -182,6 +188,13 @@ describe('SimulatorTab', () => {
     expect(el('.sim-clock').textContent).toMatch(/wins|loses|stall/);
     expect(el<HTMLButtonElement>('[data-act="play"]').disabled).toBe(true);
     expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it('shows a character by its class symbol', () => {
+    click('start');
+    const name = el('.sim-unit-name').textContent!;
+    expect(name).toContain('🛡️');
+    expect(name).not.toContain('.png');
   });
 
   it('replays the same fight from the same seed', () => {

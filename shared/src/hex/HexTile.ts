@@ -1,6 +1,7 @@
 import { CubeCoord, cubeToPixel, cubeToKey } from './HexUtils.js';
 import { resolveTileRequirements } from '../systems/RoomRequirements.js';
 import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
+import type { RoomEffect } from '../systems/FightModifiers.js';
 
 export enum TileType {
   Plains = 'plains',
@@ -37,6 +38,8 @@ export interface TileTypeDefinition {
   requiredItemId?: string;
   /** Default entry gate for every room of this type. Rooms override it field by field. */
   entryRequirements?: RoomEntryRequirements;
+  /** What fights in every room of this type run under, unless the room says otherwise. */
+  effects?: RoomEffect[];
 }
 
 export const TILE_CONFIGS: Record<TileType, TileConfig> = {

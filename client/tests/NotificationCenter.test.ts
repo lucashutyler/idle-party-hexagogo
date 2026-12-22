@@ -234,6 +234,15 @@ describe('NotificationCenter party invites', () => {
     expect(document.querySelector('.notif-toast')).toBeNull();
   });
 
+  it('leaves the toast for a world event start to WorldEventToasts, but not one for staff news', () => {
+    const t = setup();
+    const news = { category: 'world_event', eventKey: 'world_announcement' } as const;
+    t.deliver(entry('world-event:moon@1', news));
+    expect(document.querySelector('.notif-toast')).toBeNull();
+    t.deliver(entry('broadcast-1', news));
+    expect(document.querySelector('.notif-toast')).not.toBeNull();
+  });
+
   it('mounts the invite cards before the toast stack', () => {
     setup().deliver(entry('n1'));
     const root = document.getElementById('notification-center-root')!;

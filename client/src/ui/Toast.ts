@@ -1,6 +1,6 @@
 import { deferWhilePressed } from './render';
 
-export type ToastKind = 'map' | 'notif' | 'recap' | 'mastery' | 'opened' | 'dungeon' | 'arrival';
+export type ToastKind = 'map' | 'notif' | 'recap' | 'mastery' | 'opened' | 'dungeon' | 'arrival' | 'event';
 
 export const TOAST_MS = 6000;
 export const MAX_TOASTS = 3;

@@ -16,6 +16,8 @@ import type { TileClickInfo } from './ThreeWorldMap';
 import { routeUnknown } from './routePreview';
 import type { RoutePreview } from './routePreview';
 import type { LevelNote } from './roomLevels';
+import { ROOM_EFFECT_ICON } from './worldEffects';
+import type { RoomEffectLine } from './worldEffects';
 import { WANTS_PARTY_TEXT, taggedNameHtml } from './guildTag';
 
 export const ROOM_SHEET_FORECAST_DEBOUNCE_MS = 250;
@@ -42,6 +44,8 @@ export interface RoomSheetModel {
   mainStory: string | null;
   /** Explored by the viewer but not by everyone in the party. */
   partyFog?: boolean;
+  /** What the room does to fights in it; shown once it is explored. */
+  effects?: RoomEffectLine[];
   /** Why the party can't go in, one line per unmet requirement; null when nothing the client can see stops it. */
   lock: string[] | null;
   /** How the party would get there; null when the client can't tell. */
@@ -86,6 +90,13 @@ function levelHtml({ levels }: RoomSheetModel): string {
   if (!levels) return '';
   const danger = levels.danger ? ` data-danger="1" title="${LEVEL_DANGER_TEXT}"` : '';
   return `<span class="room-sheet-sub-level"${danger}>${escapeHtml(levels.text)}</span>`;
+}
+
+function effectsHtml(effects: readonly RoomEffectLine[] = []): string {
+  const open = effects.filter(effect => effect.open);
+  if (open.length === 0) return '';
+  const title = open.map(effect => effect.text).join('\n');
+  return `<span class="room-sheet-sub-effects" title="${escapeHtml(title)}">${ROOM_EFFECT_ICON} ${escapeHtml(open.map(effect => effect.short).join(', '))}</span>`;
 }
 
 /** Non-modal panel for the selected room, docked in the map screen so the map keeps panning behind it. */
@@ -376,7 +387,7 @@ export class RoomSheet {
         + `<span class="room-sheet-action-name">${escapeHtml(action.name)}</span></span>`;
     }).join('');
     return this.nameHtml(info.roomName || 'Unnamed Room', this.roomLocked(model))
-      + `<div class="room-sheet-sub">${levelHtml(model)}${partyFog}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}</div>`
+      + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}</div>`
       + (icons ? `<div class="room-sheet-actions">${icons}</div>` : '');
   }
 

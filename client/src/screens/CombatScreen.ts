@@ -47,6 +47,7 @@ import { isJournalLine } from '../combat/CombatLogBuffer';
 import { CombatLogFormatter } from '../combat/CombatLogFormatter';
 import { CombatLogView } from '../combat/CombatLogView';
 import { CombatSkillBar } from '../combat/CombatSkillBar';
+import { WorldBar } from '../ui/WorldBar';
 import { classAttackSkill } from '../ui/SkillCardChip';
 import type { SkillBarLayout, SkillBarState } from '../combat/CombatSkillBar';
 import { UnitCard } from '../combat/CombatUnitCard';
@@ -321,6 +322,7 @@ export class CombatScreen implements Screen {
       </div>
       <div class="combat-quest-tracker"></div>
       <div class="combat-dungeon-track" hidden></div>
+      <div class="combat-world-bar" hidden></div>
       <div class="combat-stage">
         <div class="combat-stage-bg"></div>
         <div class="combat-stage-scrim"></div>
@@ -386,6 +388,7 @@ export class CombatScreen implements Screen {
       this.container.querySelector('.combat-banner')!,
     );
     this.questTracker = new QuestTracker(this.container.querySelector('.combat-quest-tracker')!, this.gameClient, this.worldCache);
+    new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache);
     this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor));
     this.logView = new CombatLogView(this.logWrapper, this.gameClient.combatLog, this.formatter);
     this.logView.setOnOpenChange(() => {
@@ -694,10 +697,12 @@ export class CombatScreen implements Screen {
     this.enemyLanes.innerHTML = '<span></span>'.repeat(grid.rows);
     if (!key) {
       delete this.stageGrid.dataset.monsterGrid;
+      delete this.stageGrid.dataset.manyRows;
       for (const name of MONSTER_GRID_VARS) this.stageGrid.style.removeProperty(name);
       return;
     }
     this.stageGrid.dataset.monsterGrid = key;
+    this.stageGrid.toggleAttribute('data-many-rows', grid.rows > PARTY_GRID.rows);
     const roomy = positions.length <= ROOMY_SIDE_UNITS;
     const depth = usedGridTracks(positions, grid).cols.map(used => (used || !roomy ? LANE_USED : COLLAPSED));
     const vars: Record<(typeof MONSTER_GRID_VARS)[number], string> = {

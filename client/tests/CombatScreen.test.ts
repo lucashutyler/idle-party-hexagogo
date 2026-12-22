@@ -70,6 +70,7 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
   } as unknown as GameClient;
   const worldCache = {
     getTileOn: () => ({ id: 'room-1', name: 'Old Mill', zone: 'meadow' }),
+    getTileTypeDef: () => undefined,
     getSkill: (id: string) => skills[id],
     getSkillContent: () => ({ skills }),
     getSlotSchedule: () => [],
@@ -141,7 +142,7 @@ describe('CombatScreen', () => {
   it('puts the quest line between the header and the stage, hidden until it has a goal, and hands its taps on', () => {
     const t = start();
     const order = [...document.querySelector('#combat')!.children].map(el => el.classList[0]);
-    expect(order.slice(0, 4)).toEqual(['combat-header', 'combat-quest-tracker', 'combat-dungeon-track', 'combat-stage']);
+    expect(order.slice(0, 5)).toEqual(['combat-header', 'combat-quest-tracker', 'combat-dungeon-track', 'combat-world-bar', 'combat-stage']);
     const line = document.querySelector<HTMLElement>('.combat-quest-tracker')!;
     expect(line.hidden).toBe(true);
 

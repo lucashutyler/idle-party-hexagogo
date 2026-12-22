@@ -3,6 +3,7 @@ import { CLASS_DEFINITIONS, calculateBaseDamage, calculateMaxHp } from './Charac
 import type { PartyCombatantInit } from './CombatEngine.js';
 import { addBonuses, combatPotionsFor } from './ConsumableTypes.js';
 import { buildHenchmanCombatant, henchmanDisplayNames, isHireWithinLevelLimit } from './HenchmanTypes.js';
+import { boosterRewards } from './FightModifiers.js';
 import type { HenchmanDefinition, HiredHenchman } from './HenchmanTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
 import { computeEquipmentBonuses } from './ItemTypes.js';
@@ -82,6 +83,8 @@ export function buildPlayerCombatant(source: PlayerCombatSource, content: Player
   if (Object.keys(mastery).length > 0) info.mastery = mastery;
   const potions = combatPotionsFor(source.potionBelt ?? [], source.inventory ?? {}, id => content.items[id]);
   if (potions.length > 0) info.potions = potions;
+  const rewards = boosterRewards(source.elixirItemId ? content.items[source.elixirItemId]?.elixir?.bonuses : undefined);
+  if (rewards) info.rewards = rewards;
   return info;
 }
 

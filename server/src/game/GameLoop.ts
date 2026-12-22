@@ -171,6 +171,7 @@ export class GameLoop {
     this.playerManager.dungeonRecords.restore(savedDungeonRecords, id => this.contentStore.getDungeon(id) !== undefined);
 
     this.playerManager.tickGuilds();
+    this.playerManager.tickWorldEvents();
 
     t = performance.now();
     const savedTrades = await this.tradeStore.load();
@@ -227,6 +228,8 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] Party trip tick failed:', err); }
       try { this.playerManager.tickWeeklyQuests(); }
       catch (err) { console.error('[GameLoop] Weekly quest tick failed:', err); }
+      try { this.playerManager.tickWorldEvents(); }
+      catch (err) { console.error('[GameLoop] World event tick failed:', err); }
       try { this.playerManager.tickGuilds(); }
       catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
       this.playerManager.notify.flushDigests().catch(err => console.error('[GameLoop] Notification summaries failed:', err));

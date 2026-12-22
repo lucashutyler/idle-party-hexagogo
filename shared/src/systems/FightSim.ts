@@ -10,6 +10,8 @@ import type { EncounterDefinition } from './EncounterTypes.js';
 import { createPack } from './EncounterTypes.js';
 import type { SimResult } from './Forecast.js';
 import { defaultHorizonMs, outcomeOf, quantile, seedFromKey, wilsonInterval } from './Forecast.js';
+import { NO_CONDITIONS, fightModifiers } from './FightModifiers.js';
+import type { RoomEffect } from './FightModifiers.js';
 import type { GridShape } from './GridShape.js';
 import type { HenchmanDefinition, HiredHenchman } from './HenchmanTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
@@ -42,6 +44,8 @@ export interface SimPlace {
   zoneId?: string;
   table?: EncounterTableEntry[];
   floorGrid?: GridShape;
+  /** A room's effects at work. Their hours are not read here. */
+  effects?: readonly RoomEffect[];
   /** Henchmen wait outside a dungeon. */
   dungeon?: boolean;
 }
@@ -221,7 +225,8 @@ export function prepareSim(setup: SimSetup, content: SimContent): SimFight | { p
 export function openSimFight({ players, place, content }: SimFight, seed: number, run = 0): { state: PartyCombatState; rng: () => number } {
   const rng = createRng(seedFromKey(`${seed}:${run}`));
   const { monsters, monsterGrid } = createPack(place.zoneId, content.monsters, content.zones, content.encounters, place.table, rng, place.floorGrid);
-  return { state: createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid }), rng };
+  const modifiers = fightModifiers(NO_CONDITIONS, place.effects?.map(({ window: _window, ...effect }) => effect));
+  return { state: createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers }), rng };
 }
 
 export function stepSimFight({ state, rng }: { state: PartyCombatState; rng: () => number }): TickResult {

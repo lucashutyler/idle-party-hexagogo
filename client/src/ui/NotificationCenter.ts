@@ -1,6 +1,6 @@
 import type { GameClient } from '../network/GameClient';
 import type { NotificationEntry, NotificationNavigationTarget, PartyInvite, PartyJoinRequest, PushTarget } from '@idle-party-rpg/shared';
-import { pushNavigationWithoutEntry, resolveNotificationNavigation } from '@idle-party-rpg/shared';
+import { isWorldEventNotice, pushNavigationWithoutEntry, resolveNotificationNavigation } from '@idle-party-rpg/shared';
 import { confirmDialog } from './ConfirmDialog';
 import { bringToFront, dismissModals, release, wireFocusOnInteract } from './ModalStack';
 import { PartyInviteCard } from './PartyInviteCard';
@@ -106,7 +106,8 @@ export class NotificationCenter {
         this.gameClient.sendMarkNotificationRead(notification.id);
         return;
       }
-      this.showToast(notification);
+      // WorldEventToasts already says that one started.
+      if (!isWorldEventNotice(notification.id)) this.showToast(notification);
     });
   }
 

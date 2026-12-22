@@ -2158,6 +2158,7 @@ async function start() {
   playerManager.setOutcomeSink(outcomes);
   await gifts.load();
   await broadcasts.load();
+  playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
   analytics.start();
   outcomes.start();
 

@@ -284,6 +284,59 @@ export {
 } from './systems/ConsumableTypes.js';
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
 
+// Fight modifiers (world events, room effects, boosters)
+export {
+  REWARD_FIELDS,
+  MAX_EVENT_REWARD_PERCENT,
+  MAX_BOOSTER_REWARD_PERCENT,
+  MAX_EVENT_MONSTER_PERCENT,
+  ROOM_EFFECT_STATS,
+  MAX_ROOM_EFFECT_PERCENT,
+  MAX_ROOM_EFFECT_TOTAL_PERCENT,
+  MAX_CLASS_PENALTY_PERCENT,
+  MAX_ROOM_FAVOR_PERCENT,
+  MAX_ROOM_EFFECTS,
+  MAX_ROOM_EFFECT_NAME,
+  NO_CONDITIONS,
+  combineEventModifiers,
+  boosterRewards,
+  rewardFactor,
+  boostedCoins,
+  partyDropFactor,
+  isWindowOpen,
+  effectsOfRoom,
+  boundRoomEffects,
+  fightModifiers,
+  combatFactors,
+  factoredMaxHp,
+  rewardPercentProblems,
+  roomEffectProblems,
+  cleanRoomEffects,
+  signedPercent,
+  describeRoomEffect,
+  describeRewards,
+} from './systems/FightModifiers.js';
+export type {
+  RewardPercents, RewardField, RoomEffect, RoomEffectStat, RoomEffectTarget, RoomEffectsOverride, HourWindow,
+  EventModifiers, FightConditions, FightModifiers, CombatFactors, ModifiedFighter,
+} from './systems/FightModifiers.js';
+export {
+  MAX_WORLD_EVENT_NAME,
+  MAX_WORLD_EVENT_TEXT,
+  MAX_WORLD_EVENT_MINUTES,
+  WORLD_EVENT_WEEKDAYS,
+  currentOccurrence,
+  nextStart,
+  activeWorldEvents,
+  occurrenceId,
+  isWorldEventNotice,
+  worldEventNoticeId,
+  fightConditions,
+  worldEventProblems,
+  describeEventModifiers,
+} from './systems/WorldEventTypes.js';
+export type { WorldEventDefinition, WorldEventSchedule, EventOccurrence, ActiveWorldEvent } from './systems/WorldEventTypes.js';
+
 // Inventory views (read-only helpers over inventory + equipment)
 export {
   getEquippedCount,
@@ -1213,6 +1266,7 @@ export {
   summarize,
   seedFromKey,
   partyKey,
+  fightKey,
   formatForecastClock,
   nearestShareFraction,
   fightsShareText,

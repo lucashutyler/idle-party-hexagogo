@@ -1,6 +1,6 @@
 import {
   EQUIP_SLOTS, canClassEquipItem, canEquipSkill, computeGrantedSkillIds, emptyPotionBelt, equipItem, getSkillsForClass, getSlotSchedule, getUnlockedSkillsForLevel,
-  itemTableOf, resolveItemVariant, unequipItem,
+  effectsOfRoom, isWindowOpen, itemTableOf, resolveItemVariant, unequipItem,
 } from '@idle-party-rpg/shared';
 import type {
   ClassName, EncounterTableEntry, ItemDefinition, PartyGridPosition, PlayerCombatSource, PlayerInspection, SimContent, SimPlace, SkillDefinition,
@@ -137,20 +137,22 @@ export function fightChoices(kind: FightKind, content: ContentData): FightChoice
   switch (kind) {
     case 'encounter': return named(Object.values(content.encounters).map(({ id, name }) => ({ id, label: `${name} (${id})` })));
     case 'zone': return named(Object.values(content.zones).map(({ id, displayName }) => ({ id, label: displayName })));
-    case 'room': return named(content.world.tiles.filter(tile => tile.encounterTable?.length)
+    case 'room': return named(content.world.tiles.filter(tile => tile.encounterTable?.length || effectsOfRoom(tile, content.tileTypes[tile.type]).length)
       .map(({ id, name, zone, col, row }) => ({ id, label: `${name || 'Unnamed room'}, ${content.zones[zone]?.displayName ?? zone} (${col}, ${row})` })));
     case 'floor': return Object.values(content.dungeons).sort((a, b) => a.name.localeCompare(b.name))
       .flatMap(({ id, name, floors }) => floors.map((floor, index) => ({ id: `${index}:${id}`, label: `${name}, floor ${index + 1}${floor.isBoss ? ' (boss)' : ''}` })));
   }
 }
 
-export function placeFor(kind: FightKind, id: string, content: ContentData): SimPlace | undefined {
+export function placeFor(kind: FightKind, id: string, content: ContentData, utcHour = new Date().getUTCHours()): SimPlace | undefined {
   switch (kind) {
     case 'encounter': return content.encounters[id] && { table: [{ encounterId: id, weight: 1 }] };
     case 'zone': return content.zones[id] && { zoneId: id };
     case 'room': {
       const room = content.world.tiles.find(tile => tile.id === id);
-      return room && { zoneId: room.zone, table: room.encounterTable };
+      if (!room) return undefined;
+      const effects = effectsOfRoom(room, content.tileTypes[room.type]).filter(effect => isWindowOpen(effect.window, utcHour));
+      return { zoneId: room.zone, table: room.encounterTable, ...(effects.length > 0 ? { effects } : {}) };
     }
     case 'floor': {
       const dungeonId = id.slice(id.indexOf(':') + 1);

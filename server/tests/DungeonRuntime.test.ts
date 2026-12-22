@@ -65,6 +65,7 @@ function createFakeContentStore(dungeon: DungeonDefinition): ContentStore {
     getDungeon: (id: string) => (id === dungeon.id ? dungeon : undefined),
     getAllDungeons: () => ({ [dungeon.id]: dungeon }),
     ...fakeSkillContent(),
+    getTileType: () => undefined,
   } as unknown as ContentStore;
 }
 

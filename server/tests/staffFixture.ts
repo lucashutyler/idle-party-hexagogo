@@ -48,6 +48,7 @@ export function staffContent(): ContentStore {
     getDungeon: () => undefined,
     getHenchman: () => undefined,
     ...fakeSkillContent(),
+    getTileType: () => undefined,
   } as unknown as ContentStore;
 }
 

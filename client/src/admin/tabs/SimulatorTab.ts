@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, CLASS_ICONS, DEFAULT_SIM_RUNS, DISPLAY_EQUIP_SLOTS, MAX_PARTY_SIZE, MAX_SIM_RUNS, PARTY_GRID, SIM_FIELDS, SIM_FIELD_LABELS,
+  ALL_CLASS_NAMES, CLASS_GLYPHS, DEFAULT_SIM_RUNS, DISPLAY_EQUIP_SLOTS, MAX_PARTY_SIZE, MAX_SIM_RUNS, PARTY_GRID, SIM_FIELDS, SIM_FIELD_LABELS,
   baseItemId, buildClientCombatSnapshot, combatRealElapsedMs, createSimBatch, defaultHorizonMs, encounterMonsterIds, getSlotSchedule, openSimFight, prepareSim,
   simChangeValue, stepSimFight,
 } from '@idle-party-rpg/shared';
@@ -18,7 +18,7 @@ import type { FightChoice, FightKind } from '../simulator/simParty';
 import { simReportHtml } from '../simulator/simReport';
 import type { Tab } from './Tab';
 
-const FIGHT_KINDS: Record<FightKind, string> = { encounter: 'An encounter', zone: 'A zone', room: 'A room with its own encounters', floor: 'A dungeon floor' };
+const FIGHT_KINDS: Record<FightKind, string> = { encounter: 'An encounter', zone: 'A zone', room: 'A room with its own encounters or effects', floor: 'A dungeon floor' };
 const TARGET_LABELS: Record<SimTargetKind, string> = { monster: 'Monster', item: 'Item', henchman: 'Henchman', character: 'Party member' };
 const SPEEDS = [1, 4, 16];
 const FRAME_MS = 100;
@@ -208,7 +208,8 @@ export class SimulatorTab implements Tab {
         <label>Against<select data-field="fight-kind" data-focus="fight-kind">${Object.entries(FIGHT_KINDS).map(([kind, label]) => `<option value="${kind}" ${kind === this.fightKind ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
         <label>Which one<select data-field="fight-id" data-focus="fight-id">${choices.map(c => `<option value="${escapeValue(c.id)}" ${c.id === this.fightId ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('') || '<option value="">None in this version</option>'}</select></label>
       </div>
-      ${this.fightKind === 'floor' ? '<p class="admin-muted">One floor on its own. Henchmen can\'t go into a dungeon, so they sit this out.</p>' : ''}`;
+      ${this.fightKind === 'floor' ? '<p class="admin-muted">One floor on its own. Henchmen can\'t go into a dungeon, so they sit this out.</p>' : ''}
+      ${this.fightKind === 'room' ? '<p class="admin-muted">Uses the room\'s effects that work at this hour. World events are left out.</p>' : ''}`;
   }
 
   private choices(): FightChoice[] {
@@ -616,7 +617,7 @@ function unitHtml(unit: ClientCombatUnit, grid: GridShape): string {
     ...(cast ? [`Casting ${cast.skill}`] : []),
     ...statuses.map(s => `${s.name}${s.stacks && s.stacks > 1 ? ` x${s.stacks}` : ''}`),
   ];
-  const icon = className ? CLASS_ICONS[className as ClassName] ?? '' : '';
+  const icon = className ? CLASS_GLYPHS[className as ClassName] ?? '' : '';
   return `
     <div class="sim-unit${hp <= 0 ? ' down' : ''}" style="grid-column: ${pos % grid.cols + 1}; grid-row: ${Math.floor(pos / grid.cols) + 1}">
       <div class="sim-unit-name">${icon} ${escapeHtml(name)}</div>
