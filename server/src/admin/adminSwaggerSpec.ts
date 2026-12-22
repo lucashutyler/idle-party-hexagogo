@@ -529,9 +529,45 @@ export const adminSwaggerSpec = {
                 totalConnections: { type: 'number' },
                 totalAccounts: { type: 'number' },
                 uptime: { type: 'number' },
+                openReports: { type: 'number' },
+                sharedDevicesToReview: { type: 'number' },
               },
             } } },
           },
+        },
+      },
+    },
+    '/api/admin/live': {
+      get: {
+        tags: ['Overview'],
+        summary: 'What the game is doing right now',
+        description: 'Fights, what each party is doing, characters by zone, the fullest rooms, memory and the longest delay. Names no player.',
+        responses: {
+          200: { description: 'LiveOverview in shared/src/systems/LiveOverviewTypes.ts', content: { 'application/json': { schema: { type: 'object' } } } },
+        },
+      },
+    },
+    '/api/admin/shared-devices': {
+      get: {
+        tags: ['Players'],
+        summary: 'Accounts linked by a shared device, with what staff decided',
+        responses: {
+          200: { description: '{ groups: SharedDeviceGroup[] } (shared/src/systems/SharedDeviceTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
+        },
+      },
+      put: {
+        tags: ['Players'],
+        summary: 'File one group for staff',
+        description: 'Only a label and a note: no account is changed. A null status forgets the decision.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['emails', 'status'], properties: {
+          emails: { type: 'array', items: { type: 'string' }, description: 'Every account in the group' },
+          status: { type: 'string', enum: ['watching', 'allowed'], nullable: true },
+          note: { type: 'string', maxLength: 500 },
+        } } } } },
+        responses: {
+          200: { description: 'Saved; every group' },
+          400: { description: 'Bad input' },
+          409: { description: 'The group has changed' },
         },
       },
     },
@@ -560,7 +596,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'Game totals report',
-        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, and what became of each item. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
+        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, what became of each item, gold by reason, skills equipped and how players group up. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
         parameters: [{ name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } }],
         responses: {
           200: { description: 'The report (OutcomeReport in shared/src/systems/OutcomeTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },

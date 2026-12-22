@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ITEM_OUTCOMES, OUTCOME_ALL } from '@idle-party-rpg/shared';
-import type { AnalyticsReport, FightResult, OutcomeFightRow, OutcomeItemRow, OutcomeReport, OutcomeXpCell } from '@idle-party-rpg/shared';
+import type { AnalyticsHours, AnalyticsReport, FightResult, OutcomeFightRow, OutcomeItemRow, OutcomeReport, OutcomeSkillRow, OutcomeXpCell } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
-import { change, share, sortRows } from '../src/admin/analytics/charts';
+import { change, netColumns, share, sortRows } from '../src/admin/analytics/charts';
+import { hoursHtml, shiftHours } from '../src/admin/analytics/hoursView';
 import { wipeColor, wipeText } from '../src/admin/map/wipeLayer';
 import { AnalyticsTab } from '../src/admin/tabs/AnalyticsTab';
 
@@ -14,6 +15,9 @@ const fights = (id: string, results: Partial<Record<FightResult, number>>): Outc
 const item = (id: string, over: Partial<Omit<OutcomeItemRow, 'counts'>> & { counts?: Partial<OutcomeItemRow['counts']> } = {}): OutcomeItemRow => ({
   id, label: id, rarity: 'common', slot: null, held: 0, worn: 0, ignored: false, ...over,
   counts: { ...Object.fromEntries(Object.keys(ITEM_OUTCOMES).map(k => [k, 0])), ...over.counts } as OutcomeItemRow['counts'],
+});
+const skill = (id: string, over: Partial<OutcomeSkillRow> = {}): OutcomeSkillRow => ({
+  id, label: id, className: 'Knight', type: 'passive', unlockLevel: 1, available: 0, equipped: 0, medianLevel: null, equips: 0, unequips: 0, ignored: false, ...over,
 });
 const xpCell = (className: string, band: string, xpPerHour: number | null): OutcomeXpCell => ({
   className, band, party: OUTCOME_ALL, players: xpPerHour === null ? 1 : 5, fights: 10, wins: 9, ms: 3_600_000, xpPerHour,
@@ -31,6 +35,26 @@ const outcomes: OutcomeReport = {
   zones: [fights('calm', { win: 99, wipe: 1 }), fights('deadly', { win: 10, wipe: 10 }), fights('rare', { wipe: 3 })],
   encounters: [], floors: [], rooms: [], parties: [],
   items: [item('ore', { counts: { dropped: 9 } }), item('helm', { slot: 'head', rarity: 'rare', ignored: true, counts: { dropped: 40, sold: 2 } })],
+  gold: {
+    daily: [{ day: '2026-12-20', made: 100, spent: 10, refunded: 5 }, { day: '2026-12-21', made: 10, spent: 60, refunded: 0 }],
+    purses: [
+      { band: OUTCOME_ALL, players: 6, total: 1234, topShare: 0.5, percentiles: { p10: 1, p25: 2, median: 333, p75: 4, p90: 5 } },
+      { band: '1', players: 1, total: 7, topShare: null, percentiles: null },
+    ],
+  },
+  skills: [skill('guard', { available: 10, equipped: 4 }), skill('<shout>', { className: 'Mage', available: 8, ignored: true }), skill('new', { available: 2, equipped: 2 })],
+  groups: {
+    characters: 6, partied: 3, parties: 4, averageSize: 1.5, sizes: [{ id: '1', label: 'Alone', count: 3 }], withHires: 1,
+    hires: [{ id: '<Bo>', label: '<Bo>', count: 1 }], combos: [{ id: 'k', label: 'Knight + Mage', count: 1 }],
+    daily: [{ day: '2026-12-20', players: 0, partied: 0, minutes: 0, partiedMinutes: 0, averageSize: null }, { day: '2026-12-21', players: 4, partied: 2, minutes: 100, partiedMinutes: 25, averageSize: 1.4 }],
+  },
+};
+
+/** Monday 00:00 UTC, twice with two people; one of them new, once. */
+const hours: AnalyticsHours = {
+  samples: new Array<number>(168).fill(2),
+  everyone: new Array<number>(168).fill(0).with(0, 4),
+  newPeople: new Array<number>(168).fill(0).with(0, 1),
 };
 
 const rate = { days: 1, eligible: 4, returned: 1 };
@@ -39,7 +63,8 @@ const people: AnalyticsReport = {
   totals: { visitors: 4, players: 4, newPeople: 4, newAccounts: 4, visits: 4, medianVisitMs: 1000 },
   daily: [{ day: '2026-12-21', visitors: 1, players: 1, newAccounts: 1, visits: 1, medianVisitMs: 1 }],
   funnel: [{ id: 'opened', label: 'Opened', count: 4, medianMs: 0, timed: 4 }, { id: 'level_3', label: 'Reached level 3', count: 2, medianMs: 3 * 86_400_000, timed: 2 }],
-  milestones: [], milestoneBase: 4, quiet: { quietDays: 3, total: 0, lastViews: [], furthestSteps: [], levels: [] },
+  milestones: [], milestoneBase: 4, quiet: { quietDays: 3, total: 0, lastViews: [], furthestSteps: [], levels: [], social: [{ id: 'partied', label: 'Partied with another player', players: 4, left: 1 }] },
+  hours,
   views: [], unopenedViews: [], actions: [], devices: [], sources: [], levels: [], classes: [], classLevels: [],
   filter: {}, filterOptions: { classes: [{ id: 'Mage', label: 'Mage', count: 2 }], devices: [], sources: [{ id: '"><b>', label: '"><b>', count: 1 }], levels: [] },
   splits: [{ id: 'class', label: 'Class', rows: [{ id: 'Mage', label: 'Mage', players: 4, returns: [rate, rate, rate] }] }],
@@ -139,7 +164,78 @@ describe('AnalyticsTab', () => {
   });
 });
 
+describe('gold, skills and parties', () => {
+  it('shows gold made and spent, and no spread for too few characters', async () => {
+    await show('gold');
+    const text = container.textContent!;
+    expect(text).toContain('+45');
+    expect(text).toContain('-50');
+    expect(text).toContain('333');
+    expect([...container.querySelectorAll('tr')].find(row => row.firstElementChild?.textContent === '1')!.textContent).toContain('Too few');
+  });
+
+  it('gives no share for a skill few could equip, lists ignored ones and filters by class', async () => {
+    await show('skills');
+    const row = (name: string) => [...container.querySelectorAll('tr')].filter(tr => tr.firstElementChild?.textContent === name).at(-1)!.textContent;
+    expect(row('guard')).toContain('40%');
+    expect(row('new')).toContain('Too few');
+    expect(container.innerHTML).toContain('&lt;shout&gt;');
+    expect(names()[0]).toBe('<shout>');
+    choose('skillClass', 'Mage');
+    expect(names()).toEqual(['<shout>', '<shout>']);
+  });
+
+  it('shows who plays together, skipping days with nobody', async () => {
+    await show('groups');
+    expect(container.textContent).toContain('50% (3)');
+    expect(container.innerHTML).toContain('&lt;Bo&gt;');
+    expect(names()).toEqual(['2026-12-21']);
+    expect(container.querySelector('tbody')!.textContent).toContain('25%');
+  });
+
+  it('shows how many left among those who joined others', () => {
+    expect(container.textContent).toContain('25% (1)');
+  });
+});
+
+describe('when people play', () => {
+  const grid = (html: string): string[][] => {
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    return [...root.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent!));
+  };
+
+  it('moves the week to the reader\'s own hours, over the week\'s end too', () => {
+    const week = Array.from({ length: 168 }, (_, i) => i);
+    expect(shiftHours(week, 2)[2]).toBe(0);
+    expect(shiftHours(week, -5)[163]).toBe(0);
+    expect(grid(hoursHtml(hours, { hoursZone: 'utc', hoursWho: 'everyone' }, -5))[0][0]).toBe('2.0');
+    expect(grid(hoursHtml(hours, { hoursZone: 'local', hoursWho: 'everyone' }, -5))[6][19]).toBe('2.0');
+    expect(grid(hoursHtml(hours, { hoursZone: 'local', hoursWho: 'new' }, 1))[0][1]).toBe('0.5');
+  });
+
+  it('tells an hour not recorded from an empty one', () => {
+    const cells = grid(hoursHtml({ ...hours, samples: hours.samples.with(5, 0) }, { hoursZone: 'utc', hoursWho: 'everyone' }, 0));
+    expect([cells[0][5], cells[0][6]]).toEqual(['—', '0']);
+  });
+
+  it('changes from the page, without asking the server again', async () => {
+    const asked = calls.length;
+    choose('hoursWho', 'new');
+    expect(container.querySelector('.analytics-heat')!.textContent).toContain('0.5');
+    expect(calls).toHaveLength(asked);
+    expect(document.activeElement).toBe(control('hoursWho'));
+  });
+});
+
 describe('chart helpers', () => {
+  it('draws days below zero under the line', () => {
+    const root = document.createElement('div');
+    root.innerHTML = netColumns([{ day: 'a', n: 30 }, { day: 'b', n: -10 }], d => d.n, String);
+    const [up, down] = [...root.querySelectorAll<HTMLElement>('.analytics-column > span')].map(bar => [bar.style.height, bar.style.bottom]);
+    expect([up, down]).toEqual([['75%', '25%'], ['25%', '0%']]);
+  });
+
   it('sorts nulls last either way', () => {
     const columns = [{ key: 'n', label: 'N', value: (row: { n: number | null }) => row.n }];
     const rows = [{ n: null }, { n: 1 }, { n: 2 }];

@@ -1,6 +1,6 @@
 import type { ClientSocialState, GuildEventAnswer, GuildEventInfo, GuildInfo, GuildMemberEntry, GuildRank } from '@idle-party-rpg/shared';
 import {
-  GUILD_EVENT_ANSWERS, GUILD_EVENT_ANSWER_LABELS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, MAX_GUILD_EVENT_TITLE, cleanGuildEventTitle, guildRankAllows, guildRankOf, outranks,
+  GUILD_EVENT_ANSWERS, GUILD_EVENT_ANSWER_LABELS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_REMINDER_MS, MAX_GUILD_EVENT_TITLE, cleanGuildEventTitle, guildRankAllows, guildRankOf, outranks,
 } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { openGuildForm } from './GuildWindows';
@@ -57,14 +57,18 @@ export function localDateTimeValue(at: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/** The next full hour that still leaves time for the reminder. */
+export function defaultEventStart(now: number): number {
+  const start = new Date(now + GUILD_EVENT_REMINDER_MS + 60 * 60_000);
+  return start.setMinutes(0, 0, 0);
+}
+
 export function openGuildEventForm(gameClient: GameClient, dungeons: readonly { id: string; name: string }[]): void {
   const state = gameClient.lastState;
   if (!state?.social?.guild) return;
   const self = state.username;
   const now = Date.now();
-  const nextHour = new Date(now + 60 * 60_000);
-  nextHour.setMinutes(0, 0, 0);
-  const start = Math.max(nextHour.getTime(), now + 2 * GUILD_EVENT_MIN_LEAD_MS);
+  const start = defaultEventStart(now);
   openGuildForm(gameClient, {
     title: 'Plan an event',
     saveLabel: 'Plan event',

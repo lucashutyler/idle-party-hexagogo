@@ -2,7 +2,7 @@ import {
   ALL_CLASS_NAMES, ANALYTICS_ACTIONS, ANALYTICS_FUNNEL, ANALYTICS_MILESTONES, ANALYTICS_VIEWS, CLASS_DEFINITIONS, isAnalyticsAction, isAnalyticsView,
 } from '@idle-party-rpg/shared';
 import type {
-  AnalyticsActionRow, AnalyticsBreaks, AnalyticsCohort, AnalyticsCount, AnalyticsDay, AnalyticsFunnelStep, AnalyticsMilestone, AnalyticsPlayerFilter,
+  AnalyticsActionRow, AnalyticsBreaks, AnalyticsCohort, AnalyticsCount, AnalyticsDay, AnalyticsFunnelStep, AnalyticsHours, AnalyticsLeftRow, AnalyticsMilestone, AnalyticsPlayerFilter,
   AnalyticsRange, AnalyticsReport, AnalyticsReturnRate, AnalyticsSplit, AnalyticsSplitRow, AnalyticsStep, AnalyticsStepCount, AnalyticsView, AnalyticsViewRow,
 } from '@idle-party-rpg/shared';
 import type { AnalyticsAccount, AnalyticsCharacter } from './AnalyticsService.js';
@@ -21,6 +21,10 @@ const DAYS_PER_WEEK: readonly (readonly [string, number])[] = [['Under 1', 1], [
 export const LEVEL_STEPS: readonly (readonly [AnalyticsFunnelStep, number])[] = [['level_2', 2], ['level_3', 3], ['level_5', 5], ['level_10', 10]];
 const FUNNEL_STEPS = Object.keys(ANALYTICS_FUNNEL) as AnalyticsFunnelStep[];
 const DIRECT_SOURCE = 'direct';
+const HOUR_MS = 3_600_000;
+const WEEK_HOURS = 7 * 24;
+/** 1970-01-01 was a Thursday. */
+const EPOCH_HOUR_OF_WEEK = 3 * 24;
 
 export interface AnalyticsReportInput {
   now: number;
@@ -90,7 +94,9 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
       lastViews: tally(quiet.map(person => person.lastView), view => isAnalyticsView(view) ? ANALYTICS_VIEWS[view] : view),
       furthestSteps: FUNNEL_STEPS.map((step, i) => ({ id: step, label: ANALYTICS_FUNNEL[step], count: quiet.filter(person => furthestStep(person) === i).length })),
       levels: levelBands(quietPlayers.map(person => person.level ?? 1)),
+      social: leftRows(newPlayers, new Set(quietPlayers)),
     },
+    hours: hourRows(visits, id => (people.get(id)?.firstSeen ?? 0) >= Math.max(from, trackingSince), Math.max(from, trackingSince), now),
     views,
     unopenedViews: unopened,
     actions: actionRows(visits),
@@ -118,6 +124,44 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
       levels: levelBands(characters.filter(character => character.className === id).map(character => character.level)),
     })),
   };
+}
+
+function leftRows(players: readonly AnalyticsPerson[], left: ReadonlySet<AnalyticsPerson>): AnalyticsLeftRow[] {
+  const row = (id: string, label: string, fits: (person: AnalyticsPerson) => boolean): AnalyticsLeftRow => {
+    const group = players.filter(fits);
+    return { id, label, players: group.length, left: group.filter(person => left.has(person)).length };
+  };
+  return [
+    row('partied', 'Partied with another player', person => person.steps.partied !== undefined),
+    row('never_partied', 'Never partied', person => person.steps.partied === undefined),
+    row('guilded', 'Joined a guild', person => person.steps.guilded !== undefined),
+    row('never_guilded', 'Never joined a guild', person => person.steps.guilded === undefined),
+  ];
+}
+
+function hourRows(visits: readonly AnalyticsVisit[], isNew: (personId: string) => boolean, from: number, now: number): AnalyticsHours {
+  const first = Math.floor(from / HOUR_MS);
+  const last = Math.floor(now / HOUR_MS);
+  const seen = new Map<number, Set<string>>();
+  for (const visit of visits) {
+    for (let hour = Math.max(first, Math.floor(visit.start / HOUR_MS)); hour <= Math.min(last, Math.floor(visit.end / HOUR_MS)); hour++) {
+      const people = seen.get(hour);
+      if (people) people.add(visit.personId);
+      else seen.set(hour, new Set([visit.personId]));
+    }
+  }
+  const zeros = (): number[] => new Array<number>(WEEK_HOURS).fill(0);
+  const hours: AnalyticsHours = { samples: zeros(), everyone: zeros(), newPeople: zeros() };
+  for (let hour = first; hour <= last; hour++) {
+    const slot = (hour + EPOCH_HOUR_OF_WEEK) % WEEK_HOURS;
+    const people = seen.get(hour) ?? [];
+    hours.samples[slot]++;
+    for (const id of people) {
+      hours.everyone[slot]++;
+      if (isNew(id)) hours.newPeople[slot]++;
+    }
+  }
+  return hours;
 }
 
 function isPlayer(person: AnalyticsPerson): boolean {

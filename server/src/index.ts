@@ -35,6 +35,8 @@ import { TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, swapTradeItems } from './g
 import { AssetStore } from './game/AssetStore.js';
 import { ReportService, REPORT_UNKNOWN_PLAYER } from './moderation/ReportService.js';
 import { JsonReportStore } from './moderation/ReportStore.js';
+import { DeviceReviewService } from './moderation/DeviceReviewService.js';
+import { JsonDeviceReviewStore } from './moderation/DeviceReviewStore.js';
 import { StaffAudiences } from './staff/StaffAudience.js';
 import { GiftService } from './staff/GiftService.js';
 import { BroadcastService } from './staff/BroadcastService.js';
@@ -151,6 +153,7 @@ const gameLoop = new GameLoop(store);
 const EMAIL_RESUMES_PER_DAY = 3;
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
+const deviceReviews = new DeviceReviewService(new JsonDeviceReviewStore(), accountStore);
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
 const outcomes = new GameOutcomeRecorder(new JsonOutcomeStore(), createOutcomeSources(accountStore, () => playerManager, () => gameLoop.contentStore));
 // playerManager is set during init(), use gameLoop.playerManager after init
@@ -321,6 +324,7 @@ app.use('/api/admin', createAdminRoutes({
   analytics,
   outcomes,
   reports,
+  deviceReviews,
   staff: { audiences, gifts, broadcasts },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
@@ -340,6 +344,7 @@ app.use('/mcp', createMcpRouter({
   versionStore: () => gameLoop.versionStore,
   assetStore,
   adminAuth,
+  outcomes,
   resourceMetadataUrl: mcpOAuth?.resourceMetadataUrl,
 }));
 
@@ -2128,6 +2133,7 @@ async function start() {
   await analytics.load();
   await outcomes.load();
   await reports.load();
+  await deviceReviews.load();
   setInterval(() => {
     reports.prune().catch(err => console.error('[Reports] Could not delete old reports:', err));
   }, REPORT_PRUNE_EVERY_MS).unref();

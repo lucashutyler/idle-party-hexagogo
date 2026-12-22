@@ -450,6 +450,11 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Separate admin client (World Manager dashboard at /admin)
 - [x] Player analytics (new-player funnel, screens, actions, drop-off and return rates)
 - [x] Game totals (XP per hour by class, lost fights by place and party with a map layer, what becomes of each item; daily counters that name nobody)
+- [x] Economy, skill and party reports (gold made and spent by reason, how gold is spread, which skills are equipped or ignored, how players group up)
+- [x] When people play, by hour of the week, in your own time or UTC
+- [x] Live overview (fights, party activity, busiest zones and rooms, server memory and delay)
+- [x] Shared-device review (staff mark accounts on one browser as allowed or watched; nothing happens by itself)
+- [x] Balance stats for AI clients (read-only totals over MCP, with minimum samples and a call limit)
 - [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
 - [x] Read-only player inspector with JSON export

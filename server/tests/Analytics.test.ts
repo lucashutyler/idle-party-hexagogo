@@ -210,6 +210,38 @@ describe('new-player steps', () => {
     expect(step(funnel, 'level_5')).toMatchObject({ count: 0, medianMs: null, timed: 0 });
   });
 
+  it('counts each person once an hour, in UTC hours of the week', async () => {
+    const analytics = await service();
+    accounts = [{ username: 'old', createdAt: START - 90 * DAY_MS, isStaff: false }];
+    send(analytics, 'a', [view('login')]);
+    send(analytics, 'b', [view('login')]);
+    now += 50 * MINUTE;
+    send(analytics, 'a', [view('login:code')]);
+    now += 20 * MINUTE;
+    send(analytics, 'a', [view('login')]);
+    const { hours } = await analytics.report(7, false);
+    const tuesdayNoon = 24 + 12;
+    expect(hours.everyone.slice(tuesdayNoon - 1, tuesdayNoon + 3)).toEqual([0, 2, 1, 0]);
+    expect(hours.newPeople).toEqual(hours.everyone);
+    expect(hours.samples.slice(tuesdayNoon - 1, tuesdayNoon + 3)).toEqual([0, 1, 1, 0]);
+    now += 7 * DAY_MS;
+    expect((await analytics.report(30, false)).hours.samples.slice(tuesdayNoon - 1, tuesdayNoon + 3)).toEqual([1, 2, 2, 1]);
+  });
+
+  it('compares who left by whether they joined others', async () => {
+    const analytics = await service();
+    for (const [name, isPartied] of [['ann', true], ['bob', false], ['cat', false]] as const) {
+      facts[name] = { ...FRESH, isPartied, guildJoinedAt: name === 'ann' ? START : null };
+      send(analytics, name, [view('map')], name);
+      analytics.samplePlayer(name);
+    }
+    now += 5 * DAY_MS;
+    send(analytics, 'cat', [view('map')], 'cat');
+    expect((await analytics.report(7, false)).quiet.social.map(row => [row.id, row.players, row.left])).toEqual([
+      ['partied', 1, 1], ['never_partied', 2, 1], ['guilded', 1, 1], ['never_guilded', 2, 1],
+    ]);
+  });
+
   it('does not date a step for someone already past it when recording it began', async () => {
     const person = { firstSeen: START, lastSeen: START, username: 'old', days: [dayNumber(START)], steps: { class_chosen: START, level_2: START }, level: 4, device: 'phone' };
     await writeFile(path.join(dir, 'state.json'), JSON.stringify({ trackingSince: START, people: { 'u:old': person }, aliases: {}, openVisits: {} }));

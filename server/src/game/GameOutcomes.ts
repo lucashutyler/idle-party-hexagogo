@@ -24,6 +24,8 @@ export interface GameOutcomeSink {
   fightXp(fighter: OutcomeFighter, fighters: number, hires: number, xp: number): void;
   rewardXp(username: string, className: string, source: 'quest' | 'dungeon', xp: number): void;
   item(username: string, itemId: string, outcome: ItemOutcome, count?: number): void;
+  /** A player's own change to their slots. */
+  skill(username: string, skillId: string, change: 'equips' | 'unequips'): void;
   /** Left out when any of `usernames` is. */
   event(usernames: Iterable<string>, event: GameEvent, count?: number): void;
 }

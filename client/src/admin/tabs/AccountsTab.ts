@@ -4,7 +4,11 @@ import type { AccountData, AdminRole, AccountSortColumn, SortDirection } from '.
 import { escapeHtml, fetchAdmin, formatRelativeTime, postAdmin, putAdmin } from '../api';
 import { chatRefusalsText } from '../chatRefusals';
 import { openModal } from '../components/Modal';
+import type { SharedDeviceGroup } from '@idle-party-rpg/shared';
+import { DEVICE_FILTERS, deviceBadge, deviceGroupHtml, matchesDeviceFilter, wireDeviceGroup } from '../sharedDevices';
+import type { DeviceFilter } from '../sharedDevices';
 import { openPlayerInspector } from '../components/PlayerInspector';
+import { deferWhilePressed } from '../../ui/render';
 
 const CLASSES = ['Knight', 'Archer', 'Priest', 'Mage', 'Bard'];
 
@@ -18,9 +22,22 @@ export class AccountsTab implements Tab {
   private filterShowBanned = false;
   private filterActiveDays = '';
   private filterCreatedDays = '';
+  private filterDevices: DeviceFilter = '';
   private duplicateTokens: Record<string, string[]> = {};
+  private groupOf = new Map<string, SharedDeviceGroup>();
+  private container: HTMLElement | null = null;
 
   render(container: HTMLElement, ctx: AdminContext): void {
+    this.container = container;
+    this.draw(container, ctx);
+    void this.loadSharedDevices(ctx);
+  }
+
+  cleanup(): void {
+    this.container = null;
+  }
+
+  private draw(container: HTMLElement, ctx: AdminContext): void {
     const sorted = this.getSortedAccounts(ctx.accounts);
     const filteredCount = sorted.length;
     const totalCount = ctx.accounts.length;
@@ -50,6 +67,8 @@ export class AccountsTab implements Tab {
         statusBadges.push(`<span class="admin-pill" title="${a.roleLocked ? 'Super admin via ADMIN_EMAILS' : 'Granted in the World Manager'}">${ROLE_LABELS[a.role]}</span>`);
       }
 
+      statusBadges.push(deviceBadge(this.groupOf.get(a.email)));
+
       return `
         <tr${a.deactivated ? ' class="admin-row-disabled"' : ''}>
           <td>${usernameCell}</td>
@@ -76,6 +95,12 @@ export class AccountsTab implements Tab {
           <label class="admin-checkbox">
             <input type="checkbox" id="filter-show-banned" ${this.filterShowBanned ? 'checked' : ''}>
             Show banned
+          </label>
+          <label class="admin-inline-field">
+            Devices
+            <select id="filter-devices">
+              ${Object.entries(DEVICE_FILTERS).map(([id, label]) => `<option value="${id}"${id === this.filterDevices ? ' selected' : ''}>${label}</option>`).join('')}
+            </select>
           </label>
           <label class="admin-inline-field">
             Active in last
@@ -114,11 +139,32 @@ export class AccountsTab implements Tab {
     `;
 
     this.wire(container, ctx);
+  }
 
-    // Lazy-load duplicate tokens for the detail modal.
-    fetchAdmin<{ duplicates: Record<string, string[]> }>('/api/admin/duplicate-tokens')
-      .then(data => { this.duplicateTokens = data.duplicates; })
-      .catch(() => { /* ignore */ });
+  /** The table is on screen before these arrive, so it is drawn again when they change it. */
+  private async loadSharedDevices(ctx: AdminContext): Promise<void> {
+    try {
+      const [{ groups }, { duplicates }] = await Promise.all([
+        fetchAdmin<{ groups: SharedDeviceGroup[] }>('/api/admin/shared-devices'),
+        fetchAdmin<{ duplicates: Record<string, string[]> }>('/api/admin/duplicate-tokens'),
+      ]);
+      this.duplicateTokens = duplicates;
+      this.showGroups(groups, ctx);
+    } catch { /* the badges stay as they were */ }
+  }
+
+  private showGroups(groups: readonly SharedDeviceGroup[], ctx: AdminContext): void {
+    const before = JSON.stringify([...this.groupOf.values()]);
+    this.groupOf = new Map(groups.flatMap(group => group.emails.map(email => [email, group] as const)));
+    const container = this.container;
+    if (before === JSON.stringify([...this.groupOf.values()])) return;
+    if (container) deferWhilePressed(container, () => { if (this.container === container) this.redraw(container, ctx); });
+  }
+
+  private redraw(container: HTMLElement, ctx: AdminContext): void {
+    const focused = container.contains(document.activeElement) ? document.activeElement!.id : '';
+    this.draw(container, ctx);
+    if (focused) container.querySelector<HTMLElement>(`#${focused}`)?.focus();
   }
 
   private wire(container: HTMLElement, ctx: AdminContext): void {
@@ -128,6 +174,10 @@ export class AccountsTab implements Tab {
     });
     container.querySelector('#filter-show-banned')?.addEventListener('change', e => {
       this.filterShowBanned = (e.target as HTMLInputElement).checked;
+      ctx.rerenderTab();
+    });
+    container.querySelector('#filter-devices')?.addEventListener('change', e => {
+      this.filterDevices = (e.target as HTMLSelectElement).value as DeviceFilter;
       ctx.rerenderTab();
     });
     container.querySelector('#filter-active-days')?.addEventListener('input', e => {
@@ -198,11 +248,13 @@ export class AccountsTab implements Tab {
   }
 
   private getFiltered(accounts: AccountData[]): AccountData[] {
-    let filtered = [...accounts];
-    if (!this.filterShowNoChar) {
+    let filtered = accounts.filter(a => matchesDeviceFilter(this.groupOf.get(a.email), this.filterDevices));
+    // A second account is often suspended, or has no character yet.
+    const wholeGroups = this.filterDevices !== '';
+    if (!this.filterShowNoChar && !wholeGroups) {
       filtered = filtered.filter(a => a.username && a.className);
     }
-    if (!this.filterShowBanned) {
+    if (!this.filterShowBanned && !wholeGroups) {
       filtered = filtered.filter(a => !a.deactivated);
     }
     const activeDays = parseInt(this.filterActiveDays);
@@ -261,12 +313,7 @@ export class AccountsTab implements Tab {
     for (const [token, emails] of Object.entries(this.duplicateTokens)) {
       if (emails.includes(account.email)) accountDuplicateTokens.add(token);
     }
-    const linkedAccounts = new Set<string>();
-    for (const token of accountDuplicateTokens) {
-      for (const email of this.duplicateTokens[token]) {
-        if (email !== account.email) linkedAccounts.add(email);
-      }
-    }
+    const group = this.groupOf.get(account.email);
 
     const sessionRows = (account.sessionHistory ?? []).map(s => {
       const isDuplicate = accountDuplicateTokens.has(s.deviceToken);
@@ -280,15 +327,7 @@ export class AccountsTab implements Tab {
       `;
     }).join('');
 
-    const linkedSection = linkedAccounts.size > 0
-      ? `<div class="admin-warn-box">
-          <strong>Shared device token with:</strong>
-          <ul>${Array.from(linkedAccounts).map(email => {
-            const linked = ctx.accounts.find(a => a.email === email);
-            return `<li>${linked?.username ?? '<em>no username</em>'} (${escapeHtml(email)})</li>`;
-          }).join('')}</ul>
-        </div>`
-      : '';
+    const linkedSection = group ? deviceGroupHtml(group, account.email, ctx.accounts) : '';
 
     const reactivationSection = account.reactivationRequest
       ? `<div class="admin-info-box">
@@ -338,6 +377,12 @@ export class AccountsTab implements Tab {
     });
 
     this.wireRoleControl(modal.body, account, ctx);
+    if (group) {
+      wireDeviceGroup(modal.body, group, groups => {
+        modal.close();
+        this.showGroups(groups, ctx);
+      }, () => { void this.loadSharedDevices(ctx); });
+    }
 
     modal.body.querySelector('#account-inspect-btn')?.addEventListener('click', () => {
       modal.close();

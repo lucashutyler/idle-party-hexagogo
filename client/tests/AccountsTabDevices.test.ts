@@ -1,0 +1,38 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import type { SharedDeviceGroup } from '@idle-party-rpg/shared';
+import type { AdminContext } from '../src/admin/AdminContext';
+import { closeAllModals } from '../src/admin/components/Modal';
+import { AccountsTab } from '../src/admin/tabs/AccountsTab';
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const account = (name: string) => ({ email: `${name}@x`, username: name, className: 'Knight', level: 2, createdAt: '2026-12-01T00:00:00Z', lastActiveAt: null, sessionHistory: [] });
+
+afterEach(() => {
+  closeAllModals();
+  document.body.innerHTML = '';
+  vi.unstubAllGlobals();
+});
+
+it('shows the current group after a save is refused because the group changed', async () => {
+  let groups: SharedDeviceGroup[] = [{ emails: ['ann@x', 'bob@x'], review: null }];
+  vi.stubGlobal('alert', vi.fn());
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') return { ok: false, status: 409, json: async () => ({ error: 'Changed' }) };
+    return { ok: true, status: 200, json: async () => (url.endsWith('/shared-devices') ? { groups } : { duplicates: {} }) };
+  }));
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const tab = new AccountsTab();
+  const ctx = { accounts: ['ann', 'bob', 'cat'].map(account), rerenderTab: () => tab.render(container, ctx) } as unknown as AdminContext;
+  tab.render(container, ctx);
+  await settle();
+  const open = () => container.querySelector<HTMLElement>('.account-detail-link[data-email="ann@x"]')!.click();
+  open();
+  groups = [{ emails: ['ann@x', 'bob@x', 'cat@x'], review: null }];
+  document.querySelector<HTMLElement>('[data-device-status="allowed"]')!.click();
+  await settle();
+  await settle();
+  closeAllModals();
+  open();
+  expect(document.querySelector('.device-review')!.textContent).toContain('cat@x');
+});

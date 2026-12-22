@@ -8,6 +8,7 @@ import {
 } from '@idle-party-rpg/shared';
 import type { ItemDefinition, MailboxEntry, QuestDefinition } from '@idle-party-rpg/shared';
 import type { AccountStore } from '../src/auth/AccountStore.js';
+import type { GameOutcomeSink } from '../src/game/GameOutcomes.js';
 import type { GameStateStore, PlayerSaveData } from '../src/game/GameStateStore.js';
 import { PlayerManager } from '../src/game/PlayerManager.js';
 import { JsonSaveJournalStore, replaySaveJournal } from '../src/game/SaveJournal.js';
@@ -141,6 +142,8 @@ describe('guild bank', () => {
 
   describe('moving things', () => {
     it('takes items and gold from the bags and gives them back', () => {
+      const event = vi.fn();
+      pm.setOutcomeSink({ event, item: vi.fn(), rewardXp: vi.fn(), skill: vi.fn() } as unknown as GameOutcomeSink);
       expect(deposit('Bo', 'gem', 20)).toBeNull();
       expect(deposit('Bo', null, 300)).toBeNull();
       expect(session('Bo').getInventoryCount('gem')).toBe(30);
@@ -150,6 +153,7 @@ describe('guild bank', () => {
       expect(session('Ada').getInventoryCount('gem')).toBe(70);
       expect(session('Ada').getGold()).toBe(1_300);
       expect(guild().bank).toMatchObject({ gold: 0, items: [], rev: 4 });
+      expect(event.mock.calls).toEqual([[['Bo'], 'gold_banked', 300], [['Ada'], 'gold_unbanked', 300]]);
     });
 
     it.each([

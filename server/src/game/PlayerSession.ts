@@ -206,7 +206,7 @@ import { ContactBook } from './social/ContactBook.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
-import type { ChatRemover, CompletedJobEvent, GameEvent, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
+import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
 import type { LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
@@ -615,8 +615,7 @@ export class PlayerSession {
 
     let goldAdded = 0;
     if (rewards.gold > 0) {
-      goldAdded = addGold(this.character, rewards.gold);
-      this.noteEvent('gold_fights', goldAdded);
+      goldAdded = this.grantGold(rewards.gold, 'gold_fights');
       this.addLogEntry(`+${rewards.gold} Gold`, 'loot');
     }
 
@@ -1248,7 +1247,7 @@ export class PlayerSession {
       }
     }
     if (totalGold > 0) {
-      this.noteEvent('gold_quests', addGold(this.character, totalGold));
+      this.grantGold(totalGold, 'gold_quests');
       this.addLogEntry(`+${totalGold} Gold (quest reward)`, 'loot');
     }
     for (const itemId of grantedItems) {
@@ -1452,7 +1451,6 @@ export class PlayerSession {
   /** Counted when the job ends: a cancelled one gives everything back. An enhanced item is the same item, so it isn't used or made. */
   private noteCraftOutcome(recipe: RecipeDefinition, ev: CompletedJobEvent): void {
     for (const used of jobHeldItems(recipe, { ...ev.job, targetKey: undefined })) this.noteItem(used.itemId, 'used', used.quantity);
-    if (ev.job.artisan) this.noteEvent('gold_spent', ev.job.artisan.gold);
     if (recipe.enhance || !ev.success) return;
     for (const out of ev.outputs) {
       const kept = ev.job.commission ? out.quantity : ev.delivered.find(d => d.itemId === out.itemId)?.quantity ?? 0;
@@ -1523,7 +1521,7 @@ export class PlayerSession {
       { lookup: id => this.content.getItem(id), artisan }, choice,
     );
     if (!result.ok) return ENQUEUE_ERROR_TEXT[result.reason];
-    this.deductGold(price);
+    this.deductGold(price, 'gold_artisans');
     const target = result.job.targetKey ? this.content.getItem(result.job.targetKey)?.name : undefined;
     this.addLogEntry(`${shop.name} starts ${recipe.name}${target ? ` on ${target}` : ''} for ${price} gold.`, 'battle');
     return null;
@@ -1570,7 +1568,7 @@ export class PlayerSession {
     const cancelled = cancelJobAt(index, recipes, this.character.inventory, this.craftQueue, now);
     if (!cancelled) return false;
     const recipe = recipes[cancelled.job.recipeId];
-    if (cancelled.job.artisan) this.grantGold(cancelled.job.artisan.gold);
+    if (cancelled.job.artisan) this.grantGold(cancelled.job.artisan.gold, 'gold_refunds');
     if (cancelled.job.commission) {
       this.onCommissionEnded?.(cancelled.job, cancelled.returned, 'cancelled');
       this.addLogEntry(`Cancelled ${recipe?.name ?? 'a commission'} for ${cancelled.job.commission.owner}. Their things are on their way back.`, 'battle');
@@ -1799,18 +1797,21 @@ export class PlayerSession {
 
   getGold(): number { return this.character?.gold ?? 0; }
 
-  /** Deduct gold from the character. Returns false if insufficient gold. */
-  deductGold(amount: number): boolean {
+  /** Deduct gold from the character. Returns false if insufficient gold. `reason` is only a label for the game totals. */
+  deductGold(amount: number, reason: GoldCost): boolean {
     if (!this.character) return false;
     if (this.character.gold < amount) return false;
     this.character.gold -= amount;
+    this.noteEvent(reason, amount);
     return true;
   }
 
-  /** Add gold to the character. */
-  grantGold(amount: number): void {
-    if (!this.character) return;
-    addGold(this.character, amount);
+  /** Add gold to the character, up to MAX_GOLD. Returns what was added. `reason` is only a label for the game totals. */
+  grantGold(amount: number, reason: GoldGain): number {
+    if (!this.character) return 0;
+    const added = addGold(this.character, amount);
+    this.noteEvent(reason, added);
+    return added;
   }
 
   /**
@@ -1839,8 +1840,7 @@ export class PlayerSession {
   /** Gold from combat and dungeon rewards; the recap counts what was actually added (capped at MAX_GOLD). */
   grantRewardGold(amount: number): void {
     if (!this.character || amount <= 0) return;
-    const added = addGold(this.character, amount);
-    this.noteEvent('gold_dungeons', added);
+    const added = this.grantGold(amount, 'gold_dungeons');
     this.updateAway(l => ({ ...l, gold: l.gold + added }));
   }
 
@@ -2216,6 +2216,7 @@ export class PlayerSession {
       this.skillContent(),
     );
     if (!result) return false;
+    this.noteSkillChanges(this.character.skillLoadout.equippedSkills, result);
     this.character.skillLoadout.equippedSkills = result;
     return true;
   }
@@ -2223,8 +2224,14 @@ export class PlayerSession {
   handleUnequipSkill(slotIndex: number): boolean {
     if (!this.character) return false;
     const newEquipped = unequipSkillFromSlot(slotIndex, this.character.skillLoadout.equippedSkills);
+    this.noteSkillChanges(this.character.skillLoadout.equippedSkills, newEquipped);
     this.character.skillLoadout.equippedSkills = newEquipped;
     return true;
+  }
+
+  private noteSkillChanges(before: readonly (string | null)[], after: readonly (string | null)[]): void {
+    for (const id of after) if (id && !before.includes(id)) this.outcomes?.skill(this.username, id, 'equips');
+    for (const id of before) if (id && !after.includes(id)) this.outcomes?.skill(this.username, id, 'unequips');
   }
 
   /** Replace the priority list. Every id must be the player's own attack skill or an action skill they own; empty resets it. */
@@ -2664,6 +2671,7 @@ export class PlayerSession {
     });
     const worn = this.getEquippedItemIds();
     for (const itemId of getEquippedItemIds(gear.equipment)) if (!worn.has(itemId)) this.noteItem(itemId, 'equipped');
+    this.noteSkillChanges(this.character.skillLoadout.equippedSkills, skills.skillLoadout.equippedSkills);
     this.character.inventory = gear.inventory;
     this.character.equipment = gear.equipment;
     this.character.skillLoadout = skills.skillLoadout;
@@ -2763,8 +2771,7 @@ export class PlayerSession {
     if (this.getGold() < shopItem.price) return plainError('Not enough gold');
     if (!this.addOneToInventory(itemId)) return plainError('Inventory full');
 
-    this.deductGold(shopItem.price);
-    this.noteEvent('gold_spent', shopItem.price);
+    this.deductGold(shopItem.price, 'gold_spent');
     this.noteItem(itemId, 'bought');
     this.noteCodexShop(shop.id);
     this.addLogEntry(`Bought ${this.content.getItem(itemId)?.name ?? itemId} for ${shopItem.price} gold`, 'victory');
@@ -2782,9 +2789,8 @@ export class PlayerSession {
     if (!this.removeFromInventory(itemId, quantity)) return plainError('Failed to remove items');
 
     const gold = itemSellValue(def) * quantity;
-    this.grantGold(gold);
+    this.grantGold(gold, 'gold_sold');
     this.noteItem(itemId, 'sold', quantity);
-    this.noteEvent('gold_sold', gold);
     const sold = quantity > 1 ? `${def.name} x${quantity}` : def.name;
     this.addLogEntry(`Sold ${sold} for ${gold} gold`, 'victory');
     return null;
@@ -2817,8 +2823,7 @@ export class PlayerSession {
       this.noteItem(itemId, 'sold', quantity);
       gold += itemSellValue(def) * quantity;
     }
-    this.grantGold(gold);
-    this.noteEvent('gold_sold', gold);
+    this.grantGold(gold, 'gold_sold');
     const names = lines.slice(0, SOLD_NAMES_IN_LOG).map(l => (l.quantity > 1 ? `${l.def.name} x${l.quantity}` : l.def.name));
     const rest = lines.length - names.length;
     this.addLogEntry(`Sold ${names.join(', ')}${rest > 0 ? ` and ${rest} more` : ''} for ${gold} gold`, 'victory');

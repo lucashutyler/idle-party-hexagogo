@@ -12,11 +12,12 @@ export interface OutcomeChoices {
   rarity: string;
   slot: string;
   ignoredOnly: boolean;
+  skillClass: string;
   sorts: Record<string, SortState>;
 }
 
 export function defaultOutcomeChoices(): OutcomeChoices {
-  return { xpBand: OUTCOME_ALL, xpParty: OUTCOME_ALL, partyBand: OUTCOME_ALL, rarity: '', slot: '', ignoredOnly: false, sorts: {} };
+  return { xpBand: OUTCOME_ALL, xpParty: OUTCOME_ALL, partyBand: OUTCOME_ALL, rarity: '', slot: '', ignoredOnly: false, skillClass: '', sorts: {} };
 }
 
 const CHART_ROWS = 10;
@@ -25,13 +26,15 @@ const ITEM_ROWS = 100;
 const EVERY_LEVEL: Choice = { value: OUTCOME_ALL, label: 'Every level' };
 const BY_WIPES: SortState = { key: 'rate', down: true };
 const BY_DROPS: SortState = { key: 'dropped', down: true };
+const BY_SHARE: SortState = { key: 'share', down: true };
 
 /** The sort a table starts with, so a click on its heading can turn it round. */
 export function defaultSort(tableId: string): SortState {
+  if (tableId === 'skills') return BY_SHARE;
   return tableId === 'items' ? BY_DROPS : BY_WIPES;
 }
 
-function intro(r: OutcomeReport, extra: string): string {
+export function intro(r: OutcomeReport, extra: string): string {
   const compared = r.previousDays === 0 ? 'Nothing is recorded for the period before it yet.' : `The period before it has ${r.previousDays} of ${r.rangeDays} days recorded.`;
   return `<p class="analytics-note">${r.from} to ${r.to}, in UTC days: ${r.recordedDays} of ${r.rangeDays} recorded. ${compared} Counts everyone, online or away, except staff. ${extra}</p>`;
 }

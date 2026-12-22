@@ -46,6 +46,15 @@ Unsubscribe links in notification emails are signed with the same secrets, so th
 
 A persistent `_dt` cookie (UUID, 10-year expiry, httpOnly) is set on every request via middleware. It survives logout (only the session cookie is cleared). On every session creation (verify, login-status, login-code), a `SessionRecord` is captured: `{ deviceToken, ip, userAgent, timestamp }`. The last 10 records per account are stored in `accounts.json` via `AccountStore.addSessionRecord()`. The admin dashboard can view session history per account and detect shared device tokens across accounts via `GET /api/admin/duplicate-tokens`.
 
+### Shared devices
+
+`server/src/auth/sharedDevices.ts` links accounts whose session history holds the same `_dt` token, directly or through another account. Staff file each group as **watching** or **allowed** with a note (`GET`/`PUT /api/admin/shared-devices`, `DeviceReviewService`). It is a label for staff: nothing limits, warns or suspends an account because of it, since families and friends share browsers.
+
+- A review belongs to a set of accounts. It still covers the group when an account leaves it; when one joins, the group needs review again and the old decision is shown as outdated.
+- Saving names the exact accounts the staff member saw, and gets a 409 if the group has changed.
+- The session history is short, so a shared sign-in drops out of it in time. A reviewed group stays until staff clear it, so its note never becomes unreachable.
+- Reviews are dropped at boot for accounts that no longer exist. Overview shows how many groups nobody has reviewed.
+
 ## Invite-only beta gate
 
 Setting `INVITE_ONLY=true` restricts `POST /auth/login` to an allow list: anyone with an admin role (see below) is always allowed, plus any email added to the admin-managed invite list. The check runs before `AccountStore.createAccount()`, so a rejected email never gets an account record created. Rejection returns `200 { error: '...' }` (no `inviteOnly` flag — mirrors the existing generic-error path in `LoginScreen`/`App.handleEmailLogin`, no dedicated screen needed since the rejection only ever happens pre-session). When `INVITE_ONLY` is unset or `false` (the default), login is unrestricted as before.

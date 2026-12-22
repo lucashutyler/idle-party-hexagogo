@@ -303,6 +303,16 @@ type Notifier = (username: string, eventKey: string, vars: { title: string; body
 /** Result of a dungeon entry attempt. */
 export type DungeonEntryResult = { success: true } | { success: false; error: string };
 
+/** What a party is doing right now, for the World Manager. */
+export interface PartySnapshot {
+  members: string[];
+  roomId: string;
+  zoneId: string;
+  fighting: boolean;
+  travelling: boolean;
+  inDungeon: boolean;
+}
+
 export interface CombatSendOptions {
   /** A congested socket may skip this message (anything without a full snapshot). */
   droppable: boolean;
@@ -420,6 +430,17 @@ export class PartyBattleManager {
   /** Call when a party's auto run setting changes: arms or disarms the fight under way. */
   autoRunChanged(partyId: string): void {
     this.entries.get(partyId)?.battleTimer.syncAutoRun();
+  }
+
+  partySnapshots(): PartySnapshot[] {
+    return [...this.entries.values()].map(({ members, serverParty, battleTimer, dungeonRun }) => ({
+      members: [...members],
+      roomId: serverParty.tile.id,
+      zoneId: serverParty.tile.zone,
+      fighting: battleTimer.isFighting(battleTimer.battleId),
+      travelling: serverParty.hasDestination,
+      inDungeon: dungeonRun !== undefined,
+    }));
   }
 
   setOutcomeSink(outcomes: GameOutcomeSink): void {

@@ -1,4 +1,4 @@
-import type { AnalyticsRange } from './AnalyticsTypes.js';
+import type { AnalyticsCount, AnalyticsRange } from './AnalyticsTypes.js';
 import type { ItemRarity } from './ItemTypes.js';
 
 /** Daily totals of what happens in the game, and the reports on them. See docs/architecture/analytics.md → Game totals. */
@@ -48,9 +48,40 @@ export const GAME_EVENTS = {
   gold_quests: 'Gold from quests',
   gold_dungeons: 'Gold from dungeon rewards',
   gold_sold: 'Gold from selling items',
-  gold_spent: 'Gold spent in shops and on artisans',
+  gold_gifts: 'Gold from staff gifts',
+  gold_spent: 'Gold spent in shops',
+  gold_artisans: 'Gold spent on artisans',
+  gold_waypoints: 'Gold spent on waypoint trips',
+  gold_refunds: 'Gold back from cancelled artisan orders',
+  gold_tips_offered: 'Commission tips set aside',
+  gold_tips_earned: 'Commission tips earned',
+  gold_tips_returned: 'Commission tips given back',
+  gold_banked: 'Gold put in guild banks',
+  gold_unbanked: 'Gold taken from guild banks',
 } as const;
 export type GameEvent = keyof typeof GAME_EVENTS;
+
+/** Why a player's gold changed: made by the game, taken out of it, given back, or passed between players. Tips and guild banks neither make nor lose gold. */
+export const GOLD_FLOWS = {
+  gold_fights: 'in',
+  gold_quests: 'in',
+  gold_dungeons: 'in',
+  gold_sold: 'in',
+  gold_gifts: 'in',
+  gold_spent: 'out',
+  gold_artisans: 'out',
+  gold_waypoints: 'out',
+  gold_refunds: 'back',
+  gold_tips_offered: 'passed_out',
+  gold_tips_earned: 'passed_in',
+  gold_tips_returned: 'passed_in',
+  gold_banked: 'passed_out',
+  gold_unbanked: 'passed_in',
+} as const satisfies Partial<Record<GameEvent, 'in' | 'out' | 'back' | 'passed_out' | 'passed_in'>>;
+export type GoldReason = keyof typeof GOLD_FLOWS;
+type ReasonsOf<Flow> = { [K in GoldReason]: typeof GOLD_FLOWS[K] extends Flow ? K : never }[GoldReason];
+export type GoldGain = ReasonsOf<'in' | 'back' | 'passed_in'>;
+export type GoldCost = ReasonsOf<'out' | 'passed_out'>;
 
 /** Matches every level band or every party kind. */
 export const OUTCOME_ALL = 'all';
@@ -58,6 +89,8 @@ export const OUTCOME_ALL = 'all';
 /** Below these the reports give no rate: a few players or fights say little. */
 export const OUTCOME_MIN_PLAYERS = 3;
 export const OUTCOME_MIN_FIGHTS = 20;
+/** For shares and percentiles over characters. */
+export const OUTCOME_MIN_CHARACTERS = 5;
 /** Gear counts as ignored when at least `gained` came in and under `equipShare` of it was put on. */
 export const IGNORED_ITEM = { gained: 20, equipShare: 0.05 } as const;
 
@@ -129,6 +162,73 @@ export interface OutcomeDayRow {
   levels: number;
 }
 
+export interface OutcomeGoldDay {
+  /** UTC, `YYYY-MM-DD`. */
+  day: string;
+  made: number;
+  spent: number;
+  /** Refunds of artisan orders, whenever they were paid. */
+  refunded: number;
+}
+
+/** What the characters active in the range hold right now. */
+export interface OutcomePurseRow {
+  /** A level band's label, or `OUTCOME_ALL`. */
+  band: string;
+  players: number;
+  total: number;
+  /** The richest tenth's part of `total`, at least one character. Null with the percentiles, for too few players. */
+  topShare: number | null;
+  percentiles: { p10: number; p25: number; median: number; p75: number; p90: number } | null;
+}
+
+export interface OutcomeSkillRow {
+  id: string;
+  label: string;
+  className: string;
+  type: string;
+  /** Null when only an item or set gives it. */
+  unlockLevel: number | null;
+  /** Active characters who could equip it, and who have. */
+  available: number;
+  equipped: number;
+  /** Of those who have it equipped. */
+  medianLevel: number | null;
+  /** Times it was put in or taken out of a slot in the range. */
+  equips: number;
+  unequips: number;
+  /** Enough characters could equip it and none does. */
+  ignored: boolean;
+}
+
+export interface OutcomeTogetherDay {
+  /** UTC, `YYYY-MM-DD`. */
+  day: string;
+  /** Different players seen online, and seen online in a party with another player. Never more than the real number. */
+  players: number;
+  partied: number;
+  /** Minutes players were online, added up. */
+  minutes: number;
+  partiedMinutes: number;
+  /** Players in the party of someone online, on average over that time. Null when nobody was. */
+  averageSize: number | null;
+}
+
+/** Parties as they are now, when a member was here in the range. */
+export interface OutcomeGroups {
+  characters: number;
+  partied: number;
+  parties: number;
+  /** Players per party, solo ones included. */
+  averageSize: number | null;
+  sizes: AnalyticsCount[];
+  withHires: number;
+  hires: AnalyticsCount[];
+  /** Classes of parties with two or more players. */
+  combos: AnalyticsCount[];
+  daily: OutcomeTogetherDay[];
+}
+
 export interface OutcomeReport {
   rangeDays: AnalyticsRange;
   from: string;
@@ -152,6 +252,9 @@ export interface OutcomeReport {
   rooms: OutcomeFightRow[];
   parties: OutcomePartyRow[];
   items: OutcomeItemRow[];
+  gold: { daily: OutcomeGoldDay[]; purses: OutcomePurseRow[] };
+  skills: OutcomeSkillRow[];
+  groups: OutcomeGroups;
 }
 
 /** Share of fights the party lost, stalls included. Null when there are too few fights to say. */

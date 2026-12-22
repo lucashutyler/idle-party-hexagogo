@@ -4,7 +4,7 @@ import { DEFAULT_GUILD_BANK_LIMITS } from '@idle-party-rpg/shared';
 import type { GameClient } from '../src/network/GameClient';
 import { bagRows, bankLeftText, bankLogText, openGuildBank, openGuildBankLimits } from '../src/ui/GuildBankWindow';
 import { guildAchievementsHtml, openGuildAchievements } from '../src/ui/GuildAchievementsWindow';
-import { canCancelGuildEvent, guildEventHtml, localDateTimeValue, openGuildEventForm, unansweredGuildEvents } from '../src/ui/guildEvents';
+import { canCancelGuildEvent, defaultEventStart, guildEventHtml, localDateTimeValue, openGuildEventForm, unansweredGuildEvents } from '../src/ui/guildEvents';
 import { dismissTop } from '../src/ui/ModalStack';
 
 const item = (id: string, extra: Partial<ItemDefinition> = {}): ItemDefinition => ({ id, name: `Test ${id}`, rarity: 'common', value: 1, ...extra });
@@ -205,6 +205,12 @@ describe('guild events', () => {
     expect(canCancelGuildEvent(GUILD, 'officer', 'oz', [], EVENT)).toBe(true);
     expect(canCancelGuildEvent(GUILD, 'leader', 'alice', members, EVENT)).toBe(true);
     expect(canCancelGuildEvent(GUILD, 'member', 'mo', [], EVENT)).toBe(false);
+  });
+
+  it('start by default at a full hour that leaves time for the reminder', () => {
+    const at = (hour: number, minute: number): number => new Date(2027, 0, 2, hour, minute).getTime();
+    expect(defaultEventStart(at(20, 30))).toBe(at(21, 0));
+    expect(defaultEventStart(at(20, 56))).toBe(at(22, 0));
   });
 
   it('are planned in local time and the form closes once the guild shows it', () => {

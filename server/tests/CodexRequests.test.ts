@@ -85,7 +85,7 @@ describe('Codex marker', () => {
     expect(known.hasMonster('goblin')).toBe(true);
     const before = marker();
 
-    alice.grantGold(5);
+    alice.grantGold(5, 'gold_gifts');
     expect(marker()).toBe(before);
     alice.noteCodexFight([{ id: 'goblin', name: 'Goblin' }], { kind: 'room', encounterId: 'goblins' });
     expect(marker()).toBe(before);

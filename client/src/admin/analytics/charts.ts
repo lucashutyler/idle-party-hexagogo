@@ -54,6 +54,23 @@ export function columns<T extends { day: string }>(days: readonly T[], valueOf: 
     <div class="analytics-axis"><span>${days[0].day}</span><span>${days[days.length - 1].day}</span></div>`;
 }
 
+/** Like `columns`, for values that can fall below zero. */
+export function netColumns<T extends { day: string }>(days: readonly T[], valueOf: (day: T) => number, format: (value: number) => string): string {
+  const high = Math.max(0, ...days.map(valueOf));
+  const low = Math.min(0, ...days.map(valueOf));
+  if (high === low) return empty('Nothing recorded yet.');
+  const share = (value: number): number => (Math.abs(value) / (high - low)) * 100;
+  const marks = days.map(day => {
+    const value = valueOf(day);
+    const bottom = value < 0 ? share(low) - share(value) : share(low);
+    return `<div class="analytics-column analytics-column-net" tabindex="0" data-tip="${escapeHtml(`${day.day}: ${format(value)}`)}"><span class="${value < 0 ? 'below' : ''}" style="height:${share(value)}%;bottom:${bottom}%"></span></div>`;
+  }).join('');
+  return `
+    <div class="analytics-axis"><span>Most: ${escapeHtml(format(high))}</span><span>Least: ${escapeHtml(format(low))}</span></div>
+    <div class="analytics-columns">${marks}<span class="analytics-zero" style="bottom:${share(low)}%"></span></div>
+    <div class="analytics-axis"><span>${days[0].day}</span><span>${days[days.length - 1].day}</span></div>`;
+}
+
 export function sum(items: readonly AnalyticsCount[]): number {
   return items.reduce((total, item) => total + item.count, 0);
 }
