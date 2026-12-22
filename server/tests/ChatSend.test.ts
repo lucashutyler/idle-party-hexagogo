@@ -262,13 +262,28 @@ describe('sendPlayerChat dm_received notification', () => {
     });
   });
 
-  it.each<BlockLevel>(['dm', 'all'])('stays quiet when the recipient blocked the sender at level %s, and still delivers', (level) => {
+  it.each<BlockLevel>(['dm', 'all'])('neither delivers nor notifies when the recipient blocked the sender at level %s', (level) => {
     t.block('bob', 'alice', level);
 
     expect(t.pm.sendPlayerChat('alice', 'dm', 'bob', 'hello')).toBeNull();
 
     expect(t.notify).not.toHaveBeenCalled();
-    expect(t.historyOf('bob')).toMatchObject([{ senderUsername: 'alice', text: 'hello' }]);
+    expect(t.historyOf('bob')).toEqual([]);
+    expect(t.historyOf('alice')).toMatchObject([{ text: 'hello' }]);
+  });
+
+  it.each<[BlockLevel, number]>([['dm', 1], ['all', 0]])('a %s block lets %i of the sender\'s global lines through', (level, lines) => {
+    t.block('bob', 'alice', level);
+    t.pm.sendPlayerChat('alice', 'global', '', 'hello');
+    expect(t.historyOf('bob')).toHaveLength(lines);
+  });
+
+  it('refuses a friend request either way across a block, in any spelling', () => {
+    expect(t.pm.friendRequestTarget('alice', 'BoB')).toEqual({ target: 'bob' });
+    t.block('bob', 'alice', 'all');
+    expect(t.pm.friendRequestTarget('alice', 'BoB')).toEqual({ refusal: 'That player can\'t be added.' });
+    expect(t.pm.friendRequestTarget('bob', 'alice')).toEqual({ refusal: 'That player can\'t be added.' });
+    expect(t.pm.friendRequestTarget('alice', 'nobody')).toEqual({ refusal: 'Player not found' });
   });
 
   it('stays quiet when a blocked sender spells the recipient in another case', () => {
@@ -340,14 +355,14 @@ describe('a block across a rename', () => {
     expect(blocksOf('bob')).toEqual({ alicia: level });
   });
 
-  it.each<BlockLevel>(['dm', 'all'])('keeps a %s-blocked sender quiet under the new name, and still delivers', (level) => {
+  it.each<BlockLevel>(['dm', 'all'])('keeps a %s-blocked sender out under the new name', (level) => {
     t.block('bob', 'alice', level);
     t.rename('alice', 'alicia');
 
     expect(t.pm.sendPlayerChat('alicia', 'dm', 'bob', 'hello')).toBeNull();
 
     expect(t.notify).not.toHaveBeenCalled();
-    expect(t.historyOf('bob')).toMatchObject([{ senderUsername: 'alicia', text: 'hello' }]);
+    expect(t.historyOf('bob')).toEqual([]);
   });
 
   it.each<BlockLevel>(['dm', 'all'])('keeps refusing trades with a %s-blocked player under the new name', (level) => {
@@ -401,10 +416,10 @@ describe('a block across a rename', () => {
   });
 
   it('moves what the blocked player said earlier in the blocker\'s history, so it stays hidden', () => {
-    t.block('bob', 'alice', 'all');
     t.pm.sendPlayerChat('alice', 'global', '', 'in public');
     t.pm.sendPlayerChat('alice', 'dm', 'bob', 'in private');
     t.pm.sendPlayerChat('bob', 'dm', 'alice', 'my reply');
+    t.block('bob', 'alice', 'all');
 
     t.rename('alice', 'alicia');
 

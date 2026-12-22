@@ -997,11 +997,12 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'send_friend_request' && typeof msg.username === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) return;
-        const target = msg.username;
-        if (!accountStore.findByUsername(target)) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Player not found' }));
+        const found = playerManager.friendRequestTarget(username, msg.username);
+        if ('refusal' in found) {
+          ws.send(JSON.stringify(friendRefusal(found.refusal)));
           return;
         }
+        const { target } = found;
         if (!friendRequestLimits.allows(username)) {
           ws.send(JSON.stringify(friendRefusal(FRIEND_REQUEST_LIMIT_REFUSAL)));
           return;
