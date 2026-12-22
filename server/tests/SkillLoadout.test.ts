@@ -3,6 +3,7 @@ import { HexGrid, HexTile, offsetToCube } from '@idle-party-rpg/shared';
 import type { ItemDefinition, SkillDefinition, SkillSlot } from '@idle-party-rpg/shared';
 import { PlayerSession } from '../src/game/PlayerSession.js';
 import type { ContentStore } from '../src/game/ContentStore.js';
+import type { GameOutcomeSink } from '../src/game/GameOutcomes.js';
 import { wrapGrids, fakeWorldMeta } from './testGrids.js';
 
 // Content-driven schedule: both slots usable at level 1 so the tests don't need level grinding.
@@ -87,6 +88,19 @@ describe('PlayerSession skill loadout (content-driven)', () => {
     const loadout = session.getSkillLoadout()!;
     expect(loadout.unlockedSkills).toEqual(['knight_guard']);
     expect(loadout.equippedSkills).toEqual(['knight_guard', null]);
+  });
+
+  it('reports a skill put in and taken out, and nothing for a refused or repeated one', () => {
+    const session = makeSession();
+    const heard: string[] = [];
+    session.outcomes = { skill: (username, id, change) => { heard.push(`${username} ${change} ${id}`); } } as unknown as GameOutcomeSink;
+    session.handleEquipSkill('mage_zap', 1);
+    session.handleEquipSkill('knight_guard', 0);
+    expect(heard).toEqual([]);
+    session.handleUnequipSkill(0);
+    session.handleUnequipSkill(0);
+    session.handleEquipSkill('knight_guard', 0);
+    expect(heard).toEqual(['alice unequips knight_guard', 'alice equips knight_guard']);
   });
 
   it('refuses a slot index that is not a whole number', () => {

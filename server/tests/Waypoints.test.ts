@@ -113,8 +113,8 @@ describe('traveling by waypoint', () => {
     const t = await waypointWorld(['ann', 'bo']);
     together(t);
     visit(t, 'ann', 'b0', 'w0');
-    t.sessions.ann.grantGold(80);
-    t.sessions.bo.grantGold(80);
+    t.sessions.ann.grantGold(80, 'gold_gifts');
+    t.sessions.bo.grantGold(80, 'gold_gifts');
     const before = [gold(t, 'ann'), gold(t, 'bo')];
 
     expect(t.pm.handleUseWaypoint('ann', ROOM.b0)).toEqual({ success: true });
@@ -142,13 +142,13 @@ describe('traveling by waypoint', () => {
     const t = await waypointWorld(['ann', 'bo']);
     together(t);
     visit(t, 'ann', 'e1', 'w0');
-    t.sessions.bo.grantGold(100);
+    t.sessions.bo.grantGold(100, 'gold_gifts');
     refused(t, 'bo', 'e1', /owner or a leader/);
   });
 
   it('is refused away from a waypoint, to a plain room, and to one not visited', async () => {
     const t = await waypointWorld(['ann']);
-    t.sessions.ann.grantGold(100);
+    t.sessions.ann.grantGold(100, 'gold_gifts');
     visit(t, 'ann', 'w0');
     t.reveal('ann', 'e1', 'w2');
     refused(t, 'ann', 'e1', /haven't visited/);
@@ -162,14 +162,14 @@ describe('traveling by waypoint', () => {
     visit(t, 'ann', 'e1', 'w0');
     together(t);
     t.reveal('bo', 'e1');
-    t.sessions.ann.grantGold(100);
+    t.sessions.ann.grantGold(100, 'gold_gifts');
     refused(t, 'ann', 'e1', /^bo hasn't visited/);
   });
 
   it('keeps the gate of the room', async () => {
     const t = await waypointWorld(['ann'], undefined, { gates: { e1: { minLevel: 5 } } });
     visit(t, 'ann', 'e1', 'w0');
-    t.sessions.ann.grantGold(100);
+    t.sessions.ann.grantGold(100, 'gold_gifts');
     refused(t, 'ann', 'e1', /level 5/i);
   });
 

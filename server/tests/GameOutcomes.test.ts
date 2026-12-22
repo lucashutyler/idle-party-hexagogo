@@ -34,6 +34,8 @@ const sources = (over: Partial<OutcomeSources> = {}): OutcomeSources => ({
     item: id => ({ id, name: id === OVERFLOW_KEY ? 'x' : id, rarity: 'rare', ...(id === 'helm' ? { equipSlot: 'head' } : {}) }) as ItemDefinition,
   }),
   holdings: () => new Map([['helm', { held: 4, worn: 1 }]]),
+  live: () => ({ characters: [], parties: [], skills: [] }),
+  online: () => [],
   ...over,
 });
 
@@ -258,6 +260,7 @@ function listen(): Heard {
     fightXp: (_fighter, _fighters, _hires, xp) => { heard.xp.push(xp); },
     rewardXp: (username, className, source, xp) => { heard.calls.push(`${source} xp ${username} ${className} ${xp}`); },
     item: (_username, itemId, outcome, count = 1) => { heard.calls.push(`${outcome} ${itemId} ${count}`); },
+    skill: (username, skillId, change) => { heard.calls.push(`${change} ${skillId} ${username}`); },
     event: (usernames, event, count = 1) => { heard.calls.push(`${event} ${[...usernames].join('+')} ${count}`); },
   };
   return heard;
@@ -410,7 +413,7 @@ describe('what a session reports', () => {
     expect(session.handleEquipItemForceDestroy('helm')).toBeNull();
     expect(session.handleSalvageItems('scrap', 2)).toBeNull();
     expect(calls).toEqual([
-      'sold pebble 2', 'gold_sold hero 6', 'sold pebble 1', 'gold_sold hero 3', 'destroyed pebble 2',
+      'gold_sold hero 6', 'sold pebble 2', 'sold pebble 1', 'gold_sold hero 3', 'destroyed pebble 2',
       'equipped cap 1', 'destroyed cap 1', 'equipped helm 1', 'salvaged scrap 2',
     ]);
   });

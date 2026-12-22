@@ -62,6 +62,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /versions/:id': z.looseObject({ name: text.nullish() }),
   'POST /versions/:id/remove-broken-links': z.looseObject({ type: text.optional(), id: id.optional() }),
   'POST /versions/:id/schedule': z.looseObject({ runAt: text.nullish() }),
+  'PUT /shared-devices': z.looseObject({ emails: z.array(text).nullish(), status: text.nullish(), note: longText.optional() }),
   'PUT /analytics/tutorial-quest': z.looseObject({ questId: id.nullish() }),
 };
 

@@ -3,10 +3,11 @@ import type { AnalyticsRange, GameEvent, ItemOutcome, OutcomeReport, PartyKind }
 import type { FightOutcome, GameOutcomeSink, OutcomeFighter } from '../game/GameOutcomes.js';
 import { DAY_MS, dayKey, dayNumber } from './days.js';
 import { levelBand } from './levelBands.js';
+import type { LiveGame } from './LiveReport.js';
 import { buildOutcomeReport } from './OutcomeReport.js';
 import type { OutcomeDay, OutcomeLabels } from './OutcomeReport.js';
 import type { OutcomeStore } from './OutcomeStore.js';
-import { OUTCOME_TABLES, PEAK_FIELD, add, cellOf, emptyTables, mergeTables } from './OutcomeTables.js';
+import { OUTCOME_TABLES, PEAK_FIELD, PRESENCE_ANYONE, PRESENCE_PARTIED, add, cellOf, emptyTables, mergeTables } from './OutcomeTables.js';
 import type { OutcomeTable, OutcomeTables } from './OutcomeTables.js';
 
 const TICK_MS = 60_000;
@@ -21,6 +22,10 @@ export interface OutcomeSources {
   labels(): OutcomeLabels;
   /** Copies in bags and worn, by base item id, among players who aren't left out. */
   holdings(isLeftOut: (username: string) => boolean): Map<string, { held: number; worn: number }>;
+  /** Characters whose player is here now or was at or after `since`, and their parties. */
+  live(isLeftOut: (username: string) => boolean, since: number): LiveGame;
+  /** Everyone connected, with how many players are in their party. */
+  online(): { username: string; partySize: number }[];
 }
 
 interface RecordedDay {
@@ -32,8 +37,8 @@ interface RecordedDay {
 export class GameOutcomeRecorder implements GameOutcomeSink {
   private current: RecordedDay;
   private unsaved: RecordedDay[] = [];
-  /** Who has fought today per `classPlayers` cell, only to count them. Never saved. */
-  private fightersToday = new Map<string, Set<string>>();
+  /** Who has been counted today per `classPlayers` or `presence` cell, only to count them. Never saved. */
+  private playersToday = new Map<string, Set<string>>();
   private leftOut = new Map<string, boolean>();
   private enabled = false;
   private dirty = false;
@@ -62,7 +67,10 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
   }
 
   start(): void {
-    this.timer = setInterval(() => { void this.tick(); }, TICK_MS);
+    this.timer = setInterval(() => {
+      this.sampleParties();
+      void this.tick();
+    }, TICK_MS);
     this.timer.unref();
   }
 
@@ -83,7 +91,7 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
         add(tables.classXp, key, 'ms', ms);
         if (result === 'win') add(tables.classXp, key, 'wins', 1);
         for (const b of [band, OUTCOME_ALL]) {
-          for (const k of [kind, OUTCOME_ALL]) this.countFighter(tables.classPlayers, xpKey(fighter.className, b, k), fighter.username);
+          for (const k of [kind, OUTCOME_ALL]) this.countPlayer(tables.classPlayers, xpKey(fighter.className, b, k), fighter.username);
         }
       }
       // One person left out changes how the whole party does.
@@ -124,6 +132,24 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     });
   }
 
+  skill(username: string, skillId: string, change: 'equips' | 'unequips'): void {
+    this.record(tables => {
+      if (!this.isLeftOut(username)) add(tables.skills, skillId, change, 1);
+    });
+  }
+
+  /** Counts one minute online for everyone connected, by the size of their party. */
+  sampleParties(): void {
+    this.record(tables => {
+      for (const { username, partySize } of this.sources.online()) {
+        if (this.isLeftOut(username)) continue;
+        add(tables.presence, String(partySize), 'minutes', 1);
+        this.countPlayer(tables.presence, PRESENCE_ANYONE, username);
+        if (partySize > 1) this.countPlayer(tables.presence, PRESENCE_PARTIED, username);
+      }
+    });
+  }
+
   event(usernames: Iterable<string>, event: GameEvent, count = 1): void {
     this.record(tables => {
       for (const username of usernames) if (this.isLeftOut(username)) return;
@@ -155,6 +181,7 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
       rangeDays, days, current, previous, recordedDays, previousDays,
       labels: this.sources.labels(),
       holdings: this.sources.holdings(username => this.isLeftOut(username)),
+      live: this.sources.live(username => this.isLeftOut(username), firstDay * DAY_MS),
     });
   }
 
@@ -205,13 +232,13 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     if (dayNumber(this.now()) <= this.current.number) return;
     if (OUTCOME_TABLES.some(name => this.current.tables[name].size > 0)) this.unsaved = [...this.unsaved, this.current].slice(-MAX_UNSAVED_DAYS);
     this.current = this.emptyDay();
-    this.fightersToday.clear();
+    this.playersToday.clear();
     this.dirty = false;
   }
 
-  private countFighter(table: OutcomeTable, key: string, username: string): void {
-    let seen = this.fightersToday.get(key);
-    if (!seen) this.fightersToday.set(key, seen = new Set());
+  private countPlayer(table: OutcomeTable, key: string, username: string): void {
+    let seen = this.playersToday.get(key);
+    if (!seen) this.playersToday.set(key, seen = new Set());
     if (seen.has(username)) return;
     seen.add(username);
     const cell = cellOf(table, key);

@@ -5,6 +5,8 @@ import type {
   AnalyticsRange, FightResult, GameEvent, ItemDefinition, ItemOutcome, OutcomeFightRow, OutcomeItemRow, OutcomePartyRow, OutcomeReport, OutcomeXpCell, OutcomeXpSample, PartyKind,
 } from '@idle-party-rpg/shared';
 import { LEVEL_BAND_LABELS } from './levelBands.js';
+import { goldDays, groupReport, purseRows, skillRows } from './LiveReport.js';
+import type { LiveGame } from './LiveReport.js';
 import { OVERFLOW_KEY, mergeCell } from './OutcomeTables.js';
 import type { OutcomeCell, OutcomeTable, OutcomeTables } from './OutcomeTables.js';
 
@@ -36,6 +38,7 @@ export interface OutcomeReportInput {
   previousDays: number;
   labels: OutcomeLabels;
   holdings: ReadonlyMap<string, { held: number; worn: number }>;
+  live: LiveGame;
 }
 
 export function buildOutcomeReport(input: OutcomeReportInput): OutcomeReport {
@@ -74,6 +77,9 @@ export function buildOutcomeReport(input: OutcomeReportInput): OutcomeReport {
     rooms: fightRows(current.rooms, label(labels.room)),
     parties: partyRows(current.parties),
     items: itemRows(current.items, input),
+    gold: { daily: goldDays(days), purses: purseRows(input.live.characters) },
+    skills: skillRows(input.live, current),
+    groups: groupReport(input.live, days),
   };
 }
 

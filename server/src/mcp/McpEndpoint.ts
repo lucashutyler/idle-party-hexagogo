@@ -14,6 +14,9 @@ import { registerNotesTools } from './tools/notesTools.js';
 import { registerWriteTools } from './tools/writeTools.js';
 import { registerValidateTools } from './tools/validateTools.js';
 import { registerAssetTools } from './tools/assetTools.js';
+import { registerBalanceTools } from './tools/balanceTools.js';
+import { BalanceStats } from './BalanceStats.js';
+import type { GameOutcomeRecorder } from '../analytics/GameOutcomeRecorder.js';
 
 const MCP_SERVER_INSTRUCTIONS = [
   'Content-authoring tools for Idle Party RPG. Content writes go into a draft version (create_draft first); a human publishes and deploys. Artwork tools write live.',
@@ -26,6 +29,7 @@ export interface McpEndpointOptions {
   assetStore: AssetStore;
   /** Shared with the REST admin API — MCP tokens are ordinary admin API tokens. */
   adminAuth: AdminAuth;
+  outcomes?: Pick<GameOutcomeRecorder, 'report'>;
   /** Set when OAuth is enabled; advertised on 401s. */
   resourceMetadataUrl?: string;
 }
@@ -33,6 +37,11 @@ export interface McpEndpointOptions {
 /** Stateless MCP transport: a fresh McpServer + DraftEditor + StreamableHTTPServerTransport per request. */
 export function createMcpRouter(opts: McpEndpointOptions): Router {
   const router = Router();
+  const { outcomes } = opts;
+  const balance = outcomes && new BalanceStats({
+    report: days => outcomes.report(days),
+    zoneOfRoom: id => opts.contentStore().getTileById(id)?.zone,
+  });
   const mcpAuthMiddleware = createMcpAuthMiddleware(opts.adminAuth, opts.resourceMetadataUrl);
 
   router.post('/', mcpAuthMiddleware, async (req, res) => {
@@ -45,6 +54,7 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
         versionStore: opts.versionStore,
         draftEditor,
         assetStore: opts.assetStore,
+        ...(balance ? { balance } : {}),
         callerLabel: req.mcpCallerLabel ?? 'mcp',
       };
 
@@ -53,6 +63,7 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
       registerWriteTools(server, deps);
       registerValidateTools(server, deps);
       registerAssetTools(server, deps);
+      registerBalanceTools(server, deps);
 
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       await server.connect(transport);

@@ -1218,6 +1218,8 @@ export type {
   AnalyticsActionRow,
   AnalyticsReturnRate,
   AnalyticsCohort,
+  AnalyticsHours,
+  AnalyticsLeftRow,
   AnalyticsReport,
   AnalyticsStepCount,
   AnalyticsPlayerFilter,
@@ -1233,7 +1235,9 @@ export {
   OUTCOME_ALL,
   OUTCOME_MIN_PLAYERS,
   OUTCOME_MIN_FIGHTS,
+  OUTCOME_MIN_CHARACTERS,
   IGNORED_ITEM,
+  GOLD_FLOWS,
   wipeRate,
 } from './systems/OutcomeTypes.js';
 export type {
@@ -1250,7 +1254,19 @@ export type {
   OutcomeTotal,
   OutcomeDayRow,
   OutcomeReport,
+  GoldReason,
+  GoldGain,
+  GoldCost,
+  OutcomeGoldDay,
+  OutcomePurseRow,
+  OutcomeSkillRow,
+  OutcomeTogetherDay,
+  OutcomeGroups,
 } from './systems/OutcomeTypes.js';
+export type { LiveOverview, LiveCount, LiveActivity } from './systems/LiveOverviewTypes.js';
+export { LIVE_ACTIVITIES } from './systems/LiveOverviewTypes.js';
+export { MAX_DEVICE_NOTE } from './systems/SharedDeviceTypes.js';
+export type { DeviceReview, DeviceReviewStatus, SharedDeviceGroup } from './systems/SharedDeviceTypes.js';
 export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } from './systems/ReportTypes.js';
 export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';

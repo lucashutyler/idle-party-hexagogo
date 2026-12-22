@@ -282,7 +282,7 @@ describe('Codex shops from buying', () => {
     const { login, moveTo } = await setup(['alice']);
     const { session: alice } = await login('alice');
     moveTo('alice', 'mill');
-    alice.grantGold(10);
+    alice.grantGold(10, 'gold_gifts');
     const before = marker(alice);
 
     expect(alice.handleShopBuy('rope')).toBeNull();
@@ -296,11 +296,11 @@ describe('Codex shops from buying', () => {
     const { login, moveTo } = await setup(['alice']);
     const { session: alice } = await login('alice');
     moveTo('alice', 'mill');
-    alice.deductGold(alice.getGold());
+    alice.deductGold(alice.getGold(), 'gold_spent');
     const before = marker(alice);
 
     expect(alice.handleShopBuy('rope')).toEqual({ type: 'error', message: 'Not enough gold' });
-    alice.grantGold(10);
+    alice.grantGold(10, 'gold_gifts');
     expect(alice.handleShopBuy('lamp')).toEqual({ type: 'error', message: 'Item not available in this shop' });
     inventoryOf(alice).rope = MAX_STACK;
     expect(alice.handleShopBuy('rope')).toEqual({ type: 'error', message: 'Inventory full' });
@@ -315,7 +315,7 @@ describe('Codex shops from buying', () => {
     moveTo('alice', 'gate');
     expect(pm.partyBattles.enterDungeon(partyOf('alice'), 'damp_cave').success).toBe(true);
     fight('alice');
-    alice.grantGold(10);
+    alice.grantGold(10, 'gold_gifts');
 
     expect(alice.handleShopBuy('lamp')).toBeNull();
 

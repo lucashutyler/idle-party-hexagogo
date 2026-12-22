@@ -2,8 +2,10 @@ import type { AnalyticsDay, AnalyticsPlayerFilter, AnalyticsReport, AnalyticsRet
 import { escapeHtml } from '../api';
 import { bars, card, choiceHtml, columns, empty, formatDuration, percent, section, stat, sum, table } from './charts';
 import type { Choice } from './charts';
+import { defaultHoursChoices, hoursHtml } from './hoursView';
+import type { HoursChoices } from './hoursView';
 
-export function analyticsReportHtml(r: AnalyticsReport, quests: readonly Choice[] = []): string {
+export function analyticsReportHtml(r: AnalyticsReport, quests: readonly Choice[] = [], hours: HoursChoices = defaultHoursChoices()): string {
   return `
     <p class="analytics-note">${r.from} to ${r.to}, in UTC days. Recording began ${r.trackingSince.slice(0, 10)}; accounts made before then are never counted as new. Time counts only while the game is on screen.</p>
     <div class="admin-stats">
@@ -20,8 +22,10 @@ export function analyticsReportHtml(r: AnalyticsReport, quests: readonly Choice[
         ${card('Last screen they saw', bars(r.quiet.lastViews.slice(0, 10), r.quiet.total))}
         ${card('Furthest step they reached', bars(r.quiet.furthestSteps, r.quiet.total))}
         ${card('Level they left at', bars(r.quiet.levels, sum(r.quiet.levels)))}
+        ${card('Left, by whether they joined others', leftHtml(r))}
       </div>`)}
     ${section('Day by day', dailyHtml(r.daily))}
+    ${section('When people play', hoursHtml(r.hours, hours))}
     ${section('Screens', screensHtml(r))}
     ${section('What players do', actionsHtml(r))}
     ${section(`What new players try <span class="admin-count-badge">${r.milestoneBase} chose a class</span>`, milestonesHtml(r, quests))}
@@ -37,6 +41,12 @@ export function analyticsReportHtml(r: AnalyticsReport, quests: readonly Choice[
       <h4>Characters of each class by level</h4>
       ${table(['Class', ...r.levels.map(band => `#${band.label}`)], r.classLevels.map(row => `<tr><td>${escapeHtml(row.label)}</td>${row.levels.map(band => `<td class="analytics-num">${band.count}</td>`).join('')}</tr>`).join(''))}`)}
   `;
+}
+
+function leftHtml(r: AnalyticsReport): string {
+  if (r.milestoneBase === 0) return empty('No new players in this range yet.');
+  const rows = r.quiet.social.map(row => `<tr><td>${escapeHtml(row.label)}</td><td class="analytics-num">${row.players}</td><td class="analytics-num">${row.players === 0 ? '—' : `${percent(row.left, row.players)} (${row.left})`}</td></tr>`).join('');
+  return `${table(['New players', '#Players', '#Left'], rows)}<p class="analytics-note">A link, not a cause: someone who leaves early had less time to join others.</p>`;
 }
 
 function funnelHtml(r: AnalyticsReport): string {

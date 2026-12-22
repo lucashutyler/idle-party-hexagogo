@@ -52,7 +52,7 @@ async function friendsPair(): Promise<{ pm: PlayerManager; owner: PlayerSession;
   const pm = itemRulesManager(content(), ['ann', 'kit']);
   const owner = await enter(pm, 'ann', 'Bard', { vest: 1, pelt: 2 });
   const smith = await enter(pm, 'kit', 'Knight');
-  owner.grantGold(100);
+  owner.grantGold(100, 'gold_gifts');
   pm.friends.sendRequest('ann', 'kit');
   pm.friends.acceptRequest('kit', 'ann');
   return { pm, owner, smith };
@@ -168,7 +168,7 @@ describe('commissions', () => {
 async function atSmithy(pm: PlayerManager, inventory: Record<string, number>): Promise<PlayerSession> {
   const ann = await enter(pm, 'ann', 'Bard', inventory);
   ann.getCurrentTile = () => ({ id: 'tile-start' }) as HexTile;
-  ann.grantGold(50);
+  ann.grantGold(50, 'gold_gifts');
   return ann;
 }
 

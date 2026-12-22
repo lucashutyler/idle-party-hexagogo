@@ -25,6 +25,8 @@ export interface OverviewData {
   totalAccounts: number;
   uptime: number;
   openReports: number;
+  /** Groups of accounts sharing a device that nobody has looked at. */
+  sharedDevicesToReview: number;
 }
 
 export interface SessionRecord {

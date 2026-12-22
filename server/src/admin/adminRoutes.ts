@@ -4,11 +4,14 @@ import multer from 'multer';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import type { AccountStore } from '../auth/AccountStore.js';
 import type { ReportService } from '../moderation/ReportService.js';
+import type { DeviceReviewService } from '../moderation/DeviceReviewService.js';
+import { emailsByDevice } from '../auth/sharedDevices.js';
+import { DelayMonitor, summarizeParties } from './liveOverview.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
-import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { ChatRefusalCount, ClassName, CurrentGuildText, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import type { ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -46,6 +49,7 @@ interface AdminRouteOptions {
   analytics?: AnalyticsService;
   outcomes?: GameOutcomeRecorder;
   reports?: ReportService;
+  deviceReviews?: DeviceReviewService;
   staff?: StaffTools;
   rebuildGrid: () => number;
   deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number }>;
@@ -91,7 +95,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
   const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
   router.use(createBodyChecks(ADMIN_BODIES));
@@ -210,6 +214,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     res.json({ success: true, grants: mcpOAuthStore.listForEmail(email).map(toPublicOAuthGrant) });
   });
 
+  const delay = new DelayMonitor();
+
   router.get('/overview', (_req, res) => {
     const pm = getPlayerManager();
     const onlinePlayers = pm.getOnlinePlayers();
@@ -220,7 +226,27 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       totalAccounts: accountStore.getAllAccounts().length,
       uptime: Math.floor(process.uptime()),
       openReports: reports?.openCount ?? 0,
+      sharedDevicesToReview: deviceReviews?.unreviewedCount ?? 0,
     });
+  });
+
+  /** What the game is doing this moment, all from memory. */
+  router.get('/live', (_req, res) => {
+    const pm = getPlayerManager();
+    const content = getContentStore();
+    const zone = (id: string): string => content.getZone(id)?.displayName ?? id;
+    const live: LiveOverview = {
+      ...summarizeParties(pm.partyBattles.partySnapshots(), new Set(pm.getOnlinePlayers()), {
+        zone,
+        room: id => {
+          const room = content.getTileById(id);
+          return room ? `${room.name} (${zone(room.zone)})` : id;
+        },
+      }),
+      memoryMb: Math.round(process.memoryUsage.rss() / 1024 / 1024),
+      worstDelayMs: delay.read(),
+    };
+    res.json(live);
   });
 
   /** Who plays, what they open and where new people stop. `?days=7|30|90`, `?staff=1` counts admins too; the rest narrow the return rates. */
@@ -290,19 +316,35 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   /** Scan session histories for shared device tokens across accounts. */
   router.get('/duplicate-tokens', (_req, res) => {
-    const tokenMap = new Map<string, Set<string>>();
-    for (const account of accountStore.getAllAccounts()) {
-      for (const record of account.sessionHistory ?? []) {
-        if (record.deviceToken === 'unknown') continue;
-        if (!tokenMap.has(record.deviceToken)) tokenMap.set(record.deviceToken, new Set());
-        tokenMap.get(record.deviceToken)!.add(account.email);
-      }
+    res.json({ duplicates: Object.fromEntries(emailsByDevice(accountStore.getAllAccounts())) });
+  });
+
+  /** Accounts linked by shared devices, with what staff decided about each group. */
+  router.get('/shared-devices', (_req, res) => {
+    res.json({ groups: deviceReviews?.groups() ?? [] });
+  });
+
+  /** File one group, for staff to read only: `{ emails, status: 'watching' | 'allowed' | null, note }`. Null forgets it. */
+  router.put('/shared-devices', async (req, res) => {
+    const { emails, status, note } = req.body ?? {};
+    if (!deviceReviews) { res.status(503).json({ error: 'Shared devices are not being tracked.' }); return; }
+    if (!Array.isArray(emails) || !emails.every((email): email is string => typeof email === 'string')) {
+      res.status(400).json({ error: 'emails must list every account in the group' });
+      return;
     }
-    const duplicates: Record<string, string[]> = {};
-    for (const [token, emails] of tokenMap) {
-      if (emails.size > 1) duplicates[token] = Array.from(emails);
+    if (status !== null && status !== 'watching' && status !== 'allowed') {
+      res.status(400).json({ error: 'status must be watching, allowed or null' });
+      return;
     }
-    res.json({ duplicates });
+    if (note !== undefined && (typeof note !== 'string' || note.length > MAX_DEVICE_NOTE)) {
+      res.status(400).json({ error: `note must be text of at most ${MAX_DEVICE_NOTE} characters` });
+      return;
+    }
+    if (!await deviceReviews.review(emails, status, note ?? '', req.adminPrincipal!.label)) {
+      res.status(409).json({ error: 'The accounts sharing this device have changed. Look at the group again first.' });
+      return;
+    }
+    res.json({ groups: deviceReviews.groups() });
   });
 
   /** Invite-only beta gate: INVITE_ONLY env var + admin-managed allow list (admins are always allowed). */

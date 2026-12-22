@@ -6,6 +6,9 @@ import { escapeHtml, fetchAdmin, putAdmin } from '../api';
 import type { Choice } from '../analytics/charts';
 import { classXpHtml, defaultOutcomeChoices, defaultSort, fightsHtml, itemsHtml, totalsHtml } from '../analytics/outcomeViews';
 import type { OutcomeChoices } from '../analytics/outcomeViews';
+import { goldHtml, groupsHtml, skillsHtml } from '../analytics/liveViews';
+import { defaultHoursChoices } from '../analytics/hoursView';
+import type { HoursChoices } from '../analytics/hoursView';
 import { analyticsReportHtml } from '../analytics/peopleView';
 
 const DEFAULT_RANGE: AnalyticsRange = 30;
@@ -17,6 +20,9 @@ const VIEWS = {
   xp: 'XP by class',
   fights: 'Lost fights',
   items: 'Items',
+  gold: 'Gold',
+  skills: 'Skills',
+  groups: 'Parties',
 } as const;
 type ViewId = keyof typeof VIEWS;
 
@@ -25,6 +31,9 @@ const OUTCOME_VIEWS: Record<Exclude<ViewId, 'people'>, (report: OutcomeReport, c
   xp: classXpHtml,
   fights: fightsHtml,
   items: itemsHtml,
+  gold: goldHtml,
+  skills: skillsHtml,
+  groups: groupsHtml,
 };
 
 export class AnalyticsTab implements Tab {
@@ -32,7 +41,7 @@ export class AnalyticsTab implements Tab {
   private range: AnalyticsRange = DEFAULT_RANGE;
   private includeStaff = false;
   private playerFilter: Record<string, string> = {};
-  private choices = defaultOutcomeChoices();
+  private choices: OutcomeChoices & HoursChoices = { ...defaultOutcomeChoices(), ...defaultHoursChoices() };
   private people: AnalyticsReport | null = null;
   private outcomes: OutcomeReport | null = null;
   private quests: Choice[] = [];
@@ -171,7 +180,7 @@ export class AnalyticsTab implements Tab {
     if (!body) return;
     const focused = body.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.control : undefined;
     if (this.view === 'people') {
-      if (this.people) body.innerHTML = analyticsReportHtml(this.people, this.quests);
+      if (this.people) body.innerHTML = analyticsReportHtml(this.people, this.quests, this.choices);
     } else if (this.outcomes) {
       body.innerHTML = OUTCOME_VIEWS[this.view](this.outcomes, this.choices);
     }

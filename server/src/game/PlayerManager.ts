@@ -2592,7 +2592,7 @@ export class PlayerManager {
     const result = this.partyBattles.portalTo(
       partyId,
       roomId,
-      () => { session.deductGold(waypointsOf(this.content).get(roomId) ?? 0); },
+      () => { session.deductGold(waypointsOf(this.content).get(roomId) ?? 0, 'gold_waypoints'); },
       {
         refusal: () => this.partyBattles.waypointRefusal(partyId, roomId, session),
         notFound: "Someone in your party hasn't found that room yet.",
@@ -3235,7 +3235,7 @@ export class PlayerManager {
     if (ownerSession.getGold() < tipGold) return 'Not enough gold for that tip.';
     const escrow = ownerSession.takeEscrow(recipe, choice);
     if (!escrow) return ENQUEUE_ERROR_TEXT.missing_ingredients;
-    if (tipGold > 0) ownerSession.deductGold(tipGold);
+    if (tipGold > 0) ownerSession.deductGold(tipGold, 'gold_tips_offered');
     const job = buildJob(recipe, choice);
     const commission = this.commissions.add({
       owner,
@@ -3311,7 +3311,7 @@ export class PlayerManager {
   private returnCommission(commission: Commission): void {
     this.commissions.remove(commission.id);
     this.deliverItems(commission.owner, commission.crafter, commission.escrow);
-    if (commission.tipGold > 0) this.sessions.get(commission.owner)?.grantGold(commission.tipGold);
+    if (commission.tipGold > 0) this.sessions.get(commission.owner)?.grantGold(commission.tipGold, 'gold_tips_returned');
     this.sendStateToPlayer(commission.owner);
   }
 
@@ -3334,12 +3334,12 @@ export class PlayerManager {
     this.deliverItems(owner, crafter, items);
     let body: string;
     if (outcome === 'cancelled') {
-      if (tip > 0) this.sessions.get(owner)?.grantGold(tip);
+      if (tip > 0) this.sessions.get(owner)?.grantGold(tip, 'gold_tips_returned');
       body = `${crafter} cancelled ${recipeName}. Your item and materials are back with you.`;
     } else {
       if (tip > 0) {
         const crafterSession = this.sessions.get(crafter);
-        crafterSession?.grantGold(tip);
+        crafterSession?.grantGold(tip, 'gold_tips_earned');
         crafterSession?.addLogEntry(`${owner} tipped you ${tip} gold.`, 'loot');
       }
       const worked = items[0] ? this.itemName(items[0].itemId) : 'your item';
@@ -3384,7 +3384,7 @@ export class PlayerManager {
     if (!entry) return GIFT_NOT_FOUND;
     if (!session.hasCharacter()) return 'Choose a class before you take a gift';
     if (entry.itemId && !session.addToInventory(entry.itemId, entry.quantity ?? 1)) return 'Inventory full for that item (max 99)';
-    if (entry.gold) session.grantGold(entry.gold);
+    if (entry.gold) session.grantGold(entry.gold, 'gold_gifts');
 
     this.mailboxes.removeEntry(username, entryId);
     session.noteGiftClaimed(entryId);

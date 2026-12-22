@@ -269,6 +269,24 @@ export interface AnalyticsCohort {
   returns: AnalyticsReturnRate[];
 }
 
+/** People with the game open by hour of the week, counted from Monday 00:00 UTC. Divide by `samples` for an average hour. */
+export interface AnalyticsHours {
+  /** How often each hour came round in the range while recording. */
+  samples: number[];
+  /** Different people each hour, added up. */
+  everyone: number[];
+  /** Those of them first seen in the range. */
+  newPeople: number[];
+}
+
+/** New players in the range, and how many of them left. */
+export interface AnalyticsLeftRow {
+  id: string;
+  label: string;
+  players: number;
+  left: number;
+}
+
 export interface AnalyticsReport {
   rangeDays: AnalyticsRange;
   from: string;
@@ -297,7 +315,10 @@ export interface AnalyticsReport {
     lastViews: AnalyticsCount[];
     furthestSteps: AnalyticsCount[];
     levels: AnalyticsCount[];
+    /** By whether they ever partied or joined a guild. */
+    social: AnalyticsLeftRow[];
   };
+  hours: AnalyticsHours;
   views: AnalyticsViewRow[];
   unopenedViews: string[];
   actions: AnalyticsActionRow[];

@@ -2,6 +2,7 @@ import type { ContentStore } from '../../game/ContentStore.js';
 import type { VersionStore } from '../../game/VersionStore.js';
 import type { DraftEditor } from '../../game/DraftEditor.js';
 import type { AssetStore } from '../../game/AssetStore.js';
+import type { BalanceStats } from '../BalanceStats.js';
 
 /**
  * Shared dependency bag every MCP tool-registration function receives. Built fresh
@@ -14,6 +15,8 @@ export interface McpToolDeps {
   draftEditor: DraftEditor;
   /** Imagery store. Stateless like the others — artwork lives outside content versions. */
   assetStore: AssetStore;
+  /** Kept across requests, for its cache and call limit. */
+  balance?: BalanceStats;
   /**
    * Who is calling: the API token owner's username (falling back to their email), resolved by
    * mcpAuthMiddleware. Used as DesignNote.author and asset upload attribution — never taken from

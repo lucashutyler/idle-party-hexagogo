@@ -87,7 +87,7 @@ describe('bulk selling', () => {
 
   it('stops at the gold limit like a single sale', async () => {
     const { session } = await knight({ gem: 1 });
-    session.grantGold(MAX_GOLD);
+    session.grantGold(MAX_GOLD, 'gold_gifts');
     expect(session.handleSellMany([{ itemId: 'gem', quantity: 1 }])).toBeNull();
     expect(session.getGold()).toBe(MAX_GOLD);
   });

@@ -3,6 +3,7 @@ import { grantedAdminRole } from '../auth/AdminRoles.js';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import type { AnalyticsSources } from './AnalyticsService.js';
 import type { OutcomeSources } from './GameOutcomeRecorder.js';
+import type { LiveCharacter, LiveParty } from './LiveReport.js';
 import { DEV_BOT_EMAIL_DOMAIN } from '../game/DevSeed.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import { baseItemId } from '@idle-party-rpg/shared';
@@ -82,6 +83,43 @@ export function createOutcomeSources(
         for (const itemId of session.getEquippedItemIds()) count(itemId, 'worn', 1);
       }
       return totals;
+    },
+    live(isLeftOut, since) {
+      const pm = playerManager();
+      const content = contentStore();
+      const online = new Set(pm?.getOnlinePlayers());
+      const characters: LiveCharacter[] = [];
+      const partyIds = new Set<string>();
+      for (const session of pm?.getAllSessions() ?? []) {
+        const { username } = session;
+        const className = session.getClassName();
+        const loadout = session.getSkillLoadout();
+        if (!pm || !className || !loadout || isLeftOut(username)) continue;
+        if (!online.has(username) && !(Date.parse(accountStore.findByUsername(username)?.lastActiveAt ?? '') >= since)) continue;
+        characters.push({
+          className,
+          level: session.getLevel(),
+          gold: session.getGold(),
+          partied: pm.getPartySize(username) > 1,
+          equippedSkills: loadout.equippedSkills.flatMap(id => id ?? []),
+          availableSkills: [...loadout.unlockedSkills, ...session.getGrantedSkillIds()],
+        });
+        const partyId = session.getPartyId();
+        if (partyId) partyIds.add(partyId);
+      }
+      const parties = [...partyIds].flatMap((id): LiveParty[] => {
+        const members = pm?.parties.getParty(id)?.members.map(member => member.username) ?? [];
+        if (!pm || members.length === 0 || members.some(isLeftOut)) return [];
+        return [{
+          classes: members.flatMap(username => pm.getSessionByUsername(username)?.getClassName() ?? []),
+          hires: pm.parties.getHenchmen(id).map(hire => content.getHenchman(hire.henchmanId)?.name ?? hire.henchmanId),
+        }];
+      });
+      return { characters, parties, skills: Object.values(content.getAllSkills()) };
+    },
+    online() {
+      const pm = playerManager();
+      return pm?.getOnlinePlayers().map(username => ({ username, partySize: pm.getPartySize(username) })) ?? [];
     },
   };
 }

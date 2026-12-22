@@ -3,8 +3,12 @@ import { isJsonObject } from '../game/JsonFiles.js';
 /** `players` holds a daily peak, so it merges by the larger value; every other field is a sum. */
 export const PEAK_FIELD = 'players';
 
-export const OUTCOME_TABLES = ['classXp', 'classPlayers', 'rewardXp', 'zones', 'encounters', 'floors', 'rooms', 'parties', 'items', 'totals'] as const;
+export const OUTCOME_TABLES = ['classXp', 'classPlayers', 'rewardXp', 'zones', 'encounters', 'floors', 'rooms', 'parties', 'items', 'totals', 'skills', 'presence'] as const;
 export type OutcomeTableName = typeof OUTCOME_TABLES[number];
+
+/** `presence` is keyed by party size for minutes, and by these for how many different players. */
+export const PRESENCE_ANYONE = 'anyone';
+export const PRESENCE_PARTIED = 'partied';
 
 export type OutcomeCell = Record<string, number>;
 export type OutcomeTable = Map<string, OutcomeCell>;

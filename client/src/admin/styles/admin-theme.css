@@ -394,6 +394,13 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
   border-color: var(--admin-warning);
 }
 
+.admin-pill-danger {
+  background: var(--admin-danger-bg);
+  color: var(--admin-danger);
+  border-color: var(--admin-danger);
+  font-weight: 600;
+}
+
 .admin-muted { color: var(--admin-text-muted); }
 
 /* ---- Buttons ---- */
@@ -607,6 +614,24 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
   background: var(--admin-accent);
   border-radius: 4px 4px 0 0;
 }
+.analytics-columns:has(.analytics-zero) { position: relative; border-bottom: 0; }
+.analytics-column-net { position: relative; }
+.analytics-column-net > span { position: absolute; }
+.analytics-column-net > span.below { background: var(--admin-danger); border-radius: 0 0 4px 4px; }
+.analytics-zero { position: absolute; left: 0; right: 0; height: 1px; background: var(--admin-border-strong); pointer-events: none; }
+.analytics-heat { border-collapse: separate; border-spacing: 2px; font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.analytics-heat th { padding: 2px 4px; font-weight: 500; color: var(--admin-text-muted); }
+.analytics-heat th[scope="row"] { position: sticky; left: 0; background: var(--admin-panel); text-align: left; }
+.analytics-heat abbr { text-decoration: none; }
+.analytics-heat td {
+  min-width: 34px;
+  height: 28px;
+  text-align: center;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--admin-accent) var(--heat), var(--admin-bg-2));
+}
+.analytics-heat td.strong { color: #fff; }
+.analytics-heat td:hover { outline: 2px solid var(--admin-text); }
 .analytics-axis {
   display: flex;
   justify-content: space-between;
@@ -921,6 +946,10 @@ body.admin-modal-open { overflow: hidden; }
 }
 .admin-info-box strong { color: var(--admin-warning); }
 .admin-info-box p { margin: 6px 0 0; white-space: pre-wrap; }
+
+.device-review p { margin: 6px 0; }
+.device-review textarea { display: block; width: 100%; margin-top: 4px; }
+.device-review .admin-modal-actions { flex-wrap: wrap; }
 
 /* ---- Player inspector ---- */
 .admin-inspector-section { margin-top: var(--admin-gap); }
@@ -1478,6 +1507,8 @@ body.admin-modal-open { overflow: hidden; }
   .analytics-choice select,
   .analytics-staff,
   .analytics-table-toggle summary { min-height: 44px; }
+  #filter-devices,
+  .device-review .admin-btn { min-height: 44px; }
   .analytics-table-toggle summary { align-content: center; }
   .analytics-sort { min-height: 44px; min-width: 44px; }
   .admin-map-paste-banner .admin-btn,
