@@ -37,7 +37,7 @@ type Entry = { id: string; name: string; value: Record<string, unknown> };
 
 /** What deploying `snapshot` would really leave live: keys it lacks keep what is live. Mirrors `ContentStore.replaceAll`. */
 export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): ContentSnapshot {
-  const { henchmen, skills, skillSlotSchedules, designNotes, worldEvents, tileTypes } = live;
+  const { henchmen, skills, skillSlotSchedules, designNotes, worldEvents, themes, tileTypes } = live;
   return {
     ...snapshot,
     henchmen: snapshot.henchmen ?? henchmen,
@@ -47,6 +47,7 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
     worldEvents: snapshot.worldEvents ?? worldEvents,
     cutscenes: cutscenesOf(snapshot, live),
     lore: loreOf(snapshot, live),
+    themes: snapshot.themes ?? themes,
     mapScenery: sceneryOfMaps(mapSceneryOf(snapshot, live), snapshot.world),
     tileTypes: snapshot.tileTypes?.length ? snapshot.tileTypes : tileTypes,
   };

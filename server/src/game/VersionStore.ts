@@ -1,7 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
-import type { ContentNeeds, MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, EncounterDefinition, EncounterTableEntry, SetDefinition, ShopDefinition, HenchmanDefinition, TileTypeDefinition, RecipeDefinition, NpcDefinition, QuestDefinition, DungeonDefinition, SkillDefinition, SkillSlot, DesignNote, WorldEventDefinition, MapSceneryDefinition, CutsceneDefinition, LoreDefinition } from '@idle-party-rpg/shared';
+import type { ContentNeeds, MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, EncounterDefinition, EncounterTableEntry, SetDefinition, ShopDefinition, HenchmanDefinition, TileTypeDefinition, RecipeDefinition, NpcDefinition, QuestDefinition, DungeonDefinition, SkillDefinition, SkillSlot, DesignNote, WorldEventDefinition, MapSceneryDefinition, CutsceneDefinition, LoreDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
 import { migrateWorldData, migrateLegacySkill } from '@idle-party-rpg/shared';
 import { needsProblem } from './ContentNeeds.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, readJsonFile, writeFileAtomic } from './JsonFiles.js';
@@ -28,6 +28,7 @@ export interface ContentSnapshot {
   mapScenery?: MapSceneryDefinition[];
   cutscenes?: CutsceneDefinition[];
   lore?: LoreDefinition[];
+  themes?: ThemeDefinition[];
   world: WorldData;
 }
 

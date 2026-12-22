@@ -7,14 +7,20 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'warden', 'veteran', 'reader', 'colours'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'warden', 'veteran', 'reader', 'colours', 'themes', 'author'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'warden', 'reader'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'warden', 'reader', 'author'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
   janky: 'rusty_dagger', common: 'leather_vest', uncommon: 'iron_battleaxe', rare: 'magma_boots', heirloom: 'ancestral_blade', epic: 'e2e_epic', legendary: 'e2e_legendary',
+};
+
+/** As far from the standard look as a theme goes: a panel nearly as light as is allowed, and every choice changed. */
+export const TEST_THEME = {
+  id: 'e2e_ember', name: 'Test Ember', description: 'Warm and square.', credit: 'someone', corners: 'square', buttons: 'flat', chatSide: 'left',
+  colors: { background: '#1a0508', panel: '#5a1414', text: '#ffffff', mutedText: '#f4dcd6', accent: '#ffd27a', action: '#e8862e' },
 };
 
 /** Scenery colors: of two rooms every hero has found, and of one nobody has. */
@@ -52,7 +58,7 @@ export function writePlayers(dataDir: string): void {
   for (const project of PROJECTS) {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
-      accounts[heroEmail(username)] = account(heroEmail(username), username);
+      accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
       const partner = role === 'people' || role === 'mate';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
@@ -144,6 +150,7 @@ export async function writeContent(): Promise<void> {
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
+  await put(`themes/${TEST_THEME.id}`, TEST_THEME);
   for (const room of ROOMS) await put('world/tile', room);
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {

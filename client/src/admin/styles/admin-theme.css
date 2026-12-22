@@ -1799,3 +1799,29 @@ body.admin-modal-open { overflow: hidden; }
 /* ---- Gift codes ---- */
 .gift-code-list { display: block; max-height: 240px; overflow: auto; white-space: pre; }
 .gift-code-uses { max-height: 240px; margin: 0; padding-left: 1.2em; overflow: auto; }
+
+/* ---- Themes ---- */
+.theme-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--admin-gap-loose);
+  margin: var(--admin-gap-loose) 0;
+}
+.theme-admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--admin-gap-tight);
+  min-width: 0;
+  padding: var(--admin-pad-section);
+  overflow-wrap: anywhere;
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius);
+}
+.theme-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--admin-gap);
+  margin-top: auto;
+  padding-top: var(--admin-gap-tight);
+}

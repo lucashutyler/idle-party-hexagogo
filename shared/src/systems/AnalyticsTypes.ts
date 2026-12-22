@@ -57,6 +57,8 @@ export const ANALYTICS_VIEWS = {
   room: 'Room view',
   shop: 'Shop',
   skill_picker: 'Skill picker',
+  theme_editor: 'Theme editor',
+  themes: 'Themes',
   trade: 'Trade',
   world: 'World view',
   waypoints: 'Waypoints',

@@ -38,9 +38,19 @@ function measureWords(page: Page, targets: readonly Target[]): Promise<Words[]> 
         range.selectNodeContents(node);
         return [...range.getClientRects()];
       });
+      const clips: DOMRect[] = [];
+      for (let up: Element | null = el; up; up = up.parentElement) {
+        const { overflowY, position } = getComputedStyle(up);
+        if (overflowY !== 'visible') {
+          const { left, top } = up.getBoundingClientRect();
+          clips.push(new DOMRect(left + up.clientLeft, top + up.clientTop, up.clientWidth, up.clientHeight));
+        }
+        // Nothing further out clips a fixed box.
+        if (position === 'fixed') break;
+      }
       const spots = rects.flatMap(({ x, y, width, height }) => Array.from({ length: 60 }, (_, i) => ({
         x: Math.round(x + width * ((i % 12) + 0.5) / 12), y: Math.round(y + height * (0.25 + 0.5 * Math.floor(i / 12) / 4)),
-      }))).filter(spot => {
+      }))).filter(({ x, y }) => clips.every(clip => x >= clip.left && x < clip.right && y >= clip.top && y < clip.bottom)).filter(spot => {
         const hit = document.elementFromPoint(spot.x, spot.y);
         return !!hit && (hit.contains(el) || el.contains(hit));
       });

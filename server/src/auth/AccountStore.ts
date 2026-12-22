@@ -27,6 +27,8 @@ export interface Account {
    * Emails in ADMIN_EMAILS are super admins regardless of this field — see AdminRoles.ts.
    */
   role?: AdminRole;
+  /** May send in themes. Set by staff; absent = no. */
+  themeAuthor?: true;
   /** Names the account in unsubscribe links, so they hold no email address or name. */
   mailId?: string;
   emailProblem?: EmailProblem;
@@ -49,7 +51,8 @@ export const RESERVED_NAME_REFUSAL = 'That name is reserved';
 export class AccountStore {
   // Only setUsername may change a username: accounts are handed out live, and this index would go stale.
   private accountsByLowerUsername = new Map<string, Account>();
-  private accounts: AccountsData = {};
+  // Without a prototype, so an address like "__proto__" or "constructor" finds no account.
+  private accounts: AccountsData = Object.create(null);
   private writeQueue: Promise<void> = Promise.resolve();
 
   /** Starts empty only when there is no file; a damaged one throws, so new sign-ins can't claim existing names. */
@@ -63,7 +66,7 @@ export class AccountStore {
       }
       throw err;
     }
-    this.accounts = saved ?? {};
+    this.accounts = Object.assign(Object.create(null), saved);
     if (saved !== undefined) console.log(`[AccountStore] Loaded ${Object.keys(this.accounts).length} accounts`);
     this.rebuildUsernameIndex();
     for (const account of Object.values(this.accounts)) {
@@ -190,6 +193,16 @@ export class AccountStore {
     else delete account.role;
     await this.save();
     console.log(`[AccountStore] Set role "${role ?? 'none'}" for "${account.email}"`);
+  }
+
+  /** Returns whether the account exists. */
+  async setThemeAuthor(email: string, allowed: boolean): Promise<boolean> {
+    const account = this.accounts[email.toLowerCase()];
+    if (!account) return false;
+    if (allowed) account.themeAuthor = true;
+    else delete account.themeAuthor;
+    await this.save();
+    return true;
   }
 
   async setReactivationRequest(email: string, text: string): Promise<void> {

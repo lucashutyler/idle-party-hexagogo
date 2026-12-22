@@ -444,7 +444,7 @@ Timed bosses don't exist yet.
 
 **Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes and lore it would keep, and one without tile types with the live tile types (`loadForChecks`).
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore and themes it would keep, and one without tile types with the live tile types (`loadForChecks`).
 
 **Checking many entries.** An entry at every limit takes a few milliseconds to check and a version can hold 500, so `checkSceneryAhead` (`SceneryChecks.ts`) checks them with pauses and remembers each result, and `sceneryProblems` answers from that. It is remembered per object: replace an entry, never edit one in place. Call `checkSceneryAhead` before anything that goes through a whole version's scenery at once.
 
@@ -458,6 +458,29 @@ A version without the `mapScenery` key keeps the live scenery on deploy, without
 - **Rivers** are split into steps of at most half a room and cut to the visible stretches, one step longer at each end. Each piece's `from` is how far along the whole river it starts, in world units, so a painter can keep its details in place as more is found.
 
 `/api/world` still sends every room of every map with its name and type, so this hides scenery, not the layout. Sheets are public files like all artwork.
+
+## Themes
+
+A theme changes how the interface looks. `ThemeDefinition` (`shared/src/systems/ThemeTypes.ts`, `data/themes.json`, never seeded, at most 60) is six colours (`background`, `panel`, `text`, `mutedText`, `accent`, `action`), three choices (`corners`, `buttons`, `chatSide`), a name, and an optional description and credit. It is data only: no CSS, fonts, pictures or addresses can be written in one.
+
+- **Checks.** `themeProblems` is the only check, used by the admin routes, the draft editor, imports, publishing and `validate_draft`. It takes anything, never throws and refuses unknown fields by name. Colours are `#rrggbb` only. `themeDesignProblems` is the same for a theme without `id` and `credit`: one a player made.
+- **Contrast.** Themes are dark. `panel` and `background` may have a relative luminance of at most 0.028, because danger red drops under 4.5:1 on anything lighter, and the top of a window is kept under 0.05 for the rarity colours. Text needs 7:1, muted text and accent 4.5:1 and action 3:1, on the background and on the lightest surface they are used on. Labels on buttons are picked by the code, so they can always be read.
+- **Shades.** `themeTokens` works out every other colour from the six (`client.md` → Themes).
+- **Drafts from before themes.** A snapshot without the `themes` key keeps the live ones when it is deployed, and reads and checks show them; `[]` clears them. The first edit copies them into the draft.
+- **Players** get the live ones from `GET /api/themes`, which needs no sign-in, since the sign-in screen has a theme too. An entry that fails the checks is left out; each entry is checked once, not on every request.
+- **Advice**: themes whose colours are nearly the same.
+
+### Themes sent in by players
+
+Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-author`, saved as `Account.themeAuthor`). Taking that back keeps what already waits.
+
+- `submit_theme { theme, showName }`, `withdraw_theme { id }` and `request_theme_submissions` are all answered with `theme_submissions { canSubmit, submissions, error? }`, holding only the player's own.
+- `ThemeSubmissionService` (`server/src/themes/`) checks the choice above, `themeDesignProblems`, the word filter on name and description, 3 waiting at once and 5 a day. The day's count reads the saved submissions, so a restart doesn't reset it. The id and the credit are never taken from the message.
+- Staff read them with `GET /api/admin/theme-submissions`, and answer with `POST …/:id/accept { versionId }` or `…/:id/decline { reason }`. Accepting writes the theme into that draft as `player-<8 hex digits>`, with the author's name as credit only if they asked. It never goes live by itself. The author gets a notification either way.
+- An accepted theme can be added to another draft with the same call, for when the first draft was deleted or never deployed. It keeps its id, the author isn't told again, and a draft that already has it refuses (409), so staff edits stay.
+- The draft is written first and the submission marked after. The theme's id comes from the submission's, so trying again after a failure writes the same entry, not a second one.
+- `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
+- A renamed player keeps their submissions; a credit already in the content stays as it was.
 
 ## Cutscenes
 
@@ -584,7 +607,7 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes, lore). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes, lore, themes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 

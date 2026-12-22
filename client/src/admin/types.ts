@@ -21,6 +21,7 @@ import type {
   MapSceneryDefinition,
   CutsceneDefinition,
   LoreDefinition,
+  ThemeDefinition,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -32,6 +33,7 @@ export interface OverviewData {
   openReports: number;
   /** Groups of accounts sharing a device that nobody has looked at. */
   sharedDevicesToReview: number;
+  themesWaiting: number;
 }
 
 export interface SessionRecord {
@@ -95,6 +97,8 @@ export interface AccountData {
   chatRefusals: ChatRefusalCount | null;
   /** The player whose invite link they came by. */
   invitedBy: string | null;
+  /** May send interface themes in. */
+  themeAuthor: boolean;
 }
 
 export type AccountSortColumn = 'username' | 'email' | 'status' | 'level' | 'class' | 'created' | 'lastActive';
@@ -125,6 +129,7 @@ export interface ContentData {
   mapScenery: Record<string, MapSceneryDefinition>;
   cutscenes: Record<string, CutsceneDefinition>;
   lore: Record<string, LoreDefinition>;
+  themes: Record<string, ThemeDefinition>;
   world: WorldData;
 }
 
@@ -164,6 +169,7 @@ export type TabId =
   | 'guild-war'
   | 'cutscenes'
   | 'lore'
+  | 'themes'
   | 'simulator'
   | 'maps'
   | 'map'
@@ -204,6 +210,7 @@ export const TABS: TabDef[] = [
   { id: 'guild-war',  label: 'Guild War',  icon: '⚐' },
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
   { id: 'lore',       label: 'Lore',       icon: '¶' },
+  { id: 'themes',     label: 'Themes',     icon: '◐' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },
