@@ -24,7 +24,7 @@ export class ChatSystem {
     channelId: string,
     text: string,
     recipients: ChatRecipient[],
-    kind?: ChatMessageKind,
+    { kind, senderTag }: { kind?: ChatMessageKind; senderTag?: string } = {},
   ): ChatMessage | null {
     const cleanText = stripTextDirectionControls(text);
     if (!cleanText || cleanText.length > 500) return null;
@@ -37,6 +37,7 @@ export class ChatSystem {
       text: cleanText,
       timestamp: Date.now(),
       ...(kind ? { kind } : {}),
+      ...(senderTag ? { senderTag } : {}),
     };
 
     // Deliver to all recipients unconditionally — filtering is client-side

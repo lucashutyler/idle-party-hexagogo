@@ -21,7 +21,7 @@ describe('text size', () => {
   it('applies and saves the choice made in Player Options', () => {
     const client = { lastState: { username: 'me', character: { level: 3 } }, subscribe: () => () => {} } as unknown as GameClient;
     new SettingsScreen('screen-settings', client).openPlayerOptions();
-    const large = document.querySelector<HTMLButtonElement>('[data-text-size="large"]')!;
+    const large = document.querySelector<HTMLButtonElement>('.settings-option-row-text [data-choice="large"]')!;
     large.click();
     expect(large.getAttribute('aria-checked')).toBe('true');
     expect(document.querySelectorAll('.settings-option-row-retreat [aria-checked="true"]')).toHaveLength(1);

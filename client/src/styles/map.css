@@ -848,9 +848,7 @@ button.map-status-retry {
 @keyframes room-sheet-lock-blink {
   50% { opacity: 0.45; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .room-sheet-lock-pulse { animation-name: room-sheet-lock-blink; }
-}
+:where(:root[data-motion="reduced"]) .room-sheet-lock-pulse { animation-name: room-sheet-lock-blink; }
 .room-sheet-lock-line[data-kind="notice"] {
   color: var(--gold);
 }
@@ -1359,6 +1357,4 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .three-map-party { transition: none; }
-}
+:where(:root[data-motion="reduced"]) .three-map-party { transition: none; }

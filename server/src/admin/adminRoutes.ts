@@ -8,7 +8,7 @@ import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_REPORT_NOTE, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { ClassName, SkillDefinition, SkillSlot, SkillSlotType, RoomEntryRequirements } from '@idle-party-rpg/shared';
+import type { ClassName, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -21,25 +21,7 @@ import type { AssetStore } from '../game/AssetStore.js';
 import type { AnalyticsService } from '../analytics/AnalyticsService.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
-
-/**
- * Coerce an untrusted room/transition entry gate from a request body, dropping
- * anything malformed. Returns undefined when nothing survives, so an empty
- * gate is never persisted.
- */
-function normalizeRoomRequirements(raw: unknown): RoomEntryRequirements | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const r = raw as { minLevel?: unknown; requiredItemId?: unknown; requiredQuestIds?: unknown };
-  const out: RoomEntryRequirements = {};
-  const minLevel = Number(r.minLevel);
-  if (Number.isFinite(minLevel) && minLevel >= 1) out.minLevel = Math.floor(minLevel);
-  if (typeof r.requiredItemId === 'string' && r.requiredItemId) out.requiredItemId = r.requiredItemId;
-  const questIds = Array.isArray(r.requiredQuestIds)
-    ? r.requiredQuestIds.filter((q): q is string => typeof q === 'string' && !!q)
-    : [];
-  if (questIds.length > 0) out.requiredQuestIds = questIds;
-  return Object.keys(out).length > 0 ? out : undefined;
-}
+import { normalizeRoomRequirements, normalizeTransitions, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -423,18 +405,6 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
 
-    // Normalize optional map transition links (drop malformed/empty entries).
-    const tileTransitions = Array.isArray(transitions)
-      ? transitions
-          .filter((t: { mapId?: unknown; tileId?: unknown }) => t && t.mapId && t.tileId)
-          .map((t: { mapId: string; tileId: string; entryRequirements?: unknown }) => ({
-            mapId: t.mapId,
-            tileId: t.tileId,
-            entryRequirements: normalizeRoomRequirements(t.entryRequirements),
-          }))
-      : undefined;
-    const tileTransitionsOrUndef = tileTransitions && tileTransitions.length > 0 ? tileTransitions : undefined;
-
     // Validate optional encounter table entries
     if (encounterTable != null && Array.isArray(encounterTable)) {
       for (const entry of encounterTable) {
@@ -449,7 +419,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: tileTransitionsOrUndef };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions) };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -487,6 +457,25 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       }
       const relocated = rebuildGrid();
       res.json({ success: true, world: content.getWorld(), relocated });
+    }
+  });
+
+  /** Apply one undoable batch of room changes to a draft. Drafts only; see docs/architecture/admin-dashboard.md. */
+  router.post('/world/edits', async (req, res) => {
+    const versionId = req.query.versionId;
+    if (typeof versionId !== 'string' || !versionId) {
+      res.status(400).json({ error: 'Room edits need a draft: pass ?versionId=.' });
+      return;
+    }
+    const parsed = parseWorldEdit(req.body?.edit);
+    if ('error' in parsed) { res.status(400).json({ error: parsed.error }); return; }
+    const result = await draftEditor.applyWorldEdit(versionId, parsed.edit, req.body.force === true);
+    if (result.success) {
+      res.json({ success: true, world: result.world, applied: result.applied, skipped: result.skipped });
+    } else if (result.status === 409) {
+      res.status(409).json({ error: result.error, conflicts: result.conflicts, world: result.world });
+    } else {
+      res.status(result.status).json({ error: result.error });
     }
   });
 

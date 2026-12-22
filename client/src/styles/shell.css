@@ -700,9 +700,7 @@ body[data-active-screen="social"] .party-invite-list {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .party-invite-card-enter { animation: none; }
-}
+:where(:root[data-motion="reduced"]) .party-invite-card-enter { animation: none; }
 /* A short screen or an open chat sheet has no room for a prompt under two invites. */
 body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
   display: none;
@@ -1031,15 +1029,13 @@ body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .nav-tab.victory-flash .nav-icon,
-  .nav-tab.defeat-flash .nav-icon {
-    animation: none;
-  }
-  .nav-tab-bg,
-  .nav-active-bar,
-  .nav-icon-img,
-  .xpbar-fill {
-    transition-duration: 0s;
-  }
+:where(:root[data-motion="reduced"]) .nav-tab.victory-flash .nav-icon,
+:where(:root[data-motion="reduced"]) .nav-tab.defeat-flash .nav-icon {
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) .nav-tab-bg,
+:where(:root[data-motion="reduced"]) .nav-active-bar,
+:where(:root[data-motion="reduced"]) .nav-icon-img,
+:where(:root[data-motion="reduced"]) .xpbar-fill {
+  transition-duration: 0s;
 }

@@ -204,3 +204,26 @@ describe('cloneCombatState', () => {
     }
   });
 });
+
+describe('live log kinds', () => {
+  it('name what each line of a full fight is about, one per line', () => {
+    const state = richFight();
+    const rng = createRng(7);
+    const byKind: Record<string, string[]> = {};
+    while (!state.finished && state.elapsedMs < 400000) {
+      const r = processCombatStep(state, 100, rng);
+      expect(r.logKinds).toHaveLength(r.logEntries.length);
+      r.logEntries.forEach((line, i) => (byKind[r.logKinds[i]] ??= []).push(line));
+    }
+    const all = Object.values(byKind).flat();
+    const others = (kind: string) => Object.entries(byKind).filter(([k]) => k !== kind).flatMap(([, lines]) => lines);
+    expect(all.length).toBeGreaterThan(50);
+    expect(byKind.death.length).toBeGreaterThan(0);
+    expect(byKind.damage.length).toBeGreaterThan(0);
+    expect(byKind.heal.length).toBeGreaterThan(0);
+    expect(byKind.skill.length).toBeGreaterThan(0);
+    expect(others('death').filter(l => /defeated!|has fallen!/.test(l))).toEqual([]);
+    expect(others('damage').filter(l => / hits .* for \d+ .*damage$/.test(l))).toEqual([]);
+    expect(others('skill').filter(l => /begins casting|is stunned!/.test(l))).toEqual([]);
+  });
+});

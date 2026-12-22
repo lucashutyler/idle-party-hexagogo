@@ -1,8 +1,11 @@
 import type { GameClient } from '../network/GameClient';
-import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
-import { MAX_GUILD_MEMBERS, MAX_PARTY_SIZE, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
+import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, GuildMemberEntry, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
+import { MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
+import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
+import { guildTagHtml, guildTagOf, taggedNameHtml } from '../ui/guildTag';
+import { openGuildInfoForm, openGuildLog, openGuildMemberRank, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
 import type { WorldCache } from '../network/WorldCache';
 import { RARITY_COLORS, RARITY_ORDER, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
 import { renderItemPopupContent } from '../ui/ItemPopup';
@@ -92,6 +95,8 @@ export class SocialScreen implements Screen {
   private peopleRowsShown: string[] = [];
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   private guildNameDraft = '';
+  private guildTagDraft = '';
+  private guildDescriptionOpen = false;
   private readonly leaderboard: LeaderboardModal;
 
   private popupOverlay: HTMLElement | null = null;
@@ -402,19 +407,31 @@ export class SocialScreen implements Screen {
       }
       if (btn.matches('.social-guild-create-btn')) {
         const name = this.guildNameDraft.trim();
-        if (name) this.gameClient.sendCreateGuild(name);
+        const tag = this.guildTagDraft.trim();
+        if (name && tag) this.gameClient.sendCreateGuild(name, tag);
+        else if (name) this.gameClient.sendCreateGuild(name);
         return;
       }
+      if (btn.matches('.social-guild-more')) {
+        this.guildDescriptionOpen = !this.guildDescriptionOpen;
+        this.renderGuildPanel();
+        return;
+      }
+      if (btn.matches('.social-guild-tool')) {
+        switch (btn.dataset.guildTool) {
+          case 'info': openGuildInfoForm(this.gameClient); break;
+          case 'tag': openGuildTagForm(this.gameClient); break;
+          case 'ranks': openGuildRankSettings(this.gameClient); break;
+          case 'log': openGuildLog(this.gameClient); break;
+        }
+        return;
+      }
+      if (btn.matches('.social-guild-rank-btn') && username) { this.changeGuildRank(username); return; }
       const guildId = btn.getAttribute('data-guild-id');
       if (btn.matches('.social-guild-accept-invite') && guildId) { this.gameClient.sendAcceptGuildInvite(guildId); return; }
       if (btn.matches('.social-guild-decline-invite') && guildId) { this.gameClient.sendDeclineGuildInvite(guildId); return; }
       if (btn.matches('.social-guild-remove-btn') && username) {
-        this.confirmThen({
-          title: `Remove ${username} from ${this.lastSocial?.guild?.name ?? 'the guild'}?`,
-          body: 'They can only join again with a new invite.',
-          confirmLabel: 'Remove',
-          danger: true,
-        }, () => this.gameClient.sendKickGuildMember(username));
+        this.removeFromGuild(username);
         return;
       }
 
@@ -473,6 +490,11 @@ export class SocialScreen implements Screen {
       const input = e.target as HTMLInputElement;
       if (input.matches('.social-guild-name-input')) {
         this.guildNameDraft = input.value;
+        this.syncGuildCreateButton();
+        return;
+      }
+      if (input.matches('.social-guild-tag-input')) {
+        this.guildTagDraft = input.value;
         this.syncGuildCreateButton();
         return;
       }
@@ -549,8 +571,7 @@ export class SocialScreen implements Screen {
   private guildPanelKey(social: ClientSocialState): string {
     const onlineSet = new Set(social.onlinePlayers ?? []);
     return JSON.stringify({
-      guildId: social.guild?.id ?? null,
-      leader: social.guild?.leaderUsername ?? null,
+      guild: social.guild ?? null,
       self: this.lastState?.username ?? null,
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
     });
@@ -578,7 +599,7 @@ export class SocialScreen implements Screen {
       .map(p => p.username).sort();
     const key = JSON.stringify({
       partyId: party?.id ?? null,
-      members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}`),
+      members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}:${guildTagOf(social, m.username) ?? ''}`),
       henchmen: (party?.henchmen ?? []).map(h => `${h.instanceId}:${h.name ?? ''}:${h.gridPosition}`),
       pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}:${i.tripBlocked ?? ''}:${i.comingForYou ? 1 : 0}`),
       outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}:${i.canPickUp ? 1 : 0}:${i.pickUpBlocked ?? ''}`),
@@ -644,7 +665,7 @@ export class SocialScreen implements Screen {
   }
 
   private playerRowHtml(o: PlayerRowOptions): string {
-    return playerRowHtml(o);
+    return playerRowHtml({ guildTag: guildTagOf(this.lastSocial, o.username), ...o });
   }
 
   private sectionLabel(text: string, count?: number): string {
@@ -704,6 +725,7 @@ export class SocialScreen implements Screen {
     relations.push(...this.friendPopupItems(username, isFriend));
     if (!isPartyMember) relations.push(...this.partyPopupItems(username, tileCol, tileRow));
     if (social.guild && !isGuildMember) relations.push(this.guildInviteItem(username));
+    if (isGuildMember) relations.push(...this.guildMateItems(username));
 
     const safety = isBlocked
       ? this.popupItem('unblock', 'Unblock')
@@ -733,6 +755,8 @@ export class SocialScreen implements Screen {
       case 'view_player': this.showPlayerProfile(username); break;
       case 'chat': this.startDm(username); break;
       case 'guild_invite': this.gameClient.sendInviteGuild(username); break;
+      case 'guild_rank': this.changeGuildRank(username); break;
+      case 'guild_remove': this.removeFromGuild(username); break;
       case 'accept_friend': this.gameClient.sendAcceptFriendRequest(username); break;
       case 'decline_friend': this.gameClient.sendDeclineFriendRequest(username); break;
       case 'revoke_friend': this.gameClient.sendRevokeFriendRequest(username); break;
@@ -794,7 +818,45 @@ export class SocialScreen implements Screen {
     if ((this.lastSocial?.outgoingGuildInvites ?? []).includes(username)) {
       return this.popupItem('guild_invite', 'Invited to Guild', { disabled: true, note: 'Waiting for their answer' });
     }
+    const own = this.ownGuildRank();
+    if (own && this.lastSocial?.guild && !guildRankAllows(this.lastSocial.guild, own, 'invite')) {
+      return this.popupItem('guild_invite', 'Invite to Guild', { disabled: true, note: 'Your guild rank can\'t invite players' });
+    }
     return this.popupItem('guild_invite', 'Invite to Guild');
+  }
+
+  private guildMateItems(username: string): string[] {
+    const own = this.ownGuildRank();
+    const guild = this.lastSocial?.guild;
+    const member = (this.lastSocial?.guildMembers ?? []).find(m => m.username === username);
+    if (!own || !guild || !member) return [];
+    const can = guildMemberActions(guild, own, member);
+    return [
+      ...(can.changeRank ? [this.popupItem('guild_rank', 'Change Guild Rank')] : []),
+      ...(can.remove ? [this.popupItem('guild_remove', 'Remove from Guild', { danger: true })] : []),
+    ];
+  }
+
+  private ownGuildRank(): ReturnType<typeof ownGuildRank> {
+    return ownGuildRank(this.lastSocial, this.lastState?.username ?? '');
+  }
+
+  private changeGuildRank(username: string): void {
+    openGuildMemberRank(this.gameClient, username, () => this.confirmThen({
+      title: `Make ${username} the guild leader?`,
+      body: 'You will become an officer, and only they can give leadership back.',
+      confirmLabel: 'Make leader',
+      danger: true,
+    }, () => this.gameClient.sendTransferGuildLeadership(username)));
+  }
+
+  private removeFromGuild(username: string): void {
+    this.confirmThen({
+      title: `Remove ${username} from ${this.lastSocial?.guild?.name ?? 'the guild'}?`,
+      body: 'They can only join again with a new invite.',
+      confirmLabel: 'Remove',
+      danger: true,
+    }, () => this.gameClient.sendKickGuildMember(username));
   }
 
   /** Invite, take back, join their party, or ask to: whichever fits, plus the auto-accept toggles for this player. */
@@ -869,7 +931,7 @@ export class SocialScreen implements Screen {
     return `<div class="user-popup-header">
       <span class="user-popup-avatar">${this.classIcon(className)}<span class="social-status-dot ${online ? 'online' : 'offline'}"></span></span>
       <span class="user-popup-id">
-        <span class="user-popup-name">${this.escapeHtml(username)}</span>
+        <span class="user-popup-name">${taggedNameHtml(username, guildTagOf(this.lastSocial, username))}</span>
         ${meta ? `<span class="user-popup-meta">${meta}</span>` : ''}
       </span>
       <button type="button" class="user-popup-close" aria-label="Close">✕</button>
@@ -1191,31 +1253,28 @@ export class SocialScreen implements Screen {
     }
 
     const onlineSet = new Set(social.onlinePlayers ?? []);
-    const members = [...(social.guildMembers ?? [])].sort((a, b) => {
-      const online = Number(onlineSet.has(b.username)) - Number(onlineSet.has(a.username));
-      return online !== 0 ? online : a.username.localeCompare(b.username);
-    });
+    const members = sortGuildMembers(guild, social.guildMembers ?? [], onlineSet);
     const onlineCount = members.filter(m => onlineSet.has(m.username)).length;
-    const selfUsername = this.lastState?.username ?? '';
-    const isLeader = guild.leaderUsername === selfUsername;
-    const removeButton = (username: string): string =>
-      `<button type="button" class="social-action-btn remove-friend social-guild-remove-btn" data-username="${this.escapeHtml(username)}">Remove</button>`;
+    const own = this.ownGuildRank() ?? 'member';
+    const memberActions = (member: GuildMemberEntry): string => {
+      const can = guildMemberActions(guild, own, member);
+      const name = this.escapeHtml(member.username);
+      return (can.changeRank ? `<button type="button" class="social-action-btn social-guild-rank-btn" data-username="${name}" aria-label="Change ${name}'s rank">Rank</button>` : '')
+        + (can.remove ? `<button type="button" class="social-action-btn remove-friend social-guild-remove-btn" data-username="${name}">Remove</button>` : '');
+    };
 
     setHtml(this.panelContainer, `
-      <div class="social-guild-info">
-        <div class="social-guild-name">${this.escapeHtml(guild.name)}</div>
-        <div class="social-guild-leader">Leader: ${this.escapeHtml(guild.leaderUsername)}</div>
-        <div class="social-guild-leader">${members.length} / ${MAX_GUILD_MEMBERS} members, ${onlineCount} online</div>
-      </div>
+      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen)}
       ${this.sectionLabel('Members', members.length)}
-      <div class="social-user-list">
+      <div class="social-user-list social-guild-members">
         ${members.map(m => this.playerRowHtml({
           username: m.username,
           online: onlineSet.has(m.username),
           className: this.getPlayerClassName(m.username),
+          guildTag: undefined,
           sub: this.playerSub(m.username),
-          trail: m.role === 'leader' ? '<span class="social-badge friend">Leader</span>' : '',
-          actions: isLeader && m.username !== selfUsername ? removeButton(m.username) : '',
+          trail: guildRankBadgeHtml(guildRankOf(guild, m)),
+          actions: memberActions(m),
         })).join('')}
       </div>
       <div class="social-leave-row">
@@ -1229,9 +1288,10 @@ export class SocialScreen implements Screen {
       <div class="social-guild-invites"></div>
       <div class="social-guild-create">
         <div class="social-guild-create-title">You are not in a guild</div>
-        <div class="social-guild-note">Ask any guild member to invite you, or start your own.</div>
+        <div class="social-guild-note">Ask someone in a guild to invite you, or start your own.</div>
         <div class="social-guild-form">
           <input class="social-search social-guild-name-input" type="text" placeholder="Guild name..." aria-label="Guild name" maxlength="20" autocomplete="off" value="${this.escapeHtml(this.guildNameDraft)}" />
+          <input class="social-search social-guild-tag-input" type="text" placeholder="Tag (optional)" aria-label="Guild tag, 2 to 5 letters or numbers, optional" maxlength="${MAX_GUILD_TAG}" autocomplete="off" autocapitalize="characters" value="${this.escapeHtml(this.guildTagDraft)}" />
           <button type="button" class="social-action-btn add-friend social-guild-create-btn">Create Guild</button>
         </div>
         <div class="social-guild-note social-guild-reason"></div>
@@ -1251,7 +1311,7 @@ export class SocialScreen implements Screen {
       return `
         <div class="social-user-row social-inline-actions" data-guild-id="${guildId}">
           <span class="social-user-text">
-            <span class="social-user-name">${this.escapeHtml(inv.guildName)}</span>
+            <span class="social-user-name">${this.escapeHtml(inv.guildName)}${guildTagHtml(inv.guildTag)}</span>
             <span class="social-user-sub">Invited by ${this.escapeHtml(inv.inviterUsername)}</span>
           </span>
           <div class="social-user-actions">
@@ -1269,14 +1329,15 @@ export class SocialScreen implements Screen {
     const level = this.selfLevel();
     const eligible = level >= MIN_GUILD_LEVEL;
     const named = !!this.guildNameDraft.trim();
-    if (btn) btn.disabled = !eligible || !named;
+    const tagFits = !this.guildTagDraft.trim() || parseGuildTag(this.guildTagDraft) !== null;
+    if (btn) btn.disabled = !eligible || !named || !tagFits;
     const reason = this.panelContainer.querySelector<HTMLElement>('.social-guild-reason');
     if (!reason) return;
     const text = eligible
-      ? 'Pick a name to start your guild.'
+      ? named ? 'A guild tag is 2 to 5 letters or numbers.' : 'Pick a name to start your guild.'
       : `Starting a guild needs level ${MIN_GUILD_LEVEL}. You are level ${level}.`;
     if (reason.textContent !== text) reason.textContent = text;
-    reason.hidden = eligible && named;
+    reason.hidden = eligible && named && tagFits;
   }
 
   // ── Party panel ──────────────────────────────────────────────
@@ -2546,7 +2607,7 @@ export class SocialScreen implements Screen {
       ? profile.partyMembers.map(m => {
         const memberIcon = classIconHtml(m.className);
         const lvl = m.level ? ` Lv ${m.level}` : '';
-        return `<div class="profile-party-member">${memberIcon} ${this.escapeHtml(m.username)}${lvl}</div>`;
+        return `<div class="profile-party-member">${memberIcon} ${this.escapeHtml(m.username)}${guildTagHtml(guildTagOf(this.gameClient.lastState?.social, m.username))}${lvl}</div>`;
       }).join('')
       : '<div class="profile-empty">Solo</div>';
 
@@ -2559,7 +2620,7 @@ export class SocialScreen implements Screen {
       </div>
       <div class="player-profile-body">
         <div class="profile-class">${this.escapeHtml(profile.className)}</div>
-        <div class="profile-guild">${profile.guildName ? this.escapeHtml(profile.guildName) : 'No Guild'}</div>
+        <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}` : 'No Guild'}</div>
         ${this.profileGoToHtml(profile)}
         <div class="profile-section-label">Equipment</div>
         ${equipHtml}

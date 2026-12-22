@@ -154,13 +154,12 @@ export class CombatSkillBar {
   }
 
   flash(skillId: string): void {
+    if (reducedMotion()) return;
     const refs = this.cards.get(skillId);
     if (!refs) return;
     const glow = refs.el.querySelector('.combat-skill-fill') as HTMLElement | null;
     if (!glow) return;
     fx(glow, [{ opacity: 0.95 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
-    if (!reducedMotion()) {
-      fx(refs.el, [{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-4px) scale(1.06)', offset: 0.3 }, { transform: 'translateY(0) scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-    }
+    fx(refs.el, [{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-4px) scale(1.06)', offset: 0.3 }, { transform: 'translateY(0) scale(1)' }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
   }
 }

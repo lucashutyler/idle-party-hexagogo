@@ -30,6 +30,11 @@ describe('ReportService', () => {
     expect(saved[0].messages.map(m => m.text)).toEqual(Array.from({ length: 20 }, (_, i) => `buy ${i + 5}`));
   });
 
+  it('keeps the guild text it is given', async () => {
+    await service.submit({ reporter: 'Testy', target: 'Oskar', reason: 'spam', details: '', history: [], guild: { name: 'Lanterns', motd: 'Hi' } });
+    expect(saved[0].guild).toEqual({ name: 'Lanterns', motd: 'Hi' });
+  });
+
   it('keeps one open report per pair, and takes another once it is decided', async () => {
     await send('Testy', 'Oskar');
     expect(await send('Testy', 'Oskar')).toBe(REPORT_ALREADY_OPEN);

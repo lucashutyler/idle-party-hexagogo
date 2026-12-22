@@ -7,6 +7,7 @@ import type { SetBonuses } from './SetTypes.js';
 import type { PartyGridPosition } from './SocialTypes.js';
 import type { ActiveEffect, SkillDefinition, SkillTrigger } from './SkillTypes.js';
 import { getSkillCardType, getSkillTrigger, isTimedSkill, resolveActionOrder } from './SkillTypes.js';
+import type { CombatLineKind } from './BattleTypes.js';
 import type { CombatEvent, CombatEventKind, CombatRef, CombatResult } from './CombatEvents.js';
 import { AUTHORED_PACE, paceEngineMs, paceKit, paceRealMs } from './CombatPace.js';
 import type { CombatPotion } from './ConsumableTypes.js';
@@ -111,6 +112,8 @@ export { createRng } from './combat/CombatRng.js';
 
 export interface TickResult {
   logEntries: string[];
+  /** One per line of `logEntries`, in the same order. */
+  logKinds: CombatLineKind[];
   events: CombatEvent[];
   finished: boolean;
   result: CombatResult | null;
@@ -356,6 +359,7 @@ export interface EffectContext {
 interface Step {
   state: PartyCombatState;
   log: string[];
+  logKinds: CombatLineKind[];
   events: CombatEvent[];
   /** Cooldowns started this step — not decremented until the next one. */
   fresh: Set<string>;
@@ -520,16 +524,16 @@ export function processCombatStep(
   rng: () => number = Math.random,
 ): TickResult {
   if (state.finished) {
-    return { logEntries: [], events: [], finished: true, result: state.result };
+    return { logEntries: [], logKinds: [], events: [], finished: true, result: state.result };
   }
   const dt = Number.isFinite(dtMs) ? Math.min(COMBAT_STEP_MS, Math.max(1, dtMs)) : COMBAT_STEP_MS;
   state.elapsedMs += dt;
   state.tickCount++;
-  const step: Step = { state, log: [], events: [], fresh: new Set(), rng, kit: 1 };
+  const step: Step = { state, log: [], logKinds: [], events: [], fresh: new Set(), rng, kit: 1 };
   if (state.tickCount === 1) emit(step, 'battle_start');
   runStep(step, dt);
   state.minPartyHpFrac = Math.min(state.minPartyHpFrac, partyHpFraction(state.players));
-  return { logEntries: step.log, events: step.events, finished: state.finished, result: state.result };
+  return { logEntries: step.log, logKinds: step.logKinds, events: step.events, finished: state.finished, result: state.result };
 }
 
 /** Real time between steps. A step is always COMBAT_STEP_MS of authored time, so a pace only spaces them out. */
@@ -544,14 +548,16 @@ export function combatRealElapsedMs(state: PartyCombatState): number {
 /** Run `ceil(ms / COMBAT_STEP_MS)` full steps, stopping early when the fight ends. */
 export function advanceCombat(state: PartyCombatState, ms: number, rng: () => number = Math.random): TickResult {
   const logEntries: string[] = [];
+  const logKinds: CombatLineKind[] = [];
   const events: CombatEvent[] = [];
   const steps = Math.ceil(ms / COMBAT_STEP_MS);
   for (let i = 0; i < steps && !state.finished; i++) {
     const result = processCombatStep(state, COMBAT_STEP_MS, rng);
     logEntries.push(...result.logEntries);
+    logKinds.push(...result.logKinds);
     events.push(...result.events);
   }
-  return { logEntries, events, finished: state.finished, result: state.result };
+  return { logEntries, logKinds, events, finished: state.finished, result: state.result };
 }
 
 /** Deep-copies every per-battle mutable field; content (skills, gear, resistances, monster skills) stays shared. */
@@ -653,6 +659,11 @@ function emit(step: Step, kind: CombatEventKind, fields: EventFields = {}): Comb
   return event;
 }
 
+function logLine(step: Step, kind: CombatLineKind, text: string): void {
+  step.log.push(text);
+  step.logKinds.push(kind);
+}
+
 function finish(step: Step, result: 'victory' | 'defeat'): void {
   const { state } = step;
   if (state.finished) return;
@@ -702,7 +713,7 @@ function checkStalemate(step: Step): void {
   const bossAlive = state.monsters.some(m => isAlive(m) && !m.passive && isBossTier(m.tier));
   const stalledMs = state.elapsedMs - state.lastProgressMs;
   if (stalledMs >= (bossAlive ? BOSS_STALEMATE_WINDOW_MS : STALEMATE_WINDOW_MS) && stalledMs >= slowAttackGraceMs(state)) {
-    step.log.push('The fight drags on — the party withdraws.');
+    logLine(step, 'other', 'The fight drags on — the party withdraws.');
     finish(step, 'defeat');
   }
 }
@@ -725,7 +736,7 @@ function enragePass(step: Step): void {
     if (stacks <= enrage.stacks) continue;
     enrage.stacks = stacks;
     emit(step, 'enrage', { src: monsterRef(monster), amount: stacks });
-    step.log.push(`${monster.name} is enraged! (×${formatMultiplier(enrageMultiplier(monster))})`);
+    logLine(step, 'skill', `${monster.name} is enraged! (×${formatMultiplier(enrageMultiplier(monster))})`);
   }
 }
 
@@ -900,7 +911,7 @@ function pulsePlayer(step: Step, player: PartyCombatant): void {
       emit(step, 'damage', {
         src: group.source, dst: playerRef(player), amount: damage, dmgType: group.damageType, overTime: true, skill: group.label,
       });
-      step.log.push(`${player.username} receives ${damage} ${group.damageType} damage from ${group.name}${stackSuffix(group.count)}!`);
+      logLine(step, 'damage', `${player.username} receives ${damage} ${group.damageType} damage from ${group.name}${stackSuffix(group.count)}!`);
       if (player.className === 'Knight' && damage > 0) triggerMartyr(state, player);
       if (!isAlive(player)) {
         handlePlayerDown(step, player, group.source);
@@ -929,7 +940,7 @@ function pulsePlayer(step: Step, player: PartyCombatant): void {
     }
     for (const [name, group] of grouped) {
       emit(step, 'heal', { src: group.source, dst: playerRef(player), amount: group.total, overTime: true, skill: group.label });
-      step.log.push(`${player.username} heals for ${group.total} HP from ${name}${stackSuffix(group.count)}`);
+      logLine(step, 'heal', `${player.username} heals for ${group.total} HP from ${name}${stackSuffix(group.count)}`);
     }
   }
 }
@@ -942,9 +953,9 @@ function pulseMonster(step: Step, monster: CombatMonster): void {
     emit(step, 'damage', {
       src: group.source, dst: monsterRef(monster), amount: damage, dmgType: group.damageType, overTime: true, skill: group.label,
     });
-    step.log.push(`${monster.name} receives ${damage} ${group.damageType} damage from ${group.name}${stackSuffix(group.count)}!`);
+    logLine(step, 'damage', `${monster.name} receives ${damage} ${group.damageType} damage from ${group.name}${stackSuffix(group.count)}!`);
     if (!isAlive(monster)) {
-      step.log.push(`${monster.name} defeated! (DoT)`);
+      logLine(step, 'death', `${monster.name} defeated! (DoT)`);
       markMonsterDead(step, monster, group.source);
       return;
     }
@@ -1132,7 +1143,7 @@ function startPlayerCast(step: Step, player: PartyCombatant, skill: SkillDefinit
     ...(nextActionMs !== undefined ? { nextActionMs } : {}),
   });
   stampNextAction(step, player, start);
-  step.log.push(`${player.username} begins casting ${skill.name}!`);
+  logLine(step, 'skill', `${player.username} begins casting ${skill.name}!`);
 }
 
 function resolvePlayerCast(step: Step, player: PartyCombatant): void {
@@ -1158,7 +1169,7 @@ function resolvePlayerCast(step: Step, player: PartyCombatant): void {
 
 function emitPlayerFizzle(step: Step, player: PartyCombatant, skill: SkillDefinition): void {
   emit(step, 'fizzle', { src: playerRef(player), skill: skill.name, skillId: skill.id });
-  step.log.push(`${player.username}'s ${skill.name} fizzles!`);
+  logLine(step, 'skill', `${player.username}'s ${skill.name} fizzles!`);
 }
 
 function primaryTargetRef(
@@ -1332,9 +1343,9 @@ function applyDamageToMonster(
 
   const verb = skill ? `uses ${skill.name} on` : 'hits';
   if (holyDamage > 0) {
-    step.log.push(`${player.username} ${verb} ${target.name} for ${damage} ${player.playerDamageType} + ${holyDamage} holy damage`);
+    logLine(step, 'damage', `${player.username} ${verb} ${target.name} for ${damage} ${player.playerDamageType} + ${holyDamage} holy damage`);
   } else {
-    step.log.push(`${player.username} ${verb} ${target.name} for ${damage} ${player.playerDamageType} damage`);
+    logLine(step, 'damage', `${player.username} ${verb} ${target.name} for ${damage} ${player.playerDamageType} damage`);
   }
 
   const scorchSkill = getSkillWithPassive(player, 'scorch');
@@ -1381,7 +1392,7 @@ function applyDamageToMonster(
   }
 
   if (!isAlive(target) && prevHp > 0) {
-    step.log.push(`${target.name} defeated!`);
+    logLine(step, 'death', `${target.name} defeated!`);
     markMonsterDead(step, target, src);
     if (!isAoe && hasPassive(player, 'overflow')) {
       overflowSplash(step, player, target, totalDamage - prevHp);
@@ -1417,9 +1428,9 @@ function overflowSplash(step: Step, player: PartyCombatant, killed: CombatMonste
     src, dst: monsterRef(splashTarget), amount: overkill, dmgType: player.playerDamageType,
     skill: getSkillWithPassive(player, 'overflow')?.name,
   });
-  step.log.push(`Overflow! ${overkill} damage splashes to ${splashTarget.name}`);
+  logLine(step, 'damage', `Overflow! ${overkill} damage splashes to ${splashTarget.name}`);
   if (!isAlive(splashTarget)) {
-    step.log.push(`${splashTarget.name} defeated!`);
+    logLine(step, 'death', `${splashTarget.name} defeated!`);
     markMonsterDead(step, splashTarget, src);
   }
 }
@@ -1442,7 +1453,7 @@ function applyHeal(step: Step, healer: PartyCombatant, target: PartyCombatant, b
   target.currentHp += amount;
   if (amount > 0) {
     emit(step, 'heal', { src: playerRef(healer), dst: playerRef(target), amount, skill: skill.name });
-    step.log.push(`${healer.username} uses ${skill.name} on ${target.username} for ${amount} HP`);
+    logLine(step, 'heal', `${healer.username} uses ${skill.name} on ${target.username} for ${amount} HP`);
   }
   return amount;
 }
@@ -1504,7 +1515,7 @@ function executeEffect(
         if (!isAlive(monster) || monster.passive) continue;
         const stunMs = rollActionStunMs(step, effect.stunChance ?? 0);
         if (stunMs > 0) {
-          step.log.push(`${player.username}'s ${sn} stuns ${monster.name}!`);
+          logLine(step, 'skill', `${player.username}'s ${sn} stuns ${monster.name}!`);
           applyStunToMonster(step, monster, src, ctx.suppressInterruptFor, stunMs);
           anyStunned = true;
         }
@@ -1543,7 +1554,7 @@ function executeEffect(
       const attack = ctx.attack;
       if (ctx.trigger !== 'ally_targeted' || !attack || !redirectAllowed(player, attack, state)) return false;
       const original = attack.target;
-      step.log.push(attack.skillName
+      logLine(step, 'skill', attack.skillName
         ? `${player.username} intercepts ${attack.attacker.name}'s ${attack.skillName} aimed at ${original.username}!`
         : `${player.username} intercepts the attack on ${original.username}!`);
       attack.target = player;
@@ -1562,9 +1573,9 @@ function executeEffect(
         any = true;
         monster.currentHp = Math.max(0, monster.currentHp - reflect);
         emit(step, 'damage', { src, dst: monsterRef(monster), amount: reflect, dmgType: 'physical', skill: sn });
-        step.log.push(`${player.username}'s ${sn} reflects ${reflect} damage to ${monster.name}`);
+        logLine(step, 'damage', `${player.username}'s ${sn} reflects ${reflect} damage to ${monster.name}`);
         if (!isAlive(monster)) {
-          step.log.push(`${monster.name} defeated!`);
+          logLine(step, 'death', `${monster.name} defeated!`);
           markMonsterDead(step, monster, src);
         }
       }
@@ -1587,7 +1598,7 @@ function executeEffect(
           target.sunderMark.totalBonus = priorBonus + markMultiplier * added;
           target.sunderMark.name = sn;
         }
-        step.log.push(`${target.name} is sundered! (+${Math.round((target.sunderMark.totalBonus ?? 0) * 100)}% incoming damage)`);
+        logLine(step, 'skill', `${target.name} is sundered! (+${Math.round((target.sunderMark.totalBonus ?? 0) * 100)}% incoming damage)`);
         emit(step, 'status', { src, dst: monsterRef(target), name: sn });
       }
       return true;
@@ -1599,7 +1610,7 @@ function executeEffect(
       strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target) && target.buffs.length > 0) {
         target.buffs = [];
-        step.log.push(`${player.username} dispels all buffs from ${target.name}!`);
+        logLine(step, 'skill', `${player.username} dispels all buffs from ${target.name}!`);
         emit(step, 'cleanse', { src, dst: monsterRef(target), skill: sn });
       }
       return true;
@@ -1630,9 +1641,9 @@ function executeEffect(
       emit(step, 'damage', {
         src, dst: monsterRef(target), amount: damage, dmgType: player.playerDamageType, crit: crit || undefined, skill: sn,
       });
-      step.log.push(`${player.username} snipes ${target.name} for ${damage} damage (ignores DR)`);
+      logLine(step, 'damage', `${player.username} snipes ${target.name} for ${damage} damage (ignores DR)`);
       if (!isAlive(target)) {
-        step.log.push(`${target.name} defeated!`);
+        logLine(step, 'death', `${target.name} defeated!`);
         markMonsterDead(step, target, src);
         if (hasPassive(player, 'overflow')) overflowSplash(step, player, target, damage - prevHp);
       }
@@ -1655,7 +1666,7 @@ function executeEffect(
           ticksRemaining: pulses,
           damageType: player.playerDamageType,
         });
-        step.log.push(`${target.name} is bleeding!`);
+        logLine(step, 'skill', `${target.name} is bleeding!`);
         emit(step, 'status', { src, dst: monsterRef(target), name: sn });
       }
       return true;
@@ -1670,7 +1681,7 @@ function executeEffect(
         target.debuffs.push({
           type: 'crippling_shot', value: percent, remainingMs: Math.round((effect.debuffDuration ?? 3) * 1000 * step.kit), name: sn,
         });
-        step.log.push(`${target.name}'s damage is reduced by ${Math.round(percent * 100)}%!`);
+        logLine(step, 'skill', `${target.name}'s damage is reduced by ${Math.round(percent * 100)}%!`);
         emit(step, 'status', { src, dst: monsterRef(target), name: sn });
       }
       return true;
@@ -1692,7 +1703,7 @@ function executeEffect(
       target.stunRemainingMs = 0;
       target.stunTotalMs = 0;
       target.stunSource = undefined;
-      step.log.push(`${player.username} cures ${target.username}'s afflictions!`);
+      logLine(step, 'heal', `${player.username} cures ${target.username}'s afflictions!`);
       emit(step, 'cleanse', { src, dst: playerRef(target), skill: sn });
       return true;
     }
@@ -1714,7 +1725,7 @@ function executeEffect(
         healPerTick: adjustedHeal,
         ticksRemaining: pulses,
       });
-      step.log.push(`${player.username} applies ${sn} to ${target.username} (${adjustedHeal} HP ${pulseText(state, pulses)})`);
+      logLine(step, 'heal', `${player.username} applies ${sn} to ${target.username} (${adjustedHeal} HP ${pulseText(state, pulses)})`);
       emit(step, 'status', { src, dst: playerRef(target), name: sn });
       return true;
     }
@@ -1724,7 +1735,7 @@ function executeEffect(
       if (!target) return false;
       const shieldAmount = kitAmount(step, player.level * (effect.shieldMultiplier ?? 4));
       target.damageShield = shieldAmount;
-      step.log.push(`${player.username} shields ${target.username} for ${shieldAmount} damage`);
+      logLine(step, 'heal', `${player.username} shields ${target.username} for ${shieldAmount} damage`);
       emit(step, 'shield', { src, dst: playerRef(target), amount: shieldAmount, skill: sn });
       return true;
     }
@@ -1746,9 +1757,9 @@ function executeEffect(
           any = true;
           monster.currentHp = Math.max(0, monster.currentHp - damage);
           emit(step, 'damage', { src, dst: monsterRef(monster), amount: damage, dmgType: player.playerDamageType, skill: sn });
-          step.log.push(`${player.username}'s ${sn} hits ${monster.name} for ${damage} damage`);
+          logLine(step, 'damage', `${player.username}'s ${sn} hits ${monster.name} for ${damage} damage`);
           if (!isAlive(monster)) {
-            step.log.push(`${monster.name} defeated!`);
+            logLine(step, 'death', `${monster.name} defeated!`);
             markMonsterDead(step, monster, src);
           }
         }
@@ -1779,7 +1790,7 @@ function executeEffect(
       const existing = state.partyBuffs.find(b => b.name === sn);
       if (existing) existing.stacks += addedStacks;
       else state.partyBuffs.push({ name: sn, stacks: addedStacks });
-      step.log.push(`${player.username}'s ${sn} increases party damage by ${Math.round(buffAmount * 100)}%! (Total: +${Math.round(state.warSongBonus * 100)}%)`);
+      logLine(step, 'skill', `${player.username}'s ${sn} increases party damage by ${Math.round(buffAmount * 100)}%! (Total: +${Math.round(state.warSongBonus * 100)}%)`);
       emit(step, 'buff', { src, name: sn, amount: Math.round(buffAmount * 100), skill: sn });
       for (const ally of state.players) {
         if (isAlive(ally)) emit(step, 'status', { src, dst: playerRef(ally), name: sn });
@@ -1804,7 +1815,7 @@ function executeEffect(
         emit(step, 'status', { src, dst: monsterRef(monster), name: sn });
       }
       if (any) {
-        step.log.push(`${player.username}'s ${sn} reduces enemy damage by ${Math.round(debuffAmount * 100)}% for ${realSeconds(state, debuffMs)} seconds`);
+        logLine(step, 'skill', `${player.username}'s ${sn} reduces enemy damage by ${Math.round(debuffAmount * 100)}% for ${realSeconds(state, debuffMs)} seconds`);
       }
       return any;
     }
@@ -1818,7 +1829,7 @@ function executeEffect(
         monster.chaosName = sn;
         emit(step, 'status', { src, dst: monsterRef(monster), name: sn });
       }
-      if (any) step.log.push(`${player.username}'s ${sn} causes chaos! Enemies turn on each other!`);
+      if (any) logLine(step, 'skill', `${player.username}'s ${sn} causes chaos! Enemies turn on each other!`);
       return any;
     }
   }
@@ -1832,7 +1843,7 @@ function applyStunToPlayer(step: Step, player: PartyCombatant, src: CombatRef | 
   const immuneSkill = getSkillWithPassive(player, 'stun_immune');
   if (immuneSkill) {
     emit(step, 'resist', { src, dst: playerRef(player), skill: immuneSkill.name });
-    step.log.push(`${player.username}'s ${immuneSkill.name} resists the stun!`);
+    logLine(step, 'skill', `${player.username}'s ${immuneSkill.name} resists the stun!`);
     return;
   }
   if (STUN_MS > player.stunRemainingMs) {
@@ -1865,12 +1876,12 @@ function applyStunToMonster(
     monster.stunTotalMs = stunMs;
   }
   emit(step, 'stun', { src, dst: monsterRef(monster), durationMs: stunMs });
-  step.log.push(`${monster.name} is stunned!`);
+  logLine(step, 'skill', `${monster.name} is stunned!`);
   if (monster.cast && suppressInterruptFor !== monster) {
     const cast = monster.cast;
     monster.cast = null;
     emit(step, 'interrupt', { src, dst: monsterRef(monster), skill: cast.skillName, skillId: cast.skillId });
-    step.log.push(`${monster.name}'s ${cast.skillName} is interrupted!`);
+    logLine(step, 'skill', `${monster.name}'s ${cast.skillName} is interrupted!`);
   }
 }
 
@@ -1940,7 +1951,7 @@ function startMonsterCast(
   emit(step, 'cast_start', {
     src: monsterRef(monster), dst: target, skill: def.name, skillId: entry.skillId, durationMs: castMs,
   });
-  step.log.push(`${monster.name} begins casting ${def.name}!`);
+  logLine(step, 'skill', `${monster.name} begins casting ${def.name}!`);
   commitInterrupt(step, monster, entry.skillId);
 }
 
@@ -1960,7 +1971,7 @@ function resolveMonsterCast(step: Step, monster: CombatMonster): void {
 
 function emitMonsterFizzle(step: Step, monster: CombatMonster, entry: MonsterSkillEntry, def: MonsterSkillDefinition): void {
   emit(step, 'fizzle', { src: monsterRef(monster), skill: def.name, skillId: entry.skillId });
-  step.log.push(`${monster.name}'s ${def.name} fizzles!`);
+  logLine(step, 'skill', `${monster.name}'s ${def.name} fizzles!`);
 }
 
 // Monster skill values are flat: Unnerve, Lullaby and Crippling Shot never reduce them.
@@ -1982,13 +1993,13 @@ function resolveMonsterSkill(
       if (def.targeting === 'aoe_all') {
         const targets = state.players.filter(isAlive);
         if (targets.length === 0) return false;
-        step.log.push(`${monster.name} casts ${def.name}!`);
+        logLine(step, 'skill', `${monster.name} casts ${def.name}!`);
         emit(step, 'attack', { src, skill: def.name, skillId: entry.skillId });
         for (const p of targets) {
           if (!isAlive(p)) continue;
           if (rollDodge(state, step.rng)) {
             emit(step, 'dodge', { src, dst: playerRef(p), skill: def.name });
-            step.log.push(`${p.username} dodges ${def.name}!`);
+            logLine(step, 'damage', `${p.username} dodges ${def.name}!`);
             continue;
           }
           applyMonsterDirectDamage(step, p, value, damageType, monster, `${def.name} hits`, def.name);
@@ -2016,9 +2027,9 @@ function resolveMonsterSkill(
       const affected = targets.filter(t => !hasPassive(t, 'stun_immune'));
       emit(step, 'attack', { src, skill: def.name, skillId: entry.skillId });
       if (affected.length > 0) {
-        step.log.push(`${monster.name} casts ${def.name}! ${affected.map(t => t.username).join(', ')} ${affected.length === 1 ? 'is' : 'are'} stunned!`);
+        logLine(step, 'skill', `${monster.name} casts ${def.name}! ${affected.map(t => t.username).join(', ')} ${affected.length === 1 ? 'is' : 'are'} stunned!`);
       } else {
-        step.log.push(`${monster.name} casts ${def.name} but no targets are affected!`);
+        logLine(step, 'skill', `${monster.name} casts ${def.name} but no targets are affected!`);
       }
       for (const t of targets) applyStunToPlayer(step, t, src);
       return true;
@@ -2044,11 +2055,11 @@ function resolveMonsterSkill(
         const targets = state.players.filter(isAlive);
         if (targets.length === 0) return false;
         emit(step, 'attack', { src, skill: def.name, skillId: entry.skillId });
-        step.log.push(`${monster.name} casts ${def.name}! (${perPulse} ${damageType} damage ${pulseText(state, pulses)})`);
+        logLine(step, 'skill', `${monster.name} casts ${def.name}! (${perPulse} ${damageType} damage ${pulseText(state, pulses)})`);
         for (const p of targets) {
           if (rollDodge(state, step.rng)) {
             emit(step, 'dodge', { src, dst: playerRef(p), skill: def.name });
-            step.log.push(`${p.username} dodges ${def.name}!`);
+            logLine(step, 'damage', `${p.username} dodges ${def.name}!`);
             continue;
           }
           afflict(p);
@@ -2061,7 +2072,7 @@ function resolveMonsterSkill(
       if (!target) return false;
       emit(step, 'attack', { src, dst: playerRef(target), skill: def.name, skillId: entry.skillId });
       afflict(target);
-      step.log.push(`${monster.name} casts ${def.name} on ${target.username}! (${perPulse} ${damageType} damage ${pulseText(state, pulses)})`);
+      logLine(step, 'skill', `${monster.name} casts ${def.name} on ${target.username}! (${perPulse} ${damageType} damage ${pulseText(state, pulses)})`);
       return true;
     }
 
@@ -2070,9 +2081,9 @@ function resolveMonsterSkill(
         const wounded = state.monsters.filter(m => !m.passive && isAlive(m) && m.currentHp < m.maxHp);
         if (wounded.length === 0) return false;
         emit(step, 'attack', { src, skill: def.name, skillId: entry.skillId });
-        step.log.push(`${monster.name} casts ${def.name}!`);
+        logLine(step, 'skill', `${monster.name} casts ${def.name}!`);
         for (const target of wounded) {
-          step.log.push(`${def.name} heals ${target.name} for ${healMonster(step, monster, target, entry, def)} HP`);
+          logLine(step, 'heal', `${def.name} heals ${target.name} for ${healMonster(step, monster, target, entry, def)} HP`);
         }
         return true;
       }
@@ -2081,7 +2092,7 @@ function resolveMonsterSkill(
       if (!target) return false;
       emit(step, 'attack', { src, dst: monsterRef(target), skill: def.name, skillId: entry.skillId });
       const amount = healMonster(step, monster, target, entry, def);
-      step.log.push(`${monster.name} casts ${def.name} on ${target.name} for ${amount} HP!`);
+      logLine(step, 'heal', `${monster.name} casts ${def.name} on ${target.name} for ${amount} HP!`);
       return true;
     }
 
@@ -2099,7 +2110,7 @@ function resolveMonsterSkill(
       const total = monster.buffs.find(b => b.type === MONSTER_DAMAGE_BUFF_TYPE)!.value;
       emit(step, 'attack', { src, dst: src, skill: def.name, skillId: entry.skillId });
       emit(step, 'status', { src, dst: src, name: def.name });
-      step.log.push(`${monster.name} casts ${def.name}! (+${Math.round(total * 100)}% damage)`);
+      logLine(step, 'skill', `${monster.name} casts ${def.name}! (+${Math.round(total * 100)}% damage)`);
       return true;
     }
   }
@@ -2160,7 +2171,7 @@ function monsterSingleTargetAttack(
   emit(step, 'attack', { src, dst: playerRef(finalTarget), skill: opts.skillName, skillId: opts.skillId });
   if (rollDodge(state, step.rng)) {
     emit(step, 'dodge', { src, dst: playerRef(finalTarget), skill: opts.skillName });
-    step.log.push(opts.skillName
+    logLine(step, 'damage', opts.skillName
       ? `${finalTarget.username} dodges ${monster.name}'s ${opts.skillName}!`
       : `${finalTarget.username} dodges ${monster.name}'s attack!`);
     return;
@@ -2179,9 +2190,9 @@ function chaosStrike(step: Step, monster: CombatMonster): void {
   const src = monsterRef(monster);
   emit(step, 'attack', { src, dst: monsterRef(target) });
   emit(step, 'damage', { src, dst: monsterRef(target), amount: damage, dmgType: monster.damageType });
-  step.log.push(`${monster.name} attacks ${target.name} in confusion for ${damage} damage!`);
+  logLine(step, 'damage', `${monster.name} attacks ${target.name} in confusion for ${damage} damage!`);
   if (!isAlive(target)) {
-    step.log.push(`${target.name} defeated!`);
+    logLine(step, 'death', `${target.name} defeated!`);
     markMonsterDead(step, target, src);
   }
 }
@@ -2208,18 +2219,18 @@ function applyMonsterDirectDamage(
     damage -= absorbed;
     if (absorbed > 0) {
       emit(step, 'absorb', { src, dst, amount: absorbed, skill: skillName });
-      step.log.push(`${target.username}'s shield absorbs ${absorbed} damage`);
+      logLine(step, 'damage', `${target.username}'s shield absorbs ${absorbed} damage`);
     }
   }
 
   target.currentHp = Math.max(0, target.currentHp - damage);
   emit(step, 'damage', { src, dst, amount: damage, dmgType: damageType, skill: skillName });
-  step.log.push(`${hitLabel} ${target.username} for ${damage} ${damageType} damage`);
+  logLine(step, 'damage', `${hitLabel} ${target.username} for ${damage} ${damageType} damage`);
 
   if (damageType === 'physical' && isAlive(attacker)) {
     const bashSkill = getSkillWithPassive(target, 'stun_on_phys_hit');
     if (bashSkill && step.rng() < getPassiveValue(target, 'stun_on_phys_hit')) {
-      step.log.push(`${target.username}'s ${bashSkill.name} stuns ${attacker.name}!`);
+      logLine(step, 'skill', `${target.username}'s ${bashSkill.name} stuns ${attacker.name}!`);
       applyStunToMonster(step, attacker, dst, undefined);
     }
   }
@@ -2251,7 +2262,7 @@ function handlePlayerDown(step: Step, player: PartyCombatant, src?: CombatRef): 
   if (checkResurrection(step, player)) return;
   if (drinkRevive(step, player)) return;
   emit(step, 'death', { src, dst: playerRef(player) });
-  step.log.push(`${player.username} has fallen!`);
+  logLine(step, 'death', `${player.username} has fallen!`);
 }
 
 function checkResurrection(step: Step, player: PartyCombatant): boolean {
@@ -2264,7 +2275,7 @@ function checkResurrection(step: Step, player: PartyCombatant): boolean {
     player.currentHp = Math.max(1, Math.floor(player.maxHp * revivePercent));
     p.hasResurrected = true;
     emit(step, 'revive', { src: playerRef(p), dst: playerRef(player), amount: player.currentHp, skill: resSkill.name });
-    step.log.push(`${p.username}'s ${resSkill.name} revives ${player.username} at ${Math.round(revivePercent * 100)}% HP!`);
+    logLine(step, 'heal', `${p.username}'s ${resSkill.name} revives ${player.username} at ${Math.round(revivePercent * 100)}% HP!`);
     return true;
   }
   return false;
@@ -2307,7 +2318,7 @@ function potionPass(step: Step, dt: number): void {
         drink(step, player, potion);
         player.currentHp += amount;
         emit(step, 'heal', { src: playerRef(player), dst: playerRef(player), amount, skill: potion.name });
-        step.log.push(`${player.username} drinks ${withArticle(potion.name)} and recovers ${amount} HP.`);
+        logLine(step, 'heal', `${player.username} drinks ${withArticle(potion.name)} and recovers ${amount} HP.`);
         break;
       }
       if (effect.kind === 'cure') {
@@ -2316,7 +2327,7 @@ function potionPass(step: Step, dt: number): void {
         player.dots = [];
         player.debuffs = [];
         emit(step, 'cleanse', { src: playerRef(player), dst: playerRef(player), skill: potion.name });
-        step.log.push(`${player.username} drinks ${withArticle(potion.name)} and shakes off their afflictions.`);
+        logLine(step, 'heal', `${player.username} drinks ${withArticle(potion.name)} and shakes off their afflictions.`);
         break;
       }
     }
@@ -2332,7 +2343,7 @@ function drinkRevive(step: Step, player: PartyCombatant): boolean {
   step.state.partyReviveUsed = true;
   player.currentHp = Math.max(1, Math.floor(player.maxHp * percent / 100));
   emit(step, 'revive', { src: playerRef(player), dst: playerRef(player), amount: player.currentHp, skill: potion.name });
-  step.log.push(`${player.username} drinks ${withArticle(potion.name)} and rises again at ${percent}% HP!`);
+  logLine(step, 'heal', `${player.username} drinks ${withArticle(potion.name)} and rises again at ${percent}% HP!`);
   return true;
 }
 
@@ -2451,7 +2462,7 @@ function resolveCounter(step: Step, counter: PendingCounter): void {
       src: playerRef(reactor), dst: monsterRef(caster), skill: cast.skillName, skillId: counter.monsterSkillId,
       countered: true,
     });
-    step.log.push(`${reactor.username}'s ${skill.name} counters ${caster.name}'s ${cast.skillName}!`);
+    logLine(step, 'skill', `${reactor.username}'s ${skill.name} counters ${caster.name}'s ${cast.skillName}!`);
   } else if (!effective) {
     emitPlayerFizzle(step, reactor, skill);
   }

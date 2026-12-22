@@ -763,7 +763,7 @@ describe('chat.css', () => {
 
   it('runs nothing forever, and drops the arrival cue for reduced motion', () => {
     expect(css).not.toMatch(/\binfinite\b/);
-    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+    const reduced = css.slice(css.indexOf(':root[data-motion="reduced"]'));
     expect(reduced).toMatch(/\.chat-strip-arrive[^{]*\{\s*animation: none;/);
     expect(reduced).toMatch(/\.chat-peek-in\s*\{\s*animation: none;/);
   });

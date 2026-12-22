@@ -37,6 +37,7 @@ import { lockPreviewKey } from './RoomEntryCheck';
 import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, partyFogPath, sameRoomIds } from './partyFog';
 import { edgeArrowPlacement } from './mapEdgeArrow';
 import type { ScreenRect } from './mapEdgeArrow';
+import { guildTagOf } from './guildTag';
 
 export interface TileClickInfo {
   /** The map the room is on: the drawn map, which may be one the player is only viewing. */
@@ -52,7 +53,7 @@ export interface TileClickInfo {
   isUnlocked: boolean;
   isSameZone: boolean;
   isCurrentTile: boolean;
-  playersHere: { username: string; className?: string; partyId?: string; dungeonName?: string }[];
+  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string }[];
   partyMemberUsernames: string[];
   dungeonId?: string;
   /** Titles of the main-story quests the room is marked in gold for. */
@@ -247,6 +248,7 @@ export class ThreeWorldMap {
   private playerCol = 0;
   private playerRow = 0;
   private currentZone = '';
+  private lastSocial: ServerStateMessage['social'] | null = null;
   private partyMemberUsernames: string[] = [];
   private lastOtherPlayers: OtherPlayerState[] = [];
   /** Players outside the viewer's party, per "col,row" in the current zone. */
@@ -604,6 +606,7 @@ export class ThreeWorldMap {
     const zoneChanged = this.currentZone !== prevZone;
     if (zoneChanged) this.fogDirty = true;
 
+    this.lastSocial = state.social ?? null;
     this.partyMemberUsernames = (state.social?.party?.members ?? []).map(m => m.username);
     this.lastOtherPlayers = onPartyMap ? state.otherPlayers.filter(p => !p.mapId || p.mapId === state.currentMapId) : [];
     this.othersByTile = this.groupOtherPlayers();
@@ -668,7 +671,7 @@ export class ThreeWorldMap {
     const playersHere = isSameZone
       ? this.lastOtherPlayers
         .filter(p => p.col === col && p.row === row)
-        .map(p => ({ username: p.username, className: p.className, partyId: p.partyId, dungeonName: p.dungeonName }))
+        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName }))
       : [];
     const mainStory = this.beaconsByRoom.get(`${col},${row}`);
     const partyFog = this.partyFogRooms.has(`${col},${row}`);

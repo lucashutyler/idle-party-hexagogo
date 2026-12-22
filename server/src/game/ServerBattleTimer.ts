@@ -16,6 +16,7 @@ import type {
   BattleResult,
   BattleVisual,
   CombatEvent,
+  CombatLineKind,
   PartyCombatState,
 } from '@idle-party-rpg/shared';
 import { ServerParty } from './ServerParty.js';
@@ -34,6 +35,7 @@ export interface CombatFlush {
   combat: PartyCombatState;
   events: CombatEvent[];
   log: string[];
+  logKinds: CombatLineKind[];
   /** Which snapshot to attach, if any. Building it is left to the receiver (skipped when nobody listens). */
   snapshot: CombatSnapshotKind | null;
 }
@@ -96,7 +98,9 @@ export class ServerBattleTimer {
 
   private pendingEvents: CombatEvent[] = [];
   private pendingLog: string[] = [];
+  private pendingKinds: CombatLineKind[] = [];
   private liveLog: string[] = [];
+  private liveKinds: CombatLineKind[] = [];
   private lastFlushMs = 0;
   private lastSnapshotMs = 0;
 
@@ -209,6 +213,10 @@ export class ServerBattleTimer {
     return [...this.liveLog];
   }
 
+  get recentLogKinds(): CombatLineKind[] {
+    return [...this.liveKinds];
+  }
+
   /** Send whatever the stream is holding now, so a snapshot built next already accounts for it. */
   flushPending(): void {
     if (!this.isLive) return;
@@ -266,6 +274,7 @@ export class ServerBattleTimer {
     combat.result = 'retreat';
     this.pendingEvents.push({ id: combat.nextEventId++, t: combatRealElapsedMs(combat), kind: 'battle_end', result: 'retreat' });
     this.pendingLog.push(reason);
+    this.pendingKinds.push('other');
     try {
       this.onRetreat?.(battleId);
     } catch (err) {
@@ -400,7 +409,9 @@ export class ServerBattleTimer {
     this.autoRunHop = false;
     this.pendingEvents = [];
     this.pendingLog = [];
+    this.pendingKinds = [];
     this.liveLog = [];
+    this.liveKinds = [];
     this.lastFlushMs = 0;
     this.lastSnapshotMs = 0;
     this.battleDuration = 0;
@@ -427,7 +438,10 @@ export class ServerBattleTimer {
     const elapsed = combatRealElapsedMs(combat);
     this.battleDuration = elapsed;
     if (tick.events.length > 0) this.pendingEvents.push(...tick.events);
-    if (tick.logEntries.length > 0) this.pendingLog.push(...tick.logEntries);
+    if (tick.logEntries.length > 0) {
+      this.pendingLog.push(...tick.logEntries);
+      this.pendingKinds.push(...tick.logKinds);
+    }
 
     if (tick.finished) {
       this.stopStepping();
@@ -460,16 +474,18 @@ export class ServerBattleTimer {
     if (!combat) return;
     const events = this.pendingEvents;
     const log = this.pendingLog;
+    const logKinds = this.pendingKinds;
     this.pendingEvents = [];
     this.pendingLog = [];
+    this.pendingKinds = [];
     if (log.length > 0) {
-      this.liveLog.push(...log);
-      if (this.liveLog.length > LIVE_LOG_RING_SIZE) this.liveLog.splice(0, this.liveLog.length - LIVE_LOG_RING_SIZE);
+      this.liveLog = [...this.liveLog, ...log].slice(-LIVE_LOG_RING_SIZE);
+      this.liveKinds = [...this.liveKinds, ...logKinds].slice(-LIVE_LOG_RING_SIZE);
     }
     const elapsed = combatRealElapsedMs(combat);
     this.lastFlushMs = elapsed;
     if (snapshot) this.lastSnapshotMs = elapsed;
-    this.onCombatFlush?.({ battleId: this.currentBattleId, combat, events, log, snapshot });
+    this.onCombatFlush?.({ battleId: this.currentBattleId, combat, events, log, logKinds, snapshot });
   }
 
   private showBattleResult(walkPauseMs: number): void {

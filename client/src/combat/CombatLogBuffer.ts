@@ -1,7 +1,8 @@
-import type { CodexRef, CombatLogEntry, CombatLogType } from '@idle-party-rpg/shared';
+import type { CodexRef, CombatLineKind, CombatLogEntry, CombatLogType } from '@idle-party-rpg/shared';
 import { isCodexRef } from '@idle-party-rpg/shared';
 
-export const COMBAT_LOG_CAPACITY = 300;
+/** Far more than the log shows at once, so a filter still finds older lines. */
+export const COMBAT_LOG_CAPACITY = 1500;
 
 export interface CombatLogLine {
   key: string;
@@ -9,6 +10,8 @@ export interface CombatLogLine {
   seq: number;
   text: string;
   type: CombatLogType;
+  /** Live lines only; 'other' when the server didn't say. */
+  kind?: CombatLineKind;
   /** The Codex entry a journal line announces. */
   codex?: CodexRef;
 }
@@ -23,8 +26,8 @@ interface PendingBatch {
 
 type Listener = () => void;
 
-/** Live lines carry no type. */
 const LIVE_LINE_TYPE: CombatLogType = 'damage';
+const LINE_KINDS: ReadonlySet<CombatLineKind> = new Set(['damage', 'heal', 'skill', 'death', 'other']);
 
 /** Journal lines come from state messages; live lines are keyed `c:` by the battle they belong to. */
 export function isJournalLine(line: Pick<CombatLogLine, 'key'>): boolean {
@@ -108,10 +111,9 @@ export class CombatLogBuffer {
   }
 
   /** Queue a combat message's lines; they surface once playback reaches `releaseAt` (or at once when not held). */
-  pushLive(battleId: number, texts: readonly string[], releaseAt?: number): void {
+  pushLive(battleId: number, texts: readonly string[], releaseAt?: number, kinds?: readonly CombatLineKind[]): void {
     if (texts.length === 0) return;
-    const seq = ++this.liveMessageSeq;
-    const lines = texts.map((text, i) => ({ key: `c:${battleId}:${seq}:${i}`, text, type: LIVE_LINE_TYPE }));
+    const lines = this.liveLines(battleId, texts, kinds);
     if (!this.holdLive || releaseAt === undefined) {
       this.flushPending(() => true);
       this.appendLines(lines);
@@ -122,14 +124,13 @@ export class CombatLogBuffer {
   }
 
   /** Resync: the server's recent live lines for `battleId` replace whatever this buffer holds for it. */
-  replaceLive(battleId: number, texts: readonly string[]): void {
+  replaceLive(battleId: number, texts: readonly string[], kinds?: readonly CombatLineKind[]): void {
     const prefix = `c:${battleId}:`;
     const journalBehind = this.pending.filter(b => b.battleId === battleId && isJournalBatch(b));
     this.pending = this.pending.filter(b => b.battleId !== battleId);
     this.flushPending(() => true);
     this.removeWhere(line => line.key.startsWith(prefix));
-    const seq = ++this.liveMessageSeq;
-    texts.forEach((text, i) => this.append(`c:${battleId}:${seq}:${i}`, text, LIVE_LINE_TYPE));
+    this.appendLines(this.liveLines(battleId, texts, kinds));
     for (const batch of journalBehind) this.appendLines(batch.lines);
     this.commit();
   }
@@ -149,6 +150,14 @@ export class CombatLogBuffer {
     if (!hold) this.releaseAll();
   }
 
+  private liveLines(battleId: number, texts: readonly string[], kinds: readonly CombatLineKind[] | undefined): PendingLine[] {
+    const seq = ++this.liveMessageSeq;
+    return texts.map((text, i) => {
+      const kind = kinds?.[i];
+      return { key: `c:${battleId}:${seq}:${i}`, text, type: LIVE_LINE_TYPE, kind: kind && LINE_KINDS.has(kind) ? kind : 'other' };
+    });
+  }
+
   private flushPending(due: (batch: PendingBatch) => boolean): boolean {
     let released = false;
     while (this.pending.length > 0 && due(this.pending[0])) {
@@ -159,14 +168,11 @@ export class CombatLogBuffer {
   }
 
   private appendLines(lines: readonly PendingLine[]): void {
-    for (const line of lines) this.append(line.key, line.text, line.type, line.codex);
-  }
-
-  private append(key: string, text: string, type: CombatLogType, codex?: CodexRef): void {
-    if (this.keys.has(key)) return;
-    this.keys.add(key);
-    const seq = this.nextSeq++;
-    this.lines.push(codex ? { key, seq, text, type, codex } : { key, seq, text, type });
+    for (const line of lines) {
+      if (this.keys.has(line.key)) continue;
+      this.keys.add(line.key);
+      this.lines.push({ ...line, seq: this.nextSeq++ });
+    }
   }
 
   private removeWhere(predicate: (line: CombatLogLine) => boolean): void {

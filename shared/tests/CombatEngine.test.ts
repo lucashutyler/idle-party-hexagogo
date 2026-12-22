@@ -287,7 +287,7 @@ describe('processCombatStep / advanceCombat', () => {
     state.finished = true;
     state.result = 'victory';
     const r = processCombatStep(state);
-    expect(r).toEqual({ logEntries: [], events: [], finished: true, result: 'victory' });
+    expect(r).toEqual({ logEntries: [], logKinds: [], events: [], finished: true, result: 'victory' });
     expect(state.tickCount).toBe(0);
     expect(state.elapsedMs).toBe(0);
   });

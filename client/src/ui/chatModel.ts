@@ -81,7 +81,8 @@ export function normalizeChatMessage(raw: ChatMessage): ChatMessage {
     senderUsername: String(raw.senderUsername ?? ''),
     text: String(raw.text ?? ''),
     timestamp: Number(raw.timestamp) || 0,
-    ...(raw.kind === 'roll' || raw.kind === 'action' ? { kind: raw.kind } : {}),
+    ...(raw.kind === 'roll' || raw.kind === 'action' || raw.kind === 'motd' ? { kind: raw.kind } : {}),
+    ...(typeof raw.senderTag === 'string' && raw.senderTag ? { senderTag: raw.senderTag } : {}),
   };
 }
 
@@ -293,6 +294,13 @@ export function renderDaySeparator(timestamp: number): string {
   return `<div class="chat-day-separator"><span>${escapeChatHtml(formatChatDay(timestamp))}</span></div>`;
 }
 
+export const MOTD_LABEL = 'Message of the day';
+
+/** Guild chat leaves it out: everyone there has the same one. */
+export function senderTagHtml(message: ChatMessage): string {
+  return message.senderTag && message.channelType !== 'guild' ? ` <span class="guild-tag">[${escapeChatHtml(message.senderTag)}]</span>` : '';
+}
+
 export interface ChatRowOptions {
   me: string | undefined;
   /** Off when the view already says which channel this is. */
@@ -318,14 +326,16 @@ export function renderChatRow(message: ChatMessage, options: ChatRowOptions): st
     : '';
   const senderClass = `chat-msg-sender chat-msg-sender-btn${mine ? ' chat-msg-mine' : ''}`;
   const recipient = isDm && mine && options.showChannel ? escapeChatHtml(message.channelId) : '';
-  const colon = message.kind ? '' : ':';
+  const colon = message.kind && message.kind !== 'motd' ? '' : ':';
+  const senderTag = senderTagHtml(message);
+  const motdLabel = message.kind === 'motd' ? `<span class="chat-msg-motd-label">${MOTD_LABEL}</span> ` : '';
   const names = recipient
-    ? `<button type="button" class="${senderClass}" data-user="${sender}">${sender}</button>`
+    ? `<button type="button" class="${senderClass}" data-user="${sender}">${sender}${senderTag}</button>`
       + `<span class="chat-msg-dm-to">to</span>`
       + `<button type="button" class="chat-msg-sender chat-msg-sender-btn" data-user="${recipient}">${recipient}${colon}</button>`
-    : `<button type="button" class="${senderClass}" data-user="${sender}">${sender}${colon}</button>`;
-  const rowClass = `chat-msg${message.kind ? ' chat-msg-command' : ''}${isChatMention(message, options.me) ? ' chat-msg-mention' : ''}`;
-  return `<div class="${rowClass}" data-ch="${channelType}">${time}${tag}${names} <span class="chat-msg-text">${text}</span></div>`;
+    : `<button type="button" class="${senderClass}" data-user="${sender}">${sender}${senderTag}${colon}</button>`;
+  const rowClass = `chat-msg${message.kind === 'motd' ? ' chat-msg-motd' : message.kind ? ' chat-msg-command' : ''}${isChatMention(message, options.me) ? ' chat-msg-mention' : ''}`;
+  return `<div class="${rowClass}" data-ch="${channelType}">${time}${tag}${motdLabel}${names} <span class="chat-msg-text">${text}</span></div>`;
 }
 
 /** Message rows for the view: the newest `CHAT_ROW_CAP`, with day separators. */

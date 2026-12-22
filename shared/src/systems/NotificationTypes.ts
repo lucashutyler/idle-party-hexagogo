@@ -60,6 +60,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_invite_received', category: 'guild', label: 'Guild invite received', defaultChannels: ['in_app'] },
   { eventKey: 'guild_kicked', category: 'guild', label: 'Removed from guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_became_leader', category: 'guild', label: 'Became guild leader', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_rank_changed', category: 'guild', label: 'Your guild rank changed', defaultChannels: ['in_app'] },
   { eventKey: 'guild_member_joined', category: 'guild', label: 'Someone joined your guild', defaultChannels: [] },
   { eventKey: 'quest_ready', category: 'quest', label: 'Quest ready to turn in', defaultChannels: [] },
   { eventKey: 'quest_step', category: 'quest', label: 'Quest moved on to its next step', defaultChannels: [] },

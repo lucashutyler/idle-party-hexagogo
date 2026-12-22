@@ -2560,37 +2560,35 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :is(
-    .player-options-overlay, .item-popup-overlay, .charitems-skill-popup-overlay, .trade-modal-overlay,
-    .player-profile-overlay, .shop-overlay, .npc-talk-overlay, .dungeon-entry-overlay, .room-view-overlay,
-    .player-options-modal, .item-popup-overlay > .item-popup, .charitems-skill-popup, .trade-modal,
-    .player-profile-modal, .dungeon-entry-modal, .user-popup-menu,
-    .three-map-party-inner, .three-map-party[data-visual="fighting"] .three-map-party-inner
-  ) {
-    animation: none;
-  }
+:where(:root[data-motion="reduced"]) :is(
+  .player-options-overlay, .item-popup-overlay, .charitems-skill-popup-overlay, .trade-modal-overlay,
+  .player-profile-overlay, .shop-overlay, .npc-talk-overlay, .dungeon-entry-overlay, .room-view-overlay,
+  .player-options-modal, .item-popup-overlay > .item-popup, .charitems-skill-popup, .trade-modal,
+  .player-profile-modal, .dungeon-entry-modal, .user-popup-menu,
+  .three-map-party-inner, .three-map-party[data-visual="fighting"] .three-map-party-inner
+) {
+  animation: none;
+}
 
-  :is(.item-rarity-epic, .item-rarity-legendary, .item-rarity-heirloom) {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 -3px 0 rgba(0, 0, 0, 0.25),
-      0 0 8px color-mix(in srgb, var(--rarity, var(--rarity-epic)) 65%, transparent);
-  }
+:where(:root[data-motion="reduced"]) :is(.item-rarity-epic, .item-rarity-legendary, .item-rarity-heirloom) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 -3px 0 rgba(0, 0, 0, 0.25),
+    0 0 8px color-mix(in srgb, var(--rarity, var(--rarity-epic)) 65%, transparent);
+}
 
-  :is(
-    .login-button, .offline-retry, .suspension-submit, .pixel-btn, .npc-talk-btn,
-    .npc-talk-completion-dismiss, .dungeon-entry-btn, .room-view-action, .item-popup-btn,
-    .item-popup-actions button, .item-popup-actions button.danger, .charitems-skill-popup-btn,
-    .items-modal-btn, .social-action-btn, .profile-close-btn, .craft-queue-btn, .craft-cancel-btn,
-    .chat-popout-send, .shop-qty-btn, .trade-qty-dec, .trade-qty-inc,
-    .gift-qty-dec, .gift-qty-inc, .notif-prefs-bulk-btn, .notif-mark-all-btn, .notif-clear-all-btn,
-    .map-zoom-btn, .player-options-close, .room-view-close,
-    .shop-toggle-btn, .social-filter-btn, .social-sort-btn, .chat-filter,
-    .class-card, .charitems-skill-slot, .charitems-skill-row, .user-popup-item,
-    .charitems-xp-fill, .craft-skill-xpfill,
-    .room-view-arrival
-  ) {
-    transition: none;
-  }
+:where(:root[data-motion="reduced"]) :is(
+  .login-button, .offline-retry, .suspension-submit, .pixel-btn, .npc-talk-btn,
+  .npc-talk-completion-dismiss, .dungeon-entry-btn, .room-view-action, .item-popup-btn,
+  .item-popup-actions button, .item-popup-actions button.danger, .charitems-skill-popup-btn,
+  .items-modal-btn, .social-action-btn, .profile-close-btn, .craft-queue-btn, .craft-cancel-btn,
+  .chat-popout-send, .shop-qty-btn, .trade-qty-dec, .trade-qty-inc,
+  .gift-qty-dec, .gift-qty-inc, .notif-prefs-bulk-btn, .notif-mark-all-btn, .notif-clear-all-btn,
+  .map-zoom-btn, .player-options-close, .room-view-close, .chat-popout-header-actions button,
+  .shop-toggle-btn, .social-filter-btn, .social-sort-btn, .chat-filter,
+  .class-card, .charitems-skill-slot, .charitems-skill-row, .user-popup-item,
+  .charitems-xp-fill, .craft-skill-xpfill,
+  .room-view-arrival
+) {
+  transition: none;
 }
 
 /* ── Player-screen polish (skill cards, party formation, inline-style replacements) ── */
@@ -3596,9 +3594,6 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   color: var(--cyan);
 }
 
-.settings-option-row-retreat .settings-option-desc,
-.settings-option-row-text .settings-option-desc { padding-left: 0; }
-
 .settings-segmented {
   display: flex;
   gap: 4px;
@@ -3613,7 +3608,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   appearance: none;
   -webkit-appearance: none;
   flex: 1;
-  min-height: 40px;
+  min-height: 44px;
   padding: 4px 8px;
   font-family: var(--font-display);
   font-weight: 400;
@@ -4172,16 +4167,15 @@ button.recap-quests-action {
   .recap-actions { align-self: center; padding: 8px 16px 8px 12px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .forecast-chip[data-state="loading"] .forecast-ring,
-  .recap-toast,
-  .opened-banner {
-    animation: none;
-  }
+:where(:root[data-motion="reduced"]) .forecast-chip[data-state="loading"] .forecast-ring,
+:where(:root[data-motion="reduced"]) .recap-toast,
+:where(:root[data-motion="reduced"]) .npc-talk-notice,
+:where(:root[data-motion="reduced"]) .opened-banner {
+  animation: none;
+}
 
-  .settings-seg-btn {
-    transition: none;
-  }
+:where(:root[data-motion="reduced"]) .settings-seg-btn {
+  transition: none;
 }
 
 /* ── Dungeon run banner and result card ──────────────────── */
@@ -4347,8 +4341,6 @@ button.recap-quests-action {
   100% { opacity: 1; transform: scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dungeon-result-icon {
-    animation: none;
-  }
+:where(:root[data-motion="reduced"]) .dungeon-result-icon {
+  animation: none;
 }

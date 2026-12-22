@@ -1,10 +1,12 @@
 import { classIconHtml } from '@idle-party-rpg/shared';
+import { taggedNameHtml } from './guildTag';
 import { escapeHtml } from './ItemIcon';
 
 export interface PlayerRowOptions {
   username: string;
   online: boolean;
   className?: string;
+  guildTag?: string;
   /** Escaped HTML for the line under the name. */
   sub?: string;
   /** Plain text for a second line under the name. */
@@ -23,7 +25,7 @@ export function playerRowHtml(o: PlayerRowOptions): string {
     <button type="button" class="social-user-name-clickable" data-username="${name}">
       <span class="social-user-media">${classIconHtml(o.className)}<span class="social-status-dot ${o.online ? 'online' : 'offline'}"></span></span>
       <span class="social-user-text">
-        <span class="social-user-title">${name}</span>
+        <span class="social-user-title">${taggedNameHtml(o.username, o.guildTag)}</span>
         ${o.sub ? `<span class="social-user-sub">${o.sub}</span>` : ''}
         ${o.note ? `<span class="social-user-sub social-user-note">${escapeHtml(o.note)}</span>` : ''}
       </span>

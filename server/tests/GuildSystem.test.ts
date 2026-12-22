@@ -178,8 +178,8 @@ describe('GuildSystem', () => {
       expect(guilds.getPlayerGuild('Mira')).toBeNull();
     });
 
-    it('refuses anyone but the leader', () => {
-      expect(guilds.kickMember('Mira', 'Oskar')).toBe('Only the guild leader can remove members.');
+    it('refuses a plain member', () => {
+      expect(guilds.kickMember('Mira', 'Oskar')).toBe('Your guild rank can\'t remove members.');
       expect(guilds.kickMember('Nobody', 'Mira')).toBe('You are not in a guild');
       expect(members(lanterns)).toEqual(['Testy', 'Mira', 'Oskar']);
     });
@@ -371,13 +371,13 @@ describe('guild invites through PlayerManager', () => {
     }]);
   });
 
-  it('refuses a kick from a member who isn\'t the leader', () => {
+  it('refuses a kick from a plain member', () => {
     for (const name of ['Mira', 'Oskar']) {
       pm.inviteToGuild('Testy', name);
       pm.acceptGuildInvite(name, guild.id);
     }
 
-    expect(pm.kickGuildMember('Mira', 'Oskar')).toBe('Only the guild leader can remove members.');
+    expect(pm.kickGuildMember('Mira', 'Oskar')).toBe('Your guild rank can\'t remove members.');
     expect(pm.getSessionByUsername('Oskar')!.getGuildId()).toBe(guild.id);
     expect(inbox('Oskar', 'guild_kicked')).toEqual([]);
   });

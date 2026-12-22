@@ -1,4 +1,5 @@
 import type { ServerReportResultMessage } from './ReportTypes.js';
+import type { ServerGuildLogMessage } from './GuildTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
@@ -87,7 +88,11 @@ export interface ServerCombatMessage {
   snapshot?: ClientCombatSnapshot;
   events: CombatEvent[];
   log: string[];
+  /** One per line of `log`, in the same order. Older servers leave it out. */
+  logKinds?: CombatLineKind[];
 }
+
+export type CombatLineKind = 'damage' | 'heal' | 'skill' | 'death' | 'other';
 
 /** Tells the server whether this socket currently shows the combat view. */
 export interface ClientCombatViewMessage {
@@ -166,7 +171,7 @@ export interface OtherPlayerState {
   dungeonName?: string;
 }
 
-export type CombatLogType = 'battle' | 'victory' | 'defeat' | 'move' | 'unlock' | 'damage' | 'levelup' | 'retreat' | 'mastery' | 'opened' | 'codex';
+export type CombatLogType = 'battle' | 'victory' | 'defeat' | 'move' | 'notice' | 'discover' | 'loot' | 'unlock' | 'damage' | 'levelup' | 'retreat' | 'mastery' | 'opened' | 'codex';
 
 export interface CombatLogEntry {
   id: number;
@@ -501,6 +506,7 @@ export type ServerMessage =
   | ServerBestiaryMessage
   | ServerCodexMessage
   | ServerErrorMessage
+  | ServerGuildLogMessage
   | ServerLoadoutAppliedMessage
   | ServerReportResultMessage;
 
@@ -525,6 +531,7 @@ export interface PlayerProfileMessage {
   className: string;
   level: number;
   guildName: string | null;
+  guildTag?: string;
   equipment: Record<string, string | null>;
   skillLoadout: SkillLoadout;
   itemDefinitions: Record<string, ItemDefinition>;

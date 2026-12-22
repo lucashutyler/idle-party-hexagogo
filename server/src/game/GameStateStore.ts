@@ -60,6 +60,8 @@ export interface PlayerSaveData {
   outgoingFriendRequests?: FriendRequest[];
   blockedUsers?: Record<string, BlockLevel>;
   guildId?: string | null;
+  /** The newest guild message of the day the player was sent, as `guildId:motdAt`. */
+  guildMotdSeen?: string;
   partyId?: string | null;
   partyRole?: 'owner' | 'leader' | 'member';
   partyGridPosition?: number;

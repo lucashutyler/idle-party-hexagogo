@@ -1,3 +1,5 @@
+import { plainReadings } from './nameFilter.js';
+
 /** `<name>.json` in `data/` belongs to a store, and player saves live in the same folder. See docs/architecture/persistence.md. */
 const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'accounts',
@@ -69,4 +71,12 @@ export function looksLikeStaffName(name: string): boolean {
   if (words.some(word => STAFF_WORDS.has(word))) return true;
   if (words.some((word, i) => i > 0 && STAFF_WORDS.has(words[i - 1] + word))) return true;
   return STAFF_WORDS.has(words.join(''));
+}
+
+/** Too short to refuse inside a player name, but a tag is nothing else. */
+const STAFF_TAGS: ReadonlySet<string> = new Set([...STAFF_WORDS, 'admn', 'dev', 'devs', 'gms', 'mods', 'owner', 'sysop']);
+
+/** A guild tag that reads as game staff, common letter swaps included. */
+export function looksLikeStaffTag(tag: string): boolean {
+  return looksLikeStaffName(tag) || plainReadings(tag).some(reading => STAFF_TAGS.has(reading));
 }

@@ -4,7 +4,7 @@ import type { ItemDefinition } from './ItemTypes.js';
 import { baseItemId, parseItemKey } from './ItemVariants.js';
 import { MAX_ACTION_ORDER_LENGTH, canEquipSkill, getSlotSchedule } from './SkillTypes.js';
 import type { SkillContent, SkillId, SkillLoadout } from './SkillTypes.js';
-import { stripTextDirectionControls } from './SocialTypes.js';
+import { stripTextDirectionControls } from './TextControls.js';
 
 type Inventory = Record<string, number>;
 type Equipment = Record<string, string | null>;

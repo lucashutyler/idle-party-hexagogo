@@ -379,6 +379,7 @@ describe('Combat delivery (PartyBattleManager ↔ PlayerManager)', () => {
         snapshot: expect.objectContaining({ full: true, battleId: timer.battleId, elapsedMs: combatRealElapsedMs(timer.currentCombat!) }),
         events: [],
         log: timer.recentLog,
+        logKinds: timer.recentLogKinds,
       });
       expect(combatMessages(other).some(m => m.snapshot?.full)).toBe(false);
     });

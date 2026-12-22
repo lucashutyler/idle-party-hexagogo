@@ -9,8 +9,8 @@ import { PlayerSession } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
 import { FriendsSystem } from './social/FriendsSystem.js';
-import { GuildSystem, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED } from './social/GuildSystem.js';
-import type { GuildStore } from './social/GuildStore.js';
+import { GuildSystem, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED, NOT_IN_A_GUILD } from './social/GuildSystem.js';
+import type { GuildData, GuildStore } from './social/GuildStore.js';
 import { ChatSystem } from './social/ChatSystem.js';
 import { parseChatLine } from './social/chatCommands.js';
 import { PartySystem, INVITE_NO_LONGER_VALID, INVITE_NOT_FOUND, JOIN_REQUEST_NOT_FOUND, canMove } from './social/PartySystem.js';
@@ -33,8 +33,9 @@ import { prepareStatePush, encodeStatePush } from './StatePush.js';
 import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
-import { chatBucket } from '@idle-party-rpg/shared';
-import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
+import { GUILD_RANK_LABELS, chatBucket, guildRankOf } from '@idle-party-rpg/shared';
+import type { ServerGuildLogMessage } from '@idle-party-rpg/shared';
+import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_RANK_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
 export const COMBAT_BACKPRESSURE_BYTES = 256 * 1024;
@@ -54,6 +55,11 @@ export const LOCK_INSPECT_BURST = 3;
 export const CODEX_REQUEST_BURST = 2;
 /** Once the burst is spent, one more Codex reply every this long; each one walks every room the player has found. */
 export const CODEX_REQUEST_GAP_MS = 15_000;
+
+/** Guild logs one player may ask for at once, and the wait for one more after that. */
+export const GUILD_LOG_REQUEST_BURST = 5;
+export const GUILD_LOG_REQUEST_GAP_MS = 2_000;
+const GUILD_LOG_BUSY = 'Wait a few seconds before you open the guild log again.';
 
 interface TokenBucket {
   tokens: number;
@@ -158,6 +164,7 @@ export class PlayerManager {
   private lastRouteMoveAt = new WeakMap<PlayerSession, number>();
   private lockInspectBudget = new WeakMap<PlayerSession, TokenBucket>();
   private codexBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private guildLogBudget = new WeakMap<PlayerSession, TokenBucket>();
   private tripChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
   /** Per viewer, by target player: whether their party could go and pick them up, rebuilt on every state push. */
   private pickUpChecks = new WeakMap<PlayerSession, Map<string, TripCheck>>();
@@ -176,6 +183,9 @@ export class PlayerManager {
   private rosters = new SharedRosters(() => this.rosterSnapshot());
   private readonly chatLimits = new ChatRateLimiter();
   private readonly guildInviteLimits = new RequestLimiter(GUILD_INVITE_LIMIT);
+  private readonly guildEditLimits = new RequestLimiter(GUILD_EDIT_LIMIT);
+  private readonly guildRankLimits = new RequestLimiter(GUILD_RANK_LIMIT);
+  private readonly guildMemberRankLimits = new RequestLimiter(GUILD_MEMBER_RANK_LIMIT);
   private readonly joinRequestLimits = new RequestLimiter(JOIN_REQUEST_LIMIT);
   private trips = new Map<string, PartyTrip>();
   /** By party id. */
@@ -504,7 +514,7 @@ export class PlayerManager {
     if (!this.chatLimits.tryTake(username, channelType)) return CHAT_SEND_LIMIT_REFUSAL;
 
     const recipients = route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)).map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
-    const message = this.chat.sendMessage(username, channelType, route.channelId, line.text, recipients, line.kind);
+    const message = this.chat.sendMessage(username, channelType, route.channelId, line.text, recipients, { kind: line.kind, senderTag: this.guilds.getTag(username) });
     if (!message) return null;
 
     this.sendChatToPlayer(username, message);
@@ -677,8 +687,8 @@ export class PlayerManager {
     }
 
     this.sessions.get(username)?.setGuildId(result.info.id);
-    this.sendStateToPlayer(username);
-    if (invite) this.sendStateToPlayer(invite.inviterUsername);
+    this.sendStateToGuild(result);
+    this.showGuildMotd(username);
     for (const member of result.members) {
       if (member.username === username) continue;
       this.notify.notify(member.username, 'guild_member_joined', {
@@ -700,8 +710,8 @@ export class PlayerManager {
     this.sessions.get(username)?.setGuildId(null);
     this.sendStateToPlayer(username);
     const guild = before && this.guilds.getGuild(before.info.id);
+    if (guild) this.sendStateToGuild(guild);
     if (guild && wasLeader) {
-      this.sendStateToPlayer(guild.info.leaderUsername);
       this.notify.notify(guild.info.leaderUsername, 'guild_became_leader', {
         title: 'You lead the guild',
         body: `${username} left, so you now lead ${guild.info.name}.`,
@@ -720,13 +730,13 @@ export class PlayerManager {
     return null;
   }
 
-  /** Leader only. The removed player is told, online or not. */
+  /** The removed player is told, online or not. */
   kickGuildMember(username: string, target: string): string | null {
     const guild = this.guilds.kickMember(username, target);
     if (typeof guild === 'string') return guild;
 
     this.sessions.get(target)?.setGuildId(null);
-    this.sendStateToPlayer(username);
+    this.sendStateToGuild(guild);
     this.sendStateToPlayer(target);
     this.notify.notify(target, 'guild_kicked', {
       title: 'Removed from guild',
@@ -734,6 +744,93 @@ export class PlayerManager {
       payload: { guildId: guild.info.id },
     });
     return null;
+  }
+
+  setGuildRank(username: string, target: string, rank: unknown): string | null {
+    if (!this.guildRankLimits.allows(username)) return GUILD_EDIT_LIMIT_REFUSAL;
+    const sharesGuild = this.guilds.getPlayerGuild(username)?.members.some(m => m.username === target);
+    if (sharesGuild && !this.guildMemberRankLimits.allows(target)) return GUILD_MEMBER_RANK_LIMIT_REFUSAL;
+    const guild = this.guilds.setRank(username, target, rank);
+    if (typeof guild === 'string') return guild;
+    this.guildRankLimits.take(username);
+    this.guildMemberRankLimits.take(target);
+
+    this.sendStateToGuild(guild);
+    const label = GUILD_RANK_LABELS[guildRankOf(guild.info, guild.members.find(m => m.username === target)!)];
+    this.notify.notify(target, 'guild_rank_changed', {
+      title: 'Guild rank changed',
+      body: `Your rank in ${guild.info.name} is now ${label}.`,
+      payload: { guildId: guild.info.id },
+    });
+    return null;
+  }
+
+  transferGuildLeadership(username: string, target: string): string | null {
+    const guild = this.guilds.transferLeadership(username, target);
+    if (typeof guild === 'string') return guild;
+
+    this.sendStateToGuild(guild);
+    this.notify.notify(target, 'guild_became_leader', {
+      title: 'You lead the guild',
+      body: `${username} made you the leader of ${guild.info.name}.`,
+      payload: { guildId: guild.info.id },
+    });
+    return null;
+  }
+
+  /** A new message of the day goes to every member who is on now; the rest get it when they next log in. */
+  setGuildInfo(username: string, changes: { motd?: string; description?: string }): string | null {
+    if (!this.guildEditLimits.allows(username)) return GUILD_EDIT_LIMIT_REFUSAL;
+    const result = this.guilds.setInfo(username, changes);
+    if (typeof result === 'string') return result;
+    this.guildEditLimits.take(username);
+
+    this.sendStateToGuild(result.guild);
+    if (!result.motdChanged) return null;
+    for (const member of result.guild.members) {
+      if (this.playerConnections.has(member.username)) this.showGuildMotd(member.username);
+    }
+    return null;
+  }
+
+  setGuildTag(username: string, tag: string): string | null {
+    return this.editGuild(username, () => this.guilds.setTag(username, tag));
+  }
+
+  setGuildPermissions(username: string, permissions: unknown, joinRank: unknown): string | null {
+    return this.editGuild(username, () => this.guilds.setPermissions(username, permissions, joinRank));
+  }
+
+  private editGuild(username: string, edit: () => GuildData | string): string | null {
+    if (!this.guildEditLimits.allows(username)) return GUILD_EDIT_LIMIT_REFUSAL;
+    const guild = edit();
+    if (typeof guild === 'string') return guild;
+    this.guildEditLimits.take(username);
+    this.sendStateToGuild(guild);
+    return null;
+  }
+
+  /** The guild's log for one of its members, or why not. */
+  buildGuildLog(username: string, now = Date.now()): ServerGuildLogMessage | string {
+    const session = this.sessions.get(username);
+    if (!session) return NOT_IN_A_GUILD;
+    if (!takeToken(this.guildLogBudget, session, now, GUILD_LOG_REQUEST_BURST, GUILD_LOG_REQUEST_GAP_MS)) return GUILD_LOG_BUSY;
+    const log = this.guilds.getLog(username);
+    return typeof log === 'string' ? log : { type: 'guild_log', ...log };
+  }
+
+  /** Puts the guild's message of the day in the player's chat, once for each wording. See docs/architecture/social.md → Guild. */
+  showGuildMotd(username: string): void {
+    const session = this.sessions.get(username);
+    const info = this.guilds.getPlayerGuild(username)?.info;
+    if (!session || !info?.motd || !info.motdBy || info.motdAt === undefined) return;
+    if (this.isChatBlocked(username, info.motdBy, 'guild')) return;
+    if (!session.markGuildMotdSeen(`${info.id}:${info.motdAt}`)) return;
+    this.chat.sendMessage(info.motdBy, 'guild', info.id, info.motd, [{ username, send: m => this.sendChatToPlayer(username, m) }], { kind: 'motd' });
+  }
+
+  private sendStateToGuild(guild: GuildData): void {
+    for (const member of guild.members) this.sendStateToPlayer(member.username);
   }
 
   notifyTrade(username: string, kind: 'proposed' | 'countered' | 'completed' | 'cancelled', partner: string, tradeId: string): void {
@@ -1084,7 +1181,7 @@ export class PlayerManager {
       incomingFriendRequests: this.friends.getIncomingRequests(username),
       outgoingFriendRequests: this.friends.getOutgoingRequests(username),
       guild: guildData?.info ?? null,
-      guildMembers: guildData?.members ?? [],
+      guildMembers: guildData ? this.guilds.getMembers(guildData) : [],
       guildInvites: guildData ? [] : this.guilds.getInvitesFor(username)
         .filter(invite => !this.isTradeBlocked(username, invite.inviterUsername)),
       outgoingGuildInvites: guildData ? this.guilds.getInvitedUsernames(guildData.info.id) : [],
@@ -1268,6 +1365,7 @@ export class PlayerManager {
   }
 
   private listedPlayers(): PlayerListEntry[] {
+    const tags = this.guilds.tagsByMember();
     return this.getAllUsernames()
       .filter(u => {
         const acct = this.accountStore.findByUsername(u);
@@ -1280,6 +1378,7 @@ export class PlayerManager {
         username: u,
         className: this.sessions.get(u)?.getClassName() ?? undefined,
         level: this.sessions.get(u)?.getLevel(),
+        guildTag: tags.get(u),
       }));
   }
 
@@ -2899,7 +2998,7 @@ export class PlayerManager {
     const itemName = this.itemName(commission.choice.targetKey);
     if (!accept) {
       this.returnCommission(commission);
-      this.sessions.get(crafter)?.addLogEntry(`Turned down ${commission.owner}'s request.`, 'move');
+      this.sessions.get(crafter)?.addLogEntry(`Turned down ${commission.owner}'s request.`, 'notice');
       this.notify.notify(commission.owner, 'commission_answered', {
         title: 'Request turned down',
         body: `${crafter} turned down your request. Your ${itemName} and materials are back with you.`,
@@ -2931,7 +3030,7 @@ export class PlayerManager {
     if (!commission || commission.owner !== owner) return 'That request is no longer open.';
     if (commission.acceptedAt !== undefined) return `${commission.crafter} has already started; ask them to cancel it.`;
     this.returnCommission(commission);
-    this.sessions.get(owner)?.addLogEntry(`Took back your request to ${commission.crafter}.`, 'move');
+    this.sessions.get(owner)?.addLogEntry(`Took back your request to ${commission.crafter}.`, 'notice');
     this.sendStateToPlayer(commission.crafter);
     return null;
   }
@@ -2969,14 +3068,14 @@ export class PlayerManager {
       if (tip > 0) {
         const crafterSession = this.sessions.get(crafter);
         crafterSession?.grantGold(tip);
-        crafterSession?.addLogEntry(`${owner} tipped you ${tip} gold.`, 'victory');
+        crafterSession?.addLogEntry(`${owner} tipped you ${tip} gold.`, 'loot');
       }
       const worked = items[0] ? this.itemName(items[0].itemId) : 'your item';
       body = outcome === 'success'
         ? `${crafter} finished ${recipeName}: ${worked} is back with you.`
         : `${crafter}'s ${recipeName} failed. The materials were used up; ${worked} is back with you unchanged.`;
     }
-    this.sessions.get(owner)?.addLogEntry(body, outcome === 'success' ? 'unlock' : 'move');
+    this.sessions.get(owner)?.addLogEntry(body, outcome === 'success' ? 'unlock' : 'notice');
     this.notify.notify(owner, 'commission_finished', {
       title: outcome === 'success' ? 'Commission finished' : outcome === 'failure' ? 'Commission failed' : 'Commission cancelled',
       body,
@@ -2988,7 +3087,7 @@ export class PlayerManager {
   private expireCommissions(now: number): void {
     for (const commission of this.commissions.expired(now)) {
       this.returnCommission(commission);
-      this.sessions.get(commission.owner)?.addLogEntry(`${commission.crafter} didn't answer your request in time. Your things are back with you.`, 'move');
+      this.sessions.get(commission.owner)?.addLogEntry(`${commission.crafter} didn't answer your request in time. Your things are back with you.`, 'notice');
       this.sendStateToPlayer(commission.crafter);
     }
   }
@@ -3014,7 +3113,7 @@ export class PlayerManager {
     if (!session.addToInventory(entry.itemId, entry.quantity)) return 'Inventory full for that item (max 99)';
 
     this.mailboxes.removeEntry(username, entryId);
-    session.addLogEntry(`Accepted ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'unlock');
+    session.addLogEntry(`Accepted ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'loot');
 
     this.sendStateToPlayer(username);
     return null;
@@ -3035,7 +3134,7 @@ export class PlayerManager {
       this.sendStateToPlayer(returnTo);
     }
     const session = this.sessions.get(username);
-    session?.addLogEntry(`Declined ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'move');
+    session?.addLogEntry(`Declined ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'notice');
 
     this.sendStateToPlayer(username);
     return null;

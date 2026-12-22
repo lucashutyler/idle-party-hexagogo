@@ -108,3 +108,14 @@ describe('UnitCard level badge and tier frame', () => {
     expect(card.el.classList.contains('enraged')).toBe(false);
   });
 });
+
+describe('UnitCard guild tag', () => {
+  it('follows the name, and goes when the player leaves the guild', () => {
+    const card = new UnitCard('player:4', 'player', 4);
+    card.setIdentity(identity({ name: 'Mira', guildTag: 'LAN' }));
+    const name = card.el.querySelector('.combat-card-name')!;
+    expect(name.textContent).toBe('Mira [LAN]');
+    card.setIdentity(identity({ name: 'Mira' }));
+    expect(name.innerHTML).toBe('Mira');
+  });
+});
