@@ -1868,7 +1868,7 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'set_mentor') {
         const error = playerManager.setMentor(username, msg.enabled);
-        if (error) ws.send(JSON.stringify({ type: 'error', message: error }));
+        if (error) ws.send(JSON.stringify(partyRefusal(error)));
         return;
       }
 

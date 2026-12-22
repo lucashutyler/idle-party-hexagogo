@@ -169,6 +169,7 @@ export type TabId =
   | 'dungeons'
   | 'world-events'
   | 'guild-war'
+  | 'game-rules'
   | 'cutscenes'
   | 'lore'
   | 'themes'
@@ -210,6 +211,7 @@ export const TABS: TabDef[] = [
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
   { id: 'guild-war',  label: 'Guild War',  icon: '⚐' },
+  { id: 'game-rules', label: 'Game Rules', icon: '§' },
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
   { id: 'lore',       label: 'Lore',       icon: '¶' },
   { id: 'themes',     label: 'Themes',     icon: '◐' },

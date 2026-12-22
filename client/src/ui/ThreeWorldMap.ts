@@ -44,7 +44,7 @@ import { edgeArrowPlacement } from './mapEdgeArrow';
 import type { ScreenRect } from './mapEdgeArrow';
 import { spokenRoom } from './mapCursor';
 import { isPageZoomed } from './pageZoom';
-import { guildTagOf, wantsPartyOf } from './guildTag';
+import { guildTagOf, mentorOf, wantsPartyOf } from './guildTag';
 
 export interface TileClickInfo {
   /** The map the room is on: the drawn map, which may be one the player is only viewing. */
@@ -60,7 +60,7 @@ export interface TileClickInfo {
   isUnlocked: boolean;
   isSameZone: boolean;
   isCurrentTile: boolean;
-  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean }[];
+  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean; mentor?: boolean }[];
   partyMemberUsernames: string[];
   dungeonId?: string;
   /** Titles of the main-story quests the room is marked in gold for. */
@@ -815,7 +815,7 @@ export class ThreeWorldMap {
     const playersHere = isSameZone
       ? this.lastOtherPlayers
         .filter(p => p.col === col && p.row === row)
-        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName, wantsParty: wantsPartyOf(this.lastSocial, p.username) }))
+        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName, wantsParty: wantsPartyOf(this.lastSocial, p.username), mentor: mentorOf(this.lastSocial, p.username) }))
       : [];
     const mainStory = this.beaconsByRoom.get(`${col},${row}`);
     const partyFog = this.partyFogRooms.has(`${col},${row}`);

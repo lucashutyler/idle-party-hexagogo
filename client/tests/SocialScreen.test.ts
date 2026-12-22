@@ -1597,6 +1597,24 @@ describe('SocialScreen finding people', () => {
     expect(document.querySelector('.social-user-row')!.textContent).toContain('Wants a party');
   });
 
+  const mentoring = { on: false, minLevel: 30, newcomerMaxLevel: 10, xpPercent: 15 };
+  const filters = () => [...document.querySelectorAll<HTMLElement>('.social-people-filter')].map(b => b.dataset.filter);
+
+  it('lists and badges mentors, and falls back to Online once mentoring is off', () => {
+    const allPlayers = everyone.map(p => (p.username === 'dan' ? p : { ...p, mentor: true }));
+    const t = open('all', { allPlayers, mentoring });
+    (document.querySelector('.social-people-filter[data-filter="mentors"]') as HTMLButtonElement).click();
+    expect(names()).toEqual(['cara', 'bob']);
+    expect(document.querySelector('.social-user-row .mentor-tag')!.textContent).toBe('Mentor');
+    expect(filters().indexOf('mentors')).toBe(filters().indexOf('wants') + 1);
+    t.push([], { allPlayers, mentoring, onlinePlayers: ['alice'] }, { character: { inventory: {}, level: 10 } });
+    expect(filters().slice(0, 2)).toEqual(['here', 'mentors']);
+    t.push([], { allPlayers: everyone, onlinePlayers: ['alice', 'dan'] });
+    expect(filters()).not.toContain('mentors');
+    expect(names()).toEqual(['dan']);
+    expect(document.querySelector('.mentor-tag')).toBeNull();
+  });
+
   it('asks for places only while a tab shows them, and drops them on leaving', () => {
     const t = setup();
     const ask = t.gameClient.requestPlayerLocations as unknown as ReturnType<typeof vi.fn>;
@@ -1610,6 +1628,89 @@ describe('SocialScreen finding people', () => {
     t.screen.onDeactivate();
     t.screen.onActivate();
     expect(document.querySelector('.social-user-note')).toBeNull();
+  });
+});
+
+describe('SocialScreen mentoring', () => {
+  afterEach(() => {
+    while (dismissTop()) { /* drain */ }
+    document.body.innerHTML = '';
+  });
+
+  const mentoring = { on: false, minLevel: 30, newcomerMaxLevel: 10, xpPercent: 15 };
+  const chip = () => document.querySelector<HTMLButtonElement>('.party-mentor-chip')!;
+  const note = () => document.getElementById(chip().getAttribute('aria-describedby')!)!.textContent;
+  const bonus = () => document.querySelector('.party-hero-bonus')?.textContent ?? null;
+  const self = (level: number) => ({ character: { inventory: {}, level } });
+  function open(social: SocialPatch, level = 30) {
+    const t = setup();
+    t.push([], social, self(level));
+    t.screen.setSubTab('party');
+    t.screen.onActivate();
+    return t;
+  }
+
+  it('shows nothing while the world has no mentoring', () => {
+    open({});
+    expect(chip()).toBeNull();
+    expect(bonus()).toBeNull();
+  });
+
+  it('turns the offer on and off', () => {
+    const t = open({ mentoring });
+    expect(chip().getAttribute('aria-pressed')).toBe('false');
+    expect(note()).toContain('level 10 or lower, you both earn 15% more XP against monsters up to 5 levels above them');
+    chip().click();
+    expect(t.send('sendSetMentor')).toHaveBeenLastCalledWith(true);
+    t.push([], { mentoring: { ...mentoring, on: true } });
+    expect(chip().getAttribute('aria-pressed')).toBe('true');
+    chip().click();
+    expect(t.send('sendSetMentor')).toHaveBeenLastCalledWith(false);
+    expect(t.send('sendSetPartyAutoAccept')).not.toHaveBeenCalled();
+  });
+
+  it('says why below the level, and still lets an old offer be taken back', () => {
+    const t = open({ mentoring }, 29);
+    expect(chip().disabled).toBe(true);
+    expect(note()).toMatch(/^You can mentor from level 30\./);
+    t.push([], { mentoring }, self(30));
+    expect(chip().disabled).toBe(false);
+    t.push([], { mentoring: { ...mentoring, on: true } }, self(4));
+    expect(chip().disabled).toBe(false);
+    expect(note()).toMatch(/^You are a mentor again from level 30\. Until you pass level 10, you and a mentor/);
+  });
+
+  it('tells the players who earn the bonus how far it goes', () => {
+    const roster = (bob: number, carol: number, mentor = true) => [
+      { username: 'alice', level: 30, ...(mentor ? { mentor } : {}) }, { username: 'bob', level: bob }, { username: 'carol', level: carol },
+    ];
+    const party = { ...partyOfThree, mentoring };
+    const t = open({ ...party, allPlayers: roster(4, 7) });
+    expect(bonus()).toBe('Mentor bonus: +15% XP against monsters up to level 12.');
+    expect(document.querySelectorAll('.social-party-roster .mentor-tag')).toHaveLength(1);
+    t.push([], { ...party, allPlayers: roster(4, 11) });
+    expect(bonus()).toBe('Mentor bonus: +15% XP against monsters up to level 9.');
+    t.push([], { ...party, allPlayers: roster(11, 11) });
+    expect(bonus()).toBeNull();
+    t.push([], { ...party, allPlayers: roster(4, 7, false) });
+    expect(bonus()).toBeNull();
+    const byBob = [{ username: 'alice', level: 20 }, { username: 'bob', level: 30, mentor: true }, { username: 'carol', level: 4 }];
+    t.push([], { ...party, allPlayers: byBob }, self(20));
+    expect(bonus()).toBeNull();
+    t.push([], { ...party, allPlayers: byBob }, self(4));
+    expect(bonus()).toBe('Mentor bonus: +15% XP against monsters up to level 9.');
+  });
+
+  it('badges a mentor in their popup and profile', () => {
+    const t = open({ mentoring, allPlayers: [{ username: 'bob', level: 30, mentor: true }], onlinePlayers: ['bob'] });
+    const anchor = document.body.appendChild(document.createElement('button'));
+    t.screen.showUserPopup('bob', anchor);
+    expect(document.querySelector('.user-popup-menu .mentor-tag')).not.toBeNull();
+    dismissTop();
+    const profile = { username: 'bob', level: 30, className: 'Knight', equipment: {}, itemDefinitions: {}, equippedSkills: [], partyMembers: [], guildName: null };
+    t.screen['showPlayerProfile']('bob');
+    t.profile({ ...profile, mentor: true });
+    expect(document.querySelector('.profile-class')!.textContent).toBe('Knight Mentor');
   });
 });
 

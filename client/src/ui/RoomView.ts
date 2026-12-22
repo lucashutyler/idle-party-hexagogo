@@ -8,7 +8,7 @@ import { renderForecastPopover, renderForecastRing } from './ForecastChip';
 import { forecastHeadline } from '../combat/ForecastFormat';
 import { renderAssetImg, roomBackdropUrls } from './assets';
 import { deferWhilePressed, setHtml } from './render';
-import { WANTS_PARTY_TEXT, taggedNameHtml } from './guildTag';
+import { WANTS_PARTY_TEXT, playerBadgesHtml, taggedNameHtml } from './guildTag';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
@@ -31,6 +31,8 @@ export type RoomForecastState =
 export type RoomForecastProvider = (tileId: string) => RoomForecastState;
 
 /** The full room card: your own room with its actions, or another room's contents behind the sheet's Details. */
+interface PartyBoxMember { username: string; className?: string; guildTag?: string; wantsParty?: boolean; mentor?: boolean }
+
 export class RoomView {
   private overlay: HTMLElement;
   private modal: HTMLElement;
@@ -422,23 +424,23 @@ export class RoomView {
    * still appear rather than silently dropping.
    */
   private groupPlayersByParty(
-    players: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean }[],
+    players: (PartyBoxMember & { partyId?: string; dungeonName?: string })[],
     partyMemberUsernames: string[],
   ): {
-    mine: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[];
+    mine: PartyBoxMember[];
     mineDungeonName?: string;
-    others: { partyId: string; members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[]; dungeonName?: string }[];
+    others: { partyId: string; members: PartyBoxMember[]; dungeonName?: string }[];
   } {
     const myUsernames = new Set(partyMemberUsernames);
-    const mine: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[] = [];
+    const mine: PartyBoxMember[] = [];
     let mineDungeonName: string | undefined;
-    const otherMap = new Map<string, { partyId: string; members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[]; dungeonName?: string }>();
-    const unknown: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[] = [];
+    const otherMap = new Map<string, { partyId: string; members: PartyBoxMember[]; dungeonName?: string }>();
+    const unknown: PartyBoxMember[] = [];
     let unknownDungeonName: string | undefined;
 
     for (const p of players) {
       if (myUsernames.has(p.username)) {
-        mine.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        mine.push(p);
         if (p.dungeonName) mineDungeonName = p.dungeonName;
       } else if (p.partyId) {
         let group = otherMap.get(p.partyId);
@@ -446,10 +448,10 @@ export class RoomView {
           group = { partyId: p.partyId, members: [] };
           otherMap.set(p.partyId, group);
         }
-        group.members.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        group.members.push(p);
         if (p.dungeonName) group.dungeonName = p.dungeonName;
       } else {
-        unknown.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        unknown.push(p);
         if (p.dungeonName) unknownDungeonName = p.dungeonName;
       }
     }
@@ -481,7 +483,7 @@ export class RoomView {
 
   /** Render a single party box with optional header label and dungeon tag. */
   private renderPartyBox(
-    members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[],
+    members: PartyBoxMember[],
     label: string | null,
     partyClass: string,
     dungeonName?: string,
@@ -491,6 +493,7 @@ export class RoomView {
       <div class="room-party-member" data-username="${this.escapeHtml(p.username)}">
         <span class="room-party-member-icon">${RoomView.classIcon(p.className)}</span>
         <span class="room-party-member-name">${taggedNameHtml(p.username, p.guildTag)}</span>
+        ${playerBadgesHtml(p)}
         ${p.wantsParty ? `<span class="wants-party-tag">${WANTS_PARTY_TEXT}</span>` : ''}
       </div>
     `).join('');

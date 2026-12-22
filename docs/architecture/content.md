@@ -492,7 +492,7 @@ World-wide numbers that belong to no entry live in one object, `GameRules` (`sha
 |---|---|
 | `mentoring` `{ mentorMinLevel, newcomerMaxLevel, xpPercent }` | Extra XP while mentors and new players fight together (`combat.md` → Mentoring). `newcomerMaxLevel` 1–200, `mentorMinLevel` at least 5 above it, `xpPercent` 1–25, all whole numbers. |
 
-- **Adding a section.** Give it a type and a check in its own file, then a line in `GAME_RULES_SECTIONS`. Storage, drafts, comparing, checks, REST and bundles follow from that. The MCP patch schema, `GAME_RULES_SCHEMA` and the OpenAPI entry need it too.
+- **Adding a section.** Give it a type and a check in its own file, then a line in `GAME_RULES_SECTIONS`. Storage, drafts, comparing, checks, REST and bundles follow from that. The MCP patch schema, `GAME_RULES_SCHEMA`, the OpenAPI entry and a form in the World Manager's `GameRulesTab` need it too.
 - **Changing.** `changeGameRules` is behind `set_game_rules` and `PUT /api/admin/game-rules`: only the sections and fields given change, `null` turns a section off, and anything unknown or out of bounds refuses the whole patch.
 - **Deploys.** `toSnapshot` writes every section, `null` where unset. A section missing from a snapshot keeps the live one on deploy, and `null` turns it off. Editing an old draft writes only the sections touched, so the rest still follow the live ones.
 - **Reading.** Game code goes through a reader such as `activeMentoring`, which answers `null` for a section that is off or fails its check.
