@@ -238,3 +238,9 @@ The two rosters **share** the nine grid squares. `PartySystem` allocates across 
 **Map scoping**: a hire is scoped to the map it was made on, dismissed immediately after either `ServerParty.switchMap` call — the transition the party chose, and the forced relocation a content deploy causes. Departures are announced in the combat log.
 
 **Client**: `SocialScreen` renders henchmen in the 3x3 grid and the party list with a photo (`artworkUrl`, emoji fallback) and a Henchman badge. They carry no `data-username` and no clickable-name class, so the user popup, DM, trade, gift, friend-request, block, promote, demote and transfer flows — all of which resolve a real account — can never reach one. The only actions are Dismiss and moving on the grid.
+
+## Reports
+
+The user popup ends with Report, which opens `reportDialog` (a reason and optional details) and sends `report_player`. `ReportService` (`server/src/moderation/`) stores it with the target's last 20 messages from the reporter's own chat history, never anything the reporter couldn't see. The answer is a `report_result` toast. One open report per reporter and target, five an hour per reporter. The target isn't told.
+
+Admins decide in the World Manager's Reports tab (`GET /api/admin/reports`, `POST /api/admin/reports/:id/resolve`). Dismissing and suspending store a staff note; warning sends the text as a `staff_warning` notification. Suspending is the same action as in Accounts, and undone there. The outcome, note, admin and time stay on the report for a year. Reports name players by username, so renames would need to carry them over.

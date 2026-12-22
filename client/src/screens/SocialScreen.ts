@@ -10,6 +10,7 @@ import { confirmDialog } from '../ui/ConfirmDialog';
 import type { ConfirmDialogOptions } from '../ui/ConfirmDialog';
 import { bringToFront, release, wireFocusOnInteract } from '../ui/ModalStack';
 import { renderAssetImg } from '../ui/assets';
+import { reportDialog } from '../ui/ReportDialog';
 import { showMapToast } from '../ui/MapToast';
 import { classAttackSkill, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { partyGridCell } from '../ui/partyGridLayout';
@@ -174,6 +175,8 @@ export class SocialScreen implements Screen {
     this.worldCache = worldCache;
     this.leaderboard = new LeaderboardModal(gameClient, worldCache, (username, anchor) => this.showUserPopup(username, anchor));
     this.buildDOM();
+
+    this.gameClient.onReportResult(message => showMapToast(document.body, message));
 
     // A confirm rejected on a stale nonce means the partner's offer moved. The
     // re-synced state repaints the new offer; this explains why nothing happened.
@@ -713,7 +716,7 @@ export class SocialScreen implements Screen {
       <div class="user-popup-body">
         <div class="user-popup-grid">${primary.join('')}</div>
         ${relations.length > 0 ? `<div class="user-popup-list">${relations.join('')}</div>` : ''}
-        <div class="user-popup-list">${safety}</div>
+        <div class="user-popup-list">${safety}${this.popupItem('report', 'Report', { danger: true })}</div>
       </div>
     `, anchor);
 
@@ -765,6 +768,11 @@ export class SocialScreen implements Screen {
           confirmLabel: 'Block',
           danger: true,
         }, () => this.gameClient.sendBlockUser(username, 'all'));
+        break;
+      case 'report':
+        void reportDialog(username).then(choice => {
+          if (choice) this.gameClient.sendReportPlayer(username, choice.reason, choice.details);
+        });
         break;
       case 'unblock': this.gameClient.sendUnblockUser(username); break;
       case 'trade': this.openTradeModal(username); break;

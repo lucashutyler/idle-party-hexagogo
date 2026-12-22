@@ -58,6 +58,7 @@ function setup() {
     subscribe: (l: StateListener) => { listeners.add(l); return () => { listeners.delete(l); }; },
     onResume: () => () => {},
     onServerError: (l: ErrorListener) => { errorListeners.add(l); return () => { errorListeners.delete(l); }; },
+    onReportResult: () => {},
     sendConfirmTrade,
     sendCounterTrade: vi.fn(),
     sendProposeTrade: vi.fn(),

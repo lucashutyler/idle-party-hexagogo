@@ -1,5 +1,6 @@
 // ── Social System Types ─────────────────────────────────────
 
+import type { ClientReportPlayerMessage } from './ReportTypes.js';
 import type { NotificationEntry, NotificationPreferences } from './NotificationTypes.js';
 // Must stay `import type`: erases the HenchmanTypes <-> SocialTypes cycle at compile time.
 import type { HiredHenchman } from './HenchmanTypes.js';
@@ -642,6 +643,7 @@ export type ClientSocialMessage =
   | ClientSendChatMessage
   | ClientSyncChatMessage
   | ClientBlockUserMessage
+  | ClientReportPlayerMessage
   | ClientUnblockUserMessage
   | ClientSetChatPreferencesMessage
   | ClientSetChatSeenMessage

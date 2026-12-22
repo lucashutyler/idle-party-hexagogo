@@ -1,0 +1,69 @@
+import express from 'express';
+import type { RequestHandler } from 'express';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAdminRoutes } from '../src/admin/adminRoutes.js';
+import { ReportService } from '../src/moderation/ReportService.js';
+
+describe('report routes', () => {
+  const pm = { banPlayer: vi.fn(async () => {}), sendStaffWarning: vi.fn(), getSessionByUsername: (name: string) => (name === 'Gone' ? undefined : {}) };
+  const accountStore = { findByUsername: (name: string) => (name === 'Gone' ? undefined : { email: `${name}@x.test` }), setDeactivated: vi.fn(async () => {}) };
+  let reports: ReportService;
+  let server: Server;
+  let base: string;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    reports = new ReportService({ load: async () => [], save: async () => {} });
+    const allow: RequestHandler = (_req, _res, next) => next();
+    const signIn: RequestHandler = (req, _res, next) => { Object.assign(req, { adminPrincipal: { label: 'boss' } }); next(); };
+    const app = express();
+    app.use(express.json());
+    app.use(createAdminRoutes({
+      playerManager: () => pm, accountStore, reports, contentStore: () => ({}), versionStore: () => ({}), assetStore: {},
+      adminAuth: { requireAdmin: signIn, requireSuperAdmin: allow, requireSession: allow },
+    } as unknown as Parameters<typeof createAdminRoutes>[0]));
+    await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    await new Promise(resolve => server.close(resolve));
+    vi.restoreAllMocks();
+  });
+
+  const report = async (target = 'Oskar') => {
+    await reports.submit({ reporter: 'Testy', target, reason: 'spam', details: '', history: [] });
+    return reports.list().at(-1)!.id;
+  };
+  const resolve = async (id: string, body: object) =>
+    (await fetch(`${base}/reports/${id}/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+
+  it('sends a warning, once', async () => {
+    const id = await report();
+    expect(await resolve(id, { outcome: 'warned', note: '  ' })).toBe(400);
+    expect(await resolve(id, { outcome: 'warned', note: ' Stop it ' })).toBe(200);
+    expect(await resolve(id, { outcome: 'warned', note: 'Again' })).toBe(404);
+    expect(pm.sendStaffWarning.mock.calls).toEqual([['Oskar', 'Stop it']]);
+    expect(reports.list()[0].resolution).toMatchObject({ outcome: 'warned', by: 'boss' });
+    expect(pm.banPlayer).not.toHaveBeenCalled();
+  });
+
+  it('suspends the account, and only when asked to', async () => {
+    expect(await resolve(await report('Mira'), { outcome: 'dismissed', note: 'fine' })).toBe(200);
+    expect(accountStore.setDeactivated).not.toHaveBeenCalled();
+    expect(await resolve(await report(), { outcome: 'suspended' })).toBe(200);
+    expect(accountStore.setDeactivated).toHaveBeenCalledWith('Oskar@x.test', true);
+    expect(pm.banPlayer).toHaveBeenCalledWith('Oskar');
+  });
+
+  it('leaves the report open when it can\'t act', async () => {
+    const id = await report('Gone');
+    expect(await resolve(id, { outcome: 'warned', note: 'x' })).toBe(409);
+    expect(await resolve(id, { outcome: 'suspended' })).toBe(404);
+    expect(await resolve(id, { outcome: 'banned' })).toBe(400);
+    expect(await resolve(id, { outcome: 'dismissed', note: 'x'.repeat(501) })).toBe(400);
+    expect(reports.openCount).toBe(1);
+  });
+});

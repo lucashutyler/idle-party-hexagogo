@@ -1,7 +1,7 @@
 import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
-  RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice } from '@idle-party-rpg/shared';
+  RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason } from '@idle-party-rpg/shared';
 import { PARTIAL_STATE_PARAM, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 
@@ -84,6 +84,7 @@ export class GameClient {
   private resumeListeners = new Set<ResumeListener>();
   private playerProfileListeners = new Set<PlayerProfileListener>();
   private notificationListeners = new Set<NotificationListener>();
+  private reportResultListener: ((message: string) => void) | null = null;
   private serverErrorListeners = new Set<ServerErrorListener>();
   private combatListeners = new Set<CombatListener>();
   private forecastListeners = new Set<ForecastListener>();
@@ -364,6 +365,8 @@ export class GameClient {
             console.error('[GameClient] error in notification listener:', err);
           }
         }
+      } else if (msg.type === 'report_result') {
+        this.reportResultListener?.(msg.message);
       } else if (msg.type === 'error') {
         console.warn('[GameClient] server error:', msg.message);
         for (const listener of this.serverErrorListeners) {
@@ -880,6 +883,14 @@ export class GameClient {
 
   sendBlockUser(username: string, level: BlockLevel): void {
     this.sendRaw({ type: 'block_user', username, level });
+  }
+
+  sendReportPlayer(username: string, reason: ReportReason, details: string): void {
+    this.sendRaw({ type: 'report_player', username, reason, details });
+  }
+
+  onReportResult(listener: (message: string) => void): void {
+    this.reportResultListener = listener;
   }
 
   sendUnblockUser(username: string): void {
