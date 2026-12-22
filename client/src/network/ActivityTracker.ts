@@ -1,6 +1,7 @@
 import { ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, isAnalyticsView } from '@idle-party-rpg/shared';
 import type { AnalyticsBatch, AnalyticsDevice, AnalyticsEvent, AnalyticsView } from '@idle-party-rpg/shared';
 import { setStackListener, topView } from '../ui/ModalStack';
+import { asksNotToBeTracked } from './trackingSignal';
 
 /** Records which screens are looked at, and for how long. See docs/architecture/analytics.md. */
 
@@ -145,10 +146,6 @@ function showScreen(): void {
   const withSub = `${screen.id}:${screen.sub}`;
   const view = isAnalyticsView(withSub) ? withSub : screen.id;
   tracker?.setScreen(isAnalyticsView(view) ? view : null);
-}
-
-function asksNotToBeTracked(): boolean {
-  return (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl === true || navigator.doNotTrack === '1';
 }
 
 function deviceKind(): AnalyticsDevice {

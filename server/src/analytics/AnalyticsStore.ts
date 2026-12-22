@@ -18,6 +18,8 @@ export interface AnalyticsPerson {
   className?: string;
   device: AnalyticsDevice;
   source?: string;
+  /** Last here in a browser that asks not to be tracked: nothing is recorded until a visit from one that doesn't. */
+  untracked?: true;
 }
 
 export interface AnalyticsVisit {

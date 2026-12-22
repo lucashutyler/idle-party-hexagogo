@@ -400,7 +400,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const chatRefusals: Record<string, ChatRefusalCount> = {};
     for (const report of all) {
       const guild = report.guild && getPlayerManager().guilds.guildOfReport(report.guild);
-      if (guild) guildsNow[report.id] = getPlayerManager().guilds.currentText(guild);
+      if (guild) {
+        const events = getPlayerManager().guildEvents.removable(guild, report.guild?.events);
+        guildsNow[report.id] = { ...getPlayerManager().guilds.currentText(guild), ...(events.length > 0 ? { events } : {}) };
+      }
       const refused = report.resolution ? null : getPlayerManager().chatRefusalsOf(report.target);
       if (refused) chatRefusals[report.id] = refused;
     }
@@ -422,6 +425,21 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     console.log(`[Admin] ${req.adminPrincipal!.label} cleared the ${field} of guild "${guild.info.name}"`);
+    res.json({ success: true });
+  });
+
+  /** Remove an event of the reported guild, and its name from the guild's log: `{ eventId }`. */
+  router.post('/reports/:id/remove-guild-event', (req, res) => {
+    const { eventId } = req.body ?? {};
+    if (typeof eventId !== 'string' || !eventId) { res.status(400).json({ error: 'eventId is required' }); return; }
+    const report = reports?.list().find(r => r.id === req.params.id);
+    const guild = report?.guild && getPlayerManager().guilds.guildOfReport(report.guild);
+    if (!guild) { res.status(404).json({ error: 'That report\'s guild no longer exists.' }); return; }
+    if (!getPlayerManager().removeGuildEvent(guild, eventId, report.guild?.events)) {
+      res.status(404).json({ error: 'That event is already gone.' });
+      return;
+    }
+    console.log(`[Admin] ${req.adminPrincipal!.label} removed an event of guild "${guild.info.name}"`);
     res.json({ success: true });
   });
 

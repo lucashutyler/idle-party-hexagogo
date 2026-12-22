@@ -324,6 +324,9 @@ export interface RosterChanges {
 /** WebSocket URL query parameter: this client understands `unchangedFields` and `rosters`. */
 export const PARTIAL_STATE_PARAM = 'partialStateV2';
 
+/** WebSocket URL query parameter: this browser asks not to be tracked. See docs/architecture/analytics.md. */
+export const NO_TRACKING_PARAM = 'noTracking';
+
 function applyRosterChange<T>(
   previous: T[] | undefined,
   change: RosterChange<T> | undefined,

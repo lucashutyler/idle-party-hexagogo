@@ -124,7 +124,7 @@ export class WorldEventsTab implements Tab {
             `<label>${label}<input type="number" class="wef-modifier" data-field="${field}" min="0" max="${max}" step="1" value="${event?.modifiers?.[field] ?? ''}"></label>`).join('')}</div>
           <div class="admin-form-hint">Events running at the same time add up, within the same limits. First-clear rewards never change.</div>
         </fieldset>
-        <label class="admin-form-checkbox"><input type="checkbox" id="wef-announce"${event?.announce === false ? '' : ' checked'}> Send players a notice when it starts</label>
+        <label class="admin-form-checkbox"><input type="checkbox" id="wef-announce"${event?.announce === false ? '' : ' checked'}> Send players a notice when it starts, and show a message when it starts and ends</label>
         <div class="admin-form-hint">World event news goes out at most 3 times in 24 hours, yours from the Broadcast tab included. Past that, an event starts without a notice.</div>
         <div class="admin-modal-actions">
           <button class="admin-btn" id="wef-save" type="button">${event ? 'Save' : 'Add'}</button>

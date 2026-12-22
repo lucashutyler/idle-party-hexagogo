@@ -55,6 +55,11 @@ describe('EmailNotificationDriver', () => {
     expect(JSON.stringify(sendNotificationEmail.mock.calls)).not.toContain('secret');
   });
 
+  it('leaves the name a member gave a guild event out of the email', async () => {
+    await driver.deliver({ username: 'bob', entry: entry('guild_event_reminder', 'Guild event soon', 'secret starts in 15 minutes.') });
+    expect(sendNotificationEmail.mock.calls[0][1]).toMatchObject({ title: 'Guild event soon', lines: ['A guild event you answered starts soon. Open the game to see it.'] });
+  });
+
   it('sends other events with their own body', async () => {
     await driver.deliver({ username: 'bob', entry: entry('party_invite_received', 'Party invite', 'alice invited you to a party') });
     expect(sendNotificationEmail.mock.calls[0][1]).toMatchObject({ title: 'Party invite', lines: ['alice invited you to a party'], category: 'party' });

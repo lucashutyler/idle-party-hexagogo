@@ -143,7 +143,7 @@ export class GameLoop {
     this.grids = new WorldGrids(this.contentStore);
     console.log(`[Startup] World grids built (${this.grids.totalSize()} tiles across ${this.grids.mapIds().length} map(s)) in ${(performance.now() - t).toFixed(1)}ms`);
 
-    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore });
+    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore });
     if (replayed) console.log('[Startup] Finished a save that was cut short');
 
     // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
@@ -166,6 +166,7 @@ export class GameLoop {
       this.mailboxStore,
       this.saveJournal,
       this.tradeStore,
+      this.commissionStore,
     );
     this.playerManager.partyBattles.setForecaster(this.forecaster);
 
@@ -206,13 +207,13 @@ export class GameLoop {
       console.log('[GameLoop] No save files found — fresh start');
     }
 
-    this.playerManager.returnDroppedTradeGold(droppedTradeGold);
-
-    const orphaned = this.playerManager.reconcileCommissions();
-    if (orphaned > 0) console.log(`[Startup] Returned ${orphaned} commission(s) whose job was lost`);
-
     // Entries taken in from old saves must be in the store before any player save drops them.
     await this.playerManager.saveMailboxes();
+
+    // After that save: what these put in a mailbox may only be written with the trades and commissions it left.
+    this.playerManager.returnDroppedTradeGold(droppedTradeGold);
+    const orphaned = this.playerManager.reconcileCommissions();
+    if (orphaned > 0) console.log(`[Startup] Returned ${orphaned} commission(s) whose job was lost`);
 
     this.starting = false;
 
@@ -358,7 +359,6 @@ export class GameLoop {
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
     await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
     await this.dungeonRecordStore.save(this.playerManager.dungeonRecords.snapshot());
-    await this.commissionStore.save(this.playerManager.commissions.snapshot());
     await this.contentStore.persistIfDirty();
     await this.versionStore.save();
   }

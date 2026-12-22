@@ -313,6 +313,7 @@ const INFO_FIELDS: Readonly<Record<NonNullable<GuildLogEntry['field']>, string>>
   description: 'the description',
   tag: 'the guild tag',
   finder: 'the guild finder settings',
+  event: 'a planned event',
 };
 
 export function guildLogText(entry: GuildLogEntry): string {

@@ -6,7 +6,8 @@ import type { GuildData, GuildStore } from './social/GuildStore.js';
 import { mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import type { MailboxStore } from './social/MailboxStore.js';
 import type { TradeStore } from './social/TradeStore.js';
-import type { MailboxEntry, TradeState } from '@idle-party-rpg/shared';
+import type { CommissionStore } from './social/CommissionStore.js';
+import type { Commission, MailboxEntry, TradeState } from '@idle-party-rpg/shared';
 
 /** Files that must change together, written whole before any of them. See docs/architecture/persistence.md → Save journal. */
 export interface SaveJournalEntry {
@@ -17,6 +18,8 @@ export interface SaveJournalEntry {
   sentBackIds?: string[];
   /** Absent in older journals, which leave the trades file alone. */
   trades?: TradeState[];
+  /** Absent in older journals, which leave the commissions file alone. */
+  commissions?: Commission[];
 }
 
 export interface SaveJournalStore {
@@ -60,7 +63,7 @@ export class JsonSaveJournalStore implements SaveJournalStore {
 /** Finishes a save pass that was cut short. Run before anything is loaded; running it twice changes nothing. */
 export async function replaySaveJournal(
   journal: SaveJournalStore,
-  stores: { guilds: Pick<GuildStore, 'save'>; players: GameStateStore; mailboxes: MailboxStore; trades?: Pick<TradeStore, 'save'> },
+  stores: { guilds: Pick<GuildStore, 'save'>; players: GameStateStore; mailboxes: MailboxStore; trades?: Pick<TradeStore, 'save'>; commissions?: Pick<CommissionStore, 'save'> },
 ): Promise<boolean> {
   const entry = await journal.load();
   if (!entry) return false;
@@ -68,6 +71,7 @@ export async function replaySaveJournal(
   // The file may hold staff gifts delivered after the journal was written.
   await stores.mailboxes.save(mailboxesWithEntriesFrom(await stores.mailboxes.load(), journaled, new Set(entry.sentBackIds)));
   if (entry.trades) await stores.trades?.save(entry.trades);
+  if (entry.commissions) await stores.commissions?.save(entry.commissions);
   await stores.guilds.save(entry.guilds);
   await stores.players.saveAll(entry.players);
   await journal.clear();

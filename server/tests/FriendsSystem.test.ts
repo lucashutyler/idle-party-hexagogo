@@ -123,15 +123,42 @@ describe('FriendsSystem', () => {
     });
   });
 
-  describe('removePlayer', () => {
-    it('cleans up all related data', () => {
+  describe('unloadPlayer', () => {
+    it('cleans up the player\'s own data', () => {
       system.sendRequest('alice', 'bob');
       system.sendRequest('charlie', 'alice');
-      system.removePlayer('alice');
+      system.unloadPlayer('alice');
       // Bob should have no incoming from alice
       expect(system.getIncomingRequests('bob')).toHaveLength(0);
       // Charlie should have no outgoing to alice
       expect(system.getOutgoingRequests('charlie')).toHaveLength(0);
+    });
+
+    it('leaves the player in their friends\' lists', () => {
+      system.initPlayer('alice', ['bob']);
+      system.initPlayer('bob', ['alice']);
+      system.unloadPlayer('alice');
+      expect(system.getFriends('bob')).toEqual(['alice']);
+    });
+  });
+
+  describe('dropFormerFriends', () => {
+    it('drops only friends whose loaded list lacks the player', () => {
+      system.initPlayer('alice', ['bob', 'charlie', 'dora']);
+      system.initPlayer('bob', []);
+      system.initPlayer('charlie', ['alice']);
+      expect(system.dropFormerFriends('alice')).toBe(true);
+      expect(system.getFriends('alice')).toEqual(['charlie', 'dora']);
+      expect(system.dropFormerFriends('alice')).toBe(false);
+    });
+
+    it('takes a player out of the lists of those they no longer have', () => {
+      system.initPlayer('alice', ['bob']);
+      system.initPlayer('bob', ['alice']);
+      system.initPlayer('charlie', ['alice', 'bob']);
+      expect(system.dropFromFormerFriends('alice')).toEqual(['charlie']);
+      expect(system.getFriends('charlie')).toEqual(['bob']);
+      expect(system.getFriends('bob')).toEqual(['alice']);
     });
   });
 });

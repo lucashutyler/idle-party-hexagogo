@@ -476,6 +476,7 @@ wss.on('connection', (ws, req) => {
   });
 
   const intake = messageIntake.connect(username);
+  const tracked = analytics.connect(username, req.url);
 
   ws.on('message', (data) => {
     if (ws.readyState !== ws.OPEN) return;
@@ -487,7 +488,7 @@ wss.on('connection', (ws, req) => {
     }
     const { msg } = received;
     try {
-      analytics.noteAction(username, msg.type);
+      tracked.action(msg.type);
 
       if (msg.type === 'request_state') {
         playerManager.sendStateToPlayer(username);
@@ -957,7 +958,7 @@ wss.on('connection', (ws, req) => {
         }
         const result = session.handleCraftQueue(msg.recipeId, Date.now(), parseEnhanceChoice(msg.choice));
         if (!result.ok) {
-          ws.send(JSON.stringify({ type: 'error', message: ENQUEUE_ERROR_TEXT[result.reason] ?? 'Cannot queue recipe' }));
+          ws.send(JSON.stringify(result.reason === 'item_protected' ? result.refusal : { type: 'error', message: ENQUEUE_ERROR_TEXT[result.reason] ?? 'Cannot queue recipe' }));
           return;
         }
         playerManager.sendStateToPlayer(username);
@@ -969,7 +970,7 @@ wss.on('connection', (ws, req) => {
         const choice = parseEnhanceChoice(msg.choice);
         const refusal = !session ? 'No session' : !choice ? ENQUEUE_ERROR_TEXT.no_target : session.handleArtisanOrder(msg.recipeId, choice);
         if (refusal) {
-          ws.send(JSON.stringify({ type: 'error', message: refusal }));
+          ws.send(JSON.stringify(typeof refusal === 'string' ? { type: 'error', message: refusal } : refusal));
           return;
         }
         playerManager.sendStateToPlayer(username);
@@ -1098,8 +1099,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: 'Player has no character yet' }));
           return;
         }
-        const guildId = targetSession.getGuildId();
-        const guild = guildId ? playerManager.guilds.getGuild(guildId) : null;
+        const guild = playerManager.guilds.getPlayerGuild(msg.username);
         const partyId = targetSession.getPartyId();
         const party = partyId ? playerManager.parties.getParty(partyId) : null;
 
@@ -2015,7 +2015,7 @@ wss.on('connection', (ws, req) => {
   ws.on('close', () => {
     sessionWatch.forget(ws);
     playerManager.removeConnection(ws);
-    analytics.samplePlayer(username);
+    tracked.closed();
   });
 
   // ws expects a listener on every socket. `close` follows.

@@ -44,6 +44,9 @@ export class ReportsTab implements Tab {
     container.querySelectorAll<HTMLButtonElement>('[data-clear]').forEach(btn => {
       btn.addEventListener('click', () => void this.clearGuildText(btn, ctx));
     });
+    container.querySelectorAll<HTMLButtonElement>('[data-remove-event]').forEach(btn => {
+      btn.addEventListener('click', () => void this.removeGuildEvent(btn, ctx));
+    });
     container.querySelectorAll<HTMLButtonElement>('[data-inspect]').forEach(btn => {
       btn.addEventListener('click', () => void openPlayerInspector(btn.dataset.inspect!));
     });
@@ -84,6 +87,21 @@ export class ReportsTab implements Tab {
     await this.refresh(ctx);
   }
 
+  private async removeGuildEvent(btn: HTMLButtonElement, ctx: AdminContext): Promise<void> {
+    const id = btn.closest<HTMLElement>('[data-report]')!.dataset.report!;
+    const guild = this.guildsNow[id];
+    const event = guild?.events?.find(e => e.id === btn.dataset.removeEvent);
+    if (!event) return;
+    if (!confirm(`Remove this event from ${guild.name}, and its name from the guild log? This can't be undone. The guild's members will see in their guild log that the game staff did it.\n\n${event.title}`)) return;
+    btn.disabled = true;
+    try {
+      await postAdmin(`/api/admin/reports/${encodeURIComponent(id)}/remove-guild-event`, { eventId: event.id });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'That didn\'t work.');
+    }
+    await this.refresh(ctx);
+  }
+
   private async refresh(ctx: AdminContext): Promise<void> {
     try {
       const loaded = await fetchAdmin<{ reports: PlayerReport[]; guildsNow?: Record<string, CurrentGuildText>; chatRefusals?: Record<string, ChatRefusalCount> }>('/api/admin/reports');
@@ -106,7 +124,10 @@ function guildNowHtml(guild: CurrentGuildText): string {
     const text = guild[field];
     return text ? [`<p>Now, ${GUILD_FIELD_LABEL[field]}: ${escapeHtml(text)} <button class="admin-btn admin-btn-sm admin-btn-danger" data-clear="${field}">Clear ${GUILD_FIELD_LABEL[field]}</button></p>`] : [];
   });
-  return rows.length > 0 ? rows.join('') : '<p class="admin-muted">This guild has no tag, message or description now.</p>';
+  for (const event of guild.events ?? []) {
+    rows.push(`<p>Now, event: ${escapeHtml(event.title)} <button class="admin-btn admin-btn-sm admin-btn-danger" data-remove-event="${escapeHtml(event.id)}">Remove event</button></p>`);
+  }
+  return rows.length > 0 ? rows.join('') : '<p class="admin-muted">This guild has no tag, message, description or events now.</p>';
 }
 
 export function reportCardHtml(r: PlayerReport, all: readonly PlayerReport[], guildNow?: CurrentGuildText, refused?: ChatRefusalCount): string {
@@ -118,6 +139,7 @@ export function reportCardHtml(r: PlayerReport, all: readonly PlayerReport[], gu
     `Guild: ${r.guild.name}${r.guild.tag ? ` [${r.guild.tag}]` : ''}`,
     r.guild.motd ? `Their message of the day: ${r.guild.motd}` : '',
     r.guild.description ? `Their guild description: ${r.guild.description}` : '',
+    ...(r.guild.events ?? []).map(event => `Their planned event: ${event.title}`),
   ].filter(Boolean).map(line => `<p>${escapeHtml(line)}</p>`).join('') : '';
   return `
     <div class="admin-info-box" data-report="${escapeHtml(r.id)}">

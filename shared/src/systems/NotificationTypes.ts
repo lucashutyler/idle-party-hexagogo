@@ -118,6 +118,11 @@ export function emptyNotificationPreferences(): NotificationPreferences {
   return { events: {}, channelDisabled: {} };
 }
 
+/** The channels a player gets an optional event on. */
+export function enabledChannels(def: Pick<NotificationEventDefinition, 'eventKey' | 'defaultChannels'>, prefs: NotificationPreferences | undefined): NotificationChannel[] {
+  return (prefs?.events[def.eventKey] ?? def.defaultChannels).filter(ch => !prefs?.channelDisabled?.[ch]);
+}
+
 /** Events that were once one, so a choice made then still counts. */
 const RENAMED_FROM: Readonly<Record<string, string>> = { guild_promoted: 'guild_rank_changed', guild_demoted: 'guild_rank_changed' };
 

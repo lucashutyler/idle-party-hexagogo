@@ -149,15 +149,26 @@ export class FriendsSystem {
     return aFriends?.has(b) ?? false;
   }
 
-  /** Remove a player's data (on account deletion). */
-  removePlayer(username: string): void {
-    // Remove from all friend lists
+  /** Drops friends whose own list no longer has this player. One who isn't loaded stays. True if any went. */
+  dropFormerFriends(username: string): boolean {
     const friends = this.friendLists.get(username);
-    if (friends) {
-      for (const f of friends) {
-        this.friendLists.get(f)?.delete(username);
-      }
+    const former = [...friends ?? []].filter(f => this.friendLists.get(f)?.has(username) === false);
+    for (const f of former) friends?.delete(f);
+    return former.length > 0;
+  }
+
+  /** Takes this player out of loaded lists of people they no longer have as a friend. Returns whose lists changed. */
+  dropFromFormerFriends(username: string): string[] {
+    const friends = this.friendLists.get(username);
+    const changed: string[] = [];
+    for (const [other, list] of this.friendLists) {
+      if (other !== username && !friends?.has(other) && list.delete(username)) changed.push(other);
     }
+    return changed;
+  }
+
+  /** Take a suspended player out of memory. Their friends keep them, so the friendship is there when they return. */
+  unloadPlayer(username: string): void {
     this.friendLists.delete(username);
 
     // Remove outgoing requests (and their incoming index entries)

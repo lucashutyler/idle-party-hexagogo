@@ -607,6 +607,7 @@ export {
   GAME_VERSION,
   ROUTE_WARNING_KINDS,
   PARTIAL_STATE_PARAM,
+  NO_TRACKING_PARAM,
   restoreElidedState,
 } from './systems/BattleTypes.js';
 
@@ -989,6 +990,7 @@ export {
   getNotificationEventDefinition,
   emptyNotificationPreferences,
   parseNotificationPreferences,
+  enabledChannels,
   resolveNotificationNavigation,
 } from './systems/NotificationTypes.js';
 export type {
@@ -1374,5 +1376,5 @@ export { LIVE_ACTIVITIES } from './systems/LiveOverviewTypes.js';
 export { MAX_DEVICE_NOTE } from './systems/SharedDeviceTypes.js';
 export type { DeviceReview, DeviceReviewStatus, SharedDeviceGroup } from './systems/SharedDeviceTypes.js';
 export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } from './systems/ReportTypes.js';
-export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
+export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildEvent, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';

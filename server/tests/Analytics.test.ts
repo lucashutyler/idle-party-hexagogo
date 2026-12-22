@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ANALYTICS_MAX_STRETCH_MS } from '@idle-party-rpg/shared';
+import { ANALYTICS_MAX_STRETCH_MS, NO_TRACKING_PARAM } from '@idle-party-rpg/shared';
 import type { AnalyticsEvent } from '@idle-party-rpg/shared';
 import { AnalyticsService, VISIT_RETENTION_DAYS } from '../src/analytics/AnalyticsService';
 import type { AnalyticsAccount, PlayerFacts } from '../src/analytics/AnalyticsService';
@@ -116,6 +116,73 @@ describe('AnalyticsService', () => {
     expect(report.views.find(v => v.view === 'map')).toMatchObject({ opens: 1, exits: 1, medianMs: ANALYTICS_MAX_STRETCH_MS });
     expect(report.actions).toEqual([{ id: 'shop_buy', label: 'Buy from a shop', count: 1, people: 1 }]);
     expect(count(report.milestones, 'shopped')).toBe(1);
+  });
+
+  describe('a connection from a browser that asks not to be tracked', () => {
+    const optedOut = `/?partialStateV2=1&${NO_TRACKING_PARAM}=1`;
+    const recorded = (analytics: AnalyticsService) => analytics['state'].people['u:ann'];
+
+    it('records no step, level or class of an account seen before', async () => {
+      const analytics = await service();
+      facts.ann = FRESH;
+      send(analytics, 'a', [view('map')], 'ann');
+      const { untracked: _none, ...before } = structuredClone(recorded(analytics));
+      now += MINUTE;
+
+      const connection = analytics.connect('ann', optedOut);
+      facts.ann = { ...FRESH, level: 10, className: 'Mage', hasKill: true, isPartied: true, guildJoinedAt: now };
+      questTimes['ann:q'] = now;
+      connection.action('craft_queue');
+      connection.closed();
+      await analytics.tick();
+      analytics.setTutorialQuest('q');
+      expect(recorded(analytics)).toEqual({ ...before, untracked: true });
+      expect((await analytics.report(7, false)).actions).toEqual([]);
+    });
+
+    it('stays unread at a restart, until a visit from a browser that allows it', async () => {
+      const analytics = await service();
+      send(analytics, 'a', [view('map')], 'ann');
+      analytics.connect('ann', optedOut);
+      await analytics.stop();
+      facts.ann = { ...FRESH, level: 3 };
+
+      const restarted = await service();
+      restarted.start();
+      await restarted.stop();
+      expect(recorded(restarted)).toMatchObject({ untracked: true });
+      expect(recorded(restarted).className).toBeUndefined();
+      send(restarted, 'a', [view('map')], 'ann');
+      expect(recorded(restarted)).toMatchObject({ level: 3, className: 'Knight' });
+      expect(recorded(restarted).untracked).toBeUndefined();
+    });
+
+    it('stops the reading again when the player goes on in the browser that asks', async () => {
+      const analytics = await service();
+      facts.ann = FRESH;
+      send(analytics, 'a', [view('map')], 'ann');
+      const connection = analytics.connect('ann', optedOut);
+      send(analytics, 'phone', [view('map')], 'ann');
+      expect(recorded(analytics).untracked).toBeUndefined();
+      connection.action('move');
+      facts.ann = { ...FRESH, level: 5 };
+      await analytics.tick();
+      expect(recorded(analytics)).toMatchObject({ level: FRESH.level, untracked: true });
+      expect(recorded(analytics).steps.moved).toBeUndefined();
+    });
+
+    it('adds nobody, and leaves other connections recorded', async () => {
+      const analytics = await service();
+      analytics.connect('stranger', optedOut).action('move');
+      expect(analytics['state'].people).toEqual({});
+      facts.ann = FRESH;
+      send(analytics, 'a', [view('map')], 'ann');
+      const connection = analytics.connect('ann', '/?partialStateV2=1');
+      facts.ann = { ...FRESH, level: 2 };
+      connection.action('craft_queue');
+      connection.closed();
+      expect(recorded(analytics)).toMatchObject({ level: 2, steps: { crafted: now, level_2: now } });
+    });
   });
 
   it('refuses malformed batches and drops unknown views', async () => {

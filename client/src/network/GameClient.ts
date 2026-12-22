@@ -10,8 +10,9 @@ import type {
 import type {
   ChatLineReactions, ChatReactionChange, ChatReactionEmoji, MessageRequest, PlayerPlace, PrivacySettings, ServerPlayerLocationsMessage,
 } from '@idle-party-rpg/shared';
-import { PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, restoreElidedState } from '@idle-party-rpg/shared';
+import { NO_TRACKING_PARAM, PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
+import { asksNotToBeTracked } from './trackingSignal';
 
 const RECONNECT_DELAY = 2000;
 const RECONNECT_DELAY_AFTER_TOO_MANY = 15_000;
@@ -273,7 +274,7 @@ export class GameClient {
     if (this.destroyed) return;
 
     this.retireSocket();
-    this.ws = new WebSocket(this.url);
+    this.ws = new WebSocket(asksNotToBeTracked() ? `${this.url}&${NO_TRACKING_PARAM}=1` : this.url);
 
     this.ws.onopen = () => {
       console.log('[GameClient] connected');

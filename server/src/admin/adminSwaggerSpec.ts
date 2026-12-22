@@ -1701,6 +1701,7 @@ export const adminSwaggerSpec = {
       post: {
         tags: ['Players'],
         summary: 'Reset all players to level 1',
+        description: 'Also empties purses, bags, craft queues, trades, commissions, running elixirs, guild banks and gifts from players. Unopened staff gifts and suspended players\' saves are kept.',
         requestBody: {
           required: true,
           content: { 'application/json': { schema: {

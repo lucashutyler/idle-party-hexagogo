@@ -241,6 +241,13 @@ interface GateProgress {
   completed: ReadonlySet<string>;
 }
 
+/** The queue without the jobs done for others. */
+export function withoutCommissionJobs(queue: CraftQueueState, now: number = Date.now()): CraftQueueState {
+  const jobs = queue.jobs.filter(job => !job.commission);
+  if (jobs.length === queue.jobs.length) return queue;
+  return { jobs, activeStartedAtMs: jobs.length === 0 ? null : jobs[0] === queue.jobs[0] ? queue.activeStartedAtMs : now };
+}
+
 export class PlayerSession {
   username: string;
   private grids: WorldGrids;
@@ -1487,12 +1494,14 @@ export class PlayerSession {
     recipeId: string,
     now: number = Date.now(),
     choice?: EnhanceChoice,
-  ): { ok: true } | { ok: false; reason: EnqueueError | 'no_character' | 'unknown_recipe' } {
+  ): { ok: true } | { ok: false; reason: EnqueueError | 'no_character' | 'unknown_recipe' } | { ok: false; reason: 'item_protected'; refusal: ServerErrorMessage } {
     if (!this.character) return { ok: false, reason: 'no_character' };
     const recipe = this.content.getRecipe(recipeId);
     if (!recipe) return { ok: false, reason: 'unknown_recipe' };
     // Drain completions first so the queue accurately reflects current state.
     this.processCraftCompletions(now);
+    const refusal = this.craftItemsRefusal(recipe, choice);
+    if (refusal) return { ok: false, reason: 'item_protected', refusal };
     const result = enqueueRecipe(
       recipe,
       this.character.inventory,
@@ -1510,7 +1519,7 @@ export class PlayerSession {
   }
 
   /** Hire the current shop's artisan: the job runs in this player's queue, paid up front. */
-  handleArtisanOrder(recipeId: string, choice: EnhanceChoice, now: number = Date.now()): string | null {
+  handleArtisanOrder(recipeId: string, choice: EnhanceChoice, now: number = Date.now()): string | ServerErrorMessage | null {
     if (!this.character) return ENQUEUE_ERROR_TEXT.no_character;
     const shop = this.getCurrentShop();
     const service = shop?.services?.find(s => s.recipeId === recipeId);
@@ -1519,6 +1528,8 @@ export class PlayerSession {
     const price = Math.max(0, Math.floor(service.price));
     if (this.getGold() < price) return 'Not enough gold.';
     this.processCraftCompletions(now);
+    const refusal = this.craftItemsRefusal(recipe, choice);
+    if (refusal) return refusal;
     const artisan = { shopId: shop.id, gold: price };
     const result = enqueueRecipe(
       recipe, this.character.inventory, this.craftQueue, this.character.className, this.character.level, now,
@@ -1528,6 +1539,15 @@ export class PlayerSession {
     this.deductGold(price, 'gold_artisans');
     const target = result.job.targetKey ? this.content.getItem(result.job.targetKey)?.name : undefined;
     this.addLogEntry(`${shop.name} starts ${recipe.name}${target ? ` on ${target}` : ''} for ${price} gold.`, 'battle');
+    return null;
+  }
+
+  /** Why this work can't have the items it would hold: a quest still needs one of them. */
+  private craftItemsRefusal(recipe: RecipeDefinition, choice?: EnhanceChoice): ServerErrorMessage | null {
+    for (const { itemId } of jobHeldItems(recipe, buildJob(recipe, choice))) {
+      const kept = this.getInventoryCount(itemId) > 0 ? this.protectedItemRefusal(itemId) : null;
+      if (kept) return kept;
+    }
     return null;
   }
 
@@ -1566,8 +1586,25 @@ export class PlayerSession {
   }
 
   handleCraftCancel(index: number, now: number = Date.now()): boolean {
-    if (!this.character) return false;
     this.processCraftCompletions(now);
+    return this.cancelCraftJob(index, now);
+  }
+
+  /** Ends every job this player is doing for someone else, sending their things back. */
+  cancelCommissionJobs(now: number = Date.now()): void {
+    this.processCraftCompletions(now);
+    let index: number;
+    do index = this.craftQueue.jobs.findIndex(job => job.commission);
+    while (index >= 0 && this.cancelCraftJob(index, now));
+  }
+
+  /** Forgets jobs done for others without handing anything back. */
+  dropCommissionJobs(now: number = Date.now()): void {
+    this.craftQueue = withoutCommissionJobs(this.craftQueue, now);
+  }
+
+  private cancelCraftJob(index: number, now: number): boolean {
+    if (!this.character) return false;
     const recipes = this.content.getAllRecipes();
     const cancelled = cancelJobAt(index, recipes, this.character.inventory, this.craftQueue, now);
     if (!cancelled) return false;
@@ -2297,6 +2334,8 @@ export class PlayerSession {
     this.boundRoomId = null;
     this.recallReadyAt = 0;
     this.foundWaypoints.clear();
+    this.craftQueue = emptyCraftQueue();
+    this.activeElixir = null;
 
     this.battleCount = 0;
     this.combatLog = [];

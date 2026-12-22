@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { MailboxContents, MailboxEntry } from '@idle-party-rpg/shared';
 
-/** `boxes`, plus any entry of `earlier` it no longer holds, except the ids in `sentBack`: those live on under a new id. */
+/** `boxes`, plus any entry of `earlier` it no longer holds, except the ids in `sentBack`: those live on under a new id, or went in a master reset. */
 export function mailboxesWithEntriesFrom(
   earlier: ReadonlyMap<string, MailboxEntry[]>,
   boxes: ReadonlyMap<string, MailboxEntry[]>,
@@ -136,6 +136,16 @@ export class MailboxSystem {
     return this.addContents(returnTo, fromBox, { ...(itemId ? { itemId, quantity } : {}), ...(gold ? { gold } : {}) }, { returned: true });
   }
 
+  /** Drops everything but gifts from staff for good: the next save doesn't keep these for the players' files to catch up. */
+  dropPlayerGifts(): void {
+    for (const [username, entries] of [...this.boxes, ...this.removed]) {
+      for (const entry of entries) if (entry.staffGiftId === undefined) this.sentBack.add(entry.id);
+      const left = this.getMailbox(username).filter(entry => entry.staffGiftId !== undefined);
+      if (left.length > 0) this.boxes.set(username, left);
+      else this.boxes.delete(username);
+    }
+  }
+
   /** Players' gifts whose time is up at `now`. One from before gifts expired gets `ttlMs` from now. */
   expired(now: number, ttlMs: number): { username: string; entry: MailboxEntry }[] {
     const due: { username: string; entry: MailboxEntry }[] = [];
@@ -149,7 +159,7 @@ export class MailboxSystem {
     return due;
   }
 
-  /** Ids sent back whose old entry may still be in the saved file. */
+  /** Ids sent back or dropped by a master reset whose old entry may still be in the saved file. */
   sentBackIds(): Set<string> {
     return new Set(this.sentBack);
   }

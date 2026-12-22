@@ -22,7 +22,7 @@ export interface WorldEventDefinition {
   icon?: string;
   schedule: WorldEventSchedule;
   modifiers: EventModifiers;
-  /** False sends no notice when it starts. The banner shows either way. */
+  /** False sends no notice when it starts, and shows no toasts. The event bar shows either way. */
   announce?: boolean;
 }
 
@@ -39,6 +39,8 @@ export interface ActiveWorldEvent extends EventOccurrence {
   description: string;
   icon?: string;
   modifiers: EventModifiers;
+  /** Staff chose not to announce it. */
+  quiet?: true;
 }
 
 export const MAX_WORLD_EVENT_NAME = 60;
@@ -100,7 +102,7 @@ export function activeWorldEvents(events: readonly WorldEventDefinition[], now: 
     if (!run) continue;
     active.push({
       id: event.id, name: event.name, description: event.description, ...(event.icon ? { icon: event.icon } : {}),
-      modifiers: event.modifiers, ...run,
+      modifiers: event.modifiers, ...(event.announce === false ? { quiet: true as const } : {}), ...run,
     });
   }
   return active.sort((a, b) => a.startsAt - b.startsAt || (a.id < b.id ? -1 : 1));

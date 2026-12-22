@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'crypto';
 import {
-  ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, isAnalyticsAction, isAnalyticsView,
+  ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, NO_TRACKING_PARAM, isAnalyticsAction, isAnalyticsView,
 } from '@idle-party-rpg/shared';
 import type {
   AnalyticsAction, AnalyticsBatch, AnalyticsDevice, AnalyticsEvent, AnalyticsMilestone, AnalyticsPlayerFilter, AnalyticsRange, AnalyticsReport, AnalyticsStep, ClassName,
@@ -72,6 +72,11 @@ export interface BatchSender {
   allowNewPerson?: () => boolean;
 }
 
+export interface TrackedConnection {
+  action(type: unknown): void;
+  closed(): void;
+}
+
 /** Records who opened what and how far they got. Never throws into the game. See docs/architecture/analytics.md. */
 export class AnalyticsService {
   private state: AnalyticsState;
@@ -127,7 +132,10 @@ export class AnalyticsService {
     if (person.days[person.days.length - 1] !== today) person.days.push(today);
     this.reach(person, 'opened');
     if (sender.signedIn) this.reach(person, 'signed_in');
-    if (sender.username) this.reach(person, 'named');
+    if (sender.username) {
+      this.reach(person, 'named');
+      delete person.untracked;
+    }
 
     const visit = this.openVisit(`${hashDevice(sender.deviceToken)}:${batch.visitId}`, personId, batch.device);
     visit.end = now;
@@ -135,6 +143,15 @@ export class AnalyticsService {
     this.sample(personId);
     this.dirty = true;
     return true;
+  }
+
+  /** What to record of one game connection: nothing when its browser asks not to be tracked. */
+  connect(username: string, requestUrl: string | undefined): TrackedConnection {
+    if (!new URLSearchParams(requestUrl?.split('?')[1] ?? '').has(NO_TRACKING_PARAM)) {
+      return { action: type => this.noteAction(username, type), closed: () => this.samplePlayer(username) };
+    }
+    this.markUntracked(username);
+    return { action: () => this.markUntracked(username), closed: () => {} };
   }
 
   /** Counts a player's WebSocket request. Only people with a recorded visit are tracked. */
@@ -293,10 +310,17 @@ export class AnalyticsService {
     if (event.view === 'login:code') this.reach(person, 'asked_sign_in');
   }
 
+  private markUntracked(username: string): void {
+    const person = this.personOf(accountId(username));
+    if (!person || person.untracked) return;
+    person.untracked = true;
+    this.dirty = true;
+  }
+
   private sample(personId: string): void {
     const person = this.personOf(personId);
     const facts = person?.username ? this.sources.playerFacts(person.username) : null;
-    if (!person || !facts?.hasCharacter) return;
+    if (!person || person.untracked || !facts?.hasCharacter) return;
     const className = facts.className ?? undefined;
     for (const [step, level] of LEVEL_STEPS) {
       // Someone already past the level when the step was added would get today's date for it.
@@ -318,7 +342,7 @@ export class AnalyticsService {
   /** For people last here before these were recorded: with only those who came back known, every class would look loyal. */
   private fillClassAndGuild(): void {
     for (const person of Object.values(this.state.people)) {
-      if (!person.username || person.className !== undefined) continue;
+      if (!person.username || person.untracked || person.className !== undefined) continue;
       const facts = this.sources.playerFacts(person.username);
       if (!facts?.className) continue;
       person.className = facts.className;
@@ -329,7 +353,7 @@ export class AnalyticsService {
 
   private sampleTutorial(person: AnalyticsPerson): void {
     const questId = this.state.tutorialQuestId;
-    if (!questId || !person.username || person.steps.tutorial_done !== undefined) return;
+    if (!questId || !person.username || person.untracked || person.steps.tutorial_done !== undefined) return;
     const at = this.sources.questFinishedAt(person.username, questId);
     if (at !== null) this.reach(person, 'tutorial_done', at);
   }

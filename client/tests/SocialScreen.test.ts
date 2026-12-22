@@ -102,6 +102,28 @@ function press(target: Element): void {
   target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
 }
 
+describe('SocialScreen guild events', () => {
+  afterEach(() => { sessionStorage.clear(); document.body.innerHTML = ''; });
+
+  it('name a dungeon only once the player has found it', () => {
+    const t = setup();
+    const cave = { id: 'cave', name: 'Secret Cave' };
+    Object.assign((t.screen as unknown as { worldCache: object }).worldCache, {
+      getDungeon: (id: string) => (id === 'cave' ? cave : undefined),
+      foundDungeons: (unlocked: string[]) => (unlocked.includes('entrance') ? [cave] : []),
+    });
+    const event = (id: string, dungeonId: string) => ({ id, title: id, dungeonId, startsAt: Date.now() + 60_000, createdBy: 'bob', replies: [] });
+    const social = { guild: { id: 'g', name: 'Guild', leaderUsername: 'bob' }, guildMembers: [{ username: 'alice', role: 'member' }], guildEvents: [event('raid', 'cave'), event('old', 'deleted')] };
+    t.push([], social, { unlocked: [] });
+    t.screen.setSubTab('guild');
+    t.screen.onActivate();
+    const planned = () => [...document.querySelectorAll('.guild-event')].map(el => el.querySelectorAll('.social-user-sub')[1].textContent);
+    expect(planned()).toEqual(['Planned by bob · a dungeon you haven\'t found', 'Planned by bob']);
+    t.push([], social, { unlocked: ['entrance'] });
+    expect(planned()).toEqual(['Planned by bob · Secret Cave', 'Planned by bob']);
+  });
+});
+
 describe('SocialScreen gift refusals', () => {
   afterEach(() => {
     dismissMapToast();

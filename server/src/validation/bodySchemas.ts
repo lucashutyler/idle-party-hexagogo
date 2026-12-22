@@ -21,6 +21,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'POST /api-tokens': z.looseObject({ label: text.nullish(), expiresAt: text.nullish() }),
   'POST /invite-list': z.looseObject({ email: text.nullish() }),
   'POST /reports/:id/clear-guild-text': z.looseObject({ field: text.nullish(), text: longText.nullish() }),
+  'POST /reports/:id/remove-guild-event': z.looseObject({ eventId: id.nullish() }),
   'POST /reports/:id/resolve': z.looseObject({ outcome: text.nullish(), note: longText.optional() }),
   'POST /gifts/preview': z.looseObject({ audience: part.nullish(), contents: part.nullish() }),
   'POST /gifts': z.looseObject({ previewId: text.nullish(), confirmation: text.nullish() }),

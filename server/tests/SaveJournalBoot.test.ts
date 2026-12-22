@@ -62,6 +62,30 @@ describe('a server start after a cut-short save', () => {
     expect(JSON.parse(await readFile(join(dir, 'data', 'trades.json'), 'utf8'))).toEqual([trade]);
   }, 30_000);
 
+  it('writes what a lost commission sends back only together with the commissions', async () => {
+    const commission = {
+      id: 'com_1', owner: 'Ada', crafter: 'Bo', recipeId: 'r', choice: { targetKey: 'vest' },
+      escrow: [{ itemId: 'vest', quantity: 1 }], tipGold: 0, createdAt: 1, acceptedAt: 2,
+    };
+    const onDisk = async (name: string) => JSON.parse(await readFile(join(dir, 'data', name), 'utf8').catch(() => 'null'));
+    await writeFile(join(dir, 'data', 'commissions.json'), JSON.stringify([commission]));
+    const { GameLoop } = await import('../src/game/GameLoop.js');
+    const { JsonFileStore } = await import('../src/game/JsonFileStore.js');
+    const { AccountStore } = await import('../src/auth/AccountStore.js');
+    const loop = new GameLoop(new JsonFileStore());
+    await loop.init(new AccountStore());
+    try {
+      expect(loop.playerManager.mailboxes.getMailbox('Ada')).toMatchObject([{ itemId: 'vest' }]);
+      expect(await onDisk('mailboxes/entries.json')).toEqual([]);
+      expect(await onDisk('commissions.json')).toHaveLength(1);
+      await loop.saveAll();
+      expect(JSON.stringify(await onDisk('mailboxes/entries.json'))).toContain('vest');
+      expect(await onDisk('commissions.json')).toEqual([]);
+    } finally {
+      await loop.shutdown();
+    }
+  }, 30_000);
+
   it('finishes it, and later passes save the guilds', async () => {
     const guild = {
       info: { id: 'g1', name: 'Lanterns', leaderUsername: 'Ada', createdAt: 1 },

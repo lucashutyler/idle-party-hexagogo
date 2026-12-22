@@ -1,15 +1,18 @@
 import { randomUUID } from 'crypto';
 import {
-  GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, MAX_GUILD_EVENTS, MAX_GUILD_EVENT_TITLE,
+  GUILD_EVENT_KEEP_MS, GUILD_EVENT_MAX_AHEAD_MS, GUILD_EVENT_MIN_LEAD_MS, GUILD_EVENT_REMINDER_MS, GUILD_LOG_STAFF, MAX_GUILD_EVENTS, MAX_GUILD_EVENT_TITLE,
   cleanGuildEventTitle, isGuildEventAnswer, outranks,
 } from '@idle-party-rpg/shared';
-import type { GuildEventInfo } from '@idle-party-rpg/shared';
+import type { GuildEventInfo, GuildLogEntry, ReportedGuildEvent } from '@idle-party-rpg/shared';
 import { hasBlockedTermInText } from '../../auth/nameFilter.js';
 import type { GuildData, SavedGuildEvent } from './GuildStore.js';
 import { GUILD_TEXT_BLOCKED, RANK_REFUSALS, NOT_IN_A_GUILD, OUTRANKED } from './GuildSystem.js';
 import type { GuildSystem } from './GuildSystem.js';
 
 export const GUILD_EVENT_NOT_FOUND = 'That event is no longer planned.';
+
+const namesEvent = (entry: GuildLogEntry, title: string): boolean =>
+  (entry.kind === 'event_planned' || entry.kind === 'event_cancelled') && entry.detail === title;
 
 export interface GuildEventReminder {
   guild: GuildData;
@@ -66,6 +69,27 @@ export class GuildEvents {
     this.setEvents(guild, this.listed(guild).filter(e => e.id !== id));
     this.guilds.record(guild, { kind: 'event_cancelled', actor, detail: event.title });
     return guild;
+  }
+
+  /** What staff can remove: events still planned, and `reported` ones the guild's log still names. */
+  removable(guild: GuildData, reported: readonly ReportedGuildEvent[] = []): ReportedGuildEvent[] {
+    const planned = this.listed(guild).map(({ id, title }) => ({ id, title }));
+    const gone = reported.filter(({ id, title }) => !planned.some(e => e.id === id) && guild.log?.some(entry => namesEvent(entry, title)));
+    return [...planned, ...gone];
+  }
+
+  /** Takes an event and its name out of the guild for the staff. False when `removable` doesn't list it. */
+  removeForStaff(guild: GuildData, id: string, reported: readonly ReportedGuildEvent[] = []): boolean {
+    const event = this.removable(guild, reported).find(e => e.id === id);
+    if (!event) return false;
+    this.setEvents(guild, this.listed(guild).filter(e => e.id !== id));
+    guild.log = guild.log?.map((entry) => {
+      if (!namesEvent(entry, event.title)) return entry;
+      const { detail: _detail, ...rest } = entry;
+      return rest;
+    });
+    this.guilds.record(guild, { kind: 'cleared', actor: GUILD_LOG_STAFF, field: 'event' });
+    return true;
   }
 
   answer(username: string, id: string, answer: unknown): GuildData | string {

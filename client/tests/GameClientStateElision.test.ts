@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PARTIAL_STATE_PARAM } from '@idle-party-rpg/shared';
+import { NO_TRACKING_PARAM, PARTIAL_STATE_PARAM } from '@idle-party-rpg/shared';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import { GameClient } from '../src/network/GameClient';
 
@@ -102,6 +102,15 @@ describe('GameClient state elision', () => {
 
   it('asks the server for partial pushes', () => {
     expect(socket.url).toContain(`${PARTIAL_STATE_PARAM}=1`);
+  });
+
+  it('tells the server when the browser asks not to be tracked, also on a later connection', () => {
+    expect(socket.url).not.toContain(NO_TRACKING_PARAM);
+    vi.stubGlobal('navigator', { globalPrivacyControl: true });
+    client.destroy();
+    client = new GameClient();
+    void client.connect();
+    expect(FakeSocket.instances.at(-1)!.url).toContain(`&${NO_TRACKING_PARAM}=1`);
   });
 
   it('drops a field the server neither sent nor named', () => {

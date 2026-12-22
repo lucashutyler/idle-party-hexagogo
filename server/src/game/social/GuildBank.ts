@@ -89,6 +89,16 @@ export class GuildBanks {
     return this.recent(guild.bank?.log ?? []).reverse();
   }
 
+  /** Every bank stays, with nothing in it. */
+  emptyAll(): void {
+    for (const { bank } of this.guilds.getAll()) {
+      if (!bank) continue;
+      bank.gold = 0;
+      bank.items = [];
+      bank.rev++;
+    }
+  }
+
   prune(): void {
     for (const { bank } of this.guilds.getAll()) {
       if (bank) bank.log = this.recent(bank.log);
