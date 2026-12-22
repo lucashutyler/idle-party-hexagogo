@@ -281,6 +281,7 @@ export class CraftingScreen implements Screen {
     }
     this.openPicker(recipe, {
       kind: 'self', queue: c.queue, className: this.lastClassName, level: this.lastLevel, craftLevel: this.craftLevel,
+      knownRecipeIds: this.knownRecipeIds,
     }, ({ choice }) => this.gameClient.sendCraftQueue(recipe.id, choice));
   }
 

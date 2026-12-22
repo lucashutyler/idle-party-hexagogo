@@ -906,6 +906,7 @@
   flex: 1;
 }
 .item-popup-actions .popup-action-learn {
+  flex-basis: 100%;
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;

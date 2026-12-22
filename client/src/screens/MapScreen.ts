@@ -117,8 +117,8 @@ export class MapScreen implements Screen {
   /** Go was sent from the open sheet; the sheet waits for the push or a refusal. */
   private pendingGo: { tileId: string; mapId: string; col: number; row: number; at: number } | null = null;
   private pendingGoTimer: ReturnType<typeof setTimeout> | undefined;
-  /** A door was taken; a gate refusal opens the lock dialog. */
   private pendingBindRoomId: string | null = null;
+  /** A door was taken; a gate refusal opens the lock dialog. */
   private pendingTravel: { action: RoomAction; at: number } | null = null;
   /** The sheet's room the lock card was asked for, and the lock preview key it was asked under. */
   private lockRequest: { tileId: string; key: string } | null = null;

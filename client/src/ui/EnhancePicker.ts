@@ -27,7 +27,7 @@ import { bringToFront, release } from './ModalStack';
 import { setHtml } from './render';
 
 export type EnhancePickerMode =
-  | { kind: 'self'; queue: CraftQueueState; className: string | null; level: number; craftLevel: number }
+  | { kind: 'self'; queue: CraftQueueState; className: string | null; level: number; craftLevel: number; knownRecipeIds: readonly string[] }
   | { kind: 'commission'; crafters: CommissionCrafter[]; gold: number }
   | { kind: 'artisan'; shopId: string; price: number; gold: number; queue: CraftQueueState };
 
@@ -188,7 +188,7 @@ class EnhancePicker {
     const mode = this.options.mode;
     let check: { ok: true } | { ok: false; reason: EnqueueError };
     if (mode.kind === 'self') {
-      check = canQueueRecipe(this.recipe, this.options.inventory, mode.queue, mode.className, mode.level, { craftLevel: mode.craftLevel, lookup: this.lookup }, choice);
+      check = canQueueRecipe(this.recipe, this.options.inventory, mode.queue, mode.className, mode.level, { craftLevel: mode.craftLevel, lookup: this.lookup, knownRecipeIds: mode.knownRecipeIds }, choice);
     } else if (mode.kind === 'artisan') {
       if (mode.gold < mode.price) return `You need ${mode.price} gold.`;
       check = canQueueRecipe(this.recipe, this.options.inventory, mode.queue, null, 0, { lookup: this.lookup, artisan: { shopId: mode.shopId, gold: mode.price } }, choice);
@@ -196,7 +196,7 @@ class EnhancePicker {
       const crafter = mode.crafters.find(c => c.username === this.crafter);
       if (!crafter) return 'Pick who should do the work.';
       if (this.tipGold > mode.gold) return 'You don\'t have that much gold for the tip.';
-      check = canQueueRecipe(this.recipe, this.options.inventory, NOTHING_QUEUED, crafter.className, crafter.level, { craftLevel: crafter.craftLevel, lookup: this.lookup }, choice);
+      check = canQueueRecipe(this.recipe, this.options.inventory, NOTHING_QUEUED, crafter.className, crafter.level, { craftLevel: crafter.craftLevel, lookup: this.lookup, knownRecipeIds: crafter.knownRecipeIds }, choice);
     }
     return check.ok ? null : ENQUEUE_ERROR_TEXT[check.reason];
   }
