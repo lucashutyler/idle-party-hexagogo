@@ -11,8 +11,13 @@ function isViewing(): boolean {
   return new URLSearchParams(window.location.search).has(VIEW_PARAM);
 }
 
-/** Keeps the code of an invite link this page was opened with, and takes it out of the address. */
-export function captureInviteCode(now = Date.now()): void {
+/** Keeps the code of an invite link this page was opened with, and takes it out of the address. True while a code is kept. */
+export function captureInviteCode(now = Date.now()): boolean {
+  keepOpenedCode(now);
+  return pendingInviteCode(now) !== undefined;
+}
+
+function keepOpenedCode(now: number): void {
   if (isViewing()) return;
   const url = new URL(window.location.href);
   const code = url.searchParams.get(FRIEND_INVITE_PARAM);

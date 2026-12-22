@@ -673,7 +673,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'Player analytics report',
-        description: 'Visitors, the new-player funnel, screens, actions, return rates and where new people stop. Days are UTC. See docs/architecture/analytics.md.',
+        description: 'Visitors, the new-player funnel, new players who came by a friend\'s invite beside the others, screens, actions, return rates and where new people stop. Days are UTC. See docs/architecture/analytics.md.',
         parameters: [
           { name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } },
           { name: 'staff', in: 'query', description: '1 counts admin accounts too.', schema: { type: 'string', enum: ['1'] } },
@@ -683,6 +683,7 @@ export const adminSwaggerSpec = {
           { name: 'levels', in: 'query', description: 'A level band as the report labels it, such as 5-9.', schema: { type: 'string' } },
           { name: 'partied', in: 'query', schema: { type: 'string', enum: ['yes', 'no'] } },
           { name: 'guild', in: 'query', schema: { type: 'string', enum: ['yes', 'no'] } },
+          { name: 'invited', in: 'query', description: 'Whether they signed up through another player\'s invite link.', schema: { type: 'string', enum: ['yes', 'no'] } },
         ],
         responses: {
           200: { description: 'The report (AnalyticsReport in shared/src/systems/AnalyticsTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
@@ -706,7 +707,7 @@ export const adminSwaggerSpec = {
       put: {
         tags: ['Overview'],
         summary: 'Choose the quest that finishes the tutorial',
-        description: 'Turning it in becomes a step in the player analytics report. Null removes the step.',
+        description: 'Turning it in becomes a step in the player analytics report. Null follows the live quest marked endsTutorial, and leaves the step out when none is marked.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { questId: { type: 'string', nullable: true } } } } } },
         responses: {
           200: { description: 'Saved' },

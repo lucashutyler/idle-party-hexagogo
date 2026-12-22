@@ -10,7 +10,7 @@ describe('an opened invite link', () => {
 
   it('is kept, and only its code leaves the address', () => {
     history.replaceState(null, '', `/?invite=${CODE}&locale=en`);
-    captureInviteCode();
+    expect(captureInviteCode()).toBe(true);
     expect(window.location.search).toBe('?locale=en');
     expect(pendingInviteCode()).toBe(CODE);
   });
@@ -18,10 +18,11 @@ describe('an opened invite link', () => {
   it('survives a later visit without one, until it is forgotten', () => {
     history.replaceState(null, '', `/?invite=${CODE}`);
     captureInviteCode();
-    captureInviteCode();
+    expect(captureInviteCode()).toBe(true);
     expect(pendingInviteCode()).toBe(CODE);
     forgetInviteCode();
     expect(pendingInviteCode()).toBeUndefined();
+    expect(captureInviteCode()).toBe(false);
   });
 
   it('is dropped after 14 days', () => {

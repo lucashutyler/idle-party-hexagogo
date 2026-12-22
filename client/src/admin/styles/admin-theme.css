@@ -657,6 +657,8 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
 .analytics-table-toggle { margin-top: var(--admin-gap-loose); }
 .analytics-table-toggle summary { cursor: pointer; margin-bottom: var(--admin-gap); }
 .analytics-num { text-align: right !important; font-variant-numeric: tabular-nums; }
+.analytics-path th { white-space: normal; }
+.analytics-path td.analytics-num { white-space: nowrap; }
 .analytics-tip {
   position: fixed;
   z-index: 3000;
@@ -1593,7 +1595,7 @@ body.admin-modal-open { overflow: hidden; }
   .admin-map-bulk-actions .admin-btn { min-height: 44px; min-width: 44px; }
   .admin-map-layers .admin-checkbox { min-height: 44px; }
   #map-wipe-range,
-  .analytics-ranges .admin-btn,
+  .analytics-filters .admin-btn,
   .analytics-choice select,
   .analytics-staff,
   .analytics-table-toggle summary { min-height: 44px; }

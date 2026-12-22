@@ -1,9 +1,10 @@
 import type { AnalyticsDay, AnalyticsPlayerFilter, AnalyticsReport, AnalyticsReturnRate, AnalyticsStepCount } from '@idle-party-rpg/shared';
 import { escapeHtml } from '../api';
-import { bars, card, choiceHtml, columns, empty, formatDuration, percent, section, stat, sum, table } from './charts';
+import { bars, card, choiceHtml, columns, empty, formatDuration, formatSpan, percent, section, stat, sum, table } from './charts';
 import type { Choice } from './charts';
 import { defaultHoursChoices, hoursHtml } from './hoursView';
 import type { HoursChoices } from './hoursView';
+import { newPlayerPathHtml } from './newPlayerPath';
 
 export function analyticsReportHtml(r: AnalyticsReport, quests: readonly Choice[] = [], hours: HoursChoices = defaultHoursChoices()): string {
   return `
@@ -17,6 +18,7 @@ export function analyticsReportHtml(r: AnalyticsReport, quests: readonly Choice[
       ${stat('Typical visit', formatDuration(r.totals.medianVisitMs))}
     </div>
     ${section('Where new people stop', funnelHtml(r))}
+    ${section('New players, by a friend\'s invite or not', newPlayerPathHtml(r))}
     ${section(`New people who left <span class="admin-count-badge">${r.quiet.total} not seen for ${r.quiet.quietDays}+ days</span>`, `
       <div class="analytics-grid">
         ${card('Last screen they saw', bars(r.quiet.lastViews.slice(0, 10), r.quiet.total))}
@@ -118,22 +120,18 @@ function timeCells(step: AnalyticsStepCount): string {
   return `<td class="analytics-num">${formatSpan(step.medianMs)}</td><td class="analytics-num">${step.timed}</td>`;
 }
 
-/** Like `formatDuration`, with days for the long ones. */
-function formatSpan(ms: number | null): string {
-  const hours = (ms ?? 0) / 3_600_000;
-  return hours < 48 ? formatDuration(ms) : `${(hours / 24).toFixed(1)} days`;
-}
-
 function milestonesHtml(r: AnalyticsReport, quests: readonly Choice[]): string {
   const rows = r.milestones.map(m => `<tr><td>${escapeHtml(m.label)}</td><td class="analytics-num">${m.count}</td><td class="analytics-num">${percent(m.count, r.milestoneBase)}</td>${timeCells(m)}</tr>`).join('');
-  const known = r.tutorialQuestId === null || quests.some(q => q.value === r.tutorialQuestId);
+  const { chosenTutorialQuestId: chosen, contentTutorialQuest: marked } = r;
+  const known = chosen === null || quests.some(q => q.value === chosen);
   const choices = [
-    { value: '', label: 'None: leave the step out' },
-    ...(known ? [] : [{ value: r.tutorialQuestId!, label: `${r.tutorialQuestId} (not in this version)` }]),
+    { value: '', label: marked ? `Use the quest marked in content (${marked.name})` : 'Use the quest marked in content (none: leave the step out)' },
+    ...(known ? [] : [{ value: chosen, label: `${chosen} (not in this version)` }]),
     ...quests,
   ];
   return `
-    <div class="analytics-filters">${choiceHtml('tutorial-quest', 'Quest that finishes the tutorial', choices, r.tutorialQuestId ?? '')}</div>
+    <div class="analytics-filters">${choiceHtml('tutorial-quest', 'Quest that finishes the tutorial', choices, chosen ?? '')}</div>
+    ${chosen !== null && chosen !== marked?.id ? `<p class="analytics-note">Friend invites don't follow this choice. ${marked ? `They wait for the quest marked in content, “${escapeHtml(marked.name)}”.` : 'No quest is marked in content, so they wait only until a player has a class.'}</p>` : ''}
     <div class="analytics-grid">
       ${card('Players who did this', bars(r.milestones, r.milestoneBase))}
       ${table(['What', '#Players', '#Of all', '#Typical time to reach', '#Timed'], rows)}
@@ -156,6 +154,7 @@ export function filterParams(filter: AnalyticsPlayerFilter): Record<string, stri
     source: filter.source ?? '',
     partied: yesNo(filter.partied),
     guild: yesNo(filter.guilded),
+    invited: yesNo(filter.invited),
   };
 }
 
@@ -174,6 +173,7 @@ function filterHtml(r: AnalyticsReport): string {
     ${control('source', 'Came from', from(r.filterOptions.sources, chosen.source))}
     ${control('partied', 'Partied', YES_NO)}
     ${control('guild', 'In a guild', YES_NO)}
+    ${control('invited', 'Joined through a friend\'s invite', [ANY, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }])}
   </div>`;
 }
 

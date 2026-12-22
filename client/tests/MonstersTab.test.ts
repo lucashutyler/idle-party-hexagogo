@@ -48,6 +48,7 @@ function makeCtx(monsters: MonsterDefinition[] = [SHAMAN]): AdminContext {
     patchVersionContent: vi.fn(),
     refreshStatusBar: () => {},
     openEntry: async () => {},
+    openAnalytics: () => {},
   };
 }
 

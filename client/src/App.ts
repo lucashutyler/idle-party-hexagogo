@@ -206,8 +206,7 @@ export class App {
     if (this.viewId) {
       lockPageForViewing();
     } else {
-      startActivityTracking();
-      captureInviteCode();
+      startActivityTracking(captureInviteCode());
     }
     try {
       const session = await getSession();
