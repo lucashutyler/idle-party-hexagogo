@@ -12,6 +12,8 @@ export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'bracers' | 'gloves' | 
 export interface ItemDefinition {
   id: string;
   name: string;
+  /** Flavor text shown in the item's popup. */
+  description?: string;
   rarity: ItemRarity;
   equipSlot?: EquipSlot;
   classRestriction?: string[];

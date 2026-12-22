@@ -368,6 +368,16 @@ describe('CraftingScreen', () => {
       t.screen.onDeactivate();
     });
 
+    it('stacks neighbouring identical jobs, and cancels the last of a stack', () => {
+      const t = setup({ jobs: ['r-bar', 'r-bar', 'r-bar', 'r-plate', 'r-bar'], recipes: [BAR, PLATE] });
+      t.screen.onActivate();
+      const rows = [...document.querySelectorAll('.craft-queue-section .craft-queue-row')];
+      expect(rows.map(row => row.querySelector('.craft-queue-name')!.textContent)).toEqual(['Iron Bar ×3', 'Iron Plate', 'Iron Bar']);
+      t.cancelBtn()!.click();
+      expect(t.sendCraftCancel).toHaveBeenCalledWith(2);
+      t.screen.onDeactivate();
+    });
+
     it('explains an empty craftable list', () => {
       const t = setup({ ore: 0 });
       t.screen.onActivate();

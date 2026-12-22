@@ -159,6 +159,7 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
       ${artworkInner}
     </div>
     <div class="item-popup-name" style="color:${color}">${escapeHtml(def.name)}</div>
+    ${def.description ? `<div class="item-popup-flavor">${escapeHtml(def.description)}</div>` : ''}
     <div class="item-popup-stats">${statLines.join('')}</div>
     ${options?.codexLink ? `<button type="button" class="codex-link item-popup-codex" data-codex="${codexTargetAttr({ kind: 'item', id: baseItemId(def.id) })}">Open in Codex ›</button>` : ''}
     ${setHtmlBlocks}

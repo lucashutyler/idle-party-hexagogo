@@ -42,6 +42,25 @@ import {
 
 const PROGRESS_TICK_MS = 1000;
 const HOUR_MS = 60 * 60 * 1000;
+interface JobStack {
+  job: CraftJob;
+  /** Place of the first of them in the queue. */
+  index: number;
+  count: number;
+}
+
+/** Neighbouring jobs for the same thing share a row. */
+function stackJobs(jobs: readonly CraftJob[]): JobStack[] {
+  const stacks: JobStack[] = [];
+  jobs.forEach((job, index) => {
+    const last = stacks[stacks.length - 1];
+    const plain = !job.targetKey && !job.commission && !job.artisan;
+    if (last && plain && JSON.stringify(last.job) === JSON.stringify(job)) last.count++;
+    else stacks.push({ job, index, count: 1 });
+  });
+  return stacks;
+}
+
 const NOTHING_QUEUED: CraftQueueState = { activeStartedAtMs: null, jobs: [] };
 
 /** Blocked recipes sink in this order: the closer to craftable, the higher. */
@@ -348,7 +367,7 @@ export class CraftingScreen implements Screen {
     if (c.queue.jobs.length === 0) {
       return `${title}<div class="craft-queue-empty">Queue is empty. Pick a recipe below.</div>`;
     }
-    const rows = c.queue.jobs.map((job, idx) => {
+    const rows = stackJobs(c.queue.jobs).map(({ job, index: idx, count }) => {
       const recipe = this.findRecipe(job.recipeId);
       const target = job.targetKey ? ` on ${itemKeyName(job.targetKey, this.lookup)}` : '';
       const name = `${recipe ? recipe.name : job.recipeId}${target}`;
@@ -362,7 +381,7 @@ export class CraftingScreen implements Screen {
           </div>
         `;
       } else if (recipe) {
-        statusText = `Queued: ${formatDuration(recipe.durationSeconds)}`;
+        statusText = `Queued: ${formatDuration(recipe.durationSeconds)}${count > 1 ? ' each' : ''}`;
       } else {
         statusText = 'Queued';
       }
@@ -372,10 +391,10 @@ export class CraftingScreen implements Screen {
         <div class="craft-queue-row">
           ${icon}
           <div class="craft-queue-text">
-            <div class="craft-queue-name">${escapeHtml(name)}${this.jobTags(job)}</div>
+            <div class="craft-queue-name">${escapeHtml(name)}${count > 1 ? ` <span class="craft-queue-count">×${count}</span>` : ''}${this.jobTags(job)}</div>
             <div class="craft-queue-status" ${active ? 'data-active="1"' : ''}>${escapeHtml(statusText)}</div>
           </div>
-          <button class="craft-cancel-btn" data-index="${idx}">Cancel</button>
+          <button class="craft-cancel-btn" data-index="${idx + count - 1}">${count > 1 ? 'Cancel 1' : 'Cancel'}</button>
           ${progressBlock}
         </div>
       `;

@@ -52,6 +52,7 @@
   padding: 8px 10px; background: rgba(6, 9, 24, 0.4); border: 1px solid var(--stroke); border-radius: var(--radius-md);
 }
 .craft-queue-name { font-size: var(--fs-sm); font-weight: 800; }
+.craft-queue-count { color: var(--gold); font-variant-numeric: tabular-nums; }
 .craft-queue-status { font-size: var(--fs-2xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .craft-progress {
   grid-column: 1 / -1;

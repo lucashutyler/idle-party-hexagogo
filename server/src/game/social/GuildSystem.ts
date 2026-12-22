@@ -1,4 +1,4 @@
-import { GUILD_INVITE_TTL_MS, MIN_GUILD_LEVEL, hasTextDirectionControls } from '@idle-party-rpg/shared';
+import { GUILD_INVITE_TTL_MS, MAX_GUILD_MEMBERS, MIN_GUILD_LEVEL, hasTextDirectionControls } from '@idle-party-rpg/shared';
 import type { GuildInfo, GuildInviteInfo, GuildMemberEntry } from '@idle-party-rpg/shared';
 import type { GuildStore, GuildData, GuildInvite } from './GuildStore.js';
 
@@ -12,6 +12,8 @@ export const NOT_IN_A_GUILD = 'You are not in a guild';
 export const ALREADY_IN_A_GUILD = 'You are already in a guild';
 /** One answer for a block either way and for a player with no character, so a refusal doesn't reveal a block. */
 export const GUILD_INVITE_REFUSED = 'That player can\'t be invited.';
+export const GUILD_FULL = `That guild is full (${MAX_GUILD_MEMBERS} members).`;
+export const OWN_GUILD_FULL = `Your guild is full (${MAX_GUILD_MEMBERS} members).`;
 export const GUILD_INVITE_NOT_FOUND = 'That invite is no longer open.';
 
 /**
@@ -73,6 +75,7 @@ export class GuildSystem {
   inviteToGuild(inviterUsername: string, targetUsername: string, blocked: boolean): GuildData | string {
     const guild = this.store.findByMember(inviterUsername);
     if (!guild) return NOT_IN_A_GUILD;
+    if (guild.members.length >= MAX_GUILD_MEMBERS) return OWN_GUILD_FULL;
     if (this.store.findByMember(targetUsername)) return 'They are already in a guild.';
     if (blocked) return GUILD_INVITE_REFUSED;
     const invites = this.openInvites(guild);
@@ -87,6 +90,7 @@ export class GuildSystem {
     if (this.store.findByMember(username)) return ALREADY_IN_A_GUILD;
     const guild = this.store.get(guildId);
     if (!guild || !this.findInvite(username, guildId)) return GUILD_INVITE_NOT_FOUND;
+    if (guild.members.length >= MAX_GUILD_MEMBERS) return GUILD_FULL;
 
     guild.members.push({
       username,

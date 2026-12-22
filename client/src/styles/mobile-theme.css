@@ -1143,6 +1143,16 @@ button.notif-prefs-bulk-btn {
   text-shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
 }
 
+.item-popup-flavor {
+  margin: 2px 0 10px;
+  font-size: var(--fs-sm);
+  font-style: italic;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+
 .item-popup-name {
   font-size: var(--fs-xl);
   line-height: 1.15;

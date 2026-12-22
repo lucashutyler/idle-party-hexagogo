@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GUILD_INVITE_TTL_MS, MIN_GUILD_LEVEL } from '@idle-party-rpg/shared';
+import { GUILD_INVITE_TTL_MS, MAX_GUILD_MEMBERS, MIN_GUILD_LEVEL } from '@idle-party-rpg/shared';
 import type { GuildInfo } from '@idle-party-rpg/shared';
 import { GuildStore } from '../src/game/social/GuildStore.js';
-import { GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED, GuildSystem } from '../src/game/social/GuildSystem.js';
+import { GUILD_FULL, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED, GuildSystem, OWN_GUILD_FULL } from '../src/game/social/GuildSystem.js';
 import { GUILD_INVITE_LIMIT_REFUSAL } from '../src/game/social/ChatRateLimiter.js';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import { enterAsKnight, itemRulesContent, itemRulesManager } from './itemRulesFixture.js';
@@ -131,6 +131,18 @@ describe('GuildSystem', () => {
 
       expect(typeof guilds.acceptInvite('Mira', lanterns.id)).not.toBe('string');
     });
+  });
+
+  it('stops at the member cap, for new invites and ones already out', () => {
+    guilds.inviteToGuild('Testy', 'Late', false);
+    for (let i = 1; i < MAX_GUILD_MEMBERS; i++) {
+      guilds.inviteToGuild('Testy', `p${i}`, false);
+      expect(typeof guilds.acceptInvite(`p${i}`, lanterns.id)).not.toBe('string');
+    }
+    expect(guilds.inviteToGuild('Testy', 'Later', false)).toBe(OWN_GUILD_FULL);
+    expect(guilds.acceptInvite('Late', lanterns.id)).toBe(GUILD_FULL);
+    guilds.leaveGuild('p1');
+    expect(typeof guilds.acceptInvite('Late', lanterns.id)).not.toBe('string');
   });
 
   describe('declineInvite', () => {
