@@ -893,10 +893,10 @@ export type {
 
 // Staff tools
 export {
-  EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, cleanStaffText,
+  EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, VIEW_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, cleanStaffText,
 } from './systems/StaffTypes.js';
 export type {
-  AudiencePreview, BroadcastPreview, BroadcastTopic, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, StaffAudience, StaffAudienceFilter, StaffToolOptions,
+  AudiencePreview, BroadcastPreview, BroadcastTopic, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, PlayerView, StaffAudience, StaffAudienceFilter, StaffToolOptions,
 } from './systems/StaffTypes.js';
 
 // Notification framework

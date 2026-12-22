@@ -5,7 +5,7 @@ import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
-import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
+import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, ServerStateMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
@@ -1575,16 +1575,25 @@ export class PlayerManager {
       }
     }
     if (partial.length < ready.length) {
-      const fields = prepareStatePush({
-        type: 'state',
-        ...session.getState(this.getOtherPlayers(username)),
-        social: this.getSocialState(username),
-        serverVersion: this.serverVersion,
-      });
+      const fields = prepareStatePush(this.wholeStateOf(session));
       for (const ws of ready) {
         if (this.wholeStateSockets.has(ws)) ws.send(encodeStatePush(fields, new Map()));
       }
     }
+  }
+
+  buildWholeState(username: string): ServerStateMessage | null {
+    const session = this.sessions.get(username);
+    return session ? this.wholeStateOf(session) : null;
+  }
+
+  private wholeStateOf(session: PlayerSession): ServerStateMessage {
+    return {
+      type: 'state',
+      ...session.getState(this.getOtherPlayers(session.username)),
+      social: this.getSocialState(session.username),
+      serverVersion: this.serverVersion,
+    };
   }
 
   private rosterSnapshot(): RosterSnapshot {

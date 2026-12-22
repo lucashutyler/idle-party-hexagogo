@@ -66,8 +66,9 @@ Every change the Map Editor makes, the 300 ms autosave of the room form included
 - **Gifts** (`GiftsTab`, super admins only): send one item stack, gold or both, with an optional message, to named players, a filter or everyone. Preview shows the contents, the player count and the first names; sending to everyone also needs a typed phrase. Below is the log of who sent what, with a button to finish a send that stopped. See [social.md](social.md) → Gifts from staff.
 - **Broadcast** (`BroadcastTab`): an announcement to Server chat and notifications, with the same choice of players (`AudiencePicker`), a preview and a log. Its kind is general or world event. See [notifications.md](notifications.md) → Broadcasts.
 - **Player inspector** (`PlayerInspector`): opened with Inspect from an account's modal or a report. It is read-only and shows `GET /api/admin/players/:username/state`: character, gear, inventory, skills, room, party, guild, quests, mailbox, crafting, dungeons, kills and Codex counts. Export JSON saves the same data. `buildPlayerInspection` copies each field by name, so a new saved field stays out until someone adds it. Chat, contacts, blocks, notifications, push subscriptions, emails, mailbox messages and tokens must never be added. A suspended player is read from their save file.
+- **View as player** (super admins only): the button in an account's modal opens the player's game in a new tab, read only. **View log** in the Accounts header lists who looked at whom, and when. See below.
 
-These three use routes in `server/src/admin/staffRoutes.ts`, which all need a signed-in browser session. An API token gets 403.
+These use routes in `server/src/admin/staffRoutes.ts`, which all need a signed-in browser session. An API token gets 403.
 - **Invite List**: only appears in the sidebar when the server has `INVITE_ONLY=true` (fetched once at startup via `GET /api/admin/invite-list`; hidden entirely — not disabled-with-tooltip — when the env var is off, and unreachable by direct tab URL/session-restore in that state too). Simple email input + Add button and a table of currently-invited emails with per-row Remove — no modal. See `docs/architecture/auth.md` for the login-time gating logic.
 - **Tile Types**: shows real hex-shaped tile previews (non-traversable types render with a red hex ring around the colored hex — the canvas map keeps its own red-X marker); IDs are hidden in the UI and auto-generated as GUIDs on create — only the tile name is editable. The color picker hex code is hidden until the picker is focused. An **Entry Requirements** fieldset sets the type's default gate (required item, min level, required quests) — see `content.md` → Room entry requirements. The card tag summarizes the gate.
 - **Maps** (`MapsTab`): table of every map (name, id, room count, a **Default** badge on the spawn map) with **+ New Map** (name + auto-derived id), **Edit**, and **Del** (blocked on the default map, maps with rooms, or maps with inbound transitions). Backed by `POST/DELETE /api/admin/world/map` (`?versionId=` for drafts). **Edit** opens a modal with the map name (rename keeps the existing start tile; draft-only) plus a **map background (`parchment`) uploader** — the tiling texture drawn behind the map, served at `/parchment-artwork/{mapId}.png` and loaded per-map by the client. Artwork is a live global asset (not versioned), so the uploader works regardless of draft mode; the name rename and Del are draft-gated (disabled-with-tooltip otherwise).
@@ -91,3 +92,19 @@ These three use routes in `server/src/admin/staffRoutes.ts`, which all need a si
 - **XP Table** (`XpTableTab`): the daily income column uses the shared `XP_INCOME_MODEL` (the same model `suggestMonsterStats` sizes XP from), so the table and the monster templates can't drift.
 - **Sets** (`SetsTab`): each breakpoint's **CD Reduction (s)** is seconds off every active cooldown (step 0.1).
 - **Game** link in the sidebar opens the game in a new tab.
+
+## View as player
+
+`PlayerWatch` (`server/src/staff/PlayerWatch.ts`) lets a super admin see a player's game as the player does, to look into a problem.
+
+1. `POST /api/admin/views` (super admin, browser session only) writes the look to `data/staff/views.json` first. If that fails, there is no view. It holds the admin, the player and when the view opened and closed. The API never returns the admin's email.
+2. The game page opens at `/?view=<id>` and connects with `watch=<id>` in the socket address. The id alone opens nothing: the session cookie must belong to the admin who asked, who must still be a super admin. That is checked again at every refresh. A view lasts an hour, survives a reload, and has one page at a time. A view that ends closes with code 4010, which the page doesn't reconnect after.
+3. Every 2 seconds the server sends the player's state, with unchanged fields left out as for players, and a snapshot of the fight.
+
+**Rules to keep:**
+- A view is never registered with `PlayerManager`. It doesn't show the player online, change when they were last active, pick a recap up, or count in analytics. `buildCombatResync` gets `flush: false`, since flushing would send to the player.
+- The server answers `request_state`, `request_bestiary` and `request_codex`. It refuses every other message with `view_only`, so a new message type is refused until someone allows it.
+- State is copied field by field (`VISIBLE_STATE`, `VISIBLE_SOCIAL`), so a new field stays out until someone adds it. Chat, messages on gifts, the players someone blocked, guild mutes, notifications and their settings, privacy settings and recaps stay out.
+- The page uses the admin's own cookie and browser storage, so `lockPageForViewing` stops it sending anything but reads and storing anything. Chat, the bell and Settings are not shown.
+
+A suspended player and one without a character have no running game to view. Use the inspector for a suspended player.

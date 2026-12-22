@@ -8,6 +8,7 @@ import type { SharedDeviceGroup } from '@idle-party-rpg/shared';
 import { DEVICE_FILTERS, deviceBadge, deviceGroupHtml, matchesDeviceFilter, wireDeviceGroup } from '../sharedDevices';
 import type { DeviceFilter } from '../sharedDevices';
 import { openPlayerInspector } from '../components/PlayerInspector';
+import { openPlayerView, openViewLog } from '../components/PlayerViews';
 import { deferWhilePressed } from '../../ui/render';
 
 const CLASSES = ['Knight', 'Archer', 'Priest', 'Mage', 'Bard'];
@@ -86,6 +87,7 @@ export class AccountsTab implements Tab {
       <div class="admin-page">
         <div class="admin-page-header">
           <h2>Accounts <span class="admin-count-badge">${filteredCount} of ${totalCount}</span></h2>
+          ${ctx.me?.isSuperAdmin ? '<button class="admin-btn" id="view-log-btn">View log</button>' : ''}
         </div>
         <div class="admin-filter-bar">
           <label class="admin-checkbox">
@@ -172,6 +174,7 @@ export class AccountsTab implements Tab {
       this.filterShowNoChar = (e.target as HTMLInputElement).checked;
       ctx.rerenderTab();
     });
+    container.querySelector('#view-log-btn')?.addEventListener('click', () => { void openViewLog(); });
     container.querySelector('#filter-show-banned')?.addEventListener('change', e => {
       this.filterShowBanned = (e.target as HTMLInputElement).checked;
       ctx.rerenderTab();
@@ -345,6 +348,9 @@ export class AccountsTab implements Tab {
         : '';
 
     const inspectBtn = account.username ? '<button class="admin-btn" id="account-inspect-btn">Inspect</button>' : '';
+    const viewBtn = account.username && account.className && !account.deactivated && ctx.me?.isSuperAdmin
+      ? '<button class="admin-btn" id="account-view-btn" title="Opens their game in a new tab, read only. It is logged">View as player</button>'
+      : '';
 
     const bodyHtml = `
       <dl class="admin-detail-list">
@@ -356,7 +362,7 @@ export class AccountsTab implements Tab {
         <div><dt>Chat refused</dt><dd>${chatRefusalsText(account.chatRefusals)}</dd></div>
         <div><dt>Admin Role</dt><dd>${roleControl}</dd></div>
       </dl>
-      <div class="admin-modal-actions">${inspectBtn}${actionBtn}</div>
+      <div class="admin-modal-actions">${inspectBtn}${viewBtn}${actionBtn}</div>
       ${reactivationSection}
       ${linkedSection}
       <h4>Session History (last ${account.sessionHistory?.length ?? 0})</h4>
@@ -388,6 +394,8 @@ export class AccountsTab implements Tab {
       modal.close();
       void openPlayerInspector(account.username!);
     });
+
+    modal.body.querySelector('#account-view-btn')?.addEventListener('click', () => { void openPlayerView(account.username!); });
 
     modal.body.querySelector('#account-deactivate-btn')?.addEventListener('click', async () => {
       if (!confirm(`Suspend account "${account.username}"? This will kick them and prevent login.`)) return;

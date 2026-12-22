@@ -4,6 +4,7 @@ import type { ContentStore } from '../game/ContentStore.js';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import type { BroadcastService } from '../staff/BroadcastService.js';
 import type { GiftService, StaffActor } from '../staff/GiftService.js';
+import type { PlayerWatch } from '../staff/PlayerWatch.js';
 import type { StaffAudiences } from '../staff/StaffAudience.js';
 import { StaffRefusal } from '../staff/StaffPreviews.js';
 import { buildPlayerInspection } from '../staff/playerInspection.js';
@@ -13,6 +14,7 @@ export interface StaffTools {
   audiences: StaffAudiences;
   gifts: GiftService;
   broadcasts: BroadcastService;
+  watch: PlayerWatch;
 }
 
 export interface StaffRouteDeps {
@@ -25,7 +27,7 @@ export interface StaffRouteDeps {
 
 /** Tools that reach players. Every route needs a signed-in browser session, so an API token can't use them. */
 export function registerStaffRoutes(router: Router, { adminAuth, accountStore, playerManager, contentStore, staff }: StaffRouteDeps): void {
-  const { audiences, gifts, broadcasts } = staff;
+  const { audiences, gifts, broadcasts, watch } = staff;
   const session = adminAuth.requireSession;
   const superSession: RequestHandler[] = [adminAuth.requireSuperAdmin, session];
 
@@ -47,6 +49,11 @@ export function registerStaffRoutes(router: Router, { adminAuth, accountStore, p
   });
   router.post('/broadcasts/preview', session, answer(req => broadcasts.preview(actorOf(req), req.body ?? {})));
   router.post('/broadcasts', session, answer(async req => ({ broadcast: await broadcasts.send(actorOf(req), previewIdOf(req)) })));
+
+  router.get('/views', ...superSession, (_req, res) => {
+    res.json({ views: watch.list() });
+  });
+  router.post('/views', ...superSession, answer(async req => ({ view: await watch.start(actorOf(req), req.body?.username) })));
 
   router.get('/players/:username/state', session, answer(async req => {
     const username = accountStore.findByUsername(req.params.username)?.username;

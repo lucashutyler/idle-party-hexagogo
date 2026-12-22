@@ -11,6 +11,7 @@ export interface StaffLogStore<T> {
 const STAFF_DIR = path.resolve('data', 'staff');
 export const GIFT_LOG_FILE = path.join(STAFF_DIR, 'gifts.json');
 export const BROADCAST_LOG_FILE = path.join(STAFF_DIR, 'broadcasts.json');
+export const VIEW_LOG_FILE = path.join(STAFF_DIR, 'views.json');
 
 export class JsonStaffLogStore<T> implements StaffLogStore<T> {
   constructor(private readonly file: string) {}

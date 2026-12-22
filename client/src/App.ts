@@ -30,6 +30,7 @@ import { noteScreenOpened, onScreenOpened, questScreenOf } from './ui/screenOpen
 import { PersistentXpBar } from './ui/PersistentXpBar';
 import { TitleFlasher } from './ui/TitleFlasher';
 import { TopHud } from './ui/TopHud';
+import { VIEW_ONLY_TABS_HIDDEN, ViewBanner, lockPageForViewing, viewIdFromAddress } from './ui/viewOnly';
 import { NotificationCenter } from './ui/NotificationCenter';
 import { pushTargets } from './network/PushTargets';
 import { RecapModal } from './ui/RecapModal';
@@ -103,6 +104,7 @@ export class App {
   private openOptionsDelegate?: (e: MouseEvent) => void;
   private removeShellListeners?: () => void;
   private cancelPrebuild?: () => void;
+  private readonly viewId = viewIdFromAddress();
 
   constructor() {
     this.screenManager = new ScreenManager();
@@ -186,9 +188,14 @@ export class App {
       return;
     }
 
-    startActivityTracking();
+    if (this.viewId) lockPageForViewing();
+    else startActivityTracking();
     try {
       const session = await getSession();
+      if (this.viewId && !session.username) {
+        window.location.replace('/admin');
+        return;
+      }
       if (session.deactivated) {
         this.showSuspensionScreen(session.email);
         return;
@@ -205,7 +212,7 @@ export class App {
       }
     } catch {
       // Server unreachable
-      this.screenManager.switchTo('login');
+      this.screenManager.switchTo(this.viewId ? 'offline' : 'login');
     }
   }
 
@@ -338,7 +345,11 @@ export class App {
   }
 
   private async connectAndEnterGame(): Promise<void> {
-    this.gameClient = new GameClient();
+    this.gameClient = new GameClient(this.viewId ?? undefined);
+    if (this.viewId) {
+      const banner = new ViewBanner(this.gameClient);
+      this.gameClient.onViewEnded(reason => banner.end(reason));
+    }
     chatFocusTracker.init(this.gameClient);
 
     // Listen for account suspension (admin kicked while playing)
@@ -417,6 +428,7 @@ export class App {
   }
 
   private enterGame(): void {
+    const viewing = this.viewId !== null;
     RETIRED_STORAGE_KEYS.forEach(key => localStorage.removeItem(key));
 
     const combatScreen = new CombatScreen('screen-combat', this.gameClient, this.worldCache);
@@ -465,6 +477,7 @@ export class App {
 
     this.xpBar = new PersistentXpBar(this.gameClient);
     this.topHud = new TopHud(this.gameClient, this.worldCache);
+    if (viewing) this.topHudEl.querySelector<HTMLButtonElement>('.top-hud-player')!.disabled = true;
 
     const showRoom = (roomId: string): void => {
       navigate('map');
@@ -484,7 +497,7 @@ export class App {
       socialScreen.showUserPopup(username, anchor);
     });
 
-    const nav = new BottomNav(NAV_TABS, DEFAULT_SCREEN, (tabId, wasActive) => {
+    const nav = new BottomNav(viewing ? NAV_TABS.filter(tab => !VIEW_ONLY_TABS_HIDDEN.has(tab.id)) : NAV_TABS, DEFAULT_SCREEN, (tabId, wasActive) => {
       if (tabId === 'quests') {
         questLog.open();
       } else if (tabId === 'chat') {
@@ -497,6 +510,7 @@ export class App {
     }, this.gameClient);
 
     const openChat = (): void => {
+      if (viewing) return;
       chatPopout.open();
       nav.setOverlayActive('chat', true);
     };
@@ -515,6 +529,10 @@ export class App {
     });
 
     socialScreen.setOnDmRequest((username) => {
+      if (viewing) {
+        showMapToast(document.body, 'Chat is left out of this view.');
+        return;
+      }
       dismissModals();
       chatPopout.openDm(username);
       nav.setOverlayActive('chat', true);
@@ -606,12 +624,12 @@ export class App {
     ];
     this.removeShellListeners = () => shellListeners.forEach(remove => remove());
 
-    if (chatPopout.wasOpen()) {
+    if (!viewing && chatPopout.wasOpen()) {
       chatPopout.open();
       nav.setOverlayActive('chat', true);
     }
 
-    navigate(sessionStorage.getItem(ACTIVE_SCREEN_KEY) ?? DEFAULT_SCREEN);
+    navigate((viewing ? null : sessionStorage.getItem(ACTIVE_SCREEN_KEY)) ?? DEFAULT_SCREEN);
     shellReady = true;
     pushTargets.onTarget(target => notifications.openFromPush(target));
 
@@ -621,7 +639,7 @@ export class App {
     if (this.openOptionsDelegate) document.removeEventListener('click', this.openOptionsDelegate, true);
     this.openOptionsDelegate = (e: MouseEvent) => {
       const target = e.target as Element | null;
-      if (target?.closest?.(`[${OPEN_OPTIONS_ATTR}]`)) settingsScreen.openPlayerOptions();
+      if (!viewing && target?.closest?.(`[${OPEN_OPTIONS_ATTR}]`)) settingsScreen.openPlayerOptions();
     };
     document.addEventListener('click', this.openOptionsDelegate, true);
 

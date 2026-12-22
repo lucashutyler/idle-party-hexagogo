@@ -1,0 +1,211 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WS_CLOSE_VIEW_ENDED } from '@idle-party-rpg/shared';
+import { ServerBattleTimer } from '../src/game/ServerBattleTimer.js';
+import { PlayerWatch, VIEW_LASTS_MS, VIEW_PUSH_EVERY_MS, viewIdOf } from '../src/staff/PlayerWatch.js';
+import type { PlayerViewRecord } from '../src/staff/PlayerWatch.js';
+import { MessageIntake } from '../src/ws/MessageIntake.js';
+import { StaffWorld, memoryLog } from './staffFixture.js';
+
+const SUPER = { email: 'super@x.test', label: 'Super' };
+
+class Socket {
+  readonly OPEN = 1;
+  readyState = 1;
+  bufferedAmount = 0;
+  sent: any[] = [];
+  closed: [number, string] | null = null;
+  private listeners: Record<string, ((data?: any) => void)[]> = {};
+  send(data: string): void { this.sent.push(JSON.parse(data)); }
+  on(event: string, listener: (data?: any) => void): void { (this.listeners[event] ??= []).push(listener); }
+  close(code = 1000, reason = ''): void {
+    if (this.closed) return;
+    this.closed = [code, reason];
+    this.readyState = 3;
+    this.listeners.close?.forEach(listener => listener());
+  }
+  say(msg: object): void { this.listeners.message?.forEach(listener => listener(JSON.stringify(msg))); }
+  of(type: string): any[] { return this.sent.filter(msg => msg.type === type); }
+}
+
+describe('viewing a player', () => {
+  let world: StaffWorld;
+  let store: ReturnType<typeof memoryLog<PlayerViewRecord>>;
+  let watch: PlayerWatch;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    world = new StaffWorld();
+    await world.boot();
+    for (const name of ['Super', 'Admin', 'Anna']) await world.join(name);
+    world.accounts.Super.role = 'superadmin';
+    world.accounts.Admin.role = 'admin';
+    store = memoryLog<PlayerViewRecord>();
+    watch = new PlayerWatch({ playerManager: () => world.pm, accountStore: world.accountStore, store });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const connect = (id: string, email: string | undefined = SUPER.email): Socket => {
+    const ws = new Socket();
+    watch.connect(ws, id, email, new MessageIntake(() => Date.now(), () => {}).connect('view by Super'));
+    return ws;
+  };
+  const open = async (): Promise<{ id: string; ws: Socket }> => {
+    const { id } = await watch.start(SUPER, 'anna');
+    return { id, ws: connect(id) };
+  };
+
+  it('logs who looked, at whom, from when to when', async () => {
+    const { ws } = await open();
+    expect(store.saved).toMatchObject([{ by: 'Super', byEmail: SUPER.email, username: 'Anna' }]);
+    expect(watch.list()).toMatchObject([{ open: true }]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    ws.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.saved[0].endedAt! - store.saved[0].startedAt).toBe(5_000);
+    expect(watch.list()[0].open).toBeUndefined();
+  });
+
+  it('shows nothing when the look can\'t be logged', async () => {
+    store.save = async () => { throw new Error('disk full'); };
+    await expect(watch.start(SUPER, 'Anna')).rejects.toThrow('disk full');
+    expect(watch.list()).toEqual([]);
+  });
+
+  it('sends the state again only where it changed, on a timer', async () => {
+    const { ws } = await open();
+    expect(ws.of('state')[0]).toMatchObject({ username: 'Anna', character: { className: 'Knight' }, social: { blockedUsers: {} } });
+    await vi.advanceTimersByTimeAsync(VIEW_PUSH_EVERY_MS);
+    expect(ws.of('state')).toHaveLength(2);
+    expect(ws.of('state')[1].unchangedFields).toContain('character');
+  });
+
+  it('never counts as the player being online, and leaves their recap and account alone', async () => {
+    const session = world.pm.getSessionByUsername('Anna')!;
+    const login = vi.spyOn(world.pm, 'login');
+    const before = JSON.stringify(session.toSaveData());
+    const lastActive = vi.mocked(world.accountStore.updateLastActive).mock.calls.length;
+    const online = world.pm.getOnlinePlayers();
+    const connections = world.pm.connectionCount;
+    const { ws } = await open();
+    ws.say({ type: 'ack_recap', id: 'x' });
+    ws.say({ type: 'presence', visible: true });
+    ws.say({ type: 'mark_all_notifications_read' });
+    expect(world.pm.getOnlinePlayers()).toEqual(online);
+    expect(online).not.toContain('Anna');
+    expect(world.pm.connectionCount).toBe(connections);
+    ws.close();
+    expect(login).not.toHaveBeenCalled();
+    expect(world.accountStore.updateLastActive).toHaveBeenCalledTimes(lastActive);
+    expect(JSON.stringify(session.toSaveData())).toBe(before);
+  });
+
+  it('sends the player nothing while someone looks', async () => {
+    const player = await world.join('Busy', { stayOnline: true });
+    player.send.mockClear();
+    const flush = vi.spyOn(ServerBattleTimer.prototype, 'flushPending');
+    const { id } = await watch.start(SUPER, 'Busy');
+    const ws = connect(id);
+    ws.say({ type: 'request_state' });
+    expect(ws.of('state')).toHaveLength(2);
+    expect(ws.of('combat')).toHaveLength(2);
+    expect(flush).not.toHaveBeenCalled();
+    expect(player.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { type: 'set_class', className: 'Mage' },
+    { type: 'leave_party' },
+    { type: 'run' },
+    { type: 'destroy_items', itemId: 'gem', count: 1 },
+    { type: 'send_chat', channelType: 'global', channelId: 'global', text: 'hi' },
+    { type: 'send_gift', targetUsername: 'Super', itemId: 'gem', quantity: 1 },
+    { type: 'block_user', username: 'Super', level: 'all' },
+  ])('refuses $type on the server', async message => {
+    const session = world.pm.getSessionByUsername('Anna')!;
+    const { ws } = await open();
+    const before = JSON.stringify(session.toSaveData());
+    ws.say(message);
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    expect(JSON.stringify(session.toSaveData())).toBe(before);
+  });
+
+  it('answers only what reads: the bestiary and the Codex', async () => {
+    const { ws } = await open();
+    Object.assign(world.content, { getTileType: () => undefined, getAllDungeons: () => ({}) });
+    ws.say({ type: 'request_bestiary' });
+    ws.say({ type: 'request_codex' });
+    ws.say({ type: 'sync_chat', sinceId: null });
+    ws.say({ type: 'view_player', username: 'Super' });
+    expect(new Set(ws.sent.map(msg => msg.type))).toEqual(new Set(['state', 'combat', 'bestiary', 'codex', 'error']));
+  });
+
+  it('leaves out chat, blocks, notifications, recaps, emails and any field nobody listed', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({
+      ...real,
+      awayRecap: 'SECRET', awayRecapItemDefinitions: 'SECRET', dungeonResult: 'SECRET', chatSeenAt: 'SECRET', email: 'SECRET', somethingNew: 'SECRET',
+      social: {
+        ...real.social, blockedUsers: { SECRET: 'all' }, chatPreferences: { dmTarget: 'SECRET' }, notifications: ['SECRET'],
+        notificationPreferences: 'SECRET', privacy: 'SECRET', guildMutes: ['SECRET'], mailbox: [{ id: 'g', fromUsername: 'Bert', sentAt: 1, gold: 5, message: 'SECRET' }], somethingNew: 'SECRET',
+      },
+    } as never);
+    const { ws } = await open();
+    expect(ws.of('state')[0].social.mailbox).toEqual([{ id: 'g', fromUsername: 'Bert', sentAt: 1, gold: 5 }]);
+    expect(JSON.stringify(ws.sent)).not.toContain('SECRET');
+    expect(JSON.stringify(ws.sent)).not.toContain('@x.test');
+  });
+
+  it('opens a view only for the super admin who asked for it', async () => {
+    const { id } = await watch.start(SUPER, 'Anna');
+    world.accounts.Admin.role = 'superadmin';
+    for (const ws of [connect(id, 'admin@x.test'), connect(id, ''), connect('made-up')]) {
+      expect(ws.closed?.[0]).toBe(WS_CLOSE_VIEW_ENDED);
+      expect(ws.sent).toEqual([]);
+    }
+  });
+
+  it('ends when the admin loses the role, when it runs out and when the player leaves', async () => {
+    const first = await open();
+    world.accounts.Super.role = 'admin';
+    await vi.advanceTimersByTimeAsync(VIEW_PUSH_EVERY_MS);
+    expect(first.ws.closed).toEqual([WS_CLOSE_VIEW_ENDED, 'Only super admins can view a player.']);
+    world.accounts.Super.role = 'superadmin';
+
+    const second = await open();
+    vi.setSystemTime(Date.now() + VIEW_LASTS_MS);
+    await vi.advanceTimersByTimeAsync(VIEW_PUSH_EVERY_MS);
+    expect(second.ws.closed?.[1]).toContain('run out');
+    expect(connect(second.id).closed?.[1]).toContain('run out');
+
+    const third = await open();
+    await world.pm.banPlayer('Anna');
+    await vi.advanceTimersByTimeAsync(VIEW_PUSH_EVERY_MS);
+    expect(third.ws.closed?.[1]).toContain('isn\'t in the game');
+    await expect(watch.start(SUPER, 'Anna')).rejects.toThrow('no game to look at');
+  });
+
+  it('keeps one page per view, and can be opened again after a reload', async () => {
+    const { id, ws } = await open();
+    const again = connect(id);
+    expect(ws.closed?.[0]).toBe(WS_CLOSE_VIEW_ENDED);
+    expect(watch.list()[0].open).toBe(true);
+    expect(watch.sessionViewedBy(SUPER.email)?.username).toBe('Anna');
+    again.close();
+    expect(watch.sessionViewedBy(SUPER.email)).toBeUndefined();
+    expect(connect(id).of('state')).toHaveLength(1);
+  });
+
+  it('refuses an admin with no player name of their own', async () => {
+    await expect(watch.start({ email: 'env@x.test', label: 'env@x.test' }, 'Anna')).rejects.toThrow('player name');
+  });
+});
+
+it('reads the view from the socket address', () => {
+  expect(viewIdOf('/?partial=1&watch=abc')).toBe('abc');
+  expect(viewIdOf('/?partial=1')).toBeNull();
+  expect(viewIdOf(undefined)).toBeNull();
+});

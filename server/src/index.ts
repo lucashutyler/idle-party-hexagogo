@@ -13,6 +13,7 @@ import express from 'express';
 import session from 'express-session';
 import cors from 'cors';
 import { WebSocketServer } from 'ws';
+import type { WebSocket } from 'ws';
 import { createServer } from 'http';
 import type { IncomingMessage } from 'http';
 import { WS_SERVER_OPTIONS } from './wsServerOptions.js';
@@ -40,7 +41,8 @@ import { JsonDeviceReviewStore } from './moderation/DeviceReviewStore.js';
 import { StaffAudiences } from './staff/StaffAudience.js';
 import { GiftService } from './staff/GiftService.js';
 import { BroadcastService } from './staff/BroadcastService.js';
-import { BROADCAST_LOG_FILE, GIFT_LOG_FILE, JsonStaffLogStore } from './staff/StaffLogStore.js';
+import { PlayerWatch, viewIdOf } from './staff/PlayerWatch.js';
+import { BROADCAST_LOG_FILE, GIFT_LOG_FILE, JsonStaffLogStore, VIEW_LOG_FILE } from './staff/StaffLogStore.js';
 import { AnalyticsService } from './analytics/AnalyticsService.js';
 import { JsonAnalyticsStore } from './analytics/AnalyticsStore.js';
 import { createAnalyticsSources, createOutcomeSources } from './analytics/analyticsSources.js';
@@ -163,6 +165,7 @@ const staffDeps = { playerManager: () => playerManager, contentStore: () => game
 const audiences = new StaffAudiences({ ...staffDeps, accountStore });
 const gifts = new GiftService({ ...staffDeps, audiences, store: new JsonStaffLogStore(GIFT_LOG_FILE) });
 const broadcasts = new BroadcastService({ ...staffDeps, audiences, store: new JsonStaffLogStore(BROADCAST_LOG_FILE) });
+const playerWatch = new PlayerWatch({ playerManager: staffDeps.playerManager, accountStore, store: new JsonStaffLogStore(VIEW_LOG_FILE) });
 
 // Trust first proxy (nginx/Cloudflare) so secure cookies work behind reverse proxy
 app.set('trust proxy', 1);
@@ -249,7 +252,7 @@ app.use('/api/activity', createAnalyticsRoutes(analytics, accountStore));
 
 // World data (all tiles, client handles fog of war via state.unlocked)
 app.get('/api/world', requireAuth, (req, res) => {
-  const session = playerManager.getSessionByUsername(req.session!.username!);
+  const session = playerManager.getSessionByUsername(req.session!.username!) ?? playerWatch.sessionViewedBy(req.session!.email);
   if (!session) {
     res.status(404).json({ error: 'No session' });
     return;
@@ -325,7 +328,7 @@ app.use('/api/admin', createAdminRoutes({
   outcomes,
   reports,
   deviceReviews,
-  staff: { audiences, gifts, broadcasts },
+  staff: { audiences, gifts, broadcasts, watch: playerWatch },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
   deploySchedule: gameLoop.deploySchedule,
@@ -377,6 +380,7 @@ const wss = new WebSocketServer(WS_SERVER_OPTIONS);
 
 interface UpgradeSession {
   username: string;
+  email?: string;
   sessionId: string;
   expiresAt: number | null;
 }
@@ -390,7 +394,7 @@ function getUpgradeSession(req: IncomingMessage): Promise<UpgradeSession | null>
       const { session: sess, sessionID } = req as any;
       const expires = sess?.cookie?.expires;
       resolve(sess?.username
-        ? { username: sess.username, sessionId: sess.currentId ?? sessionID, expiresAt: expires ? new Date(expires).getTime() : null }
+        ? { username: sess.username, email: sess.email, sessionId: sess.currentId ?? sessionID, expiresAt: expires ? new Date(expires).getTime() : null }
         : null);
     });
   });
@@ -425,9 +429,20 @@ server.on('upgrade', async (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => {
     (ws as any)._username = username;
     sessionWatch.watch(ws, signedIn);
+    const viewId = viewIdOf(req.url);
+    if (viewId !== null) {
+      connectView(ws, viewId, signedIn);
+      return;
+    }
     wss.emit('connection', ws, req);
   });
 });
+
+function connectView(ws: WebSocket, viewId: string, { username, email }: UpgradeSession): void {
+  ws.on('close', () => sessionWatch.forget(ws));
+  ws.on('error', err => console.warn(`WebSocket error in a view by "${username}": ${err.message}`));
+  playerWatch.connect(ws, viewId, email, messageIntake.connect(`view by ${username}`));
+}
 
 /** Sync friend lists and outgoing requests for both players, then broadcast state. */
 function syncFriendState(a: string, b: string): void {
@@ -2152,6 +2167,7 @@ async function start() {
   playerManager.setOutcomeSink(outcomes);
   await gifts.load();
   await broadcasts.load();
+  await playerWatch.load();
   analytics.start();
   outcomes.start();
 

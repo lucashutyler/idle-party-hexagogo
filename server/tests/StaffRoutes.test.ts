@@ -12,6 +12,7 @@ import type { ApiTokenStore } from '../src/auth/ApiTokenStore.js';
 import type { PlayerSaveData } from '../src/game/GameStateStore.js';
 import { BroadcastService } from '../src/staff/BroadcastService.js';
 import { GiftService } from '../src/staff/GiftService.js';
+import { PlayerWatch } from '../src/staff/PlayerWatch.js';
 import { JsonStaffLogStore } from '../src/staff/StaffLogStore.js';
 import { buildPlayerInspection } from '../src/staff/playerInspection.js';
 import { StaffWorld, memoryLog, staffContent } from './staffFixture.js';
@@ -36,6 +37,7 @@ describe('staff routes', () => {
       audiences: world.audiences,
       gifts: new GiftService({ ...deps, store: memoryLog() }),
       broadcasts: new BroadcastService({ ...deps, store: memoryLog() }),
+      watch: new PlayerWatch({ playerManager: deps.playerManager, accountStore: world.accountStore, store: memoryLog() }),
     };
     const apiTokenStore = {
       findByToken: (token: string) => (token === 'ipr_super' ? { id: 't', email: 'super@x.test', expiresAt: null } : undefined),
@@ -73,14 +75,15 @@ describe('staff routes', () => {
   };
 
   const GIFT_ROUTES = [['GET', '/gifts'], ['POST', '/gifts/preview'], ['POST', '/gifts'], ['POST', '/gifts/x/continue']] as const;
+  const VIEW_ROUTES = [['GET', '/views'], ['POST', '/views']] as const;
   const SESSION_ROUTES = [['GET', '/staff-options'], ['GET', '/broadcasts'], ['POST', '/broadcasts/preview'], ['POST', '/broadcasts'], ['GET', '/players/Admin/state']] as const;
 
-  it.each([...GIFT_ROUTES, ...SESSION_ROUTES])('%s %s refuses an API token, even a super admin\'s', async (method, path) => {
+  it.each([...GIFT_ROUTES, ...VIEW_ROUTES, ...SESSION_ROUTES])('%s %s refuses an API token, even a super admin\'s', async (method, path) => {
     expect((await call('token', method, path, method === 'POST' ? {} : undefined)).status).toBe(403);
     expect((await call('nobody', method, path, method === 'POST' ? {} : undefined)).status).toBe(401);
   });
 
-  it.each(GIFT_ROUTES)('%s %s refuses a plain admin', async (method, path) => {
+  it.each([...GIFT_ROUTES, ...VIEW_ROUTES])('%s %s refuses a plain admin', async (method, path) => {
     expect((await call('admin', method, path, method === 'POST' ? {} : undefined)).status).toBe(403);
   });
 
@@ -94,6 +97,16 @@ describe('staff routes', () => {
     expect((await call('super', 'POST', '/gifts/nope/continue', {})).status).toBe(404);
     expect((await call('super', 'POST', '/gifts/preview')).status).toBe(400);
     expect((await call('super', 'POST', '/gifts', {})).status).toBe(400);
+  });
+
+  it('opens and lists views for a super admin without telling an email', async () => {
+    const opened = await call('super', 'POST', '/views', { username: 'admin' });
+    expect(opened).toMatchObject({ status: 200, body: { view: { by: 'Super', username: 'Admin' } } });
+    const listed = await call('super', 'GET', '/views');
+    expect(listed.body.views).toEqual([opened.body.view]);
+    expect(JSON.stringify(listed.body)).not.toContain('@');
+    expect((await call('super', 'POST', '/views', { username: 'Nobody' })).status).toBe(404);
+    expect((await call('super', 'POST', '/views', {})).status).toBe(400);
   });
 
   it('lets a plain admin broadcast and inspect', async () => {

@@ -1671,6 +1671,19 @@ export const adminSwaggerSpec = {
         responses: { 200: { description: 'The preview, valid for 10 minutes' }, 400: { description: 'Refused, with the reason' } },
       },
     },
+    '/api/admin/views': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Who looked at which player\'s game, newest first (super admin)',
+        responses: { 200: { description: 'The view log' } },
+      },
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Log and open a read-only view of a player\'s game (super admin). It lasts an hour',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['username'], properties: { username: { type: 'string' } } } } } },
+        responses: { 200: { description: 'The view. Its page is /?view={id}, for the same signed-in admin only' }, 404: { description: 'No such player' }, 409: { description: 'The player is suspended or has no character' } },
+      },
+    },
     '/api/admin/players/{username}/state': {
       get: {
         tags: ['Staff tools'], security: [{ sessionCookie: [] }],
