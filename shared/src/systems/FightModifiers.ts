@@ -120,6 +120,11 @@ export function rewardFactor(field: RewardField, events: RewardPercents | undefi
   return 1 + percent / 100;
 }
 
+/** A boosted payout in whole coins. The guard keeps a float error such as 11.000000000000002 from paying one more. */
+export function boostedCoins(share: number, factor: number): number {
+  return factor === 1 ? Math.ceil(share) : Math.ceil(share * factor - 1e-9);
+}
+
 /** Drops are rolled once for the whole party, so the best booster among its players counts. */
 export function partyDropFactor(events: RewardPercents | undefined, players: readonly { rewards?: RewardPercents }[]): number {
   return Math.max(rewardFactor('dropPercent', events), ...players.map(p => rewardFactor('dropPercent', events, p.rewards)));

@@ -28,7 +28,7 @@ export class WorldEventToasts {
       if (!before.has(id)) this.show(id, `${eventTitle(event)} has started!`, describeEventModifiers(event.modifiers) || event.description);
     }
     for (const [id, event] of before) {
-      if (!now.has(id)) this.show(id, `${eventTitle(event)} is over`, 'Fights are back to normal.');
+      if (!now.has(id)) this.show(id, `${eventTitle(event)} is over`, now.size === 0 ? 'Fights are back to normal.' : 'Another event is still on.');
     }
   }
 

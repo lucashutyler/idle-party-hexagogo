@@ -64,6 +64,9 @@ function missingFrom(copied: CopiedRooms, content: ContentData): string | null {
     if (requiredItemId && !content.items[requiredItemId]) return `the item "${requiredItemId}"`;
     const quest = requiredQuestIds.find(id => !content.quests[id]);
     if (quest) return `the quest "${quest}"`;
+    const targets = Array.isArray(fields.effects) ? fields.effects.map(effect => effect.target) : [];
+    const monster = targets.flatMap(target => (target.kind === 'monster_ids' ? target.monsterIds : [])).find(id => !content.monsters[id]);
+    if (monster) return `the monster "${monster}"`;
   }
   return null;
 }

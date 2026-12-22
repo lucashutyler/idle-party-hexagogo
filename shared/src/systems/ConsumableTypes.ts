@@ -1,4 +1,4 @@
-import { describeRewards } from './FightModifiers.js';
+import { boosterRewards, describeRewards } from './FightModifiers.js';
 import type { RewardPercents } from './FightModifiers.js';
 import type { ItemDefinition } from './ItemTypes.js';
 import type { SetBonuses } from './SetTypes.js';
@@ -96,7 +96,7 @@ export function describeElixirBonuses(bonuses: ElixirBonuses): string {
   if (bonuses.flatHp) parts.push(`+${bonuses.flatHp} HP`);
   if (bonuses.percentHp) parts.push(`+${bonuses.percentHp}% HP`);
   parts.push(...statusResistTexts(bonuses));
-  const rewards = describeRewards(bonuses);
+  const rewards = describeRewards(boosterRewards(bonuses));
   if (rewards) parts.push(rewards);
   return parts.join(', ') || 'No effect';
 }

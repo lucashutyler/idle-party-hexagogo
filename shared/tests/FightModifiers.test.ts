@@ -148,5 +148,6 @@ it('describes a booster elixir, and keeps its percents out of the set bonuses', 
   const text = describeElixirBonuses(bonuses).toString();
   expect(text).toContain('+25% XP');
   expect(text).toContain('+10% item drops');
+  expect(describeElixirBonuses({ xpPercent: 500 })).toBe('+25% XP');
   expect(ELIXIR_BONUS_FIELDS).not.toContain('xpPercent');
 });

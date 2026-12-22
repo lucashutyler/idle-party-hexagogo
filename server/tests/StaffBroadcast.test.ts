@@ -176,6 +176,21 @@ describe('staff broadcasts', () => {
       expect(inbox('Bert')).toHaveLength(WORLD_EVENTS_PER_DAY);
     });
 
+    it('stays silent about a start the limit held back, after a restart with room again', async () => {
+      for (const at of [0, 1, 2]) {
+        await send({ text: `By hand ${at}`, topic: 'world_event' });
+        now += 3_600_000;
+      }
+      const late = { ...run('a'), endsAt: now + 7 * 24 * 3_600_000 };
+      await announce(late);
+      now += 24 * 3_600_000;
+      await newService();
+      await announce(late);
+      expect(inbox('Bert')).toHaveLength(WORLD_EVENTS_PER_DAY);
+      await announce(run('b'));
+      expect(inbox('Bert')).toHaveLength(WORLD_EVENTS_PER_DAY + 1);
+    });
+
     it('leaves the hourly limit on staff announcements alone', async () => {
       await announce(run('a'), run('b'), run('c'));
       for (let i = 0; i < BROADCASTS_PER_HOUR; i++) await send({ text: `Note ${i}` });

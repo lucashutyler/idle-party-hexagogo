@@ -10,7 +10,7 @@ const room = (id: string, col: number, row: number, extra: Partial<WorldTileDefi
 const content = (tiles: WorldTileDefinition[], extra: Partial<ContentData> = {}): ContentData => ({
   world: { startTile: { col: 0, row: 0 }, maps: [], tiles },
   zones: { meadow: { id: 'meadow', displayName: 'Meadow <b>' }, woods: { id: 'woods', displayName: 'Woods' }, cave: { id: 'cave', displayName: 'Cave' } },
-  tileTypes: { plains: { id: 'plains' } }, encounters: { wolves: {} }, items: { key: {} }, quests: { errand: {} },
+  tileTypes: { plains: { id: 'plains' } }, encounters: { wolves: {} }, items: { key: {} }, monsters: { rat: {} }, quests: { errand: {} },
   ...extra,
 } as unknown as ContentData);
 
@@ -73,6 +73,7 @@ describe('planning a paste', () => {
     ['encounter', { encounterTable: [{ encounterId: 'gone', weight: 1 }] }, 'encounter "gone"'],
     ['item', { entryRequirements: { requiredItemId: 'gone' } }, 'item "gone"'],
     ['quest', { entryRequirements: { requiredQuestIds: ['errand', 'gone'] } }, 'quest "gone"'],
+    ['effect monster', { effects: [{ target: { kind: 'monster_ids', monsterIds: ['rat', 'gone'] }, hpPercent: 5 }] }, 'monster "gone"'],
   ])('refuses rooms whose %s this version lacks', (_what, extra, message) => {
     const plan = planPaste(copyRooms([room('a', 0, 0, extra)])!, { col: 9, row: 9 }, 'main', null, content([]));
     expect(plan.problem).toContain(message);

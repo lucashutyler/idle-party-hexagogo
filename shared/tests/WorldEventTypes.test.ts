@@ -82,6 +82,7 @@ describe('event checks', () => {
     ['no schedule', { schedule: undefined as unknown as WorldEventSchedule }],
     ['an end before its start', { schedule: { kind: 'once', startsAt: '2027-01-02T00:00:00Z', endsAt: '2027-01-01T00:00:00Z' } }],
     ['a broken time', { schedule: { kind: 'once', startsAt: 'soon', endsAt: '2027-01-01T00:00:00Z' } }],
+    ['times that leave the time zone out', { schedule: { kind: 'once', startsAt: '2027-01-01T18:00:00', endsAt: '2027-01-01T20:00:00' } }],
     ['more than 31 days', { schedule: { kind: 'once', startsAt: '2027-01-01T00:00:00Z', endsAt: '2027-02-02T00:00:00Z' } }],
     ['no weekday', { schedule: { kind: 'weekly', days: [], time: '10:00', durationMinutes: 60 } }],
     ['a weekday twice', { schedule: { kind: 'weekly', days: [1, 1], time: '10:00', durationMinutes: 60 } }],

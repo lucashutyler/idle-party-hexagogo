@@ -15,6 +15,8 @@ export const BROADCASTS_PER_HOUR = 5;
 export const OUTBOUND_PER_SECOND = 10;
 /** World event news in any 24 hours, across all admins. General announcements, such as maintenance, don't count. */
 export const WORLD_EVENTS_PER_DAY = 3;
+/** Starts at the same moment are recorded a little after it. */
+const START_NOTICE_GRACE_MS = 60_000;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -142,12 +144,18 @@ export class BroadcastService {
       if (this.runsHandled.has(id)) continue;
       this.runsHandled.add(id);
       if (this.log.find(id)) continue;
-      if (this.worldEventsSince(this.now() - DAY_MS) >= WORLD_EVENTS_PER_DAY) {
+      if (this.worldEventsSince(this.now() - DAY_MS) >= WORLD_EVENTS_PER_DAY || this.wasHeldBackAtStart(event)) {
         console.log(`[Broadcast] No notice for world event ${event.id}: ${WORLD_EVENTS_PER_DAY} went out in the last 24 hours`);
         continue;
       }
       this.announceRun(id, event).catch(err => console.error(`[Broadcast] Notice for world event ${event.id} failed:`, err));
     }
+  }
+
+  /** Read from the log, so a start over the limit stays silent after a restart too. */
+  private wasHeldBackAtStart({ startsAt }: ActiveWorldEvent): boolean {
+    const until = startsAt + START_NOTICE_GRACE_MS;
+    return this.log.all().filter(entry => entry.topic === 'world_event' && entry.createdAt > until - DAY_MS && entry.createdAt <= until).length >= WORLD_EVENTS_PER_DAY;
   }
 
   private async announceRun(id: string, event: ActiveWorldEvent): Promise<void> {

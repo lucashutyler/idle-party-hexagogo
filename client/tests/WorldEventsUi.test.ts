@@ -86,6 +86,14 @@ describe('what changes fights now', () => {
     expect(worldStatus(state({ worldEvents: [MOON] }), cache(), NOW + 65 * MINUTE)).toBeNull();
   });
 
+  it('adds up events that overlap, never past their shared limit', () => {
+    const xp = (id: string): ActiveWorldEvent => ({ ...MOON, id, modifiers: { xpPercent: 50 } });
+    const status = worldStatus(state({ worldEvents: [xp('a'), xp('b')] }), cache(), NOW)!;
+    expect(status.detail).toBe('+50% XP');
+    expect(status.rows.at(-1)).toEqual({ title: 'All events together', text: '+50% XP' });
+    expect(worldStatus(state({ worldEvents: [xp('a')] }), cache(), NOW)!.rows).toHaveLength(1);
+  });
+
   it('leaves room effects out inside a dungeon', () => {
     expect(worldStatus(state(), cache([MIST]), NOW)?.title).toBe('✨ Mist');
     expect(worldStatus(state({ dungeon: {} as never }), cache([MIST]), NOW)).toBeNull();
@@ -124,6 +132,10 @@ describe('WorldEventToasts', () => {
     expect(toasts()).toEqual(['🌍 Gold Rain has started!']);
     client.push(state({ worldEvents: [second] }));
     expect(toasts()).toContain('🌕 Blood <Moon> is over');
+    const text = () => document.body.textContent;
+    expect(text()).not.toContain('back to normal');
+    client.push(state());
+    expect(text()).toContain('back to normal');
     watcher.destroy();
   });
 });

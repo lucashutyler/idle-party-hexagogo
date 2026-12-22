@@ -235,7 +235,7 @@ A party walks into a room without winning a fight first only when every member h
 
 What changes the party's fights is worded in `client/src/ui/worldEffects.ts`, from `state.worldEvents` and the room's or its type's effects in `WorldCache`. Hours are shown in the player's own time.
 
-- **Bar.** `WorldBar` is a 40px line on Battle under the quest line, there only while an event runs or an effect of the room is at work. A tap opens "What changes your fights" with every event, its end and the room's effects. Inside a dungeon only events count. It is left out on screens 500px high or less.
+- **Bar.** `WorldBar` is a 40px line on Battle under the quest line, there only while an event runs or an effect of the room is at work. A tap opens "What changes your fights" with every event, its end, what overlapping events add up to within their shared limit, and the room's effects. Inside a dungeon only events count. It is left out on screens 500px high or less.
 - **Toasts.** `WorldEventToasts` says on any screen when an event starts or ends. The first state after a connect only records what is running.
 - **Rooms.** The room sheet names the effects at work in its line under the name. The room view lists each with what it does, with "Not now:" outside its hours.
 

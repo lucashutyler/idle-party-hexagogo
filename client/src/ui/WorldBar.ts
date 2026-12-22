@@ -48,7 +48,7 @@ export function showWorldStatus({ rows }: WorldStatus): void {
       <div class="confirm-title">What changes your fights</div>
       <ul class="confirm-list" tabindex="0">${rows.map(row => `<li class="confirm-list-row">
         <span class="confirm-list-text">${escapeHtml(row.title)}</span>
-        <span class="confirm-list-warning">${escapeHtml(row.text)}</span>
+        <span class="confirm-list-warning world-status-text">${escapeHtml(row.text)}</span>
         ${row.time ? `<span class="confirm-list-detail">${escapeHtml(row.time)}</span>` : ''}
       </li>`).join('')}</ul>
       <div class="confirm-actions"><button type="button" class="pixel-btn confirm-ok">Close</button></div>

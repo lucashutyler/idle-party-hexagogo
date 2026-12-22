@@ -742,7 +742,7 @@ export class DraftEditor {
     });
   }
 
-  // --- Design Note CRUD ---
+  // --- World Event CRUD ---
 
   /** An old draft without the key would keep the live events on deploy, so its first edit starts from them. */
   private worldEventsOf(snapshot: ContentSnapshot): WorldEventDefinition[] {
@@ -778,6 +778,8 @@ export class DraftEditor {
       return { success: true, snapshot, entries: events };
     });
   }
+
+  // --- Design Note CRUD ---
 
   private upsertDesignNoteCore(snapshot: ContentSnapshot, note: DesignNote): string | null {
     if (!snapshot.designNotes) snapshot.designNotes = [];

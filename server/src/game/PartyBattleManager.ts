@@ -32,6 +32,7 @@ import {
   effectsOfRoom,
   partyDropFactor,
   rewardFactor,
+  boostedCoins,
   NO_CONDITIONS,
   RUN_AVAILABLE_MS,
   AUTO_RUN_ROOM_MS,
@@ -1806,7 +1807,7 @@ export class PartyBattleManager {
         rewardMultiplier: COMBAT_PACE.rewardMultiplier,
         boost: rewardFactor('xpPercent', events, fighter.rewards),
       });
-      const gold = Math.ceil(goldShare * rewardFactor('goldPercent', events, fighter.rewards));
+      const gold = boostedCoins(goldShare, rewardFactor('goldPercent', events, fighter.rewards));
       const kept = session.handleVictory(
         { xp, gold, items: memberItems.get(fighter.username)!, itemSources: memberSources.get(fighter.username)! },
         entry.serverParty.tile,

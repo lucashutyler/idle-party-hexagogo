@@ -1523,12 +1523,12 @@ export class PlayerManager {
     this.notify.notify(username, 'staff_warning', { title: 'Warning from the game staff', body: text });
   }
 
-  /** Tells players about weekly quests that opened again since the last check. */
   tickWorldEvents(): void {
     if (!this.worldEvents.tick()) return;
     for (const username of this.playerConnections.keys()) this.sendStateToPlayer(username);
   }
 
+  /** Tells players about weekly quests that opened again since the last check. */
   tickWeeklyQuests(now: number = Date.now()): void {
     if (now - this.weeklyCheckedAt < WEEKLY_CHECK_MS) return;
     for (const [username, session] of this.sessions) {

@@ -99,6 +99,14 @@ describe('pay', () => {
     expect(earned(w)).toMatchObject({ xp: Math.ceil(100 * REWARD * 1.5), gold: Math.ceil(100 * REWARD * 1.2) });
   });
 
+  it('pays a whole share of coins without a stray extra one', async () => {
+    const w = await world({}, { goldMin: 50, goldMax: 50 });
+    author(w, { events: [event({ goldPercent: 10 })] });
+    newFight(w);
+    expect(50 * REWARD * 1.1).toBeGreaterThan(99);
+    expect(earned(w).gold).toBe(99);
+  });
+
   it('raises them by a booster for its drinker alone', async () => {
     const w = await world();
     await joinAlice(w, 'bob', 'Mage');

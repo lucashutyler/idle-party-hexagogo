@@ -300,6 +300,7 @@ export {
   combineEventModifiers,
   boosterRewards,
   rewardFactor,
+  boostedCoins,
   partyDropFactor,
   isWindowOpen,
   effectsOfRoom,

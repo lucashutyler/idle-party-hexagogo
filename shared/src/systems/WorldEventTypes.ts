@@ -9,7 +9,7 @@ import {
 import type { EventModifiers, FightConditions } from './FightModifiers.js';
 
 export type WorldEventSchedule =
-  /** ISO times. */
+  /** ISO times that name their time zone. */
   | { kind: 'once'; startsAt: string; endsAt: string }
   /** Each chosen UTC weekday (0 is Sunday) at `time` ("HH:MM", UTC). */
   | { kind: 'weekly'; days: number[]; time: string; durationMinutes: number };
@@ -49,6 +49,7 @@ export const WORLD_EVENT_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday',
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const WEEK_MINUTES = 7 * 24 * 60;
+const ZONED_TIME_PATTERN = /T.*(Z|[+-]\d\d:\d\d)$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 function minuteOfDay(time: string): number | null {
@@ -133,12 +134,17 @@ export function fightConditions(active: readonly ActiveWorldEvent[], now: number
   return { key: parts.join(','), events, utcHour };
 }
 
+/** Without a time zone, each machine would read the time in its own. */
+function zonedTime(value: unknown): number {
+  return typeof value === 'string' && ZONED_TIME_PATTERN.test(value) ? Date.parse(value) : NaN;
+}
+
 function scheduleProblems(raw: unknown): string[] {
   const schedule = raw as WorldEventSchedule | null | undefined;
   if (schedule?.kind === 'once') {
-    const startsAt = typeof schedule.startsAt === 'string' ? Date.parse(schedule.startsAt) : NaN;
-    const endsAt = typeof schedule.endsAt === 'string' ? Date.parse(schedule.endsAt) : NaN;
-    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) return ['needs a start and an end time.'];
+    const startsAt = zonedTime(schedule.startsAt);
+    const endsAt = zonedTime(schedule.endsAt);
+    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) return ['needs a start and an end time, such as 2027-01-01T18:00:00Z.'];
     if (endsAt <= startsAt) return ['must end after it starts.'];
     return endsAt - startsAt > MAX_WORLD_EVENT_MINUTES * MINUTE_MS ? [`can last at most ${MAX_WORLD_EVENT_MINUTES / 1440} days.`] : [];
   }

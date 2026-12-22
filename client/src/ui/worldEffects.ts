@@ -1,5 +1,5 @@
 import type { ActiveWorldEvent, HourWindow, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { describeEventModifiers, describeRoomEffect, effectsOfRoom, isWindowOpen } from '@idle-party-rpg/shared';
+import { combineEventModifiers, describeEventModifiers, describeRoomEffect, effectsOfRoom, isWindowOpen } from '@idle-party-rpg/shared';
 import type { WorldCache } from '../network/WorldCache';
 
 export const ROOM_EFFECT_ICON = '✨';
@@ -75,12 +75,14 @@ export function worldStatus(
   const effects = roomEffectLines(room, worldCache, now).filter(effect => effect.open);
   if (events.length === 0 && effects.length === 0) return null;
 
-  const rows = [
+  const together = describeEventModifiers(combineEventModifiers(events.map(event => event.modifiers)));
+  const rows: WorldStatus['rows'] = [
     ...events.map(event => ({
       title: eventTitle(event),
       text: [event.description, describeEventModifiers(event.modifiers)].filter(Boolean).join(' '),
       time: `ends in ${timeLeftText(event.endsAt - now)}`,
     })),
+    ...(events.length > 1 && together ? [{ title: 'All events together', text: together }] : []),
     ...effects.map(effect => ({ title: `${ROOM_EFFECT_ICON} This room`, text: effect.text })),
   ];
   const [first] = events;
@@ -90,7 +92,7 @@ export function worldStatus(
   const more = events.length > 1 ? ` +${events.length - 1} more` : '';
   return {
     title: `${eventTitle(first)}${more} · ends in ${timeLeftText(first.endsAt - now)}`,
-    detail: [...events.map(event => describeEventModifiers(event.modifiers)), ...effects.map(effect => `${ROOM_EFFECT_ICON} ${effect.short}`)].filter(Boolean).join(' · '),
+    detail: [together, ...effects.map(effect => `${ROOM_EFFECT_ICON} ${effect.short}`)].filter(Boolean).join(' · '),
     rows,
   };
 }
