@@ -75,6 +75,9 @@ export const SCENERY_PRESETS: Record<string, RoomPainter[]> = {
   Planks: [
     { kind: 'path', look: 'planks', bands: [[14, '#303030']], square: true, boards: { colors: ['#808080', '#909090', '#888888'], highlight: '#c0c0c0', nail: '#404040' } },
   ],
+  Bricks: [
+    { kind: 'masonry', brick: [18, 8], gap: 0.6, mortar: '#303030', colors: ['#707070', '#7c7c7c', '#686868'], light: '#ffffff30', shade: '#00000050' },
+  ],
   Tape: [
     { kind: 'rope', from: [-23, -12], to: [23, -12], bend: [0, 8], strands: [[7, '#505050'], [4, '#a0a0a0']], posts: 'tall' },
   ],

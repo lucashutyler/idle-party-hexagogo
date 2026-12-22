@@ -13,15 +13,18 @@ export function riverReach({ bands, texture, banks }: Pick<SceneryRiver, 'bands'
   return Math.max(texture?.width ?? 0, ...bands.map(([width]) => width)) / 2 + (banks ? REED_HEIGHT : 0);
 }
 
-/** How far from its middle a sprite can draw, with its light, ground and shadow. */
-export function spriteReach({ glow, pad, shadowDy }: Omit<ScenerySprite, 'name'>, shadow: SceneryShadow | undefined, size: number): number {
+/** How far from its middle a sprite can draw, with its light, ripples, ground and shadow. */
+export function spriteReach({ glow, ripples, pad, shadowDy }: Omit<ScenerySprite, 'name'>, shadow: SceneryShadow | undefined, width: number, height = width): number {
+  const tall = height / width;
+  const oval = (dy: number, rx: number, ry: number) => Math.abs(dy) * tall + Math.max(rx, ry * tall);
   const shares = [
-    0.5,
-    glow?.radius ?? 0,
-    pad ? Math.abs(pad.dy) + Math.max(pad.rx, pad.ry) : 0,
-    shadow ? Math.abs(shadowDy ?? shadow.dy) + Math.max(shadow.rx, shadow.ry) : 0,
+    0.5 * Math.max(1, tall),
+    glow ? Math.abs(glow.dy ?? 0) * tall + glow.radius : 0,
+    ripples ? oval(ripples.dy, Math.max(...ripples.radii), Math.max(...ripples.radii) * ripples.squash) + ripples.width / 2 / width : 0,
+    pad ? oval(pad.dy, pad.rx, pad.ry) : 0,
+    shadow ? oval(shadowDy ?? shadow.dy, shadow.rx, shadow.ry) : 0,
   ];
-  return size * Math.max(...shares) + Math.abs(shadow?.dx ?? 0);
+  return width * Math.max(...shares) + Math.abs(shadow?.dx ?? 0);
 }
 
 export interface ColumnSpan { col: number; top: number; bottom: number }

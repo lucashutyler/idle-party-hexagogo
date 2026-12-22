@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { BakeRoom } from '../src/ui/MapBaker';
 import { planTowns } from '../src/ui/mapTown';
-import { continuousSurface, groundTexture } from '../src/ui/mapSurfaces';
+import { lookBookOf } from '../src/ui/tileLooks';
+
+const looks = lookBookOf();
 
 describe('open terrain', () => {
   it.each([
@@ -10,13 +12,13 @@ describe('open terrain', () => {
     ['sm_tile_caravan_road', 'sm_tile_dune'], ['sm_tile_dune_track', 'sm_tile_dune'],
     ['wo_tile_snow_track', 'wo_tile_snowdrift'],
   ])('uses ground art for %s', (type, texture) => {
-    expect(continuousSurface(type)).toBe(true);
-    expect(groundTexture(type)).toBe(texture);
+    expect(looks.isField(type)).toBe(true);
+    expect(looks.pictureOf(type)).toBe(texture);
   });
 
   it.each(['ow_tile_rope_bridge', 'dungeon', 'bl_tile_windmill'])('preserves %s', type => {
-    expect(continuousSurface(type)).toBe(false);
-    expect(groundTexture(type)).toBe(type);
+    expect(looks.isField(type)).toBe(false);
+    expect(looks.pictureOf(type)).toBe(type);
   });
 
   it('keeps one fountain per group without changing movement', () => {

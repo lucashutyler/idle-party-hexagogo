@@ -1,13 +1,46 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cubeToOffset, getNeighbors, offsetToCube } from '@idle-party-rpg/shared';
 import { hexVariant } from '../src/ui/mapTerrain';
 import { buildingIndex, onAvenue } from '../src/ui/pomperly';
-import { hexArt } from '../src/ui/mapHexArt';
+import { hexArt as artOf } from '../src/ui/mapHexArt';
+import { lookBookOf } from '../src/ui/tileLooks';
+import { MapBaker } from '../src/ui/MapBaker';
 import type { BakeRoom } from '../src/ui/MapBaker';
+import { FakeImage, WHOLE_MAP, bakeAll, linkRooms, recordCanvases } from './bakeRecorder';
+
+const hexArt = (room: BakeRoom) => artOf(room, lookBookOf());
 
 function tile(type: string, col = 0, row = 0): BakeRoom {
   return { mapId: 'pm_pomperly', col, row, type, variant: hexVariant(col, row), neighbors: Array(6).fill(null) } as BakeRoom;
 }
+
+describe('the old water tint', () => {
+  const TINT = '#0aa8a747';
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('stays on water that the scenery of its map does not style, until the content has tints', async () => {
+    const log = recordCanvases();
+    const rooms = linkRooms([0, 1, 2, 3].map(col => ({ col, row: 0, type: 'water' })), 'overworld');
+    const baker = new MapBaker(() => {});
+    baker.setRooms(rooms, new Set(), () => false, true);
+    baker.requestArt(WHOLE_MAP);
+    await FakeImage.named('water').arrive();
+    const tinted = (): number => {
+      log.length = 0;
+      bakeAll(baker);
+      return log.filter(line => line.endsWith(`fillStyle = ${TINT}`)).length;
+    };
+    expect(tinted()).toBe(4);
+    const view = { mapId: 'overworld', rooms: [[0, 0, 0], [1, 0, -1]] as [number, number, number][], styles: [{}], placed: [], features: [] };
+    baker.setScenery(view);
+    expect(tinted()).toBe(3);
+    baker.setScenery({ ...view, tints: [] });
+    expect(tinted()).toBe(0);
+  });
+});
 
 describe('Pomperly city blocks', () => {
   it.each(['pm_tile_slate_roof', 'pm_tile_lilac_roof'])('keeps neighboring %s elevations distinct', type => {

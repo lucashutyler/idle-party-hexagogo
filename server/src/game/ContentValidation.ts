@@ -2,6 +2,7 @@ import {
   MAX_BOOSTER_REWARD_PERCENT,
   rewardPercentProblems,
   roomEffectProblems,
+  tileLookProblems,
   harvestProblems,
   stationProblems,
   runeProblems,
@@ -60,6 +61,7 @@ import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { harvestInfo } from './HarvestContent.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
+import { withoutUnknownLookTypes } from './TileLookLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 const PUBLISH_PROBLEMS_SHOWN = 5;
@@ -532,6 +534,13 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     checkRoomRequirements(tileType.entryRequirements, `Tile type '${tileType.id}'`);
     checkEffects(tileType.effects, `Tile type '${tileType.id}'`);
     checkHarvest(tileType.harvest, `Tile type '${tileType.id}'`);
+    if (tileType.look === undefined) continue;
+    const wrong = tileLookProblems(tileType.id, tileType.look);
+    problems.push(...wrong.map(problem => `Tile type '${tileType.id}' ${problem}`));
+    if (wrong.length > 0) continue;
+    for (const { path, type } of withoutUnknownLookTypes(tileType.look, tileTypeIds).unknown) {
+      problems.brokenLink(`Tile type '${tileType.id}' ${path} references unknown tile type '${type}'.`);
+    }
   }
 
   // --- Shops ---

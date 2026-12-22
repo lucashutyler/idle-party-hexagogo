@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mapSceneryProblems } from '@idle-party-rpg/shared';
+import { mapSceneryProblems, pixelOf } from '@idle-party-rpg/shared';
 import type { MapSceneryDefinition, WorldData } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { openModal } from '../src/admin/components/Modal';
 import { readRoom } from '../src/admin/map/SceneryEditor';
 import { SCENERY_PRESETS, parseRules, rulesOf, tidyJson } from '../src/admin/map/sceneryText';
 import { MapsTab } from '../src/admin/tabs/MapsTab';
+import { MapBaker } from '../src/ui/MapBaker';
 import { FakeImage, recordCanvases } from './bakeRecorder';
 
 const SCENERY: MapSceneryDefinition = {
@@ -48,6 +49,11 @@ function open(scenery: MapSceneryDefinition | null = SCENERY, readOnly = false):
   for (const option of document.querySelectorAll<HTMLOptionElement>('option[selected]')) option.closest('select')!.value = option.value;
 }
 
+/** What the preview's own baker works out for the test map. */
+function bakeBounds(): NonNullable<MapBaker['bounds']> {
+  return vi.mocked(MapBaker.prototype.setRooms).mock.contexts.at(-1)!.bounds!;
+}
+
 const find = <T extends HTMLElement = HTMLInputElement>(selector: string): T => document.querySelector<T>(selector)!;
 const rows = () => [...document.querySelectorAll<HTMLElement>('.scenery-features tbody tr')];
 
@@ -66,6 +72,7 @@ async function save(): Promise<MapSceneryDefinition | undefined> {
 beforeEach(() => {
   vi.useFakeTimers();
   recordCanvases();
+  vi.spyOn(MapBaker.prototype, 'setRooms');
   requests.length = 0;
   vi.stubGlobal('alert', vi.fn());
   vi.stubGlobal('confirm', vi.fn(() => true));
@@ -116,22 +123,87 @@ describe('scenery editor', () => {
     ]);
   });
 
-  it('moves the selected picture to where the map is clicked, unless told not to', async () => {
+  it('gives a picture a height of its own, shows it, and takes it away', async () => {
     open();
-    const stage = find<HTMLElement>('.scenery-stage');
-    const canvas = stage.querySelector('canvas')!;
-    stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: canvas.width, height: canvas.height }) as DOMRect;
-    const click = (x: number, y: number) => stage.dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y, bubbles: true }));
-    rows()[0].click();
+    const height = () => rows()[0].querySelector<HTMLInputElement>('[data-field="height"]')!;
+    expect(height().value).toBe('');
+    type(height(), '45');
+    const marker = find<HTMLElement>('.scenery-marker').style;
+    const canvas = find<HTMLCanvasElement>('.scenery-stage canvas');
+    expect(parseFloat(marker.height) * canvas.height / (parseFloat(marker.width) * canvas.width)).toBeCloseTo(0.5, 1);
+    expect((await save())!.features![0]).toEqual({ ...SCENERY.features![0], height: 45 });
+    open({ ...SCENERY, features: [{ ...SCENERY.features![0], height: 45 }] });
+    expect(height().value).toBe('45');
+    type(height(), '');
+    expect((await save())!.features![0]).toEqual(SCENERY.features![0]);
+  });
+
+  describe('clicks on the map', () => {
+    const NEAR: MapSceneryDefinition = { ...SCENERY, features: [
+      { id: 'tower_1', sprite: 'tower', at: [1, 1.5], size: 90 }, { id: 'boat_1', sprite: 'boat', at: [1, 1.5], size: 60 }, { id: 'boat_2', sprite: 'boat', at: [6, 1], size: 60, height: 20 },
+    ] };
     const place = () => find<HTMLElement>('#sce-place').textContent;
-    click(canvas.width / 2, canvas.height / 2);
-    expect(place()).toMatch(/Column 3\.\d+, row 1\.\d+: room \d, 1 \(test_road, test_road\)\. Moved tower_1\./);
-    find('#sce-move').click();
-    click(5, 5);
-    expect(place()).not.toContain('Moved');
-    const [col, row] = (await save())!.features![0].at;
-    expect(col).toBeCloseTo(3.5, 0);
-    expect(row).toBeCloseTo(1.25, 0);
+    const chosen = () => rows().findIndex(row => row.classList.contains('selected'));
+    /** World units to the right of and below the middle of a picture. */
+    const clickAt = ([col, row]: readonly [number, number], dx = 0, dy = 0) => {
+      const stage = find<HTMLElement>('.scenery-stage');
+      const canvas = stage.querySelector('canvas')!;
+      stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: canvas.width, height: canvas.height }) as DOMRect;
+      const { minX, minY, w } = bakeBounds();
+      const scale = canvas.width / w;
+      const { x, y } = pixelOf([col, row]);
+      stage.dispatchEvent(new MouseEvent('click', { clientX: (x + dx - minX) * scale, clientY: (y + dy - minY) * scale, bubbles: true }));
+    };
+
+    it('select the picture there, then the one under it, and move nothing', async () => {
+      open(NEAR);
+      clickAt([1, 1.5]);
+      expect(chosen()).toBe(1);
+      expect(place()).toContain('Selected boat_1.');
+      clickAt([1, 1.5]);
+      expect(chosen()).toBe(0);
+      clickAt([1, 1.5], 40);
+      expect(chosen()).toBe(0);
+      clickAt([6, 1], 0, 15);
+      expect(chosen()).toBe(0);
+      expect(place()).not.toMatch(/Selected|Moved/);
+      clickAt([6, 1], 25);
+      expect(chosen()).toBe(2);
+      expect(await save()).toEqual(NEAR);
+    });
+
+    it('move the selected picture once after the button, even onto another one', async () => {
+      open(NEAR);
+      const button = find('#sce-move');
+      expect(button.disabled).toBe(true);
+      clickAt([6, 1]);
+      button.click();
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      clickAt([1, 1.5]);
+      expect(place()).toContain('Moved boat_2 from 6, 1.');
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+      clickAt([4, 1]);
+      const [col, row] = (await save())!.features![2].at;
+      expect(col).toBeCloseTo(1, 1);
+      expect(row).toBeCloseTo(1.5, 1);
+    });
+
+    it('stop moving when the button is pressed again or another picture is chosen', async () => {
+      open(NEAR);
+      rows()[0].click();
+      find('#sce-move').click();
+      rows()[2].click();
+      clickAt([4, 1]);
+      find('#sce-move').click();
+      find('#sce-move').click();
+      clickAt([4, 1]);
+      expect(await save()).toEqual(NEAR);
+    });
+
+    it('show the id of each picture in its row', () => {
+      open(NEAR);
+      expect(rows().map(row => row.querySelector('.scenery-feature-id')!.textContent)).toEqual(['tower_1', 'boat_1', 'boat_2']);
+    });
   });
 
   it('lists problems as you type and saves nothing until they are gone', async () => {

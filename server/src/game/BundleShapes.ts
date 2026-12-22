@@ -2,6 +2,7 @@ import {
   ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems,
+  tileLookProblems,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
@@ -247,6 +248,13 @@ const harvest = object<HarvestNode>({
 
 const tileType = object<TileTypeDefinition>({
   id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(), harvest: harvest.optional(),
+  look: z.unknown().optional(),
+}).superRefine((entry, ctx) => {
+  const { id, look } = entry as TileTypeDefinition;
+  if (look === undefined) return;
+  const problems = tileLookProblems(id, look);
+  if (problems.length === 0) checkTexts(look, ['look'], /^(ground|types)$/, ctx);
+  for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
 
 const defendable = object<DefendableRoom>({
@@ -301,7 +309,7 @@ const cutscene = selfChecked(cutsceneProblems, /id$/i);
 const lore = selfChecked(loreProblems, /id$/i);
 const theme = selfChecked(themeProblems, /^id$/);
 /** Every map has at most one entry, under its own id. */
-const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes)$/);
+const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes|usualGround)$/);
 
 function checkTexts(value: unknown, path: (string | number)[], idField: RegExp, ctx: z.RefinementCtx): void {
   if (typeof value === 'string') {
