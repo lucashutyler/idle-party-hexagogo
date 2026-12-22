@@ -1,6 +1,7 @@
 import type { DungeonLoot, DungeonRunResult, ItemDefinition, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { escapeHtml, renderItemIcon } from './ItemIcon';
+import { cutsceneShowing, onCutsceneChange } from './stageGate';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 
 /** Lets the last fight's kill and Victory play before the card covers the stage. */
@@ -77,14 +78,23 @@ export class DungeonResultModal {
   private waitingId: string | null = null;
   private timer?: ReturnType<typeof setTimeout>;
   private acked = new Set<string>();
-  private unsubscribe: () => void;
+  private unsubscribes: (() => void)[];
 
   constructor(private gameClient: GameClient, private opts: DungeonResultOptions = {}) {
-    this.unsubscribe = gameClient.subscribe(state => this.update(state), { replay: true });
+    this.unsubscribes = [
+      gameClient.subscribe(state => this.update(state), { replay: true }),
+      onCutsceneChange(showing => { if (!showing && gameClient.lastState) this.update(gameClient.lastState); }),
+    ];
+  }
+
+  /** A run's card is up or still to come. */
+  pending(): boolean {
+    const result = this.gameClient.lastState?.dungeonResult;
+    return this.shownId !== null || (!!result && !this.acked.has(result.id));
   }
 
   destroy(): void {
-    this.unsubscribe();
+    for (const unsubscribe of this.unsubscribes) unsubscribe();
     this.cancelWait();
     this.close();
   }
@@ -94,17 +104,20 @@ export class DungeonResultModal {
     if (!result || this.acked.has(result.id)) {
       this.cancelWait();
       this.close();
+      // Still in the state: the ack never got there.
+      if (result) this.gameClient.sendAckDungeonResult(result.id);
       return;
     }
     if (result.id === this.shownId || result.id === this.waitingId) return;
     // The away recap goes first; acking it brings a state without it, and this card then follows.
-    if (state.awayRecap) return;
+    if (this.gameClient.lastRecap || cutsceneShowing()) return;
     this.cancelWait();
     this.close();
     this.waitingId = result.id;
     this.timer = setTimeout(() => {
       this.waitingId = null;
       this.timer = undefined;
+      if (cutsceneShowing()) return;
       const latest = this.gameClient.lastState?.dungeonResult;
       if (latest?.id === result.id && !this.acked.has(result.id)) this.show(latest);
     }, DUNGEON_RESULT_DELAY_MS);

@@ -123,11 +123,12 @@ describe('searchCodex', () => {
       item: [{ kind: 'item', id: 'pelt' }],
       room: [],
       shop: [],
+      cutscene: [],
     });
     expect(searchCodex(index, 'pinefold').room.map(r => r.id)).toEqual(['g_far', 'g_wood']);
     expect(searchCodex(index, 'mill', 'shop').shop).toEqual([{ kind: 'shop', id: 'mill_post' }]);
     expect(searchCodex(index, 'mill', 'monster').shop).toEqual([]);
-    expect(searchCodex(index, '   ')).toEqual({ monster: [], item: [], room: [], shop: [] });
+    expect(searchCodex(index, '   ')).toEqual({ monster: [], item: [], room: [], shop: [], cutscene: [] });
   });
 
   it('never finds what has no entry', () => {

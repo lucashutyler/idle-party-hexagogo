@@ -1,4 +1,4 @@
-import type { PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, ActiveElixir, GearLoadout } from '@idle-party-rpg/shared';
+import type { PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout } from '@idle-party-rpg/shared';
 import type { SavedContacts } from './social/ContactBook.js';
 
 /** A party invite this player received. Restored onto the inviter's party as it is after the restart. */
@@ -37,6 +37,8 @@ export interface PlayerSaveData {
   battleCount: number;
   combatLog: CombatLogEntry[];
   unlockedKeys: string[];
+  /** Rooms in `unlockedKeys` the player has never stood in. Absent in older saves, where it is worked out once on load. */
+  unenteredRoomIds?: string[];
   position: { col: number; row: number };
   /** Map the party is on. Absent on legacy saves → defaults to the world's default map. */
   mapId?: string;
@@ -109,6 +111,8 @@ export interface PlayerSaveData {
   monsterKills?: Record<string, number>;
   /** Codex knowledge: what this player has met, fought, held and visited. Absent → empty. See docs/architecture/codex.md. */
   codex?: CodexSaveData;
+  /** Cutscenes reached, watched and waiting. Absent → none. See docs/architecture/content.md → Cutscenes. */
+  cutscenes?: CutsceneSaveData;
   /** Absent → DEFAULT_COMBAT_PREFS. */
   combatPrefs?: CombatPrefs;
   /** The one-time "auto-retreat kept your party out of a losing fight" notification was sent. */

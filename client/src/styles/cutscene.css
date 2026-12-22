@@ -1,0 +1,224 @@
+/* Loads with the player, which the World Manager also uses, so tokens have fallbacks. */
+.cutscene-overlay {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  outline: none;
+  animation: cutscene-in 250ms ease-out;
+}
+@keyframes cutscene-in {
+  from { opacity: 0; }
+}
+:where(:root[data-motion="reduced"]) .cutscene-overlay { animation: none; }
+
+.cutscene-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 100001;
+}
+
+.cutscene-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cutscene-top {
+  position: absolute;
+  top: calc(8px + var(--safe-top, 0px));
+  left: calc(8px + var(--safe-left, 0px));
+  right: calc(8px + var(--safe-right, 0px));
+  z-index: 5;
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+button.cutscene-skip,
+button.cutscene-notice,
+button.cutscene-next {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 18px;
+  font-family: var(--font-display, sans-serif);
+  font-size: var(--fs-md, 15px);
+  font-weight: 400;
+  line-height: 1.2;
+  color: #fff;
+  background: rgba(6, 9, 24, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+button.cutscene-skip {
+  flex: none;
+}
+button.cutscene-notice {
+  border-color: var(--gold, #ffcb3d);
+  overflow-wrap: anywhere;
+}
+:is(button.cutscene-skip, button.cutscene-notice, button.cutscene-next):focus-visible {
+  outline: 3px solid var(--cyan, #37e3ff);
+  outline-offset: 2px;
+}
+
+.cutscene-player {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container: cutscene / size;
+  background: #000;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cutscene-picture,
+.cutscene-backdrop,
+.cutscene-veil {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.cutscene-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+}
+.cutscene-layer[hidden] {
+  display: none;
+}
+
+.cutscene-veil {
+  z-index: 2;
+  background-color: #000;
+  pointer-events: none;
+}
+.cutscene-veil[data-veil="clear"] { opacity: 0; }
+.cutscene-veil[data-veil="white"] { background-color: #fff; }
+
+.cutscene-front {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(60px + var(--safe-top, 0px)) calc(10px + var(--safe-right, 0px)) calc(10px + var(--safe-bottom, 0px)) calc(10px + var(--safe-left, 0px));
+}
+.cutscene-cast {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: center;
+}
+.cutscene-actor {
+  grid-row: 1;
+  display: flex;
+  align-items: flex-end;
+  width: min(30cqw, 300px);
+  max-height: 100%;
+  align-self: end;
+}
+.cutscene-actor[data-at="left"] { grid-column: 1; }
+.cutscene-actor[data-at="center"] { grid-column: 2; }
+.cutscene-actor[data-at="right"] { grid-column: 3; }
+.cutscene-actor img {
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: bottom;
+  border-radius: var(--radius-lg, 16px);
+}
+.cutscene-actor[data-dim] img {
+  filter: brightness(0.5);
+}
+
+.cutscene-panel {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: 760px;
+  min-height: min(170px, 45cqh);
+  max-height: 45cqh;
+  margin: 8px auto 0;
+  padding: 12px 14px 10px;
+  color: #fff;
+  background: rgba(6, 9, 24, 0.86);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-radius: var(--radius-lg, 16px);
+  font-family: var(--font-body, sans-serif);
+}
+/* Keeps its room, so that nobody on stage jumps between lines. */
+.cutscene-panel[hidden] {
+  visibility: hidden;
+}
+.cutscene-name {
+  flex: none;
+  font-family: var(--font-display, sans-serif);
+  font-size: var(--fs-md, 15px);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--gold, #ffcb3d);
+  overflow-wrap: anywhere;
+}
+.cutscene-name[hidden] {
+  display: none;
+}
+.cutscene-text {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: var(--fs-md, 15px);
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+button.cutscene-next {
+  flex: none;
+  align-self: flex-end;
+}
+
+@container cutscene (max-height: 500px) {
+  .cutscene-front {
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  .cutscene-cast {
+    flex: 1;
+    align-self: stretch;
+  }
+  .cutscene-actor {
+    width: 100%;
+    max-width: 180px;
+  }
+  .cutscene-panel {
+    flex: 0 1 56cqw;
+    width: auto;
+    min-height: min(150px, 60cqh);
+    max-height: 100%;
+    margin: 0;
+  }
+}

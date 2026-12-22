@@ -25,6 +25,10 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'POST /reports/:id/resolve': z.looseObject({ outcome: text.nullish(), note: longText.optional() }),
   'POST /gifts/preview': z.looseObject({ audience: part.nullish(), contents: part.nullish() }),
   'POST /gifts': z.looseObject({ previewId: text.nullish(), confirmation: text.nullish() }),
+  'POST /gift-codes': z.looseObject({
+    label: text.nullish(), kind: text.nullish(), code: text.nullish(), uses: number.nullish(), count: number.nullish(),
+    contents: part.nullish(), startsAt: number.nullish(), expiresAt: number.nullish(),
+  }),
   'POST /broadcasts/preview': part,
   'POST /broadcasts': z.looseObject({ previewId: text.nullish() }),
   'POST /views': z.looseObject({ username: text.nullish() }),
@@ -55,6 +59,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /recipes/:id': content({ ingredients: parts, result: part.nullish(), enhance: part.nullish() }),
   'PUT /npcs/:id': content({ emoji: text.nullish(), greeting: longText.nullish(), questIds: z.array(id).nullish() }),
   'PUT /world-events/:id': content({ description: longText.nullish(), icon: text.nullish(), schedule: part.nullish(), modifiers: part.nullish(), announce: z.boolean().nullish() }),
+  'PUT /cutscenes/:id': content({ triggers: parts, cast: parts, steps: parts, repeat: part.nullish() }),
   'PUT /quests/:id': content({ scope: text.nullish(), objectives: parts, rewards: parts }),
   'PUT /dungeons/:id': content({ floors: parts }),
   'PUT /zones/:id': content({ displayName: text.nullish(), levelRange: z.array(number).nullish(), encounterTable: parts }),
@@ -78,15 +83,17 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
 /** Routes that change something but read nothing from a JSON body. */
 export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
   'DELETE /api-tokens/:id', 'DELETE /oauth-grants/:id', 'DELETE /invite-list/:email',
-  'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue',
+  'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue', 'POST /gift-codes/:id/off',
   'DELETE /monsters/:id', 'DELETE /items/:id', 'DELETE /sets/:id', 'DELETE /shops/:id', 'DELETE /henchmen/:id', 'DELETE /recipes/:id',
-  'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
+  'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /cutscenes/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
   'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id', 'DELETE /deploy-schedule/:id',
   'POST /tile-types/seed', 'POST /skills/seed', 'POST /versions/:id/publish', 'POST /versions/:id/deploy',
   'POST /versions/import',
   'POST /items/:id/artwork', 'DELETE /items/:id/artwork', 'POST /artwork/:kind/:id', 'DELETE /artwork/:kind/:id',
   'POST /assets/:kind/:id', 'DELETE /assets/:kind/:id',
 ];
+
+export const REDEEM_GIFT_CODE_BODY = z.looseObject({ code: text });
 
 export const AUTH_BODIES = {
   login: z.looseObject({ email: text, inviteCode: text.nullish() }),

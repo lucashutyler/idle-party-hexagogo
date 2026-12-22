@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
+  ALL_CLASS_NAMES, MAX_CUTSCENES, cutsceneProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec, HenchmanDefinition,
@@ -252,6 +252,24 @@ const map = object<WorldMapMeta>({ id: safeId, name, startTile: position, worldP
 
 export const WORLD_FIELDS = { startTile: position, defaultMapId: safeId } satisfies Record<Exclude<keyof WorldData, 'maps' | 'tiles'>, z.ZodType>;
 export const MAP_LIST = { entry: map, max: 500 };
+/** A scene has its own strict check. What it lacks is the rule on tags, and on ids of other content. */
+const cutscene = z.unknown().superRefine((scene, ctx) => {
+  const problems = cutsceneProblems(scene);
+  if (problems.length === 0) checkTexts(scene, [], ctx);
+  for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
+});
+
+function checkTexts(value: unknown, path: (string | number)[], ctx: z.RefinementCtx): void {
+  if (typeof value === 'string') {
+    const parsed = (/id$/i.test(String(path[path.length - 1])) ? safeId : longText).safeParse(value);
+    if (!parsed.success) ctx.addIssue({ code: 'custom', path, message: parsed.error.issues[0].message });
+  } else if (Array.isArray(value)) {
+    value.forEach((entry, index) => checkTexts(entry, [...path, index], ctx));
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [key, entry] of Object.entries(value)) checkTexts(entry, [...path, key], ctx);
+  }
+}
+
 export const ROOM_LIST = { entry: room, max: 100_000 };
 
 /** `keptWhenAbsent` marks the sections a deploy leaves alone when a version lacks them. */
@@ -279,4 +297,5 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   skillSlotSchedules: { entry: skillSlotSchedule, max: 100, keptWhenAbsent: true },
   designNotes: { entry: designNote, max: 10_000, keptWhenAbsent: true },
   worldEvents: { entry: worldEvent, max: 1_000, keptWhenAbsent: true },
+  cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
 };

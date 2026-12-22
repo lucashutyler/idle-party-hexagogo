@@ -155,7 +155,7 @@ export class ContentTransfer {
     try {
       const live = this.deps.contentStore();
       const artwork = usedPictures(bundle, live);
-      const newRoomIds = preserveTileGuids(live.getWorld().tiles, content.world.tiles, content.quests ?? []);
+      const newRoomIds = preserveTileGuids(live.getWorld().tiles, content.world.tiles, content.quests ?? [], content.cutscenes);
       problems = findContentIssues(content).length;
       plan = await this.planArtwork(artwork, newRoomIds, live);
     } catch (err) {

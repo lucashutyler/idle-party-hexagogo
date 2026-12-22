@@ -22,6 +22,7 @@ import { MOTION_OPTIONS, savedMotion, setMotion } from '../ui/motion';
 import type { MotionId } from '../ui/motion';
 import { TEXT_SIZES, savedTextSize, setTextSize } from '../ui/textSize';
 import type { TextSizeId } from '../ui/textSize';
+import { openRedeemCode } from '../ui/RedeemCodeWindow';
 import { noteScreenOpened } from '../ui/screenOpened';
 import { changeLocale, currentLocale, localeChoices, t, tHtml } from '../i18n';
 
@@ -76,6 +77,7 @@ export class SettingsScreen implements Screen {
   private patchNotesLoading = false;
   private helpOverlay: HTMLElement | null = null;
   private rowsUnsubscribe?: () => void;
+  private closeRedeemCode?: () => void;
 
   private onOpenLeaderboard?: () => void;
 
@@ -93,6 +95,7 @@ export class SettingsScreen implements Screen {
             ${settingsRow('btn-help', '❓', tHtml('settings.help'), tHtml('settings.help.sub'))}
             ${settingsRow('btn-codex', '📖', tHtml('settings.codex'), tHtml('settings.codex.sub'), '', 'data-codex="home" hidden')}
             ${settingsRow('btn-leaderboard', '🏆', tHtml('settings.leaderboard'), tHtml('settings.leaderboard.sub'))}
+            ${settingsRow('btn-redeem-code', '🎁', tHtml('settings.redeem'), tHtml('settings.redeem.sub'))}
             ${settingsRow('btn-player-options', '⚔️', tHtml('settings.options'), '')}
             ${settingsRow('btn-notifications', '🔔', tHtml('settings.notifications'), tHtml('settings.notifications.sub'))}
             ${settingsRow('btn-privacy', '🛡️', tHtml('settings.privacy'), tHtml('settings.privacy.sub'))}
@@ -113,6 +116,10 @@ export class SettingsScreen implements Screen {
 
     this.container.querySelector('#btn-help')!.addEventListener('click', () => this.openHelp());
     this.container.querySelector('#btn-leaderboard')!.addEventListener('click', () => this.onOpenLeaderboard?.());
+    this.container.querySelector('#btn-redeem-code')!.addEventListener('click', () => {
+      this.closeRedeemCode?.();
+      this.closeRedeemCode = openRedeemCode();
+    });
     this.container.querySelector('#btn-player-options')!.addEventListener('click', () => this.openPlayerOptions());
     this.container.querySelector('#btn-notifications')!.addEventListener('click', () => this.openNotificationPreferences());
     this.container.querySelector('#btn-privacy')!.addEventListener('click', () => this.openPrivacy());
@@ -169,6 +176,7 @@ export class SettingsScreen implements Screen {
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
           ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
           ${deviceOptionRow('suggestions', 'Party suggestions', PARTY_SUGGESTION_OPTIONS, savedPartySuggestions(), "On the map, offer to invite players in your room when neither of you is in a party. Saved on this device.")}
+          ${deviceOptionRow('cutscenes', tHtml('settings.cutscenes'), [{ id: 'on', label: tHtml('settings.cutscenes.on') }, { id: 'off', label: tHtml('settings.cutscenes.off') }], this.cutsceneChoice(), tHtml('settings.cutscenes.sub'))}
           ${this.languageRow()}
         </ul>
       </div>
@@ -182,7 +190,10 @@ export class SettingsScreen implements Screen {
       if (e.target === overlay) close();
     });
     overlay.querySelector('.player-options-close')!.addEventListener('click', close);
-    this.optionsUnsubscribe = this.gameClient.subscribe(() => this.refreshAutoRetreatNote(overlay));
+    this.optionsUnsubscribe = this.gameClient.subscribe(() => {
+      this.refreshAutoRetreatNote(overlay);
+      deferWhilePressed(overlay, () => this.markCutsceneChoice(overlay));
+    });
 
     this.wireSegments(overlay.querySelector('.settings-option-row-retreat'), btn =>
       this.gameClient.sendSetCombatPrefs(Number(btn.dataset.retreat) as AutoRetreatPct));
@@ -192,10 +203,27 @@ export class SettingsScreen implements Screen {
     this.wireSegments(overlay.querySelector('.settings-option-row-arrivals'), btn => setArrivalNotices(btn.dataset.choice as ArrivalNoticesId));
     this.wireSegments(overlay.querySelector('.settings-option-row-suggestions'), btn => setPartySuggestions(btn.dataset.choice as PartySuggestionsId));
 
+    this.wireSegments(overlay.querySelector('.settings-option-row-cutscenes'), (btn) => {
+      if (this.gameClient.sendSetCutsceneAutoplay(btn.dataset.choice === 'on')) return;
+      this.markCutsceneChoice(overlay);
+      showMapToast(document.body, t('settings.cutscenes.offline'));
+    });
+
     this.wireSegments(overlay.querySelector('.settings-option-row-language'), btn => changeLocale(btn.dataset.choice!));
 
     bringToFront(overlay, close, { view: 'options' });
     wireFocusOnInteract(overlay);
+  }
+
+  private cutsceneChoice(): 'on' | 'off' {
+    return this.gameClient.lastState?.cutscenes?.autoPlay === false ? 'off' : 'on';
+  }
+
+  private markCutsceneChoice(overlay: HTMLElement): void {
+    const choice = this.cutsceneChoice();
+    for (const btn of overlay.querySelectorAll<HTMLButtonElement>('.settings-option-row-cutscenes .settings-seg-btn')) {
+      this.markSegment(btn, btn.dataset.choice === choice);
+    }
   }
 
   /** Shown once players can choose between languages. */
@@ -433,5 +461,7 @@ export class SettingsScreen implements Screen {
     this.closePlayerOptions();
     this.closePrivacy();
     this.closeHelp();
+    this.closeRedeemCode?.();
+    this.closeRedeemCode = undefined;
   }
 }

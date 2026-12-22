@@ -197,7 +197,7 @@ It is deliberately **not retroactive**. Content authored before the constraint m
 - **Fights.** A room with no encounter table of its own (absent or empty) fights its zone's table. With `pinEncounterTables` (default true), every walkable room (by its tile type's `traversable`; an unknown type counts as walkable) with no table of its own whose zone table differs from the merged table gets its old zone table copied onto it, before any room is repointed. Rooms that keep the same table stay unpinned, and non-walkable rooms are only repointed. A dungeon floor with an empty table rolls its entrance room's zone table, so those floors are pinned the same way; a dungeon whose entrances' zone tables differ, and a zone with an empty table (its rooms fight the fallback pack, which no table copy can keep), refuse the merge instead. With pinning off, rooms are only repointed.
 - **Defaults.** The merged `levelRange` is the union of every zone involved (lowest minimum, highest maximum); its `encounterTable` is the existing target's, else the first absorbed zone's.
 
-Besides rooms, only a quest's hunt objective references a zone id (`zoneId`); one that names an absorbed zone is pointed at the merged zone, so it then counts kills in every room of the merged zone, and the result's `huntsRepointed` counts them. Dungeons, encounters and NPCs reference rooms, encounters or each other, so deleting the absorbed zones leaves nothing dangling. The Codex groups rooms by `codexTableKey`, so a pinned room moves from its zone's group to its own. Artwork is not in the snapshot and is not moved: zone, `combat-bg` and `room-bg` art filed under an absorbed zone id, and legacy per-room art filed as `{zoneId}-{col}-{row}`, stop resolving for the repointed rooms. Players in the merged zone's rooms share one zone chat and see each other. The result is the merged zone, the removed ids and the counts of rooms repointed, rooms pinned, dungeon floors pinned and hunts repointed.
+Besides rooms, a quest's hunt objective and a cutscene's `enter_zone` trigger reference a zone id. A trigger that names an absorbed zone is pointed at the merged zone, once per scene, and `cutscenesRepointed` counts the scenes. A hunt objective (`zoneId`) that names an absorbed zone is pointed at the merged zone, so it then counts kills in every room of the merged zone, and the result's `huntsRepointed` counts them. Dungeons, encounters and NPCs reference rooms, encounters or each other, so deleting the absorbed zones leaves nothing dangling. The Codex groups rooms by `codexTableKey`, so a pinned room moves from its zone's group to its own. Artwork is not in the snapshot and is not moved: zone, `combat-bg` and `room-bg` art filed under an absorbed zone id, and legacy per-room art filed as `{zoneId}-{col}-{row}`, stop resolving for the repointed rooms. Players in the merged zone's rooms share one zone chat and see each other. The result is the merged zone, the removed ids and the counts of rooms repointed, rooms pinned, dungeon floors pinned, hunts repointed and cutscenes repointed.
 
 ## Henchman system
 
@@ -259,7 +259,7 @@ An **open** objective (`{ kind: 'open', screen }`) is done when the player opens
 
 ### Level limits
 
-**End of the tutorial.** One quest per version may carry `endsTutorial: true`. `ContentStore.getTutorialQuestId()` finds it, and turning it in opens invite links and lets an invited friend join the inviter (`social.md` → Invite a friend). It must be a one-time quest that an NPC standing in a room offers (`tutorialEndProblems`). With one marked, a player who never turned it in is held back whatever their level, so mark one that established players have done. With none marked, the tutorial counts as over once a player has a character. Analytics keeps its own setting for the new-player steps.
+**End of the tutorial.** One quest per version may carry `endsTutorial: true`. `ContentStore.getTutorialQuestId()` finds it, and turning it in opens invite links and lets an invited friend join the inviter (`social.md` → Invite a friend). It must be a one-time quest that an NPC standing in a room offers (`tutorialEndProblems`). With one marked, a player who never turned it in is held back whatever their level, so mark one that established players have done. With none marked, the tutorial counts as over once a player has a character. Analytics dates its tutorial step by the same quest, unless staff chose another in the Analytics tab.
 
 A quest may carry `levelCap` (whole number, 2 or more). A player who hasn't turned that quest in gains no XP once they reach that level. It stops a new player from signing in once and coming back many levels up with the early game unplayed; a world is expected to hold very few.
 
@@ -411,6 +411,57 @@ Nothing about a run is saved. `WorldEvents` (`server/src/game/WorldEvents.ts`) w
 
 Timed bosses don't exist yet.
 
+## Cutscenes
+
+A cutscene is a short story scene. The server decides when a player reaches one and queues it; the client decides when it plays (`client.md` → Cutscenes).
+
+`CutsceneDefinition` (`shared/src/systems/CutsceneTypes.ts`, `data/cutscenes.json`, never seeded outside the dev world) has a name, up to 4 `triggers` (any of them plays it), an optional `repeat` (`everyMinutes`; absent means once per player), a `cast` and up to 60 `steps`. `CutsceneCatalog.ts` describes every trigger and step kind, and the limits sit beside the types. Every step has an id, so one step can be edited on its own; a step saved without one gets the lowest free `s1`, `s2`, ….
+
+- **Checks.** `cutsceneProblems` is the only check of a scene's shape. The admin routes, the draft editor, publishing and `validate_draft` all use it. It takes anything, never throws and refuses unknown fields. `findCutsceneIssues` (`server/src/game/CutsceneContent.ts`) adds what needs the other content: a trigger's room, zone, map, NPC, quest, monster, dungeon floor or item, and the NPC, monster or hire behind a portrait. A missing picture is never a problem.
+- **The stage.** `cutsceneStageAt(script, index)` (`CutsceneStage.ts`) gives what is on screen once a step is done: layers, camera, veil, who stands where and the line. A new backdrop centres the camera at zoom 1. Step kinds it doesn't know change nothing.
+- **Art** is a kind and an id: the `cutscene` kind, or the art of an NPC, monster, hire, class, zone, room or backdrop. The player's own portrait is for the cast only.
+- **Drafts from before cutscenes.** A snapshot without the `cutscenes` key keeps the live scenes when it is deployed. `cutscenesOf` reads such a snapshot the way a deploy would, with room ids mapped by map and position, so exports, MCP reads, publish and `validate_draft` all see the scenes it would end up with. The first edit of a scene copies them into the draft. A text replace or a zone merge copies them only if it changes one.
+- **After a deploy** the live scenes are checked again. Anything one of them names that is gone is logged and returned as `warnings`, which the World Manager lists after the deploy and a scheduled deploy keeps in its `note`; the deploy still stands.
+- **Advice** (`ContentLint.ts`): a scene with no trigger, a scene whose NPC or dungeon is in no room, and more than two scenes on one moment.
+
+Scenes are written in the World Manager (`admin-dashboard.md` → Cutscenes) or over MCP (`mcp.md`). The dev world has one, `dev_arrival`, on entering the zone `dev_sunscar_plains`. A dev world that already has the raid gets it only when seeded again.
+
+### When a scene is reached
+
+`PlayerSession.cutsceneMoment(kind, target, first, again)` is the only way in. `CutsceneIndex` (`server/src/game/cutscenes/`) maps each trigger to its scenes, rebuilt once per content epoch; a scene that fails `cutsceneProblems` is left out. Rewards, unlocks and quests are done before the call and never read a scene, and fights, travel and the party never wait for one.
+
+| Trigger | Raised | A first time is |
+|---|---|---|
+| `class_chosen` | wherever a character is made, by the player or by staff | always |
+| `enter_map`, `enter_zone`, `enter_room` | an overworld fight starts, for every member (`enterPlace`) | the room was never entered, and for a map or zone no other room of it either |
+| `npc_talk` | `npc_talked`, ignored unless the NPC is in the player's room | always |
+| `quest_accepted`, `quest_ready`, `quest_turned_in` | with the journal line; the turn-in after its rewards | the quest was never completed |
+| `meet_monster`, `kill_monster` | the fight starts; the win is paid | new to the Codex; no kill on record |
+| `dungeon_floor` | the floor's fight starts | floor 1: the dungeon isn't in the Codex; later floors: it was never cleared, so someone who got there before without a clear still sees the scene once |
+| `dungeon_cleared` | the last floor is won, after the rewards | never cleared |
+| `reach_level`, `get_item` | for every level crossed; on any way into the bags | always; new to the Codex |
+
+So publishing a scene never looks back at what a player already did. One with `repeat` does reach long-time players, the next time they do it again. The records have limits: items and kills were not always recorded, so a long-time player can get such a scene for something old, once.
+
+Rules, in `CutsceneProgress` (pure):
+
+- A scene is reached once, on a first time. One with `repeat` also comes back after `everyMinutes`, whenever the moment happens again and the player isn't away. Fights never stop, so meeting or defeating a monster only counts the first time, as choosing a class, a level and an item do (`once` in `CUTSCENE_TRIGGER_INFO`); `cutsceneProblems` refuses `repeat` on a scene with no other trigger. A place happens again only on arriving: not on another fight in the same room, nor when a deploy renames the zone underfoot (`lastPlace`, set from the save on restore).
+- Up to 3 scenes wait. Nothing that waits is pushed out: a newcomer goes to the Codex instead. After 7 days a scene stops waiting. A scene already waiting isn't added again.
+- A scene reached for the first time that won't play on its own (full queue, automatic scenes off, waited too long, ran with nobody there) gets the journal line "New cutscene in your Codex: {name}."
+- A scene that leaves content is skipped and comes back with it. At 1,000 reached scenes the ones gone from content are forgotten first; if there are none, no new scene is reached.
+
+**Rooms found but not entered.** `UnlockSystem` marks every room it finds as not entered until a fight starts there. Rooms walked through before they were found (a trip through fog) are remembered in memory only. A save from before this has no list, so it is worked out once (`roomsNeverWonIn`): a win finds every neighbour, so a found room that still has an unfound one was never won in. A room added later beside a cleared one is guessed wrong, which at worst plays a room's scene late.
+
+### Cutscene messages
+
+- `ServerStateMessage.cutscenes`: `next` (`{ id, at }`) and `autoPlay: false`, absent when there is nothing to say. `at` is when the scene was reached and names one showing, since a repeating scene comes back with the same id. `next` can also go away without the scene being watched (automatic scenes turned off, a deploy, 7 days).
+- `request_cutscene { cutsceneId }` → `cutscene { cutsceneId, scene }` to that socket. `scene` is null for an unknown, deleted or unreached id alike. Triggers are never sent, since they name other content, and scenes are in no catalogue or `/api` route for players.
+- `ack_cutscene { cutsceneId, at }`: watched or skipped. Another `at`, or a second ack, changes nothing and is answered with `cutscene_watched` to that socket alone, so a repeated ack settles. Otherwise every tab of the player gets `cutscene_watched { cutsceneId, at }`, the only sign that a scene still on screen should close, and a state push.
+- `ack_cutscene` with `left: true`: the scene ran with nobody there. That showing stops waiting, so the next one can play, and it stays unwatched, with the journal line. Other tabs may go on showing it, so no `cutscene_watched` is sent.
+- `npc_talked { npcId }` and `set_cutscene_autoplay { enabled }`. Turning it off empties the queue.
+- Viewing a player (`PlayerWatch`) shows no `cutscenes` and answers none of these; the Codex list shows.
+- Pictures are public by id like all artwork, so ids should not give the story away.
+
 ## WorldCache (client)
 
 `WorldCache` (`client/src/network/WorldCache.ts`) is the client-side cache for world data. Loaded once from `GET /api/world` on login (in parallel with WS connect). Stores all tiles (keyed `mapId:col:row`, since two maps may share a `col,row`), the `maps` registry + `defaultMapId`, start position, tile-type defs, the NPC and dungeon catalogs, and `ShopSummary` per shop (`getShop`). `getAllNpcs()` and `getRoomsWithNpc(npcId)` (any map) back the Quest Log's turn-in locations. It tracks a `currentMapId` (driven by `ServerStateMessage.currentMapId` via `setCurrentMap`) and exposes only the current map: `getTiles()`/`getTile(col,row)` are map-scoped, while `getTileByGuid(id)` resolves across maps (used to name a transition's destination). `updateUnlocked(tileIds)` computes unlock state from `state.unlocked` tile GUIDs on each state message, scoped to the current map; switching maps invalidates the change-detection short-circuit so fog recomputes. `roomsFoundByMap(unlockedIds)` counts walkable rooms found and in all per map, across every map, for Hero > Stats. `ThreeWorldMap` builds its `HexGrid` from the current map's tiles and rebuilds + recenters when `currentMapId` changes.
@@ -437,6 +488,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `logo` | Splash-screen and login logo | fixed single id `idle-party` | any |
 | `combat-bg` | Backdrop behind the combat stage | zone id, or `WorldTileDefinition.id` (room GUID) per room — see the room-override note below | any |
 | `room-bg` | Backdrop behind the room view and the room sheet's side panel | zone id, or `WorldTileDefinition.id` (room GUID) per room — see the room-override note below | any |
+| `cutscene` | Pictures drawn for cutscenes: backdrops, layers and portraits | an id of its own, named by a scene's art | any |
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |
@@ -464,17 +516,17 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 **Storage & API**: `AssetStore` (`server/src/game/AssetStore.ts`) is the swappable store behind `data/<kind>-artwork/` — see [`persistence.md`](persistence.md). It validates every write (PNG signature + `IHDR` chunk, per-kind shape, 512 KB cap) and refuses any id that could escape its folder. Admins reach it through `/api/admin/assets/*` ([`admin-dashboard.md`](admin-dashboard.md)) and AI authoring reaches it through the MCP asset tools ([`mcp.md`](mcp.md)).
 
-**Coverage report**: `computeAssetCoverage` (`server/src/game/AssetCoverage.ts`) answers "what imagery is missing?" by joining every asset folder against the content that's supposed to have art in it — per kind it reports `required` / `present` / `missing` / `coveredByFallback` (missing its own art but still rendering real art through a fallback) / `overrides` (legitimate per-room files) / `orphans` (files matching no required id and no override shape, usually art left behind by deleted content), plus optional per-id `entries` whose `resolvedVia` says `own`, `fallback:{kind}`, `external` (the entity points at its own artwork URL), or `placeholder`. Accounting for the fallback chains is the whole point: a naive does-the-file-exist check reports thousands of false positives. Served at `GET /api/admin/assets/coverage` and as the `get_asset_coverage` MCP tool.
+**Coverage report**: `computeAssetCoverage` (`server/src/game/AssetCoverage.ts`) answers "what imagery is missing?" by joining every asset folder against the content that's supposed to have art in it — per kind it reports `required` / `present` / `missing` / `coveredByFallback` (missing its own art but still rendering real art through a fallback) / `overrides` (legitimate per-room files) / `orphans` (files matching no required id and no override shape, usually art left behind by deleted content), plus optional per-id `entries` whose `resolvedVia` says `own`, `fallback:{kind}`, `external` (the entity points at its own artwork URL), or `placeholder`. Accounting for the fallback chains is the whole point: a naive does-the-file-exist check reports thousands of false positives. Served at `GET /api/admin/assets/coverage` and as the `get_asset_coverage` MCP tool. With a `versionId` it asks what that version needs (`computeVersionAssetCoverage`), reading a type the version lacks from live content; art that live content uses is then never an orphan.
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, cutscenes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 
 **Room GUIDs across a deploy.** Player unlock data, quest `visit` objectives and every room-scoped lookup key off `WorldTileDefinition.id`, so a deploy must carry live GUIDs onto the incoming snapshot rather than minting new ones. `preserveTileGuids` (`GameLoop.ts`) does that, matching rooms per **(mapId, col, row)** — never per (col, row) alone. `world.tiles` is flat across every map and two maps may hold a room at the same coordinates, so a position-only key hands one GUID to two rooms; nothing downstream detects a duplicate GUID, so the result is silent, persistent corruption of room identity and of every player's saved unlocks. The function also refuses to issue any GUID twice, so a malformed snapshot cannot introduce a duplicate either.
 
-Re-IDing a room would orphan everything in the snapshot that names it by its old id, so `preserveTileGuids` also rewrites every transition `tileId` and quest `visit` objective through the old→new rename table. Without that, a world authored in a draft and deployed over an existing map leaves links into that map pointing at ids that no longer exist, and players who take them are stranded. An id that one room keeps unchanged is dropped from the table, so a duplicate-id tie-break never repoints that room's links.
+Re-IDing a room would orphan everything in the snapshot that names it by its old id, so `preserveTileGuids` also rewrites every transition `tileId`, quest `visit` objective and cutscene `enter_room` trigger through the old→new rename table. Without that, a world authored in a draft and deployed over an existing map leaves links into that map pointing at ids that no longer exist, and players who take them are stranded. An id that one room keeps unchanged is dropped from the table, so a duplicate-id tie-break never repoints that room's links.
 
 **Publish refuses content problems.** `POST /api/admin/versions/:id/publish` runs `findContentProblems` (`server/src/game/ContentValidation.ts`, the same checks as MCP `validate_draft`: broken references, combat timing and scaling ranges, invalid skills) and refuses with the problem list if there are any. Advisory findings never block, here or on a deploy. The startup path that publishes the initial seed version does not run it.
 

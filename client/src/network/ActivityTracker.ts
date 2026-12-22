@@ -1,4 +1,4 @@
-import { ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, isAnalyticsView } from '@idle-party-rpg/shared';
+import { ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, FRIEND_INVITE_SOURCE, isAnalyticsView } from '@idle-party-rpg/shared';
 import type { AnalyticsBatch, AnalyticsDevice, AnalyticsEvent, AnalyticsView } from '@idle-party-rpg/shared';
 import { setStackListener, topView } from '../ui/ModalStack';
 import { asksNotToBeTracked } from './trackingSignal';
@@ -19,7 +19,7 @@ interface SavedVisit {
 class ActivityTracker {
   private visit: SavedVisit;
   private readonly device = deviceKind();
-  private readonly source = arrivalSource();
+  private readonly source: string | undefined;
   private queue: AnalyticsEvent[] = [];
   private current: AnalyticsView | null = null;
   private screenView: AnalyticsView | null = null;
@@ -29,7 +29,8 @@ class ActivityTracker {
   private since = Date.now();
   private flushTimer?: ReturnType<typeof setTimeout>;
 
-  constructor() {
+  constructor(byInvite: boolean) {
+    this.source = byInvite ? FRIEND_INVITE_SOURCE : arrivalSource();
     this.visit = this.resumeVisit();
     setStackListener(() => this.refresh());
     setInterval(() => {
@@ -125,9 +126,9 @@ let tracker: ActivityTracker | null = null;
 let screen: { id: string; sub?: string } | null = null;
 
 /** Does nothing for a browser that asks not to be tracked. */
-export function startActivityTracking(): void {
+export function startActivityTracking(byInvite: boolean): void {
   if (tracker || asksNotToBeTracked()) return;
-  tracker = new ActivityTracker();
+  tracker = new ActivityTracker(byInvite);
   showScreen();
 }
 
@@ -153,7 +154,7 @@ function deviceKind(): AnalyticsDevice {
   return Math.min(window.screen.width, window.screen.height) >= TABLET_MIN_PX ? 'tablet' : 'phone';
 }
 
-/** `utm_source`, or the linking page's host. The rest of its address stays here. */
+/** `utm_source`, or the linking page's host. The rest of the address stays here. */
 function arrivalSource(): string | undefined {
   const campaign = new URLSearchParams(window.location.search).get('utm_source');
   if (campaign) return campaign;

@@ -8,6 +8,7 @@ import type { GameStateStore, PlayerSaveData } from '../src/game/GameStateStore.
 import { PlayerManager } from '../src/game/PlayerManager.js';
 import { GuildStore } from '../src/game/social/GuildStore.js';
 import type { Mailboxes, MailboxStore } from '../src/game/social/MailboxStore.js';
+import type { GiftCodeUse, GiftCodeUseStore } from '../src/staff/GiftCodeUseStore.js';
 import type { StaffLogStore } from '../src/staff/StaffLogStore.js';
 import { StaffAudiences } from '../src/staff/StaffAudience.js';
 import { fakeSkillContent, fakeWorldMeta, wrapGrids } from './testGrids.js';
@@ -58,6 +59,17 @@ export function memoryLog<T>(): StaffLogStore<T> & { saved: T[] } {
     saved: [] as T[],
     load: async () => structuredClone(store.saved),
     save: async (entries: readonly T[]) => { store.saved = structuredClone([...entries]); },
+  };
+  return store;
+}
+
+/** Lines as the file would hold them; loading keeps the last one for each id. */
+export function memoryUses(): GiftCodeUseStore & { lines: GiftCodeUse[] } {
+  const store = {
+    lines: [] as GiftCodeUse[],
+    load: async () => [...new Map(structuredClone(store.lines).map(use => [use.id, use])).values()],
+    append: async (uses: readonly GiftCodeUse[]) => { store.lines.push(...structuredClone([...uses])); },
+    save: async (uses: readonly GiftCodeUse[]) => { store.lines = structuredClone([...uses]); },
   };
   return store;
 }

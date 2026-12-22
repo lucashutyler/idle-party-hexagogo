@@ -339,6 +339,50 @@ export {
 } from './systems/WorldEventTypes.js';
 export type { WorldEventDefinition, WorldEventSchedule, EventOccurrence, ActiveWorldEvent } from './systems/WorldEventTypes.js';
 
+// Cutscenes
+export {
+  CUTSCENE_ART_KINDS,
+  CUTSCENE_PLACES,
+  CUTSCENE_MOVES,
+  CUTSCENE_VEILS,
+  CUTSCENE_PLAYER_TOKEN,
+  MAX_CUTSCENE_ID,
+  MAX_CUTSCENE_NAME,
+  MAX_CUTSCENE_ACTOR_NAME,
+  MAX_CUTSCENE_ALT,
+  MAX_CUTSCENE_LINE,
+  MAX_CUTSCENE_STEPS,
+  MAX_CUTSCENE_CAST,
+  MAX_CUTSCENE_LAYERS,
+  MAX_CUTSCENE_TRIGGERS,
+  MAX_CUTSCENE_SECONDS,
+  DEFAULT_CUTSCENE_SECONDS,
+  DEFAULT_CUTSCENE_CAMERA_SECONDS,
+  MIN_CUTSCENE_ZOOM,
+  MAX_CUTSCENE_ZOOM,
+  MIN_CUTSCENE_REPEAT_MINUTES,
+  MAX_CUTSCENE_REPEAT_MINUTES,
+  MAX_CUTSCENE_JSON,
+  MAX_CUTSCENES,
+  cutsceneProblems,
+  cutsceneCountProblem,
+  cutsceneLineText,
+  cutsceneArts,
+  cutsceneTriggers,
+  nextCutsceneStepId,
+  withCutsceneStepIds,
+} from './systems/CutsceneTypes.js';
+export type {
+  CutsceneTrigger, CutsceneTriggerKind, CutsceneArt, CutsceneArtKind, CutsceneActor, CutsceneLayer, CutscenePlace, CutsceneMove,
+  CutsceneVeil, CutsceneStep, CutsceneStepKind, CutsceneDefinition, CutsceneScript,
+  CutsceneShowing, ClientCutscenes, CodexCutscene, CutsceneSaveData, ClientRequestCutsceneMessage, ClientAckCutsceneMessage,
+  ClientNpcTalkedMessage, ClientSetCutsceneAutoplayMessage, ServerCutsceneMessage, ServerCutsceneWatchedMessage,
+} from './systems/CutsceneTypes.js';
+export { CUTSCENE_TRIGGER_INFO, CUTSCENE_STEP_INFO } from './systems/CutsceneCatalog.js';
+export type { CutsceneTriggerInfo, CutsceneStepInfo, CutsceneTargetType } from './systems/CutsceneCatalog.js';
+export { cutsceneStageAt, EMPTY_CUTSCENE_STAGE } from './systems/CutsceneStage.js';
+export type { CutsceneStageState } from './systems/CutsceneStage.js';
+
 // Inventory views (read-only helpers over inventory + equipment)
 export {
   getEquippedCount,
@@ -988,6 +1032,12 @@ export type {
   AudiencePreview, BroadcastPreview, BroadcastTopic, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, PlayerView, StaffAudience, StaffAudienceFilter, StaffToolOptions,
 } from './systems/StaffTypes.js';
 
+// Gift codes
+export {
+  GIFT_CODE_USES_SHOWN, MAX_GIFT_CODES_PER_SET, MAX_GIFT_CODE_LABEL, MAX_GIFT_CODE_LENGTH, MAX_GIFT_CODE_MS, MAX_GIFT_CODE_USES, MIN_GIFT_CODE_LENGTH, normalizeGiftCode,
+} from './systems/GiftCodeTypes.js';
+export type { GiftCodeKind, GiftCodeRequest, GiftCodeReward, GiftCodeSetView, GiftCodeStatus } from './systems/GiftCodeTypes.js';
+
 // Notification framework
 export { DIGEST_CADENCES, DIGEST_PERIOD_MS, parseDigestCadences } from './systems/DigestCadence.js';
 export type { DigestCadence, DigestCadences } from './systems/DigestCadence.js';
@@ -1315,6 +1365,7 @@ export {
   ANALYTICS_ACTIONS,
   ANALYTICS_FUNNEL,
   ANALYTICS_MILESTONES,
+  FRIEND_INVITE_SOURCE,
   ANALYTICS_MAX_EVENTS,
   ANALYTICS_MAX_STRETCH_MS,
   ANALYTICS_VISIT_GAP_MS,
@@ -1341,6 +1392,8 @@ export type {
   AnalyticsHours,
   AnalyticsLeftRow,
   AnalyticsReport,
+  AnalyticsPathCell,
+  AnalyticsPathRow,
   AnalyticsStepCount,
   AnalyticsPlayerFilter,
   AnalyticsSplit,

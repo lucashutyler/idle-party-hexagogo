@@ -39,6 +39,25 @@ const byKey = new Map<string, Toast>();
 let stackEl: HTMLElement | null = null;
 let stacked: Stacked[] = [];
 const timedOut = new Set<() => void>();
+interface Held {
+  toast: Stacked;
+  inStack: boolean;
+  raise: () => void;
+}
+
+/** Set while toasts are held. */
+let held: Held[] | null = null;
+
+/** New toasts wait, their time not running, until the returned function is called. Those already up are left alone. */
+export function holdToasts(): () => void {
+  const mine: Held[] = held ?? [];
+  held = mine;
+  return () => {
+    if (held !== mine) return;
+    held = null;
+    for (const { raise } of mine) raise();
+  };
+}
 
 /** The one way to show a short message that goes away on its own. See docs/architecture/client.md → Toasts. */
 export function showToast(options: ToastOptions): Toast {
@@ -47,6 +66,8 @@ export function showToast(options: ToastOptions): Toast {
 
   const el = buildToast(options);
   let isUp = true;
+  let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+  let endTimer: ReturnType<typeof setTimeout> | undefined;
   const close = (then?: () => void): void => {
     if (!isUp) return;
     isUp = false;
@@ -54,29 +75,39 @@ export function showToast(options: ToastOptions): Toast {
     clearTimeout(endTimer);
     el.remove();
     stacked = stacked.filter(t => t !== toast);
+    const heldAt = held?.findIndex(h => h.toast === toast) ?? -1;
+    if (heldAt >= 0) held!.splice(heldAt, 1);
     if (key) byKey.delete(key);
     then?.();
   };
   const toast: Stacked = { el, dismiss: () => close(), rank: RANKS[options.rank ?? 'normal'] };
-  const leaveTimer = setTimeout(() => el.classList.add('toast-leaving'), Math.max(0, durationMs - LEAVE_MS));
-  const stack = container ? null : toastStack();
-  const endTimer = setTimeout(() => {
-    const end = (): void => close(onTimeout);
-    if (!stack) return deferWhilePressed(el, end);
-    timedOut.add(end);
+  const raise = (): void => {
+    leaveTimer = setTimeout(() => el.classList.add('toast-leaving'), Math.max(0, durationMs - LEAVE_MS));
+    const stack = container ? null : toastStack();
+    endTimer = setTimeout(() => {
+      const end = (): void => close(onTimeout);
+      if (!stack) return deferWhilePressed(el, end);
+      timedOut.add(end);
+      deferWhilePressed(stack, tidyToasts);
+    }, durationMs);
+    if (!stack) {
+      el.classList.add('toast-over');
+      container!.appendChild(el);
+      return;
+    }
+    stack.appendChild(el);
+    stacked.push(toast);
     deferWhilePressed(stack, tidyToasts);
-  }, durationMs);
+  };
   el.addEventListener('click', () => close(onTap));
 
   if (key) byKey.set(key, toast);
-  if (!stack) {
-    el.classList.add('toast-over');
-    container!.appendChild(el);
-    return toast;
+  if (held) {
+    held.push({ toast, inStack: !container, raise });
+    dropExtra(() => (held ?? []).filter(h => h.inStack).map(h => h.toast));
+  } else {
+    raise();
   }
-  stack.appendChild(el);
-  stacked.push(toast);
-  deferWhilePressed(stack, tidyToasts);
   return toast;
 }
 
@@ -117,8 +148,12 @@ function tidyToasts(): void {
     end();
   }
   stacked = stacked.filter(t => t.el.isConnected);
-  while (stacked.length > MAX_TOASTS) {
-    const lowest = Math.min(...stacked.map(t => t.rank));
-    stacked.find(t => t.rank === lowest)!.dismiss();
+  dropExtra(() => stacked);
+}
+
+function dropExtra(list: () => readonly Stacked[]): void {
+  while (list().length > MAX_TOASTS) {
+    const lowest = Math.min(...list().map(t => t.rank));
+    list().find(t => t.rank === lowest)!.dismiss();
   }
 }
