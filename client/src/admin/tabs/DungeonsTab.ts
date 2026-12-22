@@ -9,8 +9,9 @@ import type {
   ItemDefinition,
   EncounterDefinition,
   ClassName,
+  DungeonRecordMetric,
 } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, DUNGEON_RECORD_LABELS, DUNGEON_RECORD_METRICS, MAX_GRID_SIDE, dungeonRecordMetrics } from '@idle-party-rpg/shared';
 import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import { openModal, type ModalHandle } from '../components/Modal';
 
@@ -128,6 +129,14 @@ export class DungeonsTab implements Tab {
       </label>
     `).join('');
 
+    const kept = dungeonRecordMetrics(d);
+    const recordCheckboxes = DUNGEON_RECORD_METRICS.map(metric => `
+      <label class="admin-checkbox">
+        <input type="checkbox" class="df-record" value="${metric}" ${kept.includes(metric) ? 'checked' : ''}>
+        ${DUNGEON_RECORD_LABELS[metric]}
+      </label>
+    `).join('');
+
     const itemOptions = `<option value="">— none —</option>` + items.map(i =>
       `<option value="${escapeValue(i.id)}" ${i.id === reqs.requiredItemId ? 'selected' : ''}>${escapeHtml(i.name)}</option>`
     ).join('');
@@ -170,6 +179,12 @@ export class DungeonsTab implements Tab {
           <legend>Allowed Classes (none checked = any)</legend>
           <div class="admin-checklist">${classCheckboxes}</div>
         </fieldset>
+      </fieldset>
+
+      <fieldset class="admin-form-fieldset">
+        <legend>Records</legend>
+        <div class="admin-form-hint">Kept for full clears and shown to every player who has found the dungeon. An unticked record is hidden and nothing new is added to it.</div>
+        <div class="admin-checklist">${recordCheckboxes}</div>
       </fieldset>
 
       <fieldset class="admin-form-fieldset">
@@ -252,8 +267,8 @@ export class DungeonsTab implements Tab {
         </legend>
         <div class="admin-form-grid">
           <label>Floor Number<input type="number" class="df-floor-number" value="${escapeValue(floor.floorNumber)}" min="1"></label>
-          <label>Grid Cols<input type="number" class="df-floor-cols" value="${escapeValue(floor.gridShape.cols)}" min="1" max="9"></label>
-          <label>Grid Rows<input type="number" class="df-floor-rows" value="${escapeValue(floor.gridShape.rows)}" min="1" max="9"></label>
+          <label>Grid Cols<input type="number" class="df-floor-cols" value="${escapeValue(floor.gridShape.cols)}" min="1" max="${MAX_GRID_SIDE}"></label>
+          <label>Grid Rows<input type="number" class="df-floor-rows" value="${escapeValue(floor.gridShape.rows)}" min="1" max="${MAX_GRID_SIDE}"></label>
           <label class="admin-checkbox">
             <input type="checkbox" class="df-floor-boss" ${floor.isBoss ? 'checked' : ''}>
             Boss floor
@@ -262,7 +277,7 @@ export class DungeonsTab implements Tab {
           <label title="0 to 1: what this floor's monsters pay in coin. Blank pays in full. First-clear rewards are untouched.">Coin factor<input type="number" class="df-floor-coin-factor" value="${escapeValue(floor.coinFactor)}" min="0" max="1" step="any"></label>
         </div>
         <div class="df-floor-grid-wrap">
-          <div class="admin-form-hint">Floor layout (${floor.gridShape.cols}×${floor.gridShape.rows}). Cells are placeholders — content tools coming soon.</div>
+          <div class="admin-form-hint">Where random encounters put their monsters on this floor: the left column is nearest the party, and a grid with fewer cells than monsters fields fewer. Placed encounters bring their own grid. The party's is always 3x3.</div>
           ${this.floorGridHtml(index, floor.gridShape.cols, floor.gridShape.rows)}
         </div>
         <fieldset class="admin-form-fieldset">
@@ -278,8 +293,8 @@ export class DungeonsTab implements Tab {
   }
 
   private floorGridHtml(floorIndex: number, cols: number, rows: number): string {
-    const safeCols = Math.max(1, Math.min(9, cols || 1));
-    const safeRows = Math.max(1, Math.min(9, rows || 1));
+    const safeCols = Math.max(1, Math.min(MAX_GRID_SIDE, cols || 1));
+    const safeRows = Math.max(1, Math.min(MAX_GRID_SIDE, rows || 1));
     const cells: string[] = [];
     for (let r = 0; r < safeRows; r++) {
       for (let c = 0; c < safeCols; c++) {
@@ -342,8 +357,6 @@ export class DungeonsTab implements Tab {
         if (!wrap) return;
         const cols = parseInt(colsInput?.value ?? '3') || 3;
         const rows = parseInt(rowsInput?.value ?? '3') || 3;
-        const hint = wrap.querySelector('.admin-form-hint');
-        if (hint) hint.textContent = `Floor layout (${cols}×${rows}). Cells are placeholders — content tools coming soon.`;
         const oldGrid = wrap.querySelector('.df-floor-grid-preview');
         if (oldGrid) oldGrid.outerHTML = this.floorGridHtml(parseInt(floorIndex), cols, rows);
       };
@@ -496,6 +509,9 @@ export class DungeonsTab implements Tab {
     const firstClearXp = parseInt((root.querySelector('#df-first-clear-xp') as HTMLInputElement).value);
     const firstClearGold = parseInt((root.querySelector('#df-first-clear-gold') as HTMLInputElement).value);
 
+    const recordBoxes = [...root.querySelectorAll<HTMLInputElement>('.df-record')];
+    const records = recordBoxes.filter(box => box.checked).map(box => box.value as DungeonRecordMetric);
+
     const dungeon: DungeonDefinition = {
       ...original,
       id,
@@ -504,6 +520,7 @@ export class DungeonsTab implements Tab {
       description: description || undefined,
       entryRequirements: Object.keys(reqs).length ? reqs : undefined,
       firstClearRewards: firstClearRewards.length ? firstClearRewards : undefined,
+      records: records.length === recordBoxes.length ? undefined : records,
       firstClearXp: Number.isFinite(firstClearXp) && firstClearXp > 0 ? firstClearXp : undefined,
       firstClearGold: Number.isFinite(firstClearGold) && firstClearGold > 0 ? firstClearGold : undefined,
     };

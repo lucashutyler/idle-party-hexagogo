@@ -227,9 +227,17 @@ A party walks into a room without winning a fight first only when every member h
 - **Key.** A toast replaces the one that is up with the same key, wherever that is.
 - **Cap.** At most `MAX_TOASTS` (3) in the stack. Over that, the lowest `rank` goes first, then the oldest. Arrivals are `low`, so one never pushes out anything else; the away recap is `high`, so nothing pushes it out.
 - **End.** A tap closes it and runs `onTap`. `onTimeout` runs only when its time ran out, never for a tap, `dismiss`, a replacement or the cap. The recap acknowledges the away ledger there. While any toast in the stack is pressed, none times out or is dropped by the cap (`deferWhilePressed`), so the tap lands where it was aimed.
-- **Look.** `kind` gives the class `{kind}-toast`: `map`, `notif`, `recap`, `mastery`, `opened`, `dungeon`, `arrival`. Each is `role=status` around a button at least 44px tall. Under reduced motion it comes and goes without a fade.
+- **Look.** `kind` gives the class `{kind}-toast`: `map`, `notif`, `recap`, `mastery`, `opened`, `dungeon`, `arrival`, `event`. Each is `role=status` around a button at least 44px tall. Under reduced motion it comes and goes without a fade.
 
 **Arrival toasts.** `ArrivalToasts` (`client/src/ui/ArrivalToasts.ts`, mounted by `App`) compares who is in the party's room between state pushes and says "Bob (Lv 12 Knight) arrived", or "… and 3 others arrived" on one line. A snapshot state, a change of room, a dungeon run and a hidden tab only record who is there. Party mates and blocked players are left out. After a toast, arrivals wait `ARRIVAL_GAP_MS` (20 s) and share the next one if they are still there, and nobody is announced twice within `ARRIVAL_REPEAT_MS` (10 minutes). Player Options → Room arrivals (On, Off) is saved per device by `client/src/ui/arrivalNotices.ts`.
+
+## World events
+
+What changes the party's fights is worded in `client/src/ui/worldEffects.ts`, from `state.worldEvents` and the room's or its type's effects in `WorldCache`. Hours are shown in the player's own time.
+
+- **Bar.** `WorldBar` is a 40px line on Battle under the quest line, there only while an event runs or an effect of the room is at work. A tap opens "What changes your fights" with every event, its end, what overlapping events add up to within their shared limit, and the room's effects. Inside a dungeon only events count. It is left out on screens 500px high or less.
+- **Toasts.** `WorldEventToasts` says on any screen when an event starts or ends. The first state after a connect only records what is running.
+- **Rooms.** The room sheet names the effects at work in its line under the name. The room view lists each with what it does, with "Not now:" outside its hours.
 
 ## Map toast
 
@@ -514,7 +522,7 @@ The panel rebuilds only when its key changes: members, invites both ways, reques
 
 ## Leaderboard
 
-Players and Guilds tabs; the Guilds tab is `GuildLeaderboard` (see [`social.md`](social.md) → Leaderboard), which asks for the scores each time it is shown. `client/src/ui/LeaderboardModal.ts`, one instance owned by the Party screen (`openLeaderboard`), in the `.player-options-*` modal shell with its own scrolling body. It subscribes only while open and repaints its rows when players, levels, friends, blocks or who is online change. The list shows 100 rows plus your own, and grows by 100 on scroll or Show more; `patchRows` writes only the rows whose markup changed, so a level-up elsewhere doesn't rebuild the list. Rows use `content-visibility: auto`, and search is debounced 120 ms. Closing it (X, the backdrop, Back, Escape) drops the window, so it reopens at the top.
+Players, Guilds and Dungeons tabs; the Guilds tab is `GuildLeaderboard` (see [`social.md`](social.md) → Leaderboard) and the Dungeons tab `DungeonRecordsPanel` (→ Dungeon records). Both ask the server each time they are shown. `openDungeon(id)` opens the window on one dungeon, from Records in the entry popup and on the result card. `client/src/ui/LeaderboardModal.ts`, one instance owned by the Party screen (`openLeaderboard`), in the `.player-options-*` modal shell with its own scrolling body. It subscribes only while open and repaints its rows when players, levels, friends, blocks or who is online change. The list shows 100 rows plus your own, and grows by 100 on scroll or Show more; `patchRows` writes only the rows whose markup changed, so a level-up elsewhere doesn't rebuild the list. Rows use `content-visibility: auto`, and search is debounced 120 ms. Closing it (X, the backdrop, Back, Escape) drops the window, so it reopens at the top.
 
 ## Login and class pick
 
@@ -555,6 +563,8 @@ What the Run button shows (overworld; Leave replaces it in a dungeon):
 JS reads the axis only through a cached `ResizeObserver` (for lunge direction and arcs). Under `@media (max-height: 480px)` the ticker hides (tap the header to open the log; `CombatScreen` checks the same media query with `matchMedia`, and the header does nothing while the phone chat sheet is open, because that sheet hides the log too; the docked column doesn't, so `CombatScreen` passes `chatOpen && layout !== 'column'` to `headerOpensLog`) and the skill bar shrinks to 44px.
 
 **Lanes.** Targeting works by grid row, so rows stay readable at every board shape. `CombatScreen.layoutLanes` writes `--lane0..2` on `.combat-stage-grid` from the seats of both sides: a row anyone stands in gets `1fr`, a row nobody stands in narrows to `0.25fr` rather than collapsing. Both blocks and their `.combat-lanes` strips use these tracks, as screen columns on vertical stages and screen rows on horizontal ones, so a unit lines up with what it faces and an empty lane still shows. A new fight's monsters can therefore resize and move party cards when they stand in different rows, and a lone monster facing a party across all three rows gets one lane rather than the whole block.
+
+**Other monster grids.** When `CombatPlayback.monsterGrid` isn't 3x3, `layoutMonsterGrid` puts `data-monster-grid` and the `--enemy-cols` / `--enemy-rows` tracks on the stage, and each enemy card gets its cell as `--cell-*`. The enemy block then lays out on its own tracks instead of sharing the party's, so its rows no longer line up card for card. Without the attribute nothing differs from 3x3.
 
 **Board shape.** A side of one or two units gets `data-roomy` on its `.combat-block`. `CombatScreen.layoutBlock` writes `--track-col*` so its empty depth tracks collapse, and each card becomes a `combat-card` size container that sizes itself from its own box, so the art takes the room. The party's portrait caps at 170px, so a solo hero never outgrows the monster. Hit effects anchor on the portrait in roomy blocks. Larger sides keep all three depth tracks. Dead units keep their cards, so a side's depth tracks change only when its roster does.
 

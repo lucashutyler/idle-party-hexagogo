@@ -69,6 +69,7 @@ function createFakeContentStore(): ContentStore {
     getDungeon: () => undefined,
     getAllDungeons: () => ({}),
     ...fakeSkillContent(),
+    getTileType: () => undefined,
   } as unknown as ContentStore;
 }
 

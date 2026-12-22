@@ -335,7 +335,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Unsubscribe links, email limits, and no more mail to addresses that bounce or complain
 - [x] Tapping a push opens the screen it is about; Home Screen steps for push on iPhone and iPad
 - [x] World event news as its own notification, a few times a day at most
-- [ ] Automatic world event notices (needs world events and timed bosses)
+- [x] A notice when a world event starts, once per start, within the same daily limit
+- [ ] Notices for timed bosses (needs timed bosses)
 - [ ] Weekly stats summary by email (monsters defeated, XP, items)
 - [x] Tab title shows new messages and invites while the game is in a background tab
 - [x] PWA scaffolding (installable manifest, service worker, offline app-shell caching)
@@ -355,6 +356,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Per-class crafting skill (Smithing/Fletching/Inscription/Alchemy/Tinkering) with XP per craft, no level cap
 - [x] Admin Recipes tab (full CRUD without editing JSON)
 - [x] Mage alchemy starter recipe + consumable item type
+- [x] Boosters: elixirs that raise the drinker's XP and coins and the party's drops for a while, each with a limit
 - [x] Consumables: a potion belt drunk automatically in combat (heal, cure, revive) and timed one-class elixirs
 - [x] Recipes learned from dropped scrolls or quest rewards
 - [x] Craft success chance by craft level; a failure uses up materials, never equipment
@@ -385,10 +387,11 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Entry requirements enforcement (level, required/consumable item, classes, party size, class mix such as all one class or one of each — clear rejection messages)
 - [x] Entry preview (the Enter button is disabled with the reason shown when the party can't go in; refusals are always shown)
 - [x] Dungeon-specific loot (per-floor bonus rewards + one-time first-clear rewards per player)
-- [ ] Non-3×3 grid shapes (arbitrary combat rectangles)
+- [x] Non-3×3 monster grids, 1x1 to 5x5 (per dungeon floor for random packs, per encounter for placed ones; the party stays 3x3)
 - [x] Runs are floors in order: a wipe on any floor or any party change ends the run, and every entry starts at floor 1 + a seed boss (Goblin Chieftain) and a dev raid (The Sunken Throne)
 - [ ] Dungeon time limits, lockouts/cooldowns
-- [ ] Dungeon tokens + rotating vendor, leaderboards, roguelike variant
+- [x] Dungeon records (fastest clear, most damage, least damage taken, with levels; chosen per dungeon)
+- [ ] Dungeon tokens + rotating vendor, roguelike variant
 
 ### Server
 - [x] Node.js/TypeScript server
@@ -400,6 +403,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Account system (email + username)
 - [x] WebSocket auth via session cookie (no WS login messages)
 - [x] Multiple connections per username (same login in multiple tabs stays in sync)
+- [x] World events, once or weekly, that change XP, coins, drops, monster HP and monster damage for everyone while they run
+- [x] Room effects by tile type or room: small changes to damage, damage taken, HP or speed, some only at certain hours
 - [x] Server-side combat journal (last 1000 entries saved, last 100 in each state push) + live combat stream (batched events/snapshots, only to sockets showing the combat view)
 - [x] Persistent game state across server restarts
 - [ ] Instanced worlds (soft-cap 1000 players)
@@ -451,6 +456,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 
 ### World Manager
 - [x] Separate admin client (World Manager dashboard at /admin)
+- [x] Fight simulator in the World Manager (watch one seeded fight, or test hundreds with what-if numbers)
 - [x] Player analytics (new-player funnel, screens, actions, drop-off and return rates)
 - [x] Game totals (XP per hour by class, lost fights by place and party with a map layer, what becomes of each item; daily counters that name nobody)
 - [x] Economy, skill and party reports (gold made and spent by reason, how gold is spread, which skills are equipped or ignored, how players group up)
@@ -460,6 +466,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Balance stats for AI clients (read-only totals over MCP, with minimum samples and a call limit)
 - [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
+- [x] World events tab, and room effects in the tile type and room editors
 - [x] Read-only player inspector with JSON export
 - [x] Content versioning (draft→publish→deploy pipeline with immutable snapshots)
 - [x] Monster editor (with optional flavor description shown in combat popup; level, tier, enrage and a "Suggest stats" template button)

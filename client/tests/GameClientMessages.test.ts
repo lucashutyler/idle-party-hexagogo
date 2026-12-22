@@ -77,6 +77,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendCreateGuildEvent('Raid night', 1_800_000_000_000), c => c.sendCreateGuildEvent('Raid night', 1_800_000_000_000, 'crypt'),
   c => c.sendCancelGuildEvent('e1'), c => c.sendAnswerGuildEvent('e1', 'maybe'),
   c => c.sendRequestGuildList({}), c => c.sendRequestGuildList({ search: 'lan', page: 2 }), c => c.sendRequestGuildLeaderboard(),
+  c => c.sendRequestDungeonRecords(), c => c.sendRequestDungeonRecords('crypt'),
   c => c.sendApplyGuild('g1'), c => c.sendWithdrawGuildApplication('g1'), c => c.sendAnswerGuildApplication('Mira', true),
   c => c.sendSetGuildListing(true, null), c => c.sendMuteGuildMember('Mira', 60), c => c.sendMuteGuildMember('Mira', null),
   c => c.sendUnmuteGuildMember('Mira'), c => c.sendDeleteGuildMessage('m1'), c => c.sendLeaveGuild(), c => c.sendInviteGuild('Mira'),

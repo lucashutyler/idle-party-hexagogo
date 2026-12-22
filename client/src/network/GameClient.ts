@@ -4,7 +4,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerGuildLeaderboardMessage, ServerGuildListMessage,
+  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage,
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
@@ -35,6 +35,7 @@ type MessageRequestsListener = (requests: MessageRequest[], full: boolean) => vo
 type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => void;
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
+type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
 type ConnectionListener = (connected: boolean) => void;
 type WorldUpdateListener = () => void;
@@ -109,6 +110,7 @@ export class GameClient {
   private playerLocationsListeners = new Set<PlayerLocationsListener>();
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
+  private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
   private worldUpdateListeners = new Set<WorldUpdateListener>();
   private equipBlockedListeners = new Set<EquipBlockedListener>();
@@ -455,6 +457,8 @@ export class GameClient {
             console.error('[GameClient] error in guild leaderboard listener:', err);
           }
         }
+      } else if (msg.type === 'dungeon_records') {
+        for (const listener of this.dungeonRecordsListeners) listener(msg);
       } else if (msg.type === 'loadout_applied') {
         for (const listener of this.loadoutAppliedListeners) listener(msg);
       } else if (msg.type === 'report_result') {
@@ -1189,6 +1193,15 @@ export class GameClient {
     return () => { this.guildLeaderboardListeners.delete(listener); };
   }
 
+  sendRequestDungeonRecords(dungeonId?: string): boolean {
+    return this.sendRaw({ type: 'request_dungeon_records', ...(dungeonId ? { dungeonId } : {}) });
+  }
+
+  onDungeonRecords(listener: DungeonRecordsListener): () => void {
+    this.dungeonRecordsListeners.add(listener);
+    return () => { this.dungeonRecordsListeners.delete(listener); };
+  }
+
   sendApplyGuild(guildId: string): boolean {
     return this.sendRaw({ type: 'apply_guild', guildId });
   }
@@ -1512,6 +1525,7 @@ export class GameClient {
     this.guildAchievementsListeners.clear();
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
+    this.dungeonRecordsListeners.clear();
     this.chatRemovedListeners.clear();
     this.chatReactionListeners.clear();
     this.syncReactionsListeners.clear();

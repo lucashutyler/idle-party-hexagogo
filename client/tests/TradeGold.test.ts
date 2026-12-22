@@ -79,6 +79,24 @@ describe('gold in the trade window', () => {
     expect(t.client.sendCounterTrade).toHaveBeenCalledWith('t1', [], 600);
   });
 
+  it('shows a first offer as sent once the server has it, and updates that trade from then on', () => {
+    const t = setup();
+    t.screen.openTradeModal('bob');
+    type('200');
+    button('.trade-send-btn').click();
+    t.state.character!.gold = 300;
+    (t.state.social as unknown as { proposedTrades: TradeState[] }).proposedTrades = [
+      trade({ status: 'pending', lastUpdatedBy: 'alice', initiator: { username: 'alice', items: [], gold: 200 }, target: { username: 'bob', items: [] } }),
+    ];
+    t.push();
+    expect(document.querySelector('.trade-status')!.textContent).toContain('Waiting for bob');
+    expect(document.querySelector('.trade-offer-gold')!.textContent).toBe('200 gold');
+    type('250');
+    button('.trade-send-btn').click();
+    expect(t.client.sendProposeTrade).toHaveBeenCalledTimes(1);
+    expect(t.client.sendCounterTrade).toHaveBeenCalledWith('t1', [], 250);
+  });
+
   it('sends a gift of gold on its own', () => {
     const t = setup();
     t.screen.onActivate();

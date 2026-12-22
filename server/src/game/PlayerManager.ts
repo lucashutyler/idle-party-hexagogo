@@ -11,6 +11,7 @@ import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
 import { FriendsSystem } from './social/FriendsSystem.js';
 import { GuildScores } from './social/GuildScores.js';
+import { DungeonRecords } from './DungeonRecords.js';
 import { findGuilds } from './social/guildFinder.js';
 import type { GuildMemberFacts } from './social/guildFinder.js';
 import type { GameOutcomeSink } from './GameOutcomes.js';
@@ -45,14 +46,15 @@ import { prepareStatePush, encodeStatePush } from './StatePush.js';
 import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
-import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, parseGuildListQuery } from '@idle-party-rpg/shared';
-import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ServerChatRemovedMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
+import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
+import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ServerChatRemovedMessage, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 import {
   GUILD_BANK_LIMIT, GUILD_BANK_LIMIT_REFUSAL, GUILD_EVENT_ANSWER_LIMIT, GUILD_EVENT_ANSWER_LIMIT_REFUSAL, GUILD_EVENT_LIMIT, GUILD_EVENT_LIMIT_REFUSAL,
 } from './social/ChatRateLimiter.js';
 import { GIFT_EXPIRY_MS, MAX_GOLD, MAX_GOLD_GIFTS_WAITING, MAX_STACK, RECALL_COOLDOWN_MS, outranks } from '@idle-party-rpg/shared';
 import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage } from '@idle-party-rpg/shared';
+import { WorldEvents } from './WorldEvents.js';
 import { GuildAchievements } from './social/GuildAchievements.js';
 import { GuildBanks } from './social/GuildBank.js';
 import type { GuildBankMove } from './social/GuildBank.js';
@@ -93,6 +95,8 @@ export const GUILD_LIST_REQUEST_GAP_MS = 1_000;
 export const GUILD_LEADERBOARD_REQUEST_BURST = 5;
 export const GUILD_LEADERBOARD_REQUEST_GAP_MS = 2_000;
 const GUILD_LOOKUP_BUSY = 'Wait a few seconds, then try again.';
+export const DUNGEON_RECORDS_REQUEST_BURST = 10;
+export const DUNGEON_RECORDS_REQUEST_GAP_MS = 1_000;
 export const GUILD_BANK_REQUEST_BURST = 10;
 export const GUILD_BANK_REQUEST_GAP_MS = 1_000;
 const GUILD_BANK_CHANGED_GUILD = 'You\'re not in that guild any more.';
@@ -220,6 +224,7 @@ export class PlayerManager {
   private guildLogBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildListBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildLeaderboardBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private dungeonRecordsBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildBankBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildAchievementsBudget = new WeakMap<PlayerSession, TokenBucket>();
   private locationsBudget = new WeakMap<PlayerSession, TokenBucket>();
@@ -275,8 +280,10 @@ export class PlayerManager {
   readonly friends: FriendsSystem;
   readonly guilds: GuildSystem;
   readonly guildScores: GuildScores;
+  readonly dungeonRecords = new DungeonRecords();
   readonly guildBanks: GuildBanks;
   readonly guildEvents: GuildEvents;
+  readonly worldEvents: WorldEvents;
   readonly guildAchievements: GuildAchievements;
   readonly chat: ChatSystem;
   readonly parties: PartySystem;
@@ -295,6 +302,7 @@ export class PlayerManager {
     this.mailboxStore = mailboxStore;
     this.grids = grids;
     this.content = content;
+    this.worldEvents = new WorldEvents(content);
     this.accountStore = accountStore;
     this.store = store;
     this.friends = new FriendsSystem();
@@ -331,6 +339,7 @@ export class PlayerManager {
       (username) => this.sendStateToPlayer(username),
       (members) => this.onPartyMoved(members),
     );
+    this.partyBattles.setFightConditions(() => this.worldEvents.conditions());
     this.partyBattles.setHenchmenCallbacks(
       (partyId) => this.parties.getHenchmen(partyId),
       (partyId, mapId) => this.parties.dismissHenchmenOffMap(partyId, mapId),
@@ -345,6 +354,7 @@ export class PlayerManager {
     this.partyBattles.setAutoRetreatPolicy((partyId) => this.autoRetreatPolicy(partyId));
     this.partyBattles.setAutoRunPolicy((partyId) => this.parties.isAutoRun(partyId));
     this.partyBattles.setDungeonClearListener((members, dungeonId) => this.creditDungeonClear(members, dungeonId));
+    this.partyBattles.setFullClearListener((dungeon, clear) => this.dungeonRecords.recordClear(dungeon, clear));
     this.partyBattles.setKillListener((members, tiers) => this.creditKills(members, tiers));
     this.partyBattles.setNotifier((username, eventKey, vars) => this.notify.notify(username, eventKey, vars));
   }
@@ -558,6 +568,7 @@ export class PlayerManager {
     this.commissions.rename(oldUsername, newUsername);
     this.notifications.rename(oldUsername, newUsername);
     this.outbox.rename(oldUsername, newUsername);
+    this.dungeonRecords.rename(oldUsername, newUsername);
 
     const session = this.sessions.get(oldUsername);
     if (session) this.rekeySession(session, oldUsername, newUsername);
@@ -1107,6 +1118,25 @@ export class PlayerManager {
     return { type: 'guild_leaderboard', ...this.guildScores.tables(this.guilds.getPlayerGuild(username)?.info.id ?? null) };
   }
 
+  /** The records of one dungeon the player has found, or the refusal. A dungeon they haven't found is never named. */
+  buildDungeonRecords(username: string, dungeonId?: string, now = Date.now()): ServerDungeonRecordsMessage | string {
+    const session = this.sessions.get(username);
+    if (!session || !takeToken(this.dungeonRecordsBudget, session, now, DUNGEON_RECORDS_REQUEST_BURST, DUNGEON_RECORDS_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    const found = this.partyBattles.foundDungeons(session)
+      .filter(dungeon => dungeonRecordMetrics(dungeon).length > 0)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const isShown = (name: string): boolean => {
+      const account = this.accountStore.findByUsername(name);
+      return account !== null && !account.deactivated;
+    };
+    const chosen = found.find(dungeon => dungeon.id === dungeonId) ?? found[0];
+    return {
+      type: 'dungeon_records',
+      dungeons: found.map(({ id, name }) => ({ id, name })),
+      board: chosen ? this.dungeonRecords.board(chosen, isShown) : null,
+    };
+  }
+
   /** Whether `viewer` could apply to the guild of a player whose profile they are looking at. */
   guildApplyView(viewer: string, guild: GuildData | null | undefined): PlayerProfileMessage['guildApply'] {
     if (!guild || guild.info.listed === false || this.guilds.getPlayerGuild(viewer)) return undefined;
@@ -1531,6 +1561,11 @@ export class PlayerManager {
 
   sendStaffWarning(username: string, text: string): void {
     this.notify.notify(username, 'staff_warning', { title: 'Warning from the game staff', body: text });
+  }
+
+  tickWorldEvents(): void {
+    if (!this.worldEvents.tick()) return;
+    for (const username of this.playerConnections.keys()) this.sendStateToPlayer(username);
   }
 
   /** Tells players about weekly quests that opened again since the last check. */
@@ -2222,6 +2257,7 @@ export class PlayerManager {
       const partyId = session.getPartyId();
       return partyId ? this.partyBattles.getXpGauge(partyId, session.username) : null;
     };
+    session.getWorldEvents = () => this.worldEvents.active();
     session.getPartyFog = () => {
       const partyId = session.getPartyId();
       return partyId ? this.partyBattles.getPartyFog(partyId, session.username) : null;

@@ -3,6 +3,7 @@ import {
   buildRouteIndex,
   indexItemSources,
   isAuthoredMonsterLevel,
+  isGridShape,
   isTileTraversable,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
@@ -52,6 +53,7 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
   add('shop-unplaced', 'shops', 'Shops in no room', shops.filter(s => !placed('shopId').has(s.id)));
   add('npc-unplaced', 'npcs', 'NPCs in no room', npcs.filter(n => !placedNpcs.has(n.id)));
   add('dungeon-unplaced', 'dungeons', 'Dungeons with no entrance room', dungeons.filter(d => !placed('dungeonId').has(d.id)));
+  add('dungeon-grid-unusable', 'dungeons', 'Dungeons with a floor grid that can\'t be used, so it plays as 3x3', dungeons.filter(d => d.floors.some(f => !isGridShape(f.gridShape))));
   add('zone-empty', 'zones', 'Zones with no rooms', zones.filter(z => !placed('zone').has(z.id)));
 
   const offered = new Set(npcs.filter(n => placedNpcs.has(n.id)).flatMap(n => n.questIds ?? []));

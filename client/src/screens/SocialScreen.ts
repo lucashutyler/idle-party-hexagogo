@@ -292,6 +292,10 @@ export class SocialScreen implements Screen {
     return place && `📍 ${placeText(place)}`;
   }
 
+  openDungeonRecords(dungeonId: string): void {
+    this.leaderboard.openDungeon(dungeonId);
+  }
+
   openLeaderboard(): void {
     this.leaderboard.open();
   }
@@ -1893,12 +1897,7 @@ export class SocialScreen implements Screen {
    */
   openTradeModal(targetUsername: string): void {
     this.refreshStateForTrade();
-    const selfUsername = this.lastState?.username ?? '';
-    const existing = (this.lastSocial?.proposedTrades ?? []).find(t => {
-      const a = t.initiator.username;
-      const b = t.target?.username;
-      return (a === selfUsername && b === targetUsername) || (a === targetUsername && b === selfUsername);
-    });
+    const existing = this.tradeWith(targetUsername);
     if (existing) {
       this.openExistingTrade(existing.id);
       return;
@@ -1952,6 +1951,26 @@ export class SocialScreen implements Screen {
     if (next > 0) selected.set(itemId, next);
     else selected.delete(itemId);
     return true;
+  }
+
+  private tradeWith(username: string): TradeState | undefined {
+    const self = this.lastState?.username ?? '';
+    return this.lastSocial?.proposedTrades?.find(t => {
+      const sides = [t.initiator.username, t.target?.username];
+      return sides.includes(self) && sides.includes(username);
+    });
+  }
+
+  /** A first offer has no id until the server answers: from then on the window shows that trade. */
+  private adoptNewTrade(): void {
+    if (this.tradeActiveId || !this.tradeTargetUsername) return;
+    const trade = this.tradeWith(this.tradeTargetUsername);
+    if (!trade) return;
+    this.tradeActiveId = trade.id;
+    this.tradeTargetUsername = null;
+    this.tradeSelectedItems = new Map();
+    this.tradeGold = NO_GOLD;
+    this.snapshotInventoryForTrade();
   }
 
   /** Find the active trade for this modal in social state. */
@@ -2121,6 +2140,7 @@ export class SocialScreen implements Screen {
       this.lastState = state;
       this.lastSocial = state.social ?? null;
     }
+    this.adoptNewTrade();
     this.updateTradeModal();
   }
 

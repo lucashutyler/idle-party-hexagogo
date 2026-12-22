@@ -7,6 +7,10 @@ import {
   combatRealElapsedMs,
   createPartyCombatState,
   createEncounter,
+  createPack,
+  dungeonRecordMetrics,
+  emptyDamageTally,
+  noteDamage,
   paceDropChance,
   getZone,
   rollDrops,
@@ -14,20 +18,24 @@ import {
   rollDungeonRewards,
   rewardAppliesToClass,
   validateRoomEntry,
-  buildHenchmanCombatant,
-  findAttackSkill,
-  henchmanDisplayNames,
   buildClientCombatSnapshot,
   fightXp,
   floorPayFactor,
   hireLevelLimitText,
   isHireWithinLevelLimit,
+  withHires,
   partyXpBonus,
   recordAwayBattle,
   recordAwayDungeon,
   pickWeightedEncounter,
   planRouteDoors,
-  partyKey as partyKeyOf,
+  fightKey,
+  fightModifiers,
+  effectsOfRoom,
+  partyDropFactor,
+  rewardFactor,
+  boostedCoins,
+  NO_CONDITIONS,
   RUN_AVAILABLE_MS,
   AUTO_RUN_ROOM_MS,
   GAUGE_LONG_FIGHT_FACTOR,
@@ -43,6 +51,8 @@ import {
   ROUTE_WARNING_KINDS,
 } from '@idle-party-rpg/shared';
 import type {
+  FightConditions,
+  FightModifiers,
   ClientWaypoint,
   ClientXpGauge,
   GaugeEntry,
@@ -73,11 +83,12 @@ import type {
   RoomEntryFailure,
   RoomEntryRequirements,
   HiredHenchman,
-  HenchmanDefinition,
   EncounterDefinition,
   EncounterTableEntry,
   MonsterDefinition,
+  DamageTally,
   MonsterInstance,
+  RolledPack,
   MonsterTier,
   ZoneDefinition,
   ForecastRequestTarget,
@@ -112,6 +123,7 @@ import { AUTO_RETREAT_SKIP_WINDOW, decideAutoRetreat, doorRetreatDelayMs, isKnow
 import type { RelocateCause, RetreatCandidate } from './AutoRetreat.js';
 import type { PlayerSession } from './PlayerSession.js';
 import type { GameOutcomeSink } from './GameOutcomes.js';
+import type { FullClear } from './DungeonRecords.js';
 import type { CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -158,6 +170,8 @@ interface OverworldBattle {
   /** The table entry the encounter came from ('' for the fallback pack). */
   entryId: string;
   players: PartyCombatantInit[];
+  /** What the world did to fights when this one began. Its forecasts, tally and pay all go by it. */
+  conditions: FightConditions;
   partyKey?: string;
   roomKey?: string;
   decided?: boolean;
@@ -225,6 +239,7 @@ interface GaugeContext {
 
 interface GaugeRoster {
   players: PartyCombatantInit[];
+  conditions: FightConditions;
   pk: string;
 }
 
@@ -233,6 +248,7 @@ interface RunGauge {
   /** The server restarted during the run, so the tally only covers what came after. */
   restored?: true;
   floorsCleared: number;
+  damage: DamageTally;
   xp: Map<string, number>;
   loot: Map<string, MemberRunLoot>;
 }
@@ -274,6 +290,8 @@ interface PartyBattleEntry {
   dungeonRun?: DungeonRunState;
   /** The current fight, when it is in the overworld. */
   battle?: OverworldBattle;
+  /** What the current fight pays by, in a dungeon too. */
+  fightConditions?: FightConditions;
   /** No auto-retreat while the party stays in this room. */
   retreatHold?: { tileId: string };
   pendingRetreat?: PendingRetreat;
@@ -341,8 +359,10 @@ export class PartyBattleManager {
   private autoRunPolicy: (partyId: string) => boolean = () => false;
   private notify: Notifier = () => {};
   private onDungeonCleared: (members: readonly string[], dungeonId: string) => void = () => {};
+  private onFullClear: (dungeon: DungeonDefinition, clear: FullClear) => void = () => {};
   private onMonstersKilled: (members: readonly string[], tiers: readonly MonsterTier[]) => void = () => {};
   private outcomes?: GameOutcomeSink;
+  private conditions: () => FightConditions = () => NO_CONDITIONS;
   private keyingParty = false;
   private gaugeRooms = new Map<string, GaugeRoom>();
   private gaugeRoomsEpoch = -1;
@@ -377,6 +397,11 @@ export class PartyBattleManager {
 
   setDungeonClearListener(listener: (members: readonly string[], dungeonId: string) => void): void {
     this.onDungeonCleared = listener;
+  }
+
+  /** Called for a clear that counts for the dungeon's records: every floor, without a server restart in between. */
+  setFullClearListener(listener: (dungeon: DungeonDefinition, clear: FullClear) => void): void {
+    this.onFullClear = listener;
   }
 
   /** Called once for each fight won, with the tier of every monster killed in it. */
@@ -415,6 +440,11 @@ export class PartyBattleManager {
   /** Wire the forecaster. Without one, forecasts are unavailable and auto-retreat never acts. */
   setForecaster(forecaster: ForecastService | null): void {
     this.forecaster = forecaster;
+  }
+
+  /** Wire what the world does to fights right now. Unwired, it does nothing. */
+  setFightConditions(conditions: () => FightConditions): void {
+    this.conditions = conditions;
   }
 
   /** Wire who decides a party's auto-retreat threshold (its owner). Unwired, auto-retreat is off. */
@@ -474,6 +504,7 @@ export class PartyBattleManager {
         },
         onCombatFlush: (flush) => {
           this.deliverCombat(members, flush);
+          this.noteRunDamage(partyId, flush);
           this.watchLiveForecastTriggers(partyId, flush);
         },
         onBattleEnd: (result: BattleResult) => {
@@ -1514,16 +1545,7 @@ export class PartyBattleManager {
       players.push(session.getCombatInfo(this.getGridPosition(partyId, username)));
     }
 
-    const topLevel = highestLevel(players);
-    const hires = this.getPartyHenchmen(partyId)
-      .map(hired => ({ hired, def: this.content.getHenchman(hired.henchmanId) }))
-      .filter((h): h is { hired: HiredHenchman; def: HenchmanDefinition } => !!h.def && isHireWithinLevelLimit(h.def.level, topLevel));
-    const names = henchmanDisplayNames(hires.map(h => h.def.name), players.map(p => p.username));
-    hires.forEach(({ hired, def }, i) => {
-      const attack = findAttackSkill(def.className, this.content.getAllSkills());
-      players.push(buildHenchmanCombatant(def, hired, id => this.content.getSkill(id), names[i], attack));
-    });
-    return players;
+    return withHires(players, this.getPartyHenchmen(partyId), id => this.content.getHenchman(id), this.content.getAllSkills());
   }
 
   /** The weighted table a fight in this room rolls from: its own, else its zone's (empty → the fallback pack). */
@@ -1538,7 +1560,7 @@ export class PartyBattleManager {
     this.keyingParty = true;
     try {
       const players = this.buildPartyCombatants(partyId);
-      return players.length > 0 ? partyKeyOf(players) : undefined;
+      return players.length > 0 ? fightKey(players, this.conditions()) : undefined;
     } finally {
       this.keyingParty = false;
     }
@@ -1599,12 +1621,14 @@ export class PartyBattleManager {
     const players = entry.dungeonRun ? roster.filter(p => !p.isHenchman) : roster;
     const zone = entry.serverParty.tile.zone;
     entry.battle = undefined;
+    const conditions = this.conditions();
+    entry.fightConditions = conditions;
 
     if (entry.dungeonRun && floor) {
-      const monsters = createEncounter(zone, allMonsters, allZones, allEncounters, floor.encounterTable);
+      const { monsters, monsterGrid } = createPack(zone, allMonsters, allZones, allEncounters, floor.encounterTable, Math.random, floor.gridShape);
       // The party's tile is the entrance room during a run: credit no shop or encounter from it.
       this.noteCodexFight(players, monsters, { kind: 'dungeon', dungeonId: entry.dungeonRun.dungeonId });
-      return createPartyCombatState(players, monsters, { pace: COMBAT_PACE });
+      return createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers: fightModifiers(conditions) });
     }
 
     const tileId = entry.serverParty.tile.id;
@@ -1613,10 +1637,15 @@ export class PartyBattleManager {
     const { table, tile } = this.encounterSource(tileId, zone);
     const rolled = rollEncounter(zone, allMonsters, allZones, allEncounters, table);
     this.noteCodexFight(players, rolled.monsters, { kind: 'room', encounterId: rolled.entryId || undefined, shopId: tile?.shopId || undefined });
-    entry.battle = { battleId: entry.battleTimer.battleId, tileId, entryId: rolled.entryId, players };
+    entry.battle = { battleId: entry.battleTimer.battleId, tileId, entryId: rolled.entryId, players, conditions };
     entry.recentSkips = [...entry.recentSkips, false].slice(-AUTO_RETREAT_SKIP_WINDOW);
 
-    return createPartyCombatState(players, rolled.monsters, { pace: COMBAT_PACE });
+    return createPartyCombatState(players, rolled.monsters, { pace: COMBAT_PACE, monsterGrid: rolled.monsterGrid, modifiers: this.roomModifiers(tileId, conditions) });
+  }
+
+  private roomModifiers(tileId: string, conditions: FightConditions): FightModifiers | undefined {
+    const tile = this.content.getTileById(tileId);
+    return fightModifiers(conditions, effectsOfRoom(tile, tile && this.content.getTileType(tile.type)));
   }
 
   private encounterSource(tileId: string, zoneId?: string): { table: EncounterTableEntry[]; tile: WorldTileDefinition | undefined } {
@@ -1715,6 +1744,7 @@ export class PartyBattleManager {
     const hires = combat.players.filter(p => p.isHenchman);
     const bodies = Math.max(1, humans.length + hires.length);
     const floor = entry.dungeonRun ? this.floorOfRun(entry.dungeonRun) : undefined;
+    const events = entry.fightConditions?.events;
     const starterZone = !entry.dungeonRun && this.content.getAllZones()[entry.serverParty.tile.zone]?.starterZone === true;
 
     let totalGold = 0;
@@ -1724,7 +1754,8 @@ export class PartyBattleManager {
         totalGold += def.goldMin + Math.floor(Math.random() * (def.goldMax - def.goldMin + 1));
       }
     }
-    const splitGold = Math.ceil((totalGold * COMBAT_PACE.rewardMultiplier * floorPayFactor(floor?.coinFactor)) / bodies);
+    const goldShare = (totalGold * COMBAT_PACE.rewardMultiplier * floorPayFactor(floor?.coinFactor)) / bodies;
+    const dropFactor = partyDropFactor(events, humans);
 
     // Roll item drops once and give each to one random share; a henchman's share is discarded.
     const memberItems: Map<string, string[]> = new Map();
@@ -1741,7 +1772,7 @@ export class PartyBattleManager {
     for (const m of combat.monsters) {
       const def = this.content.getMonster(m.id);
       if (def?.drops) {
-        const dropped = rollDrops(def.drops.map(drop => ({ ...drop, chance: paceDropChance(COMBAT_PACE, drop.chance) })));
+        const dropped = rollDrops(def.drops.map(drop => ({ ...drop, chance: Math.min(1, paceDropChance(COMBAT_PACE, drop.chance) * dropFactor) })));
         for (const itemId of dropped) {
           const itemDef = this.content.getItem(itemId);
           let eligible = shares;
@@ -1777,9 +1808,11 @@ export class PartyBattleManager {
         floorXpFactor: floor?.xpFactor,
         xpBonus,
         rewardMultiplier: COMBAT_PACE.rewardMultiplier,
+        boost: rewardFactor('xpPercent', events, fighter.rewards),
       });
+      const gold = boostedCoins(goldShare, rewardFactor('goldPercent', events, fighter.rewards));
       const kept = session.handleVictory(
-        { xp, gold: splitGold, items: memberItems.get(fighter.username)!, itemSources: memberSources.get(fighter.username)! },
+        { xp, gold, items: memberItems.get(fighter.username)!, itemSources: memberSources.get(fighter.username)! },
         entry.serverParty.tile,
         // Dungeon floors aren't overworld tiles — don't unlock neighbours mid-run.
         { unlockTiles: !entry.dungeonRun, kills: killed.length },
@@ -1842,6 +1875,13 @@ export class PartyBattleManager {
     return getZone(tile.zone, this.content.getAllZones())?.displayName ?? tile.zone;
   }
 
+  private noteRunDamage(partyId: string, { combat, events }: CombatFlush): void {
+    const run = this.entries.get(partyId)?.runGauge;
+    if (!run) return;
+    const seats = new Map<number, string>(combat.players.map(p => [p.gridPosition, p.username]));
+    noteDamage(run.damage, events, ref => (ref.side === 'player' ? seats.get(ref.pos) : undefined));
+  }
+
   private deliverCombat(members: ReadonlySet<string>, flush: CombatFlush): void {
     const recipients: string[] = [];
     for (const m of members) {
@@ -1870,7 +1910,7 @@ export class PartyBattleManager {
   private noteGaugeFight(entry: PartyBattleEntry, combat: PartyCombatState, result: BattleResult): void {
     const battle = entry.battle;
     if (!battle || battle.battleId !== entry.battleTimer.battleId || battle.players.length === 0) return;
-    const key = roomForecastKey(this.content.contentEpoch, battle.partyKey ?? partyKeyOf(battle.players), battle.tileId);
+    const key = roomForecastKey(this.content.contentEpoch, battleKey(battle), battle.tileId);
     if (entry.tally?.key !== key) entry.tally = { key, fights: new RoomTally() };
     entry.tally.fights.record(battle.entryId, result === 'victory', combatRealElapsedMs(combat), packRawXp(combat.monsters));
   }
@@ -1885,7 +1925,7 @@ export class PartyBattleManager {
     const context = this.gaugeContext(entry, roomForecastKey(this.content.contentEpoch, roster.pk, tile.id), room);
     this.attachGaugeForecast(entry, context, roster, tile.id);
     const tally = entry.tally?.key === context.key ? entry.tally.fights : new RoomTally();
-    const gaugeEntries = this.gaugeEntries(entry, context, roster.players, member);
+    const gaugeEntries = this.gaugeEntries(entry, context, roster, member);
     const reading = readRoomGauge(gaugeEntries, tally);
     if (reading.perHour === null) return { basis: 'measuring' };
     const shown = holdShownGauge(context.shown.get(username), reading.perHour, reading.winChance);
@@ -1918,11 +1958,11 @@ export class PartyBattleManager {
     const battle = entry.battle;
     const here = battle?.tileId === entry.serverParty.tile.id;
     if (battle && here && entry.battleTimer.isFighting(battle.battleId) && this.fightsEveryMember(entry, battle.players)) {
-      battle.partyKey ??= partyKeyOf(battle.players);
-      return { players: battle.players, pk: battle.partyKey };
+      return { players: battle.players, conditions: battle.conditions, pk: battleKey(battle) };
     }
     const players = this.buildPartyCombatants(entry.partyId);
-    return { players, pk: partyKeyOf(players) };
+    const conditions = this.conditions();
+    return { players, conditions, pk: fightKey(players, conditions) };
   }
 
   private fightsEveryMember(entry: PartyBattleEntry, players: readonly PartyCombatantInit[]): boolean {
@@ -1954,7 +1994,7 @@ export class PartyBattleManager {
     const answer = svc.request({
       key: context.key,
       priority: 'precheck',
-      build: () => this.roomWork(roster.players, roster.pk, tileId),
+      build: () => this.roomWork(roster.players, roster.conditions, roster.pk, tileId),
       onDone: (result) => this.guardForecast('XP gauge', () => {
         if (!result || entry.gauge !== context || this.entries.get(entry.partyId) !== entry) return;
         context.forecast = result;
@@ -1964,8 +2004,8 @@ export class PartyBattleManager {
     context.requested = answer.status === 'pending';
   }
 
-  private gaugeEntries(entry: PartyBattleEntry, context: GaugeContext, players: PartyCombatantInit[], member: PartyCombatantInit): GaugeEntry[] {
-    const pay = this.memberWinPay(entry, context, players, member);
+  private gaugeEntries(entry: PartyBattleEntry, context: GaugeContext, roster: GaugeRoster, member: PartyCombatantInit): GaugeEntry[] {
+    const pay = this.memberWinPay(entry, context, roster, member);
     const forecast = context.forecast;
     const belowPct = this.retreatThreshold(entry);
     const held = entry.retreatHold?.tileId === entry.serverParty.tile.id;
@@ -1985,7 +2025,7 @@ export class PartyBattleManager {
   }
 
   /** Built as payVictory builds it, from the gauge's roster. */
-  private memberWinPay(entry: PartyBattleEntry, context: GaugeContext, players: PartyCombatantInit[], member: PartyCombatantInit): number[] {
+  private memberWinPay(entry: PartyBattleEntry, context: GaugeContext, { players, conditions }: GaugeRoster, member: PartyCombatantInit): number[] {
     const known = context.winPay.get(member.username);
     if (known) return known;
     const input: GaugePayInput = {
@@ -1995,6 +2035,7 @@ export class PartyBattleManager {
       starterZone: this.content.getAllZones()[entry.serverParty.tile.zone]?.starterZone === true,
       xpBonus: partyXpBonus(players),
       rewardMultiplier: COMBAT_PACE.rewardMultiplier,
+      boost: rewardFactor('xpPercent', conditions.events, member.rewards),
     };
     const winPay = context.room.strata.map(stratum => meanWinPay(stratum, input));
     context.winPay.set(member.username, winPay);
@@ -2019,8 +2060,15 @@ export class PartyBattleManager {
     if (!session.isTileIdUnlocked(tileId)) return 'denied';
     const players = this.buildPartyCombatants(entry.partyId);
     if (players.length === 0) return 'unavailable';
-    const pk = partyKeyOf(players);
-    return { key: roomForecastKey(this.content.contentEpoch, pk, tileId), build: () => this.roomWork(players, pk, tileId) };
+    const conditions = this.conditions();
+    const pk = fightKey(players, conditions);
+    return { key: roomForecastKey(this.content.contentEpoch, pk, tileId), build: () => this.roomWork(players, conditions, pk, tileId) };
+  }
+
+  /** The dungeons with an entrance in a room this player has found. */
+  foundDungeons(session: PlayerSession): DungeonDefinition[] {
+    const ids = new Set(this.content.getWorld().tiles.flatMap(t => (t.dungeonId && session.isTileIdUnlocked(t.id) ? [t.dungeonId] : [])));
+    return [...ids].flatMap(id => this.content.getDungeon(id) ?? []);
   }
 
   private dungeonRequest(entry: PartyBattleEntry, session: PlayerSession, dungeonId: string): ForecastPlan | 'denied' | 'unavailable' {
@@ -2031,7 +2079,8 @@ export class PartyBattleManager {
     const players = roster.filter(p => !p.isHenchman);
     if (players.length === 0) return 'unavailable';
     // Keyed on the whole roster, hires included: clients compare it against forecastKey().
-    const pk = partyKeyOf(roster);
+    const conditions = this.conditions();
+    const pk = fightKey(roster, conditions);
     const startFloorIndex = this.dungeonForecastStart(entry, dungeon);
     const fallbackTable = this.content.getAllZones()[entrance.zone]?.encounterTable ?? [];
     return {
@@ -2046,6 +2095,7 @@ export class PartyBattleManager {
           fallbackTable,
           startFloorIndex,
           pace: COMBAT_PACE,
+          modifiers: fightModifiers(conditions),
         },
         opts: { partyKey: pk },
       }),
@@ -2058,7 +2108,7 @@ export class PartyBattleManager {
     return run?.dungeonId === dungeon.id && dungeon.floors[run.currentFloorIndex] ? run.currentFloorIndex : 0;
   }
 
-  private roomWork(players: PartyCombatantInit[], pk: string, tileId: string): ForecastWork {
+  private roomWork(players: PartyCombatantInit[], conditions: FightConditions, pk: string, tileId: string): ForecastWork {
     return {
       input: {
         kind: 'room',
@@ -2067,6 +2117,7 @@ export class PartyBattleManager {
         monsters: this.content.getAllMonsters(),
         encounters: this.content.getAllEncounters(),
         pace: COMBAT_PACE,
+        modifiers: this.roomModifiers(tileId, conditions),
       },
       opts: { partyKey: pk },
     };
@@ -2120,9 +2171,8 @@ export class PartyBattleManager {
     const belowPct = this.retreatThreshold(entry);
     if (belowPct <= 0 || this.holdApplies(entry) || entry.serverParty.isRetreatStepQueued) return;
 
-    const pk = partyKeyOf(battle.players);
+    const pk = battleKey(battle);
     const key = roomForecastKey(this.content.contentEpoch, pk, battle.tileId);
-    battle.partyKey = pk;
     battle.roomKey = key;
     const cached = svc.get(key);
     if (cached) {
@@ -2133,7 +2183,7 @@ export class PartyBattleManager {
     const answer = svc.request({
       key,
       priority: 'precheck',
-      build: () => this.roomWork(battle.players, pk, battle.tileId),
+      build: () => this.roomWork(battle.players, battle.conditions, pk, battle.tileId),
       onDone: (result) => this.guardForecast('pre-check', () => this.onPrecheckDone(entry, key, result)),
     });
     if (answer.status === 'pending') entry.precheckKey = key;
@@ -2187,7 +2237,7 @@ export class PartyBattleManager {
     const svc = this.forecaster;
     const grid = this.grids.get(entry.serverParty.currentMapId);
     if (!svc || !grid) return null;
-    const pk = battle.partyKey ?? partyKeyOf(battle.players);
+    const pk = battleKey(battle);
     const here = entry.serverParty.tile;
     const previousId = entry.serverParty.previousTile?.id;
     const epoch = this.content.contentEpoch;
@@ -2260,7 +2310,7 @@ export class PartyBattleManager {
     const battle = entry.battle;
     const belowPct = this.retreatThreshold(entry);
     if (!battle || belowPct <= 0) return false;
-    const doors = this.doorRetreatCandidates(entry, battle.partyKey ?? partyKeyOf(battle.players));
+    const doors = this.doorRetreatCandidates(entry, battleKey(battle));
     if (this.routeDoorIsSafe(entry, doors, belowPct)) return false;
     const candidate = doors.find(c => c.tile.id === tileId);
     return !!candidate && isKnownSafe(candidate, belowPct);
@@ -2276,7 +2326,7 @@ export class PartyBattleManager {
       const answer = svc.request({
         key: roomForecastKey(epoch, pk, tile.id),
         priority: 'precheck',
-        build: () => this.roomWork(battle.players, pk, tile.id),
+        build: () => this.roomWork(battle.players, battle.conditions, pk, tile.id),
       });
       if (answer.status !== 'unavailable') queued = true;
     }
@@ -2729,6 +2779,7 @@ export class PartyBattleManager {
         }
       }
       this.onDungeonCleared([...entry.members], dungeon.id);
+      this.noteFullClear(entry, dungeon);
       this.recordDungeonOutcome(entry, dungeon, 'cleared');
       this.publishRunResults(entry, dungeon, 'cleared', run.currentFloorIndex);
       this.exitDungeon(entry, this.resolveEntranceTile(entry));
@@ -2738,6 +2789,17 @@ export class PartyBattleManager {
         this.getSession(username)?.addLogEntry(`Descending to floor ${nextFloor} of ${dungeon.floors.length}...`, 'battle');
       }
     }
+  }
+
+  private noteFullClear(entry: PartyBattleEntry, dungeon: DungeonDefinition): void {
+    const run = entry.runGauge;
+    // A deploy can change the floor count mid-run, so the floors won have to add up too.
+    if (!run || run.restored || run.floorsCleared !== dungeon.floors.length) return;
+    const party = [...entry.members].flatMap((username) => {
+      const session = this.getSession(username);
+      return session?.hasCharacter() ? [{ username, className: session.getClassName() ?? undefined, level: session.getLevel() }] : [];
+    });
+    this.onFullClear(dungeon, { durationMs: Date.now() - run.startedAt, damage: run.damage, party });
   }
 
   /** A wipe on any floor ends the run: the party is driven back to the entrance room. */
@@ -2816,6 +2878,7 @@ export class PartyBattleManager {
         ...(run && !run.restored ? { durationMs: Date.now() - run.startedAt } : {}),
         loot: this.lootOf({ xp: run?.xp.get(username) ?? 0, gold: loot?.gold ?? 0, items: loot?.items ?? new Map() }),
         ...(loot?.firstClear ? { firstClear: this.lootOf(loot.firstClear) } : {}),
+        ...(outcome === 'cleared' && dungeonRecordMetrics(dungeon).length > 0 ? { records: true as const } : {}),
       };
       session.setDungeonResult(result);
     }
@@ -2853,7 +2916,7 @@ export class PartyBattleManager {
 }
 
 function newRunGauge(): RunGauge {
-  return { startedAt: Date.now(), floorsCleared: 0, xp: new Map(), loot: new Map() };
+  return { startedAt: Date.now(), floorsCleared: 0, damage: emptyDamageTally(), xp: new Map(), loot: new Map() };
 }
 
 function addItem(items: Map<string, number>, itemId: string): void {
@@ -2886,6 +2949,12 @@ function fightResult(combat: PartyCombatState, result: BattleResult): FightResul
   return combat.players.some(p => p.currentHp > 0) ? 'stall' : 'wipe';
 }
 
+/** The key this fight's room forecasts, tally and gauge share. */
+function battleKey(battle: OverworldBattle): string {
+  battle.partyKey ??= fightKey(battle.players, battle.conditions);
+  return battle.partyKey;
+}
+
 function highestLevel(humans: readonly { level: number }[]): number {
   return Math.max(0, ...humans.map(p => p.level));
 }
@@ -2907,16 +2976,16 @@ function rollEncounter(
   zones: Record<string, ZoneDefinition>,
   encounters: Record<string, EncounterDefinition>,
   table: EncounterTableEntry[],
-): { monsters: MonsterInstance[]; entryId: string } {
+): RolledPack & { entryId: string } {
   const first: { roll: number | null } = { roll: null };
   const rng = (): number => {
     const r = Math.random();
-    // createEncounter's first draw is its table pick; replaying it names the entry without an extra draw.
+    // createPack's first draw is its table pick; replaying it names the entry without an extra draw.
     if (first.roll === null) first.roll = r;
     return r;
   };
-  const rolled = createEncounter(zoneId, monsters, zones, encounters, table, rng);
+  const rolled = createPack(zoneId, monsters, zones, encounters, table, rng);
   const roll = first.roll;
   const entryId = table.length > 0 && roll !== null ? pickWeightedEncounter(table, () => roll).encounterId : '';
-  return { monsters: rolled, entryId };
+  return { ...rolled, entryId };
 }

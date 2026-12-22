@@ -1,5 +1,5 @@
-import { MONSTER_TIERS, distinctClassProblems, isValidFloorFactor } from '@idle-party-rpg/shared';
-import type { DungeonDefinition, MonsterDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
+import { DUNGEON_RECORD_METRICS, MAX_GRID_SIDE, MONSTER_TIERS, distinctClassProblems, gridCells, isDungeonRecordMetric, isGridShape, isValidFloorFactor } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, EncounterDefinition, MonsterDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
 
 /** Range checks for level/tier/enrage, shared by the admin routes and validate_draft. */
 
@@ -45,6 +45,35 @@ export function dungeonFactorProblems(dungeon: DungeonDefinition): string[] {
 
 export function dungeonEntryProblems(dungeon: DungeonDefinition): string[] {
   return distinctClassProblems(dungeon.entryRequirements).map(problem => `Dungeon '${dungeon.id}' ${problem}`);
+}
+
+const GRID_RULE = `gridShape must be {cols, rows}, each a whole number from 1 to ${MAX_GRID_SIDE}`;
+
+/** Refuses a new floor shape that can't be fought on. A stored one plays as 3x3, which `findContentAdvice` points out. */
+export function dungeonGridProblems(dungeon: DungeonDefinition): string[] {
+  return dungeon.floors.flatMap((floor, index) => (isGridShape(floor.gridShape)
+    ? []
+    : [`Dungeon '${dungeon.id}' floor ${index} (floorNumber ${floor.floorNumber}) ${GRID_RULE}.`]));
+}
+
+export function dungeonRecordProblems({ id, records }: DungeonDefinition): string[] {
+  if (records === undefined || (Array.isArray(records) && records.every(isDungeonRecordMetric))) return [];
+  return [`Dungeon '${id}' records must be a list of ${DUNGEON_RECORD_METRICS.join(', ')}, or omitted to keep them all.`];
+}
+
+/** Placements on an encounter's own grid must fit it. Without one, nothing here is checked. */
+export function encounterGridProblems({ id, type, gridShape, placements }: EncounterDefinition): string[] {
+  if (gridShape === undefined) return [];
+  if (!isGridShape(gridShape)) return [`Encounter '${id}' ${GRID_RULE}, or omitted for 3x3.`];
+  if (type !== 'explicit') return [`Encounter '${id}' is random, so it can't have a gridShape: its monsters take the grid of the dungeon floor, or 3x3.`];
+  const cells = gridCells(gridShape);
+  const taken = new Set<number>();
+  return (placements ?? []).flatMap(({ gridPosition: pos }, index) => {
+    if (!isIntegerInRange(pos, 0, cells - 1)) return [`Encounter '${id}' placement ${index} gridPosition must be a whole number from 0 to ${cells - 1} on this grid (got ${String(pos)}).`];
+    if (taken.has(pos)) return [`Encounter '${id}' placement ${index} shares gridPosition ${pos} with another monster.`];
+    taken.add(pos);
+    return [];
+  });
 }
 
 function enrageProblems(enrage: unknown, label: string): string[] {

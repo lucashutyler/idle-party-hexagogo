@@ -780,6 +780,7 @@ button.map-status-retry {
 .room-sheet-sub-action::after,
 .room-sheet-sub-party-fog:not(:last-child)::after,
 .room-sheet-sub-level:not(:last-child)::after,
+.room-sheet-sub-effects:not(:last-child)::after,
 .room-sheet-sub > :not(.room-sheet-sub-level) + .room-sheet-sub-route::before,
 .room-sheet-sub-noxp::before {
   content: ' · ';
@@ -788,7 +789,8 @@ button.map-status-retry {
 .room-sheet-sub-route {
   color: #7fd8ff;
 }
-.room-sheet-sub-main {
+.room-sheet-sub-main,
+.room-sheet-sub-effects {
   color: var(--gold);
 }
 .room-sheet-sub-level[data-danger="1"],

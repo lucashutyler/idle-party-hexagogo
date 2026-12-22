@@ -39,6 +39,8 @@ export interface FightXpInput {
   /** 1 + the party's `xp_bonus`. */
   xpBonus?: number;
   rewardMultiplier: number;
+  /** The member's XP `rewardFactor`: world events and their booster. */
+  boost?: number;
 }
 
 /** Walls, 1 HP fodder and monsters that can't hurt anyone are no challenge at any level. */
@@ -113,6 +115,6 @@ export function fightXp(input: FightXpInput): number {
       ? xp * levelGapXpFactor(monster.level as number, input.memberLevel, input.topHumanLevel, isHarmlessMonster(monster))
       : xp;
   }
-  const earned = pot * (input.xpBonus ?? 1) * input.rewardMultiplier * partyXpShare(input.bodies, input.starterZone);
+  const earned = pot * (input.xpBonus ?? 1) * input.rewardMultiplier * partyXpShare(input.bodies, input.starterZone) * (input.boost ?? 1);
   return Math.max(0, Math.ceil(earned - ROUNDING_GUARD));
 }

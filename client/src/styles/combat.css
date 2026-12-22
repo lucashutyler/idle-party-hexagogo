@@ -407,6 +407,74 @@
     display: none;
   }
 }
+
+/* ── World events and room effects ───────────────────────── */
+/* The row and its hit-slop into the stage make 44px, less the 12px the line above reaches in. */
+.combat-world-bar {
+  position: relative;
+  z-index: 4;
+  flex: 0 0 40px;
+  height: 40px;
+  min-width: 0;
+  background: linear-gradient(90deg, rgba(92, 54, 10, 0.96) 0%, rgba(30, 20, 40, 0.94) 70%, rgba(6, 9, 24, 0.92) 100%);
+  border-bottom: 1px solid var(--gold-deep);
+}
+.combat-world-bar[hidden] {
+  display: none;
+}
+.world-bar {
+  position: relative;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 0 calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+  background: transparent;
+  border: none;
+  color: var(--text-1);
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.world-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -16px;
+}
+.world-bar:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+.world-bar:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.world-bar-title,
+.world-bar-detail {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.world-bar-title {
+  color: var(--gold);
+}
+.world-bar-detail {
+  color: var(--text-2);
+}
+@media (max-height: 500px) {
+  .combat-world-bar {
+    display: none;
+  }
+}
+
 /* A shown quest line sits where the Run / Leave / forecast hit-slop would reach. */
 @media not all and (max-height: 500px) {
   .combat-header:has(+ .combat-quest-tracker:not([hidden])) .combat-run-btn::after,
@@ -632,8 +700,8 @@
   --center-gap: 30px;
   --label-gutter: 20px;
   --plate-gutter: 8px;
-  --row-h: clamp(28px, (100cqh - 22px - var(--label-gutter)) / 3, 219px);
-  --col-w: clamp(40px, (100cqw - 70px) / 6, 224px);
+  --row-h: clamp(28px, (100cqh - 13px - 3px * var(--enemy-rows, 3) - var(--label-gutter)) / var(--enemy-rows, 3), 219px);
+  --col-w: clamp(var(--col-min, 40px), (100cqw - 61px - 3px * var(--enemy-cols, 3)) / (3 + var(--enemy-cols, 3)), 224px);
   --card-dir: column;
   --card-dir-enemy: column;
   --portrait: clamp(24px, min(var(--col-w) - 20px, var(--row-h) - 62px), 150px);
@@ -899,8 +967,8 @@
   .combat-stage-grid {
     --combat-axis: y;
     --plate-gutter: 5px;
-    --row-h: clamp(28px, (100cqh - 42px - var(--label-gutter)) / 6, var(--row-cap, 92px));
-    --center-gap: clamp(30px, 100cqh - 6 * var(--row-h) - 12px - var(--label-gutter), 44px);
+    --row-h: clamp(var(--row-min, 28px), (100cqh - 33px - 3px * var(--enemy-cols, 3) - var(--label-gutter)) / (3 + var(--enemy-cols, 3)), var(--row-cap, 92px));
+    --center-gap: clamp(30px, 100cqh - (3 + var(--enemy-cols, 3)) * var(--row-h) - 3px - 3px * var(--enemy-cols, 3) - var(--label-gutter), 44px);
     --col-w: min((100cqw - 22px) / 3, var(--col-cap, 160px));
     --card-dir: row;
     --card-dir-enemy: row;
@@ -1146,6 +1214,72 @@
 @container combat-card (aspect-ratio >= 1.25) and (height < 84px) and (width < 220px) {
   .combat-block[data-roomy] .combat-card-body {
     --portrait: clamp(24px, min(100cqh - 12px, 42cqw), 72px);
+  }
+}
+
+/* Monsters on a grid of their own: CombatScreen sets the tracks and each card's cell. The party stays 3x3. */
+.combat-stage-grid[data-monster-grid] {
+  --col-min: 28px;
+}
+.combat-stage-grid[data-monster-grid] .combat-enemy-side {
+  width: calc(var(--enemy-cols) * var(--col-w) + (var(--enemy-cols) - 1) * 3px);
+  height: calc(var(--enemy-rows) * var(--row-h) + (var(--enemy-rows) - 1) * 3px);
+  grid-template-columns: var(--enemy-depth);
+  grid-template-rows: var(--enemy-lanes);
+}
+.combat-stage-grid[data-monster-grid] .combat-block-enemy .combat-lanes {
+  grid-template-rows: var(--enemy-lanes);
+}
+.combat-stage-grid[data-monster-grid] .combat-enemy-side > .combat-card {
+  grid-area: var(--cell-row) / var(--cell-col);
+}
+@container combat-stage ((aspect-ratio < 1.1) or ((width < 588px) and (aspect-ratio < 1.6))) {
+  .combat-stage-grid[data-monster-grid] {
+    --row-min: 22px;
+  }
+  .combat-stage-grid[data-monster-grid] .combat-block-enemy {
+    --col-w: min((100cqw - 28px) / var(--enemy-rows), var(--col-cap, 160px));
+    --portrait: clamp(18px, min(var(--row-h) - 8px, var(--col-w) * 0.46), 72px);
+  }
+  .combat-stage-grid[data-monster-grid] .combat-enemy-side {
+    width: calc(var(--enemy-rows) * var(--col-w) + (var(--enemy-rows) - 1) * 3px);
+    height: calc(var(--enemy-cols) * var(--row-h) + (var(--enemy-cols) - 1) * 3px);
+    grid-template-columns: var(--enemy-lanes);
+    grid-template-rows: var(--enemy-depth-reversed);
+  }
+  .combat-stage-grid[data-monster-grid] .combat-block-enemy .combat-lanes {
+    grid-template-columns: var(--enemy-lanes);
+    grid-template-rows: none;
+  }
+  .combat-stage-grid[data-monster-grid] .combat-enemy-side > .combat-card {
+    grid-area: var(--cell-col-reversed) / var(--cell-row);
+  }
+}
+@container combat-stage (((aspect-ratio < 1.1) or ((width < 588px) and (aspect-ratio < 1.6))) and (height >= 480px)) {
+  .combat-stage-grid[data-monster-grid] .combat-block-enemy {
+    --portrait: clamp(18px, min(var(--row-h) - 24px, var(--col-w) * 0.46), 72px);
+  }
+}
+/* Four or five rows leave a card no height for a portrait above its name, or a second line of it. */
+.combat-stage-grid[data-many-rows] .combat-block-enemy {
+  --name-lines: 1;
+  --name-wrap: nowrap;
+  --name-fs: var(--fs-2xs);
+}
+@container combat-stage (aspect-ratio >= 1.1) and (height < 330px) and (width >= 588px) {
+  .combat-stage-grid[data-many-rows] .combat-block-enemy {
+    --portrait: clamp(20px, var(--row-h) - 12px, 40px);
+    --enemy-body-pad: 2px 4px;
+  }
+}
+@container combat-stage (aspect-ratio >= 1.1) and (height >= 330px) and (width >= 588px) {
+  .combat-stage-grid[data-many-rows] .combat-block-enemy {
+    --card-dir-enemy: row;
+    --portrait: clamp(24px, min(var(--row-h) - 14px, var(--col-w) * 0.38), 72px);
+    --pips-display: none;
+    --enemy-body-pad: 3px 6px 3px 3px;
+    --info-flex: 1 1 0;
+    --enemy-name-align: left;
   }
 }
 
@@ -2668,10 +2802,11 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   #screen-combat.active {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: 36px auto minmax(0, 1fr) calc(148px * var(--text-scale, 1));
+    grid-template-rows: 36px auto auto minmax(0, 1fr) calc(148px * var(--text-scale, 1));
   }
   .combat-header,
   .combat-quest-tracker,
+  .combat-world-bar,
   .combat-stage {
     grid-column: 1 / -1;
   }
@@ -2681,13 +2816,16 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   .combat-quest-tracker {
     grid-row: 2;
   }
-  .combat-stage {
+  .combat-world-bar {
     grid-row: 3;
+  }
+  .combat-stage {
+    grid-row: 4;
   }
   .combat-skillbar,
   .combat-skillbar.empty {
     grid-column: 1;
-    grid-row: 4;
+    grid-row: 5;
     height: auto;
     padding-top: 10px;
     padding-bottom: 10px;
@@ -2702,7 +2840,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   }
   .combat-log-wrapper:not(.fullscreen) {
     grid-column: 2;
-    grid-row: 4;
+    grid-row: 5;
     border-left: 1px solid rgba(255, 255, 255, 0.06);
   }
 }

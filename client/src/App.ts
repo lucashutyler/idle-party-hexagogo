@@ -37,6 +37,7 @@ import { OpenedBanner } from './ui/OpenedBanner';
 import { DungeonResultModal } from './ui/DungeonResultModal';
 import { DungeonRunBanner } from './ui/DungeonRunBanner';
 import { ArrivalToasts } from './ui/ArrivalToasts';
+import { WorldEventToasts } from './ui/WorldEventToasts';
 import { BestiaryModal, MasteryToasts } from './ui/BestiaryModal';
 import { OPEN_OPTIONS_ATTR } from './ui/ForecastChip';
 import { chatFocusTracker } from './network/ChatFocusTracker';
@@ -94,10 +95,12 @@ export class App {
   });
   private recapModal?: RecapModal;
   private openedBanner?: OpenedBanner;
+  private openDungeonRecords?: (dungeonId: string) => void;
   private dungeonResultModal?: DungeonResultModal;
   private dungeonRunBanner?: DungeonRunBanner;
   private masteryToasts?: MasteryToasts;
   private arrivalToasts?: ArrivalToasts;
+  private worldEventToasts?: WorldEventToasts;
   private titleFlasher?: TitleFlasher;
   private codexModal?: CodexModal;
   private openOptionsDelegate?: (e: MouseEvent) => void;
@@ -428,6 +431,9 @@ export class App {
 
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
 
+    mapScreen.setOnOpenRecords(dungeonId => socialScreen.openDungeonRecords(dungeonId));
+    this.openDungeonRecords = dungeonId => socialScreen.openDungeonRecords(dungeonId);
+
     // Wire map username click to social screen popup
     mapScreen.setOnUserClick((username, anchor, tileCol, tileRow) => {
       socialScreen.showUserPopup(username, anchor, tileCol, tileRow);
@@ -632,6 +638,9 @@ export class App {
     this.arrivalToasts?.destroy();
     this.arrivalToasts = new ArrivalToasts(this.gameClient);
 
+    this.worldEventToasts?.destroy();
+    this.worldEventToasts = new WorldEventToasts(this.gameClient);
+
     this.titleFlasher?.destroy();
     this.titleFlasher = new TitleFlasher(this.gameClient);
 
@@ -646,7 +655,10 @@ export class App {
     this.openedBanner = new OpenedBanner(this.gameClient, this.worldCache, { showRoom, showMap: () => navigate('map') });
 
     this.dungeonResultModal?.destroy();
-    this.dungeonResultModal = new DungeonResultModal(this.gameClient, { onOpenHero: () => navigate('items') });
+    this.dungeonResultModal = new DungeonResultModal(this.gameClient, {
+      onOpenHero: () => navigate('items'),
+      onOpenRecords: dungeonId => this.openDungeonRecords?.(dungeonId),
+    });
     this.dungeonRunBanner?.destroy();
     this.dungeonRunBanner = new DungeonRunBanner(
       this.gameClient,

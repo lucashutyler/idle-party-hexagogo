@@ -91,7 +91,7 @@ export class SettingsScreen implements Screen {
           <div class="settings-group">
             ${settingsRow('btn-help', '❓', 'Help', 'How the game works, in short')}
             ${settingsRow('btn-codex', '📖', 'Codex', "Monsters, items and rooms you've discovered", '', 'data-codex="home" hidden')}
-            ${settingsRow('btn-leaderboard', '🏆', 'Leaderboard', 'Every player, ranked by level')}
+            ${settingsRow('btn-leaderboard', '🏆', 'Leaderboard', 'Players, guilds and dungeon records')}
             ${settingsRow('btn-player-options', '⚔️', 'Player Options', '')}
             ${settingsRow('btn-notifications', '🔔', 'Notifications', 'Choose what reaches you, and how')}
             ${settingsRow('btn-privacy', '🛡️', 'Privacy', 'Who can message you and see where you are')}

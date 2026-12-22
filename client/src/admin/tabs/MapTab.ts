@@ -51,6 +51,7 @@ import { copyRooms, pasteBannerHtml, pasteCells, pasteStatus, planPaste } from '
 import type { CopiedRooms, PastePlan } from '../map/mapClipboard';
 import { renderEncounterRows } from '../map/EncounterRows';
 import { WorldEditRefused, conflictQuestion, postWorldEdit } from '../map/worldEditApi';
+import { mountRoomEffects } from '../components/RoomEffects';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
 
 // Maps CUBE_DIRECTIONS index → hex corner indices for the shared edge.
@@ -1328,6 +1329,14 @@ export class MapTab implements Tab {
           <input type="number" id="sidebar-waypoint-cost" min="0" max="${MAX_WAYPOINT_COST}" step="1" value="${tile.waypoint?.cost ?? 0}"${disabled}>
         </label>
         <div class="admin-form-hint">Parties at one waypoint can travel to any other that every member has stood in.</div>
+        <label>Fight effects
+          <select id="sidebar-effects-mode"${disabled}>
+            <option value=""${tile.effects ? '' : ' selected'}>As the room type (${tileTypeDef?.effects?.length ?? 0})</option>
+            <option value="none"${tile.effects === 'none' ? ' selected' : ''}>None in this room</option>
+            <option value="own"${Array.isArray(tile.effects) ? ' selected' : ''}>Its own</option>
+          </select>
+        </label>
+        <div id="sidebar-effects"></div>
         <div class="admin-form-coords">Coordinates (${tile.col}, ${tile.row})</div>
         <label class="admin-form-checkbox">
           <input type="checkbox" id="sidebar-custom-encounters" ${tile.encounterTable?.length ? 'checked' : ''}${disabled}>
@@ -1387,6 +1396,7 @@ export class MapTab implements Tab {
     };
     waypointCheck?.addEventListener('change', applyWaypoint);
     waypointCost?.addEventListener('input', applyWaypoint);
+    this.wireRoomEffects(ctx);
     const applyEntryRequirements = (): void => {
       if (!this.selectedTile) return;
       const reqs = readEntryRequirements('sidebar-req');
@@ -1448,6 +1458,36 @@ export class MapTab implements Tab {
    */
   private tileGate(tile: WorldTileDefinition): RoomEntryRequirements | undefined {
     return toRoomRequirements(tile.entryRequirements, tile.requiredItemId);
+  }
+
+  private wireRoomEffects(ctx: AdminContext): void {
+    const mode = document.getElementById('sidebar-effects-mode') as HTMLSelectElement | null;
+    const host = document.getElementById('sidebar-effects');
+    if (!mode || !host) return;
+    const showOwn = (): void => {
+      host.innerHTML = '';
+      if (mode.value !== 'own') return;
+      const current = this.selectedTile?.effects;
+      mountRoomEffects(host, {
+        effects: Array.isArray(current) ? current : undefined,
+        monsters: Object.values(ctx.getDisplayContent()?.monsters ?? {}),
+        readOnly: ctx.isReadOnly(),
+        onChange: ({ effects, problems }) => {
+          if (!this.selectedTile || problems.length > 0) return;
+          if (effects) this.selectedTile.effects = effects;
+          else delete this.selectedTile.effects;
+          this.scheduleSave(ctx);
+        },
+      });
+    };
+    mode.addEventListener('change', () => {
+      if (!this.selectedTile) return;
+      if (mode.value === 'none') this.selectedTile.effects = 'none';
+      else delete this.selectedTile.effects;
+      this.scheduleSave(ctx);
+      showOwn();
+    });
+    showOwn();
   }
 
   private renderRoomEncounters(ctx: AdminContext): void {

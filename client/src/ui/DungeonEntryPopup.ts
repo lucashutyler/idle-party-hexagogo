@@ -1,6 +1,6 @@
 import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
 import type { DungeonDefinition, ForecastResult, ServerForecastMessage, ServerStateMessage } from '@idle-party-rpg/shared';
-import { distinctClassRuleText } from '@idle-party-rpg/shared';
+import { distinctClassRuleText, dungeonRecordMetrics } from '@idle-party-rpg/shared';
 import { dungeonItemName, previewDungeonEntry } from './DungeonEntryCheck';
 import { renderForecastRing } from './ForecastChip';
 import { escapeHtml } from './ItemIcon';
@@ -60,7 +60,7 @@ export class DungeonEntryPopup {
     this.hide();
   };
 
-  constructor(gameClient: GameClient) {
+  constructor(gameClient: GameClient, private readonly onOpenRecords?: (dungeonId: string) => void) {
     this.gameClient = gameClient;
     this.overlay = document.createElement('div');
     this.overlay.className = 'dungeon-entry-overlay';
@@ -83,6 +83,10 @@ export class DungeonEntryPopup {
     this.overlay.innerHTML = this.renderShell(dungeon, canEnter);
     this.overlay.querySelector('.dungeon-entry-cancel')?.addEventListener('click', () => this.hide());
     this.overlay.querySelector('.dungeon-entry-enter')?.addEventListener('click', () => this.enter());
+    this.overlay.querySelector('.dungeon-entry-records')?.addEventListener('click', () => {
+      this.hide();
+      this.onOpenRecords?.(dungeon.id);
+    });
     this.overlay.style.display = 'flex';
     bringToFront(this.overlay, () => this.hide(), { view: 'dungeon_entry' });
     document.addEventListener('keydown', this.keyHandler);
@@ -198,6 +202,9 @@ export class DungeonEntryPopup {
     const leaderNote = canEnter
       ? ''
       : `<div class="dungeon-entry-note">${LEADERS_ONLY_MESSAGE}</div>`;
+    const records = this.onOpenRecords && dungeonRecordMetrics(dungeon).length > 0
+      ? '<button class="dungeon-entry-records" type="button">🏆 Records</button>'
+      : '';
     return `
       <div class="dungeon-entry-modal" role="dialog" aria-modal="true" aria-labelledby="dungeon-entry-title">
         <div class="dungeon-entry-header">
@@ -211,6 +218,7 @@ export class DungeonEntryPopup {
           <div class="dungeon-entry-reqs-slot"></div>
           <div class="dungeon-entry-warning">${DEFEAT_WARNING}</div>
           ${leaderNote}
+          ${records}
         </div>
         <div class="dungeon-entry-foot">
           <div class="dungeon-entry-status" aria-live="polite"></div>

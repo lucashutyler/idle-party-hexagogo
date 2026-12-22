@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_WAYPOINT_COST } from '@idle-party-rpg/shared';
-import type { ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT, MAX_WAYPOINT_COST } from '@idle-party-rpg/shared';
+import type { RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
@@ -33,6 +33,24 @@ const ROOM_REQUIREMENTS_SCHEMA = z.object({
     .describe('Quests every party member must have completed (turned in).'),
 });
 
+const EFFECT_PERCENT = z.number().int().min(-MAX_ROOM_EFFECT_PERCENT).max(MAX_ROOM_EFFECT_PERCENT).optional();
+const EFFECT_HOUR = z.number().int().min(0).max(23);
+
+const ROOM_EFFECT_SCHEMA = z.object({
+  name: z.string().optional(),
+  target: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('party') }),
+    z.object({ kind: z.literal('class'), className: z.enum(ALL_CLASS_NAMES as [ClassName, ...ClassName[]]) }),
+    z.object({ kind: z.literal('monsters') }),
+    z.object({ kind: z.literal('monster_ids'), monsterIds: z.array(z.string()).min(1), groupName: z.string().optional() }),
+  ]),
+  window: z.object({ fromHour: EFFECT_HOUR, toHour: EFFECT_HOUR }).optional().describe('Whole UTC hours; may pass midnight.'),
+  damagePercent: EFFECT_PERCENT,
+  damageTakenPercent: EFFECT_PERCENT,
+  hpPercent: EFFECT_PERCENT,
+  speedPercent: EFFECT_PERCENT,
+});
+
 const TILE_INPUT_SHAPE = {
   mapId: z.string().optional(),
   col: z.number(),
@@ -59,6 +77,8 @@ const TILE_INPUT_SHAPE = {
       .describe('Gold the owner or leader who sends the party to this room pays, once per trip. 0 = free.'),
   }).optional()
     .describe('Makes the room a fast-travel stop. A party standing at any waypoint can travel to another one every member has already stood in and may enter. Needs a walkable room, and at least two waypoints to be of use.'),
+  effects: z.union([z.literal('none'), z.array(ROOM_EFFECT_SCHEMA).max(MAX_ROOM_EFFECTS)]).optional()
+    .describe('Small changes to fights in this room, in place of its tile type\'s effects; \'none\' only takes those away. See the tileTypes schema for the caps.'),
 };
 
 export async function upsertContent(deps: McpToolDeps, type: DraftContentType, versionId: string, entry: Record<string, unknown>) {
@@ -106,6 +126,7 @@ interface UpsertTileInput {
   entryRequirements?: RoomEntryRequirements;
   transitions?: MapTransitionLink[];
   waypoint?: RoomWaypoint;
+  effects?: RoomEffectsOverride;
 }
 
 interface ClearedRoomFields {
@@ -319,7 +340,7 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'upsert_tiles',
     {
-      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
+      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, effects, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
       inputSchema: {
         versionId: z.string(),
         tiles: z.array(z.object(TILE_INPUT_SHAPE)),

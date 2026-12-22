@@ -1511,6 +1511,8 @@ body.item-dragging * { cursor: grabbing; }
   text-align: center;
 }
 .items-sell-zone[hidden] { display: none; }
+/* The party card floats over the sell bar. */
+body:has(> .item-drag-ghost) .party-invite-overlay { visibility: hidden; }
 .items-sell-zone.item-drop-ok { border-color: var(--gold); color: var(--gold); }
 .items-sell-zone.item-drag-over { border-style: solid; background: var(--surface-3); }
 .items-modal-warning { color: var(--gold); font-size: var(--fs-sm); font-weight: 800; }
