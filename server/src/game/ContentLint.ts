@@ -51,7 +51,8 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
 
   add('encounter-count-unusable', 'encounters', 'Encounters with monster counts no fight can use, so the game cuts them down', encounters.filter(e => encounterCountProblems(e).length > 0));
 
-  const metIds = new Set(encounters.flatMap(e => [...(e.monsterPool ?? []), ...(e.placements ?? [])].map(entry => entry.monsterId)));
+  const monstersIn = (list: typeof encounters) => new Set(list.flatMap(e => [...(e.monsterPool ?? []), ...(e.placements ?? [])].map(entry => entry.monsterId)));
+  const metIds = monstersIn(encounters);
   add('monster-unused', 'monsters', 'Monsters no encounter uses', monsters.filter(m => !metIds.has(m.id)));
 
   const placed = (field: 'shopId' | 'npcId' | 'dungeonId' | 'zone') => new Set(world.tiles.map(t => t[field]));
@@ -90,11 +91,16 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
   const cutOffIds = new Set(cutOff.map(room => room.id));
   const typesById = new Map((snapshot.tileTypes ?? []).map(type => [type.id, type]));
   const foundRooms = new Set(world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id)).map(t => t.id));
+  const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
+  const obtainable = indexItemSources({
+    monsters: monsters.filter(m => foughtMonsters.has(m.id)), dungeons: dungeons.filter(d => placedDungeons.has(d.id)),
+    shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes, items,
+  });
   const canHappen = (trigger: LoreTrigger): boolean => {
     switch (trigger.kind) {
       case 'room': return foundRooms.has(trigger.roomId);
-      case 'monster': return metIds.has(trigger.monsterId);
-      case 'item': return sources.has(trigger.itemId);
+      case 'monster': return foughtMonsters.has(trigger.monsterId);
+      case 'item': return obtainable.has(trigger.itemId);
       case 'quest': return offered.has(trigger.questId);
       case 'dungeon': return placedDungeons.has(trigger.dungeonId);
     }

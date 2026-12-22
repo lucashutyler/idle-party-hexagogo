@@ -19,7 +19,7 @@ let originalCwd: string;
 const CORE_FILES = ['monsters.json', 'items.json', 'zones.json', 'world.json'];
 const OPTIONAL_FILES = [
   'encounters.json', 'sets.json', 'shops.json', 'henchmen.json', 'tile-types.json', 'recipes.json', 'npcs.json',
-  'quests.json', 'dungeons.json', 'skills.json', 'skill-slots.json', 'design-notes.json', 'world-events.json', 'cutscenes.json', 'lore.json',
+  'quests.json', 'dungeons.json', 'skills.json', 'skill-slots.json', 'design-notes.json', 'world-events.json', 'cutscenes.json', 'lore/pages.json',
 ];
 const CONTENT_FILES = [...CORE_FILES, ...OPTIONAL_FILES];
 
@@ -51,17 +51,19 @@ async function loadedStore(): Promise<ContentStoreInstance> {
   return store;
 }
 
-/** Every file directly in data/, by name; the boot backups are left out. */
+/** Every file under data/, by path; the boot backups are left out. */
 async function filesOnDisk(): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
-  for (const entry of await fs.readdir(dataDir, { withFileTypes: true })) {
-    if (entry.isFile()) result[entry.name] = await fs.readFile(path.join(dataDir, entry.name), 'utf-8');
+  for (const entry of await fs.readdir(dataDir, { withFileTypes: true, recursive: true })) {
+    const file = path.join(entry.parentPath, entry.name);
+    const name = path.relative(dataDir, file).replaceAll('\\', '/');
+    if (entry.isFile() && !name.startsWith('boot-backups/')) result[name] = await fs.readFile(file, 'utf-8');
   }
   return result;
 }
 
 async function tempFiles(): Promise<string[]> {
-  return (await fs.readdir(dataDir)).filter(name => name.endsWith('.tmp'));
+  return (await fs.readdir(dataDir, { recursive: true })).filter(name => name.endsWith('.tmp'));
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -224,6 +226,24 @@ describe('ContentStore loads what it can read', () => {
     const store = await loadedStore();
 
     expect(store.getAllMonsters()).toEqual({});
+  });
+
+  it('leaves the save of a player named "lore" alone', async () => {
+    const { JsonFileStore } = await import('../src/game/JsonFileStore.js');
+    await loadedStore();
+    await fs.rm(path.join(dataDir, 'lore'), { recursive: true, force: true });
+    const save = { username: 'lore', position: { col: 0, row: 0 } } as never;
+    await fs.writeFile(path.join(dataDir, 'lore.json'), JSON.stringify(save));
+
+    const store = await loadedStore();
+    await store.save();
+
+    expect(store.getAllLore()).toEqual({});
+    expect(JSON.parse(await fs.readFile(path.join(dataDir, 'lore', 'pages.json'), 'utf-8'))).toEqual([]);
+    const players = new JsonFileStore();
+    expect(await players.load('lore')).toMatchObject({ username: 'lore' });
+    await players.save(save);
+    await expect(loadedStore()).resolves.toBeDefined();
   });
 
   it('loads a file that starts with a byte order mark', async () => {

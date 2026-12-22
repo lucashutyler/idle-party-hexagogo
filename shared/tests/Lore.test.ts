@@ -22,7 +22,8 @@ describe('loreProblems', () => {
     ['no title', without('title'), 'title'], ['a blank title', page({ title: '  ' }), 'title'], ['a long title', page({ title: 'x'.repeat(MAX_LORE_TITLE + 1) }), 'title'],
     ['no text', without('text'), 'text'], ['a long text', page({ text: 'x'.repeat(MAX_LORE_TEXT + 1) }), 'text'],
     ['an empty series', page({ series: '' }), 'series'], ['half an order', page({ order: 1.5 }), 'order'], ['an order without a series', without('series'), 'order needs a series'],
-    ['a word for an icon', page({ icon: 'x'.repeat(17) }), 'icon'], ['an unsafe id', page({ id: '../x' }), 'id must'], ['a reserved id', page({ id: 'constructor' }), 'id must'],
+    ['a long icon', page({ icon: '🔔'.repeat(9) }), 'icon'], ['a word for an icon', page({ icon: 'bell' }), 'icon'], ['a letter for an icon', page({ icon: 'A' }), 'icon'],
+    ['a digit for an icon', page({ icon: '5' }), 'icon'], ['two emoji', page({ icon: '🔔💧' }), 'icon'], ['an emoji and a word', page({ icon: '🔔x' }), 'icon'], ['an emoji with a space', page({ icon: '🔔 ' }), 'icon'], ['an unsafe id', page({ id: '../x' }), 'id must'], ['a reserved id', page({ id: 'constructor' }), 'id must'],
     ['no triggers', without('triggers'), 'triggers'], ['an empty trigger list', page({ triggers: [] }), 'triggers'],
     ['too many triggers', page({ triggers: Array.from({ length: MAX_LORE_TRIGGERS + 1 }, (_, i) => ({ kind: 'item', itemId: `i${i}` })) }), 'triggers'],
     ['an unknown trigger', page({ triggers: [{ kind: 'zone', zoneId: 'z' }] }), 'kind must be one of'], ['a trigger kind every object has', page({ triggers: [{ kind: 'toString' }] }), 'kind must be one of'],
@@ -32,6 +33,10 @@ describe('loreProblems', () => {
     ['a misspelt field', page({ tilte: 'x' }), 'tilte'],
   ])('refuses %s', (_name, value, part) => {
     expect(loreProblems(value).join(' ')).toContain(part);
+  });
+
+  it.each(['🔔', '❤️', '☠', '👍🏽', '🇫🇷', '5️⃣', '👩‍🚀', '👨‍👩‍👧‍👦', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', '👩🏽‍❤️‍💋‍👨🏽'])('takes %s as one emoji', icon => {
+    expect(loreProblems(page({ icon }))).toEqual([]);
   });
 
   it('never throws', () => {

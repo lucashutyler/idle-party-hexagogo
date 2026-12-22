@@ -91,6 +91,7 @@ export async function writeContent(): Promise<void> {
   });
   await put('lore/e2e_lore_2', { ...harbor, id: 'e2e_lore_2', order: 2, icon: '💧', title: 'Fresh Water', text: 'The well went dry the same week.', triggers: [{ kind: 'item', itemId: 'waterskin' }] });
   await put('lore/e2e_lore_3', { ...harbor, id: 'e2e_lore_3', order: 3, title: 'Who Cut the Ropes', text: 'It was the harbormaster.', triggers: [{ kind: 'item', itemId: 'ancestral_blade' }] });
+  await put('lore/e2e_lore_4', { id: 'e2e_lore_4', series: 'HarborLedger'.repeat(5), title: 'A Ledger', text: 'Ropes, two. Bells, none.', triggers: [{ kind: 'item', itemId: 'waterskin' }] });
   await put('cutscenes/e2e_tale', {
     id: 'e2e_tale', name: 'The Old Tale', triggers: [{ kind: 'npc_talk', npcId: 'e2e_teller' }],
     cast: [{ id: 'teller', name: 'Test Teller', portrait: { kind: 'npc', id: 'e2e_teller' } }, { id: 'you', name: 'You', portrait: { kind: 'player' } }],

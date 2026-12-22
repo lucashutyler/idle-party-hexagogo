@@ -107,8 +107,8 @@ export class LoreEditor {
     };
     for (const problem of this.problems()) {
       const own = /^trigger (\d+)(?: \(\w+\))? (.+)$/s.exec(problem);
-      if (own) add(own[1], own[2].replace(/^needs \w+Id\.$/, 'choose one.'));
-      else add('page', problem.startsWith('has more than one trigger') ? 'the same thing is listed twice under "Found when".' : problem);
+      if (own) add(own[1], own[2].replace(/^needs \w+Id\.$/, 'choose one.').replace(/^kills /, 'times defeated '));
+      else add('page', this.pageProblem(problem));
     }
     for (const { index, message } of missingLoreLinks(this.opts.content, this.page)) add(String(index), message);
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-problems]')) {
@@ -117,6 +117,13 @@ export class LoreEditor {
       if (el.textContent !== text) el.textContent = text;
       el.hidden = messages.length === 0;
     }
+  }
+
+  /** A page-level problem in the words of the form. */
+  private pageProblem(problem: string): string {
+    if (problem.startsWith('has more than one trigger')) return 'the same thing is listed twice under "Found when".';
+    if (problem.startsWith('triggers must be')) return this.page.triggers.length === 0 ? 'add at least one way to find it.' : `there can be at most ${MAX_LORE_TRIGGERS} ways to find it.`;
+    return problem.replace(/^order needs a series/, 'a page number needs a series').replace(/^order /, 'page number in the series ');
   }
 
   private targetsOf(kind: LoreTriggerKind): LinkTarget[] {

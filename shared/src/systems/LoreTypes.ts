@@ -105,6 +105,14 @@ function triggerProblems(trigger: Fields, index: number): string[] {
   return problems;
 }
 
+/** The emoji pattern of Unicode UTS #51, without bare digits, # and *. */
+const EMOJI = String.raw`(?:\p{RI}\p{RI}|(?![0-9#*](?!\uFE0F?\u20E3))\p{Emoji}(?:\p{EMod}|\uFE0F?\u20E3|\uFE0F|[\u{E0020}-\u{E007E}]+\u{E007F})?)`;
+const ONE_EMOJI = new RegExp(`^${EMOJI}(?:\\u200D${EMOJI})*$`, 'u');
+
+function isOneEmoji(value: unknown): boolean {
+  return isTextUpTo(value, MAX_LORE_ICON) && ONE_EMOJI.test(value);
+}
+
 function repeatedTriggers(value: unknown): string[] {
   const keys = entriesOf(value).filter(({ kind }) => hasKey(LORE_TRIGGER_INFO, kind))
     .map(trigger => `${String(trigger.kind)} '${String(trigger[LORE_TRIGGER_INFO[trigger.kind as LoreTriggerKind].target])}'`);
@@ -129,7 +137,7 @@ export function loreProblems(page: unknown): string[] {
     ...(series === undefined || isTextUpTo(series, MAX_LORE_SERIES) ? [] : [`series must be 1 to ${MAX_LORE_SERIES} characters, or left out.`]),
     ...(order === undefined || isWhole(order, 1, MAX_LORE_ORDER) ? [] : [`order must be a whole number from 1 to ${MAX_LORE_ORDER}, or left out.`]),
     ...(order !== undefined && series === undefined ? ['order needs a series.'] : []),
-    ...(icon === undefined || isTextUpTo(icon, MAX_LORE_ICON) ? [] : ['icon must be one emoji, or left out.']),
+    ...(icon === undefined || isOneEmoji(icon) ? [] : ['icon must be one emoji, or left out.']),
     ...listProblems(triggers, 'triggers', 1, MAX_LORE_TRIGGERS, triggerProblems),
     ...repeatedTriggers(triggers),
   ];

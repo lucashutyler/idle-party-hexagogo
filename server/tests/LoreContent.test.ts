@@ -203,7 +203,8 @@ describe('content checks', () => {
   });
 
   it('keep every tool working around a damaged live page', async () => {
-    await fs.writeFile(path.join(tmpDir, 'data', 'lore.json'), JSON.stringify([{ id: 'bare' }, { id: 'holes', triggers: [null, {}] }, page()]));
+    await fs.mkdir(path.join(tmpDir, 'data', 'lore'), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, 'data', 'lore', 'pages.json'), JSON.stringify([{ id: 'bare' }, { id: 'holes', triggers: [null, {}] }, page()]));
     await content.load();
     const id = await draft(undefined, true);
     expect((await call('GET', `/versions/${id}/content`)).status).toBe(200);

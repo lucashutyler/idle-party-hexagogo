@@ -105,6 +105,43 @@ describe('finding a page by playing', () => {
   });
 });
 
+describe('the first thing done after a content edit', () => {
+  const quest: QuestDefinition = {
+    id: 'delivery', name: 'Mill Delivery', description: '', scope: 'solo', objectives: [{ kind: 'visit', tileId: 'field' }], rewards: [{ kind: 'item', itemId: 'gem', quantity: 1 }],
+  };
+
+  it.each<[string, LoreTrigger[], (session: PlayerSession, hex: Awaited<ReturnType<typeof setup>>['hex']) => unknown]>([
+    ['a kill', [{ kind: 'monster', monsterId: 'toad', kills: 1 }], alice => kill(alice, 'toad')],
+    ['a kill of two kinds', [{ kind: 'monster', monsterId: 'toad', kills: 1 }, { kind: 'monster', monsterId: 'wisp', kills: 1 }],
+      alice => alice.recordKills([{ id: 'toad', name: 'Toad' }, { id: 'wisp', name: 'Wisp' }] as never)],
+    ['meeting two monsters', [{ kind: 'monster', monsterId: 'toad' }, { kind: 'monster', monsterId: 'wisp' }],
+      alice => alice.noteCodexFight([{ id: 'toad', name: 'Toad' }, { id: 'wisp', name: 'Wisp' }], { encounterId: 'toads' } as never)],
+    ['an item', [{ kind: 'item', itemId: 'gem' }], alice => alice.addToInventory('gem', 1)],
+    ['a dungeon', [{ kind: 'dungeon', dungeonId: 'damp_cave' }], alice => alice.markDungeonCleared('damp_cave')],
+    ['a room a fight uncovers', [{ kind: 'room', roomId: 'den' }], (alice, hex) => alice.handleVictory({ xp: 0, gold: 0, items: [] }, hex('mill'))],
+    ['a room a deploy moves them to', [{ kind: 'room', roomId: 'ridge' }], (alice, hex) => alice.forceUnlockTileArea(hex('ridge'))],
+    ['a quest that gives an item', [{ kind: 'item', itemId: 'gem' }, { kind: 'quest', questId: 'delivery' }], alice => alice.handleTurnInQuest('delivery')],
+  ])('still gets its line: %s', async (_name, triggers, act) => {
+    const pages = triggers.map((trigger, i) => page(`p${i}`, trigger));
+    const { alice, hex, deploy } = await setup(pages, world => { world.quests.delivery = quest; });
+    alice.handleAcceptQuest('delivery', 1);
+    expect(found(alice)).toEqual([]);
+    deploy(...pages);
+    act(alice, hex);
+    expect(lines(alice).map(line => line.codex?.id).sort()).toEqual(pages.map(entry => entry.id));
+    expect(found(alice).sort()).toEqual(pages.map(entry => entry.id));
+  });
+
+  it('adds what was earned before the edit without one', async () => {
+    const { alice, deploy } = await setup([]);
+    kill(alice, 'toad');
+    deploy(page('old', { kind: 'monster', monsterId: 'toad', kills: 1 }), page('new', { kind: 'monster', monsterId: 'toad', kills: 2 }));
+    kill(alice, 'toad');
+    expect(found(alice)).toEqual(['old', 'new']);
+    expect(lines(alice).map(line => line.codex?.id)).toEqual(['new']);
+  });
+});
+
 describe('what a player did before the page was there', () => {
   it('counts as soon as the page is live, without a line', async () => {
     const { alice, deploy } = await setup([]);

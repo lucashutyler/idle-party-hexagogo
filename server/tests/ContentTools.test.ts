@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MAP_ID } from '@idle-party-rpg/shared';
-import type { WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { LoreDefinition, LoreTrigger, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { removeBrokenLinks } from '../src/game/BrokenLinks.js';
 import { asDeployed, diffSnapshots } from '../src/game/ContentDiff.js';
 import { findContentAdvice, findMonsterAdvice, formatContentAdvice } from '../src/game/ContentLint.js';
@@ -234,6 +234,24 @@ describe('content advice', () => {
       'lore-unreachable': ['tale'],
     });
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
+  });
+
+  it('points out a lore page that hangs on a fight, a shop or a dungeon no player can reach', () => {
+    const snapshot = makeSnapshot();
+    snapshot.monsters.push({ ...snapshot.monsters[0], id: 'ghost', name: 'Ghost', drops: [{ itemId: 'dropped', chance: 1 }] });
+    snapshot.encounters!.push({ id: 'spare', name: 'Spare', type: 'random', monsterPool: [{ monsterId: 'ghost', min: 1, max: 1 }], roomMax: 1 } as never);
+    snapshot.shops!.push({ id: 'shut', name: 'Shut', inventory: [{ itemId: 'sold', price: 1 }] });
+    snapshot.dungeons!.push({ ...snapshot.dungeons![0], id: 'sealed', name: 'Sealed', firstClearRewards: [{ itemId: 'buried', chance: 1 }] });
+    for (const id of ['dropped', 'sold', 'buried']) snapshot.items.push({ id, name: id, rarity: 'common' });
+    const on = (id: string, trigger: LoreTrigger): LoreDefinition => ({ id, title: id, text: 'x', triggers: [trigger] });
+    snapshot.lore = [
+      on('met', { kind: 'monster', monsterId: 'ghost' }), on('drop', { kind: 'item', itemId: 'dropped' }), on('buy', { kind: 'item', itemId: 'sold' }), on('dig', { kind: 'item', itemId: 'buried' }),
+      on('fine', { kind: 'monster', monsterId: snapshot.monsters[0].id }), { ...on('either', { kind: 'item', itemId: 'sold' }), triggers: [{ kind: 'item', itemId: 'sold' }, { kind: 'room', roomId: 'b' }] },
+    ];
+    expect(rules(snapshot)).toEqual({ 'encounter-unused': ['spare'], 'shop-unplaced': ['shut'], 'dungeon-unplaced': ['sealed'], 'lore-unreachable': ['met', 'drop', 'buy', 'dig'] });
+    snapshot.zones[0].encounterTable.push({ encounterId: 'spare', weight: 1 });
+    Object.assign(snapshot.world.tiles[1], { shopId: 'shut', dungeonId: 'sealed' });
+    expect(rules(snapshot)).toEqual({});
   });
 
   it('points out cutscenes with no trigger, and more than two on one moment', () => {

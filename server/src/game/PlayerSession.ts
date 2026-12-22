@@ -607,6 +607,7 @@ export class PlayerSession {
     this.addLogEntry('Victory!', 'victory');
 
     if (options?.unlockTiles !== false) {
+      this.syncLore();
       const found = this.unlockSystem.unlockAdjacentTiles(tile);
       if (found.length > 0) {
         this.addLogEntry(`${found.length} new room${found.length > 1 ? 's' : ''} discovered`, 'discover');
@@ -1235,6 +1236,7 @@ export class PlayerSession {
     if (!def) return { success: false, error: 'Quest not found.' };
 
     const before = this.gateProgress();
+    this.syncLore();
     const result = this.quests.turnIn(
       questId,
       this.content.getAllQuests(),
@@ -1944,6 +1946,7 @@ export class PlayerSession {
 
   /** Record a dungeon as cleared by this player. */
   markDungeonCleared(dungeonId: string): void {
+    this.syncLore();
     this.clearedDungeons.add(dungeonId);
     this.noteLore('dungeon', dungeonId);
   }
@@ -1957,6 +1960,7 @@ export class PlayerSession {
 
   /** Credit kills (one entry per monster killed); rank-ups go to the journal and the away recap. */
   recordKills(killed: readonly KilledMonster[]): void {
+    this.syncLore();
     const tally = new Map<string, { monster: KilledMonster; count: number }>();
     for (const monster of killed) {
       const seen = tally.get(monster.id);
@@ -2030,6 +2034,7 @@ export class PlayerSession {
 
   /** Credit a fight this player is in; each first meeting with a monster gets its own journal line. */
   noteCodexFight(monsters: readonly Pick<MonsterInstance, 'id' | 'name'>[], place: CodexFightPlace): void {
+    this.syncLore();
     const met = this.codex.noteFight(monsters.map(m => m.id), place);
     for (const id of met) {
       const name = monsters.find(m => m.id === id)?.name ?? id;
@@ -2041,6 +2046,7 @@ export class PlayerSession {
 
   /** An item reached the bags, by any route. */
   private noteItemHeld(itemId: string): void {
+    this.syncLore();
     if (!this.codex.noteItem(itemId)) return;
     this.noteLore('item', itemId);
     this.cutsceneMoment('get_item', itemId);
@@ -2104,9 +2110,8 @@ export class PlayerSession {
     return page ? { id: page.id, title: page.title, text: page.text } : null;
   }
 
-  /** The player just did this; call it once their record says so. */
+  /** The player just did this. Call `syncLore` before their record changes and this after, or the page is added without a line. */
   private noteLore(kind: LoreTriggerKind, target: string): void {
-    this.syncLore();
     const pages = loreIndexOf(this.content).pagesOn(kind, target).filter(page => !this.codex.hasLore(page.id));
     if (pages.length === 0) return;
     const facts = this.loreFacts();
@@ -2504,6 +2509,7 @@ export class PlayerSession {
   /** Force-unlock a tile and its adjacent tiles (for relocation after deploy). */
   forceUnlockTileArea(tile: HexTile): void {
     const found = [tile, ...this.currentGrid().getTraversableNeighbors(tile.coord)].filter(room => !this.unlockSystem.isUnlocked(room));
+    this.syncLore();
     for (const room of found) this.unlockSystem.forceUnlock(room);
     this.noteRoomsFound(found);
   }

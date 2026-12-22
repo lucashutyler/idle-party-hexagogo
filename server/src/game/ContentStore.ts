@@ -52,7 +52,7 @@ const SKILL_SLOTS_FILE = path.join(DATA_DIR, 'skill-slots.json');
 const DESIGN_NOTES_FILE = path.join(DATA_DIR, 'design-notes.json');
 const WORLD_EVENTS_FILE = path.join(DATA_DIR, 'world-events.json');
 const CUTSCENES_FILE = path.join(DATA_DIR, 'cutscenes.json');
-const LORE_FILE = path.join(DATA_DIR, 'lore.json');
+const LORE_FILE = path.join(DATA_DIR, 'lore', 'pages.json');
 const OPTIONAL_CONTENT_FILES = [
   ENCOUNTERS_FILE, SETS_FILE, SHOPS_FILE, HENCHMEN_FILE, TILE_TYPES_FILE, RECIPES_FILE, NPCS_FILE, QUESTS_FILE,
   DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE, CUTSCENES_FILE, LORE_FILE,

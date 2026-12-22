@@ -464,12 +464,12 @@ Rules, in `CutsceneProgress` (pure):
 
 ## Lore
 
-A lore page is a short text players find by playing and read in their Codex. `LoreDefinition` (`shared/src/systems/LoreTypes.ts`, `data/lore.json`, never seeded) has a title, a plain text, 1 to 10 `triggers` (any of them finds it) and optionally a `series`, its `order` in it and an `icon`. `LORE_TRIGGER_INFO` describes every trigger kind, and the limits sit beside the type. A page gives no reward. When a player finds one, and what is sent, is in `codex.md` → Lore.
+A lore page is a short text players find by playing and read in their Codex. `LoreDefinition` (`shared/src/systems/LoreTypes.ts`, `data/lore/pages.json`, never seeded) has a title, a plain text, 1 to 10 `triggers` (any of them finds it) and optionally a `series`, its `order` in it and an `icon`. `LORE_TRIGGER_INFO` describes every trigger kind, and the limits sit beside the type. A page gives no reward. When a player finds one, and what is sent, is in `codex.md` → Lore.
 
 - **Checks.** `loreProblems` is the only check of a page's shape, used by the admin routes, the draft editor, imports, publishing and `validate_draft`. It takes anything, never throws and refuses unknown fields. `findLoreIssues` (`server/src/game/LoreContent.ts`) adds triggers that name something the version doesn't have.
 - **Drafts from before lore** work as they do for cutscenes: `loreOf` and `cutscenesOf` (`server/src/game/LiveContent.ts`) give what a deploy would leave live, and the first edit copies the live pages in.
 - **After a deploy** a live page that names something gone is among the `warnings`.
-- **Advice** (`ContentLint.ts`): a page no player can find, because none of its triggers can happen, and two pages with the same place in one series.
+- **Advice** (`ContentLint.ts`): a page no player can find, because none of its triggers can happen (a monster no fight uses and an item sold only in a shop no room has count as impossible), and two pages with the same place in one series.
 - **Zone merges** leave lore alone: no trigger names a zone.
 
 Pages are written in the World Manager's Lore tab (`admin-dashboard.md`), over MCP (`mcp.md`) or through `/api/admin/lore`.

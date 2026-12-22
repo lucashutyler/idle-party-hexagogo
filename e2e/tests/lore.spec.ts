@@ -7,6 +7,8 @@ const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900
 async function check(page: Page, name: string): Promise<void> {
   await expectNoAxeProblems(page, name);
   await expectNoSidewaysScroll(page);
+  const codex = page.locator('.codex-body');
+  if (await codex.count() > 0) expect(await codex.evaluate(el => el.scrollWidth - el.clientWidth), `sideways scroll in ${name}`).toBeLessThanOrEqual(0);
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 }
 
@@ -47,8 +49,8 @@ test('a lore page is found by playing, and read in the Codex', async ({ page }) 
 
   await codex.getByRole('button', { name: 'Codex home' }).click();
   await check(page, 'codex home with lore');
-  await codex.getByRole('button', { name: /^Lore 2/ }).click();
-  await expect(codex.locator('.codex-row')).toHaveCount(2);
+  await codex.getByRole('button', { name: /^Lore 3/ }).click();
+  await expect(codex.locator('.codex-row')).toHaveCount(3);
   await expect(codex.getByText('Who Cut the Ropes')).toHaveCount(0);
   await check(page, 'lore list');
 });

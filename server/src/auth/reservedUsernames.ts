@@ -13,7 +13,6 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'henchmen',
   'invite-list',
   'items',
-  'lore',
   'mcp-oauth',
   'monsters',
   'npcs',

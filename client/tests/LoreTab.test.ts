@@ -122,9 +122,9 @@ describe('LoreTab', () => {
     const gone: LoreDefinition = { ...BELLS, triggers: [{ kind: 'room', roomId: '' }, { kind: 'monster', monsterId: 'gone', kills: 0 }] };
     tab.openEntry('bells', context([gone]));
     expect(problem('0')).toBe('Choose one.');
-    expect(problem('1')).toBe('Kills must be a whole number from 1 to 100000, or left out. This monster is not in this version.');
+    expect(problem('1')).toBe('Times defeated must be a whole number from 1 to 100000, or left out. This monster is not in this version.');
     type(field('series'), '');
-    expect(problem('page')).toBe('Order needs a series.');
+    expect(problem('page')).toBe('A page number needs a series.');
     q('#lore-save').click();
     expect(q('#lore-status').textContent).toBe('Not saved: fix the 3 problems marked above.');
     expect(sent).toEqual([]);
@@ -133,6 +133,9 @@ describe('LoreTab', () => {
     q('[data-act="add-trigger"]').click();
     type(q<HTMLInputElement>('[data-target="1"]'), 'r1');
     expect(problem('page')).toContain('The same thing is listed twice');
+    for (const _ of [0, 1]) q('[data-act="remove-trigger"][data-index="0"]').click();
+    type(field('order'), '1.5');
+    expect(problem('page')).toBe('Page number in the series must be a whole number from 1 to 1000, or left out. A page number needs a series. Add at least one way to find it.');
   });
 
   it('keeps the window and the work when the server refuses, and asks before dropping it', async () => {
