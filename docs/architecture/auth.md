@@ -70,6 +70,7 @@ A player's personal link (`social.md` → Invite a friend) lets one new player p
 - **The link is used up in `startSession`**, once the address is proved, so a mistyped address costs nothing. On an invite-only server the email then joins the invite list, before the invite is saved: a crash between the two leaves the friend listed and the link open. If somebody else used the link in the meantime and nothing else lets the email in, no session starts: `{ status: 'expired', error }`, or 403 from `/auth/verify`.
 - Only an account without a username can use a link, and only one. The same email may use the same link again until it has a name or the link runs out, so closing the page halfway is harmless and staff taking a player off the list can't be undone with an old link.
 - `POST /auth/username` also takes an `inviteCode`, for a player who opened the link while signed in without a name. A link that doesn't work never stops the name.
+- **In the browser** (`client/src/network/pendingInvite.ts`): `captureInviteCode` moves the code from the address to `localStorage` (`friendInvite`), so it outlives a trip to the mail app. It goes with `/login` and `/username`, and is dropped once a name is chosen, the server says the link is no longer open, or 14 days pass. A lookup that fails (offline, 429) keeps it. Someone who already plays gets a toast naming the friend to look for, and the link stays unused. A view of another player's game neither reads nor keeps a code.
 
 ## Admin roles
 

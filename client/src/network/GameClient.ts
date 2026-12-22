@@ -4,7 +4,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage,
+  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage,
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
@@ -37,6 +37,7 @@ type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => voi
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
+type FriendInvitesListener = (message: ServerFriendInvitesMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
 type ConnectionListener = (connected: boolean) => void;
 type WorldUpdateListener = () => void;
@@ -112,6 +113,7 @@ export class GameClient {
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
+  private friendInvitesListeners = new Set<FriendInvitesListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
   private worldUpdateListeners = new Set<WorldUpdateListener>();
   private equipBlockedListeners = new Set<EquipBlockedListener>();
@@ -469,6 +471,8 @@ export class GameClient {
         }
       } else if (msg.type === 'dungeon_records') {
         for (const listener of this.dungeonRecordsListeners) listener(msg);
+      } else if (msg.type === 'friend_invites') {
+        for (const listener of this.friendInvitesListeners) listener(msg);
       } else if (msg.type === 'loadout_applied') {
         for (const listener of this.loadoutAppliedListeners) listener(msg);
       } else if (msg.type === 'report_result') {
@@ -1067,6 +1071,11 @@ export class GameClient {
     return this.sendRaw({ type: 'revoke_friend_invite', id });
   }
 
+  onFriendInvites(listener: FriendInvitesListener): () => void {
+    this.friendInvitesListeners.add(listener);
+    return () => { this.friendInvitesListeners.delete(listener); };
+  }
+
   /** False when the socket isn't open and nothing was sent. */
   sendBlockUser(username: string, level: BlockLevel): boolean {
     return this.sendRaw({ type: 'block_user', username, level });
@@ -1554,6 +1563,7 @@ export class GameClient {
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
     this.dungeonRecordsListeners.clear();
+    this.friendInvitesListeners.clear();
     this.chatRemovedListeners.clear();
     this.chatReactionListeners.clear();
     this.syncReactionsListeners.clear();

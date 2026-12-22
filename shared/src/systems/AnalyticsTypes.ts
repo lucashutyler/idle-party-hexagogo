@@ -25,6 +25,7 @@ export const ANALYTICS_VIEWS = {
   dungeon_entry: 'Dungeon entry',
   dungeon_result: 'Dungeon result',
   enhance: 'Enhance picker',
+  friend_invites: 'Invite a friend',
   gift: 'Send a gift',
   guild_achievements: 'Guild achievements',
   guild_bank: 'Guild bank',

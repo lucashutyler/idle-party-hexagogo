@@ -1,3 +1,5 @@
+import type { FriendInviteLookup } from '@idle-party-rpg/shared';
+
 const API_BASE = '/auth';
 
 export interface SessionInfo {
@@ -54,11 +56,21 @@ export async function getSession(): Promise<SessionInfo> {
   return jsonFetch<SessionInfo>(`${API_BASE}/session`);
 }
 
-export async function loginWithEmail(email: string): Promise<LoginResult> {
+export async function loginWithEmail(email: string, inviteCode?: string): Promise<LoginResult> {
   return jsonFetch<LoginResult>(`${API_BASE}/login`, {
     method: 'POST',
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, inviteCode }),
   });
+}
+
+/** Who an invite link is from. Null when the server didn't say, so the link may still be good. */
+export async function lookUpInvite(code: string): Promise<FriendInviteLookup | null> {
+  try {
+    const answer = await jsonFetch<Partial<FriendInviteLookup>>(`${API_BASE}/invite`, { method: 'POST', body: JSON.stringify({ code }) });
+    return typeof answer.valid === 'boolean' ? answer as FriendInviteLookup : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface VerifyResult {
@@ -75,10 +87,10 @@ export async function verifyToken(token: string): Promise<VerifyResult> {
   });
 }
 
-export async function setUsername(username: string): Promise<UsernameResult> {
+export async function setUsername(username: string, inviteCode?: string): Promise<UsernameResult> {
   return jsonFetch<UsernameResult>(`${API_BASE}/username`, {
     method: 'POST',
-    body: JSON.stringify({ username }),
+    body: JSON.stringify({ username, inviteCode }),
   });
 }
 

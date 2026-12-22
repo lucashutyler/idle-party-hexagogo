@@ -286,7 +286,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] People: one directory with search and Here / Online / Friends / Guild / Recent / Wants a party / All, one-tap Invite or Ask to join
 - [x] Leaderboard (Settings, or the trophy in People): all players with rank numbers, search, sort, filter
 - [x] Friends system (request-based two-way: send/accept/decline/revoke, auto-accept cross-requests)
-- [x] Invite links: a personal link that signs a new player up, also on an invite-only server, makes them the inviter's friend and brings them into the party after the tutorial (server side; the player screens follow)
+- [x] Invite links: a personal link that signs a new player up, also on an invite-only server, makes them the inviter's friend and brings them into the party after the tutorial; Invite a friend on the Party tab to make, share, copy and take back links
 - [x] Guild system (create at level 5+, leave, invites the target accepts or declines and that last 7 days, leaders can remove members)
 - [x] Guild ranks (Leader, Officer, Member, Recruit) with permissions the leader sets, and leadership handover
 - [x] Guild message of the day and description

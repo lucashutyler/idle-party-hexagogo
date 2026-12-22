@@ -2,7 +2,7 @@ import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, GuildMemberEntry, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
 import type { GuildEventAnswer, GuildInfo, GuildRank } from '@idle-party-rpg/shared';
 import { GIFT_EXPIRY_MS, MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
-import type { PlayerPlace } from '@idle-party-rpg/shared';
+import type { FriendInviteWaitReason, PlayerPlace } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
@@ -27,6 +27,7 @@ import { partyGridCell } from '../ui/partyGridLayout';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
+import { openFriendInvites } from '../ui/FriendInvitesWindow';
 import { LeaderboardModal } from '../ui/LeaderboardModal';
 import { patchRows, playerRowHtml, statusDotHtml } from '../ui/playerRow';
 import type { PlayerRowOptions } from '../ui/playerRow';
@@ -97,6 +98,17 @@ interface GoldEntry {
 
 const NO_GOLD: GoldEntry = { typed: 0, shown: 0 };
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What a player who came by an invite link waits for, around the inviter's name. */
+function friendInviteWaitText(who: string, waitingFor: FriendInviteWaitReason): { title: string; sub: string } {
+  switch (waitingFor) {
+    case 'tutorial': return { title: `${who} is waiting for you`, sub: 'Finish the tutorial to join their party.' };
+    case 'free': return { title: `${who} is waiting for you`, sub: 'You join their party after this dungeon.' };
+    case 'inviter_online': return { title: `${who} is away`, sub: 'You join their party when they\'re back.' };
+    case 'seat': return { title: `${who}'s party is full`, sub: 'You join when a seat is free.' };
+    case 'answer': return { title: `You asked to join ${who}'s party`, sub: 'Waiting for their owner or a leader.' };
+  }
+}
 
 function goldFrom(text: string, available: number): number {
   const digits = text.replace(/\D/g, '');
@@ -437,6 +449,7 @@ export class SocialScreen implements Screen {
         this.setSubTab('people');
         return;
       }
+      if (btn.matches('.friend-invites-open')) { openFriendInvites(this.gameClient); return; }
       if (btn.matches('.party-hero-friends')) { this.setSubTab('friends'); return; }
       if (btn.matches('.party-rule-chip')) {
         this.toggleAutoAccept(btn.dataset.kind as AutoAcceptKind, btn.dataset.scope as AutoAcceptScope);
@@ -705,6 +718,7 @@ export class SocialScreen implements Screen {
       requests: (social.joinRequests ?? []).map(r => `${r.requesterUsername}:${inviteWhereText(r) ?? ''}:${r.canPickUp ? 1 : 0}:${r.pickUpBlocked ?? ''}`),
       heading: social.partyHeadingTo ? `${social.partyHeadingTo.username}:${social.partyHeadingTo.pickUp ? 1 : 0}` : null,
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
+      inviteWait: social.friendInviteWait ?? null,
       rules: social.partyAutoAccept ?? null,
       guild: !!social.guild,
       friends: (social.friends ?? []).length > 0,
@@ -1260,7 +1274,10 @@ export class SocialScreen implements Screen {
     if (query || filter !== 'recent') names.sort(byOnlineThenLevel);
 
     if (names.length === 0) {
-      rows.push(`<div class="ui-empty">${this.escapeHtml(empty)}</div>`);
+      const invite = filter === 'friends' && !query
+        ? '<br><button type="button" class="social-action-btn add-friend friend-invites-open">Invite a friend</button>'
+        : '';
+      rows.push(`<div class="ui-empty">${this.escapeHtml(empty)}${invite}</div>`);
     } else {
       rows.push(header(query ? 'Players' : PEOPLE_FILTER_TITLES[filter], names.length));
       const outgoingFriend = new Set((social.outgoingFriendRequests ?? []).map(r => r.toUsername));
@@ -1729,6 +1746,7 @@ export class SocialScreen implements Screen {
         <div class="party-hero-actions">
           <button type="button" class="social-action-btn add-friend party-hero-find">${findLabel}</button>
           ${social.friends?.length ? '<button type="button" class="social-action-btn party-hero-friends">Friends</button>' : ''}
+          <button type="button" class="social-action-btn friend-invites-open">Invite a friend</button>
         </div>
       </section>
     `;
@@ -1798,8 +1816,14 @@ export class SocialScreen implements Screen {
         this.escapeHtml(inviteWhereText(asked) ?? 'Waiting for their owner or a leader'),
         button('social-request-withdraw', 'Withdraw', '')));
     }
-    if (cards.length === 0) return '';
-    return `<section class="party-needs" aria-label="Waiting on you">${this.sectionLabel('Waiting on you', cards.length)}${cards.join('')}</section>`;
+    const wait = social.friendInviteWait;
+    let waiting = '';
+    if (wait && !(asked && wait.waitingFor === 'answer')) {
+      const { title, sub } = friendInviteWaitText(`<strong>${this.escapeHtml(wait.username)}</strong>`, wait.waitingFor);
+      waiting = `<section class="party-needs" aria-label="Joining a friend">${card('party-need-asked party-need-friend', '👋', title, sub, '')}</section>`;
+    }
+    if (cards.length === 0) return waiting;
+    return `<section class="party-needs" aria-label="Waiting on you">${this.sectionLabel('Waiting on you', cards.length)}${cards.join('')}</section>${waiting}`;
   }
 
   private blockedLineHtml(reason: string | undefined): string {
