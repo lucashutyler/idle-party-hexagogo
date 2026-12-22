@@ -734,7 +734,7 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
     }
   }
   if (def.potion) return describePotion(def.potion);
-  if (def.portal) return 'Takes your party to your bound town';
+  if (def.portal) return 'Takes your party to your town';
   if (def.teachesRecipeId) return 'Teaches a recipe';
   if (def.elixir) return `Drink: ${describeElixirBonuses(def.elixir.bonuses)} for ${def.elixir.durationMinutes} min${classTag(def)}`;
   if (def.socketable || def.enchantment) {
