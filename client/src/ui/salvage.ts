@@ -2,7 +2,6 @@ import { getEquippedItemIds, maxSalvageCount, salvageTable } from '@idle-party-r
 import type { ItemDefinition, ServerStateMessage } from '@idle-party-rpg/shared';
 import { itemWarning } from './bulkSale';
 import type { ConfirmDialogOptions, ConfirmListItem } from './ConfirmDialog';
-import { RARITY_COLORS } from './ItemIcon';
 
 type Defs = Record<string, ItemDefinition>;
 
@@ -23,12 +22,12 @@ export function salvageYield(def: ItemDefinition, count: number, defs: Defs): Co
     const material = defs[entry.itemId];
     return {
       text: `${material?.name ?? entry.itemId} ×${most}`,
-      color: RARITY_COLORS[material?.rarity ?? 'common'],
+      rarity: material?.rarity,
       ...(chance < 1 ? { detail: `${count > 1 ? 'at most, ' : ''}${Math.max(1, Math.round(chance * 100))}% chance${count > 1 ? ' each' : ''}` } : {}),
     };
   });
   for (const gem of def.variant?.sockets ?? []) {
-    if (gem) rows.push({ text: `${defs[gem]?.name ?? 'Gem'} ×${count}`, detail: 'gem back', color: RARITY_COLORS[defs[gem]?.rarity ?? 'common'] });
+    if (gem) rows.push({ text: `${defs[gem]?.name ?? 'Gem'} ×${count}`, detail: 'gem back', rarity: defs[gem]?.rarity });
   }
   return rows;
 }

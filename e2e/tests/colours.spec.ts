@@ -42,9 +42,23 @@ for (const mode of MODES) {
     await page.keyboard.press('Enter');
     await page.getByRole('dialog', { name: /Town Square/ }).getByRole('button', { name: /Test Shop/ }).click();
     const shop = page.getByRole('dialog', { name: 'Test Shop' });
+    const dear = shop.locator('.shop-item-price.unaffordable');
+    await expect(dear).toHaveText('99999g');
+    expect(await dear.evaluate(el => getComputedStyle(el, '::before').content)).toContain('✕');
+    expect(await dear.evaluate(el => el.scrollWidth - el.clientWidth), 'the price fits').toBeLessThanOrEqual(0);
+    await check(page, `${mode} shop`);
     await shop.getByRole('button', { name: 'Sell', exact: true }).click();
     await expect(shop.getByText('Ancestral Blade')).toBeVisible();
-    await check(page, `${mode} shop`);
+    await check(page, `${mode} shop, selling`);
+    await shop.getByRole('button', { name: 'Sell several' }).click();
+    for (const name of ['Leather Vest', 'Ancestral Blade']) await shop.locator('.shop-item-cell').filter({ hasText: name }).click();
+    await shop.locator('.shop-bulk-sell').click();
+    const word = page.locator('.confirm-list-text .rarity-word');
+    await expect(word).toHaveText(' (Common)');
+    expect(await word.evaluate(el => el.getBoundingClientRect().width > 1), 'rarity in words').toBe(mode !== 'off');
+    await check(page, `${mode} sell window`);
+    await page.locator('.confirm-cancel').click();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
@@ -56,6 +70,28 @@ for (const mode of MODES) {
     await check(page, `${mode} Codex`);
   });
 }
+
+test('the rarity samples pass under the Player Options header', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('colorVision', 'redgreen'));
+  await enterGame(page, 'colours');
+  await page.getByRole('button', { name: /^Settings/ }).first().click();
+  await page.locator('#btn-player-options').click();
+  const chip = page.locator('.rarity-swatch-chip').first();
+  const header = page.locator('.player-options-modal .player-options-header');
+  await chip.evaluate((el) => {
+    const head = el.closest('.player-options-modal')!.querySelector('.player-options-header')!;
+    let scroller = el.parentElement!;
+    while (scroller.scrollHeight <= scroller.clientHeight || !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement!;
+    scroller.scrollTop += el.getBoundingClientRect().bottom - head.getBoundingClientRect().bottom + 8;
+  });
+  const [chipBox, headerBox] = [(await chip.boundingBox())!, (await header.boundingBox())!];
+  expect(chipBox.y).toBeGreaterThanOrEqual(headerBox.y);
+  expect(chipBox.y + chipBox.height).toBeLessThan(headerBox.y + headerBox.height);
+  const shot = () => page.screenshot({ clip: chipBox });
+  const withSamples = await shot();
+  await page.addStyleTag({ content: '.rarity-swatches { visibility: hidden; }' });
+  expect(withSamples.equals(await shot())).toBe(true);
+});
 
 test('Player Options changes the colours at once and keeps them', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('textSize', 'largest'));

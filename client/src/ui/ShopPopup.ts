@@ -368,7 +368,9 @@ export class ShopPopup {
     const goldEl = this.overlay.querySelector('.shop-gold');
     if (goldEl) goldEl.textContent = `${gold.toLocaleString()} gold`;
     for (const square of this.overlay.querySelectorAll<HTMLElement>('.shop-items-grid [data-price]')) {
-      square.querySelector('.shop-item-price')?.classList.toggle('unaffordable', Number(square.dataset.price) > gold);
+      const tooDear = Number(square.dataset.price) > gold;
+      square.querySelector('.shop-item-price')?.classList.toggle('unaffordable', tooDear);
+      square.querySelector('.shop-item-short')?.toggleAttribute('hidden', !tooDear);
     }
   }
 
@@ -667,7 +669,8 @@ export class ShopPopup {
 
   private renderBuyItems(shop: ShopDefinition, itemDefs: Record<string, ItemDefinition>, className: string, gold: number): string {
     return ShopPopup.buyOrder(shop, itemDefs, className).map(si => {
-      const price = `<span class="shop-item-price${si.price > gold ? ' unaffordable' : ''}">${si.price}g</span>`;
+      const tooDear = si.price > gold;
+      const price = `<span class="shop-item-price${tooDear ? ' unaffordable' : ''}">${si.price}g</span><span class="visually-hidden shop-item-short"${tooDear ? '' : ' hidden'}>not enough gold</span>`;
       const def = itemDefs[si.itemId];
       if (!def) {
         const name = si.itemId;

@@ -256,7 +256,7 @@ describe('CharItemsScreen', () => {
   it('compares a two-handed weapon against both hand items it would replace', () => {
     const t = setup('Knight', { iron_battleaxe: 1 }, { mainhand: 'rusty_sword', offhand: 'small_shield' });
     t.openInventoryItem('iron_battleaxe');
-    expect(document.querySelector('.item-popup-compare .compare-block-old-name')?.textContent).toBe('Rusty Sword + Small Shield');
+    expect(document.querySelector('.item-popup-compare .compare-block-old-name')?.textContent).toBe('Rusty Sword (Common) + Small Shield (Common)');
   });
 
   it('keeps an unusable item from being equipped', () => {
@@ -345,6 +345,12 @@ describe('CharItemsScreen', () => {
       expect(order.indexOf('items-trades-sent')).toBeGreaterThan(order.indexOf('hero-inventory'));
       expect(document.querySelector('.items-trades [data-trade-id="waiting"]')).toBeTruthy();
       expect(document.querySelector('.items-trades-sent [data-trade-id="sent"]')).toBeTruthy();
+    });
+
+    it('says the rarity of what a trade offers', () => {
+      const trade = { ...makeTrade('t1', 'friend'), target: { username: 'friend', items: [{ itemId: 'iron_battleaxe', quantity: 2 }, { itemId: 'gone', quantity: 1 }] } };
+      setup('Knight', {}, EMPTY, { proposedTrades: [trade] });
+      expect([...document.querySelectorAll('.trade-row-item')].map(el => el.textContent)).toEqual(['Iron Battleaxe ×2 (Uncommon)', 'gone ×1']);
     });
 
     it('dims gear the class cannot equip', () => {

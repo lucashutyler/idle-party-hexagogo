@@ -2785,7 +2785,9 @@ button.room-status-chip:active {
 }
 .shop-item-price.unaffordable {
   color: var(--accent-red);
+  white-space: nowrap;
 }
+.shop-item-price.unaffordable::before { content: '✕ '; content: '✕ ' / ''; }
 .shop-item-unusable {
   position: absolute;
   top: 2px;

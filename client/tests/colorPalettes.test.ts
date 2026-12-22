@@ -115,6 +115,17 @@ it.each(Object.keys(palettes) as (keyof typeof palettes)[])('%s: colours used fo
   for (const name of GROUPS.rarity) expect(contrast(colour(tokens, name), colour(windowTop, 'window')), `${name} on a window`).toBeGreaterThanOrEqual(4.5);
 });
 
+it('colours every damage number, critical ones too, from a checked token', () => {
+  const combat = css('combat');
+  const kinds = '(?:physical|magical|holy|heal|shield)';
+  const rules = [...combat.matchAll(/^(\.combat-floater[^{,]*) \{([^}]*)\}/gm)].filter(([, selector]) =>
+    new RegExp(`^\\.combat-floater(?:\\.crit|\\.dot|-${kinds})*$`).test(selector));
+  expect(rules.map(([, selector]) => selector)).toEqual(expect.arrayContaining(['.combat-floater', '.combat-floater.crit', '.combat-floater-holy']));
+  const used = rules.flatMap(([, selector, body]) => [...body.matchAll(/(?:^|[\s;])color:\s*([^;]+);/g)].map(([, value]) => [selector, value]));
+  expect(used.filter(([, value]) => !GROUPS.numbers.some(name => value === `var(${name})`))).toEqual([]);
+  expect(used.filter(([selector]) => selector.includes('.crit'))).toEqual([]);
+});
+
 it('gives every rarity a step of the bar, in order', () => {
   const steps = [...css('color-vision').matchAll(/\[data-rarity="(\w+)"\] \{ --rarity-rank: (\d); \}/g)].map(([, rarity, rank]) => [rarity, Number(rank)]);
   expect(steps).toEqual(Object.keys(RARITY_COLORS).map((rarity, i) => [rarity, i + 1]));

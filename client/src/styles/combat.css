@@ -1965,9 +1965,7 @@
 .combat-floater-shield { color: var(--dmg-shield); }
 .combat-floater.crit {
   font-size: calc(27px * var(--fx-scale));
-  color: #ffe08a;
 }
-.combat-floater.crit.combat-floater-magical { color: #e3c2ff; }
 .combat-floater-crit {
   display: block;
   margin-bottom: 1px;

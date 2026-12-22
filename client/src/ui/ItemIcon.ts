@@ -58,6 +58,15 @@ export function rarityLabel(rarity: string | undefined): string {
   return key[0].toUpperCase() + key.slice(1);
 }
 
+/** Shown in a colour mode and only spoken otherwise. Goes inside a `.rarity-name`, for names with no item square beside them. */
+export function rarityWordHtml(rarity: string | undefined): string {
+  return `<span class="rarity-word"> (${rarityLabel(rarity)})</span>`;
+}
+
+export function rarityNameHtml(text: string, rarity: string | undefined): string {
+  return `<span class="rarity-name" style="color:${RARITY_COLORS[rarityKey(rarity)]}">${escapeHtml(text)}${rarityWordHtml(rarity)}</span>`;
+}
+
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

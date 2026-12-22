@@ -60,6 +60,18 @@
   --heal: #8cff99;
 }
 
+/* ── Rarity in words, where a name has no bar ────────────── */
+
+.rarity-name { position: relative; }
+:root:not([data-color-vision]) .rarity-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ── Rarity bar: one to seven steps ──────────────────────── */
 
 :root[data-color-vision] [data-rarity="janky"] { --rarity-rank: 1; }
@@ -84,6 +96,8 @@
     linear-gradient(90deg, #fff calc(var(--rarity-rank) * 100% / 7), rgba(6, 9, 24, 0.9) 0);
   pointer-events: none;
 }
+/* Keeps the bar under a window's sticky header. */
+:root[data-color-vision] :is(.codex-item-art, .rarity-swatch-chip) { isolation: isolate; }
 :root[data-color-vision] .item-square-upgrade { bottom: 5px; }
 :root[data-color-vision] .shop-item-price { bottom: 4px; }
 
