@@ -2582,7 +2582,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   .items-modal-btn, .social-action-btn, .profile-close-btn, .craft-queue-btn, .craft-cancel-btn,
   .chat-popout-send, .shop-qty-btn, .trade-qty-dec, .trade-qty-inc,
   .gift-qty-dec, .gift-qty-inc, .notif-prefs-bulk-btn, .notif-mark-all-btn, .notif-clear-all-btn,
-  .map-zoom-btn, .player-options-close, .room-view-close,
+  .map-zoom-btn, .player-options-close, .room-view-close, .chat-popout-header-actions button,
   .shop-toggle-btn, .social-filter-btn, .social-sort-btn, .chat-filter,
   .class-card, .charitems-skill-slot, .charitems-skill-row, .user-popup-item,
   .charitems-xp-fill, .craft-skill-xpfill,
@@ -3593,7 +3593,6 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   line-height: 1.45;
   color: var(--cyan);
 }
-
 
 .settings-segmented {
   display: flex;

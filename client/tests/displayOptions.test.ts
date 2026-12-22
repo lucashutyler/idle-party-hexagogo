@@ -129,6 +129,15 @@ describe('motion setting', () => {
   });
 });
 
+/** A selector list as single selectors, with each `:is()` spelled out. */
+function selectorsOf(list: string): string[] {
+  const parts = list.trim().replace(/\s+/g, ' ').split(/,(?![^()]*\))/).map(part => part.trim());
+  return parts.flatMap(part => {
+    const is = /^(.*?):is\(([^()]*)\)(.*)$/.exec(part);
+    return is ? is[2].split(',').flatMap(option => selectorsOf(is[1] + option.trim() + is[3])) : [part];
+  });
+}
+
 describe('stylesheets', () => {
   const dir = resolve(__dirname, '../src/styles');
 
@@ -138,5 +147,27 @@ describe('stylesheets', () => {
       return [...css.matchAll(/@media \(prefers-reduced-motion[^{]*\{\s*([^{]*)\{/g)].map(m => `${file}: ${m[1].trim()}`);
     });
     expect(uses).toEqual(['pixel-theme.css: :root:not([data-motion]) :is(.splash-wordmark, .splash-loader span)']);
+  });
+
+  it('still every keyframe animation when reduced, with a rule that wins over it', () => {
+    const PLAYED_WHEN_REDUCED = ['.map-toast'];
+    const main = readFileSync(resolve(__dirname, '../src/main.ts'), 'utf8');
+    const css = [...main.matchAll(/'\.\/styles\/([\w-]+\.css)'/g)]
+      .map(m => readFileSync(resolve(dir, m[1]), 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+    const guard = ':where(:root[data-motion="reduced"]) ';
+    const animated = new Map<string, number>();
+    const guarded = new Map<string, number>();
+    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const value = /(?:^|[;\s])animation(?:-name|-duration)?:\s*([^;]+)/.exec(rule[2])?.[1].trim();
+      if (!value) continue;
+      for (const selector of selectorsOf(rule[1])) {
+        if (selector.startsWith(guard)) guarded.set(selector.slice(guard.length), rule.index);
+        else if (value !== 'none') animated.set(selector, rule.index);
+      }
+    }
+    expect(animated.size).toBeGreaterThan(30);
+    const wins = (selector: string, at: number) => [...guarded].some(([g, i]) => i > at && (g === selector || g.endsWith(` ${selector}`)));
+    const loose = [...animated].filter(([selector, at]) => !wins(selector, at)).map(([selector]) => selector);
+    expect(loose).toEqual(PLAYED_WHEN_REDUCED);
   });
 });

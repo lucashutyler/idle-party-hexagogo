@@ -4149,7 +4149,7 @@ button.room-status-chip:active {
 :where(:root[data-motion="reduced"]) .notif-toast {
   transition: none;
 }
-:where(:root[data-motion="reduced"]) .class-restriction-pulse {
+:where(:root[data-motion="reduced"]) [data-class-restriction].class-restriction-pulse {
   animation: none;
   outline: 2px solid var(--accent-red);
 }
