@@ -31,8 +31,8 @@ describe('analytics routes', () => {
   it('passes a known filter on and refuses an unknown one', async () => {
     const analytics = { report: vi.fn(async () => ({})) };
     const call = await routes({ analytics });
-    expect(await call('/analytics?days=7&class=Mage&guild=no')).toBe(200);
-    expect(analytics.report).toHaveBeenCalledWith(7, false, { className: 'Mage', guilded: false });
+    expect(await call('/analytics?days=7&class=Mage&guild=no&invited=yes')).toBe(200);
+    expect(analytics.report).toHaveBeenCalledWith(7, false, { className: 'Mage', guilded: false, invited: true });
     expect(await call('/analytics?class=Ninja')).toBe(400);
     expect(analytics.report).toHaveBeenCalledTimes(1);
   });

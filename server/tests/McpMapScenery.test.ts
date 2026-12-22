@@ -39,7 +39,7 @@ beforeEach(async () => {
   await content.replaceAll(withTestMap(content.toSnapshot() as ContentSnapshot));
   versions = new m.VersionStore();
   await versions.load();
-  client = await m.connectTools({
+  client = await m.connectMcp({
     contentStore: () => content, versionStore: () => versions, draftEditor: new m.DraftEditor(versions, () => content),
     assetStore: new m.AssetStore(), callerLabel: 'tester',
   });

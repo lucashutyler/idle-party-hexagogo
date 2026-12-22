@@ -8,10 +8,11 @@ import { registerSceneryTools } from '../src/mcp/tools/sceneryTools.js';
 import { registerValidateTools } from '../src/mcp/tools/validateTools.js';
 import { registerAssetTools } from '../src/mcp/tools/assetTools.js';
 import { registerBalanceTools } from '../src/mcp/tools/balanceTools.js';
+import { registerSimulateTools } from '../src/mcp/tools/simulateTools.js';
 import type { McpToolDeps } from '../src/mcp/tools/McpToolDeps.js';
 
-/** A client talking to every tool through a real MCP server. Close it when done. */
-export async function connectTools(deps: McpToolDeps): Promise<Client> {
+/** A real MCP client connected to a server with every tool registered. Close it when done. */
+export async function connectMcp(deps: McpToolDeps): Promise<Client> {
   const server = new McpServer({ name: 'schema-test', version: '1' });
   registerReadTools(server, deps);
   registerNotesTools(server, deps);
@@ -20,6 +21,7 @@ export async function connectTools(deps: McpToolDeps): Promise<Client> {
   registerValidateTools(server, deps);
   registerAssetTools(server, deps);
   registerBalanceTools(server, deps);
+  registerSimulateTools(server, deps);
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const client = new Client({ name: 'schema-test', version: '1' });
@@ -27,16 +29,15 @@ export async function connectTools(deps: McpToolDeps): Promise<Client> {
   return client;
 }
 
-/** The result a tool answers with, parsed. Throws when the server refuses the arguments. */
-export async function callTool(client: Client, name: string, args: Record<string, unknown> = {}) {
+/** Calls a tool the way an MCP client does, schema checks included, and returns its JSON. */
+export async function callTool(client: Client, name: string, args: Record<string, unknown> = {}): Promise<Record<string, any>> {
   const result = await client.callTool({ name, arguments: args });
   const [{ text }] = result.content as { text: string }[];
-  if (result.isError) throw new Error(text);
-  return JSON.parse(text);
+  return result.isError ? { rejected: text } : JSON.parse(text);
 }
 
 export async function listTools() {
-  const client = await connectTools({} as McpToolDeps);
+  const client = await connectMcp({} as McpToolDeps);
   const { tools } = await client.listTools();
   await client.close();
   return tools;

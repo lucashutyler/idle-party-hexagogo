@@ -26,6 +26,7 @@ import type { EncounterTableEntry, ZoneDefinition } from '../systems/ZoneTypes.j
 import type { EncounterDefinition } from '../systems/EncounterTypes.js';
 import type { MonsterDefinition, MonsterSkillEntry, MonsterTier } from '../systems/MonsterTypes.js';
 import type { DungeonDefinition } from '../systems/DungeonTypes.js';
+import type { CutsceneDefinition } from '../systems/CutsceneTypes.js';
 import type { DamageType } from '../systems/CharacterStats.js';
 import { suggestMonsterStats } from '../systems/MonsterTemplates.js';
 import type { MonsterRole } from '../systems/MonsterTemplates.js';
@@ -692,6 +693,23 @@ function placeRaidEntrance(tiles: WorldTileDefinition[]): void {
   entrance.dungeonId = DEV_RAID_DUNGEON_ID;
 }
 
+/** Every picture falls back to generated art, so the scene needs no files. */
+function devCutscene(): CutsceneDefinition {
+  return {
+    id: `${DEV_ZONE_PREFIX}arrival`,
+    name: 'Arrival',
+    triggers: [{ kind: 'enter_zone', zoneId: DEV_SEED_MARKER_ZONE_ID }],
+    cast: [{ id: 'guide', name: 'Guide', portrait: { kind: 'class', id: 'Knight' } }],
+    steps: [
+      { id: 's1', kind: 'backdrop', layers: [{ art: { kind: 'room-bg', id: DEV_SEED_MARKER_ZONE_ID } }] },
+      { id: 's2', kind: 'camera', x: 60, y: 60, zoom: 1.3 },
+      { id: 's3', kind: 'enter', actorId: 'guide', at: 'left' },
+      { id: 's4', kind: 'say', actorId: 'guide', text: 'This is a test scene.' },
+      { id: 's5', kind: 'leave', actorId: 'guide' },
+    ],
+  };
+}
+
 // ─── Main generator ───────────────────────────────────────────────
 
 export interface DevWorldOutput {
@@ -703,6 +721,8 @@ export interface DevWorldOutput {
   monsters: MonsterDefinition[];
   /** The dev raid; one room in the Forgotten Vale links to it. */
   dungeons: DungeonDefinition[];
+  /** One small scene to try the player and the editor with. */
+  cutscenes: CutsceneDefinition[];
 }
 
 export interface GenerateOptions {
@@ -809,6 +829,7 @@ export function generateDevWorld(opts: GenerateOptions = {}): DevWorldOutput {
     encounters: [...encounters, ...raid.encounters],
     monsters: [...monsters, ...raid.monsters],
     dungeons: [raid.dungeon],
+    cutscenes: [devCutscene()],
   };
 }
 

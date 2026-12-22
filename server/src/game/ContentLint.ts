@@ -1,6 +1,7 @@
 import {
   areasReachedFrom,
   buildRouteIndex,
+  cutsceneProblems,
   indexItemSources,
   isAuthoredMonsterLevel,
   isGridShape,
@@ -10,10 +11,10 @@ import {
   unseenScenery,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
-import type { EncounterTableEntry } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry } from '@idle-party-rpg/shared';
+import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import type { ContentSection } from './ContentSections.js';
-import { findRecipeTeacher } from './RecipeTeachers.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 /** Entries that share one thing worth a look. Advice only: it never blocks a publish or deploy. */
@@ -25,11 +26,13 @@ export interface ContentAdvice {
 }
 
 const LISTED_IDS = 20;
+const MAX_SCENES_PER_MOMENT = 2;
 
 /** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
 export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
   const { monsters, items, zones, world } = snapshot;
   const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [] } = snapshot;
+  const cutscenes = (snapshot.cutscenes ?? []).filter(c => cutsceneProblems(c).length === 0);
   const advice: ContentAdvice[] = [];
   const add = (rule: string, type: ContentSection, title: string, entries: readonly { id: string }[]): void => {
     if (entries.length > 0) advice.push({ rule, type, title, ids: entries.map(entry => entry.id) });
@@ -49,24 +52,39 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
   const foughtIds = new Set(tables.flatMap(table => (table ?? []).map(entry => entry.encounterId)));
   add('encounter-unused', 'encounters', 'Encounters no zone, room or dungeon uses', encounters.filter(e => !foughtIds.has(e.id)));
 
+  add('encounter-count-unusable', 'encounters', 'Encounters with monster counts no fight can use, so the game cuts them down', encounters.filter(e => encounterCountProblems(e).length > 0));
+
   const metIds = new Set(encounters.flatMap(e => [...(e.monsterPool ?? []), ...(e.placements ?? [])].map(entry => entry.monsterId)));
   add('monster-unused', 'monsters', 'Monsters no encounter uses', monsters.filter(m => !metIds.has(m.id)));
 
   const placed = (field: 'shopId' | 'npcId' | 'dungeonId' | 'zone') => new Set(world.tiles.map(t => t[field]));
   const placedNpcs = placed('npcId');
-  add('shop-unplaced', 'shops', 'Shops in no room', shops.filter(s => !placed('shopId').has(s.id)));
+  const placedShops = placed('shopId');
+  const placedDungeons = placed('dungeonId');
+  const usedZones = placed('zone');
+  add('shop-unplaced', 'shops', 'Shops in no room', shops.filter(s => !placedShops.has(s.id)));
   add('npc-unplaced', 'npcs', 'NPCs in no room', npcs.filter(n => !placedNpcs.has(n.id)));
-  add('dungeon-unplaced', 'dungeons', 'Dungeons with no entrance room', dungeons.filter(d => !placed('dungeonId').has(d.id)));
+  add('dungeon-unplaced', 'dungeons', 'Dungeons with no entrance room', dungeons.filter(d => !placedDungeons.has(d.id)));
   add('dungeon-grid-unusable', 'dungeons', 'Dungeons with a floor grid that can\'t be used, so it plays as 3x3', dungeons.filter(d => d.floors.some(f => !isGridShape(f.gridShape))));
-  add('zone-empty', 'zones', 'Zones with no rooms', zones.filter(z => !placed('zone').has(z.id)));
+  add('zone-empty', 'zones', 'Zones with no rooms', zones.filter(z => !usedZones.has(z.id)));
 
   const offered = new Set(npcs.filter(n => placedNpcs.has(n.id)).flatMap(n => n.questIds ?? []));
   add('quest-unoffered', 'quests', 'Quests no NPC in a room offers', quests.filter(q => !offered.has(q.id)));
 
   const hired = new Set(shops.flatMap(s => s.henchmanIds ?? []));
   add('henchman-unhired', 'henchmen', 'Henchmen no shop offers', henchmen.filter(h => !hired.has(h.id)));
+  const taught = new Set([
+    ...items.map(i => i.teachesRecipeId),
+    ...quests.flatMap(q => q.rewards.map(reward => (reward.kind === 'recipe' ? reward.recipeId : undefined))),
+  ]);
   add('recipe-untaught', 'recipes', 'Recipes that must be learned but nothing teaches',
-    recipes.filter(r => r.mustLearn && !findRecipeTeacher(r.id, items, quests)));
+    recipes.filter(r => r.mustLearn && !taught.has(r.id)));
+
+  add('cutscene-no-trigger', 'cutscenes', 'Cutscenes with no trigger, so they never play', cutscenes.filter(c => c.triggers.length === 0));
+  add('cutscene-unreachable', 'cutscenes', 'Cutscenes whose NPC or dungeon is in no room', cutscenes.filter(c => c.triggers.some(t =>
+    (t.kind === 'npc_talk' && !placedNpcs.has(t.npcId))
+    || ((t.kind === 'dungeon_floor' || t.kind === 'dungeon_cleared') && !placedDungeons.has(t.dungeonId)))));
+  add('cutscene-crowded', 'cutscenes', `More than ${MAX_SCENES_PER_MOMENT} cutscenes on one moment, so they play one after another`, crowdedCutscenes(cutscenes));
 
   advice.push(...sceneryAdvice(snapshot));
 
@@ -131,6 +149,18 @@ export function findMonsterAdvice({ monsters }: ContentSnapshot): ContentAdvice[
 export function formatContentAdvice({ title, ids }: ContentAdvice): string {
   const more = ids.length > LISTED_IDS ? `, … (+${ids.length - LISTED_IDS} more)` : '';
   return `${title} (${ids.length}): ${ids.slice(0, LISTED_IDS).join(', ')}${more}.`;
+}
+
+function crowdedCutscenes(cutscenes: readonly CutsceneDefinition[]): CutsceneDefinition[] {
+  const byMoment = new Map<string, Set<CutsceneDefinition>>();
+  for (const scene of cutscenes) {
+    for (const trigger of scene.triggers) {
+      const moment = Object.entries(trigger).sort(([a], [b]) => a.localeCompare(b)).join('|');
+      byMoment.set(moment, (byMoment.get(moment) ?? new Set()).add(scene));
+    }
+  }
+  const crowded = new Set([...byMoment.values()].filter(scenes => scenes.size > MAX_SCENES_PER_MOMENT).flatMap(scenes => [...scenes]));
+  return cutscenes.filter(scene => crowded.has(scene));
 }
 
 function roomsCutOff({ world, tileTypes = [] }: ContentSnapshot): { id: string }[] {

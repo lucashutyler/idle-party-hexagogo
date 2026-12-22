@@ -26,7 +26,7 @@
 :is(
   .login-title, .settings-title, .player-options-title, .patch-note-version, .class-card-title,
   .offline-title, .items-section-label, .charitems-stat-value, .charitems-skill-slot-name,
-  .charitems-skill-popup-title, .item-popup-name, .craft-skill-name, .craft-section h3, .craft-locked h3,
+  .charitems-skill-popup-title, .item-popup-name, .craft-skill-name, .craft-section h2, .craft-locked h2,
   .craft-recipe-name, .social-guild-name, .trade-modal-header, .profile-name, .shop-title, .shop-gold,
   .shop-detail-total, .shop-qty-value, .shop-item-price, .npc-talk-name,
   .dungeon-entry-title, .room-view-name, .room-view-here-label, .notif-dropdown-title,
@@ -466,7 +466,7 @@
 
 :is(
   .items-section-label, .social-group-header, .profile-section-label, .npc-quest-section-title,
-  .dungeon-entry-reqs-title, .craft-section h3, .charitems-inv-group-header, .room-party-other-label
+  .dungeon-entry-reqs-title, .craft-section h2, .charitems-inv-group-header, .room-party-other-label
 ) {
   font-size: var(--fs-sm);
   color: var(--text-2);
@@ -516,7 +516,9 @@
 
 .craft-class-tag {
   margin-left: 6px;
+  color: #3b1d00;
   background: linear-gradient(180deg, #ffb46b 0%, #e07a1f 100%);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 :is(.charitems-xp-bar, .craft-skill-xpbar, .craft-progress) {
@@ -706,7 +708,7 @@ button.login-button {
 .class-card-passive {
   font-size: var(--fs-xs);
   font-weight: 700;
-  color: var(--purple);
+  color: #c39bff;
 }
 
 .class-confirm-btn {
@@ -1386,7 +1388,7 @@ button.notif-prefs-bulk-btn {
   padding: 12px;
 }
 
-.craft-section h3 {
+.craft-section h2 {
   margin: 0 0 10px;
   font-size: var(--fs-sm);
 }
@@ -1449,7 +1451,7 @@ button.notif-prefs-bulk-btn {
 }
 
 .craft-recipe-ing-missing {
-  color: var(--red);
+  color: #ff8a9e;
   font-weight: 900;
 }
 
@@ -1458,7 +1460,7 @@ button.notif-prefs-bulk-btn {
   border-radius: var(--radius-xl);
 }
 
-.craft-locked h3 {
+.craft-locked h2 {
   font-size: var(--fs-xl);
   color: var(--gold);
   text-shadow: 0 2px 0 var(--outline);
@@ -2366,7 +2368,7 @@ button.chat-popout-send {
 .notif-bell-badge {
   line-height: 1;
   font-size: var(--fs-2xs);
-  color: var(--text-1);
+  color: var(--outline);
   background: var(--red);
   box-shadow: 0 0 0 2px var(--text-1), 0 2px 4px rgba(0, 0, 0, 0.4);
 }
@@ -3764,7 +3766,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 }
 
 .bestiary-tier[data-tier="boss"] { background: var(--gold); }
-.bestiary-tier[data-tier="raid"] { color: var(--text-1); background: var(--red); }
+.bestiary-tier[data-tier="raid"] { background: var(--red); }
 
 .bestiary-progress {
   display: flex;

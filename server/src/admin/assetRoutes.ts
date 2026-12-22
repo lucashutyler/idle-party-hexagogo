@@ -6,7 +6,7 @@ import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
-import { computeAssetCoverage } from '../game/AssetCoverage.js';
+import { computeAssetCoverage, computeVersionAssetCoverage } from '../game/AssetCoverage.js';
 import { assertSheetNotLive, sheetsInVersions } from '../game/MapSheets.js';
 
 /**
@@ -95,7 +95,8 @@ export function registerAssetRoutes(router: Router, { contentStore, versionStore
 
   /**
    * Which content is missing art, broken down by kind. `includeEntries` adds
-   * the per-id detail; `missingOnly` trims that to just the gaps.
+   * the per-id detail; `missingOnly` trims that to just the gaps; `versionId`
+   * asks about a version instead of live content.
    */
   router.get('/assets/coverage', async (req, res) => {
     const kindParam = req.query.kind;
@@ -109,13 +110,20 @@ export function registerAssetRoutes(router: Router, { contentStore, versionStore
       return;
     }
     try {
-      const report = await computeAssetCoverage(contentStore(), assetStore, {
+      const options = {
         kind: kindParam,
         includeEntries: req.query.includeEntries === 'true',
         missingOnly: req.query.missingOnly === 'true',
         entryLimit: req.query.limit ? Number(req.query.limit) : undefined,
         versionSheets: () => sheetsInVersions(versionStore()),
-      });
+      };
+      const report = req.query.versionId === undefined
+        ? await computeAssetCoverage(contentStore(), assetStore, options)
+        : await computeVersionAssetCoverage(contentStore(), versionStore(), String(req.query.versionId), assetStore, options);
+      if (!report) {
+        res.status(404).json({ error: 'Version not found.' });
+        return;
+      }
       res.json(report);
     } catch (err) {
       sendError(res, err);

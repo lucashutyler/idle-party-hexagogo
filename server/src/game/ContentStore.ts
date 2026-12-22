@@ -10,11 +10,12 @@ import type { NpcDefinition } from '@idle-party-rpg/shared';
 import type { QuestDefinition } from '@idle-party-rpg/shared';
 import type { DungeonDefinition } from '@idle-party-rpg/shared';
 import type { SkillDefinition, SkillSlot } from '@idle-party-rpg/shared';
-import type { DesignNote, MapSceneryDefinition, WorldEventDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, DesignNote, MapSceneryDefinition, WorldEventDefinition } from '@idle-party-rpg/shared';
 import { SEED_MONSTERS, SEED_ITEMS, SEED_ZONES, SEED_ENCOUNTERS, SEED_TILE_TYPES, SEED_RECIPES, SEED_NPCS, SEED_HENCHMEN, SEED_DUNGEONS, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, migrateLegacySet, migrateLegacySkill, findSetConflicts, DEFAULT_MAP_ID, migrateWorldData } from '@idle-party-rpg/shared';
 import { TileType } from '@idle-party-rpg/shared';
 import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
 import { backUpDataFiles } from './BootBackup.js';
+import { migrateItem } from './migrateItem.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, pathExists, readJsonFile, writeFileAtomic } from './JsonFiles.js';
 import { sceneryNeedsType, sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
@@ -25,6 +26,7 @@ export interface SeedDefinitions {
   encounters?: EncounterDefinition[];
   monsters?: MonsterDefinition[];
   dungeons?: DungeonDefinition[];
+  cutscenes?: CutsceneDefinition[];
 }
 
 export interface SeedUpgrade extends SeedDefinitions {
@@ -51,9 +53,10 @@ const SKILL_SLOTS_FILE = path.join(DATA_DIR, 'skill-slots.json');
 const DESIGN_NOTES_FILE = path.join(DATA_DIR, 'design-notes.json');
 const WORLD_EVENTS_FILE = path.join(DATA_DIR, 'world-events.json');
 const MAP_SCENERY_FILE = path.join(DATA_DIR, 'map-scenery.json');
+const CUTSCENES_FILE = path.join(DATA_DIR, 'cutscenes.json');
 const OPTIONAL_CONTENT_FILES = [
   ENCOUNTERS_FILE, SETS_FILE, SHOPS_FILE, HENCHMEN_FILE, TILE_TYPES_FILE, RECIPES_FILE, NPCS_FILE, QUESTS_FILE,
-  DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE, MAP_SCENERY_FILE,
+  DUNGEONS_FILE, SKILLS_FILE, SKILL_SLOTS_FILE, DESIGN_NOTES_FILE, WORLD_EVENTS_FILE, MAP_SCENERY_FILE, CUTSCENES_FILE,
 ];
 const CONTENT_FILES = [MONSTERS_FILE, ITEMS_FILE, ZONES_FILE, WORLD_FILE, ...OPTIONAL_CONTENT_FILES];
 
@@ -83,6 +86,7 @@ export class ContentStore {
   private worldEvents = new Map<string, WorldEventDefinition>();
   /** By map id. */
   private mapScenery = new Map<string, MapSceneryDefinition>();
+  private cutscenes = new Map<string, CutsceneDefinition>();
   private timedEffects: { epoch: number; found: boolean } | null = null;
   private world: WorldData = {
     startTile: { col: 0, row: 0 },
@@ -238,6 +242,14 @@ export class ContentStore {
     return this.mapScenery.get(mapId);
   }
 
+  getAllCutscenes(): Record<string, CutsceneDefinition> {
+    return Object.fromEntries(this.cutscenes);
+  }
+
+  getCutscene(id: string): CutsceneDefinition | undefined {
+    return this.cutscenes.get(id);
+  }
+
   getAllWorldEvents(): Record<string, WorldEventDefinition> {
     const result: Record<string, WorldEventDefinition> = {};
     for (const [id, def] of this.worldEvents) result[id] = def;
@@ -283,6 +295,11 @@ export class ContentStore {
 
   getQuest(id: string): QuestDefinition | undefined {
     return this.quests.get(id);
+  }
+
+  /** The quest that ends the tutorial, or null when none is marked. */
+  getTutorialQuestId(): string | null {
+    return Object.values(this.getQuestCatalog()).find(quest => quest.endsTutorial === true)?.id ?? null;
   }
 
   getAllQuests(): Record<string, QuestDefinition> {
@@ -760,6 +777,19 @@ export class ContentStore {
     return { success: true };
   }
 
+  // --- Cutscene CRUD ---
+
+  async addOrUpdateCutscene(scene: CutsceneDefinition): Promise<void> {
+    this.cutscenes.set(scene.id, scene);
+    await this.save();
+  }
+
+  async deleteCutscene(id: string): Promise<{ success: boolean; error?: string }> {
+    if (!this.cutscenes.delete(id)) return { success: false, error: 'Cutscene not found.' };
+    await this.save();
+    return { success: true };
+  }
+
   // --- Tile Type CRUD ---
 
   async addOrUpdateTileType(def: TileTypeDefinition): Promise<void> {
@@ -864,7 +894,7 @@ export class ContentStore {
   // --- Snapshot ---
 
   /** Export current live state as a ContentSnapshot. */
-  toSnapshot(): { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters: EncounterDefinition[]; sets: SetDefinition[]; shops: ShopDefinition[]; henchmen: HenchmanDefinition[]; tileTypes: TileTypeDefinition[]; recipes: RecipeDefinition[]; npcs: NpcDefinition[]; quests: QuestDefinition[]; dungeons: DungeonDefinition[]; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[]; designNotes: DesignNote[]; worldEvents: WorldEventDefinition[]; mapScenery: MapSceneryDefinition[]; world: WorldData } {
+  toSnapshot(): { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters: EncounterDefinition[]; sets: SetDefinition[]; shops: ShopDefinition[]; henchmen: HenchmanDefinition[]; tileTypes: TileTypeDefinition[]; recipes: RecipeDefinition[]; npcs: NpcDefinition[]; quests: QuestDefinition[]; dungeons: DungeonDefinition[]; skills: SkillDefinition[]; skillSlotSchedules: { className: string; slots: SkillSlot[] }[]; designNotes: DesignNote[]; worldEvents: WorldEventDefinition[]; mapScenery: MapSceneryDefinition[]; cutscenes: CutsceneDefinition[]; world: WorldData } {
     return {
       monsters: Array.from(this.monsters.values()),
       items: Array.from(this.items.values()),
@@ -883,12 +913,13 @@ export class ContentStore {
       designNotes: Array.from(this.designNotes.values()),
       worldEvents: Array.from(this.worldEvents.values()),
       mapScenery: Array.from(this.mapScenery.values()),
+      cutscenes: Array.from(this.cutscenes.values()),
       world: JSON.parse(JSON.stringify(this.world)),
     };
   }
 
   /** Bulk-replace all content from a snapshot (used for deploy). */
-  async replaceAll(snapshot: { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters?: EncounterDefinition[]; sets?: SetDefinition[]; shops?: ShopDefinition[]; henchmen?: HenchmanDefinition[]; tileTypes?: TileTypeDefinition[]; recipes?: RecipeDefinition[]; npcs?: NpcDefinition[]; quests?: QuestDefinition[]; dungeons?: DungeonDefinition[]; skills?: SkillDefinition[]; skillSlotSchedules?: { className: string; slots: SkillSlot[] }[]; designNotes?: DesignNote[]; worldEvents?: WorldEventDefinition[]; mapScenery?: MapSceneryDefinition[]; world: WorldData }): Promise<void> {
+  async replaceAll(snapshot: { monsters: MonsterDefinition[]; items: ItemDefinition[]; zones: ZoneDefinition[]; encounters?: EncounterDefinition[]; sets?: SetDefinition[]; shops?: ShopDefinition[]; henchmen?: HenchmanDefinition[]; tileTypes?: TileTypeDefinition[]; recipes?: RecipeDefinition[]; npcs?: NpcDefinition[]; quests?: QuestDefinition[]; dungeons?: DungeonDefinition[]; skills?: SkillDefinition[]; skillSlotSchedules?: { className: string; slots: SkillSlot[] }[]; designNotes?: DesignNote[]; worldEvents?: WorldEventDefinition[]; mapScenery?: MapSceneryDefinition[]; cutscenes?: CutsceneDefinition[]; world: WorldData }): Promise<void> {
     this.epoch++;
     this.monsters.clear();
     for (const m of snapshot.monsters) this.monsters.set(m.id, m);
@@ -973,6 +1004,12 @@ export class ContentStore {
     }
     // keep-when-absent: an absent `worldEvents` key keeps live events; `[]` clears them.
 
+    if (snapshot.cutscenes) {
+      this.cutscenes.clear();
+      for (const c of snapshot.cutscenes) this.cutscenes.set(c.id, c);
+    }
+    // keep-when-absent: an absent `cutscenes` key keeps live scenes; `[]` clears them.
+
     this.world = snapshot.world;
     // Normalize legacy snapshots (no mapId / maps) into the multi-map shape.
     migrateWorldData(this.world);
@@ -1034,6 +1071,7 @@ export class ContentStore {
       [DESIGN_NOTES_FILE, json(Array.from(this.designNotes.values()))],
       [WORLD_EVENTS_FILE, json(Array.from(this.worldEvents.values()))],
       [MAP_SCENERY_FILE, json(Array.from(this.mapScenery.values()))],
+      [CUTSCENES_FILE, json(Array.from(this.cutscenes.values()))],
     ];
   }
 
@@ -1052,6 +1090,11 @@ export class ContentStore {
     for (const dungeon of defs.dungeons ?? []) {
       if (this.dungeons.has(dungeon.id)) continue;
       this.dungeons.set(dungeon.id, dungeon);
+      added++;
+    }
+    for (const scene of defs.cutscenes ?? []) {
+      if (this.cutscenes.has(scene.id)) continue;
+      this.cutscenes.set(scene.id, scene);
       added++;
     }
     return added;
@@ -1082,7 +1125,7 @@ export class ContentStore {
     for (const z of zonesArr) this.zones.set(z.id, z);
     this.world = world;
 
-    const [encountersArr, setsArr, shopsArr, henchmenArr, tileTypesArr, recipesArr, npcsArr, questsArr, dungeonsArr, designNotesArr, skillsArr, slotsArr, worldEventsArr, mapSceneryArr] = await Promise.all([
+    const [encountersArr, setsArr, shopsArr, henchmenArr, tileTypesArr, recipesArr, npcsArr, questsArr, dungeonsArr, designNotesArr, skillsArr, slotsArr, worldEventsArr, mapSceneryArr, cutscenesArr] = await Promise.all([
       readContentList<EncounterDefinition>(ENCOUNTERS_FILE),
       readContentList<SetDefinition>(SETS_FILE),
       readContentList<ShopDefinition>(SHOPS_FILE),
@@ -1097,6 +1140,7 @@ export class ContentStore {
       readContentList<{ className: string; slots: SkillSlot[] }>(SKILL_SLOTS_FILE),
       readContentList<WorldEventDefinition>(WORLD_EVENTS_FILE),
       readContentList<MapSceneryDefinition>(MAP_SCENERY_FILE),
+      readContentList<CutsceneDefinition>(CUTSCENES_FILE),
     ]);
 
     for (const e of encountersArr ?? []) this.encounters.set(e.id, e);
@@ -1123,6 +1167,7 @@ export class ContentStore {
     for (const n of designNotesArr ?? []) this.designNotes.set(n.id, n);
     for (const e of worldEventsArr ?? []) this.worldEvents.set(e.id, e);
     for (const s of mapSceneryArr ?? []) this.mapScenery.set(s.id, s);
+    for (const c of cutscenesArr ?? []) this.cutscenes.set(c.id, c);
 
     const skillsSeeded = !skillsArr;
     if (skillsArr) {
@@ -1230,48 +1275,14 @@ export class ContentStore {
     return migrated;
   }
 
-  /**
-   * Migrate items from old format:
-   * - twoHanded: true + equipSlot: 'mainhand' → equipSlot: 'twohanded'
-   * - twoHanded on non-weapon items → remove property
-   * - dodgeChance → remove
-   * - classRestriction string → string[]
-   * - missing value → set to 1
-   */
   private migrateItems(): boolean {
     let migrated = false;
-
-    for (const item of this.items.values()) {
-      const raw = item as unknown as Record<string, unknown>;
-
-      // twoHanded migration
-      if (raw['twoHanded']) {
-        if (item.equipSlot === 'mainhand') {
-          item.equipSlot = 'twohanded';
-        }
-        delete raw['twoHanded'];
-        migrated = true;
-      }
-
-      // dodgeChance removal
-      if (raw['dodgeChance'] != null) {
-        delete raw['dodgeChance'];
-        migrated = true;
-      }
-
-      // classRestriction string → string[]
-      if (typeof item.classRestriction === 'string') {
-        (item as { classRestriction: string[] }).classRestriction = [item.classRestriction as unknown as string];
-        migrated = true;
-      }
-
-      // Add default value
-      if (item.value == null) {
-        item.value = 1;
-        migrated = true;
-      }
+    for (const [id, item] of this.items) {
+      const next = migrateItem(item);
+      if (next === item) continue;
+      this.items.set(id, next);
+      migrated = true;
     }
-
     if (migrated) {
       console.log('[ContentStore] Migrated items to new format');
     }

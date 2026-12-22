@@ -19,6 +19,15 @@ export function noteDamage(tally: DamageTally, events: readonly CombatEvent[], n
   }
 }
 
+export function sumDamageTallies(tallies: readonly DamageTally[]): DamageTally {
+  const sum = emptyDamageTally();
+  for (const { dealt, taken } of tallies) {
+    for (const [name, amount] of dealt) add(sum.dealt, name, amount);
+    for (const [name, amount] of taken) add(sum.taken, name, amount);
+  }
+  return sum;
+}
+
 function add(totals: Map<string, number>, name: string | undefined, amount: number): void {
   if (name !== undefined) totals.set(name, (totals.get(name) ?? 0) + amount);
 }

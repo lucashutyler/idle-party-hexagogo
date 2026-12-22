@@ -5,6 +5,7 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'accounts',
   'api-tokens',
   'commissions',
+  'cutscenes',
   'design-notes',
   'dungeons',
   'encounters',
@@ -12,6 +13,7 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'henchmen',
   'invite-list',
   'items',
+  'map-scenery',
   'mcp-oauth',
   'monsters',
   'npcs',
@@ -25,7 +27,6 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'trades',
   'world',
   'world-events',
-  'map-scenery',
   'zones',
 ]);
 

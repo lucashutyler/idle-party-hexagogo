@@ -101,8 +101,11 @@ export class CodexKnowledge {
     this.changes++;
   }
 
-  noteItem(itemId: string): void {
-    if (this.add(this.items, itemId, CODEX_CAPS.items)) this.pushRecent({ kind: 'item', id: itemId });
+  /** Whether the item is new to this player. */
+  noteItem(itemId: string): boolean {
+    if (!this.add(this.items, itemId, CODEX_CAPS.items)) return false;
+    this.pushRecent({ kind: 'item', id: itemId });
+    return true;
   }
 
   hasMonster(id: string): boolean { return this.monsters.has(id); }

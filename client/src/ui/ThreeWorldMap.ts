@@ -16,6 +16,7 @@ import type {
   OtherPlayerState,
   WorldTileDefinition,
   MapTransitionLink,
+  OffsetCoord,
   PixelCoord,
 } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
@@ -38,6 +39,8 @@ import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, partyFogPath, sameRoomIds } from './p
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
 import { edgeArrowPlacement } from './mapEdgeArrow';
 import type { ScreenRect } from './mapEdgeArrow';
+import { spokenRoom } from './mapCursor';
+import { isPageZoomed } from './pageZoom';
 import { guildTagOf, wantsPartyOf } from './guildTag';
 
 export interface TileClickInfo {
@@ -170,6 +173,13 @@ function hexOutlineSvg(strokeAttrs = ''): string {
   </svg>`;
 }
 
+/** A dark line under a light one, so it shows on any terrain. */
+function cursorSvg(): string {
+  const points = '34,0 17,29.44 -17,29.44 -34,0 -17,-29.44 17,-29.44';
+  return '<svg viewBox="-40 -35 80 70" width="80" height="70" aria-hidden="true">'
+    + `<polygon class="three-map-cursor-under" points="${points}"/><polygon class="three-map-cursor-line" points="${points}"/></svg>`;
+}
+
 export class ThreeWorldMap {
   private container: HTMLElement;
   private worldCache: WorldCache;
@@ -181,6 +191,7 @@ export class ThreeWorldMap {
   private partyFogEl: HTMLDivElement;
   private hoverEl: HTMLDivElement;
   private selectedEl: HTMLDivElement;
+  private cursorEl: HTMLDivElement;
   private pathEl: HTMLDivElement;
   private questTargetsEl: HTMLDivElement;
   private locksEl: HTMLDivElement;
@@ -367,6 +378,10 @@ export class ThreeWorldMap {
     this.selectedEl = this.addOverlayLayer('three-map-selected');
     this.selectedEl.innerHTML = hexOutlineSvg();
     this.selectedEl.style.display = 'none';
+
+    this.cursorEl = this.addOverlayLayer('three-map-cursor');
+    this.cursorEl.innerHTML = cursorSvg();
+    this.cursorEl.style.display = 'none';
 
     this.pathEl = this.addOverlayLayer('three-map-path');
     this.questTargetsEl = this.addOverlayLayer('three-map-quest-targets');
@@ -555,10 +570,81 @@ export class ThreeWorldMap {
     this.selectedEl.style.top = `${p.y}px`;
   }
 
+  /** The room outlined as the keyboard's; null hides the outline. */
+  setCursor(room: OffsetCoord | null): void {
+    this.cursorEl.style.display = room ? '' : 'none';
+    if (!room) return;
+    const p = cubeToPixel(offsetToCube(room));
+    this.cursorEl.style.left = `${p.x}px`;
+    this.cursorEl.style.top = `${p.y}px`;
+  }
+
+  /** Every room on the drawn map that can be entered. */
+  getRooms(): OffsetCoord[] {
+    return this.grid.getAllTiles().filter(tile => tile.isTraversable).map(tile => cubeToOffset(tile.coord));
+  }
+
+  /** The party's room; null while the drawn map isn't the party's. */
+  getPartyRoom(): OffsetCoord | null {
+    return this.partyRendered ? { col: this.partyTargetCol, row: this.partyTargetRow } : null;
+  }
+
+  /** The room nearest the middle of the view, or of where the view is going. */
+  getCentreRoom(): OffsetCoord | null {
+    const x = this.camAnim?.targetX ?? this.camWorldX;
+    const y = this.camAnim?.targetY ?? this.camWorldY;
+    const distance = (room: OffsetCoord) => {
+      const p = cubeToPixel(offsetToCube(room));
+      return Math.hypot(p.x - x, p.y - y);
+    };
+    return this.getRooms().reduce<OffsetCoord | null>((best, room) => (!best || distance(room) < distance(best) ? room : best), null);
+  }
+
+  /** The room in words, telling no more than its tooltip does. */
+  describeRoom(room: OffsetCoord): string {
+    const info = this.getTileInfo(room.col, room.row);
+    if (!info) return '';
+    const key = `${room.col},${room.row}`;
+    const offers = (this.roomActions.get(key) ?? []).map(action => {
+      const unknownDoor = action.kind === 'travel' && !this.worldCache.isRoomFound(action.targetId);
+      return `${unknownDoor ? UNKNOWN_DOOR_TEXT : action.name}${action.locked ? ', locked' : ''}`;
+    });
+    return spokenRoom({
+      room,
+      found: info.isUnlocked ? {
+        name: info.roomName || 'Unnamed room',
+        zone: info.zoneName,
+        offers: [...offers, ...(this.questTargetsByRoom.get(key) ?? []).map(name => `Quest: ${name}`)],
+        others: this.countOthersAt(room.col, room.row),
+        partyFog: !!info.partyFog,
+      } : null,
+      isCurrent: info.isCurrentTile,
+      locked: this.lockedRooms.has(key),
+      mainStory: info.mainStory ?? [],
+      party: this.getPartyRoom(),
+    });
+  }
+
+  /** Pans once a room comes near the edge of what the sheet leaves free, and then stops following the party. */
+  keepRoomInView(room: OffsetCoord, insets: { right: number; bottom: number }): void {
+    const width = this.canvasCssWidth() - insets.right;
+    const height = this.canvasCssHeight() - insets.bottom;
+    if (width <= 0 || height <= 0) return;
+    const camX = this.camAnim?.targetX ?? this.camWorldX;
+    const camY = this.camAnim?.targetY ?? this.camWorldY;
+    const zoom = this.camAnim?.targetZoom ?? this.zoom;
+    const p = cubeToPixel(offsetToCube(room));
+    const sx = this.canvasCssWidth() / 2 + (p.x - camX) * zoom;
+    const sy = this.canvasCssHeight() / 2 + (p.y - camY) * zoom;
+    if (!outsideFollowFrame(sx, sy, width, height)) return;
+    this.setFollowing(false);
+    this.animateCamera(p.x + insets.right / 2 / zoom, p.y + insets.bottom / 2 / zoom, zoom, FOLLOW_TWEEN_MS, this.camAnim?.savesZoom ?? true);
+  }
+
   /** Moves the view by screen pixels, for keyboard panning. */
   panBy(dx: number, dy: number): void {
     this.setFollowing(false);
-    this.camAnim = null;
+    this.finishCameraAnim();
     this.camWorldX += dx / this.zoom;
     this.camWorldY += dy / this.zoom;
     this.clampCamWithOverdrag();
@@ -794,7 +880,7 @@ export class ThreeWorldMap {
     this.setFollowing(true);
     if (!this.partyRendered) return;
     const px = cubeToPixel(offsetToCube({ col: this.partyTargetCol, row: this.partyTargetRow }));
-    this.animateCamera(px.x, px.y, this.zoom, FOLLOW_TWEEN_MS);
+    this.animateCamera(px.x, px.y, this.camAnim?.targetZoom ?? this.zoom, FOLLOW_TWEEN_MS);
   }
 
   /** Pans to a room and leaves the camera there, even if the party walks on. */
@@ -1132,11 +1218,13 @@ export class ThreeWorldMap {
         this.onPointerDown(t.clientX, t.clientY);
         this.lastTouch = { x: t.clientX, y: t.clientY };
       } else if (e.touches.length === 2) {
-        this.beginPinch(e);
+        if (isPageZoomed()) this.endTouch(false);
+        else this.beginPinch(e);
       }
     }, { passive: false });
 
     this.canvas.addEventListener('touchmove', e => {
+      if (e.touches.length > 1 && !this.isPinching && isPageZoomed()) return;
       e.preventDefault();
       if (e.touches.length === 2 && this.isPinching) {
         this.updatePinch(e);

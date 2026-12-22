@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { MANAGED_ASSET_KINDS } from '@idle-party-rpg/shared';
 import type { ManagedAssetKind } from '@idle-party-rpg/shared';
-import { computeAssetCoverage } from '../../game/AssetCoverage.js';
+import { computeAssetCoverage, computeVersionAssetCoverage } from '../../game/AssetCoverage.js';
 import { FORCE_SHEET_HINT, assertSheetNotLive, sheetsInVersions } from '../../game/MapSheets.js';
 import { describeAssetKinds } from '../../admin/assetRoutes.js';
 import type { McpToolDeps } from './McpToolDeps.js';
@@ -45,16 +45,19 @@ export async function listAssetKinds() {
 
 export async function getAssetCoverage(
   deps: McpToolDeps,
-  args: { kind?: ManagedAssetKind; includeEntries?: boolean; missingOnly?: boolean; limit?: number }
+  args: { kind?: ManagedAssetKind; includeEntries?: boolean; missingOnly?: boolean; limit?: number; versionId?: string }
 ) {
   try {
-    return await computeAssetCoverage(deps.contentStore(), deps.assetStore, {
+    const options = {
       kind: args.kind,
       includeEntries: args.includeEntries ?? false,
       missingOnly: args.missingOnly ?? false,
       entryLimit: args.limit,
       versionSheets: () => sheetsInVersions(deps.versionStore()),
-    });
+    };
+    if (args.versionId === undefined) return await computeAssetCoverage(deps.contentStore(), deps.assetStore, options);
+    const report = await computeVersionAssetCoverage(deps.contentStore(), deps.versionStore(), args.versionId, deps.assetStore, options);
+    return report ?? { error: `Version '${args.versionId}' no longer exists.` };
   } catch (err) {
     return { error: errorMessage(err) };
   }
@@ -128,12 +131,13 @@ export function registerAssetTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'get_asset_coverage',
     {
-      description: 'Report which content is missing artwork, broken down by asset kind. Counts required ids, how many have art of their own, how many still render real art through a fallback (rooms fall back to room-type art, combat backdrops to zone art), plus orphaned files left by deleted content. A map sheet that only a draft or an older version uses is listed under usedByVersions. Use this to find art gaps before authoring.',
+      description: 'Report which content is missing artwork, broken down by asset kind. Counts required ids, how many have art of their own, how many still render real art through a fallback (rooms fall back to room-type art, combat backdrops to zone art), plus orphaned files left by deleted content. A map sheet that only a draft or an older version uses is listed under usedByVersions. Use this to find art gaps before authoring. With versionId it asks what that draft or version needs, and never calls art that live content uses an orphan.',
       inputSchema: {
         kind: ASSET_KIND_ENUM.optional().describe('Restrict the report to a single asset kind.'),
         includeEntries: z.boolean().optional().describe('Include the per-id detail list, not just per-kind counts.'),
         missingOnly: z.boolean().optional().describe('With includeEntries, list only ids that have no artwork of their own.'),
         limit: z.number().optional().describe('Cap on entries returned per kind (default 500).'),
+        versionId: z.string().optional().describe('If given, report on this draft/version instead of live content.'),
       },
     },
     async (args) => {

@@ -81,7 +81,7 @@ class SceneryEditor {
       title: `Scenery: ${escapeHtml(map.name)}`,
       width: '1500px',
       bodyHtml: this.bodyHtml(),
-      confirmClose: () => this.fingerprint() === this.opened || confirm('Close without saving the changes to this scenery?'),
+      canClose: () => this.fingerprint() === this.opened || confirm('Close without saving the changes to this scenery?'),
       onClose: () => {
         if (this.timer) clearTimeout(this.timer);
         this.preview.destroy();

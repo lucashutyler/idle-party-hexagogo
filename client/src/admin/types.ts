@@ -15,9 +15,11 @@ import type {
   DungeonDefinition,
   SkillDefinition,
   SkillSlot,
+  ContentNeeds,
   DesignNote,
   WorldEventDefinition,
   MapSceneryDefinition,
+  CutsceneDefinition,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -59,6 +61,8 @@ export interface ApiTokenData {
   expiresAt: string | null;
   lastUsedAt: string | null;
   expired: boolean;
+  /** Set on a limited token. */
+  scope?: string;
 }
 
 /** An MCP client an admin approved through the OAuth consent page. */
@@ -88,6 +92,8 @@ export interface AccountData {
   /** True when the role comes from ADMIN_EMAILS and can't be edited here. */
   roleLocked: boolean;
   chatRefusals: ChatRefusalCount | null;
+  /** The player whose invite link they came by. */
+  invitedBy: string | null;
 }
 
 export type AccountSortColumn = 'username' | 'email' | 'status' | 'level' | 'class' | 'created' | 'lastActive';
@@ -116,6 +122,7 @@ export interface ContentData {
   designNotes: Record<string, DesignNote>;
   worldEvents: Record<string, WorldEventDefinition>;
   mapScenery: Record<string, MapSceneryDefinition>;
+  cutscenes: Record<string, CutsceneDefinition>;
   world: WorldData;
 }
 
@@ -127,6 +134,8 @@ export interface ContentVersion {
   createdAt: string;
   createdFrom: string | null;
   publishedAt: string | null;
+  needs?: ContentNeeds;
+  importedFrom?: string;
 }
 
 export type TabId =
@@ -150,6 +159,7 @@ export type TabId =
   | 'tile-types'
   | 'dungeons'
   | 'world-events'
+  | 'cutscenes'
   | 'simulator'
   | 'maps'
   | 'map'
@@ -187,6 +197,7 @@ export const TABS: TabDef[] = [
   { id: 'tile-types', label: 'Tile Types', icon: '■' },
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
+  { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },

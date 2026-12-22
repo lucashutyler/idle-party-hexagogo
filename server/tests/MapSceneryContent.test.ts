@@ -207,12 +207,13 @@ describe('over REST', () => {
 
   it('counts sheets by who needs them: a live map, a version, or nobody', async () => {
     await content.addOrUpdateMapScenery(testScenery());
-    await draftOf({ ...live(), mapScenery: [testScenery({ sheet: { ...testScenery().sheet!, art: 'next_sheet' } })] });
+    const draft = await draftOf({ ...live(), mapScenery: [testScenery({ sheet: { ...testScenery().sheet!, art: 'next_sheet' } })] });
     for (const id of ['next_sheet', 'old_sheet']) await assets.write('map-sheet', id, makeWebp(64, 64));
-    const coverage = async () => (await call('GET', '/assets/coverage?kind=map-sheet')).body.kinds[0];
+    const coverage = async (query = '') => (await call('GET', `/assets/coverage?kind=map-sheet${query}`)).body.kinds[0];
     expect(await coverage()).toMatchObject({ required: 1, missing: 1, usedByVersions: ['next_sheet'], orphans: ['old_sheet'] });
     await assets.write('map-sheet', 'test_sheet', makeWebp(64, 64));
     expect(await coverage()).toMatchObject({ required: 1, present: 1, missing: 0 });
+    expect(await coverage(`&versionId=${draft.id}`)).toMatchObject({ required: 1, present: 1, overrides: 1, orphans: ['old_sheet'] });
   });
 });
 

@@ -1,16 +1,15 @@
-import { EVERYONE_CONFIRMATION, MAX_GIFT_MESSAGE, MAX_STACK, MAX_STAFF_GIFT_GOLD, STAFF_SENDER_NAME, cleanStaffText, isWholeItemCount } from '@idle-party-rpg/shared';
+import { EVERYONE_CONFIRMATION, STAFF_SENDER_NAME } from '@idle-party-rpg/shared';
 import type { GiftBatchView, GiftPreview, MailboxContents, MailboxEntry, StaffAudience } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../game/ContentStore.js';
-import { isJsonObject } from '../game/JsonFiles.js';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import { StaffLog } from './StaffLogStore.js';
 import type { StaffLogStore } from './StaffLogStore.js';
 import { StaffPreviews, StaffRefusal } from './StaffPreviews.js';
 import { parseStaffAudience } from './StaffAudience.js';
 import type { StaffAudiences } from './StaffAudience.js';
+import { parseStaffContents } from './staffContents.js';
 
 export const SAMPLE_NAMES = 20;
-const CONTENT_KEYS = ['itemId', 'quantity', 'gold', 'message'];
 
 export interface StaffActor {
   email: string;
@@ -72,7 +71,7 @@ export class GiftService {
   }
 
   preview(actor: StaffActor, rawAudience: unknown, rawContents: unknown): GiftPreview {
-    const contents = this.parseContents(rawContents);
+    const contents = parseStaffContents(rawContents, this.deps.contentStore());
     const audience = parseStaffAudience(rawAudience);
     const { usernames, label, isEveryone, unknownNames, unreachableNames } = this.deps.audiences.resolve(audience);
     const itemName = contents.itemId ? this.deps.contentStore().getItem(contents.itemId)?.name : undefined;
@@ -101,7 +100,7 @@ export class GiftService {
     const { confirmation: expected, ...draft } = this.previews.get(previewId, actor.email);
     if (draft.recipients.length === 0) throw new StaffRefusal('Nobody would get this.');
     if (expected && confirmation !== expected) throw new StaffRefusal(`Type ${expected} to send this to every player.`);
-    this.parseContents(draft.contents);
+    parseStaffContents(draft.contents, this.deps.contentStore());
 
     this.previews.drop(previewId);
     const batch: GiftBatch = { ...draft, id: previewId, by: actor.label, createdAt: this.now(), status: 'sending' };
@@ -119,7 +118,7 @@ export class GiftService {
     const batch = this.log.find(id);
     if (!batch) throw new StaffRefusal('That gift is not in the log.', 404);
     if (batch.status === 'sent') return toView(batch);
-    this.parseContents(batch.contents);
+    parseStaffContents(batch.contents, this.deps.contentStore());
     return this.run(batch, () => this.deliver(batch));
   }
 
@@ -143,36 +142,6 @@ export class GiftService {
     await this.deps.playerManager().deliverStaffGifts(gifts, () => this.log.replace(sent));
     console.log(`[Gifts] Gift ${batch.id} reached ${recipients.length} player(s)`);
     return toView(sent);
-  }
-
-  private parseContents(raw: unknown): MailboxContents {
-    if (!isJsonObject(raw)) throw new StaffRefusal('Choose an item or some gold.');
-    const unknown = Object.keys(raw).find(key => !CONTENT_KEYS.includes(key));
-    if (unknown !== undefined) throw new StaffRefusal(`Unknown gift field: ${unknown}`);
-    const { itemId, quantity, gold, message } = raw;
-    const contents: MailboxContents = {};
-    if (itemId !== undefined) {
-      if (typeof itemId !== 'string' || !this.deps.contentStore().getItem(itemId)) throw new StaffRefusal('That item is not in the live game.');
-      if (!isWholeItemCount(quantity) || quantity > MAX_STACK) throw new StaffRefusal(`The quantity must be a whole number from 1 to ${MAX_STACK}.`);
-      contents.itemId = itemId;
-      contents.quantity = quantity;
-    } else if (quantity !== undefined) {
-      throw new StaffRefusal('Choose the item that quantity is for.');
-    }
-    if (gold !== undefined) {
-      if (!isWholeItemCount(gold) || gold > MAX_STAFF_GIFT_GOLD) {
-        throw new StaffRefusal(`Gold must be a whole number from 1 to ${MAX_STAFF_GIFT_GOLD.toLocaleString('en-US')}.`);
-      }
-      contents.gold = gold;
-    }
-    if (!contents.itemId && !contents.gold) throw new StaffRefusal('Choose an item or some gold.');
-    if (message !== undefined) {
-      if (typeof message !== 'string') throw new StaffRefusal('The message must be text.');
-      const text = cleanStaffText(message);
-      if (text.length > MAX_GIFT_MESSAGE) throw new StaffRefusal(`The message can be at most ${MAX_GIFT_MESSAGE} characters.`);
-      if (text) contents.message = text;
-    }
-    return contents;
   }
 }
 

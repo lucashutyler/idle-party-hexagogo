@@ -4,6 +4,7 @@ import { dungeonStageCard, dungeonTrackHtml, floorPips } from '../src/combat/Dun
 import { DUNGEON_RESULT_DELAY_MS, DungeonResultModal, dungeonResultView, formatRunDuration } from '../src/ui/DungeonResultModal';
 import { DUNGEON_BANNER_MS, DungeonRunBanner, newRunStarted } from '../src/ui/DungeonRunBanner';
 import { dismissTop } from '../src/ui/ModalStack';
+import { setCutsceneShowing } from '../src/ui/stageGate';
 import type { GameClient } from '../src/network/GameClient';
 
 const RUN: DungeonRunInfo = { dungeonId: 'pit', name: 'Pit', floor: 2, totalFloors: 4, isBossFloor: false };
@@ -19,6 +20,7 @@ function result(over: Partial<DungeonRunResult> = {}): DungeonRunResult {
 
 interface FakeClient {
   lastState: ServerStateMessage | null;
+  lastRecap: AwayLedger | null;
   sendAckDungeonResult: ReturnType<typeof vi.fn>;
   subscribe(cb: (state: ServerStateMessage) => void, opts?: { replay?: boolean }): () => void;
   push(over: Partial<ServerStateMessage>): void;
@@ -28,6 +30,7 @@ function fakeClient(first: Partial<ServerStateMessage> | null = {}): FakeClient 
   let listener: ((state: ServerStateMessage) => void) | null = null;
   const c: FakeClient = {
     lastState: first ? ({ itemDefinitions: {}, ...first } as ServerStateMessage) : null,
+    lastRecap: null,
     sendAckDungeonResult: vi.fn(),
     subscribe(cb, opts) {
       listener = cb;
@@ -35,6 +38,7 @@ function fakeClient(first: Partial<ServerStateMessage> | null = {}): FakeClient 
       return () => { listener = null; };
     },
     push(over) {
+      c.lastRecap = over.awayRecap ?? null;
       c.lastState = { itemDefinitions: {}, ...over } as ServerStateMessage;
       listener?.(c.lastState);
     },
@@ -115,6 +119,20 @@ describe('the run result card', () => {
     expect(modal()).toBeNull();
 
     client.push({ dungeonResult: result() });
+    vi.advanceTimersByTime(DUNGEON_RESULT_DELAY_MS);
+    expect(modal()).not.toBeNull();
+  });
+
+  it('waits for a cutscene to end, and counts as pending meanwhile', () => {
+    const client = fakeClient();
+    const results = new DungeonResultModal(asClient(client));
+    expect(results.pending()).toBe(false);
+    setCutsceneShowing(true);
+    client.push({ dungeonResult: result() });
+    vi.advanceTimersByTime(DUNGEON_RESULT_DELAY_MS * 2);
+    expect(modal()).toBeNull();
+    expect(results.pending()).toBe(true);
+    setCutsceneShowing(false);
     vi.advanceTimersByTime(DUNGEON_RESULT_DELAY_MS);
     expect(modal()).not.toBeNull();
   });

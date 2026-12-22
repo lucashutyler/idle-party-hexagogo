@@ -6,10 +6,13 @@ import type { OutcomeSources } from './GameOutcomeRecorder.js';
 import type { LiveCharacter, LiveParty } from './LiveReport.js';
 import { DEV_BOT_EMAIL_DOMAIN } from '../game/DevSeed.js';
 import type { ContentStore } from '../game/ContentStore.js';
+import type { FriendInvites } from '../game/social/FriendInvites.js';
 import { baseItemId } from '@idle-party-rpg/shared';
 
 /** Reads the live game for analytics. */
-export function createAnalyticsSources(accountStore: AccountStore, playerManager: () => PlayerManager | undefined): AnalyticsSources {
+export function createAnalyticsSources(
+  accountStore: AccountStore, playerManager: () => PlayerManager | undefined, contentStore: () => ContentStore, friendInvites: Pick<FriendInvites, 'inviterEmails'>,
+): AnalyticsSources {
   return {
     playerFacts(username) {
       const pm = playerManager();
@@ -30,11 +33,18 @@ export function createAnalyticsSources(accountStore: AccountStore, playerManager
       const at = done ? Date.parse(done.completedAt) : NaN;
       return Number.isFinite(at) ? at : null;
     },
+    contentTutorialQuest() {
+      const id = contentStore().getTutorialQuestId();
+      const quest = id === null ? undefined : contentStore().getQuest(id);
+      return quest ? { id: quest.id, name: quest.name } : null;
+    },
     accounts() {
+      const inviters = friendInvites.inviterEmails();
       return accountStore.getAllAccounts().map(account => ({
         username: account.username,
         createdAt: Date.parse(account.createdAt),
         isStaff: grantedAdminRole(account.email, accountStore) !== null,
+        invited: inviters.has(account.email.toLowerCase()),
       }));
     },
     characters() {

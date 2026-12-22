@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { bringToFront, dismissModals, dismissTop, registerDismiss, release, setRaised, suspendDismiss, wireFocusOnInteract } from '../src/ui/ModalStack';
+import { bringToFront, dismissModals, dismissTop, hasOpenWindow, registerDismiss, release, setRaised, suspendDismiss, wireFocusOnInteract } from '../src/ui/ModalStack';
 
 function makeEl(): HTMLElement {
   const el = document.createElement('div');
@@ -263,6 +263,43 @@ describe('ModalStack', () => {
       release(lower);
     });
 
+    it('focuses the dialog in an overlay, so its name is read, and marks it modal', async () => {
+      const overlay = makeEl();
+      overlay.innerHTML = '<div role="dialog" aria-label="Shop"><button>Buy</button></div>';
+      bringToFront(overlay, () => {});
+      await Promise.resolve();
+      const dialog = overlay.querySelector('[role="dialog"]')!;
+      expect(document.activeElement).toBe(dialog);
+      expect(dialog.getAttribute('aria-modal')).toBe('true');
+      pressTab(true);
+      expect(document.activeElement).toBe(overlay.querySelector('button'));
+      release(overlay);
+    });
+
+    it('goes round from the last control Tab can reach, not from one it skips', async () => {
+      const modal = makeEl();
+      modal.innerHTML = '<button id="on"></button><button id="off" tabindex="-1"></button>';
+      bringToFront(modal, () => {});
+      await Promise.resolve();
+      const on = modal.querySelector<HTMLElement>('#on')!;
+      on.focus();
+      expect(pressTab().defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(on);
+      release(modal);
+    });
+
+    it('hands focus to what replaced the opener in a repaint', async () => {
+      const list = makeEl();
+      list.innerHTML = '<button data-username="a">A</button><button data-username="b">B</button>';
+      list.querySelector<HTMLElement>('[data-username="b"]')!.focus();
+      const modal = makeEl();
+      bringToFront(modal, () => {});
+      await Promise.resolve();
+      list.innerHTML = '<button data-username="b">B, away</button><button data-username="a">A</button>';
+      release(modal);
+      expect(document.activeElement).toBe(list.querySelector('[data-username="b"]'));
+    });
+
     it('does not take focus back if something else was deliberately focused', async () => {
       const button = opener();
       const elsewhere = opener();
@@ -363,5 +400,108 @@ describe('ModalStack', () => {
       expect(closed).toBe(1);
       expect(back).not.toHaveBeenCalled();
     });
+  });
+
+  describe('what a window covers', () => {
+    const SCREEN = [0, 0, 400, 800] as const;
+    const place = (el: HTMLElement, [left, top, right, bottom]: readonly [number, number, number, number]) => {
+      const rect = { left, top, right, bottom, width: right - left, height: bottom - top, x: left, y: top } as DOMRect;
+      el.getBoundingClientRect = () => rect;
+      el.getClientRects = () => [rect] as unknown as DOMRectList;
+      return el;
+    };
+    const page = () => {
+      const app = place(makeEl(), SCREEN);
+      app.innerHTML = '<button>Behind</button>';
+      return app;
+    };
+    const overlay = () => {
+      const el = place(makeEl(), SCREEN);
+      el.innerHTML = '<div role="dialog"><button>Inside</button></div>';
+      return el;
+    };
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    it('is inert until the window closes, and the opener gets focus back', async () => {
+      const app = page();
+      const opener = app.querySelector('button')!;
+      opener.focus();
+      const el = overlay();
+      bringToFront(el, () => release(el));
+      await settle();
+      expect(app.inert).toBe(true);
+      expect(el.inert).toBeFalsy();
+      dismissTop();
+      expect(app.inert).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it('takes in a lower window but never toasts or what is over the window', async () => {
+      const app = page();
+      const toasts = place(makeEl(), [0, 0, 400, 80]);
+      toasts.className = 'toast-stack';
+      const lower = overlay();
+      bringToFront(lower, () => release(lower));
+      const upper = overlay();
+      bringToFront(upper, () => release(upper));
+      const chat = place(makeEl(), [0, 400, 400, 800]);
+      bringToFront(chat, () => release(chat), { holdFocus: false });
+      await settle();
+      expect([app, lower, upper, chat, toasts].map(el => !!el.inert)).toEqual([true, true, false, false, false]);
+      release(upper);
+      expect([app, lower].map(el => !!el.inert)).toEqual([true, false]);
+      release(lower);
+      release(chat);
+    });
+
+    it('stays usable around a window with no backdrop', async () => {
+      const app = page();
+      const panel = place(makeEl(), [200, 50, 400, 300]);
+      panel.setAttribute('role', 'dialog');
+      bringToFront(panel, () => release(panel));
+      await settle();
+      expect(app.inert).toBeFalsy();
+      release(panel);
+    });
+
+    it('is covered by a backdrop beside the window, which can still be pressed', async () => {
+      const app = page();
+      const backdrop = place(makeEl(), SCREEN);
+      const menu = place(makeEl(), [50, 50, 200, 300]);
+      menu.setAttribute('role', 'dialog');
+      bringToFront(backdrop);
+      bringToFront(menu, () => release(menu));
+      await settle();
+      expect([app, backdrop, menu].map(el => !!el.inert)).toEqual([true, false, false]);
+      release(menu);
+      expect(app.inert).toBe(false);
+    });
+
+    it('comes back when the window is taken off the page without being released', async () => {
+      const app = page();
+      const el = overlay();
+      bringToFront(el, () => release(el));
+      await settle();
+      el.remove();
+      await settle();
+      expect(app.inert).toBe(false);
+    });
+  });
+});
+
+describe('hasOpenWindow', () => {
+  it('counts windows that can be closed, except docked ones', () => {
+    document.body.innerHTML = '';
+    expect(hasOpenWindow('.docked')).toBe(false);
+    const docked = makeEl();
+    docked.className = 'docked';
+    bringToFront(docked, () => {});
+    expect(hasOpenWindow('.docked')).toBe(false);
+    const open = makeEl();
+    bringToFront(open, () => {});
+    expect(hasOpenWindow('.docked')).toBe(true);
+    release(open);
+    expect(hasOpenWindow('.docked')).toBe(false);
+    release(docked);
   });
 });

@@ -1,66 +1,56 @@
-import { MAX_GIFT_MESSAGE, MAX_STACK, MAX_STAFF_GIFT_GOLD, STAFF_SENDER_NAME } from '@idle-party-rpg/shared';
-import type { GiftBatchView, GiftPreview, MailboxContents, StaffToolOptions } from '@idle-party-rpg/shared';
+import { STAFF_SENDER_NAME } from '@idle-party-rpg/shared';
+import type { GiftBatchView, GiftPreview, StaffToolOptions } from '@idle-party-rpg/shared';
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
 import { FORM_CHANGED, audienceFieldsHtml, emptyAudienceForm, playerCount, recipientsHtml, toAudience, wireAudienceFields } from '../components/AudiencePicker';
+import { GiftCodesSection } from '../components/GiftCodes';
+import { keepFocus } from '../keepFocus';
+import { contentsText, emptyGiftForm, giftContentsHtml, toContents, wireGiftContents } from '../components/GiftContents';
 
 const STALE_AFTER_MS = 5_000;
-
-const emptyGiftForm = () => ({ itemSearch: '', itemId: '', quantity: '1', gold: '', message: '' });
 
 /** Super admins only. The server holds the previewed send, so what was shown is what goes out. */
 export class GiftsTab implements Tab {
   private options: StaffToolOptions = { guilds: [], zones: [], items: [] };
   private history: GiftBatchView[] = [];
-  private loadedAt = 0;
+  private triedAt = 0;
+  private loaded = false;
+  private loading = false;
+  private loadError = '';
   private error = '';
   private notice = '';
   private audience = emptyAudienceForm();
   private gift = emptyGiftForm();
   private preview: GiftPreview | null = null;
   private busy = false;
+  private readonly codes = new GiftCodesSection();
 
   render(container: HTMLElement, ctx: AdminContext): void {
+    keepFocus(container, () => this.draw(container, ctx));
+    if (Date.now() - this.triedAt > STALE_AFTER_MS && !this.busy && !this.loading) void this.refresh(ctx);
+    this.codes.refreshIfStale(ctx);
+  }
+
+  private draw(container: HTMLElement, ctx: AdminContext): void {
     container.innerHTML = `
       <div class="admin-page">
         <div class="admin-page-header"><h2>Gifts</h2><button class="admin-btn admin-btn-sm" id="gifts-refresh">Refresh</button></div>
         <p class="admin-page-subtitle">Sends an item or gold to players' mailboxes from "${STAFF_SENDER_NAME}". A gift can't be taken back.</p>
         ${this.notice ? `<p class="admin-muted" role="status">${escapeHtml(this.notice)}</p>` : ''}
         ${this.error ? `<p class="admin-error" role="alert">${escapeHtml(this.error)}</p>` : ''}
-        ${this.contentsHtml()}
+        ${giftContentsHtml('gift', 'What to send', this.gift, this.options.items)}
         ${audienceFieldsHtml(this.audience, this.options)}
         <button class="admin-btn admin-btn-primary" id="gift-preview-btn"${this.busy ? ' disabled' : ''}>Preview</button>
         <div id="gift-preview">${this.preview ? giftPreviewHtml(this.preview, this.busy) : ''}</div>
         <div class="admin-page-section">
           <h3>Sent gifts</h3>
-          ${giftHistoryHtml(this.history, this.loadedAt > 0)}
+          ${this.loadError ? `<p class="admin-error" role="alert">${escapeHtml(this.loadError)}</p>` : ''}
+          ${this.loadError && !this.loaded ? '' : giftHistoryHtml(this.history, this.loaded)}
         </div>
+        ${this.codes.html(this.options.items)}
       </div>`;
     this.wire(container, ctx);
-    if (Date.now() - this.loadedAt > STALE_AFTER_MS && !this.busy) void this.refresh(ctx);
-  }
-
-  private contentsHtml(): string {
-    const { itemSearch, quantity, gold, message } = this.gift;
-    return `<fieldset class="admin-form-fieldset">
-      <legend>What to send</legend>
-      <div class="admin-form-grid">
-        <label>Find an item<input type="search" id="gift-item-search" value="${escapeHtml(itemSearch)}" placeholder="Item name"></label>
-        <label>Item<select id="gift-item">${this.itemOptionsHtml()}</select></label>
-        <label>Quantity<input type="number" id="gift-quantity" min="1" max="${MAX_STACK}" step="1" value="${escapeHtml(quantity)}"></label>
-        <label>Gold<input type="number" id="gift-gold" min="1" max="${MAX_STAFF_GIFT_GOLD}" step="1" value="${escapeHtml(gold)}" placeholder="None"></label>
-      </div>
-      <label class="admin-form-fullrow">Message (optional)
-        <input type="text" id="gift-message" maxlength="${MAX_GIFT_MESSAGE}" value="${escapeHtml(message)}"></label>
-    </fieldset>`;
-  }
-
-  private itemOptionsHtml(): string {
-    const search = this.gift.itemSearch.trim().toLowerCase();
-    const shown = this.options.items.filter(item => item.id === this.gift.itemId || item.name.toLowerCase().includes(search));
-    return `<option value="">No item</option>${shown.map(item => `
-      <option value="${escapeHtml(item.id)}"${item.id === this.gift.itemId ? ' selected' : ''}>${escapeHtml(item.name)} (${escapeHtml(item.rarity)})</option>`).join('')}`;
   }
 
   private wire(container: HTMLElement, ctx: AdminContext): void {
@@ -68,19 +58,14 @@ export class GiftsTab implements Tab {
       this.preview = null;
       container.querySelector('#gift-preview')!.innerHTML = '';
     };
-    const field = (id: string, apply: (value: string) => void) => container.querySelector<HTMLInputElement | HTMLSelectElement>(id)!
-      .addEventListener('input', e => { apply((e.target as HTMLInputElement).value); edited(); });
-    container.querySelector<HTMLInputElement>('#gift-item-search')!.addEventListener('input', e => {
-      this.gift.itemSearch = (e.target as HTMLInputElement).value;
-      container.querySelector('#gift-item')!.innerHTML = this.itemOptionsHtml();
-    });
-    field('#gift-item', value => { this.gift.itemId = value; });
-    field('#gift-quantity', value => { this.gift.quantity = value; });
-    field('#gift-gold', value => { this.gift.gold = value; });
-    field('#gift-message', value => { this.gift.message = value; });
+    wireGiftContents(container, 'gift', this.gift, this.options.items, edited);
+    this.codes.wire(container, this.options.items, ctx);
     wireAudienceFields(container, this.audience, edited, () => { edited(); ctx.rerenderTab(); });
 
-    container.querySelector('#gifts-refresh')!.addEventListener('click', () => void this.refresh(ctx));
+    container.querySelector('#gifts-refresh')!.addEventListener('click', () => {
+      void this.refresh(ctx);
+      void this.codes.refresh(ctx);
+    });
     container.querySelector('#gift-preview-btn')!.addEventListener('click', () => void this.run(ctx, async () => {
       const asked = this.request();
       const preview = await postAdmin<GiftPreview>('/api/admin/gifts/preview', asked);
@@ -100,17 +85,8 @@ export class GiftsTab implements Tab {
     }));
   }
 
-  private contents(): MailboxContents {
-    const { itemId, quantity, gold, message } = this.gift;
-    return {
-      ...(itemId ? { itemId, quantity: Number(quantity) } : {}),
-      ...(gold ? { gold: Number(gold) } : {}),
-      ...(message.trim() ? { message } : {}),
-    };
-  }
-
   private request() {
-    return { audience: toAudience(this.audience), contents: this.contents() };
+    return { audience: toAudience(this.audience), contents: toContents(this.gift) };
   }
 
   private async send(confirmation: string | undefined, ctx: AdminContext): Promise<void> {
@@ -142,6 +118,7 @@ export class GiftsTab implements Tab {
   }
 
   private async refresh(ctx: AdminContext): Promise<void> {
+    this.loading = true;
     try {
       const [options, { gifts }] = await Promise.all([
         fetchAdmin<StaffToolOptions>('/api/admin/staff-options'),
@@ -149,19 +126,15 @@ export class GiftsTab implements Tab {
       ]);
       this.options = options;
       this.history = gifts;
+      this.loaded = true;
+      this.loadError = '';
     } catch (err) {
-      this.error ||= err instanceof Error ? err.message : 'Gifts could not be loaded.';
+      this.loadError = err instanceof Error ? err.message : 'Gifts could not be loaded.';
     }
-    this.loadedAt = Date.now();
+    this.loading = false;
+    this.triedAt = Date.now();
     if (document.getElementById('gifts-refresh')) ctx.rerenderTab();
   }
-}
-
-export function contentsText({ itemId, quantity, gold }: MailboxContents, itemName?: string): string {
-  return [
-    ...(itemId ? [`${itemName ?? itemId} x${quantity}`] : []),
-    ...(gold ? [`${gold.toLocaleString()} gold`] : []),
-  ].join(' and ');
 }
 
 export function giftPreviewHtml(preview: GiftPreview, busy: boolean): string {

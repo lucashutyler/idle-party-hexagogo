@@ -21,12 +21,12 @@ Analytics counts an action only after these.
 | All messages together | 600 | 30 |
 | Each type, unless below | 80 | 8 |
 | `shop_buy` (the client sends one per item, so one tap can be 99) | 500 | 20 |
-| `request_state`, `request_codex`, `request_bestiary`, `sync_chat`, `view_player` | 60 | 2 |
+| `request_state`, `request_codex`, `request_cutscene`, `request_bestiary`, `sync_chat`, `view_player` | 60 | 2 |
 | `send_gift` (one per kind of item picked) | 300 | 5 |
 | Trades offered, commissions, party invites and asking to join | 40 | 1 |
 | `combat_view`, `presence`, `set_chat_focus` | overall limit only | |
 
-Handlers' own limits (chat, guild invites, friend requests, the guild list) still apply after these.
+Handlers' own limits (chat, guild invites, friend requests, invite links, the guild list) still apply after these.
 
 **Answers.** `{ type: 'error', code: 'rate_limited' | 'invalid_message', message }`, at most one a second per socket, and none for limits on requests the page makes on its own (`BACKGROUND_TYPES`). Neither code is an answer to one particular action: screens waiting on a reply use `isUnreadRefusal` to stop waiting. A socket refused 1,000 times within a minute is closed with 4008; the player's other tabs stay, and the client waits 15 seconds before it reconnects.
 
@@ -41,5 +41,6 @@ A push subscription's endpoint must be an `https` address with a host name that 
 - `checkBody(schema, message?)` (`server/src/validation/checkBody.ts`) answers 400 `{ error }`. `/auth` routes use it with their own wording.
 - The admin router checks bodies in one place, from the `ADMIN_BODIES` table (`server/src/validation/bodySchemas.ts`), after the caller is known to be an admin. The schemas are loose on purpose: unknown fields and `null` pass, and "name is required" stays with the handler. Every body is also refused for endless numbers, a `__proto__` key and nesting past 60 levels.
 - Every admin route that changes something must be in `ADMIN_BODIES` or `ADMIN_ROUTES_WITHOUT_BODY`; `checkBody.test.ts` compares both with the router.
-- `/api/analytics` and `/mcp` have parsers of their own.
+- `POST /api/gift-codes/redeem` takes 10 tries in 10 minutes from an account and 30 from an IP address, right or wrong (`server/src/staff/giftCodeRoutes.ts`).
+- `/api/analytics` and `/mcp` have parsers of their own. `POST /api/admin/versions/import` takes a gzip file up to 16 MB; it and everything from the linked server go through `ContentBundle.ts` (see `content.md` → Moving versions between servers).
 - `bodyParserErrors` answers bad JSON and oversized bodies in JSON. `catchRejections(router)` sends a rejected async handler to `unexpectedErrors` (500, detail in the log only); without it Express 4 leaves the rejection unhandled, which ends the process.

@@ -16,7 +16,9 @@ import { registerSceneryTools } from './tools/sceneryTools.js';
 import { registerValidateTools } from './tools/validateTools.js';
 import { registerAssetTools } from './tools/assetTools.js';
 import { registerBalanceTools } from './tools/balanceTools.js';
+import { registerSimulateTools } from './tools/simulateTools.js';
 import { BalanceStats } from './BalanceStats.js';
+import { SimulationRunner } from './SimulationRunner.js';
 import type { GameOutcomeRecorder } from '../analytics/GameOutcomeRecorder.js';
 
 const MCP_SERVER_INSTRUCTIONS = [
@@ -43,6 +45,7 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
     report: days => outcomes.report(days),
     zoneOfRoom: id => opts.contentStore().getTileById(id)?.zone,
   });
+  const simulations = new SimulationRunner();
   const mcpAuthMiddleware = createMcpAuthMiddleware(opts.adminAuth, opts.resourceMetadataUrl);
 
   router.post('/', mcpAuthMiddleware, async (req, res) => {
@@ -56,6 +59,7 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
         draftEditor,
         assetStore: opts.assetStore,
         ...(balance ? { balance } : {}),
+        simulations,
         callerLabel: req.mcpCallerLabel ?? 'mcp',
       };
 
@@ -66,15 +70,15 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
       registerValidateTools(server, deps);
       registerAssetTools(server, deps);
       registerBalanceTools(server, deps);
+      registerSimulateTools(server, deps);
 
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
-
       res.on('close', () => {
         transport.close();
         server.close();
       });
+      await transport.handleRequest(req, res, req.body);
     } catch (error) {
       console.error('Error handling MCP request:', error);
       if (!res.headersSent) {

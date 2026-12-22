@@ -90,11 +90,11 @@ async function uploadArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
     const data = await res.json().catch(() => ({}));
     const preview = root.querySelector('[data-artwork-preview]') as HTMLImageElement | null;
     const url: string = data?.asset?.url ?? `${publicArtworkUrl(opts.kind, id)}?t=${Date.now()}`;
-    opts.onChange?.(url);
     if (preview) {
       preview.src = url;
       preview.style.display = '';
     }
+    opts.onChange?.(url);
   } catch {
     alert('Network error uploading artwork.');
   }
@@ -114,9 +114,9 @@ async function removeArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
       return;
     }
     alert('Artwork removed.');
-    opts.onChange?.(null);
     const preview = root.querySelector('[data-artwork-preview]') as HTMLImageElement | null;
     if (preview) preview.style.display = 'none';
+    opts.onChange?.(null);
   } catch {
     alert('Network error removing artwork.');
   }

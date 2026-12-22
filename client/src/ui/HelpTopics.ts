@@ -36,6 +36,14 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'keyboard',
+    title: 'The Map on a keyboard',
+    body: [
+      'Tab to the map, then use the arrow keys to go from room to room. Enter opens the room you are on.',
+      'Shift with an arrow key pans. Plus and minus zoom, and Home goes back to your party.',
+    ],
+  },
+  {
     id: 'quests',
     title: 'Quests',
     body: [

@@ -1,6 +1,8 @@
-import { ASSET_KINDS, MANAGED_ASSET_KINDS, ASSET_KIND_INFO, ALL_CLASS_NAMES, EQUIP_SLOTS, canonicalAssetId } from '@idle-party-rpg/shared';
+import { ASSET_KINDS, MANAGED_ASSET_KINDS, ASSET_KIND_INFO, ALL_CLASS_NAMES, EQUIP_SLOTS, canonicalAssetId, cutsceneArts } from '@idle-party-rpg/shared';
 import type { AssetKind, ManagedAssetKind, AssetKindInfo, AssetFallback } from '@idle-party-rpg/shared';
+import { asDeployed } from './ContentDiff.js';
 import type { ContentStore } from './ContentStore.js';
+import type { ContentSnapshot, VersionStore } from './VersionStore.js';
 import type { AssetStore } from './AssetStore.js';
 
 /**
@@ -21,7 +23,7 @@ const NAV_ICON_IDS = ['combat', 'map', 'items', 'craft', 'social', 'settings', '
 const CLASS_ICON_EXTRA_IDS = ['Unknown', 'Server'] as const;
 
 /** Matches `CombatScreen`'s legacy name-slug fallback for monster art. */
-function slugify(name: string): string {
+export function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unknown';
 }
 
@@ -61,7 +63,7 @@ export interface AssetKindCoverage {
   /**
    * Recognized files sitting on top of the required set — per-room overrides,
    * plus alias files a fallback chain still resolves (monster art filed under a
-   * slug of the monster's name).
+   * slug of the monster's name). For a version, art only live content uses counts here too.
    */
   overrides: number;
   /** Files matching no required id, no override shape, and no fallback alias. */
@@ -97,6 +99,39 @@ export interface AssetCoverageOptions {
   entryLimit?: number;
   /** Sheets that content versions name. Asked only when a stored sheet isn't on a live map. */
   versionSheets?: () => Promise<ReadonlySet<string>>;
+  /** Other content whose art is in use too, so it is never an orphan. */
+  alsoUsedBy?: ArtContent;
+}
+
+/** Coverage of what a version needs, keeping art live content uses. Null when there is no such version. */
+export async function computeVersionAssetCoverage(
+  live: ContentStore, versions: VersionStore, versionId: string, assets: AssetStore, options: AssetCoverageOptions = {},
+): Promise<AssetCoverageReport | null> {
+  if (!versions.get(versionId)) return null;
+  const snapshot = asDeployed(await versions.loadSnapshot(versionId), live.toSnapshot());
+  return computeAssetCoverage(artContentOf(snapshot), assets, { ...options, alsoUsedBy: live });
+}
+
+/** The content that decides which art is used: the live store, or a snapshot through `artContentOf`. */
+export type ArtContent = Pick<ContentStore,
+  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllMapScenery' | 'getWorld'>;
+
+export function artContentOf(snapshot: ContentSnapshot): ArtContent {
+  const byId = <T extends { id: string }>(entries: readonly T[] | undefined): Record<string, T> => Object.fromEntries((entries ?? []).map(e => [e.id, e]));
+  return {
+    getAllItems: () => byId(snapshot.items),
+    getAllMonsters: () => byId(snapshot.monsters),
+    getAllSets: () => byId(snapshot.sets),
+    getAllTileTypes: () => byId(snapshot.tileTypes),
+    getMaps: () => snapshot.world.maps,
+    getAllShops: () => byId(snapshot.shops),
+    getAllNpcs: () => byId(snapshot.npcs),
+    getAllHenchmen: () => byId(snapshot.henchmen),
+    getAllZones: () => byId(snapshot.zones),
+    getAllCutscenes: () => byId(snapshot.cutscenes),
+    getAllMapScenery: () => byId(snapshot.mapScenery),
+    getWorld: () => snapshot.world,
+  };
 }
 
 /** One id that wants art, plus the context its fallback chain needs. */
@@ -139,7 +174,7 @@ function fromContent(record: Record<string, unknown>): RequiredId[] {
  * `readTools.getLiveContentArray`, extended with the sources that aren't
  * draft content types at all — rooms, maps, classes, and the fixed icon sets.
  */
-function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ContentStore): RequiredId[] {
+function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ArtContent): RequiredId[] {
   switch (info.idSource) {
     case 'items': return fromContent(content.getAllItems());
     case 'monsters': return fromContent(content.getAllMonsters());
@@ -184,6 +219,13 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ContentSt
       }
       return classes;
     }
+    case 'cutscenes': {
+      const labels = new Map<string, string>();
+      for (const scene of Object.values(content.getAllCutscenes())) {
+        for (const art of cutsceneArts(scene)) if (art.kind === 'cutscene' && !labels.has(art.id)) labels.set(art.id, scene.name);
+      }
+      return [...labels].map(([id, label]) => ({ id, label }));
+    }
     case 'equipSlots': return EQUIP_SLOTS.map(slot => ({ id: slot, label: slot }));
     case 'navIcons': return NAV_ICON_IDS.map(id => ({ id, label: id }));
     case 'fixed': return (info.fixedIds ?? []).map(id => ({ id, label: id }));
@@ -197,7 +239,7 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ContentSt
  * behind by a deleted entity. Legacy `zone-col-row` keys stay in the set beside
  * the room GUIDs — art filed under them still renders, so it isn't an orphan.
  */
-function overrideIdsFor(info: AssetKindInfo, content: ContentStore): Set<string> {
+function overrideIdsFor(info: AssetKindInfo, content: ArtContent): Set<string> {
   if (!info.overrideIdSource) return new Set();
   const tiles = content.getWorld().tiles;
   const ids = new Set(tiles.map(tile => tile.id));
@@ -239,8 +281,15 @@ function indexIds(kind: AssetKind, ids: string[]): Set<string> {
   return new Set(ids.map(id => canonicalAssetId(kind, id)));
 }
 
+/** Every id of a kind this content could draw: the expected ones, room overrides and fallback names. */
+export function usedArtIds(kind: AssetKind, content: ArtContent): Set<string> {
+  const info = ASSET_KIND_INFO[kind];
+  const required = requiredIdsFor(kind, info, content);
+  return indexIds(kind, [...required.map(r => r.id), ...overrideIdsFor(info, content), ...aliasIdsFor(kind, info, required)]);
+}
+
 export async function computeAssetCoverage(
-  content: ContentStore,
+  content: ArtContent,
   assets: AssetStore,
   options: AssetCoverageOptions = {}
 ): Promise<AssetCoverageReport> {
@@ -302,11 +351,12 @@ export async function computeAssetCoverage(
     const requiredKeys = indexIds(kind, required.map(r => r.id));
     const overrideKeys = indexIds(kind, [...overrideIds]);
     const aliasKeys = indexIds(kind, [...aliasIdsFor(kind, info, required)]);
+    const usedElsewhere = options.alsoUsedBy ? usedArtIds(kind, options.alsoUsedBy) : new Set<string>();
     let overrides = 0;
     const orphans: string[] = [];
     for (const diskId of present) {
       if (requiredKeys.has(diskId)) continue;
-      if (overrideKeys.has(diskId) || aliasKeys.has(diskId)) { overrides++; continue; }
+      if (overrideKeys.has(diskId) || aliasKeys.has(diskId) || usedElsewhere.has(diskId)) { overrides++; continue; }
       orphans.push(diskId);
     }
     orphans.sort();
