@@ -88,10 +88,10 @@ describe('notification settings window', () => {
   let send: ReturnType<typeof vi.fn>;
   let replies: Record<string, { status?: number; body: unknown }>;
   const settle = () => new Promise(resolve => setTimeout(resolve, 0));
-  const open = (saved?: NotificationPreferences) => {
+  const open = (saved?: NotificationPreferences, social: object = {}) => {
     let listener: (state: unknown) => void = () => {};
     const client = {
-      lastState: { social: { notificationPreferences: saved } },
+      lastState: { social: { notificationPreferences: saved, ...social } },
       sendSetNotificationPreferences: send,
       subscribe: (added: typeof listener) => {
         listener = added;
@@ -119,6 +119,14 @@ describe('notification settings window', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     document.body.innerHTML = '';
+  });
+
+  it('lists guild room events only in a world with guild rooms', () => {
+    const row = () => container.querySelector('[data-event="guild_war_won"], [data-category="guild_combat"]');
+    open();
+    expect(row()).toBeNull();
+    open(undefined, { guildWarRev: '1' });
+    expect(row()).not.toBeNull();
   });
 
   it('shows and saves how often each channel sends', () => {

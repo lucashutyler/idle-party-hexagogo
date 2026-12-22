@@ -106,6 +106,9 @@ import {
   wouldHaveEffect,
 } from './combat/CombatNeeds.js';
 
+import { duelDamageFactor, duelHealing, endDuelIfWiped, foeSide, foeStep, hitDuelist, takesDuelTurn } from './combat/Duel.js';
+import type { DuelFighter, DuelSide, Duelist } from './combat/Duel.js';
+
 export { findTarget } from './combat/CombatTargeting.js';
 export { applyMonsterResistance, effectiveCooldownMs } from './combat/CombatPassives.js';
 export { wouldHaveEffect } from './combat/CombatNeeds.js';
@@ -263,11 +266,13 @@ export interface PartyCombatant {
   skillCooldowns: Record<string, number>;
   /** Length of each skill's current/last cooldown (warm-up included). */
   skillCooldownTotals: Record<string, number>;
+  /** Set only in a duel. */
+  duel?: DuelFighter;
 }
 
 type EngineTimerField =
   | 'kit' | 'actionIntervalMs' | 'actionRemainingMs' | 'actionTotalMs' | 'recoveryRemainingMs' | 'recoveryTotalMs' | 'pulseRemainingMs'
-  | 'stunRemainingMs' | 'stunTotalMs' | 'stunSource' | 'cast' | 'skillCooldowns' | 'skillCooldownTotals' | 'potionCooldownMs';
+  | 'stunRemainingMs' | 'stunTotalMs' | 'stunSource' | 'cast' | 'skillCooldowns' | 'skillCooldownTotals' | 'potionCooldownMs' | 'duel';
 
 type EngineResetField =
   | 'factors' | 'currentHp' | 'attackCount' | 'hasResolvedCast' | 'dots' | 'hots' | 'damageShield' | 'debuffs' | 'consecutiveHits'
@@ -299,6 +304,8 @@ export interface CombatMonster extends MonsterInstance {
   cast: CombatCast | null;
   enrageState: CombatEnrage | null;
   factors?: CombatFactors;
+  /** Set only in a duel. */
+  duel?: DuelFighter;
 }
 
 /** A monster's enrage clock in battle time (see `enrageStacksAt`). */
@@ -324,6 +331,8 @@ export interface PartyCombatState {
   pace: CombatPace;
   /** Set only when the monsters' grid isn't 3x3. */
   monsterGrid?: GridShape;
+  /** Set only when both sides are players: `monsters` then holds the other side's fighters themselves. */
+  duel?: DuelSide;
   players: PartyCombatant[];
   monsters: CombatMonster[];
   /** Steps processed. */
@@ -370,7 +379,7 @@ export interface EffectContext {
   suppressInterruptFor?: CombatMonster;
 }
 
-interface Step {
+export interface Step {
   state: PartyCombatState;
   log: string[];
   logKinds: CombatLineKind[];
@@ -380,6 +389,8 @@ interface Step {
   rng: () => number;
   /** Set while a player's action resolves, so reactions raised outside one stay at 1. */
   kit: number;
+  /** Set while a player's finished cast resolves. */
+  lockedCast?: boolean;
 }
 
 type EventFields = Omit<CombatEvent, 'id' | 't' | 'kind'>;
@@ -610,7 +621,7 @@ function initialEnrage(monster: MonsterInstance): CombatEnrage | null {
   return { atMs: afterMs, stepMs, stepPercent, maxStacks, stacks: 0 };
 }
 
-function partyHpFraction(players: PartyCombatant[]): number {
+export function partyHpFraction(players: PartyCombatant[]): number {
   let hp = 0;
   let max = 0;
   for (const p of players) {
@@ -680,16 +691,16 @@ function runStep(step: Step, dt: number): void {
   checkStalemate(step);
 }
 
-function emit(step: Step, kind: CombatEventKind, fields: EventFields = {}): CombatEvent {
+export function emit(step: Step, kind: CombatEventKind, fields: EventFields = {}): CombatEvent {
   const { pace, elapsedMs } = step.state;
-  const event: CombatEvent = { id: step.state.nextEventId++, t: paceRealMs(pace, elapsedMs), kind, ...fields };
+  const event: CombatEvent = { id: (step.state.duel?.match ?? step.state).nextEventId++, t: paceRealMs(pace, elapsedMs), kind, ...fields };
   if (event.durationMs !== undefined) event.durationMs = paceRealMs(pace, event.durationMs);
   if (event.recoveryMs !== undefined) event.recoveryMs = paceRealMs(pace, event.recoveryMs);
   step.events.push(event);
   return event;
 }
 
-function logLine(step: Step, kind: CombatLineKind, text: string): void {
+export function logLine(step: Step, kind: CombatLineKind, text: string): void {
   step.log.push(text);
   step.logKinds.push(kind);
 }
@@ -712,6 +723,7 @@ function isVictory(state: PartyCombatState): boolean {
 // Victory is tested first, so a mutual wipe is a victory.
 function checkEnd(step: Step): boolean {
   const { state } = step;
+  if (state.duel) return endDuelIfWiped(state.duel);
   if (state.finished) return true;
   if (isVictory(state)) {
     finish(step, 'victory');
@@ -786,7 +798,7 @@ function monsterLevel(monster: CombatMonster): CombatLevel {
 }
 
 /** A monster's damage to a player: gap × mastery × rating mitigation × set resist %, floor 1. */
-function mitigateHitOnPlayer(
+export function mitigateHitOnPlayer(
   state: PartyCombatState,
   target: PartyCombatant,
   raw: number,
@@ -798,7 +810,8 @@ function mitigateHitOnPlayer(
   const { gap, mitigationLevel } = pairScaling(attacker ? monsterLevel(attacker) : { ...defender, derived: true }, defender);
   const mastery = attacker ? masteryFactor(target.mastery?.[attacker.id], 'taken') : 1;
   const mitigation = ratingMitigation(incomingRating(target, damageType, state.players), mitigationLevel);
-  return scaleDamage(raw, gap * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent) * factor * strikeFactor(attacker, target));
+  const scale = state.duel ? duelDamageFactor(state.duel.match, gap) : gap;
+  return scaleDamage(raw, scale * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent) * factor * strikeFactor(attacker, target));
 }
 
 /** Room effects and world events on both sides of a hit. */
@@ -830,7 +843,7 @@ function playerFromRef(state: PartyCombatState, ref: CombatRef | undefined): Par
 }
 
 function monsterFromRef(state: PartyCombatState, ref: CombatRef | undefined): CombatMonster | undefined {
-  return ref?.side === 'monster' ? state.monsters.find(m => m.gridPosition === ref.pos) : undefined;
+  return ref?.side === foeSide(state) ? state.monsters.find(m => m.gridPosition === ref.pos) : undefined;
 }
 
 function monsterActionIntervalMs(attackInterval: number | undefined, speed = 1): number {
@@ -849,7 +862,7 @@ function tickCooldowns(step: Step, cooldowns: Record<string, number>, key: strin
   }
 }
 
-function scheduleNextAction(unit: PartyCombatant | CombatMonster, castMs: number, castsAddTime = false): void {
+export function scheduleNextAction(unit: PartyCombatant | CombatMonster, castMs: number, castsAddTime = false): void {
   const castWait = castsAddTime ? unit.actionIntervalMs + castMs : Math.max(unit.actionIntervalMs, castMs);
   const wait = castMs > 0 ? castWait : unit.actionIntervalMs;
   unit.actionRemainingMs = Math.max(1, unit.actionRemainingMs + wait);
@@ -864,17 +877,8 @@ function tickStun(unit: PartyCombatant | CombatMonster, dt: number): void {
 // --- Status pass (debuff expiry + DoT/HoT pulses) ---
 
 function statusPass(step: Step, dt: number): void {
-  const { state } = step;
-  for (const player of state.players) {
-    if (!isAlive(player)) continue;
-    tickTimedList(player.debuffs, dt);
-    player.pulseRemainingMs -= dt;
-    if (player.pulseRemainingMs <= 0) {
-      player.pulseRemainingMs += STATUS_PULSE_MS;
-      pulsePlayer(step, player);
-    }
-  }
-  for (const monster of state.monsters) {
+  playerStatusPass(step, dt);
+  for (const monster of step.state.monsters) {
     if (!isAlive(monster)) continue;
     tickTimedList(monster.debuffs, dt);
     tickTimedList(monster.buffs, dt);
@@ -882,6 +886,18 @@ function statusPass(step: Step, dt: number): void {
     if (monster.pulseRemainingMs <= 0) {
       monster.pulseRemainingMs += STATUS_PULSE_MS;
       pulseMonster(step, monster);
+    }
+  }
+}
+
+export function playerStatusPass(step: Step, dt: number): void {
+  for (const player of step.state.players) {
+    if (!isAlive(player)) continue;
+    tickTimedList(player.debuffs, dt);
+    player.pulseRemainingMs -= dt;
+    if (player.pulseRemainingMs <= 0) {
+      player.pulseRemainingMs += STATUS_PULSE_MS;
+      pulsePlayer(step, player);
     }
   }
 }
@@ -1007,7 +1023,7 @@ function pulseMonster(step: Step, monster: CombatMonster): void {
 
 // --- Actor pass ---
 
-function actPlayerSlot(step: Step, player: PartyCombatant, dt: number): void {
+export function actPlayerSlot(step: Step, player: PartyCombatant, dt: number): void {
   if (!isAlive(player)) return;
   if (player.stunRemainingMs > 0) {
     tickStun(player, dt);
@@ -1046,6 +1062,7 @@ function playerAct(step: Step, player: PartyCombatant): void {
   if (player.attack) player.actionRemainingMs = 0;
   const choice = chooseAction(step.state, player);
   if (!choice && player.attack) return;
+  if (step.state.duel && takesDuelTurn(step, player as Duelist)) return;
 
   player.attackCount++;
   if (!choice) {
@@ -1098,9 +1115,14 @@ function useActiveAsAction(step: Step, player: PartyCombatant, skill: SkillDefin
   else if ((player.skillCooldowns[player.attack.id] ?? 0) <= 0) useAttack(step, player, player.attack);
 }
 
-function useAttack(step: Step, player: PartyCombatant, attack: SkillDefinition): void {
+/** Puts the attack on its timers, whatever it then hits. */
+export function spendAttack(step: Step, player: PartyCombatant, attack: SkillDefinition): void {
   startPlayerCooldown(step, player, attack);
   startRecovery(player, skillRecoveryMs(step.state.pace, player, attack));
+}
+
+function useAttack(step: Step, player: PartyCombatant, attack: SkillDefinition): void {
+  spendAttack(step, player, attack);
   playerAutoAttack(step, player, attack);
 }
 
@@ -1153,7 +1175,7 @@ function executeAction(step: Step, player: PartyCombatant, skill: SkillDefinitio
   return effective;
 }
 
-function rollDamage(step: Step, player: PartyCombatant, target?: CombatMonster, opts?: { isActive?: boolean }): { amount: number; crit: boolean } {
+export function rollDamage(step: Step, player: PartyCombatant, target?: CombatMonster, opts?: { isActive?: boolean }): { amount: number; crit: boolean } {
   const roll = computePlayerDamage(player, step.state, step.rng, target, opts);
   return step.kit === 1 ? roll : { ...roll, amount: Math.max(1, Math.round(roll.amount * step.kit)) };
 }
@@ -1187,6 +1209,7 @@ function startPlayerCast(step: Step, player: PartyCombatant, skill: SkillDefinit
   });
   stampNextAction(step, player, start);
   logLine(step, 'skill', `${player.username} begins casting ${skill.name}!`);
+  if (step.state.duel) commitInterrupt(foeStep(step), player as Duelist, skill.id);
 }
 
 function resolvePlayerCast(step: Step, player: PartyCombatant): void {
@@ -1203,11 +1226,13 @@ function resolvePlayerCast(step: Step, player: PartyCombatant): void {
   });
   if (!skill) return;
   const ctx: EffectContext = {
-    enemy: cast.target?.side === 'monster' ? findLiveMonsterAt(step.state, cast.target.pos) : undefined,
+    enemy: cast.target?.side === foeSide(step.state) ? findLiveMonsterAt(step.state, cast.target.pos) : undefined,
   };
   // No skillId: the client restarts cooldown sweeps on attack events that carry one.
   emit(step, 'attack', { src: playerRef(player), dst: primaryTargetRef(player, skill, step.state, ctx), skill: skill.name });
+  step.lockedCast = true;
   if (!executeAction(step, player, skill, ctx)) emitPlayerFizzle(step, player, skill);
+  step.lockedCast = false;
 }
 
 function emitPlayerFizzle(step: Step, player: PartyCombatant, skill: SkillDefinition): void {
@@ -1356,6 +1381,12 @@ function computePlayerDamage(
   return { amount: damage, crit };
 }
 
+/** Who was struck and the damage before their defences; null when nobody was. In a duel that can be someone who stepped in. */
+interface Strike {
+  target: CombatMonster;
+  dealt: number;
+}
+
 function applyDamageToMonster(
   step: Step,
   damage: number,
@@ -1364,8 +1395,13 @@ function applyDamageToMonster(
   player: PartyCombatant,
   isAoe: boolean,
   skill?: SkillDefinition,
-): void {
+): Strike | null {
   const { state } = step;
+  if (state.duel) {
+    return hitDuelist(step, player as Duelist, target as Duelist, {
+      raw: damage, holy: kitAmount(step, state.blessedArmsDamage), type: player.playerDamageType, crit, isAoe, skill,
+    });
+  }
   // DoT riders use pre-scaling damage; gap, mastery and resistance apply again at pulse time.
   const preMrDamage = damage;
 
@@ -1391,6 +1427,22 @@ function applyDamageToMonster(
     logLine(step, 'damage', `${player.username} ${verb} ${target.name} for ${damage} ${player.playerDamageType} damage`);
   }
 
+  applyHitPassives(step, player, target, preMrDamage, isAoe);
+
+  if (!isAlive(target) && prevHp > 0) {
+    logLine(step, 'death', `${target.name} defeated!`);
+    markMonsterDead(step, target, src);
+    if (!isAoe && hasPassive(player, 'overflow')) {
+      overflowSplash(step, player, target, totalDamage - prevHp);
+    }
+  }
+  return { target, dealt: preMrDamage };
+}
+
+/** Scorch, Ignite and Focus. */
+export function applyHitPassives(step: Step, player: PartyCombatant, target: CombatMonster, preMrDamage: number, isAoe: boolean): void {
+  const src = playerRef(player);
+  const dst = monsterRef(target);
   const scorchSkill = getSkillWithPassive(player, 'scorch');
   if (scorchSkill) {
     const existing = target.debuffs.find(d => d.type === 'scorch');
@@ -1433,14 +1485,6 @@ function applyDamageToMonster(
       player.lastTargetId = target.name;
     }
   }
-
-  if (!isAlive(target) && prevHp > 0) {
-    logLine(step, 'death', `${target.name} defeated!`);
-    markMonsterDead(step, target, src);
-    if (!isAoe && hasPassive(player, 'overflow')) {
-      overflowSplash(step, player, target, totalDamage - prevHp);
-    }
-  }
 }
 
 /** Ignite-style stacks per (source, target) are capped; at the cap a stronger stack replaces the weakest. */
@@ -1460,11 +1504,17 @@ function addCappedPermanentDot(owner: PartyCombatant, target: CombatMonster, dot
   return true;
 }
 
-function overflowSplash(step: Step, player: PartyCombatant, killed: CombatMonster, overkill: number): void {
+export function overflowSplash(step: Step, player: PartyCombatant, killed: CombatMonster, overkill: number): void {
   if (overkill <= 0) return;
   const others = step.state.monsters.filter(m => isAlive(m) && m !== killed);
   if (others.length === 0) return;
   const splashTarget = others[Math.floor(step.rng() * others.length)];
+  if (step.state.duel) {
+    hitDuelist(step, player as Duelist, splashTarget as Duelist, {
+      raw: overkill, type: player.playerDamageType, echo: true, skill: getSkillWithPassive(player, 'overflow') ?? undefined,
+    });
+    return;
+  }
   splashTarget.currentHp = Math.max(0, splashTarget.currentHp - overkill);
   const src = playerRef(player);
   emit(step, 'damage', {
@@ -1492,7 +1542,7 @@ function applyHeal(step: Step, healer: PartyCombatant, target: PartyCombatant, b
   if (hasPassive(target, 'healing_received_bonus')) {
     amount = Math.floor(amount * (1 + getPassiveValue(target, 'healing_received_bonus')));
   }
-  amount = Math.min(amount, target.maxHp - target.currentHp);
+  amount = Math.min(duelHealing(step.state, amount), target.maxHp - target.currentHp);
   target.currentHp += amount;
   if (amount > 0) {
     emit(step, 'heal', { src: playerRef(healer), dst: playerRef(target), amount, skill: skill.name });
@@ -1522,12 +1572,11 @@ function strikeMonster(
   target: CombatMonster,
   arcaneMult: number,
   percent?: number,
-): number {
+): Strike | null {
   const { amount, crit } = rollDamage(step, player, target, { isActive: true });
   const raw = amount * arcaneMult;
   const damage = percent === undefined ? raw : Math.max(1, Math.floor(raw * percent));
-  applyDamageToMonster(step, damage, crit, target, player, false, skill);
-  return damage;
+  return applyDamageToMonster(step, damage, crit, target, player, false, skill);
 }
 
 function executeEffect(
@@ -1546,9 +1595,9 @@ function executeEffect(
     case 'stun_single': {
       const target = stunSingleTarget(player, state, ctx.enemy);
       if (!target) return false;
-      strikeMonster(step, player, skill, target, arcaneMult);
-      const stunMs = isAlive(target) ? rollActionStunMs(step, effect.stunChance ?? 0) : 0;
-      if (stunMs > 0) applyStunToMonster(step, target, src, ctx.suppressInterruptFor, stunMs);
+      const struck = strikeMonster(step, player, skill, target, arcaneMult)?.target;
+      const stunMs = struck && isAlive(struck) ? rollActionStunMs(step, effect.stunChance ?? 0) : 0;
+      if (struck && stunMs > 0) applyStunToMonster(step, struck, src, ctx.suppressInterruptFor, stunMs);
       return true;
     }
 
@@ -1558,7 +1607,7 @@ function executeEffect(
         if (!isAlive(monster) || monster.passive) continue;
         const stunMs = rollActionStunMs(step, effect.stunChance ?? 0);
         if (stunMs > 0) {
-          logLine(step, 'skill', `${player.username}'s ${sn} stuns ${monster.name}!`);
+          if (!state.duel) logLine(step, 'skill', `${player.username}'s ${sn} stuns ${monster.name}!`);
           applyStunToMonster(step, monster, src, ctx.suppressInterruptFor, stunMs);
           anyStunned = true;
         }
@@ -1614,6 +1663,10 @@ function executeEffect(
       for (const monster of state.monsters) {
         if (!isAlive(monster)) continue;
         any = true;
+        if (state.duel) {
+          hitDuelist(step, player as Duelist, monster as Duelist, { raw: baseReflect, type: 'physical', echo: true, skill });
+          continue;
+        }
         const reflect = modifiedHit(baseReflect, player, monster);
         monster.currentHp = Math.max(0, monster.currentHp - reflect);
         emit(step, 'damage', { src, dst: monsterRef(monster), amount: reflect, dmgType: 'physical', skill: sn });
@@ -1627,10 +1680,10 @@ function executeEffect(
     }
 
     case 'stacking_mark': {
-      const target = gridEnemyTarget(player, state, ctx.enemy);
-      if (!target) return false;
-      strikeMonster(step, player, skill, target, arcaneMult);
-      if (isAlive(target)) {
+      const aim = gridEnemyTarget(player, state, ctx.enemy);
+      if (!aim) return false;
+      const target = strikeMonster(step, player, skill, aim, arcaneMult)?.target;
+      if (target && isAlive(target)) {
         const markMultiplier = effect.markMultiplier ?? 0.25;
         if (!target.sunderMark) {
           const stacks = rampStacks(step, 0, SUNDER_MAX_STACKS);
@@ -1649,10 +1702,10 @@ function executeEffect(
     }
 
     case 'remove_buffs': {
-      const target = gridEnemyTarget(player, state, ctx.enemy);
-      if (!target) return false;
-      strikeMonster(step, player, skill, target, arcaneMult);
-      if (isAlive(target) && target.buffs.length > 0) {
+      const aim = gridEnemyTarget(player, state, ctx.enemy);
+      if (!aim) return false;
+      const target = strikeMonster(step, player, skill, aim, arcaneMult)?.target;
+      if (target && isAlive(target) && target.buffs.length > 0) {
         target.buffs = [];
         logLine(step, 'skill', `${player.username} dispels all buffs from ${target.name}!`);
         emit(step, 'cleanse', { src, dst: monsterRef(target), skill: sn });
@@ -1679,7 +1732,12 @@ function executeEffect(
       const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       const { amount, crit } = rollDamage(step, player, target, { isActive: true });
-      const damage = modifiedHit(Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 2.0))), player, target);
+      const raw = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 2.0)));
+      if (state.duel) {
+        hitDuelist(step, player as Duelist, target as Duelist, { raw, type: player.playerDamageType, pierces: true, crit, skill });
+        return true;
+      }
+      const damage = modifiedHit(raw, player, target);
       const prevHp = target.currentHp;
       target.currentHp = Math.max(0, target.currentHp - damage);
       emit(step, 'damage', {
@@ -1695,10 +1753,11 @@ function executeEffect(
     }
 
     case 'dot_attack': {
-      const target = gridEnemyTarget(player, state, ctx.enemy);
-      if (!target) return false;
-      const dealt = strikeMonster(step, player, skill, target, arcaneMult);
-      if (isAlive(target)) {
+      const aim = gridEnemyTarget(player, state, ctx.enemy);
+      if (!aim) return false;
+      const strike = strikeMonster(step, player, skill, aim, arcaneMult);
+      if (strike && isAlive(strike.target)) {
+        const { target, dealt } = strike;
         const dotTotal = Math.floor(dealt * (effect.dotPercent ?? 0.20));
         const pulses = effect.dotTicks ?? 3;
         target.dots.push({
@@ -1717,10 +1776,10 @@ function executeEffect(
     }
 
     case 'debuff_attack': {
-      const target = gridEnemyTarget(player, state, ctx.enemy);
-      if (!target) return false;
-      strikeMonster(step, player, skill, target, arcaneMult);
-      if (isAlive(target)) {
+      const aim = gridEnemyTarget(player, state, ctx.enemy);
+      if (!aim) return false;
+      const target = strikeMonster(step, player, skill, aim, arcaneMult)?.target;
+      if (target && isAlive(target)) {
         const percent = effect.debuffPercent ?? 0.30;
         target.debuffs.push({
           type: 'crippling_shot', value: percent, remainingMs: Math.round((effect.debuffDuration ?? 3) * 1000 * step.kit), name: sn,
@@ -1757,7 +1816,7 @@ function executeEffect(
       const target = healTarget(state.players, ctx.ally);
       if (!target) return false;
       const pulses = effect.dotTicks ?? 3;
-      let adjustedHeal = healPerPulse;
+      let adjustedHeal = duelHealing(state, healPerPulse);
       if (hasPassive(target, 'healing_received_bonus')) {
         adjustedHeal = Math.floor(adjustedHeal * (1 + getPassiveValue(target, 'healing_received_bonus')));
       }
@@ -1777,7 +1836,7 @@ function executeEffect(
     case 'shield_non_knight': {
       const target = shieldTarget(state.players, ctx.ally);
       if (!target) return false;
-      const shieldAmount = kitAmount(step, player.level * (effect.shieldMultiplier ?? 4));
+      const shieldAmount = duelHealing(state, kitAmount(step, player.level * (effect.shieldMultiplier ?? 4)));
       target.damageShield = shieldAmount;
       logLine(step, 'heal', `${player.username} shields ${target.username} for ${shieldAmount} damage`);
       emit(step, 'shield', { src, dst: playerRef(target), amount: shieldAmount, skill: sn });
@@ -1799,6 +1858,10 @@ function executeEffect(
         for (const monster of state.monsters) {
           if (!isAlive(monster)) continue;
           any = true;
+          if (state.duel) {
+            hitDuelist(step, player as Duelist, monster as Duelist, { raw: baseDamage, type: player.playerDamageType, pierces: true, isAoe: true, skill });
+            continue;
+          }
           const damage = modifiedHit(baseDamage, player, monster);
           monster.currentHp = Math.max(0, monster.currentHp - damage);
           emit(step, 'damage', { src, dst: monsterRef(monster), amount: damage, dmgType: player.playerDamageType, skill: sn });
@@ -1883,7 +1946,7 @@ function executeEffect(
 
 // --- Stuns ---
 
-function applyStunToPlayer(step: Step, player: PartyCombatant, src: CombatRef | undefined): void {
+export function applyStunToPlayer(step: Step, player: PartyCombatant, src: CombatRef | undefined, baseMs: number = STUN_MS): void {
   if (!isAlive(player)) return;
   const immuneSkill = getSkillWithPassive(player, 'stun_immune');
   if (immuneSkill) {
@@ -1891,13 +1954,22 @@ function applyStunToPlayer(step: Step, player: PartyCombatant, src: CombatRef | 
     logLine(step, 'skill', `${player.username}'s ${immuneSkill.name} resists the stun!`);
     return;
   }
-  const stunMs = Math.round(STUN_MS * statusResistFactor('stunResistPercent', player.equipBonuses, player.setBonuses));
+  if (player.duel && player.duel.stunGuardMs > 0) {
+    emit(step, 'resist', { src, dst: playerRef(player) });
+    logLine(step, 'skill', `${player.username} shakes off the stun!`);
+    return;
+  }
+  const stunMs = Math.round(baseMs * statusResistFactor('stunResistPercent', player.equipBonuses, player.setBonuses));
   if (stunMs > player.stunRemainingMs) {
     player.stunRemainingMs = stunMs;
     player.stunTotalMs = stunMs;
   }
-  if (src?.side === 'monster') player.stunSource = src;
+  if (src?.side === foeSide(step.state)) player.stunSource = src;
   emit(step, 'stun', { src, dst: playerRef(player), durationMs: stunMs });
+  if (player.duel && step.state.duel) {
+    player.duel.stunGuardMs = stunMs + step.state.duel.match.stunGuardMs;
+    logLine(step, 'skill', `${player.username} is stunned!`);
+  }
 }
 
 /** One action's stun length, or 0. See docs/architecture/combat.md → Combat pace. */
@@ -1916,6 +1988,10 @@ function applyStunToMonster(
   suppressInterruptFor: CombatMonster | undefined,
   stunMs: number = STUN_MS,
 ): void {
+  if (step.state.duel) {
+    applyStunToPlayer(foeStep(step), monster as Duelist, src, stunMs);
+    return;
+  }
   if (!isAlive(monster) || monster.passive) return;
   if (stunMs > monster.stunRemainingMs) {
     monster.stunRemainingMs = stunMs;
@@ -2184,7 +2260,7 @@ function monsterAutoAttack(step: Step, monster: CombatMonster): void {
   });
 }
 
-function rollDodge(state: PartyCombatState, rng: () => number): boolean {
+export function rollDodge(state: PartyCombatState, rng: () => number): boolean {
   return state.nimbleDodge > 0 && rng() < Math.min(MAX_DODGE, state.nimbleDodge);
 }
 
@@ -2293,7 +2369,7 @@ function applyMonsterDirectDamage(
   return damage;
 }
 
-function triggerMartyr(state: PartyCombatState, victim: PartyCombatant): void {
+export function triggerMartyr(state: PartyCombatState, victim: PartyCombatant): void {
   for (const p of state.players) {
     if (!isAlive(p) || p === victim) continue;
     if (hasPassive(p, 'martyr')) {
@@ -2303,7 +2379,7 @@ function triggerMartyr(state: PartyCombatState, victim: PartyCombatant): void {
   }
 }
 
-function handlePlayerDown(step: Step, player: PartyCombatant, src?: CombatRef): void {
+export function handlePlayerDown(step: Step, player: PartyCombatant, src?: CombatRef): void {
   player.cast = null;
   if (checkResurrection(step, player)) return;
   if (drinkRevive(step, player)) return;
@@ -2318,10 +2394,12 @@ function checkResurrection(step: Step, player: PartyCombatant): boolean {
     const resSkill = getSkillWithPassive(p, 'resurrection');
     if (!resSkill) continue;
     const revivePercent = getPassiveValue(p, 'resurrection') || 0.20;
-    player.currentHp = Math.max(1, Math.floor(player.maxHp * revivePercent));
+    const revivedHp = Math.floor(player.maxHp * revivePercent);
+    player.currentHp = Math.max(1, step.state.duel ? Math.min(player.maxHp, duelHealing(step.state, revivedHp)) : revivedHp);
     p.hasResurrected = true;
     emit(step, 'revive', { src: playerRef(p), dst: playerRef(player), amount: player.currentHp, skill: resSkill.name });
-    logLine(step, 'heal', `${p.username}'s ${resSkill.name} revives ${player.username} at ${Math.round(revivePercent * 100)}% HP!`);
+    const shownPercent = step.state.duel ? Math.max(1, Math.round(player.currentHp / player.maxHp * 100)) : Math.round(revivePercent * 100);
+    logLine(step, 'heal', `${p.username}'s ${resSkill.name} revives ${player.username} at ${shownPercent}% HP!`);
     return true;
   }
   return false;
@@ -2396,7 +2474,7 @@ function drinkRevive(step: Step, player: PartyCombatant): boolean {
 // --- Reactions ---
 
 // Cooldown starts before the effects resolve, so a reaction can never re-trigger itself.
-function tryReaction(
+export function tryReaction(
   step: Step,
   trigger: SkillTrigger,
   reactors: PartyCombatant[],
@@ -2420,7 +2498,7 @@ function tryReaction(
   return false;
 }
 
-function evaluateLevelTriggers(step: Step): void {
+export function evaluateLevelTriggers(step: Step): void {
   const { state } = step;
   const afflicted = cureTarget(state.players);
   if (afflicted) {
@@ -2438,8 +2516,8 @@ function evaluateLevelTriggers(step: Step): void {
 function afflictionSource(state: PartyCombatState, ally: PartyCombatant): CombatMonster | undefined {
   const ref = ally.stunRemainingMs > 0
     ? ally.stunSource
-    : ally.dots.find(d => d.source?.side === 'monster')?.source;
-  return ref?.side === 'monster' ? findLiveMonsterAt(state, ref.pos) : undefined;
+    : ally.dots.find(d => d.source?.side === foeSide(state))?.source;
+  return ref?.side === foeSide(state) ? findLiveMonsterAt(state, ref.pos) : undefined;
 }
 
 function commitInterrupt(step: Step, caster: CombatMonster, monsterSkillId: string): void {
@@ -2471,7 +2549,7 @@ function commitInterrupt(step: Step, caster: CombatMonster, monsterSkillId: stri
   }
 }
 
-function resolveDueCounters(step: Step): void {
+export function resolveDueCounters(step: Step): void {
   const { state } = step;
   if (state.pendingCounters.length === 0) return;
   const due = state.pendingCounters.filter(c => c.atMs <= state.elapsedMs);

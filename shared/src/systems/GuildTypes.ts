@@ -3,6 +3,7 @@ import type { ClientGuildBankMessage, GuildBankLimits } from './GuildBankTypes.j
 import type { ClientGuildEventMessage } from './GuildEventTypes.js';
 import type { ClientRequestGuildListMessage, ClientSetGuildListingMessage, GuildFocus } from './GuildFinderTypes.js';
 import type { ClientRequestGuildLeaderboardMessage } from './GuildScoreTypes.js';
+import type { ClientGuildWarMessage } from './GuildWarTypes.js';
 import { stripTextDirectionControls } from './TextControls.js';
 
 /** Highest first. */
@@ -12,7 +13,7 @@ export type GuildRank = typeof GUILD_RANKS[number];
 export type AssignableGuildRank = Exclude<GuildRank, 'leader'>;
 /** Ranks a new member can start at. */
 export type GuildJoinRank = 'member' | 'recruit';
-export type GuildPermission = 'invite' | 'kick' | 'promote' | 'edit_info' | 'applications' | 'moderate_chat' | 'events';
+export type GuildPermission = 'invite' | 'kick' | 'promote' | 'edit_info' | 'applications' | 'moderate_chat' | 'events' | 'war';
 export type GuildPermissions = Record<AssignableGuildRank, GuildPermission[]>;
 
 export const GUILD_RANK_LABELS: Readonly<Record<GuildRank, string>> = {
@@ -30,19 +31,20 @@ export const GUILD_PERMISSION_LABELS: Readonly<Record<GuildPermission, string>> 
   applications: 'Answer applications',
   moderate_chat: 'Mute lower ranks and remove their messages',
   events: 'Plan events',
+  war: 'Pick teams for guild rooms',
 };
 
 export const ASSIGNABLE_GUILD_RANKS: readonly AssignableGuildRank[] = ['officer', 'member', 'recruit'];
 
 /** What each rank can be allowed to do: a permission that could never reach anyone below the rank is left out. */
 export const GRANTABLE_GUILD_PERMISSIONS: Readonly<Record<AssignableGuildRank, readonly GuildPermission[]>> = {
-  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events'],
-  member: ['invite', 'kick', 'edit_info', 'applications', 'moderate_chat', 'events'],
-  recruit: ['invite', 'edit_info', 'applications', 'events'],
+  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'],
+  member: ['invite', 'kick', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'],
+  recruit: ['invite', 'edit_info', 'applications', 'events', 'war'],
 };
 
 export const DEFAULT_GUILD_PERMISSIONS: Readonly<Record<AssignableGuildRank, readonly GuildPermission[]>> = {
-  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events'],
+  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'],
   member: ['invite'],
   recruit: [],
 };
@@ -82,6 +84,8 @@ export interface GuildMemberEntry {
   username: string;
   joinedAt: number;
   role: GuildRank;
+  /** Can be put on a team for a guild room. */
+  warReady?: true;
 }
 
 export const MIN_GUILD_LEVEL = 5;
@@ -155,6 +159,7 @@ export const GUILD_LOG_KINDS = [
   'created', 'invited', 'joined', 'left', 'removed', 'rank', 'leader', 'info', 'permissions',
   'accepted', 'declined', 'muted', 'unmuted', 'message_removed', 'cleared',
   'bank_limits', 'event_planned', 'event_cancelled', 'achievement',
+  'war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed',
 ] as const;
 export type GuildLogKind = typeof GUILD_LOG_KINDS[number];
 
@@ -172,8 +177,10 @@ export interface GuildLogEntry {
   field?: 'motd' | 'description' | 'tag' | 'finder' | 'event';
   /** With `muted`: how long for; null is until someone lifts it. */
   minutes?: GuildMuteMinutes;
-  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. */
+  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. With the `war_` kinds: the room's name, absent when the reader hasn't found it. */
   detail?: string;
+  /** With the `war_` kinds, in the saved log only. */
+  roomId?: string;
 }
 
 /** Guild text the game staff can clear. */
@@ -347,6 +354,7 @@ export interface ClientDeleteGuildMessageMessage {
 export type ClientGuildMessage =
   | ClientGuildBankMessage
   | ClientGuildEventMessage
+  | ClientGuildWarMessage
   | ClientRequestGuildAchievementsMessage
   | ClientApplyGuildMessage
   | ClientWithdrawGuildApplicationMessage

@@ -64,7 +64,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'hero',
     title: 'Gear and skills',
     body: [
-      'Hero, then Gear: tap an item in your bag and choose Equip, or tap an empty slot to see what fits.',
+      'Hero, then Gear: tap an item in your bag and choose Equip, or tap an empty slot to see what fits. If rarity colours are hard to tell apart, change Colours in Settings under Player Options.',
       'Hero, then Skills: new skills unlock as you level. Put them in your slots and set the order your hero uses them in.',
       'Loadouts, on both of those screens, save your gear and skills as a set you can switch to in two taps.',
     ],

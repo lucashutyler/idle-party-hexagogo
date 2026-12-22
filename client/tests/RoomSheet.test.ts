@@ -64,7 +64,7 @@ describe('RoomSheet', () => {
     document.body.innerHTML = '';
     parent = document.createElement('div');
     document.body.appendChild(parent);
-    handlers = { onGo: vi.fn(), onDetails: vi.fn(), onUserClick: vi.fn(), onDismiss: vi.fn(), onLockAction: vi.fn() };
+    handlers = { onGo: vi.fn(), onDetails: vi.fn(), onUserClick: vi.fn(), onDismiss: vi.fn(), onLockAction: vi.fn(), onGuildRoom: vi.fn() };
     provider = vi.fn<RoomForecastProvider>(() => 'loading');
     sheet = new RoomSheet(parent, handlers as unknown as RoomSheetHandlers, provider);
   });
@@ -84,6 +84,20 @@ describe('RoomSheet', () => {
     expect(q('.room-sheet-sub-action').textContent).toBe('Talk to Mira');
     expect(q('.room-sheet-action-icon').textContent).toBe('🧙');
     expect(q('.room-sheet-action-icon').classList.contains('quest-ready-pip')).toBe(true);
+  });
+
+  it('says who holds a guild room and opens it on a tap', () => {
+    const guild = () => q<HTMLElement>('.room-sheet-guild');
+    sheet.show(makeModel());
+    expect(guild().hidden).toBe(true);
+    sheet.show(makeModel({ guildRoom: { roomId: 'room-1', owner: 'Held by Owls [OWL]', detail: '500 gold', contested: 'Under attack', own: false } }));
+    expect(guild().hidden).toBe(false);
+    expect(el().dataset.guild).toBe('1');
+    expect(guild().textContent).toContain('Held by Owls [OWL] · Under attack');
+    q('.guild-room-link').click();
+    expect(handlers.onGuildRoom).toHaveBeenCalledWith('room-1');
+    expect(handlers.onGo).not.toHaveBeenCalled();
+    expect(handlers.onDetails).not.toHaveBeenCalled();
   });
 
   it('offers the Codex for a found room only, without taking the tap as Go or Details', () => {
@@ -519,7 +533,7 @@ describe('RoomSheet', () => {
 describe('the lock card in the bottom sheet', () => {
   const css = readFileSync(resolve(__dirname, '../src/styles/map.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
-  const bottom = '#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"])';
+  const bottom = '#screen-map:not([data-sheet="side"]) .room-sheet:is([data-lock="1"], [data-notice="1"], [data-guild="1"])';
 
   it('scrolls the sheet as a whole, so the card\'s buttons are never hidden in a box of their own', () => {
     expect(rules.find(r => r.selector === bottom)?.body).toMatch(/overflow-y:\s*auto/);

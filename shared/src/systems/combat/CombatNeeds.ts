@@ -81,9 +81,9 @@ export function redirectAllowed(reactor: PartyCombatant, attack: InFlightAttack,
   if (attack.redirected || attack.target === reactor) return false;
   if (attack.target.maxHp >= reactor.maxHp) return false;
   if (attack.lockedCast) return true;
-  return !state.monsters.some(m => isAlive(m) && m.cast?.target?.side === 'player'
+  return !state.monsters.some(m => isAlive(m) && m.cast?.target?.side === (state.duel?.side ?? 'player')
     && m.cast.target.pos !== reactor.gridPosition
-    && MONSTER_SKILL_CATALOG[m.cast.skillId]?.effect === 'damage');
+    && (!!state.duel || MONSTER_SKILL_CATALOG[m.cast.skillId]?.effect === 'damage'));
 }
 
 /** Monster skill "needed" check at the monster's action — a skill with nothing to do keeps its cooldown. */

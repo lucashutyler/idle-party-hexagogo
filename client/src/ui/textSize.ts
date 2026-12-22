@@ -17,9 +17,12 @@ export function savedTextSize(): TextSizeId {
   }
 }
 
+export function textScale(id: TextSizeId = savedTextSize()): number {
+  return TEXT_SIZES.find(size => size.id === id)?.scale ?? 1;
+}
+
 export function applyTextSize(id: TextSizeId = savedTextSize()): void {
-  const scale = TEXT_SIZES.find(size => size.id === id)?.scale ?? 1;
-  document.documentElement.style.setProperty('--text-scale', String(scale));
+  document.documentElement.style.setProperty('--text-scale', String(textScale(id)));
 }
 
 export function setTextSize(id: TextSizeId): void {

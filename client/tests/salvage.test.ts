@@ -25,6 +25,7 @@ describe('salvage windows', () => {
     expect(confirm.title).toBe('Salvage Sword ×3?');
     expect(confirm.danger).toBe(true);
     expect(confirm.list!.map(row => [row.text, row.detail])).toEqual([['Scrap ×6', undefined], ['Dust ×3', 'at most, 25% chance each']]);
+    expect(confirm.list!.map(row => row.rarity)).toEqual(['common', 'rare']);
     expect(confirm.note).toMatchObject({ danger: false });
   });
 

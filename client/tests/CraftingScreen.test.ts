@@ -205,6 +205,13 @@ describe('CraftingScreen', () => {
     t.screen.onDeactivate();
   });
 
+  it('says the rarity of each ingredient', () => {
+    const t = setup();
+    t.screen.onActivate();
+    expect(t.ings()).toContain('Ore (Common) 3/');
+    t.screen.onDeactivate();
+  });
+
   it('gives ingredient art a box to load in until it fails', () => {
     const css = readFileSync(resolve(__dirname, '../src/styles/hero.css'), 'utf8');
     expect(css).toContain('.craft-ing-icon:not(:has(.asset-img:not(.asset-failed)))');
@@ -258,20 +265,20 @@ describe('CraftingScreen', () => {
     const t = setup({ ore: 3 });
     t.screen.onActivate();
     const btn = t.queueBtn();
-    expect(t.ings()).toContain('Ore 3/2');
+    expect(t.ings()).toContain('Ore (Common) 3/2');
 
     press(btn);
     t.push({ ore: 5 });
     expect(t.queueBtn()).toBe(btn);
     expect(btn.isConnected).toBe(true);
-    expect(t.ings()).toContain('Ore 3/2');
+    expect(t.ings()).toContain('Ore (Common) 3/2');
 
     btn.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
     btn.click();
     expect(t.sendCraftQueue).toHaveBeenCalledWith('r-bar');
 
     vi.advanceTimersByTime(0);
-    expect(t.ings()).toContain('Ore 5/2');
+    expect(t.ings()).toContain('Ore (Common) 5/2');
     t.screen.onDeactivate();
   });
 
@@ -283,7 +290,7 @@ describe('CraftingScreen', () => {
     t.screen.onDeactivate();
 
     document.dispatchEvent(new PointerEvent('pointercancel'));
-    expect(t.ings()).toContain('Ore 3/2');
+    expect(t.ings()).toContain('Ore (Common) 3/2');
   });
 
   it('fills the active job progress in place and keeps it across identical pushes', () => {

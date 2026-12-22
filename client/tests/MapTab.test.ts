@@ -206,6 +206,23 @@ describe('MapTab waypoints', () => {
   });
 });
 
+describe('MapTab guild rooms', () => {
+  it('saves the reward of a room and undoes it', async () => {
+    click(1);
+    const pick = <T extends HTMLElement = HTMLInputElement>(selector: string) => container.querySelector<T>(`#sidebar-defendable ${selector}`)!;
+    pick('.dr-on').click();
+    await settle();
+    expect(posts).toEqual([]);
+    pick('.dr-gold').value = '40';
+    pick('.dr-gold').dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(serverRoom('b')!.defendable).toEqual({ gold: 40, to: 'bank' });
+    key('z', { ctrlKey: true });
+    await settle();
+    expect(serverRoom('b')!.defendable).toBeUndefined();
+  });
+});
+
 describe('MapTab on touch', () => {
   const touch = (name: string, ...cols: number[]) => {
     const e = new Event(name, { bubbles: true, cancelable: true });

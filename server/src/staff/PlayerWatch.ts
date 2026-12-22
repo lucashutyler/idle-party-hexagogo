@@ -31,11 +31,11 @@ const VISIBLE_STATE = [
   'party', 'battle', 'unlocked', 'mapSize', 'currentMapId', 'otherPlayers', 'combatLog', 'battleCount', 'character', 'zone', 'zoneName',
   'itemDefinitions', 'setDefinitions', 'shopDefinition', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
-  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'xpGauge',
+  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'xpGauge', 'guildWarRooms',
 ] as const satisfies readonly (keyof ServerStateMessage)[];
 
 const VISIBLE_SOCIAL = [
-  'friends', 'incomingFriendRequests', 'outgoingFriendRequests', 'guild', 'guildMembers', 'guildInvites', 'outgoingGuildInvites',
+  'friends', 'incomingFriendRequests', 'outgoingFriendRequests', 'guild', 'guildMembers', 'guildInvites', 'guildWarRev', 'outgoingGuildInvites',
   'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildEvents', 'party', 'pendingInvites', 'outgoingPartyInvites',
   'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'recentPartyMembers',
   'onlinePlayers', 'allPlayers', 'proposedTrades', 'mailbox', 'commissions', 'commissionCrafters',
@@ -145,6 +145,11 @@ export class PlayerWatch {
     return undefined;
   }
 
+  /** Whom this admin is looking at through an open view, for what the page loads besides the socket. */
+  usernameViewedIn(viewId: string, email: string | undefined): string | undefined {
+    return this.open.has(viewId) && !this.endReason(viewId, email) ? this.log.find(viewId)?.username : undefined;
+  }
+
   private receive(viewId: string, email: string | undefined, view: OpenView, received: ReturnType<IntakeConnection['receive']>): void {
     const { ws } = view;
     if (!received.ok) {
@@ -152,12 +157,15 @@ export class PlayerWatch {
       if (received.close) ws.close(WS_CLOSE_TOO_MANY_MESSAGES, 'Too many messages');
       return;
     }
-    const type: string = received.msg.type;
+    const { msg } = received;
+    const type: string = msg.type;
     const username = this.log.find(viewId)?.username;
     if (type === 'request_state') return this.push(viewId, email);
     if (username && !this.endReason(viewId, email)) {
       if (type === 'request_bestiary') return this.reply(ws, this.deps.playerManager().buildBestiary(username));
       if (type === 'request_codex') return this.reply(ws, this.sessionOf(username)?.buildCodex());
+      if (type === 'request_guild_war') return this.replyOrSay(ws, this.deps.playerManager().buildGuildWar(username, { watching: true }));
+      if (type === 'request_guild_war_history') return this.replyOrSay(ws, this.deps.playerManager().buildGuildWarHistory(username, msg.roomId, msg.before, { watching: true }));
     }
     this.refuse(view, type);
   }
@@ -166,6 +174,10 @@ export class PlayerWatch {
     if (isBackgroundMessage(type) || this.now() - view.refusedAt < REFUSAL_EVERY_MS) return;
     view.refusedAt = this.now();
     this.reply(view.ws, { type: 'error', message: VIEW_ONLY_REFUSAL, code: 'view_only' } satisfies ServerErrorMessage);
+  }
+
+  private replyOrSay(ws: ViewSocket, answer: object | string): void {
+    this.reply(ws, typeof answer === 'string' ? { type: 'error', message: answer, code: 'guild_refused' } satisfies ServerErrorMessage : answer);
   }
 
   private reply(ws: ViewSocket, message: object | null | undefined): void {

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { changedMap, mapsWithout } from '@idle-party-rpg/shared';
+import { changeGuildWarSettings, changedMap, defendableProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -269,6 +269,8 @@ export class DraftEditor {
     if (referencingMonster) return `Cannot delete: item is referenced in ${referencingMonster.name}'s drop table.`;
     const salvagedFrom = snapshot.items.find(i => i.id !== id && i.salvage?.some(e => e.itemId === id));
     if (salvagedFrom) return `Cannot delete: ${salvagedFrom.name} is salvaged into this item.`;
+    const rewarding = roomRewarding(snapshot.world, id);
+    if (rewarding) return `Cannot delete: item is a guild reward of room ${rewarding.name}.`;
     snapshot.items.splice(idx, 1);
     return null;
   }
@@ -1032,6 +1034,8 @@ export class DraftEditor {
     if (zoneConflict) return zoneConflict;
     const effectProblems = input.effects === 'none' ? [] : roomEffectProblems(input.effects);
     if (effectProblems.length > 0) return effectProblems.join(' ');
+    const rewardProblems = defendableProblems(input.defendable);
+    if (rewardProblems.length > 0) return rewardProblems.join(' ');
 
     const idx = snapshot.world.tiles.findIndex(t => t.mapId === input.mapId && t.col === input.col && t.row === input.row);
     if (idx >= 0) {
@@ -1125,6 +1129,17 @@ export class DraftEditor {
       const meta = snapshot.world.maps.find(m => m.id === mapId);
       if (meta) meta.startTile = { col, row };
       if (mapId === snapshot.world.defaultMapId) snapshot.world.startTile = { col, row };
+      await this.persist(versionId, snapshot);
+      return { success: true, world: snapshot.world };
+    });
+  }
+
+  /** Changes the guild war settings; null puts one back to its default. */
+  setGuildWarSettings(versionId: string, change: unknown): Promise<DraftWorldResult> {
+    return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
+      const changed = changeGuildWarSettings(snapshot.world.guildWar, change);
+      if ('error' in changed) return { success: false, status: 400, error: changed.error };
+      snapshot.world.guildWar = changed.settings;
       await this.persist(versionId, snapshot);
       return { success: true, world: snapshot.world };
     });

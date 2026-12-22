@@ -83,6 +83,20 @@ describe('files', () => {
     expect(live.loop.versionStore.getActiveVersionId()).toBe(active);
   });
 
+  it('brings a guild room and the war settings to the same room here, whatever its id was there', async () => {
+    const place = live.loop.contentStore.getWorld().tiles[0];
+    const defendable = { gold: 5, to: 'bank' as const };
+    const id = await staging.version('War', s => {
+      s.world.guildWar = { battleTime: '18:00', maxRoomsPerGuild: 1 };
+      Object.assign(s.world.tiles.find(t => t.mapId === place.mapId && t.col === place.col && t.row === place.row)!, { defendable });
+    });
+    const { body } = await live.call('POST', '/versions/import', (await exported(staging, id)).file);
+    expect(body.draft).toMatchObject({ problems: 0, warnings: [] });
+    const { world } = await live.loop.versionStore.loadSnapshot(body.draft.id);
+    expect(world.guildWar).toEqual({ battleTime: '18:00', maxRoomsPerGuild: 1 });
+    expect(world.tiles.filter(t => t.defendable && t.id === place.id).map(t => t.defendable)).toEqual([defendable]);
+  });
+
   it('lists artwork this server lacks or has another picture of', async () => {
     const [first, second, third] = staging.loop.contentStore.toSnapshot().items.map(item => item.id);
     for (const id of [first, second, third, 'unused_thing']) await staging.assetStore.write('item', id, png(1));

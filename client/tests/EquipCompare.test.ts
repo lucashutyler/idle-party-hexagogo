@@ -43,7 +43,7 @@ describe('renderEquipCompareBlock', () => {
 
   it('compares one-handed weapons with up, down and equal arrows', () => {
     const better = mount(renderEquipCompareBlock(ITEMS.sharp_sword, { mainhand: 'rusty_sword' }, ITEMS));
-    expect(better.querySelector('.compare-block-old-name')?.textContent).toBe('Rusty Sword');
+    expect(better.querySelector('.compare-block-old-name')?.textContent).toBe('Rusty Sword (Common)');
     expect(row(better, 'ATK')).toEqual({ new: '+4-6', arrow: '↑', old: '+1-3' });
     expect(better.querySelector('.compare-up')).toBeTruthy();
 
@@ -62,14 +62,14 @@ describe('renderEquipCompareBlock', () => {
 
   it('sums a sword and shield displaced by a two-handed weapon and names both', () => {
     const root = mount(renderEquipCompareBlock(ITEMS.big_axe, { mainhand: 'rusty_sword', offhand: 'small_shield' }, ITEMS));
-    expect(root.querySelector('.compare-block-old-name')?.textContent).toBe('Rusty Sword + Small Shield');
+    expect(root.querySelector('.compare-block-old-name')?.textContent).toBe('Rusty Sword (Common) + Small Shield (Uncommon)');
     expect(row(root, 'ATK')).toEqual({ new: '+3-6', arrow: '↑', old: '+1-3' });
     expect(row(root, 'DR')).toEqual({ new: '—', arrow: '', old: '1-2' });
   });
 
   it('compares a one-handed weapon against the two-handed weapon it would displace', () => {
     const root = mount(renderEquipCompareBlock(ITEMS.sharp_sword, { mainhand: 'big_axe', offhand: 'big_axe' }, ITEMS));
-    expect(root.querySelector('.compare-block-old-name')?.textContent).toBe('Big Axe');
+    expect(root.querySelector('.compare-block-old-name')?.textContent).toBe('Big Axe (Uncommon)');
     expect(row(root, 'ATK')).toEqual({ new: '+4-6', arrow: '↑', old: '+3-6' });
   });
 
@@ -83,6 +83,6 @@ describe('renderEquipCompareBlock', () => {
     const html = renderEquipCompareBlock(ITEMS.sharp_sword, { mainhand: 'sneaky' }, ITEMS);
     expect(html).not.toContain('<b>');
     const root = mount(html);
-    expect(root.querySelector('.compare-block-old-name')?.textContent).toBe('<b>Sneaky</b> & "Co"');
+    expect(root.querySelector('.compare-block-old-name')?.textContent).toBe('<b>Sneaky</b> & "Co" (Common)');
   });
 });

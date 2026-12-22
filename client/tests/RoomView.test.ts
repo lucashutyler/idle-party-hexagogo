@@ -61,6 +61,27 @@ describe('RoomView modal pipeline', () => {
     expect(line()).toBeNull();
   });
 
+  it('follows the guild room on screen and opens it on a tap', () => {
+    const view = new RoomView(document.body, () => {});
+    const summary = { roomId: 'room-1', owner: 'No guild holds it', detail: '', own: false };
+    const slot = () => document.querySelector<HTMLElement>('.room-view-guild');
+    view.onGuildRoom = vi.fn();
+    view.roomId = 'room-1';
+    for (const isCurrentTile of [true, false]) {
+      view.guildRoom = summary;
+      view.show(makeInfo({ isCurrentTile }));
+      expect(slot()!.textContent).toContain('No guild holds it');
+      view.updateGuildRoom({ ...summary, detail: '500 gold' });
+      view.updateGuildRoom({ ...summary, roomId: 'other', detail: '9 gold' });
+      expect(slot()!.textContent).toContain('500 gold');
+    }
+    slot()!.querySelector('button')!.click();
+    expect(view.onGuildRoom).toHaveBeenCalledWith('room-1');
+    view.guildRoom = null;
+    view.show(makeInfo());
+    expect(slot()).toBeNull();
+  });
+
   it('lists what the room does to fights, and what it does not do now', () => {
     const view = new RoomView(document.body, () => {});
     view.effects = [{ short: 'Mist', text: 'Mist <b>: Your party −5% speed', open: true }, { short: 'Dusk', text: 'Dusk: Monsters +5% HP', open: false }];

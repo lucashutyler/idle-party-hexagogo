@@ -60,6 +60,11 @@ describe('spokenRoom', () => {
       .toBe('Town Square, Hatchetmill. Explored. 1 left from your party. Test Shop. Not explored by your whole party. 2 players here.');
   });
 
+  it('says who holds a guild room, before what else is there', () => {
+    expect(spokenRoom({ ...unfound, room: { col: 1, row: 2 }, found: { ...found, offers: ['Test Shop'], guildRoom: 'Held by Owls [OWL]. Under attack' } }))
+      .toBe('Town Square, Hatchetmill. Explored. 1 left from your party. Guild room. Held by Owls [OWL]. Under attack. Test Shop.');
+  });
+
   it('says when the party is there', () => {
     expect(spokenRoom({ ...unfound, room: { col: 2, row: 2 }, found, isCurrent: true })).toBe('Town Square, Hatchetmill. You are here.');
   });

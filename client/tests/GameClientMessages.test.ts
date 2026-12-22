@@ -76,6 +76,8 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendRequestGuildBank('g1'), c => c.sendRequestGuildBank('g1', true), c => c.sendGuildBankDeposit('g1', 'sword', 3), c => c.sendGuildBankDeposit('g1', null, 500),
   c => c.sendGuildBankWithdraw('g1', 'sword', 3), c => c.sendGuildBankWithdraw('g1', null, 500), c => c.sendRequestGuildAchievements(),
   c => c.sendSetGuildBankLimits({ officer: { items: null, gold: 5 }, member: { items: 0, gold: 0 }, recruit: { items: 0, gold: 0 } }),
+  c => c.sendRequestGuildWar(), c => c.sendSetGuildWarReady(true), c => c.sendSetGuildWarTeam('room-1', [{ username: LONG_NAME, position: 8 }]), c => c.sendSetGuildWarTeam('room-1', []),
+  c => c.sendRequestGuildWarHistory(), c => c.sendRequestGuildWarHistory('room-1', 12),
   c => c.sendCreateGuildEvent('Raid night', 1_800_000_000_000), c => c.sendCreateGuildEvent('Raid night', 1_800_000_000_000, 'crypt'),
   c => c.sendCancelGuildEvent('e1'), c => c.sendAnswerGuildEvent('e1', 'maybe'),
   c => c.sendRequestGuildList({}), c => c.sendRequestGuildList({ search: 'lan', page: 2 }), c => c.sendRequestGuildLeaderboard(),

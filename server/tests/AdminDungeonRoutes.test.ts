@@ -25,10 +25,19 @@ const OLD_FLOOR: DungeonFloor & Record<string, unknown> = {
   checkpointRewardFraction: 99,
 };
 
-describe('live dungeon routes', () => {
+describe('live dungeon and guild room routes', () => {
   const floor = (extra: object) => ({ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [], ...extra });
   const dungeons = new Map<string, DungeonDefinition>();
   const endOrphanedRuns = vi.fn();
+  const lan = { guildId: 'g1', name: 'Lanterns' };
+  const match = { round: null, a: lan, b: lan, winnerId: 'g1' };
+  const guildWar = {
+    data: {
+      nextAt: 5, lastDay: '2026-06-09', seed: 'secret', owners: [{ roomId: 'keep', guild: lan, days: 2 }, { roomId: 'closed', guild: lan, days: 1 }],
+      history: [{ id: 1, day: '2026-06-08', roomId: 'mill', matches: [] }, { id: 2, day: '2026-06-09', roomId: 'keep', to: lan, matches: [match] }],
+    },
+    ownerOf: (roomId: string) => (roomId === 'keep' ? { roomId, guild: lan, days: 2 } : undefined),
+  };
   let server: Server;
   let base: string;
 
@@ -46,7 +55,7 @@ describe('live dungeon routes', () => {
     const app = express();
     app.use(express.json());
     app.use(createAdminRoutes({
-      playerManager: () => ({ partyBattles: { endOrphanedRuns } }) as unknown as PlayerManager,
+      playerManager: () => ({ partyBattles: { endOrphanedRuns }, guildWar }) as unknown as PlayerManager,
       accountStore: {} as AccountStore,
       inviteListStore: {} as InviteListStore,
       apiTokenStore: {} as ApiTokenStore,
@@ -64,6 +73,13 @@ describe('live dungeon routes', () => {
 
   afterEach(async () => {
     await new Promise(resolve => server.close(resolve));
+  });
+
+  it('says who holds the guild rooms and what the last day changed, without the seed', async () => {
+    const res = await fetch(`${base}/world/guild-war`);
+    expect(await res.json()).toEqual({
+      nextAt: 5, lastDay: '2026-06-09', owners: [{ roomId: 'keep', guild: lan, days: 2 }], results: [{ roomId: 'keep', to: lan, fights: 1 }],
+    });
   });
 
   const put = (dungeon: object) => fetch(`${base}/dungeons/hall`, {
