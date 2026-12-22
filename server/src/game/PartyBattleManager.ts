@@ -18,14 +18,12 @@ import {
   rollDungeonRewards,
   rewardAppliesToClass,
   validateRoomEntry,
-  buildHenchmanCombatant,
-  findAttackSkill,
-  henchmanDisplayNames,
   buildClientCombatSnapshot,
   fightXp,
   floorPayFactor,
   hireLevelLimitText,
   isHireWithinLevelLimit,
+  withHires,
   partyXpBonus,
   recordAwayBattle,
   recordAwayDungeon,
@@ -77,7 +75,6 @@ import type {
   RoomEntryFailure,
   RoomEntryRequirements,
   HiredHenchman,
-  HenchmanDefinition,
   EncounterDefinition,
   EncounterTableEntry,
   MonsterDefinition,
@@ -1529,16 +1526,7 @@ export class PartyBattleManager {
       players.push(session.getCombatInfo(this.getGridPosition(partyId, username)));
     }
 
-    const topLevel = highestLevel(players);
-    const hires = this.getPartyHenchmen(partyId)
-      .map(hired => ({ hired, def: this.content.getHenchman(hired.henchmanId) }))
-      .filter((h): h is { hired: HiredHenchman; def: HenchmanDefinition } => !!h.def && isHireWithinLevelLimit(h.def.level, topLevel));
-    const names = henchmanDisplayNames(hires.map(h => h.def.name), players.map(p => p.username));
-    hires.forEach(({ hired, def }, i) => {
-      const attack = findAttackSkill(def.className, this.content.getAllSkills());
-      players.push(buildHenchmanCombatant(def, hired, id => this.content.getSkill(id), names[i], attack));
-    });
-    return players;
+    return withHires(players, this.getPartyHenchmen(partyId), id => this.content.getHenchman(id), this.content.getAllSkills());
   }
 
   /** The weighted table a fight in this room rolls from: its own, else its zone's (empty → the fallback pack). */

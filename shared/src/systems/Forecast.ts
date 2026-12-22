@@ -228,7 +228,7 @@ function bossHp(state: PartyCombatState): number | null {
   return hp;
 }
 
-function outcomeOf(state: PartyCombatState, bossStart: number | null): SimOutcome {
+export function outcomeOf(state: PartyCombatState, bossStart: number | null): SimOutcome {
   let result: SimResult;
   if (!state.finished) result = 'timeout';
   else if (state.result === 'victory') result = 'victory';

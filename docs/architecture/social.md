@@ -142,9 +142,18 @@ One directory for finding players, replacing the old Friends and Ranks segments.
 
 ### Leaderboard
 
-All registered players sorted by level descending by default (proxy for XP), in a window (`client/src/ui/LeaderboardModal.ts`) opened from Settings › Leaderboard or the trophy beside People's search. Sort cycler: Top → Status → A-Z. Each row shows its rank number, class icon, name, online dot and level; filters and search keep the global rank. A "You: #N" button shows your rank. Search + filter chips (all / room / zone / friends / guild); the zone filter compares the raw zone key. Click any username for the user popup menu. A Guilds tab shows the guild leaderboard (below). Data sourced from `ClientSocialState.allPlayers` (`PlayerListEntry` includes `username`, `className?`, `level?`, `guildTag?`). The list is windowed: see [`client.md`](client.md) → Leaderboard.
+All registered players sorted by level descending by default (proxy for XP), in a window (`client/src/ui/LeaderboardModal.ts`) opened from Settings › Leaderboard or the trophy beside People's search. Sort cycler: Top → Status → A-Z. Each row shows its rank number, class icon, name, online dot and level; filters and search keep the global rank. A "You: #N" button shows your rank. Search + filter chips (all / room / zone / friends / guild); the zone filter compares the raw zone key. Click any username for the user popup menu. A Guilds tab shows the guild leaderboard and a Dungeons tab the dungeon records (both below). Data sourced from `ClientSocialState.allPlayers` (`PlayerListEntry` includes `username`, `className?`, `level?`, `guildTag?`). The list is windowed: see [`client.md`](client.md) → Leaderboard.
 
 **Guild leaderboard.** `GuildScores` (`server/src/game/social/GuildScores.ts`) adds up, for each week, the XP each guild's members earn while in it and the dungeons they clear; one run counts once for each guild with a member in it. The week starts on Monday at 00:00 UTC. At the change the finished week is kept with its guilds' names, so its winners still show if a guild closes, and the count starts again; a week that ended while the server was off is closed at boot. `request_guild_leaderboard` is answered with both weeks: the top 100 guilds of each order, plus the player's own. Totals aren't divided by guild size, there are no rewards, and guilds left out of the finder still rank. The client is `client/src/ui/GuildLeaderboard.ts`.
+
+### Dungeon records
+
+`DungeonRecords` (`server/src/game/DungeonRecords.ts`) keeps the best clears of each dungeon: fastest clear and least damage taken by party, most damage by player. `DungeonDefinition.records` picks which.
+
+- **What counts.** Only a full clear: the party walked in, won every floor and was not interrupted by a restart, since a restored run has lost its clock and its damage. A wipe, a run left early, and a run whose floors were edited under it set nothing. The time is the result card's, wall clock from entry to the last kill. Damage is what the combat log shows (`DamageTally`), so overkill counts and an absorbed hit doesn't.
+- **Places.** One per party (the same people in any order) or player, moved only by a better value. An entry keeps the class and level each person had then, shown beside their name, so a high-level clear is easy to tell from an even one. Equal values share a rank. 50 are kept and 20 shown. Rebalancing a dungeon doesn't reset them.
+- **Who sees them.** `request_dungeon_records` lists only dungeons whose entrance the player has found, and a hidden one is never named. Entries with a suspended or deleted account are left out. A rename follows. Records of a deleted dungeon are hidden at once and dropped at the next start.
+- **Limits.** Ten requests at once, then one a second; more gets `dungeon_records_refused`.
 
 ## Chat
 

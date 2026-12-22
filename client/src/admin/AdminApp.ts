@@ -57,6 +57,7 @@ import { ZonesTab } from './tabs/ZonesTab';
 import { EncountersTab } from './tabs/EncountersTab';
 import { TileTypesTab } from './tabs/TileTypesTab';
 import { DungeonsTab } from './tabs/DungeonsTab';
+import { SimulatorTab } from './tabs/SimulatorTab';
 import { MapTab } from './tabs/MapTab';
 import { MapsTab } from './tabs/MapsTab';
 import { VersionsTab } from './tabs/VersionsTab';
@@ -101,6 +102,7 @@ export class AdminApp implements AdminContext {
     'encounters': new EncountersTab(),
     'tile-types': new TileTypesTab(),
     'dungeons':   new DungeonsTab(),
+    'simulator':  new SimulatorTab(),
     'maps':       new MapsTab(),
     'map':        new MapTab(),
     'versions':   new VersionsTab(),

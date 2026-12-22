@@ -145,6 +145,7 @@ export type TabId =
   | 'encounters'
   | 'tile-types'
   | 'dungeons'
+  | 'simulator'
   | 'maps'
   | 'map'
   | 'versions'
@@ -180,6 +181,7 @@ export const TABS: TabDef[] = [
   { id: 'encounters', label: 'Encounters', icon: '⚔' },
   { id: 'tile-types', label: 'Tile Types', icon: '■' },
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
+  { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },
   { id: 'versions',   label: 'Versions',   icon: '⧉' },

@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import type { MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, WorldTileDefinition, WorldMapMeta, EncounterDefinition, EncounterTableEntry, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { SetDefinition } from '@idle-party-rpg/shared';
 import type { ShopDefinition } from '@idle-party-rpg/shared';
-import { zoneMapConflict, isVariantKey, resolveItemVariant } from '@idle-party-rpg/shared';
+import { zoneMapConflict, isVariantKey, itemTableOf, resolveItemVariant } from '@idle-party-rpg/shared';
 import type { HenchmanDefinition } from '@idle-party-rpg/shared';
 import type { RecipeDefinition } from '@idle-party-rpg/shared';
 import type { NpcDefinition } from '@idle-party-rpg/shared';
@@ -144,15 +144,7 @@ export class ContentStore {
 
   /** An item table for shared helpers that index by id, resolving variant keys on read. */
   itemTable(): Record<string, ItemDefinition> {
-    const find = (key: string | symbol): ItemDefinition | undefined => (typeof key === 'string' ? this.getItem(key) : undefined);
-    return new Proxy({} as Record<string, ItemDefinition>, {
-      get: (_target, key) => find(key),
-      has: (_target, key) => find(key) !== undefined,
-      getOwnPropertyDescriptor: (_target, key) => {
-        const value = find(key);
-        return value ? { value, writable: false, enumerable: false, configurable: true } : undefined;
-      },
-    });
+    return itemTableOf(id => this.getItem(id));
   }
 
   getAllItems(): Record<string, ItemDefinition> {

@@ -2,6 +2,8 @@ import type { ClassName, DamageType } from './CharacterStats.js';
 import { CLASS_DEFINITIONS, calculateBaseDamage, calculateMaxHp } from './CharacterStats.js';
 import type { PartyCombatantInit } from './CombatEngine.js';
 import { addBonuses, combatPotionsFor } from './ConsumableTypes.js';
+import { buildHenchmanCombatant, henchmanDisplayNames, isHireWithinLevelLimit } from './HenchmanTypes.js';
+import type { HenchmanDefinition, HiredHenchman } from './HenchmanTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
 import { computeEquipmentBonuses } from './ItemTypes.js';
 import { masteryRanks } from './Mastery.js';
@@ -81,4 +83,22 @@ export function buildPlayerCombatant(source: PlayerCombatSource, content: Player
   const potions = combatPotionsFor(source.potionBelt ?? [], source.inventory ?? {}, id => content.items[id]);
   if (potions.length > 0) info.potions = potions;
   return info;
+}
+
+/** The party plus those hires that may fight beside it, each under a name nobody else in the fight has. */
+export function withHires(
+  players: readonly PartyCombatantInit[],
+  hires: readonly Pick<HiredHenchman, 'henchmanId' | 'gridPosition'>[],
+  henchmanOf: (id: string) => HenchmanDefinition | undefined,
+  skills: Record<SkillId, SkillDefinition>,
+): PartyCombatantInit[] {
+  const topLevel = players.reduce((top, p) => Math.max(top, p.level), 0);
+  const fighting = hires.flatMap(hired => {
+    const def = henchmanOf(hired.henchmanId);
+    return def && isHireWithinLevelLimit(def.level, topLevel) ? [{ hired, def }] : [];
+  });
+  const names = henchmanDisplayNames(fighting.map(h => h.def.name), players.map(p => p.username));
+  return [...players, ...fighting.map(({ hired, def }, i) => (
+    buildHenchmanCombatant(def, hired, id => skills[id], names[i], findAttackSkill(def.className, skills))
+  ))];
 }

@@ -223,12 +223,6 @@ export class DungeonsTab implements Tab {
 
     this.wireFloorControls(root, encounters, items);
     this.wireRewardControls(root, 'df-first-clear', items);
-    root.querySelector('#df-floor-list')?.addEventListener('input', (e) => {
-      const floorEl = (e.target as HTMLElement).closest<HTMLElement>('.df-floor-cols, .df-floor-rows')?.closest<HTMLElement>('.df-floor');
-      if (!floorEl) return;
-      const side = (name: string): number => parseInt(floorEl.querySelector<HTMLInputElement>(name)!.value);
-      floorEl.querySelector('.df-floor-grid-slot')!.innerHTML = this.floorGridHtml(Number(floorEl.dataset.floorIndex), side('.df-floor-cols'), side('.df-floor-rows'));
-    });
 
     root.querySelector('#df-add-floor')?.addEventListener('click', () => {
       const list = root.querySelector('#df-floor-list');
@@ -284,7 +278,7 @@ export class DungeonsTab implements Tab {
         </div>
         <div class="df-floor-grid-wrap">
           <div class="admin-form-hint">Where random encounters put their monsters on this floor: the left column is nearest the party, and a grid with fewer cells than monsters fields fewer. Placed encounters bring their own grid. The party's is always 3x3.</div>
-          <div class="df-floor-grid-slot">${this.floorGridHtml(index, floor.gridShape.cols, floor.gridShape.rows)}</div>
+          ${this.floorGridHtml(index, floor.gridShape.cols, floor.gridShape.rows)}
         </div>
         <fieldset class="admin-form-fieldset">
           <legend>Encounter Table <button class="admin-btn admin-btn-sm df-floor-add-enc" type="button" data-floor-index="${index}">+ Encounter</button></legend>
@@ -363,8 +357,6 @@ export class DungeonsTab implements Tab {
         if (!wrap) return;
         const cols = parseInt(colsInput?.value ?? '3') || 3;
         const rows = parseInt(rowsInput?.value ?? '3') || 3;
-        const hint = wrap.querySelector('.admin-form-hint');
-        if (hint) hint.textContent = `Floor layout (${cols}×${rows}). Cells are placeholders — content tools coming soon.`;
         const oldGrid = wrap.querySelector('.df-floor-grid-preview');
         if (oldGrid) oldGrid.outerHTML = this.floorGridHtml(parseInt(floorIndex), cols, rows);
       };

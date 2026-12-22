@@ -259,6 +259,7 @@ export {
   buildItemKey,
   parseItemKey,
   resolveItemVariant,
+  itemTableOf,
   describeVariant,
 } from './systems/ItemVariants.js';
 export type { ItemMaterial, ItemVariantParts } from './systems/ItemVariants.js';
@@ -768,8 +769,12 @@ export type {
 } from './systems/DungeonRecordTypes.js';
 export { emptyDamageTally, noteDamage } from './systems/DamageTally.js';
 export type { DamageTally } from './systems/DamageTally.js';
-export { buildPlayerCombatant, playerBaseStats } from './systems/PlayerCombatant.js';
+export { buildPlayerCombatant, playerBaseStats, withHires } from './systems/PlayerCombatant.js';
 export type { PlayerBaseStats, PlayerCombatContent, PlayerCombatSource } from './systems/PlayerCombatant.js';
+export {
+  DEFAULT_SIM_RUNS, MAX_SIM_RUNS, SIM_FIELDS, SIM_FIELD_LABELS, applySimChanges, createSimBatch, openSimFight, prepareSim, simChangeProblem, simChangeValue, simNameOf, stepSimFight,
+} from './systems/FightSim.js';
+export type { SimBatch, SimChange, SimContent, SimFight, SimFighterReport, SimPlace, SimReport, SimSetup, SimTargetKind } from './systems/FightSim.js';
 
 // Guild finder, applications, chat moderation and scores
 export {

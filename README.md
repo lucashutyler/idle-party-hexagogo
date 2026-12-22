@@ -384,10 +384,11 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Entry requirements enforcement (level, required/consumable item, classes, party size, class mix such as all one class or one of each — clear rejection messages)
 - [x] Entry preview (the Enter button is disabled with the reason shown when the party can't go in; refusals are always shown)
 - [x] Dungeon-specific loot (per-floor bonus rewards + one-time first-clear rewards per player)
-- [ ] Non-3×3 grid shapes (arbitrary combat rectangles)
+- [x] Non-3×3 monster grids, 1x1 to 5x5 (per dungeon floor for random packs, per encounter for placed ones; the party stays 3x3)
 - [x] Runs are floors in order: a wipe on any floor or any party change ends the run, and every entry starts at floor 1 + a seed boss (Goblin Chieftain) and a dev raid (The Sunken Throne)
 - [ ] Dungeon time limits, lockouts/cooldowns
-- [ ] Dungeon tokens + rotating vendor, leaderboards, roguelike variant
+- [x] Dungeon records (fastest clear, most damage, least damage taken, with levels; chosen per dungeon)
+- [ ] Dungeon tokens + rotating vendor, roguelike variant
 
 ### Server
 - [x] Node.js/TypeScript server
@@ -448,6 +449,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 
 ### World Manager
 - [x] Separate admin client (World Manager dashboard at /admin)
+- [x] Fight simulator in the World Manager (watch one seeded fight, or test hundreds with what-if numbers)
 - [x] Player analytics (new-player funnel, screens, actions, drop-off and return rates)
 - [x] Game totals (XP per hour by class, lost fights by place and party with a map layer, what becomes of each item; daily counters that name nobody)
 - [x] Economy, skill and party reports (gold made and spent by reason, how gold is spread, which skills are equipped or ignored, how players group up)

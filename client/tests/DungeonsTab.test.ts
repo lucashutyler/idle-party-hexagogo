@@ -135,6 +135,21 @@ describe('DungeonsTab', () => {
     expect(put.bodies).toEqual([JSON.parse(JSON.stringify(DUNGEON))]);
   });
 
+  it('saves which records a dungeon keeps, and previews a floor\'s grid as it is typed', async () => {
+    const put = stubPut();
+    new DungeonsTab().render(container, makeCtx());
+    const modal = openEdit(container);
+    const cols = floorEl(modal, 0).querySelector<HTMLInputElement>('.df-floor-cols')!;
+    cols.value = '5';
+    cols.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(floorEl(modal, 0).innerHTML).toContain('repeat(5');
+    const boxes = [...modal.querySelectorAll<HTMLInputElement>('.df-record')];
+    expect(boxes.map(b => b.value)).toEqual(['fastest', 'damage', 'least_taken']);
+    boxes[1].checked = false;
+    await save(modal);
+    expect(put.bodies[0].records).toEqual(['fastest', 'least_taken']);
+  });
+
   it('edits a floor\'s XP and coin factors, blank meaning absent and 0 kept', async () => {
     const put = stubPut();
     const withFactors = structuredClone(DUNGEON);
