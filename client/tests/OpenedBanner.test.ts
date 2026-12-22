@@ -133,6 +133,20 @@ describe('OpenedBanner', () => {
     opened.destroy();
   });
 
+  it('shows an opening that came in under the finger as the last banner ran out', () => {
+    const client = fakeClient([]);
+    const { opened } = mount(client);
+    client.push([line(1, 'Now open: East Field', 'opened')]);
+    vi.advanceTimersByTime(OPENED_BANNER_MS - 10);
+    banner()!.querySelector('button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    client.push([line(1, 'Now open: East Field', 'opened'), line(2, 'Now open: Old Mill', 'opened')]);
+    vi.advanceTimersByTime(20);
+    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    vi.advanceTimersByTime(500);
+    expect(banner()?.textContent).toBe('🔓 Now open: Old Mill');
+    opened.destroy();
+  });
+
   it('says how many more opened alongside the newest one', () => {
     const client = fakeClient([line(1, 'Victory!')]);
     const { opened } = mount(client);

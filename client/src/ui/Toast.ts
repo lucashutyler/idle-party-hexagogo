@@ -38,6 +38,7 @@ interface Stacked extends Toast {
 const byKey = new Map<string, Toast>();
 let stackEl: HTMLElement | null = null;
 let stacked: Stacked[] = [];
+const timedOut = new Set<() => void>();
 
 /** The one way to show a short message that goes away on its own. See docs/architecture/client.md → Toasts. */
 export function showToast(options: ToastOptions): Toast {
@@ -58,19 +59,24 @@ export function showToast(options: ToastOptions): Toast {
   };
   const toast: Stacked = { el, dismiss: () => close(), rank: RANKS[options.rank ?? 'normal'] };
   const leaveTimer = setTimeout(() => el.classList.add('toast-leaving'), Math.max(0, durationMs - LEAVE_MS));
-  const endTimer = setTimeout(() => deferWhilePressed(el, () => close(onTimeout)), durationMs);
+  const stack = container ? null : toastStack();
+  const endTimer = setTimeout(() => {
+    const end = (): void => close(onTimeout);
+    if (!stack) return deferWhilePressed(el, end);
+    timedOut.add(end);
+    deferWhilePressed(stack, tidyToasts);
+  }, durationMs);
   el.addEventListener('click', () => close(onTap));
 
   if (key) byKey.set(key, toast);
-  if (container) {
+  if (!stack) {
     el.classList.add('toast-over');
-    container.appendChild(el);
+    container!.appendChild(el);
     return toast;
   }
-  const stack = toastStack();
   stack.appendChild(el);
   stacked.push(toast);
-  deferWhilePressed(stack, dropExtraToasts);
+  deferWhilePressed(stack, tidyToasts);
   return toast;
 }
 
@@ -104,7 +110,12 @@ function toastStack(): HTMLElement {
   return stackEl;
 }
 
-function dropExtraToasts(): void {
+/** Held off while any stacked toast is pressed: one going from above would move it from under the finger. */
+function tidyToasts(): void {
+  for (const end of [...timedOut]) {
+    timedOut.delete(end);
+    end();
+  }
   stacked = stacked.filter(t => t.el.isConnected);
   while (stacked.length > MAX_TOASTS) {
     const lowest = Math.min(...stacked.map(t => t.rank));

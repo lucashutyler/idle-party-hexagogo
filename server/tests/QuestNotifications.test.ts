@@ -40,6 +40,16 @@ describe('quest notifications', () => {
     expect(w.inbox().sort()).toEqual(['quest_ready: Look Around is ready to turn in.', 'quest_step: Look Around: step 2 of 2']);
   });
 
+  it('keep the quiet hours when another device saves preferences without them', async () => {
+    const w = await world();
+    const quietHours = { enabled: true, startMinute: 0, endMinute: 60, timeZone: 'UTC' };
+    w.session.setNotificationPreferences({ ...ON, quietHours });
+    w.session.setNotificationPreferences(ON);
+    expect(w.session.getNotificationPreferences()).toEqual({ ...ON, quietHours });
+    w.session.setNotificationPreferences({ ...ON, quietHours: { ...quietHours, enabled: false } });
+    expect(w.session.getNotificationPreferences().quietHours?.enabled).toBe(false);
+  });
+
   it('tell once when a weekly quest opens again', async () => {
     const w = await world();
     w.session.setNotificationPreferences(ON);

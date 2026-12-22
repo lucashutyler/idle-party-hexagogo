@@ -73,10 +73,11 @@ export class ArrivalToasts {
       return;
     }
     for (const player of present) {
-      if (!before.has(player.username) && this.isWorthTelling(player, state)) this.waiting.add(player.username);
+      if (!before.has(player.username)) this.waiting.add(player.username);
     }
+    const tellable = new Set(present.filter(p => this.isWorthTelling(p, state)).map(p => p.username));
     for (const username of this.waiting) {
-      if (!this.here.has(username)) this.waiting.delete(username);
+      if (!tellable.has(username)) this.waiting.delete(username);
     }
     this.tell(state);
   }

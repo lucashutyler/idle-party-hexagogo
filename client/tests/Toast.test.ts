@@ -81,4 +81,32 @@ describe('showToast', () => {
     expect(onTap).toHaveBeenCalledTimes(1);
     expect(onTimeout).not.toHaveBeenCalled();
   });
+
+  it('keeps a pressed toast inside a screen when one joins the stack', () => {
+    const container = document.body.appendChild(document.createElement('div'));
+    const onTap = vi.fn();
+    const { el } = showToast({ kind: 'map', text: 'x', container, onTap });
+    const button = el.querySelector('button')!;
+    vi.advanceTimersByTime(TOAST_MS - 10);
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    vi.advanceTimersByTime(20);
+    showToast({ kind: 'notif', text: 'y' });
+    button.click();
+    expect(onTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not move a toast under the finger when others run out or crowd in', () => {
+    const onTimeout = vi.fn();
+    const above = showToast({ kind: 'arrival', text: 'above', durationMs: 1000, onTimeout });
+    const { el } = showToast({ kind: 'notif', text: 'pressed' });
+    el.querySelector('button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    vi.advanceTimersByTime(1000);
+    for (let i = 0; i < MAX_TOASTS; i++) showToast({ kind: 'notif', text: `n${i}` });
+    expect(above.el.isConnected).toBe(true);
+    expect(el.isConnected).toBe(true);
+    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    vi.advanceTimersByTime(500);
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+    expect(texts()).toEqual(['n0', 'n1', 'n2']);
+  });
 });

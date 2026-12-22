@@ -110,6 +110,15 @@ describe('ArrivalToasts', () => {
     expect(text()).toBe('Cid (Knight) arrived');
   });
 
+  it('leaves out a waiting arrival who joined the party or was blocked meanwhile', () => {
+    t.push([player('Bob')]);
+    t.push([player('Bob'), player('Ann'), player('Cid')]);
+    t.push([player('Bob'), player('Ann', { partyId: 'mine' }), player('Cid')],
+      { social: { party: { id: 'mine' }, blockedUsers: { Cid: 'all' }, allPlayers: [] } });
+    vi.advanceTimersByTime(ARRIVAL_GAP_MS);
+    expect(text()).toBeNull();
+  });
+
   it('drops waiting arrivals when the player walks on', () => {
     t.push([player('Bob')]);
     t.push([player('Bob'), player('Ann')]);
