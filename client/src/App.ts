@@ -2,6 +2,7 @@ import { GameClient } from './network/GameClient';
 import { WorldCache } from './network/WorldCache';
 import { getSession, loginWithEmail, verifyToken, setUsername } from './network/AuthClient';
 import type { LoginStatusResult } from './network/AuthClient';
+import { startActivityTracking } from './network/ActivityTracker';
 import { EmailSignIn } from './network/EmailSignIn';
 import { ScreenManager } from './screens/ScreenManager';
 import { LoginScreen } from './screens/LoginScreen';
@@ -179,6 +180,7 @@ export class App {
       return;
     }
 
+    startActivityTracking();
     try {
       const session = await getSession();
       if (session.deactivated) {

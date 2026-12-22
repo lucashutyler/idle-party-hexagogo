@@ -278,7 +278,7 @@ export class BestiaryModal {
     this.gameClient.requestBestiary();
     this.renderList();
 
-    bringToFront(overlay, () => this.close());
+    bringToFront(overlay, () => this.close(), { view: 'bestiary' });
     wireFocusOnInteract(overlay);
   }
 

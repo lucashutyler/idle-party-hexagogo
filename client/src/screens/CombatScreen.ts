@@ -1685,7 +1685,7 @@ export class CombatScreen implements Screen {
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay || (e.target as HTMLElement).closest('.monster-popup-close')) close();
     });
-    bringToFront(overlay, close);
+    bringToFront(overlay, close, { view: 'monster' });
     wireFocusOnInteract(overlay);
     this.monsterPopup = { overlay, key: unit.key, battleId: this.renderedBattleId, lastKey: '' };
     this.paintMonsterPopup(this.monsterPopup, unit);

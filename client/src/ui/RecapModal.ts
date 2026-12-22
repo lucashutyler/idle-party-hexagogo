@@ -472,7 +472,7 @@ export class RecapModal {
     }
     document.addEventListener('keydown', this.keyHandler);
 
-    bringToFront(overlay, () => this.acknowledge());
+    bringToFront(overlay, () => this.acknowledge(), { view: 'recap' });
     wireFocusOnInteract(overlay);
     (overlay.querySelector('.recap-continue') as HTMLElement | null)?.focus({ preventScroll: true });
     if (!reducedMotion()) this.countUp(overlay);

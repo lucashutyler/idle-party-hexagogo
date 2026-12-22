@@ -114,7 +114,7 @@ export class LeaderboardModal {
     this.unsubscribe = this.gameClient.subscribe((state) => {
       if (this.body) deferWhilePressed(this.body, () => this.update(state));
     });
-    bringToFront(overlay, close);
+    bringToFront(overlay, close, { view: 'leaderboard' });
     wireFocusOnInteract(overlay);
     this.renderRows();
   }

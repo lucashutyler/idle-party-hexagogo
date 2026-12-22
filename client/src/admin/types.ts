@@ -122,6 +122,7 @@ export interface ContentVersion {
 
 export type TabId =
   | 'overview'
+  | 'analytics'
   | 'accounts'
   | 'invite-list'
   | 'monsters'
@@ -153,6 +154,7 @@ export interface TabDef {
 
 export const TABS: TabDef[] = [
   { id: 'overview',   label: 'Overview',   icon: '≡' },
+  { id: 'analytics',  label: 'Analytics',  icon: '◔' },
   { id: 'accounts',   label: 'Accounts',   icon: '⌂' },
   { id: 'invite-list', label: 'Invite List', icon: '✉' },
   { id: 'monsters',   label: 'Monsters',   icon: '☠' },

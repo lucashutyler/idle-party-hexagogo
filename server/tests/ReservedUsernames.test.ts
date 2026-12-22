@@ -10,8 +10,8 @@ import type { PlayerSaveData } from '../src/game/GameStateStore.js';
 
 const SERVER_SRC = resolve(__dirname, '../src');
 const JSON_FILE_LITERAL = /['"`]([A-Za-z0-9_-]+)\.json['"`]/g;
-/** These live in data/versions/ and data/mailboxes/, so a player can have these names. */
-const NOT_DIRECTLY_IN_DATA = new Set(['manifest', 'entries']);
+/** These live in data/versions/, data/mailboxes/ and data/analytics/, so a player can have these names. */
+const NOT_DIRECTLY_IN_DATA = new Set(['manifest', 'entries', 'state']);
 
 function jsonFileNamesInSource(): string[] {
   const names = new Set<string>();

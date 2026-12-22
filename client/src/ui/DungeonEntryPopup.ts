@@ -84,7 +84,7 @@ export class DungeonEntryPopup {
     this.overlay.querySelector('.dungeon-entry-cancel')?.addEventListener('click', () => this.hide());
     this.overlay.querySelector('.dungeon-entry-enter')?.addEventListener('click', () => this.enter());
     this.overlay.style.display = 'flex';
-    bringToFront(this.overlay, () => this.hide());
+    bringToFront(this.overlay, () => this.hide(), { view: 'dungeon_entry' });
     document.addEventListener('keydown', this.keyHandler);
 
     this.unsubscribeState = this.gameClient.subscribe(() => this.repaintLater());

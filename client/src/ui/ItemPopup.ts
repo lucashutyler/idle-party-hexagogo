@@ -182,7 +182,7 @@ export function showItemPopup(def: ItemDefinition, options?: ItemPopupOptions): 
   });
 
   document.body.appendChild(overlay);
-  bringToFront(overlay, close);
+  bringToFront(overlay, close, { view: 'item' });
   return overlay;
 }
 

@@ -132,7 +132,7 @@ export class NpcTalkPopup {
     setHtml(this.regions.header, this.headerHtml(npc));
     setHtml(this.regions.greeting, `"${escapeHtml(npc.greeting)}"`);
     this.overlay.style.display = 'flex';
-    bringToFront(this.overlay, () => this.hide());
+    bringToFront(this.overlay, () => this.hide(), { view: 'npc' });
 
     if (!this.unsubscribeState) {
       this.unsubscribeState = this.gameClient.subscribe(() => {

@@ -33,6 +33,10 @@ import { createMcpRouter } from './mcp/McpEndpoint.js';
 import { createMcpOAuth, resolveMcpPublicUrl } from './mcp/oauth/mcpOAuth.js';
 import { TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, swapTradeItems } from './game/social/TradeSystem.js';
 import { AssetStore } from './game/AssetStore.js';
+import { AnalyticsService } from './analytics/AnalyticsService.js';
+import { JsonAnalyticsStore } from './analytics/AnalyticsStore.js';
+import { createAnalyticsSources } from './analytics/analyticsSources.js';
+import { createAnalyticsRoutes } from './analytics/analyticsRoutes.js';
 import { mountAssetDirs } from './assetMounts.js';
 import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
@@ -125,6 +129,7 @@ const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
 const gameLoop = new GameLoop(store);
+const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
 // playerManager is set during init(), use gameLoop.playerManager after init
 let playerManager: typeof gameLoop.playerManager;
 
@@ -163,6 +168,7 @@ app.use((req, res, next) => {
   const dtMatch = cookieHeader.match(/(?:^|;\s*)_dt=([^;]+)/);
   let dt = dtMatch ? dtMatch[1] : undefined;
   if (!dt) {
+    res.locals.deviceTokenIsNew = true;
     dt = crypto.randomUUID();
     res.cookie('_dt', dt, {
       httpOnly: true,
@@ -203,6 +209,9 @@ function requireAuth(req: express.Request, res: express.Response, next: express.
   }
   next();
 }
+
+// Not named "analytics": ad blockers drop requests to paths that are.
+app.use('/api/activity', createAnalyticsRoutes(analytics, accountStore));
 
 // World data (all tiles, client handles fog of war via state.unlocked)
 app.get('/api/world', requireAuth, (req, res) => {
@@ -256,6 +265,7 @@ app.use('/api/admin', createAdminRoutes({
   contentStore: () => gameLoop.contentStore,
   versionStore: () => gameLoop.versionStore,
   assetStore,
+  analytics,
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
 }));
@@ -383,6 +393,7 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (data) => {
     try {
       const msg = JSON.parse(data.toString());
+      analytics.noteAction(username, msg.type);
 
       if (msg.type === 'request_state') {
         playerManager.sendStateToPlayer(username);
@@ -1749,6 +1760,7 @@ wss.on('connection', (ws, req) => {
 
   ws.on('close', () => {
     playerManager.removeConnection(ws);
+    analytics.samplePlayer(username);
   });
 
   // ws expects a listener on every socket. `close` follows.
@@ -1770,6 +1782,7 @@ async function start() {
   await inviteListStore.load();
   await apiTokenStore.load();
   await mcpOAuthStore.load();
+  await analytics.load();
 
   tokenStore.start();
   apiTokenStore.startFlush();
@@ -1781,6 +1794,7 @@ async function start() {
   console.log(`[Startup] GameLoop.init completed in ${(performance.now() - t1).toFixed(1)}ms`);
 
   playerManager = gameLoop.playerManager;
+  analytics.start();
 
   server.listen(PORT, () => {
     console.log(`[Startup] Server listening on port ${PORT} — total startup ${(performance.now() - startupStart).toFixed(1)}ms`);
@@ -1793,6 +1807,7 @@ async function shutdown(signal: string) {
   await apiTokenStore.stopFlush();
   await mcpOAuthStore.stopFlush();
   sessionStore.stopReap();
+  await analytics.stop();
   await gameLoop.shutdown();
   process.exit(0);
 }

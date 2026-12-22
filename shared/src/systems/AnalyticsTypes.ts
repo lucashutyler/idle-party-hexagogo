@@ -1,0 +1,250 @@
+/** Player analytics: what is recorded, the client's wire format and the report. See docs/architecture/analytics.md. */
+
+export const ANALYTICS_VIEWS = {
+  login: 'Sign in',
+  'login:code': 'Sign in: check your email',
+  username: 'Choose a username',
+  'class-select': 'Choose a class',
+  offline: 'Offline',
+  suspended: 'Suspended',
+  combat: 'Battle',
+  map: 'Map',
+  'items:gear': 'Hero: Gear',
+  'items:skills': 'Hero: Skills',
+  'items:stats': 'Hero: Stats',
+  'craft:all': 'Craft: All',
+  'craft:craftable': 'Craft: Craftable',
+  'craft:commissions': 'Craft: Commissions',
+  'social:party': 'Party',
+  'social:people': 'People',
+  'social:guild': 'Guild',
+  settings: 'Settings',
+  bestiary: 'Bestiary',
+  chat: 'Chat',
+  codex: 'Codex',
+  dungeon_entry: 'Dungeon entry',
+  dungeon_result: 'Dungeon result',
+  enhance: 'Enhance picker',
+  gift: 'Send a gift',
+  help: 'Help',
+  item: 'Item details',
+  leaderboard: 'Leaderboard',
+  lock: 'Locked room',
+  map_list: 'Map list',
+  monster: 'Monster details',
+  notification_settings: 'Notification settings',
+  notifications: 'Notifications',
+  npc: 'NPC conversation',
+  options: 'Player options',
+  patch_notes: 'Patch notes',
+  player_menu: 'Player menu',
+  player_profile: 'Player profile',
+  quest_log: 'Quest log',
+  recap: 'Welcome-back recap',
+  room: 'Room view',
+  shop: 'Shop',
+  skill_picker: 'Skill picker',
+  trade: 'Trade',
+} as const;
+
+function hasKey(table: object, value: unknown): boolean {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(table, value);
+}
+
+export type AnalyticsView = keyof typeof ANALYTICS_VIEWS;
+
+export function isAnalyticsView(value: unknown): value is AnalyticsView {
+  return hasKey(ANALYTICS_VIEWS, value);
+}
+
+/** WebSocket message types counted as player actions. A refused request counts too. */
+export const ANALYTICS_ACTIONS = {
+  move: 'Travel to a room',
+  stop_travel: 'Stop travelling',
+  run: 'Run from a fight',
+  set_auto_run: 'Change auto-run',
+  enter_dungeon: 'Enter a dungeon',
+  leave_dungeon: 'Leave a dungeon',
+  enter_transition: 'Use a door',
+  equip_skill: 'Equip a skill',
+  unequip_skill: 'Unequip a skill',
+  set_action_order: 'Reorder skills',
+  equip_item: 'Equip an item',
+  unequip_item: 'Unequip an item',
+  destroy_items: 'Destroy items',
+  shop_buy: 'Buy from a shop',
+  shop_sell: 'Sell to a shop',
+  craft_queue: 'Craft an item',
+  artisan_order: 'Order from an artisan',
+  commission_request: 'Commission a player',
+  set_potion_belt: 'Set the potion belt',
+  drink_elixir: 'Drink an elixir',
+  accept_quest: 'Accept a quest',
+  abandon_quest: 'Abandon a quest',
+  turn_in_quest: 'Turn in a quest',
+  set_combat_prefs: 'Change auto-retreat',
+  view_player: 'View a player',
+  go_to_player: 'Go to a player',
+  send_friend_request: 'Send a friend request',
+  accept_friend_request: 'Accept a friend request',
+  create_guild: 'Create a guild',
+  accept_guild_invite: 'Join a guild',
+  invite_party: 'Invite to a party',
+  accept_party_invite: 'Accept a party invite',
+  request_party_join: 'Ask to join a party',
+  leave_party: 'Leave a party',
+  set_party_grid_position: 'Move on the party grid',
+  hire_henchman: 'Hire a henchman',
+  dismiss_henchman: 'Dismiss a henchman',
+  send_chat: 'Send a chat message',
+} as const;
+
+export type AnalyticsAction = keyof typeof ANALYTICS_ACTIONS;
+
+export function isAnalyticsAction(value: unknown): value is AnalyticsAction {
+  return hasKey(ANALYTICS_ACTIONS, value);
+}
+
+/** The new-player path, in order. Reaching a step implies every step before it. */
+export const ANALYTICS_FUNNEL = {
+  opened: 'Opened the game',
+  asked_sign_in: 'Asked for a sign-in email',
+  signed_in: 'Signed in',
+  named: 'Chose a username',
+  class_chosen: 'Chose a class',
+  first_kill: 'Beat a monster',
+  level_2: 'Reached level 2',
+  level_5: 'Reached level 5',
+  level_10: 'Reached level 10',
+} as const;
+
+/** Things a player may do in any order, or never. */
+export const ANALYTICS_MILESTONES = {
+  moved: 'Travelled to a room',
+  quest_accepted: 'Accepted a quest',
+  quest_done: 'Finished a quest',
+  equipped: 'Equipped an item',
+  skill_set: 'Equipped a skill',
+  shopped: 'Used a shop',
+  crafted: 'Crafted or ordered an item',
+  hired: 'Hired a henchman',
+  dungeon: 'Entered a dungeon',
+  chatted: 'Sent a chat message',
+  partied: 'Partied with another player',
+} as const;
+
+export type AnalyticsFunnelStep = keyof typeof ANALYTICS_FUNNEL;
+export type AnalyticsMilestone = keyof typeof ANALYTICS_MILESTONES;
+export type AnalyticsStep = AnalyticsFunnelStep | AnalyticsMilestone;
+
+export type AnalyticsDevice = 'phone' | 'tablet' | 'desktop';
+
+export type AnalyticsEvent =
+  /** `back`: a window closed and uncovered this view, so it isn't a new visit to it. */
+  | { kind: 'view'; view: AnalyticsView; back?: true }
+  | { kind: 'time'; view: AnalyticsView; ms: number };
+
+export interface AnalyticsBatch {
+  visitId: string;
+  device: AnalyticsDevice;
+  /** `utm_source`, or the host of the page that linked here. */
+  source?: string;
+  events: AnalyticsEvent[];
+}
+
+export const ANALYTICS_MAX_EVENTS = 100;
+/** Longest stretch one `time` event may carry; the client reports more often than this. */
+export const ANALYTICS_MAX_STRETCH_MS = 90_000;
+/** A gap this long ends a visit. */
+export const ANALYTICS_VISIT_GAP_MS = 30 * 60_000;
+
+export const ANALYTICS_RANGES = [7, 30, 90] as const;
+export type AnalyticsRange = typeof ANALYTICS_RANGES[number];
+
+export interface AnalyticsCount {
+  id: string;
+  label: string;
+  count: number;
+}
+
+export interface AnalyticsDay {
+  /** UTC, `YYYY-MM-DD`. */
+  day: string;
+  visitors: number;
+  players: number;
+  newAccounts: number;
+  visits: number;
+  medianVisitMs: number | null;
+}
+
+export interface AnalyticsViewRow {
+  view: string;
+  label: string;
+  opens: number;
+  people: number;
+  /** Median time per visit that included it. */
+  medianMs: number;
+  /** Visits that ended here. */
+  exits: number;
+}
+
+export interface AnalyticsActionRow extends AnalyticsCount {
+  people: number;
+}
+
+export interface AnalyticsReturnRate {
+  /** Came back this many days after the first day, or later. */
+  days: number;
+  /** New players whose first day is long enough ago to tell. */
+  eligible: number;
+  returned: number;
+}
+
+export interface AnalyticsCohort {
+  /** Monday of the week, UTC. */
+  week: string;
+  size: number;
+  returns: AnalyticsReturnRate[];
+}
+
+export interface AnalyticsReport {
+  rangeDays: AnalyticsRange;
+  from: string;
+  to: string;
+  /** When recording began; nobody seen before it counts as new. */
+  trackingSince: string;
+  includesStaff: boolean;
+  totals: {
+    visitors: number;
+    players: number;
+    newPeople: number;
+    newAccounts: number;
+    visits: number;
+    medianVisitMs: number | null;
+  };
+  daily: AnalyticsDay[];
+  /** New people in the range. */
+  funnel: AnalyticsCount[];
+  /** Of the new people who chose a class. */
+  milestones: AnalyticsCount[];
+  milestoneBase: number;
+  /** New people in the range who have not been back for `quietDays`. */
+  quiet: {
+    quietDays: number;
+    total: number;
+    lastViews: AnalyticsCount[];
+    furthestSteps: AnalyticsCount[];
+    levels: AnalyticsCount[];
+  };
+  views: AnalyticsViewRow[];
+  unopenedViews: string[];
+  actions: AnalyticsActionRow[];
+  devices: AnalyticsCount[];
+  sources: AnalyticsCount[];
+  /** Every new player since recording began, whatever the range. */
+  returnRates: AnalyticsReturnRate[];
+  cohorts: AnalyticsCohort[];
+  /** Every character right now, whatever the range. */
+  levels: AnalyticsCount[];
+  classes: AnalyticsCount[];
+}
