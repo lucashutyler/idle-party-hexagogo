@@ -66,8 +66,10 @@ export function isPhone(): boolean {
 }
 
 /** Every axe rule for WCAG 2.2 AA plus its best practices, and the contrast of the text axe leaves undecided. */
-export async function expectNoAxeProblems(page: Page, where: string): Promise<void> {
-  const { violations, incomplete } = await new AxeBuilder({ page }).withTags(RULE_TAGS).analyze();
+export async function expectNoAxeProblems(page: Page, where: string, within: string[] = []): Promise<void> {
+  const axe = new AxeBuilder({ page }).withTags(RULE_TAGS);
+  for (const part of within) axe.include(part);
+  const { violations, incomplete } = await axe.analyze();
   const report = violations.map(({ id, help, nodes }) => ({
     rule: id,
     help,

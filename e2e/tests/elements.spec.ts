@@ -42,10 +42,20 @@ test('elements are told in words and icons, not only colour', async ({ page }) =
   await expectNoSidewaysScroll(page);
   await page.keyboard.press('Escape');
 
+  // Watched as they are written: a damage number is gone within a second.
+  await page.evaluate(() => {
+    const seen = document.documentElement.dataset;
+    seen.floaters = '';
+    new MutationObserver(() => {
+      for (const floater of document.querySelectorAll('.combat-floater.live')) {
+        const text = `${floater.className} ${floater.textContent}|`;
+        if (!seen.floaters!.includes(text)) seen.floaters += text;
+      }
+    }).observe(document.querySelector('.combat-fx-layer')!, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  });
   await openTab(page, 'combat');
   for (const [element, icon] of [['fire', '🔥'], ['cold', '❄️'], ['dark', '🌑']]) {
-    // Every frame: a damage number is gone within a second.
-    await page.waitForFunction(([type, sign]) => document.querySelector(`.combat-floater-${type}`)?.textContent?.includes(sign), [element, icon], { polling: 'raf', timeout: 30_000 });
+    await expect(page.locator('html')).toHaveAttribute('data-floaters', new RegExp(`combat-floater-${element}[^|]*${icon}`), { timeout: 30_000 });
     await expect(page.locator(`.log-entry .dmg-${element}`).first()).toHaveText(`${icon} ${element}`, { timeout: 30_000 });
   }
   await check(page, 'battle');
@@ -55,7 +65,7 @@ test('elements are told in words and icons, not only colour', async ({ page }) =
     await page.locator('.combat-card[data-side="monster"]').first().click({ timeout: 1000 });
     await expect(popup).toBeVisible({ timeout: 500 });
   }).toPass({ timeout: 30_000 });
-  const traits = ['Attacks with ❄️ cold 🌑 dark', 'Weak to 🔥 fire', 'Resists magical', 'Takes normal damage from 🌿 nature'];
+  const traits = ['Attacks with ❄️ cold 🌑 dark', 'Weak to 🔥 fire', 'Resists magical (cold and dark too)', 'Takes normal damage from 🌿 nature'];
   await expect(popup.locator('.monster-trait')).toHaveText(traits);
   await check(page, 'monster');
   await popup.locator('.monster-popup-codex').click();
@@ -85,7 +95,7 @@ test('the World Manager edits elements and keeps them', async ({ page }) => {
   expect(await form.evaluate(el => [...el.querySelectorAll('.monster-resistance-row *, .mf-skill-type')]
     .filter(part => part.getBoundingClientRect().right > el.getBoundingClientRect().right).length), 'the element rows fit').toBe(0);
   await page.screenshot({ path: test.info().outputPath('monster-form.png') });
-  if (isPhone()) return;
+  await expectNoAxeProblems(page, 'monster form', ['#mf-resistances-list', '.monster-skill-row']);
 
   const saved = page.waitForRequest(req => req.method() === 'PUT' && req.url().includes(ELEMENT_WOLF));
   await form.locator('#mf-save').click();
@@ -96,4 +106,6 @@ test('the World Manager edits elements and keeps them', async ({ page }) => {
   await page.locator('#monster-view-btn').click();
   await expect(page.getByRole('row', { name: /Dark Frost Wolf/ })).toContainText('takes 50% more');
   await page.screenshot({ path: test.info().outputPath('weaknesses.png') });
+  await expectNoSidewaysScroll(page);
+  await expectNoAxeProblems(page, 'weaknesses', ['.admin-page']);
 });

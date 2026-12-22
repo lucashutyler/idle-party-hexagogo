@@ -23,11 +23,21 @@ export function markLoggedElements(html: string): string {
   return html.replace(LOGGED_ELEMENT_RE, (_, amount: string, element: Element) => amount + damageTypeHtml(element));
 }
 
-/** One line per kind of trait: "Weak to 🔥 fire". */
+/** The elements that follow the monster's magical entry; the traits name every element that doesn't. */
+function followingMagical({ weakTo = [], resists = [], unaffectedBy = [] }: MonsterTraits): string {
+  const own: DamageType[] = [...weakTo, ...resists, ...unaffectedBy];
+  const following = ELEMENTS.filter(element => !own.includes(element));
+  const last = following.pop();
+  if (!last) return '';
+  return ` <span class="monster-trait-label">(${following.length > 0 ? `${following.join(', ')} and ` : ''}${last} too)</span>`;
+}
+
+/** One line per kind of trait: "Weak to 🔥 fire", "Resists magical (cold and dark too)". */
 export function monsterTraitsHtml(traits: MonsterTraits | undefined): string {
   const rows = TRAIT_LABELS.flatMap(([key, label]) => {
     const types = (traits?.[key] ?? []).filter(isDamageType);
-    return types.length > 0 ? [`<div class="monster-trait"><span class="monster-trait-label">${label}</span> ${types.map(damageTypeHtml).join(' ')}</div>`] : [];
+    const covered = traits && (key === 'weakTo' || key === 'resists') && types.includes('magical') ? followingMagical(traits) : '';
+    return types.length > 0 ? [`<div class="monster-trait"><span class="monster-trait-label">${label}</span> ${types.map(type => damageTypeHtml(type) + (type === 'magical' ? covered : '')).join(' ')}</div>`] : [];
   });
   return rows.length > 0 ? `<div class="monster-traits">${rows.join('')}</div>` : '';
 }

@@ -1758,13 +1758,16 @@ export class CombatScreen implements Screen {
 
   /** From the player's Codex, which learns of the monster as the fight starts. */
   private showMonsterTraits(overlay: HTMLElement, monsterId: string): void {
+    const cached = this.gameClient.lastCodex;
     const known = () => this.gameClient.lastCodex?.monsters.find(m => m.id === monsterId);
+    const upToDate = () => !!known()
+      && (this.gameClient.lastCodex !== cached || cached?.version === this.gameClient.lastState?.character?.codexVersion);
     const paint = () => setHtml(overlay.querySelector<HTMLElement>('.monster-popup-traits')!, monsterTraitsHtml(known()?.traits));
     paint();
-    if (known()) return;
+    if (upToDate()) return;
     const stops: (() => void)[] = [];
     const settled = () => {
-      if (overlay.isConnected && !known()) return false;
+      if (overlay.isConnected && !upToDate()) return false;
       for (const stop of stops) stop();
       paint();
       return true;

@@ -11,6 +11,12 @@ describe('monsterTraits', () => {
     expect(monsterTraits(monster({ resistances: [resist('fire', 0)] }))).toBeUndefined();
   });
 
+  it('reads a stored null as nothing there', () => {
+    const empty = { resistances: null, skills: null, level: null } as unknown as Partial<MonsterDefinition>;
+    expect(monsterTraits(monster(empty))).toBeUndefined();
+    expect(monsterTraits(monster({ ...empty, damageType: 'cold' }))).toEqual({ deals: ['cold'] });
+  });
+
   it('lists the elements it attacks with, once each, and none for a monster that never attacks', () => {
     const skills = [{ skillId: 'fireball', value: 1, cooldown: 3, damageType: 'fire' as const }, { skillId: 'fireball', value: 1, cooldown: 3 }];
     expect(monsterTraits(monster({ damageType: 'cold', skills }))).toEqual({ deals: ['fire', 'cold'] });

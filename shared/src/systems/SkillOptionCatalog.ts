@@ -71,6 +71,13 @@ export const TYPED_DAMAGE_EFFECT_KINDS: readonly ActiveEffectKind[] = [
   'dot_attack', 'debuff_attack', 'smite', 'damage_percent', 'damage_aoe_all', 'high_damage_single',
 ];
 
+/** Whether all the damage the skill deals passes resistances by, so that no weakness adds to it either. */
+export function ignoresResistances({ activeEffects, passiveEffects }: Pick<SkillDefinition, 'activeEffects' | 'passiveEffects'>): boolean {
+  const dealing = (activeEffects ?? []).filter(e => TYPED_DAMAGE_EFFECT_KINDS.includes(e.kind));
+  return dealing.length > 0 && !passiveEffects?.some(e => e.kind === 'dot_on_auto')
+    && dealing.every(e => e.kind === 'ignore_dr_single' || (e.kind === 'damage_aoe_all' && !!e.damagePerLevel));
+}
+
 /** Every active effect kind the engine supports (23). */
 export const ALL_ACTIVE_EFFECT_KINDS: ActiveEffectKind[] = [
   'stun_single', 'stun_aoe', 'heal_lowest', 'multi_hit', 'target_lowest_hp',

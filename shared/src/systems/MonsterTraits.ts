@@ -18,7 +18,10 @@ const NOTICEABLE_SHARE = 0.005;
 
 /** Undefined when there is nothing to tell. An element that only follows the magical entry is not listed. */
 export function monsterTraits(monster: Pick<MonsterDefinition, 'damageType' | 'skills' | 'resistances' | 'level' | 'passive'>): MonsterTraits | undefined {
-  const { resistances = [], skills = [], level = 1, passive } = monster;
+  const { passive } = monster;
+  const resistances = monster.resistances ?? [];
+  const skills = monster.skills ?? [];
+  const level = monster.level ?? 1;
   const dealt = passive ? [] : [monster.damageType, ...skills.map(skill => skill.damageType)];
   const taken = (type: DamageType): number => monsterResistFactor(resistances, type, level) - 1;
   const own = DAMAGE_TYPES.filter(type => resistanceFor(resistances, type)?.damageType === type);

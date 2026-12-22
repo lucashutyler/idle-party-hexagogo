@@ -63,8 +63,15 @@ describe('damage numbers', () => {
 describe('monster traits', () => {
   it('read as sentences, in words', () => {
     expect(text(monsterTraitsHtml({ deals: ['cold'], weakTo: ['fire', 'holy'], resists: ['magical'], unaffectedBy: ['dark'] })))
-      .toBe('Attacks with ❄️ coldWeak to 🔥 fire holyResists magicalTakes normal damage from 🌑 dark');
+      .toBe('Attacks with ❄️ coldWeak to 🔥 fire holyResists magical (cold and nature too)Takes normal damage from 🌑 dark');
     expect(weaknessText({ weakTo: ['fire', 'holy'] })).toBe('Weak to fire, holy');
+  });
+
+  it('say which elements a magical weakness or resistance covers', () => {
+    expect(text(monsterTraitsHtml({ weakTo: ['magical'] }))).toBe('Weak to magical (fire, cold, nature and dark too)');
+    expect(text(monsterTraitsHtml({ resists: ['magical', 'fire'], weakTo: ['cold'], unaffectedBy: ['nature'] }))).toBe('Weak to ❄️ coldResists magical (dark too) 🔥 fireTakes normal damage from 🌿 nature');
+    expect(text(monsterTraitsHtml({ resists: ['magical', 'fire', 'cold'], unaffectedBy: ['nature', 'dark'] }))).toBe('Resists magical 🔥 fire ❄️ coldTakes normal damage from 🌿 nature 🌑 dark');
+    expect(text(monsterTraitsHtml({ resists: ['fire'] }))).toBe('Resists 🔥 fire');
   });
 
   it('show nothing when there is nothing to tell, or the type is not one this client knows', () => {
@@ -81,6 +88,8 @@ it('a skill card names the damage type a skill sets', () => {
   } as SkillDefinition;
   expect(skillMetaParts(skill)).toContain('Cold damage');
   expect(text(renderSkillCardMeta(skill))).toContain('❄️ Cold damage');
+  expect(renderSkillCardMeta(skill)).not.toContain('ignores');
+  expect(text(renderSkillCardMeta({ ...skill, activeEffects: [{ kind: 'ignore_dr_single' }] }))).toContain('Cold damage, ignores weaknesses and resistances');
   expect(renderSkillCardMeta({ ...skill, damageType: undefined })).not.toContain('damage</span>');
 });
 

@@ -657,11 +657,11 @@ export class CharItemsScreen implements Screen {
       }
     }
 
-    const heroKey = `${char.className}|${missingAssetRetryCount()}`;
+    const heroKey = `${char.className}|${this.attackType(char)}|${missingAssetRetryCount()}`;
     if (heroKey !== this.lastHeroKey) {
       this.lastHeroKey = heroKey;
       this.renderPortrait(char.className);
-      this.renderClassPassive(char.className);
+      this.renderClassPassive(char);
     }
 
     const equipKey = JSON.stringify(char.equipment) + '|' + this.itemDefsVersion;
@@ -694,6 +694,7 @@ export class CharItemsScreen implements Screen {
     const statKey = JSON.stringify({
       d: char.baseDamage,
       hp: char.maxHp,
+      type: this.attackType(char),
       eq: char.equipment,
       lvl: char.level,
       gold: char.gold,
@@ -743,14 +744,19 @@ export class CharItemsScreen implements Screen {
     this.portraitEl.innerHTML = `${img}<span class="hero-portrait-glyph" aria-hidden="true">${glyph}</span>`;
   }
 
-  private renderClassPassive(className: string): void {
-    const def = CLASS_DEFINITIONS[className as ClassName];
+  private attackType({ className, damageType }: { className: string; damageType?: string }): string {
+    return classAttackSkill(className, this.worldCache.getSkillContent().skills)?.damageType
+      ?? damageType ?? CLASS_DEFINITIONS[className as ClassName]?.damageType ?? '';
+  }
+
+  private renderClassPassive(char: { className: string; damageType?: string }): void {
+    const def = CLASS_DEFINITIONS[char.className as ClassName];
     if (!def) {
       this.classPassiveEl.textContent = '';
       return;
     }
     this.classPassiveEl.innerHTML = `
-      <strong>${escapeHtml(def.displayName)}</strong> &middot; <em>${escapeHtml(def.damageType)}</em><br>
+      <strong>${escapeHtml(def.displayName)}</strong> &middot; <em>${escapeHtml(this.attackType(char))}</em><br>
       ${escapeHtml(def.description)}
     `;
   }
@@ -1037,7 +1043,7 @@ export class CharItemsScreen implements Screen {
     const atkLow = paceHitDamage(COMBAT_PACE, char.className, baseAtk + bonuses.bonusAttackMin);
     const atkHigh = paceHitDamage(COMBAT_PACE, char.className, baseAtk + bonuses.bonusAttackMax);
     const atkVal = atkLow === atkHigh ? `${atkLow}` : `${atkLow}-${atkHigh}`;
-    const atkType = classAttackSkill(char.className, this.worldCache.getSkillContent().skills)?.damageType ?? char.damageType ?? '';
+    const atkType = this.attackType(char);
 
     const drVal = bonuses.damageReductionMax > 0
       ? (bonuses.damageReductionMin === bonuses.damageReductionMax

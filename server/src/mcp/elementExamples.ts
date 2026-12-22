@@ -1,4 +1,4 @@
-import type { ItemDefinition, MonsterDefinition, SkillDefinition } from '@idle-party-rpg/shared';
+import type { HenchmanDefinition, ItemDefinition, MonsterDefinition, SetDefinition, SkillDefinition } from '@idle-party-rpg/shared';
 
 /** Complete entries for the cheat sheet. Everything in them is made up. */
 export const MONSTER_EXAMPLE: MonsterDefinition = {
@@ -28,6 +28,35 @@ export const ITEM_EXAMPLE: ItemDefinition = {
   magicReductionMax: 2,
   coldResistPercent: 8,
   value: 20,
+};
+
+export const ELIXIR_EXAMPLE: ItemDefinition = {
+  id: 'example_ember_draught',
+  name: 'Example Ember Draught',
+  rarity: 'common',
+  consumable: true,
+  elixir: { durationMinutes: 30, bonuses: { coldResistPercent: 10, flatHp: 5 } },
+  value: 15,
+};
+
+export const SET_EXAMPLE: SetDefinition = {
+  id: 'example_winter_set',
+  name: 'Example Winter Set',
+  itemIds: ['example_furred_cloak'],
+  breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 5, coldResistPercent: 4 } }],
+};
+
+export const HENCHMAN_EXAMPLE: HenchmanDefinition = {
+  id: 'example_ice_adept',
+  name: 'Example Ice Adept',
+  description: 'Brings her own weather.',
+  className: 'Mage',
+  level: 8,
+  maxHp: 60,
+  baseDamage: 9,
+  damageType: 'cold',
+  skillIds: ['example_ice_lance'],
+  emoji: '🧙',
 };
 
 export const SKILL_EXAMPLE: SkillDefinition = {

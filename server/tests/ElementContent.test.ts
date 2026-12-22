@@ -100,11 +100,14 @@ describe('elements over MCP', () => {
     expect(await problems()).toBe('');
   });
 
-  it.each(['monsters', 'items', 'skills'])('gives a %s example that can be saved as it is', async type => {
-    const sheet = await modules.callTool(client, 'get_content_schema', { type });
-    expect(sheet.example.id).toMatch(/^example_/);
-    expect(await upsert(type, sheet.example)).toMatchObject({ success: true });
-    expect(await inDraft('get_content', { type, id: sheet.example.id })).toMatchObject(sheet.example);
+  it('gives an example of each that can be saved as it is', async () => {
+    for (const [type, key] of [['monsters', 'example'], ['items', 'example'], ['items', 'elixirExample'], ['skills', 'example'], ['sets', 'example'], ['henchmen', 'example']]) {
+      const example = (await modules.callTool(client, 'get_content_schema', { type }))[key];
+      expect(example.id).toMatch(/^example_/);
+      expect(JSON.stringify(example)).toMatch(/cold/);
+      expect(await upsert(type, example)).toMatchObject({ success: true });
+      expect(await inDraft('get_content', { type, id: example.id })).toMatchObject(example);
+    }
     const found = (await inDraft('validate_draft')).problems as string[];
     expect(found.filter(p => p.includes('example_'))).toEqual([]);
   });
@@ -145,6 +148,15 @@ describe('elements over MCP', () => {
     expect(advice.find(a => a.rule === 'item-resist-high')?.ids).toEqual(['test_cloak']);
     expect(advice.find(a => a.rule === 'monster-resist-repeated')?.ids).toEqual(['test_wolf']);
     expect(await problems()).toBe('');
+  });
+
+  it('advises on a type that no weakness can add to, and says so in the cheat sheet', async () => {
+    await upsert('skills', { ...BOLT, id: 'test_flat', activeEffects: [{ kind: 'damage_aoe_all', damagePerLevel: 2 }] });
+    await upsert('skills', { ...BOLT, id: 'test_untyped', damageType: undefined, activeEffects: [{ kind: 'ignore_dr_single', damagePercent: 2 }] });
+    await upsert('skills', BOLT);
+    const advice = await modules.findContentAdvice(await versions.loadSnapshot(versionId) as never);
+    expect(advice.find(a => a.rule === 'skill-type-ignores-resistances')?.ids).toEqual(['test_flat']);
+    expect((await modules.callTool(client, 'get_content_schema', { type: 'skills' })).description).toContain('ignore_dr_single, and damage_aoe_all with damagePerLevel, ignore resistances');
   });
 
   it('fights with them in simulate_battle', async () => {

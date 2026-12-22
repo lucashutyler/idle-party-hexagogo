@@ -328,7 +328,7 @@ export class SkillsTab implements Tab {
         </label>
         <label>Damage type
           <select id="skf-damageType">${damageTypeOptions(s.damageType, "Its owner's own type")}</select>
-          <span class="admin-form-hint">For an attack skill, an active that deals damage, or a passive with "${escapeHtml(SKILL_OPTION_CATALOG.dot_on_auto?.label ?? 'dot_on_auto')}" (magical if left alone).</span>
+          <span class="admin-form-hint">For an attack skill, an active that deals damage, or a passive with "${escapeHtml(SKILL_OPTION_CATALOG.dot_on_auto?.label ?? 'dot_on_auto')}" (magical if left alone). Damage that ignores resistances, such as flat damage per level to all enemies, ignores weaknesses too.</span>
         </label>
         <div class="skills-card-field">
           Card type

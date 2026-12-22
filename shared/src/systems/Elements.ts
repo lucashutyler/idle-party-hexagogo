@@ -96,11 +96,11 @@ export interface ResistanceRow {
 }
 
 /** How each monster stands to every damage type, in `DAMAGE_TYPES` order. */
-export function resistanceMatrix(monsters: Iterable<{ id: string; resistances?: readonly Resistance[] }>): ResistanceRow[] {
-  return Array.from(monsters, ({ id, resistances = [] }) => ({
+export function resistanceMatrix(monsters: Iterable<{ id: string; resistances?: readonly Resistance[] | null }>): ResistanceRow[] {
+  return Array.from(monsters, ({ id, resistances }) => ({
     monsterId: id,
     cells: DAMAGE_TYPES.map(type => {
-      const entry = resistanceFor(resistances, type);
+      const entry = resistanceFor(resistances ?? [], type);
       return {
         type,
         percent: finitePercent(entry?.percentReduction),

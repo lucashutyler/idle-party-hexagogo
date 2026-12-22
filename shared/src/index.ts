@@ -178,6 +178,7 @@ export {
   ALL_PASSIVE_EFFECT_KINDS,
   ALL_ACTIVE_EFFECT_KINDS,
   validateSkillDefinition,
+  ignoresResistances,
 } from './systems/SkillOptionCatalog.js';
 export type {
   SkillOptionParamSpec,

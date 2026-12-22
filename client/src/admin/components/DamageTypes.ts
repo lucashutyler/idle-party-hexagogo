@@ -79,7 +79,7 @@ export function resistanceTableHtml(monsters: readonly MonsterDefinition[]): str
     : `${escapeHtml(cellText(cell))}${cell.fromMagical ? ' <span class="admin-muted">(as magical)</span>' : ''}`}</td>`).join('')}
     </tr>`).join('');
   return `
-    <div class="admin-table-wrap"><table class="admin-table">
+    <div class="admin-table-wrap" tabindex="0" role="region" aria-label="Weaknesses"><table class="admin-table">
       <thead><tr><th scope="col">Monster</th>${DAMAGE_TYPES.map(type => `<th scope="col">${typeLabel(type)}</th>`).join('')}</tr></thead>
       <tbody>${rows || `<tr><td colspan="${DAMAGE_TYPES.length + 1}">No monsters here.</td></tr>`}</tbody>
     </table></div>`;

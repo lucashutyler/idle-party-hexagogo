@@ -2628,6 +2628,8 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   font-variant-numeric: tabular-nums;
 }
 
+.skill-card-meta-damage { white-space: normal; }
+
 .skill-card-meta-trigger {
   max-width: 100%;
   overflow: hidden;

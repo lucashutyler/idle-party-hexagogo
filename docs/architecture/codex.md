@@ -24,7 +24,7 @@ Links follow from these:
 
 Never shown: encounter ids, names, weights and counts; drop chances (the authored chance is not the real one, `paceDropChance`); counts of unmet monsters or unfought encounters; how much content a server has in all.
 
-A met monster's `traits` (`monsterTraits`, `MonsterTraits.ts`) say which elements it attacks with and which damage types it is weak to or resists, never the numbers. An element that only follows the monster's magical entry isn't listed; one that is unaffected although magical damage isn't, is. The entry, the lists (weaknesses only) and the battle monster popup show them.
+A met monster's `traits` (`monsterTraits`, `MonsterTraits.ts`) say which elements it attacks with and which damage types it is weak to or resists, never the numbers. An element that only follows the monster's magical entry isn't listed; one that is unaffected although magical damage isn't, is. So the client can tell which elements "magical" covers and names them beside it (`monsterTraitsHtml`). The entry, the lists (weaknesses only) and the battle monster popup show them.
 
 Ids that leave content are kept in the knowledge and skipped when a reply is built, so they come back if the content does.
 

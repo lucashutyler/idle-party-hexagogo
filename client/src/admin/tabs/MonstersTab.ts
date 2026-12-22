@@ -503,7 +503,7 @@ export class MonstersTab implements Tab {
     const skillDef = MONSTER_SKILL_CATALOG[entry.skillId];
     return `
       <div class="monster-skill-row admin-form-row" data-index="${index}">
-        <select class="mf-skill-id">${unknown}${options}</select>
+        <select class="mf-skill-id" aria-label="Skill">${unknown}${options}</select>
         <label>Value<input type="number" class="mf-skill-value" value="${escapeValue(entry.value)}" min="1"></label>
         <label>CD (s)<input type="number" class="mf-skill-cd" value="${escapeValue(entry.cooldown)}" min="0" step="0.1"></label>
         <label>Cast (s)<input type="number" class="mf-skill-cast" value="${escapeValue(entry.castTime)}" min="0" max="10" step="0.1" placeholder="${escapeValue(skillDef?.castTime ?? 0)}"></label>
@@ -655,9 +655,10 @@ function takesDamageType(skillId: string): boolean {
   return effect === undefined || effect === 'damage' || effect === 'dot';
 }
 
-/** Every monster its table, or a table of one of its rooms, can put in a fight. */
+/** Every monster that can fight there: by the zone's table, its rooms' tables, or the floors of a dungeon entered from one. */
 function monstersOfZone(zoneId: string, content: ContentData): Set<string> {
   const rooms = content.world.tiles.filter(tile => tile.zone === zoneId);
-  const tables = [content.zones[zoneId]?.encounterTable, ...rooms.map(room => room.encounterTable)];
+  const floors = rooms.flatMap(room => (room.dungeonId && content.dungeons?.[room.dungeonId]?.floors) || []);
+  const tables = [content.zones[zoneId]?.encounterTable, ...[...rooms, ...floors].map(place => place.encounterTable)];
   return new Set(tables.flatMap(table => (table?.length ? tableMonsterIds(table, content.monsters, content.encounters) : [])));
 }

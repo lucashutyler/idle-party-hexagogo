@@ -11,6 +11,7 @@ import {
   SKILL_TRIGGER_INFO,
   getSkillCardType,
   getSkillTrigger,
+  ignoresResistances,
   paceSkillSeconds,
   skillRatingMitigation,
 } from '@idle-party-rpg/shared';
@@ -65,7 +66,7 @@ export function summarizeSkillCard(skill: SkillDefinition, ownerClass: string = 
     charge: timed ? `Charge ${formatSeconds(snappedSeconds(skill.charge))}` : null,
     recovery: timed && !trigger ? `Recovery ${formatSeconds(snappedSeconds(skill.recovery))}` : null,
     castTime: castTime > 0 ? `Cast ${real(castTime)}` : null,
-    damage: isDamageType(skill.damageType) ? `${skill.damageType[0].toUpperCase()}${skill.damageType.slice(1)} damage` : null,
+    damage: isDamageType(skill.damageType) ? `${skill.damageType[0].toUpperCase()}${skill.damageType.slice(1)} damage${ignoresResistances(skill) ? ', ignores weaknesses and resistances' : ''}` : null,
     trigger: trigger ? SKILL_TRIGGER_INFO[trigger].label : null,
     triggerDescription: trigger ? SKILL_TRIGGER_INFO[trigger].description : null,
   };
@@ -101,7 +102,7 @@ export function renderSkillCardMeta(skill: SkillDefinition, ownerClass?: string)
   const s = summarizeSkillCard(skill, ownerClass);
   const timing = [s.cooldown, s.charge, s.recovery, s.castTime].filter((p): p is string => p !== null)
     .map(p => `<span class="skill-card-meta-part">${p}</span>`).join('');
-  const damage = s.damage ? `<span class="skill-card-meta-part">${isElement(skill.damageType) ? `<span aria-hidden="true">${ELEMENT_ICONS[skill.damageType]}</span> ` : ''}${s.damage}</span>` : '';
+  const damage = s.damage ? `<span class="skill-card-meta-part skill-card-meta-damage">${isElement(skill.damageType) ? `<span aria-hidden="true">${ELEMENT_ICONS[skill.damageType]}</span> ` : ''}${s.damage}</span>` : '';
   const trigger = s.trigger
     ? `<span class="skill-card-meta-trigger" title="${escapeAttr(s.triggerDescription ?? '')}"><span class="skill-card-meta-trigger-prefix">Trigger: </span>${s.trigger}</span>`
     : '';

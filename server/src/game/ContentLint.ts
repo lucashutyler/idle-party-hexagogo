@@ -4,6 +4,7 @@ import {
   areasReachedFrom,
   buildRouteIndex,
   cutsceneProblems,
+  ignoresResistances,
   indexItemSources,
   isAuthoredMonsterLevel,
   isGridShape,
@@ -34,7 +35,7 @@ const MAX_SCENES_PER_MOMENT = 2;
 /** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
 export async function findContentAdvice(snapshot: ContentSnapshot): Promise<ContentAdvice[]> {
   const { monsters, items, zones, world } = snapshot;
-  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [] } = snapshot;
+  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [], skills = [] } = snapshot;
   const cutscenes = (snapshot.cutscenes ?? []).filter(c => cutsceneProblems(c).length === 0);
   const advice: ContentAdvice[] = [];
   const add = (rule: string, type: ContentSection, title: string, entries: readonly { id: string }[]): void => {
@@ -48,6 +49,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
     items.filter(i => ELEMENT_RESIST_FIELDS.some(field => (i[field] ?? 0) > HIGH_ITEM_ELEMENT_RESIST_PERCENT)));
   add('monster-resist-repeated', 'monsters', 'Monsters with two resistances to one damage type, where only the first counts',
     monsters.filter(m => new Set(m.resistances?.map(r => r.damageType)).size < (m.resistances?.length ?? 0)));
+  add('skill-type-ignores-resistances', 'skills', 'Skills with a damage type whose damage ignores resistances, so no weakness adds to it',
+    skills.filter(s => s.damageType !== undefined && ignoresResistances(s)));
 
   const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items });
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));

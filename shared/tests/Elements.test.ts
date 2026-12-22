@@ -13,7 +13,7 @@ import type { Element, ElementResistBonuses } from '../src/systems/Elements';
 import { partyKey } from '../src/systems/Forecast';
 import type { MonsterDefinition, Resistance } from '../src/systems/MonsterTypes';
 import { computeActiveSetBonuses, getSetBonusText, mergeSetBonusesIntoEquip } from '../src/systems/SetTypes';
-import { ALL_ACTIVE_EFFECT_KINDS, TYPED_DAMAGE_EFFECT_KINDS, validateSkillDefinition } from '../src/systems/SkillOptionCatalog';
+import { ALL_ACTIVE_EFFECT_KINDS, TYPED_DAMAGE_EFFECT_KINDS, ignoresResistances, validateSkillDefinition } from '../src/systems/SkillOptionCatalog';
 import type { ActiveEffect, SkillDefinition } from '../src/systems/SkillTypes';
 import { migrateLegacySkill } from '../src/systems/SkillTypes';
 import { activeSkill, makeMonster, makePlayer, ofKind, passiveSkill, pinRandom, runTo } from './combatTestUtils';
@@ -85,7 +85,7 @@ describe('monsters against elements', () => {
   });
 
   it('shows in the matrix as it counts in a fight', () => {
-    const [plain, wolf] = resistanceMatrix([{ id: 'plain' }, { id: 'wolf', resistances: [magical, fire, { damageType: 'physical', flatReduction: 9, percentReduction: 100 }] }]);
+    const [plain, wolf] = resistanceMatrix([{ id: 'plain', resistances: null }, { id: 'wolf', resistances: [magical, fire, { damageType: 'physical', flatReduction: 9, percentReduction: 100 }] }]);
     expect(plain.cells.map(c => c.type)).toEqual([...DAMAGE_TYPES]);
     expect(plain.cells.every(c => c.percent === 0 && c.flat === 0 && !c.fromMagical)).toBe(true);
     const cell = (type: DamageType) => wolf.cells.find(c => c.type === type);
@@ -171,6 +171,44 @@ describe('a skill with a damage type', () => {
     expect(first(FIRE_WEAK, true).amount).toBe(20);
   });
 
+  it.each(effects.filter(e => TYPED_DAMAGE_EFFECT_KINDS.includes(e.kind)))('gains from a weakness with $kind (per level: $damagePerLevel) unless told to ignore resistances', effect => {
+    const skill = activeSkill({ id: 'spell', activeEffects: [effect], damageType: 'fire' });
+    const first = (resistances?: Resistance[]) => strikes(makePlayer('A', 2, { baseDamage: 20, skills: [skill] }), resistances).find(e => e.skill === 'spell')!.amount!;
+    expect(first(FIRE_WEAK) === first()).toBe(ignoresResistances(skill));
+  });
+
+  it('counts as ignoring resistances only if none of its damage meets them', () => {
+    const flat: ActiveEffect = { kind: 'damage_aoe_all', damagePerLevel: 2 };
+    expect(ignoresResistances({ activeEffects: [flat, { kind: 'heal_lowest' }] })).toBe(true);
+    expect(ignoresResistances({ activeEffects: [flat, { kind: 'smite' }] })).toBe(false);
+    expect(ignoresResistances({ activeEffects: [flat], passiveEffects: [{ kind: 'dot_on_auto' }] })).toBe(false);
+    expect(ignoresResistances({ activeEffects: [{ kind: 'heal_lowest' }] })).toBe(false);
+    expect(ignoresResistances({})).toBe(false);
+  });
+
+  it.each<[string, ActiveEffect, RegExp, RegExp]>([
+    ['a snipe', { kind: 'ignore_dr_single' }, /for \d+ damage \(ignores DR\)/, /for \d+ cold damage \(ignores DR\)/],
+    ['flat damage to all', { kind: 'damage_aoe_all', damagePerLevel: 2 }, /'s spell hits .* for \d+ damage$/, /'s spell hits .* for \d+ cold damage$/],
+  ])('names the element of %s in the log, and leaves other lines as they were', (_name, effect, plain, cold) => {
+    const log = (damageType?: DamageType) => {
+      pinRandom();
+      const skill = activeSkill({ id: 'spell', activeEffects: [effect], damageType });
+      return runTo(createPartyCombatState([makePlayer('A', 2, { skills: [skill] })], [makeMonster(0)]), 6000).log;
+    };
+    expect(log().some(line => plain.test(line))).toBe(true);
+    expect(log('magical').some(line => plain.test(line))).toBe(true);
+    expect(log('cold').some(line => cold.test(line))).toBe(true);
+    expect(log('cold').some(line => plain.test(line))).toBe(false);
+  });
+
+  it('names the element of a confused monster\'s blow in the log', () => {
+    pinRandom();
+    const skill = activeSkill({ id: 'spell', activeEffects: [{ kind: 'chaos' }] });
+    const { log } = runTo(createPartyCombatState([makePlayer('A', 2, { skills: [skill] })], [makeMonster(0, { damageType: 'dark' }), makeMonster(1, { damageType: 'dark' })]), 9000);
+    expect(log.filter(line => line.includes('in confusion')).every(line => /for \d+ dark damage!/.test(line))).toBe(true);
+    expect(log.some(line => line.includes('in confusion'))).toBe(true);
+  });
+
   it('sets the type of basic attacks and of the damage that spills over', () => {
     const spill = passiveSkill({ id: 'spill', passiveEffects: [{ kind: 'overflow' }] });
     pinRandom();
@@ -181,7 +219,7 @@ describe('a skill with a damage type', () => {
     expect(dealt.length).toBeGreaterThan(1);
     expect(dealt.some(e => e.skill === 'spill')).toBe(true);
     expect(dealt.every(e => e.dmgType === 'nature')).toBe(true);
-    expect(log.some(line => line.includes('nature damage'))).toBe(true);
+    expect(log.some(line => /^Overflow! \d+ nature damage splashes/.test(line))).toBe(true);
   });
 
   it('sets the type of Ignite-like stacks, magical without one', () => {

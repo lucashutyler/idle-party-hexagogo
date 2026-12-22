@@ -643,6 +643,25 @@ describe('CombatScreen', () => {
     expect(dismissTop()).toBe(true);
   });
 
+  it('refreshes a weakness remembered from before the content changed', () => {
+    const state = makeState(1, GOBLIN, []);
+    Object.assign(state.character!, { codexVersion: 'new' });
+    const t = setup(state);
+    t.screen.onActivate();
+    t.pushState(1, GOBLIN);
+    Object.assign(t.gameClient.lastState!.character!, { codexVersion: 'new' });
+    Object.assign(t.gameClient, { lastCodex: { version: 'old', monsters: [{ id: 'goblin', traits: { weakTo: ['fire'] } }] } });
+    const traits = () => document.querySelector('.monster-popup-traits')!.textContent;
+    t.enemyCard(1)!.click();
+    expect(traits(), 'what is cached meanwhile').toBe('Weak to 🔥 fire');
+    expect(t.gameClient.requestCodex).toHaveBeenCalledTimes(1);
+    t.learnMonsters([{ id: 'goblin', traits: { weakTo: ['cold'] } }]);
+    expect(traits()).toBe('Weak to ❄️ cold');
+    t.pushState(1, GOBLIN);
+    expect(t.gameClient.requestCodex).toHaveBeenCalledTimes(1);
+    expect(dismissTop()).toBe(true);
+  });
+
   it('lets Back close a monster popup', () => {
     const t = start();
     t.enemyCard(1)!.click();

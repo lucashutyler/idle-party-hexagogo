@@ -38,9 +38,14 @@ const content = {
     rats: { id: 'rats', name: 'Rats', type: 'random', roomMax: 9, monsterPool: [{ monsterId: 'rat', min: 1, max: 1 }] } },
   zones: {
     ice: { id: 'ice', displayName: 'Ice', encounterTable: [{ encounterId: 'wolves', weight: 1 }] },
+    moor: { id: 'moor', displayName: 'Moor', encounterTable: [{ encounterId: 'rats', weight: 1 }] },
     mill: { id: 'mill', displayName: 'Mill', encounterTable: [{ encounterId: 'rats', weight: 1 }] },
   },
-  world: { tiles: [{ id: 'cellar', zone: 'mill', encounterTable: [{ encounterId: 'wolves', weight: 1 }] }] },
+  dungeons: { den: { id: 'den', name: 'Den', floors: [{ floorNumber: 1, encounterTable: [{ encounterId: 'rats', weight: 1 }] }, { floorNumber: 2, encounterTable: [{ encounterId: 'wolves', weight: 1 }] }] } },
+  world: { tiles: [
+    { id: 'cellar', zone: 'mill', encounterTable: [{ encounterId: 'wolves', weight: 1 }] },
+    { id: 'gate', zone: 'moor', dungeonId: 'den' }, { id: 'lost', zone: 'moor', dungeonId: 'gone' },
+  ] },
 } as unknown as ContentData;
 
 let container: HTMLElement;
@@ -160,6 +165,8 @@ describe('the weakness table', () => {
     expect(names()).toEqual(['Frost Wolf']);
     set(container, '#monster-zone', 'mill');
     expect(names(), 'a room with a table of its own counts too').toEqual(['Frost Wolf', 'Rat']);
+    set(container, '#monster-zone', 'moor');
+    expect(names(), 'so do the floors of a dungeon entered from there').toEqual(['Frost Wolf', 'Rat']);
     container.querySelector<HTMLButtonElement>('#monster-view-btn')!.click();
     expect(container.querySelector('.monster-edit-btn')).not.toBeNull();
   });

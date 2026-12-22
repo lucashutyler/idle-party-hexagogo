@@ -1531,7 +1531,7 @@ export function overflowSplash(step: Step, player: PartyCombatant, killed: Comba
     src, dst: monsterRef(splashTarget), amount: overkill, dmgType: type,
     skill: getSkillWithPassive(player, 'overflow')?.name,
   });
-  logLine(step, 'damage', `Overflow! ${overkill} damage splashes to ${splashTarget.name}`);
+  logLine(step, 'damage', `Overflow! ${overkill} ${elementWord(type)}damage splashes to ${splashTarget.name}`);
   if (!isAlive(splashTarget)) {
     logLine(step, 'death', `${splashTarget.name} defeated!`);
     markMonsterDead(step, splashTarget, src);
@@ -1755,7 +1755,7 @@ function executeEffect(
       emit(step, 'damage', {
         src, dst: monsterRef(target), amount: damage, dmgType: type, crit: crit || undefined, skill: sn,
       });
-      logLine(step, 'damage', `${player.username} snipes ${target.name} for ${damage} damage (ignores DR)`);
+      logLine(step, 'damage', `${player.username} snipes ${target.name} for ${damage} ${elementWord(type)}damage (ignores DR)`);
       if (!isAlive(target)) {
         logLine(step, 'death', `${target.name} defeated!`);
         markMonsterDead(step, target, src);
@@ -1877,7 +1877,7 @@ function executeEffect(
           const damage = modifiedHit(baseDamage, player, monster);
           monster.currentHp = Math.max(0, monster.currentHp - damage);
           emit(step, 'damage', { src, dst: monsterRef(monster), amount: damage, dmgType: type, skill: sn });
-          logLine(step, 'damage', `${player.username}'s ${sn} hits ${monster.name} for ${damage} damage`);
+          logLine(step, 'damage', `${player.username}'s ${sn} hits ${monster.name} for ${damage} ${elementWord(type)}damage`);
           if (!isAlive(monster)) {
             logLine(step, 'death', `${monster.name} defeated!`);
             markMonsterDead(step, monster, src);
@@ -2314,6 +2314,11 @@ function monsterSingleTargetAttack(
   applyMonsterDirectDamage(step, finalTarget, raw, opts.damageType, monster, opts.label, opts.skillName);
 }
 
+/** For log lines that name no other type. */
+function elementWord(type: DamageType): string {
+  return isElement(type) ? `${type} ` : '';
+}
+
 function chaosStrike(step: Step, monster: CombatMonster): void {
   const { state } = step;
   const alive = state.monsters.filter(isAlive);
@@ -2324,7 +2329,7 @@ function chaosStrike(step: Step, monster: CombatMonster): void {
   const src = monsterRef(monster);
   emit(step, 'attack', { src, dst: monsterRef(target) });
   emit(step, 'damage', { src, dst: monsterRef(target), amount: damage, dmgType: monster.damageType });
-  logLine(step, 'damage', `${monster.name} attacks ${target.name} in confusion for ${damage} damage!`);
+  logLine(step, 'damage', `${monster.name} attacks ${target.name} in confusion for ${damage} ${elementWord(monster.damageType)}damage!`);
   if (!isAlive(target)) {
     logLine(step, 'death', `${target.name} defeated!`);
     markMonsterDead(step, target, src);
