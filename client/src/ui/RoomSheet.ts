@@ -422,7 +422,8 @@ export class RoomSheet {
   private exploredHead(model: RoomSheetModel): string {
     const { info, actions, othersHere, paysNoXp } = model;
     const count = othersHere > 0 ? ` · ${othersHere} ${othersHere === 1 ? 'player' : 'players'}` : '';
-    const first = actions[0] ? `<span class="room-sheet-sub-action">${escapeHtml(actionLabel(actions[0]))}</span>` : '';
+    const known = actions.find(action => !action.unknownDoor);
+    const first = known ? `<span class="room-sheet-sub-action">${escapeHtml(actionLabel(known))}</span>` : '';
     const note = this.lock ? null : routeNote(model);
     const route = note ? `<span class="room-sheet-sub-route">${escapeHtml(note)}</span>` : '';
     const noXp = paysNoXp ? '<span class="room-sheet-sub-noxp">Fights here pay no XP</span>' : '';

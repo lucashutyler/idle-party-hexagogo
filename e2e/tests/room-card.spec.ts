@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { CROWDED_NAME, UNFOUND_CELLAR_NAME, type HeroRole } from '../world';
+import { BUSY_NAME, CROWDED_NAME, NO_XP_NAME, UNFOUND_CELLAR_NAME, type HeroRole } from '../world';
 import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, test } from './fixtures';
 
 const SIZES = [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 844, height: 390 }];
@@ -140,6 +140,42 @@ test('another room: the sheet shows its name, the card its buttons, and neither 
     expect(await page.locator('#app').innerHTML()).not.toContain(UNFOUND_CELLAR_NAME);
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+  }
+});
+
+test('own room: an ordinary busy room shows all its buttons at once on an upright phone', async ({ page }) => {
+  await enterMap(page, 'busy');
+  for (const size of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await cursorTo(page, BUSY_NAME);
+    await page.keyboard.press('Enter');
+    const card = page.getByRole('dialog', { name: BUSY_NAME });
+    await expect(card.locator('.room-view-forecast[data-state="ready"]')).toBeAttached({ timeout: 20_000 });
+    await shot(page, `busy-${sizeName(size)}`);
+    const buttons = card.locator('.room-view-actions');
+    await expect(buttons.getByRole('button')).toHaveCount(5);
+    expect.soft(await buttons.evaluate(el => el.scrollHeight - el.clientHeight), `hidden button height at ${sizeName(size)}`).toBe(0);
+    for (const button of await buttons.getByRole('button').all()) await expect.soft(button).toBeInViewport({ ratio: 0.99 });
+    expect.soft((await card.locator('.room-view-part-info').boundingBox())!.height).toBeGreaterThanOrEqual(96);
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+  }
+});
+
+test('the sheet of a no-XP room keeps that warning in view beside an unknown door', async ({ page }) => {
+  await enterMap(page, 'visitor');
+  for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    await cursorTo(page, NO_XP_NAME, 'ArrowRight', 'ArrowRight', 'ArrowRight');
+    await page.keyboard.press('Enter');
+    const sheet = page.getByRole('region', { name: `Selected room: ${NO_XP_NAME}` });
+    await expect(sheet.locator('.room-sheet-forecast .forecast-chip')).toBeVisible();
+    await shot(page, `no-xp-${sizeName(size)}`);
+    const line = (await sheet.locator('.room-sheet-sub').boundingBox())!;
+    const warning = (await sheet.locator('.room-sheet-sub-noxp').boundingBox())!;
+    expect.soft(warning.x + warning.width, `warning end at ${sizeName(size)}`).toBeLessThanOrEqual(line.x + line.width);
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
   }

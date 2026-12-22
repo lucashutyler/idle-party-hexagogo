@@ -1663,15 +1663,19 @@ button.room-view-action-harvest {
 .room-view-header {
   flex: none;
 }
+/* The information gives way first; the buttons scroll only once it is down to its minimum. */
 .room-view-part {
   position: relative;
-  flex: none;
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 .room-view-part-info {
-  flex: 1 1 auto;
+  flex: 1 9999 auto;
+}
+.room-view-current .room-view-part-info {
+  min-height: 96px;
 }
 /* The margin and padding keep glows and focus rings from being cut at the edge of the scrolling box. */
 .room-view-info,
@@ -1693,9 +1697,6 @@ button.room-view-action-harvest {
 }
 .room-view-current .room-view-info {
   gap: 12px;
-}
-.room-view-actions {
-  max-height: 32dvh;
 }
 .room-view-info:focus-visible {
   outline: 3px solid var(--cyan);
@@ -1756,6 +1757,9 @@ button.room-view-action-harvest {
   }
   .room-view-remote {
     padding-block: 10px;
+  }
+  .room-view-actions {
+    max-height: 32dvh;
   }
 }
 
