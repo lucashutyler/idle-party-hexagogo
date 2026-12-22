@@ -12,6 +12,7 @@ import { MCP_SCHEMA_VERSION } from './schemaVersion.js';
 import { registerReadTools, REST_API_FALLBACK } from './tools/readTools.js';
 import { registerNotesTools } from './tools/notesTools.js';
 import { registerWriteTools } from './tools/writeTools.js';
+import { registerSceneryTools } from './tools/sceneryTools.js';
 import { registerValidateTools } from './tools/validateTools.js';
 import { registerAssetTools } from './tools/assetTools.js';
 import { registerBalanceTools } from './tools/balanceTools.js';
@@ -65,6 +66,7 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
       registerReadTools(server, deps);
       registerNotesTools(server, deps);
       registerWriteTools(server, deps);
+      registerSceneryTools(server, deps);
       registerValidateTools(server, deps);
       registerAssetTools(server, deps);
       registerBalanceTools(server, deps);

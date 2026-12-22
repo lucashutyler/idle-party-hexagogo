@@ -23,6 +23,7 @@ export const CONTENT_SECTION_LABELS: Record<ContentSection, string> = {
   skills: 'Skills',
   skillSlotSchedules: 'Skill slots',
   worldEvents: 'World events',
+  mapScenery: 'Map scenery',
   cutscenes: 'Cutscenes',
   designNotes: 'Design notes',
 };

@@ -41,6 +41,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   skills: 'skills',
   skillSlotSchedules: 'skills',
   worldEvents: 'world-events',
+  mapScenery: 'maps',
   cutscenes: 'cutscenes',
   designNotes: 'versions',
 };
@@ -266,7 +267,7 @@ export class AdminApp implements AdminContext {
     closeAllModals();
     const tabId = SECTION_TABS[type];
     this.switchTab(tabId);
-    this.tabs[tabId].openEntry?.(id, this);
+    this.tabs[tabId].openEntry?.(id, this, type);
   }
 
   patchVersionContent(patch: Partial<ContentData>): void {

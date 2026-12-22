@@ -1,7 +1,7 @@
 import { ASSET_KINDS, ASSET_KIND_INFO } from '@idle-party-rpg/shared';
 import type { ArtworkList, AssetKind, FileImportResult, ImportedDraft, LinkedImport } from '@idle-party-rpg/shared';
 import { artContentOf, usedArtIds } from './AssetCoverage.js';
-import { inspectPng, sha256Hex } from './AssetStore.js';
+import { inspectAsset, sha256Hex } from './AssetStore.js';
 import type { AssetStore } from './AssetStore.js';
 import { BundleError, unpackBundle } from './ContentBundle.js';
 import type { BundledArtwork, UnpackedBundle } from './ContentBundle.js';
@@ -10,6 +10,7 @@ import { needsProblem } from './ContentNeeds.js';
 import type { ContentStore } from './ContentStore.js';
 import { findContentIssues } from './ContentValidation.js';
 import type { LinkedServer } from './LinkedServer.js';
+import { checkSceneryAhead } from './SceneryChecks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import type { VersionStore } from './VersionStore.js';
 
@@ -156,6 +157,7 @@ export class ContentTransfer {
       const live = this.deps.contentStore();
       const artwork = usedPictures(bundle, live);
       const newRoomIds = preserveTileGuids(live.getWorld().tiles, content.world.tiles, content.quests ?? [], content.cutscenes);
+      await checkSceneryAhead(content.mapScenery);
       problems = findContentIssues(content).length;
       plan = await this.planArtwork(artwork, newRoomIds, live);
     } catch (err) {
@@ -205,11 +207,11 @@ export class ContentTransfer {
   /** Stores a picture only if it is the exact one the version listed. */
   private async copyPicture(server: LinkedServer, picture: PlannedPicture): Promise<boolean> {
     try {
-      const png = await server.picture({ ...picture, id: picture.sourceId });
-      if (png.length !== picture.bytes || sha256Hex(png) !== picture.sha256) throw new BundleError('It is not the picture that was listed.');
-      const { width, height } = inspectPng(png);
+      const image = await server.picture({ ...picture, id: picture.sourceId });
+      if (image.length !== picture.bytes || sha256Hex(image) !== picture.sha256) throw new BundleError('It is not the picture that was listed.');
+      const { width, height } = inspectAsset(picture.kind, image);
       if (Math.max(width, height) > MAX_PICTURE_SIDE) throw new BundleError(`It is ${width}x${height}.`);
-      await this.deps.assetStore.write(picture.kind, picture.id, png);
+      await this.deps.assetStore.write(picture.kind, picture.id, image);
       return true;
     } catch (err) {
       console.warn(`[Transfer] Picture ${picture.kind}/${picture.id} was not copied: ${err instanceof Error ? err.message : 'unknown error'}`);

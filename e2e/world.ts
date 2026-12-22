@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { offsetToCube } from '../shared/src/hex/HexUtils';
+import { DEFAULT_MAP_ID } from '../shared/src/hex/MapSchema';
 import { GAME_PORT } from './ports';
 
 /** Made-up rooms, people and items for the test server only. */
@@ -15,6 +16,11 @@ const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene'
 export const RARITY_SAMPLES = {
   janky: 'rusty_dagger', common: 'leather_vest', uncommon: 'iron_battleaxe', rare: 'magma_boots', heirloom: 'ancestral_blade', epic: 'e2e_epic', legendary: 'e2e_legendary',
 };
+
+/** Scenery colors: of two rooms every hero has found, and of one nobody has. */
+export const FOUND_COLOR = '#7a4fb0';
+export const UNFOUND_COLOR = '#b04f7a';
+export const UNFOUND_ROOM = { col: 4, row: 1 };
 
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
@@ -71,7 +77,7 @@ const ROOMS = [
   { ...START, type: 'plains', zone: 'hatchetmill', name: 'Town Square', shopId: 'e2e_shop', npcId: 'e2e_npc' },
   { ...STORY_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Story Corner', npcId: 'e2e_teller' },
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
-  { col: 4, row: 1, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 } },
+  { ...UNFOUND_ROOM, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 } },
 ];
 
 export async function writeContent(): Promise<void> {
@@ -95,6 +101,13 @@ export async function writeContent(): Promise<void> {
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   for (const room of ROOMS) await put('world/tile', room);
+  const foundRooms = [START, STORY_ROOM].map(({ col, row }) => [col, row]);
+  await put(`map-scenery/${DEFAULT_MAP_ID}`, {
+    styles: [
+      { where: { rooms: foundRooms }, over: [{ kind: 'fill', color: FOUND_COLOR }] },
+      { where: { rooms: [[UNFOUND_ROOM.col, UNFOUND_ROOM.row]] }, over: [{ kind: 'fill', color: UNFOUND_COLOR }] },
+    ],
+  });
   await put('cutscenes/e2e_tale', {
     id: 'e2e_tale', name: 'The Old Tale', triggers: [{ kind: 'npc_talk', npcId: 'e2e_teller' }],
     cast: [{ id: 'teller', name: 'Test Teller', portrait: { kind: 'npc', id: 'e2e_teller' } }, { id: 'you', name: 'You', portrait: { kind: 'player' } }],

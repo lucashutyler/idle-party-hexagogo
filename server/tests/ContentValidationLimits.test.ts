@@ -52,11 +52,11 @@ describe('checks on content made to be slow', () => {
     expect(problems.filter(p => p.includes('has no objective for step'))).toHaveLength(5);
   });
 
-  it('gives advice on thousands of shops and rooms quickly', () => {
+  it('gives advice on thousands of shops and rooms quickly', async () => {
     const tiles = Array.from({ length: 50_000 }, (_, i) => ({ id: `t${i}`, mapId: 'main', col: i, row: 0, type: 'plains', zone: 'z', name: 'R' }));
     const shops = Array.from({ length: COUNT }, (_, i) => ({ id: `s${i}`, name: 'S', inventory: [] }));
     const started = performance.now();
-    const advice = findContentAdvice(snapshot({ shops, world: { startTile: { col: 0, row: 0 }, defaultMapId: 'main', maps: [], tiles } }));
+    const advice = await findContentAdvice(snapshot({ shops, world: { startTile: { col: 0, row: 0 }, defaultMapId: 'main', maps: [], tiles } }));
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(advice.find(a => a.rule === 'shop-unplaced')!.ids).toHaveLength(COUNT);
   });
