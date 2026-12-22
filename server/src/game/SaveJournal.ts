@@ -3,6 +3,7 @@ import path from 'path';
 import type { GameStateStore, PlayerSaveData } from './GameStateStore.js';
 import { UnreadableDataFileError, isDamagedDataFileError, isJsonObject, moveAside, readJsonFile, writeJsonFileAtomic } from './JsonFiles.js';
 import type { GuildData, GuildStore } from './social/GuildStore.js';
+import { mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import type { MailboxStore } from './social/MailboxStore.js';
 import type { MailboxEntry } from '@idle-party-rpg/shared';
 
@@ -58,7 +59,9 @@ export async function replaySaveJournal(
 ): Promise<boolean> {
   const entry = await journal.load();
   if (!entry) return false;
-  await stores.mailboxes.save(new Map(entry.mailboxes.map(({ username, entries }) => [username, entries])));
+  const journaled = new Map(entry.mailboxes.map(({ username, entries }) => [username, entries]));
+  // The file may hold staff gifts delivered after the journal was written.
+  await stores.mailboxes.save(mailboxesWithEntriesFrom(await stores.mailboxes.load(), journaled));
   await stores.guilds.save(entry.guilds);
   await stores.players.saveAll(entry.players);
   await journal.clear();

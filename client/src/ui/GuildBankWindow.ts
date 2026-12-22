@@ -165,8 +165,10 @@ export function openGuildBank(gameClient: GameClient): void {
   const goldHtml = (label: string, held: number): string =>
     `<div class="guild-bank-row guild-bank-gold"><span class="guild-bank-name">Gold: ${held.toLocaleString()}</span><button type="button" class="social-action-btn guild-bank-move" data-gold="1" aria-label="${label} gold"${moving || held < 1 ? ' disabled' : ''}>${label}</button></div>`;
 
+  const hasContent = (): boolean => !!bank && (tab !== 'log' || !!log);
+
   const bodyHtml = (): string => {
-    if (!bank || (tab === 'log' && !log)) {
+    if (!bank || !hasContent()) {
       return problem
         ? `<div class="ui-empty">${escapeHtml(problem)}<br><button type="button" class="pixel-btn guild-log-retry">Try again</button></div>`
         : '<div class="ui-empty">Loading…</div>';
@@ -220,7 +222,7 @@ export function openGuildBank(gameClient: GameClient): void {
   });
   const unsubscribeErrors = gameClient.onServerError((message, code) => {
     if (code !== 'guild_refused' && code !== 'item_protected') return;
-    if (!bank) problem = message;
+    if (!hasContent()) problem = message;
     settle();
     paint();
   });
@@ -299,6 +301,7 @@ export function openGuildBank(gameClient: GameClient): void {
       tab = chip.dataset.bankTab as Tab;
       if (tab === 'log') {
         log = null;
+        problem = '';
         requestSoon();
       }
       paint();

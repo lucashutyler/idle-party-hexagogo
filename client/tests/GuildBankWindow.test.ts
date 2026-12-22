@@ -133,6 +133,18 @@ describe('guild bank window', () => {
     expect(one('.guild-log-body').textContent).toContain('bob took <b>Gem ×2.');
   });
 
+  it('offers another try when the history is refused', async () => {
+    const t = fakeClient();
+    openGuildBank(t.game);
+    t.bank();
+    one('[data-bank-tab="log"]').click();
+    await vi.advanceTimersByTimeAsync(2_000);
+    t.refuse('Wait a moment.');
+    expect(one('.guild-log-body').textContent).toContain('Wait a moment.');
+    one('.guild-log-retry').click();
+    expect(t.client.sendRequestGuildBank).toHaveBeenLastCalledWith('g1', true);
+  });
+
   it('words limits and entries', () => {
     expect(bankLeftText({ items: null, gold: null })).toBe('You can take as much as you like.');
     expect(bankLeftText({ items: 0, gold: 0 })).toBe('You can\'t take anything more today.');

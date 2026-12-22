@@ -82,7 +82,7 @@ Snapshot keys: `monsters`, `items`, `zones`, `world`, `encounters`, `sets`, `sho
 
 A guild bank move changes a player file and `data/guilds.json`, and a trade changes two player files. A crash between the two writes would lose or copy what moved. So `PlayerManager.saveTogether` marks the players involved, and a pass with any marked first writes a journal (`SaveJournalStore`, `server/src/game/SaveJournal.ts`): every guild, the marked players' saves and the mailboxes, all from the same moment. Then it writes the files and clears the journal.
 
-- **At boot** `replaySaveJournal` writes a journal it finds back to the files before anything is loaded, then clears it. Doing that twice changes nothing. A damaged journal is moved aside and the files are used as they are.
+- **At boot** `replaySaveJournal` writes a journal it finds back to the files before anything is loaded, then clears it. Mailbox entries only the mailbox file has are kept: staff gifts can be delivered after the journal was written. Doing that twice changes nothing. A damaged journal is moved aside and the files are used as they are.
 - **A crash while the journal is written** leaves the files as the last pass left them: the moves since then are undone on both sides.
 - **A failed write** later in the pass rejects it, keeps the journal and keeps the players marked, so the next pass writes a newer one. If an older journal can't be replaced, nothing is written, because that journal would undo it at the next boot.
 - **If the first journal can't be written** the pass goes on without it. If the guild file then fails as well, the marked players' files are left alone.

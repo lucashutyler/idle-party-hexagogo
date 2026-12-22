@@ -136,7 +136,10 @@ export class GameLoop {
     const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore });
     if (replayed) console.log('[Startup] Finished a save that was cut short');
 
-    // Loaded before the player manager exists, so a shutdown signal can't save an empty set over the file.
+    // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
+    t = performance.now();
+    await this.guildStore.load();
+    console.log(`[Startup] GuildStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
     t = performance.now();
     const savedMailboxes = await this.mailboxStore.load();
     const savedGuildScores = await this.guildScoreStore.load();
@@ -157,9 +160,6 @@ export class GameLoop {
     this.playerManager.mailboxes.restore(savedMailboxes);
     this.playerManager.guildScores.restore(savedGuildScores);
 
-    t = performance.now();
-    await this.guildStore.load();
-    console.log(`[Startup] GuildStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
     this.playerManager.tickGuilds();
 
     t = performance.now();

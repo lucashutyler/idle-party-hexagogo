@@ -6,7 +6,7 @@ import type WebSocket from 'ws';
 import {
   DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_LOG_CAP, GUILD_BANK_LOG_KEEP_MS, GUILD_BANK_MAX_STACK, GUILD_BANK_SLOTS, HexGrid, HexTile, MAX_GOLD, MAX_STACK, MIN_GUILD_LEVEL, offsetToCube,
 } from '@idle-party-rpg/shared';
-import type { ItemDefinition, QuestDefinition } from '@idle-party-rpg/shared';
+import type { ItemDefinition, MailboxEntry, QuestDefinition } from '@idle-party-rpg/shared';
 import type { AccountStore } from '../src/auth/AccountStore.js';
 import type { GameStateStore, PlayerSaveData } from '../src/game/GameStateStore.js';
 import { PlayerManager } from '../src/game/PlayerManager.js';
@@ -214,6 +214,11 @@ describe('guild bank', () => {
       expect(session('Bo').getInventoryCount('junk_0')).toBe(4);
     });
 
+    it('words a refusal of something no longer held for the guild window', () => {
+      expect(deposit('Bo', 'gem', 51)).toBe('You no longer have 51 Test gem.');
+      expect(deposit('Bo', 'rope', 1)).toBe('You no longer have 1 of that item.');
+    });
+
     it('gives the last one to only one of two members', () => {
       deposit('Ada', 'gem', 1);
       expect([withdraw('Bo', 'gem', 1), withdraw('Cy', 'gem', 1)]).toEqual([null, 'That is no longer in the guild bank.']);
@@ -408,6 +413,18 @@ describe('guild bank', () => {
       await boot();
       expect(total().gems).toBe(200);
       expect(pm.guilds.getAll()).toEqual([]);
+    });
+
+    it('after a failed pass keeps a staff gift delivered since then', async () => {
+      await busyMinute();
+      disk.failAt = name => name === 'guilds';
+      await expect(pm.saveAll(disk.playerStore)).rejects.toThrow('guilds');
+      disk.failAt = () => false;
+      const gift: MailboxEntry = { id: 'gift_staff', fromUsername: 'Staff', itemId: 'gem', quantity: 2, sentAt: 1, staffGiftId: 's1' };
+      await pm.deliverStaffGifts(new Map([['Dee', [gift]]]), async () => {});
+      await boot();
+      expect(pm.mailboxes.getMailbox('Dee')).toEqual([gift]);
+      expect(total()).toEqual({ gems: 200, gold: 4_000 });
     });
 
     it('writes no journal when nothing has to land together', async () => {

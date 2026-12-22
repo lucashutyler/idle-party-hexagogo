@@ -325,9 +325,10 @@ export class WorldCache {
     return this.roomsByNpc.get(npcId) ?? [];
   }
 
-  /** Every dungeon, by name. */
-  getDungeons(): DungeonDefinition[] {
-    return [...this.dungeons.values()].sort((a, b) => a.name.localeCompare(b.name));
+  /** Dungeons with an entrance among these rooms, by name. */
+  foundDungeons(unlockedIds: readonly string[]): DungeonDefinition[] {
+    const ids = new Set(unlockedIds.map(id => this.tilesByGuid.get(id)?.dungeonId));
+    return [...this.dungeons.values()].filter(({ id }) => ids.has(id)).sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** Get a dungeon definition by ID. */

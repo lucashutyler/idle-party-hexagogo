@@ -437,7 +437,7 @@ export class SocialScreen implements Screen {
         return;
       }
       if (btn.matches('.guild-event-plan')) {
-        openGuildEventForm(this.gameClient, this.worldCache.getDungeons());
+        openGuildEventForm(this.gameClient, this.worldCache.foundDungeons(this.lastState?.unlocked ?? []));
         return;
       }
       const eventId = btn.dataset.eventId;

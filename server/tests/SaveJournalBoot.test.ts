@@ -22,6 +22,23 @@ describe('a server start after a cut-short save', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it('has the guilds loaded before a shutdown could save over them', async () => {
+    const { GameLoop } = await import('../src/game/GameLoop.js');
+    const { JsonFileStore } = await import('../src/game/JsonFileStore.js');
+    const { AccountStore } = await import('../src/auth/AccountStore.js');
+    const { GuildStore } = await import('../src/game/social/GuildStore.js');
+    const loop = new GameLoop(new JsonFileStore());
+    const load = GuildStore.prototype.load;
+    let couldSave: boolean | undefined;
+    vi.spyOn(GuildStore.prototype, 'load').mockImplementation(async function (this: InstanceType<typeof GuildStore>) {
+      couldSave = loop.playerManager !== undefined;
+      await load.call(this);
+    });
+    await loop.init(new AccountStore());
+    await loop.shutdown();
+    expect(couldSave).toBe(false);
+  }, 30_000);
+
   it('finishes it, and later passes save the guilds', async () => {
     const guild = {
       info: { id: 'g1', name: 'Lanterns', leaderUsername: 'Ada', createdAt: 1 },
