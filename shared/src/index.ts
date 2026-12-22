@@ -356,6 +356,27 @@ export { prepareScenery, unseenScenery, visibleScenery } from './systems/MapScen
 export type { PreparedScenery, UnseenScenery } from './systems/MapSceneryView.js';
 export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
 
+// Lore
+export {
+  LORE_TRIGGER_INFO,
+  MAX_LORE_ID,
+  MAX_LORE_TITLE,
+  MAX_LORE_TEXT,
+  MAX_LORE_SERIES,
+  MAX_LORE_ORDER,
+  MAX_LORE_ICON,
+  MAX_LORE_TRIGGERS,
+  MAX_LORE_KILLS,
+  MAX_LORE_PAGES,
+  loreProblems,
+  loreCountProblem,
+  loreTargetOf,
+  loreTriggers,
+} from './systems/LoreTypes.js';
+export type {
+  LoreTrigger, LoreTriggerKind, LoreTriggerInfo, LoreDefinition, CodexLore, LorePage, ClientRequestLoreMessage, ServerLorePageMessage,
+} from './systems/LoreTypes.js';
+
 // Cutscenes
 export {
   CUTSCENE_ART_KINDS,

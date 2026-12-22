@@ -38,6 +38,7 @@ import type {
   ClientAckCutsceneMessage, ClientCutscenes, ClientNpcTalkedMessage, ClientRequestCutsceneMessage, ClientSetCutsceneAutoplayMessage,
   ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './CutsceneTypes.js';
+import type { ClientRequestLoreMessage, ServerLorePageMessage } from './LoreTypes.js';
 
 export type BattleTimerState = 'battle' | 'result';
 export type BattleResult = 'victory' | 'defeat';
@@ -537,6 +538,7 @@ export type ServerMessage =
   | ServerCodexMessage
   | ServerCutsceneMessage
   | ServerCutsceneWatchedMessage
+  | ServerLorePageMessage
   | ServerErrorMessage
   | ServerGuildLogMessage
   | ServerGuildListMessage
@@ -860,6 +862,7 @@ export type ClientMessage =
   | ClientAckRecapMessage
   | ClientAckDungeonResultMessage
   | ClientRequestCutsceneMessage
+  | ClientRequestLoreMessage
   | ClientAckCutsceneMessage
   | ClientNpcTalkedMessage
   | ClientSetCutsceneAutoplayMessage

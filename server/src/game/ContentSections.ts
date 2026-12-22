@@ -26,6 +26,7 @@ export const CONTENT_SECTION_LABELS: Record<ContentSection, string> = {
   worldEvents: 'World events',
   mapScenery: 'Map scenery',
   cutscenes: 'Cutscenes',
+  lore: 'Lore',
   designNotes: 'Design notes',
 };
 

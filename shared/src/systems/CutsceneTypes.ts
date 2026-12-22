@@ -1,6 +1,8 @@
 import { isValidAssetId } from '../assets/AssetKinds.js';
 import { ALL_CLASS_NAMES } from './CharacterStats.js';
 import { CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO } from './CutsceneCatalog.js';
+import { entriesOf, hasKey, isBetween, isFields, isTextUpTo, isWhole, listProblems, unknownFields } from './FieldChecks.js';
+import type { Fields } from './FieldChecks.js';
 
 /** A moment that plays a scene. What each one means: `CUTSCENE_TRIGGER_INFO`. */
 export type CutsceneTrigger =
@@ -180,44 +182,9 @@ export function cutsceneLineText(text: string, playerName: string): string {
   return text.split(CUTSCENE_PLAYER_TOKEN).join(playerName);
 }
 
-type Fields = Record<string, unknown>;
-
-function isFields(value: unknown): value is Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function hasKey(table: object, key: unknown): key is string {
-  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key);
-}
-
-function isTextUpTo(value: unknown, max: number): value is string {
-  return typeof value === 'string' && value.trim() !== '' && value.length <= max;
-}
-
-function isBetween(value: unknown, min: number, max: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-}
-
-function isWhole(value: unknown, min: number, max: number): value is number {
-  return Number.isInteger(value) && isBetween(value, min, max);
-}
-
 function idProblem(value: unknown, label: string): string[] {
   const fine = isTextUpTo(value, MAX_CUTSCENE_ID) && !(value in Object.prototype);
   return fine ? [] : [`${label} must be text of 1 to ${MAX_CUTSCENE_ID} characters, and not a reserved word.`];
-}
-
-function unknownFields(value: Fields, known: readonly string[], label: string): string[] {
-  const extra = Object.keys(value).filter(key => !known.includes(key));
-  return extra.length > 0 ? [`${label} has unknown field(s): ${extra.join(', ')}.`] : [];
-}
-
-/** Problems of each entry of a list, or of the list itself. */
-function listProblems(value: unknown, label: string, min: number, max: number, check: (entry: Fields, index: number) => string[]): string[] {
-  if (!Array.isArray(value) || value.length < min || value.length > max) {
-    return [`${label} must be a list of ${min} to ${max}.`];
-  }
-  return value.flatMap((entry, index) => (isFields(entry) ? check(entry, index) : [`${label} entry ${index} must be an object.`]));
 }
 
 function duplicateProblems(value: unknown, label: string): string[] {
@@ -412,10 +379,6 @@ export function withCutsceneStepIds<T>(scene: T): T {
     if (isFields(step) && step.id === undefined) steps[index] = { ...step, id: nextCutsceneStepId(steps) };
   });
   return { ...scene, steps };
-}
-
-function entriesOf(value: unknown): Fields[] {
-  return Array.isArray(value) ? value.filter(isFields) : [];
 }
 
 /** A scene's triggers, leaving out what a damaged file has instead of them. */

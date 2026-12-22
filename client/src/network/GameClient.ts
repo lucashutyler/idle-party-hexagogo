@@ -8,7 +8,7 @@ import type {
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
-  ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerPlayerLocationsMessage,
+  ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerLorePageMessage, ServerPlayerLocationsMessage,
 } from '@idle-party-rpg/shared';
 import { NO_TRACKING_PARAM, PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
@@ -67,6 +67,7 @@ type CombatListener = (message: ServerCombatMessage, receivedAt: number) => void
 type ForecastListener = (message: ServerForecastMessage) => void;
 type BestiaryListener = (message: ServerBestiaryMessage) => void;
 type CodexListener = (message: ServerCodexMessage) => void;
+type LorePageListener = (message: ServerLorePageMessage) => void;
 type CutsceneListener = (message: ServerCutsceneMessage) => void;
 type CutsceneWatchedListener = (showing: CutsceneShowing) => void;
 type GuildBankListener = (message: ServerGuildBankMessage) => void;
@@ -137,6 +138,7 @@ export class GameClient {
   private forecastListeners = new Set<ForecastListener>();
   private bestiaryListeners = new Set<BestiaryListener>();
   private codexListeners = new Set<CodexListener>();
+  private lorePageListeners = new Set<LorePageListener>();
   private cutsceneListeners = new Set<CutsceneListener>();
   private cutsceneWatchedListeners = new Set<CutsceneWatchedListener>();
   private cutsceneAcks = new CutsceneAcks();
@@ -352,6 +354,8 @@ export class GameClient {
         this.handleBestiary(msg as ServerBestiaryMessage);
       } else if (msg.type === 'codex') {
         this.handleCodex(msg as ServerCodexMessage);
+      } else if (msg.type === 'lore_page') {
+        this.announce('lore page', this.lorePageListeners, listener => listener(msg));
       } else if (msg.type === 'cutscene') {
         this.announce('cutscene', this.cutsceneListeners, listener => listener(msg));
       } else if (msg.type === 'cutscene_watched') {
@@ -1048,6 +1052,17 @@ export class GameClient {
     this.sendRaw({ type: 'craft_cancel', index });
   }
 
+  // --- Lore ---
+
+  sendRequestLore(loreId: string): boolean {
+    return this.sendRaw({ type: 'request_lore', loreId });
+  }
+
+  onLorePage(listener: LorePageListener): () => void {
+    this.lorePageListeners.add(listener);
+    return () => { this.lorePageListeners.delete(listener); };
+  }
+
   // --- Cutscenes ---
 
   sendRequestCutscene(cutsceneId: string): boolean {
@@ -1674,6 +1689,7 @@ export class GameClient {
     this.forecastListeners.clear();
     this.bestiaryListeners.clear();
     this.codexListeners.clear();
+    this.lorePageListeners.clear();
     this.cutsceneListeners.clear();
     this.cutsceneWatchedListeners.clear();
     this.guildLogListeners.clear();

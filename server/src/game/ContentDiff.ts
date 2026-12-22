@@ -1,9 +1,9 @@
 import { migrateLegacySet, sameRoomValue } from '@idle-party-rpg/shared';
 import type { WorldTileDefinition } from '@idle-party-rpg/shared';
-import { cutscenesOf } from './CutsceneContent.js';
 import { CONTENT_SECTIONS, CONTENT_SECTION_LABELS } from './ContentSections.js';
 import type { ContentSection } from './ContentSections.js';
-import { sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
+import { cutscenesOf, loreOf, mapSceneryOf } from './LiveContent.js';
+import { sceneryOfMaps } from './SceneryLinks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -37,8 +37,7 @@ type Entry = { id: string; name: string; value: Record<string, unknown> };
 
 /** What deploying `snapshot` would really leave live: keys it lacks keep what is live. Mirrors `ContentStore.replaceAll`. */
 export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): ContentSnapshot {
-  const { henchmen, skills, skillSlotSchedules, designNotes, worldEvents, mapScenery = [] } = live;
-  const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : live.tileTypes;
+  const { henchmen, skills, skillSlotSchedules, designNotes, worldEvents, tileTypes } = live;
   return {
     ...snapshot,
     henchmen: snapshot.henchmen ?? henchmen,
@@ -47,8 +46,9 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
     designNotes: snapshot.designNotes ?? designNotes,
     worldEvents: snapshot.worldEvents ?? worldEvents,
     cutscenes: cutscenesOf(snapshot, live),
-    mapScenery: snapshot.mapScenery ? sceneryOfMaps(snapshot.mapScenery, snapshot.world) : sceneryToKeep(mapScenery, snapshot.world, tileTypes ?? []),
-    tileTypes,
+    lore: loreOf(snapshot, live),
+    mapScenery: sceneryOfMaps(mapSceneryOf(snapshot, live), snapshot.world),
+    tileTypes: snapshot.tileTypes?.length ? snapshot.tileTypes : tileTypes,
   };
 }
 
@@ -56,7 +56,7 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
 export function diffSnapshots(before: ContentSnapshot, after: ContentSnapshot): SectionDiff[] {
   const next = structuredClone(after);
   // A deploy carries room ids over by position, so ids alone never count as a change.
-  preserveTileGuids(before.world.tiles, next.world.tiles, next.quests, next.cutscenes);
+  preserveTileGuids(before.world.tiles, next.world.tiles, next.quests, next.cutscenes, next.lore);
 
   const diffs: SectionDiff[] = [];
   for (const type of CONTENT_SECTIONS) {

@@ -1,33 +1,6 @@
-import { CUTSCENE_TRIGGER_INFO, cutsceneArts, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers } from '@idle-party-rpg/shared';
-import type { CutsceneArt, CutsceneDefinition, CutsceneTargetType, WorldTileDefinition } from '@idle-party-rpg/shared';
-import type { ContentStore } from './ContentStore.js';
+import { CUTSCENE_TRIGGER_INFO, cutsceneArts, cutsceneCountProblem, cutsceneProblems } from '@idle-party-rpg/shared';
+import type { CutsceneArt, CutsceneTargetType } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from './VersionStore.js';
-
-/** The part of live content an older version, saved without cutscenes, borrows from. */
-export interface LiveScenes {
-  cutscenes?: CutsceneDefinition[];
-  world: { tiles: readonly WorldTileDefinition[] };
-}
-
-export function liveScenes(content: ContentStore): LiveScenes {
-  return { cutscenes: Object.values(content.getAllCutscenes()), world: content.getWorld() };
-}
-
-/** The scenes that would be live after deploying the snapshot: its own, or a copy of the live ones when it has no such key. */
-export function cutscenesOf(snapshot: ContentSnapshot, live: LiveScenes): CutsceneDefinition[] | undefined {
-  if (snapshot.cutscenes || !live.cutscenes) return snapshot.cutscenes;
-  const scenes = structuredClone(live.cutscenes);
-  const position = (tile: WorldTileDefinition) => `${tile.mapId}:${tile.col},${tile.row}`;
-  let positionOf: Map<string, string> | undefined;
-  let idAt: Map<string, string> | undefined;
-  for (const trigger of scenes.flatMap(cutsceneTriggers)) {
-    if (trigger.kind !== 'enter_room') continue;
-    positionOf ??= new Map(live.world.tiles.map(tile => [tile.id, position(tile)]));
-    idAt ??= new Map(snapshot.world.tiles.map(tile => [position(tile), tile.id]));
-    trigger.roomId = idAt.get(positionOf.get(trigger.roomId) ?? '') ?? trigger.roomId;
-  }
-  return scenes;
-}
 
 /** What is wrong with a version's cutscenes, targets and portraits included. None of it can be fixed for the author. */
 export function findCutsceneIssues(snapshot: ContentSnapshot): { id: string; message: string }[] {

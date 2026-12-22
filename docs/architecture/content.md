@@ -432,7 +432,7 @@ Timed bosses don't exist yet.
 
 **Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery and cutscenes it would keep (`loadForChecks`).
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes and lore it would keep (`loadForChecks`).
 
 **Checking many entries.** An entry at every limit takes a few milliseconds to check and a version can hold 500, so `checkSceneryAhead` (`SceneryChecks.ts`) checks them with pauses and remembers each result, and `sceneryProblems` answers from that. It is remembered per object: replace an entry, never edit one in place. Call `checkSceneryAhead` before anything that goes through a whole version's scenery at once.
 
@@ -498,6 +498,18 @@ Rules, in `CutsceneProgress` (pure):
 - Viewing a player (`PlayerWatch`) shows no `cutscenes` and answers none of these; the Codex list shows.
 - Pictures are public by id like all artwork, so ids should not give the story away.
 
+## Lore
+
+A lore page is a short text players find by playing and read in their Codex. `LoreDefinition` (`shared/src/systems/LoreTypes.ts`, `data/lore/pages.json`, never seeded) has a title, a plain text, 1 to 10 `triggers` (any of them finds it) and optionally a `series`, its `order` in it and an `icon`. `LORE_TRIGGER_INFO` describes every trigger kind, and the limits sit beside the type. A page gives no reward. When a player finds one, and what is sent, is in `codex.md` → Lore.
+
+- **Checks.** `loreProblems` is the only check of a page's shape, used by the admin routes, the draft editor, imports, publishing and `validate_draft`. It takes anything, never throws and refuses unknown fields. `findLoreIssues` (`server/src/game/LoreContent.ts`) adds triggers that name something the version doesn't have.
+- **Drafts from before lore** work as they do for cutscenes: `loreOf`, `cutscenesOf` and `mapSceneryOf` (`server/src/game/LiveContent.ts`) give what a deploy would leave live, and the first edit copies the live pages in.
+- **After a deploy** a live page that names something gone is among the `warnings`.
+- **Advice** (`ContentLint.ts`): a page no player can find, because none of its triggers can happen (a monster no fight uses and an item sold only in a shop no room has count as impossible), and two pages with the same place in one series.
+- **Zone merges** leave lore alone: no trigger names a zone.
+
+Pages are written in the World Manager's Lore tab (`admin-dashboard.md`), over MCP (`mcp.md`) or through `/api/admin/lore`.
+
 ## WorldCache (client)
 
 `WorldCache` (`client/src/network/WorldCache.ts`) is the client-side cache for world data. Loaded once from `GET /api/world` on login (in parallel with WS connect). Stores all tiles (keyed `mapId:col:row`, since two maps may share a `col,row`), the `maps` registry + `defaultMapId`, start position, tile-type defs, the NPC and dungeon catalogs, and `ShopSummary` per shop (`getShop`). `getAllNpcs()` and `getRoomsWithNpc(npcId)` (any map) back the Quest Log's turn-in locations. It tracks a `currentMapId` (driven by `ServerStateMessage.currentMapId` via `setCurrentMap`) and exposes only the current map: `getTiles()`/`getTile(col,row)` are map-scoped, while `getTileByGuid(id)` resolves across maps (used to name a transition's destination). `updateUnlocked(tileIds)` computes unlock state from `state.unlocked` tile GUIDs on each state message, scoped to the current map; switching maps invalidates the change-detection short-circuit so fog recomputes. `roomsFoundByMap(unlockedIds)` counts walkable rooms found and in all per map, across every map, for Hero > Stats. `ThreeWorldMap` builds its `HexGrid` from the current map's tiles and rebuilds + recenters when `currentMapId` changes.
@@ -525,6 +537,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `combat-bg` | Backdrop behind the combat stage | zone id, or `WorldTileDefinition.id` (room GUID) per room — see the room-override note below | any |
 | `room-bg` | Backdrop behind the room view and the room sheet's side panel | zone id, or `WorldTileDefinition.id` (room GUID) per room — see the room-override note below | any |
 | `cutscene` | Pictures drawn for cutscenes: backdrops, layers and portraits | an id of its own, named by a scene's art | any |
+| `lore` | Optional picture above a lore page; anyone who guesses the id can open it | lore page id | any |
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |
@@ -559,13 +572,13 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes, lore). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 
 **Room GUIDs across a deploy.** Player unlock data, quest `visit` objectives and every room-scoped lookup key off `WorldTileDefinition.id`, so a deploy must carry live GUIDs onto the incoming snapshot rather than minting new ones. `preserveTileGuids` (`GameLoop.ts`) does that, matching rooms per **(mapId, col, row)** — never per (col, row) alone. `world.tiles` is flat across every map and two maps may hold a room at the same coordinates, so a position-only key hands one GUID to two rooms; nothing downstream detects a duplicate GUID, so the result is silent, persistent corruption of room identity and of every player's saved unlocks. The function also refuses to issue any GUID twice, so a malformed snapshot cannot introduce a duplicate either.
 
-Re-IDing a room would orphan everything in the snapshot that names it by its old id, so `preserveTileGuids` also rewrites every transition `tileId`, quest `visit` objective and cutscene `enter_room` trigger through the old→new rename table. Without that, a world authored in a draft and deployed over an existing map leaves links into that map pointing at ids that no longer exist, and players who take them are stranded. An id that one room keeps unchanged is dropped from the table, so a duplicate-id tie-break never repoints that room's links.
+Re-IDing a room would orphan everything in the snapshot that names it by its old id, so `preserveTileGuids` also rewrites every transition `tileId`, quest `visit` objective, cutscene `enter_room` trigger and lore `room` trigger through the old→new rename table. Without that, a world authored in a draft and deployed over an existing map leaves links into that map pointing at ids that no longer exist, and players who take them are stranded. An id that one room keeps unchanged is dropped from the table, so a duplicate-id tie-break never repoints that room's links.
 
 **Publish refuses content problems.** `POST /api/admin/versions/:id/publish` runs `findContentProblems` (`server/src/game/ContentValidation.ts`, the same checks as MCP `validate_draft`: broken references, combat timing and scaling ranges, invalid skills) and refuses with the problem list if there are any. Advisory findings never block, here or on a deploy. The startup path that publishes the initial seed version does not run it.
 
@@ -596,7 +609,7 @@ A version travels as a **bundle**: gzipped JSON with every content section, the 
 
 - Size limits hold before anything is parsed: 16 MB packed, 64 MB unpacked, 2,000,000 values, 1,000 keys in one object. One entry holds at most 50,000 values. Reading gives the thread back every 15 ms, so fights go on.
 - `findContentIssues` runs on it before anyone has looked, so its checks must stay linear in the content. It lists at most 1,000 problems.
-- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, guild war settings and rewards keep the game's own bounds, addresses are https. Cutscenes and map scenery are checked by their own rules (`cutsceneProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Those two refuse an unknown field where the other sections drop it, because a scene or a map drawn without it could look wrong.
+- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, guild war settings and rewards keep the game's own bounds, addresses are https. Cutscenes, lore and map scenery are checked by their own rules (`cutsceneProblems`, `loreProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Those three refuse an unknown field where the other sections drop it, because a scene, a page or a map shown without it could be wrong.
 - An unknown section refuses the import. Unknown fields are dropped with a warning, or refuse it when the bundle comes from a newer update or there are more than 100 kinds of them. Every refusal of a bundle from a newer update says to update the game first.
 - Requests follow no redirects, have time and size limits, and never repeat the other server's error text.
 

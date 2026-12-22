@@ -14,11 +14,11 @@ import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
   MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
-  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind,
+  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems,
 } from '@idle-party-rpg/shared';
 import type {
   CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
-  SkillSlotType, GuildWarAdminStatus,
+  SkillSlotType, GuildWarAdminStatus, LoreDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -27,7 +27,7 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { findContentProblems, formatPublishRefusal } from '../game/ContentValidation.js';
-import { cutscenesOf, liveScenes } from '../game/CutsceneContent.js';
+import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
 import { loadForChecks } from '../game/VersionChecks.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
@@ -545,6 +545,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       worldEvents: content.getAllWorldEvents(),
       mapScenery: content.getAllMapScenery(),
       cutscenes: content.getAllCutscenes(),
+      lore: content.getAllLore(),
       world: content.getWorld(),
     });
   });
@@ -1384,6 +1385,47 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── Lore endpoints ───────────────────────────────────────
+
+  router.get('/lore', (_req, res) => {
+    res.json({ lore: getContentStore().getAllLore() });
+  });
+
+  /** Add or update a lore page. Supports ?versionId= for draft editing. */
+  router.put('/lore/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const page: LoreDefinition = { ...req.body, id: req.params.id };
+    const problems = loreProblems(page);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+
+    if (versionId) {
+      const result = await draftEditor.upsertLore(versionId, page);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, lore: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const tooMany = content.getLore(page.id) ? null : loreCountProblem(Object.keys(content.getAllLore()).length + 1);
+      if (tooMany) { res.status(400).json({ error: tooMany }); return; }
+      await content.addOrUpdateLore(page);
+      res.json({ success: true, lore: content.getAllLore() });
+    }
+  });
+
+  /** Delete a lore page. Supports ?versionId= for draft editing. */
+  router.delete('/lore/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteLore(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, lore: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteLore(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, lore: content.getAllLore() });
+    }
+  });
+
   // ── Quest endpoints ─────────────────────────────────────
 
   /** List all quests. */
@@ -1905,8 +1947,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const worldEventsRecord = snapshot.worldEvents !== undefined
       ? toRecord(snapshot.worldEvents)
       : getContentStore().getAllWorldEvents();
+    const live = liveContentOf(getContentStore());
     const mapSceneryRecord = toRecord(draftEditor.getContentArray('mapScenery', snapshot) as MapSceneryDefinition[]);
-    const cutscenesRecord = toRecord(cutscenesOf(snapshot, liveScenes(getContentStore())) ?? []);
+    const cutscenesRecord = toRecord(cutscenesOf(snapshot, live) ?? []);
+    const loreRecord = toRecord(loreOf(snapshot, live) ?? []);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
       : getContentStore().getAllHenchmen();
@@ -1918,7 +1962,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, world: snapshot.world });
   });
 
   /** Rename a draft version. */

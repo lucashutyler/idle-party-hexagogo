@@ -1376,6 +1376,13 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_lore') {
+        if (ws.bufferedAmount > COMBAT_BACKPRESSURE_BYTES) return;
+        const page = playerManager.buildLorePage(username, msg.loreId);
+        if (page) ws.send(JSON.stringify(page));
+        return;
+      }
+
       if (msg.type === 'ack_cutscene') {
         if (msg.left) playerManager.handleLeaveCutscene(username, msg.cutsceneId, msg.at);
         else playerManager.handleAckCutscene(username, msg.cutsceneId, msg.at, ws);

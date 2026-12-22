@@ -46,6 +46,7 @@ import {
 } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
+import { findLoreIssues } from './LoreContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
@@ -327,6 +328,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Cutscenes ---
   for (const { id, message } of findCutsceneIssues(snapshot)) {
     problems.about('cutscenes', id);
+    problems.push(message);
+  }
+
+  // --- Lore ---
+  for (const { id, message } of findLoreIssues(snapshot)) {
+    problems.about('lore', id);
     problems.push(message);
   }
 
