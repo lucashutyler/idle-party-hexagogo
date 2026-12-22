@@ -60,6 +60,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
 
   'POST /versions': z.looseObject({ name: text.nullish(), fromVersionId: id.nullish() }),
   'PUT /versions/:id': z.looseObject({ name: text.nullish() }),
+  'PUT /analytics/tutorial-quest': z.looseObject({ questId: id.nullish() }),
 };
 
 /** Routes that change something but read nothing from a JSON body. */

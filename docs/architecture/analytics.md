@@ -1,15 +1,16 @@
 # Player analytics
 
-First-party: everything is recorded by our own server into `data/analytics/` and read in the World Manager's **Analytics** tab. No outside service is involved.
+First-party: everything is recorded by our own server into `data/analytics/` and read in the World Manager's **Analytics** tab. No outside service is involved. Two recorders feed it: visits, kept per person, and [game totals](#game-totals), which name nobody.
 
 ## What is recorded
 
 - **Views.** Each screen, sub-view and named window (`ANALYTICS_VIEWS` in `shared/src/systems/AnalyticsTypes.ts`): opens, time on screen, and which one was showing when the visit ended.
 - **Actions.** WebSocket message types listed in `ANALYTICS_ACTIONS`, counted as they arrive, so a refused request counts too.
-- **Steps.** The first time each person reaches a funnel step (`ANALYTICS_FUNNEL`) or a milestone (`ANALYTICS_MILESTONES`).
+- **Steps.** The first time each person reaches a funnel step (`ANALYTICS_FUNNEL`) or a milestone (`ANALYTICS_MILESTONES`). Joining a guild is dated from the guild's own member list. Someone already past a level when its step was added counts for it, but has no date.
+- **Class**, the current one. Tracked people who left before class and guild were recorded are filled in from their characters at boot.
 - **Arrival.** Device kind, and `utm_source` or the linking page's host.
 
-No email address, IP address or chat text is stored. A browser is identified by a hash of its `_dt` cookie; an account by its username. A browser that sends Global Privacy Control or Do Not Track records nothing.
+No email address, IP address or chat text is stored. A browser is identified by a hash of its `_dt` cookie; an account by its username. A browser that sends Global Privacy Control or Do Not Track records nothing here; game totals still count it, without a name.
 
 ## Client (`client/src/network/ActivityTracker.ts`)
 
@@ -38,7 +39,32 @@ No email address, IP address or chat text is stored. A browser is identified by 
 - **New** means first seen inside the range and since recording began. An account created before that is never new, so existing players don't distort the funnel.
 - **Funnel**: reaching a step implies every earlier one, which covers steps the recording missed.
 - **New people who left**: new in the range and not seen for 3 days.
+- **Typical time to reach** is the median from first being seen, over the people whose step has a date (“Timed”).
+- **Finished the tutorial** appears once staff choose its quest in the tab (`PUT /analytics/tutorial-quest`, saved in `state.json`). Changing the quest dates the step again from each tracked person's quest log.
 - **Coming back**: returned on day N *or later*, among new players whose day N has passed. Not limited to the range.
+- **Who comes back** splits the same players by class, device, source, partying, guild and level reached. It shows a link, not a cause.
+- **Player filter** (`class`, `device`, `source`, `levels`, `partied`, `guild`; `playerFilter.ts`) narrows the return rates, splits, cohorts and breaks, and nothing else in the report.
+- **Breaks** covers every tracked player, new or not. A break is whole days without a visit; today is never one yet. “Came back since” counts breaks at least that long, including ones still running.
 - **New accounts, classes and levels** come from the accounts and live characters, so they cover the time before recording began.
+
+## Game totals
+
+`GameOutcomeRecorder` adds up what the game does, connected or not: fights, XP, items, gold and other events. It keeps counters per UTC day and no usernames, so a report can't be traced to a player.
+
+- **Hooks.** The game talks to `GameOutcomeSink` (`server/src/game/GameOutcomes.ts`), set by `PlayerManager.setOutcomeSink`. `PartyBattleManager` reports each finished fight and the XP each member kept; `PlayerSession` reports items and gold after the game accepted the action. Hooks only read: nothing they do can change a reward.
+- **Cost.** A fight is a handful of map lookups in memory. Any error is caught and logged at most once a minute. Files are written once a minute, only when something changed.
+- **Bounds.** Each table holds at most `MAX_TABLE_KEYS` keys a day; later ones are added to "Everything else". Days are deleted after `OUTCOME_RETENTION_DAYS` (180), twice the longest range, so each range has a period before it to compare with.
+- **Storage.** `OutcomeStore` is the swappable interface; `JsonOutcomeStore` writes one `outcomes-YYYY-MM-DD.json` per day. A damaged file is moved aside and the day starts again. If today's file can't be read for another reason, nothing is counted until restart.
+- **Left out**: staff, dev bots and names with no account. A fight with one of them in the party counts for no place or party, since they change its result, but still counts as time and XP for the others.
+
+**Adding a counter**: add an id to `GAME_EVENTS` or `ITEM_OUTCOMES` in `shared/src/systems/OutcomeTypes.ts` and call the sink where the game accepts the action. Old files need no change.
+
+`GET /api/admin/analytics/outcomes?days=7|30|90` returns the report (`OutcomeReport.ts`, a pure function):
+
+- **Fight results**: won, wiped, stalled (a defeat with someone still standing), auto-retreated, ran. **Lost** is wiped plus stalled. A fight that is dropped or restarted without a result, such as one Autorun walks away from, isn't counted.
+- **XP per hour** is fight XP divided by time in fights, so pauses and walking are left out. Quest and dungeon XP are listed apart. A rate needs `OUTCOME_MIN_PLAYERS` players; "players" is the most on any one day, because nobody is named across days.
+- **Loss rates** need `OUTCOME_MIN_FIGHTS` fights, for places, parties and the Map tab's **Lost fights** layer alike.
+- **Items** are counted by base item. Materials count as used when the job ends, so a cancelled job counts nothing. An enhanced item is the same item, neither used nor made. Gifts, trades and mail move an item and aren't counted, nor are the materials salvaging gives. **Ignored** gear was gained often and almost never put on (`IGNORED_ITEM`).
+- **In bags** and **worn** are read live.
 
 Moving a player to a new username by hand starts a new person here. A master reset doesn't clear analytics.
