@@ -112,7 +112,9 @@ test('a picture in the scenery editor can be higher than it is wide', async ({ p
   } });
   expect(put.ok(), await put.text()).toBe(true);
   await page.goto('/admin');
+  const loaded = page.waitForResponse(answer => answer.url().endsWith(`/versions/${version.id}/content`));
   await page.locator('#status-version-select').selectOption(version.id);
+  await (await loaded).finished();
   if (isPhone()) await page.getByRole('button', { name: 'Toggle navigation' }).click();
   await page.locator('[data-tab="maps"]').click();
   await page.getByRole('button', { name: 'Scenery' }).first().click();
