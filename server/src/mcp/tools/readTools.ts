@@ -150,7 +150,7 @@ export const REST_API_FALLBACK = {
   openApiDocs: '/api-docs/admin',
 };
 
-function versionNotFoundError(versionId: string): string {
+export function versionNotFoundError(versionId: string): string {
   return `Version '${versionId}' no longer exists — it may have been deleted between calls. Stop and check with the user before proceeding.`;
 }
 
