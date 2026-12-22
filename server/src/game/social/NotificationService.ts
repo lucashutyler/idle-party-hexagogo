@@ -22,6 +22,8 @@ export interface NotifyVars {
   payload?: Record<string, unknown>;
   /** Of the channels the player has on, use only these. */
   onlyChannels?: readonly NotificationChannel[];
+  /** The player already got this in-app, so quiet hours must not add it to the inbox again. */
+  inInbox?: boolean;
 }
 
 /** Skips delivery when this recipient got the same event with the same `dedupeKey` within the last `withinMs`. */
@@ -96,7 +98,8 @@ export class NotificationService {
     const channels = this.channelsFor(username, def).filter(ch => vars.onlyChannels?.includes(ch) ?? true);
     if (channels.length === 0) return;
 
-    const heldForQuiet = isQuietAt(prefs?.quietHours, this.now());
+    const heldForQuiet = isQuietAt(this.getPreferences(username)?.quietHours, this.now());
+    if (heldForQuiet && vars.inInbox) return;
     const inboxOnly = heldForQuiet && !channels.includes('in_app');
     const sending: NotificationChannel[] = heldForQuiet ? ['in_app'] : channels;
 

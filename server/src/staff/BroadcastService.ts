@@ -115,14 +115,17 @@ export class BroadcastService {
       pm.notify.notify(username, critical ? 'server_notice' : 'server_announcement', { title, body: text, onlyChannels: ['in_app'] });
     }
     const outside = recipients.filter(username => channels.some(channel => pm.notify.reaches(username, 'server_announcement', channel)));
-    this.sendOutside(outside, { title, body: text, onlyChannels: channels });
+    this.sendOutside(outside, critical, { title, body: text, onlyChannels: channels });
   }
 
-  private sendOutside(usernames: readonly string[], vars: { title: string; body: string; onlyChannels: OutboundChannel[] }): void {
+  private sendOutside(usernames: readonly string[], critical: boolean, vars: { title: string; body: string; onlyChannels: OutboundChannel[] }): void {
     if (usernames.length === 0) return;
     const { notify } = this.deps.playerManager();
-    for (const username of usernames.slice(0, OUTBOUND_PER_SECOND)) notify.notify(username, 'server_announcement', vars);
-    setTimeout(() => this.sendOutside(usernames.slice(OUTBOUND_PER_SECOND), vars), 1000).unref();
+    for (const username of usernames.slice(0, OUTBOUND_PER_SECOND)) {
+      const inInbox = critical || notify.reaches(username, 'server_announcement', 'in_app');
+      notify.notify(username, 'server_announcement', { ...vars, inInbox });
+    }
+    setTimeout(() => this.sendOutside(usernames.slice(OUTBOUND_PER_SECOND), critical, vars), 1000).unref();
   }
 }
 
