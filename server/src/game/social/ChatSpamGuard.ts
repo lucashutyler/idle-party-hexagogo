@@ -14,7 +14,11 @@ export function isSpamRefusal(message: string): boolean {
 const PUBLIC_CHANNELS: ReadonlySet<ChatChannelType> = new Set<ChatChannelType>(['global', 'zone', 'tile']);
 
 const SAME_MESSAGE = { limit: 3, windowMs: 60_000 };
+/** The same words with other numbers may be a countdown, so more of them are allowed. */
+const SAME_WORDS_LIMIT = 6;
 const SAME_LINK = { limit: 2, windowMs: 5 * 60_000 };
+/** The part after "?" often says which video or page it is. */
+const SAME_PAGE_LIMIT = 5;
 /** Below either, a line is a greeting, a laugh or a number, and can be said as often as the send limits allow. */
 const MIN_LETTERS_TO_COMPARE = 12;
 const MIN_DIFFERENT_LETTERS = 6;
@@ -33,9 +37,14 @@ const COOLDOWNS_MS = [0, 0, 15_000, 30_000, 60_000];
 const KEEP_COUNT_MS = 24 * 60 * 60_000;
 const PRUNE_EVERY_MS = 60_000;
 
-interface Sent {
+interface SentKey {
+  exact: string;
+  /** Without what is easy to vary: a line's numbers, a link's query. */
+  loose: string;
+}
+
+interface Sent extends SentKey {
   at: number;
-  key: string;
 }
 
 interface Sender {
@@ -80,8 +89,8 @@ export class ChatSpamGuard {
     const links = linksIn(line.text);
     if (!key && links.length === 0) return;
     const sender = this.senderFor(username);
-    if (key) sender.messages = [...recent(sender.messages, SAME_MESSAGE.windowMs, at), { at, key }];
-    sender.links = [...recent(sender.links, SAME_LINK.windowMs, at), ...links.map(link => ({ at, key: link }))];
+    if (key) sender.messages = [...recent(sender.messages, SAME_MESSAGE.windowMs, at), { at, ...key }];
+    sender.links = [...recent(sender.links, SAME_LINK.windowMs, at), ...links.map(link => ({ at, ...link }))];
   }
 
   /** Counted for staff only: running into the send limits brings no wait of its own. */
@@ -104,10 +113,9 @@ export class ChatSpamGuard {
     if (LONG_RUN.test(text)) return REPEATED_CHARACTER_REFUSAL;
     if (!sender) return null;
     const key = messageKey(text);
-    const same = key ? recent(sender.messages, SAME_MESSAGE.windowMs, now).filter(sent => sent.key === key).length : 0;
-    if (same >= SAME_MESSAGE.limit) return REPEATED_MESSAGE_REFUSAL;
+    if (key && isRepeated(key, recent(sender.messages, SAME_MESSAGE.windowMs, now), SAME_MESSAGE.limit, SAME_WORDS_LIMIT)) return REPEATED_MESSAGE_REFUSAL;
     const shared = recent(sender.links, SAME_LINK.windowMs, now);
-    const isRepeatedLink = linksIn(text).some(link => shared.filter(sent => sent.key === link).length >= SAME_LINK.limit);
+    const isRepeatedLink = linksIn(text).some(link => isRepeated(link, shared, SAME_LINK.limit, SAME_PAGE_LIMIT));
     return isRepeatedLink ? REPEATED_LINK_REFUSAL : null;
   }
 
@@ -152,15 +160,26 @@ function recent(sent: readonly Sent[], windowMs: number, now: number): Sent[] {
   return sent.filter(({ at }) => now - at < windowMs);
 }
 
-/** The letters of a line, so a changed price, case or punctuation doesn't make it a new one. Empty when it is too short to compare. */
-function messageKey(text: string): string {
-  const letters = text.normalize('NFKC').toLowerCase().replace(NUMBER_WITH_UNIT, '').replace(/[^\p{L}\p{M}]+/gu, '');
-  const all = [...letters];
-  return all.length >= MIN_LETTERS_TO_COMPARE && new Set(all).size >= MIN_DIFFERENT_LETTERS ? letters : '';
+function isRepeated(key: SentKey, sent: readonly Sent[], exactLimit: number, looseLimit: number): boolean {
+  return sent.filter(({ exact }) => exact === key.exact).length >= exactLimit
+    || sent.filter(({ loose }) => loose === key.loose).length >= looseLimit;
 }
 
-/** Each link once, however often the line holds it, without the parts that are easy to vary. */
-function linksIn(text: string): string[] {
-  const links = text.match(LINK) ?? [];
-  return [...new Set(links.map(link => link.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/[^\p{L}\p{N}]+$/u, '')))];
+/** A line without case and punctuation, or null when it is too short to compare. */
+function messageKey(text: string): SentKey | null {
+  const plain = text.normalize('NFKC').toLowerCase();
+  const loose = plain.replace(NUMBER_WITH_UNIT, '').replace(/[^\p{L}\p{M}]+/gu, '');
+  const letters = [...loose];
+  if (letters.length < MIN_LETTERS_TO_COMPARE || new Set(letters).size < MIN_DIFFERENT_LETTERS) return null;
+  return { exact: plain.replace(/[^\p{L}\p{M}\p{N}]+/gu, ''), loose };
+}
+
+/** Each link once, however often the line holds it. */
+function linksIn(text: string): SentKey[] {
+  const links = (text.match(LINK) ?? []).map(link => link.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/#.*$/, ''));
+  return [...new Set(links.map(withoutTrailingMarks))].map(exact => ({ exact, loose: withoutTrailingMarks(exact.replace(/\?.*$/, '')) }));
+}
+
+function withoutTrailingMarks(link: string): string {
+  return link.replace(/[^\p{L}\p{N}]+$/u, '');
 }

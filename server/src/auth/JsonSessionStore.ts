@@ -97,6 +97,11 @@ export class JsonSessionStore extends session.Store {
     return winner;
   }
 
+  /** Whether an id was replaced or signed out within the last minutes. */
+  hasEnded(sid: string): boolean {
+    return this.endedAt.has(sid);
+  }
+
   /** Lets a replaced id end after `graceMs`. Never makes it last longer. */
   async retire(oldId: string, graceMs: number): Promise<void> {
     await this.enqueue(oldId, async () => {

@@ -28,9 +28,20 @@ describe('ChatSpamGuard', () => {
     expect(say(AD)).toBeNull();
   });
 
-  it('sees through case, punctuation and changed numbers', () => {
-    ['Selling cheap swords, 50g!', 'SELLING CHEAP SWORDS 45g', 'selling... cheap swords 40'].forEach(text => expect(say(text)).toBeNull());
+  it('sees through case and punctuation', () => {
+    ['Selling cheap swords, 50g!', 'SELLING CHEAP SWORDS 50g', 'selling... cheap swords 50g'].forEach(text => expect(say(text)).toBeNull());
+    expect(say('Selling cheap swords 50g')).toBe(REPEATED_MESSAGE_REFUSAL);
+  });
+
+  it('lets a countdown through, but not an endless run of new prices', () => {
+    for (const seconds of [5, 4, 3, 2, 1, 0]) expect(say(`Opening the crypt door in ${seconds}`, 'tile')).toBeNull();
+    for (let price = 50; price < 56; price++) expect(say(`Selling cheap swords ${price}g`)).toBeNull();
     expect(say('Selling cheap swords 1g')).toBe(REPEATED_MESSAGE_REFUSAL);
+  });
+
+  it('tells videos on one site apart, up to a point', () => {
+    for (const id of ['a1', 'b2', 'c3', 'd4', 'e5']) expect(say(`https://www.youtube.com/watch?v=${id}`)).toBeNull();
+    expect(say('https://www.youtube.com/watch?v=f6')).toBe(REPEATED_LINK_REFUSAL);
   });
 
   it.each([
@@ -53,7 +64,7 @@ describe('ChatSpamGuard', () => {
   });
 
   it('refuses the third post of one link within five minutes, whatever is around it', () => {
-    expect(say('see https://example.com/shop?a=1')).toBeNull();
+    expect(say('see https://example.com/shop')).toBeNull();
     expect(say('www.example.com/shop!')).toBeNull();
     expect(say('http://EXAMPLE.com/shop#now yes')).toBe(REPEATED_LINK_REFUSAL);
     now += 5 * 60_000;

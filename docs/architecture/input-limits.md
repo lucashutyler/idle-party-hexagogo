@@ -20,7 +20,8 @@ Analytics counts an action only after these.
 | Each type, unless below | 80 | 8 |
 | `shop_buy` (the client sends one per item, so one tap can be 99) | 500 | 20 |
 | `request_state`, `request_codex`, `request_bestiary`, `sync_chat`, `view_player` | 60 | 2 |
-| Gifts, trades offered, commissions, party invites and asking to join | 40 | 1 |
+| `send_gift` (one per kind of item picked) | 300 | 5 |
+| Trades offered, commissions, party invites and asking to join | 40 | 1 |
 | `combat_view`, `presence`, `set_chat_focus` | overall limit only | |
 
 Handlers' own limits (chat, guild invites, friend requests, the guild list) still apply after these.
@@ -31,7 +32,7 @@ Handlers' own limits (chat, guild invites, friend requests, the guild list) stil
 
 **Adding a message type:** add its schema, or typecheck fails (`satisfies Record<ClientMessage['type'], …>`) or `MessageIntake.test.ts` does. If the client sends it, add the call to `client/tests/GameClientMessages.test.ts`, which runs the real `GameClient` against the schemas. Give it a budget only if 80 at once and 8 a second is wrong. Making a field stricter refuses tabs opened before the deploy.
 
-A push subscription's endpoint must be an `https` address with a host name that isn't an IP address, because the server posts to it. A player keeps the newest 20.
+A push subscription's endpoint must be an `https` address with a host name that isn't an IP address or an internal name (`localhost`, `.local`, `.internal`), because the server posts to it. A player keeps the newest 20.
 
 ## REST bodies
 

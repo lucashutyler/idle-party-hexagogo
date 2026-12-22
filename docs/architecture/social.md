@@ -158,8 +158,8 @@ What the player has read is one timestamp per account, so a line read on one dev
 
 `ChatSpamGuard` (`server/src/game/social/ChatSpamGuard.ts`) runs before the send limits, on public channels only (global, zone, room). Party, guild and direct messages and `/roll` are never checked. It refuses:
 
-- the same line a fourth time within a minute, on any public channels. Lines are compared by their letters, so a new price, case or punctuation doesn't make a new line. Only lines with at least 12 letters, 6 of them different, are compared, so "lol", laughter, numbers, emotes and short greetings can be repeated;
-- the same link a third time within 5 minutes;
+- the same line a fourth time within a minute, on any public channels. Case and punctuation don't make a new line. The same words with other numbers may be a countdown, so those are refused from the seventh. Only lines with at least 12 letters, 6 of them different, are compared, so "lol", laughter, numbers, emotes and short greetings can be repeated;
+- the same link a third time within 5 minutes, or the same page with another `?query` a sixth time (videos on one site differ only there);
 - one character 80 times in a row, digits aside.
 
 A refused line is a strike, at most one per 5 seconds. The third strike within 10 minutes closes public chat to the player for 15 seconds, the fourth for 30 and later ones for 60, never more; writing during the wait doesn't extend it. Refusals are `chat_refused` with `sendLimited`, like the send limits, so the text goes back in the box.

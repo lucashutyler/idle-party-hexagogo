@@ -59,7 +59,8 @@ describe('message shapes', () => {
     expect(intake.malformedCount('mira')).toBe(1);
   });
 
-  it.each(['http://push.example.com/a', 'https://127.0.0.1/a', 'https://localhost/a', 'https://2130706433/a', 'https://[::1]/a', 'nonsense'])(
+  it.each(['http://push.example.com/a', 'https://127.0.0.1/a', 'https://localhost/a', 'https://2130706433/a', 'https://[::1]/a', 'https://localhost./a', 'https://push.localhost/a',
+    'https://metadata.google.internal/a', 'https://printer.local/a', 'nonsense'])(
     'refuses the push address %s', (endpoint) => {
       expect(clientMessageProblem({ type: 'register_push_subscription', subscription: { endpoint, keys: { p256dh: 'p', auth: 'a' } } })).not.toBeNull();
     });
@@ -103,6 +104,11 @@ describe('message limits', () => {
       expect(send({ type: 'equip_item', itemId: 'sword' }).ok).toBe(true);
       now += 80;
     }
+  });
+
+  it('lets a player give many kinds of item in one go', () => {
+    const kinds = Array.from({ length: 150 }, (_, i) => ({ type: 'send_gift', targetUsername: 'oskar', itemId: `item-${i}`, quantity: 1 }));
+    expect(kinds.filter(gift => !send(gift).ok)).toEqual([]);
   });
 
   it('refuses one type past its own limit, says so, and leaves the others alone', () => {

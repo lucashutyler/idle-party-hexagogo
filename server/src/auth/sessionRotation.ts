@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import type { Request, RequestHandler } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import type { SessionData } from 'express-session';
 import type { JsonSessionStore } from './JsonSessionStore.js';
 
@@ -41,11 +41,22 @@ export function rotateSessions(store: JsonSessionStore, now: () => number = () =
     if (currentId) switchTo(req, currentId, data);
   };
 
-  return (req, _res, next) => {
+  return (req, res, next) => {
+    keepNewerCookie(req, res);
     step(req)
       .catch(err => console.error('[Auth] A session id could not be replaced; the old one stays:', err))
       .then(() => next(), next);
   };
+
+  /** A slow request that began under an id replaced since must not put that id back in the browser. */
+  function keepNewerCookie(req: Request, res: Response): void {
+    const writeHead = res.writeHead;
+    res.writeHead = function (this: Response, ...args: unknown[]) {
+      // express-session neither sends a cookie nor saves without an id.
+      if (req.sessionID && store.hasEnded(req.sessionID)) (req as { sessionID?: string }).sessionID = undefined;
+      return Reflect.apply(writeHead, this, args) as Response;
+    } as typeof res.writeHead;
+  }
 
   function switchTo(req: Request, id: string, data: SessionData): void {
     const { currentId: _currentId, ...stored } = data;

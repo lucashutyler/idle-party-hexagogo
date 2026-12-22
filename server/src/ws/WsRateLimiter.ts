@@ -30,7 +30,8 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   sync_chat: SNAPSHOT_REQUEST,
   view_player: SNAPSHOT_REQUEST,
 
-  send_gift: REACHES_ANOTHER_PLAYER,
+  // The client sends one per kind of item picked.
+  send_gift: { burst: 300, perSecond: 5 },
   propose_trade: REACHES_ANOTHER_PLAYER,
   counter_trade: REACHES_ANOTHER_PLAYER,
   commission_request: REACHES_ANOTHER_PLAYER,

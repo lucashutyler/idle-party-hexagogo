@@ -18,11 +18,15 @@ const enhanceChoice = z.looseObject({
   socketIndex: whole.nullish(),
 });
 
+const INTERNAL_HOST = /(^|\.)(localhost|local|internal)$/;
+
 function isPublicHttpsUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
-  const { protocol, hostname } = new URL(value);
+  const url = new URL(value);
+  const { protocol } = url;
+  const hostname = url.hostname.replace(/\.$/, '');
   const isIpAddress = hostname.startsWith('[') || /^[\d.]+$/.test(hostname);
-  return protocol === 'https:' && hostname.includes('.') && !isIpAddress;
+  return protocol === 'https:' && hostname.includes('.') && !isIpAddress && !INTERNAL_HOST.test(hostname);
 }
 
 const message = z.looseObject;

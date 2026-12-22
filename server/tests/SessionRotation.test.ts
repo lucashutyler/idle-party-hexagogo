@@ -20,6 +20,7 @@ let store: JsonSessionStore;
 let server: Server | undefined;
 let base: string;
 let clockAhead: number;
+let finishSlow: () => void;
 
 async function start(secret: string | string[] = 'one'): Promise<void> {
   if (server) await new Promise(resolve => server!.close(resolve));
@@ -35,6 +36,7 @@ async function start(secret: string | string[] = 'one'): Promise<void> {
   });
   app.post('/auth/logout', (req, res) => { req.session.destroy(() => res.json({})); });
   app.get(['/auth/session', '/picture.png'], (req, res) => { res.json({ username: req.session.username ?? null }); });
+  app.get('/slow.png', (_req, res) => { finishSlow = () => res.json({}); });
   await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
 }
@@ -157,6 +159,17 @@ describe('session rotation', () => {
     expect((await call('/auth/session', cookie)).username).toBe('mira');
     change(idOf(cookie), { cookie: { ...stored(idOf(cookie)).cookie, expires: new Date(Date.now() - 1).toISOString() } });
     expect((await call('/auth/session', cookie)).username).toBeNull();
+    expect((await call('/auth/session', next!)).username).toBe('mira');
+  });
+
+  it('does not hand the old id back from a slow request that began before the change', async () => {
+    const cookie = await dueSession();
+    const slow = call('/slow.png', cookie);
+    await vi.waitFor(() => expect(finishSlow).toBeTypeOf('function'));
+    const { cookie: next } = await call('/auth/session', cookie);
+    await call('/auth/session', next!);
+    finishSlow();
+    expect((await slow).cookie).toBeNull();
     expect((await call('/auth/session', next!)).username).toBe('mira');
   });
 
