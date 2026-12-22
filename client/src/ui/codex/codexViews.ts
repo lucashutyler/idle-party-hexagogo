@@ -3,7 +3,7 @@ import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, waypoi
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { formatDate, t, tHtml } from '../../i18n';
-import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials } from '../ItemIcon';
+import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials, rarityKey, rarityLabel } from '../ItemIcon';
 import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
 import { ROOM_ICONS } from '../RoomActions';
@@ -134,7 +134,7 @@ function itemArt(def: ItemDefinition): string {
   const inner = def.iconEmoji
     ? `<span class="codex-item-emoji">${escapeHtml(def.iconEmoji)}</span>`
     : `${renderTrackedImg(artworkUrl('item', def.id), { className: 'codex-item-img', lazy: true })}<span class="codex-item-initials">${escapeHtml(getItemInitials(def.name))}</span>`;
-  return `<span class="codex-row-art codex-item-art" style="--rarity:${color}" aria-hidden="true">${inner}</span>`;
+  return `<span class="codex-row-art codex-item-art" data-rarity="${rarityKey(def.rarity)}" style="--rarity:${color}" aria-hidden="true">${inner}</span>`;
 }
 
 function itemKindText(def: ItemDefinition): string {
@@ -189,7 +189,7 @@ function itemRow(entry: CodexItemEntry, ctx: CodexViewContext, tags = ''): strin
   const owned = ownedText(def.id, ctx.state);
   const status = owned || (entry.found ? 'Found' : 'Not found yet');
   const color = RARITY_COLORS[def.rarity] ?? RARITY_COLORS.common;
-  const title = `<span class="codex-row-name" style="color:${color}">${escapeHtml(def.name)}</span>`;
+  const title = `<span class="visually-hidden">${rarityLabel(def.rarity)}</span><span class="codex-row-name" style="color:${color}">${escapeHtml(def.name)}</span>`;
   return rowButton({ kind: 'item', id: def.id }, itemArt(def), title, escapeHtml(`${itemKindText(def)} · ${status}`), tags);
 }
 
