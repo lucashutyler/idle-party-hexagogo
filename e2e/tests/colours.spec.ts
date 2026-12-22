@@ -111,6 +111,8 @@ test('Player Options changes the colours at once and keeps them', async ({ page 
     await check(page, `options ${name}`);
     expect(await row.evaluate(el => el.scrollWidth - el.clientWidth), 'the row fits').toBeLessThanOrEqual(0);
   }
+  await row.evaluate(el => { el.querySelectorAll<HTMLElement>('.settings-seg-btn').forEach(b => { b.style.letterSpacing = '0.12em'; }); });
+  expect(await row.evaluate(el => el.scrollWidth - el.clientWidth), 'the row fits in a wider font').toBeLessThanOrEqual(0);
   expect(new Set(seen.map(String)).size).toBe(3);
   await page.reload();
   await openOptions();

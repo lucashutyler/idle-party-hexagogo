@@ -3652,6 +3652,14 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   background: currentColor;
 }
 
+/* "Red-green" may break at its hyphen: wide system fonts need it at 320px. */
+.settings-option-row-colours .settings-seg-btn {
+  min-width: 0;
+  padding-inline: 4px;
+  line-height: 1.15;
+  white-space: normal;
+}
+
 /* Four long choices never fit side by side on a phone. */
 .settings-option-row-directMessages .settings-segmented {
   flex-direction: column;
