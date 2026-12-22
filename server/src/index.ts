@@ -64,6 +64,7 @@ import { sessionSecrets } from './auth/sessionSecrets.js';
 import { rotateSessions } from './auth/sessionRotation.js';
 import { SessionWatch } from './auth/SessionWatch.js';
 import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js';
+import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
@@ -467,10 +468,6 @@ server.on('upgrade', async (req, socket, head) => {
   });
 });
 
-function viewerKey(username: string): string {
-  return `view by ${username}`;
-}
-
 function connectView(ws: WebSocket, viewId: string, { username, email }: UpgradeSession): void {
   ws.on('close', () => sessionWatch.forget(ws));
   ws.on('error', err => console.warn(`WebSocket error in a view by "${username}": ${err.message}`));
@@ -478,18 +475,18 @@ function connectView(ws: WebSocket, viewId: string, { username, email }: Upgrade
 }
 
 wss.on('connection', (ws, req) => {
-  let lastName: string = (ws as any)._username;
-  const currentName = (): string => (lastName = playerManager.getUsernameForWs(ws) ?? lastName);
-  console.log(`WebSocket connected for "${lastName}"`);
+  const connectedAs: string = (ws as any)._username;
+  const currentName = liveNameOf(ws, connectedAs, playerManager);
+  console.log(`WebSocket connected for "${connectedAs}"`);
   if (!clientAcceptsPartialState(req.url)) playerManager.requireWholeState(ws);
 
   // Register the connection and send initial state
-  playerManager.login(ws, lastName).then(() => {
+  playerManager.login(ws, connectedAs).then(() => {
     playerManager.sendStateToPlayer(currentName());
     playerManager.sendCombatResync(ws);
     playerManager.showGuildMotd(currentName());
   }).catch((err) => {
-    console.error(`[WS] Login failed for "${lastName}":`, err);
+    console.error(`[WS] Login failed for "${connectedAs}":`, err);
     ws.close(1011, 'Login failed');
   });
 
@@ -2141,7 +2138,7 @@ async function start() {
   playerManager.setOutcomeSink(outcomes);
   playerManager.setFriendInvites(friendInvites);
   playerManager.followRenames(friendRequestLimits, sessionWatch, messageIntake, analytics, outcomes, reports, gifts, giftCodes, broadcasts, playerWatch);
-  playerManager.followRenames({ rename: (from, to) => messageIntake.rename(viewerKey(from), viewerKey(to)) });
+  playerManager.followRenames(viewerCounts(messageIntake));
   await gifts.load();
   await giftCodes.load();
   await broadcasts.load();

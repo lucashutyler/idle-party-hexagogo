@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type WebSocket from 'ws';
+import { HexTile, offsetToCube } from '@idle-party-rpg/shared';
 import type { DungeonDefinition } from '@idle-party-rpg/shared';
 import { AnalyticsService } from '../src/analytics/AnalyticsService.js';
 import { JsonAnalyticsStore } from '../src/analytics/AnalyticsStore.js';
@@ -17,6 +18,7 @@ import { GiftService } from '../src/staff/GiftService.js';
 import type { GiftBatch } from '../src/staff/GiftService.js';
 import { StaffLog } from '../src/staff/StaffLogStore.js';
 import { MessageIntake } from '../src/ws/MessageIntake.js';
+import { liveNameOf, viewerCounts, viewerKey } from '../src/ws/liveNames.js';
 import { START, forecastWorld, joinAlice, tileId } from './forecastFixture.js';
 import type { ForecastWorld } from './forecastFixture.js';
 import { BATTLE, NOON, WarWorld } from './guildWarFixture.js';
@@ -46,7 +48,7 @@ describe('renaming a player in the game', () => {
 
   it('leaves them in their own fight, which goes on and pays them', async () => {
     await start();
-    expect(w.pm.renamePlayer('alice', 'alicia')).toBe(true);
+    expect(w.pm.renamePlayer('alice', 'alicia')).toBe('moved');
     expect(fighters()).toEqual(['alicia']);
     const before = xp('alicia');
     vi.advanceTimersByTime(60_000);
@@ -89,6 +91,18 @@ describe('renaming a player in the game', () => {
     expect(w.pm.partyBattles.getPosition(w.partyId)).toEqual({ col: 3, row: 1 });
   });
 
+  it('still lets the party into a room with an entry requirement', async () => {
+    await start({ encounters: {} });
+    await joinAlice(w, 'bob', 'Priest');
+    w.grid.addTile(new HexTile(offsetToCube({ col: 2, row: 1 }), 'forest', 'z', tileId(2, 1), undefined, undefined, { minLevel: 1 }));
+    for (const name of ['alice', 'bob']) w.pm.getSessionByUsername(name)!['unlockSystem']['unlockedKeys'].add(tileId(2, 1));
+    w.pm.renamePlayer('alice', 'alicia');
+    w.pm.renamePlayer('bob', 'bobby');
+    expect(w.pm.partyBattles.handleMoveToRoom(w.partyId, tileId(2, 1))).toEqual({ success: true });
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(w.pm.partyBattles.getPosition(w.partyId)).toEqual({ col: 2, row: 1 });
+  });
+
   it('goes on with a dungeon run on the same floor', async () => {
     await start({ dungeon: { def: DEN, at: `${START.col},${START.row}` } });
     await joinAlice(w, 'bob', 'Priest');
@@ -108,13 +122,16 @@ describe('renaming a player in the game', () => {
     const ws = w.ws as unknown as WebSocket;
     const heard: string[] = [];
     const intake = new MessageIntake(() => Date.now(), line => heard.push(line));
-    const connection = intake.connect(() => w.pm.getUsernameForWs(ws)!);
+    const currentName = liveNameOf(ws, 'alice', w.pm);
+    const connection = intake.connect(currentName);
     connection.receive('nonsense' as never);
     w.pm.followRenames(intake);
     w.pm.renamePlayer('alice', 'alicia');
-    expect(w.pm.getUsernameForWs(ws)).toBe('alicia');
-    expect(intake.malformedCount('alicia')).toBe(1);
+    expect(currentName()).toBe('alicia');
+    connection.receive('nonsense' as never);
+    expect([intake.malformedCount('alicia'), intake.malformedCount('alice')]).toEqual([2, 0]);
     w.pm.removeConnection(ws);
+    expect(currentName()).toBe('alicia');
     expect(w.pm.getSessionByUsername('alicia')).toBeDefined();
   });
 
@@ -122,8 +139,8 @@ describe('renaming a player in the game', () => {
     await start();
     await joinAlice(w, 'bob', 'Priest');
     vi.advanceTimersByTime(60_000);
-    expect(w.pm.renamePlayer('alice', 'bob')).toBe(false);
-    expect(w.pm.renamePlayer('alice', 'alice')).toBe(false);
+    expect(w.pm.renamePlayer('alice', 'bob')).toBe('refused');
+    expect(w.pm.renamePlayer('alice', 'alice')).toBe('refused');
     expect(fighters()).toEqual(['alice', 'bob']);
   });
 });
@@ -150,7 +167,7 @@ describe('a rename and what is saved', () => {
   });
 
   it('gives one player after a restart, with friends and guild', async () => {
-    expect(rename('Ada', 'Zelda')).toBe(true);
+    expect(rename('Ada', 'Zelda')).toBe('moved');
     await w.save();
     await w.boot();
     expect(players()).toEqual(['Bo', 'Cy', 'Dee', 'Eve', 'Fay', 'Gil', 'Zelda']);
@@ -186,6 +203,89 @@ describe('a rename and what is saved', () => {
       expect(w.guild(w.lanterns).info.leaderUsername).toBe(name);
     }
     throw new Error('never got through');
+  });
+
+  it('says whether a player without a session moved', async () => {
+    w.pm.mailboxes.mergeEntries('Gone', [{ id: 'm1', fromUsername: 'Bo', gold: 3, sentAt: NOON } as never]);
+    expect(w.pm.renamePlayer('Gone', 'Bo')).toBe('refused');
+    expect(w.mail('Gone')).toHaveLength(1);
+    expect(w.pm.renamePlayer('Gone', 'Left')).toBe('moved_without_session');
+    expect([w.mail('Gone').length, w.mail('Left').length]).toEqual([0, 1]);
+  });
+
+  const signIn = (name: string) => {
+    if (!w.accountNames.includes(name)) w.accountNames.push(name);
+    return w.pm.login({ readyState: 1, send: () => {}, on: () => {}, close: () => {} } as unknown as WebSocket, name);
+  };
+  const enrichAda = async () => {
+    w.session('Ada').grantGold(5_000);
+    await w.save();
+  };
+  const goldOnDisk = () => ['Ada', 'Zelda'].map(name => w.disk.players.get(name)?.character?.gold ?? null);
+
+  it('gives whoever signs in under the old name a new character, not the renamed one', async () => {
+    await enrichAda();
+    expect(goldOnDisk()).toEqual([5_000, null]);
+    rename('Ada', 'Zelda');
+    const newcomer = await signIn('Ada');
+    expect([newcomer.hasCharacter(), newcomer.getGold()]).toEqual([false, 0]);
+    await w.save();
+    await w.save();
+    expect(goldOnDisk().map(gold => gold ?? 0)).toEqual([0, 5_000]);
+  });
+
+  it('does so for as long as saves fail', async () => {
+    await enrichAda();
+    w.disk.failAt = name => name.startsWith('player ');
+    rename('Ada', 'Zelda');
+    for (let i = 0; i < 2; i++) await w.save().catch(() => {});
+    expect(goldOnDisk()).toEqual([5_000, null]);
+    expect(await w.pm.readSaveData('Ada')).toBeNull();
+    await w.pm.turnOffEmail('Ada', 'all');
+    expect(w.disk.players.get('Ada')!.notificationPreferences?.channelDisabled.email).toBeFalsy();
+    expect((await signIn('Ada')).getGold()).toBe(0);
+    w.disk.failAt = () => false;
+    await w.save();
+    expect(goldOnDisk().map(gold => gold ?? 0)).toEqual([0, 5_000]);
+  });
+
+  it('leaves one of each after a crash at any write, once someone has the old name', async () => {
+    for (let failAt = 1; failAt < 60; failAt++) {
+      w = new WarWorld();
+      await w.start();
+      await enrichAda();
+      w.disk.failAt = () => true;
+      rename('Ada', 'Zelda');
+      const newcomer = await signIn('Ada');
+      newcomer.setClass('Mage');
+      await w.save().catch(() => {});
+      w.disk.writes = [];
+      let failed = false;
+      w.disk.failAt = (_name, count) => (failed ||= count === failAt);
+      await w.save().catch(() => {});
+      if (!failed) {
+        expect(failAt).toBeGreaterThan(3);
+        return;
+      }
+      w.disk.failAt = () => false;
+      if (!w.disk.journal && !w.disk.players.has('Zelda')) {
+        expect([failAt, ...goldOnDisk()]).toEqual([failAt, 5_000, null]);
+        continue;
+      }
+      await w.boot();
+      expect([failAt, w.session('Ada')?.getGold() ?? 0, w.session('Zelda').getGold()]).toEqual([failAt, 0, 5_000]);
+    }
+    throw new Error('never got through');
+  });
+
+  it('keeps the renamed player\'s only file while the two can\'t be saved together', async () => {
+    await enrichAda();
+    w.disk.failAt = name => name === 'journal' || name === 'mailboxes' || name === 'guilds';
+    w.pm.mailboxes.mergeEntries('Bo', [{ id: 'm2', fromUsername: 'Cy', gold: 3, sentAt: NOON } as never]);
+    rename('Ada', 'Zelda');
+    await signIn('Ada');
+    await w.save().catch(() => {});
+    expect(goldOnDisk()).toEqual([5_000, null]);
   });
 
   it('finishes a save that was going on under the new name', async () => {
@@ -235,7 +335,7 @@ describe('save files', () => {
     await world.pm.saveAll(store);
     world.accounts.Anna = { ...world.accounts.anna, username: 'Anna' };
     delete world.accounts.anna;
-    expect(world.pm.renamePlayer('anna', 'Anna')).toBe(true);
+    expect(world.pm.renamePlayer('anna', 'Anna')).toBe('moved');
     await world.pm.saveAll(store);
     expect((await store.loadAll()).map(data => data.username)).toEqual(['Anna']);
     expect(await readdir(dir)).toHaveLength(1);
@@ -347,4 +447,11 @@ it('keeps what counts against a limit', () => {
   for (let i = 0; i < FRIEND_REQUEST_LIMIT.limit; i++) limits.take('Anna');
   limits.rename('Anna', 'Zoe');
   expect([limits.allows('Zoe'), limits.allows('Anna')]).toEqual([false, true]);
+});
+
+it('carries what a staff view counts to the viewer\'s new name', () => {
+  const intake = new MessageIntake(() => Date.now(), () => {});
+  intake.connect(viewerKey('Anna')).receive('nonsense' as never);
+  viewerCounts(intake).rename('Anna', 'Zoe');
+  expect([intake.malformedCount(viewerKey('Zoe')), intake.malformedCount(viewerKey('Anna'))]).toEqual([1, 0]);
 });

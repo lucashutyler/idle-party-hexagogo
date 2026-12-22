@@ -69,7 +69,7 @@ import type { GuildWarBattleLog, GuildWarRoomMark, ServerGuildWarHistoryMessage,
 import { deleteRenamedSaves } from './SaveJournal.js';
 import type { PlayerRename, SaveJournalEntry, SaveJournalStore } from './SaveJournal.js';
 import { renameFields, renameInSet, renameMapKey, renamed } from './UsernameKeyed.js';
-import type { UsernameKeyed } from './UsernameKeyed.js';
+import type { RenameOutcome, UsernameKeyed } from './UsernameKeyed.js';
 import { GUILD_WAR_LIMIT, GUILD_WAR_LIMIT_REFUSAL, NEW_CONTACT_LIMIT, NEW_CONTACT_LIMIT_REFUSAL, REACTION_LIMITS, REACTION_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
 import { applyChatReaction, canReactTo, hasChatReaction, isChatReaction } from '@idle-party-rpg/shared';
 import type { BlockLevel, ChatLineReactions, ChatReactionChange, MessageRequest, PlayerPlace, ServerChatReactionMessage, ServerMessageRequestsMessage, ServerPlayerLocationsMessage } from '@idle-party-rpg/shared';
@@ -660,16 +660,12 @@ export class PlayerManager {
     return this.connections.get(ws);
   }
 
-  /**
-   * Move a player, and everything that names them, to a new name in one synchronous step. False when nothing moved because
-   * the new name is in the game or the player is coming or going, and when the player has no session: what names them moves
-   * then too, but not their save. See docs/architecture/social.md → Renames.
-   */
-  renamePlayer(oldUsername: string, newUsername: string): boolean {
+  /** Moves a player, and everything that names them, to a new name in one synchronous step. See docs/architecture/social.md → Renames. */
+  renamePlayer(oldUsername: string, newUsername: string): RenameOutcome {
     const session = this.sessions.get(oldUsername);
     const isBetweenStates = this.suspending.has(oldUsername) || (!session && this.playerConnections.has(oldUsername));
     const isTaken = this.sessions.has(newUsername) || this.playerConnections.has(newUsername);
-    if (oldUsername === newUsername || isTaken || isBetweenStates) return false;
+    if (oldUsername === newUsername || isTaken || isBetweenStates) return 'refused';
 
     const partyId = session?.getPartyId();
     if (partyId) this.partyBattles.settleBeforeRename(partyId);
@@ -688,7 +684,7 @@ export class PlayerManager {
     this.sendStateToEveryoneOnline();
     // The account already has the new name, so a crash before the next periodic save would leave the two apart.
     this.saveAll(this.store).catch(err => console.error(`[PlayerManager] Failed to save after the rename to "${newUsername}"; trying again with the next save:`, err));
-    return session !== undefined;
+    return session ? 'moved' : 'moved_without_session';
   }
 
   private renameOwnState(oldUsername: string, newUsername: string): void {
@@ -1044,7 +1040,7 @@ export class PlayerManager {
     const session = this.sessions.get(username);
     if (!session) {
       await this.inSaveOrder(async () => {
-        const saved = await this.store.load(username);
+        const saved = await this.loadOwnFile(username);
         for (const data of [this.unsavedLeavers.get(username), saved]) {
           if (data) data.notificationPreferences = withoutEmail(parseNotificationPreferences(data.notificationPreferences), scope);
         }
@@ -4615,7 +4611,16 @@ export class PlayerManager {
 
   private async loadSaveData(username: string): Promise<PlayerSaveData | null> {
     const unsaved = this.unsavedLeavers.get(username);
-    return unsaved ? structuredClone(unsaved) : this.store.load(username);
+    return unsaved ? structuredClone(unsaved) : this.loadOwnFile(username);
+  }
+
+  /** A renamed player's old file is theirs until a save deletes it, whoever has the old name by now. */
+  private async loadOwnFile(username: string): Promise<PlayerSaveData | null> {
+    return this.isStaleSave(username) ? null : this.store.load(username);
+  }
+
+  private isStaleSave(username: string): boolean {
+    return this.staleSaves.some(({ from }) => from === username);
   }
 
   private contentsLabel({ itemId, quantity, gold }: MailboxContents): string {
@@ -4864,7 +4869,8 @@ export class PlayerManager {
       const renamedPlayers = staleSaves.filter(({ from }) => !usernames.includes(from));
       const commissions = this.commissions.snapshot();
       const sentBack = this.mailboxes.sentBackIds();
-      const together = this.savedTogether;
+      // Whoever took an old name writes over the renamed player's only file, so the two are saved together.
+      const together = new Set([...this.savedTogether, ...usernames.filter(username => this.isStaleSave(username))]);
       this.savedTogether = new Set();
       const war = this.guildWarStore ? this.guildWar.snapshot() : null;
       const warDays = [...this.unsavedWarDays];

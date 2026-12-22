@@ -3,6 +3,9 @@ export interface UsernameKeyed {
   rename(oldUsername: string, newUsername: string): unknown;
 }
 
+/** `refused`: nothing moved. `moved_without_session`: what names the player moved, but not a save file that isn't loaded. */
+export type RenameOutcome = 'refused' | 'moved' | 'moved_without_session';
+
 /** A name to keep for as long as a connection lasts: as a function, it follows a rename. */
 export type LiveName = string | (() => string);
 
@@ -40,8 +43,8 @@ export function renameFields<T extends object>(target: T, fields: readonly (keyo
   }
 }
 
-/** For keys that are JSON lists with usernames among their parts. */
-export function renameInListKey(key: string, oldUsername: string, newUsername: string): string {
+/** For keys that are JSON lists with a username at each of `nameParts`. The other parts may look like one. */
+export function renameInListKey(key: string, nameParts: readonly number[], oldUsername: string, newUsername: string): string {
   const parts = JSON.parse(key) as string[];
-  return JSON.stringify(parts.map(part => renamed(part, oldUsername, newUsername)));
+  return JSON.stringify(parts.map((part, i) => (nameParts.includes(i) ? renamed(part, oldUsername, newUsername) : part)));
 }

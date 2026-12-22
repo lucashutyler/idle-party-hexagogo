@@ -37,6 +37,9 @@ export interface NotifyVars {
   inInbox?: boolean;
 }
 
+/** Keys here are `[username, eventKey, dedupeKey?]`, and a dedupe key can be a username. */
+const NAME_PARTS = [0, 2];
+
 /** Skips delivery when this recipient got the same event with the same `dedupeKey` within the last `withinMs`. */
 export interface NotifyDedupe {
   dedupeKey: string;
@@ -275,7 +278,7 @@ export class NotificationService {
 
   rename(oldUsername: string, newUsername: string): void {
     for (const digest of this.claimed) digest.username = renamed(digest.username, oldUsername, newUsername);
-    const newKey = (key: string): string => renameInListKey(key, oldUsername, newUsername);
+    const newKey = (key: string): string => renameInListKey(key, NAME_PARTS, oldUsername, newUsername);
     for (const limiter of Object.values(this.outbound)) limiter.rekey(newKey);
     for (const key of [...this.dedupeUntil.keys()]) renameMapKey(this.dedupeUntil, key, newKey(key));
     for (const key of [...this.heldBack.keys()]) {

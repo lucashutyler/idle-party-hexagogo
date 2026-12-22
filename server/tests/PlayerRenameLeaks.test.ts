@@ -199,7 +199,7 @@ const rootsOf = ({ w, services }: World): Record<string, unknown> => ({ pm: w.pm
 /** Leaks right after the rename, then those once everything has been saved. */
 async function leaksOf(world: World): Promise<string[]> {
   world.w.accountNames = world.w.accountNames.map(name => (name === OLD ? NEW : name));
-  expect(world.w.pm.renamePlayer(OLD, NEW)).toBe(true);
+  expect(world.w.pm.renamePlayer(OLD, NEW)).toBe('moved');
   const atOnce = placesNaming(rootsOf(world));
   await world.w.save();
   return [...atOnce, ...placesNaming(rootsOf(world))];
@@ -238,11 +238,22 @@ describe('the old name after a rename', () => {
     expect(unnoticed).toEqual([]);
   }, 60_000);
 
+  const indexSource = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+
   it('reaches every service the server makes outside PlayerManager', () => {
-    const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
-    const [, listed] = /followRenames\(([^{)]*)\)/.exec(source)!;
-    expect(listed.split(', ')).toEqual(expect.arrayContaining([
+    const listed = [...indexSource.matchAll(/followRenames\((.*)\);/g)].flatMap(([, names]) => names.split(', '));
+    expect(listed).toEqual(expect.arrayContaining([
       'friendRequestLimits', 'sessionWatch', 'messageIntake', 'analytics', 'outcomes', 'reports', 'gifts', 'giftCodes', 'broadcasts', 'playerWatch',
+      'viewerCounts(messageIntake)',
     ]));
+  });
+
+  it('is not what an open connection goes on acting under', () => {
+    for (const line of [
+      'const currentName = liveNameOf(ws, connectedAs, playerManager);',
+      'const intake = messageIntake.connect(currentName);',
+      'const tracked = analytics.connect(currentName, req.url);',
+      'const username = currentName();',
+    ]) expect(indexSource).toContain(line);
   });
 });

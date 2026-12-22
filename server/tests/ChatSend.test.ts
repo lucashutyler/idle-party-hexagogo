@@ -406,7 +406,7 @@ describe('a block across a rename', () => {
 
   it('moves the block even when the renamed player has no session', () => {
     t.block('bob', 'absent', 'all');
-    expect(t.pm.renamePlayer('absent', 'present')).toBe(false);
+    expect(t.pm.renamePlayer('absent', 'present')).toBe('moved_without_session');
     expect(blocksOf('bob')).toEqual({ present: 'all' });
   });
 
@@ -470,7 +470,7 @@ describe('a block across a rename', () => {
     vi.mocked(t.store.saveAll).mockRejectedValueOnce(new Error('disk full'));
     t.block('bob', 'alice', 'all');
 
-    expect(t.rename('alice', 'alicia')).toBe(true);
+    expect(t.rename('alice', 'alicia')).toBe('moved');
     await vi.waitFor(() => expect(error).toHaveBeenCalled());
     error.mockRestore();
   });

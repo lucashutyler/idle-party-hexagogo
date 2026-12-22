@@ -27,11 +27,11 @@ export interface StaffAudienceDeps {
   now?: () => number;
 }
 
-/** Throws unless `raw` is an audience with nothing unknown in it, so a mistyped filter can't widen a send. */
 export function renameInAudience(audience: StaffAudience, oldUsername: string, newUsername: string): StaffAudience {
   return audience.kind === 'players' ? { ...audience, usernames: audience.usernames.map(name => renamed(name, oldUsername, newUsername)) } : audience;
 }
 
+/** Throws unless `raw` is an audience with nothing unknown in it, so a mistyped filter can't widen a send. */
 export function parseStaffAudience(raw: unknown): StaffAudience {
   if (!isJsonObject(raw)) throw new StaffRefusal('Choose who this goes to.');
   const { kind, ...rest } = raw;
