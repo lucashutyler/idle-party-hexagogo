@@ -160,6 +160,7 @@ export type TabId =
   | 'dungeons'
   | 'world-events'
   | 'cutscenes'
+  | 'lore'
   | 'simulator'
   | 'maps'
   | 'map'
@@ -198,6 +199,7 @@ export const TABS: TabDef[] = [
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
+  { id: 'lore',       label: 'Lore',       icon: '¶' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },

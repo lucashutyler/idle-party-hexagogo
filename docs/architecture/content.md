@@ -472,7 +472,7 @@ A lore page is a short text players find by playing and read in their Codex. `Lo
 - **Advice** (`ContentLint.ts`): a page no player can find, because none of its triggers can happen, and two pages with the same place in one series.
 - **Zone merges** leave lore alone: no trigger names a zone.
 
-Pages are written over MCP (`mcp.md`) or `/api/admin/lore`; the World Manager has no tab for them yet. Its change list and problem list show them under Lore.
+Pages are written in the World Manager's Lore tab (`admin-dashboard.md`), over MCP (`mcp.md`) or through `/api/admin/lore`.
 
 ## WorldCache (client)
 

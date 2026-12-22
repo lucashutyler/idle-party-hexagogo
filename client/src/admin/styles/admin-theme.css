@@ -970,6 +970,15 @@ body.admin-modal-open { overflow: hidden; }
 .cs-step-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--admin-text-muted); }
 .cs-step-fields { padding: var(--admin-gap); border-top: 1px solid var(--admin-border); }
 
+/* ---- Lore editor ---- */
+.lore-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--admin-gap-loose);
+  align-items: start;
+}
+.lore-triggers { margin-top: var(--admin-gap); }
+
 /* ---- Dungeon floor grid preview ---- */
 .df-floor-grid-wrap {
   margin: var(--admin-gap) 0;

@@ -1,6 +1,7 @@
 import type {
   CodexCutscene,
   CodexKind,
+  CodexLore,
   CodexMonster,
   CodexRef,
   CodexShop,
@@ -38,6 +39,8 @@ export interface CodexIndex {
   shops: ReadonlyMap<string, CodexShop>;
   /** Reached scenes, newest first. */
   cutscenes: ReadonlyMap<string, CodexCutscene>;
+  /** Found pages, in the order they were found. */
+  lore: ReadonlyMap<string, CodexLore>;
   /** Found walkable rooms, in the order they were found. */
   rooms: ReadonlyMap<string, WorldTileDefinition>;
   roomsOfMonster: ReadonlyMap<string, readonly string[]>;
@@ -70,6 +73,12 @@ export const CODEX_SORT_LABELS: Readonly<Record<CodexSort, string>> = {
   level: 'Level',
   rarity: 'Rarity',
 };
+
+export interface CodexLoreGroup {
+  /** Null for pages that belong to no series. */
+  series: string | null;
+  pages: CodexLore[];
+}
 
 export type CodexTravelBlock = 'dungeon' | 'not_leader' | null;
 
@@ -118,6 +127,10 @@ export function ownedItemIds(state: Pick<ServerStateMessage, 'character'> | null
 
 export function roomName(tile: Pick<WorldTileDefinition, 'name'>): string {
   return tile.name || 'Unnamed Room';
+}
+
+function byTitle(a: CodexLore, b: CodexLore): number {
+  return a.title.localeCompare(b.title);
 }
 
 /** Everything the Codex shows, joined from the reply, the state and the world. Copies; never mutates its inputs. */
@@ -210,6 +223,7 @@ export function buildCodexIndex(codex: ServerCodexMessage | null, state: ServerS
     items,
     shops,
     cutscenes: new Map((codex?.cutscenes ?? []).map(scene => [scene.id, scene])),
+    lore: new Map((codex?.lore ?? []).map(page => [page.id, page])),
     rooms,
     roomsOfMonster,
     fightsOfRoom,
@@ -233,7 +247,7 @@ export function hasCodexEntry(index: CodexIndex, ref: CodexRef): boolean {
     case 'shop': return index.shops.has(ref.id);
     case 'room': return index.rooms.has(ref.id);
     case 'cutscene': return index.cutscenes.has(ref.id);
-    case 'lore': return false;
+    case 'lore': return index.lore.has(ref.id);
   }
 }
 
@@ -243,7 +257,7 @@ export function monsterKills(monster: CodexMonster, state: Pick<ServerStateMessa
   return recent?.kills ?? monster.kills;
 }
 
-/** Name matches by kind, each sorted by name. Rooms also match their zone's name. */
+/** Name matches by kind, each sorted by name. Rooms also match their zone's name, lore pages their series. */
 export function searchCodex(index: CodexIndex, query: string, kind?: CodexKind): Record<CodexKind, CodexRef[]> {
   const found: Record<CodexKind, CodexRef[]> = { monster: [], item: [], room: [], shop: [], cutscene: [], lore: [] };
   const q = query.trim().toLowerCase();
@@ -265,6 +279,9 @@ export function searchCodex(index: CodexIndex, query: string, kind?: CodexKind):
   }
   if (want('cutscene')) {
     found.cutscene = [...index.cutscenes.values()].filter(c => hit(c.name)).sort(byName).map(c => ({ kind: 'cutscene', id: c.id }));
+  }
+  if (want('lore')) {
+    found.lore = [...index.lore.values()].filter(p => hit(p.title, p.series)).sort(byTitle).map(p => ({ kind: 'lore', id: p.id }));
   }
   return found;
 }
@@ -294,6 +311,33 @@ export function sortShops(list: readonly CodexShop[], sort: CodexSort): CodexSho
 /** Takes them newest first. */
 export function sortCutscenes(list: readonly CodexCutscene[], sort: CodexSort): CodexCutscene[] {
   return sort === 'newest' ? [...list] : [...list].sort(byName);
+}
+
+/** Takes pages in the order they were found. A series reads in its own order; newest puts the group with the latest find first. */
+export function loreGroups(found: readonly CodexLore[], sort: CodexSort): CodexLoreGroup[] {
+  const groups = new Map<string | null, CodexLore[]>();
+  for (const page of [...found].reverse()) {
+    const series = page.series ?? null;
+    const pages = groups.get(series);
+    if (pages) pages.push(page);
+    else groups.set(series, [page]);
+  }
+  const out = [...groups].map(([series, pages]): CodexLoreGroup => {
+    if (series !== null) pages.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || byTitle(a, b));
+    else if (sort === 'name') pages.sort(byTitle);
+    return { series, pages };
+  });
+  if (sort === 'newest') return out;
+  return out.sort((a, b) => Number(a.series === null) - Number(b.series === null) || (a.series ?? '').localeCompare(b.series ?? ''));
+}
+
+/** The found pages before and after this one in its series. */
+export function loreNeighbours(index: CodexIndex, id: string): { previous?: CodexLore; next?: CodexLore } {
+  const series = index.lore.get(id)?.series;
+  if (series === undefined) return {};
+  const [group] = loreGroups([...index.lore.values()].filter(page => page.series === series), 'name');
+  const at = group.pages.findIndex(page => page.id === id);
+  return { previous: group.pages[at - 1], next: group.pages[at + 1] };
 }
 
 /** Found rooms by map (world order), then zone and room by name. */

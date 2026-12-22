@@ -529,7 +529,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Cutscene authoring over MCP: whole scenes, single steps, pictures and checks
 - [x] Cutscene triggers on the server: who reaches which scene and when, a short queue, saving and secrecy
 - [x] Lore pages on the server: found by exploring, fighting, questing and clearing dungeons, saved and kept secret, with authoring over MCP
-- [ ] Lore in the Codex window, and a Lore tab in the World Manager
+- [x] Lore in the Codex window, and a Lore tab in the World Manager
 - [x] Cutscene playback: full-screen scenes that wait for a quiet moment, can always be skipped and can be watched again from the Codex
 - [x] OAuth sign-in for MCP clients — connect with just the server URL and approve on a consent page while signed in as an admin
 
