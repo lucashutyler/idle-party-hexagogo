@@ -75,6 +75,7 @@ button.cutscene-notice {
   overflow: hidden;
   container: cutscene / size;
   background: #000;
+  outline: none;
   user-select: none;
   -webkit-user-select: none;
 }

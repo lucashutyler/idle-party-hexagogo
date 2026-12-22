@@ -60,9 +60,13 @@ export class CutsceneDirector {
   private cardsAtStart = new Set<string>();
   /** Showings that won't start on their own again on this page. */
   private readonly given = new Set<string>();
+  /** The ones of `given` that ran with nobody there. */
+  private readonly left = new Set<string>();
   private checkTimer?: ReturnType<typeof setInterval>;
   private busyAt = 0;
   private pointerDown = false;
+  /** What a finger rests on. A scrolling finger has no pointer events after `pointercancel`. */
+  private touched: EventTarget | null = null;
   private destroyed = false;
   private readonly unsubscribes: (() => void)[];
 
@@ -76,10 +80,18 @@ export class CutsceneDirector {
       this.busyAt = Date.now();
     };
     const busy = (): void => { this.busyAt = Date.now(); };
+    const touch = (e: TouchEvent): void => {
+      this.touched = e.touches[0]?.target ?? null;
+      busy();
+    };
     this.unsubscribes = [
       listen('pointerdown', press(true)),
       listen('pointerup', press(false)),
       listen('pointercancel', press(false)),
+      listen('touchstart', touch),
+      listen('touchmove', touch),
+      listen('touchend', touch),
+      listen('touchcancel', touch),
       listen('keydown', busy),
       listen('wheel', busy),
       gameClient.onCutscene(message => this.onScript(message)),
@@ -116,6 +128,7 @@ export class CutsceneDirector {
     if (this.overlay) this.noteParty(state);
     const next = state.cutscenes?.next;
     if (!next || this.given.has(cutsceneKey(next)) || this.gameClient.isCutsceneAcked(next)) {
+      if (next && this.left.has(cutsceneKey(next))) this.gameClient.leaveCutscene(next);
       this.wanted = null;
       this.stopChecking();
       return;
@@ -191,6 +204,8 @@ export class CutsceneDirector {
       || document.getElementById('splash') !== null
       || cutsceneShowing()
       || this.pointerDown
+      // An element taken off the page mid-touch never reports the end of it.
+      || (this.touched instanceof Node && this.touched.isConnected)
       || this.gameClient.lastRecap !== null
       || this.opts.resultPending()
       || (chatOpen === '1' && chatLayout !== 'column')
@@ -250,6 +265,10 @@ export class CutsceneDirector {
       this.releaseToasts?.();
       this.releaseToasts = null;
       if (countsAsWatched && (end === 'watched' || end === 'skipped')) this.gameClient.ackCutscene(showing);
+      if (countsAsWatched && end === 'left') {
+        this.left.add(cutsceneKey(showing));
+        this.gameClient.leaveCutscene(showing);
+      }
       setCutsceneShowing(false);
     });
     if (!isOver) this.overlay = overlay;

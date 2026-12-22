@@ -7,10 +7,18 @@ export const DEPLOY_GRACE_MS = 60 * 60_000;
 export const MAX_SCHEDULE_AHEAD_MS = 90 * 24 * 60 * 60_000;
 const RETRY_SAVE_MS = 60_000;
 const FINISHED_KEPT = 20;
+const WARNINGS_NOTED = 5;
 const WITH_TIME_ZONE = /T.*(Z|[+-]\d{2}:?\d{2})$/;
 
 /** `success: false` means it was refused before anything changed; a deploy that breaks part-way throws. */
 export type DeployResult = { success: boolean; error?: string; relocated?: number; warnings?: string[] };
+
+/** What a finished deploy left broken, short enough for the history. */
+function warningNote(warnings: readonly string[] = []): { note?: string } {
+  if (warnings.length === 0) return {};
+  const more = warnings.length - WARNINGS_NOTED;
+  return { note: `Now broken in the live game: ${warnings.slice(0, WARNINGS_NOTED).join(' ')}${more > 0 ? ` And ${more} more.` : ''}` };
+}
 
 export interface DeploySchedulerDeps {
   store: DeployScheduleStore;
@@ -131,7 +139,7 @@ export class DeployScheduler {
     let outcome: Partial<ScheduledDeploy>;
     try {
       const result = await this.deps.deploy(deploy.versionId, { onlyIfLive: deploy.liveVersionId });
-      outcome = result.success ? { status: 'done', relocated: result.relocated } : { status: 'refused', note: result.error };
+      outcome = result.success ? { status: 'done', relocated: result.relocated, ...warningNote(result.warnings) } : { status: 'refused', note: result.error };
     } catch (err) {
       console.error(`[DeployScheduler] Deploy of "${deploy.versionName}" failed:`, err);
       outcome = { status: 'failed', note: 'The deploy broke part-way, so the live world may be half updated. Check the server log and deploy a version by hand.' };

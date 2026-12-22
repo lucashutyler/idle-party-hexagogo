@@ -5,6 +5,7 @@ import {
   offsetToCube,
   createCharacter,
   ALL_CLASS_NAMES,
+  CUTSCENE_TRIGGER_INFO,
   addXp,
   addGold,
   playerBaseStats,
@@ -2072,7 +2073,7 @@ export class PlayerSession {
 
   /**
    * Something happened that a scene may hang on. `first` is only asked when one does; `again` is false when a repeating
-   * scene has no reason to play. Returns whether the player reached a scene. See docs/architecture/content.md → Cutscenes.
+   * scene has no reason to play, and never counts for moments where only the first time does. Returns whether the player reached a scene. See docs/architecture/content.md → Cutscenes.
    */
   cutsceneMoment(kind: CutsceneTriggerKind, target: string, first: () => boolean = () => true, again = true): boolean {
     const { scenes, moments } = cutsceneIndexOf(this.content);
@@ -2080,9 +2081,10 @@ export class PlayerSession {
     if (!matching) return false;
     const now = Date.now();
     this.expireCutscenes(now);
+    const plays = !this.isAway() && (CUTSCENE_TRIGGER_INFO[kind].once ? first() : again);
     let reached = false;
     for (const scene of matching) {
-      const result = this.cutscenes.reach(scene, { first, again: again && !this.isAway() }, scenes, now);
+      const result = this.cutscenes.reach(scene, { first, again: plays }, scenes, now);
       if (!result) continue;
       reached = true;
       if (result === 'unplayed') this.announceCutscenes([scene.id]);
@@ -2123,6 +2125,13 @@ export class PlayerSession {
   /** Returns whether anything changed. */
   ackCutscene(id: string, at: number): boolean {
     return this.cutscenes.ack(id, at);
+  }
+
+  /** The scene ran with nobody there. Returns whether anything changed. */
+  leaveCutscene(id: string, at: number): boolean {
+    if (!this.cutscenes.leave(id, at)) return false;
+    if (!this.cutscenes.isWatched(id)) this.announceCutscenes([id]);
+    return true;
   }
 
   setCutsceneAutoplay(enabled: boolean): void {

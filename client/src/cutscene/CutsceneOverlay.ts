@@ -87,7 +87,7 @@ export class CutsceneOverlay {
     this.player?.destroy();
     release(this.el);
     this.el.remove();
-    if (end !== 'replaced') shieldFromLastTap();
+    if (end !== 'replaced') shieldFromLastPress();
     this.opts.onClose(end);
   }
 
@@ -156,10 +156,24 @@ export class CutsceneOverlay {
   }
 }
 
-/** The tap after the last one would otherwise land on whatever was under the scene. */
-function shieldFromLastTap(): void {
+/** The tap after the last one, or the last key still held, would otherwise land on whatever was under the scene. */
+function shieldFromLastPress(): void {
   const shield = document.createElement('div');
   shield.className = 'cutscene-shield';
   document.body.appendChild(shield);
+  const isPressKey = (e: KeyboardEvent): boolean => e.key === 'Enter' || e.key === ' ';
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (!isPressKey(e)) return;
+    if (!shield.isConnected && !e.repeat) return stop();
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const onKeyUp = (e: KeyboardEvent): void => { if (isPressKey(e) && !shield.isConnected) stop(); };
+  const stop = (): void => {
+    window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('keyup', onKeyUp, true);
+  };
+  window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('keyup', onKeyUp, true);
   setTimeout(() => shield.remove(), END_SHIELD_MS);
 }

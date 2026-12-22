@@ -26,7 +26,7 @@ import type {
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { cutsceneCountProblem, cutsceneProblems, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { cutscenesOf, liveScenes } from './CutsceneContent.js';
@@ -851,6 +851,7 @@ export class DraftEditor {
       const refuse = (error: string): DraftCutsceneResult => ({ success: false, status: 400, error });
       const scene = this.cutscenesOf(snapshot).find(c => c.id === id);
       if (!scene) return refuse(`Cutscene '${id}' not found in this draft.`);
+      if (!Array.isArray(scene.steps)) return refuse(`Cutscene '${id}' is damaged: ${cutsceneProblems(scene).join(' ')} Replace it whole.`);
       const changed = change(scene);
       if (typeof changed === 'string') return refuse(changed);
       const err = this.upsertCutsceneCore(snapshot, changed as CutsceneDefinition);
@@ -1074,7 +1075,7 @@ export class DraftEditor {
     return this.editDraft<DraftMergeZonesResult>(versionId, async snapshot => {
       const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(this.liveContent().getAllTileTypes());
       const kept = cutscenesOf(snapshot, liveScenes(this.liveContent()));
-      if (kept?.some(scene => scene.triggers.some(t => t.kind === 'enter_zone' && input.from.includes(t.zoneId)))) snapshot.cutscenes = kept;
+      if (kept?.some(scene => cutsceneTriggers(scene).some(t => t.kind === 'enter_zone' && input.from.includes(t.zoneId)))) snapshot.cutscenes = kept;
       const outcome = mergeZonesInSnapshot(snapshot, input, tileTypes);
       if (typeof outcome === 'string') return { success: false, status: 400, error: outcome };
       await this.persist(versionId, snapshot);

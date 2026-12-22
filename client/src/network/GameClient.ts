@@ -1047,6 +1047,11 @@ export class GameClient {
     this.sendCutsceneAck(showing);
   }
 
+  /** Nobody was there to see it: it stops waiting and stays unwatched. */
+  leaveCutscene({ id, at }: CutsceneShowing): void {
+    this.sendRaw({ type: 'ack_cutscene', cutsceneId: id, at, left: true });
+  }
+
   isCutsceneAcked(showing: CutsceneShowing): boolean {
     return this.cutsceneAcks.has(showing);
   }

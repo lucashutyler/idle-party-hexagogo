@@ -1,3 +1,4 @@
+import { cutsceneTriggers } from '@idle-party-rpg/shared';
 import type { CutsceneDefinition, EncounterTableEntry, TileTypeDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -83,8 +84,9 @@ function starterProblem(involved: readonly ZoneDefinition[], requested: boolean 
 function repointCutscenes(scenes: readonly CutsceneDefinition[], removed: ReadonlySet<string>, zoneId: string): number {
   let repointed = 0;
   for (const scene of scenes) {
-    if (!scene.triggers.some(t => t.kind === 'enter_zone' && removed.has(t.zoneId))) continue;
-    const others = scene.triggers.filter(t => t.kind !== 'enter_zone' || (t.zoneId !== zoneId && !removed.has(t.zoneId)));
+    const triggers = cutsceneTriggers(scene);
+    if (!triggers.some(t => t.kind === 'enter_zone' && removed.has(t.zoneId))) continue;
+    const others = triggers.filter(t => t.kind !== 'enter_zone' || (t.zoneId !== zoneId && !removed.has(t.zoneId)));
     scene.triggers = [...others, { kind: 'enter_zone', zoneId }];
     repointed++;
   }

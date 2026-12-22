@@ -423,7 +423,7 @@ export class CutsceneEditor {
         ${this.button('add-trigger', '+ Moment', { disabled: triggers.length >= MAX_CUTSCENE_TRIGGERS })}
         <label class="admin-form-checkbox cs-check"><input type="checkbox" class="cs-repeat"${repeat ? ' checked' : ''}> Can play again</label>
         ${repeat ? `<label class="admin-form-fullrow">Minutes before it can play again<input type="number" data-path="repeat.everyMinutes" data-as="number" min="${MIN_CUTSCENE_REPEAT_MINUTES}" max="${MAX_CUTSCENE_REPEAT_MINUTES}" step="1" value="${escapeValue(repeat.everyMinutes)}"></label>` : ''}
-        <div class="admin-form-hint">Any of these moments plays it, once per player unless it can play again. Players don't get one for something they did before it went live.</div>
+        <div class="admin-form-hint">Any of these moments plays it, once per player unless it can play again. Players don't get one for something they did before it went live, but one that can play again reaches them the next time they do it.</div>
       </fieldset>`;
   }
 

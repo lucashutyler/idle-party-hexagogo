@@ -36,6 +36,7 @@ function fakeClient() {
     onWorldUpdate: on(listeners.world),
     sendRequestCutscene: vi.fn((_id: string) => true),
     ackCutscene: vi.fn((showing: CutsceneShowing) => { acked.add(cutsceneKey(showing)); }),
+    leaveCutscene: vi.fn(),
     isCutsceneAcked: (showing: CutsceneShowing) => acked.has(cutsceneKey(showing)),
     push(next?: CutsceneShowing, extra: Record<string, unknown> = {}) {
       client.lastState = { username: 'Wren', social: {}, ...(next ? { cutscenes: { next } } : {}), ...extra } as unknown as ServerStateMessage;
@@ -263,7 +264,47 @@ describe('CutsceneDirector', () => {
     client.push(FIRST);
     await wait(SOON);
     expect(client.ackCutscene).not.toHaveBeenCalled();
+    expect(client.leaveCutscene.mock.calls).toEqual([[FIRST], [FIRST]]);
     expect(cutsceneShowing()).toBe(false);
+    expect(opened).toHaveLength(1);
+  });
+
+  it('goes on to the next scene after one nobody was there for', async () => {
+    await arrive();
+    await wait(SOON);
+    close!('left');
+    await arrive({ id: 'second', at: 101 });
+    await wait(SOON);
+    expect(opened).toHaveLength(2);
+    expect(client.leaveCutscene).toHaveBeenCalledTimes(1);
+  });
+
+  const touch = (type: string, ...targets: EventTarget[]) => document.dispatchEvent(Object.assign(new Event(type), { touches: targets.map(target => ({ target })) }));
+
+  it('waits for a scrolling finger, whose pointer was cancelled', async () => {
+    await arrive();
+    press('pointerdown');
+    touch('touchstart', document.body);
+    press('pointercancel');
+    for (let i = 0; i < 10; i++) {
+      touch('touchmove', document.body);
+      await wait(1000);
+    }
+    await wait(10_000);
+    expect(opened).toEqual([]);
+    touch('touchend');
+    await wait(CUTSCENE_QUIET_MS - 500);
+    expect(opened).toEqual([]);
+    await wait(1000);
+    expect(opened).toHaveLength(1);
+  });
+
+  it('does not wait forever for a finger whose element left the page', async () => {
+    const el = document.body.appendChild(document.createElement('div'));
+    await arrive();
+    touch('touchstart', el);
+    el.remove();
+    await wait(SOON);
     expect(opened).toHaveLength(1);
   });
 

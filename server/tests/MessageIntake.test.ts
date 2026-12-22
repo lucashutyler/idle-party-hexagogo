@@ -52,6 +52,7 @@ describe('message shapes', () => {
     ['part of an item', '{"type":"shop_sell","itemId":"herb","quantity":1.5}'], ['an id every object has', '{"type":"shop_buy","itemId":"toString"}'],
     ['a move to nowhere', '{"type":"move"}'], ['half a position', '{"type":"move","col":1}'],
     ['a line that is null', '{"type":"shop_sell_many","lines":[null]}'], ['a preference of the wrong kind', '{"type":"set_chat_preferences","sendChannel":"zone","dmTarget":{}}'],
+    ['an ack left in a strange way', '{"type":"ack_cutscene","cutsceneId":"a","at":1,"left":"no"}'],
     ['an ack without its time', '{"type":"ack_cutscene","cutsceneId":"a"}'], ['a cutscene id every object has', '{"type":"request_cutscene","cutsceneId":"constructor"}'],
     ['a huge name', JSON.stringify({ type: 'view_player', username: 'x'.repeat(501) })], ['a huge message', JSON.stringify({ type: 'send_chat', channelType: 'zone', channelId: '', text: 'x'.repeat(10_001) })],
     ['a huge list', JSON.stringify({ type: 'set_action_order', actionOrder: Array(33).fill('a') })],

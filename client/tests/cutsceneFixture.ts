@@ -28,5 +28,5 @@ export const VIEWER = { name: 'Wren', className: 'Knight' };
 
 /** happy-dom rejects a promise nobody asked for when an animation is cancelled. */
 export function stubAnimations(): void {
-  Element.prototype.animate = vi.fn(() => ({ cancel: vi.fn(), pause: vi.fn(), play: vi.fn() })) as unknown as Element['animate'];
+  Element.prototype.animate = vi.fn(() => ({ playState: 'running', cancel: vi.fn(), pause: vi.fn(), play: vi.fn() })) as unknown as Element['animate'];
 }

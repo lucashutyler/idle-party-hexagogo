@@ -96,6 +96,37 @@ describe('CutsceneOverlay', () => {
     expect(q('.cutscene-shield')).toBeNull();
   });
 
+  it('keeps the last key off whatever was under it for as long as it is held', () => {
+    const pressed = vi.fn();
+    const under = document.body.appendChild(document.createElement('button'));
+    under.addEventListener('keydown', pressed);
+    open();
+    overlay.close('watched');
+    key(under, 'Enter', true);
+    key(under, ' ');
+    key(under, 'a');
+    expect(pressed).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(END_SHIELD_MS * 5);
+    key(under, 'Enter', true);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    under.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
+    key(under, 'Enter');
+    expect(pressed).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the keys working when Next disappears between two lines', () => {
+    open(7);
+    vi.advanceTimersByTime(EARLY_PRESS_MS);
+    q('.cutscene-next')!.focus();
+    q('.cutscene-next')!.click();
+    expect(q('.cutscene-panel')!.hidden).toBe(true);
+    expect(document.activeElement).toBe(q('.cutscene-player'));
+    key(document.activeElement as HTMLElement, 'Enter');
+    key(document.activeElement as HTMLElement, 'Enter');
+    expect(q('.cutscene-text')!.textContent).toBe('The end.');
+    expect(document.activeElement).toBe(q('.cutscene-next'));
+  });
+
   it('closes unwatched after a minute on a line, unless someone is there', () => {
     open(10);
     vi.advanceTimersByTime(LEFT_ALONE_MS - 1);
@@ -122,6 +153,7 @@ describe('CutsceneOverlay', () => {
   it('reads out each line with its speaker, and a picture with the line after it', () => {
     setReducedMotionOverride(true);
     open();
+    vi.advanceTimersByTime(1500);
     expect(spoken()).toBe('');
     vi.advanceTimersByTime(EARLY_PRESS_MS);
     expect(spoken()).toBe('Picture: A harbor with no ships. No bells.');

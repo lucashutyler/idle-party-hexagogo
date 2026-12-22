@@ -296,22 +296,70 @@ describe('monsters', () => {
     expect(waiting(alice)).toEqual(['meet', 'kill']);
   });
 
-  it('repeats a meeting for a player who is there, never for one who is away', async () => {
-    const { alice } = await setup([only({ kind: 'meet_monster', monsterId: 'wolf' }, { repeat: { everyMinutes: 60 } })]);
-    const meet = () => alice.noteCodexFight([{ id: 'wolf', name: 'Wolf' }], { kind: 'room' });
-    meet();
+  const WOLF = [{ id: 'wolf', name: 'Wolf' }];
+  const repeat = { repeat: { everyMinutes: 60 } };
+  const elsewhere: CutsceneTrigger = { kind: 'enter_room', roomId: 'mill' };
+
+  it('never repeats a scene for a player who keeps fighting the same monster', async () => {
+    const { alice, deploy } = await setup([]);
+    const fightWolf = () => {
+      alice.noteCodexFight(WOLF, { kind: 'room' });
+      alice.recordKills(WOLF);
+    };
+    fightWolf();
+    deploy(scene('meet', [{ kind: 'meet_monster', monsterId: 'wolf' }, elsewhere], repeat), scene('kill', [{ kind: 'kill_monster', monsterId: 'wolf' }, elsewhere], repeat));
+    for (let hour = 0; hour < 8; hour++) {
+      vi.setSystemTime(NOW + hour * HOUR);
+      fightWolf();
+    }
+    expect(reached(alice)).toEqual([]);
+  });
+
+  it('still brings a repeating scene back for the first win, once', async () => {
+    const { alice, go } = await setup([scene('it', [{ kind: 'kill_monster', monsterId: 'wolf' }, elsewhere], repeat)]);
+    go('mill');
     watch(alice);
     vi.setSystemTime(NOW + HOUR);
-    alice.beginAway();
-    meet();
-    expect(waiting(alice)).toEqual([]);
-    alice.endAway();
-    meet();
+    alice.recordKills(WOLF);
     expect(waiting(alice)).toEqual(['it']);
+    watch(alice);
+    vi.setSystemTime(NOW + 2 * HOUR);
+    alice.recordKills(WOLF);
+    expect(waiting(alice)).toEqual([]);
   });
 });
 
 describe('the scenes waiting', () => {
+  it('repeats for a player who is there, never for one who is away', async () => {
+    const { alice, go } = await setup([only({ kind: 'enter_room', roomId: 'mill' }, { repeat: { everyMinutes: 60 } })]);
+    go('mill');
+    watch(alice);
+    vi.setSystemTime(NOW + HOUR);
+    go('field');
+    alice.beginAway();
+    go('mill');
+    expect(waiting(alice)).toEqual([]);
+    go('field');
+    alice.endAway();
+    go('mill');
+    expect(waiting(alice)).toEqual(['it']);
+  });
+
+  it('lets the next one play once a scene ran with nobody there', async () => {
+    const { alice, pm, sockets } = await setup([scene('three', [{ kind: 'reach_level', level: 3 }]), scene('two', [{ kind: 'reach_level', level: 2 }])]);
+    alice.grantXp(100_000);
+    const { id, at } = next(alice)!;
+    expect(id).toBe('two');
+    expect(pm.handleLeaveCutscene('alice', 'two', at - 1)).toBe(false);
+    expect(pm.handleLeaveCutscene('alice', 'two', at)).toBe(true);
+    expect(pm.handleLeaveCutscene('alice', 'two', at)).toBe(false);
+    expect(next(alice)?.id).toBe('three');
+    expect(alice.buildCodex().cutscenes!.map(entry => entry.watched)).toEqual([false, false]);
+    expect(lines(alice)).toEqual(['New cutscene in your Codex: The two scene.']);
+    expect(sockets.alice.send.mock.calls.filter(([data]) => String(data).includes('cutscene_watched'))).toEqual([]);
+    expect(pm.handleAckCutscene('alice', 'two', at)).toBe(true);
+  });
+
   it('writes to the journal instead when scenes don\'t play on their own', async () => {
     const { alice, pm, go } = await setup([only({ kind: 'enter_room', roomId: 'mill' }, { repeat: { everyMinutes: 60 } })]);
     pm.handleSetCutsceneAutoplay('alice', false);

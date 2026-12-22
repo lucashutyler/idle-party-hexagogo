@@ -368,6 +368,7 @@ export {
   cutsceneCountProblem,
   cutsceneLineText,
   cutsceneArts,
+  cutsceneTriggers,
   nextCutsceneStepId,
   withCutsceneStepIds,
 } from './systems/CutsceneTypes.js';

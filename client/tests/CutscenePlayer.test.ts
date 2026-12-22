@@ -90,7 +90,7 @@ describe('CutscenePlayer', () => {
 
   it('drops the movement, but not a pause, under reduced motion', () => {
     setReducedMotionOverride(true);
-    player.play(SCENE);
+    player.play(SCENE, 3);
     expect(line()).toBe('No bells.');
     expect(player.isWaiting()).toBe(true);
     player.advance();
@@ -101,6 +101,55 @@ describe('CutscenePlayer', () => {
     expect(line()).toBeNull();
     vi.advanceTimersByTime(1);
     expect(line()).toBe('The end.');
+  });
+
+  it('holds each picture for its time under reduced motion, without moving', () => {
+    setReducedMotionOverride(true);
+    const picture = (id: string) => ({ id, kind: 'backdrop' as const, seconds: 4, layers: [{ art: { kind: 'cutscene' as const, id } }] });
+    player.play({ ...SCENE, steps: [picture('one'), picture('two'), { id: 'f', kind: 'fade', to: 'black', seconds: 2 }] });
+    expect(Element.prototype.animate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(3999);
+    expect(steps).toEqual([0]);
+    vi.advanceTimersByTime(4001);
+    expect(steps).toEqual([0, 1, 2]);
+    vi.advanceTimersByTime(1999);
+    expect(onEnd).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts nothing over that had finished before a pause', () => {
+    const made: { playState: string; pause: () => void; play: () => void; cancel: () => void }[] = [];
+    Element.prototype.animate = vi.fn(() => {
+      const animation = { playState: 'running', cancel: vi.fn(), pause: vi.fn(() => { animation.playState = 'paused'; }), play: vi.fn(() => { animation.playState = 'running'; }) };
+      made.push(animation);
+      return animation;
+    }) as unknown as Element['animate'];
+    player.play(SCENE, 5);
+    expect(made).toHaveLength(2);
+    made[0].playState = 'finished';
+    player.setPaused(true);
+    player.setPaused(false);
+    expect(made.map(({ pause, play }) => [vi.mocked(pause).mock.calls.length, vi.mocked(play).mock.calls.length])).toEqual([[0, 0], [1, 1]]);
+  });
+
+  it('draws the cast anew each time a step is shown', () => {
+    const viewer = { ...VIEWER, className: 'Knight', pictureStamp: 1 };
+    player.destroy();
+    player = new CutscenePlayer(document.body, { viewer });
+    const portraits = () => [...document.querySelectorAll<HTMLImageElement>('.cutscene-actor img')].map(img => img.getAttribute('src'));
+    player.showStep(SCENE, 7);
+    const [master, you] = portraits();
+    const [first, ...others] = SCENE.cast;
+    viewer.className = 'Mage';
+    player.showStep({ ...SCENE, cast: [{ ...first, portrait: { kind: 'npc', id: 'other' } }, ...others] }, 7);
+    const changed = portraits();
+    expect(changed).toEqual([expect.stringContaining('other'), expect.stringContaining('mage')]);
+    expect(changed).not.toContain(master);
+    expect(changed).not.toContain(you);
+    viewer.pictureStamp = 2;
+    player.showStep(SCENE, 7);
+    expect(portraits().every(src => src!.endsWith('t=2'))).toBe(true);
   });
 
   it('shows any step on its own, and jumps between them', () => {

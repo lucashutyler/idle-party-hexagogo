@@ -116,6 +116,17 @@ export class CutsceneProgress {
     return true;
   }
 
+  /** The player wasn't there to see it, so it stops waiting. Returns whether this showing was waiting. */
+  leave(id: string, at: number): boolean {
+    if (this.reached.get(id)?.at !== at || !this.pending.includes(id)) return false;
+    this.pending = this.pending.filter(other => other !== id);
+    return true;
+  }
+
+  isWatched(id: string): boolean {
+    return !!this.reached.get(id)?.watched;
+  }
+
   /** Reached scenes still in content, newest first. */
   list(scenes: SceneMap): CodexCutscene[] {
     return [...this.reached].reverse().flatMap(([id, { at, watched }]) => {

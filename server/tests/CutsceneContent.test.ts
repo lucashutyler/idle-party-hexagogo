@@ -256,6 +256,21 @@ describe('content checks', () => {
     expect(problems([scene({ cast })], s => { delete s.henchmen; })).toHaveLength(2);
   });
 
+  it('keep every tool working around a damaged live scene', async () => {
+    const damaged = [{ id: 'bare' }, { id: 'holes', triggers: [null], cast: [null, {}], steps: [null, { kind: 'backdrop' }, { kind: 'backdrop', layers: [null, {}] }] }];
+    await fs.writeFile(path.join(tmpDir, 'data', 'cutscenes.json'), JSON.stringify([...damaged, scene()]));
+    await content.load();
+    const id = await draft(undefined, true);
+    expect((await call('GET', `/versions/${id}/content`)).status).toBe(200);
+    expect((await call('GET', `/versions/${id}/diff`)).status).toBe(200);
+    expect(JSON.stringify((await call('GET', `/versions/${id}/problems`)).body.problems)).toContain("Cutscene 'bare'");
+    expect((await call('POST', `/versions/${id}/publish`)).status).toBe(400);
+    expect((await call('GET', '/assets/coverage?kind=cutscene')).status).toBe(200);
+    expect(await editor.deleteCutsceneStep(id, 'bare', 's1')).toMatchObject({ success: false, error: expect.stringContaining('is damaged') });
+    expect(await editor.updateCutscene(id, 'bay', { name: 'Dawn' })).toMatchObject({ success: true });
+    expect((await saved(id))?.map(c => c.id)).toEqual(['bare', 'holes', 'bay']);
+  });
+
   it('report a damaged scene without failing', () => {
     expect(problems([{ id: 'bad' }])[0]).toContain("Cutscene 'bad'");
     expect(() => m.findContentAdvice({ ...content.toSnapshot(), cutscenes: [{ id: 'bad' }] } as never)).not.toThrow();

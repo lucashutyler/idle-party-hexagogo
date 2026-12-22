@@ -200,6 +200,7 @@ describe('CutscenesTab', () => {
     act('select-step', 10);
     q<HTMLInputElement>('.cs-still').checked = true;
     q('.cs-play-all').click();
+    vi.advanceTimersByTime(1500);
     expect(line()).toBe('No bells.');
     q('.cs-frame').click();
     expect(line()).toContain('You came');

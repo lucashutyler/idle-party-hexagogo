@@ -69,6 +69,7 @@ describe('cutsceneProblems', () => {
     ['an unknown class', scene({ triggers: [{ kind: 'class_chosen', className: 'Baker' }] }), 'className must be'],
     ['a short repeat', scene({ repeat: { everyMinutes: 59 } }), 'everyMinutes'],
     ['a null repeat', scene({ repeat: null }), 'repeat must be'],
+    ['a repeat on a fight, which never stops', scene({ triggers: [{ kind: 'meet_monster', monsterId: 'x' }, { kind: 'kill_monster', monsterId: 'x' }] }), "can't repeat"],
     ['a repeat that can never happen', scene({ triggers: [{ kind: 'reach_level', level: 5 }, { kind: 'get_item', itemId: 'x' }] }), "can't repeat"],
     ['nine in the cast', scene({ cast: Array(9).fill({}) }), 'cast must be a list'],
     ['a cast id used twice', scene({ cast: Array(2).fill({ id: 'a', name: 'A', portrait: { kind: 'player' } }), steps: [say()] }), 'used twice: a'],

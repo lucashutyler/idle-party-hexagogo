@@ -52,10 +52,13 @@ export class CutscenePlayer {
   private index = -1;
   private stage: CutsceneStageState = EMPTY_CUTSCENE_STAGE;
   private paused = false;
+  /** Had the keyboard when the panel was hidden. */
+  private focusBefore: HTMLElement | null = null;
 
   constructor(host: HTMLElement, private readonly opts: CutscenePlayerOptions) {
     this.el = document.createElement('div');
     this.el.className = 'cutscene-player';
+    this.el.tabIndex = -1;
     this.el.innerHTML = `
       <div class="cutscene-picture" aria-hidden="true"></div>
       <div class="cutscene-front">
@@ -96,6 +99,8 @@ export class CutscenePlayer {
     this.index = index;
     this.removeBackdrops(null);
     this.backdrop = null;
+    this.castEl.replaceChildren();
+    this.actors.clear();
     this.drawStill(cutsceneStageAt(script, index));
   }
 
@@ -120,8 +125,9 @@ export class CutscenePlayer {
     this.paused = paused;
     this.clock.setPaused(paused);
     for (const animation of this.animations) {
-      if (paused) animation.pause();
-      else animation.play();
+      // Playing a finished animation would start it over.
+      if (paused && animation.playState === 'running') animation.pause();
+      else if (!paused && animation.playState === 'paused') animation.play();
     }
   }
 
@@ -171,9 +177,9 @@ export class CutscenePlayer {
     const still = this.still();
     switch (step.kind) {
       case 'backdrop': {
-        const seconds = still ? 0 : step.seconds ?? DEFAULT_CUTSCENE_SECONDS;
+        const seconds = step.seconds ?? DEFAULT_CUTSCENE_SECONDS;
         this.addBackdrop(this.stage);
-        this.animate(this.backdrop!.el, [{ opacity: 0 }, { opacity: 1 }], seconds);
+        this.animate(this.backdrop!.el, [{ opacity: 0 }, { opacity: 1 }], still ? 0 : seconds);
         return seconds;
       }
       case 'camera': {
@@ -182,8 +188,8 @@ export class CutscenePlayer {
         return seconds;
       }
       case 'fade': {
-        const seconds = still ? 0 : step.seconds ?? DEFAULT_CUTSCENE_SECONDS;
-        this.fade(step.to, seconds);
+        const seconds = step.seconds ?? DEFAULT_CUTSCENE_SECONDS;
+        this.fade(step.to, still ? 0 : seconds);
         return seconds;
       }
       case 'enter':
@@ -216,7 +222,9 @@ export class CutscenePlayer {
 
   private drawLine(): void {
     const { line } = this.stage;
+    if (!line) this.takeFocus();
     this.panel.hidden = !line;
+    if (line) this.giveFocusBack();
     const speaker = this.script?.cast.find(actor => actor.id === line?.actorId);
     for (const [id, el] of this.actors) el.toggleAttribute('data-dim', !!speaker && id !== speaker.id);
     if (!line) return;
@@ -228,6 +236,19 @@ export class CutscenePlayer {
       this.textEl.scrollTop = 0;
     }
     this.nextBtn.textContent = t(this.index === this.script!.steps.length - 1 ? 'cutscene.done' : 'cutscene.next');
+  }
+
+  /** A hidden control drops the focus to the page, out of reach of the scene's keys. */
+  private takeFocus(): void {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !this.panel.contains(active)) return;
+    this.focusBefore = active;
+    this.el.focus({ preventScroll: true });
+  }
+
+  private giveFocusBack(): void {
+    if (document.activeElement === this.el) this.focusBefore?.focus({ preventScroll: true });
+    this.focusBefore = null;
   }
 
   private addBackdrop(stage: CutsceneStageState): void {

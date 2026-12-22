@@ -419,7 +419,7 @@ A cutscene is a short story scene. The server decides when a player reaches one 
 - **The stage.** `cutsceneStageAt(script, index)` (`CutsceneStage.ts`) gives what is on screen once a step is done: layers, camera, veil, who stands where and the line. A new backdrop centres the camera at zoom 1. Step kinds it doesn't know change nothing.
 - **Art** is a kind and an id: the `cutscene` kind, or the art of an NPC, monster, hire, class, zone, room or backdrop. The player's own portrait is for the cast only.
 - **Drafts from before cutscenes.** A snapshot without the `cutscenes` key keeps the live scenes when it is deployed. `cutscenesOf` reads such a snapshot the way a deploy would, with room ids mapped by map and position, so exports, MCP reads, publish and `validate_draft` all see the scenes it would end up with. The first edit of a scene copies them into the draft. A text replace or a zone merge copies them only if it changes one.
-- **After a deploy** the live scenes are checked again. Anything one of them names that is gone is logged and returned as `warnings`; the deploy still stands.
+- **After a deploy** the live scenes are checked again. Anything one of them names that is gone is logged and returned as `warnings`, which the World Manager lists after the deploy and a scheduled deploy keeps in its `note`; the deploy still stands.
 - **Advice** (`ContentLint.ts`): a scene with no trigger, a scene whose NPC or dungeon is in no room, and more than two scenes on one moment.
 
 Scenes are written in the World Manager (`admin-dashboard.md` → Cutscenes) or over MCP (`mcp.md`). The dev world has one, `dev_arrival`, on entering the zone `dev_sunscar_plains`. A dev world that already has the raid gets it only when seeded again.
@@ -435,17 +435,17 @@ Scenes are written in the World Manager (`admin-dashboard.md` → Cutscenes) or 
 | `npc_talk` | `npc_talked`, ignored unless the NPC is in the player's room | always |
 | `quest_accepted`, `quest_ready`, `quest_turned_in` | with the journal line; the turn-in after its rewards | the quest was never completed |
 | `meet_monster`, `kill_monster` | the fight starts; the win is paid | new to the Codex; no kill on record |
-| `dungeon_floor` | the floor's fight starts | floor 1: the dungeon isn't in the Codex; later floors: it was never cleared |
+| `dungeon_floor` | the floor's fight starts | floor 1: the dungeon isn't in the Codex; later floors: it was never cleared, so someone who got there before without a clear still sees the scene once |
 | `dungeon_cleared` | the last floor is won, after the rewards | never cleared |
 | `reach_level`, `get_item` | for every level crossed; on any way into the bags | always; new to the Codex |
 
-So publishing a scene never looks back at what a player already did. The records have limits: items and kills were not always recorded, so a long-time player can get such a scene for something old, once.
+So publishing a scene never looks back at what a player already did. One with `repeat` does reach long-time players, the next time they do it again. The records have limits: items and kills were not always recorded, so a long-time player can get such a scene for something old, once.
 
 Rules, in `CutsceneProgress` (pure):
 
-- A scene is reached once, on a first time. One with `repeat` also comes back after `everyMinutes`, whenever the moment happens again and the player isn't away. A place happens again only on arriving: not on another fight in the same room, nor when a deploy renames the zone underfoot (`lastPlace`, set from the save on restore).
+- A scene is reached once, on a first time. One with `repeat` also comes back after `everyMinutes`, whenever the moment happens again and the player isn't away. Fights never stop, so meeting or defeating a monster only counts the first time, as choosing a class, a level and an item do (`once` in `CUTSCENE_TRIGGER_INFO`); `cutsceneProblems` refuses `repeat` on a scene with no other trigger. A place happens again only on arriving: not on another fight in the same room, nor when a deploy renames the zone underfoot (`lastPlace`, set from the save on restore).
 - Up to 3 scenes wait. Nothing that waits is pushed out: a newcomer goes to the Codex instead. After 7 days a scene stops waiting. A scene already waiting isn't added again.
-- A scene reached for the first time that won't play on its own (full queue, automatic scenes off, waited too long) gets the journal line "New cutscene in your Codex: {name}."
+- A scene reached for the first time that won't play on its own (full queue, automatic scenes off, waited too long, ran with nobody there) gets the journal line "New cutscene in your Codex: {name}."
 - A scene that leaves content is skipped and comes back with it. At 1,000 reached scenes the ones gone from content are forgotten first; if there are none, no new scene is reached.
 
 **Rooms found but not entered.** `UnlockSystem` marks every room it finds as not entered until a fight starts there. Rooms walked through before they were found (a trip through fog) are remembered in memory only. A save from before this has no list, so it is worked out once (`roomsNeverWonIn`): a win finds every neighbour, so a found room that still has an unfound one was never won in. A room added later beside a cleared one is guessed wrong, which at worst plays a room's scene late.
@@ -455,6 +455,7 @@ Rules, in `CutsceneProgress` (pure):
 - `ServerStateMessage.cutscenes`: `next` (`{ id, at }`) and `autoPlay: false`, absent when there is nothing to say. `at` is when the scene was reached and names one showing, since a repeating scene comes back with the same id. `next` can also go away without the scene being watched (automatic scenes turned off, a deploy, 7 days).
 - `request_cutscene { cutsceneId }` → `cutscene { cutsceneId, scene }` to that socket. `scene` is null for an unknown, deleted or unreached id alike. Triggers are never sent, since they name other content, and scenes are in no catalogue or `/api` route for players.
 - `ack_cutscene { cutsceneId, at }`: watched or skipped. Another `at`, or a second ack, changes nothing and is answered with `cutscene_watched` to that socket alone, so a repeated ack settles. Otherwise every tab of the player gets `cutscene_watched { cutsceneId, at }`, the only sign that a scene still on screen should close, and a state push.
+- `ack_cutscene` with `left: true`: the scene ran with nobody there. That showing stops waiting, so the next one can play, and it stays unwatched, with the journal line. Other tabs may go on showing it, so no `cutscene_watched` is sent.
 - `npc_talked { npcId }` and `set_cutscene_autoplay { enabled }`. Turning it off empties the queue.
 - Viewing a player (`PlayerWatch`) shows no `cutscenes` and answers none of these; the Codex list shows.
 - Pictures are public by id like all artwork, so ids should not give the story away.

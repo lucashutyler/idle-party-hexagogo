@@ -1,4 +1,4 @@
-import { CUTSCENE_TRIGGER_INFO, cutsceneArts, cutsceneCountProblem, cutsceneProblems } from '@idle-party-rpg/shared';
+import { CUTSCENE_TRIGGER_INFO, cutsceneArts, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers } from '@idle-party-rpg/shared';
 import type { CutsceneArt, CutsceneDefinition, CutsceneTargetType, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -20,7 +20,7 @@ export function cutscenesOf(snapshot: ContentSnapshot, live: LiveScenes): Cutsce
   const position = (tile: WorldTileDefinition) => `${tile.mapId}:${tile.col},${tile.row}`;
   let positionOf: Map<string, string> | undefined;
   let idAt: Map<string, string> | undefined;
-  for (const trigger of scenes.flatMap(scene => scene.triggers)) {
+  for (const trigger of scenes.flatMap(cutsceneTriggers)) {
     if (trigger.kind !== 'enter_room') continue;
     positionOf ??= new Map(live.world.tiles.map(tile => [tile.id, position(tile)]));
     idAt ??= new Map(snapshot.world.tiles.map(tile => [position(tile), tile.id]));

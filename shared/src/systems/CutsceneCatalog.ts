@@ -10,7 +10,7 @@ export interface CutsceneTriggerInfo {
   fields: Record<string, string>;
   /** The field that names other content. */
   target?: { field: string; type: CutsceneTargetType };
-  /** It happens once per player, so a scene with only such triggers can't repeat. */
+  /** Only its first time counts, so a scene with only such triggers can't repeat. */
   once?: true;
 }
 
@@ -50,15 +50,15 @@ export const CUTSCENE_TRIGGER_INFO: Record<CutsceneTriggerKind, CutsceneTriggerI
     fields: { questId: 'quest id' }, target: { field: 'questId', type: 'quest' },
   },
   meet_monster: {
-    label: 'Meets a monster', when: `The first fight against the monster starts. ${LATE_RECORD}`,
+    label: 'Meets a monster', when: `The first fight against the monster starts. ${LATE_RECORD}`, once: true,
     fields: { monsterId: 'monster id' }, target: { field: 'monsterId', type: 'monster' },
   },
   kill_monster: {
-    label: 'Defeats a monster', when: `The first win against the monster. ${LATE_RECORD}`,
+    label: 'Defeats a monster', when: `The first win against the monster. ${LATE_RECORD}`, once: true,
     fields: { monsterId: 'monster id' }, target: { field: 'monsterId', type: 'monster' },
   },
   dungeon_floor: {
-    label: 'Reaches a dungeon floor', when: 'The first time the player gets to the floor.',
+    label: 'Reaches a dungeon floor', when: 'The first time the player gets to the floor. Floors above 1 are not on record until the dungeon is cleared, so a player who reached one before but never cleared the dungeon still sees this once.',
     fields: { dungeonId: 'dungeon id', floor: 'floor number; 1 = entering the dungeon' }, target: { field: 'dungeonId', type: 'dungeon' },
   },
   dungeon_cleared: {

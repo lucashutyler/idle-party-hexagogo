@@ -125,6 +125,8 @@ export interface ClientAckCutsceneMessage {
   type: 'ack_cutscene';
   cutsceneId: string;
   at: number;
+  /** Nobody was there: it stops waiting, but stays unwatched. */
+  left?: true;
 }
 
 /** The player opened a conversation with the NPC in their room. */
@@ -358,7 +360,7 @@ function repeatProblems(repeat: unknown, triggers: unknown): string[] {
   }
   const kinds = Array.isArray(triggers) ? triggers.filter(isFields).map(trigger => trigger.kind) : [];
   const once = kinds.filter(kind => hasKey(CUTSCENE_TRIGGER_INFO, kind) && CUTSCENE_TRIGGER_INFO[kind as CutsceneTriggerKind].once);
-  if (once.length > 0 && once.length === kinds.length) problems.push(`can't repeat: ${[...new Set(once)].join(', ')} happens once per player.`);
+  if (once.length > 0 && once.length === kinds.length) problems.push(`can't repeat: ${[...new Set(once)].join(', ')} only counts the first time.`);
   return problems;
 }
 
@@ -412,10 +414,20 @@ export function withCutsceneStepIds<T>(scene: T): T {
   return { ...scene, steps };
 }
 
-/** Every picture a scene names, portraits first. */
+function entriesOf(value: unknown): Fields[] {
+  return Array.isArray(value) ? value.filter(isFields) : [];
+}
+
+/** A scene's triggers, leaving out what a damaged file has instead of them. */
+export function cutsceneTriggers(scene: CutsceneDefinition): CutsceneTrigger[] {
+  return entriesOf(scene?.triggers) as unknown as CutsceneTrigger[];
+}
+
+/** Every picture a scene names, portraits first. Like `cutsceneTriggers`, safe on a damaged scene. */
 export function cutsceneArts(scene: Pick<CutsceneDefinition, 'cast' | 'steps'>): CutsceneArt[] {
-  return [
-    ...scene.cast.map(actor => actor.portrait),
-    ...scene.steps.flatMap(step => (step.kind === 'backdrop' ? step.layers.map(layer => layer.art) : [])),
+  const arts = [
+    ...entriesOf(scene?.cast).map(actor => actor.portrait),
+    ...entriesOf(scene?.steps).flatMap(step => (step.kind === 'backdrop' ? entriesOf(step.layers).map(layer => layer.art) : [])),
   ];
+  return arts.filter(isFields) as unknown as CutsceneArt[];
 }

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { cutsceneTriggers } from '@idle-party-rpg/shared';
 import type { CutsceneDefinition, QuestDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 
 /**
@@ -50,7 +51,7 @@ export function preserveTileGuids(
     }
   }
   for (const scene of cutscenes) {
-    for (const trigger of scene.triggers) {
+    for (const trigger of cutsceneTriggers(scene)) {
       if (trigger.kind === 'enter_room') trigger.roomId = remap(trigger.roomId);
     }
   }
