@@ -1,3 +1,4 @@
+import type { ServerInfo } from '@idle-party-rpg/shared';
 import type { AdminContext } from './AdminContext';
 import type {
   AccountData,
@@ -14,6 +15,8 @@ import { fetchAdmin } from './api';
 import { applyUiSize, getUiSize, setUiSize } from './components/UiSize';
 import { closeAllModals } from './components/Modal';
 import { openReview } from './versions/review';
+import { shareHeight } from '../ui/shareHeight';
+import { loadServerInfo, markTestTitle } from '../ui/testServer';
 import type { ContentSection } from './versions/versionApi';
 
 /** Sentinel version id for the "Live (deployed)" view — pulls from the live ContentStore, read-only. */
@@ -79,6 +82,8 @@ export class AdminApp implements AdminContext {
   overview: OverviewData | null = null;
   accounts: AccountData[] = [];
   private inviteOnly = false;
+  private serverInfo: ServerInfo | null = null;
+  private stopSharingHeight = () => {};
   versions: ContentVersion[] = [];
   activeVersionId: string | null = null;
   selectedVersionId: string | null = null;
@@ -117,6 +122,12 @@ export class AdminApp implements AdminContext {
   constructor() {
     this.container = document.getElementById('admin-app')!;
     applyUiSize();
+    void loadServerInfo().then(info => {
+      if (!info) return;
+      this.serverInfo = info;
+      if (info.role === 'staging') markTestTitle();
+      this.container.querySelector('.admin-server')?.replaceWith(this.serverBadge());
+    });
     this.init();
   }
 
@@ -288,6 +299,7 @@ export class AdminApp implements AdminContext {
             <span></span><span></span><span></span>
           </button>
           <div class="admin-topbar-title">World Manager</div>
+          ${this.serverBadge().outerHTML}
           ${this.renderStatusBar()}
         </header>
         <div class="admin-shell-body">
@@ -310,6 +322,9 @@ export class AdminApp implements AdminContext {
         </div>
       </div>
     `;
+
+    this.stopSharingHeight();
+    this.stopSharingHeight = shareHeight(this.container.querySelector<HTMLElement>('.admin-topbar')!, '--admin-topbar-shown');
 
     // Wire sidebar nav
     this.container.querySelectorAll<HTMLButtonElement>('.admin-sidebar-btn[data-tab]').forEach(btn => {
@@ -338,6 +353,14 @@ export class AdminApp implements AdminContext {
     }
 
     this.rerenderTab();
+  }
+
+  private serverBadge(): HTMLElement {
+    const badge = document.createElement('span');
+    const test = this.serverInfo?.role === 'staging';
+    badge.className = `admin-server${test ? ' admin-server-test' : ''}`;
+    badge.textContent = [test ? 'TEST' : '', this.serverInfo?.name ?? ''].filter(Boolean).join(' · ');
+    return badge;
   }
 
   private renderStatusBar(): string {

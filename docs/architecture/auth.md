@@ -14,13 +14,19 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
    - **The code.** `POST /auth/login-code { loginId, code }` strips spaces, needs exactly 6 digits, and calls `TokenStore.submitCode`, which compares with `crypto.timingSafeEqual`. A match consumes the login, marks the account verified, checks deactivation and starts the session on that response (`{ status: 'approved', email, username }`). A miss answers `{ status: 'pending', error }`. The fifth miss deletes the login and its link token, and that answer, like any later one, is `{ status: 'expired' }`.
    - **The link, in the same browser.** `ApproveScreen` posts `POST /auth/approve { token }` on load. `TokenStore.approveFromLink(token, deviceToken)` approves the login only when the device token matches `requesterDevice`; the route then marks the account verified and answers `{ success: true }`, and the asking tab's next poll gets the session. From any other browser it approves nothing, answers `{ needsCode: true }` (the page asks for the code on the screen that asked), and the link stays usable until it expires. An unknown or expired token is a 401.
 
-`startSession(req, res, email, account)` in `authRoutes.ts` (regenerate, save, `addSessionRecord`, respond) is shared by `/auth/login-status` and `/auth/login-code`.
+`startSession(req, res, login, account, flow)` in `authRoutes.ts` (use up the invite link, regenerate, save, `addSessionRecord`, respond) is shared by `/auth/login-status`, `/auth/login-code` and `/auth/verify`.
 
 **Sign-in limits.** `SlidingWindowLimiter` (`server/src/RateLimiter.ts`, `tryTake(key)`, `allows(key)`, `prune()`) counts takes per key in a rolling window; refused takes don't count. In production `POST /auth/login` needs room under three limits before `AccountStore.createAccount` runs: 3 per 10 minutes per email + `req.ip`, 8 per hour per email, and 100 per 10 minutes per `req.ip`. A sign-in email counts against all three or, when any one is full, none. A refusal is logged and answers `200 { error: 'Too many sign-in emails. ...' }`, which `LoginScreen` shows. `POST /auth/login-code` has its own limit of 100 tries per 10 minutes per `req.ip`. The limiters are pruned on `TokenStore`'s 5-minute cleanup tick (`TokenStore.pruneWithCleanup`). `req.ip` is the address the nearest proxy saw (`trust proxy` is 1 and the nginx template appends `$remote_addr` to `X-Forwarded-For`), so behind a further proxy or CDN it is that edge's address, which many players can share; the per-IP limits are set high for that reason.
 
 **Sign-in emails and notification emails** share a sender but nothing else. Sign-in emails have their own SES client, no queue, no daily limit and no configuration set, and `Account.emailProblem` never stops them (see `notifications.md` → Email).
 
 **Login screen.** `LoginScreen` is a real form with a labelled email field and an "Email me a sign-in code" button; errors are `role=alert`. After sending it shows "Check your email" with the address, a labelled code field (`inputmode=numeric`, `autocomplete=one-time-code`), a Sign in button, a resend button and "Use a different email". The form's submit goes to the code while the code field is up. `EmailSignIn` (`client/src/network/EmailSignIn.ts`) holds the current `loginId`, runs the poll and posts the code with it, and treats a code result like a poll result: approved enters the game (`App.enterAfterSignIn`), expired returns to the form, suspended opens the suspension screen, and a refused code shows in the alert line (`showCodeError`). Answers for a `loginId` it has left are dropped. While a code is being checked, a poll answering `expired` is ignored: a right code ends the login on the server before the code's own answer (which waits on the account and session writes) arrives. Resend posts `/auth/login` again for the same address and restarts the poll; "Use a different email" stops polling and returns to the form. An expired sign-in returns to the form with a message.
+
+### Test servers
+
+With `SERVER_ROLE=staging` (`server/src/serverRole.ts`; anything else is a live server) sign-in works as on localhost: `POST /auth/login` answers with a token, the client redeems it at `/auth/verify`, and no email is sent. A new address makes a new account, which then picks a username. Up to 100 sign-ins per IP in 10 minutes. `INVITE_ONLY` still applies when set. Nobody proves they own an address, so whoever types an `ADMIN_EMAILS` address is a super admin: use one nobody can guess, never a real one, and keep no real player data there. Notification emails are always off.
+
+`GET /api/server-info` (public) gives the role, `SERVER_NAME` and game version. The game shows the "Test server" bar from it, and the World Manager a TEST label.
 
 ## WebSocket auth via session cookie
 
@@ -61,6 +67,19 @@ Setting `INVITE_ONLY=true` restricts `POST /auth/login` to an allow list: anyone
 
 The invite list itself is persisted via `InviteListStore` (`server/src/auth/InviteListStore.ts`, `data/invite-list.json`) and managed from the admin dashboard's **Invite List** tab (only shown in the sidebar when `INVITE_ONLY=true` — see `docs/architecture/admin-dashboard.md`) via `GET/POST /api/admin/invite-list` and `DELETE /api/admin/invite-list/:email`. The gate calls `grantedAdminRole()`, so promoting someone in the dashboard also lets them sign in. It deliberately uses the *granted* role rather than the effective one, so a suspended admin falls through to the deactivated branch below and gets the appeal flow instead of a generic "invite-only" rejection.
 
+### Invite links
+
+`mountClient` (`server/src/clientPages.ts`) puts `APP_URL` in front of `og:image` when it serves `index.html`, because link previews need a full address.
+
+A player's personal link (`social.md` → Invite a friend) lets one new player past the gate, and works on open servers too.
+
+- `POST /auth/invite { code }` answers `{ valid: true, inviter, inviteOnly }` or `{ valid: false, inviteOnly }`, the same for unknown, used, expired and withdrawn codes and for a suspended inviter. It uses nothing up. 30 per 10 minutes per `req.ip`, then 429.
+- `POST /auth/login` takes an `inviteCode`. A code that admits this email passes the gate and is kept with the pending sign-in; a resend without one keeps it. A code that doesn't is refused with its own message when nothing else lets the email in, and ignored otherwise. One link can send 10 sign-in emails an hour, on top of the limits above.
+- **The link is used up in `startSession`**, once the address is proved, so a mistyped address costs nothing. On an invite-only server the email then joins the invite list, before the invite is saved: a crash between the two leaves the friend listed and the link open. If somebody else used the link in the meantime and nothing else lets the email in, no session starts: `{ status: 'expired', error }`, or 403 from `/auth/verify`.
+- Only an account without a username can use a link, and only one. The same email may use the same link again until it has a name or the link runs out, so closing the page halfway is harmless and staff taking a player off the list can't be undone with an old link.
+- `POST /auth/username` also takes an `inviteCode`, for a player who opened the link while signed in without a name. A link that doesn't work never stops the name.
+- **In the browser** (`client/src/network/pendingInvite.ts`): `captureInviteCode` moves the code from the address to `localStorage` (`friendInvite`), so it outlives a trip to the mail app. It goes with `/login` and `/username`, and is dropped once a name is chosen, the server says the link is no longer open, or 14 days pass. A lookup that fails (offline, 429) keeps it. Someone who already plays gets a toast naming the friend to look for, and the link stays unused. A view of another player's game neither reads nor keeps a code.
+
 ## Admin roles
 
 Two levels, defined in `server/src/auth/AdminRoles.ts`:
@@ -91,15 +110,16 @@ Bearer credentials an admin generates for themselves, used by the MCP content-au
 - The secret is `ipr_` + 32 random bytes as hex. It is **returned exactly once**, in the creation response, and stored only as a sha256 hash — `prefix` keeps the first 8 characters in the clear purely so a row is identifiable in the UI.
 - **Scoped to the owner.** `GET`/`POST /api/admin/api-tokens` and `DELETE /api/admin/api-tokens/:id` always operate on the caller's own tokens; revoke is filtered by owner email, so another admin's token id resolves as `404` rather than deleting anything.
 - **Session-only management.** All three routes sit behind `requireSession`, so a leaked token can't mint itself a longer-lived replacement or promote its owner.
-- **Tokens carry no permissions.** Authorization is re-derived from the owner's role on every single request, so a token belonging to someone who was demoted or suspended is inert — there is deliberately no cleanup pass on role removal, and nothing to forget to run.
+- **Tokens carry no permissions of their own.** Authorization is re-derived from the owner's role on every single request, so a token belonging to someone who was demoted or suspended is inert — there is deliberately no cleanup pass on role removal, and nothing to forget to run.
 - Optional expiry (`YYYY-MM-DD` from the dashboard's date picker means "through the end of that day"; a full ISO timestamp also works). An unparseable `expiresAt` counts as expired, so a corrupt record fails closed.
+- **Limited tokens.** `scope: 'content-read'` lets a token list published versions and download them (20 downloads in 10 minutes), and nothing else: `SCOPE_ROUTES` in `adminMiddleware.ts` names the allowed routes, so a new route is closed to it, and `/mcp` is too. It is meant to be stored on another server. Its hash is saved as `content-read:<sha256>`, so an older game version that knows no scopes rejects it instead of treating it as a full token.
 - `lastUsedAt` is stamped in memory on each authenticated request and flushed to disk on a 60-second timer rather than writing the file per request. `startFlush()`/`stopFlush()` are wired in `server/src/index.ts` next to `TokenStore`; `stopFlush()` is awaited on shutdown and persists whatever the last tick missed.
 
 MCP clients can also get a bearer credential through OAuth instead of a pasted token — see `docs/architecture/mcp.md` → OAuth. Those access tokens (`ipoa_…`) resolve through the same principal path below and follow the same rules: role re-checked on every request, `via: 'token'`, so they can't manage tokens or roles either.
 
 ## Unified admin auth
 
-`createAdminAuth({ accountStore, apiTokenStore, oauthStore? })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
+`createAdminAuth({ accountStore, apiTokenStore, oauthStore? })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId?, scope? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
 
 - `requireAdmin` — applied router-wide to `/api/admin/*` and to the `/api-docs/admin` Swagger UI. 401 unauthenticated / invalid or expired token, 403 authenticated-but-not-an-admin.
 - `requireSuperAdmin` — the extra check on role granting and staff gifts.

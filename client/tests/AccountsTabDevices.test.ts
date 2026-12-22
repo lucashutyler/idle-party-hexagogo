@@ -13,6 +13,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('shows who invited an account and whom it invited', () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ groups: [], duplicates: {} }) })));
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const accounts = [{ ...account('ann'), invitedBy: null }, { ...account('bob'), invitedBy: 'ann' }, { ...account('cat'), username: null, invitedBy: 'ann' }];
+  new AccountsTab().render(container, { accounts, rerenderTab: () => {} } as unknown as AdminContext);
+  const details = (email: string) => {
+    closeAllModals();
+    container.querySelector<HTMLElement>(`.account-detail-link[data-email="${email}"]`)!.click();
+    return document.querySelector('.admin-detail-list')!.textContent;
+  };
+  expect(details('ann@x')).toContain('Invitedbob, cat@x');
+  expect(details('ann@x')).not.toContain('Invited by');
+  expect(details('bob@x')).toContain('Invited byann');
+});
+
 it('shows the current group after a save is refused because the group changed', async () => {
   let groups: SharedDeviceGroup[] = [{ emails: ['ann@x', 'bob@x'], review: null }];
   vi.stubGlobal('alert', vi.fn());

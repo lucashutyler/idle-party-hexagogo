@@ -48,6 +48,9 @@ export const EN = {
   'settings.language': 'Language',
   'settings.language.sub': 'Saved on this device. The game reloads to change it.',
 
+  'testServer.notice': 'Test server. Progress here is separate from the live game.',
+  'testServer.dismiss': 'Hide this notice',
+
   'login.tagline': 'Your party keeps adventuring, even while you are away.',
   'login.email': 'Email',
   'login.email.example': 'you@example.com',
@@ -63,6 +66,11 @@ export const EN = {
   'login.signingIn': 'Signing in…',
   'login.otherEmail': 'Use a different email',
   'login.expired': 'That sign-in expired. Please ask for a new code.',
+  'login.hint.test': 'No email is sent on this test server. A new address makes a new account.',
+  'login.invite.title': '{name} invited you to play',
+  'login.invite.text': 'New here? Sign in and you become friends. You join their party after the tutorial.',
+  'login.invite.gone': 'That invite link has been used or has run out. You can still sign in.',
+  'login.invite.goneInviteOnly': 'That invite link has been used or has run out. If you signed up with it, just sign in. If not, ask your friend for a new one.',
   'login.error.noEmail': 'Enter your email',
   'login.error.badEmail': 'Enter a valid email address',
   'login.error.badCode': 'Enter the 6-digit code from the email',

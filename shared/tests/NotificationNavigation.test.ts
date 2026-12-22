@@ -32,6 +32,11 @@ describe('resolveNotificationNavigation', () => {
     expect(resolveNotificationNavigation(entryFor('friend_request_received'))).toEqual({ kind: 'friend_requests' });
   });
 
+  it('opens the friends list when an invited friend arrives, and the party when they wait to get in', () => {
+    expect(resolveNotificationNavigation(entryFor('friend_invite_joined', { username: 'alice' }))).toEqual({ kind: 'friends' });
+    expect(resolveNotificationNavigation(entryFor('friend_invite_waiting', { username: 'alice' }))).toEqual({ kind: 'party' });
+  });
+
   it('opens the trade an offer is about, and the chat for a mention', () => {
     expect(resolveNotificationNavigation(entryFor('trade_proposed', { tradeId: 't1' }))).toEqual({ kind: 'trade', tradeId: 't1' });
     expect(resolveNotificationNavigation(entryFor('trade_countered'))).toEqual({ kind: 'none' });

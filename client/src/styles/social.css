@@ -990,8 +990,13 @@ button.social-modal-close,
 }
 .party-hero-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
+}
+.party-hero-actions .friend-invites-open {
+  flex: 1 1 auto;
+  min-height: 44px;
 }
 .party-hero-actions .party-hero-find {
   flex: 1 1 auto;
@@ -1549,3 +1554,102 @@ input.trade-gold-input {
   text-align: right;
 }
 input.trade-gold-input:disabled { opacity: 0.5; }
+
+/* ── Invite a friend ─────────────────────────────────────── */
+.friend-invites-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 100%);
+  overflow: hidden;
+}
+.friend-invites-status {
+  padding: 0 14px;
+  font-size: var(--fs-sm);
+  text-align: center;
+  color: var(--text-2);
+}
+.friend-invites-status:not(:empty) {
+  padding-top: 10px;
+}
+.friend-invites-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 10px 14px 16px;
+}
+.friend-invites-body .social-action-btn,
+.social-people-list .friend-invites-open {
+  min-height: 44px;
+}
+.social-people-list .friend-invites-open {
+  margin-top: 10px;
+}
+.friend-invite-intro {
+  margin: 0 0 12px;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.friend-invite-make {
+  width: 100%;
+  font-size: var(--fs-md);
+}
+.friend-invite-make[aria-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.friend-invite-left {
+  margin: 8px 0 4px;
+  font-size: var(--fs-sm);
+  text-align: center;
+  color: var(--text-2);
+}
+.friend-invite-blocked {
+  padding: 10px 12px;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  background: var(--surface-1);
+  border: 2px dashed var(--text-3);
+  border-radius: var(--radius-md);
+}
+.friend-invite-link {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px;
+  background: var(--surface-1);
+  border: 2px solid var(--stroke);
+  border-radius: var(--radius-md);
+}
+.friend-invite-url {
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.friend-invite-send {
+  display: flex;
+  gap: 8px;
+}
+.friend-invite-send .social-action-btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.friend-invite-foot,
+.friend-invite-use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.friend-invite-use {
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--stroke);
+}
+.friend-invite-name {
+  min-width: 0;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}

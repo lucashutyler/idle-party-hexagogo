@@ -5,6 +5,7 @@ import express from 'express';
 import { AccountStore } from '../src/auth/AccountStore.js';
 import { MAX_CODE_ATTEMPTS, TokenStore } from '../src/auth/TokenStore.js';
 import type { InviteListStore } from '../src/auth/InviteListStore.js';
+import type { FriendInvites } from '../src/game/social/FriendInvites.js';
 
 const sendMagicLinkEmail = vi.hoisted(() => vi.fn<(email: string, token: string, code: string) => Promise<void>>());
 vi.mock('../src/auth/EmailService.js', () => ({ sendMagicLinkEmail }));
@@ -100,6 +101,7 @@ describe('production sign-in flow', () => {
       accountStore: accounts,
       tokenStore: new TokenStore(),
       inviteListStore: {} as InviteListStore,
+      friendInvites: { admits: () => false } as unknown as FriendInvites,
     }));
     server = await new Promise<Server>(resolve => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));

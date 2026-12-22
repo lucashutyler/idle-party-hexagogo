@@ -104,7 +104,8 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `SES_SNS_TOPIC_ARN` | SNS topic that SES reports bounces and spam complaints to | No |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Keys for push notifications (`npx web-push generate-vapid-keys`) and a `mailto:` address for push services to reach you. Without them push shows as not set up | No |
 | `ADMIN_EMAILS` | Comma-separated emails that are automatically **super admins** — the bootstrap set for the World Manager. Super admins grant `admin`/`superadmin` to everyone else from the dashboard. | Yes |
-| `INVITE_ONLY` | `true` restricts sign-in to admins plus the admin-managed invite list | No |
+| `CONTENT_LINK_NAME`, `CONTENT_LINK_URL`, `CONTENT_LINK_TOKEN` | Another server to bring content versions from (see [Move content between servers](#move-content-between-servers)) | No |
+| `INVITE_ONLY` | `true` restricts sign-in to admins, the admin-managed invite list and new players with a player's invite link | No |
 
 ### Notification emails and push
 
@@ -151,6 +152,26 @@ connection). nginx serves plain HTTP on `:80` behind the proxy.
 ## Auto-Deploy
 
 Pushes to `main` automatically deploy via GitHub Actions. The workflow SSHs into the server, then for **every** instance it finds under `/opt/idle-party-rpg*` it pulls the latest code, builds, syncs nginx, and restarts that instance's service. A new instance is picked up automatically — no workflow change needed. If one instance fails, the rest still deploy and the job reports the failure at the end.
+
+### Test server
+
+`sudo ./setup-prod.sh --staging` installs a test server beside or instead of a live one, on the `staging` branch. Add `--no-nginx` when a tunnel connects straight to the game's port. It sets `SERVER_ROLE=staging`, which shows a "Test server" bar, tells search engines to stay away, turns notification emails off, and lets any email address sign in at once with no email sent, as on localhost. Never put real player data on it: the script refuses a folder that already holds a game that isn't a test server.
+
+The super admin is the made-up `ADMIN_EMAILS` address in its `.env`. Treat it like a password: anyone who types it is an admin there.
+
+Pushes to `staging` don't run the deploy workflow. Update the server from a timer that fetches the branch, runs `npm ci`, `deploy/client-release.sh build` and `activate`, and restarts the service.
+
+### Move content between servers
+
+In the World Manager, **Versions** can export a version to a file and import one as a draft. To bring versions straight from another server, such as a test server:
+
+1. On the other server, open **API Tokens** and make a token that allows **Only reading published versions**.
+2. In this server's `.env`, set `CONTENT_LINK_NAME`, `CONTENT_LINK_URL` (https) and `CONTENT_LINK_TOKEN`, then restart it.
+3. **Bring from &lt;name&gt;** appears on the Versions page. The version arrives as a draft; publish and deploy it as usual.
+
+Never put a full token, or any token of the live server, on a test server.
+
+Behind nginx, files over 1 MB need `client_max_body_size 20m;` in the `server` block. New sites have it. Sites that certbot changed are not updated by the deploy, so add it there once by hand and reload nginx. Bringing a version from a linked server doesn't need it.
 
 ### Client releases and rollback
 
@@ -287,6 +308,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] People: one directory with search and Here / Online / Friends / Guild / Recent / Wants a party / All, one-tap Invite or Ask to join
 - [x] Leaderboard (Settings, or the trophy in People): all players with rank numbers, search, sort, filter
 - [x] Friends system (request-based two-way: send/accept/decline/revoke, auto-accept cross-requests)
+- [x] Invite links: a personal link that signs a new player up, also on an invite-only server, makes them the inviter's friend and brings them into the party after the tutorial; Invite a friend on the Party tab to make, share, copy and take back links
 - [x] Guild system (create at level 5+, leave, invites the target accepts or declines and that last 7 days, leaders can remove members)
 - [x] Guild ranks (Leader, Officer, Member, Recruit) with permissions the leader sets, and leadership handover
 - [x] Guild message of the day and description
@@ -483,6 +505,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Compare any two content versions, see what a deploy changes, and open the entry behind each problem
 - [x] Draft checks for forgotten content, and removal of broken links
 - [x] Scheduled deploys
+- [x] Move versions between servers: export, import, and pull from a linked server
 - [x] Item preview with upgrades, sources and real drop odds
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
@@ -499,6 +522,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] validate_draft — referential-integrity sweep before publish
 - [x] merge_zones and replace_text — fold zones together without changing any fight, and rename a place everywhere players read it
 - [x] Imagery tools — list asset kinds, upload/delete PNGs, and a coverage report showing which content is still missing art (artwork is live and unversioned, so these write directly rather than into a draft)
+- [x] simulate_battle — test fights over MCP: a made-up party against an encounter, zone, room or dungeon floor, live or draft, with the win rate, a fight log and what-if numbers (#299)
 - [x] OAuth sign-in for MCP clients — connect with just the server URL and approve on a consent page while signed in as an admin
 
 ### Infrastructure

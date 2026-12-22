@@ -1149,9 +1149,52 @@ body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
   cursor: pointer;
 }
 /* Everything that keeps clear of the notch keeps clear of the banner too. */
-:root[data-view-only] {
+:root:is([data-view-only], [data-test-server]) {
   --safe-top: calc(44px + env(safe-area-inset-top, 0px));
+}
+:root[data-test-server]:not([data-view-only]) {
+  --safe-top: var(--test-server-height, calc(44px + env(safe-area-inset-top, 0px)));
 }
 :root[data-view-only] :is(#chat-strip-slot, #chat-popout-root, .top-hud-bell-slot) {
   display: none;
 }
+
+/* ── Test server notice ──────────────────────────────────── */
+
+.test-server-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 99999;
+  box-sizing: border-box;
+  min-height: calc(44px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) var(--safe-right) 0 calc(12px + var(--safe-left));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #5b3a00;
+  color: #fff;
+  font: 700 14px/1.2 var(--font-body);
+}
+.test-server-bar span {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.test-server-bar button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.test-server-bar button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -4px;
+}
+:root[data-view-only] .test-server-bar { display: none; }

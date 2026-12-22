@@ -32,7 +32,7 @@ import {
   validateSkillDefinition,
   mapPlacementProblem,
 } from '@idle-party-rpg/shared';
-import type { RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses } from '@idle-party-rpg/shared';
+import type { DungeonReward, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
@@ -46,6 +46,8 @@ import { unfixableTables } from './BrokenLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 const PUBLISH_PROBLEMS_SHOWN = 5;
+const MAX_ISSUES = 1000;
+const MAX_MISSING_STEPS_SHOWN = 5;
 
 /** The admin-facing reason a draft with content problems can't be published. */
 export function formatPublishRefusal(problems: readonly string[]): string {
@@ -84,12 +86,28 @@ class IssueList {
   }
 
   private add(message: string, fixable: boolean): void {
+    if (this.found.length > MAX_ISSUES) return;
+    if (this.found.length === MAX_ISSUES) {
+      this.found.push({ type: 'world', id: 'world', message: `Only the first ${MAX_ISSUES} problems are listed. Fix these to see the rest.`, fixable: false });
+      return;
+    }
     this.found.push({ type: this.type, id: this.id, message, fixable });
   }
 }
 
 function isCount(value: unknown): boolean {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+}
+
+function isStackSize(value: unknown, min = 1): boolean {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= MAX_STACK;
+}
+
+function rewardQuantityProblems({ minQty, maxQty }: DungeonReward): string[] {
+  const problems: string[] = [];
+  if (minQty !== undefined && !isStackSize(minQty, 0)) problems.push(`minQty must be a whole number from 0 to ${MAX_STACK}.`);
+  if (maxQty !== undefined && !isStackSize(maxQty)) problems.push(`maxQty must be a whole number from 1 to ${MAX_STACK}.`);
+  return problems;
 }
 
 /** Checks only the fields staged quests, hunts, clears, open steps and party rules added. */
@@ -113,17 +131,43 @@ function questStageProblems(quest: QuestDefinition): string[] {
   const problems: string[] = [];
   const steps = questStageCount(quest);
   const used = new Set(quest.objectives.map(objectiveStage));
-  for (let step = 1; steps > 1 && step <= steps; step++) {
+  for (let step = 1; steps > 1 && step <= steps && problems.length < MAX_MISSING_STEPS_SHOWN; step++) {
     if (!used.has(step)) problems.push(`has no objective for step ${step} of ${steps}; number stages 1, 2, 3 without gaps.`);
   }
   if ((quest.stageTexts?.length ?? 0) > steps) problems.push(`has ${quest.stageTexts?.length} stageTexts for ${steps} step(s).`);
   return problems;
 }
 
+/** For each quest, the quest with the highest level among it and everything it needs. */
+function highestLevelNeeded(quests: readonly QuestDefinition[]): ReadonlyMap<string, QuestDefinition> {
+  const neededBy = new Map<string, QuestDefinition[]>();
+  for (const quest of quests) {
+    for (const preId of quest.prerequisiteQuestIds ?? []) {
+      const dependents = neededBy.get(preId);
+      if (dependents) dependents.push(quest);
+      else neededBy.set(preId, [quest]);
+    }
+  }
+  const highest = new Map<string, QuestDefinition>();
+  for (const source of [...quests].sort((a, b) => (b.requiredLevel ?? 0) - (a.requiredLevel ?? 0))) {
+    if (highest.has(source.id)) continue;
+    highest.set(source.id, source);
+    const reached = [source];
+    for (const quest of reached) {
+      for (const dependent of neededBy.get(quest.id) ?? []) {
+        if (highest.has(dependent.id)) continue;
+        highest.set(dependent.id, source);
+        reached.push(dependent);
+      }
+    }
+  }
+  return highest;
+}
+
 /** A level limit must sit on a quest every player can find and finish before the limit stops them. */
 function questLevelCapProblems(
   quest: QuestDefinition,
-  questsById: ReadonlyMap<string, QuestDefinition>,
+  highest: ReadonlyMap<string, QuestDefinition>,
   offeredIds: ReadonlySet<string>,
 ): string[] {
   const cap = quest.levelCap;
@@ -133,21 +177,21 @@ function questLevelCapProblems(
   if ((quest.repeat ?? 'once') !== 'once') problems.push('has a levelCap, so it must be a one-time quest.');
   if (!isMainQuest(quest)) problems.push(`has a levelCap, so its name must start with '${MAIN_QUEST_PREFIX}': players are pointed to it as a main-story quest.`);
   if (!offeredIds.has(quest.id)) problems.push('has a levelCap but no NPC standing in a room offers it.');
-  const seen = new Set<string>();
-  const queue = [quest];
-  for (let i = 0; i < queue.length; i++) {
-    const needed = queue[i];
-    if (seen.has(needed.id)) continue;
-    seen.add(needed.id);
-    if ((needed.requiredLevel ?? 0) > cap) {
-      const which = needed === quest ? 'requires' : `needs quest '${needed.id}', which requires`;
-      problems.push(`has levelCap ${cap} but ${which} level ${needed.requiredLevel}: a player stopped at ${cap} could never finish it.`);
-    }
-    for (const preId of needed.prerequisiteQuestIds ?? []) {
-      const pre = questsById.get(preId);
-      if (pre) queue.push(pre);
-    }
+  const needed = (quest.requiredLevel ?? 0) > cap ? quest : highest.get(quest.id) ?? quest;
+  if ((needed.requiredLevel ?? 0) > cap) {
+    const which = needed === quest ? 'requires' : `needs quest '${needed.id}', which requires`;
+    problems.push(`has levelCap ${cap} but ${which} level ${needed.requiredLevel}: a player stopped at ${cap} could never finish it.`);
   }
+  return problems;
+}
+
+function tutorialEndProblems(quest: QuestDefinition, offeredIds: ReadonlySet<string>, otherId: string | undefined): string[] {
+  if (quest.endsTutorial === undefined) return [];
+  if (quest.endsTutorial !== true) return ['endsTutorial must be true, or left out.'];
+  const problems: string[] = [];
+  if ((quest.repeat ?? 'once') !== 'once') problems.push('has endsTutorial, so it must be a one-time quest.');
+  if (!offeredIds.has(quest.id)) problems.push('has endsTutorial but no NPC standing in a room offers it.');
+  if (otherId !== undefined) problems.push(`has endsTutorial, but so does quest '${otherId}': only one quest can end the tutorial.`);
   return problems;
 }
 
@@ -384,6 +428,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         if (!itemIds.has(reward.itemId)) {
           problems.brokenLink(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} references unknown item '${reward.itemId}'.`);
         }
+        for (const problem of rewardQuantityProblems(reward)) problems.push(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} ${problem}`);
       });
     });
     if (dungeon.entryRequirements?.requiredItemId && !itemIds.has(dungeon.entryRequirements.requiredItemId)) {
@@ -393,6 +438,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       if (!itemIds.has(reward.itemId)) {
         problems.brokenLink(`Dungeon '${dungeon.id}' firstClearRewards ${index} references unknown item '${reward.itemId}'.`);
       }
+      for (const problem of rewardQuantityProblems(reward)) problems.push(`Dungeon '${dungeon.id}' firstClearRewards ${index} ${problem}`);
     });
   }
 
@@ -512,6 +558,9 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       if (reward.kind === 'item' && !itemIds.has(reward.itemId)) {
         problems.push(`Quest '${quest.id}' reward ${index} (item) references unknown item '${reward.itemId}'.`);
       }
+      if (reward.kind === 'item' && !isStackSize(reward.quantity)) {
+        problems.push(`Quest '${quest.id}' reward ${index} (item) quantity must be a whole number from 1 to ${MAX_STACK}.`);
+      }
       if (reward.kind === 'recipe') {
         const problem = taughtRecipeProblem(reward.recipeId, recipeById);
         if (problem) problems.push(`Quest '${quest.id}' reward ${index} (recipe) ${problem}`);
@@ -530,7 +579,6 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   }
 
   // --- Quest prerequisites + cycle detection ---
-  const questsById = new Map((snapshot.quests ?? []).map(q => [q.id, q]));
   for (const quest of snapshot.quests ?? []) {
     problems.about('quests', quest.id);
     (quest.prerequisiteQuestIds ?? []).forEach((preId, index) => {
@@ -541,25 +589,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   }
   const placedNpcIds = new Set((snapshot.world?.tiles ?? []).map(tile => tile.npcId));
   const offeredIds = new Set((snapshot.npcs ?? []).filter(npc => placedNpcIds.has(npc.id)).flatMap(npc => npc.questIds ?? []));
+  const highest = highestLevelNeeded(snapshot.quests ?? []);
+  const tutorialEndId = (snapshot.quests ?? []).find(quest => quest.endsTutorial === true)?.id;
   for (const quest of snapshot.quests ?? []) {
     problems.about('quests', quest.id);
-    for (const problem of questLevelCapProblems(quest, questsById, offeredIds)) problems.push(`Quest '${quest.id}' ${problem}`);
+    for (const problem of questLevelCapProblems(quest, highest, offeredIds)) problems.push(`Quest '${quest.id}' ${problem}`);
+    for (const problem of tutorialEndProblems(quest, offeredIds, tutorialEndId === quest.id ? undefined : tutorialEndId)) problems.push(`Quest '${quest.id}' ${problem}`);
   }
-  const cycleReports = new Set<string>();
-  for (const startQuest of snapshot.quests ?? []) {
-    const path: string[] = [];
-    const visiting = new Set<string>();
-    const cycle = findQuestCycle(startQuest.id, questsById, path, visiting);
-    if (cycle) {
-      // Dedup by the distinct quest ids involved (order-independent), so the same
-      // cycle discovered from different starting quests is only reported once.
-      const key = [...new Set(cycle.slice(0, -1))].sort().join('|');
-      if (!cycleReports.has(key)) {
-        cycleReports.add(key);
-        problems.about('quests', cycle[0]);
-        problems.push(`Quest '${cycle[0]}' has a circular prerequisite chain: ${cycle.join(' -> ')}.`);
-      }
-    }
+  for (const cycle of findQuestCycles(snapshot.quests ?? [])) {
+    problems.about('quests', cycle[0]);
+    problems.push(`Quest '${cycle[0]}' has a circular prerequisite chain: ${cycle.join(' -> ')}.`);
   }
 
   // --- Sets ---
@@ -610,22 +649,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
 
   // --- World start tiles ---
   problems.about('world', 'world');
-  const defaultMapTile = snapshot.world.tiles.find(
-    t => t.mapId === snapshot.world.defaultMapId
-      && t.col === snapshot.world.startTile.col
-      && t.row === snapshot.world.startTile.row,
-  );
-  if (!defaultMapTile) {
+  const placeOf = (mapId: string, { col, row }: { col: number; row: number }) => `${mapId}:${col},${row}`;
+  const places = new Set(snapshot.world.tiles.map(tile => placeOf(tile.mapId, tile)));
+  if (!places.has(placeOf(snapshot.world.defaultMapId, snapshot.world.startTile))) {
     problems.push(
       `World start tile (${snapshot.world.startTile.col}, ${snapshot.world.startTile.row}) on default map '${snapshot.world.defaultMapId}' does not resolve to any room.`,
     );
   }
   for (const map of snapshot.world.maps) {
     problems.about('maps', map.id);
-    const found = snapshot.world.tiles.find(
-      t => t.mapId === map.id && t.col === map.startTile.col && t.row === map.startTile.row,
-    );
-    if (!found) {
+    if (!places.has(placeOf(map.id, map.startTile))) {
       problems.push(`Map '${map.id}' start tile (${map.startTile.col}, ${map.startTile.row}) does not resolve to any room.`);
     }
     const placement = mapPlacementProblem(map, snapshot.world.maps);
@@ -685,34 +718,34 @@ function waypointInfo(snapshot: ContentSnapshot): string[] {
 }
 
 /**
- * Depth-first search for a cycle in the prerequisite graph reachable from `questId`.
- * Returns the cycle as an ordered list of quest ids (first entry repeated at the end
- * conceptually, but callers render it as `a -> b -> a`) or null if no cycle is found
- * from this starting point.
+ * Walks every quest's prerequisites once and returns each circle found, as `a, b, a`. A circle that shares a quest with
+ * another may show only once that one is fixed. No recursion: a chain can be thousands of quests long.
  */
-function findQuestCycle(
-  questId: string,
-  questsById: Map<string, { id: string; prerequisiteQuestIds?: string[] }>,
-  path: string[],
-  visiting: Set<string>,
-): string[] | null {
-  if (visiting.has(questId)) {
-    const cycleStart = path.indexOf(questId);
-    const cycle = path.slice(cycleStart);
-    cycle.push(questId);
-    return cycle;
+function findQuestCycles(quests: readonly QuestDefinition[]): string[][] {
+  const needs = new Map(quests.map(q => [q.id, q.prerequisiteQuestIds ?? []]));
+  const done = new Set<string>();
+  const cycles: string[][] = [];
+  for (const { id: startId } of quests) {
+    if (done.has(startId)) continue;
+    const path = [{ id: startId, next: 0 }];
+    const onPath = new Set([startId]);
+    while (path.length > 0) {
+      const step = path[path.length - 1];
+      const preId = needs.get(step.id)![step.next++];
+      if (preId === undefined) {
+        path.pop();
+        onPath.delete(step.id);
+        done.add(step.id);
+      } else if (onPath.has(preId)) {
+        const ids = path.map(({ id }) => id);
+        cycles.push([...ids.slice(ids.indexOf(preId)), preId]);
+        for (const id of ids) done.add(id);
+        break;
+      } else if (needs.has(preId) && !done.has(preId)) {
+        path.push({ id: preId, next: 0 });
+        onPath.add(preId);
+      }
+    }
   }
-  const quest = questsById.get(questId);
-  if (!quest) return null;
-
-  visiting.add(questId);
-  path.push(questId);
-  for (const preId of quest.prerequisiteQuestIds ?? []) {
-    if (!questsById.has(preId)) continue;
-    const found = findQuestCycle(preId, questsById, path, visiting);
-    if (found) return found;
-  }
-  path.pop();
-  visiting.delete(questId);
-  return null;
+  return cycles;
 }

@@ -1,5 +1,5 @@
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
-import { MAX_PARTY_SIZE, PARTY_INVITES_PER_MEMBER, classIconHtml, isBlockedUser } from '@idle-party-rpg/shared';
+import { MAX_PARTY_SIZE, PARTY_INVITES_PER_MEMBER, cappedInvites, classIconHtml, isBlockedUser } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { WANTS_PARTY_TEXT, taggedNameHtml, guildTagOf, wantsPartyOf } from './guildTag';
 import { escapeHtml } from './ItemIcon';
@@ -68,7 +68,7 @@ export class PartySuggestion {
       return;
     }
     const social = state.social!;
-    const inviteOut = (social.partyOutgoingInvites ?? []).length >= PARTY_INVITES_PER_MEMBER;
+    const inviteOut = cappedInvites(social.partyOutgoingInvites ?? []).length >= PARTY_INVITES_PER_MEMBER;
     const rows = players.slice(0, MAX_ROWS).map(({ username, className, invited }) => {
       const name = escapeHtml(username);
       const wants = wantsPartyOf(social, username) ? ` <span class="wants-party-tag">${WANTS_PARTY_TEXT}</span>` : '';

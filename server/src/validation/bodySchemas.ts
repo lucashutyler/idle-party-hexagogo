@@ -18,7 +18,7 @@ const room = z.looseObject({ mapId: id.nullish(), col: number.nullish(), row: nu
 
 export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /accounts/:email/role': z.looseObject({ role: text.nullish() }),
-  'POST /api-tokens': z.looseObject({ label: text.nullish(), expiresAt: text.nullish() }),
+  'POST /api-tokens': z.looseObject({ label: text.nullish(), scope: text.nullish(), expiresAt: text.nullish() }),
   'POST /invite-list': z.looseObject({ email: text.nullish() }),
   'POST /reports/:id/clear-guild-text': z.looseObject({ field: text.nullish(), text: longText.nullish() }),
   'POST /reports/:id/remove-guild-event': z.looseObject({ eventId: id.nullish() }),
@@ -68,6 +68,8 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'POST /versions': z.looseObject({ name: text.nullish(), fromVersionId: id.nullish() }),
   'PUT /versions/:id': z.looseObject({ name: text.nullish() }),
   'POST /versions/:id/remove-broken-links': z.looseObject({ type: text.optional(), id: id.optional() }),
+  'POST /linked-server/import': z.looseObject({ versionId: id.nullish() }),
+  'POST /linked-server/artwork': z.looseObject({ held: z.boolean().nullish() }),
   'POST /versions/:id/schedule': z.looseObject({ runAt: text.nullish() }),
   'PUT /shared-devices': z.looseObject({ emails: z.array(text).nullish(), status: text.nullish(), note: longText.optional() }),
   'PUT /analytics/tutorial-quest': z.looseObject({ questId: id.nullish() }),
@@ -81,14 +83,16 @@ export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
   'DELETE /npcs/:id', 'DELETE /world-events/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
   'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id', 'DELETE /deploy-schedule/:id',
   'POST /tile-types/seed', 'POST /skills/seed', 'POST /versions/:id/publish', 'POST /versions/:id/deploy',
+  'POST /versions/import',
   'POST /items/:id/artwork', 'DELETE /items/:id/artwork', 'POST /artwork/:kind/:id', 'DELETE /artwork/:kind/:id',
   'POST /assets/:kind/:id', 'DELETE /assets/:kind/:id',
 ];
 
 export const AUTH_BODIES = {
-  login: z.looseObject({ email: text }),
+  login: z.looseObject({ email: text, inviteCode: text.nullish() }),
+  invite: z.looseObject({ code: text }),
   approve: z.looseObject({ token: text }),
   loginCode: z.looseObject({ loginId: text, code: text }),
-  username: z.looseObject({ username: text }),
+  username: z.looseObject({ username: text, inviteCode: text.nullish() }),
   appeal: z.looseObject({ email: text, text: longText }),
 };

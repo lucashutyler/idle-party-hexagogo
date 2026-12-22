@@ -439,6 +439,39 @@ button.notif-prefs-bulk-btn {
   text-align: center;
   text-wrap: balance;
 }
+.login-invite {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 360px;
+  padding: 12px 16px;
+  text-align: center;
+  background: var(--surface-1);
+  border: 2px solid var(--gold);
+  border-radius: var(--radius-lg);
+}
+.login-invite[hidden] {
+  display: none;
+}
+.login-invite.gone {
+  border: 2px dashed var(--text-3);
+}
+.login-invite-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: var(--fs-lg);
+  line-height: 1.2;
+  color: var(--gold);
+  overflow-wrap: anywhere;
+}
+.login-invite-text {
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  color: var(--text-2);
+}
 .login-form {
   align-items: stretch;
   flex: none;

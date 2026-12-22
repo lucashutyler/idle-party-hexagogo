@@ -494,6 +494,7 @@ const sharedComponents = {
         expiresAt: { type: 'string', nullable: true, description: 'ISO timestamp, or null for a token that never expires' },
         lastUsedAt: { type: 'string', nullable: true, description: 'ISO timestamp of the last authenticated request, flushed to disk about once a minute' },
         expired: { type: 'boolean' },
+        scope: { type: 'string', enum: ['content-read'], description: 'Set on a token that can only read published versions' },
       },
     },
     AssetInfo: {
@@ -782,6 +783,7 @@ export const adminSwaggerSpec = {
             properties: {
               label: { type: 'string', example: 'laptop MCP', description: 'Truncated to 60 characters' },
               expiresAt: { type: 'string', nullable: true, example: '2026-12-01', description: 'YYYY-MM-DD (through the end of that day) or a full ISO timestamp. Omit or null for a token that never expires.' },
+              scope: { type: 'string', enum: ['content-read'], nullable: true, description: 'content-read: only list and download published versions. Omit for a full token.' },
             },
           } } },
         },
@@ -846,7 +848,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'All accounts with online status',
-        description: 'Each account carries its granted `role` (null for non-admins) and `roleLocked` (true when the role comes from ADMIN_EMAILS).',
+        description: 'Each account carries its granted `role` (null for non-admins) and `roleLocked` (true when the role comes from ADMIN_EMAILS). `invitedBy` is the player whose invite link they came by, or null.',
         responses: { 200: { description: 'Account list' } },
       },
     },
@@ -1545,7 +1547,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Versions'],
         summary: 'List all content versions',
-        responses: { 200: { description: 'Version list with active version ID' } },
+        responses: { 200: { description: '{ versions, activeVersionId, serverName, gameVersion }. A content-read token sees only published versions.' } },
       },
       post: {
         tags: ['Versions'],
@@ -1633,6 +1635,67 @@ export const adminSwaggerSpec = {
           200: { description: '{ labels, problems, advice }: problems ({ type, id, message, fixable }) stop a publish; advice ({ rule, type, title, ids }) never does' },
           404: { description: 'Version not found' },
         },
+      },
+    },
+    '/api/admin/versions/{id}/bundle': {
+      get: {
+        tags: ['Versions'],
+        summary: 'Download a version as a file another server can import',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Gzipped JSON: the content, the game update it was made for and a list of artwork', content: { 'application/gzip': { schema: { type: 'string', format: 'binary' } } } },
+          404: { description: 'Version not found, or a draft asked for with a content-read token' },
+          409: { description: 'An import would refuse this version; the error says what to fix' },
+          429: { description: 'Too many downloads with a content-read token' },
+        },
+      },
+    },
+    '/api/admin/versions/import': {
+      post: {
+        tags: ['Versions'],
+        summary: 'Import a downloaded version as a new draft',
+        requestBody: { required: true, content: { 'application/gzip': { schema: { type: 'string', format: 'binary' } } } },
+        responses: {
+          200: { description: '{ draft: { id, name, problems, blocked?, warnings }, missing, different }: artwork to upload by hand' },
+          400: { description: 'Not a version, or content that is refused; the error says which entry' },
+          409: { description: 'Another import is running' },
+          413: { description: 'Larger than 16 MB' },
+        },
+      },
+    },
+    '/api/admin/linked-server': {
+      get: {
+        tags: ['Versions'],
+        summary: 'The server versions can be brought from, as set in .env',
+        responses: { 200: { description: '{ configured, name, reachable?, gameVersion?, problem? }' } },
+      },
+    },
+    '/api/admin/linked-server/versions': {
+      get: {
+        tags: ['Versions'],
+        summary: 'Published versions on the linked server, newest first',
+        responses: { 200: { description: '{ versions: [{ id, name, isActive, publishedAt }] }' }, 400: { description: 'It refused or could not be reached' }, 409: { description: 'No linked server' } },
+      },
+    },
+    '/api/admin/linked-server/import': {
+      get: {
+        tags: ['Versions'],
+        summary: 'Progress or result of the last import from the linked server',
+        responses: { 200: { description: '{ import }: null when none ran since the server started' } },
+      },
+      post: {
+        tags: ['Versions'],
+        summary: 'Bring a version from the linked server as a draft, with artwork nothing live uses',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['versionId'], properties: { versionId: { type: 'string' } } } } } },
+        responses: { 202: { description: 'Started; follow it with GET' }, 409: { description: 'No linked server, or another import is running' } },
+      },
+    },
+    '/api/admin/linked-server/artwork': {
+      post: {
+        tags: ['Versions'],
+        summary: 'Try failed pictures of the last import again, and with held also copy the ones players see at once',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['held'], properties: { held: { type: 'boolean' } } } } } },
+        responses: { 202: { description: 'Started; follow it with GET /linked-server/import' }, 409: { description: 'Nothing left to copy, or an import is running' } },
       },
     },
     '/api/admin/versions/{id}/remove-broken-links': {
@@ -1859,11 +1922,31 @@ export const gameSwaggerSpec = {
           content: { 'application/json': { schema: {
             type: 'object',
             required: ['email'],
-            properties: { email: { type: 'string', example: 'player@example.com' } },
+            properties: { email: { type: 'string', example: 'player@example.com' }, inviteCode: { type: 'string', description: 'The code of an invite link. Lets a new player past an invite-only gate; ignored when it no longer works and the gate is open' } },
           } } },
         },
         responses: {
           200: { description: 'Login initiated. Dev: returns token directly. Prod: emails a 6-digit code and a link, returns { mode, loginId, sent }; or { error } when the sign-in email limit is reached.' },
+        },
+      },
+    },
+    '/auth/invite': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Who an invite link is from',
+        description: 'Uses nothing up. Unknown, used, expired and withdrawn codes all get the same answer.',
+        security: [],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            required: ['code'],
+            properties: { code: { type: 'string' } },
+          } } },
+        },
+        responses: {
+          200: { description: '{ valid: true, inviter, inviteOnly } or { valid: false, inviteOnly }' },
+          429: { description: 'Too many lookups from this address' },
         },
       },
     },
@@ -1984,6 +2067,28 @@ export const gameSwaggerSpec = {
         tags: ['Game'],
         summary: 'Get skill definitions and per-class slot schedules',
         responses: { 200: { description: 'Returns { skills, slotSchedules } keyed by skill ID / class name' } },
+      },
+    },
+
+    // ── Server ──
+    '/api/server-info': {
+      get: {
+        tags: ['Health'],
+        summary: 'Whether this is the live game or a test server',
+        security: [],
+        responses: {
+          200: {
+            description: 'Server role, name and game version',
+            content: { 'application/json': { schema: {
+              type: 'object',
+              properties: {
+                role: { type: 'string', enum: ['live', 'staging'] },
+                name: { type: 'string', description: 'Set by the operator; empty when unset' },
+                gameVersion: { type: 'string' },
+              },
+            } } },
+          },
+        },
       },
     },
 
