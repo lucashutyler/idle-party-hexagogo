@@ -7,7 +7,7 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'crowded', 'visitor'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author'];
@@ -33,13 +33,22 @@ const ELEMENT_ROOM = { col: 4, row: 3 };
 export const ELEMENT_RING = 'e2e_ember_ring';
 export const ELEMENT_WOLF = 'e2e_frost_wolf';
 
+/** A room with everything a room can have. Not beside START, whose heroes find the rooms around it by fighting there. */
+const CROWDED_ROOM = { col: 4, row: 2 };
+export const CROWDED_NAME = 'Old Dwarven Smelting Hall Crossroads';
+
+/** Behind one of its doors, and found by nobody. */
+export const UNFOUND_CELLAR_NAME = 'Secret Cellar';
+const UNFOUND_CELLAR = { col: 1, row: 3 };
+
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
 const HARVEST_ROOM = { col: 3, row: 2 };
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: CROWDED_ROOM };
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -65,12 +74,13 @@ export function writePlayers(dataDir: string): void {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
       accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
+      const extraRoom = EXTRA_ROOMS[role];
       const partner = role === 'people' || role === 'mate';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
         battleCount: 0,
         combatLog: [],
-        unlockedKeys: (role === 'elements' ? [...EXPLORED, ELEMENT_ROOM] : EXPLORED).map(cubeKey),
+        unlockedKeys: [...EXPLORED, ...(extraRoom ? [extraRoom] : [])].map(cubeKey),
         position: HERO_ROOMS[role] ?? START,
         target: null,
         movementQueue: [],
@@ -146,9 +156,10 @@ export async function writeContent(): Promise<void> {
   const { token } = await login.json() as { token: string };
   const verified = await fetch(`${base}/auth/verify?token=${token}`);
   const cookie = verified.headers.getSetCookie().map(line => line.split(';')[0]).join('; ');
-  const put = async (route: string, body: unknown): Promise<void> => {
+  const put = async (route: string, body: unknown): Promise<unknown> => {
     const res = await fetch(`${base}/api/admin/${route}`, { method: 'PUT', headers: { ...headers, cookie }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`Test content ${route}: ${res.status} ${await res.text()}`);
+    return res.json();
   };
   for (const rarity of ['epic', 'legendary'] as const) {
     const id = RARITY_SAMPLES[rarity];
@@ -185,6 +196,18 @@ export async function writeContent(): Promise<void> {
   await put('items/e2e_rune', { id: 'e2e_rune', name: 'Teleport Rune', rarity: 'uncommon', value: 25, consumable: true, rune: true, iconEmoji: '🌀' });
   await put('recipes/e2e_carve', { id: 'e2e_carve', name: 'Carve a Teleport Rune', durationSeconds: 1, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'e2e_rune', quantity: 1 } });
   for (const room of ROOMS) await put('world/tile', room);
+  await put('dungeons/e2e_vault', {
+    id: 'e2e_vault', name: 'Test Vault', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: ELEMENT_WOLF, weight: 1 }] }],
+  });
+  const { world } = await put('world/tile', { ...UNFOUND_CELLAR, type: 'forest', zone: 'hatchetmill', name: UNFOUND_CELLAR_NAME }) as { world: { tiles: { id: string; col: number; row: number }[] } };
+  const doorTo = ({ col, row }: { col: number; row: number }) => ({ mapId: DEFAULT_MAP_ID, tileId: world.tiles.find(tile => tile.col === col && tile.row === row)!.id });
+  await put('world/tile', {
+    ...CROWDED_ROOM, type: 'e2e_forge', zone: 'hatchetmill', name: CROWDED_NAME, npcId: 'e2e_npc', shopId: 'e2e_shop', dungeonId: 'e2e_vault', waypoint: { cost: 0 },
+    harvest: { name: 'Iron vein', icon: '⛏️', verb: 'Mine', waitMinutes: 90, loot: [{ itemId: 'mangy_pelt', chance: 1 }] },
+    transitions: [doorTo(UNFOUND_CELLAR), doorTo(START)],
+    effects: [{ name: 'Choking Smoke', target: { kind: 'party' }, speedPercent: -5 }],
+    defendable: { gold: 250, to: 'bank' },
+  });
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {
     ...harbor, id: 'e2e_lore_1', order: 1, title: 'The Night the Bells Stopped Ringing Over the Water', triggers: [{ kind: 'item', itemId: 'cracked_idol' }],
