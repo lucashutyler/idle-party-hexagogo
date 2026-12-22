@@ -49,6 +49,7 @@ const SCHEMAS = {
   leave_dungeon: empty,
   go_to_player: message({ username: playerName, pickUp: z.boolean().optional(), accept: routeWarnings }),
   use_portal: withItem,
+  use_waypoint: message({ roomId: id }),
   bind_town: empty,
 
   request_state: empty,

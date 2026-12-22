@@ -32,6 +32,7 @@ import { PartyBattleManager } from './PartyBattleManager.js';
 import type { CombatSendOptions, PortalResult, RoomMoveResult } from './PartyBattleManager.js';
 import { LEADERS_ONLY, moveRefusalText } from './MoveRefusals.js';
 import { routeIndexOf } from './RouteIndexCache.js';
+import { waypointsOf } from './Waypoints.js';
 import type { ContentStore } from './ContentStore.js';
 import type { AccountStore } from '../auth/AccountStore.js';
 import { prepareStatePush, encodeStatePush } from './StatePush.js';
@@ -1709,6 +1710,10 @@ export class PlayerManager {
       const partyId = session.getPartyId();
       return partyId ? this.partyBattles.getPartyFog(partyId, session.username) : null;
     };
+    session.getWaypoints = () => {
+      const partyId = session.getPartyId();
+      return partyId ? this.partyBattles.getWaypoints(partyId, session.username) : null;
+    };
   }
 
   /** Ensure a player is in a party. Auto-creates a solo party if needed. */
@@ -2574,6 +2579,27 @@ export class PlayerManager {
       this.outcomes?.item(username, itemId, 'used');
       this.noteOwnTravelOrder(username);
     }
+    return result;
+  }
+
+  /** Travel from the waypoint the party stands at to another; this player pays, and only if the trip happens. */
+  handleUseWaypoint(username: string, roomId: string): PortalResult {
+    const session = this.sessions.get(username);
+    const partyId = session?.getPartyId();
+    if (!session?.hasCharacter() || !partyId) return { success: false, error: moveRefusalText('no_party') };
+    const member = this.parties.getParty(partyId)?.members.find(m => m.username === username);
+    if (!member || !canMove(member.role)) return { success: false, error: LEADERS_ONLY.travel };
+    const result = this.partyBattles.portalTo(
+      partyId,
+      roomId,
+      () => { session.deductGold(waypointsOf(this.content).get(roomId) ?? 0); },
+      {
+        refusal: () => this.partyBattles.waypointRefusal(partyId, roomId, session),
+        notFound: "Someone in your party hasn't found that room yet.",
+        arrived: name => `Your party traveled by waypoint to ${name}.`,
+      },
+    );
+    if (result.success) this.noteOwnTravelOrder(username);
     return result;
   }
 

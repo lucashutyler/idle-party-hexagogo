@@ -34,6 +34,7 @@ export const ANALYTICS_VIEWS = {
   loadouts: 'Loadouts',
   lock: 'Locked room',
   map_list: 'Map list',
+  map_search: 'Map search',
   monster: 'Monster details',
   notification_settings: 'Notification settings',
   notifications: 'Notifications',
@@ -48,6 +49,7 @@ export const ANALYTICS_VIEWS = {
   shop: 'Shop',
   skill_picker: 'Skill picker',
   trade: 'Trade',
+  waypoints: 'Waypoints',
 } as const;
 
 function hasKey(table: object, value: unknown): boolean {
@@ -84,6 +86,7 @@ export const ANALYTICS_ACTIONS = {
   learn_recipe: 'Learn a recipe',
   bind_town: 'Bind to a town',
   use_portal: 'Use a town portal',
+  use_waypoint: 'Travel by waypoint',
   craft_queue: 'Craft an item',
   artisan_order: 'Order from an artisan',
   commission_request: 'Commission a player',

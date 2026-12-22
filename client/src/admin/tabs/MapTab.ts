@@ -10,6 +10,7 @@ import {
   getNeighbor,
   TILE_CONFIGS,
   HEX_SIZE,
+  MAX_WAYPOINT_COST,
   DEFAULT_MAP_ID,
   toRoomRequirements,
   resolveTileRequirements,
@@ -943,6 +944,7 @@ export class MapTab implements Tab {
     glyph('shops', def.shopId ? '🛒' : null, -0.4, 0.4);
     glyph('dungeons', def.dungeonId ? '🏰' : null, 0.4, 0.4);
     glyph('encounters', def.encounterTable?.length ? '⚔️' : null, 0, 0.6);
+    glyph('waypoints', def.waypoint ? '💠' : null, 0.6, 0);
     glyph('gates', isRoomGateEmpty(gate) ? null : '🔒', 0, -0.6);
   }
 
@@ -1156,6 +1158,14 @@ export class MapTab implements Tab {
           itemNoneLabel: '(use type default)',
           hint: 'Every party member must satisfy every requirement to enter this room. Unset fields fall back to the tile type.',
         })}
+        <label class="admin-form-checkbox">
+          <input type="checkbox" id="sidebar-waypoint" ${tile.waypoint ? 'checked' : ''}${disabled}>
+          Waypoint
+        </label>
+        <label id="sidebar-waypoint-cost-row"${tile.waypoint ? '' : ' hidden'}>Gold to travel here
+          <input type="number" id="sidebar-waypoint-cost" min="0" max="${MAX_WAYPOINT_COST}" step="1" value="${tile.waypoint?.cost ?? 0}"${disabled}>
+        </label>
+        <div class="admin-form-hint">Parties at one waypoint can travel to any other that every member has stood in.</div>
         <div class="admin-form-coords">Coordinates (${tile.col}, ${tile.row})</div>
         <label class="admin-form-checkbox">
           <input type="checkbox" id="sidebar-custom-encounters" ${tile.encounterTable?.length ? 'checked' : ''}${disabled}>
@@ -1202,6 +1212,19 @@ export class MapTab implements Tab {
       else delete this.selectedTile.dungeonId;
       this.scheduleSave(ctx);
     });
+    const waypointCheck = document.getElementById('sidebar-waypoint') as HTMLInputElement;
+    const waypointCost = document.getElementById('sidebar-waypoint-cost') as HTMLInputElement;
+    const applyWaypoint = (): void => {
+      if (!this.selectedTile) return;
+      const cost = Math.min(MAX_WAYPOINT_COST, Math.max(0, Math.round(Number(waypointCost.value) || 0)));
+      if (waypointCheck.checked) this.selectedTile.waypoint = { cost };
+      else delete this.selectedTile.waypoint;
+      document.getElementById('sidebar-waypoint-cost-row')!.hidden = !waypointCheck.checked;
+      this.scheduleSave(ctx);
+      this.draw(ctx);
+    };
+    waypointCheck?.addEventListener('change', applyWaypoint);
+    waypointCost?.addEventListener('input', applyWaypoint);
     const applyEntryRequirements = (): void => {
       if (!this.selectedTile) return;
       const reqs = readEntryRequirements('sidebar-req');

@@ -615,6 +615,34 @@ button.map-list-item[aria-current="true"] { border-color: rgba(127, 216, 255, 0.
   transform-origin: 0 50%;
 }
 
+/* At the top, clear of a phone's keyboard. */
+.player-options-overlay > .map-search-modal {
+  align-self: flex-start;
+  margin-top: 8px;
+  border-radius: var(--radius-xl);
+}
+.map-search-input {
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.map-search-results { margin-top: 10px; }
+.map-search-note {
+  margin: 0 0 10px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-2);
+}
+button.waypoint-item[aria-disabled="true"] { cursor: default; }
+button.waypoint-item[aria-disabled="true"] .map-list-name { color: var(--text-3); }
+.waypoint-blocked {
+  grid-column: 1 / -1;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  color: #ff9d8a;
+}
+.room-view-monsters[hidden] { display: none; }
+
 .map-zoom-controls {
   right: 12px;
   bottom: 12px;
@@ -1091,13 +1119,14 @@ button.room-sheet-go[hidden] { display: none; }
 #screen-map[data-sheet="bottom"] .map-zoom-controls {
   transform: translateY(calc(-1 * var(--room-sheet-h, 112px)));
 }
+#screen-map[data-controls="most"] button.map-search-btn,
 #screen-map[data-controls="some"] button.map-zoom-btn:not(.map-recenter),
 #screen-map:is([data-controls="some"], [data-controls="none"]) .room-status,
 #screen-map[data-controls="none"] .map-zoom-controls {
   display: none;
 }
 /* A taller map leaves the controls clear of the panel, which is only as tall as its content. */
-@media (max-height: 759px) {
+@media (max-height: 809px) {
   #screen-map[data-sheet="side"] .map-zoom-controls {
     transform: translateX(-320px);
   }

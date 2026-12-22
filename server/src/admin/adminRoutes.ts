@@ -27,7 +27,7 @@ import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
-import { normalizeRoomRequirements, normalizeTransitions, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -478,11 +478,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       }
     }
 
+    const waypoint = normalizeWaypoint(req.body.waypoint);
+    if (waypoint === null) {
+      res.status(400).json({ error: WAYPOINT_SHAPE_ERROR });
+      return;
+    }
+
     // Only include encounterTable if it has entries
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions) };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);

@@ -190,6 +190,22 @@ describe('MapTab undo and redo', () => {
   });
 });
 
+describe('MapTab waypoints', () => {
+  it('sets a waypoint with its cost, and clears it again', async () => {
+    click(1);
+    const id = server.tiles.find(t => t.col === 1)!.id;
+    expect(el('sidebar-waypoint-cost-row').hidden).toBe(true);
+    el<HTMLInputElement>('sidebar-waypoint').click();
+    el<HTMLInputElement>('sidebar-waypoint-cost').value = '25';
+    el('sidebar-waypoint-cost').dispatchEvent(new Event('input'));
+    await settle();
+    expect(serverRoom(id)!.waypoint).toEqual({ cost: 25 });
+    el<HTMLInputElement>('sidebar-waypoint').click();
+    await settle();
+    expect(serverRoom(id)!.waypoint).toBeUndefined();
+  });
+});
+
 describe('MapTab on touch', () => {
   const touch = (name: string, ...cols: number[]) => {
     const e = new Event(name, { bubbles: true, cancelable: true });

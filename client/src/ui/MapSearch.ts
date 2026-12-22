@@ -1,0 +1,120 @@
+import type { ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { GameClient } from '../network/GameClient';
+import type { WorldCache } from '../network/WorldCache';
+import { escapeHtml } from './ItemIcon';
+import { searchFoundRooms } from './mapSearchModel';
+import type { MapSearchResult } from './mapSearchModel';
+import { bringToFront, release } from './ModalStack';
+import { deferWhilePressed, setHtml } from './render';
+import { previewRoomLock, roomRequirements } from './RoomEntryCheck';
+
+const MAX_QUERY_LENGTH = 60;
+
+/** The Search sheet: find a room the player has found by its name, zone or what stands in it. */
+export class MapSearch {
+  private overlay: HTMLElement | null = null;
+  private results: HTMLElement | null = null;
+  private unsubscribe: (() => void) | null = null;
+  private query = '';
+  private shownFor: Pick<ServerStateMessage, 'unlocked' | 'currentMapId'> | null = null;
+
+  constructor(
+    private readonly gameClient: GameClient,
+    private readonly worldCache: WorldCache,
+    private readonly onPick: (roomId: string) => void,
+  ) {}
+
+  open(): void {
+    if (this.overlay) return;
+    const overlay = document.createElement('div');
+    overlay.className = 'player-options-overlay map-list-overlay';
+    overlay.innerHTML = `
+      <div class="player-options-modal map-list-modal map-search-modal" role="dialog" aria-label="Search the map">
+        <div class="player-options-header">
+          <span class="player-options-title">Search the map</span>
+          <button type="button" class="player-options-close" aria-label="Close">×</button>
+        </div>
+        <div class="map-list-body">
+          <input type="search" class="items-search-input map-search-input" maxlength="${MAX_QUERY_LENGTH}" autocomplete="off"
+            enterkeyhint="search" placeholder="Room, zone, shop or person" aria-label="Search rooms you have found">
+          <div class="map-search-results" aria-live="polite"></div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    this.overlay = overlay;
+    this.results = overlay.querySelector('.map-search-results');
+    const input = overlay.querySelector<HTMLInputElement>('.map-search-input')!;
+    input.value = this.query;
+
+    overlay.addEventListener('click', (e) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (target === overlay || target?.closest('.player-options-close')) {
+        this.close();
+        return;
+      }
+      const roomId = target?.closest<HTMLElement>('.map-search-item')?.dataset.roomId;
+      if (roomId) this.pick(roomId);
+    });
+    input.addEventListener('input', () => {
+      this.query = input.value;
+      this.render();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const first = this.results?.querySelector<HTMLElement>('.map-search-item')?.dataset.roomId;
+      if (first) this.pick(first);
+    });
+    bringToFront(overlay, () => this.close(), { view: 'map_search' });
+    input.focus();
+    input.select();
+
+    this.render();
+    this.unsubscribe = this.gameClient.subscribe((state) => {
+      const same = this.shownFor?.unlocked === state.unlocked && this.shownFor?.currentMapId === state.currentMapId;
+      if (!same && this.results) deferWhilePressed(this.results, () => this.render());
+    });
+  }
+
+  close(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    if (!this.overlay) return;
+    release(this.overlay);
+    this.overlay.remove();
+    this.overlay = null;
+    this.results = null;
+  }
+
+  private pick(roomId: string): void {
+    this.close();
+    this.onPick(roomId);
+  }
+
+  private render(): void {
+    if (!this.results) return;
+    const state = this.gameClient.lastState;
+    this.shownFor = state;
+    if (!this.query.trim()) {
+      setHtml(this.results, '<p class="map-search-note">Finds any room you have found, on every map.</p>');
+      return;
+    }
+    const isLocked = (room: WorldTileDefinition) => previewRoomLock(roomRequirements(room, this.worldCache), state) !== null;
+    const { shown, total } = searchFoundRooms(this.query, state, this.worldCache, isLocked);
+    if (total === 0) {
+      setHtml(this.results, '<p class="map-search-note">No room you have found matches.</p>');
+      return;
+    }
+    const more = total > shown.length ? `<p class="map-search-note">${total - shown.length} more. Type more to narrow it down.</p>` : '';
+    setHtml(this.results, `<ul class="map-list">${shown.map(resultHtml).join('')}</ul>${more}`);
+  }
+}
+
+function resultHtml(result: MapSearchResult): string {
+  const tag = result.partyHere ? '<span class="map-list-tag">Your party is here</span>' : '';
+  const lines = [result.place, result.contents.join(', ')].filter(Boolean);
+  return `<li><button type="button" class="map-list-item map-search-item" data-room-id="${escapeHtml(result.roomId)}">`
+    + `<span class="map-list-name">${escapeHtml(result.name)}</span>${tag}`
+    + lines.map(line => `<span class="map-list-count">${escapeHtml(line)}</span>`).join('')
+    + '</button></li>';
+}

@@ -1,6 +1,7 @@
 import { TileType } from './HexTile.js';
 import type { EncounterTableEntry } from '../systems/ZoneTypes.js';
 import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
+import type { RoomWaypoint } from './Waypoint.js';
 
 /**
  * Schema for defining a map.
@@ -64,6 +65,8 @@ export interface WorldTileDefinition {
    * edits; a room may have several exits.
    */
   transitions?: MapTransitionLink[];
+  /** Makes the room a fast-travel stop for parties that have visited it. */
+  waypoint?: RoomWaypoint;
 }
 
 /**

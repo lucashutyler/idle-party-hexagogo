@@ -7,15 +7,19 @@ import {
   MAX_PARTY_SIZE,
   MAX_STACK,
   MAX_STATUS_RESIST_PERCENT,
+  MAX_WAYPOINT_COST,
   MIN_MONSTER_ACTION_INTERVAL_MS,
   MONSTER_SKILL_CATALOG,
   MONSTER_TIERS,
   QUEST_SCREENS,
   STATUS_RESIST_FIELDS,
+  buildRouteIndex,
   findZonesSpanningMaps,
   isAuthoredMonsterLevel,
   isMainQuest,
   isQuestScreen,
+  isTileTraversable,
+  isWaypointCost,
   suggestTierFromHp,
   migrateLegacySet,
   migrateLegacySkill,
@@ -158,7 +162,8 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
   const npcIds = new Set((snapshot.npcs ?? []).map(n => n.id));
   const questIds = new Set((snapshot.quests ?? []).map(q => q.id));
   const dungeonIds = new Set((snapshot.dungeons ?? []).map(d => d.id));
-  const tileTypeIds = new Set((snapshot.tileTypes ?? []).map(t => t.id));
+  const tileTypes = new Map((snapshot.tileTypes ?? []).map(t => [t.id, t]));
+  const tileTypeIds = new Set(tileTypes.keys());
   const skillIds = new Set((snapshot.skills ?? []).map(s => s.id));
   const mapIds = new Set(snapshot.world.maps.map(m => m.id));
   const tileById = new Map(snapshot.world.tiles.map(t => [t.id, t]));
@@ -218,6 +223,14 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
       problems.push(`Room '${tile.name}' (${tile.id}) references unknown map '${tile.mapId}'.`);
     }
     checkRoomRequirements(tile.entryRequirements, `Room '${tile.name}' (${tile.id})`);
+    if (tile.waypoint) {
+      if (!isWaypointCost(tile.waypoint.cost)) {
+        problems.push(`Room '${tile.name}' (${tile.id}) waypoint cost must be a whole number from 0 to ${MAX_WAYPOINT_COST}.`);
+      }
+      if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) {
+        problems.push(`Room '${tile.name}' (${tile.id}) is a waypoint but can't be walked into.`);
+      }
+    }
     (tile.transitions ?? []).forEach((transition, index) => {
       const target = tileById.get(transition.tileId);
       if (!target || target.mapId !== transition.mapId) {
@@ -547,11 +560,35 @@ export function findContentInfo(snapshot: ContentSnapshot): string[] {
       info.push(`Monster '${monster.id}' has no tier, but its HP is in the '${suggested}' range for its damage — consider tier '${suggested}' (tiers are never set automatically).`);
     }
   }
+  info.push(...waypointInfo(snapshot));
   return info;
 }
 
 function isNumberAtLeast(value: unknown, min: number): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= min;
+}
+
+function waypointInfo(snapshot: ContentSnapshot): string[] {
+  const { world } = snapshot;
+  const waypoints = world.tiles.filter(t => t.waypoint);
+  if (waypoints.length === 0) return [];
+  const info: string[] = [];
+  if (waypoints.length === 1) info.push(`Room '${waypoints[0].name}' is the only waypoint. Players need at least two to travel between.`);
+
+  const types = new Map((snapshot.tileTypes ?? []).map(t => [t.id, t]));
+  const index = buildRouteIndex(world.tiles.map(t => ({ ...t, traversable: isTileTraversable(t.type, types.get(t.type)) })));
+  const start = world.tiles.find(t => t.mapId === world.defaultMapId && t.col === world.startTile.col && t.row === world.startTile.row);
+  const startArea = start && index.areaOf(start.id);
+  if (startArea === undefined) return info;
+  const reached = new Set([startArea]);
+  for (const area of reached) {
+    for (const door of index.doorsOfArea(area)) reached.add(index.areaOf(door.toTileId)!);
+  }
+  for (const room of waypoints) {
+    const area = index.areaOf(room.id);
+    if (area !== undefined && !reached.has(area)) info.push(`Waypoint '${room.name}' (${room.id}) can't be reached from the start room, so nobody can find it.`);
+  }
+  return info;
 }
 
 /**

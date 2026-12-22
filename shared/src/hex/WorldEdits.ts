@@ -4,7 +4,7 @@ import type { WorldData, WorldTileDefinition } from './MapSchema.js';
 /** Every room field an edit can change. Id and position never change. */
 export const ROOM_EDIT_FIELDS = [
   'name', 'type', 'zone', 'encounterTable', 'shopId', 'npcId', 'dungeonId',
-  'requiredItemId', 'entryRequirements', 'transitions',
+  'requiredItemId', 'entryRequirements', 'transitions', 'waypoint',
 ] as const satisfies readonly (keyof WorldTileDefinition)[];
 
 export type RoomEditField = (typeof ROOM_EDIT_FIELDS)[number];
