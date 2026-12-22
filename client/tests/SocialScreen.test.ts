@@ -1543,6 +1543,25 @@ describe('user popup', () => {
     expect(document.querySelector('.player-profile-overlay')).toBeNull();
   });
 
+  it('names the gems, enchant and salvage of a profile\'s item, which the viewer may never have owned', () => {
+    const key = 'boots~sruby~eflame';
+    const def = (id: string, name: string, extra = {}) => ({ id, name, rarity: 'common', ...extra });
+    const t = setup();
+    t.push([]);
+    (t.screen as unknown as { renderPlayerProfileModal(p: unknown): void }).renderPlayerProfileModal({
+      username: 'bob', className: 'Knight', level: 3, equipment: { foot: key }, setDefinitions: {}, skillLoadout: { equippedSkills: [] }, partyMembers: [],
+      itemDefinitions: {
+        [key]: def(key, 'Lava Boots', { equipSlot: 'foot', salvage: [{ itemId: 'scrap', quantity: 1 }], variant: { baseId: 'boots', upgrade: 0, sockets: ['ruby'], enchantId: 'flame' } }),
+        ruby: def('ruby', 'Bright Ruby'), flame: def('flame', 'Flame Rune'), scrap: def('scrap', 'Metal Scrap'),
+      },
+    });
+    document.querySelector<HTMLElement>(`.profile-slot-square[data-item-id="${key}"]`)!.click();
+    const popup = document.querySelector('.profile-item-popup-overlay')!.textContent;
+    for (const line of ['Sockets: Bright Ruby', 'Enchant: Flame Rune', 'Metal Scrap']) expect(popup).toContain(line);
+    dismissTop();
+    dismissTop();
+  });
+
   it('lists a profile\'s Attack as always on, on content that has one', () => {
     const skills = { knight_attack: { id: 'knight_attack', name: 'Attack', description: '', className: 'Knight', type: 'attack', unlockLevel: 1, sortOrder: 0, charge: 3.6, recovery: 0 } };
     const t = setup();

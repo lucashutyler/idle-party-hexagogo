@@ -1033,7 +1033,7 @@ export class PartyBattleManager {
       infos.push({
         username,
         level: session.getLevel(),
-        equippedItemIds: session.getEquippedItemIds(),
+        equippedItemIds: session.getEquippedBaseIds(),
         completedQuestIds: session.quests.getCompletedQuestIds(),
       });
     }
@@ -2592,17 +2592,13 @@ export class PartyBattleManager {
       if (!session) continue;
       const className = session.getClassName();
       if (!className) return { success: false, error: `${username} has no class yet.` };
-      let hasRequiredItem = true;
-      if (requiredItemId) {
-        const inInventory = session.getInventoryCount(requiredItemId) >= 1;
-        // Consumed items must come from inventory; otherwise equipped also counts.
-        hasRequiredItem = consumes ? inInventory : (inInventory || session.hasItemEquipped(requiredItemId));
-      }
+      const hasRequiredItem = !requiredItemId
+        || (consumes ? session.getInventoryCount(requiredItemId) >= 1 : session.holdsAnyCopy(requiredItemId));
       memberInfos.push({ username, level: session.getLevel(), className, hasRequiredItem });
     }
 
-    const requiredItemName = requiredItemId ? this.content.getItem(requiredItemId)?.name : undefined;
-    const reason = validateDungeonEntry(dungeon, memberInfos, requiredItemName);
+    const requiredItem = requiredItemId ? this.content.getItem(requiredItemId) : undefined;
+    const reason = validateDungeonEntry(dungeon, memberInfos, requiredItem);
     if (reason) return { success: false, error: reason };
 
     // Consume the entry item from every member (validation guarantees it's present).

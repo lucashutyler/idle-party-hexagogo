@@ -1,7 +1,7 @@
 import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
 import type { DungeonDefinition, ForecastResult, ServerForecastMessage, ServerStateMessage } from '@idle-party-rpg/shared';
 import { distinctClassRuleText, dungeonRecordMetrics } from '@idle-party-rpg/shared';
-import { dungeonItemName, previewDungeonEntry } from './DungeonEntryCheck';
+import { dungeonItemRule, previewDungeonEntry } from './DungeonEntryCheck';
 import { renderForecastRing } from './ForecastChip';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
@@ -333,10 +333,8 @@ export class DungeonEntryPopup {
     const classMix = distinctClassRuleText(req);
     if (classMix) lines.push(classMix);
 
-    const itemName = dungeonItemName(dungeon, state);
-    if (itemName) {
-      lines.push(req.consumeRequiredItem ? `Consumes ${escapeHtml(itemName)} (per member)` : `Requires ${escapeHtml(itemName)} (per member)`);
-    }
+    const itemRule = dungeonItemRule(dungeon, state);
+    if (itemRule) lines.push(escapeHtml(itemRule));
 
     if (lines.length === 0) return '';
     return `

@@ -3018,7 +3018,7 @@ export class SocialScreen implements Screen {
         if (!itemId) return;
         const def = profile.itemDefinitions[itemId];
         if (!def) return;
-        this.showProfileItemPopup(def, setDefs, equippedItemIds, profileClassName, el as HTMLElement);
+        this.showProfileItemPopup(def, profile.itemDefinitions, setDefs, equippedItemIds, profileClassName, el as HTMLElement);
       });
     }
 
@@ -3029,6 +3029,7 @@ export class SocialScreen implements Screen {
 
   private showProfileItemPopup(
     def: ItemDefinition,
+    itemDefs: Record<string, ItemDefinition>,
     setDefs: Record<string, SetDefinition>,
     equippedItemIds: Set<string>,
     profileClassName: string,
@@ -3041,11 +3042,6 @@ export class SocialScreen implements Screen {
       previous.remove();
     }
 
-    // Use the profile's item defs (sent with the profile message). Fall back to the
-    // viewer's itemDefinitions only as a last resort — don't merge their item names
-    // into another player's profile.
-    const profileMsg = this.gameClient.lastState;
-    const itemDefs = profileMsg?.itemDefinitions ?? {};
     const popupContent = renderItemPopupContent(def, {
       itemDefs,
       setDefs,

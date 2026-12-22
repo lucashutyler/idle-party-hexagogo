@@ -1,5 +1,5 @@
 import type { CodexCutscene, CodexKind, CodexLore, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
+import { baseItemId, buildMasteryEntry, codexRefKey, getEquippedBaseIds, getEquippedItemIds, knowsRecipe, listUnequippedEntries, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { monsterTraitsHtml, weaknessText } from '../damageTypes';
@@ -145,8 +145,9 @@ function itemKindText(def: ItemDefinition): string {
 }
 
 function ownedText(itemId: string, state: ServerStateMessage | null): string {
-  const count = state?.character?.inventory?.[itemId] ?? 0;
-  const equipped = getEquippedItemIds(state?.character?.equipment ?? {}).has(itemId);
+  const count = listUnequippedEntries(state?.character?.inventory ?? {})
+    .reduce((sum, [key, held]) => sum + (baseItemId(key) === itemId ? held : 0), 0);
+  const equipped = getEquippedBaseIds(state?.character?.equipment ?? {}).has(itemId);
   return [count > 0 ? `You have ${n(count)}` : '', equipped ? 'Equipped' : ''].filter(Boolean).join(' · ');
 }
 

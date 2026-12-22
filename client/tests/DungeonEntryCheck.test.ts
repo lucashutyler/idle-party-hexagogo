@@ -9,7 +9,7 @@ import type {
   PlayerListEntry,
   ServerStateMessage,
 } from '@idle-party-rpg/shared';
-import { dungeonItemName, previewDungeonEntry } from '../src/ui/DungeonEntryCheck';
+import { dungeonItemRule, previewDungeonEntry } from '../src/ui/DungeonEntryCheck';
 
 function dungeon(entryRequirements?: DungeonEntryRequirements): DungeonDefinition {
   return {
@@ -95,6 +95,16 @@ describe('previewDungeonEntry', () => {
     expect(previewDungeonEntry(dungeon({ requiredItemId: 'sigil' }), state)).toBeNull();
   });
 
+  it('accepts an enhanced copy, worn or carried, unless the item is consumed', () => {
+    const items = { boots: { id: 'boots', name: 'Lava Boots', equipSlot: 'foot' as const } };
+    for (const character of [{ equipment: { foot: 'boots~u1' } }, { inventory: { 'boots~sruby': 1 } }]) {
+      const state = makeState({ character, itemDefinitions: items });
+      expect(previewDungeonEntry(dungeon({ requiredItemId: 'boots' }), state)).toBeNull();
+      expect(previewDungeonEntry(dungeon({ requiredItemId: 'boots', consumeRequiredItem: true }), state))
+        .toBe("alice needs a plain Lava Boots in their bags to enter. A worn or enhanced one doesn't count.");
+    }
+  });
+
   it("names an item the viewer has never owned 'a key item'", () => {
     expect(previewDungeonEntry(dungeon({ requiredItemId: 'sigil' }), makeState())).toBe('alice needs a key item to enter.');
   });
@@ -138,12 +148,16 @@ describe('previewDungeonEntry', () => {
   });
 });
 
-describe('dungeonItemName', () => {
-  it('names the required item, falls back for unknown ones, and is undefined without one', () => {
-    const state = makeState({ itemDefinitions: { sigil: { id: 'sigil', name: 'Bone Sigil' } } });
-    expect(dungeonItemName(dungeon({ requiredItemId: 'sigil' }), state)).toBe('Bone Sigil');
-    expect(dungeonItemName(dungeon({ requiredItemId: 'other' }), state)).toBe('a key item');
-    expect(dungeonItemName(dungeon({ requiredItemId: 'sigil' }), null)).toBe('a key item');
-    expect(dungeonItemName(dungeon({ minLevel: 2 }), state)).toBeUndefined();
+describe('dungeonItemRule', () => {
+  it('says what is held or used up, and that a wearable item is taken as a plain copy', () => {
+    const state = makeState({ itemDefinitions: { sigil: { id: 'sigil', name: 'Bone Sigil' }, boots: { id: 'boots', name: 'Lava Boots', equipSlot: 'foot' } } });
+    expect(dungeonItemRule(dungeon({ requiredItemId: 'sigil' }), state)).toBe('Requires Bone Sigil (per member)');
+    expect(dungeonItemRule(dungeon({ requiredItemId: 'boots' }), state)).toBe('Requires Lava Boots (per member)');
+    expect(dungeonItemRule(dungeon({ requiredItemId: 'sigil', consumeRequiredItem: true }), state)).toBe('Consumes Bone Sigil (per member)');
+    expect(dungeonItemRule(dungeon({ requiredItemId: 'boots', consumeRequiredItem: true }), state))
+      .toBe('Consumes a plain Lava Boots from the bags, not a worn or enhanced one (per member)');
+    expect(dungeonItemRule(dungeon({ requiredItemId: 'other' }), state)).toBe('Requires a key item (per member)');
+    expect(dungeonItemRule(dungeon({ requiredItemId: 'sigil' }), null)).toBe('Requires a key item (per member)');
+    expect(dungeonItemRule(dungeon({ minLevel: 2 }), state)).toBeUndefined();
   });
 });
