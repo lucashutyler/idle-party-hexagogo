@@ -177,7 +177,8 @@
 ) {
   --mt-btn-bg: var(--grad-secondary);
   --mt-btn-edge: var(--edge-secondary);
-  --mt-btn-fg: var(--text-1);
+  --mt-btn-fg: var(--on-secondary);
+  --mt-btn-text-shadow: 0 2px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
 }
 
 :is(
@@ -185,7 +186,8 @@
 ) {
   --mt-btn-bg: var(--grad-success);
   --mt-btn-edge: var(--edge-success);
-  --mt-btn-fg: var(--text-1);
+  --mt-btn-fg: #fff;
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 :is(
@@ -195,8 +197,8 @@
 ) {
   --mt-btn-bg: var(--grad-primary);
   --mt-btn-edge: var(--edge-primary);
-  --mt-btn-fg: #5a3300;
-  --mt-btn-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  --mt-btn-fg: var(--on-primary);
+  --mt-btn-text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.45);
 }
 
 :is(
@@ -205,19 +207,22 @@
 ) {
   --mt-btn-bg: var(--grad-danger);
   --mt-btn-edge: var(--edge-danger);
-  --mt-btn-fg: var(--text-1);
+  --mt-btn-fg: #fff;
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 .room-view-action-dungeon {
   --mt-btn-bg: linear-gradient(180deg, #c08bff 0%, #7b3fe0 100%);
   --mt-btn-edge: #43207f;
-  --mt-btn-fg: var(--text-1);
+  --mt-btn-fg: #fff;
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 .room-view-action-travel {
   --mt-btn-bg: linear-gradient(180deg, #5fe8ff 0%, #1c9fc4 100%);
   --mt-btn-edge: #0d5a70;
   --mt-btn-fg: var(--text-1);
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 :is(
@@ -244,7 +249,7 @@
   font-size: var(--fs-sm);
   letter-spacing: 0.03em;
   color: var(--text-2);
-  background: rgba(6, 9, 24, 0.5);
+  background: rgba(var(--shade-rgb), 0.5);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.4), 0 1px 0 var(--stroke);
@@ -255,16 +260,16 @@
 }
 
 :is(.shop-toggle-btn, .social-filter-btn).active {
-  color: var(--text-1);
+  color: var(--on-secondary);
   background: var(--grad-secondary);
   border-color: var(--outline);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 2px 0 var(--edge-secondary);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
 }
 
 .chat-filter.active {
   color: var(--ch-color, var(--gold));
-  background: color-mix(in srgb, var(--ch-color, var(--gold)) 22%, rgba(6, 9, 24, 0.6));
+  background: color-mix(in srgb, var(--ch-color, var(--gold)) 22%, rgba(var(--shade-rgb), 0.6));
   border-color: var(--ch-color, var(--gold));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 0 8px color-mix(in srgb, var(--ch-color, var(--gold)) 35%, transparent);
 }
@@ -272,7 +277,7 @@
 .shop-toggle {
   gap: 4px;
   padding: 4px;
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
@@ -301,7 +306,7 @@
   font-size: var(--fs-xl);
   line-height: 1;
   text-align: center;
-  color: var(--text-1);
+  color: #fff;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
   background: var(--grad-danger);
   border: 2px solid var(--outline);
@@ -313,7 +318,7 @@
 }
 
 :is(.player-options-close, .room-view-close, .chat-popout-header-actions button):is(:hover, :active) {
-  color: var(--text-1);
+  color: #fff;
   background: var(--grad-danger);
   border-color: var(--outline);
 }
@@ -334,7 +339,7 @@
   font-weight: 700;
   font-size: var(--fs-md);
   color: var(--text-1);
-  background-color: rgba(6, 9, 24, 0.55);
+  background-color: rgba(var(--shade-rgb), 0.55);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45), 0 1px 0 var(--stroke);
@@ -458,8 +463,8 @@
   .trade-item-card, .dungeon-entry-reqs, .charitems-passive-info, .item-popup-compare, .verify-debug-pre,
   .charitems-stat, .shop-detail-controls
 ) {
-  background: rgba(6, 9, 24, 0.42);
-  border: 2px solid rgba(6, 9, 24, 0.55);
+  background: rgba(var(--shade-rgb), 0.42);
+  border: 2px solid rgba(var(--shade-rgb), 0.55);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 1px 0 var(--stroke);
 }
@@ -499,19 +504,19 @@
 }
 
 .social-badge.friend {
-  color: var(--text-1);
+  color: #fff;
   background: var(--grad-success);
 }
 
 :is(.social-badge.blocked) {
-  color: var(--text-1);
+  color: #fff;
   background: var(--grad-danger);
 }
 
 :is(.social-badge.owner, .patch-note-version, .craft-skill-level) {
-  color: #5a3300;
+  color: var(--on-primary);
   background: var(--grad-primary);
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+  text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.4);
 }
 
 .craft-class-tag {
@@ -523,7 +528,7 @@
 
 :is(.charitems-xp-bar, .craft-skill-xpbar, .craft-progress) {
   height: 12px;
-  background: rgba(6, 9, 24, 0.7);
+  background: rgba(var(--shade-rgb), 0.7);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.5), 0 1px 0 var(--stroke);
@@ -552,7 +557,7 @@
   font-weight: 700;
   font-size: var(--fs-xs);
   line-height: 1.4;
-  background: rgba(10, 15, 36, 0.95);
+  background: rgba(var(--bg-0-rgb), 0.95);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: inset 0 1px 0 var(--stroke-hi), var(--shadow-2);
@@ -574,7 +579,7 @@
   font-size: var(--fs-3xl);
   line-height: 1.05;
   color: var(--gold);
-  text-shadow: 0 3px 0 var(--outline), 0 0 18px rgba(255, 203, 61, 0.35);
+  text-shadow: 0 3px 0 var(--outline), 0 0 18px rgba(var(--gold-rgb), 0.35);
 }
 
 .login-subtitle {
@@ -675,8 +680,8 @@ button.login-button {
 
 .class-card.selected {
   border-color: var(--gold);
-  background: linear-gradient(180deg, #34469a 0%, #22306e 100%);
-  box-shadow: inset 0 1px 0 var(--stroke-hi), 0 0 0 2px rgba(255, 203, 61, 0.35), var(--glow-gold), var(--shadow-2);
+  background: var(--grad-selected);
+  box-shadow: inset 0 1px 0 var(--stroke-hi), 0 0 0 2px rgba(var(--gold-rgb), 0.35), var(--glow-gold), var(--shadow-2);
 }
 
 .class-card-title {
@@ -701,7 +706,7 @@ button.login-button {
 
 .class-card-stats span {
   padding: 2px 8px;
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
   border-radius: var(--radius-pill);
 }
 
@@ -892,7 +897,7 @@ button.notif-prefs-bulk-btn {
   font-synthesis: none;
   font-size: var(--fs-xs);
   color: var(--gold);
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
   border-bottom: 2px solid var(--outline);
 }
 
@@ -931,7 +936,7 @@ button.notif-prefs-bulk-btn {
 
 .charitems-skill-slot.filled.active {
   border-color: var(--gold);
-  box-shadow: inset 0 1px 0 var(--stroke-hi), inset 0 0 12px rgba(255, 203, 61, 0.22), 0 3px 0 var(--edge-primary);
+  box-shadow: inset 0 1px 0 var(--stroke-hi), inset 0 0 12px rgba(var(--gold-rgb), 0.22), 0 3px 0 var(--edge-primary);
 }
 
 .charitems-skill-slot.filled.passive {
@@ -940,14 +945,14 @@ button.notif-prefs-bulk-btn {
 }
 
 .charitems-skill-slot.empty {
-  background: rgba(6, 9, 24, 0.4);
+  background: rgba(var(--shade-rgb), 0.4);
   border-style: dashed;
   border-color: var(--stroke-hi);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
 }
 
 .charitems-skill-slot.locked {
-  background: rgba(6, 9, 24, 0.5);
+  background: rgba(var(--shade-rgb), 0.5);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
 }
 
@@ -997,7 +1002,7 @@ button.notif-prefs-bulk-btn {
 
 .charitems-meta-row > span {
   padding: 4px 12px;
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 1px 0 var(--stroke);
@@ -1087,7 +1092,7 @@ button.notif-prefs-bulk-btn {
 }
 
 .item-square-empty {
-  background: rgba(6, 9, 24, 0.5);
+  background: rgba(var(--shade-rgb), 0.5);
   border: 2px dashed var(--stroke-hi);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
 }
@@ -1318,7 +1323,7 @@ button.notif-prefs-bulk-btn {
 
 .trade-row-attention {
   border-color: var(--gold);
-  box-shadow: inset 0 1px 0 var(--stroke), 0 0 0 2px rgba(255, 203, 61, 0.3), var(--glow-gold);
+  box-shadow: inset 0 1px 0 var(--stroke), 0 0 0 2px rgba(var(--gold-rgb), 0.3), var(--glow-gold);
 }
 
 .trade-row-attention .trade-row-status {
@@ -1514,7 +1519,7 @@ button.notif-prefs-bulk-btn {
   padding-left: 10px;
   border-color: var(--gold);
   border-left-width: 2px;
-  background: linear-gradient(90deg, rgba(255, 203, 61, 0.2) 0%, rgba(255, 203, 61, 0.04) 100%), var(--surface-1);
+  background: linear-gradient(90deg, rgba(var(--gold-rgb), 0.2) 0%, rgba(var(--gold-rgb), 0.04) 100%), var(--surface-1);
   box-shadow: inset 0 1px 0 var(--stroke), var(--glow-gold);
 }
 
@@ -1548,7 +1553,7 @@ button.notif-prefs-bulk-btn {
   min-height: 52px;
   padding: 8px;
   gap: 6px;
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
@@ -1627,7 +1632,7 @@ button.notif-prefs-bulk-btn {
 }
 
 .user-popup-item:hover:not(:disabled) {
-  background: rgba(255, 203, 61, 0.1);
+  background: rgba(var(--gold-rgb), 0.1);
   color: var(--gold);
 }
 
@@ -1676,7 +1681,7 @@ button.notif-prefs-bulk-btn {
   align-self: center;
   justify-content: center;
   font-size: var(--fs-md);
-  color: #5a3300;
+  color: var(--on-primary);
   background: var(--grad-primary);
   border: 2px solid var(--outline);
   border-radius: 50%;
@@ -1806,7 +1811,7 @@ button:is(.trade-qty-dec, .trade-qty-inc, .gift-qty-dec, .gift-qty-inc) {
   gap: 8px;
   font-size: var(--fs-sm);
   font-weight: 700;
-  background: rgba(6, 9, 24, 0.4);
+  background: rgba(var(--shade-rgb), 0.4);
   border: 1px solid var(--stroke);
   border-radius: var(--radius-sm);
 }
@@ -1841,7 +1846,7 @@ button:is(.trade-qty-dec, .trade-qty-inc, .gift-qty-dec, .gift-qty-inc) {
 
 .shop-popup {
   padding: 16px;
-  box-shadow: inset 0 1px 0 var(--stroke-hi), inset 0 0 0 2px rgba(255, 203, 61, 0.25), var(--shadow-3);
+  box-shadow: inset 0 1px 0 var(--stroke-hi), inset 0 0 0 2px rgba(var(--gold-rgb), 0.25), var(--shadow-3);
 }
 
 .shop-header {
@@ -1859,7 +1864,7 @@ button:is(.trade-qty-dec, .trade-qty-inc, .gift-qty-dec, .gift-qty-inc) {
   padding: 4px 12px;
   font-size: var(--fs-sm);
   color: var(--gold);
-  background: rgba(6, 9, 24, 0.55);
+  background: rgba(var(--shade-rgb), 0.55);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 1px 0 var(--stroke);
@@ -1870,7 +1875,7 @@ button:is(.trade-qty-dec, .trade-qty-inc, .gift-qty-dec, .gift-qty-inc) {
   font-size: var(--fs-sm);
   font-weight: 800;
   color: var(--text-1);
-  background: rgba(255, 203, 61, 0.16);
+  background: rgba(var(--gold-rgb), 0.16);
   border: 2px solid var(--gold);
   border-radius: var(--radius-md);
 }
@@ -1884,7 +1889,7 @@ button:is(.trade-qty-dec, .trade-qty-inc, .gift-qty-dec, .gift-qty-inc) {
   font-size: var(--fs-2xs);
   line-height: 1.5;
   color: var(--gold);
-  background: linear-gradient(0deg, rgba(6, 9, 24, 0.92) 0%, rgba(6, 9, 24, 0.6) 100%);
+  background: linear-gradient(0deg, rgba(var(--shade-rgb), 0.92) 0%, rgba(var(--shade-rgb), 0.6) 100%);
   text-shadow: 0 1px 0 var(--outline);
 }
 
@@ -2006,7 +2011,7 @@ button.shop-qty-all {
 
 .room-party-group {
   padding: 10px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.015) 100%), rgba(10, 15, 36, 0.78);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.015) 100%), rgba(var(--bg-0-rgb), 0.78);
 }
 
 .room-party-self {
@@ -2042,7 +2047,7 @@ button.shop-qty-all {
 }
 
 .room-party-member:hover {
-  background: rgba(255, 203, 61, 0.14);
+  background: rgba(var(--gold-rgb), 0.14);
   border-color: var(--gold);
 }
 
@@ -2075,7 +2080,7 @@ button.room-view-action {
 .npc-talk-portrait-img {
   object-fit: contain;
   image-rendering: var(--art-rendering);
-  background: rgba(6, 9, 24, 0.5);
+  background: rgba(var(--shade-rgb), 0.5);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: inset 0 1px 0 var(--stroke-hi);
@@ -2105,7 +2110,7 @@ button.room-view-action {
   font-weight: 600;
   line-height: 1.5;
   color: var(--text-1);
-  background: rgba(6, 9, 24, 0.42);
+  background: rgba(var(--shade-rgb), 0.42);
   border-radius: var(--radius-lg);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3);
 }
@@ -2133,7 +2138,7 @@ button.room-view-action {
 .npc-talk-completion {
   padding: 12px;
   gap: 8px;
-  background: linear-gradient(180deg, rgba(255, 203, 61, 0.2) 0%, rgba(255, 203, 61, 0.05) 100%), var(--surface-1);
+  background: linear-gradient(180deg, rgba(var(--gold-rgb), 0.2) 0%, rgba(var(--gold-rgb), 0.05) 100%), var(--surface-1);
   border: 2px solid var(--gold);
   border-radius: var(--radius-md);
   box-shadow: var(--glow-gold);
@@ -2263,12 +2268,12 @@ button.map-zoom-btn {
   padding: 2px 6px;
   font-size: var(--fs-2xs);
   line-height: 1.2;
-  color: var(--text-1);
+  color: var(--on-secondary);
   background: var(--grad-secondary);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: 0 2px 0 var(--edge-secondary);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.45);
 }
 
 .three-map-path-dest {
@@ -2287,7 +2292,7 @@ button.map-zoom-btn {
 }
 
 .chat-popout-body {
-  background: rgba(6, 9, 24, 0.62);
+  background: rgba(var(--shade-rgb), 0.62);
 }
 
 .chat-popout-timeline {
@@ -2411,7 +2416,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 }
 
 .notif-row-main:hover {
-  background: rgba(255, 203, 61, 0.08);
+  background: rgba(var(--gold-rgb), 0.08);
 }
 
 .notif-row-dismiss {
@@ -2628,6 +2633,8 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   font-variant-numeric: tabular-nums;
 }
 
+.skill-card-meta-damage { white-space: normal; }
+
 .skill-card-meta-trigger {
   max-width: 100%;
   overflow: hidden;
@@ -2766,7 +2773,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   overflow: hidden;
   border: 2px solid var(--outline);
   border-radius: var(--radius-sm);
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
 }
 
 .shop-hire-emoji {
@@ -3234,7 +3241,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: conic-gradient(var(--fc) calc(var(--p) * 360deg), rgba(6, 9, 24, 0.75) 0);
+  background: conic-gradient(var(--fc) calc(var(--p) * 360deg), rgba(var(--shade-rgb), 0.75) 0);
   box-shadow: 0 0 0 2px var(--outline), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
@@ -3272,7 +3279,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 }
 
 .forecast-chip[data-state="loading"] .forecast-ring {
-  background: conic-gradient(var(--text-3) 0 25%, rgba(6, 9, 24, 0.75) 0);
+  background: conic-gradient(var(--text-3) 0 25%, rgba(var(--shade-rgb), 0.75) 0);
   animation: forecast-spin 1s linear infinite;
 }
 
@@ -3292,8 +3299,8 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   color: var(--text-2);
   text-align: left;
   white-space: normal;
-  background: rgba(6, 9, 24, 0.55);
-  border: 2px solid rgba(6, 9, 24, 0.7);
+  background: rgba(var(--shade-rgb), 0.55);
+  border: 2px solid rgba(var(--shade-rgb), 0.7);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 1px 0 var(--stroke);
 }
@@ -3450,7 +3457,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   font-size: var(--fs-sm);
   text-align: left;
   color: var(--text-1);
-  background: rgba(6, 9, 24, 0.62);
+  background: rgba(var(--shade-rgb), 0.62);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 1px 0 var(--stroke);
@@ -3507,8 +3514,8 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--text-2);
-  background: rgba(6, 9, 24, 0.42);
-  border: 2px solid rgba(6, 9, 24, 0.55);
+  background: rgba(var(--shade-rgb), 0.42);
+  border: 2px solid rgba(var(--shade-rgb), 0.55);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 1px 0 var(--stroke);
 }
@@ -3521,7 +3528,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   z-index: 1;
   margin: 0 -16px -16px;
   padding: 12px 16px 16px;
-  background: linear-gradient(180deg, rgba(28, 38, 89, 0) 0%, #1c2659 35%);
+  background: linear-gradient(180deg, rgba(var(--panel-lo-rgb), 0) 0%, rgb(var(--panel-lo-rgb)) 35%);
 }
 
 .dungeon-entry-forecast-head {
@@ -3591,7 +3598,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   display: flex;
   gap: 4px;
   padding: 4px;
-  background: rgba(6, 9, 24, 0.45);
+  background: rgba(var(--shade-rgb), 0.45);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
@@ -3618,8 +3625,8 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 }
 
 .settings-seg-btn.active {
-  color: var(--text-1);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  color: var(--on-secondary);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
   background: var(--grad-secondary);
   border-color: var(--outline);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 2px 0 var(--edge-secondary);
@@ -3698,8 +3705,8 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   gap: 8px;
   margin-top: 6px;
   padding: 10px;
-  background: rgba(6, 9, 24, 0.42);
-  border: 2px solid rgba(6, 9, 24, 0.55);
+  background: rgba(var(--shade-rgb), 0.42);
+  border: 2px solid rgba(var(--shade-rgb), 0.55);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 1px 0 var(--stroke);
 }
@@ -3825,7 +3832,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 .bestiary-bar {
   height: 10px;
   overflow: hidden;
-  background: rgba(6, 9, 24, 0.7);
+  background: rgba(var(--shade-rgb), 0.7);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.5);
@@ -3871,7 +3878,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   z-index: 1;
   margin: 0;
   padding: 4px 0;
-  background: rgba(36, 50, 112, 0.97);
+  background: var(--panel-head);
 }
 
 .bestiary-controls .bestiary-sort {
@@ -3960,7 +3967,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   position: relative;
   height: 14px;
   overflow: hidden;
-  background: rgba(6, 9, 24, 0.7);
+  background: rgba(var(--shade-rgb), 0.7);
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.5);
@@ -3975,7 +3982,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 
 .recap-level-base {
   left: 0;
-  background: rgba(255, 203, 61, 0.35);
+  background: rgba(var(--gold-rgb), 0.35);
 }
 
 .recap-level-fill {
@@ -4088,8 +4095,8 @@ button.recap-warning-action {
 .recap-continue {
   --mt-btn-bg: var(--grad-primary);
   --mt-btn-edge: var(--edge-primary);
-  --mt-btn-fg: #5a3300;
-  --mt-btn-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  --mt-btn-fg: var(--on-primary);
+  --mt-btn-text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.45);
   min-width: 140px;
 }
 
@@ -4184,7 +4191,7 @@ button.recap-quests-action {
   padding: 18px 16px 14px;
   text-align: center;
   background:
-    radial-gradient(120% 100% at 50% 0%, rgba(255, 203, 61, 0.35) 0%, rgba(255, 203, 61, 0) 70%),
+    radial-gradient(120% 100% at 50% 0%, rgba(var(--gold-rgb), 0.35) 0%, rgba(var(--gold-rgb), 0) 70%),
     linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
   border-bottom: 2px solid var(--outline);
   box-shadow: inset 0 1px 0 var(--stroke-hi);
@@ -4247,7 +4254,7 @@ button.recap-quests-action {
   padding: 10px;
   border: 1.5px solid var(--gold-deep);
   border-radius: var(--radius-md);
-  background: rgba(255, 203, 61, 0.08);
+  background: rgba(var(--gold-rgb), 0.08);
 }
 
 .dungeon-result-section-title {
@@ -4312,8 +4319,8 @@ button.recap-quests-action {
 .dungeon-result-continue {
   --mt-btn-bg: var(--grad-primary);
   --mt-btn-edge: var(--edge-primary);
-  --mt-btn-fg: #5a3300;
-  --mt-btn-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  --mt-btn-fg: var(--on-primary);
+  --mt-btn-text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.45);
   min-width: 140px;
 }
 

@@ -1,4 +1,5 @@
 import type { NotificationEntry, OutboundChannel } from '@idle-party-rpg/shared';
+import { renameMapKey } from '../UsernameKeyed.js';
 import type { OutboxState, OutboxStore, SentEmail, WaitingDigest } from './OutboxStore.js';
 
 const HOUR_MS = 60 * 60_000;
@@ -58,12 +59,16 @@ export class NotificationOutbox {
   rename(oldUsername: string, newUsername: string): void {
     for (const [key, digest] of [...this.waiting]) {
       if (digest.username !== oldUsername) continue;
-      this.waiting.delete(key);
       digest.username = newUsername;
-      this.waiting.set(keyOf(digest), digest);
+      renameMapKey(this.waiting, key, keyOf(digest));
+      renameMapKey(this.heldUntil, key, keyOf(digest));
       this.changed = true;
     }
-    for (const sent of this.emails) if (sent.username === oldUsername) sent.username = newUsername;
+    for (const sent of this.emails) {
+      if (sent.username !== oldUsername) continue;
+      sent.username = newUsername;
+      this.changed = true;
+    }
   }
 
   /** Every waiting summary that isn't being held. */

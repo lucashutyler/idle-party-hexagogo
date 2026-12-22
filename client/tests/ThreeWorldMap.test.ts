@@ -420,6 +420,21 @@ describe('ThreeWorldMap overlays', () => {
     expect(hoverRoom(container, 1, 0)).toEqual(['Zone: Market', '🪙 General Store', '📜 Shop Run', '👥 2 players here']);
   });
 
+  it('names a harvest node of the room type in the tooltip, and marks only a room\'s own', async () => {
+    const cache = await makeCache();
+    const node = { name: 'Iron vein', icon: '⛏️', waitMinutes: 60, loot: [] };
+    vi.spyOn(cache, 'getTileTypeDef').mockReturnValue({ id: 'plains', name: 'Plains', icon: '', color: '#00ff00', traversable: true, harvest: node });
+    const map = new ThreeWorldMap(container, cache);
+    map.applyServerState(makeState());
+    const markers = () => [...container.querySelectorAll('.three-map-marker')].map(m => m.textContent);
+    expect(markers()).toEqual(['🧙🗝️', '🪙']);
+    expect(hoverRoom(container, 1, 0)).toContain('⛏️ Iron vein');
+
+    cache.getTileByGuid('t-shop')!.harvest = node;
+    map.applyServerState(makeState({ unlocked: ['t-home', 't-shop', 't-fog'] }));
+    expect(markers()).toContain('🪙⛏️');
+  });
+
   it('marks explored rooms only, with a quest pip once a quest is ready', async () => {
     const map = new ThreeWorldMap(container, await makeCache());
     map.applyServerState(makeState());

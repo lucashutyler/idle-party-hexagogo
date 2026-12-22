@@ -1,4 +1,5 @@
 import type { FriendRequest } from '@idle-party-rpg/shared';
+import { renameFields, renameInSet, renameMapKey } from '../UsernameKeyed.js';
 
 /**
  * FriendsSystem manages friend requests and confirmed friendships.
@@ -195,6 +196,18 @@ export class FriendsSystem {
       }
     }
     this.incomingRequests.delete(username);
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const friends of this.friendLists.values()) renameInSet(friends, oldUsername, newUsername);
+    renameMapKey(this.friendLists, oldUsername, newUsername);
+    for (const requests of [this.outgoingRequests, this.incomingRequests]) {
+      for (const byOther of requests.values()) {
+        for (const request of byOther.values()) renameFields(request, ['fromUsername', 'toUsername'], oldUsername, newUsername);
+        renameMapKey(byOther, oldUsername, newUsername);
+      }
+      renameMapKey(requests, oldUsername, newUsername);
+    }
   }
 
   /** Add both players to each other's friend lists. */

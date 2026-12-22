@@ -1,5 +1,6 @@
 import type { GamePartyInfo, HiredHenchman, PartyGridPosition, PartyInvite, PartyJoinRequest, PartyRole } from '@idle-party-rpg/shared';
 import { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, PARTY_INVITES_PER_MEMBER, PARTY_JOIN_REQUEST_TTL_MS, cappedInvites, partyInviteExpiresAt } from '@idle-party-rpg/shared';
+import { renameFields, renameMapKey } from '../UsernameKeyed.js';
 
 export const INVITE_NO_LONGER_VALID = 'That invite is no longer valid';
 export const INVITE_NOT_FOUND = 'Invite not found or expired';
@@ -89,6 +90,16 @@ export class PartySystem {
 
   /** Open requests to join, keyed by requester: a player has at most one. */
   private joinRequests = new Map<string, PartyJoinRequest>();
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const { members } of this.parties.values()) {
+      for (const member of members) renameFields(member, ['username'], oldUsername, newUsername);
+    }
+    for (const invite of [...this.pendingInvites.values()].flat()) renameFields(invite, ['inviterUsername', 'targetUsername'], oldUsername, newUsername);
+    for (const request of this.joinRequests.values()) renameFields(request, ['requesterUsername', 'targetUsername'], oldUsername, newUsername);
+    renameMapKey(this.pendingInvites, oldUsername, newUsername);
+    renameMapKey(this.joinRequests, oldUsername, newUsername);
+  }
 
   /** Create a party with the given player as owner. Returns party or error string. */
   createParty(

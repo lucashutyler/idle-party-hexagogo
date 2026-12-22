@@ -1,6 +1,7 @@
 import { OUTCOME_ALL, baseItemId } from '@idle-party-rpg/shared';
 import type { AnalyticsRange, GameEvent, ItemOutcome, OutcomeReport, PartyKind } from '@idle-party-rpg/shared';
 import type { FightOutcome, GameOutcomeSink, OutcomeFighter } from '../game/GameOutcomes.js';
+import { renameInSet, renameMapKey } from '../game/UsernameKeyed.js';
 import { DAY_MS, dayKey, dayNumber } from './days.js';
 import { levelBand } from './levelBands.js';
 import type { LiveGame } from './LiveReport.js';
@@ -136,6 +137,11 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     this.record(tables => {
       if (!this.isLeftOut(username)) add(tables.skills, skillId, change, 1);
     });
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const seen of this.playersToday.values()) renameInSet(seen, oldUsername, newUsername);
+    renameMapKey(this.leftOut, oldUsername, newUsername);
   }
 
   /** Counts one minute online for everyone connected, by the size of their party. */

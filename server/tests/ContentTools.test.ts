@@ -6,6 +6,7 @@ import { asDeployed, diffSnapshots } from '../src/game/ContentDiff.js';
 import { findContentAdvice, findMonsterAdvice, formatContentAdvice } from '../src/game/ContentLint.js';
 import { CONTENT_SECTIONS } from '../src/game/ContentSections.js';
 import { findContentIssues, findContentProblems } from '../src/game/ContentValidation.js';
+import { testTheme } from './testTheme.js';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 import { fakeWorldMeta } from './testGrids.js';
 
@@ -35,6 +36,7 @@ function makeSnapshot(): ContentSnapshot {
       schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 },
     }],
     mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
+    themes: [testTheme()],
     cutscenes: [{
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
       triggers: [{ kind: 'enter_room', roomId: 'b' }, { kind: 'npc_talk', npcId: 'bob' }],
@@ -123,7 +125,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -267,6 +269,25 @@ describe('content advice', () => {
     snapshot.zones[0].encounterTable.push({ encounterId: 'spare', weight: 1 });
     Object.assign(snapshot.world.tiles[1], { shopId: 'shut', dungeonId: 'sealed' });
     expect(await rules(snapshot)).toEqual({});
+  });
+
+  it('counts an item harvested in a reachable room as a way to find lore', async () => {
+    const snapshot = makeSnapshot();
+    const [first] = snapshot.world.tiles;
+    snapshot.items.push({ id: 'ore', name: 'Ore', rarity: 'common' });
+    snapshot.lore = [{ id: 'dug', title: 'Dug', text: 'x', triggers: [{ kind: 'item', itemId: 'ore' }] }];
+    const node = { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] };
+    const unreachable = async () => (await rules(snapshot))['lore-unreachable'];
+    const type = { id: 'quarry', name: 'Quarry', icon: '', color: '#888888', traversable: true, harvest: node };
+    snapshot.tileTypes = [...(snapshot.tileTypes ?? []), type];
+    expect(await unreachable()).toEqual(['dug']);
+    first.harvest = node;
+    expect(await unreachable()).toBeUndefined();
+    first.type = 'quarry';
+    first.harvest = 'none';
+    expect(await unreachable()).toEqual(['dug']);
+    delete first.harvest;
+    expect(await unreachable()).toBeUndefined();
   });
 
   it('points out cutscenes with no trigger, and more than two on one moment', async () => {

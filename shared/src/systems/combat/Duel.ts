@@ -322,13 +322,14 @@ export function takesDuelTurn(step: Step, fighter: Duelist): boolean {
 function strikeInConfusion(step: Step, fighter: Duelist): void {
   const allies = step.state.players.filter(isAlive);
   const victim = allies[Math.floor(step.rng() * allies.length)];
+  const type = fighter.attack?.damageType ?? fighter.playerDamageType;
   step.kit = fighter.kit;
-  const { amount, crit } = rollDamage(step, fighter);
+  const { amount, crit } = rollDamage(step, fighter, undefined, { type });
   step.kit = 1;
   emit(step, 'attack', { src: playerRef(fighter), dst: playerRef(victim) });
   logLine(step, 'skill', `${fighter.username} attacks ${victim.username} in confusion!`);
   const raw = Math.max(1, Math.floor(amount * enemyDebuffFactor(fighter, step.state.duel!.foe)));
-  land(step, step, fighter, victim, { raw, type: fighter.playerDamageType, crit }, true);
+  land(step, step, fighter, victim, { raw, type, crit }, true);
 }
 
 /** The one way a fighter's damage reaches a fighter. Null when nobody was hit, so nothing rides along. */
@@ -391,7 +392,7 @@ function land(step: Step, defence: Step, attacker: Duelist, victim: PartyCombata
 
   if (quiet) return true;
   if (!isAlive(victim)) {
-    if (!isAoe && hasPassive(attacker, 'overflow')) overflowSplash(step, attacker, victim as Duelist, overkill);
+    if (!isAoe && hasPassive(attacker, 'overflow')) overflowSplash(step, attacker, victim as Duelist, overkill, type);
   } else if (damage > 0) {
     tryReaction(defence, 'self_hit', [victim], {
       trigger: 'self_hit', ally: victim, enemy: aliveOrUndefined(attacker), hit: { amount: damage, damageType: type, attacker },

@@ -1,4 +1,5 @@
 import type { DamageType } from '../CharacterStats.js';
+import { damageFamily, resistanceFor } from '../Elements.js';
 import type { EquipmentBonuses } from '../ItemTypes.js';
 import type { Resistance } from '../MonsterTypes.js';
 import { MONSTER_DAMAGE_BUFF_TYPE } from '../MonsterSkills.js';
@@ -318,7 +319,7 @@ export function initialWarmupMs(pace: CombatPace, owner: PartyCombatant, skill: 
 
 /** Damage factor of a monster's resistance to one damage type: flat is a rating vs `attackerLevel`, percent may be negative. */
 export function monsterResistFactor(resistances: Resistance[], damageType: DamageType, attackerLevel: number): number {
-  const res = resistances.find(r => r.damageType === damageType);
+  const res = resistanceFor(resistances, damageType);
   if (!res) return 1;
   return (1 - ratingMitigation(res.flatReduction, attackerLevel)) * percentResistFactor(res.percentReduction, -1);
 }
@@ -345,13 +346,13 @@ function gearRating(min: number | undefined, max: number | undefined): number {
   return Number.isFinite(total) ? total / 2 : 0;
 }
 
-/** Rating a player brings against a damage type: gear DR + Guard (physical), gear MR + Bless (magical), Bless (holy). */
+/** Rating a player brings against a damage type: gear DR + Guard (physical), gear MR + Bless (magical and every element), Bless (holy). */
 export function incomingRating(target: PartyCombatant, damageType: DamageType, allPlayers: PartyCombatant[]): number {
   const gear = target.equipBonuses;
   if (damageType === 'physical') {
     return gearRating(gear?.damageReductionMin, gear?.damageReductionMax) + getGuardRating(target);
   }
-  if (damageType === 'magical') {
+  if (damageFamily(damageType) === 'magical') {
     return gearRating(gear?.magicReductionMin, gear?.magicReductionMax) + getBlessRating(allPlayers);
   }
   return getBlessRating(allPlayers);

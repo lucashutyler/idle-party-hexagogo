@@ -102,6 +102,17 @@ const EMPTY = { mainhand: null, offhand: null };
 
 let roomsFound = new Map<string, MapRoomsFound>();
 
+it('names one damage type for the hero, that of the attack skill if it has one', () => {
+  const swing: Record<string, unknown> = { id: 'swing', name: 'Swing', className: 'Knight', type: 'attack', sortOrder: 0, unlockLevel: 1, description: '', recovery: 2 };
+  const t = setup('Knight', {}, EMPTY);
+  const header = () => document.querySelector('.charitems-passive-info em')!.textContent;
+  expect(header()).toBe('physical');
+  t.worldCache.getSkillContent = () => ({ skills: { ...SKILLS, swing: { ...swing, damageType: 'cold' } } }) as never;
+  t.push(makeState('Knight', {}, EMPTY));
+  expect(header()).toBe('cold');
+  expect(document.querySelector('#charitems')!.textContent).toContain('Attack cold');
+});
+
 it('asks before throwing away a returned gift, shows when a gift goes back, and blocks gold that does not fit', async () => {
   const t = setup('Knight', {}, EMPTY, { mailbox: [
     { id: 'g1', fromUsername: 'bo', gold: 5, sentAt: 1, returned: true },

@@ -1,5 +1,6 @@
 import type { ItemDefinition } from './ItemTypes.js';
 import type { MonsterTier } from './MonsterTypes.js';
+import type { MonsterTraits } from './MonsterTraits.js';
 import type { WorldTileDefinition } from '../hex/MapSchema.js';
 import type { CodexCutscene } from './CutsceneTypes.js';
 import type { CodexLore } from './LoreTypes.js';
@@ -62,6 +63,7 @@ export interface CodexMonster {
   tier: MonsterTier;
   description?: string;
   passive?: true;
+  traits?: MonsterTraits;
   kills: number;
   /** Drops received, existing items only, most seen first. */
   drops: CodexMonsterDrop[];

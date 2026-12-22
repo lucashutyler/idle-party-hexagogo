@@ -38,6 +38,9 @@ import { AssetStore } from './game/AssetStore.js';
 import { createMapSceneryRoutes } from './game/mapSceneryRoutes.js';
 import { ReportService, REPORT_UNKNOWN_PLAYER } from './moderation/ReportService.js';
 import { JsonReportStore } from './moderation/ReportStore.js';
+import { ThemeSubmissionService } from './themes/ThemeSubmissionService.js';
+import { JsonThemeSubmissionStore } from './themes/ThemeSubmissionStore.js';
+import { createThemeRoutes } from './themes/themeRoutes.js';
 import { DeviceReviewService } from './moderation/DeviceReviewService.js';
 import { JsonDeviceReviewStore } from './moderation/DeviceReviewStore.js';
 import { StaffAudiences } from './staff/StaffAudience.js';
@@ -64,6 +67,7 @@ import { sessionSecrets } from './auth/sessionSecrets.js';
 import { rotateSessions } from './auth/sessionRotation.js';
 import { SessionWatch } from './auth/SessionWatch.js';
 import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js';
+import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
@@ -167,6 +171,7 @@ const gameLoop = new GameLoop(store);
 const EMAIL_RESUMES_PER_DAY = 3;
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
+const themeSubmissions = new ThemeSubmissionService(new JsonThemeSubmissionStore(), username => accountStore.findByUsername(username)?.themeAuthor === true);
 const deviceReviews = new DeviceReviewService(new JsonDeviceReviewStore(), accountStore);
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager, () => gameLoop.contentStore, friendInvites));
 const outcomes = new GameOutcomeRecorder(new JsonOutcomeStore(), createOutcomeSources(accountStore, () => playerManager, () => gameLoop.contentStore));
@@ -277,8 +282,10 @@ app.get('/api/world', requireAuth, (req, res) => {
   const shops = Object.fromEntries(
     Object.values(gameLoop.contentStore.getAllShops()).map(shop => [shop.id, toShopSummary(shop)]),
   );
-  res.json({ ...worldData, tileTypes: gameLoop.contentStore.getAllTileTypes(), shops });
+  res.json({ ...worldData, shops });
 });
+
+app.use('/api/themes', createThemeRoutes(() => gameLoop.contentStore));
 
 app.use('/api/maps', createMapSceneryRoutes({
   requireAuth,
@@ -365,6 +372,7 @@ app.use('/api/admin', createAdminRoutes({
   outcomes,
   reports,
   deviceReviews,
+  themeSubmissions,
   staff: { audiences, gifts, giftCodes, broadcasts, watch: playerWatch },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
@@ -470,26 +478,27 @@ server.on('upgrade', async (req, socket, head) => {
 function connectView(ws: WebSocket, viewId: string, { username, email }: UpgradeSession): void {
   ws.on('close', () => sessionWatch.forget(ws));
   ws.on('error', err => console.warn(`WebSocket error in a view by "${username}": ${err.message}`));
-  playerWatch.connect(ws, viewId, email, messageIntake.connect(`view by ${username}`));
+  playerWatch.connect(ws, viewId, email, messageIntake.connect(() => viewerKey(sessionWatch.usernameOf(ws) ?? username)));
 }
 
 wss.on('connection', (ws, req) => {
-  const username: string = (ws as any)._username;
-  console.log(`WebSocket connected for "${username}"`);
+  const connectedAs: string = (ws as any)._username;
+  const currentName = liveNameOf(ws, connectedAs, playerManager);
+  console.log(`WebSocket connected for "${connectedAs}"`);
   if (!clientAcceptsPartialState(req.url)) playerManager.requireWholeState(ws);
 
   // Register the connection and send initial state
-  playerManager.login(ws, username).then(() => {
-    playerManager.sendStateToPlayer(username);
+  playerManager.login(ws, connectedAs).then(() => {
+    playerManager.sendStateToPlayer(currentName());
     playerManager.sendCombatResync(ws);
-    playerManager.showGuildMotd(username);
+    playerManager.showGuildMotd(currentName());
   }).catch((err) => {
-    console.error(`[WS] Login failed for "${username}":`, err);
+    console.error(`[WS] Login failed for "${connectedAs}":`, err);
     ws.close(1011, 'Login failed');
   });
 
-  const intake = messageIntake.connect(username);
-  const tracked = analytics.connect(username, req.url);
+  const intake = messageIntake.connect(currentName);
+  const tracked = analytics.connect(currentName, req.url);
 
   ws.on('message', (data) => {
     if (ws.readyState !== ws.OPEN) return;
@@ -500,6 +509,7 @@ wss.on('connection', (ws, req) => {
       return;
     }
     const { msg } = received;
+    const username = currentName();
     try {
       tracked.action(msg.type);
 
@@ -917,6 +927,16 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'harvest') {
+        const refusal = playerManager.getSessionByUsername(username)?.handleHarvest();
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
       if (msg.type === 'use_portal' && typeof msg.itemId === 'string') {
         const result = playerManager.handleUsePortal(username, msg.itemId);
         if (result.success) return;
@@ -1277,7 +1297,7 @@ wss.on('connection', (ws, req) => {
         }).then(refusal => {
           if (ws.readyState !== ws.OPEN) return;
           if (refusal) ws.send(JSON.stringify(friendRefusal(refusal)));
-          const reply = playerManager.buildFriendInvites(username);
+          const reply = playerManager.buildFriendInvites(currentName());
           if (reply) ws.send(JSON.stringify(reply));
         }).catch(err => console.error(`[WS] Could not answer "${msg.type}" from "${username}":`, err));
         return;
@@ -1308,6 +1328,11 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'request_player_locations') {
         const reply = playerManager.playerLocations(username);
         if (reply) ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'submit_theme' || msg.type === 'withdraw_theme' || msg.type === 'request_theme_submissions') {
+        themeSubmissions.handle(currentName, msg).then(reply => ws.send(JSON.stringify(reply)));
         return;
       }
 
@@ -2093,6 +2118,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    currentName(); // remembered, because removeConnection forgets whose socket this was
     sessionWatch.forget(ws);
     playerManager.removeConnection(ws);
     tracked.closed();
@@ -2100,7 +2126,7 @@ wss.on('connection', (ws, req) => {
 
   // ws expects a listener on every socket. `close` follows.
   ws.on('error', (err) => {
-    console.warn(`WebSocket error for "${username}": ${err.message}`);
+    console.warn(`WebSocket error for "${currentName()}": ${err.message}`);
   });
 });
 
@@ -2123,8 +2149,10 @@ async function start() {
   await outcomes.load();
   await reports.load();
   await deviceReviews.load();
+  await themeSubmissions.load();
   setInterval(() => {
     reports.prune().catch(err => console.error('[Reports] Could not delete old reports:', err));
+    themeSubmissions.prune().catch(err => console.error('[Themes] Could not delete old submissions:', err));
   }, REPORT_PRUNE_EVERY_MS).unref();
 
   tokenStore.start();
@@ -2140,6 +2168,8 @@ async function start() {
   playerManager = gameLoop.playerManager;
   playerManager.setOutcomeSink(outcomes);
   playerManager.setFriendInvites(friendInvites);
+  playerManager.followRenames(friendRequestLimits, sessionWatch, messageIntake, analytics, outcomes, reports, gifts, giftCodes, broadcasts, playerWatch, themeSubmissions);
+  playerManager.followRenames(viewerCounts(messageIntake));
   await gifts.load();
   await giftCodes.load();
   await broadcasts.load();

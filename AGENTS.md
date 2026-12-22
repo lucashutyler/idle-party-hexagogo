@@ -47,7 +47,7 @@ npm run typecheck    # tsc --build (all packages)
 
 - **Missing deps in a fresh worktree**: if `npm run typecheck` reports `Cannot find module 'X'` (TS2307) for a real dependency (e.g. `three`, `happy-dom`), the worktree's `node_modules` is incomplete — run `npm install` in the worktree once to populate it, then re-run. Don't treat such an error as a code problem until you've confirmed the package actually resolves.
 
-**Dev seed**: when `NODE_ENV !== 'production'`, `GameLoop.init` calls into `server/src/game/DevSeed.ts`, which procedurally injects 20 extra zones / ~1000 rooms with zone-scaled monsters and the dev raid "The Sunken Throne" and one test cutscene (`shared/src/seed/SeedDevWorld.ts`), plus 100 bot players grouped into ~30 parties. Both passes are idempotent — the content pass skips once the raid dungeon (`DEV_RAID_DUNGEON_ID`) exists; a world with the marker zone (`dev_sunscar_plains`) but no raid is an older dev world and is upgraded once without clobbering edits (see `docs/architecture/content.md` → Monster system). The player pass probes `bot_001`'s save file. To re-seed from scratch, delete all 20 content files (`rm data/{monsters,items,zones,world,encounters,sets,shops,henchmen,tile-types,recipes,npcs,quests,dungeons,skills,skill-slots,design-notes,world-events,map-scenery,cutscenes}.json data/lore/pages.json`; deleting only some of them stops the boot) or `data/bot_*.json` (for bots). Bots live in dev zones (col 30+, far from the production starting island) so they don't crowd the real player.
+**Dev seed**: when `NODE_ENV !== 'production'`, `GameLoop.init` calls into `server/src/game/DevSeed.ts`, which procedurally injects 20 extra zones / ~1000 rooms with zone-scaled monsters and the dev raid "The Sunken Throne" and one test cutscene (`shared/src/seed/SeedDevWorld.ts`), plus 100 bot players grouped into ~30 parties. Both passes are idempotent — the content pass skips once the raid dungeon (`DEV_RAID_DUNGEON_ID`) exists; a world with the marker zone (`dev_sunscar_plains`) but no raid is an older dev world and is upgraded once without clobbering edits (see `docs/architecture/content.md` → Monster system). The player pass probes `bot_001`'s save file. To re-seed from scratch, delete all 21 content files (`rm data/{monsters,items,zones,world,encounters,sets,shops,henchmen,tile-types,recipes,npcs,quests,dungeons,skills,skill-slots,design-notes,world-events,map-scenery,cutscenes,themes}.json data/lore/pages.json`; deleting only some of them stops the boot) or `data/bot_*.json` (for bots). Bots live in dev zones (col 30+, far from the production starting island) so they don't crowd the real player.
 
 ## Architecture
 
@@ -74,7 +74,7 @@ These rules are load-bearing — follow them every time, not just when convenien
 
 ### Updating docs
 
-When you change architecture, file structure, or game design, update the affected `docs/architecture/*.md` file and `README.md`. If a change makes a top-level rule in this file wrong (e.g. new persistence step), update this file too. README's roadmap uses `[x]`/`[ ]` checklists — check items off as completed.
+When you change architecture, file structure, or game design, update the affected `docs/architecture/*.md` file and `README.md`. If a change makes a top-level rule in this file wrong (e.g. new persistence step), update this file too. Keep the README a short pitch for the game and the engine: setup for operators goes in `docs/hosting.md`, and open work goes in GitHub issues.
 
 ### State persistence
 
@@ -83,6 +83,10 @@ When adding or changing any per-player game state (new systems, new fields on `P
 2. Update `PlayerSession.toSaveData()` to serialize the new state.
 3. Update `PlayerSession.fromSaveData()` to restore the new state.
 4. If the state lives in a sub-system (like `UnlockSystem`), ensure that system supports restoration from saved data.
+
+### Usernames as keys
+
+A new system that stores usernames implements `UsernameKeyed`, joins the list that `PlayerManager.renamePlayer` walks, and is filled in `server/tests/PlayerRenameLeaks.test.ts`. See `docs/architecture/social.md` → Renames.
 
 ### Patch notes
 

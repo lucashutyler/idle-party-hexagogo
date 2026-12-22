@@ -1,11 +1,14 @@
 import {
+  DAMAGE_TYPES, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, MAX_ELEMENT_RESIST_PERCENT,
   describeMapScenery,
   describeTileLook,
-  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
+  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MIN_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
+  DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
+  THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 
@@ -15,6 +18,11 @@ const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => 
     : { type: info.kind === 'flag' ? 'boolean' : 'string' };
   return [key, { ...shape, nullable: true, default: GUILD_WAR_DEFAULTS[key], description: info.description }];
 }));
+
+const elementResistProperties = Object.fromEntries(ELEMENT_RESIST_FIELDS.map(field => [field, {
+  type: 'integer', minimum: 0, maximum: MAX_ELEMENT_RESIST_PERCENT,
+  description: `${ELEMENT_RESIST_LABELS[field]}: percent off that damage, after magic armor. Gear, sets and elixirs add up to at most ${MAX_ELEMENT_RESIST_PERCENT}. Same places as stunResistPercent.`,
+}]));
 
 const sharedComponents = {
   securitySchemes: {
@@ -49,6 +57,7 @@ const sharedComponents = {
         value: { type: 'number' },
         stunResistPercent: { type: 'integer', minimum: 0, maximum: MAX_STATUS_RESIST_PERCENT, description: `Percent off how long stuns and silences last. Gear, sets and elixirs add up to at most ${MAX_STATUS_RESIST_PERCENT}. Also valid on set bonuses, elixir bonuses, gems and enchants.` },
         dotResistPercent: { type: 'integer', minimum: 0, maximum: MAX_STATUS_RESIST_PERCENT, description: 'Percent off damage over time (poisons, bleeds, curses). Same cap and places as stunResistPercent.' },
+        ...elementResistProperties,
         salvage: {
           type: 'array',
           description: 'What breaking one copy down can give. Without it players can\'t salvage the item.',
@@ -113,7 +122,7 @@ const sharedComponents = {
         },
         hp: { type: 'number' },
         damage: { type: 'number' },
-        damageType: { type: 'string', enum: ['physical', 'magical', 'holy'] },
+        damageType: { type: 'string', enum: [...DAMAGE_TYPES] },
         xp: { type: 'number' },
         goldMin: { type: 'number' },
         goldMax: { type: 'number' },
@@ -130,13 +139,13 @@ const sharedComponents = {
         attackInterval: { type: 'number', description: 'Seconds between the monster\'s actions (default 1; clamped to >= 0.3)' },
         resistances: {
           type: 'array',
-          description: 'Reduce incoming player damage of one type',
+          description: 'Change incoming player damage of one type. fire, cold, nature and dark are kinds of magical damage: an entry for one of them applies instead of the magical entry, and the magical entry covers those without their own',
           items: {
             type: 'object',
             properties: {
-              damageType: { type: 'string', enum: ['physical', 'magical', 'holy'] },
+              damageType: { type: 'string', enum: [...DAMAGE_TYPES] },
               flatReduction: { type: 'number', description: 'Armor rating vs the attacking player\'s level: mitigates R / (R + 4 x level), max 80 %' },
-              percentReduction: { type: 'number', description: '0-100 (capped at 75)' },
+              percentReduction: { type: 'number', description: 'Percent off, at most 75 counts. Negative = a weakness, down to -100 (double damage)' },
             },
           },
         },
@@ -151,6 +160,7 @@ const sharedComponents = {
               value: { type: 'number', description: 'Damage / heal / DoT amount' },
               cooldown: { type: 'number', description: 'Seconds after use (>= 0; 0 = every action)' },
               castTime: { type: 'number', description: 'Seconds of telegraphed wind-up; overrides the catalog default' },
+              damageType: { type: 'string', enum: [...DAMAGE_TYPES], description: 'What it deals; overrides the catalog. Only on a skill whose effect is damage or dot' },
             },
           },
         },
@@ -262,6 +272,7 @@ const sharedComponents = {
           enum: ['ally_targeted', 'self_hit', 'enemy_cast', 'ally_afflicted', 'ally_low_hp'],
           description: 'Actives only: fire as an off-action reaction. Omitted on a redirect_hit skill = ally_targeted, on a brace_reflect skill = self_hit',
         },
+        damageType: { type: 'string', enum: [...DAMAGE_TYPES], description: 'What it deals. Omitted = the type of whoever uses it. On an attack, an active that deals damage, or a passive with dot_on_auto (magical when omitted); refused elsewhere' },
       },
     },
     SkillSlot: {
@@ -387,6 +398,27 @@ const sharedComponents = {
         },
       },
     },
+    ThemeDefinition: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'name', 'colors'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_THEME_ID, description: `Letters, numbers, - and _. Not ${RESERVED_THEME_IDS.join(', ')}.`, example: 'moss' },
+        name: { type: 'string', maxLength: MAX_THEME_NAME, example: 'Moss' },
+        description: { type: 'string', maxLength: MAX_THEME_DESCRIPTION },
+        credit: { type: 'string', maxLength: MAX_THEME_CREDIT, description: 'The player to thank, shown as "by …"' },
+        colors: {
+          type: 'object',
+          additionalProperties: false,
+          required: [...THEME_COLORS],
+          description: 'Each #rrggbb. Refused, saying which, when a colour would be hard to read.',
+          properties: Object.fromEntries(THEME_COLORS.map(name => [name, { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', example: DEFAULT_THEME_COLORS[name] }])),
+        },
+        corners: { type: 'string', enum: [...THEME_CORNERS] },
+        buttons: { type: 'string', enum: [...THEME_BUTTONS] },
+        chatSide: { type: 'string', enum: [...THEME_CHAT_SIDES] },
+      },
+    },
     WorldEventDefinition: {
       type: 'object',
       required: ['id', 'name', 'description', 'schedule', 'modifiers'],
@@ -444,6 +476,10 @@ const sharedComponents = {
         effects: {
           description: "Replaces the tile type's effects. 'none' only takes those away.",
           oneOf: [{ type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' } }, { type: 'string', enum: ['none'] }],
+        },
+        harvest: {
+          description: "Replaces the tile type's harvest node, with a wait of its own. 'none' only takes it away.",
+          oneOf: [{ $ref: '#/components/schemas/HarvestNode' }, { type: 'string', enum: ['none'] }],
         },
         defendable: {
           type: 'object',
@@ -545,6 +581,26 @@ const sharedComponents = {
         },
       },
     },
+    HarvestNode: {
+      type: 'object',
+      description: 'Something each player can gather by hand in a room. Players never see the loot.',
+      required: ['name', 'waitMinutes', 'loot'],
+      additionalProperties: false,
+      properties: {
+        name: { type: 'string', maxLength: MAX_HARVEST_NAME, example: 'Iron vein' },
+        icon: { type: 'string', description: 'One emoji' },
+        verb: { type: 'string', maxLength: MAX_HARVEST_VERB, example: 'Mine', description: "The button's word. Absent: Harvest" },
+        waitMinutes: {
+          type: 'integer', minimum: MIN_HARVEST_WAIT_MINUTES, maximum: MAX_HARVEST_WAIT_MINUTES,
+          description: "How long a player waits before using it again. Rooms that share a tile type's node share the wait.",
+        },
+        minLevel: { type: 'integer', minimum: 1 },
+        loot: {
+          type: 'array', minItems: 1, maxItems: MAX_HARVEST_LOOT, items: { $ref: '#/components/schemas/DungeonReward' },
+          description: 'Each entry is rolled on its own. Chance is above 0; quantities are 1 to 99.',
+        },
+      },
+    },
     TileTypeDefinition: {
       type: 'object',
       required: ['id', 'name', 'icon', 'color', 'traversable'],
@@ -564,6 +620,7 @@ const sharedComponents = {
           description: 'Changes to fights in every room of this type that has none of its own.',
         },
         look: { $ref: '#/components/schemas/TileTypeLook' },
+        harvest: { $ref: '#/components/schemas/HarvestNode', description: 'What players can gather in every room of this type that has no node of its own.' },
       },
     },
     AssetKindInfo: {
@@ -729,6 +786,7 @@ export const adminSwaggerSpec = {
     { name: 'Map scenery', description: 'How each map is drawn: one entry per map, keyed by map ID' },
     { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
     { name: 'Lore', description: 'Lore page CRUD' },
+    { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
     { name: 'Skills', description: 'Skill definition CRUD and per-class slot schedules' },
@@ -757,6 +815,7 @@ export const adminSwaggerSpec = {
                 uptime: { type: 'number' },
                 openReports: { type: 'number' },
                 sharedDevicesToReview: { type: 'number' },
+                themesWaiting: { type: 'number' },
               },
             } } },
           },
@@ -855,6 +914,16 @@ export const adminSwaggerSpec = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/AdminMe' } } },
           },
         },
+      },
+    },
+    '/api/admin/accounts/{email}/theme-author': {
+      put: {
+        tags: ['Themes'],
+        summary: 'Let a player send themes in, or stop it',
+        description: 'Stopping it keeps the themes that are already waiting.',
+        parameters: [{ name: 'email', in: 'path', required: true, schema: { type: 'string' }, description: 'URL-encoded account email' }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['allowed'], properties: { allowed: { type: 'boolean' } } } } } },
+        responses: { 200: { description: 'Saved' }, 400: { description: 'allowed is not true or false' }, 404: { description: 'No such account' } },
       },
     },
     '/api/admin/accounts/{email}/role': {
@@ -1186,6 +1255,56 @@ export const adminSwaggerSpec = {
           200: { description: 'Scenery removed, returns the scenery of all maps' },
           400: { description: 'The map has no scenery' },
         },
+      },
+    },
+
+    // ── Themes ──
+    '/api/admin/themes': {
+      get: { tags: ['Themes'], summary: 'List all themes', responses: { 200: { description: 'All theme definitions keyed by ID' } } },
+    },
+    '/api/admin/themes/{id}': {
+      put: {
+        tags: ['Themes'],
+        summary: 'Add or update a theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ThemeDefinition' } } } },
+        responses: { 200: { description: 'Theme saved, returns all themes' }, 400: { description: 'The problems found, as one error and as a list' } },
+      },
+      delete: {
+        tags: ['Themes'],
+        summary: 'Delete a theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Theme deleted, returns all themes' }, 400: { description: 'Theme not found' } },
+      },
+    },
+    '/api/admin/theme-submissions': {
+      get: { tags: ['Themes'], summary: 'List themes sent in by players', description: 'Answered ones are deleted after 90 days.', responses: { 200: { description: 'submissions: every submission, newest first' } } },
+    },
+    '/api/admin/theme-submissions/{id}/accept': {
+      post: {
+        tags: ['Themes'],
+        summary: 'Add a waiting theme to a draft, or an accepted one to another draft',
+        description: 'Never live: the theme reaches players when that draft is published and deployed. Its id is made by the server, and its credit is the author\'s name only if they asked for that. The author is told the first time only.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['versionId'], properties: { versionId: { type: 'string', description: 'A draft' } } } } } },
+        responses: { 200: { description: 'themeId: the theme it became' }, 400: { description: 'No draft given, the version is published, or the theme no longer passes the checks' }, 404: { description: 'No such version' }, 409: { description: 'Declined, withdrawn or gone, or accepted before and already in that draft' } },
+      },
+    },
+    '/api/admin/theme-submissions/{id}/decline': {
+      post: {
+        tags: ['Themes'],
+        summary: 'Decline a waiting theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string', maxLength: MAX_THEME_DECLINE_REASON, description: 'Sent to the author' } } } } } },
+        responses: { 200: { description: 'Declined' }, 400: { description: 'No reason given, or it is too long' }, 409: { description: 'Already answered, or gone' } },
+      },
+    },
+    '/api/admin/theme-submissions/{id}': {
+      delete: {
+        tags: ['Themes'],
+        summary: 'Delete a submission now, for example when its author asks for their data to be deleted',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Deleted. The author is not told.' }, 404: { description: 'No such submission' } },
       },
     },
 
@@ -2364,7 +2483,7 @@ export const gameSwaggerSpec = {
       get: {
         tags: ['Game'],
         summary: 'Get world data (all tiles)',
-        description: 'Returns all tiles. Client handles fog of war via state.unlocked.',
+        description: 'Returns all tiles. Client handles fog of war via state.unlocked. Harvest nodes come without their loot.',
         responses: { 200: { description: 'World data with tiles and start position' } },
       },
     },

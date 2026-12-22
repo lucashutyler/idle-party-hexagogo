@@ -4,7 +4,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage,
+  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerThemeSubmissionsMessage, ThemeDesign,
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
@@ -38,6 +38,7 @@ type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => voi
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
+type ThemeSubmissionsListener = (message: ServerThemeSubmissionsMessage) => void;
 type FriendInvitesListener = (message: ServerFriendInvitesMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
 type ConnectionListener = (connected: boolean) => void;
@@ -119,6 +120,7 @@ export class GameClient {
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
+  private themeSubmissionsListeners = new Set<ThemeSubmissionsListener>();
   private friendInvitesListeners = new Set<FriendInvitesListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
   private worldUpdateListeners = new Set<WorldUpdateListener>();
@@ -516,6 +518,8 @@ export class GameClient {
         for (const listener of this.friendInvitesListeners) listener(msg);
       } else if (msg.type === 'loadout_applied') {
         for (const listener of this.loadoutAppliedListeners) listener(msg);
+      } else if (msg.type === 'theme_submissions') {
+        for (const listener of this.themeSubmissionsListeners) listener(msg);
       } else if (msg.type === 'report_result') {
         this.reportResultListener?.(msg.message);
       } else if (msg.type === 'error') {
@@ -988,6 +992,10 @@ export class GameClient {
     return this.sendRaw({ type: 'recall' });
   }
 
+  sendHarvest(): boolean {
+    return this.sendRaw({ type: 'harvest' });
+  }
+
   // --- Loadouts ---
 
   sendSaveLoadout(name: string): boolean {
@@ -1173,6 +1181,24 @@ export class GameClient {
 
   sendRevokeFriendInvite(id: string): boolean {
     return this.sendRaw({ type: 'revoke_friend_invite', id });
+  }
+
+  sendRequestThemeSubmissions(): boolean {
+    return this.sendRaw({ type: 'request_theme_submissions' });
+  }
+
+  sendSubmitTheme(theme: ThemeDesign, showName: boolean): boolean {
+    return this.sendRaw({ type: 'submit_theme', theme, showName });
+  }
+
+  sendWithdrawTheme(id: string): boolean {
+    return this.sendRaw({ type: 'withdraw_theme', id });
+  }
+
+  /** Answers all three messages above. */
+  onThemeSubmissions(listener: ThemeSubmissionsListener): () => void {
+    this.themeSubmissionsListeners.add(listener);
+    return () => { this.themeSubmissionsListeners.delete(listener); };
   }
 
   onFriendInvites(listener: FriendInvitesListener): () => void {
@@ -1701,6 +1727,7 @@ export class GameClient {
     this.guildLeaderboardListeners.clear();
     this.dungeonRecordsListeners.clear();
     this.friendInvitesListeners.clear();
+    this.themeSubmissionsListeners.clear();
     this.chatRemovedListeners.clear();
     this.chatReactionListeners.clear();
     this.syncReactionsListeners.clear();

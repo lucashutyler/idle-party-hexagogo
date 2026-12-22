@@ -1,5 +1,5 @@
-import { tileLookProblems } from '@idle-party-rpg/shared';
-import type { DefendableRoom, EncounterTableEntry } from '@idle-party-rpg/shared';
+import { harvestLoot, tileLookProblems } from '@idle-party-rpg/shared';
+import type { DefendableRoom, DungeonReward, EncounterTableEntry, HarvestOverride } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
@@ -62,11 +62,18 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
     if (wanted(type, id) && !stuck.has(table)) keep(table, entry => encounters.has(entry.encounterId));
   }
 
+  // A node with no working entry is left for a person: an empty one can't be saved.
+  const keepLoot = (place: { harvest?: HarvestOverride }): void => {
+    const loot = harvestLoot(place) as DungeonReward[];
+    if (loot.some(entry => items.has(entry.itemId))) keep(loot, entry => items.has(entry.itemId));
+  };
+  for (const type of snapshot.tileTypes ?? []) if (wanted('tileTypes', type.id)) keepLoot(type);
   for (const tile of snapshot.world.tiles) {
     if (!wanted('rooms', tile.id)) continue;
     if (tile.shopId && !shops.has(tile.shopId)) { delete tile.shopId; removed++; }
     if (tile.npcId && !npcs.has(tile.npcId)) { delete tile.npcId; removed++; }
     if (tile.dungeonId && !dungeons.has(tile.dungeonId)) { delete tile.dungeonId; removed++; }
+    keepLoot(tile);
     keep(tile.transitions, link => mapOfRoom.has(link.tileId) && mapOfRoom.get(link.tileId) === link.mapId);
     if (tile.transitions?.length === 0) delete tile.transitions;
     if (tile.defendable && keepsRoomReward(tile.defendable, items)) {

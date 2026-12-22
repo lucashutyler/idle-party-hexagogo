@@ -3,12 +3,14 @@ import { isTimedSkill } from './SkillTypes.js';
 import type { SkillDefinition } from './SkillTypes.js';
 import { COMBAT_PACE } from './CombatPace.js';
 import { baseItemId } from './ItemVariants.js';
+import { ELEMENT_RESIST_FIELDS, elementResistTexts } from './Elements.js';
+import type { ElementResistBonuses } from './Elements.js';
 import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
 import type { StatusResistBonuses } from './StatusResist.js';
 
 // --- Types ---
 
-export interface SetBonuses extends StatusResistBonuses {
+export interface SetBonuses extends StatusResistBonuses, ElementResistBonuses {
   /** Lower active skill cooldowns by X seconds. */
   cooldownReduction?: number;
   /** X% increased damage (applied after flat damage calc, stacks additively). */
@@ -172,7 +174,7 @@ export function computeActiveSetBonuses(
   }
 
   const activeSetIds: string[] = [];
-  const combined: Required<SetBonuses> = {
+  const combined: Required<Omit<SetBonuses, keyof ElementResistBonuses>> & ElementResistBonuses = {
     cooldownReduction: 0,
     damagePercent: 0,
     damageResistancePercent: 0,
@@ -216,6 +218,10 @@ export function computeActiveSetBonuses(
     combined.flatHp += b.flatHp ?? 0;
     combined.percentHp += b.percentHp ?? 0;
     for (const field of STATUS_RESIST_FIELDS) combined[field] += b[field] ?? 0;
+    for (const field of ELEMENT_RESIST_FIELDS) {
+      const resist = b[field] ?? 0;
+      if (resist > 0) combined[field] = (combined[field] ?? 0) + resist;
+    }
     if (b.grantedSkillIds) {
       for (const skillId of b.grantedSkillIds) {
         if (!combined.grantedSkillIds.includes(skillId)) combined.grantedSkillIds.push(skillId);
@@ -257,7 +263,7 @@ export function computeGrantedSkillIds(
 
 /**
  * Merge set flat bonuses into equipment bonuses.
- * Returns a new EquipmentBonuses with set bonuses added. Status resistance stays the gear's own:
+ * Returns a new EquipmentBonuses with set bonuses added. Resistances stay the gear's own:
  * combat adds the set's share itself.
  */
 export function mergeSetBonusesIntoEquip(
@@ -358,7 +364,7 @@ export function getSetBonusText(bonuses: SetBonuses, skills?: Record<string, Ski
   }
   if (bonuses.flatHp) parts.push(`+${bonuses.flatHp} HP`);
   if (bonuses.percentHp) parts.push(`+${bonuses.percentHp}% HP`);
-  parts.push(...statusResistTexts(bonuses));
+  parts.push(...elementResistTexts(bonuses), ...statusResistTexts(bonuses));
   if (bonuses.grantedSkillIds) {
     for (const skillId of bonuses.grantedSkillIds) {
       parts.push(`Grants skill: ${skills?.[skillId]?.name ?? skillId}`);

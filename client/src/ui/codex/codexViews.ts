@@ -1,7 +1,8 @@
 import type { CodexCutscene, CodexKind, CodexLore, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, waypointOf } from '@idle-party-rpg/shared';
+import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
+import { monsterTraitsHtml, weaknessText } from '../damageTypes';
 import { formatDate, t, tHtml } from '../../i18n';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials, rarityKey, rarityLabel } from '../ItemIcon';
 import { renderItemPopupContent } from '../ItemPopup';
@@ -179,6 +180,7 @@ function monsterRow(monster: CodexMonster, ctx: CodexViewContext, tags = ''): st
   const parts = [
     record ? `<span class="codex-kills" data-codex-kills="${escapeHtml(monster.id)}">${escapeHtml(record)}</span>` : '',
     drops.kinds > 0 ? escapeHtml(`${n(drops.found)} of ${n(drops.kinds)} drops found`) : '',
+    weaknessText(monster.traits),
   ].filter(Boolean);
   const title = `<span class="codex-row-name">${escapeHtml(monster.name)}</span>${monsterLevel(monster, ctx.state)}${tierChip(monster)}`;
   return rowButton({ kind: 'monster', id: monster.id }, art, title, parts.join(' · '), tags);
@@ -467,6 +469,7 @@ export function codexMonsterHtml(monsterId: string, ctx: CodexViewContext, expan
   const art = renderAssetImg('monster', monster.id, { label: monster.name, width: 192, height: 192, alt: '' });
   const parts = [heroHtml(art, monster.name, monsterLevel(monster, state) + tierChip(monster))];
   if (monster.description) parts.push(`<p class="codex-desc">${escapeHtml(monster.description)}</p>`);
+  parts.push(monsterTraitsHtml(monster.traits));
 
   if (!monster.passive) {
     const kills = monsterKills(monster, state);
@@ -596,6 +599,8 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
   const dungeon = tile.dungeonId ? world.getDungeon(tile.dungeonId) : undefined;
   if (dungeon) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.dungeon}</span>${escapeHtml(`${dungeon.name} (dungeon)`)}`);
   if (waypointOf(tile)) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.waypoint}</span>Waypoint`);
+  const harvest = publicHarvestOf(tile, world.getTileTypeDef(tile.type));
+  if (harvest) out.push(`<span class="codex-icon" aria-hidden="true">${escapeHtml(harvest.icon ?? ROOM_ICONS.harvest)}</span>${escapeHtml(harvest.name)}`);
   for (const link of tile.transitions ?? []) {
     const dest = index.rooms.get(link.tileId);
     const icon = `<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.travel}</span>`;

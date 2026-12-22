@@ -7,14 +7,20 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'warden', 'veteran', 'reader', 'colours'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'warden', 'reader'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'warden', 'reader', 'author'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
   janky: 'rusty_dagger', common: 'leather_vest', uncommon: 'iron_battleaxe', rare: 'magma_boots', heirloom: 'ancestral_blade', epic: 'e2e_epic', legendary: 'e2e_legendary',
+};
+
+/** As far from the standard look as a theme goes: a panel nearly as light as is allowed, and every choice changed. */
+export const TEST_THEME = {
+  id: 'e2e_ember', name: 'Test Ember', description: 'Warm and square.', credit: 'someone', corners: 'square', buttons: 'flat', chatSide: 'left',
+  colors: { background: '#1a0508', panel: '#5a1414', text: '#ffffff', mutedText: '#f4dcd6', accent: '#ffd27a', action: '#e8862e' },
 };
 
 /** Scenery colors: of two rooms every hero has found, and of one nobody has. */
@@ -22,9 +28,17 @@ export const FOUND_COLOR = '#7a4fb0';
 export const UNFOUND_COLOR = '#b04f7a';
 export const UNFOUND_ROOM = { col: 4, row: 1 };
 
+/** A fight against elements, found only by the hero who starts there. */
+const ELEMENT_ROOM = { col: 4, row: 3 };
+export const ELEMENT_RING = 'e2e_ember_ring';
+export const ELEMENT_WOLF = 'e2e_frost_wolf';
+
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
+const HARVEST_ROOM = { col: 3, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
+
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, elements: ELEMENT_ROOM };
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -49,22 +63,23 @@ export function writePlayers(dataDir: string): void {
   for (const project of PROJECTS) {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
-      accounts[heroEmail(username)] = account(heroEmail(username), username);
+      accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
       const partner = role === 'people' || role === 'mate';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
         battleCount: 0,
         combatLog: [],
-        unlockedKeys: EXPLORED.map(cubeKey),
-        position: role === 'scene' ? STORY_ROOM : START,
+        unlockedKeys: (role === 'elements' ? [...EXPLORED, ELEMENT_ROOM] : EXPLORED).map(cubeKey),
+        position: HERO_ROOMS[role] ?? START,
         target: null,
         movementQueue: [],
         partyAutoRun: false,
+        ...(role === 'elements' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
         character: {
-          className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet' },
+          className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
-            : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}) },
+            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}) },
         },
         ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : {}),
         ...(partner ? { partyId: `party_${project}`, partyRole: role === 'people' ? 'owner' : 'member', partyGridPosition: role === 'people' ? 4 : 1 } : {}),
@@ -111,6 +126,11 @@ function writeOldBattle(dataDir: string): void {
 const ROOMS = [
   { ...START, type: 'plains', zone: 'hatchetmill', name: 'Town Square', shopId: 'e2e_shop', npcId: 'e2e_npc' },
   { ...STORY_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Story Corner', npcId: 'e2e_teller' },
+  { ...ELEMENT_ROOM, type: 'plains', zone: 'darkwood', name: 'Overgrown Trail', encounterTable: [{ encounterId: ELEMENT_WOLF, weight: 1 }] },
+  {
+    ...HARVEST_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Mill Pond',
+    harvest: { name: 'Reeds by the old mill pond', icon: '🌾', verb: 'Gather', waitMinutes: 90, loot: [{ itemId: 'mangy_pelt', chance: 1, minQty: 2, maxQty: 2 }] },
+  },
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
   { col: 3, row: 1, type: 'plains', zone: 'hatchetmill', name: 'Old Watchtower', defendable: { gold: 250, items: [{ itemId: 'leather_vest', quantity: 1, chance: 0.5 }], to: 'bank' } },
   // Nobody has found this one, so nothing may give its name or that guilds fight over it.
@@ -132,11 +152,29 @@ export async function writeContent(): Promise<void> {
     const id = RARITY_SAMPLES[rarity];
     await put(`items/${id}`, { id, name: `Test ${rarity} ring`, rarity, equipSlot: 'ring', value: 5 });
   }
+  await put('skills/e2e_embers', {
+    id: 'e2e_embers', name: 'Test Embers', description: 'Hits leave a small fire.', className: 'Knight', type: 'passive', unlockLevel: null, sortOrder: 99,
+    damageType: 'fire', passiveEffects: [{ kind: 'dot_on_auto', dotPercent: 0.1 }],
+  });
+  await put(`items/${ELEMENT_RING}`, {
+    id: ELEMENT_RING, name: 'Test Ember Ring', rarity: 'rare', equipSlot: 'ring', fireResistPercent: 10, natureResistPercent: 4, grantedSkillIds: ['e2e_embers'],
+  });
+  await put(`monsters/${ELEMENT_WOLF}`, {
+    id: ELEMENT_WOLF, name: 'Dark Frost Wolf', hp: 220, damage: 2, damageType: 'cold', xp: 1, goldMin: 1, goldMax: 1, level: 12,
+    resistances: [
+      { damageType: 'magical', flatReduction: 0, percentReduction: 20 },
+      { damageType: 'fire', flatReduction: 0, percentReduction: -50 },
+      { damageType: 'nature', flatReduction: 0, percentReduction: 0 },
+    ],
+    skills: [{ skillId: 'fireball', value: 3, cooldown: 3, castTime: 0, damageType: 'dark' }],
+  });
+  await put(`encounters/${ELEMENT_WOLF}`, { id: ELEMENT_WOLF, name: 'Test Wolf', type: 'random', roomMax: 1, monsterPool: [{ monsterId: ELEMENT_WOLF, min: 1, max: 1 }] });
   await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin', price: 20 }, { itemId: 'iron_battleaxe', price: 99999 }] });
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
+  await put(`themes/${TEST_THEME.id}`, TEST_THEME);
   for (const room of ROOMS) await put('world/tile', room);
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {

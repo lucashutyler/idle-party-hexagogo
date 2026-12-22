@@ -31,7 +31,7 @@ const VISIBLE_STATE = [
   'party', 'battle', 'unlocked', 'mapSize', 'currentMapId', 'otherPlayers', 'combatLog', 'battleCount', 'character', 'zone', 'zoneName',
   'itemDefinitions', 'setDefinitions', 'shopDefinition', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
-  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'xpGauge', 'guildWarRooms',
+  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'xpGauge', 'guildWarRooms',
 ] as const satisfies readonly (keyof ServerStateMessage)[];
 
 const VISIBLE_SOCIAL = [
@@ -148,6 +148,12 @@ export class PlayerWatch {
   /** Whom this admin is looking at through an open view, for what the page loads besides the socket. */
   usernameViewedIn(viewId: string, email: string | undefined): string | undefined {
     return this.open.has(viewId) && !this.endReason(viewId, email) ? this.log.find(viewId)?.username : undefined;
+  }
+
+  /** A view that may still be open follows the player; a finished one keeps the name it was logged under. */
+  rename(oldUsername: string, newUsername: string): void {
+    const now = this.now();
+    this.log.rewrite(view => (view.username === oldUsername && view.endedAt === undefined && now - view.startedAt < VIEW_LASTS_MS ? { ...view, username: newUsername } : view));
   }
 
   private receive(viewId: string, email: string | undefined, view: OpenView, received: ReturnType<IntakeConnection['receive']>): void {

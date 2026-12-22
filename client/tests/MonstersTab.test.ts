@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ENRAGE_STEP_SECONDS, MONSTER_SKILL_CATALOG, suggestMonsterStats } from '@idle-party-rpg/shared';
+import { DAMAGE_TYPES, ENRAGE_STEP_SECONDS, MONSTER_SKILL_CATALOG, suggestMonsterStats } from '@idle-party-rpg/shared';
 import type { MonsterDefinition } from '@idle-party-rpg/shared';
 import { MonstersTab } from '../src/admin/tabs/MonstersTab';
 import type { AdminContext } from '../src/admin/AdminContext';
@@ -113,11 +113,11 @@ describe('MonstersTab', () => {
     expect(put.bodies[0]).toEqual(JSON.parse(JSON.stringify(SHAMAN)));
   });
 
-  it('offers the holy damage type and an attack interval input', () => {
+  it('offers every damage type and an attack interval input', () => {
     new MonstersTab().render(container, makeCtx());
     const modal = openEdit(container, 'test_shaman');
     const type = modal.querySelector<HTMLSelectElement>('#mf-damageType')!;
-    expect([...type.options].map(o => o.value)).toEqual(['physical', 'magical', 'holy']);
+    expect([...type.options].map(o => o.value)).toEqual([...DAMAGE_TYPES]);
     expect(type.value).toBe('holy');
 
     const interval = modal.querySelector<HTMLInputElement>('#mf-attackInterval')!;

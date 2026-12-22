@@ -5,6 +5,7 @@ import {
   encounterMonsterIds,
   isAuthoredMonsterLevel,
   isTileTraversable,
+  monsterTraits,
   tableMonsterIds,
   tableShares,
 } from '@idle-party-rpg/shared';
@@ -206,6 +207,8 @@ function codexMonster(id: string, input: CodexBuildInput, content: CodexContent)
   if (isAuthoredMonsterLevel(def.level)) monster.level = clampMonsterLevel(def.level);
   if (def.description) monster.description = def.description;
   if (def.passive) monster.passive = true;
+  const traits = monsterTraits(def);
+  if (traits) monster.traits = traits;
   return monster;
 }
 

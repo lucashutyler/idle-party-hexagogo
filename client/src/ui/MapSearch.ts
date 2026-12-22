@@ -36,7 +36,7 @@ export class MapSearch {
         </div>
         <div class="map-list-body">
           <input type="search" class="items-search-input map-search-input" maxlength="${MAX_QUERY_LENGTH}" autocomplete="off"
-            enterkeyhint="search" placeholder="Room, zone, shop or person" aria-label="Search rooms you have found">
+            enterkeyhint="search" placeholder="Room, zone or what's there" aria-label="Search rooms you have found">
           <div class="map-search-results" aria-live="polite"></div>
         </div>
       </div>

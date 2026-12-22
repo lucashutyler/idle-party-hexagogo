@@ -1,3 +1,5 @@
+import { renameMapKey } from '../game/UsernameKeyed.js';
+
 const PRUNE_EVERY_MS = 60_000;
 
 export interface Budget {
@@ -29,6 +31,9 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_codex: SNAPSHOT_REQUEST,
   request_cutscene: SNAPSHOT_REQUEST,
   request_lore: SNAPSHOT_REQUEST,
+  submit_theme: SNAPSHOT_REQUEST,
+  withdraw_theme: SNAPSHOT_REQUEST,
+  request_theme_submissions: SNAPSHOT_REQUEST,
   sync_chat: SNAPSHOT_REQUEST,
   view_player: SNAPSHOT_REQUEST,
   request_guild_war: SNAPSHOT_REQUEST,
@@ -65,6 +70,10 @@ class BucketSet {
     for (const key of [...this.buckets.keys()]) {
       if (this.refilled(key).left >= this.budget.burst) this.buckets.delete(key);
     }
+  }
+
+  rename(oldKey: string, newKey: string): void {
+    renameMapKey(this.buckets, oldKey, newKey);
   }
 
   get keyCount(): number {
@@ -104,6 +113,10 @@ export class WsRateLimiter {
       this.byType.set(type, buckets);
     }
     return buckets.take(username);
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const buckets of [this.overall, ...this.byType.values()]) buckets.rename(oldUsername, newUsername);
   }
 
   get keyCount(): number {

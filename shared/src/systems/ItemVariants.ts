@@ -1,4 +1,5 @@
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
+import { ELEMENT_RESIST_FIELDS } from './Elements.js';
 import { STATUS_RESIST_FIELDS } from './StatusResist.js';
 
 /** What an item is made of: decides which class can upgrade it. See docs/architecture/content.md → Enhancements. */
@@ -142,7 +143,7 @@ export function resolveItemVariant(
       const add = extra[field] ?? 0;
       if (add !== 0) def[field] = (def[field] ?? 0) + add;
     }
-    for (const field of STATUS_RESIST_FIELDS) {
+    for (const field of [...STATUS_RESIST_FIELDS, ...ELEMENT_RESIST_FIELDS]) {
       const add = extra[field] ?? 0;
       if (add > 0) def[field] = (def[field] ?? 0) + add;
     }

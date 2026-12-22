@@ -3,7 +3,10 @@ import {
   rewardPercentProblems,
   roomEffectProblems,
   tileLookProblems,
+  harvestProblems,
   worldEventProblems,
+  themeCountProblem,
+  themeProblems,
   ENHANCE_ACTIONS,
   ITEM_MATERIALS,
   MAX_UPGRADE_LEVEL,
@@ -36,13 +39,17 @@ import {
   validateSkillDefinition,
   mapPlacementProblem,
 } from '@idle-party-rpg/shared';
-import type { DefendableRoom, DungeonReward, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { DefendableRoom, DungeonReward, HarvestOverride, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
   dungeonRecordProblems,
   encounterGridProblems,
+  henchmanDamageTypeProblems,
+  itemElementResistProblems,
+  monsterDamageTypeProblems,
   monsterScalingProblems,
+  setElementResistProblems,
   zoneProblems,
 } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
@@ -50,6 +57,7 @@ import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
 import { sceneryProblems } from './SceneryChecks.js';
+import { harvestInfo } from './HarvestContent.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
 import { withoutUnknownLookTypes } from './TileLookLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -296,6 +304,17 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
   };
 
+  const checkHarvest = (harvest: HarvestOverride | undefined, label: string): void => {
+    if (harvest === undefined || harvest === 'none') return;
+    const shape = harvestProblems(harvest);
+    problems.push(...shape.map(problem => `${label} ${problem}`));
+    if (shape.length > 0) return;
+    const fixable = harvest.loot.some(entry => itemIds.has(entry.itemId));
+    for (const { itemId } of harvest.loot) {
+      if (!itemIds.has(itemId)) problems.brokenLink(`${label} harvest gives unknown item '${itemId}'.`, fixable);
+    }
+  };
+
   const checkDefendable = (tile: WorldTileDefinition, defendable: DefendableRoom): void => {
     const label = `Room '${tile.name}' (${tile.id})`;
     const shape = defendableProblems(defendable);
@@ -326,6 +345,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     problems.about('worldEvents', event.id);
     problems.push(...worldEventProblems(event).map(problem => `World event '${event.id}' ${problem}`));
   }
+
+  // --- Themes ---
+  const themes = snapshot.themes ?? [];
+  themes.forEach((theme, index) => {
+    const id = String(theme?.id ?? `#${index}`);
+    problems.about('themes', id);
+    problems.push(...themeProblems(theme).map(problem => `Theme '${id}': ${problem}`));
+  });
+  const tooManyThemes = themeCountProblem(themes.length);
+  if (tooManyThemes) problems.push(tooManyThemes);
 
   // --- Cutscenes ---
   for (const { id, message } of findCutsceneIssues(snapshot)) {
@@ -381,6 +410,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     checkRoomRequirements(tile.entryRequirements, `Room '${tile.name}' (${tile.id})`);
     checkEffects(tile.effects, `Room '${tile.name}' (${tile.id})`);
+    checkHarvest(tile.harvest, `Room '${tile.name}' (${tile.id})`);
     if (tile.waypoint) {
       if (!isWaypointCost(tile.waypoint.cost)) {
         problems.push(`Room '${tile.name}' (${tile.id}) waypoint cost must be a whole number from 0 to ${MAX_WAYPOINT_COST}.`);
@@ -442,7 +472,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`${label} castTime must be a number of seconds, 0 or more (got ${String(entry.castTime)}).`);
       }
     });
-    problems.push(...monsterScalingProblems(monster));
+    problems.push(...monsterScalingProblems(monster), ...monsterDamageTypeProblems(monster));
   }
 
   // --- Skills ---
@@ -497,6 +527,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     checkRoomRequirements(tileType.entryRequirements, `Tile type '${tileType.id}'`);
     checkEffects(tileType.effects, `Tile type '${tileType.id}'`);
+    checkHarvest(tileType.harvest, `Tile type '${tileType.id}'`);
     if (tileType.look === undefined) continue;
     const wrong = tileLookProblems(tileType.id, tileType.look);
     problems.push(...wrong.map(problem => `Tile type '${tileType.id}' ${problem}`));
@@ -531,6 +562,10 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   }
 
   // --- Henchmen ---
+  for (const henchman of snapshot.henchmen ?? []) {
+    problems.about('henchmen', henchman.id);
+    problems.push(...henchmanDamageTypeProblems(henchman));
+  }
   if (snapshot.skills !== undefined) {
     for (const henchman of snapshot.henchmen ?? []) {
       problems.about('henchmen', henchman.id);
@@ -664,6 +699,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`Set '${set.id}' itemIds references unknown item '${itemId}' (index ${index}).`);
       }
     });
+    problems.push(...setElementResistProblems(set));
     set.breakpoints.forEach((bp, bpIndex) => {
       for (const problem of statusResistProblems(bp.bonuses)) problems.push(`Set '${set.id}' breakpoint ${bpIndex} ${problem}`);
       (bp.bonuses.grantedSkillIds ?? []).forEach((skillId, skillIndex) => {
@@ -688,6 +724,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       problems.push(`Item '${item.id}' has an unknown material '${item.material}'.`);
     }
     if (item.potion && item.elixir) problems.push(`Item '${item.id}' can't be both a combat potion and an elixir.`);
+    problems.push(...itemElementResistProblems(item));
     for (const problem of statusResistProblems(item)) problems.push(`Item '${item.id}' ${problem}`);
     for (const problem of statusResistProblems(item.elixir?.bonuses)) problems.push(`Item '${item.id}' elixir ${problem}`);
     for (const problem of rewardPercentProblems(item.elixir?.bonuses, MAX_BOOSTER_REWARD_PERCENT)) problems.push(`Item '${item.id}' elixir ${problem}`);
@@ -746,7 +783,7 @@ export function findContentInfo(snapshot: ContentSnapshot): string[] {
       info.push(`Monster '${monster.id}' has no tier, but its HP is in the '${suggested}' range for its damage — consider tier '${suggested}' (tiers are never set automatically).`);
     }
   }
-  info.push(...waypointInfo(snapshot));
+  info.push(...waypointInfo(snapshot), ...harvestInfo(snapshot));
   return info;
 }
 

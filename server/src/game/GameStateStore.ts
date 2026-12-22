@@ -95,6 +95,8 @@ export interface PlayerSaveData {
   boundRoomId?: string;
   /** When the player can next return to town for free (epoch ms). Absent → now. */
   recallReadyAt?: number;
+  /** When each harvest node can be used again (epoch ms), by `HarvestSpot.key`. Absent → all now. */
+  harvestReadyAt?: Record<string, number>;
   /** Waypoint rooms this player has stood in. Absent → none. */
   foundWaypointIds?: string[];
   /** Active quests the player has accepted (status: accepted/in_progress/ready). */
@@ -160,4 +162,7 @@ export interface GameStateStore {
 
   /** Delete a player's save data. */
   delete(username: string): Promise<void>;
+
+  /** Whether two names that differ only by case share one save here. Without this, they don't. */
+  isSameSave?(a: string, b: string): Promise<boolean>;
 }

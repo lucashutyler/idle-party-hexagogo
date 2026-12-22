@@ -1,12 +1,12 @@
 import {
-  ALL_CLASS_NAMES, MAX_CUTSCENES, MAX_LORE_PAGES, cutsceneProblems, loreProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems,
   tileLookProblems,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
-  GuildWarSettings, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
+  GuildWarSettings, HarvestNode, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
   QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition,
   TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition,
 } from '@idle-party-rpg/shared';
@@ -69,12 +69,15 @@ const flag = z.boolean();
 const ids = (max: number) => z.array(safeId).max(max);
 const list = (entry: z.ZodType, max = 1000) => z.array(entry).max(max);
 const className = z.enum(ALL_CLASS_NAMES);
-const damageType = z.enum(['physical', 'magical', 'holy']);
+const damageType = z.enum(DAMAGE_TYPES);
 const position = z.strictObject({ col: coordinate, row: coordinate });
 const gridShape = z.strictObject({ cols: loopCount, rows: loopCount });
 const encounterTable = list(z.strictObject({ encounterId: safeId, weight: number }));
 
-const resists = { stunResistPercent: number.optional(), dotResistPercent: number.optional() };
+const resists = {
+  stunResistPercent: number.optional(), dotResistPercent: number.optional(),
+  fireResistPercent: number.optional(), coldResistPercent: number.optional(), natureResistPercent: number.optional(), darkResistPercent: number.optional(),
+};
 const statBonuses = {
   ...resists,
   cooldownReduction: number.optional(), damagePercent: number.optional(), damageResistancePercent: number.optional(),
@@ -108,7 +111,7 @@ const monster = object<MonsterDefinition>({
   id: safeId, name, hp: number, damage: number, damageType, xp: number, goldMin: number, goldMax: number,
   drops: list(z.strictObject({ itemId: safeId, chance: number })).optional(),
   resistances: list(z.strictObject({ damageType, flatReduction: number, percentReduction: number })).optional(),
-  skills: list(object<MonsterSkillEntry>({ skillId: safeId, value: number, cooldown: number, castTime: number.optional() })).optional(),
+  skills: list(object<MonsterSkillEntry>({ skillId: safeId, value: number, cooldown: number, castTime: number.optional(), damageType: damageType.optional() })).optional(),
   attackInterval: number.optional(), passive: flag.optional(), description: longText.optional(), level: number.optional(),
   tier: z.enum(MONSTER_TIERS).optional(),
   enrage: object<MonsterEnrage>({ afterSeconds: number, stepSeconds: number.optional(), stepPercent: number.optional(), maxStacks: number.optional() }).optional(),
@@ -206,7 +209,7 @@ const skill = object<SkillDefinition>({
   id: safeId, name, description: longText, className, type: z.enum(['passive', 'active', 'attack']), unlockLevel: number.nullable(), sortOrder: number,
   passiveEffects: list(passiveEffect, 50).optional(), activeEffects: list(activeEffect, 50).optional(),
   cooldown: number.optional(), charge: number.optional(), recovery: number.optional(), castTime: number.optional(), warmup: number.optional(),
-  trigger: z.enum(SKILL_TRIGGER_VALUES).optional(),
+  trigger: z.enum(SKILL_TRIGGER_VALUES).optional(), damageType: damageType.optional(),
 });
 const skillSlotSchedule = z.strictObject({
   className, slots: list(z.strictObject({ type: z.enum(['passive', 'active']), unlocksAtLevel: number }), 100),
@@ -239,8 +242,12 @@ const roomEffects = list(z.strictObject({
   damagePercent: number.optional(), damageTakenPercent: number.optional(), hpPercent: number.optional(), speedPercent: number.optional(),
 }), 50);
 
+const harvest = object<HarvestNode>({
+  name, icon: emoji.optional(), verb: name.optional(), waitMinutes: number, minLevel: number.optional(), loot: list(dungeonReward, 100),
+});
+
 const tileType = object<TileTypeDefinition>({
-  id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(),
+  id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(), harvest: harvest.optional(),
   look: z.unknown().optional(),
 }).superRefine((entry, ctx) => {
   const { id, look } = entry as TileTypeDefinition;
@@ -282,6 +289,7 @@ const room = object<WorldTileDefinition>({
   transitions: list(object<MapTransitionLink>({ mapId: safeId, tileId: safeId, entryRequirements }), 100).optional(),
   waypoint: z.strictObject({ cost: number }).optional(),
   effects: checkWith(value => (value === 'none' ? z.literal('none') : roomEffects), '').optional(),
+  harvest: checkWith(value => (value === 'none' ? z.literal('none') : harvest), '').optional(),
   defendable: defendable.optional(),
 });
 
@@ -299,6 +307,7 @@ const selfChecked = (problemsOf: (entry: unknown) => string[], idField: RegExp) 
 });
 const cutscene = selfChecked(cutsceneProblems, /id$/i);
 const lore = selfChecked(loreProblems, /id$/i);
+const theme = selfChecked(themeProblems, /^id$/);
 /** Every map has at most one entry, under its own id. */
 const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes)$/);
 
@@ -344,4 +353,5 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   mapScenery: { entry: mapScenery, max: MAX_MAPS, keptWhenAbsent: true },
   cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
   lore: { entry: lore, max: MAX_LORE_PAGES, keptWhenAbsent: true },
+  themes: { entry: theme, max: MAX_THEMES, keptWhenAbsent: true },
 };

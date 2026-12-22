@@ -41,10 +41,10 @@ test('a lore page is found by playing, and read in the Codex', async ({ page }) 
   await expect(codex.getByRole('heading', { name: /The Night the Bells/ })).toBeFocused();
   const text = codex.locator('.codex-lore-text');
   await expect(text.locator('p')).toHaveCount(3);
-  expect(parseFloat(await text.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+  await expect.poll(async () => parseFloat(await text.evaluate(el => getComputedStyle(el).fontSize)), 'measured again if a repaint takes the text away').toBeGreaterThanOrEqual(16);
   const picture = codex.locator('.codex-lore-picture img');
   await expect(picture).toBeVisible();
-  expect((await picture.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.4 + 1);
+  await expect.poll(async () => (await picture.boundingBox())?.height ?? Infinity, 'measured again if a repaint takes the picture away').toBeLessThanOrEqual(page.viewportSize()!.height * 0.4 + 1);
   await check(page, 'lore page with a picture');
 
   await codex.getByRole('button', { name: 'Codex home' }).click();

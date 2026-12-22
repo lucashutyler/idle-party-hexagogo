@@ -1,7 +1,7 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import { MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELIXIR_BONUS_FIELDS, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, describeElixirBonuses, describePotion, statusResistTexts } from '@idle-party-rpg/shared';
-import type { ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
+import { MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, ELIXIR_BONUS_FIELDS, MAX_ELEMENT_RESIST_PERCENT, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, describeElixirBonuses, describePotion, elementResistTexts, statusResistTexts } from '@idle-party-rpg/shared';
+import type { ElementResistField, ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 import { itemPreviewHtml, itemSourcesHtml, readItemPreview } from '../components/ItemReadout';
@@ -22,15 +22,17 @@ const ELIXIR_BONUS_LABELS: Record<keyof ElixirBonuses, string> = {
   percentHp: 'HP %',
   stunResistPercent: 'Stun resist %',
   dotResistPercent: 'Poison/bleed resist %',
+  ...ELEMENT_RESIST_LABELS,
   xpPercent: 'XP from fights %',
   goldPercent: 'Gold from fights %',
   dropPercent: 'Item drops %',
 };
 
-const STATUS_RESIST_INPUT_LABELS: Record<StatusResistField, string> = {
-  stunResistPercent: 'Stun Resist %',
-  dotResistPercent: 'Poison/Bleed Resist %',
-};
+const RESIST_INPUTS: { field: StatusResistField | ElementResistField; label: string; max: number }[] = [
+  { field: 'stunResistPercent', label: 'Stun Resist %', max: MAX_STATUS_RESIST_PERCENT },
+  { field: 'dotResistPercent', label: 'Poison/Bleed Resist %', max: MAX_STATUS_RESIST_PERCENT },
+  ...ELEMENT_RESIST_FIELDS.map(field => ({ field, label: `${ELEMENT_RESIST_LABELS[field]} %`, max: MAX_ELEMENT_RESIST_PERCENT })),
+];
 
 function itemUseSummary(i: ItemDefinition): string | null {
   if (i.potion) return `Potion: ${describePotion(i.potion)}`;
@@ -98,7 +100,7 @@ export class ItemsTab implements Tab {
         const names = i.grantedSkillIds.map(sid => content.skills?.[sid]?.name ?? sid).join(', ');
         effects.push(`Grants: ${names}`);
       }
-      effects.push(...statusResistTexts(i));
+      effects.push(...elementResistTexts(i), ...statusResistTexts(i));
       const use = itemUseSummary(i);
       if (use) effects.push(use);
       if (i.salvage?.length) effects.push(`Salvage: ${i.salvage.map(e => `${e.quantity}× ${content.items[e.itemId]?.name ?? e.itemId}`).join(', ')}`);
@@ -234,8 +236,8 @@ export class ItemsTab implements Tab {
         <label>Chance % <input type="number" class="if-salvage-chance" value="${Math.round((entry.chance ?? 1) * 10000) / 100}" min="0.01" max="100" step="any" style="width:80px"></label>
         <button type="button" class="admin-btn admin-btn-sm admin-btn-danger if-salvage-remove">×</button>
       </div>`;
-    const resistInputs = STATUS_RESIST_FIELDS.map(field =>
-      `<label>${STATUS_RESIST_INPUT_LABELS[field]}<input type="number" class="if-resist" data-field="${field}" value="${i[field] ?? 0}" min="0" max="${MAX_STATUS_RESIST_PERCENT}"></label>`).join('');
+    const resistInputs = RESIST_INPUTS.map(({ field, label, max }) =>
+      `<label>${label}<input type="number" class="if-resist" data-field="${field}" value="${i[field] ?? 0}" min="0" max="${max}"></label>`).join('');
     const potion: PotionEffect = i.potion ?? { kind: 'heal', amount: 15 };
     const potionKindOptions = (['heal', 'cure', 'revive'] as const).map(k =>
       `<option value="${k}" ${potion.kind === k ? 'selected' : ''}>${k}</option>`).join('');
@@ -264,7 +266,7 @@ export class ItemsTab implements Tab {
         ${resistInputs}
         <label>Value<input type="number" id="if-value" value="${i.value ?? 1}" min="0"></label>
       </div>
-      <div class="admin-form-hint">Stun resist shortens stuns and silences; poison/bleed resist cuts damage over time. Gear, sets and elixirs together count for at most ${MAX_STATUS_RESIST_PERCENT}%.</div>
+      <div class="admin-form-hint">Stun resist shortens stuns and silences; poison/bleed resist cuts damage over time. Fire, cold, nature and dark resistance take a share off that damage after MR. Gear, sets and elixirs together count for at most ${MAX_STATUS_RESIST_PERCENT}% for stun and poison, and ${MAX_ELEMENT_RESIST_PERCENT}% for each of the others.</div>
       <fieldset class="admin-form-fieldset">
         <legend>In play</legend>
         <div id="if-preview"></div>
@@ -541,11 +543,11 @@ export class ItemsTab implements Tab {
     if (value !== 1) item.value = value;
     for (const input of root.querySelectorAll<HTMLInputElement>('.if-resist')) {
       const resist = Number(input.value) || 0;
-      if (!Number.isInteger(resist) || resist < 0 || resist > MAX_STATUS_RESIST_PERCENT) {
-        alert(`Resistances must be whole numbers from 0 to ${MAX_STATUS_RESIST_PERCENT}.`);
+      if (!Number.isInteger(resist) || resist < 0 || resist > Number(input.max)) {
+        alert(`Resistances must be whole numbers from 0 to ${input.max}.`);
         return;
       }
-      if (resist > 0) item[input.dataset.field as StatusResistField] = resist;
+      if (resist > 0) item[input.dataset.field as StatusResistField | ElementResistField] = resist;
     }
     const salvage: SalvageEntry[] = [];
     for (const row of root.querySelectorAll<HTMLElement>('.if-salvage-row')) {

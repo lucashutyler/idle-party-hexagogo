@@ -6,6 +6,7 @@ import { COMBAT_STEP_MS } from './CombatTiming.js';
 import { createRng } from './combat/CombatRng.js';
 import type { DamageTally } from './DamageTally.js';
 import { emptyDamageTally, noteDamage, sumDamageTallies } from './DamageTally.js';
+import { ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, MAX_ELEMENT_RESIST_PERCENT } from './Elements.js';
 import type { EncounterDefinition } from './EncounterTypes.js';
 import { createPack } from './EncounterTypes.js';
 import type { SimResult } from './Forecast.js';
@@ -69,7 +70,7 @@ export interface SimChange {
 
 export const SIM_FIELDS = {
   monster: ['hp', 'damage', 'attackInterval', 'level'],
-  item: ['bonusAttackMin', 'bonusAttackMax', 'damageReductionMin', 'damageReductionMax', 'magicReductionMin', 'magicReductionMax'],
+  item: ['bonusAttackMin', 'bonusAttackMax', 'damageReductionMin', 'damageReductionMax', 'magicReductionMin', 'magicReductionMax', ...ELEMENT_RESIST_FIELDS],
   henchman: ['maxHp', 'baseDamage', 'level'],
   character: ['level', 'maxHp', 'baseDamage'],
 } as const satisfies Record<SimTargetKind, readonly string[]>;
@@ -78,7 +79,7 @@ export const SIM_FIELD_LABELS: Record<string, string> = {
   hp: 'HP', maxHp: 'Max HP', damage: 'Damage', baseDamage: 'Base damage', attackInterval: 'Seconds between actions', level: 'Level',
   bonusAttackMin: 'Attack (min)', bonusAttackMax: 'Attack (max)',
   damageReductionMin: 'Armor (min)', damageReductionMax: 'Armor (max)',
-  magicReductionMin: 'Magic armor (min)', magicReductionMax: 'Magic armor (max)',
+  magicReductionMin: 'Magic armor (min)', magicReductionMax: 'Magic armor (max)', ...ELEMENT_RESIST_LABELS,
 };
 
 /** A setup with its stats worked out, ready to fight any number of times. */
@@ -163,6 +164,9 @@ export function simChangeProblem({ target, id, field, value }: SimChange, setup:
   if (!Number.isFinite(value) || value < 0) return `${label} must be a number, 0 or more.`;
   const least = field === 'level' || field === 'hp' || field === 'maxHp' ? 1 : 0;
   if (value < least) return `${label} must be at least ${least}.`;
+  if ((ELEMENT_RESIST_FIELDS as readonly string[]).includes(field) && !(Number.isInteger(value) && value <= MAX_ELEMENT_RESIST_PERCENT)) {
+    return `${label} must be a whole number from 0 to ${MAX_ELEMENT_RESIST_PERCENT}.`;
+  }
   if (field === 'level' && !Number.isInteger(value)) return 'Level must be a whole number.';
   return undefined;
 }

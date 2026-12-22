@@ -51,6 +51,7 @@ const SCHEMAS = {
   use_portal: withItem,
   use_waypoint: message({ roomId: id }),
   recall: empty,
+  harvest: empty,
   bind_town: empty,
 
   request_state: empty,
@@ -113,6 +114,9 @@ const SCHEMAS = {
   revoke_friend_invite: withId,
   block_user: message({ username: playerName, level: shortText }),
   unblock_user: withPlayer,
+  submit_theme: message({ theme: message({}), showName: z.boolean() }),
+  withdraw_theme: withId,
+  request_theme_submissions: empty,
   report_player: message({ username: playerName, reason: shortText, details: longText }),
 
   create_guild: message({ name: shortText, tag: shortText.optional() }),

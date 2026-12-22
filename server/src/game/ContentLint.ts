@@ -1,7 +1,10 @@
 import {
+  ELEMENT_RESIST_FIELDS,
+  HIGH_ITEM_ELEMENT_RESIST_PERCENT,
   areasReachedFrom,
   buildRouteIndex,
   cutsceneProblems,
+  ignoresResistances,
   indexItemSources,
   isAuthoredMonsterLevel,
   isGridShape,
@@ -12,8 +15,10 @@ import {
   tileLookProblems,
   suggestTierFromHp,
   SEED_TILE_TYPES,
+  THEME_COLORS,
+  themeProblems,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, SceneryRoom, TileTypeDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, SceneryRoom, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -31,11 +36,13 @@ export interface ContentAdvice {
 
 const LISTED_IDS = 20;
 const MAX_SCENES_PER_MOMENT = 2;
+/** Of 255, on every channel of every colour. */
+const LOOKALIKE_STEP = 10;
 
 /** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. `liveTypes` shows which looks a deploy would lose. */
 export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Readonly<Record<string, TileTypeDefinition>> = {}): Promise<ContentAdvice[]> {
   const { monsters, items, zones, world } = snapshot;
-  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [] } = snapshot;
+  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [], skills = [] } = snapshot;
   const cutscenes = (snapshot.cutscenes ?? []).filter(c => cutsceneProblems(c).length === 0);
   const advice: ContentAdvice[] = [];
   const add = (rule: string, type: ContentSection, title: string, entries: readonly { id: string }[]): void => {
@@ -45,7 +52,14 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
   add('gear-no-value', 'items', 'Gear with no gold value set, so it sells for 1', items.filter(i => i.equipSlot && i.value === undefined));
   add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
 
-  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items });
+  add('item-resist-high', 'items', `Items with more than ${HIGH_ITEM_ELEMENT_RESIST_PERCENT}% resistance to one element, which one piece reaches on its own`,
+    items.filter(i => ELEMENT_RESIST_FIELDS.some(field => (i[field] ?? 0) > HIGH_ITEM_ELEMENT_RESIST_PERCENT)));
+  add('monster-resist-repeated', 'monsters', 'Monsters with two resistances to one damage type, where only the first counts',
+    monsters.filter(m => new Set(m.resistances?.map(r => r.damageType)).size < (m.resistances?.length ?? 0)));
+  add('skill-type-ignores-resistances', 'skills', 'Skills with a damage type whose damage ignores resistances, so no weakness adds to it',
+    skills.filter(s => s.damageType !== undefined && ignoresResistances(s)));
+
+  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items, tileTypes: snapshot.tileTypes ?? [], rooms: world.tiles });
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
   add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id) && !guildRewards.has(i.id)));
 
@@ -97,6 +111,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
   add('tile-type-look-lost', 'tileTypes', 'Tile types that have a map look live and none in this version, so deploying it takes the look away',
     tileTypes.filter(type => type.look === undefined && liveTypes[type.id]?.look !== undefined));
 
+  add('theme-lookalike', 'themes', 'Themes whose colours are nearly the same as another\'s', lookalikeThemes(snapshot.themes ?? []));
+
   advice.push(...await sceneryAdvice(snapshot));
 
   const cutOff = roomsCutOff(snapshot);
@@ -105,11 +121,14 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
   const lore = await soundLore(snapshot.lore);
   const cutOffIds = new Set(cutOff.map(room => room.id));
   const typesById = new Map((snapshot.tileTypes ?? []).map(type => [type.id, type]));
-  const foundRooms = new Set(world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id)).map(t => t.id));
+  const reachable = world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id));
+  const foundRooms = new Set(reachable.map(t => t.id));
+  const harvestedTypes = new Set(reachable.filter(t => !t.harvest).map(t => t.type));
   const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
   const obtainable = indexItemSources({
     monsters: monsters.filter(m => foughtMonsters.has(m.id)), dungeons: dungeons.filter(d => placedDungeons.has(d.id)),
     shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes, items,
+    tileTypes: (snapshot.tileTypes ?? []).filter(type => harvestedTypes.has(type.id)), rooms: reachable,
   });
   const canHappen = (trigger: LoreTrigger): boolean => {
     switch (trigger.kind) {
@@ -123,6 +142,16 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
   add('lore-unreachable', 'lore', 'Lore pages no player can find: nothing they hang on can happen', lore.filter(page => !page.triggers.some(canHappen)));
   add('lore-same-order', 'lore', 'Lore pages with the same place in the same series', sharedPlaces(lore));
   return advice;
+}
+
+function lookalikeThemes(themes: readonly ThemeDefinition[]): ThemeDefinition[] {
+  const channels = themes.filter(theme => themeProblems(theme).length === 0).map(theme => ({
+    theme,
+    values: THEME_COLORS.flatMap(name => [1, 3, 5].map(at => parseInt(theme.colors[name].slice(at, at + 2), 16))),
+  }));
+  return channels
+    .filter(a => channels.some(b => b !== a && a.values.every((value, i) => Math.abs(value - b.values[i]) <= LOOKALIKE_STEP)))
+    .map(({ theme }) => theme);
 }
 
 /** A field takes the picture of its ground, but not the ground below that. A stamp's ground is drawn in full. */

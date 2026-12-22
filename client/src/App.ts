@@ -45,9 +45,11 @@ import { WorldEventToasts } from './ui/WorldEventToasts';
 import { BestiaryModal, MasteryToasts } from './ui/BestiaryModal';
 import { OPEN_OPTIONS_ATTR } from './ui/ForecastChip';
 import { chatFocusTracker } from './network/ChatFocusTracker';
+import { t } from './i18n';
 import { forgetMissingAssets } from './ui/assets';
 import { dismissModals } from './ui/ModalStack';
 import { showMapToast } from './ui/MapToast';
+import { refreshTheme } from './ui/theme';
 import { createCodexOpener, installCodexDelegate } from './ui/codexLinks';
 import type { CodexModal } from './ui/codex/CodexModal';
 import { CutsceneDirector } from './ui/CutsceneDirector';
@@ -467,6 +469,11 @@ export class App {
     this.screenManager.switchTo('suspended');
   }
 
+  private async updateTheme(): Promise<void> {
+    const gone = await refreshTheme();
+    if (gone) showMapToast(document.body, t('theme.gone', { name: gone }));
+  }
+
   private enterGame(): void {
     const viewing = this.viewId !== null;
     RETIRED_STORAGE_KEYS.forEach(key => localStorage.removeItem(key));
@@ -499,11 +506,13 @@ export class App {
     });
 
     this.gameClient.onResume(() => forgetMissingAssets());
+    void this.updateTheme();
 
     // Listen for world content updates (admin deployed a new version)
     this.gameClient.onWorldUpdate(async () => {
       console.log('[App] World updated — reloading world data');
       forgetMissingAssets();
+      void this.updateTheme();
       await this.worldCache.loadWorld();
       mapScreen.refreshWorld();
     });

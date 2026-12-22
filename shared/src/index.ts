@@ -178,6 +178,7 @@ export {
   ALL_PASSIVE_EFFECT_KINDS,
   ALL_ACTIVE_EFFECT_KINDS,
   validateSkillDefinition,
+  ignoresResistances,
 } from './systems/SkillOptionCatalog.js';
 export type {
   SkillOptionParamSpec,
@@ -225,6 +226,28 @@ export {
   statusResistTexts,
 } from './systems/StatusResist.js';
 export type { StatusResistBonuses, StatusResistField } from './systems/StatusResist.js';
+
+export {
+  DAMAGE_TYPES,
+  ELEMENTS,
+  ELEMENT_LABELS,
+  ELEMENT_RESIST_FIELDS,
+  ELEMENT_RESIST_LABELS,
+  HIGH_ITEM_ELEMENT_RESIST_PERCENT,
+  MAX_ELEMENT_RESIST_PERCENT,
+  damageFamily,
+  elementResistFactor,
+  elementResistPercent,
+  elementResistTexts,
+  isDamageType,
+  isElement,
+  resistanceFor,
+  resistanceMatrix,
+  resistanceText,
+} from './systems/Elements.js';
+export type { Element, ElementResistBonuses, ElementResistField, ResistanceCell, ResistanceRow } from './systems/Elements.js';
+export { monsterTraits } from './systems/MonsterTraits.js';
+export type { MonsterTraits } from './systems/MonsterTraits.js';
 
 export {
   salvageTable,
@@ -422,6 +445,19 @@ export { CUTSCENE_TRIGGER_INFO, CUTSCENE_STEP_INFO } from './systems/CutsceneCat
 export type { CutsceneTriggerInfo, CutsceneStepInfo, CutsceneTargetType } from './systems/CutsceneCatalog.js';
 export { cutsceneStageAt, EMPTY_CUTSCENE_STAGE } from './systems/CutsceneStage.js';
 export type { CutsceneStageState } from './systems/CutsceneStage.js';
+
+// Themes
+export {
+  THEME_COLORS, THEME_CORNERS, THEME_BUTTONS, THEME_CHAT_SIDES, RESERVED_THEME_IDS,
+  MAX_THEMES, MAX_THEME_ID, MAX_THEME_NAME, MAX_THEME_DESCRIPTION, MAX_THEME_CREDIT, MAX_WAITING_THEMES, MAX_THEME_DECLINE_REASON,
+  themeProblems, themeDesignProblems, themeCountProblem, themeTextIssue,
+} from './systems/ThemeTypes.js';
+export type {
+  ThemeColor, ThemeColors, ThemeDesign, ThemeDefinition, ThemeSubmission, ThemeSubmissionStatus, OwnThemeSubmission,
+  ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ClientRequestThemeSubmissionsMessage, ServerThemeSubmissionsMessage,
+} from './systems/ThemeTypes.js';
+export { DEFAULT_THEME_COLORS, MAX_PANEL_LUMINANCE, MAX_WINDOW_LUMINANCE, THEME_TOKENS, themeColorIssues, themeColorProblems, themeTokens } from './systems/ThemeTokens.js';
+export type { ThemeColorIssue, ThemeToken } from './systems/ThemeTokens.js';
 
 // Inventory views (read-only helpers over inventory + equipment)
 export {
@@ -890,6 +926,25 @@ export type {
   QuestChainNext,
 } from './systems/QuestTypes.js';
 
+// Harvest nodes
+export {
+  DEFAULT_HARVEST_VERB,
+  MAX_HARVEST_NAME,
+  MAX_HARVEST_VERB,
+  MAX_HARVEST_ICON,
+  MIN_HARVEST_WAIT_MINUTES,
+  MAX_HARVEST_WAIT_MINUTES,
+  MAX_HARVEST_LOOT,
+  harvestProblems,
+  harvestSpotOf,
+  harvestRoomKey,
+  harvestTypeKey,
+  harvestLoot,
+  withoutHarvestLoot,
+  publicHarvestOf,
+} from './systems/HarvestTypes.js';
+export type { HarvestNode, HarvestOverride, HarvestSpot, PublicHarvestNode, ClientHarvest } from './systems/HarvestTypes.js';
+
 // Dungeon types
 export {
   SEED_DUNGEONS,
@@ -940,7 +995,7 @@ export type { FightKind, SimPlaceContent } from './systems/SimSetup.js';
 // Guild finder, applications, chat moderation and scores
 export {
   GUILD_LOG_STAFF, GUILD_MUTE_MINUTES, GUILD_APPLICATION_TTL_MS, MAX_GUILD_APPLICATION_QUEUE, MAX_OPEN_GUILD_APPLICATIONS, STAFF_CLEARABLE_GUILD_FIELDS,
-  canRemoveGuildMessage, guildMuteText, isGuildMuteMinutes, isMuteActive,
+  canRemoveGuildMessage, guildMuteText, waitText, isGuildMuteMinutes, isMuteActive,
 } from './systems/GuildTypes.js';
 export type { GuildApplicationInfo, GuildMuteInfo, GuildMuteMinutes, OwnGuildApplicationInfo, StaffClearableGuildField } from './systems/GuildTypes.js';
 export {

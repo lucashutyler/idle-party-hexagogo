@@ -10,6 +10,8 @@ import { mountRoomEffects } from '../components/RoomEffects';
 import type { RoomEffectsEditor } from '../components/RoomEffects';
 import { mountTileLook } from '../components/TileLook';
 import type { TileLookEditor } from '../components/TileLook';
+import { mountHarvestNode } from '../components/HarvestNode';
+import type { HarvestNodeEditor } from '../components/HarvestNode';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
 
 function paintPreview(preview: HTMLElement, url: string | null | undefined): void {
@@ -65,6 +67,7 @@ export class TileTypesTab implements Tab {
           </div>
           <div class="tile-type-card-name">${escapeHtml(t.name)}</div>
           ${requiredItemTag}
+          ${t.harvest ? `<div class="tile-type-card-tag">Harvest: ${escapeHtml(t.harvest.name)}</div>` : ''}
           <div class="tile-type-card-actions">${editBtn}${deleteBtn}</div>
         </div>
       `;
@@ -158,6 +161,12 @@ export class TileTypesTab implements Tab {
         <div id="ttf-look"></div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
+        <legend>Harvest</legend>
+        <label class="admin-form-checkbox"><input id="ttf-harvest-on" type="checkbox"${existing?.harvest ? ' checked' : ''}> Players can harvest in every room of this type</label>
+        <div class="admin-form-hint">Rooms of this type share one wait per player. A room can have its own node, or none.</div>
+        <div id="ttf-harvest"></div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
         <legend>Artwork</legend>
         ${renderArtworkSection({ kind: 'tile-type', id })}
       </fieldset>
@@ -231,6 +240,13 @@ export class TileTypesTab implements Tab {
       }),
     });
 
+    const harvestOn = root.querySelector<HTMLInputElement>('#ttf-harvest-on')!;
+    const harvestHost = root.querySelector<HTMLElement>('#ttf-harvest')!;
+    const harvestEditor: HarvestNodeEditor = mountHarvestNode(harvestHost, { harvest: existing?.harvest, items, readOnly });
+    const showHarvest = (): void => { harvestHost.hidden = !harvestOn.checked; };
+    harvestOn.addEventListener('change', showHarvest);
+    showHarvest();
+
     root.querySelector('#ttf-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#ttf-save')?.addEventListener('click', async () => {
       const id = (root.querySelector('#ttf-id') as HTMLInputElement).value.trim();
@@ -243,14 +259,15 @@ export class TileTypesTab implements Tab {
       if (!name) { alert('Name is required.'); return; }
       const { effects, problems } = effectsEditor.read();
       const { look, problems: lookProblems } = lookEditor!.read();
-      problems.push(...lookProblems.map(problem => `Map look: ${problem}`));
-      if (problems.length > 0) { alert(problems.join('\n')); return; }
+      const node = harvestOn.checked ? harvestEditor.read() : { harvest: undefined, problems: [] };
+      const allProblems = [...problems, ...lookProblems.map(problem => `Map look: ${problem}`), ...node.problems];
+      if (allProblems.length > 0) { alert(allProblems.join('\n')); return; }
       try {
         const data = await putAdmin<{ tileTypes: Record<string, TileTypeDefinition> }>(
           `/api/admin/tile-types/${encodeURIComponent(id)}${ctx.versionQueryParam()}`,
           // The legacy scalar is folded into entryRequirements above, so it is
           // deliberately not sent back — the gate is the single source now.
-          { name, icon, color, traversable, entryRequirements, effects, look });
+          { name, icon, color, traversable, entryRequirements, effects, look, harvest: node.harvest });
         ctx.patchVersionContent({ tileTypes: data.tileTypes });
         modal.close();
         ctx.rerenderTab();

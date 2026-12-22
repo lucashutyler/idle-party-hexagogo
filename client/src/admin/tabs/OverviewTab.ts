@@ -140,6 +140,7 @@ function numbersHtml(data: OverviewData | null, live: LiveOverview | null): stri
     ${stat('Connections', value(data?.totalConnections))}
     ${stat('Open reports', value(data?.openReports))}
     ${stat('Shared devices to review', value(data?.sharedDevicesToReview))}
+    ${stat('Themes waiting', value(data?.themesWaiting))}
     ${stat('Uptime', data ? uptime(data.uptime) : '—')}
     ${stat('Memory used', live ? `${live.memoryMb.toLocaleString('en-US')} MB` : '—')}
     ${stat('Longest delay, last minute', live?.worstDelayMs == null ? '—' : `${live.worstDelayMs} ms`)}

@@ -35,6 +35,10 @@ export class StaffPreviews<T> {
     return preview.value;
   }
 
+  rewrite(edit: (value: T) => T): void {
+    for (const preview of this.held.values()) preview.value = edit(preview.value);
+  }
+
   drop(previewId: string): void {
     this.held.delete(previewId);
   }

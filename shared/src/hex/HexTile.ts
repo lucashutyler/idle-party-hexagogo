@@ -3,6 +3,7 @@ import { resolveTileRequirements } from '../systems/RoomRequirements.js';
 import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
 import type { RoomEffect } from '../systems/FightModifiers.js';
 import type { TileTypeLook } from '../systems/TileLookTypes.js';
+import type { HarvestNode } from '../systems/HarvestTypes.js';
 
 export enum TileType {
   Plains = 'plains',
@@ -43,6 +44,8 @@ export interface TileTypeDefinition {
   effects?: RoomEffect[];
   /** How its rooms are drawn. Absent leaves a built-in type its built-in look; `{}` is the plain picture. */
   look?: TileTypeLook;
+  /** What players can gather in every room of this type, unless the room says otherwise. */
+  harvest?: HarvestNode;
 }
 
 export const TILE_CONFIGS: Record<TileType, TileConfig> = {

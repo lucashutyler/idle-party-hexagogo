@@ -45,6 +45,8 @@ export interface AnalyticsState {
   tutorialQuestId?: string;
   /** The quest the recorded `tutorial_done` dates belong to. */
   tutorialStepQuestId?: string;
+  /** Person ids that changed with a player's name, oldest first: saved visits keep the id they ended under. */
+  renames?: { from: string; to: string; at: number }[];
 }
 
 export interface AnalyticsStore {
@@ -79,6 +81,7 @@ export class JsonAnalyticsStore implements AnalyticsStore {
         openVisits: saved.openVisits ?? {},
         ...(typeof saved.tutorialQuestId === 'string' ? { tutorialQuestId: saved.tutorialQuestId } : {}),
         ...(typeof stepQuestId === 'string' ? { tutorialStepQuestId: stepQuestId } : {}),
+        ...(Array.isArray(saved.renames) ? { renames: saved.renames } : {}),
       };
     } catch (err) {
       if (!isDamagedDataFileError(err)) throw err;

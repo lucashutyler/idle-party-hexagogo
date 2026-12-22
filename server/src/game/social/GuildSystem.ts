@@ -5,13 +5,17 @@ import {
   parseGuildPermissions, parseGuildTag,
 } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, CurrentGuildText, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo, GuildPermission, GuildRank,
+  AssignableGuildRank, CurrentGuildText, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildLogEntry, GuildLogKind, GuildMemberEntry, GuildMuteInfo, GuildPermission, GuildRank,
   OwnGuildApplicationInfo, ReportedGuildEvent, ReportedGuildText, StaffClearableGuildField, WarFighterSlot,
 } from '@idle-party-rpg/shared';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm, hasBlockedTermInText } from '../../auth/nameFilter.js';
 import { looksLikeStaffTag } from '../../auth/reservedUsernames.js';
+import { renameFields } from '../UsernameKeyed.js';
 import { bankHoldsAnything } from './GuildStore.js';
 import type { GuildStore, GuildData, GuildInvite, RemovedGuildMessage } from './GuildStore.js';
+
+/** Written with the guild's own name as the actor, which a player may share. */
+const GUILD_NAMED_LOG_KINDS: ReadonlySet<GuildLogKind> = new Set<GuildLogKind>(['achievement', 'war_won', 'war_kept', 'war_lost', 'war_failed']);
 
 let guildIdCounter = 0;
 
@@ -508,6 +512,26 @@ export class GuildSystem {
     for (const guild of this.store.getAll()) {
       delete guild.warTeams;
       delete guild.warRewards;
+    }
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    this.warTeamChanges++;
+    const move = <T extends object>(rows: readonly T[] | undefined, ...fields: (keyof T)[]): void =>
+      rows?.forEach(row => renameFields(row, fields, oldUsername, newUsername));
+    for (const guild of this.store.getAll()) {
+      move([guild.info], 'leaderUsername', 'motdBy', 'descriptionBy');
+      move(guild.members, 'username');
+      move(guild.invites, 'username', 'inviterUsername');
+      move(guild.applications, 'username');
+      move(guild.mutes, 'username');
+      move(guild.removedMessages, 'sender');
+      move(guild.log?.filter(entry => !GUILD_NAMED_LOG_KINDS.has(entry.kind)), 'actor', 'target');
+      move(guild.bank?.log, 'actor');
+      move(guild.bank?.taken?.members, 'username');
+      move(guild.events, 'createdBy');
+      move(guild.events?.flatMap(event => event.replies), 'username');
+      move(Object.values(guild.warTeams ?? {}).flat(), 'username');
     }
   }
 

@@ -1,24 +1,27 @@
-import { waypointOf } from '@idle-party-rpg/shared';
+import { DEFAULT_HARVEST_VERB, publicHarvestOf, waitText, waypointOf } from '@idle-party-rpg/shared';
 import type {
+  ClientHarvest,
   DungeonDefinition,
   MapTransitionLink,
   NpcDefinition,
+  PublicHarvestNode,
   ServerStateMessage,
   ShopSummary,
+  TileTypeDefinition,
   WorldMapMeta,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import { levelBandText } from './roomLevels';
 import type { LevelBand } from './roomLevels';
 
-export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'waypoint';
+export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'waypoint' | 'harvest';
 
 export interface RoomAction {
   kind: RoomActionKind;
   icon: string;
   name: string;
   detail?: string;
-  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for a waypoint. */
+  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for a waypoint or a harvest node. */
   targetId: string;
   questReady?: boolean;
   questAvailable?: boolean;
@@ -28,6 +31,14 @@ export interface RoomAction {
   locked?: boolean;
   /** Travel only: the monsters behind this exit are far above the party. */
   danger?: boolean;
+  /** Harvest only: what the player does there, "Mine". */
+  verb?: string;
+  /** Harvest only: why this player can't harvest now, "Ready in 42 min". */
+  blocked?: string;
+  /** Harvest only: the wait as a chip's badge, "42m". */
+  waitBadge?: string;
+  /** Harvest only: every room of this type has it, so the map doesn't mark each one. */
+  fromType?: boolean;
 }
 
 export interface QuestMarks {
@@ -43,13 +54,17 @@ export interface RoomActionLookups {
   getDungeon(id: string): DungeonDefinition | undefined;
   getTileByGuid(id: string): WorldTileDefinition | undefined;
   getMaps(): WorldMapMeta[];
+  getTileTypeDef?(typeId: string): Pick<TileTypeDefinition, 'harvest'> | undefined;
+  /** The node of the party's room as the server sees it for this player. Without this, the room's own data answers. */
+  getHarvest?(): ClientHarvest | undefined;
   /** Without it, exits carry no monster level. */
   getRoomLevels?(def: WorldTileDefinition): LevelBand | undefined;
   /** Without it, no exit is marked as far above the party. */
   isLevelDanger?(band: LevelBand): boolean;
 }
 
-export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint'>;
+export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'harvest'>
+  & Partial<Pick<WorldTileDefinition, 'type'>>;
 
 export const ROOM_ICONS = {
   shop: '🪙',
@@ -59,6 +74,7 @@ export const ROOM_ICONS = {
   players: '👥',
   bind: '📍',
   waypoint: '💠',
+  harvest: '🧺',
   lock: '🔒',
 } as const;
 
@@ -72,7 +88,7 @@ export const LEVEL_DANGER_TEXT = 'Far above your party';
 
 const NO_QUEST_MARKS: QuestMarks = { ready: new Set(), available: new Set(), main: new Set() };
 
-/** Everything a room offers, in display order: NPC, shop, dungeon, waypoint, then one entry per exit. */
+/** Everything a room offers, in display order: NPC, shop, dungeon, waypoint, harvest node, then one entry per exit. */
 export function getRoomActions(
   room: RoomContents,
   lookups: RoomActionLookups,
@@ -92,6 +108,9 @@ export function getRoomActions(
   }
 
   if (waypointOf(room)) actions.push({ kind: 'waypoint', icon: ROOM_ICONS.waypoint, name: 'Waypoint', targetId: '' });
+
+  const harvest = lookups.getHarvest ? liveHarvestAction(lookups.getHarvest(), Date.now()) : harvestAction(room, lookups);
+  if (harvest) actions.push(harvest);
 
   for (const link of room.transitions ?? []) {
     const dest = lookups.getTileByGuid(link.tileId);
@@ -143,6 +162,7 @@ export function actionLabel(action: RoomAction): string {
     case 'travel': return `Travel to ${action.name}`;
     case 'bind': return 'Make this your town';
     case 'waypoint': return 'Travel by waypoint';
+    case 'harvest': return `${action.verb} ${action.name}`;
   }
 }
 
@@ -155,6 +175,7 @@ export function actionShortLabel(action: RoomAction): string {
     case 'travel': return 'Travel';
     case 'bind': return 'My town';
     case 'waypoint': return 'Waypoint';
+    case 'harvest': return action.verb ?? DEFAULT_HARVEST_VERB;
   }
 }
 
@@ -182,6 +203,41 @@ function npcAction(npc: NpcDefinition, quests: QuestMarks): RoomAction {
   if (available.some(id => quests.main.has(id))) return { ...action, detail: QUEST_MAIN_DETAIL, questAvailable: true, questMain: true };
   if (available.length > 0) return { ...action, detail: QUEST_AVAILABLE_DETAIL, questAvailable: true };
   return action;
+}
+
+function harvestAction(room: RoomContents, lookups: RoomActionLookups): RoomAction | undefined {
+  const node: PublicHarvestNode | undefined = publicHarvestOf(room, room.type ? lookups.getTileTypeDef?.(room.type) : undefined);
+  if (!node) return undefined;
+  return {
+    ...harvestBase(node),
+    ...(node.minLevel && node.minLevel > 1 ? { detail: `Needs level ${node.minLevel}` } : {}),
+    ...(room.harvest ? {} : { fromType: true }),
+  };
+}
+
+function liveHarvestAction(harvest: ClientHarvest | undefined, now: number): RoomAction | undefined {
+  if (!harvest) return undefined;
+  const base = harvestBase(harvest);
+  if (harvest.lockedLevel) {
+    const blocked = `Needs level ${harvest.lockedLevel}`;
+    return { ...base, detail: blocked, blocked, waitBadge: ROOM_ICONS.lock };
+  }
+  const wait = (harvest.readyAt ?? 0) - now;
+  if (wait <= 0) return base;
+  const blocked = `Ready in ${waitText(wait)}`;
+  return { ...base, detail: blocked, blocked, waitBadge: waitBadge(wait) };
+}
+
+function harvestBase({ name, icon, verb = DEFAULT_HARVEST_VERB }: Pick<PublicHarvestNode, 'name' | 'icon' | 'verb'>): RoomAction {
+  return { kind: 'harvest', icon: icon ?? ROOM_ICONS.harvest, name, verb, targetId: '' };
+}
+
+/** "42m", "3h" or "2d", rounded up. */
+function waitBadge(ms: number): string {
+  const minutes = Math.ceil(ms / 60_000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.ceil(minutes / 60);
+  return hours < 48 ? `${hours}h` : `${Math.ceil(hours / 24)}d`;
 }
 
 function shopAction(shop: ShopSummary): RoomAction {

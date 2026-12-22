@@ -1,4 +1,5 @@
 import {
+  ELEMENT_RESIST_FIELDS,
   MAX_UPGRADE_LEVEL,
   STATUS_RESIST_FIELDS,
   averageTries,
@@ -10,7 +11,7 @@ import {
   resolveItemVariant,
   triesForOdds,
 } from '@idle-party-rpg/shared';
-import type { ElixirBonuses, EquipSlot, ItemDefinition, ItemSource, ItemSourceKind, SkillDefinition, StatusResistField } from '@idle-party-rpg/shared';
+import type { ElementResistField, ElixirBonuses, EquipSlot, ItemDefinition, ItemSource, ItemSourceKind, SkillDefinition, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml } from '../api';
 import type { ContentData } from '../types';
 
@@ -29,6 +30,7 @@ const SOURCE_LABELS: Record<ItemSourceKind, string> = {
   recipe: 'Recipe',
   quest: 'Quest reward',
   salvage: 'Salvage',
+  harvest: 'Harvest',
 };
 
 export function formatChance(chance: number): string {
@@ -74,7 +76,7 @@ export function readItemPreview(root: ParentNode, saved: ItemDefinition): ItemDe
   item.magicReductionMin = number('#if-mrMin');
   item.magicReductionMax = number('#if-mrMax');
   for (const input of root.querySelectorAll<HTMLInputElement>('.if-resist')) {
-    item[input.dataset.field as StatusResistField] = number(`.if-resist[data-field="${input.dataset.field}"]`);
+    item[input.dataset.field as StatusResistField | ElementResistField] = number(`.if-resist[data-field="${input.dataset.field}"]`);
   }
   const checked = (selector: string) => [...root.querySelectorAll<HTMLInputElement>(selector)].filter(box => box.checked).map(box => box.value);
   item.classRestriction = checked('.if-class-check');
@@ -126,7 +128,7 @@ export function itemPreviewHtml(item: ItemDefinition, skills: Record<string, Ski
   rows.push(`<tr><th scope="row">Sells for</th>${copies.map(copy => `<td>${copy.value ?? 1}g</td>`).join('')}</tr>`);
 
   const backwards = STATS.filter(s => (item[s.min] ?? 0) > (item[s.max] ?? 0)).map(s => s.label);
-  const resists = STATUS_RESIST_FIELDS.some(field => (item[field] ?? 0) > 0);
+  const resists = [...STATUS_RESIST_FIELDS, ...ELEMENT_RESIST_FIELDS].some(field => (item[field] ?? 0) > 0);
   return `
     <p>Players read: <strong>${escapeHtml(getItemEffectText(item, skills))}</strong></p>
     ${backwards.length > 0 ? `<div class="admin-warn-box">The least is higher than the most: ${escapeHtml(backwards.join(', '))}.</div>` : ''}
@@ -150,6 +152,8 @@ function sourceDetail(source: ItemSource): string {
       return `${price ?? 0}g each`;
     case 'salvage':
       return `${formatChance(chance)}, ${amount} each`;
+    case 'harvest':
+      return `${formatChance(chance)}, ${amount} each time`;
     default:
       return `Gives ${amount}`;
   }
@@ -165,6 +169,8 @@ export function itemSourcesHtml(itemId: string, content: ContentData): string {
     recipes: values(content.recipes),
     quests: values(content.quests),
     items: values(content.items),
+    tileTypes: values(content.tileTypes),
+    rooms: content.world?.tiles ?? [],
   }).get(itemId) ?? [];
   if (sources.length === 0) return '<p class="admin-muted">Nothing gives this item yet.</p>';
 

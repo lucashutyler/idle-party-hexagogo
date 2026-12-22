@@ -23,6 +23,17 @@ describe('AccountStore email state', () => {
     expect(store.findByMailId('undefined')).toBeNull();
   });
 
+  it.each(['__proto__', 'constructor', 'hasOwnProperty'])('has no account named %s, and changes nothing for one', async email => {
+    expect(store.findByEmail(email)).toBeNull();
+    expect(await store.setThemeAuthor(email, true)).toBe(false);
+    await store.setRole(email, 'superadmin');
+    await store.setDeactivated(email, true);
+    expect(({} as Record<string, unknown>).themeAuthor).toBeUndefined();
+    expect(({} as Record<string, unknown>).role).toBeUndefined();
+    expect(store.findByEmail('bob@example.test')).not.toHaveProperty('role');
+    expect(store.getAllAccounts()).toHaveLength(1);
+  });
+
   it('notes and clears a problem, and never stops sign-in for it', async () => {
     expect(await store.setEmailProblem('BOB@example.test', 'bounce')).toBe(true);
     expect(store.findByEmail('bob@example.test')).toMatchObject({ emailProblem: { kind: 'bounce' } });

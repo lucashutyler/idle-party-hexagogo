@@ -143,6 +143,23 @@ describe('Codex monsters, items and shops', () => {
     ]);
   });
 
+  it('tells what a met monster is weak to, and nothing of an unmet one', () => {
+    const content = codexContent();
+    const getMonster = content.getMonster.bind(content);
+    content.getMonster = id => ({ ...getMonster(id)!, damageType: 'dark', resistances: [{ damageType: 'fire', flatReduction: 0, percentReduction: -40 }] });
+    const { reply } = build(content, { monsters: ['wolf'] }, ALL_ROOMS);
+    expect(reply.monsters.map(m => [m.id, m.traits])).toEqual([['wolf', { deals: ['dark'], weakTo: ['fire'] }]]);
+    expect(JSON.stringify(reply).match(/"traits"/g)).toHaveLength(1);
+    expect(JSON.stringify(reply)).not.toContain('percentReduction');
+  });
+
+  it('copes with a monster stored with null lists', () => {
+    const content = codexContent();
+    const getMonster = content.getMonster.bind(content);
+    content.getMonster = id => ({ ...getMonster(id)!, damageType: 'dark', resistances: null, skills: null }) as never;
+    expect(build(content, { monsters: ['wolf'] }, ALL_ROOMS).reply.monsters[0].traits).toEqual({ deals: ['dark'] });
+  });
+
   it('reads kills as own keys only', () => {
     const kills = Object.create({ wolf: 5 }) as Record<string, number>;
     expect(build(codexContent(), { monsters: ['wolf'] }, ALL_ROOMS, kills).reply.monsters[0].kills).toBe(0);

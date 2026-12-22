@@ -1,3 +1,4 @@
+import type { Element } from './Elements.js';
 import type { SkillContent, SkillLoadout } from './SkillTypes.js';
 import { createDefaultSkillLoadout } from './SkillTypes.js';
 
@@ -5,7 +6,7 @@ import { createDefaultSkillLoadout } from './SkillTypes.js';
 
 export type ClassName = 'Knight' | 'Archer' | 'Priest' | 'Mage' | 'Bard';
 
-export type DamageType = 'physical' | 'magical' | 'holy';
+export type DamageType = 'physical' | 'magical' | 'holy' | Element;
 
 export interface ClassDefinition {
   displayName: string;

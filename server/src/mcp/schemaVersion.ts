@@ -1,5 +1,5 @@
 /** Bump both when a tool, the cheat sheet or a content field changes. See docs/architecture/mcp.md → Schema version. */
-export const MCP_SCHEMA_VERSION = '2026.12.22.9';
+export const MCP_SCHEMA_VERSION = '2026.12.22.12';
 
 /** McpSchemaVersion.test.ts fails, printing the new value, when the schemas no longer match this. */
-export const MCP_SCHEMA_HASH = 'c1b4998c91f9';
+export const MCP_SCHEMA_HASH = 'b193fdbfb584';
