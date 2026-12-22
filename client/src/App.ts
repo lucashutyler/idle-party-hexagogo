@@ -560,6 +560,7 @@ export class App {
           navigate('social', 'people_here');
           break;
         case 'friend_requests':
+        case 'friends':
           navigate('social', 'friends');
           break;
         case 'dm_reply':

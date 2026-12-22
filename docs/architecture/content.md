@@ -259,6 +259,8 @@ An **open** objective (`{ kind: 'open', screen }`) is done when the player opens
 
 ### Level limits
 
+**End of the tutorial.** One quest per version may carry `endsTutorial: true`. `ContentStore.getTutorialQuestId()` finds it, and turning it in opens invite links and lets an invited friend join the inviter (`social.md` → Invite a friend). It must be a one-time quest that an NPC standing in a room offers (`tutorialEndProblems`). With none marked, the tutorial counts as over once a player has a character. Analytics keeps its own setting for the new-player steps.
+
 A quest may carry `levelCap` (whole number, 2 or more). A player who hasn't turned that quest in gains no XP once they reach that level. It stops a new player from signing in once and coming back many levels up with the early game unplayed; a world is expected to hold very few.
 
 - **Which limit applies.** `pendingLevelLimit(quests, completedQuestIds, level)`: among quests not turned in whose cap is at or above the player's level (`levelCapBinds`), the lowest cap, ties by id. A cap below the player's level does not bind, so adding a limit never touches players already past it.

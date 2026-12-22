@@ -969,6 +969,13 @@ export type {
   MailboxEntry,
 } from './systems/SocialTypes.js';
 
+// Invite a friend
+export { FRIEND_INVITE_CODE, FRIEND_INVITE_PARAM, FRIEND_INVITE_SLOTS, FRIEND_INVITE_TTL_MS } from './systems/FriendInviteTypes.js';
+export type {
+  ClientCreateFriendInviteMessage, ClientFriendInviteMessage, ClientRequestFriendInvitesMessage, ClientRevokeFriendInviteMessage,
+  FriendInviteLink, FriendInviteLookup, FriendInviteUse, FriendInviteWait, FriendInviteWaitReason, ServerFriendInvitesMessage,
+} from './systems/FriendInviteTypes.js';
+
 // Staff tools
 export {
   EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, VIEW_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, cleanStaffText,

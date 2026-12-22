@@ -7,6 +7,7 @@ import type { HiredHenchman } from './HenchmanTypes.js';
 import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
 import type { ChatLineReactions, ChatReaction, ClientReactChatMessage } from './ChatReactions.js';
 import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
+import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
 // --- Friend System ---
@@ -377,6 +378,8 @@ export interface ClientSocialState {
   /** The player the party is on its way to, if any. */
   partyHeadingTo?: PartyHeadingInfo | null;
   partyAutoAccept?: PartyAutoAccept;
+  /** Set while a player who came by an invite link still waits to join the inviter's party. */
+  friendInviteWait?: FriendInviteWait;
   privacy?: PrivacySettings;
   /** Players this one was in a party with, latest first. */
   recentPartyMembers?: string[];
@@ -646,6 +649,7 @@ export type ClientSocialMessage =
   | ClientSetChatSeenMessage
   | ClientReactChatMessage
   | ClientPrivacyMessage
+  | ClientFriendInviteMessage
   | ClientProposeTradeMessage
   | ClientCounterTradeMessage
   | ClientConfirmTradeMessage

@@ -262,6 +262,36 @@ A suspended player stays in their friends' lists; only their own list and reques
 
 With Show where I am off, Go to is refused for that player with `GO_TO_REFUSED`, and a party already following them stops, because following would show where they are. A pick-up still works, and so does Go to for a player who asked to join. The player's own request to join someone's party says where that player is only while they show it and neither has blocked the other. An invite, and a request a party receives, still say where the sender is, and players in the same zone still see each other on the map.
 
+## Invite a friend
+
+A personal link, `<APP_URL>/?invite=<code>`, brings one new player in, makes them friends with the inviter and brings them into the inviter's party after the tutorial. Sign-in is in `auth.md` → Invite links.
+
+**Links** (`FriendInvites`, `server/src/game/social/FriendInvites.ts`): 16 random bytes each. A player has `FRIEND_INVITE_SLOTS` (5). A used link keeps its slot for good; an open one gives it back when it is taken back or runs out after 14 days. At most 10 links are made per 10 minutes. The inviter must have finished the tutorial (`PlayerManager.hasFinishedTutorial`: has a character and has turned in the quest marked `endsTutorial`, see `content.md`; with none marked, a character is enough).
+
+**Messages:** `request_friend_invites`, `create_friend_invite` and `revoke_friend_invite { id }` are each answered with `friend_invites { links, used, left, blocked? }`, to that socket only. A refusal comes first, as an `error` with `code: 'friend_refused'`. An open link lets anyone in, so codes are never in the state push, a super admin's view of a player or an admin route.
+
+**Coming together:** `PlayerManager.tickFriendInvites` runs every 5 seconds over used links that aren't settled, and works from the world as it stands, so a restart changes nothing. In order:
+
+| What it finds | What it does |
+|---|---|
+| 14 days since the link was used, or the inviter is suspended or gone | settles it |
+| The friend has no character yet | waits |
+| Either blocks the other | settles it |
+| Not friends yet | makes them friends, without a request; the inviter gets `friend_invite_joined` once |
+| They were friends and no longer are | settles it |
+| Friend in the tutorial | waits (`tutorial`) |
+| Same party, or the friend plays with others | settles it |
+| Friend in a dungeon | waits (`free`) |
+| Inviter offline | waits (`inviter_online`) |
+| Party full, hired helpers included | waits (`seat`) and tells the inviter once (`friend_invite_waiting`) |
+| Inviter is owner or leader | sends a party invite the friend has already said yes to, so they set off |
+| Inviter is a plain member | the friend asks to join, once; waits (`answer`) |
+| Invite out, but the friend has no way there | tells the inviter once to pick them up |
+
+Turning the party invite down, taking it back or joining a party settles it. Making the link counts as the inviter's yes and opening it as the friend's, so neither is asked again. The wait goes to the friend as `social.friendInviteWait { username, waitingFor }`.
+
+The friends lists are in player saves and the links in their own file, so the first tick after a crash makes the two friends again if only the player saves were lost.
+
 ## Renames
 
 Renames are turned off: `POST /auth/username` refuses a different name on an account that already has one, because most state doesn't follow a rename yet. So nothing calls `PlayerManager.renamePlayer` outside tests. It stays, with its block handling, because that part is finished and tested and real renames will need it. The rest of this section describes what `renamePlayer` does when called.

@@ -151,6 +151,16 @@ function questLevelCapProblems(
   return problems;
 }
 
+function tutorialEndProblems(quest: QuestDefinition, offeredIds: ReadonlySet<string>, otherId: string | undefined): string[] {
+  if (quest.endsTutorial === undefined) return [];
+  if (quest.endsTutorial !== true) return ['endsTutorial must be true, or left out.'];
+  const problems: string[] = [];
+  if ((quest.repeat ?? 'once') !== 'once') problems.push('has endsTutorial, so it must be a one-time quest.');
+  if (!offeredIds.has(quest.id)) problems.push('has endsTutorial but no NPC standing in a room offers it.');
+  if (otherId !== undefined) problems.push(`has endsTutorial, but so does quest '${otherId}': only one quest can end the tutorial.`);
+  return problems;
+}
+
 function statusResistProblems(bonuses: StatusResistBonuses | undefined): string[] {
   const problems: string[] = [];
   for (const field of STATUS_RESIST_FIELDS) {
@@ -541,9 +551,11 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   }
   const placedNpcIds = new Set((snapshot.world?.tiles ?? []).map(tile => tile.npcId));
   const offeredIds = new Set((snapshot.npcs ?? []).filter(npc => placedNpcIds.has(npc.id)).flatMap(npc => npc.questIds ?? []));
+  const tutorialEndId = (snapshot.quests ?? []).find(quest => quest.endsTutorial === true)?.id;
   for (const quest of snapshot.quests ?? []) {
     problems.about('quests', quest.id);
     for (const problem of questLevelCapProblems(quest, questsById, offeredIds)) problems.push(`Quest '${quest.id}' ${problem}`);
+    for (const problem of tutorialEndProblems(quest, offeredIds, tutorialEndId === quest.id ? undefined : tutorialEndId)) problems.push(`Quest '${quest.id}' ${problem}`);
   }
   const cycleReports = new Set<string>();
   for (const startQuest of snapshot.quests ?? []) {

@@ -65,6 +65,11 @@ import { NEW_CONTACT_LIMIT, NEW_CONTACT_LIMIT_REFUSAL, REACTION_LIMITS, REACTION
 import { applyChatReaction, canReactTo, hasChatReaction, isChatReaction } from '@idle-party-rpg/shared';
 import type { BlockLevel, ChatLineReactions, ChatReactionChange, MessageRequest, PlayerPlace, ServerChatReactionMessage, ServerMessageRequestsMessage, ServerPlayerLocationsMessage } from '@idle-party-rpg/shared';
 import { isStaffAccount } from '../auth/AdminRoles.js';
+import { MAX_PARTY_SIZE } from '@idle-party-rpg/shared';
+import type { FriendInviteWait, FriendInviteWaitReason, ServerFriendInvitesMessage } from '@idle-party-rpg/shared';
+import { FRIEND_INVITE_LIMIT, FRIEND_INVITE_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
+import type { FriendInvites } from './social/FriendInvites.js';
+import type { FriendInvite } from './social/FriendInviteStore.js';
 import { ChatSpamGuard } from './social/ChatSpamGuard.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
@@ -179,6 +184,9 @@ interface PartyTrip {
 const TRIP_NO_WAY = 'There is no way from here to their room.';
 /** One message for a block and a missing character, as with INVITE_REFUSED. */
 export const GO_TO_REFUSED = 'You can\'t go to that player.';
+export const INVITES_AFTER_TUTORIAL = 'Finish the tutorial to invite friends.';
+/** How long after a link is used the game keeps trying to bring the two together. */
+export const FRIEND_INVITE_JOIN_WINDOW_MS = 14 * 24 * 60 * 60_000;
 export const PICK_UP_NOT_YET = 'They won\'t join when your party gets there.';
 /** Profiles viewed whose route checks a player keeps before starting over. */
 const GO_TO_CHECKS_KEPT = 20;
@@ -295,6 +303,13 @@ export class PlayerManager {
   readonly notify: NotificationService;
   readonly outbox: NotificationOutbox;
   readonly partyBattles: PartyBattleManager;
+  private friendInvites?: FriendInvites;
+  private readonly friendInviteLimits = new RequestLimiter(FRIEND_INVITE_LIMIT);
+  /** By new player: what they wait for before they join the player who invited them. */
+  private friendInviteWaits = new Map<string, FriendInviteWait>();
+  /** Invites whose two players this process has seen as friends: if they stop being friends, one of them ended it. */
+  private readonly inviteFriendsSeen = new Set<string>();
+  private readonly invitesWaitingForSeat = new Set<string>();
   private getAllUsernames: () => string[];
   private outcomes?: GameOutcomeSink;
   private readonly serverVersion = Date.now().toString();
@@ -365,6 +380,10 @@ export class PlayerManager {
     this.outcomes = outcomes;
     this.partyBattles.setOutcomeSink(outcomes);
     for (const session of this.sessions.values()) session.outcomes = outcomes;
+  }
+
+  setFriendInvites(friendInvites: FriendInvites): void {
+    this.friendInvites = friendInvites;
   }
 
   /** The party's auto-retreat setting: its owner's, read at use time. */
@@ -1967,6 +1986,7 @@ export class PlayerManager {
       outgoingJoinRequest: this.ownJoinRequest(username, session),
       partyHeadingTo: partyData ? this.headingInfo(partyData.id) : null,
       partyAutoAccept: session?.getPartyAutoAccept(),
+      friendInviteWait: this.friendInviteWaits.get(username),
       privacy: session?.contacts.getPrivacy(),
       recentPartyMembers: this.recentPartyMembers(session),
       onlinePlayers: withRosters ? this.getOnlinePlayers() : [],
@@ -2417,12 +2437,12 @@ export class PlayerManager {
   }
 
   /** Invite `target` to the player's party, from anywhere. Returns why it was refused, or null. */
-  inviteToParty(username: string, target: string, requested = false): string | null {
+  inviteToParty(username: string, target: string, requested = false, byLink = false): string | null {
     if (!this.sessions.has(target)) return 'Player not found';
     const result = this.parties.inviteToParty(username, target, this.partyIdOf, (a, b) => this.invitePolicy(a, b), Date.now(), requested);
     if (result !== true) return result;
     const partyId = this.partyIdOf(username);
-    if (partyId) this.afterInvite(username, target, partyId, requested);
+    if (partyId) this.afterInvite(username, target, partyId, requested, byLink);
     return null;
   }
 
@@ -2446,6 +2466,7 @@ export class PlayerManager {
   declinePartyInvite(username: string, partyId: string): string | null {
     const invite = this.parties.getPendingInvites(username).find(i => i.partyId === partyId);
     if (invite?.accepted) this.endTrip(username, null, { keepInvite: true, stop: true });
+    this.settleFriendInvite(username, partyId);
     const result = this.parties.declineInvite(username, partyId);
     this.sendStateToPlayer(username);
     if (result !== true) return result;
@@ -2458,6 +2479,7 @@ export class PlayerManager {
   revokePartyInvite(username: string, target: string): string | null {
     const invite = this.parties.revokeInvite(username, target, this.partyIdOf);
     if (typeof invite === 'string') return invite;
+    this.settleFriendInvite(target, invite.partyId);
     if (this.trips.has(target)) {
       this.endTrip(target, `${invite.inviterUsername}'s party called off its invite, so you stopped.`, { keepInvite: false, stop: true });
     }
@@ -2660,13 +2682,14 @@ export class PlayerManager {
 
   private readonly partyIdOf = (username: string): string | null => this.sessions.get(username)?.getPartyId() ?? null;
 
-  private afterInvite(inviter: string, target: string, partyId: string, requested: boolean): void {
+  private afterInvite(inviter: string, target: string, partyId: string, requested: boolean, byLink = false): void {
     this.sendStateToPartyMembers(partyId);
     this.sendStateToPlayer(target);
     const auto = this.autoAcceptInvite(target, partyId, requested);
     const trip = this.parties.getAcceptedInvite(target)?.partyId === partyId;
-    let body = requested ? `${inviter} accepted your request to join their party.` : `${inviter} invited you to their party.`;
-    if (auto && trip) body = requested ? `${inviter} said yes, so you set off to join their party.` : `${inviter} invited you, so you set off to join their party.`;
+    const asked = requested && !byLink;
+    let body = asked ? `${inviter} accepted your request to join their party.` : `${inviter} invited you to their party.`;
+    if (auto && trip) body = asked ? `${inviter} said yes, so you set off to join their party.` : `${inviter} invited you, so you set off to join their party.`;
     else if (auto) body = `You joined ${inviter}'s party.`;
     this.notify.notify(target, 'party_invite_received', {
       title: 'Party invite',
@@ -2951,6 +2974,7 @@ export class PlayerManager {
     );
     if (typeof result === 'string') return result;
     this.trips.delete(username);
+    this.settleFriendInvite(username, partyId);
 
     this.handlePartyJoin(username, partyId, oldPartyId);
     this.notePartied(username, result.joined.members.map(m => m.username));
@@ -3753,6 +3777,190 @@ export class PlayerManager {
 
     console.log(`[PlayerManager] Master reset: ${count} players reset to start`);
     return count;
+  }
+
+  /** Sync friend lists and outgoing requests for both players, then send both their state. */
+  syncFriendState(a: string, b: string): void {
+    for (const username of [a, b]) {
+      const session = this.sessions.get(username);
+      session?.setFriends(this.friends.getFriends(username));
+      session?.setOutgoingFriendRequests(this.friends.getOutgoingRequests(username));
+      this.sendStateToPlayer(username);
+    }
+  }
+
+  /** Whether the player has turned in the quest that ends the tutorial; with none marked, whether they have a character. */
+  hasFinishedTutorial(username: string): boolean {
+    const session = this.sessions.get(username);
+    if (!session?.hasCharacter()) return false;
+    const questId = this.content.getTutorialQuestId();
+    return questId === null || session.quests.getCompletedQuestIds().has(questId);
+  }
+
+  /** The player's own invite links. They let anyone in, so the reply goes to nobody else. */
+  buildFriendInvites(username: string): ServerFriendInvitesMessage | null {
+    const email = this.accountStore.findByUsername(username)?.email;
+    if (!email || !this.friendInvites) return null;
+    return this.friendInvites.view(email, this.hasFinishedTutorial(username) ? undefined : INVITES_AFTER_TUTORIAL);
+  }
+
+  /** Returns why no link was made, or null. */
+  async createFriendInvite(username: string): Promise<string | null> {
+    const email = this.accountStore.findByUsername(username)?.email;
+    if (!email || !this.friendInvites) return 'You can\'t invite friends right now.';
+    if (!this.hasFinishedTutorial(username)) return INVITES_AFTER_TUTORIAL;
+    if (!this.friendInviteLimits.allows(username)) return FRIEND_INVITE_LIMIT_REFUSAL;
+    this.friendInviteLimits.take(username);
+    return this.friendInvites.create(email);
+  }
+
+  async revokeFriendInvite(username: string, id: string): Promise<string | null> {
+    const email = this.accountStore.findByUsername(username)?.email;
+    if (!email || !this.friendInvites) return 'You can\'t change your invites right now.';
+    return this.friendInvites.revoke(email, id);
+  }
+
+  /** Bring players who came by an invite link together with whoever invited them. See docs/architecture/social.md → Invite a friend. */
+  tickFriendInvites(now = Date.now()): void {
+    if (!this.friendInvites) return;
+    this.friendInvites.prune();
+    const waits = new Map<string, FriendInviteWait>();
+    for (const invite of this.friendInvites.unsettled()) {
+      const inviter = this.accountStore.findByEmail(invite.inviterEmail);
+      const friend = this.accountStore.findByEmail(invite.inviteeEmail!);
+      if (!inviter?.username || inviter.deactivated || !friend || now >= invite.usedAt! + FRIEND_INVITE_JOIN_WINDOW_MS) {
+        this.friendInvites.settle(invite);
+        continue;
+      }
+      if (!friend.username || !this.sessions.get(friend.username)?.hasCharacter()) continue;
+      const waitingFor = this.advanceFriendInvite(invite, inviter.username, friend.username, this.friendInvites, now);
+      if (waitingFor) waits.set(friend.username, { username: inviter.username, waitingFor });
+    }
+    this.setFriendInviteWaits(waits);
+  }
+
+  /** One step for one invite, from the world as it stands. Returns what the friend waits for, or null. */
+  private advanceFriendInvite(invite: FriendInvite, inviter: string, friend: string, invites: FriendInvites, now: number): FriendInviteWaitReason | null {
+    if (this.isTradeBlocked(inviter, friend)) {
+      invites.settle(invite);
+      return null;
+    }
+    // Friends live in player saves, which a suspended or unloaded inviter's session would overwrite.
+    if (!this.sessions.get(inviter)?.hasCharacter()) return 'inviter_online';
+    if (!this.befriendInvited(invite, inviter, friend, invites)) {
+      invites.settle(invite);
+      return null;
+    }
+
+    const partyId = this.partyIdOf(inviter);
+    const friendPartyId = this.partyIdOf(friend);
+    if (!partyId || !friendPartyId) return null;
+    if (partyId === friendPartyId) {
+      invites.settle(invite);
+      return null;
+    }
+    if (!this.hasFinishedTutorial(friend)) return 'tutorial';
+    if ((this.parties.getParty(friendPartyId)?.members.length ?? 1) > 1) {
+      invites.settle(invite);
+      return null;
+    }
+    if (this.trips.get(friend)?.partyId === partyId) return null;
+    if (this.partyBattles.isInDungeonRun(friendPartyId)) return 'free';
+    if (!this.playerConnections.has(inviter)) return 'inviter_online';
+    if (this.isPartyFull(partyId)) {
+      this.invitesWaitingForSeat.add(invite.id);
+      this.tellInviter(invite, inviter, friend, 'full', invites);
+      return 'seat';
+    }
+    const seatFreed = this.invitesWaitingForSeat.delete(invite.id);
+    return this.sendInvitedFriend(invite, inviter, friend, partyId, seatFreed, invites, now);
+  }
+
+  /** False when the two were friends and one of them ended it. */
+  private befriendInvited(invite: FriendInvite, inviter: string, friend: string, invites: FriendInvites): boolean {
+    if (!this.areMutualFriends(inviter, friend)) {
+      if (this.inviteFriendsSeen.has(invite.id)) return false;
+      this.friends.befriend(inviter, friend);
+      this.syncFriendState(inviter, friend);
+    }
+    this.inviteFriendsSeen.add(invite.id);
+    if (invite.befriended) return true;
+    invites.note(invite, { befriended: true });
+    const next = this.hasFinishedTutorial(friend) ? 'They\'ll join your party as soon as they can.' : 'They\'ll join your party after the tutorial.';
+    this.notify.notify(inviter, 'friend_invite_joined', {
+      title: 'Your friend is here',
+      body: `${friend} joined from your invite and is now your friend. ${next}`,
+      payload: { username: friend },
+    });
+    return true;
+  }
+
+  /** Open the inviter's party to the friend, who sets off when the way is clear; a plain member can only have them ask. */
+  private sendInvitedFriend(invite: FriendInvite, inviter: string, friend: string, partyId: string, seatFreed: boolean, invites: FriendInvites, now: number): FriendInviteWaitReason | null {
+    const mayInvite = this.parties.canAnswerRequests(inviter, partyId);
+    const open = this.parties.getPendingInvites(friend).find(i => i.partyId === partyId);
+    if (open && (invite.sentAt !== undefined || !mayInvite)) {
+      if (seatFreed) this.autoAcceptInvite(friend, partyId);
+      if (mayInvite && this.partyIdOf(friend) !== partyId && !this.trips.has(friend)) this.tellInviter(invite, inviter, friend, 'blocked', invites);
+      return null;
+    }
+    if (mayInvite) {
+      if (open) {
+        this.parties.markInviteRequested(friend, partyId);
+        this.afterInvite(inviter, friend, partyId, true, true);
+      } else if (this.inviteToParty(inviter, friend, true, true) !== null) {
+        return 'seat';
+      }
+      if (invite.settledAt === undefined) invites.note(invite, { sentAt: now });
+      return null;
+    }
+    if (this.parties.getJoinRequestBy(friend)) return 'answer';
+    if (invite.sentAt !== undefined) {
+      invites.settle(invite);
+      return null;
+    }
+    if (this.requestPartyJoin(friend, inviter) === null && invite.settledAt === undefined) invites.note(invite, { sentAt: now });
+    return 'answer';
+  }
+
+  private tellInviter(invite: FriendInvite, inviter: string, friend: string, what: 'full' | 'blocked', invites: FriendInvites): void {
+    if (invite.toldInviter === 'blocked' || invite.toldInviter === what) return;
+    invites.note(invite, { toldInviter: what });
+    this.notify.notify(inviter, 'friend_invite_waiting', {
+      title: 'Your friend is waiting',
+      body: what === 'full'
+        ? `${friend} is ready to join your party, but it's full. Free a seat and they'll come.`
+        : `${friend} is ready to join your party but isn't on the way. Pick them up from the Party tab.`,
+      payload: { username: friend },
+    });
+  }
+
+  private setFriendInviteWaits(waits: Map<string, FriendInviteWait>): void {
+    const before = this.friendInviteWaits;
+    this.friendInviteWaits = waits;
+    for (const username of new Set([...before.keys(), ...waits.keys()])) {
+      const [was, is] = [before.get(username), waits.get(username)];
+      if (was?.username !== is?.username || was?.waitingFor !== is?.waitingFor) this.sendStateToPlayer(username);
+    }
+  }
+
+  /** The friend joined `partyId`, or its invite was turned down or taken back. Before the end of the tutorial only the inviter's party counts. */
+  private settleFriendInvite(friend: string, partyId: string): void {
+    if (!this.friendInvites) return;
+    const email = this.accountStore.findByUsername(friend)?.email;
+    const invite = email ? this.friendInvites.usedBy(email) : undefined;
+    if (!invite || invite.settledAt !== undefined) return;
+    const inviter = this.accountStore.findByEmail(invite.inviterEmail)?.username;
+    const joinedOthers = this.partyIdOf(friend) === partyId && this.hasFinishedTutorial(friend);
+    if (!inviter || (this.partyIdOf(inviter) !== partyId && !joinedOthers)) return;
+    if (this.sessions.has(inviter) && !this.isTradeBlocked(inviter, friend)) this.befriendInvited(invite, inviter, friend, this.friendInvites);
+    this.friendInvites.settle(invite);
+    this.friendInviteWaits.delete(friend);
+  }
+
+  private isPartyFull(partyId: string): boolean {
+    const party = this.parties.getParty(partyId);
+    return !!party && party.members.length + (party.henchmen?.length ?? 0) >= MAX_PARTY_SIZE;
   }
 
   /** The account a friend request may go to, under its own spelling, or why it can't be sent. */

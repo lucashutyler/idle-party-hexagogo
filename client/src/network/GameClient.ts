@@ -1055,6 +1055,18 @@ export class GameClient {
     this.sendRaw({ type: 'remove_friend', username });
   }
 
+  sendRequestFriendInvites(): boolean {
+    return this.sendRaw({ type: 'request_friend_invites' });
+  }
+
+  sendCreateFriendInvite(): boolean {
+    return this.sendRaw({ type: 'create_friend_invite' });
+  }
+
+  sendRevokeFriendInvite(id: string): boolean {
+    return this.sendRaw({ type: 'revoke_friend_invite', id });
+  }
+
   /** False when the socket isn't open and nothing was sent. */
   sendBlockUser(username: string, level: BlockLevel): boolean {
     return this.sendRaw({ type: 'block_user', username, level });

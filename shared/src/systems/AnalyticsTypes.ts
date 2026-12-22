@@ -105,6 +105,8 @@ export const ANALYTICS_ACTIONS = {
   go_to_player: 'Go to a player',
   send_friend_request: 'Send a friend request',
   accept_friend_request: 'Accept a friend request',
+  create_friend_invite: 'Make an invite link',
+  revoke_friend_invite: 'Take back an invite link',
   create_guild: 'Create a guild',
   accept_guild_invite: 'Join a guild',
   apply_guild: 'Apply to a guild',
