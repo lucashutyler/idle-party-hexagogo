@@ -48,9 +48,9 @@ describe('random paths', () => {
     const state = createPartyCombatState([makePlayer('A', 2, { damage: 100, skills: [volley] })], monsters);
     const shots = ofKind(runTo(state, 30_000).events, 'damage').filter(e => e.skill === 'Volley');
     expect(new Set(shots.map(e => e.dst?.pos))).toEqual(new Set([0, 1, 2]));
-    const volleys = Map.groupBy(shots, e => e.t);
-    expect([...volleys.values()].every(v => v.length === 3)).toBe(true);
-    expect([...volleys.values()].some(v => new Set(v.map(e => e.dst?.pos)).size > 1)).toBe(true);
+    const volleys = [...new Set(shots.map(e => e.t))].map(t => shots.filter(e => e.t === t).map(e => e.dst?.pos));
+    expect(volleys.every(v => v.length === 3)).toBe(true);
+    expect(volleys.some(v => new Set(v).size > 1)).toBe(true);
   });
 
   it('a monster in chaos can hit any of its side', () => {
