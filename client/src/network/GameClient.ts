@@ -2,6 +2,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason } from '@idle-party-rpg/shared';
+import type { AssignableGuildRank, GuildJoinRank, GuildPermissions, ServerGuildLogMessage } from '@idle-party-rpg/shared';
 import { PARTIAL_STATE_PARAM, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 
@@ -38,6 +39,7 @@ type CombatListener = (message: ServerCombatMessage, receivedAt: number) => void
 type ForecastListener = (message: ServerForecastMessage) => void;
 type BestiaryListener = (message: ServerBestiaryMessage) => void;
 type CodexListener = (message: ServerCodexMessage) => void;
+type GuildLogListener = (message: ServerGuildLogMessage) => void;
 type RecapListener = (recap: AwayLedger | null) => void;
 
 interface CachedForecast {
@@ -90,6 +92,7 @@ export class GameClient {
   private forecastListeners = new Set<ForecastListener>();
   private bestiaryListeners = new Set<BestiaryListener>();
   private codexListeners = new Set<CodexListener>();
+  private guildLogListeners = new Set<GuildLogListener>();
   private recapListeners = new Set<RecapListener>();
   private combatViewRequested = false;
   private combatViewSent: boolean | null = null;
@@ -363,6 +366,14 @@ export class GameClient {
             listener(msg.notification);
           } catch (err) {
             console.error('[GameClient] error in notification listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_log') {
+        for (const listener of this.guildLogListeners) {
+          try {
+            listener(msg as ServerGuildLogMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild log listener:', err);
           }
         }
       } else if (msg.type === 'report_result') {
@@ -940,8 +951,37 @@ export class GameClient {
 
   // --- Guild ---
 
-  sendCreateGuild(name: string): void {
-    this.sendRaw({ type: 'create_guild', name });
+  sendCreateGuild(name: string, tag?: string): void {
+    this.sendRaw({ type: 'create_guild', name, ...(tag ? { tag } : {}) });
+  }
+
+  sendSetGuildInfo(changes: { motd?: string; description?: string }): boolean {
+    return this.sendRaw({ type: 'set_guild_info', ...changes });
+  }
+
+  sendSetGuildTag(tag: string): boolean {
+    return this.sendRaw({ type: 'set_guild_tag', tag });
+  }
+
+  sendSetGuildRank(username: string, rank: AssignableGuildRank): boolean {
+    return this.sendRaw({ type: 'set_guild_rank', username, rank });
+  }
+
+  sendTransferGuildLeadership(username: string): void {
+    this.sendRaw({ type: 'transfer_guild_leadership', username });
+  }
+
+  sendSetGuildPermissions(permissions: GuildPermissions, joinRank: GuildJoinRank): boolean {
+    return this.sendRaw({ type: 'set_guild_permissions', permissions, joinRank });
+  }
+
+  sendRequestGuildLog(): boolean {
+    return this.sendRaw({ type: 'request_guild_log' });
+  }
+
+  onGuildLog(listener: GuildLogListener): () => void {
+    this.guildLogListeners.add(listener);
+    return () => { this.guildLogListeners.delete(listener); };
   }
 
   sendLeaveGuild(): void {
@@ -1160,6 +1200,7 @@ export class GameClient {
     this.forecastListeners.clear();
     this.bestiaryListeners.clear();
     this.codexListeners.clear();
+    this.guildLogListeners.clear();
     this.recapListeners.clear();
   }
 }

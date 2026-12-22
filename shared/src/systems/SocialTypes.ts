@@ -5,6 +5,7 @@ import type { NotificationEntry, NotificationPreferences } from './NotificationT
 // Must stay `import type`: erases the HenchmanTypes <-> SocialTypes cycle at compile time.
 import type { HiredHenchman } from './HenchmanTypes.js';
 import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
+import type { ClientGuildMessage, GuildInfo, GuildInviteInfo, GuildMemberEntry } from './GuildTypes.js';
 
 // --- Friend System ---
 export interface FriendRequest {
@@ -16,34 +17,6 @@ export interface FriendRequest {
 export interface FriendEntry {
   username: string;
   addedAt: number;
-}
-
-// --- Guild System ---
-export interface GuildInfo {
-  id: string;
-  name: string;
-  leaderUsername: string;
-  createdAt: number;
-}
-
-export interface GuildMemberEntry {
-  username: string;
-  joinedAt: number;
-  role: 'leader' | 'member';
-}
-
-export const MIN_GUILD_LEVEL = 5;
-
-export const MAX_GUILD_MEMBERS = 50;
-
-/** How long a guild invite stays open. */
-export const GUILD_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** A guild invite as its target sees it. */
-export interface GuildInviteInfo {
-  guildId: string;
-  guildName: string;
-  inviterUsername: string;
 }
 
 // --- Party System ---
@@ -247,8 +220,8 @@ export interface MailboxEntry {
 // --- Chat System ---
 export type ChatChannelType = 'tile' | 'zone' | 'party' | 'guild' | 'dm' | 'global' | 'server';
 
-/** Set by the server for a chat command, so a typed line can't pass for one. */
-export type ChatMessageKind = 'roll' | 'action';
+/** Set by the server for a chat command or a guild's message of the day, so a typed line can't pass for one. */
+export type ChatMessageKind = 'roll' | 'action' | 'motd';
 
 export interface ChatMessage {
   id: string;
@@ -258,6 +231,8 @@ export interface ChatMessage {
   text: string;
   timestamp: number;
   kind?: ChatMessageKind;
+  /** The sender's guild tag when they sent it. */
+  senderTag?: string;
 }
 
 export interface ChatChannel {
@@ -307,18 +282,6 @@ export function trimChatHistory<T extends Pick<ChatMessage, 'channelType'>>(mess
   });
 }
 
-/** Bidirectional embedding, override and isolate controls; joiners are not among them. */
-const TEXT_DIRECTION_CONTROL = /[\u{202A}-\u{202E}\u{2066}-\u{2069}]/u;
-const TEXT_DIRECTION_CONTROLS = new RegExp(TEXT_DIRECTION_CONTROL.source, 'gu');
-
-export function hasTextDirectionControls(text: string): boolean {
-  return TEXT_DIRECTION_CONTROL.test(text);
-}
-
-export function stripTextDirectionControls(text: string): string {
-  return text.replace(TEXT_DIRECTION_CONTROLS, '');
-}
-
 // --- Block System ---
 export type BlockLevel = 'dm' | 'all';
 
@@ -332,6 +295,7 @@ export interface PlayerListEntry {
   username: string;
   className?: string;
   level?: number;
+  guildTag?: string;
 }
 
 export interface ClientSocialState {
@@ -404,35 +368,6 @@ export interface ClientRevokeFriendRequestMessage {
 export interface ClientRemoveFriendMessage {
   type: 'remove_friend';
   username: string;
-}
-
-export interface ClientCreateGuildMessage {
-  type: 'create_guild';
-  name: string;
-}
-
-export interface ClientInviteGuildMessage {
-  type: 'invite_guild';
-  username: string;
-}
-
-export interface ClientAcceptGuildInviteMessage {
-  type: 'accept_guild_invite';
-  guildId: string;
-}
-
-export interface ClientDeclineGuildInviteMessage {
-  type: 'decline_guild_invite';
-  guildId: string;
-}
-
-export interface ClientKickGuildMemberMessage {
-  type: 'kick_guild_member';
-  username: string;
-}
-
-export interface ClientLeaveGuildMessage {
-  type: 'leave_guild';
 }
 
 export interface ClientCreatePartyMessage {
@@ -615,12 +550,7 @@ export type ClientSocialMessage =
   | ClientDeclineFriendRequestMessage
   | ClientRevokeFriendRequestMessage
   | ClientRemoveFriendMessage
-  | ClientCreateGuildMessage
-  | ClientInviteGuildMessage
-  | ClientAcceptGuildInviteMessage
-  | ClientDeclineGuildInviteMessage
-  | ClientKickGuildMemberMessage
-  | ClientLeaveGuildMessage
+  | ClientGuildMessage
   | ClientCreatePartyMessage
   | ClientInvitePartyMessage
   | ClientLeavePartyMessage

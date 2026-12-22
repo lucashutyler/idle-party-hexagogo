@@ -688,17 +688,28 @@ export type {
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
 
+// Guild types
+export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';
+export {
+  ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GRANTABLE_GUILD_PERMISSIONS, GUILD_INVITE_TTL_MS, GUILD_LOG_KINDS, GUILD_LOG_KIND_CAP,
+  GUILD_PERMISSION_LABELS, GUILD_RANKS, GUILD_RANK_LABELS, MAX_GUILD_DESCRIPTION, MAX_GUILD_MEMBERS, MAX_GUILD_MOTD, MAX_GUILD_TAG, MIN_GUILD_LEVEL,
+  cleanGuildDescription, cleanGuildMotd, guildRankAllows, guildRankOf, guildRanksToGive, isAssignableGuildRank, outranks, parseGuildPermissions, parseGuildTag,
+} from './systems/GuildTypes.js';
+export type {
+  AssignableGuildRank, GuildInfo, GuildInviteInfo, GuildJoinRank, GuildLogEntry, GuildLogKind, GuildMemberEntry, GuildPermission, GuildPermissions, GuildRank,
+  ClientAcceptGuildInviteMessage, ClientCreateGuildMessage, ClientDeclineGuildInviteMessage, ClientGuildMessage, ClientInviteGuildMessage,
+  ClientKickGuildMemberMessage, ClientLeaveGuildMessage, ClientRequestGuildLogMessage, ClientSetGuildInfoMessage, ClientSetGuildPermissionsMessage,
+  ClientSetGuildRankMessage, ClientSetGuildTagMessage, ClientTransferGuildLeadershipMessage, ServerGuildLogMessage,
+} from './systems/GuildTypes.js';
+
 // Social types
-export { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, MAX_GUILD_MEMBERS, MIN_GUILD_LEVEL, PARTY_INVITE_TTL_MS, isBlockedUser, partyInviteExpiresAt } from './systems/SocialTypes.js';
+export { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, isBlockedUser, partyInviteExpiresAt } from './systems/SocialTypes.js';
 export { PARTY_INVITES_PER_MEMBER, PARTY_JOIN_REQUEST_TTL_MS, MAX_AUTO_ACCEPT_USERS, sanitizePartyAutoAccept, autoAcceptMatches, isAutoAcceptOn } from './systems/SocialTypes.js';
-export { GUILD_INVITE_TTL_MS, CHAT_BUCKETS, SERVER_CHAT_CAPS, CLIENT_CHAT_CAPS, chatBucket, countChatBuckets, trimChatHistory, hasTextDirectionControls, stripTextDirectionControls } from './systems/SocialTypes.js';
+export { CHAT_BUCKETS, SERVER_CHAT_CAPS, CLIENT_CHAT_CAPS, chatBucket, countChatBuckets, trimChatHistory } from './systems/SocialTypes.js';
 export type {
   PlayerListEntry,
   FriendEntry,
   FriendRequest,
-  GuildInfo,
-  GuildMemberEntry,
-  GuildInviteInfo,
   ChatBucket,
   ChatCaps,
   PartyRole,
@@ -716,12 +727,6 @@ export type {
   ClientDeclineFriendRequestMessage,
   ClientRevokeFriendRequestMessage,
   ClientRemoveFriendMessage,
-  ClientCreateGuildMessage,
-  ClientInviteGuildMessage,
-  ClientAcceptGuildInviteMessage,
-  ClientDeclineGuildInviteMessage,
-  ClientKickGuildMemberMessage,
-  ClientLeaveGuildMessage,
   ClientCreatePartyMessage,
   ClientInvitePartyMessage,
   ClientLeavePartyMessage,
@@ -1114,5 +1119,5 @@ export type {
   AnalyticsReport,
 } from './systems/AnalyticsTypes.js';
 export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } from './systems/ReportTypes.js';
-export type { ReportReason, ReportOutcome, ReportedMessage, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
+export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';

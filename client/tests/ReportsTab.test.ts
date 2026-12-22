@@ -12,6 +12,13 @@ describe('report card', () => {
     expect(html).not.toContain('<script>');
   });
 
+  it('shows the guild text, escaped', () => {
+    const html = reportCardHtml(report({ guild: { name: 'Lanterns', tag: 'LAN', motd: '<b>Hi' } }), []);
+    expect(html).toContain('Guild: Lanterns [LAN]');
+    expect(html).toContain('Their message of the day: &lt;b&gt;Hi');
+    expect(html).not.toContain('Their guild description');
+  });
+
   it('counts earlier reports about the same player', () => {
     const one = report();
     const past = report({ id: 'b', resolution: { outcome: 'warned', note: '', by: 'boss', at: 2 } });

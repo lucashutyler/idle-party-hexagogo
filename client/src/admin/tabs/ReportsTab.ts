@@ -75,11 +75,17 @@ export function reportCardHtml(r: PlayerReport, all: readonly PlayerReport[]): s
   const past = others.filter(o => o.resolution && o.resolution.outcome !== 'dismissed').length;
   const history = others.length > 0 ? `${others.length} other report${others.length === 1 ? '' : 's'}, ${past} led to action` : 'First report';
   const messages = r.messages.map(m => `<li><span class="admin-muted">${new Date(m.timestamp).toLocaleString()} · ${escapeHtml(m.channelType)}</span> ${escapeHtml(m.text)}</li>`).join('');
+  const guildLines = r.guild ? [
+    `Guild: ${r.guild.name}${r.guild.tag ? ` [${r.guild.tag}]` : ''}`,
+    r.guild.motd ? `Their message of the day: ${r.guild.motd}` : '',
+    r.guild.description ? `Their guild description: ${r.guild.description}` : '',
+  ].filter(Boolean).map(line => `<p>${escapeHtml(line)}</p>`).join('') : '';
   return `
     <div class="admin-info-box" data-report="${escapeHtml(r.id)}">
       <strong>${escapeHtml(r.target)}</strong>: ${escapeHtml(REPORT_REASONS[r.reason])}
       <p class="admin-muted">Reported by ${escapeHtml(r.reporter)} on ${new Date(r.createdAt).toLocaleString()} · ${history}</p>
       ${r.details ? `<p>${escapeHtml(r.details)}</p>` : ''}
+      ${guildLines}
       ${messages ? `<details><summary>${r.messages.length} recent message${r.messages.length === 1 ? '' : 's'} the reporter saw</summary><ul>${messages}</ul></details>` : '<p class="admin-muted">No recent messages from this player in the reporter\'s chat.</p>'}
       <textarea rows="2" maxlength="${MAX_REPORT_NOTE}" placeholder="Note for staff. If you choose Warn, this is sent to the player instead." aria-label="Note, or the warning to send"></textarea>
       <div class="admin-modal-actions">

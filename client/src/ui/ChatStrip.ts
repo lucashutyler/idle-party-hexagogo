@@ -1,5 +1,5 @@
 import type { ChatMessage } from '@idle-party-rpg/shared';
-import { CHANNEL_LABELS, escapeChatHtml } from './chatModel';
+import { CHANNEL_LABELS, MOTD_LABEL, escapeChatHtml, senderTagHtml } from './chatModel';
 import type { ChatPreview } from './chatModel';
 import { reducedMotion } from './motion';
 import { deferWhilePressed, setHtml } from './render';
@@ -58,6 +58,10 @@ function senderName(preview: Pick<ChatPreview, 'own'>, message: ChatMessage): st
   return preview.own ? 'You' : message.senderUsername || 'Server';
 }
 
+function whereLabel(message: ChatMessage): string {
+  return message.kind === 'motd' ? MOTD_LABEL : CHANNEL_LABELS[message.channelType] ?? '';
+}
+
 /** Two lines: who and where above, the message below, each cut only at the strip's full width. */
 function previewHtml(preview: ChatPreview, message: ChatMessage, arriving: boolean): string {
   const channel = escapeChatHtml(message.channelType);
@@ -65,8 +69,8 @@ function previewHtml(preview: ChatPreview, message: ChatMessage, arriving: boole
   return `<span class="chat-strip-dot" data-ch="${channel}"></span>`
     + `<span class="${lineClass}">`
     + '<span class="chat-strip-head">'
-    + `<span class="chat-strip-sender" data-ch="${channel}">${escapeChatHtml(senderName(preview, message))}</span>`
-    + `<span class="chat-strip-where">${escapeChatHtml(CHANNEL_LABELS[message.channelType] ?? '')} · ${shortAge(message.timestamp)}</span>`
+    + `<span class="chat-strip-sender" data-ch="${channel}">${escapeChatHtml(senderName(preview, message))}${preview.own ? '' : senderTagHtml(message)}</span>`
+    + `<span class="chat-strip-where">${escapeChatHtml(whereLabel(message))} · ${shortAge(message.timestamp)}</span>`
     + '</span>'
     + `<span class="chat-strip-text">${escapeChatHtml(message.text)}</span>`
     + '</span>';
@@ -74,8 +78,8 @@ function previewHtml(preview: ChatPreview, message: ChatMessage, arriving: boole
 
 function peekHtml(preview: ChatPreview, message: ChatMessage): string {
   const channel = escapeChatHtml(message.channelType);
-  return `<span class="chat-peek-head"><span class="chat-strip-sender" data-ch="${channel}">${escapeChatHtml(senderName(preview, message))}</span>`
-    + `<span class="chat-strip-where">${escapeChatHtml(CHANNEL_LABELS[message.channelType] ?? '')}${preview.mention ? ' · mentioned you' : ''}</span></span>`
+  return `<span class="chat-peek-head"><span class="chat-strip-sender" data-ch="${channel}">${escapeChatHtml(senderName(preview, message))}${preview.own ? '' : senderTagHtml(message)}</span>`
+    + `<span class="chat-strip-where">${escapeChatHtml(whereLabel(message))}${preview.mention ? ' · mentioned you' : ''}</span></span>`
     + `<span class="chat-peek-text">${escapeChatHtml(message.text)}</span>`;
 }
 

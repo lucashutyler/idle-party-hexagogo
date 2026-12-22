@@ -134,7 +134,7 @@ export class LeaderboardModal {
     const social = state.social;
     if (!social) return;
     const key = JSON.stringify({
-      players: (social.allPlayers ?? []).map(p => `${p.username}:${p.level ?? ''}`),
+      players: (social.allPlayers ?? []).map(p => `${p.username}:${p.level ?? ''}:${p.guildTag ?? ''}`),
       online: social.onlinePlayers ?? [],
       friends: social.friends ?? [],
       blocked: Object.keys(social.blockedUsers ?? {}),
@@ -268,6 +268,7 @@ export class LeaderboardModal {
         username: p.username,
         online: online.has(p.username),
         className: p.className,
+        guildTag: p.guildTag,
         sub: notes.join(' · '),
         lead: `<span class="social-rank-num${rank <= 3 ? ` social-rank-top social-rank-${rank}` : ''}">${rank}</span>`,
         trail: p.level !== undefined && p.level !== null ? `<span class="social-user-level">Lv ${p.level}</span>` : '',

@@ -259,6 +259,10 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Leaderboard (Settings, or the trophy in People): all players with rank numbers, search, sort, filter
 - [x] Friends system (request-based two-way: send/accept/decline/revoke, auto-accept cross-requests)
 - [x] Guild system (create at level 5+, leave, invites the target accepts or declines and that last 7 days, leaders can remove members)
+- [x] Guild ranks (Leader, Officer, Member, Recruit) with permissions the leader sets, and leadership handover
+- [x] Guild message of the day and description
+- [x] Guild tags beside player names
+- [x] Guild log (joins, departures, removals, rank changes and edits) with filters
 - [x] Chat system (unified timeline, 7 channels: Room/Zone/Party/Guild/Global/DM/Server, per-user persistent history, timestamps, clickable senders + channel tags, All/Party/Guild/DMs tabs, channel filters, DM threads)
 - [x] Chat history kept per channel group (DMs, party and guild, public), so private messages stay however busy public chat is
 - [x] Chat send limits per player (and a slower pace for global chat), friend request limits, and text direction controls removed from chat
@@ -284,12 +288,12 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Party notifications (invite received, kicked, promoted, demoted, ownership transferred, member joined/left)
 - [x] DM notifications (suppressed while actively viewing that conversation)
 - [x] Friend-request notifications (received + accepted)
-- [x] Guild notifications (invite received, removed from guild)
+- [x] Guild notifications (invite received, removed from guild, new leader, rank changed)
 - [x] Repeat friend requests and party or guild invites from the same sender notify once per window
 - [x] Notification preferences UI (category × channel grid, per-channel kill switch, enable/disable all)
 - [x] In-app notification bell (dropdown inbox, unread badge, live toasts, ended party invites marked as ended)
 - [x] PWA scaffolding (installable manifest, service worker, offline app-shell caching)
-- [ ] More guild event notifications (promotion, achievements, raid reminders)
+- [ ] More guild event notifications (achievements, raid reminders)
 - [ ] SMS / Discord channel drivers
 
 ### Towns & Economy

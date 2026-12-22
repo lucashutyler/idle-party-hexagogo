@@ -21,7 +21,7 @@ const SUBSTITUTIONS: Record<string, string> = {
 const LOWER_TO_UPPER = /(?<=[a-z])(?=[A-Z])/;
 
 /** Plain lower-case letters. A 1 can stand for i or l, so both readings come back. */
-function readings(text: string): string[] {
+export function plainReadings(text: string): string[] {
   const plain = text.normalize('NFKD').toLowerCase().replace(/[^a-z1]/g, ch => SUBSTITUTIONS[ch] ?? '');
   return [plain.replace(/1/g, 'i'), plain.replace(/1/g, 'l')];
 }
@@ -30,9 +30,14 @@ function readings(text: string): string[] {
 export function hasBlockedTerm(name: string): boolean {
   const words = name.split(/[\s_\-.]+/).flatMap(part => part.split(LOWER_TO_UPPER));
   const wholeWords = [...words, ...words.map(word => word.replace(/^\d+|\d+$/g, '')), name, name.replace(/^\d+|\d+$/g, '')];
-  if (wholeWords.flatMap(readings).some(word => BLOCKED_WORDS.has(word))) return true;
-  return readings(name).some(reading => {
+  if (wholeWords.flatMap(plainReadings).some(word => BLOCKED_WORDS.has(word))) return true;
+  return plainReadings(name).some(reading => {
     const text = reading.replace(/(.)\1{2,}/g, '$1$1').replace(ORDINARY_WORDS, '');
     return BLOCKED_ANYWHERE.some(term => text.includes(term));
   });
+}
+
+/** The same terms in a longer text. Read word by word, so two ordinary words can't make one between them. */
+export function hasBlockedTermInText(text: string): boolean {
+  return text.split(/\s+/).some(hasBlockedTerm);
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import type { ChatMessage, PlayerReport, ReportOutcome, ReportReason } from '@idle-party-rpg/shared';
+import type { ChatMessage, PlayerReport, ReportedGuildText, ReportOutcome, ReportReason } from '@idle-party-rpg/shared';
 import { MAX_REPORT_DETAILS, stripTextDirectionControls } from '@idle-party-rpg/shared';
 import { RequestLimiter } from '../game/social/ChatRateLimiter.js';
 import type { ReportStore } from './ReportStore.js';
@@ -19,6 +19,7 @@ export interface NewReport {
   details: string;
   /** The reporter's own chat history. */
   history: readonly ChatMessage[];
+  guild?: ReportedGuildText;
 }
 
 /** Player reports waiting for an admin, and what was decided. See docs/architecture/social.md → Reports. */
@@ -54,7 +55,7 @@ export class ReportService {
   }
 
   /** Returns a refusal to show the reporter, or null once the report is stored. */
-  async submit({ reporter, target, reason, details, history }: NewReport): Promise<string | null> {
+  async submit({ reporter, target, reason, details, history, guild }: NewReport): Promise<string | null> {
     if (reporter === target) return REPORT_UNKNOWN_PLAYER;
     if (this.reports.some(r => !r.resolution && r.reporter === reporter && r.target === target)) return REPORT_ALREADY_OPEN;
     if (!this.limits.allows(reporter)) return REPORT_LIMIT_REFUSAL;
@@ -68,6 +69,7 @@ export class ReportService {
         .filter(m => m.senderUsername === target)
         .slice(-MAX_REPORTED_MESSAGES)
         .map(({ channelType, text, timestamp }) => ({ channelType, text, timestamp })),
+      ...(guild ? { guild } : {}),
       createdAt: this.now(),
     };
     this.reports.push(report);

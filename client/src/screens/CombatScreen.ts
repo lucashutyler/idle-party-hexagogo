@@ -67,6 +67,7 @@ import {
 } from '../combat/CombatFormat';
 import { OPEN_OPTIONS_ATTR, renderForecastPopover, renderForecastRing } from '../ui/ForecastChip';
 import { QuestTracker, type QuestTrackerActions } from '../ui/QuestTracker';
+import { guildTagOf } from '../ui/guildTag';
 
 type Axis = 'x' | 'y';
 
@@ -636,7 +637,7 @@ export class CombatScreen implements Screen {
       const isSelf = member.username === state.username;
       const className = member.className ?? (isSelf ? state.character?.className : undefined) ?? '';
       seats.set(unitKey('player', member.gridPosition), {
-        name: member.username, isSelf, henchman: false, passive: false,
+        name: member.username, guildTag: guildTagOf(state.social, member.username), isSelf, henchman: false, passive: false,
         art: className ? artworkUrl('class', className) : undefined,
         icon: CLASS_ICONS[className],
       });
@@ -793,7 +794,7 @@ export class CombatScreen implements Screen {
           if (isSelf) this.selfKey = unit.key;
           const className = st?.className ?? '';
           identity = {
-            name, isSelf, henchman: false, passive: false,
+            name, guildTag: guildTagOf(state?.social, name), isSelf, henchman: false, passive: false,
             art: className ? artworkUrl('class', className) : undefined,
             icon: CLASS_ICONS[className],
           };

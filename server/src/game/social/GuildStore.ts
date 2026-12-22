@@ -1,5 +1,6 @@
 import path from 'path';
-import type { GuildInfo, GuildMemberEntry } from '@idle-party-rpg/shared';
+import { GUILD_LOG_KINDS, cleanGuildDescription, cleanGuildMotd, parseGuildPermissions, parseGuildTag } from '@idle-party-rpg/shared';
+import type { GuildInfo, GuildLogEntry, GuildMemberEntry } from '@idle-party-rpg/shared';
 import { UnreadableDataFileError, isDamagedDataFileError, isJsonObject, moveAside, readJsonFile, writeJsonFileAtomic } from '../JsonFiles.js';
 
 export interface GuildInvite {
@@ -13,6 +14,8 @@ export interface GuildData {
   members: GuildMemberEntry[];
   /** Absent in files written before invites, and whenever none are open. */
   invites?: GuildInvite[];
+  /** Oldest first. Absent until something is recorded. */
+  log?: GuildLogEntry[];
 }
 
 const GUILD_FILE = path.resolve('data', 'guilds.json');
@@ -37,7 +40,7 @@ export class GuildStore {
     }
     if (!saved) return;
     for (const g of saved) {
-      this.guilds.set(g.info.id, withReadableInvites(g));
+      this.guilds.set(g.info.id, withReadableExtras(g));
     }
     console.log(`[GuildStore] Loaded ${this.guilds.size} guilds`);
   }
@@ -93,10 +96,41 @@ function isGuildInvite(value: unknown): value is GuildInvite {
     && Number.isFinite(value.createdAt);
 }
 
-/** An unreadable invite is dropped on its own: it must never cost the guild. */
-function withReadableInvites(guild: GuildData): GuildData {
-  if (guild.invites === undefined) return guild;
-  const { invites, ...rest } = guild;
-  const readable = Array.isArray(invites) ? invites.filter(isGuildInvite) : [];
-  return readable.length > 0 ? { ...rest, invites: readable } : rest;
+function isGuildLogEntry(value: unknown): value is GuildLogEntry {
+  return isJsonObject(value)
+    && Number.isFinite(value.at)
+    && (GUILD_LOG_KINDS as readonly unknown[]).includes(value.kind)
+    && typeof value.actor === 'string'
+    && (value.target === undefined || typeof value.target === 'string');
+}
+
+/** Anything unreadable outside `info`'s first fields and `members` is dropped on its own: it must never cost the guild. */
+function withReadableExtras(guild: GuildData): GuildData {
+  const { invites, log, ...rest } = guild;
+  const readableInvites = Array.isArray(invites) ? invites.filter(isGuildInvite) : [];
+  const readableLog = Array.isArray(log) ? log.filter(isGuildLogEntry) : [];
+  return {
+    ...rest,
+    info: withReadableInfo(guild.info),
+    ...(readableInvites.length > 0 ? { invites: readableInvites } : {}),
+    ...(readableLog.length > 0 ? { log: readableLog } : {}),
+  };
+}
+
+function withReadableInfo(info: GuildInfo): GuildInfo {
+  const { tag, motd, motdBy, motdAt, description, descriptionBy, permissions, joinRank, ...rest } = info;
+  const readableTag = typeof tag === 'string' ? parseGuildTag(tag) : null;
+  const readablePermissions = parseGuildPermissions(permissions);
+  const hasMotd = typeof motd === 'string' && cleanGuildMotd(motd) !== '' && Number.isFinite(motdAt);
+  const hasDescription = typeof description === 'string' && cleanGuildDescription(description) !== '';
+  return {
+    ...rest,
+    ...(readableTag ? { tag: readableTag } : {}),
+    ...(hasMotd ? { motd: cleanGuildMotd(motd), motdAt } : {}),
+    ...(hasMotd && typeof motdBy === 'string' ? { motdBy } : {}),
+    ...(hasDescription ? { description: cleanGuildDescription(description) } : {}),
+    ...(hasDescription && typeof descriptionBy === 'string' ? { descriptionBy } : {}),
+    ...(readablePermissions ? { permissions: readablePermissions } : {}),
+    ...(joinRank === 'member' || joinRank === 'recruit' ? { joinRank } : {}),
+  };
 }

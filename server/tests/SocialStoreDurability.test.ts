@@ -111,6 +111,44 @@ describe('GuildStore', () => {
     expect(await asideFiles('guilds.json')).toEqual([]);
   });
 
+  it('loads a file from before ranks, and saves it back, unchanged', async () => {
+    const old = [{
+      info: { id: 'g_1', name: 'Old Hall', leaderUsername: 'alice', createdAt: 1 },
+      members: [{ username: 'alice', joinedAt: 1, role: 'leader' }, { username: 'bob', joinedAt: 2, role: 'member' }],
+    }];
+    await fs.writeFile(file(), JSON.stringify(old));
+    const store = new GuildStore();
+    await store.load();
+    expect(store.getAll()).toEqual(old);
+    await store.save();
+    expect(JSON.parse(await fs.readFile(file(), 'utf-8'))).toEqual(old);
+  });
+
+  it('keeps every new field across a save', async () => {
+    const full: GuildData = {
+      info: {
+        id: 'g_1', name: 'Hall', leaderUsername: 'alice', createdAt: 1, tag: 'HALL', motd: 'Hi', motdBy: 'alice', motdAt: 5, description: 'Us\nall', descriptionBy: 'bob',
+        permissions: { officer: ['kick'], member: [], recruit: ['invite'] }, joinRank: 'recruit',
+      },
+      members: [{ username: 'alice', joinedAt: 1, role: 'leader' }, { username: 'bob', joinedAt: 2, role: 'officer' }],
+      log: [{ at: 1, kind: 'created', actor: 'alice' }, { at: 2, kind: 'rank', actor: 'alice', target: 'bob', rank: 'officer' }],
+    };
+    const store = new GuildStore();
+    store.set('g_1', full);
+    await store.save();
+    const loaded = new GuildStore();
+    await loaded.load();
+    expect(loaded.getAll()).toEqual([full]);
+  });
+
+  it('drops only the unreadable new fields and keeps the guild', async () => {
+    const broken = { ...GUILD, info: { ...GUILD.info, tag: '<b>', motd: 7, motdAt: 1, description: null, permissions: { officer: 'all' }, joinRank: 'leader' }, log: [{ kind: 'left' }, 'x'] };
+    await fs.writeFile(file(), JSON.stringify([broken]));
+    const store = new GuildStore();
+    await store.load();
+    expect(store.getAll()).toEqual([GUILD]);
+  });
+
   it('drops only the unreadable invites and keeps the guild', async () => {
     const good = { username: 'Mira', inviterUsername: 'alice', createdAt: 5 };
     await fs.writeFile(file(), JSON.stringify([

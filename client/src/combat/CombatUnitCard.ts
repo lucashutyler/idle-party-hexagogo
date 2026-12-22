@@ -1,11 +1,13 @@
 import type { MonsterTier } from '@idle-party-rpg/shared';
 import type { PlaybackUnit } from './CombatPlayback';
 import { deferWhilePressed, setHtml } from '../ui/render';
+import { taggedNameHtml } from '../ui/guildTag';
 import { escapeHtml, formatAmount, hpTier, initials, MAX_VISIBLE_PIPS, pipsKey, statusPips, TIER_INFO } from './CombatFormat';
 import type { MonsterLevelBadge } from './CombatFormat';
 
 export interface CardIdentity {
   name: string;
+  guildTag?: string;
   isSelf: boolean;
   henchman: boolean;
   passive: boolean;
@@ -116,15 +118,16 @@ export class UnitCard {
 
   setIdentity(id: CardIdentity): void {
     const level = id.level ? `${id.level.level}:${id.level.con}` : '';
-    const key = `${id.name}|${id.isSelf}|${id.henchman}|${id.passive}|${id.art ?? ''}|${id.icon ?? ''}|${id.emoji ?? ''}|${level}|${id.tier ?? ''}`;
+    const key = `${id.name}|${id.guildTag ?? ''}|${id.isSelf}|${id.henchman}|${id.passive}|${id.art ?? ''}|${id.icon ?? ''}|${id.emoji ?? ''}|${level}|${id.tier ?? ''}`;
     if (key === this.identityKey) return;
     this.identityKey = key;
     this.el.classList.toggle('self', id.isSelf);
     this.el.classList.toggle('henchman', id.henchman);
     this.el.classList.toggle('passive', id.passive);
     this.el.classList.toggle('one-word', !/\s/.test(id.name.trim()));
-    this.nameEl.textContent = id.name;
-    this.el.title = id.tier && id.tier !== 'trash' ? `${id.name} (${TIER_INFO[id.tier].label})` : id.name;
+    this.nameEl.innerHTML = taggedNameHtml(id.name, id.guildTag);
+    const shownName = id.guildTag ? `${id.name} [${id.guildTag}]` : id.name;
+    this.el.title = id.tier && id.tier !== 'trash' ? `${shownName} (${TIER_INFO[id.tier].label})` : shownName;
     this.iconEl.textContent = id.emoji || initials(id.name);
     this.iconEl.classList.toggle('emoji', !!id.emoji);
     loadImage(this.classIcon, id.icon, undefined);

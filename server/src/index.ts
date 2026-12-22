@@ -391,6 +391,7 @@ wss.on('connection', (ws, req) => {
   playerManager.login(ws, username).then(() => {
     playerManager.sendStateToPlayer(username);
     playerManager.sendCombatResync(ws);
+    playerManager.showGuildMotd(username);
   }).catch((err) => {
     console.error(`[WS] Login failed for "${username}":`, err);
     ws.close(1011, 'Login failed');
@@ -980,6 +981,7 @@ wss.on('connection', (ws, req) => {
           className: profile.className,
           level: profile.level,
           guildName: guild?.info.name ?? null,
+          guildTag: guild?.info.tag,
           equipment: profile.equipment,
           skillLoadout: profile.skillLoadout,
           itemDefinitions: itemDefs,
@@ -1107,7 +1109,7 @@ wss.on('connection', (ws, req) => {
           reply(false, REPORT_UNKNOWN_PLAYER);
           return;
         }
-        reports.submit({ reporter: username, target: msg.username, reason: msg.reason, details: msg.details, history: session.getChatHistory() })
+        reports.submit({ reporter: username, target: msg.username, reason: msg.reason, details: msg.details, history: session.getChatHistory(), guild: playerManager.guilds.reportedText(msg.username, username) })
           .then(refusal => reply(!refusal, refusal ?? 'Report sent. Thank you.'))
           .catch(err => {
             console.error('[Reports] Could not store a report:', err);
@@ -1253,7 +1255,7 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'create_guild' && typeof msg.name === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) return;
-        const result = playerManager.guilds.createGuild(username, msg.name, session.getLevel());
+        const result = playerManager.guilds.createGuild(username, msg.name, session.getLevel(), typeof msg.tag === 'string' ? msg.tag : '');
         if (typeof result === 'string') {
           ws.send(JSON.stringify(guildRefusal(result)));
           return;
@@ -1295,6 +1297,50 @@ wss.on('connection', (ws, req) => {
         if (!playerManager.getSessionByUsername(username)) return;
         const refusal = playerManager.kickGuildMember(username, msg.username);
         if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'set_guild_rank' && typeof msg.username === 'string') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.setGuildRank(username, msg.username, msg.rank);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'transfer_guild_leadership' && typeof msg.username === 'string') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.transferGuildLeadership(username, msg.username);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'set_guild_info') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.setGuildInfo(username, {
+          ...(typeof msg.motd === 'string' ? { motd: msg.motd } : {}),
+          ...(typeof msg.description === 'string' ? { description: msg.description } : {}),
+        });
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'set_guild_tag' && typeof msg.tag === 'string') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.setGuildTag(username, msg.tag);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'set_guild_permissions') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.setGuildPermissions(username, msg.permissions, msg.joinRank);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'request_guild_log') {
+        const log = playerManager.buildGuildLog(username);
+        ws.send(JSON.stringify(typeof log === 'string' ? guildRefusal(log) : log));
         return;
       }
 

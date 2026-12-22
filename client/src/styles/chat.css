@@ -508,6 +508,10 @@ body[data-chat-layout="column"] .chat-filter-pop {
   font-style: italic;
   color: var(--cyan);
 }
+.chat-msg-motd-label {
+  font-weight: 800;
+  color: var(--gold);
+}
 .chat-msg-tag-btn,
 .chat-msg-sender-btn {
   position: relative;

@@ -537,3 +537,22 @@ describe('renderChatRows', () => {
     expect(html.match(/chat-day-separator/g)).toHaveLength(2);
   });
 });
+
+describe('guild tags and the message of the day', () => {
+  it('keeps the tag and kind the server sent, and no other', () => {
+    expect(normalizeChatMessage(msg({ kind: 'motd', senderTag: 'LAN' }))).toMatchObject({ kind: 'motd', senderTag: 'LAN' });
+    const odd = normalizeChatMessage({ ...msg(), kind: 'boss', senderTag: 7 } as unknown as ChatMessage);
+    expect(odd).not.toHaveProperty('kind');
+    expect(odd).not.toHaveProperty('senderTag');
+  });
+
+  it('shows the tag beside the sender, except in guild chat', () => {
+    expect(renderChatRow(msg({ senderTag: '<i>' }), 'me')).toContain('[&lt;i&gt;]');
+    expect(renderChatRow(msg({ senderTag: 'LAN', channelType: 'guild' }), 'me')).not.toContain('LAN');
+  });
+
+  it('labels the message of the day', () => {
+    expect(renderChatRow(msg({ kind: 'motd', channelType: 'guild' }), 'me')).toContain('Message of the day');
+    expect(renderChatRow(msg({ text: 'Message' }), 'me')).not.toContain('chat-msg-motd');
+  });
+});

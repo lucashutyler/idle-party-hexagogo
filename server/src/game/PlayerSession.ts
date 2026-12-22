@@ -238,6 +238,7 @@ export class PlayerSession {
   private outgoingFriendRequests: FriendRequest[] = [];
   private blockedUsers: Record<string, BlockLevel> = {};
   private guildId: string | null = null;
+  private guildMotdSeen: string | undefined;
   private partyId: string | null = null;
   /** Dungeon IDs this player has cleared at least once (for one-time first-clear rewards). */
   private clearedDungeons = new Set<string>();
@@ -1439,6 +1440,13 @@ export class PlayerSession {
   getGuildId(): string | null { return this.guildId; }
   setGuildId(id: string | null): void { this.guildId = id; }
 
+  /** False when this message of the day was sent to the player before. */
+  markGuildMotdSeen(key: string): boolean {
+    if (this.guildMotdSeen === key) return false;
+    this.guildMotdSeen = key;
+    return true;
+  }
+
   getPartyId(): string | null { return this.partyId; }
   setPartyId(id: string | null): void { this.partyId = id; }
 
@@ -2106,6 +2114,7 @@ export class PlayerSession {
       outgoingFriendRequests: [...this.outgoingFriendRequests],
       blockedUsers: { ...this.blockedUsers },
       guildId: this.guildId,
+      guildMotdSeen: this.guildMotdSeen,
       partyId: this.partyId,
       partyRole: partyInfo?.role,
       partyGridPosition: partyInfo?.gridPosition,
@@ -2235,6 +2244,7 @@ export class PlayerSession {
     session['outgoingFriendRequests'] = data.outgoingFriendRequests ? [...data.outgoingFriendRequests] : [];
     session['blockedUsers'] = data.blockedUsers ? { ...data.blockedUsers } : {};
     session['guildId'] = data.guildId ?? null;
+    session['guildMotdSeen'] = typeof data.guildMotdSeen === 'string' ? data.guildMotdSeen : undefined;
     session['partyId'] = null; // Parties are transient, not restored across restarts
     session['clearedDungeons'] = new Set(data.clearedDungeons ?? []);
     session['monsterKills'] = sanitizeKillCounts(data.monsterKills);
