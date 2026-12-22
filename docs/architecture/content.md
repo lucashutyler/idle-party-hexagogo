@@ -83,6 +83,18 @@ The `ItemsScreen` uses a square grid layout with artwork support, rarity-colored
 - **Checks.** Validation refuses a bad reward, an unknown reward item, a guild room nobody can walk into and settings out of bounds. An item in a reward can't be deleted, and doesn't count as one nothing gives. The broken-link fix drops an unknown item unless that would leave no reward. Version changes list the settings under their own heading.
 - **Secrecy.** `PlayerSession.getWorldData` leaves `defendable` out of every room and never sends the settings, so a player can't learn of rooms they haven't found. What they may see comes in messages of its own (`social.md` → Guild rooms).
 
+### Harvest nodes
+
+A tile type or a room can have a `harvest` node (`HarvestNode`, `shared/src/systems/HarvestTypes.ts`): a `name` ("Iron vein"), an optional `icon` and `verb` ("Mine"; "Harvest" when absent), `waitMinutes` (5 minutes to 7 days), an optional `minLevel`, and `loot`, 1 to 12 `DungeonReward`s. `WorldTileDefinition.harvest` replaces the type's node for one room and `'none'` takes it away, as with room effects. Nothing is seeded, and a world without nodes behaves as if the feature didn't exist.
+
+- **Harvesting.** `harvest {}` (`PlayerSession.handleHarvest`) works the node in the party's room for the player who asked. Every member harvests for themselves and nobody has to lead; fights go on throughout. Each loot entry the player's class can use is rolled once, stored like a dungeon reward and journalled in one line. It pays no XP, and world events, elixirs and drop pacing don't touch it.
+- **Refusals** come back as an `error` with code `harvest_refused` and start no wait: no class yet, inside a dungeon, no node, level too low, still waiting, nothing for this class, or full stacks of everything the node could give. Rolls that give nothing do start the wait, and so does a harvest that only partly fits. `harvestSpotHere` is the one place that says where nobody may harvest.
+- **The wait** belongs to the player. Rooms that get their node from a tile type share one wait, so walking through twenty forests pays once; a room's own node has its own. It is saved as `harvestReadyAt`, so a party change, class change or restart doesn't reset it, and it is cut to one whole wait of the node as authored now, counted from when the player next stands there, if more is left.
+- **State.** `ServerStateMessage.harvest` (`{ name, icon?, verb, readyAt?, lockedLevel? }`) is present only while the party stands at a node outside a dungeon.
+- **In the game.** See `client.md` → Harvesting.
+- **Secrecy.** Players never get the loot or its odds. `getWorldData`, which is what `GET /api/world` sends, passes rooms and tile types through `withoutHarvestLoot`. The rest of a node goes out with every room, like the room's name.
+- **Checks.** `harvestProblems` guards the live routes, room edits, the draft tools and publishing, and refuses unknown fields. Validation also reports loot that names an unknown item, and notes nodes nobody can walk to and nodes with nothing certain for every class. An item a node gives can't be deleted.
+
 ### Loadouts
 
 `GearLoadout` (`shared/src/systems/LoadoutTypes.ts`) is a named copy of the item id in each slot, the equipped skills and the skill priority. It names items and never holds them. A player keeps up to `MAX_LOADOUTS` (5); names are at most `MAX_LOADOUT_NAME_LENGTH` characters, unique per player ignoring case, stripped of control and direction characters and passed through the name filter. The client never sends gear: `save_loadout` and `update_loadout` copy what the server has on the character. `rename_loadout` and `delete_loadout` do what they say. Refusals carry code `loadout_refused`. `ClientCharacterState.loadouts` is absent when there are none, and `itemDefinitions` includes every item a loadout names.
@@ -97,7 +109,7 @@ Like a single equip it counts from the next fight. The potion belt isn't part of
 
 ### Quest items
 
-An item a quest still needs can't be destroyed, sold, gifted, traded away, used in a craft or worked on by the player, an artisan or another crafter, and can't be the equipped item `equipItemForceDestroy` would destroy. The rule is worked out from content, with no flag to author: `questOnlyCollectItems(content)` (`server/src/game/QuestKeptItems.ts`, cached per `contentEpoch`) maps each item that a collect objective of a `repeat: 'once'` quest some NPC offers (`getNpcQuestIds`) targets, and that nothing else hands out, to those quests. A quest no NPC offers can't be accepted or turned in, so it never keeps an item. Anything else hands out means a monster drop, a shop's stock, a recipe result, a dungeon first-clear or floor reward, or an item reward of a weekly quest; a once-quest's own item reward does not count. `PlayerSession.questKeptItemIds()` keeps the items for which some collecting once-quest isn't completed yet, so finishing the quests releases the item. Refusals go out as `{ type: 'error', message: '<item name> is needed for a quest.', code: 'item_protected' }` from `handleDestroyItems`, `handleSellItems`, `handleEquipItemForceDestroy`, `PlayerManager.sendGift` and `PlayerManager.tradeOffer` (propose and counter); the Social screen shows them as a toast. `ClientCharacterState.questKeptItemIds` (inventory items only, absent when none) makes the Hero item popup say "Needed for a quest" in place of Sell and Destroy and leaves those items out of the shop's sell tab and the gift and trade pickers. A player who lost such an item before this rule existed stays stuck until content adds another source.
+An item a quest still needs can't be destroyed, sold, gifted, traded away, used in a craft or worked on by the player, an artisan or another crafter, and can't be the equipped item `equipItemForceDestroy` would destroy. The rule is worked out from content, with no flag to author: `questOnlyCollectItems(content)` (`server/src/game/QuestKeptItems.ts`, cached per `contentEpoch`) maps each item that a collect objective of a `repeat: 'once'` quest some NPC offers (`getNpcQuestIds`) targets, and that nothing else hands out, to those quests. A quest no NPC offers can't be accepted or turned in, so it never keeps an item. Anything else hands out means a monster drop, a shop's stock, a recipe result, a dungeon first-clear or floor reward, a harvest node's loot, or an item reward of a weekly quest; a once-quest's own item reward does not count. `PlayerSession.questKeptItemIds()` keeps the items for which some collecting once-quest isn't completed yet, so finishing the quests releases the item. Refusals go out as `{ type: 'error', message: '<item name> is needed for a quest.', code: 'item_protected' }` from `handleDestroyItems`, `handleSellItems`, `handleEquipItemForceDestroy`, `PlayerManager.sendGift` and `PlayerManager.tradeOffer` (propose and counter); the Social screen shows them as a toast. `ClientCharacterState.questKeptItemIds` (inventory items only, absent when none) makes the Hero item popup say "Needed for a quest" in place of Sell and Destroy and leaves those items out of the shop's sell tab and the gift and trade pickers. A player who lost such an item before this rule existed stays stuck until content adds another source.
 
 ## InventoryView
 
@@ -434,7 +446,7 @@ Timed bosses don't exist yet.
 
 **Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery and cutscenes it would keep (`loadForChecks`).
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore and themes it would keep, and one without tile types with the live tile types (`loadForChecks`).
 
 **Checking many entries.** An entry at every limit takes a few milliseconds to check and a version can hold 500, so `checkSceneryAhead` (`SceneryChecks.ts`) checks them with pauses and remembers each result, and `sceneryProblems` answers from that. It is remembered per object: replace an entry, never edit one in place. Call `checkSceneryAhead` before anything that goes through a whole version's scenery at once.
 
@@ -448,6 +460,29 @@ A version without the `mapScenery` key keeps the live scenery on deploy, without
 - **Rivers** are split into steps of at most half a room and cut to the visible stretches, one step longer at each end. Each piece's `from` is how far along the whole river it starts, in world units, so a painter can keep its details in place as more is found.
 
 `/api/world` still sends every room of every map with its name and type, so this hides scenery, not the layout. Sheets are public files like all artwork.
+
+## Themes
+
+A theme changes how the interface looks. `ThemeDefinition` (`shared/src/systems/ThemeTypes.ts`, `data/themes.json`, never seeded, at most 60) is six colours (`background`, `panel`, `text`, `mutedText`, `accent`, `action`), three choices (`corners`, `buttons`, `chatSide`), a name, and an optional description and credit. It is data only: no CSS, fonts, pictures or addresses can be written in one.
+
+- **Checks.** `themeProblems` is the only check, used by the admin routes, the draft editor, imports, publishing and `validate_draft`. It takes anything, never throws and refuses unknown fields by name. Colours are `#rrggbb` only. `themeDesignProblems` is the same for a theme without `id` and `credit`: one a player made.
+- **Contrast.** Themes are dark. `panel` and `background` may have a relative luminance of at most 0.028, because danger red drops under 4.5:1 on anything lighter, and the top of a window is kept under 0.05 for the rarity colours. Text needs 7:1, muted text and accent 4.5:1 and action 3:1, on the background and on the lightest surface they are used on. Labels on buttons are picked by the code, so they can always be read.
+- **Shades.** `themeTokens` works out every other colour from the six (`client.md` → Themes).
+- **Drafts from before themes.** A snapshot without the `themes` key keeps the live ones when it is deployed, and reads and checks show them; `[]` clears them. The first edit copies them into the draft.
+- **Players** get the live ones from `GET /api/themes`, which needs no sign-in, since the sign-in screen has a theme too. An entry that fails the checks is left out; each entry is checked once, not on every request.
+- **Advice**: themes whose colours are nearly the same.
+
+### Themes sent in by players
+
+Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-author`, saved as `Account.themeAuthor`). Taking that back keeps what already waits.
+
+- `submit_theme { theme, showName }`, `withdraw_theme { id }` and `request_theme_submissions` are all answered with `theme_submissions { canSubmit, submissions, error? }`, holding only the player's own.
+- `ThemeSubmissionService` (`server/src/themes/`) checks the choice above, `themeDesignProblems`, the word filter on name and description, 3 waiting at once and 5 a day. The day's count reads the saved submissions, so a restart doesn't reset it. The id and the credit are never taken from the message.
+- Staff read them with `GET /api/admin/theme-submissions`, and answer with `POST …/:id/accept { versionId }` or `…/:id/decline { reason }`. Accepting writes the theme into that draft as `player-<8 hex digits>`, with the author's name as credit only if they asked. It never goes live by itself. The author gets a notification either way.
+- An accepted theme can be added to another draft with the same call, for when the first draft was deleted or never deployed. It keeps its id, the author isn't told again, and a draft that already has it refuses (409), so staff edits stay.
+- The draft is written first and the submission marked after. The theme's id comes from the submission's, so trying again after a failure writes the same entry, not a second one.
+- `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
+- A renamed player keeps their submissions; a credit already in the content stays as it was.
 
 ## Cutscenes
 
@@ -500,6 +535,18 @@ Rules, in `CutsceneProgress` (pure):
 - Viewing a player (`PlayerWatch`) shows no `cutscenes` and answers none of these; the Codex list shows.
 - Pictures are public by id like all artwork, so ids should not give the story away.
 
+## Lore
+
+A lore page is a short text players find by playing and read in their Codex. `LoreDefinition` (`shared/src/systems/LoreTypes.ts`, `data/lore/pages.json`, never seeded) has a title, a plain text, 1 to 10 `triggers` (any of them finds it) and optionally a `series`, its `order` in it and an `icon`. `LORE_TRIGGER_INFO` describes every trigger kind, and the limits sit beside the type. A page gives no reward. When a player finds one, and what is sent, is in `codex.md` → Lore.
+
+- **Checks.** `loreProblems` is the only check of a page's shape, used by the admin routes, the draft editor, imports, publishing and `validate_draft`. It takes anything, never throws and refuses unknown fields. `findLoreIssues` (`server/src/game/LoreContent.ts`) adds triggers that name something the version doesn't have.
+- **Drafts from before lore** work as they do for cutscenes: `loreOf`, `cutscenesOf` and `mapSceneryOf` (`server/src/game/LiveContent.ts`) give what a deploy would leave live, and the first edit copies the live pages in.
+- **After a deploy** a live page that names something gone is among the `warnings`.
+- **Advice** (`ContentLint.ts`): a page no player can find, because none of its triggers can happen (a monster no fight uses and an item sold only in a shop no room has count as impossible), and two pages with the same place in one series.
+- **Zone merges** leave lore alone: no trigger names a zone.
+
+Pages are written in the World Manager's Lore tab (`admin-dashboard.md`), over MCP (`mcp.md`) or through `/api/admin/lore`.
+
 ## WorldCache (client)
 
 `WorldCache` (`client/src/network/WorldCache.ts`) is the client-side cache for world data. Loaded once from `GET /api/world` on login (in parallel with WS connect). Stores all tiles (keyed `mapId:col:row`, since two maps may share a `col,row`), the `maps` registry + `defaultMapId`, start position, tile-type defs, the NPC and dungeon catalogs, and `ShopSummary` per shop (`getShop`). `getAllNpcs()` and `getRoomsWithNpc(npcId)` (any map) back the Quest Log's turn-in locations. It tracks a `currentMapId` (driven by `ServerStateMessage.currentMapId` via `setCurrentMap`) and exposes only the current map: `getTiles()`/`getTile(col,row)` are map-scoped, while `getTileByGuid(id)` resolves across maps (used to name a transition's destination). `updateUnlocked(tileIds)` computes unlock state from `state.unlocked` tile GUIDs on each state message, scoped to the current map; switching maps invalidates the change-detection short-circuit so fog recomputes. `roomsFoundByMap(unlockedIds)` counts walkable rooms found and in all per map, across every map, for Hero > Stats. `ThreeWorldMap` builds its `HexGrid` from the current map's tiles and rebuilds + recenters when `currentMapId` changes.
@@ -527,6 +574,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `combat-bg` | Backdrop behind the combat stage | zone id, or `WorldTileDefinition.id` (room GUID) per room — see the room-override note below | any |
 | `room-bg` | Backdrop behind the room view and the room sheet's side panel | zone id, or `WorldTileDefinition.id` (room GUID) per room — see the room-override note below | any |
 | `cutscene` | Pictures drawn for cutscenes: backdrops, layers and portraits | an id of its own, named by a scene's art | any |
+| `lore` | Optional picture above a lore page; anyone who guesses the id can open it | lore page id | any |
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |
@@ -561,13 +609,13 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes, lore, themes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 
 **Room GUIDs across a deploy.** Player unlock data, quest `visit` objectives and every room-scoped lookup key off `WorldTileDefinition.id`, so a deploy must carry live GUIDs onto the incoming snapshot rather than minting new ones. `preserveTileGuids` (`GameLoop.ts`) does that, matching rooms per **(mapId, col, row)** — never per (col, row) alone. `world.tiles` is flat across every map and two maps may hold a room at the same coordinates, so a position-only key hands one GUID to two rooms; nothing downstream detects a duplicate GUID, so the result is silent, persistent corruption of room identity and of every player's saved unlocks. The function also refuses to issue any GUID twice, so a malformed snapshot cannot introduce a duplicate either.
 
-Re-IDing a room would orphan everything in the snapshot that names it by its old id, so `preserveTileGuids` also rewrites every transition `tileId`, quest `visit` objective and cutscene `enter_room` trigger through the old→new rename table. Without that, a world authored in a draft and deployed over an existing map leaves links into that map pointing at ids that no longer exist, and players who take them are stranded. An id that one room keeps unchanged is dropped from the table, so a duplicate-id tie-break never repoints that room's links.
+Re-IDing a room would orphan everything in the snapshot that names it by its old id, so `preserveTileGuids` also rewrites every transition `tileId`, quest `visit` objective, cutscene `enter_room` trigger and lore `room` trigger through the old→new rename table. Without that, a world authored in a draft and deployed over an existing map leaves links into that map pointing at ids that no longer exist, and players who take them are stranded. An id that one room keeps unchanged is dropped from the table, so a duplicate-id tie-break never repoints that room's links.
 
 **Publish refuses content problems.** `POST /api/admin/versions/:id/publish` runs `findContentProblems` (`server/src/game/ContentValidation.ts`, the same checks as MCP `validate_draft`: broken references, combat timing and scaling ranges, invalid skills) and refuses with the problem list if there are any. Advisory findings never block, here or on a deploy. The startup path that publishes the initial seed version does not run it.
 
@@ -598,7 +646,7 @@ A version travels as a **bundle**: gzipped JSON with every content section, the 
 
 - Size limits hold before anything is parsed: 16 MB packed, 64 MB unpacked, 2,000,000 values, 1,000 keys in one object. One entry holds at most 50,000 values. Reading gives the thread back every 15 ms, so fights go on.
 - `findContentIssues` runs on it before anyone has looked, so its checks must stay linear in the content. It lists at most 1,000 problems.
-- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, guild war settings and rewards keep the game's own bounds, addresses are https. Cutscenes and map scenery are checked by their own rules (`cutsceneProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Those two refuse an unknown field where the other sections drop it, because a scene or a map drawn without it could look wrong.
+- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, guild war settings and rewards keep the game's own bounds, addresses are https. Cutscenes, lore and map scenery are checked by their own rules (`cutsceneProblems`, `loreProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Those three refuse an unknown field where the other sections drop it, because a scene, a page or a map shown without it could be wrong.
 - An unknown section refuses the import. Unknown fields are dropped with a warning, or refuse it when the bundle comes from a newer update or there are more than 100 kinds of them. Every refusal of a bundle from a newer update says to update the game first.
 - Requests follow no redirects, have time and size limits, and never repeat the other server's error text.
 

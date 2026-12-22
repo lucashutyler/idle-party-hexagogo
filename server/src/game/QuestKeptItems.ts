@@ -1,15 +1,16 @@
+import { harvestLoot } from '@idle-party-rpg/shared';
 import type { QuestDefinition } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
 
 type QuestKeptContent = Pick<
   ContentStore,
-  'contentEpoch' | 'getQuestCatalog' | 'getNpcQuestIds' | 'getAllMonsters' | 'getAllShops' | 'getAllRecipes' | 'getAllDungeons'
+  'contentEpoch' | 'getQuestCatalog' | 'getNpcQuestIds' | 'getAllMonsters' | 'getAllShops' | 'getAllRecipes' | 'getAllDungeons' | 'getAllTileTypes' | 'getWorld'
 >;
 
 const questOnlyItems = new WeakMap<QuestKeptContent, { epoch: number; items: ReadonlyMap<string, readonly string[]> }>();
 
 /**
- * Items a one-time quest some NPC offers collects that no drop, shop, recipe, dungeon or repeatable
+ * Items a one-time quest some NPC offers collects that no drop, shop, recipe, dungeon, harvest or repeatable
  * quest hands out, each with the one-time quests that collect it. Rebuilt once per content change.
  * See docs/architecture/content.md → Quest items.
  */
@@ -55,6 +56,9 @@ function* otherSourceItemIds(content: QuestKeptContent, quests: readonly QuestDe
     for (const floor of dungeon.floors) {
       for (const reward of floor.rewards ?? []) yield reward.itemId;
     }
+  }
+  for (const place of [...Object.values(content.getAllTileTypes()), ...content.getWorld().tiles]) {
+    for (const entry of harvestLoot(place)) yield entry.itemId;
   }
   for (const quest of quests) {
     if (isOnceQuest(quest)) continue;

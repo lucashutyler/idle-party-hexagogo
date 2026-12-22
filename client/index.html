@@ -17,6 +17,15 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Idle Party" />
+    <script>
+      // The saved theme's background, before the splash is drawn. src/ui/theme.ts writes it and sets the rest.
+      try {
+        const background = localStorage.getItem('themeSplash');
+        if (/^#[0-9a-f]{6}$/i.test(background) && !/[?&]theme=off(&|$)/.test(location.search)) {
+          for (const name of ['--bg-0', '--grad-app']) document.documentElement.style.setProperty(name, background);
+        }
+      } catch { /* no storage */ }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;600;700;800;900&display=swap" />

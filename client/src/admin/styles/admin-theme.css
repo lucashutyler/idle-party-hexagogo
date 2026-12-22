@@ -1013,6 +1013,15 @@ body.admin-modal-open { overflow: hidden; }
 .cs-step-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--admin-text-muted); }
 .cs-step-fields { padding: var(--admin-gap); border-top: 1px solid var(--admin-border); }
 
+/* ---- Lore editor ---- */
+.lore-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--admin-gap-loose);
+  align-items: start;
+}
+.lore-triggers { margin-top: var(--admin-gap); }
+
 /* ---- Dungeon floor grid preview ---- */
 .df-floor-grid-wrap {
   margin: var(--admin-gap) 0;
@@ -1175,7 +1184,7 @@ body.admin-modal-open { overflow: hidden; }
   position: absolute;
   inset: 0;
   background: var(--tile-color, #888);
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  clip-path: polygon(25% 6.7%, 75% 6.7%, 100% 50%, 75% 93.3%, 25% 93.3%, 0 50%);
 }
 /* Non-traversable tiles get a red ring around the hex preview. */
 .tile-type-card-preview.is-blocked::before {
@@ -1183,10 +1192,22 @@ body.admin-modal-open { overflow: hidden; }
   position: absolute;
   inset: -3px;
   background: var(--admin-danger, #dc2626);
-  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  clip-path: polygon(25% 6.7%, 75% 6.7%, 100% 50%, 75% 93.3%, 25% 93.3%, 0 50%);
   z-index: 0;
 }
 .tile-type-card-preview.is-blocked .tile-type-card-hex { z-index: 1; }
+.tile-type-card-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tile-type-card-preview.has-art .tile-type-card-icon {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-size: 1.1em;
+}
 .tile-type-card-icon {
   position: relative;
   font-size: 1.8em;
@@ -1794,3 +1815,29 @@ body.admin-modal-open { overflow: hidden; }
 /* ---- Gift codes ---- */
 .gift-code-list { display: block; max-height: 240px; overflow: auto; white-space: pre; }
 .gift-code-uses { max-height: 240px; margin: 0; padding-left: 1.2em; overflow: auto; }
+
+/* ---- Themes ---- */
+.theme-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--admin-gap-loose);
+  margin: var(--admin-gap-loose) 0;
+}
+.theme-admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--admin-gap-tight);
+  min-width: 0;
+  padding: var(--admin-pad-section);
+  overflow-wrap: anywhere;
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius);
+}
+.theme-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--admin-gap);
+  margin-top: auto;
+  padding-top: var(--admin-gap-tight);
+}

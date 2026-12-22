@@ -186,6 +186,7 @@ export async function forecastWorld(opts: WorldOptions = {}) {
     getAllEncounters: () => ENCOUNTERS,
     getTileById: (id: string) => tiles.find(t => t.id === id),
     getTileType: () => undefined,
+    getAllTileTypes: () => ({}),
     getAllShops: () => ({}),
     getShop: () => undefined,
     getWorld: () => ({ tiles, startTile: START, ...fakeWorldMeta(START) }),

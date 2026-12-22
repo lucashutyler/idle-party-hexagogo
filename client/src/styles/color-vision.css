@@ -19,10 +19,10 @@
   --dmg-magical: #ba8cfe;
   --dmg-holy: #fefd58;
   --dmg-shield: #6edbf5;
-  --dmg-fire: #d27f19;
-  --dmg-cold: #57a3b9;
-  --dmg-nature: #a3c402;
-  --dmg-dark: #e36f82;
+  --dmg-fire: #d0851b;
+  --dmg-cold: #5ca9ba;
+  --dmg-nature: #a9c500;
+  --dmg-dark: #e87585;
   --heal: #46e18c;
 
   --hp-ally-a: #8cc6ff;
@@ -61,10 +61,10 @@
   --dmg-magical: #c892fe;
   --dmg-holy: #ffd354;
   --dmg-shield: #54c9dc;
-  --dmg-fire: #fc5c2d;
-  --dmg-cold: #5593e9;
-  --dmg-nature: #8a9b13;
-  --dmg-dark: #fe7fc2;
+  --dmg-fire: #ff6535;
+  --dmg-cold: #5f95f1;
+  --dmg-nature: #86a011;
+  --dmg-dark: #f489c0;
   --heal: #8cff99;
 }
 

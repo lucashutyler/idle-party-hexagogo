@@ -9,11 +9,14 @@ import {
   isAuthoredMonsterLevel,
   isGridShape,
   isTileTraversable,
+  loreProblems,
   prepareScenery,
   unseenScenery,
   suggestTierFromHp,
+  THEME_COLORS,
+  themeProblems,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, SceneryRoom } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, SceneryRoom, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -31,6 +34,8 @@ export interface ContentAdvice {
 
 const LISTED_IDS = 20;
 const MAX_SCENES_PER_MOMENT = 2;
+/** Of 255, on every channel of every colour. */
+const LOOKALIKE_STEP = 10;
 
 /** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
 export async function findContentAdvice(snapshot: ContentSnapshot): Promise<ContentAdvice[]> {
@@ -52,7 +57,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   add('skill-type-ignores-resistances', 'skills', 'Skills with a damage type whose damage ignores resistances, so no weakness adds to it',
     skills.filter(s => s.damageType !== undefined && ignoresResistances(s)));
 
-  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items });
+  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items, tileTypes: snapshot.tileTypes ?? [], rooms: world.tiles });
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
   add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id) && !guildRewards.has(i.id)));
 
@@ -66,7 +71,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
 
   add('encounter-count-unusable', 'encounters', 'Encounters with monster counts no fight can use, so the game cuts them down', encounters.filter(e => encounterCountProblems(e).length > 0));
 
-  const metIds = new Set(encounters.flatMap(e => [...(e.monsterPool ?? []), ...(e.placements ?? [])].map(entry => entry.monsterId)));
+  const monstersIn = (list: typeof encounters) => new Set(list.flatMap(e => [...(e.monsterPool ?? []), ...(e.placements ?? [])].map(entry => entry.monsterId)));
+  const metIds = monstersIn(encounters);
   add('monster-unused', 'monsters', 'Monsters no encounter uses', monsters.filter(m => !metIds.has(m.id)));
 
   const placed = (field: 'shopId' | 'npcId' | 'dungeonId' | 'zone') => new Set(world.tiles.map(t => t[field]));
@@ -98,10 +104,47 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
     || ((t.kind === 'dungeon_floor' || t.kind === 'dungeon_cleared') && !placedDungeons.has(t.dungeonId)))));
   add('cutscene-crowded', 'cutscenes', `More than ${MAX_SCENES_PER_MOMENT} cutscenes on one moment, so they play one after another`, crowdedCutscenes(cutscenes));
 
+  add('theme-lookalike', 'themes', 'Themes whose colours are nearly the same as another\'s', lookalikeThemes(snapshot.themes ?? []));
+
   advice.push(...await sceneryAdvice(snapshot));
 
-  add('room-cut-off', 'rooms', 'Rooms no path or door leads to', roomsCutOff(snapshot));
+  const cutOff = roomsCutOff(snapshot);
+  add('room-cut-off', 'rooms', 'Rooms no path or door leads to', cutOff);
+
+  const lore = await soundLore(snapshot.lore);
+  const cutOffIds = new Set(cutOff.map(room => room.id));
+  const typesById = new Map((snapshot.tileTypes ?? []).map(type => [type.id, type]));
+  const reachable = world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id));
+  const foundRooms = new Set(reachable.map(t => t.id));
+  const harvestedTypes = new Set(reachable.filter(t => !t.harvest).map(t => t.type));
+  const foughtMonsters = monstersIn(encounters.filter(e => foughtIds.has(e.id)));
+  const obtainable = indexItemSources({
+    monsters: monsters.filter(m => foughtMonsters.has(m.id)), dungeons: dungeons.filter(d => placedDungeons.has(d.id)),
+    shops: shops.filter(s => placedShops.has(s.id)), quests: quests.filter(q => offered.has(q.id)), recipes, items,
+    tileTypes: (snapshot.tileTypes ?? []).filter(type => harvestedTypes.has(type.id)), rooms: reachable,
+  });
+  const canHappen = (trigger: LoreTrigger): boolean => {
+    switch (trigger.kind) {
+      case 'room': return foundRooms.has(trigger.roomId);
+      case 'monster': return foughtMonsters.has(trigger.monsterId);
+      case 'item': return obtainable.has(trigger.itemId);
+      case 'quest': return offered.has(trigger.questId);
+      case 'dungeon': return placedDungeons.has(trigger.dungeonId);
+    }
+  };
+  add('lore-unreachable', 'lore', 'Lore pages no player can find: nothing they hang on can happen', lore.filter(page => !page.triggers.some(canHappen)));
+  add('lore-same-order', 'lore', 'Lore pages with the same place in the same series', sharedPlaces(lore));
   return advice;
+}
+
+function lookalikeThemes(themes: readonly ThemeDefinition[]): ThemeDefinition[] {
+  const channels = themes.filter(theme => themeProblems(theme).length === 0).map(theme => ({
+    theme,
+    values: THEME_COLORS.flatMap(name => [1, 3, 5].map(at => parseInt(theme.colors[name].slice(at, at + 2), 16))),
+  }));
+  return channels
+    .filter(a => channels.some(b => b !== a && a.values.every((value, i) => Math.abs(value - b.values[i]) <= LOOKALIKE_STEP)))
+    .map(({ theme }) => theme);
 }
 
 /** Sound entries only: `findContentIssues` reports the rest. */
@@ -178,6 +221,24 @@ function crowdedCutscenes(cutscenes: readonly CutsceneDefinition[]): CutsceneDef
   }
   const crowded = new Set([...byMoment.values()].filter(scenes => scenes.size > MAX_SCENES_PER_MOMENT).flatMap(scenes => [...scenes]));
   return cutscenes.filter(scene => crowded.has(scene));
+}
+
+async function soundLore(pages: readonly LoreDefinition[] = []): Promise<LoreDefinition[]> {
+  const breather = new Breather();
+  const sound: LoreDefinition[] = [];
+  for (const page of pages) {
+    await breather.breathe();
+    if (loreProblems(page).length === 0) sound.push(page);
+  }
+  return sound;
+}
+
+function sharedPlaces(lore: readonly LoreDefinition[]): LoreDefinition[] {
+  const ordered = lore.filter(page => page.order !== undefined);
+  const placeOf = (page: LoreDefinition) => `${page.order}:${page.series}`;
+  const counts = new Map<string, number>();
+  for (const page of ordered) counts.set(placeOf(page), (counts.get(placeOf(page)) ?? 0) + 1);
+  return ordered.filter(page => counts.get(placeOf(page))! > 1);
 }
 
 function roomsCutOff({ world, tileTypes = [] }: ContentSnapshot): { id: string }[] {

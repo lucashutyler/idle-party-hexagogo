@@ -1,18 +1,25 @@
+import { THEME_TOKENS, themeTokens } from '@idle-party-rpg/shared';
 import type { Page } from '@playwright/test';
-import { ADMIN_EMAIL, ELEMENT_RING, ELEMENT_WOLF } from '../world';
+import { ADMIN_EMAIL, ELEMENT_RING, ELEMENT_WOLF, TEST_THEME } from '../world';
 import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+
+const THEME = themeTokens({ colors: TEST_THEME.colors });
 
 async function check(page: Page, name: string): Promise<void> {
   for (const mode of ['off', 'redgreen', 'blueyellow']) {
     await page.evaluate(id => { document.documentElement.dataset.colorVision = id; }, mode);
     await expectNoAxeProblems(page, `${name}, colours ${mode}`);
     await page.screenshot({ path: test.info().outputPath(`${name.replaceAll(' ', '-')}-${mode}.png`) });
+    await page.evaluate(tokens => { for (const [token, value] of Object.entries(tokens)) document.documentElement.style.setProperty(token, value); }, THEME);
+    await expectNoAxeProblems(page, `${name} with a theme, colours ${mode}`);
+    await page.screenshot({ path: test.info().outputPath(`${name.replaceAll(' ', '-')}-${mode}-theme.png`) });
+    await page.evaluate(names => { for (const token of names) document.documentElement.style.removeProperty(token); }, THEME_TOKENS);
   }
   await expectNoSidewaysScroll(page);
 }
 
 test('elements are told in words and icons, not only colour', async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   await enterGame(page, 'elements');
   await openTab(page, 'items');
   const hero = page.locator('#screen-items');

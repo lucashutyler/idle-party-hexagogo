@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ServerCodexMessage, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { ServerCodexMessage, ServerLorePageMessage, ServerStateMessage } from '@idle-party-rpg/shared';
 import { CODEX_RETRY_MS } from '../src/network/GameClient';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
 import { CODEX_REFRESH_MS, CODEX_SEARCH_DEBOUNCE_MS, CodexModal } from '../src/ui/codex/CodexModal';
+import { LORE_WAIT_MS } from '../src/ui/codex/LorePages';
 import { CODEX_LOAD_FAILED_TEXT, CODEX_UNAVAILABLE_TEXT, createCodexOpener, installCodexDelegate } from '../src/ui/codexLinks';
 import type { CodexTarget } from '../src/ui/codexLinks';
 import { bringToFront, dismissModals, dismissTop, release } from '../src/ui/ModalStack';
@@ -12,6 +13,7 @@ import { codexReply, codexState, loadCodexWorld } from './codexFixture';
 function fakeClient(state: ServerStateMessage, codex: ServerCodexMessage | null) {
   const stateListeners = new Set<(s: ServerStateMessage) => void>();
   const codexListeners = new Set<(m: ServerCodexMessage) => void>();
+  const loreListeners = new Set<(m: ServerLorePageMessage) => void>();
   const client = {
     lastState: state,
     lastCodex: codex,
@@ -36,6 +38,15 @@ function fakeClient(state: ServerStateMessage, codex: ServerCodexMessage | null)
       codexListeners.add(cb);
       return () => { codexListeners.delete(cb); };
     },
+    sendRequestLore: vi.fn((_id: string) => true),
+    onLorePage(cb: (m: ServerLorePageMessage) => void) {
+      loreListeners.add(cb);
+      return () => { loreListeners.delete(cb); };
+    },
+    answerLore(loreId: string, text: string | null) {
+      const page = text === null ? null : { id: loreId, title: loreId, text };
+      for (const l of loreListeners) l({ type: 'lore_page', loreId, page });
+    },
     push(next: ServerStateMessage) {
       client.lastState = next;
       for (const l of stateListeners) l(next);
@@ -46,7 +57,7 @@ function fakeClient(state: ServerStateMessage, codex: ServerCodexMessage | null)
       for (const l of codexListeners) l(message);
     },
     get listening() {
-      return stateListeners.size + codexListeners.size;
+      return stateListeners.size + codexListeners.size + loreListeners.size;
     },
   };
   return client;
@@ -488,6 +499,104 @@ describe('cutscenes in the Codex', () => {
     modal = new CodexModal({ gameClient: client as unknown as GameClient, worldCache: world, showRoom: vi.fn(), goToRoom: vi.fn() });
     modal.open({ kind: 'cutscene', id: 'quiet' });
     expect(body().querySelector('[data-codex-watch]')).toBeNull();
+  });
+});
+
+describe('lore in the Codex', () => {
+  const FOUND = [
+    { id: 'bells_3', title: 'The Net', series: 'The Quiet Harbor', order: 3 },
+    { id: 'alone', title: 'A <i>Torn</i> Page', icon: '🍂' },
+    { id: 'bells_1', title: 'The Bells', series: 'The Quiet Harbor', order: 1 },
+  ];
+  const link = '[data-codex="list:lore"]';
+  const texts = (selector: string) => [...body().querySelectorAll(selector)].map(el => el.textContent);
+  const paragraphs = () => texts('.codex-lore-text p');
+  const reply = (overrides = {}) => codexReply({ lore: FOUND, ...overrides });
+
+  it('is not mentioned before the first page', () => {
+    mount();
+    modal.open({ kind: 'home' });
+    expect(body().querySelector(link)).toBeNull();
+    expect(body().textContent).not.toMatch(/lore/i);
+  });
+
+  it('lists found pages by series, in order, with how many were found and no more', () => {
+    mount(codexState(), reply({ recent: [{ kind: 'lore', id: 'bells_1' }] }));
+    modal.open({ kind: 'home' });
+    expect(texts('.codex-recent .codex-row-sub')).toEqual(['The Quiet Harbor · Page 1']);
+    expect(texts(`${link} .codex-list-count`)).toEqual(['3']);
+    click(link);
+    expect(texts('.codex-section-title')).toEqual(['The Quiet Harbor', 'Other pages']);
+    expect(texts('.codex-row-name')).toEqual(['The Bells', 'The Net', 'A <i>Torn</i> Page']);
+    expect(texts('.codex-lore-icon')).toEqual(['📜', '📜', '🍂']);
+    expect(client.sendRequestLore).not.toHaveBeenCalled();
+  });
+
+  it('asks for a page once, shows its paragraphs as plain text, and asks again when the Codex moves', () => {
+    mount(codexState(), reply());
+    modal.open({ kind: 'lore', id: 'alone' });
+    expect(texts('.codex-status')).toEqual(['Opening the page…']);
+    client.answerLore('alone', 'One <b>bold</b> line.\r\nIts second.\r\n\r\n \n\nLast.\n');
+    expect(paragraphs()).toEqual(['One <b>bold</b> line.\nIts second.', 'Last.']);
+    client.push(codexState());
+    expect(client.sendRequestLore.mock.calls).toEqual([['alone']]);
+
+    client.reply(reply({ version: 'v2' }));
+    expect(client.sendRequestLore).toHaveBeenCalledTimes(2);
+    expect(paragraphs()).toHaveLength(2);
+    client.answerLore('alone', 'Rewritten.');
+    expect(paragraphs()).toEqual(['Rewritten.']);
+  });
+
+  it('turns to the next found page in place, so Back leaves the series', () => {
+    mount(codexState(), reply());
+    modal.open({ kind: 'list', list: 'lore' });
+    click('[data-codex="lore:bells_1"]');
+    expect(texts('.codex-lore-turn button')).toEqual(['Next']);
+    click('[data-codex-turn="bells_3"]');
+    expect(texts('.codex-hero-name')).toEqual(['The Net']);
+    expect(document.activeElement).toBe(body().querySelector('.codex-hero-name'));
+    expect(client.sendRequestLore.mock.calls).toEqual([['bells_1'], ['bells_3']]);
+    client.answerLore('bells_1', 'Late.');
+    expect(paragraphs()).toEqual([]);
+    expect(body().querySelector('[data-codex-turn]')!.getAttribute('aria-label')).toBe('Previous: The Bells');
+    backBtn().click();
+    expect(title()).toBe('Lore');
+  });
+
+  it('never asks for a page the player has not found', () => {
+    mount(codexState(), reply());
+    modal.open({ kind: 'lore', id: 'secret' });
+    expect(body().textContent).toContain("You haven't discovered this yet.");
+    expect(client.sendRequestLore).not.toHaveBeenCalled();
+  });
+
+  it('says so when a page does not come, and tries again', () => {
+    vi.useFakeTimers();
+    mount(codexState(), reply());
+    modal.open({ kind: 'lore', id: 'alone' });
+    vi.advanceTimersByTime(LORE_WAIT_MS);
+    expect(texts('.codex-status')[0]).toContain("couldn't be loaded");
+    client.sendRequestLore.mockReturnValueOnce(false);
+    click('[data-codex-lore-retry]');
+    expect(texts('.codex-status')[0]).toContain("couldn't be loaded");
+    click('[data-codex-lore-retry]');
+    expect(texts('.codex-status')).toEqual(['Opening the page…']);
+    client.answerLore('alone', 'Here.');
+    vi.advanceTimersByTime(LORE_WAIT_MS);
+    expect(paragraphs()).toEqual(['Here.']);
+    client.answerLore('alone', null);
+    expect(texts('.codex-status')).toEqual(['This page is no longer available.']);
+  });
+
+  it('forgets its texts when the window closes', () => {
+    mount(codexState(), reply());
+    modal.open({ kind: 'lore', id: 'alone' });
+    client.answerLore('alone', 'Here.');
+    modal.close();
+    expect(client.listening).toBe(0);
+    modal.open({ kind: 'lore', id: 'alone' });
+    expect(texts('.codex-status')).toEqual(['Opening the page…']);
   });
 });
 

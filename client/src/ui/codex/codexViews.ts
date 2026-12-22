@@ -1,5 +1,5 @@
-import type { CodexCutscene, CodexKind, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, waypointOf } from '@idle-party-rpg/shared';
+import type { CodexCutscene, CodexKind, CodexLore, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
+import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { monsterTraitsHtml, weaknessText } from '../damageTypes';
@@ -9,11 +9,14 @@ import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
 import { ROOM_ICONS } from '../RoomActions';
 import { isLevelDanger, levelBandText, partyBestLevel, travelLevelNote } from '../roomLevels';
-import type { CodexIndex, CodexItemEntry, CodexSort, CodexTravelBlock, CodexWorld } from './codexModel';
+import type { LoreText } from './LorePages';
+import type { CodexIndex, CodexItemEntry, CodexLoreGroup, CodexSort, CodexTravelBlock, CodexWorld } from './codexModel';
 import {
   closestRooms,
   hasCodexEntry,
   itemQuestLines,
+  loreGroups,
+  loreNeighbours,
   monsterKills,
   ownedItemIds,
   partyRoom,
@@ -38,9 +41,13 @@ export const LIST_TITLES: Readonly<Record<CodexKind, string>> = {
   room: 'Rooms',
   shop: 'Shops',
   cutscene: t('codex.cutscenes'),
+  lore: t('codex.lore'),
 };
 
-const LIST_ORDER: readonly CodexKind[] = ['monster', 'item', 'room', 'shop', 'cutscene'];
+const LIST_ORDER: readonly CodexKind[] = ['monster', 'item', 'room', 'shop', 'lore', 'cutscene'];
+/** Nobody is told about these before their first one. */
+const QUIET_KINDS: ReadonlySet<CodexKind> = new Set(['lore', 'cutscene']);
+const DEFAULT_LORE_ICON = '📜';
 const ADDED_AS_YOU_PLAY = 'Drops, fights and shop visits are added as you play.';
 const NOTHING_YET = 'Nothing here yet. Fight, explore and shop, and what you find is written down here.';
 
@@ -50,6 +57,7 @@ const MISSING_HINTS: Readonly<Record<CodexKind, string>> = {
   room: "Rooms appear here once you've found them on the map.",
   shop: 'Shops appear here once your party has stood in their room.',
   cutscene: t('codex.cutscenes.hint'),
+  lore: t('codex.lore.hint'),
 };
 
 export const TRAVEL_BLOCK_TEXT: Readonly<Record<Exclude<CodexTravelBlock, null>, string>> = {
@@ -63,6 +71,7 @@ export interface CodexViewContext {
   world: CodexWorld;
   /** False where the player's game is only being looked at. */
   canWatch?: boolean;
+  loreText?(id: string): LoreText;
 }
 
 export interface CodexHomeOptions {
@@ -238,6 +247,21 @@ function cutsceneRow(scene: CodexCutscene, tags = ''): string {
   return rowButton({ kind: 'cutscene', id: scene.id }, art, `<span class="codex-row-name">${escapeHtml(scene.name)}</span>`, escapeHtml(cutsceneText(scene)), tags);
 }
 
+/** "The Quiet Harbor · Page 2" */
+function lorePlaceText(page: CodexLore, withSeries = true): string {
+  return [withSeries ? page.series : undefined, page.order === undefined ? undefined : t('codex.lore.page', { n: page.order })].filter(Boolean).join(' · ');
+}
+
+function loreArtHtml(page: CodexLore, className: string, lazy: boolean): string {
+  return `<span class="${className}" aria-hidden="true">${renderTrackedImg(artworkUrl('lore', page.id), { className: 'codex-lore-img', lazy })}`
+    + `<span class="codex-lore-icon">${escapeHtml(page.icon ?? DEFAULT_LORE_ICON)}</span></span>`;
+}
+
+function loreRow(page: CodexLore, withSeries: boolean, tags = ''): string {
+  const title = `<span class="codex-row-name codex-lore-name">${escapeHtml(page.title)}</span>`;
+  return rowButton({ kind: 'lore', id: page.id }, loreArtHtml(page, 'codex-row-art', true), title, escapeHtml(lorePlaceText(page, withSeries)), tags);
+}
+
 function refRow(ref: CodexRef, ctx: CodexViewContext, tags = ''): string {
   switch (ref.kind) {
     case 'monster': {
@@ -259,6 +283,10 @@ function refRow(ref: CodexRef, ctx: CodexViewContext, tags = ''): string {
     case 'cutscene': {
       const scene = ctx.index.cutscenes.get(ref.id);
       return scene ? cutsceneRow(scene, tags) : '';
+    }
+    case 'lore': {
+      const page = ctx.index.lore.get(ref.id);
+      return page ? loreRow(page, true, tags) : '';
     }
   }
 }
@@ -303,7 +331,7 @@ function searchResultsHtml(ctx: CodexViewContext, query: string): string {
 export function codexHomeHtml(ctx: CodexViewContext, opts: CodexHomeOptions): string {
   if (opts.query.trim()) return searchResultsHtml(ctx, opts.query);
   const { index } = ctx;
-  const empty = index.monsters.size === 0 && index.items.size === 0 && index.shops.size === 0;
+  const empty = index.monsters.size === 0 && index.items.size === 0 && index.shops.size === 0 && index.lore.size === 0;
   const recent = index.recent.slice(0, CODEX_HOME_RECENT).map(ref => {
     const tag = opts.newKeys.has(codexRefKey(ref)) ? '<span class="codex-chip codex-chip-new">New</span>' : '';
     return refRow(ref, ctx, tag);
@@ -317,9 +345,9 @@ export function codexHomeHtml(ctx: CodexViewContext, opts: CodexHomeOptions): st
     room: index.rooms.size,
     shop: index.shops.size,
     cutscene: index.cutscenes.size,
+    lore: index.lore.size,
   };
-  // Nobody is told about cutscenes before their first one.
-  const lists = LIST_ORDER.filter(kind => kind !== 'cutscene' || counts.cutscene > 0).map(kind =>
+  const lists = LIST_ORDER.filter(kind => !QUIET_KINDS.has(kind) || counts[kind] > 0).map(kind =>
     `<button type="button" class="codex-list-link" data-codex="${codexTargetAttr({ kind: 'list', list: kind })}">`
     + `<span class="codex-list-name">${LIST_TITLES[kind]}</span><span class="codex-list-count">${n(counts[kind])}</span>`
     + '<span class="codex-row-chevron" aria-hidden="true">›</span></button>').join('');
@@ -380,6 +408,19 @@ function roomListHtml(ctx: CodexViewContext, opts: CodexListOptions): string {
   }).join('');
 }
 
+function loreListHtml(groups: readonly CodexLoreGroup[], shown: number): string {
+  let room = shown;
+  const parts: string[] = [];
+  for (const { series, pages } of groups) {
+    if (room <= 0) break;
+    const rows = `<div class="codex-rows">${pages.slice(0, room).map(page => loreRow(page, false)).join('')}</div>`;
+    room -= pages.length;
+    parts.push(series === null && groups.length === 1 ? rows : section(series ?? t('codex.lore.other'), rows));
+  }
+  const left = groups.reduce((sum, { pages }) => sum + pages.length, 0) - shown;
+  return parts.join('') + (left > 0 ? moreButton(left, 'list') : '');
+}
+
 export function codexListHtml(kind: CodexKind, ctx: CodexViewContext, opts: CodexListOptions): string {
   const { index } = ctx;
   if (kind === 'room') {
@@ -393,6 +434,9 @@ export function codexListHtml(kind: CodexKind, ctx: CodexViewContext, opts: Code
   } else if (kind === 'item') {
     const list = memoised(index, key, () => sortItems([...index.items.values()].filter(i => matches(i.def.name, opts.query)), opts.sort));
     html = list.length > 0 ? pagedRows(list, opts.shown, 'list', i => itemRow(i, ctx)) : null;
+  } else if (kind === 'lore') {
+    const groups = memoised(index, key, () => loreGroups([...index.lore.values()].filter(p => [p.title, p.series ?? ''].some(name => matches(name, opts.query))), opts.sort));
+    html = groups.length > 0 ? loreListHtml(groups, opts.shown) : null;
   } else if (kind === 'cutscene') {
     const list = memoised(index, key, () => sortCutscenes([...index.cutscenes.values()].filter(c => matches(c.name, opts.query)), opts.sort));
     html = list.length > 0 ? pagedRows(list, opts.shown, 'list', c => cutsceneRow(c)) : null;
@@ -555,6 +599,8 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
   const dungeon = tile.dungeonId ? world.getDungeon(tile.dungeonId) : undefined;
   if (dungeon) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.dungeon}</span>${escapeHtml(`${dungeon.name} (dungeon)`)}`);
   if (waypointOf(tile)) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.waypoint}</span>Waypoint`);
+  const harvest = publicHarvestOf(tile, world.getTileTypeDef(tile.type));
+  if (harvest) out.push(`<span class="codex-icon" aria-hidden="true">${escapeHtml(harvest.icon ?? ROOM_ICONS.harvest)}</span>${escapeHtml(harvest.name)}`);
   for (const link of tile.transitions ?? []) {
     const dest = index.rooms.get(link.tileId);
     const icon = `<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.travel}</span>`;
@@ -651,6 +697,40 @@ export function codexCutsceneHtml(id: string, ctx: CodexViewContext): string {
     + `<p class="codex-sub">${escapeHtml(cutsceneText(scene))}</p>${watch}</div>`;
 }
 
+function loreParagraphs(text: string): string {
+  return text.replace(/\r\n?/g, '\n').split(/\n\s*\n/).map(part => part.trim()).filter(Boolean).map(part => `<p>${escapeHtml(part)}</p>`).join('');
+}
+
+function loreBodyHtml(id: string, text: LoreText): string {
+  switch (text.status) {
+    case 'ready': return `<div class="codex-lore-text">${loreParagraphs(text.text)}</div>`;
+    case 'loading': return `<p class="codex-status" role="status">${tHtml('codex.lore.loading')}</p>`;
+    case 'gone': return `<p class="codex-status" role="status">${tHtml('codex.lore.gone')}</p>`;
+    case 'failed': return `<p class="codex-status" role="status">${tHtml('codex.lore.failed')}</p>`
+      + `<div class="codex-actions"><button type="button" class="codex-btn" data-codex-lore-retry="${escapeHtml(id)}">${tHtml('codex.lore.retry')}</button></div>`;
+  }
+}
+
+function loreTurnButton(page: CodexLore | undefined, side: 'previous' | 'next'): string {
+  if (!page) return '';
+  const label = t(side === 'previous' ? 'codex.lore.previous' : 'codex.lore.next');
+  return `<button type="button" class="codex-btn codex-lore-${side}" data-codex-turn="${escapeHtml(page.id)}" aria-label="${escapeHtml(`${label}: ${page.title}`)}">${escapeHtml(label)}</button>`;
+}
+
+export function codexLoreHtml(id: string, ctx: CodexViewContext): string {
+  const page = ctx.index.lore.get(id);
+  if (!page) return codexMissingHtml('lore');
+  const place = lorePlaceText(page);
+  const { previous, next } = loreNeighbours(ctx.index, id);
+  const turn = previous || next
+    ? `<nav class="codex-lore-turn" aria-label="${tHtml('codex.lore.pages')}">${loreTurnButton(previous, 'previous')}${loreTurnButton(next, 'next')}</nav>`
+    : '';
+  return `<article class="codex-entry codex-lore">${loreArtHtml(page, 'codex-lore-picture', false)}`
+    + `<h2 class="codex-hero-name" tabindex="-1">${escapeHtml(page.title)}</h2>`
+    + (place ? `<p class="codex-sub">${escapeHtml(place)}</p>` : '')
+    + `${loreBodyHtml(id, ctx.loreText?.(id) ?? { status: 'loading' })}${turn}</article>`;
+}
+
 export function codexEntryHtml(ref: CodexRef, ctx: CodexViewContext, expanded: boolean): string {
   switch (ref.kind) {
     case 'monster': return codexMonsterHtml(ref.id, ctx, expanded);
@@ -658,5 +738,6 @@ export function codexEntryHtml(ref: CodexRef, ctx: CodexViewContext, expanded: b
     case 'room': return codexRoomHtml(ref.id, ctx);
     case 'shop': return codexShopHtml(ref.id, ctx);
     case 'cutscene': return codexCutsceneHtml(ref.id, ctx);
+    case 'lore': return codexLoreHtml(ref.id, ctx);
   }
 }

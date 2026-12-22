@@ -13,6 +13,7 @@ import type {
   CodexCutscene,
   CodexDungeon,
   CodexItem,
+  CodexLore,
   CodexMonster,
   CodexRef,
   CodexShop,
@@ -22,10 +23,11 @@ import type {
 } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../ContentStore.js';
 import type { CodexKnowledge } from './CodexKnowledge.js';
+import { loreIndexOf } from './LoreIndex.js';
 
 export type CodexContent = Pick<ContentStore,
   'contentEpoch' | 'getWorld' | 'getTileType' | 'getAllZones' | 'getAllEncounters' | 'getAllMonsters'
-  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman'>;
+  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman' | 'getAllLore'>;
 
 export interface CodexTableSpawns {
   readonly spawns: readonly string[];
@@ -105,15 +107,33 @@ export function buildCodexMessage(input: CodexBuildInput, content: CodexContent)
     if (spawns) dungeons.push({ id, monsters: spawns.filter(m => met.has(m)) });
   }
 
+  const lore = codexLore(knowledge, content);
+  const loreIds = new Set(lore.map(page => page.id));
+
   const shopIds = new Set(shops.map(s => s.id));
   const recent = knowledge.recentRefs().filter((ref: CodexRef) => {
     if (ref.kind === 'monster') return met.has(ref.id);
     if (ref.kind === 'item') return knowledge.hasItem(ref.id) && listed.has(ref.id);
+    if (ref.kind === 'lore') return loreIds.has(ref.id);
     return ref.kind === 'shop' && shopIds.has(ref.id);
   });
 
   const { cutscenes } = input;
-  return { type: 'codex', version: input.version, monsters, items, shops, fights, tables, dungeons, recent, ...(cutscenes.length > 0 ? { cutscenes } : {}) };
+  return {
+    type: 'codex', version: input.version, monsters, items, shops, fights, tables, dungeons, recent,
+    ...(cutscenes.length > 0 ? { cutscenes } : {}), ...(lore.length > 0 ? { lore } : {}),
+  };
+}
+
+/** Neither the text nor the triggers, which name other content. */
+function codexLore(knowledge: CodexKnowledge, content: CodexContent): CodexLore[] {
+  const { pages } = loreIndexOf(content);
+  return knowledge.loreIds().flatMap(id => {
+    const page = pages.get(id);
+    if (!page) return [];
+    const { title, series, order, icon } = page;
+    return [{ id, title, ...(series ? { series } : {}), ...(order ? { order } : {}), ...(icon ? { icon } : {}) }];
+  });
 }
 
 function buildContentIndex(content: CodexContent): CodexContentIndex {

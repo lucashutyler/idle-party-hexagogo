@@ -38,6 +38,9 @@ import { AssetStore } from './game/AssetStore.js';
 import { createMapSceneryRoutes } from './game/mapSceneryRoutes.js';
 import { ReportService, REPORT_UNKNOWN_PLAYER } from './moderation/ReportService.js';
 import { JsonReportStore } from './moderation/ReportStore.js';
+import { ThemeSubmissionService } from './themes/ThemeSubmissionService.js';
+import { JsonThemeSubmissionStore } from './themes/ThemeSubmissionStore.js';
+import { createThemeRoutes } from './themes/themeRoutes.js';
 import { DeviceReviewService } from './moderation/DeviceReviewService.js';
 import { JsonDeviceReviewStore } from './moderation/DeviceReviewStore.js';
 import { StaffAudiences } from './staff/StaffAudience.js';
@@ -167,6 +170,7 @@ const gameLoop = new GameLoop(store);
 const EMAIL_RESUMES_PER_DAY = 3;
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
+const themeSubmissions = new ThemeSubmissionService(new JsonThemeSubmissionStore(), username => accountStore.findByUsername(username)?.themeAuthor === true);
 const deviceReviews = new DeviceReviewService(new JsonDeviceReviewStore(), accountStore);
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager, () => gameLoop.contentStore, friendInvites));
 const outcomes = new GameOutcomeRecorder(new JsonOutcomeStore(), createOutcomeSources(accountStore, () => playerManager, () => gameLoop.contentStore));
@@ -277,8 +281,10 @@ app.get('/api/world', requireAuth, (req, res) => {
   const shops = Object.fromEntries(
     Object.values(gameLoop.contentStore.getAllShops()).map(shop => [shop.id, toShopSummary(shop)]),
   );
-  res.json({ ...worldData, tileTypes: gameLoop.contentStore.getAllTileTypes(), shops });
+  res.json({ ...worldData, shops });
 });
+
+app.use('/api/themes', createThemeRoutes(() => gameLoop.contentStore));
 
 app.use('/api/maps', createMapSceneryRoutes({
   requireAuth,
@@ -365,6 +371,7 @@ app.use('/api/admin', createAdminRoutes({
   outcomes,
   reports,
   deviceReviews,
+  themeSubmissions,
   staff: { audiences, gifts, giftCodes, broadcasts, watch: playerWatch },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
@@ -917,6 +924,16 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'harvest') {
+        const refusal = playerManager.getSessionByUsername(username)?.handleHarvest();
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
       if (msg.type === 'use_portal' && typeof msg.itemId === 'string') {
         const result = playerManager.handleUsePortal(username, msg.itemId);
         if (result.success) return;
@@ -1311,6 +1328,11 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'submit_theme' || msg.type === 'withdraw_theme' || msg.type === 'request_theme_submissions') {
+        themeSubmissions.handle(username, msg).then(reply => ws.send(JSON.stringify(reply)));
+        return;
+      }
+
       if (msg.type === 'report_player' && typeof msg.username === 'string' && isReportReason(msg.reason) && typeof msg.details === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) return;
@@ -1373,6 +1395,13 @@ wss.on('connection', (ws, req) => {
         if (ws.bufferedAmount > COMBAT_BACKPRESSURE_BYTES) return;
         const scene = playerManager.buildCutscene(username, msg.cutsceneId);
         if (scene) ws.send(JSON.stringify(scene));
+        return;
+      }
+
+      if (msg.type === 'request_lore') {
+        if (ws.bufferedAmount > COMBAT_BACKPRESSURE_BYTES) return;
+        const page = playerManager.buildLorePage(username, msg.loreId);
+        if (page) ws.send(JSON.stringify(page));
         return;
       }
 
@@ -2116,8 +2145,10 @@ async function start() {
   await outcomes.load();
   await reports.load();
   await deviceReviews.load();
+  await themeSubmissions.load();
   setInterval(() => {
     reports.prune().catch(err => console.error('[Reports] Could not delete old reports:', err));
+    themeSubmissions.prune().catch(err => console.error('[Themes] Could not delete old submissions:', err));
   }, REPORT_PRUNE_EVERY_MS).unref();
 
   tokenStore.start();
@@ -2136,6 +2167,9 @@ async function start() {
   await gifts.load();
   await giftCodes.load();
   await broadcasts.load();
+  playerManager.onRenamed = (oldUsername, newUsername) => {
+    themeSubmissions.rename(oldUsername, newUsername).catch(err => console.error('[Themes] Could not save a rename:', err));
+  };
   playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
   await playerWatch.load();
   analytics.start();

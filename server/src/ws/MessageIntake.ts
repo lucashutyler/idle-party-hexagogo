@@ -17,7 +17,7 @@ const ABUSE_REFUSALS = 1_000;
 const BACKGROUND_TYPES: ReadonlySet<string> = new Set([
   'request_state', 'request_forecast', 'request_bestiary', 'request_codex', 'sync_chat', 'request_player_locations', 'combat_view', 'presence',
   'set_chat_focus', 'set_chat_seen', 'set_chat_preferences', 'inspect_lock', 'quest_screen_opened', 'ack_recap', 'ack_dungeon_result',
-  'request_cutscene', 'ack_cutscene', 'npc_talked',
+  'request_cutscene', 'request_lore', 'ack_cutscene', 'npc_talked', 'request_theme_submissions',
 ]);
 
 /** Sent without anyone asking, so refusing it deserves no notice. */

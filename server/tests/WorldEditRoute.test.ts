@@ -101,6 +101,19 @@ describe('POST /world/edits', () => {
     expect(world.tiles.map(t => t.type)).toEqual(['forest', 'plains', 'forest']);
   });
 
+  it('sets, clears and checks a harvest node, and leaves it alone in other edits', async () => {
+    const update = (before: unknown, after: unknown) => post({ updates: [{ ids: ['a'], before: { harvest: before }, after: { harvest: after } }] });
+    const node = { name: 'Iron vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] };
+    expect((await update(null, node)).status).toBe(200);
+    expect((await post(paint(['a']))).status).toBe(200);
+    expect(world.tiles[0]).toMatchObject({ type: 'forest', harvest: node });
+    for (const bad of [5, 'all', { ...node, waitMinutes: 1 }, { ...node, loot: [] }, { ...node, note: 'x' }]) expect((await update(node, bad)).status).toBe(400);
+    expect((await update(node, 'none')).status).toBe(200);
+    expect(world.tiles[0].harvest).toBe('none');
+    expect((await update('none', null)).status).toBe(200);
+    expect(world.tiles[0]).not.toHaveProperty('harvest');
+  });
+
   it('sets, clears and checks a waypoint', async () => {
     const update = (before: unknown, after: unknown) => post({ updates: [{ ids: ['a'], before: { waypoint: before }, after: { waypoint: after } }] });
     expect((await update(null, { cost: 0, extra: 1 })).status).toBe(200);
