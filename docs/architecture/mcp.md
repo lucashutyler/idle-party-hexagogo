@@ -120,6 +120,8 @@ Referential-integrity guards mirror `ContentStore`'s live-delete guards (item re
 - `CONTENT_TYPE_DESCRIPTIONS` in `readTools.ts` is hand-written and drifts silently — `get_content` returns stored entries verbatim, so a field missing from the cheat sheet still reads back, but an AI won't know to author it. Update the description in the same PR as any shared content-interface change.
 - `upsert_tiles` validates rooms with a closed `z.object` (`TILE_INPUT_SHAPE` in `writeTools.ts`), and `DraftEditor` replaces the whole stored tile. A new `WorldTileDefinition` field that isn't added to `TILE_INPUT_SHAPE` is stripped on input **and erased from existing rooms** on their next MCP upsert. (`clearedFields` would at least report the loss.) Generic content upserts take `z.record(z.unknown())` and don't have this problem.
 
+Staff gifts and gift codes are not content. They hand out items and gold, so their routes refuse API tokens on purpose, and MCP has no tool for them.
+
 ## Schema version
 
 `MCP_SCHEMA_VERSION` (`server/src/mcp/schemaVersion.ts`, `YYYY.MM.DD.N`) is the `McpServer` version, and `get_overview` and `get_content_schema` return it as `schemaVersion` with a `schemaHash`. A client that keeps a copy of the schemas compares it at the start of a session and re-reads them when it moved.

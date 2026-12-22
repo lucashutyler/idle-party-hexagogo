@@ -469,6 +469,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Shared-device review (staff mark accounts on one browser as allowed or watched; nothing happens by itself)
 - [x] Balance stats for AI clients (read-only totals over MCP, with minimum samples and a call limit)
 - [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
+- [x] Gift codes (one shared code or a batch of single-use ones, redeemed in Settings into the mailbox)
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
 - [x] World events tab, and room effects in the tile type and room editors
 - [x] Read-only player inspector with JSON export

@@ -27,6 +27,7 @@ export const ANALYTICS_VIEWS = {
   enhance: 'Enhance picker',
   friend_invites: 'Invite a friend',
   gift: 'Send a gift',
+  gift_code: 'Redeem a code',
   guild_achievements: 'Guild achievements',
   guild_bank: 'Guild bank',
   guild_finder: 'Guild finder',

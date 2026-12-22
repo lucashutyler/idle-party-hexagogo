@@ -1629,3 +1629,7 @@ body.admin-modal-open { overflow: hidden; }
   .admin-stats { grid-template-columns: repeat(2, 1fr); }
   .admin-page-header { flex-direction: column; align-items: flex-start; }
 }
+
+/* ---- Gift codes ---- */
+.gift-code-list { display: block; max-height: 240px; overflow: auto; white-space: pre; }
+.gift-code-uses { max-height: 240px; margin: 0; padding-left: 1.2em; overflow: auto; }

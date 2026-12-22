@@ -3,6 +3,7 @@ import type { AccountStore } from '../auth/AccountStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import type { BroadcastService } from '../staff/BroadcastService.js';
+import type { GiftCodeService } from '../staff/GiftCodeService.js';
 import type { GiftService, StaffActor } from '../staff/GiftService.js';
 import type { PlayerWatch } from '../staff/PlayerWatch.js';
 import type { StaffAudiences } from '../staff/StaffAudience.js';
@@ -13,6 +14,7 @@ import type { AdminAuth } from './adminMiddleware.js';
 export interface StaffTools {
   audiences: StaffAudiences;
   gifts: GiftService;
+  giftCodes: GiftCodeService;
   broadcasts: BroadcastService;
   watch: PlayerWatch;
 }
@@ -27,7 +29,7 @@ export interface StaffRouteDeps {
 
 /** Tools that reach players. Every route needs a signed-in browser session, so an API token can't use them. */
 export function registerStaffRoutes(router: Router, { adminAuth, accountStore, playerManager, contentStore, staff }: StaffRouteDeps): void {
-  const { audiences, gifts, broadcasts, watch } = staff;
+  const { audiences, gifts, giftCodes, broadcasts, watch } = staff;
   const session = adminAuth.requireSession;
   const superSession: RequestHandler[] = [adminAuth.requireSuperAdmin, session];
 
@@ -43,6 +45,12 @@ export function registerStaffRoutes(router: Router, { adminAuth, accountStore, p
     gift: await gifts.send(actorOf(req), previewIdOf(req), req.body?.confirmation),
   })));
   router.post('/gifts/:id/continue', ...superSession, answer(async req => ({ gift: await gifts.continue(req.params.id) })));
+
+  router.get('/gift-codes', ...superSession, (_req, res) => {
+    res.json({ sets: giftCodes.list() });
+  });
+  router.post('/gift-codes', ...superSession, answer(async req => ({ set: await giftCodes.create(actorOf(req), req.body) })));
+  router.post('/gift-codes/:id/off', ...superSession, answer(async req => ({ set: await giftCodes.turnOff(actorOf(req), req.params.id) })));
 
   router.get('/broadcasts', session, (_req, res) => {
     res.json({ broadcasts: broadcasts.list() });

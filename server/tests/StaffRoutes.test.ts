@@ -11,6 +11,7 @@ import { createAdminRoutes } from '../src/admin/adminRoutes.js';
 import type { ApiTokenStore } from '../src/auth/ApiTokenStore.js';
 import type { PlayerSaveData } from '../src/game/GameStateStore.js';
 import { BroadcastService } from '../src/staff/BroadcastService.js';
+import { GiftCodeService } from '../src/staff/GiftCodeService.js';
 import { GiftService } from '../src/staff/GiftService.js';
 import { PlayerWatch } from '../src/staff/PlayerWatch.js';
 import { JsonStaffLogStore } from '../src/staff/StaffLogStore.js';
@@ -36,6 +37,7 @@ describe('staff routes', () => {
     const staff = {
       audiences: world.audiences,
       gifts: new GiftService({ ...deps, store: memoryLog() }),
+      giftCodes: new GiftCodeService({ ...deps, accountStore: world.accountStore, store: memoryLog() }),
       broadcasts: new BroadcastService({ ...deps, store: memoryLog() }),
       watch: new PlayerWatch({ playerManager: deps.playerManager, accountStore: world.accountStore, store: memoryLog() }),
     };
@@ -80,7 +82,7 @@ describe('staff routes', () => {
     expect(by).toEqual({ Admin: 'Super', Super: null });
   });
 
-  const GIFT_ROUTES = [['GET', '/gifts'], ['POST', '/gifts/preview'], ['POST', '/gifts'], ['POST', '/gifts/x/continue']] as const;
+  const GIFT_ROUTES = [['GET', '/gifts'], ['POST', '/gifts/preview'], ['POST', '/gifts'], ['POST', '/gifts/x/continue'], ['GET', '/gift-codes'], ['POST', '/gift-codes'], ['POST', '/gift-codes/x/off']] as const;
   const VIEW_ROUTES = [['GET', '/views'], ['POST', '/views']] as const;
   const SESSION_ROUTES = [['GET', '/staff-options'], ['GET', '/broadcasts'], ['POST', '/broadcasts/preview'], ['POST', '/broadcasts'], ['GET', '/players/Admin/state']] as const;
 
@@ -103,6 +105,15 @@ describe('staff routes', () => {
     expect((await call('super', 'POST', '/gifts/nope/continue', {})).status).toBe(404);
     expect((await call('super', 'POST', '/gifts/preview')).status).toBe(400);
     expect((await call('super', 'POST', '/gifts', {})).status).toBe(400);
+  });
+
+  it('makes, lists and turns off gift codes for a super admin', async () => {
+    const made = await call('super', 'POST', '/gift-codes', { label: 'Prizes', kind: 'batch', count: 2, contents: { gold: 5 }, expiresAt: Date.now() + 60_000 });
+    expect(made).toMatchObject({ status: 200, body: { set: { by: 'Super', status: 'on', codes: [expect.any(String), expect.any(String)] } } });
+    expect(await call('super', 'POST', `/gift-codes/${made.body.set.id}/off`)).toMatchObject({ status: 200, body: { set: { status: 'off' } } });
+    expect((await call('super', 'GET', '/gift-codes')).body.sets).toMatchObject([{ label: 'Prizes', status: 'off' }]);
+    expect((await call('super', 'POST', '/gift-codes', {})).status).toBe(400);
+    expect((await call('super', 'POST', '/gift-codes', { label: 'x', count: '2' })).status).toBe(400);
   });
 
   it('opens and lists views for a super admin without telling an email', async () => {
