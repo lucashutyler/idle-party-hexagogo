@@ -39,6 +39,7 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     focusWithParty = vi.fn();
     setTrackedRoom = vi.fn();
     setOnTrackedRoomClick = vi.fn();
+    setOnZoomPastEnd = vi.fn();
     setEdgeArrowInsets = vi.fn();
     avoidWithEdgeArrow = vi.fn();
     constructor() {

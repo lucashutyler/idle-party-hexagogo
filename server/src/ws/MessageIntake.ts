@@ -19,6 +19,11 @@ const BACKGROUND_TYPES: ReadonlySet<string> = new Set([
   'set_chat_focus', 'set_chat_seen', 'set_chat_preferences', 'inspect_lock', 'quest_screen_opened', 'ack_recap', 'ack_dungeon_result',
 ]);
 
+/** Sent without anyone asking, so refusing it deserves no notice. */
+export function isBackgroundMessage(type: string): boolean {
+  return BACKGROUND_TYPES.has(type);
+}
+
 export type Received =
   // Untyped, as from JSON.parse: each handler reads the fields its schema has checked.
   | { ok: true; msg: any }

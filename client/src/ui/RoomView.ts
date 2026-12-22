@@ -85,6 +85,9 @@ export class RoomView {
 
     this.modal = document.createElement('div');
     this.modal.className = 'room-view';
+    this.modal.setAttribute('role', 'dialog');
+    this.modal.setAttribute('aria-modal', 'true');
+    this.modal.setAttribute('aria-label', 'Room');
     this.overlay.appendChild(this.modal);
     parent.appendChild(this.overlay);
   }

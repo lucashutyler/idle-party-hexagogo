@@ -35,9 +35,9 @@ export class OfflineScreen implements Screen {
   private buildDOM(): void {
     this.container.innerHTML = `
       <div class="offline-content">
-        <div class="offline-icon">!</div>
+        <div class="offline-icon" aria-hidden="true">!</div>
         <h2 class="offline-title">Server Unavailable</h2>
-        <p class="offline-status">The server is currently unavailable. This could be due to maintenance, updates, or connectivity issues.</p>
+        <p class="offline-status" role="status">The server is currently unavailable. This could be due to maintenance, updates, or connectivity issues.</p>
         <button class="offline-retry">Retry</button>
       </div>
     `;

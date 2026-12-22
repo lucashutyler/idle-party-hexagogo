@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { changedMap, mapsWithout } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -19,7 +20,7 @@ import type {
   DesignNote,
   WorldEventDefinition,
   WorldTileDefinition,
-  WorldMapMeta,
+  WorldMapChange,
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
@@ -920,11 +921,13 @@ export class DraftEditor {
 
   // --- World: maps ---
 
-  upsertMap(versionId: string, meta: WorldMapMeta): Promise<DraftWorldResult> {
+  upsertMap(versionId: string, change: WorldMapChange): Promise<DraftWorldResult> {
     return this.editDraft<DraftWorldResult>(versionId, async snapshot => {
-      const idx = snapshot.world.maps.findIndex(m => m.id === meta.id);
-      if (idx >= 0) snapshot.world.maps[idx] = { ...snapshot.world.maps[idx], name: meta.name };
-      else snapshot.world.maps.push(meta);
+      const changed = changedMap(snapshot.world.maps, change);
+      if ('error' in changed) return { success: false, status: 400, error: changed.error };
+      const idx = snapshot.world.maps.findIndex(m => m.id === change.id);
+      if (idx >= 0) snapshot.world.maps[idx] = changed.map;
+      else snapshot.world.maps.push(changed.map);
       await this.persist(versionId, snapshot);
       return { success: true, world: snapshot.world };
     });
@@ -936,7 +939,7 @@ export class DraftEditor {
       if (snapshot.world.tiles.some(t => t.mapId === mapId)) return { success: false, status: 400, error: "Delete or move this map's rooms first." };
       const inbound = snapshot.world.tiles.find(t => t.transitions?.some(tr => tr.mapId === mapId));
       if (inbound) return { success: false, status: 400, error: `A transition in "${inbound.name}" still leads to this map. Remove it first.` };
-      snapshot.world.maps = snapshot.world.maps.filter(m => m.id !== mapId);
+      snapshot.world.maps = mapsWithout(snapshot.world.maps, mapId);
       await this.persist(versionId, snapshot);
       return { success: true, world: snapshot.world };
     });

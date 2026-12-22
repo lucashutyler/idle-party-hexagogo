@@ -13,6 +13,23 @@ export const MAX_AUDIENCE_NAMES = 200;
 /** What an admin types before a gift goes to everyone. */
 export const EVERYONE_CONFIRMATION = 'SEND TO EVERYONE';
 
+/** Page address parameter that opens the game as a view of a player. */
+export const VIEW_PARAM = 'view';
+/** WebSocket address parameter that asks for a view instead of the admin's own game. */
+export const WATCH_PARAM = 'watch';
+/** Close code for a view that ended or was refused. The page doesn't reconnect. */
+export const WS_CLOSE_VIEW_ENDED = 4010;
+
+/** One look at a player's game by a super admin. */
+export interface PlayerView {
+  id: string;
+  by: string;
+  username: string;
+  startedAt: number;
+  endedAt?: number;
+  open?: true;
+}
+
 /** Every filter given has to match. */
 export interface StaffAudienceFilter {
   kind: 'filter';

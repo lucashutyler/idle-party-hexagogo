@@ -10,7 +10,7 @@ import type {
 import type {
   ChatLineReactions, ChatReactionChange, ChatReactionEmoji, MessageRequest, PlayerPlace, PrivacySettings, ServerPlayerLocationsMessage,
 } from '@idle-party-rpg/shared';
-import { PARTIAL_STATE_PARAM, restoreElidedState } from '@idle-party-rpg/shared';
+import { PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 
 const RECONNECT_DELAY = 2000;
@@ -51,7 +51,7 @@ export const OFFLINE_NOTICE = "You're offline — reconnecting. Try again in a m
 
 /** The server turned the message away before reading it, so no other answer to it is coming. */
 export function isUnreadRefusal(code: ServerErrorCode | undefined): boolean {
-  return code === 'rate_limited' || code === 'invalid_message';
+  return code === 'rate_limited' || code === 'invalid_message' || code === 'view_only';
 }
 
 export interface ServerErrorDetail {
@@ -118,6 +118,7 @@ export class GameClient {
   private routeConfirmListeners = new Set<RouteConfirmListener>();
   private lockInfoListeners = new Set<LockInfoListener>();
   private suspensionListeners = new Set<SuspensionListener>();
+  private viewEndedListeners = new Set<(reason: string) => void>();
   private resumeListeners = new Set<ResumeListener>();
   private playerProfileListeners = new Set<PlayerProfileListener>();
   private notificationListeners = new Set<NotificationListener>();
@@ -183,15 +184,17 @@ export class GameClient {
   /** Server version from first state message — reload if it changes. */
   private knownServerVersion: string | null = null;
 
-  constructor() {
+  /** `viewId` watches another player's game instead of connecting to this account's own. */
+  constructor(viewId?: string) {
     const host = window.location.hostname || 'localhost';
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     // Dev: Vite on :3000, server on :3001 — WS connects to :3001
     // Prod: single server serves both client and WS on the same origin
     const port = window.location.port === '3000' ? '3001' : window.location.port;
+    const query = `${PARTIAL_STATE_PARAM}=1${viewId ? `&${WATCH_PARAM}=${encodeURIComponent(viewId)}` : ''}`;
     this.url = port
-      ? `${protocol}//${host}:${port}/?${PARTIAL_STATE_PARAM}=1`
-      : `${protocol}//${host}/?${PARTIAL_STATE_PARAM}=1`;
+      ? `${protocol}//${host}:${port}/?${query}`
+      : `${protocol}//${host}/?${query}`;
 
     // Snap party position when returning from a background browser tab
     document.addEventListener('visibilitychange', () => {
@@ -246,6 +249,12 @@ export class GameClient {
   onConnection(listener: ConnectionListener): () => void {
     this.connectionListeners.add(listener);
     return () => { this.connectionListeners.delete(listener); };
+  }
+
+  /** Subscribe to the end of a view of another player. It never reconnects. */
+  onViewEnded(listener: (reason: string) => void): () => void {
+    this.viewEndedListeners.add(listener);
+    return () => { this.viewEndedListeners.delete(listener); };
   }
 
   /** Subscribe to account suspension events (WS close code 4001). */
@@ -484,6 +493,12 @@ export class GameClient {
         for (const listener of this.suspensionListeners) {
           listener();
         }
+        return;
+      }
+
+      if (event.code === WS_CLOSE_VIEW_ENDED) {
+        this.destroyed = true;
+        this.announce('view ended', this.viewEndedListeners, listener => listener(event.reason));
         return;
       }
 

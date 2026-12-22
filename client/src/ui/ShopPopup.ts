@@ -736,7 +736,7 @@ export class ShopPopup {
             ${recipe.description ? `<div class="shop-hire-desc">${escapeHtml(recipe.description)}</div>` : ''}
             <div class="shop-hire-stats">${escapeHtml(facts)}</div>
           </div>
-          <button class="item-popup-btn item-popup-btn-primary shop-service-btn" data-recipe-id="${escapeHtml(recipe.id)}" data-focus-key="service:${escapeHtml(recipe.id)}"${tooPoor ? ' disabled' : ''}>${service.price}g</button>
+          <button class="item-popup-btn item-popup-btn-primary shop-service-btn" data-recipe-id="${escapeHtml(recipe.id)}" data-focus-key="service:${escapeHtml(recipe.id)}" aria-label="${escapeHtml(recipe.name)}, ${service.price} gold"${tooPoor ? ' disabled' : ''}>${service.price}g</button>
         </div>
       `;
     }).join('');
@@ -918,9 +918,9 @@ export class ShopPopup {
         <div class="shop-detail-content">${popupContent}</div>
         <div class="shop-detail-controls">
           <div class="shop-qty-row">
-            <button class="shop-qty-btn shop-qty-minus"${disabled}>-</button>
+            <button class="shop-qty-btn shop-qty-minus" aria-label="One fewer"${disabled}>-</button>
             <span class="shop-qty-value">${qty}</span>
-            <button class="shop-qty-btn shop-qty-plus"${disabled}>+</button>
+            <button class="shop-qty-btn shop-qty-plus" aria-label="One more"${disabled}>+</button>
             <button class="shop-qty-btn shop-qty-all"${disabled}>Max</button>
           </div>
           <div class="shop-detail-total">Total: ${qty * price} gold</div>
@@ -1008,9 +1008,9 @@ export class ShopPopup {
         <div class="shop-detail-content">${popupContent}</div>
         <div class="shop-detail-controls">
           <div class="shop-qty-row">
-            <button class="shop-qty-btn shop-qty-minus">-</button>
+            <button class="shop-qty-btn shop-qty-minus" aria-label="One fewer">-</button>
             <span class="shop-qty-value">${qty}</span>
-            <button class="shop-qty-btn shop-qty-plus">+</button>
+            <button class="shop-qty-btn shop-qty-plus" aria-label="One more">+</button>
             <button class="shop-qty-btn shop-qty-all">Max</button>
           </div>
           <div class="shop-detail-total">Available: ${max} · Total: ${qty * value} gold</div>

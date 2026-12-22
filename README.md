@@ -220,6 +220,7 @@ Publishing a draft creates an **immutable snapshot** of all content at that poin
 - [x] Server-driven map state (per-player fog of war, room names, room discovery)
 - [x] Multiple regions/zones with border transitions
 - [x] Multi-map / interior maps (rooms link to a room on another map via a transition; one HexGrid per map; admin authoring)
+- [x] World view: zoom out past the map to see every map you have found, and pick one to look at
 - [x] Map select (a Maps button lists every map with a found room; view one, tap its rooms and send the party there)
 - [x] Routes through doors and across maps (Go plans through the doors the party has found, asks first when hires would stay behind or there is no known way back, re-checks each door on the way, and survives restarts)
 - [x] Room entry requirements (gate a room or a map transition on an equipped item, a minimum level, and/or completed quests — every party member must qualify)
@@ -422,6 +423,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Utility strip on phones (chat preview + Quests button)
 - [x] Back steps through overlays, then chat, then Battle, before leaving the app; Escape closes the top overlay
 - [x] Mobile-first responsive design
+- [x] Names on every control of the main screens for screen readers, checked by tests
+- [x] Text table for other languages (navigation, settings list, sign-in, name and class pick so far; English only for players)
 - [x] Modern mobile-game visual style (Lilita One + Nunito, glossy panels, chunky buttons, design tokens)
 - [x] Real-time combat screen (action rings, cast bars with telegraphs, status pips, floating numbers, reaction cards, skill bar with charge sweeps, live log ticker, between-fights status chip, art that fills small boards; adapts to portrait/landscape; honours reduced motion)
 - [x] One toast system for refusals, notifications, recaps and unlocks, with a notice when players walk into your room (can be turned off)
@@ -468,6 +471,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
 - [x] World events tab, and room effects in the tile type and room editors
 - [x] Read-only player inspector with JSON export
+- [x] View as player (super admins watch a player's game live, read only, without showing them online; every view is logged)
 - [x] Content versioning (draft→publish→deploy pipeline with immutable snapshots)
 - [x] Monster editor (with optional flavor description shown in combat popup; level, tier, enrage and a "Suggest stats" template button)
 - [x] Area/zone editor

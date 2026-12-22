@@ -37,6 +37,7 @@ import { NpcTalkPopup } from '../ui/NpcTalkPopup';
 import { DungeonEntryPopup } from '../ui/DungeonEntryPopup';
 import type { MapList } from '../ui/MapList';
 import type { MapSearch } from '../ui/MapSearch';
+import type { WorldView } from '../ui/WorldView';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
 import { metMonsterNames } from '../ui/metMonsters';
 import type { MonsterRoom } from '../ui/metMonsters';
@@ -108,6 +109,7 @@ export class MapScreen implements Screen {
   private routeChip?: HTMLElement;
   private viewBanner?: HTMLElement;
   private mapList?: MapList;
+  private worldView?: WorldView;
   private mapSearch?: MapSearch;
   private waypointList?: WaypointList;
   private codexAskedAt: number | null = null;
@@ -156,7 +158,8 @@ export class MapScreen implements Screen {
     if (!gc) throw new Error('#game-container not found in DOM');
     this.gameContainer = gc;
     gc.tabIndex = 0;
-    gc.setAttribute('aria-label', 'World map. Arrow keys pan, plus and minus zoom, Home returns to your party.');
+    gc.setAttribute('role', 'application');
+    gc.setAttribute('aria-label', 'World map. Arrow keys pan, plus and minus zoom, Home returns to your party. Search finds rooms by name.');
     gc.addEventListener('keydown', (e) => this.onMapKey(e));
 
     this.gameClient.onMoveBlocked((msg) => { this.onMoveBlocked(msg); });
@@ -219,6 +222,7 @@ export class MapScreen implements Screen {
 
   /** Pans to a room and selects it, opening its map when it is another one the player has visited. */
   focusRoom(roomId: string): void {
+    this.worldView?.close();
     if (!this.map) {
       this.pendingFocusRoomId = roomId;
       this.pendingGoRoomId = null;
@@ -246,6 +250,7 @@ export class MapScreen implements Screen {
 
   /** Opens the room's sheet and sends Go from it; before the map is first built, both wait for it. */
   goToRoomById(roomId: string): void {
+    this.worldView?.close();
     if (!this.map) {
       this.pendingFocusRoomId = roomId;
       this.pendingGoRoomId = roomId;
@@ -329,6 +334,7 @@ export class MapScreen implements Screen {
     this.pendingGoRoomId = null;
     this.roomView?.hide();
     this.mapList?.close();
+    this.worldView?.close();
     this.mapSearch?.close();
     this.waypointList?.close();
     if (this.viewBanner) release(this.viewBanner);
@@ -647,6 +653,7 @@ export class MapScreen implements Screen {
       this.dismissSheet();
       if (blocked) this.showMoveToast(BLOCKED_ROOM_TEXT);
     });
+    map.setOnZoomPastEnd(() => { void this.openWorldView(); });
     map.setOnTrackedRoomClick((tileId) => { this.focusRoom(tileId); });
 
     this.shopPopup = new ShopPopup(this.gameClient, this.worldCache);
@@ -909,6 +916,7 @@ export class MapScreen implements Screen {
     if (!this.statusCard) {
       this.statusCard = document.createElement('div');
       this.statusCard.className = 'map-status-card';
+      this.statusCard.setAttribute('role', 'status');
       this.container.appendChild(this.statusCard);
     }
     this.statusCard.hidden = false;
@@ -1334,9 +1342,30 @@ export class MapScreen implements Screen {
       this.mapList ??= new loaded.MapList(
         this.gameClient, this.worldCache, () => this.viewedMapId, (mapId) => this.viewMap(mapId),
         { canMove: () => this.canMove(), onRecall: () => { void this.recall(); } },
+        () => (this.hasWorldView() ? () => { void this.openWorldView(); } : null),
       );
     }
     if (this.active) this.mapList.open();
+  }
+
+  /** A world with one map has nothing to zoom out to. */
+  private hasWorldView(): boolean {
+    return this.worldCache.roomsFoundByMap([]).size > 1;
+  }
+
+  private async openWorldView(): Promise<void> {
+    if (!this.gameClient.lastState || !this.hasWorldView()) return;
+    if (!this.worldView) {
+      const loaded = await import('../ui/WorldView').catch(() => null);
+      if (!loaded) {
+        this.showMoveToast(OFFLINE_NOTICE);
+        return;
+      }
+      this.worldView ??= new loaded.WorldView(this.container, this.gameClient, this.worldCache, () => this.viewedMapId, (mapId) => this.viewMap(mapId));
+    }
+    if (!this.active) return;
+    this.dismissSheet();
+    this.worldView.open();
   }
 
   private async openMapSearch(): Promise<void> {

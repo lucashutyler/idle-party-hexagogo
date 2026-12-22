@@ -17,13 +17,17 @@ export interface PlayerRowOptions {
   rowClass?: string;
 }
 
+export function statusDotHtml(online: boolean | undefined): string {
+  return `<span class="social-status-dot ${online ? 'online' : 'offline'}" role="img" aria-label="${online ? 'Online' : 'Offline'}"></span>`;
+}
+
 /** One player as a row; the name opens the user popup through `.social-user-name-clickable`. */
 export function playerRowHtml(o: PlayerRowOptions): string {
   const name = escapeHtml(o.username);
   return `<div class="social-user-row${o.rowClass ? ` ${o.rowClass}` : ''}" data-username="${name}">
     ${o.lead ?? ''}
     <button type="button" class="social-user-name-clickable" data-username="${name}">
-      <span class="social-user-media">${classIconHtml(o.className)}<span class="social-status-dot ${o.online ? 'online' : 'offline'}"></span></span>
+      <span class="social-user-media">${classIconHtml(o.className)}${statusDotHtml(o.online)}</span>
       <span class="social-user-text">
         <span class="social-user-title">${taggedNameHtml(o.username, o.guildTag)}</span>
         ${o.sub ? `<span class="social-user-sub">${o.sub}</span>` : ''}

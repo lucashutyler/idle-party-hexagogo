@@ -24,7 +24,7 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
 
 ## WebSocket auth via session cookie
 
-WebSocket upgrade requests are authenticated by parsing the session cookie server-side. If no valid session/username, the upgrade is rejected with 401. No login messages are sent over WS — identity comes from the cookie. Deactivated accounts are also rejected at WS upgrade.
+WebSocket upgrade requests are authenticated by parsing the session cookie server-side. If no valid session/username, the upgrade is rejected with 401. No login messages are sent over WS — identity comes from the cookie. Deactivated accounts are also rejected at WS upgrade. A socket opened with `watch=<id>` is a super admin's view of a player and never signs that player in (see [admin-dashboard.md](admin-dashboard.md) → View as player).
 
 `SessionWatch` (`server/src/auth/SessionWatch.ts`) remembers which session each open socket belongs to. Signing out closes that session's sockets with code 4003, and the client reloads, which leads to the sign-in screen. Every 5 minutes it also closes sockets of suspended accounts (4001), and sockets whose session file has gone although it wasn't due to run out, on the second look in a row. A session that ran out by itself, can't be read, or whose folder is missing never closes a socket.
 

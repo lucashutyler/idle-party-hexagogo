@@ -5,6 +5,7 @@ import { dismissTop } from '../src/ui/ModalStack';
 import { hireLeftBehindText } from '../src/ui/travelWarnings';
 import { OFFLINE_NOTICE, type GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
+import { unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 type ErrorListener = (message: string, code?: string) => void;
@@ -697,5 +698,18 @@ describe('ShopPopup', () => {
       expect(img.hasAttribute('onload')).toBe(false);
       expect(document.querySelector('.shop-hire-emoji')).toBeTruthy();
     });
+  });
+});
+
+describe('ShopPopup for screen readers', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('names every control in the list and in the count picker', () => {
+    const t = setup();
+    expect(unnamedControls()).toEqual([]);
+    (document.querySelector('.shop-item-cell') as HTMLElement).click();
+    expect(document.querySelector('.shop-qty-plus')).not.toBeNull();
+    expect(unnamedControls()).toEqual([]);
+    t.popup.hide();
   });
 });

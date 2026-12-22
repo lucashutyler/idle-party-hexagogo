@@ -744,12 +744,12 @@ export class PartyBattleManager {
     this.entries.delete(partyId);
   }
 
-  /** A full-snapshot combat message for a (re)connecting socket, or null when no fight is live. */
-  buildCombatResync(partyId: string): ServerCombatMessage | null {
+  /** A full-snapshot combat message for a (re)connecting socket, or null when no fight is live. A viewer passes `flush: false`: flushing sends to the players. */
+  buildCombatResync(partyId: string, { flush = true }: { flush?: boolean } = {}): ServerCombatMessage | null {
     const timer = this.entries.get(partyId)?.battleTimer;
     const combat = timer?.currentCombat;
     if (!timer || !combat || !timer.isLive) return null;
-    timer.flushPending();
+    if (flush) timer.flushPending();
     return {
       type: 'combat',
       battleId: timer.battleId,

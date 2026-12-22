@@ -3,6 +3,7 @@ import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import { BottomNav, newQuestHere, readyQuestCount } from '../src/ui/BottomNav';
 import { UtilityStrip } from '../src/ui/UtilityStrip';
 import type { GameClient } from '../src/network/GameClient';
+import { unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 
@@ -25,12 +26,12 @@ function setup() {
   const onSelect = vi.fn();
   const nav = new BottomNav(
     [
-      { id: 'map', label: 'Map', glyph: 'M' },
-      { id: 'combat', label: 'Battle', glyph: 'B' },
-      { id: 'social', label: 'Social', glyph: 'S' },
-      { id: 'items', label: 'Hero', glyph: 'H' },
-      { id: 'quests', label: 'Quests', glyph: 'Q', railOnly: true },
-      { id: 'chat', label: 'Chat', glyph: 'C', railOnly: true },
+      { id: 'map', labelKey: 'nav.map', glyph: 'M' },
+      { id: 'combat', labelKey: 'nav.combat', glyph: 'B' },
+      { id: 'social', labelKey: 'nav.social', glyph: 'S' },
+      { id: 'items', labelKey: 'nav.items', glyph: 'H' },
+      { id: 'quests', labelKey: 'nav.quests', glyph: 'Q', railOnly: true },
+      { id: 'chat', labelKey: 'nav.chat', glyph: 'C', railOnly: true },
     ],
     'combat',
     onSelect,
@@ -65,11 +66,11 @@ describe('BottomNav', () => {
     expect(t.tab('quests').getAttribute('aria-label')).toBe('Quests, 1 ready');
 
     t.push({ social: { incomingFriendRequests: [{}], pendingInvites: [] } });
-    expect(t.tab('social').getAttribute('aria-label')).toBe('Social, needs attention');
+    expect(t.tab('social').getAttribute('aria-label')).toBe('Party, needs attention');
     t.push({ social: { incomingFriendRequests: [], pendingInvites: [] } });
-    expect(t.tab('social').getAttribute('aria-label')).toBe('Social');
+    expect(t.tab('social').getAttribute('aria-label')).toBe('Party');
     t.push({ social: { incomingFriendRequests: [], pendingInvites: [], guildInvites: [{ guildId: 'g1', guildName: 'Lanterns', inviterUsername: 'Testy' }] } });
-    expect(t.tab('social').getAttribute('aria-label')).toBe('Social, needs attention');
+    expect(t.tab('social').getAttribute('aria-label')).toBe('Party, needs attention');
   });
 
   it('labels every tab and marks only rail destinations as rail-only', () => {
@@ -253,5 +254,14 @@ describe('new quest dot', () => {
     t.push({});
     expect(badge.classList.contains('visible')).toBe(false);
     expect(button.getAttribute('aria-label')).toBe('Quests');
+  });
+});
+
+describe('navigation for screen readers', () => {
+  it('names every tab and strip button', () => {
+    const t = setup();
+    new UtilityStrip(t.gameClient, { onOpenChat: vi.fn(), onOpenQuests: vi.fn() });
+    expect(document.querySelectorAll('button').length).toBeGreaterThan(7);
+    expect(unnamedControls()).toEqual([]);
   });
 });

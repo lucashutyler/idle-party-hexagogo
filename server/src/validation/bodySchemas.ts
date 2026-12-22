@@ -26,6 +26,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'POST /gifts': z.looseObject({ previewId: text.nullish(), confirmation: text.nullish() }),
   'POST /broadcasts/preview': part,
   'POST /broadcasts': z.looseObject({ previewId: text.nullish() }),
+  'POST /views': z.looseObject({ username: text.nullish() }),
   'POST /master-reset': z.looseObject({ confirmation: text.nullish() }),
   'POST /players/:username/class': z.looseObject({ className: text.nullish() }),
 
@@ -36,7 +37,11 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'DELETE /world/tile': room,
   'POST /world/edits': z.looseObject({ edit: part.nullish(), force: z.boolean().optional() }),
   'PUT /world/start-tile': room,
-  'POST /world/map': content({ startTile: z.looseObject({ col: number, row: number }).nullish() }),
+  'POST /world/map': content({
+    startTile: z.looseObject({ col: number, row: number }).nullish(),
+    worldPosition: z.looseObject({ col: number, row: number }).nullish(),
+    parentMapId: id.nullish(),
+  }),
   'DELETE /world/map': z.looseObject({ id: id.nullish() }),
 
   'PUT /monsters/:id': monster,

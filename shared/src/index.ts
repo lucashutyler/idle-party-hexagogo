@@ -32,6 +32,8 @@ export type { RouteRoom, RouteDoor, RouteIndex } from './hex/WorldRoute.js';
 // Map
 export { WORLD_MAP, DEFAULT_MAP_ID, migrateWorldData, zoneMapConflict, findZonesSpanningMaps } from './hex/MapSchema.js';
 export type { MapSchema, TileDefinition, WorldTileDefinition, WorldData, WorldMapMeta, MapTransitionLink } from './hex/MapSchema.js';
+export { WORLD_VIEW_CELLS, changedMap, layoutWorld, mapPlacementProblem, mapsWithout } from './hex/MapPlacement.js';
+export type { PlacedMap, WorldLayout, WorldMapChange } from './hex/MapPlacement.js';
 export { MAX_WAYPOINT_COST, isWaypointCost, waypointOf } from './hex/Waypoint.js';
 export type { ClientWaypoint, RoomWaypoint } from './hex/Waypoint.js';
 export {
@@ -968,10 +970,10 @@ export type {
 
 // Staff tools
 export {
-  EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, cleanStaffText,
+  EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, VIEW_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, cleanStaffText,
 } from './systems/StaffTypes.js';
 export type {
-  AudiencePreview, BroadcastPreview, BroadcastTopic, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, StaffAudience, StaffAudienceFilter, StaffToolOptions,
+  AudiencePreview, BroadcastPreview, BroadcastTopic, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, PlayerView, StaffAudience, StaffAudienceFilter, StaffToolOptions,
 } from './systems/StaffTypes.js';
 
 // Notification framework

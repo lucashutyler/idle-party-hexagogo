@@ -1261,7 +1261,8 @@ export const adminSwaggerSpec = {
     '/api/admin/world/map': {
       post: {
         tags: ['World'],
-        summary: 'Create or rename a map',
+        summary: 'Create, rename or place a map',
+        description: 'For an existing map, startTile is ignored. worldPosition and parentMapId keep their value when left out and are cleared by null.',
         parameters: [
           { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
         ],
@@ -1270,12 +1271,14 @@ export const adminSwaggerSpec = {
           content: { 'application/json': { schema: {
             type: 'object',
             required: ['id', 'name'],
-            properties: { id: { type: 'string' }, name: { type: 'string' }, startTile: { type: 'object', properties: { col: { type: 'number' }, row: { type: 'number' } } } },
+            properties: { id: { type: 'string' }, name: { type: 'string' }, startTile: { type: 'object', properties: { col: { type: 'number' }, row: { type: 'number' } } },
+              worldPosition: { type: 'object', nullable: true, description: 'Cell on the players\' world view, whole numbers from 0 to 19', properties: { col: { type: 'integer' }, row: { type: 'integer' } } },
+              parentMapId: { type: 'string', nullable: true, description: 'The map this one is inside, one level deep' } },
           } } },
         },
         responses: {
-          200: { description: 'Map created/renamed, returns world data' },
-          400: { description: 'Missing id/name' },
+          200: { description: 'Map saved, returns world data' },
+          400: { description: 'Missing id/name, or a place or outer map that can\'t be used' },
         },
       },
       delete: {
@@ -1802,6 +1805,19 @@ export const adminSwaggerSpec = {
           },
         } } } },
         responses: { 200: { description: 'The preview, valid for 10 minutes' }, 400: { description: 'Refused, with the reason' } },
+      },
+    },
+    '/api/admin/views': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Who looked at which player\'s game, newest first (super admin)',
+        responses: { 200: { description: 'The view log' } },
+      },
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Log and open a read-only view of a player\'s game (super admin). It lasts an hour',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['username'], properties: { username: { type: 'string' } } } } } },
+        responses: { 200: { description: 'The view. Its page is /?view={id}, for the same signed-in admin only' }, 404: { description: 'No such player' }, 409: { description: 'The player is suspended or has no character' } },
       },
     },
     '/api/admin/players/{username}/state': {

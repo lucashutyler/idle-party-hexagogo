@@ -6,16 +6,15 @@ import type { ClassName } from '@idle-party-rpg/shared';
 import { artworkUrl, renderTrackedImg } from '../ui/assets';
 import { classAttackSkill, snappedSeconds } from '../ui/SkillCardChip';
 import { escapeHtml } from '../ui/ItemIcon';
+import { t, tHtml } from '../i18n';
+import { EN } from '../i18n/en';
 
 function oneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
 export const CLASS_CHOICE_TIMEOUT_MS = 10000;
-export const CLASS_NO_REPLY_NOTICE = 'No answer from the server. Please try again.';
-
-const PICK_LABEL = 'Pick a class';
-const CREATING_LABEL = 'Creating…';
+export const CLASS_NO_REPLY_NOTICE = EN['class.noReply'];
 
 export class ClassSelectScreen implements Screen {
   private container: HTMLElement;
@@ -77,9 +76,9 @@ export class ClassSelectScreen implements Screen {
             <span class="class-card-title">${escapeHtml(def.displayName)}</span>
             <div class="class-card-desc">${escapeHtml(def.description)}</div>
             <div class="class-card-stats">
-              <span>${def.baseHp} HP, +${def.hpPerLevel} a level</span>
-              <span>${paceHitDamage(COMBAT_PACE, cn, def.baseDamage)} ${escapeHtml(def.damageType)} damage, +${oneDecimal(def.damagePerLevel * paceKit(COMBAT_PACE, cn))} a level</span>
-              <span>Acts every ${oneDecimal(actionSeconds)} seconds</span>
+              <span>${tHtml('class.health', { hp: def.baseHp, perLevel: def.hpPerLevel })}</span>
+              <span>${tHtml('class.damage', { amount: paceHitDamage(COMBAT_PACE, cn, def.baseDamage), type: def.damageType, perLevel: oneDecimal(def.damagePerLevel * paceKit(COMBAT_PACE, cn)) })}</span>
+              <span>${tHtml('class.actsEvery', { count: oneDecimal(actionSeconds) })}</span>
             </div>
             ${startingSkill ? `<div class="class-card-passive">${escapeHtml(startingSkill.name)}: ${escapeHtml(startingSkill.description)}</div>` : ''}
           </div>
@@ -89,14 +88,14 @@ export class ClassSelectScreen implements Screen {
 
     this.container.innerHTML = `
       <div class="class-select-content">
-        <h1 class="login-title">Choose Your Class</h1>
-        <p class="login-subtitle">Each class is weak alone but powerful in a party.</p>
-        <div class="class-card-list" role="radiogroup" aria-label="Class">
+        <h1 class="login-title">${tHtml('class.title')}</h1>
+        <p class="login-subtitle">${tHtml('class.sub')}</p>
+        <div class="class-card-list" role="radiogroup" aria-label="${tHtml('class.list')}">
           ${cards}
         </div>
         <div class="class-confirm-bar">
           <div class="login-error" role="alert"></div>
-          <button type="button" class="login-button class-confirm-btn" disabled>${PICK_LABEL}</button>
+          <button type="button" class="login-button class-confirm-btn" disabled>${tHtml('class.pick')}</button>
         </div>
       </div>
     `;
@@ -146,8 +145,8 @@ export class ClassSelectScreen implements Screen {
     });
     this.confirmBtn.disabled = !this.selectedClass;
     this.confirmBtn.textContent = this.selectedClass
-      ? `Play as ${CLASS_DEFINITIONS[this.selectedClass].displayName}`
-      : PICK_LABEL;
+      ? t('class.playAs', { className: CLASS_DEFINITIONS[this.selectedClass].displayName })
+      : t('class.pick');
   }
 
   private confirm(): void {
@@ -159,7 +158,7 @@ export class ClassSelectScreen implements Screen {
     this.waiting = true;
     this.showError('');
     this.confirmBtn.disabled = true;
-    this.confirmBtn.textContent = CREATING_LABEL;
+    this.confirmBtn.textContent = t('class.creating');
 
     // A reply that beats a shown timeout still enters the game, so this outlives the wait.
     this.unsubscribeState ??= this.gameClient.subscribe((state) => {
@@ -173,7 +172,7 @@ export class ClassSelectScreen implements Screen {
     this.unsubscribeError = this.gameClient.onServerError((message, code) => {
       if (!code || isUnreadRefusal(code)) this.failWaiting(message);
     });
-    this.replyTimer = setTimeout(() => this.failWaiting(CLASS_NO_REPLY_NOTICE), CLASS_CHOICE_TIMEOUT_MS);
+    this.replyTimer = setTimeout(() => this.failWaiting(t('class.noReply')), CLASS_CHOICE_TIMEOUT_MS);
   }
 
   private failWaiting(message: string): void {

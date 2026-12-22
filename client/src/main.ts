@@ -13,6 +13,7 @@ import './styles/social.css';
 import './styles/codex.css';
 import './styles/popups.css';
 import { App } from './App';
+import { initLocale } from './i18n';
 import { applyMotion } from './ui/motion';
 import { applyTextSize } from './ui/textSize';
 import { registerServiceWorker } from './network/PushNotifications';
@@ -21,7 +22,7 @@ import { pushTargets } from './network/PushTargets';
 applyTextSize();
 applyMotion();
 pushTargets.start();
-new App();
+void initLocale().then(() => new App());
 registerServiceWorker();
 
 // Keeps the chat composer above the phone keyboard.

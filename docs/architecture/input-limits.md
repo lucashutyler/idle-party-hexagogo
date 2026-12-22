@@ -10,6 +10,8 @@ What the server does with input before a handler reads it. Whether an action is 
 2. **JSON and shape.** `clientMessageProblem` (`server/src/ws/clientMessageSchemas.ts`) looks the type up and checks the fields with zod: right kinds, whole and finite numbers, capped lengths, no id that is a name every object has (`constructor`). Fields it doesn't know are allowed and passed on, so older and newer tabs keep working.
 3. **Limit for that type.**
 
+A super admin's view of a player (`PlayerWatch`) goes through the same intake, and then only its reads are answered. See [admin-dashboard.md](admin-dashboard.md) → View as player.
+
 Analytics counts an action only after these.
 
 **Limits** are token buckets in `WsRateLimiter`, keyed by username, so tabs share them. They are meant to stop a runaway or hostile client, not a quick player.

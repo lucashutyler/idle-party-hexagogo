@@ -3,6 +3,7 @@ import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import { formatGoldChip, hudStatus, TopHud } from '../src/ui/TopHud';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
+import { unnamedControls } from './accessibleNames';
 
 describe('TopHud', () => {
   function setup() {
@@ -33,6 +34,13 @@ describe('TopHud', () => {
     document.dispatchEvent(new PointerEvent('pointercancel'));
     vi.useRealTimers();
     document.body.innerHTML = '';
+  });
+
+  it('names every control', () => {
+    const t = setup();
+    t.push('Knight');
+    expect(document.querySelectorAll('button')).toHaveLength(3);
+    expect(unnamedControls()).toEqual([]);
   });
 
   it('holds the avatar repaint while it is pressed, so the click lands', () => {

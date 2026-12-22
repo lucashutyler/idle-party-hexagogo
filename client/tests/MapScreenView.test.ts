@@ -44,6 +44,8 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     recenterOnPlayer = vi.fn(() => { this.isFollowing = true; });
     panBy = vi.fn();
     adjustZoom = vi.fn();
+    zoomPastEnd?: () => void;
+    setOnZoomPastEnd = vi.fn((fn: () => void) => { this.zoomPastEnd = fn; });
     setLockCheck = vi.fn();
     setMonsterLookup = vi.fn();
     focusWithParty = vi.fn(() => { this.isFollowing = false; });
@@ -61,6 +63,7 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
 });
 
 import { MapScreen } from '../src/screens/MapScreen';
+import { unnamedControls } from './accessibleNames';
 
 type StubMap = {
   tap: (info: TileClickInfo) => void;
@@ -645,5 +648,104 @@ describe('view banner and Maps list layout', () => {
   it('keeps the Maps list off the sheet\'s edges, like the other sheets', () => {
     const rule = rules.find(r => r.selector === '.map-list-body');
     expect(rule?.body).toMatch(/padding:\s*\d+px/);
+  });
+});
+
+describe('Map screen for screen readers', () => {
+  it('names every control, the map and the list of maps', async () => {
+    await mount();
+    await openMaps();
+    expect(document.querySelectorAll('button').length).toBeGreaterThan(3);
+    expect(document.getElementById('game-container')!.getAttribute('role')).toBe('application');
+    expect(unnamedControls()).toEqual([]);
+    while (dismissTop()) { /* drain */ }
+  });
+});
+
+describe('The world view', () => {
+  const view = () => document.querySelector<HTMLElement>('.world-view');
+  const isOpen = () => !!view() && !view()!.hidden;
+  const lands = () => [...document.querySelectorAll<HTMLElement>('.world-land-btn')];
+  const zoomPast = async (m: Mounted) => {
+    (m.map as unknown as { zoomPastEnd: () => void }).zoomPastEnd();
+    await vi.waitFor(() => { if (!isOpen()) throw new Error('not open yet'); });
+  };
+  const oneMap = { ...WORLD, maps: [WORLD.maps[0]], tiles: WORLD.tiles.slice(0, 2) };
+
+  beforeEach(() => { mapStub.instances.length = 0; });
+  afterEach(() => {
+    while (dismissTop()) { /* drain */ }
+    vi.unstubAllGlobals();
+  });
+
+  it('opens when the map is zoomed out past its end, with only the maps the player has found', async () => {
+    const m = await mount();
+    await zoomPast(m);
+    expect(lands().map(l => l.dataset.mapId).sort()).toEqual(['grotto', 'vale']);
+    expect(view()!.innerHTML).not.toMatch(/peak/i);
+    expect(lands().find(l => l.dataset.mapId === 'grotto')!.textContent).toContain('2 of 3 rooms');
+    expect(view()!.querySelector('[aria-current]')!.textContent).toContain('Your party is here');
+    expect(unnamedControls(view()!)).toEqual([]);
+  });
+
+  it('opens from the Maps list', async () => {
+    await mount();
+    await openMaps();
+    document.querySelector<HTMLElement>('.map-list-world')!.click();
+    await vi.waitFor(() => { if (!isOpen()) throw new Error('not open yet'); });
+    expect(document.querySelector('.map-list-modal')).toBeNull();
+  });
+
+  it('shows the map that is tapped', async () => {
+    const m = await mount();
+    await zoomPast(m);
+    lands().find(l => l.dataset.mapId === 'grotto')!.click();
+    expect(isOpen()).toBe(false);
+    expect(m.map.drawnMapId).toBe('grotto');
+  });
+
+  it('closes on Back, on zooming in and when the player leaves the map', async () => {
+    const m = await mount();
+    await zoomPast(m);
+    dismissTop();
+    expect(isOpen()).toBe(false);
+    await zoomPast(m);
+    view()!.dispatchEvent(new KeyboardEvent('keydown', { key: '+' }));
+    expect(isOpen()).toBe(false);
+    await zoomPast(m);
+    m.screen.onDeactivate();
+    expect(isOpen()).toBe(false);
+  });
+
+  it('keeps the rest of a trackpad pinch from zooming the page, and leaves scrolling alone', async () => {
+    const m = await mount();
+    await zoomPast(m);
+    const wheel = (ctrlKey: boolean) => {
+      const event = new WheelEvent('wheel', { deltaY: 10, cancelable: true });
+      Object.defineProperty(event, 'ctrlKey', { value: ctrlKey });
+      view()!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(wheel(true)).toBe(true);
+    expect(wheel(false)).toBe(false);
+    expect(isOpen()).toBe(true);
+  });
+
+  it('adds a map as soon as its first room is found', async () => {
+    const m = await mount();
+    await zoomPast(m);
+    m.push(partyState({ unlocked: ['v0', 'p0'] }));
+    expect(lands().map(l => l.dataset.mapId).sort()).toEqual(['peak', 'vale']);
+  });
+
+  it('a world with one map has no world view and nothing in the Maps list for it', async () => {
+    const m = await mount();
+    vi.spyOn(m.cache, 'roomsFoundByMap').mockReturnValue(new Map([['vale', { name: 'Vale', found: 2, total: 2 }]]));
+    (m.map as unknown as { zoomPastEnd: () => void }).zoomPastEnd();
+    await tick();
+    expect(view()).toBeNull();
+    await openMaps();
+    expect(document.querySelector('.map-list-world')).toBeNull();
+    expect((await loadCache(oneMap)).roomsFoundByMap([]).size).toBe(1);
   });
 });

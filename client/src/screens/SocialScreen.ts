@@ -28,7 +28,7 @@ import { deferWhilePressed, setHtml } from '../ui/render';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
 import { LeaderboardModal } from '../ui/LeaderboardModal';
-import { patchRows, playerRowHtml } from '../ui/playerRow';
+import { patchRows, playerRowHtml, statusDotHtml } from '../ui/playerRow';
 import type { PlayerRowOptions } from '../ui/playerRow';
 
 type SubTab = 'party' | 'people' | 'guild';
@@ -655,6 +655,7 @@ export class SocialScreen implements Screen {
       const isOnline = onlineSet.has(row.getAttribute('data-username')!);
       dot.classList.toggle('online', isOnline);
       dot.classList.toggle('offline', !isOnline);
+      dot.setAttribute('aria-label', isOnline ? 'Online' : 'Offline');
     }
   }
 
@@ -1043,7 +1044,7 @@ export class SocialScreen implements Screen {
       labels ? `<span class="user-popup-labels">${this.escapeHtml(labels)}</span>` : '',
     ].filter(Boolean).join('');
     return `<div class="user-popup-header">
-      <span class="user-popup-avatar">${this.classIcon(className)}<span class="social-status-dot ${online ? 'online' : 'offline'}"></span></span>
+      <span class="user-popup-avatar">${this.classIcon(className)}${statusDotHtml(online)}</span>
       <span class="user-popup-id">
         <span class="user-popup-name">${taggedNameHtml(username, guildTagOf(this.lastSocial, username))}</span>
         ${meta ? `<span class="user-popup-meta">${meta}</span>` : ''}
@@ -1064,6 +1065,7 @@ export class SocialScreen implements Screen {
     popup.className = `user-popup-menu${asSheet ? ' user-popup-sheet' : ''}${extraClass ? ` ${extraClass}` : ''}`;
     popup.setAttribute('role', 'dialog');
     popup.setAttribute('aria-modal', 'true');
+    popup.setAttribute('aria-label', 'Player menu');
     popup.innerHTML = html;
     popup.querySelector('.user-popup-close')?.addEventListener('click', () => this.dismissPopup());
 
@@ -1554,7 +1556,7 @@ export class SocialScreen implements Screen {
       let inner = '';
       if (member) {
         const role = member.role === 'owner' ? ['👑', 'owner', 'Party owner'] : member.role === 'leader' ? ['★', 'friend', 'Party leader'] : null;
-        inner = `<span class="social-status-dot ${onlineSet.has(member.username) ? 'online' : 'offline'}"></span>`
+        inner = statusDotHtml(onlineSet.has(member.username))
           + `<span class="social-party-cell-name">${this.classIcon(this.getPlayerClassName(member.username))}<span class="social-party-cell-label">${this.escapeHtml(member.username)}</span></span>`
           + (role ? `<span class="social-badge social-party-cell-role ${role[1]}" title="${role[2]}">${role[0]}</span>` : '');
       } else if (henchman) {
@@ -2031,6 +2033,7 @@ export class SocialScreen implements Screen {
 
     const modal = document.createElement('div');
     modal.className = 'trade-modal';
+    modal.setAttribute('aria-label', 'Trade');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     overlay.appendChild(modal);
@@ -2435,6 +2438,7 @@ export class SocialScreen implements Screen {
     overlay.className = 'trade-modal-overlay';
     const modal = document.createElement('div');
     modal.className = 'trade-modal';
+    modal.setAttribute('aria-label', 'Gift');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     overlay.appendChild(modal);
@@ -2823,6 +2827,7 @@ export class SocialScreen implements Screen {
     const modal = document.createElement('div');
     modal.className = 'player-profile-modal';
     modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-label', `${profile.username}'s profile`);
     modal.setAttribute('aria-modal', 'true');
     overlay.appendChild(modal);
 
@@ -3003,7 +3008,7 @@ export class SocialScreen implements Screen {
 
     const overlay = document.createElement('div');
     overlay.className = 'profile-item-popup-overlay item-popup-overlay';
-    overlay.innerHTML = `<div class="item-popup">${popupContent}</div>`;
+    overlay.innerHTML = `<div class="item-popup" role="dialog" aria-modal="true" aria-label="${this.escapeHtml(def.name)}">${popupContent}</div>`;
 
     const dismiss = () => { release(overlay); overlay.remove(); };
     overlay.addEventListener('click', (e) => { if (e.target === overlay) dismiss(); });

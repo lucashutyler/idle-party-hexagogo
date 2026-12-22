@@ -30,6 +30,7 @@ import {
   objectiveStage,
   questStageCount,
   validateSkillDefinition,
+  mapPlacementProblem,
 } from '@idle-party-rpg/shared';
 import type { RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses } from '@idle-party-rpg/shared';
 import {
@@ -627,6 +628,8 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (!found) {
       problems.push(`Map '${map.id}' start tile (${map.startTile.col}, ${map.startTile.row}) does not resolve to any room.`);
     }
+    const placement = mapPlacementProblem(map, snapshot.world.maps);
+    if (placement) problems.push(placement);
   }
 
   return problems.found;

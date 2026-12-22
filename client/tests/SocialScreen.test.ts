@@ -5,6 +5,7 @@ import { dismissTop } from '../src/ui/ModalStack';
 import { dismissMapToast } from '../src/ui/MapToast';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
+import { unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 type SocialPatch = Record<string, unknown>;
@@ -1585,5 +1586,21 @@ describe('SocialScreen finding people', () => {
     t.screen.onDeactivate();
     t.screen.onActivate();
     expect(document.querySelector('.social-user-note')).toBeNull();
+  });
+});
+
+describe('Party screen for screen readers', () => {
+  afterEach(() => {
+    while (dismissTop()) { /* drain */ }
+    document.body.innerHTML = '';
+  });
+
+  it.each(['party', 'people', 'guild'])('names every control on %s', (tab) => {
+    const t = setup();
+    t.push(['dave'], { ...partyOfThree, friends: ['bob'], incomingFriendRequests: ['erin'] });
+    t.screen.setSubTab(tab);
+    expect(document.querySelectorAll('button').length).toBeGreaterThan(1);
+    expect(unnamedControls()).toEqual([]);
+    t.screen.onDeactivate();
   });
 });

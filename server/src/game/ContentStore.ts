@@ -1,9 +1,9 @@
 import path from 'path';
 import crypto from 'crypto';
-import type { MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, WorldTileDefinition, WorldMapMeta, EncounterDefinition, EncounterTableEntry, TileTypeDefinition } from '@idle-party-rpg/shared';
+import type { MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, WorldTileDefinition, WorldMapMeta, WorldMapChange, EncounterDefinition, EncounterTableEntry, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { SetDefinition } from '@idle-party-rpg/shared';
 import type { ShopDefinition } from '@idle-party-rpg/shared';
-import { zoneMapConflict, isVariantKey, itemTableOf, resolveItemVariant } from '@idle-party-rpg/shared';
+import { changedMap, mapsWithout, zoneMapConflict, isVariantKey, itemTableOf, resolveItemVariant } from '@idle-party-rpg/shared';
 import type { HenchmanDefinition } from '@idle-party-rpg/shared';
 import type { RecipeDefinition } from '@idle-party-rpg/shared';
 import type { NpcDefinition } from '@idle-party-rpg/shared';
@@ -409,17 +409,15 @@ export class ContentStore {
   }
 
   /** Create or rename a map. New maps start with no tiles; the admin adds rooms tagged with `id`. */
-  async addOrUpdateMap(map: WorldMapMeta): Promise<{ success: boolean; error?: string }> {
-    if (!map.id) {
+  async addOrUpdateMap(change: WorldMapChange): Promise<{ success: boolean; error?: string }> {
+    if (!change.id) {
       return { success: false, error: 'Map id is required.' };
     }
-    const idx = this.world.maps.findIndex(m => m.id === map.id);
-    if (idx >= 0) {
-      // Update (rename): change the name but keep the existing start tile.
-      this.world.maps[idx] = { ...this.world.maps[idx], name: map.name };
-    } else {
-      this.world.maps.push(map);
-    }
+    const changed = changedMap(this.world.maps, change);
+    if ('error' in changed) return { success: false, error: changed.error };
+    const idx = this.world.maps.findIndex(m => m.id === change.id);
+    if (idx >= 0) this.world.maps[idx] = changed.map;
+    else this.world.maps.push(changed.map);
     await this.save();
     return { success: true };
   }
@@ -439,7 +437,7 @@ export class ContentStore {
     if (idx < 0) {
       return { success: false, error: 'Map not found.' };
     }
-    this.world.maps.splice(idx, 1);
+    this.world.maps = mapsWithout(this.world.maps, mapId);
     await this.save();
     return { success: true };
   }
