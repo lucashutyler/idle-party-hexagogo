@@ -2,9 +2,10 @@ import { MAX_BROADCAST_TEXT, OUTBOUND_CHANNELS, cleanStaffText, describeEventMod
 import type { ActiveWorldEvent, BroadcastPreview, BroadcastTopic, BroadcastView, OutboundChannel, StaffAudience } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import type { NotifyVars } from '../game/social/NotificationService.js';
+import { renameInList, renamed } from '../game/UsernameKeyed.js';
 import { SAMPLE_NAMES } from './GiftService.js';
 import type { StaffActor } from './GiftService.js';
-import { parseStaffAudience } from './StaffAudience.js';
+import { parseStaffAudience, renameInAudience } from './StaffAudience.js';
 import type { StaffAudiences } from './StaffAudience.js';
 import { StaffLog } from './StaffLogStore.js';
 import type { StaffLogStore } from './StaffLogStore.js';
@@ -55,6 +56,8 @@ export class BroadcastService {
   private readonly now: () => number;
   private worldEventsBeingRecorded = 0;
   private readonly runsHandled = new Set<string>();
+  /** Players an announcement has yet to reach, a list for each on its way. */
+  private readonly unreached = new Set<string[]>();
 
   constructor(private readonly deps: BroadcastServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -110,7 +113,8 @@ export class BroadcastService {
     const earlier = this.log.find(previewId);
     if (earlier) return toView(earlier);
 
-    const { recipients, ...draft } = this.previews.get(previewId, actor.email);
+    const { recipients: chosen, ...draft } = this.previews.get(previewId, actor.email);
+    const recipients = [...chosen];
     if (recipients.length === 0) throw new StaffRefusal('Nobody would get this.');
     const since = this.now() - HOUR_MS;
     if (this.log.all().filter(entry => entry.createdAt > since && !isWorldEventNotice(entry.id)).length + this.running.size >= BROADCASTS_PER_HOUR) {
@@ -124,17 +128,29 @@ export class BroadcastService {
 
     this.previews.drop(previewId);
     if (isWorldEvent) this.worldEventsBeingRecorded++;
+    this.unreached.add(recipients);
     const record: BroadcastRecord = { ...draft, id: previewId, by: actor.label, createdAt: this.now(), recipientCount: recipients.length };
     const done = this.log.add(record).then(() => {
       console.log(`[Broadcast] ${actor.label} sent announcement ${record.id} to ${recipients.length} player(s)`);
       this.deliver(record, recipients);
       return toView(record);
     }).finally(() => {
+      this.unreached.delete(recipients);
       this.running.delete(previewId);
       if (isWorldEvent) this.worldEventsBeingRecorded--;
     });
     this.running.set(previewId, done);
     return done;
+  }
+
+  /** The log keeps the names an announcement went to. */
+  rename(oldUsername: string, newUsername: string): void {
+    for (const usernames of this.unreached) renameInList(usernames, oldUsername, newUsername);
+    this.previews.rewrite(draft => ({
+      ...draft,
+      audience: renameInAudience(draft.audience, oldUsername, newUsername),
+      recipients: draft.recipients.map(name => renamed(name, oldUsername, newUsername)),
+    }));
   }
 
   /** Tells players about each running event once per run. Past the daily limit a run stays without a notice. */
@@ -171,10 +187,12 @@ export class BroadcastService {
       critical: false, topic: 'world_event', channels, recipientCount: recipients.length,
     };
     this.worldEventsBeingRecorded++;
+    this.unreached.add(recipients);
     try {
       await this.log.add(record);
     } finally {
       this.worldEventsBeingRecorded--;
+      this.unreached.delete(recipients);
     }
     this.deliver(record, recipients);
   }
@@ -198,14 +216,18 @@ export class BroadcastService {
     this.sendOutside(outside, eventKey, critical, { ...vars, onlyChannels: channels });
   }
 
-  private sendOutside(usernames: readonly string[], eventKey: string, critical: boolean, vars: NotifyVars): void {
-    if (usernames.length === 0) return;
+  private sendOutside(usernames: string[], eventKey: string, critical: boolean, vars: NotifyVars): void {
+    if (usernames.length === 0) {
+      this.unreached.delete(usernames);
+      return;
+    }
+    this.unreached.add(usernames);
     const { notify } = this.deps.playerManager();
-    for (const username of usernames.slice(0, OUTBOUND_PER_SECOND)) {
+    for (const username of usernames.splice(0, OUTBOUND_PER_SECOND)) {
       const inInbox = critical || notify.reaches(username, eventKey, 'in_app');
       notify.notify(username, eventKey, { ...vars, inInbox });
     }
-    setTimeout(() => this.sendOutside(usernames.slice(OUTBOUND_PER_SECOND), eventKey, critical, vars), 1000).unref();
+    setTimeout(() => this.sendOutside(usernames, eventKey, critical, vars), 1000).unref();
   }
 }
 

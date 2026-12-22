@@ -310,21 +310,33 @@ The friends lists are in player saves and the links in their own file, so the fi
 
 ## Renames
 
-Renames are turned off: `POST /auth/username` refuses a different name on an account that already has one, because most state doesn't follow a rename yet. So nothing calls `PlayerManager.renamePlayer` outside tests. It stays, with its block handling, because that part is finished and tested and real renames will need it. The rest of this section describes what `renamePlayer` does when called.
+Renames are turned off: `POST /auth/username` refuses a different name on an account that already has one, and nothing calls `PlayerManager.renamePlayer` outside tests. Everything on the server that names a player follows `renamePlayer`, so it is ready for when they are turned on. What is still missing is listed at the end.
 
-**Blocks follow the rename.** `renamePlayer` moves the old name to the new one, at the same level, in every in-memory session's `blockedUsers`, whether or not the renamed player has a session. `isBlockedMessage`, `isTradeBlocked` and the `dm_received` check then keep applying, and whoever takes the old name next isn't blocked.
+**Usernames are the keys, and every system that stores them is on one list.** Such a system implements `UsernameKeyed` (`server/src/game/UsernameKeyed.ts`): `rename(old, new)`, synchronous. PlayerManager's own systems are listed in `PlayerManager.usernameKeyed`; services made elsewhere join with `followRenames` (the forecaster in `GameLoop.init`, the rest in `start()` in `index.ts`: friend request limits, sessions being watched, message intake, analytics, game totals, reports, staff gifts, gift codes, announcements and staff views). **A new system that stores usernames goes on the list and into `server/tests/PlayerRenameLeaks.test.ts`**, which has a player use everything, renames them and searches memory and the saved data for the old name. It also leaves each system out in turn and expects to find a leak.
 
-`isBlockedMessage` matches on the name a message carries, so moving the block alone would bring back everything the player said before. `PlayerSession.moveBlockToNewName` therefore also rewrites the old name in that blocker's stored history, as sender and as DM partner. It copies the messages it changes because recipients share one message object: players without the block keep the old name.
+`renamePlayer` is one step without an `await`, so nothing sees half a rename:
 
-Each blocker is saved straight away, because the account store already holds the new name and a crash before the next periodic save would lose the block for good. Online blockers get a state push.
+1. It refuses (`false`) when the new name is in the game, or the player is being suspended or signing in.
+2. A won fight in its kill beat is paid and drunk potions are settled, while the session still has the old name.
+3. The session and its sockets move to the new name, then every system on the list, then PlayerManager's own maps (trips, headings, friend invite waits, unsaved leavers).
+4. Every session follows (`PlayerSession.renameUser`): blocks, contacts and message requests, chat history, the open direct message, auto-accept rules and commissions in the craft queue. Friend lists are set again from `FriendsSystem`.
+5. The party's battle entry follows. A fight nobody has won yet starts over; a dungeon run goes on from its floor.
+6. Everyone online gets a state push, and everyone is saved at once through the save journal, because the account already holds the new name. See `persistence.md` → Save journal for the old save file.
 
-Limits of this:
+An open connection looks its name up for each message, so it acts under the new name from the next one. Limits and spam counts carry over: a new name doesn't reset them.
 
-- A client that is already open keeps the old-name lines in its `ChatLog`, which only ever merges, so they show again in that client until it reloads.
-- A suspended player has no session in memory, so the block list in their save file keeps the old name.
-- A block left behind by a rename before this existed can't be repaired, because the old name isn't recorded anywhere.
+A player without a session (suspended, or without a character) is still followed in everything that names them, but `renamePlayer` returns `false` and their save file stays where it is.
 
-**Nothing else follows yet.** Friends, friend requests, guild rosters and guild invites, party members, notification inboxes and other players' DM targets and chat history all stay under the old name, and a socket that was already open keeps acting as the old name until it reconnects. The friend cleanup at the next start would also empty the renamed player's friend list, because their friends still hold the old name.
+**History keeps the name of its time**: journal lines, what a notification said, what a report quotes, guild log lines about guild battles and the battle logs, finished staff gifts, announcements and views, and gift labels. The payload of a notification follows, so its buttons still work. A renamed player's own chat lines follow, because blocks match on the name a line carries.
+
+**Before renames are turned on:**
+
+- The web session holds the username too (`req.session.username`), and other browsers signed in to the account keep the old one.
+- Save files of suspended players aren't loaded, so blocks and friends in them keep the old name, and a suspended player's own file doesn't move.
+- Someone else could take the old name at once. Decide how long it stays reserved, and how often a player may change.
+- Dungeon records and the notification outbox are written with the next periodic save, so a crash in between leaves the old name in them.
+- An open client keeps old lines under the old name in its `ChatLog`, which only merges, until it reloads.
+- Analytics keeps old names for as long as visits (`analytics.md` → Renames); the Privacy Notice has to say so.
 
 ## User popup menu
 
@@ -460,4 +472,4 @@ The two rosters **share** the nine grid squares. `PartySystem` allocates across 
 
 The user popup ends with Report, which opens `reportDialog` (a reason and optional details) and sends `report_player`. `ReportService` (`server/src/moderation/`) stores it with the target's last 20 messages from the reporter's own chat history, never anything the reporter couldn't see. It also keeps the target's guild name and tag. If the target wrote the message of the day or description of the reporter's guild, it keeps that text and that guild's name and tag instead, even if the target has since left (`GuildSystem.reportedText`). The events the target planned there count the same way, and so do the names of up to 10 past or cancelled ones still in the guild log. It keeps the guild's id too, so an admin can clear that guild's tag, message or description from the report (`POST /api/admin/reports/:id/clear-guild-text`, with the text they saw: a 409 if it has changed since). A cleared message also becomes "Message removed by the game staff" in chat, and the guild log names "Game staff", which can't be a username because of the space. `POST /api/admin/reports/:id/remove-guild-event` (`{ eventId }`) takes out an event, its name in the guild log and any reminder of it in the bell. It also works on a reported event that is over or cancelled while the log still holds its name. The answer is a `report_result` toast. One open report per reporter and target, five an hour per reporter. The target isn't told.
 
-Admins decide in the World Manager's Reports tab (`GET /api/admin/reports`, `POST /api/admin/reports/:id/resolve`). Dismissing and suspending store a staff note; warning sends the text as a `staff_warning` notification. Suspending is the same action as in Accounts, and undone there. The outcome, note, admin and time stay on the report for a year. Reports name players by username, so renames would need to carry them over.
+Admins decide in the World Manager's Reports tab (`GET /api/admin/reports`, `POST /api/admin/reports/:id/resolve`). Dismissing and suspending store a staff note; warning sends the text as a `staff_warning` notification. Suspending is the same action as in Accounts, and undone there. The outcome, note, admin and time stay on the report for a year. Reports name players by username and follow a rename.

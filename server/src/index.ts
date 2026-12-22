@@ -467,29 +467,34 @@ server.on('upgrade', async (req, socket, head) => {
   });
 });
 
+function viewerKey(username: string): string {
+  return `view by ${username}`;
+}
+
 function connectView(ws: WebSocket, viewId: string, { username, email }: UpgradeSession): void {
   ws.on('close', () => sessionWatch.forget(ws));
   ws.on('error', err => console.warn(`WebSocket error in a view by "${username}": ${err.message}`));
-  playerWatch.connect(ws, viewId, email, messageIntake.connect(`view by ${username}`));
+  playerWatch.connect(ws, viewId, email, messageIntake.connect(() => viewerKey(sessionWatch.usernameOf(ws) ?? username)));
 }
 
 wss.on('connection', (ws, req) => {
-  const username: string = (ws as any)._username;
-  console.log(`WebSocket connected for "${username}"`);
+  let lastName: string = (ws as any)._username;
+  const currentName = (): string => (lastName = playerManager.getUsernameForWs(ws) ?? lastName);
+  console.log(`WebSocket connected for "${lastName}"`);
   if (!clientAcceptsPartialState(req.url)) playerManager.requireWholeState(ws);
 
   // Register the connection and send initial state
-  playerManager.login(ws, username).then(() => {
-    playerManager.sendStateToPlayer(username);
+  playerManager.login(ws, lastName).then(() => {
+    playerManager.sendStateToPlayer(currentName());
     playerManager.sendCombatResync(ws);
-    playerManager.showGuildMotd(username);
+    playerManager.showGuildMotd(currentName());
   }).catch((err) => {
-    console.error(`[WS] Login failed for "${username}":`, err);
+    console.error(`[WS] Login failed for "${lastName}":`, err);
     ws.close(1011, 'Login failed');
   });
 
-  const intake = messageIntake.connect(username);
-  const tracked = analytics.connect(username, req.url);
+  const intake = messageIntake.connect(currentName);
+  const tracked = analytics.connect(currentName, req.url);
 
   ws.on('message', (data) => {
     if (ws.readyState !== ws.OPEN) return;
@@ -500,6 +505,7 @@ wss.on('connection', (ws, req) => {
       return;
     }
     const { msg } = received;
+    const username = currentName();
     try {
       tracked.action(msg.type);
 
@@ -1277,7 +1283,7 @@ wss.on('connection', (ws, req) => {
         }).then(refusal => {
           if (ws.readyState !== ws.OPEN) return;
           if (refusal) ws.send(JSON.stringify(friendRefusal(refusal)));
-          const reply = playerManager.buildFriendInvites(username);
+          const reply = playerManager.buildFriendInvites(currentName());
           if (reply) ws.send(JSON.stringify(reply));
         }).catch(err => console.error(`[WS] Could not answer "${msg.type}" from "${username}":`, err));
         return;
@@ -2086,6 +2092,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    currentName(); // remembered, because removeConnection forgets whose socket this was
     sessionWatch.forget(ws);
     playerManager.removeConnection(ws);
     tracked.closed();
@@ -2093,7 +2100,7 @@ wss.on('connection', (ws, req) => {
 
   // ws expects a listener on every socket. `close` follows.
   ws.on('error', (err) => {
-    console.warn(`WebSocket error for "${username}": ${err.message}`);
+    console.warn(`WebSocket error for "${currentName()}": ${err.message}`);
   });
 });
 
@@ -2133,6 +2140,8 @@ async function start() {
   playerManager = gameLoop.playerManager;
   playerManager.setOutcomeSink(outcomes);
   playerManager.setFriendInvites(friendInvites);
+  playerManager.followRenames(friendRequestLimits, sessionWatch, messageIntake, analytics, outcomes, reports, gifts, giftCodes, broadcasts, playerWatch);
+  playerManager.followRenames({ rename: (from, to) => messageIntake.rename(viewerKey(from), viewerKey(to)) });
   await gifts.load();
   await giftCodes.load();
   await broadcasts.load();

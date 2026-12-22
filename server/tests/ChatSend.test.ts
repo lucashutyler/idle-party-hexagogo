@@ -437,39 +437,32 @@ describe('a block across a rename', () => {
     ]);
   });
 
-  it('leaves the same messages alone in the history of players without the block', () => {
+  it('moves the same messages in the history of players without the block', () => {
     t.block('bob', 'alice', 'all');
     t.pm.sendPlayerChat('alice', 'global', '', 'in public');
 
     t.rename('alice', 'alicia');
 
-    expect(t.historyOf('carol')).toMatchObject([{ senderUsername: 'alice', text: 'in public' }]);
+    expect(t.historyOf('carol')).toMatchObject([{ senderUsername: 'alicia', text: 'in public' }]);
   });
 
-  it('leaves the history alone when nobody blocked the player', () => {
+  it('moves the history when nobody blocked the player', () => {
     t.pm.sendPlayerChat('alice', 'dm', 'bob', 'hello');
     t.rename('alice', 'alicia');
-    expect(t.historyOf('bob')).toMatchObject([{ senderUsername: 'alice' }]);
+    expect(t.historyOf('bob')).toMatchObject([{ senderUsername: 'alicia' }]);
   });
 
-  it('saves each blocker straight away, online or not', () => {
+  it('saves everyone straight away, online or not', async () => {
     t.addFarPlayer('dave');
     t.block('bob', 'alice', 'all');
     t.block('dave', 'alice', 'dm');
 
     t.rename('alice', 'alicia');
 
-    expect(t.store.saveAll).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(t.store.saveAll).toHaveBeenCalledTimes(1));
     const [saved] = vi.mocked(t.store.saveAll).mock.calls[0];
-    expect(saved.map(data => [data.username, data.blockedUsers])).toEqual([
-      ['bob', { alicia: 'all' }],
-      ['dave', { alicia: 'dm' }],
-    ]);
-  });
-
-  it('saves nothing when nobody blocked the player', () => {
-    t.rename('alice', 'alicia');
-    expect(t.store.saveAll).not.toHaveBeenCalled();
+    expect(Object.fromEntries(saved.map(data => [data.username, data.blockedUsers]))).toMatchObject({ alicia: {}, bob: { alicia: 'all' }, dave: { alicia: 'dm' } });
+    expect(saved.map(data => data.username)).not.toContain('alice');
   });
 
   it('logs a failed save instead of throwing', async () => {
@@ -482,7 +475,7 @@ describe('a block across a rename', () => {
     error.mockRestore();
   });
 
-  it('pushes fresh state to online blockers, and only them', () => {
+  it('pushes fresh state to everyone online', () => {
     t.block('bob', 'alice', 'all');
     vi.mocked(t.sockets.get('bob')!.send).mockClear();
     vi.mocked(t.sockets.get('carol')!.send).mockClear();
@@ -490,7 +483,7 @@ describe('a block across a rename', () => {
     t.rename('alice', 'alicia');
 
     expect(statesSentTo('bob').map(state => state.social.blockedUsers)).toEqual([{ alicia: 'all' }]);
-    expect(statesSentTo('carol')).toEqual([]);
+    expect(statesSentTo('carol')).toHaveLength(1);
   });
 });
 

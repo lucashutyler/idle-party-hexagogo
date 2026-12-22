@@ -4,6 +4,7 @@ import type { AccountStore } from '../auth/AccountStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import { isJsonObject } from '../game/JsonFiles.js';
+import { renamed } from '../game/UsernameKeyed.js';
 import { StaffRefusal } from './StaffPreviews.js';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -27,6 +28,10 @@ export interface StaffAudienceDeps {
 }
 
 /** Throws unless `raw` is an audience with nothing unknown in it, so a mistyped filter can't widen a send. */
+export function renameInAudience(audience: StaffAudience, oldUsername: string, newUsername: string): StaffAudience {
+  return audience.kind === 'players' ? { ...audience, usernames: audience.usernames.map(name => renamed(name, oldUsername, newUsername)) } : audience;
+}
+
 export function parseStaffAudience(raw: unknown): StaffAudience {
   if (!isJsonObject(raw)) throw new StaffRefusal('Choose who this goes to.');
   const { kind, ...rest } = raw;

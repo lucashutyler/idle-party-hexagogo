@@ -304,15 +304,14 @@ describe('gold and items between players', () => {
     });
   });
 
-  it('does not write a player alone while their gold is on its way, as when a blocked player is renamed', async () => {
-    session('Ada').blockUser('Cy', 'all');
-    session('Bo').blockUser('Cy', 'all');
-    await pm.saveAll(disk.playerStore);
+  it('writes gold on its way through the journal first when somebody is renamed', async () => {
     pm.proposeTrade('Ada', 'Bo', [], 300);
     disk.writes = [];
     pm.renamePlayer('Cy', 'Cyd');
-    await new Promise(resolve => setImmediate(resolve));
-    expect(disk.writes).toEqual(['player Bo']);
+    await vi.waitFor(() => expect(disk.writes).toContain('clear'));
+    expect(disk.writes[0]).toBe('journal');
+    expect(disk.players.get('Ada')!.character!.gold).toBe(START_GOLD - 300);
+    expect([...disk.players.keys()].sort()).toEqual(NAMES.map(name => (name === 'Cy' ? 'Cyd' : name)).sort());
   });
 
   describe('gifts', () => {
@@ -417,7 +416,7 @@ describe('gold and items between players', () => {
       pm.sendGift('Ada', 'Bo', null, 0, 100);
       accounts.set('Ava', { username: 'Ava' });
       accounts.delete('Ada');
-      pm.mailboxes.renameSender('Ada', 'Ava');
+      pm.mailboxes.rename('Ada', 'Ava');
       wait(GIFT_EXPIRY_MS + MINUTE);
       expect(box('Bo')).toEqual([]);
       expect(box('Ava')).toMatchObject([{ gold: 100 }]);

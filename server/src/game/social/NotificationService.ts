@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { DIGEST_PERIOD_MS, enabledChannels, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
+import { renameInListKey, renameMapKey, renamed } from '../UsernameKeyed.js';
 import type { DigestCadence, NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences } from '@idle-party-rpg/shared';
 import { NotificationOutbox } from './NotificationOutbox.js';
 import type { WaitingDigest } from './OutboxStore.js';
@@ -93,6 +94,8 @@ export class NotificationService {
   private readonly outbox: NotificationOutbox;
   private readonly isRead: (username: string, entry: NotificationEntry) => boolean;
   private digestPass?: Promise<void>;
+  /** Summaries out of the outbox and on their way. */
+  private claimed: WaitingDigest[] = [];
 
   constructor(
     private getPreferences: (username: string) => NotificationPreferences | undefined,
@@ -192,6 +195,7 @@ export class NotificationService {
 
   private async runDigestPass(): Promise<void> {
     const claimed: WaitingDigest[] = [];
+    this.claimed = claimed;
     for (const digest of this.outbox.ready()) {
       if (claimed.length >= DIGESTS_PER_PASS) break;
       if (this.claimIfDue(digest)) claimed.push(digest);
@@ -267,6 +271,17 @@ export class NotificationService {
     this.outbound[channel].tryTake(key);
     this.heldBack.delete(heldKey);
     return held === 0 ? entry : { ...entry, title: `${entry.title} (and ${held} more)` };
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const digest of this.claimed) digest.username = renamed(digest.username, oldUsername, newUsername);
+    const newKey = (key: string): string => renameInListKey(key, oldUsername, newUsername);
+    for (const limiter of Object.values(this.outbound)) limiter.rekey(newKey);
+    for (const key of [...this.dedupeUntil.keys()]) renameMapKey(this.dedupeUntil, key, newKey(key));
+    for (const key of [...this.heldBack.keys()]) {
+      const listAt = key.indexOf(':') + 1;
+      renameMapKey(this.heldBack, key, key.slice(0, listAt) + newKey(key.slice(listAt)));
+    }
   }
 
   get dedupeKeyCount(): number {

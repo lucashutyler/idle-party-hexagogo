@@ -76,7 +76,7 @@ describe('QuestSystem', () => {
   let qs: QuestSystem;
 
   beforeEach(() => {
-    qs = new QuestSystem('alice');
+    qs = new QuestSystem(() => 'alice');
   });
 
   describe('accept', () => {
@@ -248,7 +248,7 @@ describe('QuestSystem', () => {
       qs.applyKill(kill('goblin'), allQuests);
 
       const data = qs.toSaveData();
-      const restored = new QuestSystem('alice');
+      const restored = new QuestSystem(() => 'alice');
       restored.loadFromSaveData(data);
 
       const entry = restored.getProgress('kill_goblins')!;
@@ -270,7 +270,7 @@ describe('QuestSystem', () => {
 
     it('counts a visit to the room the party stands in, so the quest is ready at once', () => {
       const events: string[] = [];
-      const local = new QuestSystem('bob', (e) => events.push(`${e.type}:${e.questId}`));
+      const local = new QuestSystem(() => 'bob', (e) => events.push(`${e.type}:${e.questId}`));
       expect(local.accept(visitWell, { playerLevel: 1, partySize: 1, currentTileId: 'tile-well-id' })).toBeNull();
 
       expect(local.getProgress('visit_well')).toMatchObject({ status: 'ready', progress: [1] });
@@ -280,7 +280,7 @@ describe('QuestSystem', () => {
 
     it('stays accepted when the party stands somewhere else, or nowhere known', () => {
       const events: string[] = [];
-      const local = new QuestSystem('bob', (e) => events.push(e.type));
+      const local = new QuestSystem(() => 'bob', (e) => events.push(e.type));
       local.accept(visitWell, { playerLevel: 1, partySize: 1, currentTileId: 'tile-other' });
       expect(local.getProgress('visit_well')).toMatchObject({ status: 'accepted', progress: [0] });
       expect(events).toEqual(['accepted']);
@@ -310,7 +310,7 @@ describe('QuestSystem', () => {
     };
     const quests = { staged };
     const accepted = (events: string[] = [], room?: () => string | undefined): QuestSystem => {
-      const local = new QuestSystem('bob', e => events.push(e.type), room);
+      const local = new QuestSystem(() => 'bob', e => events.push(e.type), room);
       local.accept(staged, { playerLevel: 1, partySize: 1 });
       return local;
     };
@@ -355,7 +355,7 @@ describe('QuestSystem', () => {
           { kind: 'collect', itemId: 'mangy_pelt', count: 2, stage: 2 },
         ],
       };
-      const local = new QuestSystem('bob');
+      const local = new QuestSystem(() => 'bob');
       local.accept(fetch, { playerLevel: 1, partySize: 1 });
       local.recomputeCollect({ staged: fetch }, () => 5);
       expect(local.getProgress('staged')!.progress).toEqual([0, 0]);
@@ -376,7 +376,7 @@ describe('QuestSystem', () => {
       };
       const bags = { mangy_pelt: 1 };
       const events: string[] = [];
-      const local = new QuestSystem('bob', e => events.push(e.type), undefined, () => bags.mangy_pelt);
+      const local = new QuestSystem(() => 'bob', e => events.push(e.type), undefined, () => bags.mangy_pelt);
       local.accept(carry, { playerLevel: 1, partySize: 1 });
 
       local.applyKill(kill('goblin'), { staged: carry });
@@ -400,7 +400,7 @@ describe('QuestSystem', () => {
         ],
       };
       const events: string[] = [];
-      const local = new QuestSystem('bob', e => events.push(e.type), undefined, () => 2);
+      const local = new QuestSystem(() => 'bob', e => events.push(e.type), undefined, () => 2);
       local.accept(carry, { playerLevel: 1, partySize: 1 });
 
       local.applyKill(kill('goblin'), { staged: carry });
@@ -417,7 +417,7 @@ describe('QuestSystem', () => {
       hunt: { ...killGoblinsParty, id: 'hunt', objectives: [{ kind: 'hunt', count: 10, ...objective }] },
     });
     const progressAfter = (quests: Record<string, QuestDefinition>, kills: QuestKill[]): number => {
-      const local = new QuestSystem('bob');
+      const local = new QuestSystem(() => 'bob');
       local.accept(quests.hunt, { playerLevel: 1, partySize: 1 });
       for (const k of kills) local.applyKill(k, quests);
       return local.getProgress('hunt')!.progress[0];
@@ -505,7 +505,7 @@ describe('QuestSystem', () => {
   describe('abandon', () => {
     it('drops the quest and its progress, and it can be taken again', () => {
       const events: string[] = [];
-      const local = new QuestSystem('bob', e => events.push(e.type));
+      const local = new QuestSystem(() => 'bob', e => events.push(e.type));
       local.accept(killGoblinsParty, { playerLevel: 1, partySize: 1 });
       local.applyKill(kill('goblin'), allQuests);
       const revision = local.getRevision();
@@ -529,7 +529,7 @@ describe('QuestSystem', () => {
     const killFive: QuestDefinition = { ...killGoblinsParty, objectives: [{ kind: 'kill', monsterId: 'goblin', count: 5 }] };
 
     function holding(progress: number[], status: QuestProgressEntry['status'] = 'in_progress'): QuestSystem {
-      const local = new QuestSystem('alice');
+      const local = new QuestSystem(() => 'alice');
       local.loadFromSaveData({
         active: [{ questId: 'kill_goblins', status, progress, acceptedAt: '2026-01-01T00:00:00.000Z' }],
         completed: [{ questId: 'visit_well', completedAt: '2026-01-01T00:00:00.000Z' }],
@@ -546,7 +546,7 @@ describe('QuestSystem', () => {
     });
 
     it('does the same while loading a save, given the catalog', () => {
-      const local = new QuestSystem('alice');
+      const local = new QuestSystem(() => 'alice');
       local.loadFromSaveData({
         active: [{ questId: 'kill_goblins', status: 'in_progress', progress: [4], acceptedAt: '2026-01-01T00:00:00.000Z' }],
         completed: [],
@@ -597,7 +597,7 @@ describe('QuestSystem', () => {
   describe('events', () => {
     it('fires accepted, progress, ready, turned_in', () => {
       const events: string[] = [];
-      const local = new QuestSystem('bob', (e) => events.push(e.type));
+      const local = new QuestSystem(() => 'bob', (e) => events.push(e.type));
 
       local.accept(killGoblinsParty, { playerLevel: 1, partySize: 1 });
       local.applyKill(kill('goblin'), allQuests);
@@ -613,7 +613,7 @@ describe('QuestSystem', () => {
 
     it('fires ready from recomputeCollect once per transition, not again while still ready', () => {
       const ready: string[] = [];
-      const local = new QuestSystem('bob', (e) => { if (e.type === 'ready') ready.push(e.questId); });
+      const local = new QuestSystem(() => 'bob', (e) => { if (e.type === 'ready') ready.push(e.questId); });
       local.accept(collectPelts, { playerLevel: 1, partySize: 1 });
 
       local.recomputeCollect(allQuests, () => 4);
@@ -629,7 +629,7 @@ describe('QuestSystem', () => {
 
     it('does not fire ready for a restored quest that was already ready', () => {
       const ready: string[] = [];
-      const local = new QuestSystem('bob', (e) => { if (e.type === 'ready') ready.push(e.questId); });
+      const local = new QuestSystem(() => 'bob', (e) => { if (e.type === 'ready') ready.push(e.questId); });
       local.loadFromSaveData({
         active: [{ questId: 'collect_pelts', status: 'ready', progress: [5], acceptedAt: '2026-01-01T00:00:00.000Z' }],
         completed: [],

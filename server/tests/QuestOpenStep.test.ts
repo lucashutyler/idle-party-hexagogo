@@ -19,7 +19,7 @@ const tour: QuestDefinition = {
 const quests = { tour };
 
 function accepted(): QuestSystem {
-  const qs = new QuestSystem();
+  const qs = new QuestSystem(() => 'alice');
   qs.accept(tour, { playerLevel: 1, partySize: 1 });
   return qs;
 }
