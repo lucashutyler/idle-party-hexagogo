@@ -95,6 +95,8 @@ export interface AccountData {
   chatRefusals: ChatRefusalCount | null;
   /** The player whose invite link they came by. */
   invitedBy: string | null;
+  /** May send interface themes in. */
+  themeAuthor: boolean;
 }
 
 export type AccountSortColumn = 'username' | 'email' | 'status' | 'level' | 'class' | 'created' | 'lastActive';
@@ -162,6 +164,7 @@ export type TabId =
   | 'dungeons'
   | 'world-events'
   | 'cutscenes'
+  | 'themes'
   | 'simulator'
   | 'maps'
   | 'map'
@@ -200,6 +203,7 @@ export const TABS: TabDef[] = [
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
+  { id: 'themes',     label: 'Themes',     icon: '◐' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_THEME_COLORS, THEME_TOKENS, themeProblems, themeTokens } from '@idle-party-rpg/shared';
+import { DEFAULT_THEME_COLORS, THEME_TOKENS, themeColorIssues, themeProblems, themeTokens } from '@idle-party-rpg/shared';
 import type { ThemeColors } from '@idle-party-rpg/shared';
 import { RARITY_COLORS } from '../src/ui/ItemIcon';
 
@@ -175,4 +175,39 @@ it('a theme sets only tokens the standard look has, and none a colour-vision mod
   const extra = css('color-vision');
   expect(THEME_TOKENS.filter(name => !(name in base))).toEqual([]);
   expect(THEME_TOKENS.filter(name => new RegExp(`${name}:`).test(extra))).toEqual([]);
+});
+
+/** The lightest colour in a random direction that validation still allows for a panel or background. */
+function lightestAllowed(random: () => number): string {
+  const direction = [random(), random(), random()];
+  const hex = (scale: number) => `#${direction.map(v => Math.round(Math.min(1, v * scale) * 255).toString(16).padStart(2, '0')).join('')}`;
+  let [low, high] = [0, 4];
+  for (let i = 0; i < 16; i++) {
+    const middle = (low + high) / 2;
+    const allowed = !themeColorIssues({ ...DEFAULT_THEME_COLORS, panel: hex(middle) }).some(({ color, faint }) => color === 'panel' && !faint);
+    if (allowed) low = middle;
+    else high = middle;
+  }
+  return hex(low);
+}
+
+it('every colour with a meaning can be read, in all palettes, on 500 random panels as light as is allowed', () => {
+  let seed = 323;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const names = [...GROUPS.rarity, ...GROUPS.difficulty, ...GROUPS.numbers, '--red'];
+  const low = new Set<string>();
+  for (let i = 0; i < 500; i++) {
+    const colors = { ...DEFAULT_THEME_COLORS, text: '#ffffff', mutedText: '#e8ecf8', accent: '#ffe28a', panel: lightestAllowed(random), background: lightestAllowed(random) };
+    expect(themeProblems({ id: 'probe', name: 'Probe', colors }), JSON.stringify(colors)).toEqual([]);
+    const set = themeTokens({ colors });
+    for (const [mode, palette] of Object.entries(palettes)) {
+      const tokens: Record<string, string> = { ...palette, ...set, top: set['--grad-panel']!.match(/#[0-9a-f]{6}/i)![0] };
+      for (const name of names) {
+        for (const under of ['--surface-1', '--bg-0', ...(name.startsWith('--rarity') ? ['top'] : [])]) {
+          if (contrast(colour(tokens, name), colour(tokens, under)) < 4.5) low.add(`${mode}: ${name} on ${under}`);
+        }
+      }
+    }
+  }
+  expect([...low]).toEqual([]);
 });

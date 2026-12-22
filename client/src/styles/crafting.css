@@ -92,7 +92,7 @@
   background: var(--grad-secondary); border: 2px solid var(--outline);
   box-shadow: 0 var(--btn-depth) 0 var(--edge-secondary), inset 0 1px 0 var(--stroke-hi);
   color: var(--on-secondary); border-radius: var(--radius-md); cursor: pointer;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
 }
 .craft-queue-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .craft-queue-btn:not(:disabled):hover { filter: brightness(1.08); }

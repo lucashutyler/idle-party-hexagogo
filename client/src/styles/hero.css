@@ -932,6 +932,7 @@
   --mt-btn-bg: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
   --mt-btn-edge: var(--bg-0);
   --mt-btn-fg: var(--text-1);
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 .item-popup .item-popup-actions .items-modal-confirm:not(.danger) {
   --mt-btn-bg: var(--grad-primary);

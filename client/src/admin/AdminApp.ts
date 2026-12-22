@@ -43,7 +43,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   worldEvents: 'world-events',
   mapScenery: 'maps',
   cutscenes: 'cutscenes',
-  themes: 'versions',
+  themes: 'themes',
   designNotes: 'versions',
 };
 
@@ -66,6 +66,7 @@ import { TileTypesTab } from './tabs/TileTypesTab';
 import { DungeonsTab } from './tabs/DungeonsTab';
 import { WorldEventsTab } from './tabs/WorldEventsTab';
 import { CutscenesTab } from './tabs/CutscenesTab';
+import { ThemesTab } from './tabs/ThemesTab';
 import { SimulatorTab } from './tabs/SimulatorTab';
 import { MapTab } from './tabs/MapTab';
 import { MapsTab } from './tabs/MapsTab';
@@ -115,6 +116,7 @@ export class AdminApp implements AdminContext {
     'dungeons':   new DungeonsTab(),
     'world-events': new WorldEventsTab(),
     'cutscenes':  new CutscenesTab(),
+    'themes':     new ThemesTab(),
     'simulator':  new SimulatorTab(),
     'maps':       new MapsTab(),
     'map':        new MapTab(),

@@ -1,4 +1,4 @@
-import type { ThemeColors, ThemeDesign } from './ThemeTypes.js';
+import type { ThemeColor, ThemeColors, ThemeDesign } from './ThemeTypes.js';
 
 type Rgb = readonly [number, number, number];
 
@@ -26,7 +26,7 @@ export const THEME_TOKENS = [
   '--text-1', '--text-2', '--text-3', '--gold', '--gold-rgb', '--gold-deep',
   '--grad-app', '--grad-panel', '--panel-lo-rgb', '--panel-head', '--grad-selected',
   '--grad-primary', '--edge-primary', '--on-primary', '--on-primary-soft', '--on-primary-strong', '--on-primary-chip', '--on-primary-shadow-rgb', '--on-gold',
-  '--grad-secondary', '--edge-secondary', '--on-secondary',
+  '--grad-secondary', '--edge-secondary', '--on-secondary', '--on-secondary-shadow-rgb',
   '--nav-bg', '--strip-bg', '--grad-hud', '--grad-nav', '--grad-rail',
   '--grad-control', '--grad-raised', '--edge-raised', '--grad-quiet', '--edge-quiet',
   '--sheet-hi-rgb', '--sheet-lo-rgb', '--world-bg', '--chat-bg',
@@ -84,24 +84,38 @@ function fill(color: Rgb, flat: boolean): Fill {
   return { top: color, bottom: color, label };
 }
 
-/** Why colours that are each well formed can't be used together, in words. */
-export function themeColorProblems(colors: ThemeColors): string[] {
+const shadowOf = (label: Rgb): string => (luminance(label) > 0.5 ? '0, 0, 0' : '255, 255, 255');
+
+export interface ThemeColorIssue {
+  color: ThemeColor;
+  /** Set when the colour is too faint; absent when it is too light. */
+  faint?: { on: 'panels' | 'background'; ratio: number; needs: number };
+}
+
+/** Why colours that are each well formed can't be used together. */
+export function themeColorIssues(colors: ThemeColors): ThemeColorIssue[] {
   const [background, panel, text, muted, accent, action] = [colors.background, colors.panel, colors.text, colors.mutedText, colors.accent, colors.action].map(parse);
-  const problems: string[] = [];
-  if (luminance(panel) > MAX_PANEL_LUMINANCE) problems.push('panel is too light: danger, rarity and damage colours would be hard to read on it. Pick a darker one.');
-  if (luminance(background) > MAX_PANEL_LUMINANCE) problems.push('background is too light. Pick a darker one.');
-  if (problems.length > 0) return problems;
-  const faint = (name: string, color: Rgb, on: Rgb, needs: number, where: string): void => {
-    const ratio = contrast(color, on);
-    if (ratio < needs) problems.push(`${name} is too faint on ${where}: ${(Math.floor(ratio * 10) / 10).toFixed(1)} to 1, and it needs ${needs} to 1.`);
-  };
+  const light: ThemeColorIssue[] = [];
+  if (luminance(panel) > MAX_PANEL_LUMINANCE) light.push({ color: 'panel' });
+  if (luminance(background) > MAX_PANEL_LUMINANCE) light.push({ color: 'background' });
+  if (light.length > 0) return light;
   const lightest = lighten(panel, LIFT.high);
   const inWindow = lighten(panel, LIFT.window);
-  for (const [name, color, on, needs] of [['text', text, lightest, 7], ['mutedText', muted, lightest, 4.5], ['accent', accent, inWindow, 4.5], ['action', action, inWindow, 3]] as const) {
-    faint(name, color, on, needs, 'panels');
-    faint(name, color, background, needs, 'the background');
-  }
-  return problems;
+  const pairs = [['text', text, lightest, 7], ['mutedText', muted, lightest, 4.5], ['accent', accent, inWindow, 4.5], ['action', action, inWindow, 3]] as const;
+  return pairs.flatMap(([color, value, onPanel, needs]) => ([['panels', onPanel], ['background', background]] as const).flatMap(([on, under]) => {
+    const ratio = contrast(value, under);
+    return ratio < needs ? [{ color, faint: { on, ratio: Math.floor(ratio * 10) / 10, needs } }] : [];
+  }));
+}
+
+/** `themeColorIssues` in words. */
+export function themeColorProblems(colors: ThemeColors): string[] {
+  return themeColorIssues(colors).map(({ color, faint }) => {
+    if (faint) return `${color} is too faint on ${faint.on === 'panels' ? 'panels' : 'the background'}: ${faint.ratio.toFixed(1)} to 1, and it needs ${faint.needs} to 1.`;
+    return color === 'panel'
+      ? 'panel is too light: danger, rarity and damage colours would be hard to read on it. Pick a darker one.'
+      : 'background is too light. Pick a darker one.';
+  });
 }
 
 /** The value of every token for a theme that passed `themeProblems`. Corners and button height only when the theme changes them. */
@@ -157,11 +171,12 @@ export function themeTokens({ colors, corners, buttons }: Pick<ThemeDesign, 'col
     '--on-primary-soft': onPrimary,
     '--on-primary-strong': onPrimary,
     '--on-primary-chip': onPrimary,
-    '--on-primary-shadow-rgb': luminance(primary.label) > 0.5 ? '0, 0, 0' : '255, 255, 255',
+    '--on-primary-shadow-rgb': shadowOf(primary.label),
     '--on-gold': onPrimary,
     '--grad-secondary': down(hex(secondary.top), hex(secondary.bottom)),
     '--edge-secondary': edge(action),
     '--on-secondary': hex(secondary.label),
+    '--on-secondary-shadow-rgb': shadowOf(secondary.label),
     '--nav-bg': hex(between(0.7)),
     '--strip-bg': hex(between(0.3)),
     '--grad-hud': down(hex(between(0.45)), hex(between(0.3))),

@@ -54,6 +54,7 @@
   --grad-secondary: linear-gradient(180deg, #56b2ff 0%, #2e6fe3 100%);
   --edge-secondary: #193f94;
   --on-secondary: #fff;
+  --on-secondary-shadow-rgb: 0, 0, 0;
   --grad-danger: linear-gradient(180deg, #ff7088 0%, #e02e4f 100%);
   --edge-danger: #86142b;
   --grad-success: linear-gradient(180deg, #63f297 0%, #20b659 100%);
@@ -2992,7 +2993,7 @@ button.room-status-chip:active {
   font-size: clamp(18px, 5vw, 26px);
   letter-spacing: 0.12em;
   color: var(--on-secondary);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+  text-shadow: 0 2px 0 rgba(var(--on-secondary-shadow-rgb), 0.4);
 }
 .splash-loader {
   display: flex;

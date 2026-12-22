@@ -132,4 +132,8 @@
   body[data-chat-open="1"]:not([data-chat-layout="full"]) .toast-stack {
     right: calc(var(--chat-column-width) + var(--safe-right) + 12px);
   }
+  :where(:root[data-chat-side="left"]) body[data-chat-open="1"]:not([data-chat-layout="full"]) .toast-stack {
+    left: calc(var(--rail-width) + var(--chat-column-width) + var(--safe-left) + 12px);
+    right: calc(12px + var(--safe-right));
+  }
 }

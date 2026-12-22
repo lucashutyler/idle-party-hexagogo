@@ -406,8 +406,8 @@ export type {
   ThemeColor, ThemeColors, ThemeDesign, ThemeDefinition, ThemeSubmission, ThemeSubmissionStatus, OwnThemeSubmission,
   ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ClientRequestThemeSubmissionsMessage, ServerThemeSubmissionsMessage,
 } from './systems/ThemeTypes.js';
-export { DEFAULT_THEME_COLORS, MAX_PANEL_LUMINANCE, MAX_WINDOW_LUMINANCE, THEME_TOKENS, themeColorProblems, themeTokens } from './systems/ThemeTokens.js';
-export type { ThemeToken } from './systems/ThemeTokens.js';
+export { DEFAULT_THEME_COLORS, MAX_PANEL_LUMINANCE, MAX_WINDOW_LUMINANCE, THEME_TOKENS, themeColorIssues, themeColorProblems, themeTokens } from './systems/ThemeTokens.js';
+export type { ThemeColorIssue, ThemeToken } from './systems/ThemeTokens.js';
 
 // Inventory views (read-only helpers over inventory + equipment)
 export {

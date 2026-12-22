@@ -847,6 +847,10 @@ button.chat-popout-send::before {
 body[data-chat-layout="column"] #chat-popout-root .chat-popout {
   border-left: 1px solid var(--stroke-hi);
 }
+:where(:root[data-chat-side="left"]) body[data-chat-layout="column"] #chat-popout-root .chat-popout {
+  border-left: none;
+  border-right: 1px solid var(--stroke-hi);
+}
 body[data-chat-layout="column"] .chat-popout-composer {
   flex-wrap: wrap;
 }

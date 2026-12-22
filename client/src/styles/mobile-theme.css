@@ -178,6 +178,7 @@
   --mt-btn-bg: var(--grad-secondary);
   --mt-btn-edge: var(--edge-secondary);
   --mt-btn-fg: var(--on-secondary);
+  --mt-btn-text-shadow: 0 2px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
 }
 
 :is(
@@ -186,6 +187,7 @@
   --mt-btn-bg: var(--grad-success);
   --mt-btn-edge: var(--edge-success);
   --mt-btn-fg: #fff;
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 :is(
@@ -206,18 +208,21 @@
   --mt-btn-bg: var(--grad-danger);
   --mt-btn-edge: var(--edge-danger);
   --mt-btn-fg: #fff;
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 .room-view-action-dungeon {
   --mt-btn-bg: linear-gradient(180deg, #c08bff 0%, #7b3fe0 100%);
   --mt-btn-edge: #43207f;
   --mt-btn-fg: #fff;
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 .room-view-action-travel {
   --mt-btn-bg: linear-gradient(180deg, #5fe8ff 0%, #1c9fc4 100%);
   --mt-btn-edge: #0d5a70;
   --mt-btn-fg: var(--text-1);
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 :is(
@@ -259,7 +264,7 @@
   background: var(--grad-secondary);
   border-color: var(--outline);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 2px 0 var(--edge-secondary);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
 }
 
 .chat-filter.active {
@@ -2268,7 +2273,7 @@ button.map-zoom-btn {
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
   box-shadow: 0 2px 0 var(--edge-secondary);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.45);
 }
 
 .three-map-path-dest {
@@ -3619,7 +3624,7 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
 
 .settings-seg-btn.active {
   color: var(--on-secondary);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
   background: var(--grad-secondary);
   border-color: var(--outline);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 2px 0 var(--edge-secondary);

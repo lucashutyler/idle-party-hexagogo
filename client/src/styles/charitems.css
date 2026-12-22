@@ -157,7 +157,7 @@
   font-synthesis: none;
   font-size: var(--fs-sm);
   border-radius: var(--radius-md);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
 }
 .charitems-skill-popup-btn:hover { filter: brightness(1.08); }
 .charitems-skill-popup-btn:active {
@@ -505,7 +505,7 @@
   font-weight: 400;
   font-synthesis: none;
   font-size: var(--fs-md);
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(var(--on-secondary-shadow-rgb), 0.35);
 }
 .item-popup-actions button:hover,
 .item-popup-btn:hover { filter: brightness(1.08); }
