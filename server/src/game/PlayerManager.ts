@@ -1107,11 +1107,15 @@ export class PlayerManager {
     const found = this.partyBattles.foundDungeons(session)
       .filter(dungeon => dungeonRecordMetrics(dungeon).length > 0)
       .sort((a, b) => a.name.localeCompare(b.name));
+    const isShown = (name: string): boolean => {
+      const account = this.accountStore.findByUsername(name);
+      return account !== null && !account.deactivated;
+    };
     const chosen = found.find(dungeon => dungeon.id === dungeonId) ?? found[0];
     return {
       type: 'dungeon_records',
       dungeons: found.map(({ id, name }) => ({ id, name })),
-      board: chosen ? this.dungeonRecords.board(chosen, name => this.accountStore.findByUsername(name)?.deactivated === false) : null,
+      board: chosen ? this.dungeonRecords.board(chosen, isShown) : null,
     };
   }
 

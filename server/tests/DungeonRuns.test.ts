@@ -89,7 +89,7 @@ function createFakeContentStore(dungeon: { current: DungeonDefinition }): Conten
 
 function createFakeAccountStore(usernames: string[]): AccountStore {
   const accounts: Record<string, Account> = {};
-  for (const u of usernames) accounts[u] = { username: u, email: `${u}@x.com`, deactivated: false } as unknown as Account;
+  for (const u of usernames) accounts[u] = { username: u, email: `${u}@x.com` } as unknown as Account;
   return {
     findByUsername: (u: string) => accounts[u] ?? null,
     getAllUsernames: () => usernames,
@@ -1399,6 +1399,24 @@ describe('Dungeon records', () => {
     expect(boardOf(w.pm).dungeons).toEqual([{ id: DUNGEON_ID, name: 'Chief Hall' }]);
     vi.spyOn(w.session, 'isTileIdUnlocked').mockReturnValue(false);
     expect(boardOf(w.pm)).toEqual({ type: 'dungeon_records', dungeons: [], board: null });
+  });
+
+  it('leave out suspended and deleted accounts, and show everyone else', async () => {
+    const w = await setupDuo();
+    w.enter();
+    w.winFight();
+    w.nextFight();
+    w.winFight();
+    const names = () => rowsOf(w.pm, 'fastest').flatMap(row => row.holders.map(h => h.username));
+    expect(names()).toEqual(['alice', 'bob']);
+    const { accountStore } = w.pm as unknown as { accountStore: AccountStore };
+    const bob = accountStore.findByUsername('bob')!;
+    bob.deactivated = true;
+    expect(names()).toEqual(['alice']);
+    bob.deactivated = false;
+    const find = accountStore.findByUsername;
+    vi.spyOn(accountStore, 'findByUsername').mockImplementation(name => (name === 'bob' ? null : find(name)));
+    expect(names()).toEqual(['alice']);
   });
 
   it('are off for a dungeon that keeps none', async () => {

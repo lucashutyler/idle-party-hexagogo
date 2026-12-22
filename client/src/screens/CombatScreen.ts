@@ -92,6 +92,7 @@ const ROOMY_SIDE_UNITS = 2;
 const FULL_FX_MAX_CARDS = 6;
 const GRID_LINES = [0, 1, 2];
 const COLLAPSED = '0';
+const MONSTER_GRID_VARS = ['--enemy-cols', '--enemy-rows', '--enemy-depth', '--enemy-depth-reversed', '--enemy-lanes'] as const;
 const LANE_USED = 'minmax(0, 1fr)';
 const LANE_EMPTY = 'minmax(0, 0.25fr)';
 const LANE_STRIPS = `<div class="combat-lanes" aria-hidden="true">${'<span></span>'.repeat(PARTY_GRID.rows)}</div>`;
@@ -676,29 +677,30 @@ export class CombatScreen implements Screen {
     for (const side of sides) this.layoutBlock(side);
     this.layoutMonsterGrid();
     // On another grid the two sides' rows don't line up, so each side keeps its own strips.
-    this.layoutLanes(this.monstersShaped ? [] : sides.flatMap(side => this.seatsOn(side)));
-  }
-
-  private get monstersShaped(): boolean {
-    return monsterGridOf(this.playback.monsterGrid) !== undefined;
+    this.layoutLanes(this.stageGrid.dataset.monsterGrid ? [] : sides.flatMap(side => this.seatsOn(side)));
   }
 
   /** Lay the enemy side out on this fight's own grid; the stylesheet handles the usual 3x3. */
   private layoutMonsterGrid(): void {
-    const grid = this.playback.monsterGrid;
     const positions = this.seatsOn(this.enemySide);
-    const key = this.monstersShaped ? `${grid.cols}x${grid.rows}:${positions.join(',')}` : '';
+    // Between fights the last board's monsters stay up, on the grid they fought on.
+    if (this.playback.units.length === 0 && positions.length > 0) return;
+    const grid = this.playback.monsterGrid;
+    const shaped = monsterGridOf(grid) !== undefined;
+    if (shaped) this.placeMonsterCards(grid);
+    const key = shaped ? `${grid.cols}x${grid.rows}:${positions.join(',')}` : '';
     if ((this.stageGrid.dataset.monsterGrid ?? '') === key) return;
     this.centresDirty = true;
     this.enemyLanes.innerHTML = '<span></span>'.repeat(grid.rows);
     if (!key) {
       delete this.stageGrid.dataset.monsterGrid;
+      for (const name of MONSTER_GRID_VARS) this.stageGrid.style.removeProperty(name);
       return;
     }
     this.stageGrid.dataset.monsterGrid = key;
     const roomy = positions.length <= ROOMY_SIDE_UNITS;
     const depth = usedGridTracks(positions, grid).cols.map(used => (used || !roomy ? LANE_USED : COLLAPSED));
-    const vars: Record<string, string> = {
+    const vars: Record<(typeof MONSTER_GRID_VARS)[number], string> = {
       '--enemy-cols': String(Math.max(PARTY_GRID.cols, grid.cols)),
       '--enemy-rows': String(Math.max(PARTY_GRID.rows, grid.rows)),
       '--enemy-depth': depth.join(' '),
@@ -706,6 +708,9 @@ export class CombatScreen implements Screen {
       '--enemy-lanes': laneTracks(positions, grid).join(' '),
     };
     for (const [name, value] of Object.entries(vars)) this.stageGrid.style.setProperty(name, value);
+  }
+
+  private placeMonsterCards(grid: GridShape): void {
     for (const el of this.enemySide.children) {
       const card = el as HTMLElement;
       const pos = Number(card.dataset.grid);

@@ -833,9 +833,19 @@ describe('CombatScreen', () => {
       expect(cell(4)).toEqual(['1', '2', '4']);
       expect(cell(7)).toEqual(['4', '2', '1']);
 
-      t.push(shaped(3));
+      t.push(shaped(3, { cols: 4, rows: 2 }));
+      vi.advanceTimersByTime(FRAME_MS * 2);
+      expect(cell(7)).toEqual(['4', '2', '1']);
+      expect(grid().style.getPropertyValue('--enemy-cols')).toBe('4');
+
+      t.push(withBattle(shaped(4), { visual: 'none', combat: undefined }));
+      vi.advanceTimersByTime(FRAME_MS * 2);
+      expect(cell(7)).toEqual(['4', '2', '1']);
+
+      t.push(shaped(5));
       vi.advanceTimersByTime(FRAME_MS * 2);
       expect(grid().dataset.monsterGrid).toBeUndefined();
+      expect(grid().getAttribute('style')).not.toContain('--enemy');
       expect(lanes()).toBe(3);
     });
 

@@ -238,6 +238,19 @@ describe('SimulatorTab', () => {
     expect(text()).toContain('counts for nothing: lost_hat, brew, tonic');
   });
 
+  it('shows a change whose target has gone, so another can be picked', async () => {
+    click('add-change');
+    pick('change-target', 'character');
+    el<HTMLInputElement>('[data-field="player-name"]').value = 'Zed';
+    click('copy-player');
+    await vi.waitFor(() => expect(text()).toContain('Copied Zed'));
+    const target = el<HTMLSelectElement>('[data-field="change-id"]');
+    expect(target.value).toBe('Test');
+    expect(target.selectedOptions[0].textContent).toBe('Test (not here)');
+    pick('change-id', 'Zed');
+    expect(text()).not.toContain('not here');
+  });
+
   it('keeps a party of five at most, and swaps seats', () => {
     for (let i = 0; i < 4; i++) click('add-character');
     expect(el<HTMLButtonElement>('[data-act="add-character"]').disabled).toBe(true);

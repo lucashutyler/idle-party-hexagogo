@@ -223,7 +223,8 @@ export class SimulatorTab implements Tab {
       <h3>What if</h3>
       <p class="admin-muted">Try other numbers without saving them anywhere.</p>
       ${this.changes.map((change, index) => {
-        const targets = this.targets(change.target, content);
+        const known = this.targets(change.target, content);
+        const targets = known.some(t => t.id === change.id) ? known : [{ id: change.id, label: `${change.id || 'Nothing'} (not here)` }, ...known];
         const now = simChangeValue(change, this.setup(), content);
         return `
           <div class="sim-row" data-change="${index}">

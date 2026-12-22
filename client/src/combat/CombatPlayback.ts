@@ -228,12 +228,12 @@ export class CombatPlayback {
     return this.battleResult;
   }
 
-  /** Grid positions of the fight's non-passive boss and raid monsters; empty without any. */
   /** The grid the monsters of this fight stand on. */
   get monsterGrid(): GridShape {
     return this.grid;
   }
 
+  /** Grid positions of the fight's non-passive boss and raid monsters; empty without any. */
   get bossPositions(): readonly number[] {
     return this.bossPos;
   }

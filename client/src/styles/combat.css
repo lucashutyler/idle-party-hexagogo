@@ -632,8 +632,8 @@
   --center-gap: 30px;
   --label-gutter: 20px;
   --plate-gutter: 8px;
-  --row-h: clamp(28px, (100cqh - 22px - var(--label-gutter)) / var(--enemy-rows, 3), 219px);
-  --col-w: clamp(var(--col-min, 40px), (100cqw - 70px) / (3 + var(--enemy-cols, 3)), 224px);
+  --row-h: clamp(28px, (100cqh - 13px - 3px * var(--enemy-rows, 3) - var(--label-gutter)) / var(--enemy-rows, 3), 219px);
+  --col-w: clamp(var(--col-min, 40px), (100cqw - 61px - 3px * var(--enemy-cols, 3)) / (3 + var(--enemy-cols, 3)), 224px);
   --card-dir: column;
   --card-dir-enemy: column;
   --portrait: clamp(24px, min(var(--col-w) - 20px, var(--row-h) - 62px), 150px);
@@ -899,8 +899,8 @@
   .combat-stage-grid {
     --combat-axis: y;
     --plate-gutter: 5px;
-    --row-h: clamp(var(--row-min, 28px), (100cqh - 42px - var(--label-gutter)) / (3 + var(--enemy-cols, 3)), var(--row-cap, 92px));
-    --center-gap: clamp(30px, 100cqh - (3 + var(--enemy-cols, 3)) * var(--row-h) - 12px - var(--label-gutter), 44px);
+    --row-h: clamp(var(--row-min, 28px), (100cqh - 33px - 3px * var(--enemy-cols, 3) - var(--label-gutter)) / (3 + var(--enemy-cols, 3)), var(--row-cap, 92px));
+    --center-gap: clamp(30px, 100cqh - (3 + var(--enemy-cols, 3)) * var(--row-h) - 3px - 3px * var(--enemy-cols, 3) - var(--label-gutter), 44px);
     --col-w: min((100cqw - 22px) / 3, var(--col-cap, 160px));
     --card-dir: row;
     --card-dir-enemy: row;
