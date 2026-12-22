@@ -346,7 +346,14 @@ interface RoomEntryRequirements {
 
 There is deliberately **no per-step re-check** of room steps. Once a leg is approved it runs; `canMoveToNextTile` stays a pure fog-of-war check for rooms. The only thing that can invalidate an approved leg is the world changing underneath it, and that is handled by relocation rather than by re-validating every room on every combat step for every party.
 
-**When the world changes.** A content deploy clears every party's movement queue (`refreshAllPartyTiles` → `ServerParty.relocateTo`), so a queued path is never stale. A party left *standing in* a room whose new requirements it doesn't meet is picked up by `relocateDisplacedParties`, which sends it to the world start tile — the one room guaranteed to be ungated — logs the reason, and raises a `world_room_gated` notification so the move isn't a silent surprise on next login. There is no attempt to find a "nearest room they still qualify for": the neighbours of a gated room are usually gated the same way. This check runs on every map.
+**When the world changes.** A content deploy clears every party's movement queue (`refreshAllPartyTiles` → `ServerParty.relocateTo`), so a queued path is never stale. Then `relocateDisplacedParties` sends a party to the world's starting room, writes the reason in its log and raises a `world_room_gated` notification, when:
+
+- its room is gone;
+- its room, or the way into it, now asks for something a member doesn't have;
+- its room can no longer be walked on (unless the starting room can't be either);
+- its room is sealed off: no walk or chain of doors, gates ignored, joins it to the starting room in **either** direction. A party that can still leave through a one-way door, or that others can still reach, stays.
+
+This looks at every map together, over the areas and doors in the route index (`WorldRoute.ts` → `areasReachedFrom`, `areasLeadInto`). A wrong answer would move live players, so any doubt leaves a party where it is: nobody is moved when the starting room is missing, and nobody is called sealed off when the starting room is blocked or two rooms share an id. There is no attempt to find a "nearest room they still qualify for": the neighbours of a gated room are usually gated the same way.
 
 Note that the *other* half of that sweep — "is this room still reachable?" — is scoped to the map holding the world start tile only. There a room counts as reachable when a walk from the start room reaches it, or when its area can be reached from the start room's area through any chain of doors, on any map and with gates ignored (`planRouteDoors` with every door usable, memoised per area per sweep), so a party in a part of the start map only a door leads to is left alone. On other maps a walk from that map's start tile isn't a meaningful test, since rooms are entered through (possibly one-way) transitions, so only a deleted room moves a party there.
 
@@ -434,7 +441,7 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (rooms on the start tile's map that no walk or door reaches, and rooms whose entry requirements the party no longer meets), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 
@@ -442,9 +449,24 @@ Admin content edits go through a draft→publish→deploy pipeline. `VersionStor
 
 Re-IDing a room would orphan everything in the snapshot that names it by its old id, so `preserveTileGuids` also rewrites every transition `tileId` and quest `visit` objective through the old→new rename table. Without that, a world authored in a draft and deployed over an existing map leaves links into that map pointing at ids that no longer exist, and players who take them are stranded. An id that one room keeps unchanged is dropped from the table, so a duplicate-id tie-break never repoints that room's links.
 
-**Publish refuses content problems.** `POST /api/admin/versions/:id/publish` runs `findContentProblems` (`server/src/game/ContentValidation.ts`, the same checks as MCP `validate_draft`: broken references, combat timing and scaling ranges, invalid skills) and refuses with the problem list if there are any. Advisory `info` findings never block. The startup path that publishes the initial seed version does not run it.
+**Publish refuses content problems.** `POST /api/admin/versions/:id/publish` runs `findContentProblems` (`server/src/game/ContentValidation.ts`, the same checks as MCP `validate_draft`: broken references, combat timing and scaling ranges, invalid skills) and refuses with the problem list if there are any. Advisory findings never block, here or on a deploy. The startup path that publishes the initial seed version does not run it.
 
 **Resolve a room by GUID, not by coordinates.** The same reasoning applies everywhere, not just at deploy: `content.getTileById(tile.id)` is correct, `world.tiles.find(t => t.col === … && t.row === …)` is not.
+
+**Comparing versions.** `diffSnapshots` (`server/src/game/ContentDiff.ts`) lists what was added, removed and changed, field by field, for every key of `ContentSnapshot`; `ContentSections.ts` names them, and a new content type must be added there or its test fails. `GET /api/admin/versions/:id/diff?against=live` compares with the live content, or with any version by id. Both sides are first read the way a deploy would read them (`asDeployed`): a type an old snapshot lacks counts as what the live server holds, and rooms are matched by map and position, so a room whose id a deploy would keep is not listed as new.
+
+**Problems and advice.** `GET /api/admin/versions/:id/problems` returns the publish problems with the entry each belongs to, and advice from `ContentLint.ts`: things nothing uses or gives, monsters with no level and the like. Advice never stops a publish or a deploy. `POST /api/admin/versions/:id/remove-broken-links` drops links to entries that no longer exist from a draft, for one entry or all (`BrokenLinks.ts`). It leaves alone what would change the rules of play: locks, quest steps and prerequisites, recipe ingredients, and an encounter table with no working entry left.
+
+### Scheduled deploys
+
+A published version can be set to deploy at a time (`DeployScheduler`, stored through `DeployScheduleStore`). One can wait at a time, up to 90 days ahead. The record holds who set it, who cancelled it, and which version was live when it was set.
+
+- **It runs once.** The record is saved as `running` before anything is deployed. After a crash, the next boot reads `running` as `done` if that version is live and `failed` if not, and never runs it again. If the record can't be saved, nothing is deployed and it tries again a minute later.
+- **It refuses if the live version changed.** The active version id is compared again inside the queue all deploys share, so a manual deploy can't slip in between. The note names both versions. Live edits made without deploying a version are not noticed, as with a manual deploy.
+- **A missed time.** If the server was down at the set time it runs at the next start, up to an hour late. After that it is marked `missed` and does not run.
+- **Who may use it.** Setting and cancelling need a signed-in session; an API token gets 403. A version that is waiting to deploy can't be deleted.
+
+The last 20 finished records are kept.
 
 ## Reworking content for an engine change
 

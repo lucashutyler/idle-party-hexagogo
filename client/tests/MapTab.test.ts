@@ -396,3 +396,89 @@ describe('MapTab layers', () => {
     expect(legend().style.display).toBe('');
   });
 });
+
+describe('MapTab copy and paste', () => {
+  const pasteButton = () => el<HTMLButtonElement>('map-paste');
+
+  function copyTwo(): void {
+    click(1, { shiftKey: true });
+    click(2, { shiftKey: true });
+    key('c', { ctrlKey: true });
+    key('v', { ctrlKey: true });
+  }
+
+  it('pastes the marked rooms where the map is clicked, as one step that undoes', async () => {
+    expect(pasteButton().disabled).toBe(true);
+    copyTwo();
+    expect(pasteButton().disabled).toBe(false);
+    click(7);
+    await settle();
+    const added = server.tiles.filter(t => t.id.startsWith('new-'));
+    expect(added.map(t => t.name).sort()).toEqual(['Room b', 'Room c']);
+    expect(added.every(t => t.shopId === undefined)).toBe(true);
+    expect(posts).toHaveLength(1);
+    expect(container.querySelector('.admin-map-sidebar')!.textContent).toContain('2 rooms marked');
+
+    key('z', { ctrlKey: true });
+    await settle();
+    expect(server.tiles.map(t => t.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('asks before pasting only the free spots, and writes nothing on no', async () => {
+    click(3);
+    el('map-copy').click();
+    el('map-paste').click();
+    click(0);
+    await settle();
+    expect(posts).toHaveLength(0);
+    expect(el('map-message').textContent).toContain('already has a room');
+    key('Escape');
+
+    copyTwo();
+    confirmAnswer = false;
+    click(3);
+    await settle();
+    expect(confirmSpy.mock.lastCall![0]).toContain('1 of 2 spots');
+    expect(posts).toHaveLength(0);
+    confirmAnswer = true;
+    click(3);
+    await settle();
+    expect(server.tiles).toHaveLength(5);
+    expect(serverRoom('d')).toEqual(room('d', 3, { zone: 'woods' }));
+  });
+
+  it('stops on Escape, and leaves the keys to a text field', async () => {
+    copyTwo();
+    key('Escape');
+    expect(el('map-paste-banner').style.display).toBe('none');
+    click(2);
+    await settle();
+    expect(posts).toHaveLength(0);
+    el('sidebar-name').focus();
+    key('v', { ctrlKey: true });
+    expect(el('map-paste-banner').style.display).toBe('none');
+  });
+
+  it('waits for Place on a touch screen', async () => {
+    copyTwo();
+    const canvas = el('admin-map-canvas');
+    const touch = new Event('touchstart') as Event & { touches: unknown };
+    touch.touches = [point(7)];
+    canvas.dispatchEvent(touch);
+    canvas.dispatchEvent(new MouseEvent('click', { ...point(7), bubbles: true }));
+    await settle();
+    expect(posts).toHaveLength(0);
+    el('map-paste-place').click();
+    await settle();
+    expect(server.tiles).toHaveLength(6);
+  });
+
+  it('does not paste into a version that cannot be edited', () => {
+    copyTwo();
+    readOnly = true;
+    tab.render(container, ctx);
+    expect(pasteButton().disabled).toBe(true);
+    key('v', { ctrlKey: true });
+    expect(el('map-paste-banner').style.display).toBe('none');
+  });
+});

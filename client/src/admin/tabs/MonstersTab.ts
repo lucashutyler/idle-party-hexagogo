@@ -1,5 +1,6 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
+import { dropOddsText } from '../components/ItemReadout';
 import {
   ENRAGE_MAX_STACKS,
   ENRAGE_STEP_PERCENT,
@@ -266,6 +267,12 @@ export class MonstersTab implements Tab {
       this.wireRowRemovers(root, '.mf-skill-remove', '.monster-skill-row');
     });
 
+    root.querySelector('#mf-drops-list')?.addEventListener('input', e => {
+      const input = e.target as HTMLInputElement;
+      const odds = input.closest('.monster-drop-row')?.querySelector('.mf-drop-odds');
+      if (odds && input.classList.contains('mf-drop-chance')) odds.textContent = dropOddsText(parseFloat(input.value) / 100);
+    });
+
     this.wireRowRemovers(root, '.mf-drop-remove', '.monster-drop-row');
     this.wireRowRemovers(root, '.mf-res-remove', '.monster-resistance-row');
     this.wireRowRemovers(root, '.mf-skill-remove', '.monster-skill-row');
@@ -440,13 +447,12 @@ export class MonstersTab implements Tab {
     const options = items.map(i =>
       `<option value="${escapeValue(i.id)}" ${i.id === itemId ? 'selected' : ''}>${escapeHtml(i.name)}</option>`
     ).join('');
-    const rateHint = chance > 0 ? `<span class="admin-form-hint">~${Math.round(1 / chance)} per kill</span>` : '';
     return `
       <div class="monster-drop-row admin-form-row" data-index="${index}">
         <select class="mf-drop-item">${options}</select>
         <input type="number" class="mf-drop-chance" value="${(Number(chance) * 100).toFixed(3)}" min="0.001" max="100" step="0.001">
         <span>%</span>
-        ${rateHint}
+        <span class="admin-form-hint mf-drop-odds">${escapeHtml(dropOddsText(Number(chance)))}</span>
         <button class="admin-btn admin-btn-sm admin-btn-danger mf-drop-remove" type="button">×</button>
       </div>
     `;

@@ -943,6 +943,29 @@ body.admin-modal-open { overflow: hidden; }
 .version-badge-draft      { background: var(--admin-warning); color: white; }
 .version-badge-none       { background: var(--admin-bg-2); color: var(--admin-text-muted); border: 1px solid var(--admin-border); }
 .version-actions-cell { display: flex; gap: 4px; flex-wrap: wrap; }
+.version-change-summary { margin: 6px 0 14px 18px; }
+.version-compare { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.version-compare select { max-width: 100%; min-width: 0; }
+.version-diff-section { border-top: 1px solid var(--admin-border); padding: 8px 0; }
+.version-diff-section > summary { cursor: pointer; font-weight: 600; }
+.version-diff-entries,
+.version-check-problems { list-style: none; margin: 8px 0; padding: 0; }
+.version-diff-entry { display: flex; gap: 8px; padding: 4px 0; }
+.version-diff-mark { flex: none; width: 1.2em; text-align: center; font-weight: 700; color: var(--admin-warning); }
+.version-diff-added .version-diff-mark { color: var(--admin-success); }
+.version-diff-removed .version-diff-mark { color: var(--admin-danger); }
+.version-diff-body { min-width: 0; overflow-wrap: anywhere; }
+.version-diff-body ul { margin: 2px 0 0 16px; font-size: 0.9em; }
+.version-diff-before { color: var(--admin-text-muted); text-decoration: line-through; }
+.version-diff-after { font-weight: 600; }
+.version-check-problems > li { padding: 8px 0; border-top: 1px solid var(--admin-border); overflow-wrap: anywhere; }
+.version-check-link { padding: 2px 4px; background: none; border: none; color: var(--admin-link); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+.version-check-ids { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 0 6px 16px; }
+.version-schedule-history { margin-top: 12px; }
+.version-schedule-history > summary { cursor: pointer; }
+.version-schedule-time { display: flex; flex-direction: column; gap: 4px; }
+.version-schedule-time input { width: 100%; box-sizing: border-box; }
+.item-preview-table td { white-space: nowrap; }
 
 /* ---- Design notes (Versions tab) ---- */
 .design-note-section { margin-top: var(--admin-gap-loose); }
@@ -1288,6 +1311,8 @@ body.admin-modal-open { overflow: hidden; }
   border-bottom: 1px solid #4c5e6b;
   font-size: 0.9em;
 }
+.admin-map-paste-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-map-paste-banner select { max-width: 100%; }
 .admin-map-transition {
   display: flex;
   flex-direction: column;
@@ -1435,6 +1460,18 @@ body.admin-modal-open { overflow: hidden; }
   .admin-map-controls .admin-btn,
   .admin-map-bulk-actions .admin-btn { min-height: 44px; min-width: 44px; }
   .admin-map-layers .admin-checkbox { min-height: 44px; }
+  .admin-map-paste-banner .admin-btn,
+  .admin-map-paste-banner select,
+  .version-actions-cell .admin-btn,
+  .version-compare select,
+  .version-schedule-time input,
+  .version-check-fix,
+  .version-check-link,
+  #version-fix-all,
+  #version-schedule .admin-btn { min-height: 44px; min-width: 44px; }
+  .version-diff-section > summary,
+  .version-schedule-history > summary,
+  #version-checks summary { padding: 11px 0; }
   .admin-map-sidebar { width: 100%; max-height: 60vh; }
 
   .admin-status-bar { font-size: 0.9em; }

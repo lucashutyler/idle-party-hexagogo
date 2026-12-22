@@ -47,6 +47,7 @@ function makeCtx(monsters: MonsterDefinition[] = [SHAMAN]): AdminContext {
     rerenderTab: vi.fn(),
     patchVersionContent: vi.fn(),
     refreshStatusBar: () => {},
+    openEntry: async () => {},
   };
 }
 
@@ -326,5 +327,24 @@ describe('MonstersTab', () => {
     expect(document.getElementById('pwn')).toBeNull();
     openEdit(container, 'test_shaman');
     expect(document.getElementById('pwn')).toBeNull();
+  });
+});
+
+describe('drop odds beside a drop', () => {
+  it('follows the chance as it is typed', () => {
+    const rat = { ...SHAMAN, id: 'rat', drops: [{ itemId: 'fang', chance: 0.1 }] };
+    const ctx = makeCtx([rat]);
+    ctx.getDisplayContent()!.items = { fang: { id: 'fang', name: 'Fang', rarity: 'common' } };
+    new MonstersTab().openEntry('rat', ctx);
+    const odds = document.querySelector('.mf-drop-odds')!;
+    expect(odds.textContent).toMatch(/1 in \d/);
+    const chance = document.querySelector<HTMLInputElement>('.mf-drop-chance')!;
+    chance.value = '100';
+    chance.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(odds.textContent).toBe('Every kill drops it');
+    chance.value = '';
+    chance.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(odds.textContent).toBe('');
+    closeAllModals();
   });
 });

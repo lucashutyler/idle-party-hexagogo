@@ -181,7 +181,7 @@ Admin content changes (monsters, items, zones, world map tiles) go through a **d
 
 Publishing a draft creates an **immutable snapshot** of all content at that point in time. Published versions cannot be edited; to make further changes the admin creates a new draft. This gives a clear history of every content release and makes rollbacks straightforward.
 
-**Deploying** a published version swaps it into the live game. The server hot-reloads the new content so players see updated zones, monsters, and rooms without a restart. If a deployed version removes rooms that players are currently standing in, those players are automatically relocated to the nearest valid room.
+**Deploying** a published version swaps it into the live game. The server hot-reloads the new content so players see updated zones, monsters, and rooms without a restart. If a deployed version removes rooms that players are currently standing in, or locks them or seals them off, those players' parties are moved to the starting room. The Versions tab shows what a version changes, checks a draft for problems, and can deploy a published version at a set time.
 
 ## Roadmap
 
@@ -412,6 +412,11 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Monster editor (with optional flavor description shown in combat popup; level, tier, enrage and a "Suggest stats" template button)
 - [x] Area/zone editor
 - [x] Map editor undo and redo, bulk painting (brush, rectangle, fill by zone) and map layers
+- [x] Copy and paste groups of rooms in the map editor, within a map or to another
+- [x] Compare any two content versions, see what a deploy changes, and open the entry behind each problem
+- [x] Draft checks for forgotten content, and removal of broken links
+- [x] Scheduled deploys
+- [x] Item preview with upgrades, sources and real drop odds
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
 - [x] Skill tree editor (skills as versioned content — composable effect options, editable unlock levels, per-class slot schedules, item/set skill grants)

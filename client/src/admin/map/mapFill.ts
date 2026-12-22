@@ -20,7 +20,7 @@ export interface BrushPlan {
 }
 
 export const NEW_ROOM_NAME = 'New Room';
-const MAX_NEW_ROOMS = 500;
+export const MAX_NEW_ROOMS = 500;
 const MAX_FILL_CELLS = 5000;
 
 export const cellKey = (cell: OffsetCoord): string => `${cell.col},${cell.row}`;
