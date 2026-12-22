@@ -1669,6 +1669,27 @@ describe('SocialScreen invite a friend', () => {
     t.screen.onDeactivate();
   });
 
+  it('names the quest that ends the tutorial', () => {
+    const t = setup();
+    t.push([], { friendInviteWait: { username: 'bob', waitingFor: 'tutorial', quest: '<i>First Steps' } });
+    t.screen.onActivate();
+    expect(document.querySelector('.party-need-friend')!.textContent).toContain('Finish the quest "<i>First Steps" to join');
+    t.screen.onDeactivate();
+  });
+
+  it('keeps a friend who came by a link out of the invite count, and doesn\'t say they asked', () => {
+    const t = setup();
+    const invite = { partyId: 'p0', inviterUsername: 'alice', targetUsername: 'carol', timestamp: 1, requested: true, byLink: true };
+    t.push([], { partyOutgoingInvites: [invite], pendingInvites: [{ ...invite, partyId: 'p9', inviterUsername: 'bob', targetUsername: 'alice' }] });
+    t.screen.onActivate();
+    const text = document.body.textContent!;
+    expect(text).toContain('Invites out 0/1');
+    expect(text).toContain('Came by an invite link');
+    expect(text).toContain('bob invited you');
+    expect(text).not.toContain('said yes to your request');
+    t.screen.onDeactivate();
+  });
+
   it('shows a request to join once', () => {
     const t = setup();
     t.push([], { friendInviteWait: { username: 'bob', waitingFor: 'answer' }, outgoingJoinRequest: { targetUsername: 'bob' } });

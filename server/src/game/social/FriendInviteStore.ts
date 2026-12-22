@@ -13,8 +13,12 @@ export interface FriendInvite {
   befriended?: true;
   /** What the inviter was last told is in the way. */
   toldInviter?: 'full' | 'blocked';
-  /** When the party invite or the request to join went out. */
+  /** When the party invite went out. */
   sentAt?: number;
+  /** The party the friend last asked to join for this link. */
+  askedPartyId?: string;
+  /** The friend called off the way to the inviter's party, so they are only invited from then on. */
+  friendStopped?: true;
   /** Nothing is left to do for this one. */
   settledAt?: number;
 }

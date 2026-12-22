@@ -1562,6 +1562,15 @@ input.trade-gold-input:disabled { opacity: 0.5; }
   width: min(480px, 100%);
   overflow: hidden;
 }
+.friend-invites-status {
+  padding: 0 14px;
+  font-size: var(--fs-sm);
+  text-align: center;
+  color: var(--text-2);
+}
+.friend-invites-status:not(:empty) {
+  padding-top: 10px;
+}
 .friend-invites-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -1584,6 +1593,10 @@ input.trade-gold-input:disabled { opacity: 0.5; }
 .friend-invite-make {
   width: 100%;
   font-size: var(--fs-md);
+}
+.friend-invite-make[aria-disabled] {
+  opacity: 0.5;
+  cursor: default;
 }
 .friend-invite-left {
   margin: 8px 0 4px;

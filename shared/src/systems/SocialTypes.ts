@@ -66,6 +66,8 @@ export interface PartyInvite {
   expiresAt?: number;
   /** It answers the target's own request to join, so they set off as soon as nothing would be lost. */
   requested?: boolean;
+  /** Sent for a friend who came by an invite link; doesn't count toward `PARTY_INVITES_PER_MEMBER`. */
+  byLink?: boolean;
   /** The target accepted and is travelling to the party; they join when they reach its room. */
   accepted?: boolean;
   /** Where the inviting party is, filled per viewer at send time and never stored. Absent when unknown. */
@@ -81,6 +83,11 @@ export interface PartyInvite {
   pickUpBlocked?: string;
   /** For the target: the inviting party is on its way to pick them up. Never stored. */
   comingForYou?: true;
+}
+
+/** The invites that count toward how many a party may have out. */
+export function cappedInvites<T extends Pick<PartyInvite, 'byLink'>>(invites: readonly T[]): T[] {
+  return invites.filter(invite => !invite.byLink);
 }
 
 /** Where a party is heading: another player's room, following them until it gets there. */

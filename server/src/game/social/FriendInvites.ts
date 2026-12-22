@@ -16,7 +16,7 @@ interface FriendInvitesDeps {
   now?: () => number;
 }
 
-type Progress = Partial<Pick<FriendInvite, 'befriended' | 'toldInviter' | 'sentAt' | 'settledAt'>>;
+type Progress = Partial<Pick<FriendInvite, 'befriended' | 'toldInviter' | 'sentAt' | 'askedPartyId' | 'friendStopped' | 'settledAt'>>;
 
 /** Personal links that bring a new player in. See docs/architecture/social.md → Invite a friend. */
 export class FriendInvites {
@@ -120,6 +120,12 @@ export class FriendInvites {
   /** The link this account came by, whether or not it is settled. */
   usedBy(inviteeEmail: string): FriendInvite | undefined {
     return this.invites.find(i => i.inviteeEmail === inviteeEmail.toLowerCase());
+  }
+
+  /** The unsettled link that brought one of these two in by the other. */
+  unsettledBetween(emailA: string, emailB: string): FriendInvite | undefined {
+    const [a, b] = [emailA.toLowerCase(), emailB.toLowerCase()];
+    return this.unsettled().find(i => (i.inviterEmail === a && i.inviteeEmail === b) || (i.inviterEmail === b && i.inviteeEmail === a));
   }
 
   /** Who each player who came by a link was invited by: invitee's email to inviter's. */

@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FRIEND_INVITE_SLOTS } from '@idle-party-rpg/shared';
 import type WebSocket from 'ws';
-import { FRIEND_INVITE_JOIN_WINDOW_MS, INVITES_AFTER_TUTORIAL } from '../src/game/PlayerManager.js';
+import { FRIEND_INVITE_JOIN_WINDOW_MS, invitesAfterTutorial } from '../src/game/PlayerManager.js';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import { FriendInvites } from '../src/game/social/FriendInvites.js';
 import type { FriendInvite } from '../src/game/social/FriendInviteStore.js';
-import { ROOM, fakeWs, setupRouteWorld } from './partyRouteFixture.js';
-import type { RouteWorld } from './partyRouteFixture.js';
+import { inviteCapRefusal } from '../src/game/social/PartySystem.js';
+import { ROOM, SEAL_QUEST, fakeWs, setupRouteWorld } from './partyRouteFixture.js';
+import type { RouteWorld, RouteWorldOptions } from './partyRouteFixture.js';
 
 const emailOf = (username: string) => `${username}@example.test`;
 const TUTORIAL = 'q_tutorial_end';
+const INVITES_AFTER_TUTORIAL = invitesAfterTutorial('First Steps');
+const DAY = 24 * 60 * 60_000;
 
 describe('a friend who came by an invite link', () => {
   let w: RouteWorld;
@@ -18,8 +21,8 @@ describe('a friend who came by an invite link', () => {
 
   const accountsOf = (pm: PlayerManager) => (pm as unknown as { accountStore: { findByEmail(email: string): never } }).accountStore;
 
-  async function setup(others: string[] = []): Promise<void> {
-    w = await setupRouteWorld(['alice', 'fred', ...others]);
+  async function setup(others: string[] = [], opts: RouteWorldOptions = {}): Promise<void> {
+    w = await setupRouteWorld(['alice', 'fred', ...others], opts);
     saved = [];
     invites = new FriendInvites({
       store: { load: async () => structuredClone(saved), save: async list => { saved = structuredClone([...list]); } },
@@ -38,6 +41,8 @@ describe('a friend who came by an invite link', () => {
 
   function inTutorial(...usernames: string[]): (username: string) => void {
     vi.spyOn(w.content, 'getTutorialQuestId').mockReturnValue(TUTORIAL);
+    const getQuest = w.content.getQuest.bind(w.content);
+    vi.spyOn(w.content, 'getQuest').mockImplementation(id => (id === TUTORIAL ? { ...SEAL_QUEST, id, name: 'Progress: First Steps' } : getQuest(id)));
     const done = new Set(['alice', 'fred', 'bob'].filter(u => !usernames.includes(u)));
     for (const [name, session] of Object.entries(w.sessions)) {
       vi.spyOn(session.quests, 'getCompletedQuestIds').mockImplementation(() => new Set(done.has(name) ? [TUTORIAL] : []));
@@ -74,7 +79,7 @@ describe('a friend who came by an invite link', () => {
     tick();
     expect(isFriend('alice', 'fred') && isFriend('fred', 'alice')).toBe(true);
     expect(inbox('alice', 'friend_invite_joined')).toHaveLength(1);
-    expect(w.pm.getSocialState('fred').friendInviteWait).toEqual({ username: 'alice', waitingFor: 'tutorial' });
+    expect(w.pm.getSocialState('fred').friendInviteWait).toEqual({ username: 'alice', waitingFor: 'tutorial', quest: 'First Steps' });
     expect(heading()).toBeUndefined();
 
     finish('fred');
@@ -193,9 +198,9 @@ describe('a friend who came by an invite link', () => {
     const parted = await comeByLink('bob');
     tick();
     expect(isFriend('alice', 'bob')).toBe(true);
-    w.pm.friends.removeFriend('bob', 'alice');
-    tick();
+    w.pm.removeFriend('bob', 'alice');
     expect(parted.settledAt).toBeDefined();
+    tick();
     expect(isFriend('alice', 'bob')).toBe(false);
   });
 
@@ -213,10 +218,7 @@ describe('a friend who came by an invite link', () => {
   });
 
   it('tells the inviter once when the friend has no way there', async () => {
-    w = await setupRouteWorld(['alice', 'fred'], { walls: ['bend'] });
-    invites = new FriendInvites({ store: { load: async () => [], save: async () => {} }, accounts: accountsOf(w.pm), appUrl: 'https://game.example.test' });
-    w.pm.setFriendInvites(invites);
-    w.placeParty('alice', 'camp');
+    await setup([], { walls: ['bend'] });
     await comeByLink();
     tick();
     tick();
@@ -226,6 +228,130 @@ describe('a friend who came by an invite link', () => {
     ]);
     expect(waitOf()).toBeUndefined();
     expect(w.pm.parties.getPendingInvites('fred')).toHaveLength(1);
+  });
+
+  it('sends every friend an invite, though the first is stuck and another invite is out', async () => {
+    await setup(['bob', 'carol'], { walls: ['bend'] });
+    expect(w.pm.inviteToParty('alice', 'carol')).toBeNull();
+    await comeByLink('fred');
+    w.placeParty('bob', 'ridge');
+    await comeByLink('bob');
+    tick();
+    tick();
+    expect(w.pm.parties.getPendingInvites('fred')).toEqual([expect.objectContaining({ byLink: true })]);
+    expect(heading('bob')).toBe(w.partyOf('alice'));
+    expect([waitOf('fred'), waitOf('bob')]).toEqual([undefined, undefined]);
+    expect(inbox('alice', 'friend_invite_waiting').map(n => n.body)).toEqual([expect.stringContaining('fred is ready')]);
+  });
+
+  it('leaves the inviter their own invites, also after a restart', async () => {
+    await setup(['bob', 'carol'], { walls: ['bend'] });
+    await comeByLink();
+    tick();
+    const pm = w.restart();
+    await pm.restoreFromSaveData(['alice', 'fred', 'bob', 'carol'].map(name => w.pm.saveDataFor(w.sessions[name])));
+    expect(pm.parties.getPendingInvites('fred')).toEqual([expect.objectContaining({ byLink: true })]);
+    for (const manager of [w.pm, pm]) {
+      expect(manager.inviteToParty('alice', 'bob')).toBeNull();
+      expect(manager.inviteToParty('alice', 'carol')).toBe(inviteCapRefusal(1));
+    }
+  });
+
+  it('joins when the inviter picks up a friend who has no way there', async () => {
+    await setup([], { gates: { bend: { minLevel: 5 } } });
+    w.levelTo('alice', 5);
+    const invite = await comeByLink();
+    tick();
+    tick();
+    expect(heading()).toBeUndefined();
+    expect(inbox('alice', 'friend_invite_waiting')).toHaveLength(1);
+    expect(w.pm.goToPlayer('alice', 'fred', { pickUp: true })).toEqual({ ok: true });
+    await walkUntil(() => w.partyOf('fred') === w.partyOf('alice'));
+    expect(w.partyOf('fred')).toBe(w.partyOf('alice'));
+    expect(invite.settledAt).toBeDefined();
+  });
+
+  it('asks the inviter\'s new party when they joined one while the friend was on the way', async () => {
+    await setup(['bob']);
+    w.placeParty('bob', 'camp');
+    const invite = await comeByLink();
+    tick();
+    expect(heading()).toBeDefined();
+    together('bob', 'alice');
+    w.pm.tickPartyTrips();
+    tick();
+    expect(invite.settledAt).toBeUndefined();
+    expect(waitOf()).toBe('answer');
+    expect(w.pm.parties.getJoinRequestBy('fred')?.partyId).toBe(w.partyOf('bob'));
+  });
+
+  it('asks again only when the inviter moves on to another party', async () => {
+    await setup(['bob', 'carol']);
+    for (const name of ['bob', 'carol']) w.placeParty(name, 'camp');
+    together('bob', 'alice');
+    const invite = await comeByLink();
+    tick();
+    together('carol', 'alice');
+    tick();
+    expect(w.pm.parties.getJoinRequestBy('fred')?.partyId).toBe(w.partyOf('carol'));
+    expect(waitOf()).toBe('answer');
+    expect(w.pm.declineJoinRequest('carol', 'fred')).toBeNull();
+    tick();
+    expect(invite.settledAt).toBeDefined();
+    expect(w.pm.parties.getJoinRequestBy('fred')).toBeUndefined();
+  });
+
+  it('leaves alone a request the friend made to somebody else', async () => {
+    await setup(['bob', 'carol']);
+    w.placeParty('bob', 'camp');
+    together('bob', 'alice');
+    await comeByLink();
+    expect(w.pm.requestPartyJoin('fred', 'carol')).toBeNull();
+    tick();
+    expect(waitOf()).toBeUndefined();
+    expect(w.pm.parties.getJoinRequestBy('fred')?.partyId).toBe(w.partyOf('carol'));
+    w.pm.withdrawJoinRequest('fred');
+    tick();
+    expect(waitOf()).toBe('answer');
+  });
+
+  it('says it asked only when a request is open', async () => {
+    await setup(['bob']);
+    w.placeParty('bob', 'camp');
+    together('bob', 'alice');
+    w.pm.setPartyAutoAccept('bob', { invites: {}, requests: { everyone: true } });
+    await comeByLink();
+    tick();
+    expect(heading()).toBe(w.partyOf('bob'));
+    expect(waitOf()).toBeUndefined();
+
+    w.pm.stopPartyTrip('fred');
+    await setup(['bob']);
+    w.placeParty('bob', 'camp');
+    together('bob', 'alice');
+    await comeByLink();
+    vi.spyOn(w.pm, 'requestPartyJoin').mockReturnValue('Not now.');
+    tick();
+    expect(waitOf()).toBeUndefined();
+  });
+
+  it.each([
+    ['stops', () => w.pm.stopPartyTrip('fred')],
+    ['walks elsewhere', () => w.pm.noteOwnTravelOrder('fred')],
+  ])('is only invited, not walked off, after a friend %s', async (_, end) => {
+    await setup();
+    const invite = await comeByLink();
+    tick();
+    expect(heading()).toBeDefined();
+    end();
+    expect(invite.friendStopped).toBe(true);
+    w.pm.parties.pruneExpired(Date.now() + 2 * DAY);
+    expect(w.pm.parties.getPendingInvites('fred')).toEqual([]);
+    tick();
+    expect(w.pm.parties.getPendingInvites('fred')).toHaveLength(1);
+    expect(heading()).toBeUndefined();
+    expect(w.pm.acceptPartyInvite('fred', w.partyOf('alice'))).toBeNull();
+    expect(heading()).toBe(w.partyOf('alice'));
   });
 
   it('stops trying after two weeks and when the inviter is suspended', async () => {
@@ -276,6 +402,7 @@ describe('a friend who came by an invite link', () => {
 
   it('gives links only to players past the tutorial, and stops a make-and-take-back loop', async () => {
     await setup();
+    expect(invitesAfterTutorial(undefined)).toBe('Finish the tutorial to invite friends.');
     const finish = inTutorial('alice');
     expect(await w.pm.createFriendInvite('alice')).toBe(INVITES_AFTER_TUTORIAL);
     expect(w.pm.buildFriendInvites('alice')).toMatchObject({ links: [], left: FRIEND_INVITE_SLOTS, blocked: INVITES_AFTER_TUTORIAL });

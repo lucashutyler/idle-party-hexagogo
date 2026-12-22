@@ -51,6 +51,7 @@ import { GameOutcomeRecorder } from './analytics/GameOutcomeRecorder.js';
 import { JsonOutcomeStore } from './analytics/OutcomeStore.js';
 import { createAnalyticsRoutes } from './analytics/analyticsRoutes.js';
 import { mountAssetDirs } from './assetMounts.js';
+import { mountClient } from './clientPages.js';
 import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
 import { JsonSessionStore } from './auth/JsonSessionStore.js';
@@ -372,15 +373,7 @@ mountAssetDirs(app);
 
 if (process.env.NODE_ENV === 'production') {
   const clientDist = path.resolve(__dirname, '../../client/dist');
-  app.use(express.static(clientDist));
-  // SPA fallback — serve the correct HTML for admin vs game routes
-  app.get('*', (req, res) => {
-    if (req.path.startsWith('/admin')) {
-      res.sendFile(path.join(clientDist, 'admin.html'));
-    } else {
-      res.sendFile(path.join(clientDist, 'index.html'));
-    }
-  });
+  mountClient(app, clientDist, process.env.APP_URL);
 }
 
 // --- WebSocket with session auth ---
@@ -1242,8 +1235,7 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'remove_friend' && typeof msg.username === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) return;
-        playerManager.friends.removeFriend(username, msg.username);
-        playerManager.syncFriendState(username, msg.username);
+        playerManager.removeFriend(username, msg.username);
         return;
       }
 

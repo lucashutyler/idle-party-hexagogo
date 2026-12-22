@@ -34,6 +34,8 @@ export type FriendInviteWaitReason = 'tutorial' | 'inviter_online' | 'seat' | 'f
 export interface FriendInviteWait {
   username: string;
   waitingFor: FriendInviteWaitReason;
+  /** While waiting for `tutorial`: the quest that ends it, when one is marked. */
+  quest?: string;
 }
 
 /** What `POST /auth/invite` answers. One answer for a code that is unknown, used, expired or from a suspended player. */

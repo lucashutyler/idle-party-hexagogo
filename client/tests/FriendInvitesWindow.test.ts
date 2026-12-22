@@ -36,6 +36,8 @@ function open(sent = true) {
 const button = (action: string, id?: string) => document.querySelector<HTMLButtonElement>(`[data-invite="${action}"]${id ? `[data-id="${id}"]` : ''}`);
 const text = () => document.querySelector('.friend-invites-body')!.textContent!;
 const toast = () => document.querySelector('.toast, [class*="toast"]')?.textContent ?? '';
+const sending = () => button('make')!.getAttribute('aria-disabled') === 'true';
+const status = () => document.querySelector('.friend-invites-status')!;
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 function browser(over: { share?: unknown; clipboard?: unknown }): void {
@@ -59,12 +61,56 @@ describe('invite a friend window', () => {
     expect(text()).toContain('5 of 5 invites left');
     button('make')!.click();
     expect(t.client.sendCreateFriendInvite).toHaveBeenCalledOnce();
-    expect(button('make')!.disabled).toBe(true);
+    button('make')!.click();
+    expect(t.client.sendCreateFriendInvite).toHaveBeenCalledOnce();
+    expect(sending()).toBe(true);
     t.answer({ links: [link('old'), link('new', { createdAt: 2 })], left: 3 });
-    expect(button('make')!.disabled).toBe(false);
+    expect(sending()).toBe(false);
     expect([...document.querySelectorAll<HTMLInputElement>('.friend-invite-url')].map(i => i.value)).toEqual([link('new').url, link('old').url]);
     expect(text()).toContain('Runs out in 5 days');
     expect(unnamedControls()).toEqual([]);
+  });
+
+  it('keeps the keyboard in the window and says what happened', async () => {
+    browser({});
+    const t = open();
+    t.answer({ links: [link('old')] });
+    button('make')!.focus();
+    button('make')!.click();
+    expect(document.activeElement).toBe(button('make'));
+    expect(status().getAttribute('role')).toBe('status');
+    t.answer({ links: [link('old'), link('new', { createdAt: 2 })], left: 3 });
+    expect(document.activeElement).toBe(button('copy', 'new'));
+    expect(status().textContent).toContain('Link made');
+
+    t.answer({ links: [link('old'), link('new', { createdAt: 2 })], used: [{ usedAt: 1 }], left: 2 });
+    expect(document.activeElement).toBe(button('copy', 'new'));
+
+    button('revoke', 'new')!.focus();
+    button('revoke', 'new')!.click();
+    document.querySelector<HTMLElement>('.confirm-ok')!.click();
+    await settle();
+    t.answer({ links: [link('old')], left: 4 });
+    expect(document.activeElement).toBe(button('make'));
+    expect(status().textContent).toContain('taken back');
+  });
+
+  it('leaves the focus where the player moved it meanwhile', () => {
+    const t = open();
+    t.answer();
+    button('make')!.click();
+    const close = document.querySelector<HTMLElement>('.player-options-close')!;
+    close.focus();
+    t.answer({ links: [link('a')], left: 4 });
+    expect(document.activeElement).toBe(close);
+  });
+
+  it('tells links apart by number', () => {
+    const t = open();
+    t.answer({ links: [link('a'), link('b')] });
+    const names = [...document.querySelectorAll('.friend-invite-link [aria-label]')].map(el => el.getAttribute('aria-label'));
+    expect(names).toEqual(expect.arrayContaining(['Invite link 1', 'Copy link 1', 'Take back link 2']));
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it('says why no link can be made', () => {
@@ -144,7 +190,7 @@ describe('invite a friend window', () => {
     t.answer();
     button('make')!.click();
     t.refuse('Wait a bit.', 'friend_refused');
-    expect(button('make')!.disabled).toBe(false);
+    expect(sending()).toBe(false);
   });
 
   it('asks again after a reconnect and when the friends list changes, and lets go on close', () => {
@@ -152,7 +198,7 @@ describe('invite a friend window', () => {
     t.answer();
     button('make')!.click();
     t.connection(false);
-    expect(button('make')!.disabled).toBe(false);
+    expect(sending()).toBe(false);
     t.connection(true);
     t.friends(['bob']);
     t.friends(['bob']);

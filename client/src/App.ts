@@ -4,7 +4,7 @@ import { getSession, loginWithEmail, lookUpInvite, verifyToken, setUsername } fr
 import type { LoginStatusResult } from './network/AuthClient';
 import { startActivityTracking } from './network/ActivityTracker';
 import { EmailSignIn } from './network/EmailSignIn';
-import { captureInviteCode, forgetInviteCode, pendingInviteCode } from './network/pendingInvite';
+import { captureInviteCode, forgetInviteCode, openedInvite, openedInviteAnswer, pendingInviteCode } from './network/pendingInvite';
 import { startSessionRefresh } from './network/sessionRefresh';
 import { ScreenManager } from './screens/ScreenManager';
 import { LoginScreen } from './screens/LoginScreen';
@@ -230,28 +230,14 @@ export class App {
 
   /** On the sign-in screen: who the opened invite link is from. */
   private async showOpenedInvite(): Promise<void> {
-    const code = pendingInviteCode();
-    const invite = code && await lookUpInvite(code);
-    if (!invite) return;
-    if (!invite.valid) forgetInviteCode();
-    this.loginScreen.showInvite(invite);
+    const invite = await openedInvite(lookUpInvite);
+    if (invite) this.loginScreen.showInvite(invite);
   }
 
   /** Invite links are for new players, so one opened by somebody who already plays only says where to find their friend. */
   private async answerOpenedInvite(): Promise<void> {
-    if (this.viewId) return;
-    const code = pendingInviteCode();
-    if (!code) return;
-    forgetInviteCode();
-    const invite = await lookUpInvite(code);
-    if (!invite) return;
-    let answer = 'That invite link has been used or has run out.';
-    if (invite.valid) {
-      answer = invite.inviter === this.gameClient.lastState?.username
-        ? 'This is your own invite link. Send it to a friend who doesn\'t play yet.'
-        : `You already play. Find ${invite.inviter} under Party › People.`;
-    }
-    showMapToast(document.body, answer);
+    const answer = await openedInviteAnswer(() => this.gameClient.lastState?.username, lookUpInvite);
+    if (answer) showMapToast(document.body, answer);
   }
 
   private async handleEmailLogin(email: string): Promise<void> {

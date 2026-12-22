@@ -63,6 +63,8 @@ The invite list itself is persisted via `InviteListStore` (`server/src/auth/Invi
 
 ### Invite links
 
+`mountClient` (`server/src/clientPages.ts`) puts `APP_URL` in front of `og:image` when it serves `index.html`, because link previews need a full address.
+
 A player's personal link (`social.md` → Invite a friend) lets one new player past the gate, and works on open servers too.
 
 - `POST /auth/invite { code }` answers `{ valid: true, inviter, inviteOnly }` or `{ valid: false, inviteOnly }`, the same for unknown, used, expired and withdrawn codes and for a suspended inviter. It uses nothing up. 30 per 10 minutes per `req.ip`, then 429.

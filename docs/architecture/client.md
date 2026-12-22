@@ -529,7 +529,7 @@ The panel rebuilds only when its key changes: members, invites both ways, reques
 
 **People segment.** The toolbar (search and the trophy button) is built once, so the search field keeps its text and focus; the chips and the list are repainted on every push, the list through `patchRows`, which writes only rows whose markup changed. Search spans every player whatever the chip. The list shows 100 rows and grows by 100 on Show more; leaving the screen empties it. Status dots update only when someone comes or goes (`syncStatusDots`). The chip is kept in sessionStorage (`socialPeopleFilter`, default Online).
 
-**Invite a friend.** `client/src/ui/FriendInvitesWindow.ts`: Make a link, the open links newest first with Share (only where `navigator.share` exists), Copy and Take back (confirmed), who joined, and the invites left. The address is a read-only field, selected when the browser refuses to copy. The window asks for its data when it opens, after a reconnect and when the friends list changes, since a friend who joins sends no `friend_invites`.
+**Invite a friend.** `client/src/ui/FriendInvitesWindow.ts`: Make a link, the open links newest first with Share (only where `navigator.share` exists), Copy and Take back (confirmed), who joined, and the invites left. The address is a read-only field, selected when the browser refuses to copy. The window asks for its data when it opens, after a reconnect and when the friends list changes, since a friend who joins sends no `friend_invites`. A repaint puts the focus back on the same control; after Make a link it goes to the new link, after Take back to Make a link, and a `role="status"` line above the repainted body says what happened.
 
 ## Leaderboard
 

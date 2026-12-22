@@ -275,7 +275,7 @@ export class QuestsTab implements Tab {
           <label>Level limit <input type="number" id="qf-level-cap" min="2" value="${w.levelCap ?? ''}" placeholder="(none)"></label>
           <label class="admin-checkbox"><input type="checkbox" id="qf-ends-tutorial" ${w.endsTutorial ? 'checked' : ''}> Finishing this quest ends the tutorial</label>
         </div>
-        <div class="admin-form-hint">Ends the tutorial: a friend who came by an invite link joins their friend's party once they turn this quest in, and players can invite friends from then on. Tick it on one quest at most.</div>
+        <div class="admin-form-hint">Ends the tutorial: a friend who came by an invite link joins their friend's party once they turn this quest in, and players can invite friends from then on. Players who never turned it in can't invite until they do, whatever their level, so pick a quest established players have done. Tick it on one quest at most.</div>
         <div class="admin-form-hint">Level limit: players gain no XP once they reach this level, until they turn this quest in. Use it on a main-story quest they can finish before that level.</div>
         <label>Description
           <textarea id="qf-description" rows="3">${escapeHtml(w.description)}</textarea>
