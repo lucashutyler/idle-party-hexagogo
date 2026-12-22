@@ -46,6 +46,7 @@ import type { RoomBrush } from '../map/mapFill';
 import { wipeColor, wipeLegend, wipeText } from '../map/wipeLayer';
 import { MAP_LAYERS, loadMapLayers, saveMapLayers, zoneColors } from '../map/mapLayers';
 import type { MapLayerId } from '../map/mapLayers';
+import { RoomArt } from '../map/roomArt';
 import { applyLabel, renderBulkPanel } from '../map/BulkPanel';
 import { copyRooms, pasteBannerHtml, pasteCells, pasteStatus, planPaste } from '../map/mapClipboard';
 import type { CopiedRooms, PastePlan } from '../map/mapClipboard';
@@ -126,6 +127,9 @@ export class MapTab implements Tab {
 
   private session: RoomSession | null = null;
   private pendingSave: (() => void) | null = null;
+  private readonly art = new RoomArt(() => this.redrawForArt());
+  private artFrame = 0;
+  private redraw: (() => void) | null = null;
   private writes: Promise<void> = Promise.resolve();
   private history = new MapHistory();
   /** The `?versionId=` query the history, session and marks belong to. */
@@ -170,6 +174,9 @@ export class MapTab implements Tab {
     this.flushSave();
     this.resizeHandler = this.mouseMoveHandler = this.mouseUpHandler = this.keydownHandler = null;
     this.stroke = null;
+    cancelAnimationFrame(this.artFrame);
+    this.artFrame = 0;
+    this.redraw = null;
     this.mapCanvas = null;
     this.mapCtx = null;
     this.mapInitialized = false;
@@ -309,6 +316,8 @@ export class MapTab implements Tab {
       }
       this.draw(ctx);
     };
+    this.redraw = () => this.draw(ctx);
+    void this.art.refresh();
     this.resizeHandler = resizeCanvas;
     window.addEventListener('resize', resizeCanvas);
     resizeCanvas();
@@ -1004,6 +1013,7 @@ export class MapTab implements Tab {
       c.fillStyle = this.fillFor(selectedHexTile, content);
       c.fill();
       c.restore();
+      this.drawArt(c, selectedHexTile, sx, sy, zoom * 1.08);
       this.drawHex(c, corners, sx, sy, zoom, 1.08);
       c.strokeStyle = 'rgba(255,255,255,0.25)';
       c.lineWidth = Math.max(1, 1.5 * zoom);
@@ -1084,6 +1094,24 @@ export class MapTab implements Tab {
     return PLAIN_COLOR;
   }
 
+  private redrawForArt(): void {
+    this.artFrame ||= requestAnimationFrame(() => {
+      this.artFrame = 0;
+      this.redraw?.();
+    });
+  }
+
+  private drawArt(c: CanvasRenderingContext2D, tile: HexTile, sx: number, sy: number, zoom: number): boolean {
+    const hidden = !this.layers.has('art') || !this.layers.has('types') || (this.layers.has('wipes') && this.roomFights);
+    if (hidden) return false;
+    const room = this.worldTileDefs.get(cellKey(cubeToOffset(tile.coord)));
+    const sprite = this.art.spriteOf(room?.id, tile.type);
+    if (!sprite) return false;
+    const half = HEX_SIZE * zoom;
+    c.drawImage(sprite, sx - half, sy - half, 2 * half, 2 * half);
+    return true;
+  }
+
   private drawMarkers(
     c: CanvasRenderingContext2D, tile: HexTile, sx: number, sy: number, zoom: number,
     content: ReturnType<AdminContext['getDisplayContent']>,
@@ -1126,6 +1154,7 @@ export class MapTab implements Tab {
     this.drawHex(c, corners, sx, sy, zoom);
     c.fillStyle = this.fillFor(tile, content);
     c.fill();
+    if (this.drawArt(c, tile, sx, sy, zoom)) this.drawHex(c, corners, sx, sy, zoom);
     c.strokeStyle = '#2a2e36';
     c.lineWidth = 0.5;
     c.stroke();
@@ -1180,6 +1209,10 @@ export class MapTab implements Tab {
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = '#ffc845';
+      c.strokeStyle = '#1a1d24';
+      c.lineWidth = Math.max(2, 4 * zoom);
+      c.lineJoin = 'round';
+      c.strokeText('★', sx, sy);
       c.fillText('★', sx, sy);
       c.restore();
     }
