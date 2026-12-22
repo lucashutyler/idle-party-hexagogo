@@ -349,7 +349,7 @@ There is deliberately **no per-step re-check** of room steps. Once a leg is appr
 **When the world changes.** A content deploy clears every party's movement queue (`refreshAllPartyTiles` → `ServerParty.relocateTo`), so a queued path is never stale. Then `relocateDisplacedParties` sends a party to the world's starting room, writes the reason in its log and raises a `world_room_gated` notification, when:
 
 - its room is gone;
-- its room, or the way into it, now asks for something a member doesn't have;
+- its room now asks for something a member doesn't have;
 - its room can no longer be walked on (unless the starting room can't be either);
 - its room is sealed off: no walk or chain of doors, gates ignored, joins it to the starting room in **either** direction. A party that can still leave through a one-way door, or that others can still reach, stays.
 

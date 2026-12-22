@@ -165,6 +165,25 @@ describe('version tools', () => {
     expect(saved).toMatchObject([{ versionId: wanted, by: 'boss', status: 'scheduled' }]);
   });
 
+  it('runs a deploy that came due while the server was down, once, from the saved schedule', async () => {
+    const wanted = await version('Wanted', s => { s.items[0].name = 'Something else'; });
+    await loop.deploySchedule.schedule(wanted, soon(), 'boss');
+    await loop.shutdown();
+    const file = path.join('data', 'deploy-schedule', 'schedule.json');
+    const saved = JSON.parse(await fs.readFile(file, 'utf8')) as { runAt: string }[];
+    saved[0].runAt = new Date(Date.now() - 60_000).toISOString();
+    await fs.writeFile(file, JSON.stringify(saved));
+
+    loop = new GameLoop({ load: async () => null, loadAll: async () => [], save: async () => {}, saveAll: async () => {} } as never);
+    await loop.init({ findByUsername: () => null, getAllUsernames: () => [], getAllAccounts: () => [] } as never);
+    const deploy = vi.spyOn(loop, 'deployVersion');
+    await vi.waitFor(() => expect(loop.deploySchedule.list()[0].status).toBe('done'), { timeout: 4000 });
+    await loop.deploySchedule.tick();
+    expect(deploy).toHaveBeenCalledTimes(1);
+    expect(loop.versionStore.getActiveVersionId()).toBe(wanted);
+    expect(loop.contentStore.toSnapshot().items[0].name).toBe('Something else');
+  });
+
   it('runs two deploys asked for at once one after the other, judging the second by the first', async () => {
     const [first, second] = [await version('First'), await version('Second')];
     const live = loop.versionStore.getActiveVersionId();

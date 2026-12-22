@@ -678,6 +678,8 @@ input[type="color"] { padding: 0; height: 32px; width: 56px; }
 }
 
 .admin-form-fieldset {
+  /* A fieldset grows to its widest table unless told not to. */
+  min-width: 0;
   margin: var(--admin-gap-loose) 0;
   padding: var(--admin-pad-section);
   border: 1px solid var(--admin-border);
@@ -1469,6 +1471,9 @@ body.admin-modal-open { overflow: hidden; }
   .version-check-fix,
   .version-check-link,
   #version-fix-all,
+  #version-review-all,
+  #version-review-go,
+  #version-schedule-go,
   #version-schedule .admin-btn { min-height: 44px; min-width: 44px; }
   .version-diff-section > summary,
   .version-schedule-history > summary,
