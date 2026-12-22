@@ -1500,6 +1500,22 @@ export class GameClient {
     this.sendRaw({ type: 'stop_party_trip' });
   }
 
+  sendJoinDungeonFinder(dungeonIds: string[], minSize?: number): void {
+    this.sendRaw({ type: 'join_dungeon_finder', dungeonIds, ...(minSize === undefined ? {} : { minSize }) });
+  }
+
+  sendLeaveDungeonFinder(): void {
+    this.sendRaw({ type: 'leave_dungeon_finder' });
+  }
+
+  sendAnswerDungeonOffer(groupId: string, accept: boolean): void {
+    this.sendRaw({ type: 'answer_dungeon_offer', groupId, accept });
+  }
+
+  sendReadyDungeonGroup(groupId: string, ready: boolean): void {
+    this.sendRaw({ type: 'ready_dungeon_group', groupId, ready });
+  }
+
   sendRequestPartyJoin(username: string): void {
     this.sendRaw({ type: 'request_party_join', username });
   }
