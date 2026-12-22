@@ -271,8 +271,8 @@ describe('content checks', () => {
     expect((await saved(id))?.map(c => c.id)).toEqual(['bare', 'holes', 'bay']);
   });
 
-  it('report a damaged scene without failing', () => {
+  it('report a damaged scene without failing', async () => {
     expect(problems([{ id: 'bad' }])[0]).toContain("Cutscene 'bad'");
-    expect(() => m.findContentAdvice({ ...content.toSnapshot(), cutscenes: [{ id: 'bad' }] } as never)).not.toThrow();
+    await expect(m.findContentAdvice({ ...content.toSnapshot(), cutscenes: [{ id: 'bad' }] } as never)).resolves.toEqual(expect.any(Array));
   });
 });

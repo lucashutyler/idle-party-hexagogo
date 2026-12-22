@@ -1,9 +1,9 @@
 import {
-  ALL_CLASS_NAMES, MAX_CUTSCENES, cutsceneProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
+  ALL_CLASS_NAMES, MAX_CUTSCENES, cutsceneProblems, mapSceneryProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec, HenchmanDefinition,
-  ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect, QuestDefinition, QuestPartyRule, RecipeDefinition,
+  ItemDefinition, MapSceneryDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect, QuestDefinition, QuestPartyRule, RecipeDefinition,
   RoomEntryRequirements, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition, TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition,
 } from '@idle-party-rpg/shared';
 import { z } from 'zod';
@@ -251,22 +251,28 @@ const room = object<WorldTileDefinition>({
 const map = object<WorldMapMeta>({ id: safeId, name, startTile: position, worldPosition: position.optional(), parentMapId: safeId.optional() });
 
 export const WORLD_FIELDS = { startTile: position, defaultMapId: safeId } satisfies Record<Exclude<keyof WorldData, 'maps' | 'tiles'>, z.ZodType>;
-export const MAP_LIST = { entry: map, max: 500 };
-/** A scene has its own strict check. What it lacks is the rule on tags, and on ids of other content. */
-const cutscene = z.unknown().superRefine((scene, ctx) => {
-  const problems = cutsceneProblems(scene);
-  if (problems.length === 0) checkTexts(scene, [], ctx);
+const MAX_MAPS = 500;
+export const MAP_LIST = { entry: map, max: MAX_MAPS };
+
+/** For content with its own strict check. What that lacks is the rule on tags, and on ids of other content. */
+const selfChecked = (problemsOf: (entry: unknown) => string[], idField: RegExp) => z.unknown().superRefine((entry, ctx) => {
+  const problems = problemsOf(entry);
+  if (problems.length === 0) checkTexts(entry, [], idField, ctx);
   for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
+const cutscene = selfChecked(cutsceneProblems, /id$/i);
+/** Every map has at most one entry, under its own id. */
+const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes)$/);
 
-function checkTexts(value: unknown, path: (string | number)[], ctx: z.RefinementCtx): void {
+function checkTexts(value: unknown, path: (string | number)[], idField: RegExp, ctx: z.RefinementCtx): void {
   if (typeof value === 'string') {
-    const parsed = (/id$/i.test(String(path[path.length - 1])) ? safeId : longText).safeParse(value);
+    const field = path.filter(part => typeof part === 'string').pop() ?? '';
+    const parsed = (idField.test(field) ? safeId : longText).safeParse(value);
     if (!parsed.success) ctx.addIssue({ code: 'custom', path, message: parsed.error.issues[0].message });
   } else if (Array.isArray(value)) {
-    value.forEach((entry, index) => checkTexts(entry, [...path, index], ctx));
+    value.forEach((entry, index) => checkTexts(entry, [...path, index], idField, ctx));
   } else if (typeof value === 'object' && value !== null) {
-    for (const [key, entry] of Object.entries(value)) checkTexts(entry, [...path, key], ctx);
+    for (const [key, entry] of Object.entries(value)) checkTexts(entry, [...path, key], idField, ctx);
   }
 }
 
@@ -298,4 +304,5 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   designNotes: { entry: designNote, max: 10_000, keptWhenAbsent: true },
   worldEvents: { entry: worldEvent, max: 1_000, keptWhenAbsent: true },
   cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
+  mapScenery: { entry: mapScenery, max: MAX_MAPS, keptWhenAbsent: true },
 };

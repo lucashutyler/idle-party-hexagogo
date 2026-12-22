@@ -18,6 +18,7 @@ import type {
   ContentNeeds,
   DesignNote,
   WorldEventDefinition,
+  MapSceneryDefinition,
   CutsceneDefinition,
 } from '@idle-party-rpg/shared';
 
@@ -120,6 +121,7 @@ export interface ContentData {
   skillSlotSchedules: Record<string, SkillSlot[]>;
   designNotes: Record<string, DesignNote>;
   worldEvents: Record<string, WorldEventDefinition>;
+  mapScenery: Record<string, MapSceneryDefinition>;
   cutscenes: Record<string, CutsceneDefinition>;
   world: WorldData;
 }

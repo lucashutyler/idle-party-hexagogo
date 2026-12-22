@@ -949,6 +949,9 @@ export class ChatPopout {
     this.inputEl.value = '';
     this.clearStatus();
     if (this.tab === 'dm' && !this.thread) this.showThread(target.channelId);
+    this.following = true;
+    this.queueTimelinePaint();
+    this.queueScrollToBottom();
   }
 
   /** A refused send comes back as an error rather than an echo. Its text must never land where it would reach someone else. */
@@ -1156,15 +1159,12 @@ export class ChatPopout {
       this.markAllSeen();
       if (added.some(m => m.channelType === 'dm')) this.syncDmDot();
       else this.syncTabs();
-      if (!inOrder) {
-        this.timelineStale = true;
-      } else {
-        const audience = this.audience();
-        const view = this.currentView();
-        const rows = added.filter(m => isShownInView(m, view, audience));
-        if (rows.some(m => m.senderUsername === me)) this.following = true;
-        this.holdRows(rows);
-      }
+      const audience = this.audience();
+      const view = this.currentView();
+      const rows = added.filter(m => isShownInView(m, view, audience));
+      if (rows.some(m => m.senderUsername === me) && (!fromSync || inOrder)) this.following = true;
+      if (!inOrder) this.timelineStale = true;
+      else this.holdRows(rows);
       this.queueTimelinePaint();
       if (this.tab === 'dm' && !this.thread && added.some(m => m.channelType === 'dm')) {
         deferWhilePressed(this.threadsEl, () => this.renderThreadList());

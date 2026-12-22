@@ -1,12 +1,13 @@
 import type { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
-import { MANAGED_ASSET_KINDS, DEFERRED_ASSET_KINDS, ASSET_KIND_INFO, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import { MANAGED_ASSET_KINDS, DEFERRED_ASSET_KINDS, ASSET_KIND_INFO, assetFormat, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
 import type { ManagedAssetKind } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import { computeAssetCoverage, computeVersionAssetCoverage } from '../game/AssetCoverage.js';
+import { assertSheetNotLive, sheetsInVersions } from '../game/MapSheets.js';
 
 /**
  * `/api/admin/assets/*` — one surface for every kind of imagery in the game.
@@ -43,7 +44,9 @@ export function describeAssetKinds() {
         dir: info.dir,
         idFormat: info.idFormat,
         shape: info.shape,
-        urlTemplate: `${info.mount}/{id}.png`,
+        format: assetFormat(kind),
+        ...(info.maxSide ? { maxSide: info.maxSide } : {}),
+        urlTemplate: `${info.mount}/{id}.${assetFormat(kind)}`,
         fallbacks: info.fallbacks ?? [],
       }];
     })
@@ -112,6 +115,7 @@ export function registerAssetRoutes(router: Router, { contentStore, versionStore
         includeEntries: req.query.includeEntries === 'true',
         missingOnly: req.query.missingOnly === 'true',
         entryLimit: req.query.limit ? Number(req.query.limit) : undefined,
+        versionSheets: () => sheetsInVersions(versionStore()),
       };
       const report = req.query.versionId === undefined
         ? await computeAssetCoverage(contentStore(), assetStore, options)
@@ -154,12 +158,13 @@ export function registerAssetRoutes(router: Router, { contentStore, versionStore
     }
   });
 
-  /** Upload (or replace) a PNG. Multipart field name: `artwork`. */
+  /** Upload (or replace) an image. Multipart field name: `artwork`. A map sheet in use on a live map needs ?force=true. */
   router.post('/assets/:kind/:id', assetUpload.single('artwork'), async (req, res) => {
     const kind = resolveKind(req, res);
     if (!kind) return;
     if (!req.file) { res.status(400).json({ error: 'No file uploaded.' }); return; }
     try {
+      await assertSheetNotLive(contentStore, assetStore, kind, req.params.id, req.query.force === 'true');
       const asset = await assetStore.write(kind, req.params.id, req.file.buffer);
       res.json({ success: true, asset });
     } catch (err) {
@@ -167,11 +172,12 @@ export function registerAssetRoutes(router: Router, { contentStore, versionStore
     }
   });
 
-  /** Delete an asset. Idempotent — deleting art that isn't there still succeeds. */
+  /** Delete an asset. Idempotent — deleting art that isn't there still succeeds. A map sheet in use needs ?force=true. */
   router.delete('/assets/:kind/:id', async (req, res) => {
     const kind = resolveKind(req, res);
     if (!kind) return;
     try {
+      await assertSheetNotLive(contentStore, assetStore, kind, req.params.id, req.query.force === 'true');
       const removed = await assetStore.remove(kind, req.params.id);
       res.json({ success: true, removed });
     } catch (err) {

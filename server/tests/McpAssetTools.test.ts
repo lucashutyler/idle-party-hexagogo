@@ -110,7 +110,8 @@ describe('listAssetKinds', () => {
       const info = result.kinds[kind];
       expect(info.kind).toBe(kind);
       expect(info.mount.startsWith('/')).toBe(true);
-      expect(info.urlTemplate).toBe(`${info.mount}/{id}.png`);
+      expect(info.format).toBe(kind === 'map-sheet' ? 'webp' : 'png');
+      expect(info.urlTemplate).toBe(`${info.mount}/{id}.${info.format}`);
       expect(info.idFormat.length).toBeGreaterThan(0);
       expect(['square', 'any']).toContain(info.shape);
       expect(Array.isArray(info.fallbacks)).toBe(true);
