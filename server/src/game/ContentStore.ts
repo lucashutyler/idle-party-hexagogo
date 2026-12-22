@@ -274,6 +274,11 @@ export class ContentStore {
     return this.quests.get(id);
   }
 
+  /** The quest that ends the tutorial, or null when none is marked. */
+  getTutorialQuestId(): string | null {
+    return Object.values(this.getQuestCatalog()).find(quest => quest.endsTutorial === true)?.id ?? null;
+  }
+
   getAllQuests(): Record<string, QuestDefinition> {
     const result: Record<string, QuestDefinition> = {};
     for (const [id, def] of this.quests) result[id] = def;

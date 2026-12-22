@@ -161,7 +161,7 @@ describe('level limit in the quest guide', () => {
 });
 
 describe('level limit content checks', () => {
-  function problems(quests: Partial<QuestDefinition>[], npcQuestIds: string[] = ['q'], npcPlaced = true): string[] {
+  function problems(quests: Partial<QuestDefinition>[], npcQuestIds: string[] = ['q'], npcPlaced = true, about = 'levelCap'): string[] {
     return findContentProblems({
       monsters: [],
       items: [],
@@ -176,7 +176,7 @@ describe('level limit content checks', () => {
         startTile: { col: 0, row: 0 },
         ...fakeWorldMeta(),
       },
-    } as unknown as ContentSnapshot).filter(p => p.includes('levelCap'));
+    } as unknown as ContentSnapshot).filter(p => p.includes(about));
   }
 
   it('accepts a one-time main quest that a placed NPC offers', () => {
@@ -197,6 +197,17 @@ describe('level limit content checks', () => {
     ]);
     expect(problems([{ id: 'q', levelCap: 3 }], [])).toEqual(["Quest 'q' has a levelCap but no NPC standing in a room offers it."]);
     expect(problems([{ id: 'q', levelCap: 3 }], ['q'], false)).toEqual(["Quest 'q' has a levelCap but no NPC standing in a room offers it."]);
+  });
+
+  it('lets one placed one-time quest end the tutorial', () => {
+    const about = (quests: Partial<QuestDefinition>[], ids = ['q', 'r'], placed = true) => problems(quests, ids, placed, 'endsTutorial');
+    expect(about([{ id: 'q', endsTutorial: true }, { id: 'r' }])).toEqual([]);
+    expect(about([{ id: 'q', endsTutorial: false as unknown as true }])).toEqual(["Quest 'q' endsTutorial must be true, or left out."]);
+    expect(about([{ id: 'q', endsTutorial: true, repeat: 'daily' }])).toEqual(["Quest 'q' has endsTutorial, so it must be a one-time quest."]);
+    expect(about([{ id: 'q', endsTutorial: true }], ['q'], false)).toEqual(["Quest 'q' has endsTutorial but no NPC standing in a room offers it."]);
+    expect(about([{ id: 'q', endsTutorial: true }, { id: 'r', endsTutorial: true }])).toEqual([
+      "Quest 'r' has endsTutorial, but so does quest 'q': only one quest can end the tutorial.",
+    ]);
   });
 
   it('refuses a quest a stopped player could never finish', () => {

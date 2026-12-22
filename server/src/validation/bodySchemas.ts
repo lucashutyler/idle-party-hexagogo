@@ -86,9 +86,10 @@ export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
 ];
 
 export const AUTH_BODIES = {
-  login: z.looseObject({ email: text }),
+  login: z.looseObject({ email: text, inviteCode: text.nullish() }),
+  invite: z.looseObject({ code: text }),
   approve: z.looseObject({ token: text }),
   loginCode: z.looseObject({ loginId: text, code: text }),
-  username: z.looseObject({ username: text }),
+  username: z.looseObject({ username: text, inviteCode: text.nullish() }),
   appeal: z.looseObject({ email: text, text: longText }),
 };

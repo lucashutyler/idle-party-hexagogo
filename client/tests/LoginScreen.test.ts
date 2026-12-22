@@ -198,3 +198,39 @@ describe('LoginScreen legal links', () => {
     expect(t.q('.login-legal').textContent).toContain('Not available in the EU, EEA or UK');
   });
 });
+
+describe('LoginScreen opened by an invite link', () => {
+  const card = () => document.querySelector<HTMLElement>('.login-invite')!;
+
+  it('says who it is from, escaped, and keeps saying so on the code panel', () => {
+    const t = mount();
+    expect(card().hidden).toBe(true);
+    t.screen.showInvite({ valid: true, inviter: '<i>Alice', inviteOnly: true });
+    expect(card().hidden).toBe(false);
+    expect(card().querySelector('i')).toBeNull();
+    expect(card().textContent).toContain('<i>Alice invited you to play');
+    t.submit('me@example.com');
+    t.screen.showCheckEmail();
+    expect(card().hidden).toBe(false);
+  });
+
+  it('says a link no longer works, and that signing in still does only where that is true', () => {
+    const t = mount();
+    t.screen.showInvite({ valid: false, inviteOnly: false });
+    expect(card().textContent).toContain('You can still sign in');
+    t.screen.showInvite({ valid: false, inviteOnly: true });
+    expect(card().textContent).toContain('ask your friend for a new one');
+    expect(card().textContent).not.toContain('You can still sign in');
+  });
+
+  it('shows why the server turned a sign-in down at the last step', () => {
+    const t = mount();
+    t.submit('me@example.com');
+    t.screen.showCheckEmail();
+    t.screen.showExpired('That link is gone.');
+    expect(t.q('.login-fields').style.display).toBe('');
+    expect(t.q('.login-error').textContent).toBe('That link is gone.');
+    expect(t.q('.login-error').style.display).toBe('block');
+    expect(t.q('.login-subtitle').textContent).not.toContain('expired');
+  });
+});
