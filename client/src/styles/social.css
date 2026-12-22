@@ -454,7 +454,7 @@
   border-color: var(--gold);
 }
 .social-party-cell:is(.self, [data-henchman-instance]) {
-  touch-action: none;
+  touch-action: pinch-zoom;
 }
 .social-party-cell .social-party-cell-name {
   gap: 0;

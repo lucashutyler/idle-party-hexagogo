@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { accessibleName } from './accessibleNames';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
 import type { TileClickInfo } from '../src/ui/ThreeWorldMap';
@@ -33,6 +34,12 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     resume = vi.fn();
     recenterOnPlayer = vi.fn();
     panBy = vi.fn();
+    setCursor = vi.fn();
+    getRooms = vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]);
+    getPartyRoom = vi.fn(() => ({ col: 0, row: 0 }));
+    getCentreRoom = vi.fn(() => null);
+    keepRoomInView = vi.fn();
+    describeRoom = vi.fn((room: { col: number; row: number }) => `Room ${room.col},${room.row}`);
     adjustZoom = vi.fn();
     setLockCheck = vi.fn();
     setMonsterLookup = vi.fn();
@@ -189,8 +196,8 @@ describe('MapScreen map loading', () => {
 describe('MapScreen keyboard', () => {
   beforeEach(() => { mapStub.instances.length = 0; mapStub.failNext = false; });
 
-  const press = (key: string, target: Element) => {
-    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  const press = (key: string, target: Element, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { ...init, key, bubbles: true, cancelable: true });
     target.dispatchEvent(event);
     return event;
   };
@@ -203,9 +210,9 @@ describe('MapScreen keyboard', () => {
     const container = document.getElementById('game-container')!;
 
     expect(container.tabIndex).toBe(0);
-    expect(press('ArrowLeft', container).defaultPrevented).toBe(true);
+    expect(press('ArrowLeft', container, { shiftKey: true }).defaultPrevented).toBe(true);
     expect(map.panBy).toHaveBeenCalledWith(-80, 0);
-    press('ArrowDown', container);
+    press('ArrowDown', container, { shiftKey: true });
     expect(map.panBy).toHaveBeenLastCalledWith(0, 80);
     press('+', container);
     expect(map.adjustZoom).toHaveBeenLastCalledWith(1);
@@ -214,6 +221,58 @@ describe('MapScreen keyboard', () => {
     press('Home', container);
     expect(map.recenterOnPlayer).toHaveBeenCalled();
     expect(press('a', container).defaultPrevented).toBe(false);
+  });
+
+  describe('room cursor', () => {
+    const container = () => document.getElementById('game-container')!;
+    const spoken = () => document.querySelector('.map-spoken')!.textContent;
+
+    async function opened() {
+      const mounted = mount();
+      mounted.screen.onActivate();
+      await tick();
+      const map = latestMap();
+      map.getTileInfo.mockImplementation((col: number, row: number) => info({ tileId: `room-${col}`, roomName: `Room ${col}`, col, row, isCurrentTile: col === 0 }));
+      container().focus();
+      return { ...mounted, map: map as typeof map & { setCursor: ReturnType<typeof vi.fn> } };
+    }
+
+    it('moves by room from the party, says each room, and says when there is none', async () => {
+      const { map } = await opened();
+      expect(press('ArrowRight', container()).defaultPrevented).toBe(true);
+      expect(map.setCursor).toHaveBeenLastCalledWith({ col: 1, row: 0, mapId: 'here' });
+      expect(spoken()).toBe('Room 1,0');
+      press('ArrowRight', container());
+      expect(spoken()).toBe('No room that way.');
+      press('ArrowRight', container());
+      expect(spoken()).toBe('No room that way.\u00a0');
+      press('Home', container());
+      expect(spoken()).toBe('Room 0,0');
+    });
+
+    it('opens the sheet on Enter without ever walking, and closing it returns to the map', async () => {
+      const { map, gameClient } = await opened();
+      press('ArrowRight', container());
+      press('Enter', container());
+      const sheet = document.querySelector<HTMLElement>('.room-sheet')!;
+      expect(sheet.getAttribute('aria-label')).toBe('Selected room: Room 1');
+      expect(document.activeElement).toBe(sheet);
+      container().focus();
+      press('Enter', container());
+      expect(document.activeElement).toBe(sheet);
+      expect(gameClient.sendMoveTo).not.toHaveBeenCalled();
+      map.background();
+      expect(sheet.hidden).toBe(true);
+      expect(document.activeElement).toBe(container());
+    });
+
+    it('leaves browser shortcuts alone and hides on a press or blur', async () => {
+      const { map } = await opened();
+      expect(press('ArrowRight', container(), { altKey: true }).defaultPrevented).toBe(false);
+      press('ArrowRight', container());
+      container().dispatchEvent(new Event('pointerdown'));
+      expect(map.setCursor).toHaveBeenLastCalledWith(null);
+    });
   });
 
   it('leaves keys alone when focus is on a control inside the map', async () => {
@@ -957,7 +1016,7 @@ describe('MapScreen status chips', () => {
       const chipLevel = chip.querySelector<HTMLElement>('.room-status-chip-level')!;
       expect(chipLevel.textContent).toBe('Lv 12');
       expect(chipLevel.dataset.danger).toBe('1');
-      expect(chip.getAttribute('aria-label')).toBe('Travel to Harbour · Lv 12 · Far above your party');
+      expect(accessibleName(chip)).toBe('Travel to Harbour · Lv 12 · Far above your party');
       latestMap().tap(info({ isCurrentTile: true, col: 0, row: 0 }));
       const cardLevel = document.querySelector<HTMLElement>('.room-view-action-travel .room-view-action-level')!;
       expect(cardLevel.textContent).toBe('Lv 12');
@@ -968,7 +1027,7 @@ describe('MapScreen status chips', () => {
       await withTravelChip(true, levelSix, transitionTile.transitions[0], { levels: [11, 13] });
       const chip = document.querySelector<HTMLElement>('.room-status-chip')!;
       expect(chip.querySelector<HTMLElement>('.room-status-chip-level')!.dataset.danger).toBeUndefined();
-      expect(chip.getAttribute('aria-label')).toBe('Travel to Harbour · Lv 11–13');
+      expect(accessibleName(chip)).toBe('Travel to Harbour · Lv 11–13');
     });
 
     it('asks first before the wide chip or the room card takes the party far above its level', async () => {

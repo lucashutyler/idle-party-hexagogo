@@ -34,6 +34,7 @@ npm run build        # Build shared → client → server
 npm start            # Production: NODE_ENV=production, serves client + WS from one port
 npm run test         # Run all tests (vitest)
 npm run test:shared  # Shared package tests only
+npm run test:e2e     # Browser and accessibility tests (Playwright; once first: npx playwright install chromium)
 npm run typecheck    # tsc --build (all packages)
 ```
 

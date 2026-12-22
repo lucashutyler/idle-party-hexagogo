@@ -242,7 +242,7 @@
 .notif-quiet li {
   padding: 2px 0;
 }
-h3.notif-digest-title {
+h2.notif-digest-title {
   margin: 6px 0 0;
   font-family: var(--font-body);
   font-size: var(--fs-sm);

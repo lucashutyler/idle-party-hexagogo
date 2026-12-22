@@ -23,7 +23,7 @@ import { renderEquipCompareBlock } from './EquipCompare';
 import { renderTrackedImg } from './assets';
 import { deferWhilePressed } from './render';
 import { saleConfirm, saleCount, saleLines, saleTotal } from './bulkSale';
-import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
+import { bringToFront, focusModal, release, wireFocusOnInteract } from './ModalStack';
 import { confirmDialog } from './ConfirmDialog';
 import { hireLeftBehindText, routeLeavesMap } from './travelWarnings';
 import { ENHANCE_ACTION_GLYPHS, formatDuration, openEnhancePicker, percentText } from './EnhancePicker';
@@ -295,7 +295,8 @@ export class ShopPopup {
     if (this.overlay.contains(document.activeElement) && document.activeElement !== this.overlay) return;
     const controls = this.overlay.querySelectorAll<HTMLElement>('[data-focus-key]');
     const control = [...controls].find(el => el.dataset.focusKey === this.focusKey);
-    (control ?? this.overlay).focus({ preventScroll: true });
+    if (control) control.focus({ preventScroll: true });
+    else focusModal(this.overlay);
   }
 
   /** Falls back to the grid when the open detail no longer applies to the latest state. */
@@ -671,7 +672,7 @@ export class ShopPopup {
       if (!def) {
         const name = si.itemId;
         return ShopPopup.itemCell(si.itemId, `<div class="item-square shop-item-square" data-item-id="${escapeHtml(si.itemId)}" data-price="${si.price}" style="--rarity:var(--rarity-common)" data-tooltip="${escapeHtml(name)}">
-          <span class="item-square-initials">${escapeHtml(name.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
+          <span class="item-square-initials" aria-hidden="true">${escapeHtml(name.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
           ${price}
         </div>`, UNKNOWN_ITEM, undefined);
       }
@@ -699,7 +700,7 @@ export class ShopPopup {
       const def = itemDefs[itemId];
       if (!def) {
         return ShopPopup.itemCell(itemId, `<div class="item-square shop-item-square" data-item-id="${escapeHtml(itemId)}" data-qty="${qty}" style="--rarity:var(--rarity-common)" data-tooltip="${escapeHtml(itemId)}">
-          <span class="item-square-initials">${escapeHtml(itemId.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
+          <span class="item-square-initials" aria-hidden="true">${escapeHtml(itemId.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
           <span class="shop-item-price">1g</span>
         </div>`, UNKNOWN_ITEM, undefined);
       }

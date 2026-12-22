@@ -432,7 +432,7 @@ Under the invites, `client/src/ui/PartyPrompts.ts` shows the leader prompt (rule
 
 ### Party suggestion
 
-Under the prompts, `client/src/ui/PartySuggestion.ts` offers "Form a party?" when the player is alone and still, outside a dungeon, and someone online in the same room is alone too (`partySuggestionPlayers`). It lists two players with class icons and an Invite each, those who want a party first; "N more here" opens People on Here. It waits 3 seconds after the party reaches a room, and while an invite card or prompt shows, on the Party screen and while a phone's chat covers the map. Closing it hides it for a day (`partySuggestionsHiddenUntil`), and Player Options › Party suggestions turns it off on that device (`partySuggestions`).
+Under the prompts, `client/src/ui/PartySuggestion.ts` offers "Form a party?" when the player is alone and still, outside a dungeon, and someone online in the same room is alone too (`partySuggestionPlayers`). It lists two players with class icons and an Invite each, those who want a party first; "N more here" opens People on Here. It waits 3 seconds after the party reaches a room, and while an invite card or prompt shows, on the Party screen, while a room sheet is docked at the bottom of the map and while a phone's chat covers it. Closing it hides it for a day (`partySuggestionsHiddenUntil`), and Player Options › Party suggestions turns it off on that device (`partySuggestions`).
 
 Layout: fixed, z-index 1400, under every ModalStack layer (from 1500) and over the nav. On phones it spans the width (up to 420px, centred) just above the utility strip and the tab bar, so it never covers the bottom nav; in the grid layouts it sits bottom-left of the main column, beside the rail. It hides while the chat dialog is open, chat is full screen or the player is typing. Below 700px of height, or above an open chat sheet, the leader prompt waits while invite cards show, since two invites and "+N more" fill that space. Only the cards and "+N more" take pointer events. Buttons are at least 44px with a gold border.
 
@@ -643,7 +643,7 @@ The quest section reads the state the recap arrived with, not the ledger: "Ready
 
 **Back without a page animation.** Where the browser has `CloseWatcher` (Chrome; not yet in TypeScript's DOM types, so typed locally), `syncCloseWatcher` holds exactly one while any connected entry has a dismiss, and destroys it when none does. Android's back gesture and button, and Escape, then close the top overlay through `dismissTop` instead of stepping back in history, so the browser plays no back animation and can't leave the page. One at a time on purpose: a watcher made outside a tap joins a group that one Back closes whole, so after each close a fresh one is made for whatever is left. Browsers without it use the history guard in `navigate.ts`.
 
-**Focus.** Opening with a `dismiss` makes `el` a modal. It takes focus on a microtask, because callers often append or reveal it after the call: the panel itself with `tabindex=-1`, not its first control, since focusing a text field would raise a phone's keyboard. Tab stays inside. `release` hands focus back to the opener, unless focus has already moved elsewhere, and never to a text field on a coarse pointer. `holdFocus: false` opts out (chat). Toasts and docked panels take no focus, and a repaint that replaces a focused control restores it itself (party grid, shop).
+**Focus.** Opening with a `dismiss` makes `el` a modal. It takes focus on a microtask, because callers often append or reveal it after the call: the `role="dialog"` element in it (else `el`) with `tabindex=-1`, so a screen reader says the window's name, not its first control, since focusing a text field would raise a phone's keyboard. Tab stays inside. `release` hands focus back to the opener, unless focus has already moved elsewhere, and never to a text field on a coarse pointer. `holdFocus: false` opts out (chat). Toasts and docked panels take no focus, and a repaint that replaces a focused control restores it itself (party grid, shop).
 
 Every overlay on the body or over the shell routes through it and none should hard-code a `z-index`. The one exception is `.toast-stack` at 100000, so a toast stays readable and tappable over any modal. Panels docked inside a screen use local z-indexes.
 
@@ -677,7 +677,21 @@ Targets, checked at 375x812 under 4x CPU throttle in a browser with software ras
 
 Every control needs a name that is words: visible text, `aria-label`, or a `<label>` tied to a field. A placeholder is not a name, and neither is a lone symbol (×, +, −). Dialogs carry `aria-label` or `aria-labelledby`, error lines `role="alert"`, and lines that change on their own `role="status"`. Decoration and bars that repeat a number printed beside them are `aria-hidden`. A `div` that acts on click needs `role="button"`, `tabindex="0"` and `wireRoleButtons`; fighter cards do this when tapping them opens something.
 
+A name must contain the words that are visible on the control, for people who speak to click. Where a control shows text of its own, name it by that text plus `.visually-hidden` additions, with initials, glyphs and shorthand `aria-hidden`, rather than by an `aria-label` that replaces it.
+
+The page has one `h1`: a screen's own title, or `#screen-title`, which `ScreenManager` fills for screens without one. Everything sits in a landmark (`header`, `nav`, `main`, or a labelled `section`).
+
 `client/tests/accessibleNames.ts` lists the controls under an element that have no name. `ScreenNames.test.ts` runs it over sign-in, username, class select, settings and the account screens, and the test files of battle, map, hero, craft, party, shop, the top HUD and the navigation each run it over their own screen. Add the same check with a new screen or window.
+
+### Browser tests
+
+`npm run test:e2e` runs the Playwright suite in `e2e/`, apart from vitest, at 390px, 320px and desktop sizes; CI has its own job for it. `e2e/serve.ts` builds the client and starts the server in `e2e/.run`, a folder it empties each time, with made-up players and content from `e2e/world.ts`. It never reads `data/`. Each test has its own player, listed in `HERO_ROLES`.
+
+It runs every axe rule for WCAG 2.2 AA and axe's best practices on each screen and window, and checks focus going in and back, Tab staying inside, Escape, announcements, the room cursor and page zoom. The snapshots beside the tests are what a screen reader is given; after an intended change, update them with `-- --update-snapshots`. A new screen or window gets a test here. This is Chromium only: it doesn't replace listening with a real screen reader, or iOS.
+
+## Page zoom
+
+The page can be pinched larger. `fitAppToViewport` (`client/src/ui/pageZoom.ts`) sizes `#app` to the visual viewport for the phone keyboard and multiplies by its scale, so zooming doesn't shrink the layout. Two fingers on the map zoom the map; once the page is zoomed (`:root[data-page-zoomed]`) they zoom the page instead, so it can be brought back. On coarse pointers every text field is at least 16px, because iOS zooms into a focused field that is smaller.
 
 ## Languages
 
@@ -737,7 +751,16 @@ The 💠 chip of the party's room, or its button in RoomView, opens `WaypointLis
 
 ## Map controls
 
-Round buttons at the map's bottom right (`.map-zoom-controls`): Maps (opens the Maps list, see Multi-map travel), Search (see Map search), recentre, lit while the camera isn't following, then + and −, wired to `recenterOnPlayer` and `adjustZoom` (steps .4, .65, 1, 1.5, 2.5). Recentre also ends a view of another map. `data-controls` on `#screen-map` drops them when the map is too short: `most` drops only Search, so short and landscape phones keep the rest, and `some` keeps only recentre. Pinch and wheel zoom on the map itself. With the map focused, arrow keys pan, + and − zoom and Home returns to the party (ending any view); − at the furthest zoom opens the World view. Choosing a room by keyboard would need a room cursor and doesn't exist yet, so Search, the Maps list and the room status chips are the way in without sight of the canvas.
+Round buttons at the map's bottom right (`.map-zoom-controls`): Maps (opens the Maps list, see Multi-map travel), Search (see Map search), recentre, lit while the camera isn't following, then + and −, wired to `recenterOnPlayer` and `adjustZoom` (steps .4, .65, 1, 1.5, 2.5). Recentre also ends a view of another map. `data-controls` on `#screen-map` drops them when the map is too short: `most` drops only Search, so short and landscape phones keep the rest, and `some` keeps only recentre. Pinch and wheel zoom on the map itself. Keyboard: see Room cursor.
+
+### Room cursor
+
+With `#game-container` focused (`role="application"`, keys described by `#map-keys`), arrow keys move an outlined cursor from room to room, Shift with an arrow pans, + and − zoom, and Home returns the view and the cursor to the party (ending any view); − at the furthest zoom opens the World view. Keys with Ctrl, Alt or Meta are left to the browser.
+
+- **Moving** (`nextRoom`, `client/src/ui/mapCursor.ts`): the room next door on the same row or column, else the nearest room within 45° of that way, so holes in the map are stepped over. With none, it says "No room that way."
+- **Speech** (`ThreeWorldMap.describeRoom` → `spokenRoom`): name, zone, "You are here" or "Explored", "Locked", the distance from the party in columns and rows (on a map the party isn't on, the column and row), then what the room offers. An unfound room says only "Unexplored room", its place, and the padlock or main-story mark the map already draws. `MapScreen.speak` writes it to a visually hidden `role="status"` line.
+- **Enter or Space** opens the RoomView for the party's room and the room sheet for any other, and moves focus there. It never walks: Go is a button in the sheet. Closing the sheet returns focus to the map.
+- The cursor shows only while the map has `:focus-visible` focus and goes away on a press, so touch and mouse never see it. `keepRoomInView` pans once it leaves the inner frame, and turns follow off.
 
 **Route chip** (`.map-route-chip`), up while the party travels (`isTravelling`) outside a dungeon: `→ {room} · N rooms`, plus ` · N doors` while a door is still ahead, and Stop, which sends `stop_travel`: the party stays in whatever room it has reached, even if it stepped on after the client last heard. The room is named only once explored (`destinationName`: the player the party is going to, "{name}" or "Pick up {name}", from `social.partyHeadingTo`; else the route's destination, else the walk's last room), and only the name ellipsizes, so the count stays readable. It sits top-centre on phones, and below the view banner while another map is viewed. From 768px it sits bottom left, clear of the status card, 112px up over a bottom sheet and narrowed beside a side sheet. While it is up, the HUD's route line shows the zone instead.
 

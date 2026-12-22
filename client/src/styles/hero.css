@@ -1063,7 +1063,7 @@
 .craft-recipes-section {
   padding-bottom: 16px;
 }
-.craft-section h3 {
+.craft-section h2 {
   margin: 0 0 6px;
 }
 .craft-queue-row {
@@ -1103,6 +1103,9 @@
 }
 .craft-recipe-media {
   border-radius: var(--radius-md);
+}
+.craft-recipe-art {
+  display: contents;
 }
 .craft-recipe-card.blocked .craft-recipe-media {
   opacity: 0.6;

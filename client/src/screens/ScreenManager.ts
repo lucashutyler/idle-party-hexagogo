@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { noteScreen } from '../network/ActivityTracker';
 
 export interface Screen {
@@ -10,6 +11,15 @@ export interface Screen {
   /** Renders the latest state while hidden, so the first visit only has to show it. Must not subscribe or send. */
   prebuild?(): void;
 }
+
+/** Screens with no title of their own. */
+const SPOKEN_TITLES = {
+  combat: 'nav.combat',
+  map: 'nav.map',
+  items: 'nav.items',
+  social: 'nav.social',
+  craft: 'nav.craft',
+} as const;
 
 interface RegisteredScreen {
   element: HTMLElement;
@@ -77,10 +87,19 @@ export class ScreenManager {
     }
 
     this.activeScreenId = id;
+    this.writeTitle(id);
     noteScreen(id, next?.screen.getSubTab?.());
     // Expose the active screen on the body so global CSS can adapt
     // (e.g. mobile chat sheet replaces the combat log instead of stacking).
     document.body.dataset.activeScreen = id;
+  }
+
+  private writeTitle(id: string): void {
+    const title = document.getElementById('screen-title');
+    if (!title) return;
+    const key = SPOKEN_TITLES[id as keyof typeof SPOKEN_TITLES];
+    title.hidden = !key;
+    title.textContent = key ? t(key) : '';
   }
 
   getActiveScreenId(): string | null {

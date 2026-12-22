@@ -43,6 +43,12 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     resume = vi.fn();
     recenterOnPlayer = vi.fn(() => { this.isFollowing = true; });
     panBy = vi.fn();
+    setCursor = vi.fn();
+    getRooms = vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]);
+    getPartyRoom = vi.fn(() => ({ col: 0, row: 0 }));
+    getCentreRoom = vi.fn(() => null);
+    keepRoomInView = vi.fn();
+    describeRoom = vi.fn((room: { col: number; row: number }) => `Room ${room.col},${room.row}`);
     adjustZoom = vi.fn();
     zoomPastEnd?: () => void;
     setOnZoomPastEnd = vi.fn((fn: () => void) => { this.zoomPastEnd = fn; });

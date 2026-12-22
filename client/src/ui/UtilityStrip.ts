@@ -13,16 +13,18 @@ export class UtilityStrip {
   private questBadge: HTMLElement;
   private chatCount: HTMLElement;
   private questButton: HTMLElement;
-  private chatButton: HTMLElement;
+  private chatName: HTMLElement;
 
   constructor(gameClient: GameClient, actions: UtilityStripActions) {
     const container = document.getElementById('utility-strip')!;
+    container.setAttribute('aria-label', t('nav.shortcuts'));
     container.innerHTML = `
       <div id="chat-strip-slot">
-        <button type="button" class="chat-strip-open" aria-label="${tHtml('nav.openChat')}">
+        <button type="button" class="chat-strip-open">
+          <span class="chat-strip-open-name visually-hidden">${tHtml('nav.openChat')}</span>
           <span class="chat-strip-open-icon" aria-hidden="true">💬</span>
           <span class="chat-strip-open-label">${tHtml('nav.chat')}</span>
-          <span class="chat-strip-open-count"></span>
+          <span class="chat-strip-open-count" aria-hidden="true"></span>
         </button>
       </div>
       <button type="button" class="utility-quests" aria-label="${tHtml('nav.quests')}">
@@ -33,8 +35,8 @@ export class UtilityStrip {
     this.questBadge = container.querySelector('.utility-quests-badge')!;
     this.chatCount = container.querySelector('.chat-strip-open-count')!;
     this.questButton = container.querySelector('.utility-quests')!;
-    this.chatButton = container.querySelector('.chat-strip-open')!;
-    this.chatButton.addEventListener('click', () => actions.onOpenChat());
+    this.chatName = container.querySelector('.chat-strip-open-name')!;
+    container.querySelector('.chat-strip-open')!.addEventListener('click', () => actions.onOpenChat());
     this.questButton.addEventListener('click', () => actions.onOpenQuests());
 
     gameClient.subscribe((state) => {
@@ -51,8 +53,8 @@ export class UtilityStrip {
   setChatUnread(count: number): void {
     this.chatCount.textContent = count > 0 ? countText(count) : '';
     this.chatCount.classList.toggle('visible', count > 0);
-    this.chatButton.setAttribute('aria-label', count > 0
+    this.chatName.textContent = count > 0
       ? t('nav.tabWithDetail', { tab: t('nav.openChat'), detail: t('nav.unread', { count, shown: countText(count) }) })
-      : t('nav.openChat'));
+      : t('nav.openChat');
   }
 }

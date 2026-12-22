@@ -40,6 +40,8 @@ export class PartyInviteCard {
   constructor(private gameClient: GameClient, private openParty: () => void, openPeopleHere: () => void) {
     this.root = document.createElement('div');
     this.root.className = 'party-invite-overlay';
+    this.root.setAttribute('role', 'region');
+    this.root.setAttribute('aria-label', 'Party notices');
     this.invitesEl = document.createElement('div');
     this.invitesEl.className = 'party-invite-list';
     this.invitesEl.setAttribute('aria-live', 'polite');

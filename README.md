@@ -184,6 +184,7 @@ This changes the client only; the server keeps running the deployed commit. Don'
 | `npm run build` | Build all packages: shared → client → server |
 | `npm start` | Run production server (must `npm run build` first) |
 | `npm run test` | Run all tests (vitest) |
+| `npm run test:e2e` | Browser and accessibility tests at phone, 320px and desktop sizes (run `npx playwright install chromium` once first) |
 | `npm run typecheck` | Type-check all packages (`tsc --build`) |
 
 > **Note:** `npm run build` must be run at least once before `npm run dev` on a fresh clone.
@@ -424,6 +425,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Back steps through overlays, then chat, then Battle, before leaving the app; Escape closes the top overlay
 - [x] Mobile-first responsive design
 - [x] Names on every control of the main screens for screen readers, checked by tests
+- [x] Rooms on the map can be reached, heard and opened from the keyboard, and the page can be pinched larger
+- [x] Browser tests of every main screen and window for accessibility rules, focus and Escape
 - [x] Text table for other languages (navigation, settings list, sign-in, name and class pick so far; English only for players)
 - [x] Modern mobile-game visual style (Lilita One + Nunito, glossy panels, chunky buttons, design tokens)
 - [x] Real-time combat screen (action rings, cast bars with telegraphs, status pips, floating numbers, reaction cards, skill bar with charge sweeps, live log ticker, between-fights status chip, art that fills small boards; adapts to portrait/landscape; honours reduced motion)

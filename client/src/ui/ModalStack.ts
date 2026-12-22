@@ -4,6 +4,7 @@
  */
 
 import type { AnalyticsView } from '@idle-party-rpg/shared';
+import { rememberControl } from './sameControl';
 
 const BASE_Z = 1500;
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -14,7 +15,8 @@ interface StackEntry {
   dismiss?: () => void;
   back?: () => boolean;
   holdsFocus: boolean;
-  returnFocus: HTMLElement | null;
+  /** The opener, or what stands in for it after a repaint. */
+  returnFocus: () => HTMLElement | null;
   view?: AnalyticsView;
 }
 
@@ -56,6 +58,8 @@ interface CloseWatcherLike {
 type CloseWatcherConstructor = new () => CloseWatcherLike;
 
 let closeWatcher: CloseWatcherLike | null = null;
+
+const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
 function hasDismissable(): boolean {
   for (const [el, entry] of tracked) {
@@ -106,24 +110,31 @@ function topModal(): HTMLElement | null {
   return top;
 }
 
-function focusModal(el: HTMLElement): void {
+/** The dialog in an overlay: only focus on it, not on the backdrop around it, has a screen reader say its name. */
+function dialogOf(el: HTMLElement): HTMLElement {
+  return el.matches(DIALOG) ? el : el.querySelector<HTMLElement>(DIALOG) ?? el;
+}
+
+export function focusModal(el: HTMLElement): void {
   if (!el.isConnected || !tracked.get(el)?.holdsFocus || el.contains(document.activeElement)) return;
   // The panel, not its first control: focusing a text field would raise a phone's keyboard.
-  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
-  el.focus({ preventScroll: true });
+  const panel = dialogOf(el);
+  if (!panel.hasAttribute('tabindex')) panel.setAttribute('tabindex', '-1');
+  if (panel.matches(DIALOG)) panel.setAttribute('aria-modal', 'true');
+  panel.focus({ preventScroll: true });
 }
 
 function restoreFocus(el: HTMLElement, target: HTMLElement | null): void {
   const active = document.activeElement;
   if (active && active !== document.body && !el.contains(active)) return;
-  const next = target?.isConnected ? target : topModal();
+  const next = target?.isConnected && !el.contains(target) ? target : topModal();
   if (!next) return;
   const wouldRaiseKeyboard = next.matches('input, textarea') && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
   if (!wouldRaiseKeyboard) next.focus({ preventScroll: true });
 }
 
 function tabStops(el: HTMLElement): HTMLElement[] {
-  return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.checkVisibility?.() ?? true);
+  return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(item => item.tabIndex >= 0 && (item.checkVisibility?.() ?? true));
 }
 
 function keepTabInsideModal(e: KeyboardEvent): void {
@@ -135,7 +146,7 @@ function keepTabInsideModal(e: KeyboardEvent): void {
   const last = stops[stops.length - 1];
   const active = document.activeElement as HTMLElement | null;
   const inside = !!active && modal.contains(active);
-  const atEdge = e.shiftKey ? active === first || active === modal : active === last;
+  const atEdge = stops.length === 0 || (e.shiftKey ? active === first || active === modal || active === dialogOf(modal) : active === last);
   if (inside && !atEdge) return;
   e.preventDefault();
   (e.shiftKey ? last : first)?.focus({ preventScroll: true });
@@ -160,7 +171,7 @@ export function bringToFront(el: HTMLElement, dismiss?: () => void, options: Bri
     back: options.back ?? existing?.back,
     holdsFocus: existing?.holdsFocus || opensModal,
     view: options.view ?? existing?.view,
-    returnFocus: opensModal ? (opener && !el.contains(opener) ? opener : null) : existing?.returnFocus ?? null,
+    returnFocus: opensModal ? (opener && !el.contains(opener) ? rememberControl(opener) : () => null) : existing?.returnFocus ?? (() => null),
   });
   // A microtask: callers often append or reveal `el` after this call, and it can't take focus until then.
   if (opensModal) queueMicrotask(() => focusModal(el));
@@ -175,7 +186,7 @@ export function registerDismiss(el: HTMLElement, dismiss: () => void): void {
     entry.dismiss = dismiss;
   } else {
     counter++;
-    tracked.set(el, { order: counter, dismiss, holdsFocus: false, returnFocus: null });
+    tracked.set(el, { order: counter, dismiss, holdsFocus: false, returnFocus: () => null });
   }
   syncCloseWatcher();
   noteStackChange();
@@ -188,7 +199,7 @@ export function suspendDismiss(el: HTMLElement): void {
     entry.dismiss = undefined;
   } else {
     counter++;
-    tracked.set(el, { order: counter, holdsFocus: false, returnFocus: null });
+    tracked.set(el, { order: counter, holdsFocus: false, returnFocus: () => null });
   }
   syncCloseWatcher();
   noteStackChange();
@@ -206,7 +217,7 @@ export function release(el: HTMLElement): void {
   el.style.removeProperty('z-index');
   const entry = tracked.get(el);
   tracked.delete(el);
-  if (entry?.holdsFocus) restoreFocus(el, entry.returnFocus);
+  if (entry?.holdsFocus) restoreFocus(el, entry.returnFocus());
   syncCloseWatcher();
   noteStackChange();
 }

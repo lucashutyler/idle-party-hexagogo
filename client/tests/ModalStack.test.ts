@@ -263,6 +263,43 @@ describe('ModalStack', () => {
       release(lower);
     });
 
+    it('focuses the dialog in an overlay, so its name is read, and marks it modal', async () => {
+      const overlay = makeEl();
+      overlay.innerHTML = '<div role="dialog" aria-label="Shop"><button>Buy</button></div>';
+      bringToFront(overlay, () => {});
+      await Promise.resolve();
+      const dialog = overlay.querySelector('[role="dialog"]')!;
+      expect(document.activeElement).toBe(dialog);
+      expect(dialog.getAttribute('aria-modal')).toBe('true');
+      pressTab(true);
+      expect(document.activeElement).toBe(overlay.querySelector('button'));
+      release(overlay);
+    });
+
+    it('goes round from the last control Tab can reach, not from one it skips', async () => {
+      const modal = makeEl();
+      modal.innerHTML = '<button id="on"></button><button id="off" tabindex="-1"></button>';
+      bringToFront(modal, () => {});
+      await Promise.resolve();
+      const on = modal.querySelector<HTMLElement>('#on')!;
+      on.focus();
+      expect(pressTab().defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(on);
+      release(modal);
+    });
+
+    it('hands focus to what replaced the opener in a repaint', async () => {
+      const list = makeEl();
+      list.innerHTML = '<button data-username="a">A</button><button data-username="b">B</button>';
+      list.querySelector<HTMLElement>('[data-username="b"]')!.focus();
+      const modal = makeEl();
+      bringToFront(modal, () => {});
+      await Promise.resolve();
+      list.innerHTML = '<button data-username="b">B, away</button><button data-username="a">A</button>';
+      release(modal);
+      expect(document.activeElement).toBe(list.querySelector('[data-username="b"]'));
+    });
+
     it('does not take focus back if something else was deliberately focused', async () => {
       const button = opener();
       const elsewhere = opener();
