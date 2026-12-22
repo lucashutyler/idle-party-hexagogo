@@ -16,6 +16,7 @@ import type {
   SkillDefinition,
   SkillSlot,
   DesignNote,
+  WorldEventDefinition,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -112,6 +113,7 @@ export interface ContentData {
   skills: Record<string, SkillDefinition>;
   skillSlotSchedules: Record<string, SkillSlot[]>;
   designNotes: Record<string, DesignNote>;
+  worldEvents: Record<string, WorldEventDefinition>;
   world: WorldData;
 }
 
@@ -145,6 +147,7 @@ export type TabId =
   | 'encounters'
   | 'tile-types'
   | 'dungeons'
+  | 'world-events'
   | 'maps'
   | 'map'
   | 'versions'
@@ -180,6 +183,7 @@ export const TABS: TabDef[] = [
   { id: 'encounters', label: 'Encounters', icon: '⚔' },
   { id: 'tile-types', label: 'Tile Types', icon: '■' },
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
+  { id: 'world-events', label: 'World Events', icon: '☾' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },
   { id: 'versions',   label: 'Versions',   icon: '⧉' },

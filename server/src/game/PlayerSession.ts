@@ -56,6 +56,7 @@ import {
   canClassEquipItem,
   emptyPotionBelt,
   normalizePotionBelt,
+  boosterRewards,
   isElixirActive,
   addBonuses,
   combatPotionsFor,
@@ -207,7 +208,7 @@ import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
-import type { LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
+import type { ActiveWorldEvent, ElixirBonuses, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
   chatBucket,
@@ -348,6 +349,7 @@ export class PlayerSession {
 
   /** Callback to get the rooms this member has explored and the rest of the party hasn't — set by PlayerManager. */
   getPartyFog?: () => string[] | null;
+  getWorldEvents?: () => ActiveWorldEvent[];
   getWaypoints?: () => ClientWaypoint[] | null;
 
   constructor(username: string, grids: WorldGrids, content: ContentStore, onQuestEvent?: (event: QuestEvent) => void) {
@@ -443,14 +445,20 @@ export class PlayerSession {
     if (Object.keys(mastery).length > 0) info.mastery = mastery;
     const potions = combatPotionsFor(this.potionBelt, this.character.inventory, id => this.content.getItem(id));
     if (potions.length > 0) info.potions = potions;
+    const rewards = boosterRewards(this.activeElixirBonuses());
+    if (rewards) info.rewards = rewards;
     return info;
   }
 
   /** Set bonuses plus the active elixir's buff. */
   private withElixir(bonuses: SetBonuses): SetBonuses {
-    if (!isElixirActive(this.activeElixir, Date.now())) return bonuses;
-    const def = this.content.getItem(this.activeElixir.itemId);
-    return def?.elixir ? addBonuses(bonuses, def.elixir.bonuses) : bonuses;
+    const elixir = this.activeElixirBonuses();
+    return elixir ? addBonuses(bonuses, elixir) : bonuses;
+  }
+
+  private activeElixirBonuses(): ElixirBonuses | undefined {
+    if (!isElixirActive(this.activeElixir, Date.now())) return undefined;
+    return this.content.getItem(this.activeElixir.itemId)?.elixir?.bonuses;
   }
 
   /** Take the potions a finished fight drank out of the bags. */
@@ -1362,7 +1370,13 @@ export class PlayerSession {
       dungeonResult: this.dungeonResult ?? undefined,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
       chatSeenAt: this.chatSeenAt,
+      worldEvents: this.worldEventsNow(),
     };
+  }
+
+  private worldEventsNow(): ActiveWorldEvent[] | undefined {
+    const active = this.getWorldEvents?.() ?? [];
+    return active.length > 0 ? active : undefined;
   }
 
   private recapBlock(recap: AwayLedger): Pick<ServerStateMessage, 'awayRecap' | 'awayRecapItemDefinitions'> {

@@ -15,6 +15,7 @@ import type { DungeonDefinition } from './DungeonTypes.js';
 import type { SkillDefinition } from './SkillTypes.js';
 import { getSkillTrigger } from './SkillTypes.js';
 import { packRawXp } from './XpRules.js';
+import type { FightConditions, FightModifiers } from './FightModifiers.js';
 import type {
   ForecastFloor,
   ForecastReason,
@@ -65,6 +66,7 @@ export interface RoomForecastInput {
   monsters: Record<string, MonsterDefinition>;
   encounters: Record<string, EncounterDefinition>;
   pace?: CombatPace;
+  modifiers?: FightModifiers;
 }
 
 export interface DungeonForecastInput {
@@ -78,6 +80,7 @@ export interface DungeonForecastInput {
   /** 0-based floor a party already inside the run stands on. Default 0. */
   startFloorIndex?: number;
   pace?: CombatPace;
+  modifiers?: FightModifiers;
 }
 
 export interface BattleForecastInput {
@@ -390,8 +393,15 @@ export function partyKey(players: readonly PartyCombatantInit[]): string {
     ...(p.attack ? [skillFingerprint(p.attack)] : []),
     ...(p.actionOrder?.length ? [p.actionOrder] : []),
     ...(p.potions?.length ? [p.potions] : []),
+    ...(p.rewards ? [{ rewards: p.rewards }] : []),
   ])).sort();
   return `pk${hashString(parts.join('|'))}`;
+}
+
+/** `partyKey` plus what the world does to fights right now: what every forecast, tally and gauge is kept under. */
+export function fightKey(players: readonly PartyCombatantInit[], conditions: FightConditions): string {
+  const key = partyKey(players);
+  return conditions.key ? `${key}~${conditions.key}` : key;
 }
 
 // --- Reasons ---
@@ -720,7 +730,7 @@ class RoomSampler implements Sampler {
     const index = this.nextStratum();
     const stratum = this.strata[index];
     const monsters = createEncounter(undefined, this.input.monsters, {}, this.input.encounters, stratum.table, this.rng);
-    const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace });
+    const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, modifiers: this.input.modifiers });
     const outcome = yield* fightSteps(state, this.rng, this.horizonMs ?? defaultHorizonMs(state), budget);
     const tally = this.tallies[index];
     const packXp = packRawXp(monsters);
@@ -911,7 +921,7 @@ class DungeonSampler implements Sampler {
       const plan = this.plans[f];
       const tally = this.tallies[f];
       const monsters = createEncounter(undefined, this.input.monsters, {}, this.input.encounters, plan.table, this.rng);
-      const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace });
+      const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, modifiers: this.input.modifiers });
       const enrageAt = earliestEnrage(state);
       const last = yield* fightSteps(state, this.rng, this.horizonMs ?? defaultHorizonMs(state), budget);
       totalMs += last.elapsedMs;

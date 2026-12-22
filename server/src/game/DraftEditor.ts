@@ -17,12 +17,13 @@ import type {
   SkillDefinition,
   SkillSlot,
   DesignNote,
+  WorldEventDefinition,
   WorldTileDefinition,
   WorldMapMeta,
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { roomEffectProblems, worldEventProblems, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
@@ -35,7 +36,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes',
+  'skills', 'designNotes', 'worldEvents',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -606,6 +607,8 @@ export class DraftEditor {
   // --- Tile Type CRUD ---
 
   private upsertTileTypeCore(snapshot: ContentSnapshot, tileType: TileTypeDefinition): string | null {
+    const problems = roomEffectProblems(tileType.effects);
+    if (problems.length > 0) return problems.join(' ');
     if (!snapshot.tileTypes || snapshot.tileTypes.length === 0) {
       // Old snapshot predates tile types — seed from live content.
       snapshot.tileTypes = Object.values(this.liveContent().getAllTileTypes());
@@ -741,6 +744,41 @@ export class DraftEditor {
 
   // --- Design Note CRUD ---
 
+  /** An old draft without the key would keep the live events on deploy, so its first edit starts from them. */
+  private worldEventsOf(snapshot: ContentSnapshot): WorldEventDefinition[] {
+    snapshot.worldEvents ??= Object.values(this.liveContent().getAllWorldEvents());
+    return snapshot.worldEvents;
+  }
+
+  private upsertWorldEventCore(snapshot: ContentSnapshot, event: WorldEventDefinition): string | null {
+    const problems = worldEventProblems(event);
+    if (problems.length > 0) return problems.join(' ');
+    const events = this.worldEventsOf(snapshot);
+    const idx = events.findIndex(e => e.id === event.id);
+    if (idx >= 0) events[idx] = event; else events.push(event);
+    return null;
+  }
+
+  upsertWorldEvent(versionId: string, event: WorldEventDefinition): Promise<DraftResult<WorldEventDefinition>> {
+    return this.editDraft<DraftResult<WorldEventDefinition>>(versionId, async snapshot => {
+      const err = this.upsertWorldEventCore(snapshot, event);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.worldEvents ?? [] };
+    });
+  }
+
+  deleteWorldEvent(versionId: string, id: string): Promise<DraftResult<WorldEventDefinition>> {
+    return this.editDraft<DraftResult<WorldEventDefinition>>(versionId, async snapshot => {
+      const events = this.worldEventsOf(snapshot);
+      const idx = events.findIndex(e => e.id === id);
+      if (idx < 0) return { success: false, status: 400, error: 'World event not found.' };
+      events.splice(idx, 1);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: events };
+    });
+  }
+
   private upsertDesignNoteCore(snapshot: ContentSnapshot, note: DesignNote): string | null {
     if (!snapshot.designNotes) snapshot.designNotes = [];
     const idx = snapshot.designNotes.findIndex(n => n.id === note.id);
@@ -778,6 +816,8 @@ export class DraftEditor {
   private upsertTileCore(snapshot: ContentSnapshot, input: Omit<WorldTileDefinition, 'id'> & { id?: string }): string | null {
     const zoneConflict = zoneMapConflict(snapshot.world.tiles, input);
     if (zoneConflict) return zoneConflict;
+    const effectProblems = input.effects === 'none' ? [] : roomEffectProblems(input.effects);
+    if (effectProblems.length > 0) return effectProblems.join(' ');
 
     const idx = snapshot.world.tiles.findIndex(t => t.mapId === input.mapId && t.col === input.col && t.row === input.row);
     if (idx >= 0) {
@@ -965,6 +1005,7 @@ export class DraftEditor {
       case 'tileTypes': return snapshot.tileTypes ?? [];
       case 'skills': return snapshot.skills ?? [];
       case 'designNotes': return snapshot.designNotes ?? [];
+      case 'worldEvents': return snapshot.worldEvents ?? [];
     }
   }
 
@@ -989,6 +1030,7 @@ export class DraftEditor {
       case 'tileTypes': return this.upsertTileTypeCore(snapshot, entry as TileTypeDefinition);
       case 'skills': return this.upsertSkillCore(snapshot, entry as SkillDefinition);
       case 'designNotes': return this.upsertDesignNoteCore(snapshot, entry as DesignNote);
+      case 'worldEvents': return this.upsertWorldEventCore(snapshot, entry as WorldEventDefinition);
     }
   }
 
@@ -1036,6 +1078,7 @@ export class DraftEditor {
       case 'tileTypes': return this.deleteTileType(versionId, id);
       case 'skills': return this.deleteSkill(versionId, id);
       case 'designNotes': return this.deleteDesignNote(versionId, id);
+      case 'worldEvents': return this.deleteWorldEvent(versionId, id);
     }
   }
 }

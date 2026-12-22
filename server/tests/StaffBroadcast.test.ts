@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NotificationPreferences } from '@idle-party-rpg/shared';
+import type { ActiveWorldEvent, NotificationPreferences } from '@idle-party-rpg/shared';
 import { BROADCASTS_PER_HOUR, BroadcastService, OUTBOUND_PER_SECOND, WORLD_EVENTS_PER_DAY } from '../src/staff/BroadcastService.js';
 import type { BroadcastRecord } from '../src/staff/BroadcastService.js';
 import { parseStaffAudience } from '../src/staff/StaffAudience.js';
@@ -135,6 +135,59 @@ describe('staff broadcasts', () => {
     await send({ text: 'Down at ten' });
     now += 24 * HOUR;
     await send({ text: 'More', topic: 'world_event' });
+  });
+
+  describe('when a world event starts', () => {
+    const run = (id: string, startsAt = now): ActiveWorldEvent =>
+      ({ id, name: `Event ${id}`, description: 'Go!', modifiers: { xpPercent: 25 }, startsAt, endsAt: startsAt + 3_600_000 });
+    const text = 'Event a has started! Go! (+25% XP)';
+    const announce = async (...events: ActiveWorldEvent[]) => {
+      broadcasts.announceWorldEvents(events);
+      await new Promise(resolve => setImmediate(resolve));
+    };
+
+    it('tells everyone who wants world event news, once, across ticks and a restart', async () => {
+      prefer('Anna', { events: { world_announcement: [] } });
+      const event = run('a');
+      await announce(event);
+      await announce(event);
+      await newService();
+      await announce(event);
+      expect(serverLines('Bert')).toEqual([text]);
+      expect(inbox('Bert')).toEqual([['world_announcement', text]]);
+      expect(inbox('Anna')).toEqual([]);
+      expect(log.saved).toMatchObject([{ topic: 'world_event', recipientCount: 1, critical: false }]);
+    });
+
+    it('tells of the next run of the same event', async () => {
+      await announce(run('a'));
+      await announce(run('a', now + 7 * 24 * 3_600_000));
+      expect(inbox('Bert')).toHaveLength(2);
+    });
+
+    it('shares the daily limit with news from staff, both ways', async () => {
+      await send({ text: 'By hand', topic: 'world_event' });
+      const all = [run('a'), run('b'), run('c'), run('d')];
+      await announce(...all);
+      expect(inbox('Bert')).toHaveLength(WORLD_EVENTS_PER_DAY);
+      await expect(send({ text: 'More', topic: 'world_event' })).rejects.toMatchObject({ status: 429 });
+      now += 24 * 3_600_000 + 1;
+      await announce(...all);
+      expect(inbox('Bert')).toHaveLength(WORLD_EVENTS_PER_DAY);
+    });
+
+    it('leaves the hourly limit on staff announcements alone', async () => {
+      await announce(run('a'), run('b'), run('c'));
+      for (let i = 0; i < BROADCASTS_PER_HOUR; i++) await send({ text: `Note ${i}` });
+      await expect(send({ text: 'One more' })).rejects.toMatchObject({ status: 429 });
+    });
+
+    it('sends nothing it could not record', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(log, 'save').mockRejectedValueOnce(new Error('disk full'));
+      await announce(run('a'));
+      expect(inbox('Bert')).toEqual([]);
+    });
   });
 
   it('counts world event news that is still being recorded', async () => {

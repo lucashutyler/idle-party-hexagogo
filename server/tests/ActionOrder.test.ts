@@ -63,6 +63,7 @@ function contentStore(): ContentStore {
     getAllDungeons: () => ({}),
     getHenchman: () => undefined,
     ...fakeSkillContent(),
+    getTileType: () => undefined,
     getSkill: (id: string) => SKILLS[id],
     getAllSkills: () => SKILLS,
   } as unknown as ContentStore;

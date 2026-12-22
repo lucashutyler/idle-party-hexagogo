@@ -84,3 +84,9 @@ describe('planning a paste', () => {
     expect(planPaste(copyRooms(many.slice(1))!, { col: 0, row: 500 }, 'main', null, content([])).problem).toBeNull();
   });
 });
+
+it('copies a room\'s own fight effects, and that it has none', () => {
+  for (const effects of ['none' as const, [{ target: { kind: 'party' as const }, damagePercent: 5 }]]) {
+    expect(copyRooms([room('a', 0, 0, { effects })])!.rooms[0].fields.effects).toEqual(effects);
+  }
+});

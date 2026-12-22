@@ -1,4 +1,7 @@
-import { MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST } from '@idle-party-rpg/shared';
+import {
+  MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
+  MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+} from '@idle-party-rpg/shared';
 
 const sharedComponents = {
   securitySchemes: {
@@ -47,6 +50,23 @@ const sharedComponents = {
           },
         },
         teachesRecipeId: { type: 'string', description: 'A recipe scroll: used up to learn this recipe, which must have mustLearn' },
+        elixir: {
+          type: 'object',
+          description: 'A timed buff the drinker gets. Set bonus fields apply to fights; the three reward fields change what won fights pay.',
+          required: ['durationMinutes', 'bonuses'],
+          properties: {
+            durationMinutes: { type: 'integer', minimum: 1, maximum: MAX_ELIXIR_MINUTES },
+            bonuses: {
+              type: 'object',
+              additionalProperties: { type: 'number' },
+              properties: {
+                xpPercent: { type: 'integer', minimum: 0, maximum: MAX_BOOSTER_REWARD_PERCENT.xpPercent, description: 'More XP for the drinker' },
+                goldPercent: { type: 'integer', minimum: 0, maximum: MAX_BOOSTER_REWARD_PERCENT.goldPercent, description: 'More coins for the drinker' },
+                dropPercent: { type: 'integer', minimum: 0, maximum: MAX_BOOSTER_REWARD_PERCENT.dropPercent, description: 'Better drop chances for the party; only the best one running counts' },
+              },
+            },
+          },
+        },
         portal: { type: 'boolean', description: 'A town portal scroll: takes the whole party to the reader\'s bound town' },
       },
     },
@@ -234,6 +254,69 @@ const sharedComponents = {
         unlocksAtLevel: { type: 'number', description: 'Integer 1-100' },
       },
     },
+    RoomEffect: {
+      type: 'object',
+      description: 'A small change to overworld fights in a room. At least one percent is needed.',
+      required: ['target'],
+      properties: {
+        name: { type: 'string', maxLength: MAX_ROOM_EFFECT_NAME, example: 'Swamp mist' },
+        target: {
+          type: 'object',
+          required: ['kind'],
+          properties: {
+            kind: { type: 'string', enum: ['party', 'class', 'monsters', 'monster_ids'] },
+            className: { type: 'string', description: 'For kind class' },
+            monsterIds: { type: 'array', items: { type: 'string' }, description: 'For kind monster_ids' },
+            groupName: { type: 'string', description: 'What players read for the listed monsters', example: 'Undead' },
+          },
+        },
+        window: {
+          type: 'object',
+          description: 'Whole UTC hours it is at work; may pass midnight. Absent = always',
+          required: ['fromHour', 'toHour'],
+          properties: { fromHour: { type: 'integer', minimum: 0, maximum: 23 }, toHour: { type: 'integer', minimum: 0, maximum: 23 } },
+        },
+        damagePercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
+        damageTakenPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
+        hpPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
+        speedPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
+      },
+    },
+    WorldEventDefinition: {
+      type: 'object',
+      required: ['id', 'name', 'description', 'schedule', 'modifiers'],
+      properties: {
+        id: { type: 'string', example: 'blood_moon' },
+        name: { type: 'string', maxLength: MAX_WORLD_EVENT_NAME, example: 'Blood Moon' },
+        description: { type: 'string', maxLength: MAX_WORLD_EVENT_TEXT },
+        icon: { type: 'string', description: 'One emoji' },
+        schedule: {
+          type: 'object',
+          description: 'Once, with startsAt and endsAt, or weekly, with days, time and durationMinutes. All times are UTC.',
+          required: ['kind'],
+          properties: {
+            kind: { type: 'string', enum: ['once', 'weekly'] },
+            startsAt: { type: 'string', format: 'date-time' },
+            endsAt: { type: 'string', format: 'date-time' },
+            days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, description: '0 is Sunday' },
+            time: { type: 'string', example: '18:00' },
+            durationMinutes: { type: 'integer', minimum: 1 },
+          },
+        },
+        modifiers: {
+          type: 'object',
+          description: 'Whole percents. Events running together add up within the same limits.',
+          properties: {
+            xpPercent: { type: 'integer', minimum: 0, maximum: MAX_EVENT_REWARD_PERCENT.xpPercent },
+            goldPercent: { type: 'integer', minimum: 0, maximum: MAX_EVENT_REWARD_PERCENT.goldPercent },
+            dropPercent: { type: 'integer', minimum: 0, maximum: MAX_EVENT_REWARD_PERCENT.dropPercent },
+            monsterHpPercent: { type: 'integer', minimum: 0, maximum: MAX_EVENT_MONSTER_PERCENT },
+            monsterDamagePercent: { type: 'integer', minimum: 0, maximum: MAX_EVENT_MONSTER_PERCENT },
+          },
+        },
+        announce: { type: 'boolean', description: 'False sends no notice when it starts' },
+      },
+    },
     WorldTileDefinition: {
       type: 'object',
       required: ['col', 'row', 'type', 'zone', 'name'],
@@ -252,6 +335,10 @@ const sharedComponents = {
         entryRequirements: {
           $ref: '#/components/schemas/RoomEntryRequirements',
           description: 'Gate on entering this room. Overrides the tile type gate field by field.',
+        },
+        effects: {
+          description: "Replaces the tile type's effects. 'none' only takes those away.",
+          oneOf: [{ type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' } }, { type: 'string', enum: ['none'] }],
         },
         waypoint: {
           type: 'object',
@@ -344,6 +431,10 @@ const sharedComponents = {
         entryRequirements: {
           $ref: '#/components/schemas/RoomEntryRequirements',
           description: 'Default gate for every room of this type. Rooms override it field by field.',
+        },
+        effects: {
+          type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' },
+          description: 'Changes to fights in every room of this type that has none of its own.',
         },
       },
     },
@@ -503,6 +594,7 @@ export const adminSwaggerSpec = {
     { name: 'Overview', description: 'Server stats and content' },
     { name: 'Items', description: 'Item definition CRUD' },
     { name: 'Monsters', description: 'Monster definition CRUD' },
+    { name: 'World events', description: 'World event definition CRUD' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
     { name: 'Skills', description: 'Skill definition CRUD and per-class slot schedules' },
@@ -880,6 +972,45 @@ export const adminSwaggerSpec = {
         responses: {
           200: { description: 'Monster deleted, returns all monsters' },
           400: { description: 'Monster not found' },
+        },
+      },
+    },
+
+    // ── World events ──
+    '/api/admin/world-events': {
+      get: {
+        tags: ['World events'],
+        summary: 'List all world events',
+        responses: { 200: { description: 'All world event definitions keyed by ID' } },
+      },
+    },
+    '/api/admin/world-events/{id}': {
+      put: {
+        tags: ['World events'],
+        summary: 'Add or update a world event',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/WorldEventDefinition' } } },
+        },
+        responses: {
+          200: { description: 'World event saved, returns all world events' },
+          400: { description: 'A field is missing or outside its limits' },
+        },
+      },
+      delete: {
+        tags: ['World events'],
+        summary: 'Delete a world event',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: { description: 'World event deleted, returns all world events' },
+          400: { description: 'World event not found' },
         },
       },
     },

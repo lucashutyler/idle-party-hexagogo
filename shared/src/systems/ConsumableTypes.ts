@@ -1,3 +1,5 @@
+import { describeRewards } from './FightModifiers.js';
+import type { RewardPercents } from './FightModifiers.js';
 import type { ItemDefinition } from './ItemTypes.js';
 import type { SetBonuses } from './SetTypes.js';
 import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
@@ -10,7 +12,8 @@ export type PotionEffect =
 
 export type PotionKind = PotionEffect['kind'];
 
-export type ElixirBonuses = Omit<SetBonuses, 'grantedSkillIds'>;
+/** The reward percents make an elixir a booster. They stay out of the set bonuses, so `addBonuses` leaves them behind. */
+export type ElixirBonuses = Omit<SetBonuses, 'grantedSkillIds'> & RewardPercents;
 
 /** An elixir: drunk outside combat for a buff lasting a number of real minutes. */
 export interface ElixirEffect {
@@ -45,7 +48,7 @@ export const POTION_KIND_LABELS: Record<PotionKind, string> = {
   revive: 'Revive potion',
 };
 
-export const ELIXIR_BONUS_FIELDS: (keyof ElixirBonuses)[] = [
+export const ELIXIR_BONUS_FIELDS: Exclude<keyof ElixirBonuses, keyof RewardPercents>[] = [
   'damagePercent', 'damageResistancePercent', 'cooldownReduction',
   'bonusAttackMin', 'bonusAttackMax', 'damageReductionMin', 'damageReductionMax',
   'magicReductionMin', 'magicReductionMax', 'flatHp', 'percentHp',
@@ -93,6 +96,8 @@ export function describeElixirBonuses(bonuses: ElixirBonuses): string {
   if (bonuses.flatHp) parts.push(`+${bonuses.flatHp} HP`);
   if (bonuses.percentHp) parts.push(`+${bonuses.percentHp}% HP`);
   parts.push(...statusResistTexts(bonuses));
+  const rewards = describeRewards(bonuses);
+  if (rewards) parts.push(rewards);
   return parts.join(', ') || 'No effect';
 }
 

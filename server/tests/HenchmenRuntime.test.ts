@@ -82,6 +82,7 @@ function createFakeContentStore(henchmen: Record<string, HenchmanDefinition>): C
     getDungeon: (id: string) => (id === DUNGEON_ID ? DUNGEON : undefined),
     getAllDungeons: () => ({ [DUNGEON_ID]: DUNGEON }),
     ...fakeSkillContent(),
+    getTileType: () => undefined,
   } as unknown as ContentStore;
 }
 

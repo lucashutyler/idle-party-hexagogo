@@ -44,7 +44,7 @@ let originalCwd: string;
 const CONTENT_TYPES: DraftContentType[] = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes',
+  'skills', 'designNotes', 'worldEvents',
 ];
 
 beforeAll(async () => {
@@ -547,6 +547,25 @@ describe('merge_zones and replace_text (writeTools)', () => {
     expect(real.applied).toBe(true);
     expect((await versionStore.loadSnapshot(version.id)).quests?.[0].description).toBe('Find the Calm Bay.');
     expect(await replaceText(deps, version.id, { find: 'Bay', replace: 'Cove' })).toHaveProperty('error');
+  });
+});
+
+describe('world events and room effects in a draft', () => {
+  const moon = {
+    id: 'moon', name: 'Moon', description: 'Red.', modifiers: { xpPercent: 50 },
+    schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 },
+  };
+
+  it('are written, and refused outside their limits', async () => {
+    const { deps, contentStore, versionStore } = await setupDeps();
+    const version = await versionStore.createDraft('Draft', null, contentStore.toSnapshot());
+    expect(await upsertContent(deps, 'worldEvents', version.id, moon)).toMatchObject({ success: true, upserted: ['moon'], totalOfType: 1 });
+    expect(await upsertContent(deps, 'worldEvents', version.id, { ...moon, modifiers: { xpPercent: 51 } })).toMatchObject({ error: expect.stringContaining('xpPercent') });
+    const type = Object.values(contentStore.getAllTileTypes())[0];
+    const bad = [{ target: { kind: 'party' }, damagePercent: 90 }];
+    expect(await upsertContent(deps, 'tileTypes', version.id, { ...type, effects: bad })).toMatchObject({ error: expect.stringContaining('damagePercent') });
+    expect((await versionStore.loadSnapshot(version.id)).worldEvents).toEqual([moon]);
+    expect(contentStore.getAllWorldEvents()).toEqual({});
   });
 });
 

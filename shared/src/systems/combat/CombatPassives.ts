@@ -211,17 +211,21 @@ export function playerCastMs(owner: PartyCombatant, skill: SkillDefinition): num
   return ceilToStep(actionTimeMs(owner, skill, skillCastTimeMs(skill)));
 }
 
-function timedFieldMs(pace: CombatPace, seconds: number | undefined): number {
-  return Number.isFinite(seconds) ? paceEngineMs(pace, Math.min(MAX_CHARGE_SECONDS, seconds as number)) : 0;
+function timedFieldMs(pace: CombatPace, seconds: number | undefined, speed: number): number {
+  return Number.isFinite(seconds) ? paceEngineMs(pace, Math.min(MAX_CHARGE_SECONDS, seconds as number) / speed) : 0;
 }
 
-export function skillChargeMs(pace: CombatPace, skill: SkillDefinition): number {
-  return timedFieldMs(pace, skill.charge);
+function speedOf(owner: PartyCombatant): number {
+  return owner.factors?.speed ?? 1;
+}
+
+export function skillChargeMs(pace: CombatPace, owner: PartyCombatant, skill: SkillDefinition): number {
+  return timedFieldMs(pace, skill.charge, speedOf(owner));
 }
 
 /** An instant has none, whatever stale value its content holds. */
-export function skillRecoveryMs(pace: CombatPace, skill: SkillDefinition): number {
-  return getSkillTrigger(skill) ? 0 : timedFieldMs(pace, skill.recovery);
+export function skillRecoveryMs(pace: CombatPace, owner: PartyCombatant, skill: SkillDefinition): number {
+  return getSkillTrigger(skill) ? 0 : timedFieldMs(pace, skill.recovery, speedOf(owner));
 }
 
 function ownCastMs(owner: PartyCombatant, skill: SkillDefinition): number {
@@ -230,12 +234,12 @@ function ownCastMs(owner: PartyCombatant, skill: SkillDefinition): number {
 
 /** A skill's whole cycle before CDR: cast, then recovery, then charge. */
 export function baseCycleMs(pace: CombatPace, owner: PartyCombatant, skill: SkillDefinition): number {
-  return ownCastMs(owner, skill) + skillRecoveryMs(pace, skill) + skillChargeMs(pace, skill);
+  return ownCastMs(owner, skill) + skillRecoveryMs(pace, owner, skill) + skillChargeMs(pace, owner, skill);
 }
 
 /** Charge after CDR, which never touches recovery. Attack and Enemy-casts instants ignore CDR. */
 function reducedChargeMs(pace: CombatPace, owner: PartyCombatant, skill: SkillDefinition, allPlayers: PartyCombatant[]): number {
-  const charge = skillChargeMs(pace, skill);
+  const charge = skillChargeMs(pace, owner, skill);
   if (skill.type === 'attack' || getSkillTrigger(skill) === 'enemy_cast') return charge;
   const reduction = Math.round(cooldownReductionSeconds(owner, allPlayers) * 1000 / COMBAT_STEP_MS) * COMBAT_STEP_MS;
   return Math.max(0, charge - reduction);
@@ -244,7 +248,7 @@ function reducedChargeMs(pace: CombatPace, owner: PartyCombatant, skill: SkillDe
 /** One step at least, so an instant with no charge can't re-trigger itself. */
 function timedCycleMs(pace: CombatPace, owner: PartyCombatant, skill: SkillDefinition, allPlayers: PartyCombatant[]): number {
   const base = baseCycleMs(pace, owner, skill);
-  const cycle = ownCastMs(owner, skill) + skillRecoveryMs(pace, skill) + reducedChargeMs(pace, owner, skill, allPlayers);
+  const cycle = ownCastMs(owner, skill) + skillRecoveryMs(pace, owner, skill) + reducedChargeMs(pace, owner, skill, allPlayers);
   return Math.max(COMBAT_STEP_MS, cycle, Math.min(base, MIN_COOLDOWN_MS));
 }
 

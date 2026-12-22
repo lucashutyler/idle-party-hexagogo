@@ -25,6 +25,7 @@ import { actionLabel, bindAction, getRoomActions, lockTravel, questMarks } from 
 import type { RoomAction, RoomActionLookups, RoomContents } from '../ui/RoomActions';
 import { previewRoomLock, previewTravelLock, roomLockLines, roomRequirements } from '../ui/RoomEntryCheck';
 import { ShopPopup } from '../ui/ShopPopup';
+import { roomEffectLines } from '../ui/worldEffects';
 import { RoomSheet } from '../ui/RoomSheet';
 import type { RoomSheetModel } from '../ui/RoomSheet';
 import { lockCardKey, lockCardTitle, showLockDialog } from '../ui/LockCard';
@@ -836,6 +837,7 @@ export class MapScreen implements Screen {
       levels: band ? { text: levelBandText(band), danger: isLevelDanger(band, partyBestLevel(state)) } : null,
       mainStory: info.mainStory?.[0] ?? null,
       partyFog: !!info.partyFog,
+      effects: roomEffectLines(tileDef, this.worldCache),
       lock: this.roomLock(tileDef, state),
       route,
       routeLines: routePreviewLines(route, state),
@@ -938,6 +940,7 @@ export class MapScreen implements Screen {
     }
     this.shownForecastKey = state?.social?.party?.forecastKey ?? null;
     this.roomView.metMonsters = info.isUnlocked && tileDef ? this.monstersMetIn(tileDef) : null;
+    this.roomView.effects = info.isUnlocked || info.isCurrentTile ? roomEffectLines(tileDef, this.worldCache) : [];
     this.roomView.show(info);
   }
 

@@ -61,6 +61,19 @@ describe('RoomView modal pipeline', () => {
     expect(line()).toBeNull();
   });
 
+  it('lists what the room does to fights, and what it does not do now', () => {
+    const view = new RoomView(document.body, () => {});
+    view.effects = [{ short: 'Mist', text: 'Mist <b>: Your party −5% speed', open: true }, { short: 'Dusk', text: 'Dusk: Monsters +5% HP', open: false }];
+    for (const isCurrentTile of [true, false]) {
+      view.show(makeInfo({ isCurrentTile }));
+      const text = document.querySelector('.room-view')!.textContent;
+      expect(text).toContain('✨ Mist <b>: Your party −5% speed');
+      expect(text).toContain('✨ Not now: Dusk: Monsters +5% HP');
+    }
+    view.show(makeInfo({ isUnlocked: false }));
+    expect(document.querySelector('.room-view')!.textContent).not.toContain('Mist');
+  });
+
   it('waits for a press on a button to end before the monsters line moves it', () => {
     const view = new RoomView(document.body, () => {});
     view.roomId = 'room-1';

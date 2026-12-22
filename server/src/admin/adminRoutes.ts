@@ -10,8 +10,8 @@ import { DelayMonitor, summarizeParties } from './liveOverview.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
-import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, worldEventProblems, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import type { WorldEventDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -32,7 +32,7 @@ import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
-import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -500,6 +500,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       skills: content.getAllSkills(),
       skillSlotSchedules: content.getAllSkillSlotSchedules(),
       designNotes: content.getAllDesignNotes(),
+      worldEvents: content.getAllWorldEvents(),
       world: content.getWorld(),
     });
   });
@@ -528,12 +529,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: WAYPOINT_SHAPE_ERROR });
       return;
     }
+    const roomEffects = parseRoomEffects(req.body.effects);
+    if ('error' in roomEffects) {
+      res.status(400).json({ error: roomEffects.error });
+      return;
+    }
 
     // Only include encounterTable if it has entries
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, effects: roomEffects.effects };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -1180,6 +1186,45 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── World event endpoints ────────────────────────────────
+
+  router.get('/world-events', (_req, res) => {
+    res.json({ worldEvents: getContentStore().getAllWorldEvents() });
+  });
+
+  /** Add or update a world event. Supports ?versionId= for draft editing. */
+  router.put('/world-events/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const event: WorldEventDefinition = { ...req.body, id: req.params.id };
+    const problems = worldEventProblems(event);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' ') }); return; }
+
+    if (versionId) {
+      const result = await draftEditor.upsertWorldEvent(versionId, event);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, worldEvents: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      await content.addOrUpdateWorldEvent(event);
+      res.json({ success: true, worldEvents: content.getAllWorldEvents() });
+    }
+  });
+
+  /** Delete a world event. Supports ?versionId= for draft editing. */
+  router.delete('/world-events/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteWorldEvent(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, worldEvents: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteWorldEvent(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, worldEvents: content.getAllWorldEvents() });
+    }
+  });
+
   // ── Quest endpoints ─────────────────────────────────────
 
   /** List all quests. */
@@ -1423,6 +1468,12 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
 
+    const typeEffects = parseRoomEffects(req.body.effects);
+    if ('error' in typeEffects || typeEffects.effects === 'none') {
+      res.status(400).json({ error: 'error' in typeEffects ? typeEffects.error : 'A tile type without effects leaves them out.' });
+      return;
+    }
+
     const def = {
       id: tileTypeId,
       name,
@@ -1431,6 +1482,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       traversable,
       requiredItemId: requiredItemId || undefined,
       entryRequirements: normalizeRoomRequirements(entryRequirements),
+      effects: typeEffects.effects,
     };
 
     if (versionId) {
@@ -1682,6 +1734,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const designNotesRecord = snapshot.designNotes !== undefined
       ? toRecord(snapshot.designNotes)
       : getContentStore().getAllDesignNotes();
+    const worldEventsRecord = snapshot.worldEvents !== undefined
+      ? toRecord(snapshot.worldEvents)
+      : getContentStore().getAllWorldEvents();
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
       : getContentStore().getAllHenchmen();
@@ -1693,7 +1748,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, world: snapshot.world });
   });
 
   /** Rename a draft version. */

@@ -407,6 +407,74 @@
     display: none;
   }
 }
+
+/* ── World events and room effects ───────────────────────── */
+/* The row and its hit-slop into the stage make 44px, less the 12px the line above reaches in. */
+.combat-world-bar {
+  position: relative;
+  z-index: 4;
+  flex: 0 0 40px;
+  height: 40px;
+  min-width: 0;
+  background: linear-gradient(90deg, rgba(92, 54, 10, 0.96) 0%, rgba(30, 20, 40, 0.94) 70%, rgba(6, 9, 24, 0.92) 100%);
+  border-bottom: 1px solid var(--gold-deep);
+}
+.combat-world-bar[hidden] {
+  display: none;
+}
+.world-bar {
+  position: relative;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 0 calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
+  background: transparent;
+  border: none;
+  color: var(--text-1);
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.world-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -16px;
+}
+.world-bar:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+.world-bar:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.world-bar-title,
+.world-bar-detail {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.world-bar-title {
+  color: var(--gold);
+}
+.world-bar-detail {
+  color: var(--text-2);
+}
+@media (max-height: 500px) {
+  .combat-world-bar {
+    display: none;
+  }
+}
+
 /* A shown quest line sits where the Run / Leave / forecast hit-slop would reach. */
 @media not all and (max-height: 500px) {
   .combat-header:has(+ .combat-quest-tracker:not([hidden])) .combat-run-btn::after,
@@ -2668,10 +2736,11 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   #screen-combat.active {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: 36px auto minmax(0, 1fr) calc(148px * var(--text-scale, 1));
+    grid-template-rows: 36px auto auto minmax(0, 1fr) calc(148px * var(--text-scale, 1));
   }
   .combat-header,
   .combat-quest-tracker,
+  .combat-world-bar,
   .combat-stage {
     grid-column: 1 / -1;
   }
@@ -2681,13 +2750,16 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   .combat-quest-tracker {
     grid-row: 2;
   }
-  .combat-stage {
+  .combat-world-bar {
     grid-row: 3;
+  }
+  .combat-stage {
+    grid-row: 4;
   }
   .combat-skillbar,
   .combat-skillbar.empty {
     grid-column: 1;
-    grid-row: 4;
+    grid-row: 5;
     height: auto;
     padding-top: 10px;
     padding-bottom: 10px;
@@ -2702,7 +2774,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   }
   .combat-log-wrapper:not(.fullscreen) {
     grid-column: 2;
-    grid-row: 4;
+    grid-row: 5;
     border-left: 1px solid rgba(255, 255, 255, 0.06);
   }
 }

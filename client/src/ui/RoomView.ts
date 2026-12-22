@@ -9,6 +9,8 @@ import { forecastHeadline } from '../combat/ForecastFormat';
 import { renderAssetImg, roomBackdropUrls } from './assets';
 import { deferWhilePressed, setHtml } from './render';
 import { WANTS_PARTY_TEXT, taggedNameHtml } from './guildTag';
+import { ROOM_EFFECT_ICON } from './worldEffects';
+import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
 
 const ROOM_VIEW_MONSTERS = 8;
@@ -37,6 +39,8 @@ export class RoomView {
   actions: RoomAction[] = [];
   /** Names of the monsters met here. Set externally before showing; null hides the line. */
   metMonsters: string[] | null = null;
+  /** What the room does to fights in it. */
+  effects: RoomEffectLine[] = [];
   /** Whether the party is walking a route. Set externally before showing. */
   isTraveling = false;
   /** Stop here: end the route in whatever room the party has reached, which may be past this one. */
@@ -124,6 +128,11 @@ export class RoomView {
     return this.metMonsters ? `${MONSTERS_ICON} ${metMonstersText(this.metMonsters, ROOM_VIEW_MONSTERS)}` : '';
   }
 
+  private effectsHtml(): string {
+    return this.effects.map(effect =>
+      `<div class="room-view-meta${effect.open ? '' : ' room-view-meta-dim'}">${ROOM_EFFECT_ICON} ${this.escapeHtml(effect.open ? effect.text : `Not now: ${effect.text}`)}</div>`).join('');
+  }
+
   private metMonstersHtml(): string {
     return `<div class="room-view-meta room-view-monsters"${this.metMonsters ? '' : ' hidden'}>${this.escapeHtml(this.metMonstersLine())}</div>`;
   }
@@ -207,6 +216,7 @@ export class RoomView {
         </div>
         ${this.forecastSlotHtml()}
         ${this.metMonstersHtml()}
+        ${this.effectsHtml()}
         <div class="room-view-here-label">You are here</div>
         <div class="room-view-parties">
           ${partySection}
@@ -274,7 +284,7 @@ export class RoomView {
       <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
       ${lockBlock}
       ${this.forecastSlotHtml()}
-      ${info.isUnlocked ? this.metMonstersHtml() + this.renderContentsList(this.actions) : ''}
+      ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.renderContentsList(this.actions) : ''}
       ${partiesBlock}
       ${undiscoveredNote}
       <div class="room-view-actions">
