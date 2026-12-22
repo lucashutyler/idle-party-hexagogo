@@ -1,0 +1,221 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_MAP_ID } from '@idle-party-rpg/shared';
+import type { WorldTileDefinition } from '@idle-party-rpg/shared';
+import { removeBrokenLinks } from '../src/game/BrokenLinks.js';
+import { asDeployed, diffSnapshots } from '../src/game/ContentDiff.js';
+import { findContentAdvice, findMonsterAdvice, formatContentAdvice } from '../src/game/ContentLint.js';
+import { CONTENT_SECTIONS } from '../src/game/ContentSections.js';
+import { findContentIssues, findContentProblems } from '../src/game/ContentValidation.js';
+import type { ContentSnapshot } from '../src/game/VersionStore.js';
+import { fakeWorldMeta } from './testGrids.js';
+
+const tile = (id: string, col: number, extra: Partial<WorldTileDefinition> = {}): WorldTileDefinition =>
+  ({ id, mapId: DEFAULT_MAP_ID, col, row: 0, type: 'plains', zone: 'isle', name: `Room ${id}`, ...extra });
+
+/** One entry of every kind, all of it linked together and free of problems. */
+function makeSnapshot(): ContentSnapshot {
+  return structuredClone({
+    monsters: [{ id: 'rat', name: 'Rat', hp: 5, damage: 1, level: 1, tier: 'trash', drops: [{ itemId: 'blade', chance: 0.1 }] }],
+    items: [{ id: 'blade', name: 'Blade', rarity: 'common', equipSlot: 'mainhand', value: 4, grantedSkillIds: [] }],
+    zones: [{ id: 'isle', displayName: 'Isle', levelRange: [1, 2], encounterTable: [{ encounterId: 'rats', weight: 1 }] }],
+    encounters: [{ id: 'rats', name: 'Rats', type: 'random', monsterPool: [{ monsterId: 'rat', min: 1, max: 2 }], roomMax: 4 }],
+    sets: [{ id: 'kit', name: 'Kit', itemIds: ['blade'], breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 5 } }] }],
+    shops: [{ id: 'stall', name: 'Stall', inventory: [{ itemId: 'blade', price: 9 }], henchmanIds: ['sam'] }],
+    henchmen: [{ id: 'sam', name: 'Sam', skillIds: [] }],
+    tileTypes: [{ id: 'plains', name: 'Plains', color: '#fff', traversable: true }],
+    recipes: [{ id: 'forge', name: 'Forge', ingredients: [], result: { itemId: 'blade', quantity: 1 } }],
+    npcs: [{ id: 'bob', name: 'Bob', questIds: ['hunt'] }],
+    quests: [{ id: 'hunt', name: 'Hunt', description: '', scope: 'solo', objectives: [{ kind: 'visit', tileId: 'b' }], rewards: [] }],
+    dungeons: [{ id: 'den', name: 'Den', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: 'rats', weight: 1 }] }] }],
+    skills: [],
+    skillSlotSchedules: [{ className: 'Knight', slots: [] }],
+    designNotes: [{ id: 'note', title: 'Plan', body: 'text', author: 'boss', createdAt: '', updatedAt: '' }],
+    world: {
+      startTile: { col: 0, row: 0 },
+      tiles: [
+        tile('a', 0, { shopId: 'stall', npcId: 'bob', dungeonId: 'den', transitions: [{ mapId: DEFAULT_MAP_ID, tileId: 'c' }] }),
+        tile('b', 1),
+        tile('c', 5),
+      ],
+      ...fakeWorldMeta(),
+    },
+  }) as unknown as ContentSnapshot;
+}
+
+describe('diffSnapshots', () => {
+  it('finds nothing between equal snapshots, whatever their room ids', () => {
+    const after = makeSnapshot();
+    const [a, b, c] = after.world.tiles;
+    [a.id, b.id, c.id] = ['a2', 'b2', 'c2'];
+    a.transitions![0].tileId = 'c2';
+    (after.quests![0].objectives[0] as { tileId: string }).tileId = 'b2';
+    expect(diffSnapshots(makeSnapshot(), after)).toEqual([]);
+    expect(after.world.tiles[0].id).toBe('a2');
+  });
+
+  it('notices an added, a removed and a changed entry in every section', () => {
+    const make = (): ContentSnapshot => ({ ...makeSnapshot(), skills: [{ id: 's0', name: 'S0' }] as never });
+    const before = make();
+    const seen = new Set<string>();
+    for (const type of CONTENT_SECTIONS) {
+      const listOf = (s: ContentSnapshot): Record<string, unknown>[] =>
+        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
+
+      const changed = make();
+      if (type === 'world') changed.world.startTile = { col: 1, row: 0 };
+      else Object.assign(listOf(changed)[0], type === 'sets' ? { name: 'New name' } : { probe: 'x' });
+      expect(diffSnapshots(before, changed), type).toMatchObject([{ type, added: 0, removed: 0, changed: 1 }]);
+      seen.add(type);
+      if (type === 'world') continue;
+
+      const added = structuredClone(before);
+      listOf(added).push({ ...listOf(before)[0], id: 'extra', className: 'Extra', col: 90, itemIds: [], transitions: undefined });
+      expect(diffSnapshots(before, added), type).toMatchObject([{ type, added: 1, removed: 0, changed: 0 }]);
+      expect(diffSnapshots(added, before), type).toMatchObject([{ type, added: 0, removed: 1, changed: 0 }]);
+    }
+    expect(seen.size).toBe(Object.keys(makeSnapshot()).length + 2);
+  });
+
+  it('shows each changed field, names the room a door leads to, and cuts long text around the difference', () => {
+    const before = makeSnapshot();
+    const after = makeSnapshot();
+    before.designNotes![0].body = `${'same '.repeat(100)}old ending`;
+    after.designNotes![0].body = `${'same '.repeat(100)}new ending`;
+    delete after.items[0].value;
+    after.world.tiles[0].transitions![0].tileId = 'b';
+
+    const diff = diffSnapshots(before, after);
+    const fieldsOf = (type: string) => diff.find(s => s.type === type)!.entries[0].fields!;
+    expect(fieldsOf('items')).toEqual([{ field: 'value', before: '4' }]);
+    expect(fieldsOf('rooms')[0].before).toContain('Room c');
+    expect(fieldsOf('rooms')[0].after).toContain('Room b');
+    const [body] = fieldsOf('designNotes');
+    expect(body.after).toMatch(/^….*new ending$/);
+    expect(body.before!.length).toBeLessThan(170);
+  });
+
+  it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
+    const live = makeSnapshot();
+    const old = makeSnapshot();
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes'] as const) delete old[key];
+    old.tileTypes = [];
+    expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
+    old.henchmen = [];
+    expect(diffSnapshots(live, asDeployed(old, live))).toMatchObject([{ type: 'henchmen', removed: 1 }]);
+  });
+});
+
+describe('content problems and broken links', () => {
+  function breakLinks(snapshot: ContentSnapshot): void {
+    snapshot.monsters[0].drops!.push({ itemId: 'gone', chance: 1 });
+    snapshot.items[0].grantedSkillIds = ['gone'];
+    snapshot.sets![0].breakpoints[0].bonuses.grantedSkillIds = ['gone'];
+    snapshot.shops![0].inventory.push({ itemId: 'gone', price: 1 });
+    snapshot.shops![0].henchmanIds!.push('gone');
+    snapshot.shops![0].services = [{ recipeId: 'gone', price: 1 }];
+    snapshot.npcs![0].questIds!.push('gone');
+    snapshot.dungeons![0].floors[0].rewards = [{ itemId: 'gone', chance: 1 }];
+    snapshot.dungeons![0].firstClearRewards = [{ itemId: 'gone', chance: 1 }];
+    snapshot.zones[0].encounterTable.push({ encounterId: 'gone', weight: 1 });
+    Object.assign(snapshot.world.tiles[1], { shopId: 'gone', npcId: 'gone', dungeonId: 'gone', transitions: [{ mapId: DEFAULT_MAP_ID, tileId: 'gone' }] });
+  }
+
+  it('starts from a clean snapshot', () => {
+    expect(findContentProblems(makeSnapshot())).toEqual([]);
+    expect(removeBrokenLinks(makeSnapshot())).toBe(0);
+  });
+
+  it('names the entry of each problem, and clears every one it calls fixable', () => {
+    const snapshot = makeSnapshot();
+    breakLinks(snapshot);
+    const issues = findContentIssues(snapshot);
+    expect(issues.map(i => i.message)).toEqual(findContentProblems(snapshot));
+    expect(issues.every(i => i.fixable)).toBe(true);
+    expect(new Set(issues.map(i => `${i.type} ${i.id}`))).toEqual(new Set([
+      'zones isle', 'rooms b', 'monsters rat', 'dungeons den', 'shops stall', 'npcs bob', 'sets kit', 'items blade',
+    ]));
+
+    expect(removeBrokenLinks(snapshot)).toBe(issues.length);
+    expect(findContentProblems(snapshot)).toEqual([]);
+    expect(snapshot.world.tiles[1]).toEqual(tile('b', 1));
+    expect(snapshot.monsters[0].drops).toEqual([{ itemId: 'blade', chance: 0.1 }]);
+  });
+
+  it('can clear one entry and leave the rest', () => {
+    const snapshot = makeSnapshot();
+    breakLinks(snapshot);
+    expect(removeBrokenLinks(snapshot, { type: 'monsters', id: 'rat' })).toBe(1);
+    expect(findContentIssues(snapshot).some(i => i.type === 'monsters')).toBe(false);
+    expect(findContentIssues(snapshot).some(i => i.type === 'shops')).toBe(true);
+  });
+
+  it('leaves gates, prerequisites and a table with no working entry for a person to decide', () => {
+    const snapshot = makeSnapshot();
+    snapshot.world.tiles[1].requiredItemId = 'gone';
+    snapshot.world.tiles[1].entryRequirements = { requiredItemId: 'gone', requiredQuestIds: ['gone'] };
+    snapshot.quests![0].prerequisiteQuestIds = ['gone'];
+    snapshot.zones[0].encounterTable = [{ encounterId: 'gone', weight: 1 }];
+    const before = findContentIssues(snapshot);
+    expect(before).toHaveLength(5);
+    expect(before.some(i => i.fixable)).toBe(false);
+    expect(removeBrokenLinks(snapshot)).toBe(0);
+  });
+
+  it('never strips skills or henchmen a snapshot without that list says nothing about', () => {
+    const snapshot = makeSnapshot();
+    snapshot.items[0].grantedSkillIds = ['live_skill'];
+    snapshot.shops![0].henchmanIds = ['live_henchman'];
+    delete snapshot.skills;
+    delete snapshot.henchmen;
+    expect(removeBrokenLinks(snapshot)).toBe(0);
+    expect(findContentIssues(snapshot).some(i => i.fixable)).toBe(false);
+  });
+});
+
+describe('content advice', () => {
+  const rules = (snapshot: ContentSnapshot) => Object.fromEntries(findContentAdvice(snapshot).map(a => [a.rule, a.ids]));
+
+  it('is empty when everything is used', () => {
+    expect(findContentAdvice(makeSnapshot())).toEqual([]);
+    expect(findMonsterAdvice(makeSnapshot())).toEqual([]);
+  });
+
+  it('names what nothing uses, what has no price and what drops nothing', () => {
+    const snapshot = makeSnapshot();
+    delete snapshot.items[0].value;
+    snapshot.monsters[0].drops = [];
+    snapshot.monsters.push({ id: 'wall', name: 'Wall', passive: true } as never);
+    snapshot.items.push({ id: 'relic', name: 'Relic', rarity: 'common', teachesRecipeId: 'other' });
+    snapshot.encounters!.push({ id: 'spare', name: 'Spare', type: 'random', monsterPool: [], roomMax: 1 } as never);
+    snapshot.recipes!.push({ id: 'secret', name: 'Secret', ingredients: [], mustLearn: true } as never);
+    snapshot.zones.push({ id: 'void', displayName: 'Void', levelRange: [1, 1], encounterTable: [] });
+    snapshot.shops![0].henchmanIds = [];
+    for (const field of ['shopId', 'npcId', 'dungeonId'] as const) delete snapshot.world.tiles[0][field];
+    delete snapshot.world.tiles[0].transitions;
+    expect(rules(snapshot)).toEqual({
+      'gear-no-value': ['blade'],
+      'monster-no-drops': ['rat'],
+      'item-no-source': ['relic'],
+      'encounter-unused': ['spare'],
+      'monster-unused': ['wall'],
+      'shop-unplaced': ['stall'],
+      'npc-unplaced': ['bob'],
+      'dungeon-unplaced': ['den'],
+      'zone-empty': ['void'],
+      'quest-unoffered': ['hunt'],
+      'henchman-unhired': ['sam'],
+      'recipe-untaught': ['secret'],
+      'room-cut-off': ['c'],
+    });
+    expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
+  });
+
+  it('groups monsters with no level or tier, and caps the ids it lists', () => {
+    const snapshot = makeSnapshot();
+    snapshot.monsters = Array.from({ length: 25 }, (_, i) => ({ id: `m${i}`, name: 'M', hp: 5, damage: 1 })) as never;
+    const [level] = findMonsterAdvice(snapshot);
+    expect(level).toMatchObject({ rule: 'monster-no-level', type: 'monsters' });
+    expect(level.ids).toHaveLength(25);
+    expect(formatContentAdvice(level)).toMatch(/\(25\): m0, .*m19, … \(\+5 more\)\.$/);
+  });
+});

@@ -80,6 +80,11 @@ export class RecipesTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.recipes?.[id];
+    if (entry && !ctx.isReadOnly()) this.openForm(entry, ctx);
+  }
+
   private openForm(recipe: RecipeDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;

@@ -89,6 +89,11 @@ export class SetsTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.sets?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(rawSet: SetDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;

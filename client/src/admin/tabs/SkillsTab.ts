@@ -245,6 +245,11 @@ export class SkillsTab implements Tab {
 
   // ---- Skill modal ----
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.skills?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(skill: SkillDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;

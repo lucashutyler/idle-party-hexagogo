@@ -147,6 +147,11 @@ export class MonstersTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.monsters?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(monster: MonsterDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;

@@ -73,6 +73,10 @@ export class TileTypesTab implements Tab {
     container.querySelector('#tile-type-seed-btn')?.addEventListener('click', () => this.seed(ctx));
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    if (ctx.getDisplayContent()?.tileTypes?.[id]) this.openModal(id, ctx);
+  }
+
   private openModal(editId: string | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;

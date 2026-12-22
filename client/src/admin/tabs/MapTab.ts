@@ -1380,6 +1380,11 @@ export class MapTab implements Tab {
     this.renderSidebar(ctx);
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const room = this.findRoom(ctx, id);
+    if (room) this.showRoom(ctx, room);
+  }
+
   private showRoom(ctx: AdminContext, room: WorldTileDefinition): void {
     this.switchMap(ctx, room.mapId);
     this.openRoom(this.findRoom(ctx, room.id));

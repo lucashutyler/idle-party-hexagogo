@@ -30,6 +30,8 @@ import {
   monsterScalingProblems,
   zoneProblems,
 } from '../admin/contentChecks.js';
+import type { ContentSection } from './ContentSections.js';
+import { unfixableTables } from './BrokenLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 const PUBLISH_PROBLEMS_SHOWN = 5;
@@ -40,6 +42,39 @@ export function formatPublishRefusal(problems: readonly string[]): string {
   const hidden = problems.length - PUBLISH_PROBLEMS_SHOWN;
   const more = hidden > 0 ? ` (+${hidden} more)` : '';
   return `Can't publish: the draft has ${problems.length} problem(s). ${shown}${more}`;
+}
+
+/** One finding, and the entry it is about. */
+export interface ContentIssue {
+  type: ContentSection;
+  id: string;
+  message: string;
+  /** `removeBrokenLinks` clears it, by dropping a link that leads nowhere. */
+  fixable: boolean;
+}
+
+/** Findings about the entry last named with `about`. */
+class IssueList {
+  readonly found: ContentIssue[] = [];
+  private type: ContentSection = 'world';
+  private id = '';
+
+  about(type: ContentSection, id: string): void {
+    this.type = type;
+    this.id = id;
+  }
+
+  push(...messages: string[]): void {
+    for (const message of messages) this.add(message, false);
+  }
+
+  brokenLink(message: string, fixable = true): void {
+    this.add(message, fixable);
+  }
+
+  private add(message: string, fixable: boolean): void {
+    this.found.push({ type: this.type, id: this.id, message, fixable });
+  }
 }
 
 function isCount(value: unknown): boolean {
@@ -147,7 +182,13 @@ function taughtRecipeProblem(recipeId: string, recipes: ReadonlyMap<string, Reci
  * content gets a complete report before a human ever reviews it.
  */
 export function findContentProblems(snapshot: ContentSnapshot): string[] {
-  const problems: string[] = [];
+  return findContentIssues(snapshot).map(issue => issue.message);
+}
+
+/** `findContentProblems` with the entry each problem is about. */
+export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
+  const problems = new IssueList();
+  const stuckTables = unfixableTables(snapshot);
 
   const monsterIds = new Set(snapshot.monsters.map(m => m.id));
   const itemIds = new Set(snapshot.items.map(i => i.id));
@@ -181,19 +222,21 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Zones ---
   for (const zone of snapshot.zones) {
+    problems.about('zones', zone.id);
     problems.push(...zoneProblems(zone));
     zone.encounterTable.forEach((entry, index) => {
       if (!encounterIds.has(entry.encounterId)) {
-        problems.push(`Zone '${zone.id}' encounter table references unknown encounter '${entry.encounterId}' (index ${index}).`);
+        problems.brokenLink(`Zone '${zone.id}' encounter table references unknown encounter '${entry.encounterId}' (index ${index}).`, !stuckTables.has(zone.encounterTable));
       }
     });
   }
 
   // --- Tiles: encounter table, zone/type/shop/npc/dungeon, entry gates, mapId ---
   for (const tile of snapshot.world.tiles) {
+    problems.about('rooms', tile.id);
     (tile.encounterTable ?? []).forEach((entry, index) => {
       if (!encounterIds.has(entry.encounterId)) {
-        problems.push(`Room '${tile.name}' (${tile.id}) encounter table references unknown encounter '${entry.encounterId}' (index ${index}).`);
+        problems.brokenLink(`Room '${tile.name}' (${tile.id}) encounter table references unknown encounter '${entry.encounterId}' (index ${index}).`, !stuckTables.has(tile.encounterTable!));
       }
     });
     if (!zoneIds.has(tile.zone)) {
@@ -203,13 +246,13 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
       problems.push(`Room '${tile.name}' (${tile.id}) references unknown tile type '${tile.type}'.`);
     }
     if (tile.shopId && !shopIds.has(tile.shopId)) {
-      problems.push(`Room '${tile.name}' (${tile.id}) references unknown shop '${tile.shopId}'.`);
+      problems.brokenLink(`Room '${tile.name}' (${tile.id}) references unknown shop '${tile.shopId}'.`);
     }
     if (tile.npcId && !npcIds.has(tile.npcId)) {
-      problems.push(`Room '${tile.name}' (${tile.id}) references unknown NPC '${tile.npcId}'.`);
+      problems.brokenLink(`Room '${tile.name}' (${tile.id}) references unknown NPC '${tile.npcId}'.`);
     }
     if (tile.dungeonId && !dungeonIds.has(tile.dungeonId)) {
-      problems.push(`Room '${tile.name}' (${tile.id}) references unknown dungeon '${tile.dungeonId}'.`);
+      problems.brokenLink(`Room '${tile.name}' (${tile.id}) references unknown dungeon '${tile.dungeonId}'.`);
     }
     if (tile.requiredItemId && !itemIds.has(tile.requiredItemId)) {
       problems.push(`Room '${tile.name}' (${tile.id}) requiredItemId references unknown item '${tile.requiredItemId}'.`);
@@ -221,7 +264,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
     (tile.transitions ?? []).forEach((transition, index) => {
       const target = tileById.get(transition.tileId);
       if (!target || target.mapId !== transition.mapId) {
-        problems.push(`Room '${tile.name}' (${tile.id}) transition ${index} targets unknown room '${transition.tileId}' on map '${transition.mapId}'.`);
+        problems.brokenLink(`Room '${tile.name}' (${tile.id}) transition ${index} targets unknown room '${transition.tileId}' on map '${transition.mapId}'.`);
       }
       checkRoomRequirements(transition.entryRequirements, `Room '${tile.name}' (${tile.id}) transition ${index}`);
     });
@@ -229,6 +272,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Encounters ---
   for (const encounter of snapshot.encounters ?? []) {
+    problems.about('encounters', encounter.id);
     (encounter.monsterPool ?? []).forEach((entry, index) => {
       if (!monsterIds.has(entry.monsterId)) {
         problems.push(`Encounter '${encounter.id}' monster pool references unknown monster '${entry.monsterId}' (index ${index}).`);
@@ -244,9 +288,10 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
   // --- Monsters ---
   const minAttackInterval = MIN_MONSTER_ACTION_INTERVAL_MS / 1000;
   for (const monster of snapshot.monsters) {
+    problems.about('monsters', monster.id);
     (monster.drops ?? []).forEach((drop, index) => {
       if (!itemIds.has(drop.itemId)) {
-        problems.push(`Monster '${monster.id}' drops reference unknown item '${drop.itemId}' (index ${index}).`);
+        problems.brokenLink(`Monster '${monster.id}' drops reference unknown item '${drop.itemId}' (index ${index}).`);
       }
     });
     if (monster.attackInterval !== undefined && !isNumberAtLeast(monster.attackInterval, minAttackInterval)) {
@@ -272,12 +317,14 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Skills ---
   for (const skill of snapshot.skills ?? []) {
+    problems.about('skills', skill.id);
     for (const error of validateSkillDefinition(migrateLegacySkill(skill))) {
       problems.push(`Skill '${skill.id}': ${error}`);
     }
   }
   const attackByClass = new Map<string, string>();
   for (const skill of snapshot.skills ?? []) {
+    problems.about('skills', skill.id);
     if (skill.type !== 'attack') continue;
     const other = attackByClass.get(skill.className);
     if (other) problems.push(`Skill '${skill.id}': ${skill.className} already has an attack skill ('${other}').`);
@@ -286,16 +333,17 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Dungeons ---
   for (const dungeon of snapshot.dungeons ?? []) {
+    problems.about('dungeons', dungeon.id);
     problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon));
     dungeon.floors.forEach((floor, floorIndex) => {
       floor.encounterTable.forEach((entry, entryIndex) => {
         if (!encounterIds.has(entry.encounterId)) {
-          problems.push(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) encounter table references unknown encounter '${entry.encounterId}' (index ${entryIndex}).`);
+          problems.brokenLink(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) encounter table references unknown encounter '${entry.encounterId}' (index ${entryIndex}).`, !stuckTables.has(floor.encounterTable));
         }
       });
       (floor.rewards ?? []).forEach((reward, rewardIndex) => {
         if (!itemIds.has(reward.itemId)) {
-          problems.push(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} references unknown item '${reward.itemId}'.`);
+          problems.brokenLink(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} references unknown item '${reward.itemId}'.`);
         }
       });
     });
@@ -304,13 +352,14 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
     }
     (dungeon.firstClearRewards ?? []).forEach((reward, index) => {
       if (!itemIds.has(reward.itemId)) {
-        problems.push(`Dungeon '${dungeon.id}' firstClearRewards ${index} references unknown item '${reward.itemId}'.`);
+        problems.brokenLink(`Dungeon '${dungeon.id}' firstClearRewards ${index} references unknown item '${reward.itemId}'.`);
       }
     });
   }
 
   // --- Tile types ---
   for (const tileType of snapshot.tileTypes ?? []) {
+    problems.about('tileTypes', tileType.id);
     if (tileType.requiredItemId && !itemIds.has(tileType.requiredItemId)) {
       problems.push(`Tile type '${tileType.id}' requiredItemId references unknown item '${tileType.requiredItemId}'.`);
     }
@@ -319,16 +368,17 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Shops ---
   for (const shop of snapshot.shops ?? []) {
+    problems.about('shops', shop.id);
     shop.inventory.forEach((entry, index) => {
       if (!itemIds.has(entry.itemId)) {
-        problems.push(`Shop '${shop.id}' inventory references unknown item '${entry.itemId}' (index ${index}).`);
+        problems.brokenLink(`Shop '${shop.id}' inventory references unknown item '${entry.itemId}' (index ${index}).`);
       }
     });
     // keep-when-absent: an absent `henchmen` key means unknown, not empty.
     if (snapshot.henchmen !== undefined) {
       (shop.henchmanIds ?? []).forEach((hid, index) => {
         if (!henchmanIds.has(hid)) {
-          problems.push(`Shop '${shop.id}' henchmanIds references unknown henchman '${hid}' (index ${index}).`);
+          problems.brokenLink(`Shop '${shop.id}' henchmanIds references unknown henchman '${hid}' (index ${index}).`);
         }
       });
     }
@@ -336,12 +386,14 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Zones ---
   for (const { zone, mapIds } of findZonesSpanningMaps(snapshot.world.tiles)) {
+    problems.about('zones', zone);
     problems.push(`Zone '${zone}' spans ${mapIds.length} maps (${mapIds.join(', ')}). A zone must belong to exactly one map — split it so each map has its own zone.`);
   }
 
   // --- Henchmen ---
   if (snapshot.skills !== undefined) {
     for (const henchman of snapshot.henchmen ?? []) {
+      problems.about('henchmen', henchman.id);
       henchman.skillIds.forEach((skillId, index) => {
         if (!skillIds.has(skillId)) {
           problems.push(`Henchman '${henchman.id}' skillIds references unknown skill '${skillId}' (index ${index}).`);
@@ -352,6 +404,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Recipes ---
   for (const recipe of snapshot.recipes ?? []) {
+    problems.about('recipes', recipe.id);
     recipe.ingredients.forEach((ing, index) => {
       if (!itemIds.has(ing.itemId)) {
         problems.push(`Recipe '${recipe.id}' ingredient references unknown item '${ing.itemId}' (index ${index}).`);
@@ -383,9 +436,10 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
   // --- Shop services ---
   const recipeById = new Map((snapshot.recipes ?? []).map(r => [r.id, r]));
   for (const shop of snapshot.shops ?? []) {
+    problems.about('shops', shop.id);
     (shop.services ?? []).forEach((service, index) => {
       const recipe = recipeById.get(service.recipeId);
-      if (!recipe) problems.push(`Shop '${shop.id}' service ${index} references unknown recipe '${service.recipeId}'.`);
+      if (!recipe) problems.brokenLink(`Shop '${shop.id}' service ${index} references unknown recipe '${service.recipeId}'.`);
       else if (!recipe.enhance) problems.push(`Shop '${shop.id}' service ${index} needs an enhancement recipe, not '${service.recipeId}'.`);
       if (!(service.price >= 0)) problems.push(`Shop '${shop.id}' service ${index} needs a price of 0 or more.`);
     });
@@ -393,6 +447,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Quests ---
   for (const quest of snapshot.quests ?? []) {
+    problems.about('quests', quest.id);
     quest.objectives.forEach((obj, index) => {
       if (obj.kind === 'collect' && !itemIds.has(obj.itemId)) {
         problems.push(`Quest '${quest.id}' objective ${index} (collect) references unknown item '${obj.itemId}'.`);
@@ -426,9 +481,10 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- NPCs ---
   for (const npc of snapshot.npcs ?? []) {
+    problems.about('npcs', npc.id);
     (npc.questIds ?? []).forEach((qid, index) => {
       if (!questIds.has(qid)) {
-        problems.push(`NPC '${npc.id}' questIds references unknown quest '${qid}' (index ${index}).`);
+        problems.brokenLink(`NPC '${npc.id}' questIds references unknown quest '${qid}' (index ${index}).`);
       }
     });
   }
@@ -436,6 +492,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
   // --- Quest prerequisites + cycle detection ---
   const questsById = new Map((snapshot.quests ?? []).map(q => [q.id, q]));
   for (const quest of snapshot.quests ?? []) {
+    problems.about('quests', quest.id);
     (quest.prerequisiteQuestIds ?? []).forEach((preId, index) => {
       if (!questIds.has(preId)) {
         problems.push(`Quest '${quest.id}' prerequisiteQuestIds references unknown quest '${preId}' (index ${index}).`);
@@ -445,6 +502,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
   const placedNpcIds = new Set((snapshot.world?.tiles ?? []).map(tile => tile.npcId));
   const offeredIds = new Set((snapshot.npcs ?? []).filter(npc => placedNpcIds.has(npc.id)).flatMap(npc => npc.questIds ?? []));
   for (const quest of snapshot.quests ?? []) {
+    problems.about('quests', quest.id);
     for (const problem of questLevelCapProblems(quest, questsById, offeredIds)) problems.push(`Quest '${quest.id}' ${problem}`);
   }
   const cycleReports = new Set<string>();
@@ -458,6 +516,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
       const key = [...new Set(cycle.slice(0, -1))].sort().join('|');
       if (!cycleReports.has(key)) {
         cycleReports.add(key);
+        problems.about('quests', cycle[0]);
         problems.push(`Quest '${cycle[0]}' has a circular prerequisite chain: ${cycle.join(' -> ')}.`);
       }
     }
@@ -466,6 +525,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
   // --- Sets ---
   for (const rawSet of snapshot.sets ?? []) {
     const set = migrateLegacySet(rawSet);
+    problems.about('sets', set.id);
     set.itemIds.forEach((itemId, index) => {
       if (!itemIds.has(itemId)) {
         problems.push(`Set '${set.id}' itemIds references unknown item '${itemId}' (index ${index}).`);
@@ -475,7 +535,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
       for (const problem of statusResistProblems(bp.bonuses)) problems.push(`Set '${set.id}' breakpoint ${bpIndex} ${problem}`);
       (bp.bonuses.grantedSkillIds ?? []).forEach((skillId, skillIndex) => {
         if (!skillIds.has(skillId)) {
-          problems.push(`Set '${set.id}' breakpoint ${bpIndex} (piecesRequired ${bp.piecesRequired}) grantedSkillIds references unknown skill '${skillId}' (index ${skillIndex}).`);
+          problems.brokenLink(`Set '${set.id}' breakpoint ${bpIndex} (piecesRequired ${bp.piecesRequired}) grantedSkillIds references unknown skill '${skillId}' (index ${skillIndex}).`, snapshot.skills !== undefined);
         }
       });
     });
@@ -483,9 +543,10 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
 
   // --- Items ---
   for (const item of snapshot.items) {
+    problems.about('items', item.id);
     (item.grantedSkillIds ?? []).forEach((skillId, index) => {
       if (!skillIds.has(skillId)) {
-        problems.push(`Item '${item.id}' grantedSkillIds references unknown skill '${skillId}' (index ${index}).`);
+        problems.brokenLink(`Item '${item.id}' grantedSkillIds references unknown skill '${skillId}' (index ${index}).`, snapshot.skills !== undefined);
       }
     });
     const reserved = RESERVED_ITEM_ID_CHARS.find(ch => item.id.includes(ch));
@@ -507,6 +568,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
   }
 
   // --- World start tiles ---
+  problems.about('world', 'world');
   const defaultMapTile = snapshot.world.tiles.find(
     t => t.mapId === snapshot.world.defaultMapId
       && t.col === snapshot.world.startTile.col
@@ -518,6 +580,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
     );
   }
   for (const map of snapshot.world.maps) {
+    problems.about('maps', map.id);
     const found = snapshot.world.tiles.find(
       t => t.mapId === map.id && t.col === map.startTile.col && t.row === map.startTile.row,
     );
@@ -526,7 +589,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
     }
   }
 
-  return problems;
+  return problems.found;
 }
 
 const MAX_LISTED_IDS = 20;

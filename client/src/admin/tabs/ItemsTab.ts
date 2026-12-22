@@ -179,6 +179,11 @@ export class ItemsTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.items?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(item: ItemDefinition | null, ctx: AdminContext): void {
     const isNew = !item;
     const readOnly = ctx.isReadOnly();

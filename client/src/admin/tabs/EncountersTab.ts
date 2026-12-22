@@ -78,6 +78,11 @@ export class EncountersTab implements Tab {
     });
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.encounters?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(encounter: EncounterDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;

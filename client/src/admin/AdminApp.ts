@@ -10,12 +10,35 @@ import type {
   UiSize,
 } from './types';
 import { TABS } from './types';
-import { fetchAdmin, postAdmin } from './api';
+import { fetchAdmin } from './api';
 import { applyUiSize, getUiSize, setUiSize } from './components/UiSize';
 import { closeAllModals } from './components/Modal';
+import { openReview } from './versions/review';
+import type { ContentSection } from './versions/versionApi';
 
 /** Sentinel version id for the "Live (deployed)" view — pulls from the live ContentStore, read-only. */
 const LIVE_VERSION_ID = '__live__';
+
+const SECTION_TABS: Record<ContentSection, TabId> = {
+  rooms: 'map',
+  maps: 'maps',
+  world: 'maps',
+  zones: 'zones',
+  tileTypes: 'tile-types',
+  encounters: 'encounters',
+  monsters: 'monsters',
+  items: 'items',
+  sets: 'sets',
+  recipes: 'recipes',
+  shops: 'shops',
+  henchmen: 'henchmen',
+  npcs: 'npcs',
+  quests: 'quests',
+  dungeons: 'dungeons',
+  skills: 'skills',
+  skillSlotSchedules: 'skills',
+  designNotes: 'versions',
+};
 
 import type { Tab } from './tabs/Tab';
 import { OverviewTab } from './tabs/OverviewTab';
@@ -215,6 +238,14 @@ export class AdminApp implements AdminContext {
     tab.render(content, this);
   }
 
+  async openEntry(type: ContentSection, id: string, versionId?: string): Promise<void> {
+    if (versionId && versionId !== this.selectedVersionId) await this.selectVersion(versionId);
+    closeAllModals();
+    const tabId = SECTION_TABS[type];
+    this.switchTab(tabId);
+    this.tabs[tabId].openEntry?.(id, this);
+  }
+
   patchVersionContent(patch: Partial<ContentData>): void {
     if (this.versionContent) {
       this.versionContent = { ...this.versionContent, ...patch };
@@ -356,37 +387,11 @@ export class AdminApp implements AdminContext {
     const select = document.getElementById('status-version-select') as HTMLSelectElement | null;
     select?.addEventListener('change', () => this.selectVersion(select.value));
 
-    document.getElementById('status-publish-btn')?.addEventListener('click', async () => {
-      if (!this.selectedVersionId) return;
-      if (!confirm('Publish this draft? It will become immutable.')) return;
-      try {
-        await postAdmin(`/api/admin/versions/${this.selectedVersionId}/publish`, {});
-        await this.refreshVersions();
-        this.refreshStatusBar();
-        this.rerenderTab();
-      } catch (err) {
-        alert(err instanceof Error ? err.message : 'Failed to publish');
-      }
+    document.getElementById('status-publish-btn')?.addEventListener('click', () => {
+      if (this.selectedVersionId) openReview(this, this.selectedVersionId, 'publish');
     });
-
-    document.getElementById('status-deploy-btn')?.addEventListener('click', async () => {
-      if (!this.selectedVersionId) return;
-      const version = this.versions.find(v => v.id === this.selectedVersionId);
-      if (!confirm(`Deploy "${version?.name ?? ''}" to the live game? Players on removed rooms will be relocated.`)) return;
-      try {
-        const res = await fetch(`/api/admin/versions/${this.selectedVersionId}/deploy`, {
-          method: 'POST',
-          credentials: 'include',
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to deploy');
-        alert(`Deployed! ${data.relocated ?? 0} parties relocated.`);
-        await this.refreshVersions();
-        this.refreshStatusBar();
-        this.rerenderTab();
-      } catch (err) {
-        alert(err instanceof Error ? err.message : 'Failed to deploy');
-      }
+    document.getElementById('status-deploy-btn')?.addEventListener('click', () => {
+      if (this.selectedVersionId) openReview(this, this.selectedVersionId, 'deploy');
     });
 
     document.getElementById('status-new-draft-btn')?.addEventListener('click', async () => {

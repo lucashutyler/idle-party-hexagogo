@@ -25,6 +25,8 @@ import type {
 import { applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
+import { removeBrokenLinks } from './BrokenLinks.js';
+import type { ContentSection } from './ContentSections.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
 import type { ReplaceTextType, TextChange } from './TextReplace.js';
@@ -56,6 +58,8 @@ export type DraftSkillSlotsResult =
   | { success: false; status: 404 | 400; error: string };
 
 type DraftLoadFailure = { success: false; status: 404 | 400; error: string };
+
+export type DraftBrokenLinksResult = { success: true; removed: number } | DraftLoadFailure;
 
 export type DraftMergeZonesResult = ({ success: true } & MergeZonesSummary) | DraftLoadFailure;
 
@@ -145,6 +149,15 @@ export class DraftEditor {
 
   private async persist(versionId: string, snapshot: ContentSnapshot): Promise<void> {
     await this.versions.saveSnapshot(versionId, snapshot);
+  }
+
+  /** Drops links that point at nothing, across the draft or from one entry. */
+  removeBrokenLinks(versionId: string, only?: { type: ContentSection; id: string }): Promise<DraftBrokenLinksResult> {
+    return this.editDraft<DraftBrokenLinksResult>(versionId, async snapshot => {
+      const removed = removeBrokenLinks(snapshot, only);
+      if (removed > 0) await this.persist(versionId, snapshot);
+      return { success: true, removed };
+    });
   }
 
   // --- Monster CRUD ---

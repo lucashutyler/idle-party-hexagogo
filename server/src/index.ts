@@ -285,6 +285,7 @@ app.use('/api/admin', createAdminRoutes({
   staff: { audiences, gifts, broadcasts },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
+  deploySchedule: gameLoop.deploySchedule,
 }));
 
 const mcpOAuth = createMcpOAuth({

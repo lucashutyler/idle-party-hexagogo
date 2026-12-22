@@ -1,0 +1,106 @@
+import {
+  areasReachedFrom,
+  buildRouteIndex,
+  indexItemSources,
+  isAuthoredMonsterLevel,
+  isTileTraversable,
+  suggestTierFromHp,
+} from '@idle-party-rpg/shared';
+import type { EncounterTableEntry } from '@idle-party-rpg/shared';
+import type { ContentSection } from './ContentSections.js';
+import { findRecipeTeacher } from './RecipeTeachers.js';
+import type { ContentSnapshot } from './VersionStore.js';
+
+/** Entries that share one thing worth a look. Advice only: it never blocks a publish or deploy. */
+export interface ContentAdvice {
+  rule: string;
+  type: ContentSection;
+  title: string;
+  ids: string[];
+}
+
+const LISTED_IDS = 20;
+
+/** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
+export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
+  const { monsters, items, zones, world } = snapshot;
+  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [] } = snapshot;
+  const advice: ContentAdvice[] = [];
+  const add = (rule: string, type: ContentSection, title: string, entries: readonly { id: string }[]): void => {
+    if (entries.length > 0) advice.push({ rule, type, title, ids: entries.map(entry => entry.id) });
+  };
+
+  add('gear-no-value', 'items', 'Gear with no gold value set, so it sells for 1', items.filter(i => i.equipSlot && i.value === undefined));
+  add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
+
+  const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items });
+  add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id)));
+
+  const tables: (EncounterTableEntry[] | undefined)[] = [
+    ...zones.map(z => z.encounterTable),
+    ...world.tiles.map(t => t.encounterTable),
+    ...dungeons.flatMap(d => d.floors.map(f => f.encounterTable)),
+  ];
+  const foughtIds = new Set(tables.flatMap(table => (table ?? []).map(entry => entry.encounterId)));
+  add('encounter-unused', 'encounters', 'Encounters no zone, room or dungeon uses', encounters.filter(e => !foughtIds.has(e.id)));
+
+  const metIds = new Set(encounters.flatMap(e => [...(e.monsterPool ?? []), ...(e.placements ?? [])].map(entry => entry.monsterId)));
+  add('monster-unused', 'monsters', 'Monsters no encounter uses', monsters.filter(m => !metIds.has(m.id)));
+
+  const placed = (field: 'shopId' | 'npcId' | 'dungeonId' | 'zone') => new Set(world.tiles.map(t => t[field]));
+  const placedNpcs = placed('npcId');
+  add('shop-unplaced', 'shops', 'Shops in no room', shops.filter(s => !placed('shopId').has(s.id)));
+  add('npc-unplaced', 'npcs', 'NPCs in no room', npcs.filter(n => !placedNpcs.has(n.id)));
+  add('dungeon-unplaced', 'dungeons', 'Dungeons with no entrance room', dungeons.filter(d => !placed('dungeonId').has(d.id)));
+  add('zone-empty', 'zones', 'Zones with no rooms', zones.filter(z => !placed('zone').has(z.id)));
+
+  const offered = new Set(npcs.filter(n => placedNpcs.has(n.id)).flatMap(n => n.questIds ?? []));
+  add('quest-unoffered', 'quests', 'Quests no NPC in a room offers', quests.filter(q => !offered.has(q.id)));
+
+  const hired = new Set(shops.flatMap(s => s.henchmanIds ?? []));
+  add('henchman-unhired', 'henchmen', 'Henchmen no shop offers', henchmen.filter(h => !hired.has(h.id)));
+  add('recipe-untaught', 'recipes', 'Recipes that must be learned but nothing teaches',
+    recipes.filter(r => r.mustLearn && !findRecipeTeacher(r.id, items, quests)));
+
+  add('room-cut-off', 'rooms', 'Rooms no path or door leads to', roomsCutOff(snapshot));
+  return advice;
+}
+
+/** Monsters whose level or tier is unset. `findContentInfo` words the same findings for MCP. */
+export function findMonsterAdvice({ monsters }: ContentSnapshot): ContentAdvice[] {
+  const advice: ContentAdvice[] = [];
+  const unleveled = monsters.filter(m => !m.passive && !isAuthoredMonsterLevel(m.level));
+  if (unleveled.length > 0) {
+    advice.push({ rule: 'monster-no-level', type: 'monsters', title: 'Monsters with no level, so they don\'t scale', ids: unleveled.map(m => m.id) });
+  }
+  const byTier = new Map<string, string[]>();
+  for (const monster of monsters) {
+    const suggested = monster.tier === undefined ? suggestTierFromHp(monster) : 'trash';
+    if (suggested !== 'trash') byTier.set(suggested, [...(byTier.get(suggested) ?? []), monster.id]);
+  }
+  for (const [tier, ids] of byTier) {
+    advice.push({ rule: `monster-tier-${tier}`, type: 'monsters', title: `Monsters with no tier whose HP fits '${tier}'`, ids });
+  }
+  return advice;
+}
+
+export function formatContentAdvice({ title, ids }: ContentAdvice): string {
+  const more = ids.length > LISTED_IDS ? `, … (+${ids.length - LISTED_IDS} more)` : '';
+  return `${title} (${ids.length}): ${ids.slice(0, LISTED_IDS).join(', ')}${more}.`;
+}
+
+function roomsCutOff({ world, tileTypes = [] }: ContentSnapshot): { id: string }[] {
+  const types = new Map(tileTypes.map(t => [t.id, t]));
+  const index = buildRouteIndex(world.tiles.map(t => ({
+    id: t.id, mapId: t.mapId, col: t.col, row: t.row, transitions: t.transitions,
+    traversable: isTileTraversable(t.type, types.get(t.type)),
+  })));
+  const start = world.tiles.find(t => t.mapId === world.defaultMapId && t.col === world.startTile.col && t.row === world.startTile.row);
+  const startArea = start && index.areaOf(start.id);
+  if (startArea === undefined) return [];
+  const reached = areasReachedFrom(index, startArea);
+  return world.tiles.filter(t => {
+    const area = index.areaOf(t.id);
+    return area !== undefined && !reached.has(area);
+  });
+}

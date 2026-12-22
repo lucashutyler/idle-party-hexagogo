@@ -1,4 +1,5 @@
 import type { AccountData, AdminMe, ContentData, ContentVersion, OverviewData } from './types';
+import type { ContentSection } from './versions/versionApi';
 
 /**
  * Shared state and actions exposed to tabs. The AdminApp owns the data;
@@ -31,6 +32,8 @@ export interface AdminContext {
   selectVersion(id: string): Promise<void>;
   /** Re-render the active tab without re-fetching anything. */
   rerenderTab(): void;
+  /** Go to the tab that holds an entry and open it, first switching to `versionId` when given. */
+  openEntry(type: ContentSection, id: string, versionId?: string): Promise<void>;
   /** Update the displayed content snapshot in-place (used after PUT/DELETE). */
   patchVersionContent(patch: Partial<ContentData>): void;
   /** Re-render the always-visible status bar (e.g. when a version's status changes). */

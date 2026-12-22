@@ -94,6 +94,11 @@ export class DungeonsTab implements Tab {
     return parts.length ? parts.join(', ') : '—';
   }
 
+  openEntry(id: string, ctx: AdminContext): void {
+    const entry = ctx.getDisplayContent()?.dungeons?.[id];
+    if (entry) this.openForm(entry, ctx);
+  }
+
   private openForm(dungeon: DungeonDefinition | null, ctx: AdminContext): void {
     const content = ctx.getDisplayContent();
     if (!content) return;
