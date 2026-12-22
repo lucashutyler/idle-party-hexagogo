@@ -413,7 +413,7 @@ Timed bosses don't exist yet.
 
 A cutscene is a short story scene. The server decides when a player reaches one and queues it; the client decides when it plays (`client.md` → Cutscenes).
 
-`CutsceneDefinition` (`shared/src/systems/CutsceneTypes.ts`, `data/cutscenes.json`, never seeded) has a name, up to 4 `triggers` (any of them plays it), an optional `repeat` (`everyMinutes`; absent means once per player), a `cast` and up to 60 `steps`. `CutsceneCatalog.ts` describes every trigger and step kind, and the limits sit beside the types. Every step has an id, so one step can be edited on its own; a step saved without one gets the lowest free `s1`, `s2`, ….
+`CutsceneDefinition` (`shared/src/systems/CutsceneTypes.ts`, `data/cutscenes.json`, never seeded outside the dev world) has a name, up to 4 `triggers` (any of them plays it), an optional `repeat` (`everyMinutes`; absent means once per player), a `cast` and up to 60 `steps`. `CutsceneCatalog.ts` describes every trigger and step kind, and the limits sit beside the types. Every step has an id, so one step can be edited on its own; a step saved without one gets the lowest free `s1`, `s2`, ….
 
 - **Checks.** `cutsceneProblems` is the only check of a scene's shape. The admin routes, the draft editor, publishing and `validate_draft` all use it. It takes anything, never throws and refuses unknown fields. `findCutsceneIssues` (`server/src/game/CutsceneContent.ts`) adds what needs the other content: a trigger's room, zone, map, NPC, quest, monster, dungeon floor or item, and the NPC, monster or hire behind a portrait. A missing picture is never a problem.
 - **The stage.** `cutsceneStageAt(script, index)` (`CutsceneStage.ts`) gives what is on screen once a step is done: layers, camera, veil, who stands where and the line. A new backdrop centres the camera at zoom 1. Step kinds it doesn't know change nothing.
@@ -421,6 +421,8 @@ A cutscene is a short story scene. The server decides when a player reaches one 
 - **Drafts from before cutscenes.** A snapshot without the `cutscenes` key keeps the live scenes when it is deployed. `cutscenesOf` reads such a snapshot the way a deploy would, with room ids mapped by map and position, so exports, MCP reads, publish and `validate_draft` all see the scenes it would end up with. The first edit of a scene copies them into the draft. A text replace or a zone merge copies them only if it changes one.
 - **After a deploy** the live scenes are checked again. Anything one of them names that is gone is logged and returned as `warnings`; the deploy still stands.
 - **Advice** (`ContentLint.ts`): a scene with no trigger, a scene whose NPC or dungeon is in no room, and more than two scenes on one moment.
+
+Scenes are written in the World Manager (`admin-dashboard.md` → Cutscenes) or over MCP (`mcp.md`). The dev world has one, `dev_arrival`, on entering the zone `dev_sunscar_plains`. A dev world that already has the raid gets it only when seeded again.
 
 ### When a scene is reached
 

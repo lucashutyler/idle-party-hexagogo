@@ -24,6 +24,7 @@ export interface SeedDefinitions {
   encounters?: EncounterDefinition[];
   monsters?: MonsterDefinition[];
   dungeons?: DungeonDefinition[];
+  cutscenes?: CutsceneDefinition[];
 }
 
 export interface SeedUpgrade extends SeedDefinitions {
@@ -1048,6 +1049,11 @@ export class ContentStore {
     for (const dungeon of defs.dungeons ?? []) {
       if (this.dungeons.has(dungeon.id)) continue;
       this.dungeons.set(dungeon.id, dungeon);
+      added++;
+    }
+    for (const scene of defs.cutscenes ?? []) {
+      if (this.cutscenes.has(scene.id)) continue;
+      this.cutscenes.set(scene.id, scene);
       added++;
     }
     return added;

@@ -8,6 +8,8 @@ export interface CutsceneViewer {
   className?: string | null;
   /** The picture an NPC has of their own, instead of the one filed under their id. */
   npcArtworkUrl?: (npcId: string) => string | undefined;
+  /** Changing it loads every picture anew. */
+  pictureStamp?: number;
 }
 
 export const FIRST_PICTURE_WAIT_MS = 1500;
@@ -16,9 +18,10 @@ const missing = new Set<string>();
 const sizes = new Map<string, Size>();
 
 function artUrls(art: CutsceneArt, viewer: CutsceneViewer): string[] {
-  if (art.kind === 'player') return viewer.className ? [artworkUrl('class', viewer.className)] : [];
+  if (art.kind === 'player') return viewer.className ? artUrls({ kind: 'class', id: viewer.className }, viewer) : [];
   const own = art.kind === 'npc' ? viewer.npcArtworkUrl?.(art.id) : undefined;
-  return [...new Set([...(own ? [own] : []), artworkUrl(art.kind, art.id)])];
+  const urls = [...new Set([...(own ? [own] : []), artworkUrl(art.kind, art.id)])];
+  return viewer.pictureStamp === undefined ? urls : urls.map(url => `${url}${url.includes('?') ? '&' : '?'}t=${viewer.pictureStamp}`);
 }
 
 /** To try in order. A missing bottom layer becomes a drawn landscape; a missing upper one is left out. */

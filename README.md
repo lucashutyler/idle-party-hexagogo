@@ -481,10 +481,11 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Draft checks for forgotten content, and removal of broken links
 - [x] Scheduled deploys
 - [x] Item preview with upgrades, sources and real drop odds
+- [x] Cutscene editor (Cutscenes tab: moments, cast and steps, with a live preview at phone and computer sizes)
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
 - [x] Skill tree editor (skills as versioned content — composable effect options, editable unlock levels, per-class slot schedules, item/set skill grants)
-- [x] CRM artwork upload pipeline (16 of the 18 asset kinds share one upload API; items / monsters / zones / tile types / map parchment also have an in-modal uploader)
+- [x] CRM artwork upload pipeline (16 of the 18 asset kinds share one upload API; items / monsters / zones / tile types / map parchment / cutscene pictures also have an in-modal uploader)
 - [ ] Set and shop artwork management (deferred — set art has no render site, and shop art is fetched by zone id rather than shop id)
 - [x] Asset coverage report (which content is still missing artwork, accounting for fallback chains, plus orphaned files)
 - [x] Game designer access only

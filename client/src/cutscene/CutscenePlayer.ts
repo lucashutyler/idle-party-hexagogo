@@ -10,6 +10,8 @@ import { type LayerPlace, type Size, layerPlace } from './cutsceneCamera';
 
 export interface CutscenePlayerOptions {
   viewer: CutsceneViewer;
+  /** Absent: the player's Motion setting. */
+  reducedMotion?: () => boolean;
   /** Step `index` starts. */
   onStep?: (index: number) => void;
   onEnd?: () => void;
@@ -149,10 +151,14 @@ export class CutscenePlayer {
       if (!script.steps[i].together) break;
     }
     this.drawLine();
-    if (this.stage.line && reducedMotion()) seconds = 0;
+    if (this.stage.line && this.still()) seconds = 0;
     void preloadBackdrop(script, this.index, this.opts.viewer);
     if (seconds > 0) this.clock.start(seconds * 1000, () => this.finishSteps());
     else this.finishSteps();
+  }
+
+  private still(): boolean {
+    return (this.opts.reducedMotion ?? reducedMotion)();
   }
 
   private finishSteps(): void {
@@ -162,7 +168,7 @@ export class CutscenePlayer {
 
   /** Starts one step and returns how long it holds the scene up. */
   private begin(step: CutsceneStep): number {
-    const still = reducedMotion();
+    const still = this.still();
     switch (step.kind) {
       case 'backdrop': {
         const seconds = still ? 0 : step.seconds ?? DEFAULT_CUTSCENE_SECONDS;
@@ -284,11 +290,11 @@ export class CutscenePlayer {
       this.actorEl(actorId).dataset.at = at;
       return 0;
     }
-    const before = known?.getBoundingClientRect();
+    const before = known?.offsetLeft;
     const el = this.actorEl(actorId);
     el.dataset.at = at;
     if (by === 'fade') this.animate(el, [{ opacity: 0 }, { opacity: 1 }], DEFAULT_CUTSCENE_SECONDS);
-    else if (before) this.animate(el, [{ transform: `translateX(${before.left - el.getBoundingClientRect().left}px)` }, { transform: 'none' }], DEFAULT_CUTSCENE_SECONDS);
+    else if (before !== undefined) this.animate(el, [{ transform: `translateX(${before - el.offsetLeft}px)` }, { transform: 'none' }], DEFAULT_CUTSCENE_SECONDS);
     else this.animate(el, [{ opacity: 0, transform: offStage(at) }, { opacity: 1, transform: 'none' }], DEFAULT_CUTSCENE_SECONDS);
     return DEFAULT_CUTSCENE_SECONDS;
   }

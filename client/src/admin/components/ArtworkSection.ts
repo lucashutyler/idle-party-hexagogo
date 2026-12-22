@@ -29,6 +29,8 @@ export interface ArtworkSectionOpts {
   id: string;
   /** DOM id prefix so multiple sections can coexist; defaults to `if-art-${kind}`. */
   idPrefix?: string;
+  /** The file was uploaded or removed. */
+  onChange?: () => void;
 }
 
 function escapeAttr(s: string): string {
@@ -91,6 +93,7 @@ async function uploadArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
       preview.src = data?.asset?.url ?? `${publicArtworkUrl(opts.kind, id)}?t=${Date.now()}`;
       preview.style.display = '';
     }
+    opts.onChange?.();
   } catch {
     alert('Network error uploading artwork.');
   }
@@ -112,6 +115,7 @@ async function removeArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
     alert('Artwork removed.');
     const preview = root.querySelector('[data-artwork-preview]') as HTMLImageElement | null;
     if (preview) preview.style.display = 'none';
+    opts.onChange?.();
   } catch {
     alert('Network error removing artwork.');
   }

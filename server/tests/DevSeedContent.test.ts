@@ -61,6 +61,7 @@ describe('Dev seed content merge', () => {
 
     const raid = store.getDungeon(DEV_RAID_DUNGEON_ID);
     expect(raid?.floors.some(f => f.isBoss)).toBe(true);
+    expect(Object.keys(store.getAllCutscenes())).toEqual(['dev_arrival']);
     expect(liveTileAt(store, generatedEntrance())?.dungeonId).toBe(DEV_RAID_DUNGEON_ID);
   });
 
