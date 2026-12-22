@@ -890,6 +890,20 @@ describe('harvesting in the party\'s room', () => {
     m.screen.onDeactivate();
   });
 
+  it('says when only part of it fitted, and not for a fight\'s full bags', async () => {
+    const found = { id: 9, type: 'loot' as const, text: 'Iron vein: 1 Ore' };
+    const full = (id: number) => ({ id, type: 'battle' as const, text: "Bags full: 3 items couldn't be carried. Sell some from the Hero screen." });
+    const m = await mount(at());
+    chip().click();
+    m.push(at({ harvest: later(42), combatLog: [full(8), found, full(10)] }));
+    expect(toast()).toBe("Iron vein: 1 Ore. The rest didn't fit in your bags.");
+    m.push(at());
+    chip().click();
+    m.push(at({ harvest: later(42), combatLog: [full(10), { ...found, id: 11 }, { id: 12, type: 'battle', text: 'A fight' }, full(13)] }));
+    expect(toast()).toBe('Iron vein: 1 Ore');
+    m.screen.onDeactivate();
+  });
+
   it('says so when nothing fitted, and shows a refusal', async () => {
     const m = await mount(at());
     chip().click();

@@ -1,5 +1,5 @@
 import type { CodexCutscene, CodexKind, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, waypointOf } from '@idle-party-rpg/shared';
+import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe, publicHarvestOf, waypointOf } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { formatDate, t, tHtml } from '../../i18n';
@@ -552,6 +552,8 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
   const dungeon = tile.dungeonId ? world.getDungeon(tile.dungeonId) : undefined;
   if (dungeon) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.dungeon}</span>${escapeHtml(`${dungeon.name} (dungeon)`)}`);
   if (waypointOf(tile)) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.waypoint}</span>Waypoint`);
+  const harvest = publicHarvestOf(tile, world.getTileTypeDef(tile.type));
+  if (harvest) out.push(`<span class="codex-icon" aria-hidden="true">${escapeHtml(harvest.icon ?? ROOM_ICONS.harvest)}</span>${escapeHtml(harvest.name)}`);
   for (const link of tile.transitions ?? []) {
     const dest = index.rooms.get(link.tileId);
     const icon = `<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.travel}</span>`;

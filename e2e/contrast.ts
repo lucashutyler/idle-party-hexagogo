@@ -56,11 +56,15 @@ function measureWords(page: Page, targets: readonly Target[]): Promise<Words[]> 
  * so are words that moved or changed meanwhile.
  */
 export async function lowContrast(page: Page, incomplete: readonly Result[]): Promise<string[]> {
-  const targets = incomplete.filter(({ id }) => id === 'color-contrast').flatMap(({ nodes }) => nodes)
-    .map(node => ({ selector: node.target.join(' '), needs: parseFloat((node.any[0]?.data as { expectedContrastRatio?: string } | undefined)?.expectedContrastRatio ?? '4.5') }));
+  return lowContrastOf(page, incomplete.filter(({ id }) => id === 'color-contrast').flatMap(({ nodes }) => nodes)
+    .map(node => ({ selector: node.target.join(' '), needs: parseFloat((node.any[0]?.data as { expectedContrastRatio?: string } | undefined)?.expectedContrastRatio ?? '4.5') })));
+}
+
+/** `strict` is for text a test names itself, such as a disabled button's, which axe skips: nothing is excused, and text that can't be measured is a problem. */
+export async function lowContrastOf(page: Page, targets: readonly Target[], strict = false): Promise<string[]> {
   if (targets.length === 0) return [];
   const words = await measureWords(page, targets);
-  if (words.length === 0) return [];
+  if (words.length === 0) return strict ? ['nothing was measured'] : [];
   const style = await page.addStyleTag({ content: HIDE_TEXT });
   const image = (await page.screenshot({ scale: 'css' })).toString('base64');
   await style.evaluate(el => (el as HTMLElement).remove());
@@ -96,5 +100,6 @@ export async function lowContrast(page: Page, incomplete: readonly Result[]): Pr
     });
   }, { image, words: still });
   test.info().annotations.push({ type: 'contrast', description: `${targets.length} undecided by axe, ${still.length} measured, ${low.filter(({ known }) => known).length} low by design` });
-  return low.filter(({ known }) => !known).map(({ line }) => line);
+  const missed = strict ? targets.filter(({ selector }) => !still.some(word => word.selector === selector)).map(({ selector }) => `${selector} was not measured`) : [];
+  return [...low.filter(({ known }) => strict || !known).map(({ line }) => line), ...missed];
 }

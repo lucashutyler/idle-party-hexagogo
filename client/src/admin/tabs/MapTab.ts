@@ -53,6 +53,7 @@ import { renderEncounterRows } from '../map/EncounterRows';
 import { WorldEditRefused, conflictQuestion, postWorldEdit } from '../map/worldEditApi';
 import { mountRoomEffects } from '../components/RoomEffects';
 import { mountHarvestNode } from '../components/HarvestNode';
+import { ROOM_ICONS } from '../../ui/RoomActions';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
 
 // Maps CUBE_DIRECTIONS index → hex corner indices for the shared edge.
@@ -1109,6 +1110,7 @@ export class MapTab implements Tab {
     glyph('dungeons', def.dungeonId ? '🏰' : null, 0.4, 0.4);
     glyph('encounters', def.encounterTable?.length ? '⚔️' : null, 0, 0.6);
     glyph('waypoints', def.waypoint ? '💠' : null, 0.6, 0);
+    glyph('harvest', def.harvest === 'none' ? '🚫' : def.harvest && (def.harvest.icon ?? ROOM_ICONS.harvest), -0.6, 0);
     glyph('gates', isRoomGateEmpty(gate) ? null : '🔒', 0, -0.6);
   }
 

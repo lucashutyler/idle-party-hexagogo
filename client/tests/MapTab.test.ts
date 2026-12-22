@@ -451,6 +451,29 @@ describe('MapTab layers', () => {
   });
 });
 
+describe('MapTab harvest layer', () => {
+  it('marks rooms with a node of their own and rooms that turn it off', () => {
+    const fillText = vi.fn();
+    const canvas = new Proxy({ fillText, measureText: () => ({ width: 1 }) } as Record<string, unknown>, { get: (known, key) => known[String(key)] ?? (() => {}) });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas as never);
+    const node = { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] };
+    content.tileTypes!.plains.harvest = node;
+    Object.assign(content.world!.tiles[0], { harvest: { ...node, icon: '⛏️' } });
+    Object.assign(content.world!.tiles[1], { harvest: node });
+    Object.assign(content.world!.tiles[2], { harvest: 'none' });
+    const glyphs = () => {
+      fillText.mockClear();
+      tab.render(container, ctx);
+      return fillText.mock.calls.map(([text]) => text).filter(text => ['⛏️', '🧺', '🚫'].includes(text));
+    };
+    expect(glyphs()).toEqual([]);
+    const box = container.querySelector<HTMLInputElement>('[data-map-layer="harvest"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    expect(glyphs().sort()).toEqual(['⛏️', '🧺', '🚫'].sort());
+  });
+});
+
 describe('MapTab lost fights layer', () => {
   it('loads the totals only once it is on, and tells a hovered room\'s numbers', async () => {
     const urls: string[] = [];

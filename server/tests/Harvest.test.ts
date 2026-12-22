@@ -179,6 +179,16 @@ describe('the wait in a save', () => {
     t.sessions.ann.handleHarvest(NOW);
     t.content.getTileType('plains')!.harvest!.waitMinutes = 10;
     expect(t.sessions.ann.handleHarvest(NOW)).toEqual(refused(/in 10 min/));
+    expect(t.sessions.ann.handleHarvest(NOW + 6 * MINUTE)).toEqual(refused(/in 4 min/));
+    expect(t.sessions.ann.handleHarvest(NOW + 10 * MINUTE)).toBeNull();
+  });
+
+  it('counts down after the clock is set back', async () => {
+    const t = await mine(['ann'], node({ waitMinutes: 10 }));
+    t.sessions.ann.handleHarvest(NOW);
+    const earlier = NOW - 300 * MINUTE;
+    expect(t.sessions.ann.handleHarvest(earlier)).toEqual(refused(/in 10 min/));
+    expect(t.sessions.ann.handleHarvest(earlier + 10 * MINUTE)).toBeNull();
   });
 
   it('is cleared by a master reset', async () => {

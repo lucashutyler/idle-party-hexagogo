@@ -1447,8 +1447,13 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
 button.room-view-action-harvest {
   max-width: 100%;
 }
-button.room-view-action-harvest[aria-disabled="true"] {
-  opacity: 0.8;
+/* Outranks the faded look of disabled buttons in mobile-theme.css: the wait has to be readable. */
+.room-view-actions button.room-view-action.room-view-action-harvest[aria-disabled="true"] {
+  --mt-btn-bg: var(--surface-2);
+  --mt-btn-edge: var(--bg-0);
+  --mt-btn-fg: var(--text-2);
+  opacity: 1;
+  filter: none;
   pointer-events: none;
 }
 .room-view-action-harvest .room-view-action-icon-emoji {
@@ -1461,7 +1466,8 @@ button.room-view-action-harvest[aria-disabled="true"] {
   overflow-wrap: anywhere;
 }
 .room-view-action-wait {
-  font-size: var(--fs-xs);
+  color: var(--text-1);
+  font-size: var(--fs-sm);
 }
 .room-view-action-level {
   margin-left: 6px;

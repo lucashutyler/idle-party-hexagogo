@@ -59,7 +59,7 @@ describe('harvest among a room\'s actions', () => {
     [1, 'Ready in 1 min', '1m'],
     [42 * MINUTE, 'Ready in 42 min', '42m'],
     [90 * MINUTE, 'Ready in 1 h 30 min', '2h'],
-    [7 * 24 * 60 * MINUTE, 'Ready in 168 h', '7d'],
+    [7 * 24 * 60 * MINUTE, 'Ready in 7 days', '7d'],
   ])('says how long %i ms is', (wait, blocked, waitBadge) => {
     expect(live({ name: 'Iron vein', verb: 'Mine', readyAt: NOW + wait })[0]).toMatchObject({ blocked, detail: blocked, waitBadge });
   });

@@ -118,16 +118,50 @@ describe('through the MCP server', () => {
     expect(result.changes.map((c: { type: string; field: string }) => [c.type, c.field])).toEqual([['rooms', 'harvest.name'], ['tileTypes', 'harvest.name']]);
     expect((await readRoom()).harvest.name).toBe('Silver seam');
   });
+
+  it.each([['rooms', 'Old Pit'], ['tileTypes', 'test_quarry']])('replace_text saves nothing when a node in %s would break its limits', async (kind, label) => {
+    await upsertType({ harvest: { ...NODE, verb: 'Chip' } });
+    await upsertRoom({ harvest: { ...NODE, verb: 'Chip' } });
+    const replace = (text: string) => use('replace_text', { versionId, find: 'Chip', replace: text, types: [kind], dryRun: false });
+    expect(await replace('Carefully dig out')).toMatchObject({ error: expect.stringMatching(new RegExp(`${label}.*verb`)) });
+    expect((await readRoom()).harvest.verb).toBe('Chip');
+    expect(await use('get_content', { type: 'tileTypes', id: type.id, versionId })).toMatchObject({ harvest: { verb: 'Chip' } });
+    expect(await replace('Dig up')).toMatchObject({ applied: true });
+  });
 });
 
-it('an old draft without tile types still guards what the live ones give', async () => {
-  const { contentStore, versionStore } = server.loop;
-  await contentStore.addOrUpdateTileType({ ...type, harvest: NODE });
-  const old = await snapshot();
-  delete old.tileTypes;
-  await versionStore.saveSnapshot(versionId, old);
-  expect(await use('delete_content', { type: 'items', versionId, id: ORE.id })).toMatchObject({ error: expect.stringContaining('Quarry') });
-  await contentStore.deleteTileType(type.id);
+describe('an old draft without tile types', () => {
+  const oldDraft = async (harvest: HarvestNode) => {
+    await server.loop.contentStore.addOrUpdateTileType({ ...type, harvest });
+    const old = await snapshot();
+    delete old.tileTypes;
+    await server.loop.versionStore.saveSnapshot(versionId, old);
+  };
+  afterEach(() => server.loop.contentStore.deleteTileType(type.id));
+
+  it('is checked with the live ones it keeps, and can drop their broken links', async () => {
+    await oldDraft({ ...NODE, loot: [...NODE.loot, { itemId: 'nowhere', chance: 1 }] });
+    const wrong = async () => (await use('validate_draft', { versionId })).problems.filter((p: string) => p.includes('nowhere'));
+    expect(await wrong()).toEqual(["Tile type 'test_quarry' harvest gives unknown item 'nowhere'."]);
+    const fix = async () => (await server.request('POST', `/api/admin/versions/${versionId}/remove-broken-links`, { type: 'tileTypes', id: type.id })).json();
+    expect(await fix()).toMatchObject({ removed: 1 });
+    expect(await wrong()).toEqual([]);
+    expect(server.loop.contentStore.getTileType(type.id)!.harvest!.loot).toHaveLength(2);
+  });
+
+  it('stays without them when other links are dropped', async () => {
+    await oldDraft(NODE);
+    const old = await snapshot();
+    old.world.tiles[0].npcId = 'nobody';
+    await server.loop.versionStore.saveSnapshot(versionId, old);
+    expect(await (await server.request('POST', `/api/admin/versions/${versionId}/remove-broken-links`, {})).json()).toMatchObject({ removed: 1 });
+    expect(await snapshot()).not.toHaveProperty('tileTypes');
+  });
+
+  it('still guards what the live ones give', async () => {
+    await oldDraft(NODE);
+    expect(await use('delete_content', { type: 'items', versionId, id: ORE.id })).toMatchObject({ error: expect.stringContaining('Quarry') });
+  });
 });
 
 describe('over REST', () => {

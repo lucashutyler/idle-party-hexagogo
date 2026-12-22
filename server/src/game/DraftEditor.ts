@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { changedMap, mapsWithout } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
@@ -192,7 +193,11 @@ export class DraftEditor {
   removeBrokenLinks(versionId: string, only?: { type: ContentSection; id: string }): Promise<DraftBrokenLinksResult> {
     return this.editDraft<DraftBrokenLinksResult>(versionId, async snapshot => {
       await checkSceneryAhead(snapshot.mapScenery);
+      const own = snapshot.tileTypes;
+      const kept = this.tileTypesOf(snapshot);
+      snapshot.tileTypes = structuredClone(kept);
       const removed = removeBrokenLinks(snapshot, only);
+      if (!own?.length && isDeepStrictEqual(snapshot.tileTypes, kept)) snapshot.tileTypes = own;
       if (removed > 0) await this.persist(versionId, snapshot);
       return { success: true, removed };
     });
@@ -1198,7 +1203,8 @@ export class DraftEditor {
         return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
       }
       plan.apply();
-      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes);
+      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
+        ?? this.changedHarvestProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1223,6 +1229,19 @@ export class DraftEditor {
     for (const scene of snapshot.cutscenes ?? []) {
       const problems = changedIds.has(scene.id) ? cutsceneProblems(scene) : [];
       if (problems.length > 0) return `Cutscene '${scene.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
+  private changedHarvestProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changed = new Set(changes.filter(c => c.field.startsWith('harvest.')).map(c => `${c.type}:${c.id}`));
+    const places = [
+      ...snapshot.world.tiles.map(room => ({ key: `rooms:${room.id}`, label: `Room '${room.name}' (${room.id})`, harvest: room.harvest })),
+      ...(snapshot.tileTypes ?? []).map(type => ({ key: `tileTypes:${type.id}`, label: `Tile type '${type.id}'`, harvest: type.harvest })),
+    ];
+    for (const { key, label, harvest } of places) {
+      const problems = changed.has(key) ? harvestProblems(harvest) : [];
+      if (problems.length > 0) return `${label} would fail validation: ${problems.join(' ')}`;
     }
     return null;
   }

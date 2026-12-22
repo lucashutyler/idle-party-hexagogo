@@ -580,7 +580,10 @@ export class PlayerSession {
 
   /** A shorter wait authored since, or a clock set back, never leaves more than one whole wait. */
   private harvestWait({ key, node }: HarvestSpot, now: number): number {
-    return Math.min((this.harvestReadyAt.get(key) ?? 0) - now, node.waitMinutes * 60_000);
+    const latest = now + node.waitMinutes * 60_000;
+    const readyAt = Math.min(this.harvestReadyAt.get(key) ?? 0, latest);
+    if (readyAt === latest) this.harvestReadyAt.set(key, latest);
+    return readyAt - now;
   }
 
   private harvestState(now: number): ClientHarvest | undefined {

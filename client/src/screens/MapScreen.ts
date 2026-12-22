@@ -1224,7 +1224,8 @@ export class MapScreen implements Screen {
     const waitStarted = (state.harvest?.readyAt ?? 0) > Date.now();
     if (!line && !waitStarted) return;
     this.pendingHarvest = null;
-    this.showMoveToast(line?.text ?? `${pending.name}: your bags had no room for what you found.`);
+    const partial = line && state.combatLog?.some(({ id, text }) => id === line.id + 1 && text.startsWith('Bags full: '));
+    this.showMoveToast(line ? `${line.text}${partial ? ". The rest didn't fit in your bags." : ''}` : `${pending.name}: your bags had no room for what you found.`);
   }
 
   /** Counts the wait down between pushes, on the chip and in the open room card. */
