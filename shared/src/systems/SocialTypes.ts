@@ -33,6 +33,8 @@ export interface GuildMemberEntry {
 
 export const MIN_GUILD_LEVEL = 5;
 
+export const MAX_GUILD_MEMBERS = 50;
+
 /** How long a guild invite stays open. */
 export const GUILD_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 

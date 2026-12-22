@@ -222,6 +222,9 @@ export class ItemsTab implements Tab {
         <label>MR Max<input type="number" id="if-mrMax" value="${i.magicReductionMax ?? 0}" min="0"></label>
         <label>Value<input type="number" id="if-value" value="${i.value ?? 1}" min="0"></label>
       </div>
+      <label>Description <span class="admin-form-hint">(optional flavor text, up to 200 characters)</span>
+        <textarea id="if-description" rows="2" maxlength="200">${escapeHtml(i.description ?? '')}</textarea>
+      </label>
       <fieldset class="admin-form-fieldset">
         <legend>Display & Type</legend>
         <div class="admin-form-grid">
@@ -439,6 +442,8 @@ export class ItemsTab implements Tab {
     }
     const id = existingId || crypto.randomUUID();
     const item: ItemDefinition = { id, name, rarity };
+    const description = (root.querySelector('#if-description') as HTMLTextAreaElement).value.trim();
+    if (description) item.description = description;
     if (equipSlot) item.equipSlot = equipSlot as EquipSlot;
 
     const classRestriction: string[] = [];

@@ -1,6 +1,6 @@
 import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
-import { MAX_PARTY_SIZE, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
+import { MAX_GUILD_MEMBERS, MAX_PARTY_SIZE, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import type { WorldCache } from '../network/WorldCache';
@@ -64,10 +64,6 @@ function resolveSubTab(requested: string | null): SubTab | null {
 function savedPeopleFilter(): PeopleFilter {
   const saved = sessionStorage.getItem('socialPeopleFilter');
   return PEOPLE_FILTERS.includes(saved as PeopleFilter) ? saved as PeopleFilter : 'online';
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 interface PopupItemOptions {
@@ -1203,7 +1199,7 @@ export class SocialScreen implements Screen {
       <div class="social-guild-info">
         <div class="social-guild-name">${this.escapeHtml(guild.name)}</div>
         <div class="social-guild-leader">Leader: ${this.escapeHtml(guild.leaderUsername)}</div>
-        <div class="social-guild-leader">${plural(members.length, 'member')}, ${onlineCount} online</div>
+        <div class="social-guild-leader">${members.length} / ${MAX_GUILD_MEMBERS} members, ${onlineCount} online</div>
       </div>
       ${this.sectionLabel('Members', members.length)}
       <div class="social-user-list">

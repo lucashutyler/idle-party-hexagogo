@@ -3,7 +3,7 @@ import type { ItemDefinition } from './ItemTypes.js';
 import type { ItemMaterial } from './ItemVariants.js';
 import { MAX_UPGRADE_LEVEL, buildItemKey, maxSocketsFor, parseItemKey } from './ItemVariants.js';
 
-export const MAX_CRAFT_QUEUE = 5;
+export const MAX_CRAFT_QUEUE = 99;
 
 /** Success chance by how many craft levels the worker is above the job's requirement: 0, 1, 2, 3+. */
 export const CRAFT_SUCCESS_BY_MARGIN = [0.10, 0.25, 0.50, 1];

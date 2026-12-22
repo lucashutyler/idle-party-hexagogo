@@ -1,5 +1,13 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.21.3',
+    notes: [
+      'You can now queue up to 99 crafts, and several of the same item share one row with a count. Keep tapping Queue to add more. Cancel 1 takes one off and returns its materials.',
+      'Items can now have a short description, shown when you open them. They will appear as they are written.',
+      'Guilds now hold up to 50 members. The Guild tab shows how many places are taken.',
+    ],
+  },
+  {
     version: '2026.12.21.2',
     notes: [
       'Blocking a player now stops their messages from reaching you at all, and neither of you can send the other a friend request. Messages sent while they were blocked don\'t appear if you unblock them later.',

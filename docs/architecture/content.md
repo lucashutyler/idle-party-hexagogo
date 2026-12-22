@@ -126,7 +126,7 @@ Runtime: shared skill helpers take a `SkillContent` bundle; `reconcileSkillLoado
 
 ## Crafting and enhancements
 
-Recipes (`CraftingTypes.ts`, `data/recipes.json`) either make an item (`result`) or work on one the player already has (`enhance`); a recipe has exactly one of the two. A job runs in the player's craft queue (`MAX_CRAFT_QUEUE` 5, first in first out, finishing offline too) and holds its ingredients, plus an enhancement's item and any gem or enchant, until it ends. Cancelling hands all of it back.
+Recipes (`CraftingTypes.ts`, `data/recipes.json`) either make an item (`result`) or work on one the player already has (`enhance`); a recipe has exactly one of the two. A job runs in the player's craft queue (`MAX_CRAFT_QUEUE` 99, neighbouring identical jobs shown as one row with a count, first in first out, finishing offline too) and holds its ingredients, plus an enhancement's item and any gem or enchant, until it ends. Cancelling hands all of it back.
 
 **Success.** `requiredCraftLevel` is the craft level a job's chance counts from: 10% at that level, 25% one above, 50% two above and 100% from three above (`CRAFT_SUCCESS_BY_MARGIN`). Below it the job can't be queued, and a recipe without one always succeeds. A failure uses up the ingredients, and a gem or enchant being set, and grants half the craft XP (`FAILED_CRAFT_XP_SHARE`), but the item worked on comes back unchanged: work never loses equipment (`jobOutputs`).
 
