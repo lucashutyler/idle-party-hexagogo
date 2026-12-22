@@ -4,6 +4,7 @@ import type { NotificationCategory } from '@idle-party-rpg/shared';
 import { NOTIFICATION_CATEGORY_META } from '@idle-party-rpg/shared';
 import { buildMimeEmail } from '../email/mime.js';
 import { unsubscribeUrl } from '../email/unsubscribe.js';
+import { isStaging } from '../serverRole.js';
 
 const isProd = process.env.NODE_ENV === 'production';
 
@@ -45,7 +46,7 @@ export function notificationEmailsPerDay(): number {
 }
 
 export function notificationEmailsOn(): boolean {
-  return isEmailConfigured() && notificationEmailsPerDay() > 0;
+  return !isStaging() && isEmailConfigured() && notificationEmailsPerDay() > 0;
 }
 
 function logInstead(label: string, to: string, text: string): void {

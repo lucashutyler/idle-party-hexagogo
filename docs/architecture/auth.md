@@ -22,6 +22,12 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
 
 **Login screen.** `LoginScreen` is a real form with a labelled email field and an "Email me a sign-in code" button; errors are `role=alert`. After sending it shows "Check your email" with the address, a labelled code field (`inputmode=numeric`, `autocomplete=one-time-code`), a Sign in button, a resend button and "Use a different email". The form's submit goes to the code while the code field is up. `EmailSignIn` (`client/src/network/EmailSignIn.ts`) holds the current `loginId`, runs the poll and posts the code with it, and treats a code result like a poll result: approved enters the game (`App.enterAfterSignIn`), expired returns to the form, suspended opens the suspension screen, and a refused code shows in the alert line (`showCodeError`). Answers for a `loginId` it has left are dropped. While a code is being checked, a poll answering `expired` is ignored: a right code ends the login on the server before the code's own answer (which waits on the account and session writes) arrives. Resend posts `/auth/login` again for the same address and restarts the poll; "Use a different email" stops polling and returns to the form. An expired sign-in returns to the form with a message.
 
+### Test servers
+
+With `SERVER_ROLE=staging` (`server/src/serverRole.ts`; anything else is a live server) sign-in works as on localhost: `POST /auth/login` answers with a token, the client redeems it at `/auth/verify`, and no email is sent. A new address makes a new account, which then picks a username. Up to 100 sign-ins per IP in 10 minutes. `INVITE_ONLY` still applies when set. Nobody proves they own an address, so whoever types an `ADMIN_EMAILS` address is a super admin: use one nobody can guess, never a real one, and keep no real player data there. Notification emails are always off.
+
+`GET /api/server-info` (public) gives the role, `SERVER_NAME` and game version. The game shows the "Test server" bar from it, and the World Manager a TEST label.
+
 ## WebSocket auth via session cookie
 
 WebSocket upgrade requests are authenticated by parsing the session cookie server-side. If no valid session/username, the upgrade is rejected with 401. No login messages are sent over WS — identity comes from the cookie. Deactivated accounts are also rejected at WS upgrade. A socket opened with `watch=<id>` is a super admin's view of a player and never signs that player in (see [admin-dashboard.md](admin-dashboard.md) → View as player).
@@ -104,15 +110,16 @@ Bearer credentials an admin generates for themselves, used by the MCP content-au
 - The secret is `ipr_` + 32 random bytes as hex. It is **returned exactly once**, in the creation response, and stored only as a sha256 hash — `prefix` keeps the first 8 characters in the clear purely so a row is identifiable in the UI.
 - **Scoped to the owner.** `GET`/`POST /api/admin/api-tokens` and `DELETE /api/admin/api-tokens/:id` always operate on the caller's own tokens; revoke is filtered by owner email, so another admin's token id resolves as `404` rather than deleting anything.
 - **Session-only management.** All three routes sit behind `requireSession`, so a leaked token can't mint itself a longer-lived replacement or promote its owner.
-- **Tokens carry no permissions.** Authorization is re-derived from the owner's role on every single request, so a token belonging to someone who was demoted or suspended is inert — there is deliberately no cleanup pass on role removal, and nothing to forget to run.
+- **Tokens carry no permissions of their own.** Authorization is re-derived from the owner's role on every single request, so a token belonging to someone who was demoted or suspended is inert — there is deliberately no cleanup pass on role removal, and nothing to forget to run.
 - Optional expiry (`YYYY-MM-DD` from the dashboard's date picker means "through the end of that day"; a full ISO timestamp also works). An unparseable `expiresAt` counts as expired, so a corrupt record fails closed.
+- **Limited tokens.** `scope: 'content-read'` lets a token list published versions and download them (20 downloads in 10 minutes), and nothing else: `SCOPE_ROUTES` in `adminMiddleware.ts` names the allowed routes, so a new route is closed to it, and `/mcp` is too. It is meant to be stored on another server. Its hash is saved as `content-read:<sha256>`, so an older game version that knows no scopes rejects it instead of treating it as a full token.
 - `lastUsedAt` is stamped in memory on each authenticated request and flushed to disk on a 60-second timer rather than writing the file per request. `startFlush()`/`stopFlush()` are wired in `server/src/index.ts` next to `TokenStore`; `stopFlush()` is awaited on shutdown and persists whatever the last tick missed.
 
 MCP clients can also get a bearer credential through OAuth instead of a pasted token — see `docs/architecture/mcp.md` → OAuth. Those access tokens (`ipoa_…`) resolve through the same principal path below and follow the same rules: role re-checked on every request, `via: 'token'`, so they can't manage tokens or roles either.
 
 ## Unified admin auth
 
-`createAdminAuth({ accountStore, apiTokenStore, oauthStore? })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
+`createAdminAuth({ accountStore, apiTokenStore, oauthStore? })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId?, scope? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
 
 - `requireAdmin` — applied router-wide to `/api/admin/*` and to the `/api-docs/admin` Swagger UI. 401 unauthenticated / invalid or expired token, 403 authenticated-but-not-an-admin.
 - `requireSuperAdmin` — the extra check on role granting and staff gifts.

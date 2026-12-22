@@ -27,6 +27,7 @@ export class LoginScreen implements Screen {
   private lastEmail = '';
   private resending = false;
   private awaitingCode = false;
+  private instant = false;
 
   constructor(containerId: string, onLogin: (email: string) => void, onCode: (code: string) => void) {
     const el = document.getElementById(containerId);
@@ -60,11 +61,20 @@ export class LoginScreen implements Screen {
     this.showError(message);
   }
 
+  /** Test servers: the address signs in at once, so nothing may promise an email. */
+  useInstantSignIn(): void {
+    this.instant = true;
+    this.fields.querySelector('.login-hint')!.textContent = t('login.hint.test');
+    this.setLoading(this.button.disabled);
+  }
+
   setLoading(loading: boolean): void {
     this.input.disabled = loading;
     this.button.disabled = loading;
     this.resendButton.disabled = loading;
-    this.button.textContent = t(loading ? 'login.sending' : 'login.send');
+    this.button.textContent = this.instant
+      ? t(loading ? 'login.signingIn' : 'login.signIn')
+      : t(loading ? 'login.sending' : 'login.send');
     this.resendButton.textContent = t(loading ? 'login.sending' : 'login.resend');
   }
 
