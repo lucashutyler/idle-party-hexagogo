@@ -34,6 +34,8 @@ import {
   effectsOfRoom,
   partyDropFactor,
   rewardFactor,
+  activeMentoring,
+  mentorXpPercent,
   boostedCoins,
   NO_CONDITIONS,
   RUN_AVAILABLE_MS,
@@ -605,6 +607,14 @@ export class PartyBattleManager {
     if (!from || !to) return 'unreachable';
     if (from.serverParty.tile.id === to.serverParty.tile.id) return null;
     return this.roomTargetFailure({ ...from, members: new Set([username]) }, to.serverParty.tile.id, { throughFog: true });
+  }
+
+  /** As {@link tripFailure}, to a room rather than a party. Unless `throughFog`, only doors `username` has found count. */
+  roomTripFailure(username: string, fromPartyId: string, tileId: string, opts: RouteOptions = {}): RoomEntryFailure | 'unreachable' | null {
+    const from = this.entries.get(fromPartyId);
+    if (!from || !this.tileById(tileId)?.isTraversable) return 'unreachable';
+    if (from.serverParty.tile.id === tileId) return null;
+    return this.roomTargetFailure({ ...from, members: new Set([username]) }, tileId, opts);
   }
 
   /** What would stop a whole party travelling to `toPartyId`'s room, as {@link tripFailure} reads it for one player. */
@@ -1845,7 +1855,7 @@ export class PartyBattleManager {
         floorXpFactor: floor?.xpFactor,
         xpBonus,
         rewardMultiplier: COMBAT_PACE.rewardMultiplier,
-        boost: rewardFactor('xpPercent', events, fighter.rewards),
+        boost: rewardFactor('xpPercent', events, fighter.rewards, this.mentorPercent(fighter, humans, combat.monsters)),
       });
       const gold = boostedCoins(goldShare, rewardFactor('goldPercent', events, fighter.rewards));
       const kept = session.handleVictory(
@@ -1882,6 +1892,11 @@ export class PartyBattleManager {
       if (entry.runGauge) entry.runGauge.floorsCleared++;
       this.handleDungeonFloorCleared(entry);
     }
+  }
+
+  private mentorPercent(member: PartyCombatantInit, players: readonly PartyCombatantInit[], monsters: readonly Pick<MonsterInstance, 'level'>[]): number {
+    const rules = activeMentoring(this.content.getGameRules());
+    return rules ? mentorXpPercent({ rules, players, monsters, member }) : 0;
   }
 
   private closeCall(entry: PartyBattleEntry, combat: PartyCombatState): { hpPct: number; vs: string; where: string } | null {
@@ -2072,9 +2087,9 @@ export class PartyBattleManager {
       starterZone: this.content.getAllZones()[entry.serverParty.tile.zone]?.starterZone === true,
       xpBonus: partyXpBonus(players),
       rewardMultiplier: COMBAT_PACE.rewardMultiplier,
-      boost: rewardFactor('xpPercent', conditions.events, member.rewards),
     };
-    const winPay = context.room.strata.map(stratum => meanWinPay(stratum, input));
+    const boostOf = (pack: readonly Pick<MonsterInstance, 'level'>[]) => rewardFactor('xpPercent', conditions.events, member.rewards, this.mentorPercent(member, players, pack));
+    const winPay = context.room.strata.map(stratum => meanWinPay(stratum, input, boostOf));
     context.winPay.set(member.username, winPay);
     return winPay;
   }
@@ -2560,38 +2575,33 @@ export class PartyBattleManager {
 
   // --- Dungeon runtime ---
 
-  /**
-   * Attempt to enter a dungeon with the party currently standing on its
-   * entrance room. Validates entry requirements, consumes the entry item if
-   * configured, and starts floor 1. The whole party enters together.
-   */
-  enterDungeon(partyId: string, dungeonId: string): DungeonEntryResult {
+  isAtEntrance(partyId: string, dungeonId: string): boolean {
+    const tile = this.entries.get(partyId)?.serverParty.tile;
+    return !!tile && this.content.getTileById(tile.id)?.dungeonId === dungeonId;
+  }
+
+  /** Why the party can't enter a dungeon from where it stands, or null. Changes nothing. */
+  dungeonEntryProblem(partyId: string, dungeonId: string): string | null {
     const entry = this.entries.get(partyId);
-    if (!entry) return { success: false, error: 'No party.' };
-    entry.battleTimer.settlePendingResult();
-    if (entry.dungeonRun) return { success: false, error: 'Already in a dungeon.' };
-
+    if (!entry) return 'No party.';
+    if (entry.dungeonRun) return 'Already in a dungeon.';
     const dungeon = this.content.getDungeon(dungeonId);
-    if (!dungeon) return { success: false, error: 'Dungeon not found.' };
+    if (!dungeon) return 'Dungeon not found.';
+    if (!this.isAtEntrance(partyId, dungeonId)) return 'You must be at the dungeon entrance.';
 
-    // The party must be standing on a room linked to this dungeon.
-    const tile = entry.serverParty.tile;
-    const tileDef = this.content.getTileById(tile.id);
-    if (tileDef?.dungeonId !== dungeonId) {
-      return { success: false, error: 'You must be at the dungeon entrance.' };
-    }
+    return this.dungeonRulesProblem(dungeon, entry.members);
+  }
 
-    const req = dungeon.entryRequirements;
-    const requiredItemId = req?.requiredItemId;
-    const consumes = !!req?.consumeRequiredItem;
-
-    // Gather per-member info for the shared validator.
+  /** What the dungeon's rules have against these players, wherever they are. */
+  dungeonRulesProblem(dungeon: DungeonDefinition, usernames: Iterable<string>): string | null {
+    const requiredItemId = dungeon.entryRequirements?.requiredItemId;
+    const consumes = !!dungeon.entryRequirements?.consumeRequiredItem;
     const memberInfos: DungeonEntryMemberInfo[] = [];
-    for (const username of entry.members) {
+    for (const username of usernames) {
       const session = this.getSession(username);
       if (!session) continue;
       const className = session.getClassName();
-      if (!className) return { success: false, error: `${username} has no class yet.` };
+      if (!className) return `${username} has no class yet.`;
       let hasRequiredItem = true;
       if (requiredItemId) {
         const inInventory = session.getInventoryCount(requiredItemId) >= 1;
@@ -2602,8 +2612,22 @@ export class PartyBattleManager {
     }
 
     const requiredItemName = requiredItemId ? this.content.getItem(requiredItemId)?.name : undefined;
-    const reason = validateDungeonEntry(dungeon, memberInfos, requiredItemName);
-    if (reason) return { success: false, error: reason };
+    return validateDungeonEntry(dungeon, memberInfos, requiredItemName);
+  }
+
+  /**
+   * Attempt to enter a dungeon with the party currently standing on its
+   * entrance room. Validates entry requirements, consumes the entry item if
+   * configured, and starts floor 1. The whole party enters together.
+   */
+  enterDungeon(partyId: string, dungeonId: string): DungeonEntryResult {
+    const entry = this.entries.get(partyId);
+    entry?.battleTimer.settlePendingResult();
+    const error = this.dungeonEntryProblem(partyId, dungeonId);
+    const dungeon = this.content.getDungeon(dungeonId);
+    if (!entry || !dungeon || error) return { success: false, error: error ?? 'No party.' };
+    const requiredItemId = dungeon.entryRequirements?.requiredItemId;
+    const consumes = !!dungeon.entryRequirements?.consumeRequiredItem;
 
     // Consume the entry item from every member (validation guarantees it's present).
     if (requiredItemId && consumes) {

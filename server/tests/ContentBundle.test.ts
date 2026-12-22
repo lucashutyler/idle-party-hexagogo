@@ -4,7 +4,7 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GAME_VERSION, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_GUILD_ROOMS } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition, DefendableRoom, LoreDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition, DefendableRoom, LoreDefinition, TileTypeLook } from '@idle-party-rpg/shared';
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
 import { preserveTileGuids } from '../src/game/TileGuids.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
@@ -120,6 +120,37 @@ describe('themes', () => {
   });
 });
 
+describe('game rules', () => {
+  const mentoring = { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
+  const importing = (gameRules: unknown, gameVersion?: string) => unpack((b, c) => {
+    Object.assign(c, { gameRules });
+    if (gameVersion) b.gameVersion = gameVersion;
+  });
+  const KEEPS = expect.stringContaining('keeps the ones that are live');
+
+  it('travel with the sections that are off, so an import can turn one off', async () => {
+    const on = await importing({ mentoring });
+    expect(on.content.gameRules).toEqual({ mentoring });
+    expect(on.warnings).not.toContainEqual(KEEPS);
+    const off = await importing({ mentoring: null });
+    expect(off.content.gameRules).toEqual({ mentoring: null });
+    expect(off.warnings).not.toContainEqual(KEEPS);
+  });
+
+  it('missing from an older file, keep the live ones and say so', async () => {
+    const { content, warnings } = await importing(undefined);
+    expect(content).not.toHaveProperty('gameRules');
+    expect(warnings).toContainEqual(KEEPS);
+  });
+
+  it('are refused when one is wrong', async () => {
+    await expect(importing([])).rejects.toThrow('Game rules: not an object');
+    await expect(importing({ mentoring: 3 })).rejects.toThrow('Game rules, Mentoring');
+    await expect(importing({ mentoring: { ...mentoring, xpPercent: 99 } })).rejects.toThrow('xpPercent must be a whole number from 1 to 25');
+    await expect(importing({ mentoring, taxes: { percent: 1 } }, '2999.1.1.1')).rejects.toThrow('gameRules.taxes');
+  });
+});
+
 describe('cutscenes', () => {
   const importing = (edit: (s: CutsceneDefinition) => void) => unpack((_b, c) => edit(c.cutscenes![0]));
 
@@ -199,6 +230,8 @@ describe('map scenery', () => {
     ['a tag in a tile type', s => { s.styles[0].where = { types: ['<img src=x>'] }; }, 'may only hold'],
     ['a quote in a ground type', s => { s.styles[0].ground = { type: '" onclick="x' }; }, 'styles.0.ground.type'],
     ['a path in a type an arm avoids', s => { s.styles[0].paint = [{ kind: 'path', look: 'trail', bands: [[20, '#fff']], joins: { notTypes: ['a/../b'], grow: 0 } }]; }, 'joins.notTypes.0'],
+    ['a tag in the usual ground', s => { s.usualGround = '<b>'; }, 'usualGround'],
+    ['a tag in a tinted type', s => { s.tints = [{ types: ['<b>'], color: '#fff8' }]; }, 'tints.0.types.0'],
     ['an unsafe map id', s => { s.id = 'x"y'; }, 'may only hold'],
     ['a reserved map id', s => { s.id = 'constructor'; }, 'id must be'],
     ['a sheet outside its folder', s => { s.sheet!.art = '../secret'; }, 'sheet.art'],
@@ -220,6 +253,23 @@ describe('map scenery', () => {
     const { content, warnings } = await unpack((_b, c) => { delete c.mapScenery; });
     expect(content).not.toHaveProperty('mapScenery');
     expect(warnings.join()).toContain('Map scenery');
+  });
+});
+
+describe('tile type looks', () => {
+  const importing = (look: unknown) => (_b: ContentBundle, c: ContentSnapshot) => { c.tileTypes!.find(t => t.id === 'test_road')!.look = look as TileTypeLook; };
+
+  it('come over as they are, an empty one too', async () => {
+    for (const look of [{}, { as: 'field', ground: 'test_marsh', wash: '#e6d9bc78' }] as TileTypeLook[]) {
+      expect((await unpack(importing(look))).content.tileTypes!.find(t => t.id === 'test_road')!.look).toEqual(look);
+    }
+  });
+
+  it('are refused with what the game itself refuses, and with unsafe ids', async () => {
+    await refusal(importing({ as: 'field', sparkle: 1 })).toThrow('look.sparkle is not a field here');
+    await refusal(importing({ as: 'field', ground: 'test_road' })).toThrow('look.ground must be another tile type');
+    await refusal(importing({ as: 'field', ground: '<b>marsh' })).toThrow(/ground/);
+    await refusal(importing({ as: 'field', shore: { types: ['<b>marsh'] } })).toThrow(/types/);
   });
 });
 

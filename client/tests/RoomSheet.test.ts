@@ -521,8 +521,9 @@ describe('RoomSheet', () => {
   });
 
   it('lists players and passes a real anchor when one is clicked', () => {
-    sheet.show(makeModel({ info: makeInfo({ playersHere: [{ username: 'alice' }] }) }));
+    sheet.show(makeModel({ info: makeInfo({ playersHere: [{ username: 'alice', mentor: true }] }) }));
     const player = q('[data-username="alice"]');
+    expect(player.querySelector('.mentor-tag')!.textContent).toBe('Mentor');
     player.click();
     expect(handlers.onUserClick).toHaveBeenCalledWith('alice', player, 3, 4);
   });

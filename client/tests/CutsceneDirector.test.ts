@@ -338,6 +338,8 @@ describe('CutsceneDirector', () => {
     expect(setNotice).toHaveBeenLastCalledWith(null);
     client.push(FIRST, social('old', 'new'));
     expect(setNotice).toHaveBeenLastCalledWith('Party invite');
+    client.push(FIRST, { ...social('old', 'new'), dungeonFinder: { step: 'offer', groupId: 'g', dungeonId: 'd', expiresAt: 0, seats: [], accepted: 0 } });
+    expect(setNotice).toHaveBeenLastCalledWith('Your dungeon group is waiting for you');
   });
 
   it('comes off the screen unwatched when it is destroyed', async () => {

@@ -318,11 +318,18 @@ export {
 } from './systems/ConsumableTypes.js';
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
 
+// Game rules (world-wide numbers)
+export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
+export type { GameRules, GameRulesIssue, GameRulesSection } from './systems/GameRules.js';
+export { MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MENTOR_FIGHT_REACH, mentorXpPercent, mentoringProblems } from './systems/Mentoring.js';
+export type { ClientMentoring, ClientSetMentorMessage, MentoringRuleInfo, MentoringRules } from './systems/Mentoring.js';
+
 // Fight modifiers (world events, room effects, boosters)
 export {
   REWARD_FIELDS,
   MAX_EVENT_REWARD_PERCENT,
   MAX_BOOSTER_REWARD_PERCENT,
+  MAX_MENTOR_XP_PERCENT,
   MAX_EVENT_MONSTER_PERCENT,
   ROOM_EFFECT_STATS,
   MAX_ROOM_EFFECT_PERCENT,
@@ -380,6 +387,8 @@ export { REED_HEIGHT, RIVER_DETAIL_STEP, placesNear, riverReach, spriteReach } f
 export { prepareScenery, unseenScenery, visibleScenery } from './systems/MapSceneryView.js';
 export type { PreparedScenery, UnseenScenery } from './systems/MapSceneryView.js';
 export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
+export type { PictureCrop, TileTypeLook } from './systems/TileLookTypes.js';
+export { TILE_LOOK_LIMITS, describeTileLook, tileLookProblems } from './systems/TileLookRules.js';
 
 // Lore
 export {
@@ -1052,6 +1061,11 @@ export type {
 
 // Social types
 export { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, isBlockedUser, partyInviteExpiresAt } from './systems/SocialTypes.js';
+export { DEFAULT_FINDER_PARTY_SIZE, MAX_FINDER_DUNGEONS, MIN_FINDER_PARTY_SIZE } from './systems/DungeonFinderTypes.js';
+export type {
+  ClientAnswerDungeonOfferMessage, ClientDungeonFinderMessage, ClientJoinDungeonFinderMessage, ClientLeaveDungeonFinderMessage, ClientReadyDungeonGroupMessage,
+  DungeonFinderGroup, DungeonFinderMember, DungeonFinderOffer, DungeonFinderQueued, DungeonFinderSeat, DungeonFinderState,
+} from './systems/DungeonFinderTypes.js';
 export { PARTY_INVITES_PER_MEMBER, cappedInvites, PARTY_JOIN_REQUEST_TTL_MS, MAX_AUTO_ACCEPT_USERS, sanitizePartyAutoAccept, autoAcceptMatches, isAutoAcceptOn } from './systems/SocialTypes.js';
 export { CHAT_BUCKETS, SERVER_CHAT_CAPS, CLIENT_CHAT_CAPS, chatBucket, countChatBuckets, trimChatHistory } from './systems/SocialTypes.js';
 export type {

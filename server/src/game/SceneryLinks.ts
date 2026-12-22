@@ -99,5 +99,9 @@ export function withoutUnknownTypes(def: MapSceneryDefinition, known: TypeSet): 
     if (types.length > 0) next.keepArt = { ...def.keepArt, types };
     else delete next.keepArt;
   }
+  if (def.usualGround !== undefined && !isKnown(def.usualGround, 'usualGround')) delete next.usualGround;
+  if (def.tints) {
+    next.tints = def.tints.map((tint, i) => ({ ...tint, types: knownOf(tint.types, `tints[${i}].types`) })).filter(tint => tint.types.length > 0);
+  }
   return { def: next, unknown };
 }

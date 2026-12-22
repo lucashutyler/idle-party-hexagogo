@@ -59,10 +59,10 @@ export function gaugeStrata(
   return tableShares(table).map(({ entryId, share, table: one }) => ({ entryId, share, packs: entryPacks(one, monsters, encounters) }));
 }
 
-/** One member's mean pay for winning this entry, through the pay rule itself. */
-export function meanWinPay(stratum: GaugeStratum, input: GaugePayInput): number {
+/** One member's mean pay for winning this entry, through the pay rule itself. `boostOf` is for a boost that depends on the pack. */
+export function meanWinPay(stratum: GaugeStratum, input: GaugePayInput, boostOf?: (pack: readonly GaugeMonster[]) => number): number {
   let xp = 0;
-  for (const pack of stratum.packs) xp += pack.chance * fightXp({ ...input, monsters: pack.monsters });
+  for (const pack of stratum.packs) xp += pack.chance * fightXp({ ...input, monsters: pack.monsters, ...(boostOf ? { boost: boostOf(pack.monsters) } : {}) });
   return xp;
 }
 

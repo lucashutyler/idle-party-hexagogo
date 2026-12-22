@@ -394,6 +394,7 @@ export function partyKey(players: readonly PartyCombatantInit[]): string {
     ...(p.actionOrder?.length ? [p.actionOrder] : []),
     ...(p.potions?.length ? [p.potions] : []),
     ...(p.rewards ? [{ rewards: p.rewards }] : []),
+    ...(p.mentor ? [{ mentor: true }] : []),
   ])).sort();
   return `pk${hashString(parts.join('|'))}`;
 }

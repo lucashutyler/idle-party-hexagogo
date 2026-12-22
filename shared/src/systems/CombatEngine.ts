@@ -229,6 +229,8 @@ export interface PartyCombatant {
   potions?: CombatPotion[];
   /** This player's booster as the fight began. Only pay reads it. */
   rewards?: RewardPercents;
+  /** This player offered to mentor, at a level that allows it, as the fight began. Only pay reads it. */
+  mentor?: true;
   factors?: CombatFactors;
   /** Potions drunk this fight, by item id. */
   potionsUsed: Record<string, number>;

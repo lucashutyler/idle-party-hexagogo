@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_FINDER_DUNGEONS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
 import { MAX_ACTION_ORDER_LENGTH, MAX_SELL_LINES, MAX_WAR_FIGHTERS } from '@idle-party-rpg/shared';
 import type { ClientMessage } from '@idle-party-rpg/shared';
 
@@ -175,10 +176,15 @@ const SCHEMAS = {
   revoke_party_invite: withPlayer,
   stop_party_trip: empty,
   request_party_join: withPlayer,
+  join_dungeon_finder: message({ dungeonIds: z.array(id).min(1).max(MAX_FINDER_DUNGEONS), minSize: whole.min(MIN_FINDER_PARTY_SIZE).max(MAX_PARTY_SIZE).optional() }),
+  leave_dungeon_finder: empty,
+  answer_dungeon_offer: message({ groupId: id, accept: z.boolean() }),
+  ready_dungeon_group: message({ groupId: id, ready: z.boolean() }),
   withdraw_party_join_request: empty,
   accept_party_join_request: message({ username: playerName, pickUp: z.boolean().optional() }),
   decline_party_join_request: withPlayer,
   set_party_auto_accept: message({ autoAccept: z.looseObject({}) }),
+  set_mentor: message({ enabled: z.boolean() }),
   leave_party: empty,
   kick_party_member: withPlayer,
   set_party_grid_position: message({ position: whole, henchmanInstanceId: id.nullish() }),

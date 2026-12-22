@@ -6,10 +6,11 @@ import { ELIXIR_EXAMPLE, HENCHMAN_EXAMPLE, ITEM_EXAMPLE, MONSTER_EXAMPLE, SET_EX
 import { LORE_EXAMPLE } from '../loreExample.js';
 import { THEME_EXAMPLE } from '../themeExample.js';
 import {
-  ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, describeMapScenery, paceActionSeconds, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS,
+  ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, describeMapScenery, describeTileLook, paceActionSeconds, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS,
   MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, resolveGuildWarSettings,
+  MENTORING_RULE_INFO, MENTOR_FIGHT_REACH,
 } from '@idle-party-rpg/shared';
-import type { MapSceneryDefinition, SkillSlot, WorldData, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { MapSceneryDefinition, SkillSlot, TileTypeLook, WorldData, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   CUTSCENE_ART_KINDS,
   CUTSCENE_STEP_INFO,
@@ -86,7 +87,7 @@ import { toolResult, errorMessage } from './mcpResult.js';
 const CONTENT_TYPES = DRAFT_CONTENT_TYPES;
 
 /** What `get_content_schema` describes: the content types, and what is edited through its own tools. */
-export const SCHEMA_TOPICS = [...CONTENT_TYPES, 'guildWar'] as const;
+export const SCHEMA_TOPICS = [...CONTENT_TYPES, 'guildWar', 'gameRules'] as const;
 export type SchemaTopic = (typeof SCHEMA_TOPICS)[number];
 
 /** Per-type field-shape cheat sheet, verbatim — used by `get_content_schema` so the calling AI doesn't have to guess field names. */
@@ -110,9 +111,15 @@ const CONTENT_TYPE_DESCRIPTIONS: Record<DraftContentType, string> = {
   themes: `ThemeDefinition — a set of colours for the game's interface that players can pick. Data only: no CSS, fonts, pictures or addresses. At most ${MAX_THEMES}. Every field: id (max ${MAX_THEME_ID} characters; letters, numbers, - and _; not ${RESERVED_THEME_IDS.join(', ')}), name (max ${MAX_THEME_NAME}, plain text, shown to players), optional description (max ${MAX_THEME_DESCRIPTION}, plain text), optional credit (max ${MAX_THEME_CREDIT}: the player to thank, shown as 'by …'), colors (all six, each #rrggbb: background = behind everything, panel = windows and lists, text, mutedText = secondary words, accent = main buttons, titles and gold, action = the other buttons), optional corners ('round' (default) | 'soft' | 'square'), optional buttons ('raised' (default) | 'flat'), optional chatSide ('right' (default) | 'left': where the docked chat sits on wide screens). Every other shade is worked out from the six. Themes are dark: background and panel must be dark enough for the fixed colours (danger, rarity, damage, HP), which no theme can change. On panels and on the background text needs 7:1 contrast, mutedText and accent 4.5:1, action 3:1; a refusal names the colour and the ratio it got. Players can also send themes in: those are read and answered over REST, see themeSubmissions in get_overview's restApi.`,
   cutscenes: `CutsceneDefinition — a short story scene players can always skip. Fields: id, name (max ${MAX_CUTSCENE_NAME} characters, shown to players who reached it), triggers (0 to ${MAX_CUTSCENE_TRIGGERS} of cutsceneTriggers, returned alongside; any of them plays it), optional repeat ({everyMinutes}, ${MIN_CUTSCENE_REPEAT_MINUTES} to ${MAX_CUTSCENE_REPEAT_MINUTES}: may play again once that long has passed, for a player who isn't away; absent = once per player; a trigger marked once in cutsceneTriggers never brings it back, so a scene with only such triggers can't have it), cast (0 to ${MAX_CUTSCENE_CAST} of {id, name (max ${MAX_CUTSCENE_ACTOR_NAME}), portrait}), steps (1 to ${MAX_CUTSCENE_STEPS} of cutsceneSteps, in order, at least one backdrop or say). Art is {kind, id}: kind 'cutscene' is a picture drawn for scenes, filed with upsert_asset under kind 'cutscene'; ${CUTSCENE_ART_KINDS.filter(kind => kind !== 'cutscene').join(', ')} reuse the art of that entry (a class id is the class name). A portrait can also be {kind: 'player'}: the viewer's own class portrait and name. A missing picture falls back to a placeholder and never stops a scene. Every step has an id (left out, it gets the lowest free s1, s2, …) and may carry together: true, so the next step starts at once; not on say or the last step. A backdrop holds 1 to ${MAX_CUTSCENE_LAYERS} layers. Unknown fields are refused. At most ${MAX_CUTSCENE_JSON} characters of JSON per scene and ${MAX_CUTSCENES} scenes. To change part of a scene use update_cutscene, upsert_cutscene_step, move_cutscene_step and delete_cutscene_step instead of sending all of it. Artwork is live at once, before the draft ships: give a new picture a new id rather than replacing one a live scene shows, and keep the story out of ids, since anyone who guesses one can open the picture. Publishing a scene never plays it for things a player has already done, except where a trigger says so. One with repeat does reach long-time players, the next time they arrive in the place, talk to the NPC or do the quest or dungeon again.`,
   lore: `LoreDefinition — a page of story that players find by playing and then read whenever they like in the Lore part of their Codex. Fields: id (max ${MAX_LORE_ID} characters: letters, digits, spaces, '_', '-' and '.'), title (max ${MAX_LORE_TITLE}), text (max ${MAX_LORE_TEXT}, plain text: an empty line starts a new paragraph, and markup would show as typed), optional series (max ${MAX_LORE_SERIES}: pages with exactly the same series are listed together), optional order (whole number 1 to ${MAX_LORE_ORDER}, the page's place in its series; needs a series), optional icon (one emoji), triggers (1 to ${MAX_LORE_TRIGGERS} of loreTriggers, returned alongside; any of them finds the page, and one thing can only be named once per page). Unknown fields are refused. At most ${MAX_LORE_PAGES} pages. A page gives no reward. A player who has already done what a page hangs on finds it in their Codex as soon as it is live, without a message; anyone who does it later gets a line in their battle log. A found page stays found when its triggers change, and comes back if it is deleted and later restored under the same id. Players see only the pages they have found, never how many there are. A picture is optional: upload_asset_file or upsert_asset under kind 'lore' with the page's id. It is live at once, and anyone who guesses the id can open it, so keep the story out of ids and pictures.`,
-  tileTypes: 'TileTypeDefinition — id, name, icon (emoji), color (hex like #ff0000), traversable (boolean), optional entryRequirements ({minLevel?,requiredItemId?,requiredQuestIds?}) — the default entry gate for every room of this type, which rooms override field by field; legacy top-level requiredItemId is still honoured and folded into the gate; optional effects, small changes to fights in every room of this type (RoomEffect[]: {target ({kind:\'party\'} | {kind:\'class\', className} | {kind:\'monsters\'} | {kind:\'monster_ids\', monsterIds, groupName?: what players read, such as \'Undead\'}), at least one of damagePercent, damageTakenPercent, hpPercent, speedPercent (whole percent, -15 to 15), optional name, optional window {fromHour, toHour} (whole UTC hours, may pass midnight)}; at most 6. Caps over the whole list: 20 % either way per stat on any one fighter, 30 points in the party\'s favor (stronger players and weaker monsters count alike), 10 points against any one class. Overworld fights only, never dungeon floors); a room can replace them with its own effects or drop them with effects \'none\' (upsert_tiles); optional harvest, a node each player can gather from by hand in every room of this type (HarvestNode: {name (max 40, such as \'Iron vein\'), optional icon (one emoji), optional verb (max 16, absent = \'Harvest\'), waitMinutes (whole, 5 to 10080: how long a player waits before using it again, shared by all rooms that get the node from this type), optional minLevel, loot (1 to 12 of {itemId, chance (above 0, at most 1), minQty? (default 1), maxQty? (default minQty; whole, 1-99), classRestriction? (class names)}, each rolled on its own; give one entry chance 1 and no classRestriction or a harvest can come up empty)}; unknown fields are refused; players never see the loot or its odds, and world events and elixirs don\'t change them; e.g. harvest:{name:\'Iron vein\',icon:\'⛏️\',verb:\'Mine\',waitMinutes:120,minLevel:5,loot:[{itemId:\'iron_ore\',chance:1,minQty:1,maxQty:3},{itemId:\'rough_gem\',chance:0.05}]}); a room can have its own node, with its own wait, or drop the type\'s with harvest \'none\' (upsert_tiles). Fast travel is not a tile type: set waypoint {cost} (gold per trip there, 0 = free) on a single room with upsert_tiles, so a town keeps its look.',
+  tileTypes: 'TileTypeDefinition — id, name, icon (emoji), color (hex like #ff0000), traversable (boolean), optional entryRequirements ({minLevel?,requiredItemId?,requiredQuestIds?}) — the default entry gate for every room of this type, which rooms override field by field; legacy top-level requiredItemId is still honoured and folded into the gate; optional effects, small changes to fights in every room of this type (RoomEffect[]: {target ({kind:\'party\'} | {kind:\'class\', className} | {kind:\'monsters\'} | {kind:\'monster_ids\', monsterIds, groupName?: what players read, such as \'Undead\'}), at least one of damagePercent, damageTakenPercent, hpPercent, speedPercent (whole percent, -15 to 15), optional name, optional window {fromHour, toHour} (whole UTC hours, may pass midnight)}; at most 6. Caps over the whole list: 20 % either way per stat on any one fighter, 30 points in the party\'s favor (stronger players and weaker monsters count alike), 10 points against any one class. Overworld fights only, never dungeon floors); a room can replace them with its own effects or drop them with effects \'none\' (upsert_tiles); optional harvest, a node each player can gather from by hand in every room of this type (HarvestNode: {name (max 40, such as \'Iron vein\'), optional icon (one emoji), optional verb (max 16, absent = \'Harvest\'), waitMinutes (whole, 5 to 10080: how long a player waits before using it again, shared by all rooms that get the node from this type), optional minLevel, loot (1 to 12 of {itemId, chance (above 0, at most 1), minQty? (default 1), maxQty? (default minQty; whole, 1-99), classRestriction? (class names)}, each rolled on its own; give one entry chance 1 and no classRestriction or a harvest can come up empty)}; unknown fields are refused; players never see the loot or its odds, and world events and elixirs don\'t change them; e.g. harvest:{name:\'Iron vein\',icon:\'⛏️\',verb:\'Mine\',waitMinutes:120,minLevel:5,loot:[{itemId:\'iron_ore\',chance:1,minQty:1,maxQty:3},{itemId:\'rough_gem\',chance:0.05}]}); a room can have its own node, with its own wait, or drop the type\'s with harvest \'none\' (upsert_tiles). Optional look, how its rooms are drawn on the map: fields and limits are listed under look, {} is the plain picture filling the room, and without it a built-in type keeps its built-in look. Saving a tile type replaces the whole entry, so send its look again or it is gone. Fast travel is not a tile type: set waypoint {cost} (gold per trip there, 0 = free) on a single room with upsert_tiles, so a town keeps its look.',
   skills: "SkillDefinition — id, name, description, className, type ('passive'|'active'|'attack'), unlockLevel (number, or null = grant-only via item/set, never level-learned), sortOrder, optional passiveEffects[] (passive or active skills) and/or optional activeEffects[] (active skills only) — each effect's \"kind\" must be one from skillOptionCatalog (returned alongside this description; also import { SKILL_OPTION_CATALOG } from '@idle-party-rpg/shared' — Record<string,SkillOptionDefinition> with {kind,slotType,label,description,targeting,params}). Percent params are stored as 0-1 fractions, not 0-100. Party passives can count different classes instead of heads (perDistinctClass) and limit copies across the party (stackGroup, stackFactor: strongest first, each further copy counts the factor of the one before, 0 = strongest only); same_class_damage and sameClassBonus count other living humans of the owner's class, never hires. Combat is real-time (times here are authored seconds unless stated: see combatPace, returned alongside this description). ATTACK SKILLS: type 'attack' is a class's basic attack, at most one per class, unlockLevel 1, no effects, never takes a slot and can't be equipped; it needs charge and/or recovery. CHARGE AND RECOVERY (attack and active skills, passives must omit them): optional charge and recovery, in REAL seconds, 0-120, not both 0, a missing one reads as 0 when the other is set. A use runs cast (if any), then recovery, then charge. During recovery the owner uses no skill on their turn, but instants (skills with a trigger) still fire. Other skills' timers keep ticking. A skill with a trigger, explicit or inferred, has charge only: charge must be above 0, recovery above 0 is rejected, and a firing leaves the owner's recovery and action timers alone. Once either field is set, cooldown is ignored and warmup means initial charge in real seconds (omitted = full charge, 0 = ready immediately). A skill with neither keeps the cooldown rules below. Active-only timing fields (passives must omit all four): cooldown (REQUIRED for actives without charge or recovery, SECONDS after use, fractions allowed, at least 1), optional castTime (seconds of telegraphed wind-up, 0-10, default 0; triggered skills cannot have one), optional warmup (seconds before first use each battle, 0-60; omitted = ready on its (cooldown - 1)th action for action skills, cooldown minus 1 s for the Enemy casts trigger, 0 for other triggers), optional trigger (one of the keys of skillTriggerInfo: 'ally_targeted'|'self_hit'|'enemy_cast'|'ally_afflicted'|'ally_low_hp' — makes the skill an off-action reaction instead of using the owner's action). Trigger inference: a skill with a redirect_hit option and no trigger is treated as 'ally_targeted', one with brace_reflect as 'self_hit' (redirect_hit REQUIRES ally_targeted, brace_reflect REQUIRES self_hit; never both in one skill). Each skill is shown to players as a card type derived from its fields (see skillCardTypeInfo): passive → 'instant' if any passive kind is stun_on_phys_hit/martyr/resurrection/dot_on_auto/overflow/scorch/stacking_same_target/arcane_surge, else 'passive' (the skill stays passive, with no charge); any trigger (explicit or inferred) → 'instant'; type 'attack' → 'basic'; every other active → 'action'. DAMAGE TYPE: optional damageType ('physical'|'magical'|'holy'|'fire'|'cold'|'nature'|'dark') is what the skill's hits and damage over time deal; omitted = the type of whoever uses it. fire, cold, nature and dark are kinds of magical damage: enemies meet them with their entry for that element, else with their magical one. Exception: ignore_dr_single, and damage_aoe_all with damagePerLevel, ignore resistances, so weaknesses add nothing to them either and the type only names the damage; to make a skill gain from a weakness use another option, such as damage_aoe_all with damagePercent. Allowed on an attack skill, an active with an option that deals damage of its own, and any skill with dot_on_auto (its stacks are magical when omitted); refused where it would do nothing. brace_reflect always reflects physical damage. example is a complete entry.",
   designNotes: 'DesignNote — id, title, body (markdown), optional tags (string[]), author (server fills this from the token label, do not accept from caller input), createdAt/updatedAt (server fills, ISO timestamps via new Date().toISOString()).',
+};
+
+const TILE_LOOK_EXAMPLES: Record<string, TileTypeLook> = {
+  my_grass: { as: 'field', mixed: true },
+  my_road: { as: 'field', ground: 'my_grass', wash: '#e6d9bc78', specks: { shape: 'dash', count: 60, box: [80, 70], width: [0.6, 2.6], height: [0.4, 1.4], colors: ['#413c392e', '#fff9e475'] } },
+  my_shrine: { as: 'stamp', ground: 'my_grass', size: 48 },
 };
 
 const MAP_SCENERY_EXAMPLE: MapSceneryDefinition = {
@@ -130,6 +137,8 @@ const MAP_SCENERY_EXAMPLE: MapSceneryDefinition = {
   shadow: { color: '#00000040', dx: 4, dy: 0.32, rx: 0.36, ry: 0.12, tilt: -0.1 },
   softWaterEdges: true,
   keepArt: { types: ['my_shrine'], layer: 'over' },
+  usualGround: 'my_grass',
+  tints: [{ types: ['my_marsh'], color: '#2c4a4080' }],
   styles: [
     { where: { rooms: [[3, 4]] }, ground: { type: 'my_grass' }, paint: [{ kind: 'fill', color: '#ffe0a030' }] },
     {
@@ -152,7 +161,7 @@ const MAP_SCENERY_EXAMPLE: MapSceneryDefinition = {
     { kind: 'glow', at: [[3, 4.5]], radius: 90, stops: [[0, '#ffd98a60'], [1, '#ffd98a00']], over: true },
   ],
   features: [
-    { id: 'old_mill', sprite: 'mill', at: [3, 4.5], size: 120 },
+    { id: 'old_mill', sprite: 'mill', at: [3, 4.5], size: 120, height: 150 },
     { id: 'hidden_lantern', sprite: 'lantern', at: [6, 2], size: 40, revealAt: [6, 2] },
   ],
 };
@@ -424,6 +433,17 @@ export async function getGuildWarSettings(deps: McpToolDeps, args: { versionId?:
   }
 }
 
+export async function getGameRules(deps: McpToolDeps, args: { versionId?: string }) {
+  try {
+    if (!args.versionId) return { versionId: null, gameRules: deps.contentStore().getGameRules() };
+    if (!deps.versionStore().get(args.versionId)) return { error: versionNotFoundError(args.versionId) };
+    const snapshot = await deps.versionStore().loadSnapshot(args.versionId);
+    return { versionId: args.versionId, gameRules: deps.draftEditor.gameRulesOf(snapshot) };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
 export async function getSkillSlots(deps: McpToolDeps, args: { versionId?: string }) {
   try {
     if (!args.versionId) return { versionId: null, schedules: deps.contentStore().getAllSkillSlotSchedules() };
@@ -470,9 +490,25 @@ const GUILD_WAR_SCHEMA = {
   },
 };
 
+const GAME_RULES_SCHEMA = {
+  description: 'Game rules: world-wide numbers in one object, one section per feature. A section that is null is off, and a new world has every section off. Read them with get_game_rules and change them in a draft with set_game_rules; publish and deploy as usual. In a patch a section or field left out stays as it is, null turns a section off, and turning one on needs all its fields. Unknown sections and fields are refused. A draft saved before a section existed keeps the live one on deploy.',
+  sections: {
+    mentoring: {
+      description: `Lets players at mentorMinLevel or above offer to help new players: they get a Mentor badge others can see. In a won fight with at least one mentor and one player at newcomerMaxLevel or below, each mentor and each new player earns xpPercent more XP, however many mentors there are. Nobody else in the party does, hires don't count, and gold and drops never change. Only while every monster in the fight is at most ${MENTOR_FIGHT_REACH} levels above the highest new player in it (a monster with no authored level counts at the level worked out from its damage). While null, players see nothing of it.`,
+      fields: MENTORING_RULE_INFO,
+    },
+  },
+  examples: {
+    set_game_rules: { versionId: 'draft-id', patch: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } } },
+    changeOneNumber: { versionId: 'draft-id', patch: { mentoring: { xpPercent: 15 } } },
+    turnOff: { versionId: 'draft-id', patch: { mentoring: null } },
+  },
+};
+
 export async function getContentSchema(args: { type: SchemaTopic }) {
   try {
     if (args.type === 'guildWar') return { ...SCHEMA_MARKER, type: args.type, ...GUILD_WAR_SCHEMA };
+    if (args.type === 'gameRules') return { ...SCHEMA_MARKER, type: args.type, ...GAME_RULES_SCHEMA };
     const description = CONTENT_TYPE_DESCRIPTIONS[args.type];
     if (args.type === 'skills') {
       return {
@@ -493,6 +529,7 @@ export async function getContentSchema(args: { type: SchemaTopic }) {
     if (args.type === 'sets' || args.type === 'henchmen') {
       return { ...SCHEMA_MARKER, type: args.type, description, combatPace: COMBAT_PACE_REFERENCE, example: args.type === 'sets' ? SET_EXAMPLE : HENCHMAN_EXAMPLE };
     }
+    if (args.type === 'tileTypes') return { ...SCHEMA_MARKER, type: args.type, description, look: describeTileLook(), lookExamples: TILE_LOOK_EXAMPLES };
     if (args.type === 'items') return { ...SCHEMA_MARKER, type: args.type, description, example: ITEM_EXAMPLE, elixirExample: ELIXIR_EXAMPLE };
     if (args.type === 'mapScenery') return { ...SCHEMA_MARKER, type: args.type, description, fields: describeMapScenery(), example: MAP_SCENERY_EXAMPLE };
     if (args.type === 'themes') return { ...SCHEMA_MARKER, type: args.type, description, example: THEME_EXAMPLE };
@@ -617,9 +654,23 @@ export function registerReadTools(server: McpServer, deps: McpToolDeps): void {
   );
 
   server.registerTool(
+    'get_game_rules',
+    {
+      description: 'Fetch the game rules (world-wide numbers, one section per feature; null = off), either from live content or as they would be after deploying a draft or version. Pair with set_game_rules.',
+      inputSchema: {
+        versionId: z.string().optional().describe('If given, read from this draft/version snapshot instead of live content.'),
+      },
+    },
+    async (args) => {
+      const result = await getGameRules(deps, args);
+      return toolResult(result);
+    }
+  );
+
+  server.registerTool(
     'get_content_schema',
     {
-      description: "Field-shape cheat sheet for one content type — what fields it has, which are optional, and their quirks. For 'skills', also includes the full SKILL_OPTION_CATALOG of valid effect kinds plus the trigger and card-type tables; for 'monsters', the MONSTER_SKILL_CATALOG of valid monster skill ids with their default cooldown and cast time plus levelScaling (level range and what an unset level means, tiers, enrage defaults, level-con bands, mastery thresholds, and suggestMonsterStats templates with worked examples). 'skills', 'monsters', 'dungeons', 'sets' and 'henchmen' also include combatPace: how authored seconds and amounts map to real ones. 'guildWar' describes guild rooms and the guild war settings, with examples: it is not a content type of the other tools, but edited with upsert_tiles and set_guild_war_settings. 'cutscenes' also includes every trigger and step kind with its fields, and a full example, and 'lore' every trigger kind and an example.",
+      description: "Field-shape cheat sheet for one content type — what fields it has, which are optional, and their quirks. For 'skills', also includes the full SKILL_OPTION_CATALOG of valid effect kinds plus the trigger and card-type tables; for 'monsters', the MONSTER_SKILL_CATALOG of valid monster skill ids with their default cooldown and cast time plus levelScaling (level range and what an unset level means, tiers, enrage defaults, level-con bands, mastery thresholds, and suggestMonsterStats templates with worked examples). 'skills', 'monsters', 'dungeons', 'sets' and 'henchmen' also include combatPace: how authored seconds and amounts map to real ones. 'guildWar' describes guild rooms and the guild war settings, with examples: it is not a content type of the other tools, but edited with upsert_tiles and set_guild_war_settings. 'gameRules' describes the world-wide numbers edited with set_game_rules. 'cutscenes' also includes every trigger and step kind with its fields, and a full example, and 'lore' every trigger kind and an example.",
       inputSchema: {
         type: z.enum(SCHEMA_TOPICS).describe('Which content type to describe.'),
       },

@@ -7,7 +7,7 @@ import type {
   GamePartyMember,
   ServerStateMessage,
 } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES, hasUnequipped, ownsItem, validateDungeonEntry } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, distinctClassRuleText, hasUnequipped, ownsItem, validateDungeonEntry } from '@idle-party-rpg/shared';
 
 const UNKNOWN_ITEM_NAME = 'a key item';
 
@@ -32,6 +32,37 @@ export function dungeonItemName(dungeon: DungeonDefinition, state: ServerStateMe
   const itemId = dungeon.entryRequirements?.requiredItemId;
   if (!itemId) return undefined;
   return state?.itemDefinitions?.[itemId]?.name ?? UNKNOWN_ITEM_NAME;
+}
+
+/** What the dungeon asks of a party, as short plain texts. */
+export function dungeonRequirementLines(dungeon: DungeonDefinition, state: ServerStateMessage | null): string[] {
+  const req = dungeon.entryRequirements;
+  if (!req) return [];
+  const lines: string[] = [];
+
+  if (req.minLevel !== undefined && req.maxLevel !== undefined) {
+    lines.push(`Level ${req.minLevel}–${req.maxLevel}`);
+  } else if (req.minLevel !== undefined) {
+    lines.push(`Level ${req.minLevel}+`);
+  } else if (req.maxLevel !== undefined) {
+    lines.push(`Level ${req.maxLevel} or below`);
+  }
+
+  if (req.minPartySize !== undefined && req.maxPartySize !== undefined) {
+    lines.push(`Party of ${req.minPartySize}–${req.maxPartySize}`);
+  } else if (req.minPartySize !== undefined) {
+    lines.push(`At least ${req.minPartySize} party member${req.minPartySize === 1 ? '' : 's'}`);
+  } else if (req.maxPartySize !== undefined) {
+    lines.push(`At most ${req.maxPartySize} party member${req.maxPartySize === 1 ? '' : 's'}`);
+  }
+
+  if (req.requiredClasses && req.requiredClasses.length > 0) lines.push(`Classes: ${req.requiredClasses.join(', ')}`);
+  const classMix = distinctClassRuleText(req);
+  if (classMix) lines.push(classMix);
+
+  const itemName = dungeonItemName(dungeon, state);
+  if (itemName) lines.push(`${req.consumeRequiredItem ? 'Consumes' : 'Requires'} ${itemName} (per member)`);
+  return lines;
 }
 
 function partyRoster(state: ServerStateMessage): RosterEntry[] {

@@ -26,10 +26,16 @@ export interface MapSceneryDefinition {
   keepArt?: { types: string[]; layer: 'under' | 'over' };
   /** The first style that fits a room is the one it gets. Only the last may lack `where`. */
   styles: SceneryStyle[];
+  /** Tile type a landmark stands on where neither its type nor a room beside it gives a ground. */
+  usualGround?: string;
+  /** Laid over rooms without a style, those out of the player's sight too. The first that fits counts. */
+  tints?: SceneryTint[];
   placed?: PlacedPainter[];
   /** Drawn in list order. */
   features?: SceneryFeature[];
 }
+
+export interface SceneryTint { types: string[]; color: SceneryColor }
 
 export interface ScenerySheet {
   /** A `map-sheet` asset id. */
@@ -42,7 +48,8 @@ export interface ScenerySheet {
 
 export interface ScenerySprite {
   name: string;
-  glow?: { color: SceneryColor; fadeTo?: SceneryColor; radius: number };
+  glow?: { color: SceneryColor; fadeTo?: SceneryColor; radius: number; dy?: number };
+  ripples?: { color: SceneryColor; width: number; dy: number; radii: number[]; squash: number; tilt: number };
   pad?: { color: SceneryColor; dy: number; rx: number; ry: number; tilt: number };
   shadowDy?: number;
 }
@@ -53,7 +60,9 @@ export interface SceneryFeature {
   id: string;
   sprite: string;
   at: MapPoint;
+  /** Its width, and its height too unless that is given. */
   size: number;
+  height?: number;
   /** Also stays hidden until this room has been found. */
   revealAt?: MapPoint;
 }
@@ -138,6 +147,15 @@ export type RoomPainter =
   }
   | ({ kind: 'rope' } & SceneryRope)
   | {
+    kind: 'masonry';
+    brick: [width: number, height: number];
+    gap: number;
+    mortar: SceneryColor;
+    colors: SceneryColor[];
+    light?: SceneryColor;
+    shade?: SceneryColor;
+  }
+  | {
     kind: 'sprite';
     names: string[];
     x: number;
@@ -175,11 +193,14 @@ export interface MapSceneryView {
   shores?: boolean;
   softWaterEdges?: boolean;
   keepArt?: { types: string[]; layer: 'under' | 'over' };
+  usualGround?: string;
+  /** Only types that some room of the map has. */
+  tints?: SceneryTint[];
   /** Column, row and index into `styles`, or -1 for a room with no style. A room not listed gets no scenery at all. */
   rooms: [col: number, row: number, style: number][];
   styles: Omit<SceneryStyle, 'where'>[];
   placed: PlacedView[];
-  features: Pick<SceneryFeature, 'sprite' | 'at' | 'size'>[];
+  features: Pick<SceneryFeature, 'sprite' | 'at' | 'size' | 'height'>[];
 }
 
 /** `on` lists indices into the view's `rooms`. */

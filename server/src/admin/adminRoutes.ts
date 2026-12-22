@@ -13,11 +13,11 @@ import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
-  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
+  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems,
 } from '@idle-party-rpg/shared';
 import type {
-  CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
+  TileTypeDefinition, TileTypeLook, CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
   SkillSlotType, GuildWarAdminStatus, LoreDefinition, ThemeDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
@@ -552,6 +552,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       cutscenes: content.getAllCutscenes(),
       lore: content.getAllLore(),
       themes: content.getAllThemes(),
+      gameRules: content.getGameRules(),
       world: content.getWorld(),
     });
   });
@@ -1465,6 +1466,27 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── Game rules ──────────────────────────────────────────
+
+  router.get('/game-rules', (_req, res) => {
+    res.json({ gameRules: getContentStore().getGameRules() });
+  });
+
+  /** Change the sections given: null turns one off. Supports ?versionId= for draft editing. */
+  router.put('/game-rules', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.setGameRules(versionId, req.body);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, gameRules: result.gameRules });
+    } else {
+      const content = getContentStore();
+      const result = await content.setGameRules(req.body);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, gameRules: content.getGameRules() });
+    }
+  });
+
   // ── Theme endpoints ──────────────────────────────────────
 
   router.get('/themes', (_req, res) => {
@@ -1738,8 +1760,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.put('/tile-types/:id', async (req, res) => {
     const versionId = req.query.versionId as string | undefined;
     const tileTypeId = req.params.id;
-    const { name, icon, color, traversable, requiredItemId, entryRequirements } = req.body as {
-      name?: string; icon?: string; color?: string; traversable?: boolean; requiredItemId?: string; entryRequirements?: unknown;
+    const { name, icon, color, traversable, requiredItemId, entryRequirements, look } = req.body as {
+      name?: string; icon?: string; color?: string; traversable?: boolean; requiredItemId?: string; entryRequirements?: unknown; look?: TileTypeLook | null;
     };
 
     if (!name || typeof name !== 'string') {
@@ -1766,7 +1788,15 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
 
-    const def = {
+    const lookProblems = look ? tileLookProblems(tileTypeId, look) : [];
+    if (lookProblems.length > 0) {
+      res.status(400).json({ error: lookProblems.join(' ') });
+      return;
+    }
+
+    // keep-when-absent: no `look` keeps the stored one, null clears it
+    const keepsLook = look === undefined;
+    const def: TileTypeDefinition = {
       id: tileTypeId,
       name,
       icon: icon ?? '',
@@ -1775,16 +1805,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       requiredItemId: requiredItemId || undefined,
       entryRequirements: normalizeRoomRequirements(entryRequirements),
       effects: typeEffects.effects,
+      look: look ?? undefined,
       harvest: typeHarvest.harvest,
     };
 
     if (versionId) {
-      const result = await draftEditor.upsertTileType(versionId, def);
+      const result = await draftEditor.upsertTileType(versionId, def, keepsLook);
       if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
       res.json({ success: true, tileTypes: toRecord(result.entries) });
     } else {
       const content = getContentStore();
-      await content.addOrUpdateTileType(def);
+      await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
       res.json({ success: true, tileTypes: content.getAllTileTypes() });
     }
   });
@@ -2052,7 +2083,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */

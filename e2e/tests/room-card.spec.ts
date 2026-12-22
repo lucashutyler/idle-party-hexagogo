@@ -109,7 +109,7 @@ test('another room: the sheet shows its name, the card its buttons, and neither 
   await enterMap(page, 'visitor');
   for (const size of SIZES) {
     await page.setViewportSize(size);
-    await cursorTo(page, CROWDED_NAME, 'ArrowRight', 'ArrowRight');
+    await cursorTo(page, CROWDED_NAME, 'ArrowRight');
     await page.keyboard.press('Enter');
     const sheet = page.getByRole('region', { name: `Selected room: ${CROWDED_NAME}` });
     await expect(sheet.locator('.room-sheet-forecast .forecast-chip')).toBeVisible();
@@ -168,7 +168,7 @@ test('the sheet of a no-XP room keeps that warning in view beside an unknown doo
   await enterMap(page, 'visitor');
   for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
-    await cursorTo(page, NO_XP_NAME, 'ArrowRight', 'ArrowRight', 'ArrowRight');
+    await cursorTo(page, NO_XP_NAME, 'ArrowRight', 'ArrowRight');
     await page.keyboard.press('Enter');
     const sheet = page.getByRole('region', { name: `Selected room: ${NO_XP_NAME}` });
     await expect(sheet.locator('.room-sheet-forecast .forecast-chip')).toBeVisible();

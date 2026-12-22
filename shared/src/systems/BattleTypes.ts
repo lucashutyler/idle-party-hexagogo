@@ -283,6 +283,10 @@ export interface ServerStateMessage {
   worldEvents?: import('./WorldEventTypes.js').ActiveWorldEvent[];
   /** The guild rooms this player has found, on every map. Absent in a world with none. */
   guildWarRooms?: import('./GuildWarTypes.js').GuildWarRoomMark[];
+  /** Set while the player looks for a dungeon group or has one. Its time left changes on every push, so it must stay out of `social`. */
+  dungeonFinder?: import('./DungeonFinderTypes.js').DungeonFinderState;
+  /** What the finder last told the player, such as why a search ended. */
+  dungeonFinderNote?: string;
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */
@@ -591,6 +595,8 @@ export interface PlayerProfileMessage {
   goTo?: { blocked?: string; heading?: true };
   /** Where they are, for a friend or guildmate who shares it. */
   place?: PlayerPlace;
+  /** They offer to help new players. */
+  mentor?: true;
 }
 
 /**

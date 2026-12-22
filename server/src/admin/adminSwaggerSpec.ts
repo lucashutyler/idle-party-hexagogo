@@ -1,13 +1,14 @@
 import {
   DAMAGE_TYPES, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, MAX_ELEMENT_RESIST_PERCENT,
   describeMapScenery,
+  describeTileLook,
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MIN_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
-  THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
+  MENTORING_RULE_INFO, MENTORING_RULE_KEYS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 
@@ -16,6 +17,11 @@ const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => 
   const shape = info.kind === 'number' ? { type: info.whole ? 'integer' : 'number', minimum: info.min, maximum: info.max }
     : { type: info.kind === 'flag' ? 'boolean' : 'string' };
   return [key, { ...shape, nullable: true, default: GUILD_WAR_DEFAULTS[key], description: info.description }];
+}));
+
+const mentoringProperties = Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
+  const { min, max, description } = MENTORING_RULE_INFO[key];
+  return [key, { type: 'integer', minimum: min, maximum: max, description }];
 }));
 
 const elementResistProperties = Object.fromEntries(ELEMENT_RESIST_FIELDS.map(field => [field, {
@@ -310,6 +316,11 @@ const sharedComponents = {
         hpPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
         speedPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
       },
+    },
+    TileTypeLook: {
+      type: 'object', nullable: true, additionalProperties: false,
+      description: 'How rooms of a tile type are drawn on the map. In a PUT, leaving `look` out keeps the stored one, null clears it, and {} is the plain picture. At most 4 KB. Unknown fields are refused.',
+      properties: Object.fromEntries(Object.entries(describeTileLook().fields).map(([field, description]) => [field, { description }])),
     },
     MapSceneryDefinition: {
       type: 'object',
@@ -614,6 +625,7 @@ const sharedComponents = {
           type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' },
           description: 'Changes to fights in every room of this type that has none of its own.',
         },
+        look: { $ref: '#/components/schemas/TileTypeLook' },
         harvest: { $ref: '#/components/schemas/HarvestNode', description: 'What players can gather in every room of this type that has no node of its own.' },
       },
     },
@@ -780,6 +792,7 @@ export const adminSwaggerSpec = {
     { name: 'Map scenery', description: 'How each map is drawn: one entry per map, keyed by map ID' },
     { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
     { name: 'Lore', description: 'Lore page CRUD' },
+    { name: 'Game rules', description: 'World-wide numbers in one object, one section per feature' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
@@ -1248,6 +1261,35 @@ export const adminSwaggerSpec = {
         responses: {
           200: { description: 'Scenery removed, returns the scenery of all maps' },
           400: { description: 'The map has no scenery' },
+        },
+      },
+    },
+
+    // ── Game rules ──
+    '/api/admin/game-rules': {
+      get: {
+        tags: ['Game rules'],
+        summary: 'The live world-wide numbers, one section per feature',
+        responses: { 200: { description: '{ gameRules }, with null for a section that is off' } },
+      },
+      put: {
+        tags: ['Game rules'],
+        summary: 'Change sections of the game rules',
+        description: 'Only the sections sent change, and in them only the fields sent. null turns a section off; turning one on needs all its fields. A section saved by a newer version of the game, which this one does not know, can only be cleared with null.',
+        parameters: [
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            properties: { mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: mentoringProperties } },
+            example: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
+          } } },
+        },
+        responses: {
+          200: { description: 'Saved, returns { gameRules }' },
+          400: { description: 'Unknown section or field, or a value out of bounds' },
         },
       },
     },

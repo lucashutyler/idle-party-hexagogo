@@ -17,6 +17,7 @@ export interface ContentSnapshot {
   dungeons: Record<string, any>;
   skills: Record<string, any>;
   skillSlotSchedules: Record<string, { type: 'passive' | 'active'; unlocksAtLevel: number }[]>;
+  gameRules?: Record<string, unknown>;
   world: {
     defaultMapId: string;
     maps: { id: string; name: string }[];

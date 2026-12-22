@@ -69,6 +69,17 @@ describe('which rooms a player gets', () => {
     const kept = contentWith(testScenery({ keepArt: { types: ['test_shrine', 'test_marsh'], layer: 'over' } }));
     expect(seen(kept, upTo(3)).keepArt).toEqual({ types: ['test_marsh'], layer: 'over' });
   });
+
+  it('sends the usual ground and tints whatever is found, without types the map lacks', () => {
+    const told = contentWith(testScenery({
+      usualGround: 'test_road',
+      tints: [{ types: ['test_marsh', 'elsewhere_only'], color: '#1238' }, { types: ['elsewhere_only'], color: '#4568' }],
+    }));
+    const expected = { usualGround: 'test_road', tints: [{ types: ['test_marsh'], color: '#1238' }] };
+    expect(seen(told, upTo(0))).toMatchObject(expected);
+    expect(seen(told, upTo(8))).toMatchObject(expected);
+    expect(seen(content, upTo(0))).not.toHaveProperty('tints');
+  });
 });
 
 describe('what stands and flows on the map', () => {

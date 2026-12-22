@@ -1,8 +1,9 @@
-import { harvestLoot } from '@idle-party-rpg/shared';
+import { harvestLoot, tileLookProblems } from '@idle-party-rpg/shared';
 import type { DefendableRoom, DungeonReward, EncounterTableEntry, HarvestOverride } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
+import { withoutUnknownLookTypes } from './TileLookLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 function* encounterTables(snapshot: ContentSnapshot): Iterable<{ type: ContentSection; id: string; table: EncounterTableEntry[] }> {
@@ -120,6 +121,12 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
       const { def, unknown } = withoutUnknownTypes(entry, tileTypes);
       removed += unknown.length;
       return unknown.length > 0 ? def : entry;
+    });
+    snapshot.tileTypes = snapshot.tileTypes.map(entry => {
+      if (!entry.look || !wanted('tileTypes', entry.id) || tileLookProblems(entry.id, entry.look).length > 0) return entry;
+      const { look, unknown } = withoutUnknownLookTypes(entry.look, tileTypes);
+      removed += unknown.length;
+      return unknown.length > 0 ? { ...entry, look } : entry;
     });
   }
   return removed;
