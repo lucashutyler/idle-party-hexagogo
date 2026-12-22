@@ -1,4 +1,4 @@
-import { THEME_TOKENS, themeTokens } from '@idle-party-rpg/shared';
+import { THEME_TOKENS, themeTokens } from '../../shared/src/systems/ThemeTokens';
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, ELEMENT_RING, ELEMENT_WOLF, TEST_THEME } from '../world';
 import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
