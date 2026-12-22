@@ -58,6 +58,18 @@ describe('report routes', () => {
     expect(pm.banPlayer).toHaveBeenCalledWith('Oskar');
   });
 
+  it('says so and warns nobody when the decision can\'t be saved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const id = await report();
+    vi.spyOn(reports, 'resolve').mockRejectedValueOnce(new Error('disk full'));
+    expect(await resolve(id, { outcome: 'warned', note: 'x' })).toBe(500);
+    expect(pm.sendStaffWarning).not.toHaveBeenCalled();
+    accountStore.setDeactivated.mockRejectedValueOnce(new Error('disk full'));
+    expect(await resolve(id, { outcome: 'suspended' })).toBe(500);
+    expect(reports.openCount).toBe(1);
+    expect(await resolve(id, { outcome: 'suspended' })).toBe(200);
+  });
+
   it('leaves the report open when it can\'t act', async () => {
     const id = await report('Gone');
     expect(await resolve(id, { outcome: 'warned', note: 'x' })).toBe(409);

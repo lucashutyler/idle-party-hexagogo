@@ -364,13 +364,18 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(404).json({ error: `Account for "${report.target}" not found` });
       return;
     }
-    if (!await reports.resolve(report.id, outcome, text, req.adminPrincipal!.label)) {
-      res.status(404).json({ error: 'That report is already decided or doesn\'t exist.' });
-      return;
+    try {
+      if (account && !account.deactivated) await suspend(account.email, report.target);
+      if (!await reports.resolve(report.id, outcome, text, req.adminPrincipal!.label)) {
+        res.status(404).json({ error: 'That report is already decided or doesn\'t exist.' });
+        return;
+      }
+      if (outcome === 'warned') getPlayerManager().sendStaffWarning(report.target, text);
+      res.json({ success: true });
+    } catch (err) {
+      console.error('[Reports] Could not decide a report:', err);
+      res.status(500).json({ error: 'That could not be saved, so the report is still open. Please try again.' });
     }
-    if (outcome === 'warned') getPlayerManager().sendStaffWarning(report.target, text);
-    if (account && !account.deactivated) await suspend(account.email, report.target);
-    res.json({ success: true });
   });
 
   /** Reactivate a player account. */

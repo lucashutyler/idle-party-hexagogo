@@ -33,6 +33,16 @@ export class ReportService {
 
   async load(): Promise<void> {
     this.reports = await this.store.load();
+    await this.prune();
+  }
+
+  /** Deletes decided reports whose year is up. */
+  async prune(): Promise<void> {
+    const cutoff = this.now() - RESOLVED_REPORT_KEEP_MS;
+    const kept = this.reports.filter(r => !r.resolution || r.resolution.at > cutoff);
+    if (kept.length === this.reports.length) return;
+    this.reports = kept;
+    await this.save();
   }
 
   list(): readonly PlayerReport[] {
@@ -48,8 +58,7 @@ export class ReportService {
     if (reporter === target) return REPORT_UNKNOWN_PLAYER;
     if (this.reports.some(r => !r.resolution && r.reporter === reporter && r.target === target)) return REPORT_ALREADY_OPEN;
     if (!this.limits.allows(reporter)) return REPORT_LIMIT_REFUSAL;
-    this.limits.take(reporter);
-    this.reports.push({
+    const report: PlayerReport = {
       id: randomUUID(),
       reporter,
       target,
@@ -60,8 +69,15 @@ export class ReportService {
         .slice(-MAX_REPORTED_MESSAGES)
         .map(({ channelType, text, timestamp }) => ({ channelType, text, timestamp })),
       createdAt: this.now(),
-    });
-    await this.save();
+    };
+    this.reports.push(report);
+    try {
+      await this.save();
+    } catch (err) {
+      this.reports = this.reports.filter(r => r !== report);
+      throw err;
+    }
+    this.limits.take(reporter);
     return null;
   }
 
@@ -73,13 +89,16 @@ export class ReportService {
     const report = this.getOpen(id);
     if (!report) return false;
     report.resolution = { outcome, note, by, at: this.now() };
-    await this.save();
+    try {
+      await this.save();
+    } catch (err) {
+      delete report.resolution;
+      throw err;
+    }
     return true;
   }
 
   private save(): Promise<void> {
-    const cutoff = this.now() - RESOLVED_REPORT_KEEP_MS;
-    this.reports = this.reports.filter(r => !r.resolution || r.resolution.at > cutoff);
     const write = (): Promise<void> => this.store.save(this.reports);
     this.saveChain = this.saveChain.then(write, write);
     return this.saveChain;

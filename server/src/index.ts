@@ -132,6 +132,7 @@ const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
 const gameLoop = new GameLoop(store);
+const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
 // playerManager is set during init(), use gameLoop.playerManager after init
@@ -1805,6 +1806,9 @@ async function start() {
   await mcpOAuthStore.load();
   await analytics.load();
   await reports.load();
+  setInterval(() => {
+    reports.prune().catch(err => console.error('[Reports] Could not delete old reports:', err));
+  }, REPORT_PRUNE_EVERY_MS).unref();
 
   tokenStore.start();
   apiTokenStore.startFlush();

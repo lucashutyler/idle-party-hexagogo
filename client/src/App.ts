@@ -546,7 +546,7 @@ export class App {
         case 'none':
           break;
       }
-    });
+    }, ({ eventKey, payload }) => eventKey === 'chat_mention' && chatPopout.isShowingChannel(String(payload?.channelType)));
 
     let shellReady = false;
     initNavigation({

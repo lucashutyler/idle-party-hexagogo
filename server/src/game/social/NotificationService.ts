@@ -33,8 +33,9 @@ export const GUILD_INVITE_NOTICE_WINDOW_MS = 10 * 60_000;
 
 /** How long more mentions by the same player stay quiet. */
 export const MENTION_NOTICE_WINDOW_MS = 2 * 60_000;
+export const TRADE_NOTICE_WINDOW_MS = 2 * 60_000;
 
-/** Per player and category. In-app entries have no limit. See docs/architecture/notifications.md → Outbound limits. */
+/** Per player and event. In-app entries have no limit. See docs/architecture/notifications.md → Outbound limits. */
 export const OUTBOUND_LIMITS = {
   browser_push: { limit: 5, windowMs: 10 * 60_000 },
   email: { limit: 3, windowMs: 60 * 60_000 },
@@ -63,7 +64,7 @@ export class NotificationService {
   private lastDedupePruneAt: number;
   private readonly outbound: Record<keyof typeof OUTBOUND_LIMITS, SlidingWindowLimiter>;
   /** Pushes and emails held back since the last one that went out. */
-  private heldBack = new Map<string, number>();
+  private heldBack = new Map<string, { count: number; until: number }>();
 
   constructor(
     private getPreferences: (username: string) => NotificationPreferences | undefined,
@@ -118,11 +119,11 @@ export class NotificationService {
   /** The entry to send, saying how many were held back before it, or null to hold this one back too. */
   private withinLimit(username: string, channel: NotificationChannel, entry: NotificationEntry): NotificationEntry | null {
     if (channel === 'in_app') return entry;
-    const key = JSON.stringify([username, entry.category]);
+    const key = JSON.stringify([username, entry.eventKey]);
     const heldKey = `${channel}:${key}`;
-    const held = this.heldBack.get(heldKey) ?? 0;
+    const held = this.heldBack.get(heldKey)?.count ?? 0;
     if (!this.outbound[channel].tryTake(key)) {
-      this.heldBack.set(heldKey, held + 1);
+      this.heldBack.set(heldKey, { count: held + 1, until: this.now() + 2 * OUTBOUND_LIMITS[channel].windowMs });
       return null;
     }
     this.heldBack.delete(heldKey);
@@ -148,6 +149,9 @@ export class NotificationService {
     this.lastDedupePruneAt = now;
     this.outbound.browser_push.prune();
     this.outbound.email.prune();
+    for (const [key, held] of this.heldBack) {
+      if (held.until <= now) this.heldBack.delete(key);
+    }
     for (const [key, until] of this.dedupeUntil) {
       if (until <= now) this.dedupeUntil.delete(key);
     }

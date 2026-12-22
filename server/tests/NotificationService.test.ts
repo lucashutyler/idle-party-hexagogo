@@ -198,11 +198,18 @@ describe('outbound limits', () => {
     expect(titles(inApp).every(title => title === 'Message from Testy')).toBe(true);
   });
 
-  it('keeps players and categories apart', () => {
+  it('forgets what it held back once that is old news', () => {
+    for (let i = 0; i < 20; i++) dm();
+    now += 3 * OUTBOUND_LIMITS.browser_push.windowMs;
+    dm();
+    expect(titles(push).at(-1)).toBe('Message from Testy');
+  });
+
+  it('keeps players and events apart, so mentions leave room for messages', () => {
     for (let i = 0; i < 6; i++) dm();
     dm('Mira');
     service.notify('Quill', 'quest_ready', { title: 'Quest ready', body: '' });
     service.notify('Quill', 'chat_mention', { title: 'Mentioned', body: '' });
-    expect(titles(push).slice(-2)).toEqual(['Message from Testy', 'Quest ready']);
+    expect(titles(push).slice(-2)).toEqual(['Quest ready', 'Mentioned']);
   });
 });

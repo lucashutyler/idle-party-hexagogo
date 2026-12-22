@@ -4,11 +4,13 @@ import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
 
+const STALE_AFTER_MS = 5_000;
 const OUTCOME_LABEL: Record<ReportOutcome, string> = { dismissed: 'Dismissed', warned: 'Warned', suspended: 'Suspended' };
 
 export class ReportsTab implements Tab {
   private reports: PlayerReport[] = [];
   private loaded = false;
+  private loadedAt = 0;
   private error = '';
 
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -34,7 +36,7 @@ export class ReportsTab implements Tab {
     container.querySelectorAll<HTMLButtonElement>('[data-outcome]').forEach(btn => {
       btn.addEventListener('click', () => void this.decide(btn, ctx));
     });
-    if (!this.loaded) void this.refresh(ctx);
+    if (Date.now() - this.loadedAt > STALE_AFTER_MS) void this.refresh(ctx);
   }
 
   private async decide(btn: HTMLButtonElement, ctx: AdminContext): Promise<void> {
@@ -63,6 +65,7 @@ export class ReportsTab implements Tab {
       this.error = err instanceof Error ? err.message : 'Reports could not be loaded.';
     }
     this.loaded = true;
+    this.loadedAt = Date.now();
     ctx.rerenderTab();
   }
 }

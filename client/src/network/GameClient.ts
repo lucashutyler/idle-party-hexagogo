@@ -885,8 +885,8 @@ export class GameClient {
     this.sendRaw({ type: 'block_user', username, level });
   }
 
-  sendReportPlayer(username: string, reason: ReportReason, details: string): void {
-    this.sendRaw({ type: 'report_player', username, reason, details });
+  sendReportPlayer(username: string, reason: ReportReason, details: string): boolean {
+    return this.sendRaw({ type: 'report_player', username, reason, details });
   }
 
   onReportResult(listener: (message: string) => void): void {

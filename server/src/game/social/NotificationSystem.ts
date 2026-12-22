@@ -1,3 +1,4 @@
+import { getNotificationEventDefinition } from '@idle-party-rpg/shared';
 import type { NotificationEntry } from '@idle-party-rpg/shared';
 
 /** Inbox entries are capped per-player; oldest entries are evicted first. */
@@ -18,7 +19,7 @@ export class NotificationSystem {
       this.inboxes.delete(username);
       return;
     }
-    this.inboxes.set(username, entries.slice(-MAX_NOTIFICATIONS));
+    this.inboxes.set(username, trimInbox(entries));
   }
 
   getInbox(username: string): NotificationEntry[] {
@@ -29,17 +30,9 @@ export class NotificationSystem {
     return this.getInbox(username).filter(n => n.readAt === null).length;
   }
 
-  /** Append a notification entry, evicting the oldest if over the cap. */
+  /** Append a notification entry, evicting the oldest if over the cap. An unread required one goes last. */
   addEntry(username: string, entry: NotificationEntry): NotificationEntry {
-    let list = this.inboxes.get(username);
-    if (!list) {
-      list = [];
-      this.inboxes.set(username, list);
-    }
-    list.push(entry);
-    if (list.length > MAX_NOTIFICATIONS) {
-      list.splice(0, list.length - MAX_NOTIFICATIONS);
-    }
+    this.inboxes.set(username, trimInbox([...this.getInbox(username), entry]));
     return entry;
   }
 
@@ -79,4 +72,13 @@ export class NotificationSystem {
   getAllUsernames(): string[] {
     return Array.from(this.inboxes.keys());
   }
+}
+
+function trimInbox(entries: readonly NotificationEntry[]): NotificationEntry[] {
+  const kept = [...entries];
+  while (kept.length > MAX_NOTIFICATIONS) {
+    const oldest = kept.findIndex(n => n.readAt !== null || !getNotificationEventDefinition(n.eventKey)?.required);
+    kept.splice(Math.max(oldest, 0), 1);
+  }
+  return kept;
 }

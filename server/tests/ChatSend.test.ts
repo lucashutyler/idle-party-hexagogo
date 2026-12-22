@@ -874,8 +874,26 @@ describe('mention notifications', () => {
     expect(mentioned()).toEqual([]);
   });
 
+  it('ignores dice results, whatever a player is called', async () => {
+    t = await setup('alice', '100');
+    t.pm.sendPlayerChat('alice', 'tile', '', '/roll');
+    expect(mentioned()).toEqual([]);
+  });
+
   it('does not reach someone who cannot read the line', () => {
     t.pm.sendPlayerChat('alice', 'party', '', 'bob, look');
     expect(mentioned()).toEqual([]);
+  });
+});
+
+describe('trade notifications', () => {
+  it('stop once either player blocks the other', async () => {
+    const t = await setup('alice', 'bob');
+    t.pm.notifyTrade('bob', 'countered', 'alice', 't1');
+    expect(t.notify).toHaveBeenCalledTimes(1);
+    expect(t.notify.mock.calls[0][3]).toMatchObject({ dedupeKey: 'alice' });
+    t.block('bob', 'alice', 'all');
+    t.pm.notifyTrade('bob', 'countered', 'alice', 't1');
+    expect(t.notify).toHaveBeenCalledTimes(1);
   });
 });

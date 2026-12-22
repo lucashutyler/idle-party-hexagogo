@@ -14,6 +14,6 @@ export function mentionsName(text: string, name: string): boolean {
 }
 
 /** A line from another player that names the reader. */
-export function isChatMention(message: Pick<ChatMessage, 'senderUsername' | 'channelType' | 'text'>, me: string | undefined): boolean {
-  return !!me && message.senderUsername !== me && message.channelType !== 'server' && mentionsName(message.text, me);
+export function isChatMention(message: Pick<ChatMessage, 'senderUsername' | 'channelType' | 'text' | 'kind'>, me: string | undefined): boolean {
+  return !!me && message.senderUsername !== me && message.channelType !== 'server' && message.kind !== 'roll' && mentionsName(message.text, me);
 }

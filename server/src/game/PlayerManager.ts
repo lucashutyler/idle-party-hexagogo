@@ -19,7 +19,7 @@ import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.
 import { CommissionSystem } from './social/CommissionSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
 import { NotificationSystem } from './social/NotificationSystem.js';
-import { NotificationService, GUILD_INVITE_NOTICE_WINDOW_MS, MENTION_NOTICE_WINDOW_MS, PARTY_INVITE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
+import { NotificationService, GUILD_INVITE_NOTICE_WINDOW_MS, MENTION_NOTICE_WINDOW_MS, PARTY_INVITE_NOTICE_WINDOW_MS, TRADE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
 import { InAppNotificationDriver } from './social/InAppNotificationDriver.js';
 import { BrowserPushNotificationDriver } from './social/BrowserPushNotificationDriver.js';
 import { EmailNotificationDriver } from './social/EmailNotificationDriver.js';
@@ -520,7 +520,7 @@ export class PlayerManager {
       this.notify.notify(reader, 'chat_mention', {
         title: `${message.senderUsername} mentioned you`,
         body: chatExcerpt(message.text),
-        payload: { fromUsername: message.senderUsername },
+        payload: { fromUsername: message.senderUsername, channelType: message.channelType },
       }, { dedupeKey: message.senderUsername, withinMs: MENTION_NOTICE_WINDOW_MS });
     }
   }
@@ -737,8 +737,10 @@ export class PlayerManager {
   }
 
   notifyTrade(username: string, kind: 'proposed' | 'countered' | 'completed' | 'cancelled', partner: string, tradeId: string): void {
+    if (this.isTradeBlocked(username, partner)) return;
     const [title, body] = TRADE_NOTICE[kind];
-    this.notify.notify(username, `trade_${kind}`, { title, body: body.replace('{partner}', () => partner), payload: { tradeId } });
+    const dedupe = kind === 'completed' ? undefined : { dedupeKey: partner, withinMs: TRADE_NOTICE_WINDOW_MS };
+    this.notify.notify(username, `trade_${kind}`, { title, body: body.replace('{partner}', () => partner), payload: { tradeId } }, dedupe);
   }
 
   sendStaffWarning(username: string, text: string): void {

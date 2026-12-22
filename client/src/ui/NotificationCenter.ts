@@ -66,6 +66,7 @@ export class NotificationCenter {
   constructor(
     private gameClient: GameClient,
     private onNavigate: (target: NotificationNavigationTarget) => void,
+    private isOnScreen: (notification: NotificationEntry) => boolean = () => false,
   ) {
     this.root = document.getElementById('notification-center-root')!;
 
@@ -103,6 +104,10 @@ export class NotificationCenter {
     }, { replay: true });
 
     this.gameClient.onNotification((notification) => {
+      if (this.isOnScreen(notification)) {
+        this.gameClient.sendMarkNotificationRead(notification.id);
+        return;
+      }
       this.showToast(notification);
     });
   }
