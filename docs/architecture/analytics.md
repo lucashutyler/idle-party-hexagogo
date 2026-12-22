@@ -8,7 +8,8 @@ First-party: everything is recorded by our own server into `data/analytics/` and
 - **Actions.** WebSocket message types listed in `ANALYTICS_ACTIONS`, counted as they arrive, so a refused request counts too.
 - **Steps.** The first time each person reaches a funnel step (`ANALYTICS_FUNNEL`) or a milestone (`ANALYTICS_MILESTONES`). Joining a guild is dated from the guild's own member list. Someone already past a level when its step was added counts for it, but has no date.
 - **Class**, the current one. Tracked people who left before class and guild were recorded are filled in from their characters at boot.
-- **Arrival.** Device kind, and `utm_source` or the linking page's host.
+- **Arrival.** Device kind, and where a new browser came from: `friend-invite` when it holds the code of an opened invite link, else `utm_source`, else the linking page's host. So people who open a link and never sign in are counted under it too. The code itself is never sent here. It is about first arrival: a player who already had an account keeps the source they had, none included, whatever a later browser says.
+- **Invited or not** isn't stored. `analyticsSources.accounts()` reads it from the used invite links each time the report is built, and the report matches it to people by username, so it covers players who joined before the split existed.
 
 No email address, IP address or chat text is stored. A browser is identified by a hash of its `_dt` cookie; an account by its username. A browser that sends Global Privacy Control or Do Not Track records nothing here; game totals still count it, without a name.
 
@@ -42,10 +43,11 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 - **Funnel**: reaching a step implies every earlier one, which covers steps the recording missed.
 - **New people who left**: new in the range and not seen for 3 days.
 - **Typical time to reach** is the median from first being seen, over the people whose step has a date (“Timed”).
-- **Finished the tutorial** appears once staff choose its quest in the tab (`PUT /analytics/tutorial-quest`, saved in `state.json`). Changing the quest dates the step again from each tracked person's quest log.
+- **Finished the tutorial** is turning in the live quest marked `endsTutorial`, unless staff chose another in the tab (`PUT /analytics/tutorial-quest`, saved in `state.json`). With neither, the step is left out. `tutorialStepQuestId` is the quest the recorded dates belong to: when a deploy or a new choice makes it another one, the next minute check or report dates the step again from each tracked person's quest log. A shutdown during boot doesn't, since no quest log is loaded yet. Invites always follow the marked quest, so the tab says when the choice differs.
+- **New players, by a friend's invite or not** (`firstSessions`, also on Overview) takes the new people in the range who signed in, and shows each step for everyone, for those who joined through a friend's invite and for the rest. Someone with no username yet is only under everyone, since an invite can't be matched to them. The first day is day 1, so “day 2” is one day later and “day 7” six, or any day after; both count only players whose day has passed, so in the 7-day range day 7 always reads “Too soon”, and a note says to pick 30 days. Columns under 20 players get a note. It shows a link, not a cause.
 - **Coming back**: returned on day N *or later*, among new players whose day N has passed. Not limited to the range.
-- **Who comes back** splits the same players by class, device, source, partying, guild and level reached. It shows a link, not a cause.
-- **Player filter** (`class`, `device`, `source`, `levels`, `partied`, `guild`; `playerFilter.ts`) narrows the return rates, splits, cohorts and breaks, and nothing else in the report.
+- **Who comes back** splits the same players by invite, class, device, source, partying, guild and level reached. It shows a link, not a cause.
+- **Player filter** (`class`, `device`, `source`, `levels`, `partied`, `guild`, `invited`; `playerFilter.ts`) narrows the return rates, splits, cohorts and breaks, and nothing else in the report.
 - **Breaks** covers every tracked player, new or not. A break is whole days without a visit; today is never one yet. “Came back since” counts breaks at least that long, including ones still running.
 - **Left, by whether they joined others** splits the new players who left by partying and guild. It shows a link, not a cause.
 - **When people play** counts the different people with the game open in each hour of the week, and divides by how often that hour came round since recording began. The server counts in UTC; the tab shifts the grid to the reader's own current offset, rounded to whole hours. Players' time zones are neither asked for nor stored.

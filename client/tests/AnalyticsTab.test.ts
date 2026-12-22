@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ITEM_OUTCOMES, OUTCOME_ALL } from '@idle-party-rpg/shared';
-import type { AnalyticsHours, AnalyticsReport, FightResult, OutcomeFightRow, OutcomeItemRow, OutcomeReport, OutcomeSkillRow, OutcomeXpCell } from '@idle-party-rpg/shared';
+import type { AnalyticsHours, AnalyticsPathCell, AnalyticsReport, FightResult, OutcomeFightRow, OutcomeItemRow, OutcomeReport, OutcomeSkillRow, OutcomeXpCell } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { change, netColumns, share, sortRows } from '../src/admin/analytics/charts';
 import { hoursHtml, shiftHours } from '../src/admin/analytics/hoursView';
+import { newPlayerPathHtml } from '../src/admin/analytics/newPlayerPath';
+import { analyticsReportHtml } from '../src/admin/analytics/peopleView';
 import { wipeColor, wipeText } from '../src/admin/map/wipeLayer';
 import { AnalyticsTab } from '../src/admin/tabs/AnalyticsTab';
 
@@ -63,13 +65,13 @@ const people: AnalyticsReport = {
   totals: { visitors: 4, players: 4, newPeople: 4, newAccounts: 4, visits: 4, medianVisitMs: 1000 },
   daily: [{ day: '2026-12-21', visitors: 1, players: 1, newAccounts: 1, visits: 1, medianVisitMs: 1 }],
   funnel: [{ id: 'opened', label: 'Opened', count: 4, medianMs: 0, timed: 4 }, { id: 'level_3', label: 'Reached level 3', count: 2, medianMs: 3 * 86_400_000, timed: 2 }],
-  milestones: [], milestoneBase: 4, quiet: { quietDays: 3, total: 0, lastViews: [], furthestSteps: [], levels: [], social: [{ id: 'partied', label: 'Partied with another player', players: 4, left: 1 }] },
+  firstSessions: [], milestones: [], milestoneBase: 4, quiet: { quietDays: 3, total: 0, lastViews: [], furthestSteps: [], levels: [], social: [{ id: 'partied', label: 'Partied with another player', players: 4, left: 1 }] },
   hours,
   views: [], unopenedViews: [], actions: [], devices: [], sources: [], levels: [], classes: [], classLevels: [],
   filter: {}, filterOptions: { classes: [{ id: 'Mage', label: 'Mage', count: 2 }], devices: [], sources: [{ id: '"><b>', label: '"><b>', count: 1 }], levels: [] },
   splits: [{ id: 'class', label: 'Class', rows: [{ id: 'Mage', label: 'Mage', players: 4, returns: [rate, rate, rate] }] }],
   breaks: { daysPerWeek: [], lengths: [], typicalDays: null, comebacks: [{ days: 7, away: 0, returned: 0 }] },
-  tutorialQuestId: null, returnRates: [rate], cohorts: [],
+  tutorialQuestId: null, chosenTutorialQuestId: null, contentTutorialQuest: null, returnRates: [rate], cohorts: [],
 };
 
 let container: HTMLElement;
@@ -161,6 +163,62 @@ describe('AnalyticsTab', () => {
     await show('totals');
     expect(container.textContent).toContain('+20%');
     expect(container.querySelector<HTMLElement>('[data-staff]')!.style.display).toBe('none');
+  });
+});
+
+describe('new players by invite', () => {
+  const cell = (count: number, of: number, medianMs: number | null = null): AnalyticsPathCell => ({ count, of, medianMs });
+  const rowsOf = (html: string): string[][] => {
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    return [...root.querySelectorAll('tr')].map(tr => [...tr.children].map(td => td.textContent!));
+  };
+  const path = (invited: number, report: Partial<AnalyticsReport> = {}): string => newPlayerPathHtml({
+    rangeDays: 30,
+    tutorialQuestId: 'q1',
+    trackingSince: '2026-12-01T00:00:00Z',
+    firstSessions: [
+      { id: 'signed_in', label: 'Signed in', everyone: cell(40, 40, 60_000), invited: cell(invited, invited), others: cell(20, 20, 60_000) },
+      { id: 'day_7', label: '<day 7>', everyone: cell(5, 10), invited: cell(0, 0), others: cell(5, 10) },
+    ],
+    ...report,
+  });
+
+  it('shows shares with their base, and tells a day not passed from an empty column', () => {
+    const [head, first, day] = rowsOf(path(20));
+    expect(head).toEqual(['Step', 'Everyone (40)', 'Friend\'s invite (20)', 'No invite (20)']);
+    expect(first).toEqual(['Signed in', '100%40/401m 0s', '100%20/20', '100%20/201m 0s']);
+    expect(day).toEqual(['<day 7>', '50%5/10', 'Too soon', '50%5/10']);
+    expect(rowsOf(path(0))[2][2]).toBe('—');
+  });
+
+  it('warns of small numbers only for a column that has some', () => {
+    expect(path(19)).toContain('Small numbers');
+    expect(path(20)).not.toContain('Small numbers');
+    expect(path(0)).not.toContain('Small numbers');
+  });
+
+  it('explains a missing tutorial step and a day 7 the range can\'t show', () => {
+    expect(path(20)).not.toMatch(/Pick 30 days|Finishing the tutorial/);
+    expect(path(20, { rangeDays: 7 })).toContain('Pick 30 days');
+    expect(path(20, { tutorialQuestId: null })).toContain('Finishing the tutorial is left out');
+  });
+
+  it('asks for invited players only', async () => {
+    choose('player-invited', 'yes');
+    await settle();
+    expect(calls.at(-1)!.url).toContain('invited=yes');
+  });
+
+  it('names the quest marked in content and says when the staff choice differs from it', () => {
+    const contentTutorialQuest = { id: 'q1', name: '<Steps>' };
+    const same = analyticsReportHtml({ ...people, tutorialQuestId: 'q1', contentTutorialQuest });
+    expect(same).toContain('Use the quest marked in content (&lt;Steps&gt;)');
+    expect(same).not.toContain('Friend invites don\'t follow this choice');
+    const differs = analyticsReportHtml({ ...people, tutorialQuestId: 'q2', chosenTutorialQuestId: 'q2', contentTutorialQuest });
+    expect(differs).toContain('Friend invites don\'t follow this choice');
+    expect(differs).toContain('“&lt;Steps&gt;”');
+    expect(differs).toContain('q2 (not in this version)');
   });
 });
 

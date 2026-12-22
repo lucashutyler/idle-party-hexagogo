@@ -41,8 +41,10 @@ export interface AnalyticsState {
   aliases: Record<string, string>;
   /** Visits still going, by live key. */
   openVisits: Record<string, AnalyticsVisit>;
-  /** Turning in this quest finishes the tutorial. */
+  /** The quest staff chose as the end of the tutorial, instead of the one marked in content. */
   tutorialQuestId?: string;
+  /** The quest the recorded `tutorial_done` dates belong to. */
+  tutorialStepQuestId?: string;
 }
 
 export interface AnalyticsStore {
@@ -68,12 +70,15 @@ export class JsonAnalyticsStore implements AnalyticsStore {
     try {
       const saved = await readJsonFile<AnalyticsState>(this.stateFile);
       if (!isJsonObject(saved)) return undefined;
+      // Older files hold only the staff choice, and dates that belong to it.
+      const stepQuestId = saved.tutorialStepQuestId ?? saved.tutorialQuestId;
       return {
         trackingSince: saved.trackingSince ?? Date.now(),
         people: saved.people ?? {},
         aliases: saved.aliases ?? {},
         openVisits: saved.openVisits ?? {},
         ...(typeof saved.tutorialQuestId === 'string' ? { tutorialQuestId: saved.tutorialQuestId } : {}),
+        ...(typeof stepQuestId === 'string' ? { tutorialStepQuestId: stepQuestId } : {}),
       };
     } catch (err) {
       if (!isDamagedDataFileError(err)) throw err;

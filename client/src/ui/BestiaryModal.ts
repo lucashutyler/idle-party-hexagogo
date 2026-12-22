@@ -202,7 +202,7 @@ export class BestiaryCard {
 export function levelBadge(level: number, viewerLevel: number | undefined): string {
   const con = levelCon(level, viewerLevel ?? level);
   const info = LEVEL_CON_INFO[con];
-  return `<span class="lvl-badge bestiary-lvl" data-con="${con}" aria-label="Level ${level}, ${info.label}">`
+  return `<span class="lvl-badge bestiary-lvl" role="img" data-con="${con}" aria-label="Level ${level}, ${info.label}">`
     + `<span aria-hidden="true">${info.glyph} L${level}</span></span>`;
 }
 

@@ -1,0 +1,9 @@
+- navigation "Main":
+  - button "Map"
+  - button "Hero"
+  - button "Battle"
+  - button "Craft"
+  - button "Party"
+  - button "Quests, new quest here"
+  - button "Chat"
+  - button "Settings"

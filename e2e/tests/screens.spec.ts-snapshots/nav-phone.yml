@@ -1,0 +1,6 @@
+- navigation "Main":
+  - button "Map"
+  - button "Hero"
+  - button "Battle"
+  - button "Craft"
+  - button "Party"

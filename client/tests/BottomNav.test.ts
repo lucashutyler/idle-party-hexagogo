@@ -3,7 +3,7 @@ import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import { BottomNav, newQuestHere, readyQuestCount } from '../src/ui/BottomNav';
 import { UtilityStrip } from '../src/ui/UtilityStrip';
 import type { GameClient } from '../src/network/GameClient';
-import { unnamedControls } from './accessibleNames';
+import { accessibleName, unnamedControls } from './accessibleNames';
 
 type StateListener = (state: ServerStateMessage) => void;
 
@@ -184,9 +184,9 @@ describe('UtilityStrip', () => {
     expect(document.querySelector('.chat-strip-open-count')?.textContent).toBe('5');
 
     expect(document.querySelector('.utility-quests')?.getAttribute('aria-label')).toBe('Quests, 1 ready');
-    expect(document.querySelector('.chat-strip-open')?.getAttribute('aria-label')).toBe('Open chat, 5 unread');
+    expect(accessibleName(document.querySelector('.chat-strip-open')!)).toContain('Open chat, 5 unread');
     strip.setChatUnread(0);
-    expect(document.querySelector('.chat-strip-open')?.getAttribute('aria-label')).toBe('Open chat');
+    expect(accessibleName(document.querySelector('.chat-strip-open')!)).toContain('Open chat');
   });
 });
 

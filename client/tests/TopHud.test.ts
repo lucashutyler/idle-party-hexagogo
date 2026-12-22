@@ -3,7 +3,7 @@ import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import { formatGoldChip, hudStatus, TopHud } from '../src/ui/TopHud';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
-import { unnamedControls } from './accessibleNames';
+import { accessibleName, unnamedControls } from './accessibleNames';
 
 describe('TopHud', () => {
   function setup() {
@@ -62,7 +62,7 @@ describe('TopHud', () => {
   it('names the map button after the current room', () => {
     const t = setup();
     t.push('Knight');
-    expect(document.querySelector('.top-hud-status')?.getAttribute('aria-label')).toBe('Open map, Here');
+    expect(accessibleName(document.querySelector('.top-hud-status')!)).toMatch(/^Open map Here/);
   });
 
   it('marks the status line as a route while a door is still ahead, even with the leg walked', () => {

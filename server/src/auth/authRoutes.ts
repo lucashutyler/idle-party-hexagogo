@@ -7,11 +7,14 @@ import type { InviteListStore } from './InviteListStore.js';
 import type { FriendInvites } from '../game/social/FriendInvites.js';
 import { sendMagicLinkEmail } from './EmailService.js';
 import { grantedAdminRole } from './AdminRoles.js';
+import { isStaging } from '../serverRole.js';
 import { SlidingWindowLimiter } from '../RateLimiter.js';
 import { catchRejections, checkBody, unexpectedErrors } from '../validation/checkBody.js';
 import { AUTH_BODIES } from '../validation/bodySchemas.js';
 
 const isProd = process.env.NODE_ENV === 'production';
+/** Localhost and test servers: an email address signs in at once and nothing is mailed. Asked per request: `.env` is read after this module loads. */
+const signsInWithoutEmail = () => !isProd || isStaging();
 const isInviteOnly = process.env.INVITE_ONLY === 'true';
 
 const MINUTE_MS = 60 * 1000;
@@ -29,6 +32,7 @@ export const WRONG_LOGIN_CODE = 'That code doesn\'t match the newest sign-in ema
 export const INVITE_LINK_GONE = 'That invite link has been used or has run out. Ask your friend for a new one.';
 const TOO_MANY_INVITE_LOOKUPS = 'Too many tries from here. Wait a few minutes, then open the link again.';
 const MALFORMED_LOGIN_CODE = 'Enter the 6-digit code from the email.';
+export const TOO_MANY_SIGN_INS = 'Too many sign-ins from here. Wait a few minutes, then try again.';
 const TOO_MANY_CODE_TRIES = 'Too many tries from here. Wait a few minutes, then try again.';
 
 interface AuthRouteOptions {
@@ -145,7 +149,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
 
   /**
    * POST /auth/login — { email, inviteCode? }
-   * Dev: auto-verifies, returns token for client to call /auth/verify
+   * Dev and test servers: auto-verifies, returns token for client to call /auth/verify
    * Prod: emails a sign-in code and link; the asking browser polls /auth/login-status
    */
   router.post('/login', checkBody(AUTH_BODIES.login, 'Email is required'), async (req, res) => {
@@ -174,7 +178,11 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
       return;
     }
 
-    if (isProd && !takeSignInEmail(trimmed, requestIp(req), inviteCode)) {
+    if (isProd && signsInWithoutEmail() && !ipLimiter.tryTake(requestIp(req))) {
+      res.json({ error: TOO_MANY_SIGN_INS });
+      return;
+    }
+    if (!signsInWithoutEmail() && !takeSignInEmail(trimmed, requestIp(req), inviteCode)) {
       res.json({ error: TOO_MANY_SIGN_IN_EMAILS });
       return;
     }
@@ -188,8 +196,8 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
       return;
     }
 
-    if (!isProd) {
-      // Dev mode: return token directly so client can auto-verify
+    if (signsInWithoutEmail()) {
+      // Return token directly so client can auto-verify
       res.json({ mode: 'dev', token: tokenStore.create(trimmed, inviteCode) });
       return;
     }
@@ -206,10 +214,10 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
 
   /**
    * GET /auth/verify?token=...
-   * Dev only: verifies the magic link token, creates a session, returns JSON.
+   * Dev and test servers only: verifies the magic link token, creates a session, returns JSON.
    */
   router.get('/verify', async (req, res) => {
-    if (isProd) {
+    if (!signsInWithoutEmail()) {
       res.status(404).json({ error: 'Not found' });
       return;
     }

@@ -89,7 +89,7 @@ export class SettingsScreen implements Screen {
     this.container.innerHTML = `
       <div class="settings-content">
         <div class="settings-page">
-          <h2 class="settings-title">${tHtml('settings.title')}</h2>
+          <h1 class="settings-title">${tHtml('settings.title')}</h1>
           <div class="ui-section-label">${tHtml('settings.game')}</div>
           <div class="settings-group">
             ${settingsRow('btn-help', '❓', tHtml('settings.help'), tHtml('settings.help.sub'))}
@@ -377,7 +377,7 @@ export class SettingsScreen implements Screen {
           </ul>
         </div>
       `).join('');
-      return `<div class="patch-notes-list">${entries}</div>`;
+      return `<div class="patch-notes-list" role="group" aria-label="Changes" tabindex="0">${entries}</div>`;
     } catch {
       return '<div class="ui-empty">The patch notes could not be loaded. Check your connection and try again.</div>';
     }

@@ -14,8 +14,8 @@ import type { VersionStore } from '../game/VersionStore.js';
 import { ALL_CLASS_NAMES, worldEventProblems, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
 import type { WorldEventDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
-import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
-import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
+import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
+import { API_TOKEN_SCOPES, isApiTokenExpired } from '../auth/ApiTokenStore.js';
 import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
@@ -30,6 +30,9 @@ import { catchRejections, createBodyChecks, unexpectedErrors } from '../validati
 import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
 import { registerVersionToolRoutes } from './versionToolRoutes.js';
+import { canSeeVersion, registerTransferRoutes } from './transferRoutes.js';
+import { needsProblem } from '../game/ContentNeeds.js';
+import { serverInfo } from '../serverInfo.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
@@ -68,6 +71,7 @@ function toPublicToken(record: ApiTokenRecord) {
     expiresAt: record.expiresAt,
     lastUsedAt: record.lastUsedAt,
     expired: isApiTokenExpired(record),
+    ...(record.scope !== undefined ? { scope: record.scope } : {}),
   };
 }
 
@@ -187,7 +191,12 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: expiry.error });
       return;
     }
-    const { record, token } = await apiTokenStore.create(email, trimmedLabel, expiry.value);
+    const scope: unknown = req.body?.scope ?? undefined;
+    if (scope !== undefined && !(API_TOKEN_SCOPES as readonly unknown[]).includes(scope)) {
+      res.status(400).json({ error: 'Unknown kind of token' });
+      return;
+    }
+    const { record, token } = await apiTokenStore.create(email, trimmedLabel, expiry.value, scope as ApiTokenScope | undefined);
     // The plaintext secret is returned exactly once — it is not recoverable afterwards.
     res.json({ success: true, token, created: toPublicToken(record), tokens: apiTokenStore.listForEmail(email).map(toPublicToken) });
   });
@@ -1692,13 +1701,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   // ── Version endpoints ──────────────────────────────────────
 
   registerVersionToolRoutes(router, { adminAuth, versionStore: getVersionStore, contentStore: getContentStore, draftEditor, deploySchedule });
+  registerTransferRoutes(router, { versionStore: getVersionStore, contentStore: getContentStore, assetStore });
 
-  /** List all versions. */
-  router.get('/versions', (_req, res) => {
+  /** List all versions; a read-only token sees the published ones. */
+  router.get('/versions', (req, res) => {
     const versions = getVersionStore();
+    const { name, gameVersion } = serverInfo();
     res.json({
-      versions: versions.getAll(),
+      versions: versions.getAll().filter(version => canSeeVersion(req, version)),
       activeVersionId: versions.getActiveVersionId(),
+      serverName: name,
+      gameVersion,
     });
   });
 
@@ -1815,6 +1828,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   /** Publish a draft version (freeze it). */
   router.post('/versions/:id/publish', async (req, res) => {
     const versions = getVersionStore();
+    const tooNew = needsProblem(versions.get(req.params.id)?.needs);
+    if (tooNew) {
+      res.status(409).json({ error: tooNew });
+      return;
+    }
     if (versions.get(req.params.id)?.status === 'draft') {
       const problems = findContentProblems(await versions.loadSnapshot(req.params.id));
       if (problems.length > 0) {

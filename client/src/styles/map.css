@@ -83,6 +83,23 @@
   filter: none;
 }
 
+/* Two fingers on the map zoom the map, except to bring a zoomed page back. */
+:root[data-page-zoomed] .three-world-map { touch-action: pinch-zoom; }
+
+/* The keyboard's room. Its lines keep their thickness on screen at any zoom. */
+.three-map-cursor {
+  position: absolute;
+  z-index: 8;
+  width: 80px;
+  height: 70px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.three-map-cursor svg { display: block; overflow: visible; }
+.three-map-cursor polygon { fill: none; stroke-linejoin: round; }
+.three-map-cursor-under { stroke: var(--outline); stroke-width: calc(8px / var(--map-zoom, 1)); }
+.three-map-cursor-line { stroke: var(--cyan); stroke-width: calc(4px / var(--map-zoom, 1)); }
+
 /* Static: the outline is the signal, and it may sit on screen for hours. */
 .three-map-quest-target {
   animation: none;
@@ -665,7 +682,7 @@ button.map-list-world {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  touch-action: pan-x pan-y;
+  touch-action: manipulation;
   padding: 4px 12px 16px;
 }
 .world-view-lands {
@@ -1411,6 +1428,7 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
 
 .room-status-chip-locked .room-status-chip-badge {
   background: var(--outline);
+  color: var(--text-1);
 }
 /* The phone's one-word chip confirms first and says the level there. */
 .room-status-chip-level {

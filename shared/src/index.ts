@@ -1321,6 +1321,7 @@ export {
   ANALYTICS_ACTIONS,
   ANALYTICS_FUNNEL,
   ANALYTICS_MILESTONES,
+  FRIEND_INVITE_SOURCE,
   ANALYTICS_MAX_EVENTS,
   ANALYTICS_MAX_STRETCH_MS,
   ANALYTICS_VISIT_GAP_MS,
@@ -1347,6 +1348,8 @@ export type {
   AnalyticsHours,
   AnalyticsLeftRow,
   AnalyticsReport,
+  AnalyticsPathCell,
+  AnalyticsPathRow,
   AnalyticsStepCount,
   AnalyticsPlayerFilter,
   AnalyticsSplit,
@@ -1396,3 +1399,5 @@ export type { DeviceReview, DeviceReviewStatus, SharedDeviceGroup } from './syst
 export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } from './systems/ReportTypes.js';
 export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildEvent, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';
+export type { ServerInfo, ServerRole } from './systems/ServerInfoTypes.js';
+export type { ArtworkList, ArtworkRef, ContentNeeds, FileImportResult, ImportedDraft, LinkedImport, LinkedServerStatus, LinkedVersion } from './systems/ContentTransferTypes.js';
