@@ -101,6 +101,7 @@ import {
   AWAY_MAX_RETREATS,
   AWAY_MOMENT_PRIORITY,
   acceptableQuestIds,
+  WEEKLY_COOLDOWN_MS,
   nextWeeklyReopening,
   isBlockedUser,
   createPaysXpCheck,
@@ -258,6 +259,7 @@ export class PlayerSession {
   private activeElixir: ActiveElixir | null = null;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
+  onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
   /** Mailbox entries from a save written before MailboxStore existed. */
   private initialMailbox: MailboxEntry[] = [];
   /** Initial notification inbox snapshot from save data; live state lives in NotificationSystem. */
@@ -583,7 +585,9 @@ export class PlayerSession {
     const entry = this.quests.getProgress(questId);
     if (!def || !entry) return;
     const step = currentStage(def, entry.progress);
-    this.addLogEntry(`${def.name}: step ${step} of ${questStageCount(def)}`, 'unlock');
+    const text = `${def.name}: step ${step} of ${questStageCount(def)}`;
+    this.addLogEntry(text, 'unlock');
+    this.onQuestNotice?.('quest_step', def, text);
   }
 
   private announceQuestReady(questId: string): void {
@@ -592,6 +596,19 @@ export class PlayerSession {
     const text = `Quest ready to turn in: ${def.name}`;
     this.addLogEntry(text, 'unlock');
     this.addAwayMoment('quest_ready', text);
+    this.onQuestNotice?.('quest_ready', def, `${def.name} is ready to turn in.`);
+  }
+
+  /** Weekly quests whose wait ended after `sinceMs`, up to `nowMs`. */
+  weekliesReopened(sinceMs: number, nowMs: number): QuestDefinition[] {
+    const catalog = this.content.getQuestCatalog();
+    return Object.entries(this.quests.getWeeklyCompletions())
+      .filter(([, iso]) => {
+        const reopensAt = new Date(iso).getTime() + WEEKLY_COOLDOWN_MS;
+        return reopensAt > sinceMs && reopensAt <= nowMs;
+      })
+      .map(([questId]) => catalog[questId])
+      .filter((quest): quest is QuestDefinition => !!quest);
   }
 
   private gateProgress(): GateProgress {

@@ -16,9 +16,13 @@ describe('resolveNotificationNavigation', () => {
     }
   });
 
+  it('opens the quest log for quest events', () => {
+    expect(resolveNotificationNavigation({ category: 'quest', eventKey: 'quest_ready' })).toEqual({ kind: 'quests' });
+  });
+
   it('routes every guild-category event to the guild target', () => {
     const guildEvents = NOTIFICATION_EVENT_REGISTRY.filter(d => d.category === 'guild').map(d => d.eventKey);
-    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked']);
+    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_member_joined']);
     for (const eventKey of guildEvents) {
       expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'guild' });
     }

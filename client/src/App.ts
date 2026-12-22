@@ -521,6 +521,9 @@ export class App {
         case 'guild':
           navigate('social', 'guild');
           break;
+        case 'quests':
+          questLog.open();
+          break;
         case 'friend_requests':
           navigate('social', 'friends');
           break;
