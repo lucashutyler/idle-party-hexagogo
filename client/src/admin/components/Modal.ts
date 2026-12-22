@@ -10,6 +10,8 @@ export function openModal(opts: {
   bodyHtml: string;
   width?: string;
   onClose?: () => void;
+  /** Asked when the user closes it. False keeps it open. */
+  confirmClose?: () => boolean;
 }): ModalHandle {
   const overlay = document.createElement('div');
   overlay.className = 'admin-modal-overlay';
@@ -31,22 +33,23 @@ export function openModal(opts: {
   document.body.classList.add('admin-modal-open');
 
   const close = () => {
+    window.removeEventListener('keydown', onKey);
     overlay.remove();
     document.body.classList.remove('admin-modal-open');
     opts.onClose?.();
   };
 
+  const askToClose = () => {
+    if (opts.confirmClose?.() ?? true) close();
+  };
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
+    if (e.target === overlay) askToClose();
   });
-  modal.querySelector('.admin-modal-close')?.addEventListener('click', close);
+  modal.querySelector('.admin-modal-close')?.addEventListener('click', askToClose);
 
   // Close on Escape
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      window.removeEventListener('keydown', onKey);
-      close();
-    }
+    if (e.key === 'Escape') askToClose();
   };
   window.addEventListener('keydown', onKey);
 

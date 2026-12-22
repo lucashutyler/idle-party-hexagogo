@@ -29,6 +29,8 @@ export interface ArtworkSectionOpts {
   id: string;
   /** DOM id prefix so multiple sections can coexist; defaults to `if-art-${kind}`. */
   idPrefix?: string;
+  /** Called with the stored file's URL after an upload, and with null after a removal. */
+  onChange?: (url: string | null) => void;
 }
 
 function escapeAttr(s: string): string {
@@ -87,8 +89,10 @@ async function uploadArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
     // write time, so the preview refreshes without a cache-busting guess.
     const data = await res.json().catch(() => ({}));
     const preview = root.querySelector('[data-artwork-preview]') as HTMLImageElement | null;
+    const url: string = data?.asset?.url ?? `${publicArtworkUrl(opts.kind, id)}?t=${Date.now()}`;
+    opts.onChange?.(url);
     if (preview) {
-      preview.src = data?.asset?.url ?? `${publicArtworkUrl(opts.kind, id)}?t=${Date.now()}`;
+      preview.src = url;
       preview.style.display = '';
     }
   } catch {
@@ -110,6 +114,7 @@ async function removeArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
       return;
     }
     alert('Artwork removed.');
+    opts.onChange?.(null);
     const preview = root.querySelector('[data-artwork-preview]') as HTMLImageElement | null;
     if (preview) preview.style.display = 'none';
   } catch {

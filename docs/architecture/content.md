@@ -428,7 +428,7 @@ A version without the `mapScenery` key keeps the live scenery on deploy; `[]` cl
 
 ### What players get
 
-`GET /api/maps/:mapId/scenery` (`mapSceneryRoutes.ts`, at most 60 a minute per player) answers `{ scenery }`, a `MapSceneryView` cut down to what the player may see (`MapSceneryView.ts`), or null for a map without scenery. A map where they have found no room answers 404, just like one that doesn't exist.
+`GET /api/maps/:mapId/scenery` (`mapSceneryRoutes.ts`, at most 60 a minute per player) answers `{ scenery }`, a `MapSceneryView` cut down to what the player may see (`shared/src/systems/MapSceneryView.ts`, shared with the World Manager's preview; the server caches the prepared entry), or null for a map without scenery. A map where they have found no room answers 404, just like one that doesn't exist.
 
 - **Rooms**: found rooms, and blocked rooms with fog level 2 or less counted from found rooms only. A walkable room not found yet is never sent. Zones play no part, so the answer changes only when a room is found or the content changes.
 - **Styles and sprites**: only those in use, and styles without their `where`.

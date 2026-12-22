@@ -249,7 +249,7 @@ export class AdminApp implements AdminContext {
     closeAllModals();
     const tabId = SECTION_TABS[type];
     this.switchTab(tabId);
-    this.tabs[tabId].openEntry?.(id, this);
+    this.tabs[tabId].openEntry?.(id, this, type);
   }
 
   patchVersionContent(patch: Partial<ContentData>): void {

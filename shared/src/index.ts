@@ -26,6 +26,7 @@ export type { TileConfig, TileTypeDefinition } from './hex/HexTile.js';
 // Hex grid & pathfinding
 export { computeFogLevels } from './hex/FogLevels.js';
 export type { FogLevel, FogRoom } from './hex/FogLevels.js';
+export { cellIndex, nearestRoom, pixelOf } from './hex/RoomCells.js';
 export { HexGrid } from './hex/HexGrid.js';
 export { HexPathfinder } from './hex/HexPathfinder.js';
 export { MAX_ROUTE_DOORS, areasLeadInto, areasReachedFrom, buildRouteIndex, planRouteDoors } from './hex/WorldRoute.js';
@@ -346,6 +347,8 @@ export type {
   SceneryBand, SceneryBars, SceneryBlot, SceneryColor, SceneryFeature, SceneryGround, SceneryMark, SceneryOffset, SceneryPath,
   SceneryRange, SceneryRiver, SceneryRoom, SceneryRope, SceneryScatter, SceneryShadow, ScenerySheet, ScenerySprite, SceneryStyle,
 } from './systems/MapSceneryTypes.js';
+export { prepareScenery, visibleScenery } from './systems/MapSceneryView.js';
+export type { PreparedScenery } from './systems/MapSceneryView.js';
 export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
 
 // Inventory views (read-only helpers over inventory + equipment)

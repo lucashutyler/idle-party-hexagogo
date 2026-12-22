@@ -1,11 +1,13 @@
 import {
   areasReachedFrom,
   buildRouteIndex,
+  cellIndex,
   indexItemSources,
   isAuthoredMonsterLevel,
   isGridShape,
   isTileTraversable,
   mapSceneryProblems,
+  nearestRoom,
   sceneryStyleIndex,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
@@ -13,7 +15,6 @@ import type { EncounterTableEntry } from '@idle-party-rpg/shared';
 import type { AssetStore } from './AssetStore.js';
 import type { ContentSection } from './ContentSections.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
-import { cellIndex, nearestRoom } from './RoomCells.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 /** Entries that share one thing worth a look. Advice only: it never blocks a publish or deploy. */

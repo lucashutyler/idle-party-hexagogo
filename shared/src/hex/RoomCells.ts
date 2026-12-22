@@ -1,5 +1,6 @@
-import { HEX_HEIGHT, HEX_SIZE, cubeToOffset, getNeighbors, offsetToCube, pixelToCube } from '@idle-party-rpg/shared';
-import type { CubeCoord, MapPoint, OffsetCoord, PixelCoord } from '@idle-party-rpg/shared';
+import { HEX_HEIGHT, HEX_SIZE, cubeToOffset, getNeighbors, offsetToCube, pixelToCube } from './HexUtils.js';
+import type { CubeCoord, OffsetCoord, PixelCoord } from './HexUtils.js';
+import type { MapPoint } from '../systems/MapSceneryTypes.js';
 
 /** Index of each room by its place. */
 export type CellIndex = ReadonlyMap<string, number>;

@@ -863,7 +863,7 @@ body.admin-modal-open { overflow: hidden; }
   border: 1px solid var(--admin-border);
   border-radius: var(--admin-radius);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
-  overflow: hidden;
+  overflow: clip;
 }
 .admin-modal-header {
   display: flex;
@@ -893,6 +893,41 @@ body.admin-modal-open { overflow: hidden; }
 }
 .admin-modal-actions-readonly { justify-content: space-between; align-items: center; }
 .admin-modal-readonly-hint { font-style: italic; color: var(--admin-text-muted); }
+
+/* ---- Map scenery editor ---- */
+.scenery-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: var(--admin-gap-loose);
+  align-items: start;
+}
+.scenery-map { position: sticky; top: 0; }
+.scenery-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--admin-gap); margin-bottom: var(--admin-gap); font-size: 0.9em; }
+.scenery-tools label { max-width: 100%; }
+.scenery-tools select { width: auto; max-width: 100%; }
+.scenery-preview { overflow: auto; max-height: 72vh; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-sm); }
+.scenery-stage { position: relative; cursor: crosshair; }
+.scenery-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scenery-stage canvas[hidden] { display: none; }
+.scenery-marker { position: absolute; border: 2px solid #fff; outline: 2px solid var(--admin-accent); border-radius: 50%; pointer-events: none; }
+.scenery-marker[hidden] { display: none; }
+.scenery-problems { color: var(--admin-danger); font-size: 0.9em; overflow-wrap: anywhere; }
+.scenery-problems ul { margin: 4px 0 0; padding-left: 18px; }
+.scenery-features tr.selected { background: var(--admin-accent-bg); }
+.scenery-features th, .scenery-features td { padding-left: 4px; padding-right: 4px; }
+.scenery-features input[type="number"] { width: 5em; }
+.scenery-features input[type="text"] { width: 5em; }
+.scenery-features select { min-width: 5.5em; max-width: 8em; }
+.scenery-sheet { position: relative; display: grid; max-width: 480px; margin-bottom: var(--admin-gap); border: 1px solid var(--admin-border); background: var(--admin-bg-2); }
+.scenery-sheet-picture { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scenery-cell { position: relative; aspect-ratio: 1; display: flex; align-items: flex-end; border: 1px dashed var(--admin-border); }
+.scenery-cell input { width: 100%; min-width: 0; padding: 2px 4px; font-size: 0.8em; }
+.scenery-rules { width: 100%; font-family: ui-monospace, monospace; font-size: 0.8em; white-space: pre; overflow: auto; resize: vertical; }
+@media (max-width: 900px) {
+  .scenery-editor { grid-template-columns: minmax(0, 1fr); }
+  .scenery-map { position: static; }
+  .scenery-preview { max-height: 50vh; }
+}
 
 /* ---- Dungeon floor grid preview ---- */
 .df-floor-grid-wrap {
