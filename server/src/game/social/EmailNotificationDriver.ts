@@ -2,11 +2,14 @@ import type { NotificationEntry } from '@idle-party-rpg/shared';
 import { sendNotificationEmail } from '../../auth/EmailService.js';
 import type { NotificationChannelDriver, NotificationDeliveryContext } from './NotificationService.js';
 
-const DM_EMAIL_BODY = 'You have a new direct message. Open the game to read it.';
+const CHAT_EMAIL_BODY: Record<string, string> = {
+  dm_received: 'You have a new direct message. Open the game to read it.',
+  chat_mention: 'Someone said your name in chat. Open the game to read it.',
+};
 
-/** What an email says for `entry`: a direct message's own text never leaves the game. */
+/** What an email says for `entry`: another player's own words never leave the game. */
 function emailBodyFor(entry: NotificationEntry): string {
-  return entry.eventKey === 'dm_received' ? DM_EMAIL_BODY : entry.body;
+  return CHAT_EMAIL_BODY[entry.eventKey] ?? entry.body;
 }
 
 /** Sends via the account's verified login email (reuses the SES-backed EmailService). */

@@ -92,6 +92,11 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
     classes: ALL_CLASS_NAMES
       .map(id => ({ id, label: CLASS_DEFINITIONS[id].displayName, count: characters.filter(character => character.className === id).length }))
       .sort((a, b) => b.count - a.count),
+    classLevels: ALL_CLASS_NAMES.map(id => ({
+      id,
+      label: CLASS_DEFINITIONS[id].displayName,
+      levels: levelBands(characters.filter(character => character.className === id).map(character => character.level)),
+    })),
   };
 }
 

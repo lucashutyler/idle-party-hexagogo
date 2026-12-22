@@ -1115,3 +1115,4 @@ export type {
 } from './systems/AnalyticsTypes.js';
 export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } from './systems/ReportTypes.js';
 export type { ReportReason, ReportOutcome, ReportedMessage, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
+export { mentionsName, isChatMention } from './systems/ChatMentions.js';

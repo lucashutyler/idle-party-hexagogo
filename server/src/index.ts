@@ -1634,6 +1634,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: result }));
           return;
         }
+        playerManager.notifyTrade(msg.targetUsername, 'proposed', username, result.id);
         playerManager.sendStateToPlayer(username);
         playerManager.sendStateToPlayer(msg.targetUsername);
         return;
@@ -1657,6 +1658,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
         const partner = playerManager.trades.getTradePartner(msg.tradeId, username);
+        if (partner) playerManager.notifyTrade(partner, 'countered', username, msg.tradeId);
         playerManager.sendStateToPlayer(username);
         if (partner) playerManager.sendStateToPlayer(partner);
         return;
@@ -1735,6 +1737,7 @@ wss.on('connection', (ws, req) => {
 
         console.log(`[Trade] Swap complete: ${initiatorOffer.username} ↔ ${targetOffer.username}`);
 
+        if (partner) playerManager.notifyTrade(partner, 'completed', username, msg.tradeId);
         playerManager.sendStateToPlayer(initiatorOffer.username);
         playerManager.sendStateToPlayer(targetOffer.username);
         return;
@@ -1744,6 +1747,7 @@ wss.on('connection', (ws, req) => {
         const partner = playerManager.trades.getTradePartner(msg.tradeId, username);
         const cancelled = playerManager.trades.cancelTrade(msg.tradeId, username, 'Trade cancelled');
         if (cancelled && partner) {
+          playerManager.notifyTrade(partner, 'cancelled', username, msg.tradeId);
           playerManager.sendStateToPlayer(partner);
         }
         playerManager.sendStateToPlayer(username);

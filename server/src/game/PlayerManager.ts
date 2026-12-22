@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
-import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
+import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
 import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession } from './PlayerSession.js';
@@ -19,7 +19,7 @@ import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.
 import { CommissionSystem } from './social/CommissionSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
 import { NotificationSystem } from './social/NotificationSystem.js';
-import { NotificationService, GUILD_INVITE_NOTICE_WINDOW_MS, PARTY_INVITE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
+import { NotificationService, GUILD_INVITE_NOTICE_WINDOW_MS, MENTION_NOTICE_WINDOW_MS, PARTY_INVITE_NOTICE_WINDOW_MS } from './social/NotificationService.js';
 import { InAppNotificationDriver } from './social/InAppNotificationDriver.js';
 import { BrowserPushNotificationDriver } from './social/BrowserPushNotificationDriver.js';
 import { EmailNotificationDriver } from './social/EmailNotificationDriver.js';
@@ -65,6 +65,13 @@ type PlayerChatChannel = Exclude<ChatChannelType, 'server'>;
 const PLAYER_CHAT_CHANNELS: readonly unknown[] = ['tile', 'zone', 'party', 'guild', 'dm', 'global'] satisfies PlayerChatChannel[];
 const FRIEND_REQUEST_REFUSED = 'That player can\'t be added.';
 const WEEKLY_CHECK_MS = 60_000;
+const CHAT_EXCERPT_LENGTH = 140;
+const TRADE_NOTICE = {
+  proposed: ['Trade offer', '{partner} wants to trade with you.'],
+  countered: ['Trade offer changed', '{partner} changed their side of your trade.'],
+  completed: ['Trade complete', 'Your trade with {partner} went through.'],
+  cancelled: ['Trade cancelled', '{partner} cancelled your trade.'],
+} as const;
 const INVALID_CHANNEL = 'Invalid channel';
 
 function isPlayerChatChannel(value: unknown): value is PlayerChatChannel {
@@ -502,7 +509,20 @@ export class PlayerManager {
 
     this.sendChatToPlayer(username, message);
     if (channelType === 'dm') this.notifyDmReceived(route.channelId, username, message.text);
+    else this.notifyMentions(message, route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)));
     return null;
+  }
+
+  private notifyMentions(message: ChatMessage, readers: readonly string[]): void {
+    for (const reader of readers) {
+      if (!isChatMention(message, reader)) continue;
+      if (isBlockedUser(message.senderUsername, this.sessions.get(reader)?.getBlockedUsers() ?? {})) continue;
+      this.notify.notify(reader, 'chat_mention', {
+        title: `${message.senderUsername} mentioned you`,
+        body: chatExcerpt(message.text),
+        payload: { fromUsername: message.senderUsername },
+      }, { dedupeKey: message.senderUsername, withinMs: MENTION_NOTICE_WINDOW_MS });
+    }
   }
 
   private routeChat(
@@ -567,7 +587,7 @@ export class PlayerManager {
 
     this.notify.notify(recipient, 'dm_received', {
       title: `Message from ${sender}`,
-      body: text.length > 140 ? `${text.slice(0, 140)}…` : text,
+      body: chatExcerpt(text),
       payload: { fromUsername: sender },
     });
   }
@@ -714,6 +734,11 @@ export class PlayerManager {
       payload: { guildId: guild.info.id },
     });
     return null;
+  }
+
+  notifyTrade(username: string, kind: 'proposed' | 'countered' | 'completed' | 'cancelled', partner: string, tradeId: string): void {
+    const [title, body] = TRADE_NOTICE[kind];
+    this.notify.notify(username, `trade_${kind}`, { title, body: body.replace('{partner}', () => partner), payload: { tradeId } });
   }
 
   sendStaffWarning(username: string, text: string): void {
@@ -3190,4 +3215,8 @@ function restoreQueue(grid: HexGrid, saved: readonly { col: number; row: number 
     queue.push(tile);
   }
   return queue;
+}
+
+function chatExcerpt(text: string): string {
+  return text.length > CHAT_EXCERPT_LENGTH ? `${text.slice(0, CHAT_EXCERPT_LENGTH)}…` : text;
 }

@@ -32,6 +32,13 @@ describe('resolveNotificationNavigation', () => {
     expect(resolveNotificationNavigation(entryFor('friend_request_received'))).toEqual({ kind: 'friend_requests' });
   });
 
+  it('opens the trade an offer is about, and the chat for a mention', () => {
+    expect(resolveNotificationNavigation(entryFor('trade_proposed', { tradeId: 't1' }))).toEqual({ kind: 'trade', tradeId: 't1' });
+    expect(resolveNotificationNavigation(entryFor('trade_countered'))).toEqual({ kind: 'none' });
+    expect(resolveNotificationNavigation(entryFor('trade_cancelled', { tradeId: 't1' }))).toEqual({ kind: 'none' });
+    expect(resolveNotificationNavigation(entryFor('chat_mention', { fromUsername: 'alice' }))).toEqual({ kind: 'chat' });
+  });
+
   it('routes a DM to a dm_reply target addressed to the sender', () => {
     expect(resolveNotificationNavigation(entryFor('dm_received', { fromUsername: 'alice' })))
       .toEqual({ kind: 'dm_reply', username: 'alice' });

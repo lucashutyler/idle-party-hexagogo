@@ -127,7 +127,9 @@ export function analyticsReportHtml(r: AnalyticsReport): string {
         ${card('Where new people came from', bars(r.sources.slice(0, 10), sum(r.sources)))}
         ${card('Class, every character', bars(r.classes, sum(r.classes)))}
         ${card('Level, every character', bars(r.levels, sum(r.levels)))}
-      </div>`)}
+      </div>
+      <h4>Characters of each class by level</h4>
+      ${table(['Class', ...r.levels.map(band => `#${band.label}`)], r.classLevels.map(row => `<tr><td>${escapeHtml(row.label)}</td>${row.levels.map(band => `<td class="analytics-num">${band.count}</td>`).join('')}</tr>`).join(''))}`)}
   `;
 }
 

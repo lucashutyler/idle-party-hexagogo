@@ -11,15 +11,14 @@ import {
   DEFAULT_CHAT_FILTERS,
   dmPartner,
   escapeChatHtml,
-  isChatMention,
   isShownInView,
-  mentionsName,
   normalizeChatMessage,
   renderChatRow,
   renderChatRows,
   resolveSendTarget,
   sendableChannels,
 } from '../src/ui/chatModel';
+import { isChatMention, mentionsName } from '@idle-party-rpg/shared';
 import type { ChatAudience } from '../src/ui/chatModel';
 
 let nextId = 0;

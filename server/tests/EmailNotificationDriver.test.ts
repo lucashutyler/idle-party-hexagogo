@@ -37,6 +37,11 @@ describe('EmailNotificationDriver', () => {
     );
   });
 
+  it('leaves the line someone was named in out of the email', async () => {
+    await driver.deliver({ username: 'bob', entry: entry('chat_mention', 'alice mentioned you', 'bob, secret') });
+    expect(sendNotificationEmail.mock.calls[0][2]).not.toContain('secret');
+  });
+
   it('sends other events with their own body', async () => {
     await driver.deliver({ username: 'bob', entry: entry('party_invite_received', 'Party invite', 'alice invited you to a party') });
 

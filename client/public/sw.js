@@ -73,6 +73,7 @@ self.addEventListener('push', (event) => {
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       data: data.payload ?? {},
+      ...(data.tag ? { tag: data.tag, renotify: true } : {}),
     }),
   );
 });

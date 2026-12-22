@@ -158,6 +158,10 @@ describe('AnalyticsService', () => {
     expect(report.quiet.total).toBe(1);
     expect(report.quiet.lastViews).toEqual([{ id: 'combat', label: 'Battle', count: 1 }]);
     expect(count(report.quiet.levels, '5-9')).toBe(1);
+    for (const [i, row] of report.classLevels.entries()) {
+      expect(row.levels.map(band => band.id)).toEqual(report.levels.map(band => band.id));
+      expect(row.levels.reduce((n, band) => n + band.count, 0), row.id).toBe(report.classes.find(c => c.id === report.classLevels[i].id)!.count);
+    }
   });
 
   it('forgets signed-out browsers and raw visits after the retention period, but keeps accounts', async () => {
