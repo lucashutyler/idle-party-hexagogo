@@ -489,10 +489,14 @@ describe('MapTab harvest layer', () => {
     box.dispatchEvent(new Event('change'));
     expect(glyphs().sort()).toEqual(['⛏️', '🧺', '🚫'].sort());
 
-    content.world!.tiles = [{ ...content.world!.tiles[0], defendable: { gold: 5, to: 'bank' } }];
+    const start = { ...content.world!.tiles[0], defendable: { gold: 5, to: 'bank' as const }, waypoint: { cost: 1 } };
+    content.world!.tiles = [start, { ...start, id: 'b', col: 1 }];
     glyphs();
-    const xOf = (icon: string) => fillText.mock.calls.find(([text]) => text === icon)![1];
-    expect(xOf('⛏️')).not.toBe(xOf('🚩'));
+    const spots = (icon: string) => fillText.mock.calls.filter(([text]) => text === icon).map(([, x, y]) => ({ x, y }));
+    const marks = ['★', '🚩', '💠', '⛏️'].flatMap(spots);
+    expect(marks).toHaveLength(7);
+    const gaps = marks.flatMap((a, i) => marks.slice(i + 1).map(b => Math.hypot(a.x - b.x, a.y - b.y)));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(20);
   });
 });
 

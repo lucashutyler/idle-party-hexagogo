@@ -86,6 +86,8 @@ const TOOLS: { id: MapTool; label: string; title: string }[] = [
 const DRAFT_ONLY = 'Switch to a draft version to edit';
 const UNKNOWN_COLOR = '#333333';
 const PLAIN_COLOR = '#4a505c';
+/** Middle first; the rest for the start room, whose ★ is there. In shares of HEX_SIZE. */
+const HARVEST_MARK_SPOTS = [[0, 0], [-0.6, 0], [0.6, 0], [0, 0.6], [0, -0.6]] as const;
 
 /** The room open in the sidebar: the draft's copy, and the one the form is changing. */
 interface RoomSession {
@@ -1119,11 +1121,13 @@ export class MapTab implements Tab {
     content: ReturnType<AdminContext['getDisplayContent']>,
   ): void {
     if (this.layers.has('types')) this.drawNonTraversableMarker(c, tile, sx, sy, zoom, content);
-    this.drawStartMarker(c, tile, sx, sy, zoom, content);
+    const isStart = this.drawStartMarker(c, tile, sx, sy, zoom, content);
     const def = this.worldTileDefs.get(cellKey(cubeToOffset(tile.coord)));
     if (!def) return;
+    const taken = new Set(isStart ? ['0,0'] : []);
     const glyph = (layer: MapLayerId, text: string | null | undefined, dx: number, dy: number): void => {
       if (!text || !this.layers.has(layer)) return;
+      taken.add(`${dx},${dy}`);
       c.save();
       c.font = `${Math.max(8, 14 * zoom)}px sans-serif`;
       c.textAlign = 'center';
@@ -1139,9 +1143,10 @@ export class MapTab implements Tab {
     glyph('dungeons', def.dungeonId ? '🏰' : null, 0.4, 0.4);
     glyph('encounters', def.encounterTable?.length ? '⚔️' : null, 0, 0.6);
     glyph('waypoints', def.waypoint ? '💠' : null, 0.6, 0);
-    glyph('harvest', def.harvest === 'none' ? '🚫' : def.harvest && (def.harvest.icon ?? ROOM_ICONS.harvest), -0.25, 0);
     glyph('guildRooms', def.defendable ? '🚩' : null, -0.6, 0);
     glyph('gates', isRoomGateEmpty(gate) ? null : '🔒', 0, -0.6);
+    const [dx, dy] = HARVEST_MARK_SPOTS.find(spot => !taken.has(spot.join(','))) ?? HARVEST_MARK_SPOTS[0];
+    glyph('harvest', def.harvest === 'none' ? '🚫' : def.harvest && (def.harvest.icon ?? ROOM_ICONS.harvest), dx, dy);
   }
 
   private drawTile(
@@ -1201,12 +1206,13 @@ export class MapTab implements Tab {
   private drawStartMarker(
     c: CanvasRenderingContext2D, tile: HexTile, sx: number, sy: number, zoom: number,
     content: ReturnType<AdminContext['getDisplayContent']>,
-  ): void {
-    if (!content) return;
+  ): boolean {
+    if (!content) return false;
     const offset = cubeToOffset(tile.coord);
     const meta = content.world.maps?.find(m => m.id === this.selectedMapId);
     const start = meta?.startTile ?? content.world.startTile;
-    if (start.col === offset.col && start.row === offset.row) {
+    const isStart = start.col === offset.col && start.row === offset.row;
+    if (isStart) {
       c.save();
       c.font = `${Math.max(10, 16 * zoom)}px sans-serif`;
       c.textAlign = 'center';
@@ -1219,6 +1225,7 @@ export class MapTab implements Tab {
       c.fillText('★', sx, sy);
       c.restore();
     }
+    return isStart;
   }
 
   // ---- Sidebar ----
