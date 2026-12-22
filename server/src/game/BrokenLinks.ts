@@ -111,6 +111,10 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   keep(snapshot.mapScenery, entry => maps.has(entry.id) || !wanted('mapScenery', entry.id));
   if (snapshot.tileTypes?.length) {
     const tileTypes = ids(snapshot.tileTypes);
+    // With no known type left the list stays for a person: without one, the recipe could be started anywhere.
+    for (const recipe of snapshot.recipes ?? []) {
+      if (wanted('recipes', recipe.id) && recipe.stationTypeIds?.some(id => tileTypes.has(id))) keep(recipe.stationTypeIds, id => tileTypes.has(id));
+    }
     snapshot.mapScenery = snapshot.mapScenery?.map(entry => {
       if (!wanted('mapScenery', entry.id) || sceneryProblems(entry).length > 0) return entry;
       const { def, unknown } = withoutUnknownTypes(entry, tileTypes);

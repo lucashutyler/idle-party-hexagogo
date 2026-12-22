@@ -1,7 +1,7 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import type { EnhanceAction, EnhanceSpec, ItemDefinition, ItemMaterial, RecipeDefinition, RecipeIngredient } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES, ENHANCE_ACTIONS, ENHANCE_ACTION_LABELS, ITEM_MATERIALS, MAX_UPGRADE_LEVEL } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, ENHANCE_ACTIONS, ENHANCE_ACTION_LABELS, ITEM_MATERIALS, MAX_STATION_TYPES, MAX_UPGRADE_LEVEL, isTileTraversable } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
@@ -23,6 +23,7 @@ export class RecipesTab implements Tab {
     }
     const recipes = Object.values(content.recipes ?? {});
     const items = content.items ?? {};
+    const tileTypes = content.tileTypes ?? {};
     const readOnly = ctx.isReadOnly();
 
     const rows = recipes.map(r => {
@@ -43,6 +44,7 @@ export class RecipesTab implements Tab {
         <td>${cls}</td>
         <td>${escapeHtml(recipeOutcomeText(r, items))}</td>
         <td>${ings || '<span class="admin-form-hint">none</span>'}</td>
+        <td>${r.stationTypeIds?.length ? escapeHtml(r.stationTypeIds.map(id => tileTypes[id]?.name ?? id).join(', ')) : '<span class="admin-form-hint">anywhere</span>'}</td>
         <td>${r.requiredCraftLevel ?? '—'}</td>
         <td>${r.durationSeconds}s</td>
         <td>${r.xpReward ?? 0}</td>
@@ -61,7 +63,7 @@ export class RecipesTab implements Tab {
         </div>
         <div class="admin-table-wrap">
           <table class="admin-table">
-            <thead><tr><th>Name</th><th>Class</th><th>Result</th><th>Ingredients</th><th>Craft Lv</th><th>Duration</th><th>XP</th>${actionsHeader}</tr></thead>
+            <thead><tr><th>Name</th><th>Class</th><th>Result</th><th>Ingredients</th><th>Started in</th><th>Craft Lv</th><th>Duration</th><th>XP</th>${actionsHeader}</tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -132,6 +134,16 @@ export class RecipesTab implements Tab {
       return `<label class="admin-checkbox"><input type="checkbox" class="rcf-material" value="${m}" ${checked}> ${m}</label>`;
     }).join('');
 
+    const chosen = r.stationTypeIds ?? [];
+    const types = content.tileTypes ?? {};
+    const stationChecks = [
+      ...Object.values(types).filter(type => chosen.includes(type.id) || isTileTraversable(type.id, type))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+        .map(type => ({ id: type.id, label: `${type.icon} ${type.name}${isTileTraversable(type.id, type) ? '' : ' (can\'t be walked into)'}` })),
+      ...chosen.filter(id => !types[id]).map(id => ({ id, label: `${id} (missing)` })),
+    ].map(({ id, label }) =>
+      `<label class="admin-checkbox"><input type="checkbox" class="rcf-station" value="${escapeHtml(id)}" ${chosen.includes(id) ? 'checked' : ''}> ${escapeHtml(label)}</label>`).join('');
+
     const bodyHtml = `
       <input type="hidden" id="rcf-id" value="${escapeHtml(r.id)}">
       <div class="admin-form-grid">
@@ -151,6 +163,11 @@ export class RecipesTab implements Tab {
       <fieldset class="admin-form-fieldset">
         <legend>Class restriction <span class="admin-form-hint">(none = anyone can craft)</span></legend>
         <div class="admin-checkbox-row">${classChecks}</div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
+        <legend>Started in <span class="admin-form-hint">(none = anywhere, up to ${MAX_STATION_TYPES} tile types)</span></legend>
+        <p class="admin-form-hint">The player must stand in a room of one of these types when they queue the job, and can walk on while it runs. Town artisans don't need it.</p>
+        <div class="admin-checklist">${stationChecks}</div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
         <legend>Ingredients</legend>
@@ -268,6 +285,9 @@ export class RecipesTab implements Tab {
     const classRestriction: string[] = [];
     root.querySelectorAll<HTMLInputElement>('.rcf-class:checked').forEach(cb => classRestriction.push(cb.value));
 
+    const stationTypeIds = [...root.querySelectorAll<HTMLInputElement>('.rcf-station:checked')].map(cb => cb.value);
+    if (stationTypeIds.length > MAX_STATION_TYPES) { alert(`Pick at most ${MAX_STATION_TYPES} tile types to start it in.`); return; }
+
     const id = existingId || crypto.randomUUID();
     const recipeDef: RecipeDefinition = {
       id,
@@ -280,6 +300,7 @@ export class RecipesTab implements Tab {
       xpReward,
       ingredients,
       ...((root.querySelector('#rcf-must-learn') as HTMLInputElement).checked ? { mustLearn: true } : {}),
+      ...(stationTypeIds.length > 0 ? { stationTypeIds } : {}),
       ...(enhance ? { enhance } : { result: { itemId: resultItemId, quantity: resultQty } }),
     };
 

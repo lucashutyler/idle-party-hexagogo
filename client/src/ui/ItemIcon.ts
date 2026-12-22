@@ -1,5 +1,6 @@
 import type { ItemDefinition, SetDefinition } from '@idle-party-rpg/shared';
 import { baseItemId } from '@idle-party-rpg/shared';
+import { itemCellName } from './runes';
 import { artworkUrl, isAssetLoaded, renderTrackedImg } from './assets';
 
 /** CSS colour values (theme tokens) per rarity; usable in inline `color`/`background`. */
@@ -181,7 +182,7 @@ export function renderItemCell(itemId: string, def: ItemDefinition, options?: It
   const note = options?.unusable ? '<span class="visually-hidden">can\'t be used by your class</span>' : '';
   return `<div class="item-cell${unusable}" role="button" tabindex="0">`
     + renderItemIcon(itemId, def, options)
-    + `<span class="item-cell-name" style="color:${color}">${escapeHtml(def.name)}</span>${note}</div>`;
+    + `<span class="item-cell-name" style="color:${color}">${escapeHtml(itemCellName(def))}</span>${note}</div>`;
 }
 
 /** Empty equipment slot showing a faded slot icon. */

@@ -94,7 +94,7 @@ export class StaffAudiences {
     const guilds = this.deps.playerManager().guilds.getAll()
       .map(({ info, members }) => ({ id: info.id, name: info.name, members: members.length }));
     const zones = Object.values(content.getAllZones()).map(({ id, displayName }) => ({ id, name: displayName }));
-    const items = Object.values(content.getAllItems()).map(({ id, name, rarity }) => ({ id, name, rarity }));
+    const items = Object.values(content.getAllItems()).filter(item => !item.rune).map(({ id, name, rarity }) => ({ id, name, rarity }));
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
     return { guilds: guilds.sort(byName), zones: zones.sort(byName), items: items.sort(byName) };
   }

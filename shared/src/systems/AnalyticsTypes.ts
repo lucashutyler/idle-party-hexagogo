@@ -97,7 +97,7 @@ export const ANALYTICS_ACTIONS = {
   salvage_items: 'Salvage items',
   learn_recipe: 'Learn a recipe',
   bind_town: 'Bind to a town',
-  use_portal: 'Use a town portal',
+  use_portal: 'Use a town portal or teleport rune',
   use_waypoint: 'Travel by waypoint',
   recall: 'Return to town',
   harvest: 'Harvest in a room',
