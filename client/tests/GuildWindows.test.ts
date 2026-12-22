@@ -4,7 +4,7 @@ import type { GameClient } from '../src/network/GameClient';
 import { dismissTop } from '../src/ui/ModalStack';
 import { guildHeaderHtml, guildMemberActions, sortGuildMembers } from '../src/ui/guildPanel';
 import { guildTagHtml, guildTagOf, taggedNameHtml } from '../src/ui/guildTag';
-import { guildLogRowsHtml, guildLogText, openGuildInfoForm, openGuildLog, openGuildMemberRank, openGuildRankSettings, openGuildTagForm } from '../src/ui/GuildWindows';
+import { guildLogRowsHtml, guildLogText, openGuildInfoForm, openGuildListingForm, openGuildLog, openGuildMemberRank, openGuildMuteForm, openGuildRankSettings, openGuildTagForm } from '../src/ui/GuildWindows';
 
 const guild = (over: Partial<GuildInfo> = {}): GuildInfo => ({ id: 'g1', name: 'Lanterns', leaderUsername: 'alice', createdAt: 1, ...over });
 const member = (username: string, role: GuildMemberEntry['role'] = 'member'): GuildMemberEntry => ({ username, role, joinedAt: 1 });
@@ -14,7 +14,7 @@ function fakeClient(info: GuildInfo, username = 'alice') {
   const listeners = new Set<(state: ServerStateMessage) => void>();
   const errors = new Set<(message: string, code?: string) => void>();
   const logs = new Set<(message: ServerGuildLogMessage) => void>();
-  const stateWith = (g: GuildInfo | null, members = MEMBERS) => ({ username, social: { guild: g, guildMembers: members } }) as unknown as ServerStateMessage;
+  const stateWith = (g: GuildInfo | null, members = MEMBERS, social = {}) => ({ username, social: { guild: g, guildMembers: members, ...social } }) as unknown as ServerStateMessage;
   const client = {
     lastState: stateWith(info),
     subscribe: (l: (state: ServerStateMessage) => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
@@ -25,11 +25,13 @@ function fakeClient(info: GuildInfo, username = 'alice') {
     sendSetGuildRank: vi.fn(() => true),
     sendSetGuildPermissions: vi.fn(() => true),
     sendRequestGuildLog: vi.fn(() => true),
+    sendSetGuildListing: vi.fn(() => true),
+    sendMuteGuildMember: vi.fn(() => true),
   };
   return {
     client,
     game: client as unknown as GameClient,
-    push: (g: GuildInfo | null, members = MEMBERS) => { for (const l of [...listeners]) l(stateWith(g, members)); },
+    push: (g: GuildInfo | null, members = MEMBERS, social = {}) => { for (const l of [...listeners]) l(stateWith(g, members, social)); },
     refuse: (message: string) => { for (const l of [...errors]) l(message, 'guild_refused'); },
     log: (entries: GuildLogEntry[]) => { for (const l of logs) l({ type: 'guild_log', guildId: 'g1', entries }); },
     listening: () => listeners.size + errors.size + logs.size,
@@ -120,9 +122,33 @@ describe('guild forms', () => {
     field('[name="joinRank"][value="member"]').checked = false;
     field('[name="joinRank"][value="recruit"]').checked = true;
     save();
-    const sent = { officer: ['invite', 'kick', 'promote', 'edit_info'], member: ['invite', 'kick'], recruit: [] };
+    const sent = { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat'], member: ['invite', 'kick'], recruit: [] };
     expect(t.client.sendSetGuildPermissions).toHaveBeenCalledWith(sent, 'recruit');
     t.push(guild({ permissions: sent as unknown as GuildInfo['permissions'], joinRank: 'recruit' }));
+    expect(dialog()).toBeNull();
+  });
+
+  it('unlists the guild and sets its focus', () => {
+    const t = fakeClient(guild());
+    openGuildListingForm(t.game);
+    expect(field('[name="listed"]').checked).toBe(true);
+    field('[name="listed"]').checked = false;
+    field<HTMLSelectElement>('[name="focus"]').value = 'dungeons';
+    save();
+    expect(t.client.sendSetGuildListing).toHaveBeenCalledWith(false, 'dungeons');
+    t.push(guild({ listed: false, focus: 'dungeons' }));
+    expect(dialog()).toBeNull();
+  });
+
+  it('mutes for the chosen length and closes once the mute shows', () => {
+    const t = fakeClient(guild());
+    openGuildMuteForm(t.game, 'bob');
+    field('[name="minutes"][value="3"]').checked = true;
+    save();
+    expect(t.client.sendMuteGuildMember).toHaveBeenCalledWith('bob', null);
+    t.push(guild());
+    expect(dialog()).not.toBeNull();
+    t.push(guild(), MEMBERS, { guildMutes: [{ username: 'bob', until: null }] });
     expect(dialog()).toBeNull();
   });
 
@@ -187,6 +213,9 @@ describe('guild log', () => {
   it('says what happened in plain words', () => {
     expect(guildLogText(entries[1])).toBe('alice changed bob\'s rank to Officer.');
     expect(guildLogText({ at: 1, kind: 'info', actor: 'oz', field: 'motd' })).toBe('oz changed the message of the day.');
+    expect(guildLogText({ at: 1, kind: 'muted', actor: 'oz', target: 'bob', minutes: 1440 })).toBe('oz muted bob in guild chat for 24 hours.');
+    expect(guildLogText({ at: 1, kind: 'muted', actor: 'oz', target: 'bob', minutes: null })).toBe('oz muted bob in guild chat until someone lifts it.');
+    expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'tag' })).toBe('Game staff cleared the guild tag.');
     expect(guildLogRowsHtml([], 'all')).toContain('Nothing has been recorded yet.');
   });
 });
@@ -194,11 +223,11 @@ describe('guild log', () => {
 describe('guild panel', () => {
   it('gives each rank only what it can do', () => {
     const can = (own: GuildMemberEntry['role'], target: string) => guildMemberActions(guild(), own, MEMBERS.find(m => m.username === target)!);
-    expect(can('leader', 'oz')).toEqual({ changeRank: true, remove: true });
-    expect(can('officer', 'bob')).toEqual({ changeRank: true, remove: true });
-    expect(can('officer', 'oz')).toEqual({ changeRank: false, remove: false });
-    expect(can('officer', 'alice')).toEqual({ changeRank: false, remove: false });
-    expect(can('member', 'rex')).toEqual({ changeRank: false, remove: false });
+    expect(can('leader', 'oz')).toEqual({ changeRank: true, remove: true, moderate: true });
+    expect(can('officer', 'bob')).toEqual({ changeRank: true, remove: true, moderate: true });
+    expect(can('officer', 'oz')).toEqual({ changeRank: false, remove: false, moderate: false });
+    expect(can('officer', 'alice')).toEqual({ changeRank: false, remove: false, moderate: false });
+    expect(can('member', 'rex')).toEqual({ changeRank: false, remove: false, moderate: false });
   });
 
   it('lists online members first, then by rank', () => {

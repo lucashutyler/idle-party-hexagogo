@@ -3,6 +3,7 @@ import type { AdminContext } from '../AdminContext';
 import type { AccountData, AdminRole, AccountSortColumn, SortDirection } from '../types';
 import { escapeHtml, fetchAdmin, formatRelativeTime, postAdmin, putAdmin } from '../api';
 import { openModal } from '../components/Modal';
+import { openPlayerInspector } from '../components/PlayerInspector';
 
 const CLASSES = ['Knight', 'Archer', 'Priest', 'Mage', 'Bard'];
 
@@ -303,6 +304,8 @@ export class AccountsTab implements Tab {
         ? `<button class="admin-btn admin-btn-danger" id="account-deactivate-btn">Suspend Account</button>`
         : '';
 
+    const inspectBtn = account.username ? '<button class="admin-btn" id="account-inspect-btn">Inspect</button>' : '';
+
     const bodyHtml = `
       <dl class="admin-detail-list">
         <div><dt>Email</dt><dd>${escapeHtml(account.email)}</dd></div>
@@ -312,7 +315,7 @@ export class AccountsTab implements Tab {
         <div><dt>Class / Level</dt><dd>${account.className ?? '—'} Lv${account.level ?? '—'}</dd></div>
         <div><dt>Admin Role</dt><dd>${roleControl}</dd></div>
       </dl>
-      <div class="admin-modal-actions">${actionBtn}</div>
+      <div class="admin-modal-actions">${inspectBtn}${actionBtn}</div>
       ${reactivationSection}
       ${linkedSection}
       <h4>Session History (last ${account.sessionHistory?.length ?? 0})</h4>
@@ -333,6 +336,11 @@ export class AccountsTab implements Tab {
     });
 
     this.wireRoleControl(modal.body, account, ctx);
+
+    modal.body.querySelector('#account-inspect-btn')?.addEventListener('click', () => {
+      modal.close();
+      void openPlayerInspector(account.username!);
+    });
 
     modal.body.querySelector('#account-deactivate-btn')?.addEventListener('click', async () => {
       if (!confirm(`Suspend account "${account.username}"? This will kick them and prevent login.`)) return;

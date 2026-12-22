@@ -37,7 +37,7 @@ export interface AdminAuthOptions {
 export interface AdminAuth {
   /** Gate for every admin surface: a valid session or API token belonging to an admin. */
   requireAdmin: RequestHandler;
-  /** Additionally requires the super admin role — granting roles, and nothing else so far. */
+  /** Additionally requires the super admin role, for granting roles and sending gifts. */
   requireSuperAdmin: RequestHandler;
   /**
    * Additionally requires a browser session. Applied to token and role management so a leaked

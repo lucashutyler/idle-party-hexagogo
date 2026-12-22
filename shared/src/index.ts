@@ -731,6 +731,22 @@ export type {
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
 
+// Guild finder, applications, chat moderation and scores
+export {
+  GUILD_LOG_STAFF, GUILD_MUTE_MINUTES, GUILD_APPLICATION_TTL_MS, MAX_GUILD_APPLICATION_QUEUE, MAX_OPEN_GUILD_APPLICATIONS, STAFF_CLEARABLE_GUILD_FIELDS,
+  canRemoveGuildMessage, guildMuteText, isGuildMuteMinutes, isMuteActive,
+} from './systems/GuildTypes.js';
+export type { GuildApplicationInfo, GuildMuteInfo, GuildMuteMinutes, OwnGuildApplicationInfo, StaffClearableGuildField } from './systems/GuildTypes.js';
+export {
+  DEFAULT_GUILD_LIST_QUERY, GUILD_ACTIVITIES, GUILD_FOCUSES, GUILD_FOCUS_LABELS, GUILD_LIST_PAGE_SIZE, GUILD_SIZES, GUILD_SIZE_RANGES, isGuildFocus, parseGuildListQuery,
+} from './systems/GuildFinderTypes.js';
+export type { GuildActivityFilter, GuildFocus, GuildListQuery, GuildListing, GuildSizeFilter, ServerGuildListMessage } from './systems/GuildFinderTypes.js';
+export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/GuildScoreTypes.js';
+export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
+export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
+export type { ChatRemover, RemovedChatLine, ServerChatRemovedMessage } from './systems/SocialTypes.js';
+export type { CurrentGuildText } from './systems/ReportTypes.js';
+
 // Guild types
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';
 export {
@@ -822,8 +838,17 @@ export type {
   ServerTradeProposedMessage,
   ServerTradeCancelledMessage,
   ServerTradeCompletedMessage,
+  MailboxContents,
   MailboxEntry,
 } from './systems/SocialTypes.js';
+
+// Staff tools
+export {
+  EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, cleanStaffText,
+} from './systems/StaffTypes.js';
+export type {
+  AudiencePreview, BroadcastPreview, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, StaffAudience, StaffAudienceFilter, StaffToolOptions,
+} from './systems/StaffTypes.js';
 
 // Notification framework
 export {

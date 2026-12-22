@@ -40,6 +40,8 @@ import { VersionsTab } from './tabs/VersionsTab';
 import { SkillsTab } from './tabs/SkillsTab';
 import { XpTableTab } from './tabs/XpTableTab';
 import { ReportsTab } from './tabs/ReportsTab';
+import { GiftsTab } from './tabs/GiftsTab';
+import { BroadcastTab } from './tabs/BroadcastTab';
 import { ApiTokensTab } from './tabs/ApiTokensTab';
 
 export class AdminApp implements AdminContext {
@@ -61,6 +63,8 @@ export class AdminApp implements AdminContext {
     'analytics':  new AnalyticsTab(),
     'accounts':   new AccountsTab(),
     'reports':    new ReportsTab(),
+    'gifts':      new GiftsTab(),
+    'broadcast':  new BroadcastTab(),
     'invite-list': new InviteListTab(),
     'monsters':   new MonstersTab(),
     'items':      new ItemsTab(),
@@ -225,9 +229,9 @@ export class AdminApp implements AdminContext {
 
   // ---- Rendering ----
 
-  /** TABS filtered to what should actually be shown/reachable — hides 'invite-list' unless INVITE_ONLY is on. */
+  /** TABS filtered to what should actually be shown/reachable — hides 'invite-list' unless INVITE_ONLY is on, and 'gifts' from plain admins. */
   private visibleTabs(): TabDef[] {
-    return TABS.filter(t => t.id !== 'invite-list' || this.inviteOnly);
+    return TABS.filter(t => (t.id !== 'invite-list' || this.inviteOnly) && (t.id !== 'gifts' || !!this.me?.isSuperAdmin));
   }
 
   private renderShell(): void {

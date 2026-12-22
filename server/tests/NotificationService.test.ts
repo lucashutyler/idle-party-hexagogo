@@ -73,6 +73,19 @@ describe('NotificationService', () => {
     expect(push.deliver).not.toHaveBeenCalled();
   });
 
+  it('onlyChannels narrows a send, and never adds a channel the player has off', () => {
+    const prefs = emptyNotificationPreferences();
+    prefs.events['server_announcement'] = ['in_app', 'email'];
+    prefsByUser.set('alice', prefs);
+
+    service.notify('alice', 'server_announcement', { title: 'News', body: 'x', onlyChannels: ['browser_push', 'email'] });
+    expect(email.deliver).toHaveBeenCalledTimes(1);
+    expect(inApp.deliver).not.toHaveBeenCalled();
+    expect(push.deliver).not.toHaveBeenCalled();
+    expect(service.reaches('alice', 'server_announcement', 'email')).toBe(true);
+    expect(service.reaches('alice', 'server_announcement', 'browser_push')).toBe(false);
+  });
+
   it('silently drops unknown event keys', () => {
     service.notify('alice', 'not_a_real_event', { title: 'x', body: 'y' });
     expect(inApp.deliver).not.toHaveBeenCalled();

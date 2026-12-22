@@ -128,10 +128,13 @@ describe('GuildStore', () => {
     const full: GuildData = {
       info: {
         id: 'g_1', name: 'Hall', leaderUsername: 'alice', createdAt: 1, tag: 'HALL', motd: 'Hi', motdBy: 'alice', motdAt: 5, description: 'Us\nall', descriptionBy: 'bob',
-        permissions: { officer: ['kick'], member: [], recruit: ['invite'] }, joinRank: 'recruit',
+        permissions: { officer: ['kick'], member: [], recruit: ['invite'] }, joinRank: 'recruit', listed: false, focus: 'dungeons',
       },
       members: [{ username: 'alice', joinedAt: 1, role: 'leader' }, { username: 'bob', joinedAt: 2, role: 'officer' }],
       log: [{ at: 1, kind: 'created', actor: 'alice' }, { at: 2, kind: 'rank', actor: 'alice', target: 'bob', rank: 'officer' }],
+      applications: [{ username: 'Mira', createdAt: 5 }],
+      mutes: [{ username: 'bob', until: null }],
+      removedMessages: [{ id: 'm1', sender: 'bob', text: 'Rude', removedAt: 6 }],
     };
     const store = new GuildStore();
     store.set('g_1', full);
@@ -142,7 +145,7 @@ describe('GuildStore', () => {
   });
 
   it('drops only the unreadable new fields and keeps the guild', async () => {
-    const broken = { ...GUILD, info: { ...GUILD.info, tag: '<b>', motd: 7, motdAt: 1, description: null, permissions: { officer: 'all' }, joinRank: 'leader' }, log: [{ kind: 'left' }, 'x'] };
+    const broken = { ...GUILD, info: { ...GUILD.info, tag: '<b>', motd: 7, motdAt: 1, description: null, permissions: { officer: 'all' }, joinRank: 'leader', listed: 'no', focus: 'war' }, log: [{ kind: 'left' }, 'x'], applications: [{ username: 7 }], mutes: 'all', removedMessages: [{ id: 'm1' }] };
     await fs.writeFile(file(), JSON.stringify([broken]));
     const store = new GuildStore();
     await store.load();

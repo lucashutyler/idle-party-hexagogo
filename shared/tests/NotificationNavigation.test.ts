@@ -22,7 +22,7 @@ describe('resolveNotificationNavigation', () => {
 
   it('routes every guild-category event to the guild target', () => {
     const guildEvents = NOTIFICATION_EVENT_REGISTRY.filter(d => d.category === 'guild').map(d => d.eventKey);
-    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_rank_changed', 'guild_member_joined']);
+    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_rank_changed', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined']);
     for (const eventKey of guildEvents) {
       expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'guild' });
     }
@@ -55,6 +55,11 @@ describe('resolveNotificationNavigation', () => {
 
   it('routes the first auto-retreat notice to Player Options', () => {
     expect(resolveNotificationNavigation(entryFor('auto_retreat'))).toEqual({ kind: 'options' });
+  });
+
+  it('opens chat for announcements from staff', () => {
+    expect(resolveNotificationNavigation(entryFor('server_announcement'))).toEqual({ kind: 'chat' });
+    expect(resolveNotificationNavigation(entryFor('server_notice'))).toEqual({ kind: 'chat' });
   });
 
   it('an unknown eventKey/category falls back to none', () => {

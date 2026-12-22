@@ -5,7 +5,7 @@ import type { NotificationEntry, NotificationPreferences } from './NotificationT
 // Must stay `import type`: erases the HenchmanTypes <-> SocialTypes cycle at compile time.
 import type { HiredHenchman } from './HenchmanTypes.js';
 import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
-import type { ClientGuildMessage, GuildInfo, GuildInviteInfo, GuildMemberEntry } from './GuildTypes.js';
+import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
 // --- Friend System ---
 export interface FriendRequest {
@@ -205,12 +205,21 @@ export interface TradeState {
 }
 
 // --- Mailbox / Gift System ---
-export interface MailboxEntry {
+/** What one mailbox entry holds: an item stack, gold, or both. The same shape for gifts from staff and from players. */
+export interface MailboxContents {
+  itemId?: string;
+  /** Set whenever `itemId` is. */
+  quantity?: number;
+  gold?: number;
+  message?: string;
+}
+
+export interface MailboxEntry extends MailboxContents {
   id: string;
   fromUsername: string;
-  itemId: string;
-  quantity: number;
   sentAt: number;
+  /** From the game's staff, with the send it belongs to: it can be taken or thrown away, never sent back. */
+  staffGiftId?: string;
   /** True if this entry is a returned (denied) gift back to the original sender. */
   returned?: boolean;
   /** An item coming back from a commission: it can only be taken, never sent back. */
@@ -233,6 +242,26 @@ export interface ChatMessage {
   kind?: ChatMessageKind;
   /** The sender's guild tag when they sent it. */
   senderTag?: string;
+  /** Who took the line down; `text` is then the notice in its place. */
+  removed?: ChatRemover;
+}
+
+export type ChatRemover = 'officer' | 'staff';
+
+export const CHAT_REMOVED_TEXT: Readonly<Record<ChatRemover, string>> = {
+  officer: 'Message removed by an officer',
+  staff: 'Message removed by the game staff',
+};
+
+export interface RemovedChatLine {
+  id: string;
+  by: ChatRemover;
+}
+
+/** The line with a notice where its text was. */
+export function removedChatMessage(message: ChatMessage, by: ChatRemover): ChatMessage {
+  const { kind: _kind, ...rest } = message;
+  return { ...rest, text: CHAT_REMOVED_TEXT[by], removed: by };
 }
 
 export interface ChatChannel {
@@ -308,6 +337,12 @@ export interface ClientSocialState {
   guildInvites?: GuildInviteInfo[];
   /** Players with an open invite to this player's guild. */
   outgoingGuildInvites?: string[];
+  /** Applications waiting on this player's guild; only sent to members who may answer them. */
+  guildApplications?: GuildApplicationInfo[];
+  /** The player's own open applications; only sent while they are in no guild. */
+  ownGuildApplications?: OwnGuildApplicationInfo[];
+  /** Guild chat mutes: every one for members who may lift them, else only the player's own. */
+  guildMutes?: GuildMuteInfo[];
   party: GamePartyInfo | null;
   /** Invites to this player, including the one they are travelling to answer (`accepted`). */
   pendingInvites: PartyInvite[];
@@ -600,6 +635,13 @@ export interface ServerSyncChatMessage {
   type: 'sync_chat';
   messages: ChatMessage[];
   full: boolean;
+  /** Lines taken down in the player's history, which this device may still hold as they were. */
+  removed?: RemovedChatLine[];
+}
+
+export interface ServerChatRemovedMessage {
+  type: 'chat_removed';
+  lines: RemovedChatLine[];
 }
 
 /** Sent to the player's other connections when one of them has read further. */

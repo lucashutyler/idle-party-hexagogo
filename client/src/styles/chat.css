@@ -874,3 +874,47 @@ body[data-chat-layout="column"] .chat-popout-composer .chat-popout-dm-target {
 :where(:root[data-motion="reduced"]) .chat-tab::after {
   transition-duration: 0s;
 }
+
+/* ── Guild chat moderation ───────────────────────────────── */
+.chat-msg-removed .chat-msg-text {
+  font-style: italic;
+  color: var(--text-3);
+}
+.chat-moderate-bar {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  border-bottom: 1px solid var(--stroke);
+}
+.chat-moderate-toggle,
+.chat-msg-remove {
+  min-width: 44px;
+  min-height: 44px;
+  background: none;
+  border: none;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.chat-moderate-toggle {
+  padding: 0 14px;
+  color: var(--ch-guild);
+}
+.chat-msg-remove {
+  margin-left: 6px;
+  padding: 0 10px;
+  color: #ff8fa3;
+  text-decoration: underline;
+}
+.chat-muted-note {
+  flex: none;
+  padding: 6px 10px;
+  border-top: 1px solid var(--stroke);
+  background: rgba(255, 203, 61, 0.12);
+  color: var(--gold);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  line-height: 1.35;
+}
