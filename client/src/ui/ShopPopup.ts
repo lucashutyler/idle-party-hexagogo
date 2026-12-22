@@ -671,7 +671,7 @@ export class ShopPopup {
       const def = itemDefs[si.itemId];
       if (!def) {
         const name = si.itemId;
-        return ShopPopup.itemCell(si.itemId, `<div class="item-square shop-item-square" data-item-id="${escapeHtml(si.itemId)}" data-price="${si.price}" style="--rarity:var(--rarity-common)" data-tooltip="${escapeHtml(name)}">
+        return ShopPopup.itemCell(si.itemId, `<div class="item-square shop-item-square" data-item-id="${escapeHtml(si.itemId)}" data-price="${si.price}" data-rarity="common" style="--rarity:var(--rarity-common)" data-tooltip="${escapeHtml(name)}">
           <span class="item-square-initials" aria-hidden="true">${escapeHtml(name.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
           ${price}
         </div>`, UNKNOWN_ITEM, undefined);
@@ -699,7 +699,7 @@ export class ShopPopup {
     return entries.map(([itemId, qty]) => {
       const def = itemDefs[itemId];
       if (!def) {
-        return ShopPopup.itemCell(itemId, `<div class="item-square shop-item-square" data-item-id="${escapeHtml(itemId)}" data-qty="${qty}" style="--rarity:var(--rarity-common)" data-tooltip="${escapeHtml(itemId)}">
+        return ShopPopup.itemCell(itemId, `<div class="item-square shop-item-square" data-item-id="${escapeHtml(itemId)}" data-qty="${qty}" data-rarity="common" style="--rarity:var(--rarity-common)" data-tooltip="${escapeHtml(itemId)}">
           <span class="item-square-initials" aria-hidden="true">${escapeHtml(itemId.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
           <span class="shop-item-price">1g</span>
         </div>`, UNKNOWN_ITEM, undefined);

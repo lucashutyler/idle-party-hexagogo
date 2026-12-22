@@ -1742,8 +1742,8 @@
   transition: transform 520ms cubic-bezier(0.45, 0, 0.55, 1) 260ms;
 }
 .combat-card-hp-fill {
-  --hp-a: #7dffad;
-  --hp-b: #19b95a;
+  --hp-a: var(--hp-ally-a);
+  --hp-b: var(--hp-ally-b);
   background: linear-gradient(180deg, var(--hp-a) 0%, var(--hp-b) 100%);
   transform: scaleX(var(--hp, 1));
   transition: transform 140ms ease-out;
@@ -1757,20 +1757,20 @@
   height: 40%;
   background: rgba(255, 255, 255, 0.35);
 }
-.combat-card[data-hp="mid"] .combat-card-hp-fill { --hp-a: #d8ff7a; --hp-b: #7cc21e; }
-.combat-card[data-hp="low"] .combat-card-hp-fill { --hp-a: #ffd36b; --hp-b: #f08a12; }
+.combat-card[data-hp="mid"] .combat-card-hp-fill { --hp-a: var(--hp-ally-mid-a); --hp-b: var(--hp-ally-mid-b); }
+.combat-card[data-hp="low"] .combat-card-hp-fill { --hp-a: var(--hp-ally-low-a); --hp-b: var(--hp-ally-low-b); }
 .combat-card[data-hp="critical"] .combat-card-hp-fill {
-  --hp-a: #ff8a9c;
-  --hp-b: #e0203f;
+  --hp-a: var(--hp-ally-critical-a);
+  --hp-b: var(--hp-ally-critical-b);
   animation: combat-hp-critical 0.9s ease-in-out 3;
 }
 .combat-card[data-side="monster"] .combat-card-hp-fill {
-  --hp-a: #ff8f8f;
-  --hp-b: #d8243c;
+  --hp-a: var(--hp-enemy-a);
+  --hp-b: var(--hp-enemy-b);
 }
 .combat-card[data-side="monster"][data-hp="critical"] .combat-card-hp-fill {
-  --hp-a: #ff6b6b;
-  --hp-b: #a8102a;
+  --hp-a: var(--hp-enemy-critical-a);
+  --hp-b: var(--hp-enemy-critical-b);
 }
 .combat-card-hp-shield {
   background: repeating-linear-gradient(-45deg, rgba(120, 240, 255, 0.95) 0 3px, rgba(55, 227, 255, 0.55) 3px 6px);
@@ -1799,12 +1799,12 @@
   padding: 0 3px;
   border-radius: var(--radius-pill);
   background: rgba(6, 9, 24, 0.8);
-  box-shadow: inset 0 0 0 1px rgba(255, 77, 109, 0.5);
+  box-shadow: inset 0 0 0 1px var(--pip-bad);
   font-size: 11px;
   line-height: 1;
 }
 .combat-pip.good {
-  box-shadow: inset 0 0 0 1px rgba(62, 224, 122, 0.55);
+  box-shadow: inset 0 0 0 1px var(--pip-good);
 }
 .combat-pip b {
   color: var(--text-1);
@@ -1962,7 +1962,7 @@
 .combat-floater-magical { color: var(--dmg-magical); }
 .combat-floater-holy { color: var(--dmg-holy); }
 .combat-floater-heal { color: var(--heal); }
-.combat-floater-shield { color: var(--cyan); }
+.combat-floater-shield { color: var(--dmg-shield); }
 .combat-floater.crit {
   font-size: calc(27px * var(--fx-scale));
   color: #ffe08a;

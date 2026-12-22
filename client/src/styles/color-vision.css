@@ -1,0 +1,90 @@
+/* Palettes for the Colours setting. client/tests/colorPalettes.test.ts checks how far apart each group stays. */
+
+:root[data-color-vision="redgreen"] {
+  --rarity-janky: #dad4a3;
+  --rarity-common: #effbf4;
+  --rarity-uncommon: #0ac80c;
+  --rarity-rare: #aed5fc;
+  --rarity-epic: #bd98ff;
+  --rarity-legendary: #fee224;
+  --rarity-heirloom: #dd97aa;
+
+  --con-trivial: #799ef8;
+  --con-easy: #6adafc;
+  --con-even: #fff370;
+  --con-hard: #ffa408;
+  --con-deadly: #ff7195;
+
+  --dmg-physical: #fef8dc;
+  --dmg-magical: #ba8cfe;
+  --dmg-holy: #fefd58;
+  --dmg-shield: #6edbf5;
+  --heal: #46e18c;
+
+  --hp-ally-a: #8cc6ff;
+  --hp-ally-b: #2f8dff;
+  --hp-ally-mid-a: #b8ecff;
+  --hp-ally-mid-b: #58b8ee;
+  --hp-ally-low-a: #fff6b0;
+  --hp-ally-low-b: #e6cf2a;
+  --hp-ally-critical-a: #ffb27a;
+  --hp-ally-critical-b: #e8590c;
+  --hp-enemy-a: #ffb27a;
+  --hp-enemy-b: #e8590c;
+  --hp-enemy-critical-a: #ff9452;
+  --hp-enemy-critical-b: #b03c00;
+
+  --pip-good: #6adafc;
+  --pip-bad: #ffa408;
+}
+
+:root[data-color-vision="blueyellow"] {
+  --rarity-janky: #b9d8c8;
+  --rarity-common: #f7f4fc;
+  --rarity-uncommon: #00fea8;
+  --rarity-rare: #4ab3f7;
+  --rarity-epic: #c196ff;
+  --rarity-legendary: #f4c62c;
+  --rarity-heirloom: #ff7fc5;
+
+  --con-trivial: #95a0ce;
+  --con-easy: #35e17b;
+  --con-even: #f5ee72;
+  --con-hard: #ddb36d;
+  --con-deadly: #ff7385;
+
+  --dmg-physical: #faf9eb;
+  --dmg-magical: #c892fe;
+  --dmg-holy: #ffd354;
+  --dmg-shield: #54c9dc;
+  --heal: #8cff99;
+}
+
+/* ── Rarity bar: one to seven steps ──────────────────────── */
+
+:root[data-color-vision] [data-rarity="janky"] { --rarity-rank: 1; }
+:root[data-color-vision] [data-rarity="common"] { --rarity-rank: 2; }
+:root[data-color-vision] [data-rarity="uncommon"] { --rarity-rank: 3; }
+:root[data-color-vision] [data-rarity="rare"] { --rarity-rank: 4; }
+:root[data-color-vision] [data-rarity="epic"] { --rarity-rank: 5; }
+:root[data-color-vision] [data-rarity="legendary"] { --rarity-rank: 6; }
+:root[data-color-vision] [data-rarity="heirloom"] { --rarity-rank: 7; }
+
+:root[data-color-vision] :is(.item-square, .codex-item-art, .rarity-swatch-chip)[data-rarity]::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  border-top: 1px solid var(--outline);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(100% / 7 - 1px), var(--outline) calc(100% / 7 - 1px) calc(100% / 7)),
+    linear-gradient(90deg, #fff calc(var(--rarity-rank) * 100% / 7), rgba(6, 9, 24, 0.9) 0);
+  pointer-events: none;
+}
+:root[data-color-vision] .item-square-upgrade { bottom: 5px; }
+:root[data-color-vision] .shop-item-price { bottom: 4px; }
+
+:root[data-color-vision] .hero-summary-skill.passive { border-left-style: dotted; }

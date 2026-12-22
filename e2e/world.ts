@@ -6,10 +6,15 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'colours'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene'];
+
+/** One item of each rarity, the first five from the seed content. */
+export const RARITY_SAMPLES = {
+  janky: 'rusty_dagger', common: 'leather_vest', uncommon: 'iron_battleaxe', rare: 'magma_boots', heirloom: 'ancestral_blade', epic: 'e2e_epic', legendary: 'e2e_legendary',
+};
 
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
@@ -51,7 +56,9 @@ export function writePlayers(dataDir: string): void {
         partyAutoRun: false,
         character: {
           className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet' },
-          inventory: { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1 },
+          inventory: role === 'colours'
+            ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
+            : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1 },
         },
         ...(partner ? { partyId: `party_${project}`, partyRole: role === 'people' ? 'owner' : 'member', partyGridPosition: role === 'people' ? 4 : 1 } : {}),
       }));
@@ -78,6 +85,10 @@ export async function writeContent(): Promise<void> {
     const res = await fetch(`${base}/api/admin/${route}`, { method: 'PUT', headers: { ...headers, cookie }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`Test content ${route}: ${res.status} ${await res.text()}`);
   };
+  for (const rarity of ['epic', 'legendary'] as const) {
+    const id = RARITY_SAMPLES[rarity];
+    await put(`items/${id}`, { id, name: `Test ${rarity} ring`, rarity, equipSlot: 'ring', value: 5 });
+  }
   await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin', price: 20 }] });
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });

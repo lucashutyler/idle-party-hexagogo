@@ -2882,6 +2882,9 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   color: var(--red);
 }
 
+.item-popup-class-allowed::before { content: '✓ '; content: '✓ ' / ''; }
+.item-popup-class-denied::before { content: '✕ '; content: '✕ ' / ''; }
+
 /* ── Screens polish: Char ── */
 
 .charitems-stat {
@@ -3206,10 +3209,10 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   --fc: var(--text-3);
 }
 
-:is(.forecast-chip, .forecast-popover, .dungeon-entry-forecast-verdict, .dungeon-floor-pip)[data-band="0"] { --fc: var(--green); }
-:is(.forecast-chip, .forecast-popover, .dungeon-entry-forecast-verdict, .dungeon-floor-pip)[data-band="1"] { --fc: var(--gold); }
-:is(.forecast-chip, .forecast-popover, .dungeon-entry-forecast-verdict, .dungeon-floor-pip)[data-band="2"] { --fc: var(--orange); }
-:is(.forecast-chip, .forecast-popover, .dungeon-entry-forecast-verdict, .dungeon-floor-pip)[data-band="3"] { --fc: var(--red); }
+:is(.forecast-chip, .forecast-popover, .dungeon-entry-forecast-verdict, .dungeon-floor-pip)[data-band="0"] { --fc: var(--con-easy); }
+:is(.forecast-chip, .forecast-popover, .dungeon-entry-forecast-verdict, .dungeon-floor-pip)[data-band="1"] { --fc: var(--con-even); }
+:is(.forecast-chip, .forecast-popover, .dungeon-entry-forecast-verdict, .dungeon-floor-pip)[data-band="2"] { --fc: var(--con-hard); }
+:is(.forecast-chip, .forecast-popover, .dungeon-entry-forecast-verdict, .dungeon-floor-pip)[data-band="3"] { --fc: var(--con-deadly); }
 
 .forecast-chip {
   display: inline-flex;
@@ -3620,6 +3623,33 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   background: var(--grad-secondary);
   border-color: var(--outline);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 2px 0 var(--edge-secondary);
+}
+
+/* ── Rarity samples under the Colours setting ── */
+.rarity-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 2px 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+}
+.rarity-swatches li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rarity-swatch-chip {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 20px;
+  overflow: hidden;
+  border: 1px solid var(--outline);
+  border-radius: 5px;
+  background: currentColor;
 }
 
 /* Four long choices never fit side by side on a phone. */

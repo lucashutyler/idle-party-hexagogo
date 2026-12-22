@@ -25,7 +25,7 @@ import {
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { deferWhilePressed, setHtml } from '../ui/render';
-import { RARITY_COLORS, escapeHtml, renderItemIcon, wireRoleButtons } from '../ui/ItemIcon';
+import { RARITY_COLORS, escapeHtml, rarityKey, renderItemIcon, wireRoleButtons } from '../ui/ItemIcon';
 import { closeItemPopup, showItemPopup } from '../ui/ItemPopup';
 import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, renderTrackedImg, withoutArtLoadState } from '../ui/assets';
@@ -478,7 +478,7 @@ export class CraftingScreen implements Screen {
     if (recipe.result) {
       const resultDef = this.lookupItem(recipe.result.itemId);
       const resultName = resultDef?.name ?? recipe.result.itemId;
-      mediaLabel = `${resultName} details`;
+      mediaLabel = `${resultName}, ${rarityKey(resultDef?.rarity)}, details`;
       detailAttr = ` data-result-item="${escapeHtml(recipe.result.itemId)}"`;
       media = this.itemIcon(recipe.result.itemId, 'craft-recipe-icon', recipe.result.quantity);
       if (resultName !== recipe.name) {

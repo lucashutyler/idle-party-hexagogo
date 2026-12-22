@@ -85,15 +85,32 @@
   --dmg-physical: #fff1dc;
   --dmg-magical: #c792ff;
   --dmg-holy: #ffe066;
+  --dmg-shield: var(--cyan);
   --heal: #5dff9a;
 
-  --rarity-janky: #a6a6a6;
+  --hp-ally-a: #7dffad;
+  --hp-ally-b: #19b95a;
+  --hp-ally-mid-a: #d8ff7a;
+  --hp-ally-mid-b: #7cc21e;
+  --hp-ally-low-a: #ffd36b;
+  --hp-ally-low-b: #f08a12;
+  --hp-ally-critical-a: #ff8a9c;
+  --hp-ally-critical-b: #e0203f;
+  --hp-enemy-a: #ff8f8f;
+  --hp-enemy-b: #d8243c;
+  --hp-enemy-critical-a: #ff6b6b;
+  --hp-enemy-critical-b: #a8102a;
+
+  --pip-good: rgba(62, 224, 122, 0.55);
+  --pip-bad: rgba(255, 77, 109, 0.5);
+
+  --rarity-janky: #acacac;
   --rarity-common: #d7dcef;
   --rarity-uncommon: #4fd67a;
   --rarity-rare: #3db2ff;
-  --rarity-epic: #b06cff;
+  --rarity-epic: #c495ff;
   --rarity-legendary: #ffb21e;
-  --rarity-heirloom: #ff5fb7;
+  --rarity-heirloom: #ff7ec9;
 
   --card-basic: #d6dbf0;
   --card-action: #ff7a45;
