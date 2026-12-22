@@ -19,6 +19,14 @@ describe('report card', () => {
     expect(html).not.toContain('Their guild description');
   });
 
+  it('offers to clear what the guild shows now, escaped, and nothing it lacks', () => {
+    const html = reportCardHtml(report({ guild: { id: 'g1', name: 'Lanterns' } }), [], { name: 'Lanterns', motd: '<b>New' });
+    expect(html).toContain('data-clear="motd"');
+    expect(html).toContain('&lt;b&gt;New');
+    expect(html).not.toContain('data-clear="tag"');
+    expect(reportCardHtml(report({ guild: { name: 'Lanterns' } }), [])).toContain('no longer exists');
+  });
+
   it('counts earlier reports about the same player', () => {
     const one = report();
     const past = report({ id: 'b', resolution: { outcome: 'warned', note: '', by: 'boss', at: 2 } });

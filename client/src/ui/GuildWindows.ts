@@ -1,6 +1,6 @@
-import type { AssignableGuildRank, GuildInfo, GuildLogEntry, GuildLogKind, GuildMemberEntry, GuildPermissions } from '@idle-party-rpg/shared';
+import type { AssignableGuildRank, ClientSocialState, GuildFocus, GuildInfo, GuildLogEntry, GuildLogKind, GuildMemberEntry, GuildMuteInfo, GuildMuteMinutes, GuildPermissions } from '@idle-party-rpg/shared';
 import {
-  ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GRANTABLE_GUILD_PERMISSIONS, GUILD_PERMISSION_LABELS, GUILD_RANK_LABELS, MAX_GUILD_DESCRIPTION,
+  ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GRANTABLE_GUILD_PERMISSIONS, GUILD_FOCUSES, GUILD_FOCUS_LABELS, GUILD_MUTE_MINUTES, GUILD_PERMISSION_LABELS, GUILD_RANK_LABELS, MAX_GUILD_DESCRIPTION,
   MAX_GUILD_MOTD, MAX_GUILD_TAG, cleanGuildDescription, cleanGuildMotd, guildRankOf, guildRanksToGive, isAssignableGuildRank, parseGuildTag,
 } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
@@ -15,12 +15,14 @@ const SAVE_TIMEOUT_MS = 8000;
 const NO_ANSWER = 'No answer from the game yet. Try again.';
 const TAG_SHAPE = 'A guild tag is 2 to 5 letters or numbers.';
 
+type IsSaved = (guild: GuildInfo, members: readonly GuildMemberEntry[], social: ClientSocialState) => boolean;
+
 interface GuildFormOptions {
   title: string;
   body: string;
   saveLabel?: string;
   /** What to send, a reason it can't be sent, or null when nothing would change. */
-  read: (form: HTMLFormElement) => { send: () => boolean; isSaved: (guild: GuildInfo, members: readonly GuildMemberEntry[]) => boolean } | string | null;
+  read: (form: HTMLFormElement) => { send: () => boolean; isSaved: IsSaved } | string | null;
 }
 
 /** A form that stays open with what was typed until the guild shows the change, so a refusal loses nothing. */
@@ -42,7 +44,7 @@ function openGuildForm(gameClient: GameClient, options: GuildFormOptions): { for
   const save = form.querySelector<HTMLButtonElement>('.confirm-ok')!;
   const error = form.querySelector<HTMLElement>('.guild-form-error')!;
   const saveLabel = save.textContent;
-  let waitingFor: ((guild: GuildInfo, members: readonly GuildMemberEntry[]) => boolean) | null = null;
+  let waitingFor: IsSaved | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const showError = (message: string): void => {
@@ -56,7 +58,7 @@ function openGuildForm(gameClient: GameClient, options: GuildFormOptions): { for
   const unsubscribeState = gameClient.subscribe((state) => {
     const social = state.social;
     if (!social) return;
-    if (!social.guild || waitingFor?.(social.guild, social.guildMembers ?? [])) close();
+    if (!social.guild || waitingFor?.(social.guild, social.guildMembers ?? [], social)) close();
   });
   const unsubscribeErrors = gameClient.onServerError((message, code) => {
     if (waitingFor && code === 'guild_refused') showError(message);
@@ -233,19 +235,83 @@ export function openGuildMemberRank(gameClient: GameClient, username: string, on
   });
 }
 
+/** The leader's choice of whether the guild is in the finder, and what it says there. */
+export function openGuildListingForm(gameClient: GameClient): void {
+  const guild = gameClient.lastState?.social?.guild;
+  if (!guild) return;
+  const listed = guild.listed !== false;
+  const focus = guild.focus ?? null;
+  openGuildForm(gameClient, {
+    title: 'Guild finder',
+    body: `<label class="report-reason"><input type="checkbox" name="listed"${listed ? ' checked' : ''}> List this guild and take applications</label>
+      <label class="guild-form-field">
+        <span class="guild-form-label">Focus</span>
+        <select class="guild-finder-select" name="focus">
+          <option value="">No focus</option>
+          ${GUILD_FOCUSES.map(f => `<option value="${f}"${f === focus ? ' selected' : ''}>${GUILD_FOCUS_LABELS[f]}</option>`).join('')}
+        </select>
+        <span class="guild-form-hint">Everyone can see a listed guild's name, tag, leader, size, activity, average level and focus.</span>
+      </label>`,
+    read: (f) => {
+      const nextListed = f.querySelector<HTMLInputElement>('[name="listed"]')!.checked;
+      const nextFocus = (f.querySelector<HTMLSelectElement>('[name="focus"]')!.value || null) as GuildFocus | null;
+      if (nextListed === listed && nextFocus === focus) return null;
+      return {
+        send: () => gameClient.sendSetGuildListing(nextListed, nextFocus),
+        isSaved: g => (g.listed !== false) === nextListed && (g.focus ?? null) === nextFocus,
+      };
+    },
+  });
+}
+
+function muteLengthLabel(minutes: GuildMuteMinutes): string {
+  if (minutes === null) return 'Until someone lifts it';
+  if (minutes < 60) return `${minutes} minutes`;
+  const hours = minutes / 60;
+  return hours === 1 ? '1 hour' : `${hours} hours`;
+}
+
+export function openGuildMuteForm(gameClient: GameClient, username: string): void {
+  if (!gameClient.lastState?.social?.guild) return;
+  openGuildForm(gameClient, {
+    title: `Mute ${username} in guild chat?`,
+    body: `<div class="confirm-body">They can still read guild chat, and they are told how long the mute lasts.</div>
+      <div class="report-reasons" role="radiogroup" aria-label="How long">
+        ${GUILD_MUTE_MINUTES.map((minutes, i) => `
+          <label class="report-reason"><input type="radio" name="minutes" value="${i}"${i === 0 ? ' checked' : ''}> ${muteLengthLabel(minutes)}</label>`).join('')}
+      </div>`,
+    saveLabel: 'Mute',
+    read: (f) => {
+      const minutes = GUILD_MUTE_MINUTES[Number(f.querySelector<HTMLInputElement>('[name="minutes"]:checked')!.value)];
+      return {
+        send: () => gameClient.sendMuteGuildMember(username, minutes),
+        isSaved: (_guild, _members, social) => (social.guildMutes ?? []).some(m => m.username === username),
+      };
+    },
+  });
+}
+
+export function muteEndText(mute: GuildMuteInfo): string {
+  if (mute.until === null) return 'Until someone lifts it';
+  const day = formatChatDay(mute.until);
+  return `Until ${day === 'Today' ? '' : `${day}, `}${formatChatTime(mute.until)}`;
+}
+
 const LOG_FILTERS: readonly { id: string; label: string; kinds: readonly GuildLogKind[] | null }[] = [
   { id: 'all', label: 'All', kinds: null },
   { id: 'invited', label: 'Invites', kinds: ['invited'] },
-  { id: 'joined', label: 'Joined', kinds: ['created', 'joined'] },
+  { id: 'joined', label: 'Joined', kinds: ['created', 'joined', 'accepted', 'declined'] },
   { id: 'left', label: 'Left', kinds: ['left', 'removed'] },
   { id: 'ranks', label: 'Ranks', kinds: ['rank', 'leader', 'permissions'] },
-  { id: 'info', label: 'Message and tag', kinds: ['info'] },
+  { id: 'info', label: 'Message and tag', kinds: ['info', 'cleared'] },
+  { id: 'chat', label: 'Chat', kinds: ['muted', 'unmuted', 'message_removed'] },
 ];
 
 const INFO_FIELDS: Readonly<Record<NonNullable<GuildLogEntry['field']>, string>> = {
   motd: 'the message of the day',
   description: 'the description',
   tag: 'the guild tag',
+  finder: 'the guild finder settings',
 };
 
 export function guildLogText(entry: GuildLogEntry): string {
@@ -260,6 +326,12 @@ export function guildLogText(entry: GuildLogEntry): string {
     case 'leader': return `${target} took over as leader from ${actor}.`;
     case 'info': return `${actor} changed ${entry.field ? INFO_FIELDS[entry.field] : 'the guild'}.`;
     case 'permissions': return `${actor} changed the rank settings.`;
+    case 'accepted': return `${actor} accepted ${target}'s application.`;
+    case 'declined': return `${actor} turned down ${target}'s application.`;
+    case 'muted': return `${actor} muted ${target} in guild chat${typeof entry.minutes === 'number' ? ` for ${muteLengthLabel(entry.minutes)}` : ' until someone lifts it'}.`;
+    case 'unmuted': return `${actor} unmuted ${target} in guild chat.`;
+    case 'message_removed': return `${actor} removed a message by ${target} from guild chat.`;
+    case 'cleared': return `${actor} cleared ${entry.field ? INFO_FIELDS[entry.field] : 'the guild page'}.`;
   }
 }
 

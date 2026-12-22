@@ -5,7 +5,8 @@ import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
 import { guildTagHtml, guildTagOf, taggedNameHtml } from '../ui/guildTag';
-import { openGuildInfoForm, openGuildLog, openGuildMemberRank, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
+import { openGuildFinder } from '../ui/GuildFinder';
+import { muteEndText, openGuildInfoForm, openGuildListingForm, openGuildLog, openGuildMemberRank, openGuildMuteForm, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
 import type { WorldCache } from '../network/WorldCache';
 import { RARITY_COLORS, RARITY_ORDER, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
 import { renderItemPopupContent } from '../ui/ItemPopup';
@@ -162,6 +163,7 @@ export class SocialScreen implements Screen {
 
   // Structural change detection keys: panels re-render only when these change.
   private lastRenderedGuildKey = '';
+  private stopProfileApply: () => void = () => {};
   private lastRenderedPartyKey = '';
   private lastOnlineKey = '';
   private playerIndex = new Map<string, PlayerListEntry>();
@@ -254,7 +256,7 @@ export class SocialScreen implements Screen {
     const badges: Partial<Record<SubTab, number>> = {
       party: (social?.pendingInvites ?? []).filter(i => !i.accepted).length + (social?.joinRequests?.length ?? 0),
       people: social?.incomingFriendRequests?.length ?? 0,
-      guild: social?.guildInvites?.length ?? 0,
+      guild: (social?.guildInvites?.length ?? 0) + (social?.guildApplications?.length ?? 0),
     };
     const items = SUB_TABS.map(t => ({ ...t, badge: badges[t.id] }));
     setHtml(this.segmentsContainer, renderSegments(items, this.activeTab));
@@ -399,7 +401,7 @@ export class SocialScreen implements Screen {
       if (btn.matches('.social-guild-leave-btn')) {
         this.confirmThen({
           title: `Leave ${this.lastSocial?.guild?.name ?? 'this guild'}?`,
-          body: 'You will need an invite from a member to rejoin.',
+          body: 'To come back you will need a new invite, or an application they accept.',
           confirmLabel: 'Leave Guild',
           danger: true,
         }, () => this.gameClient.sendLeaveGuild());
@@ -421,13 +423,20 @@ export class SocialScreen implements Screen {
         switch (btn.dataset.guildTool) {
           case 'info': openGuildInfoForm(this.gameClient); break;
           case 'tag': openGuildTagForm(this.gameClient); break;
+          case 'finder': openGuildListingForm(this.gameClient); break;
           case 'ranks': openGuildRankSettings(this.gameClient); break;
           case 'log': openGuildLog(this.gameClient); break;
         }
         return;
       }
       if (btn.matches('.social-guild-rank-btn') && username) { this.changeGuildRank(username); return; }
+      if (btn.matches('.social-guild-find-btn')) { openGuildFinder(this.gameClient); return; }
+      if (btn.matches('.social-guild-application-btn') && username) {
+        if (this.gameClient.sendAnswerGuildApplication(username, btn.dataset.accept === '1')) btn.disabled = true;
+        return;
+      }
       const guildId = btn.getAttribute('data-guild-id');
+      if (btn.matches('.social-guild-withdraw-btn') && guildId) { this.gameClient.sendWithdrawGuildApplication(guildId); return; }
       if (btn.matches('.social-guild-accept-invite') && guildId) { this.gameClient.sendAcceptGuildInvite(guildId); return; }
       if (btn.matches('.social-guild-decline-invite') && guildId) { this.gameClient.sendDeclineGuildInvite(guildId); return; }
       if (btn.matches('.social-guild-remove-btn') && username) {
@@ -574,6 +583,8 @@ export class SocialScreen implements Screen {
       guild: social.guild ?? null,
       self: this.lastState?.username ?? null,
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
+      applications: social.guildApplications ?? [],
+      mutes: social.guildMutes ?? [],
     });
   }
 
@@ -585,7 +596,10 @@ export class SocialScreen implements Screen {
       this.renderGuildPanel();
       return;
     }
-    if (social.guild) return;
+    if (social.guild) {
+      for (const btn of this.panelContainer.querySelectorAll<HTMLButtonElement>('.social-guild-application-btn:disabled')) btn.disabled = false;
+      return;
+    }
     this.renderGuildInvites();
     this.syncGuildCreateButton();
   }
@@ -757,6 +771,8 @@ export class SocialScreen implements Screen {
       case 'guild_invite': this.gameClient.sendInviteGuild(username); break;
       case 'guild_rank': this.changeGuildRank(username); break;
       case 'guild_remove': this.removeFromGuild(username); break;
+      case 'guild_mute': openGuildMuteForm(this.gameClient, username); break;
+      case 'guild_unmute': this.gameClient.sendUnmuteGuildMember(username); break;
       case 'accept_friend': this.gameClient.sendAcceptFriendRequest(username); break;
       case 'decline_friend': this.gameClient.sendDeclineFriendRequest(username); break;
       case 'revoke_friend': this.gameClient.sendRevokeFriendRequest(username); break;
@@ -831,8 +847,12 @@ export class SocialScreen implements Screen {
     const member = (this.lastSocial?.guildMembers ?? []).find(m => m.username === username);
     if (!own || !guild || !member) return [];
     const can = guildMemberActions(guild, own, member);
+    const mute = (this.lastSocial?.guildMutes ?? []).find(m => m.username === username);
     return [
       ...(can.changeRank ? [this.popupItem('guild_rank', 'Change Guild Rank')] : []),
+      ...(can.moderate ? [mute
+        ? this.popupItem('guild_unmute', 'Unmute in Guild Chat', { note: `Muted. ${muteEndText(mute)}` })
+        : this.popupItem('guild_mute', 'Mute in Guild Chat')] : []),
       ...(can.remove ? [this.popupItem('guild_remove', 'Remove from Guild', { danger: true })] : []),
     ];
   }
@@ -853,7 +873,7 @@ export class SocialScreen implements Screen {
   private removeFromGuild(username: string): void {
     this.confirmThen({
       title: `Remove ${username} from ${this.lastSocial?.guild?.name ?? 'the guild'}?`,
-      body: 'They can only join again with a new invite.',
+      body: 'They can only join again with a new invite, or an application you accept.',
       confirmLabel: 'Remove',
       danger: true,
     }, () => this.gameClient.sendKickGuildMember(username));
@@ -1263,8 +1283,10 @@ export class SocialScreen implements Screen {
         + (can.remove ? `<button type="button" class="social-action-btn remove-friend social-guild-remove-btn" data-username="${name}">Remove</button>` : '');
     };
 
+    const muted = new Set((social.guildMutes ?? []).map(m => m.username));
     setHtml(this.panelContainer, `
       ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen)}
+      ${this.guildApplicationsHtml(social)}
       ${this.sectionLabel('Members', members.length)}
       <div class="social-user-list social-guild-members">
         ${members.map(m => this.playerRowHtml({
@@ -1273,7 +1295,7 @@ export class SocialScreen implements Screen {
           className: this.getPlayerClassName(m.username),
           guildTag: undefined,
           sub: this.playerSub(m.username),
-          trail: guildRankBadgeHtml(guildRankOf(guild, m)),
+          trail: `${guildRankBadgeHtml(guildRankOf(guild, m))}${muted.has(m.username) ? '<span class="social-badge">Muted</span>' : ''}`,
           actions: memberActions(m),
         })).join('')}
       </div>
@@ -1283,12 +1305,31 @@ export class SocialScreen implements Screen {
     `);
   }
 
+  private guildApplicationsHtml(social: ClientSocialState): string {
+    const applications = social.guildApplications ?? [];
+    if (applications.length === 0) return '';
+    const online = new Set(social.onlinePlayers ?? []);
+    const rows = applications.map(({ username }) => {
+      const name = this.escapeHtml(username);
+      return this.playerRowHtml({
+        username,
+        online: online.has(username),
+        className: this.getPlayerClassName(username),
+        sub: this.playerSub(username),
+        actions: `<button type="button" class="social-action-btn add-friend social-guild-application-btn" data-username="${name}" data-accept="1" aria-label="Accept ${name}">Accept</button>`
+          + `<button type="button" class="social-action-btn social-guild-application-btn" data-username="${name}" data-accept="0" aria-label="Turn down ${name}">Decline</button>`,
+      });
+    }).join('');
+    return `${this.sectionLabel('Applications', applications.length)}<div class="social-user-list social-guild-applications">${rows}</div>`;
+  }
+
   private guildCreateHtml(): string {
     return `
       <div class="social-guild-invites"></div>
       <div class="social-guild-create">
         <div class="social-guild-create-title">You are not in a guild</div>
-        <div class="social-guild-note">Ask someone in a guild to invite you, or start your own.</div>
+        <div class="social-guild-note">Apply to one, ask someone in a guild to invite you, or start your own.</div>
+        <button type="button" class="social-action-btn add-friend social-guild-find-btn">Find a guild</button>
         <div class="social-guild-form">
           <input class="social-search social-guild-name-input" type="text" placeholder="Guild name..." aria-label="Guild name" maxlength="20" autocomplete="off" value="${this.escapeHtml(this.guildNameDraft)}" />
           <input class="social-search social-guild-tag-input" type="text" placeholder="Tag (optional)" aria-label="Guild tag, 2 to 5 letters or numbers, optional" maxlength="${MAX_GUILD_TAG}" autocomplete="off" autocapitalize="characters" value="${this.escapeHtml(this.guildTagDraft)}" />
@@ -1301,7 +1342,23 @@ export class SocialScreen implements Screen {
 
   private renderGuildInvites(): void {
     const list = this.panelContainer.querySelector('.social-guild-invites');
-    if (list) setHtml(list, this.guildInvitesHtml(this.lastSocial?.guildInvites ?? []));
+    if (list) setHtml(list, this.guildInvitesHtml(this.lastSocial?.guildInvites ?? []) + this.ownApplicationsHtml());
+  }
+
+  private ownApplicationsHtml(): string {
+    const applications = this.lastSocial?.ownGuildApplications ?? [];
+    if (applications.length === 0) return '';
+    const rows = applications.map(a => `
+      <div class="social-user-row social-inline-actions">
+        <span class="social-user-text">
+          <span class="social-user-name">${this.escapeHtml(a.guildName)}${guildTagHtml(a.guildTag)}</span>
+          <span class="social-user-sub">Waiting for their answer</span>
+        </span>
+        <div class="social-user-actions">
+          <button type="button" class="social-action-btn social-guild-withdraw-btn" data-guild-id="${this.escapeHtml(a.guildId)}" aria-label="${this.escapeHtml(`Withdraw from ${a.guildName}`)}">Withdraw</button>
+        </div>
+      </div>`).join('');
+    return `${this.sectionLabel('Your applications', applications.length)}<div class="social-user-list">${rows}</div>`;
   }
 
   private guildInvitesHtml(invites: readonly GuildInviteInfo[]): string {
@@ -2498,10 +2555,46 @@ export class SocialScreen implements Screen {
       + `<span aria-hidden="true">🧭</span> Go to ${who}</button>${note}</div>`;
   }
 
+  private profileApplyHtml(profile: PlayerProfileMessage): string {
+    return profile.guildApply ? '<div class="profile-goto"><button type="button" class="social-action-btn add-friend profile-goto-btn profile-apply-btn"></button></div>' : '';
+  }
+
+  /** Returns what stops it following the application. */
+  private wireProfileApply(modal: HTMLElement, profile: PlayerProfileMessage): () => void {
+    const btn = modal.querySelector<HTMLButtonElement>('.profile-apply-btn');
+    const guildApply = profile.guildApply;
+    if (!btn || !guildApply) return () => {};
+    let sending = false;
+    const paint = (): void => {
+      const social = this.gameClient.lastState?.social;
+      const applied = (social?.ownGuildApplications ?? []).some(a => a.guildId === guildApply.guildId);
+      btn.textContent = applied ? 'Application sent' : guildApply.full ? 'This guild is full' : sending ? 'Sending…' : 'Apply to this guild';
+      btn.disabled = applied || !!guildApply.full || sending || !!social?.guild;
+    };
+    btn.addEventListener('click', () => {
+      sending = this.gameClient.sendApplyGuild(guildApply.guildId);
+      paint();
+    });
+    paint();
+    const settle = (): void => {
+      sending = false;
+      paint();
+    };
+    const unsubscribeState = this.gameClient.subscribe(settle);
+    const unsubscribeErrors = this.gameClient.onServerError((_message, code) => {
+      if (code === 'guild_refused') settle();
+    });
+    return () => {
+      unsubscribeState();
+      unsubscribeErrors();
+    };
+  }
+
   private renderPlayerProfileModal(profile: PlayerProfileMessage): void {
     // Dismiss any existing profile modal
     const existing = document.querySelector('.player-profile-overlay') as HTMLElement | null;
     if (existing) {
+      this.stopProfileApply();
       release(existing);
       existing.remove();
     }
@@ -2516,6 +2609,7 @@ export class SocialScreen implements Screen {
     overlay.appendChild(modal);
 
     const dismiss = (): void => {
+      this.stopProfileApply();
       release(overlay);
       overlay.remove();
     };
@@ -2621,6 +2715,7 @@ export class SocialScreen implements Screen {
       <div class="player-profile-body">
         <div class="profile-class">${this.escapeHtml(profile.className)}</div>
         <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}` : 'No Guild'}</div>
+        ${this.profileApplyHtml(profile)}
         ${this.profileGoToHtml(profile)}
         <div class="profile-section-label">Equipment</div>
         ${equipHtml}
@@ -2632,7 +2727,8 @@ export class SocialScreen implements Screen {
     `;
 
     modal.querySelector('.profile-close-btn')!.addEventListener('click', dismiss);
-    modal.querySelector('.profile-goto-btn')?.addEventListener('click', () => {
+    this.stopProfileApply = this.wireProfileApply(modal, profile);
+    modal.querySelector('.profile-goto-btn:not(.profile-apply-btn)')?.addEventListener('click', () => {
       const sent = profile.goTo?.heading ? this.gameClient.sendStopTravel() : this.gameClient.sendGoToPlayer(profile.username);
       if (sent) dismiss();
     });

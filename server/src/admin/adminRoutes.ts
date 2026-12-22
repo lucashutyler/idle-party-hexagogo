@@ -7,8 +7,8 @@ import type { ReportService } from '../moderation/ReportService.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
-import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_REPORT_NOTE, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { ClassName, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import type { ClassName, CurrentGuildText, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -319,7 +319,31 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   });
 
   router.get('/reports', (_req, res) => {
-    res.json({ reports: reports?.list() ?? [] });
+    const all = reports?.list() ?? [];
+    const guildsNow: Record<string, CurrentGuildText> = {};
+    for (const report of all) {
+      const guild = report.guild && getPlayerManager().guilds.guildOfReport(report.guild);
+      if (guild) guildsNow[report.id] = getPlayerManager().guilds.currentText(guild);
+    }
+    res.json({ reports: all, guildsNow });
+  });
+
+  /** Clear the reported guild's `field` while it still reads `text`: `{ field: 'tag' | 'motd' | 'description', text }`. */
+  router.post('/reports/:id/clear-guild-text', (req, res) => {
+    const { field, text } = req.body ?? {};
+    if (!(STAFF_CLEARABLE_GUILD_FIELDS as readonly unknown[]).includes(field) || typeof text !== 'string') {
+      res.status(400).json({ error: 'field must be tag, motd or description, with the text to clear' });
+      return;
+    }
+    const report = reports?.list().find(r => r.id === req.params.id);
+    const guild = report?.guild && getPlayerManager().guilds.guildOfReport(report.guild);
+    if (!guild) { res.status(404).json({ error: 'That report\'s guild no longer exists.' }); return; }
+    if (!getPlayerManager().clearGuildText(guild, field, text)) {
+      res.status(409).json({ error: 'The guild has changed that text since. Look at the new one first.' });
+      return;
+    }
+    console.log(`[Admin] ${req.adminPrincipal!.label} cleared the ${field} of guild "${guild.info.name}"`);
+    res.json({ success: true });
   });
 
   /** Decide an open report: `{ outcome: 'dismissed' | 'warned' | 'suspended', note }`. A warning sends `note` to the player. */

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatMessage, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { ChatMessage, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
 import { ChatPopout } from '../src/ui/ChatPopout';
 import { ChatStrip } from '../src/ui/ChatStrip';
 import type { ChatPreview } from '../src/ui/chatModel';
@@ -116,11 +116,14 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
   const connectionListeners = new Set<ConnectionListener>();
   const errorListeners = new Set<ErrorListener>();
   const seenListeners = new Set<(seenAt: number) => void>();
+  const removedListeners = new Set<(lines: RemovedChatLine[]) => void>();
 
   const gameClient = {
     lastState: initialState,
     onChat: (l: ChatListener) => { chatListeners.add(l); return () => chatListeners.delete(l); },
     onSyncChat: (l: SyncListener) => { syncListeners.add(l); return () => syncListeners.delete(l); },
+    onChatRemoved: (l: (lines: RemovedChatLine[]) => void) => { removedListeners.add(l); return () => removedListeners.delete(l); },
+    sendDeleteGuildMessage: vi.fn(() => true),
     onChatSeen: (l: (seenAt: number) => void) => { seenListeners.add(l); return () => seenListeners.delete(l); },
     subscribe: (l: StateListener, opts?: { replay?: boolean }) => {
       stateListeners.add(l);
@@ -140,6 +143,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
   const onUserClick = vi.fn();
   chat.setOnUserClick(onUserClick);
 
+  const takeDown = (lines: RemovedChatLine[]) => { for (const l of removedListeners) l(lines); };
   const receive = (msg: ChatMessage) => { for (const l of chatListeners) l(msg); };
   const sync = (messages: ChatMessage[]) => { for (const l of syncListeners) l(messages, true); };
   const pushState = (state: ServerStateMessage) => {
@@ -163,7 +167,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
   const timeline = () => document.querySelector('.chat-popout-timeline') as HTMLElement;
 
   return {
-    chat, gameClient, receive, sync, pushState, connect, seenElsewhere, serverError, senderBtn, texts,
+    chat, gameClient, takeDown, receive, sync, pushState, connect, seenElsewhere, serverError, senderBtn, texts,
     onUserClick, tab, input, select, dmTarget, clickSend, status, pill, timeline,
   };
 }
@@ -1824,5 +1828,79 @@ describe('ChatPopout rows held while scrolled up', () => {
     expect(t.pill().hidden).toBe(true);
     expect(t.texts()).toHaveLength(CHAT_ROW_CAP);
     expect(t.texts()[CHAT_ROW_CAP - 1]).toBe(`line ${CHAT_ROW_CAP + 4}`);
+  });
+});
+
+describe('ChatPopout guild moderation', () => {
+  const guildState = (role: string, over: Record<string, unknown> = {}) => stateWith({
+    social: {
+      party: { id: 'p1', members: [{ username: 'me' }] },
+      guild: { id: 'g1', name: 'Lanterns', leaderUsername: 'Lead', createdAt: 1 },
+      guildMembers: [{ username: 'Lead', role: 'leader' }, { username: 'me', role }, { username: 'Otto', role: 'officer' }, { username: 'Mira', role: 'member' }],
+      allPlayers: [],
+      blockedUsers: {},
+      chatPreferences: { sendChannel: 'global', dmTarget: '' },
+      ...over,
+    },
+  });
+  const line = (id: string, sender: string, over: Partial<ChatMessage> = {}) => message(id, sender, `from ${sender}`, { channelType: 'guild', channelId: 'g1', ...over });
+  const toggle = () => document.querySelector<HTMLElement>('.chat-moderate-toggle')!;
+  const bar = () => document.querySelector<HTMLElement>('.chat-moderate-bar')!;
+  const removable = () => [...document.querySelectorAll<HTMLElement>('.chat-msg-remove')].map(b => b.dataset.messageId);
+
+  function onGuildTab(role: string) {
+    const t = setup(guildState(role));
+    t.sync([line('a', 'Lead'), line('b', 'Otto'), line('c', 'Mira'), line('d', 'me'), line('e', 'Gone'), line('m', 'Mira', { kind: 'motd' })]);
+    t.chat.open();
+    t.tab('guild').click();
+    return t;
+  }
+
+  it('offers removal only for lines the rank reaches, and only while moderating', () => {
+    onGuildTab('officer');
+    expect(bar().hidden).toBe(false);
+    expect(removable()).toEqual([]);
+    toggle().click();
+    expect(removable()).toEqual(['c', 'd', 'e']);
+    toggle().click();
+    expect(removable()).toEqual([]);
+  });
+
+  it('asks first, then sends', async () => {
+    const t = onGuildTab('officer');
+    toggle().click();
+    document.querySelector<HTMLElement>('.chat-msg-remove')!.click();
+    expect(t.gameClient.sendDeleteGuildMessage).not.toHaveBeenCalled();
+    document.querySelector<HTMLElement>('.confirm-ok')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.gameClient.sendDeleteGuildMessage).toHaveBeenCalledWith('c');
+  });
+
+  it('has no bar for a rank that can\'t moderate, and drops it on a demotion', () => {
+    onGuildTab('member');
+    expect(bar().hidden).toBe(true);
+    const t = onGuildTab('officer');
+    toggle().click();
+    t.pushState(guildState('member'));
+    expect(bar().hidden).toBe(true);
+    expect(removable()).toEqual([]);
+  });
+
+  it('shows the notice in place of a line that was taken down', () => {
+    const t = onGuildTab('member');
+    t.takeDown([{ id: 'c', by: 'officer' }]);
+    expect(t.texts()).toContain('Message removed by an officer');
+    expect(t.texts().filter(text => text === 'from Mira')).toHaveLength(1);
+  });
+
+  it('tells a muted member until the mute ends, on guild chat only', () => {
+    const t = setup(guildState('member', { guildMutes: [{ username: 'me', until: Date.now() + 60_000 }] }));
+    const note = () => document.querySelector<HTMLElement>('.chat-muted-note')!;
+    t.chat.open();
+    expect(note().hidden).toBe(true);
+    t.tab('guild').click();
+    expect(note().textContent).toBe('You can post in guild chat again in 1 min.');
+    vi.advanceTimersByTime(61_000);
+    expect(note().hidden).toBe(true);
   });
 });

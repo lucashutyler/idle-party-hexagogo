@@ -1228,3 +1228,124 @@ button.party-rule-user-remove {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+
+/* ── Guild finder and applications ───────────────────────── */
+.guild-finder-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  height: min(86dvh, 860px);
+  overflow: hidden;
+}
+.guild-finder-filters {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  padding: 10px 12px 8px;
+}
+.guild-finder-filters .social-search {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  font-size: calc(16px * var(--text-scale, 1));
+}
+.guild-finder-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  background: var(--surface-1);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-sm);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: calc(16px * var(--text-scale, 1));
+  text-overflow: ellipsis;
+}
+.guild-finder-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 0 12px 16px;
+}
+.guild-finder-row {
+  flex-wrap: wrap;
+}
+.guild-finder-row .social-user-name,
+.guild-finder-row .social-user-sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.guild-finder-applied {
+  color: var(--gold);
+}
+.guild-finder-more {
+  width: 100%;
+  margin-top: 8px;
+}
+.guild-finder-row .social-action-btn,
+.guild-finder-more,
+.social-guild-find-btn,
+.social-panel .social-guild-application-btn,
+.social-panel .social-guild-withdraw-btn {
+  min-height: 44px;
+}
+.social-guild-find-btn {
+  width: 100%;
+  margin: 8px 0;
+}
+
+/* ── Guild leaderboard ───────────────────────────────────── */
+.leaderboard-modal [hidden] {
+  display: none;
+}
+.leaderboard-tabs {
+  flex: none;
+  padding: 0 12px;
+}
+.leaderboard-guilds {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 0 12px 16px;
+}
+.guild-scores-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+}
+.guild-scores-chips .social-filter-btn {
+  flex: 1 1 0;
+  min-height: 44px;
+}
+.guild-scores .social-user-count {
+  margin: 10px 0 6px;
+}
+.guild-scores .social-rank-row > .social-user-text {
+  min-width: 0;
+}
+.guild-scores .social-rank-row .social-user-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.guild-score {
+  flex: none;
+  max-width: 45%;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.guild-winners {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}

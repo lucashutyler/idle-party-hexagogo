@@ -303,6 +303,7 @@ export class PartyBattleManager {
   private autoRetreatPolicy: (partyId: string) => PartyAutoRetreatInfo | null = () => null;
   private autoRunPolicy: (partyId: string) => boolean = () => false;
   private notify: Notifier = () => {};
+  private onDungeonCleared: (members: readonly string[]) => void = () => {};
   private keyingParty = false;
   private gaugeRooms = new Map<string, GaugeRoom>();
   private gaugeRoomsEpoch = -1;
@@ -333,6 +334,10 @@ export class PartyBattleManager {
   /** Wire the live combat stream to the sockets. Called once by PlayerManager at boot. */
   setCombatDelivery(delivery: CombatDelivery): void {
     this.delivery = delivery;
+  }
+
+  setDungeonClearListener(listener: (members: readonly string[]) => void): void {
+    this.onDungeonCleared = listener;
   }
 
   /** Wire the party roster's grid positions. Unwired, each session reads its own from social state. */
@@ -2564,6 +2569,7 @@ export class PartyBattleManager {
           }
         }
       }
+      this.onDungeonCleared([...entry.members]);
       this.recordDungeonOutcome(entry, dungeon, 'cleared');
       this.publishRunResults(entry, dungeon, 'cleared', run.currentFloorIndex);
       this.exitDungeon(entry, this.resolveEntranceTile(entry));

@@ -1,12 +1,21 @@
 import path from 'path';
-import { GUILD_LOG_KINDS, cleanGuildDescription, cleanGuildMotd, parseGuildPermissions, parseGuildTag } from '@idle-party-rpg/shared';
-import type { GuildInfo, GuildLogEntry, GuildMemberEntry } from '@idle-party-rpg/shared';
+import { GUILD_LOG_KINDS, cleanGuildDescription, cleanGuildMotd, isGuildFocus, parseGuildPermissions, parseGuildTag } from '@idle-party-rpg/shared';
+import type { GuildApplicationInfo, GuildInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo } from '@idle-party-rpg/shared';
 import { UnreadableDataFileError, isDamagedDataFileError, isJsonObject, moveAside, readJsonFile, writeJsonFileAtomic } from '../JsonFiles.js';
 
 export interface GuildInvite {
   username: string;
   inviterUsername: string;
   createdAt: number;
+}
+
+/** A guild chat line someone took down. */
+export interface RemovedGuildMessage {
+  id: string;
+  sender: string;
+  /** Kept for reports, for a limited time. */
+  text?: string;
+  removedAt: number;
 }
 
 export interface GuildData {
@@ -16,6 +25,12 @@ export interface GuildData {
   invites?: GuildInvite[];
   /** Oldest first. Absent until something is recorded. */
   log?: GuildLogEntry[];
+  /** Absent whenever there are none, like the two below. */
+  applications?: GuildApplicationInfo[];
+  /** Kept when a member leaves, so coming back doesn't end a mute. */
+  mutes?: GuildMuteInfo[];
+  /** Oldest first. */
+  removedMessages?: RemovedGuildMessage[];
 }
 
 const GUILD_FILE = path.resolve('data', 'guilds.json');
@@ -104,21 +119,43 @@ function isGuildLogEntry(value: unknown): value is GuildLogEntry {
     && (value.target === undefined || typeof value.target === 'string');
 }
 
+function isGuildApplication(value: unknown): value is GuildApplicationInfo {
+  return isJsonObject(value) && typeof value.username === 'string' && Number.isFinite(value.createdAt);
+}
+
+function isGuildMute(value: unknown): value is GuildMuteInfo {
+  return isJsonObject(value) && typeof value.username === 'string' && (value.until === null || Number.isFinite(value.until));
+}
+
+function isRemovedMessage(value: unknown): value is RemovedGuildMessage {
+  return isJsonObject(value)
+    && typeof value.id === 'string'
+    && typeof value.sender === 'string'
+    && (value.text === undefined || typeof value.text === 'string')
+    && Number.isFinite(value.removedAt);
+}
+
+function readableList<K extends string, T>(key: K, value: unknown, isReadable: (entry: unknown) => entry is T): { [P in K]?: T[] } {
+  const list = Array.isArray(value) ? value.filter(isReadable) : [];
+  return (list.length > 0 ? { [key]: list } : {}) as { [P in K]?: T[] };
+}
+
 /** Anything unreadable outside `info`'s first fields and `members` is dropped on its own: it must never cost the guild. */
 function withReadableExtras(guild: GuildData): GuildData {
-  const { invites, log, ...rest } = guild;
-  const readableInvites = Array.isArray(invites) ? invites.filter(isGuildInvite) : [];
-  const readableLog = Array.isArray(log) ? log.filter(isGuildLogEntry) : [];
+  const { invites, log, applications, mutes, removedMessages, ...rest } = guild;
   return {
     ...rest,
     info: withReadableInfo(guild.info),
-    ...(readableInvites.length > 0 ? { invites: readableInvites } : {}),
-    ...(readableLog.length > 0 ? { log: readableLog } : {}),
+    ...readableList('invites', invites, isGuildInvite),
+    ...readableList('log', log, isGuildLogEntry),
+    ...readableList('applications', applications, isGuildApplication),
+    ...readableList('mutes', mutes, isGuildMute),
+    ...readableList('removedMessages', removedMessages, isRemovedMessage),
   };
 }
 
 function withReadableInfo(info: GuildInfo): GuildInfo {
-  const { tag, motd, motdBy, motdAt, description, descriptionBy, permissions, joinRank, ...rest } = info;
+  const { tag, motd, motdBy, motdAt, description, descriptionBy, permissions, joinRank, listed, focus, ...rest } = info;
   const readableTag = typeof tag === 'string' ? parseGuildTag(tag) : null;
   const readablePermissions = parseGuildPermissions(permissions);
   const hasMotd = typeof motd === 'string' && cleanGuildMotd(motd) !== '' && Number.isFinite(motdAt);
@@ -132,5 +169,7 @@ function withReadableInfo(info: GuildInfo): GuildInfo {
     ...(hasDescription && typeof descriptionBy === 'string' ? { descriptionBy } : {}),
     ...(readablePermissions ? { permissions: readablePermissions } : {}),
     ...(joinRank === 'member' || joinRank === 'recruit' ? { joinRank } : {}),
+    ...(listed === false ? { listed } : {}),
+    ...(isGuildFocus(focus) ? { focus } : {}),
   };
 }

@@ -153,7 +153,8 @@ export class BottomNav {
         const friendRequests = (social.incomingFriendRequests?.length ?? 0) > 0;
         const partyInvites = (social.pendingInvites?.length ?? 0) > 0;
         const guildInvites = (social.guildInvites?.length ?? 0) > 0;
-        this.setDotBadge('social', friendRequests || partyInvites || guildInvites);
+        const guildApplications = (social.guildApplications?.length ?? 0) > 0;
+        this.setDotBadge('social', friendRequests || partyInvites || guildInvites || guildApplications);
 
         const hasMailbox = (social.mailbox?.length ?? 0) > 0;
         const tradeNeedsAction = (social.proposedTrades ?? []).some(t =>
