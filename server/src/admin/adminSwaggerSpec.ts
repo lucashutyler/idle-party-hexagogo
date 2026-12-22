@@ -846,7 +846,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'All accounts with online status',
-        description: 'Each account carries its granted `role` (null for non-admins) and `roleLocked` (true when the role comes from ADMIN_EMAILS).',
+        description: 'Each account carries its granted `role` (null for non-admins) and `roleLocked` (true when the role comes from ADMIN_EMAILS). `invitedBy` is the player whose invite link they came by, or null.',
         responses: { 200: { description: 'Account list' } },
       },
     },
@@ -1859,11 +1859,31 @@ export const gameSwaggerSpec = {
           content: { 'application/json': { schema: {
             type: 'object',
             required: ['email'],
-            properties: { email: { type: 'string', example: 'player@example.com' } },
+            properties: { email: { type: 'string', example: 'player@example.com' }, inviteCode: { type: 'string', description: 'The code of an invite link. Lets a new player past an invite-only gate; ignored when it no longer works and the gate is open' } },
           } } },
         },
         responses: {
           200: { description: 'Login initiated. Dev: returns token directly. Prod: emails a 6-digit code and a link, returns { mode, loginId, sent }; or { error } when the sign-in email limit is reached.' },
+        },
+      },
+    },
+    '/auth/invite': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Who an invite link is from',
+        description: 'Uses nothing up. Unknown, used, expired and withdrawn codes all get the same answer.',
+        security: [],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            required: ['code'],
+            properties: { code: { type: 'string' } },
+          } } },
+        },
+        responses: {
+          200: { description: '{ valid: true, inviter, inviteOnly } or { valid: false, inviteOnly }' },
+          429: { description: 'Too many lookups from this address' },
         },
       },
     },

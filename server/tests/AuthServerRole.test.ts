@@ -5,6 +5,7 @@ import express from 'express';
 import { AccountStore } from '../src/auth/AccountStore.js';
 import { TokenStore } from '../src/auth/TokenStore.js';
 import type { InviteListStore } from '../src/auth/InviteListStore.js';
+import type { FriendInvites } from '../src/game/social/FriendInvites.js';
 
 const sendMagicLinkEmail = vi.hoisted(() => vi.fn());
 vi.mock('../src/auth/EmailService.js', () => ({ sendMagicLinkEmail }));
@@ -30,6 +31,7 @@ describe('sign-in by server role, in production mode', () => {
       accountStore: accounts,
       tokenStore: new TokenStore(),
       inviteListStore: { has: () => false } as unknown as InviteListStore,
+      friendInvites: { admits: () => false } as unknown as FriendInvites,
     }));
     server = await new Promise<Server>(resolve => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));

@@ -50,7 +50,7 @@ describe('staff routes', () => {
       next();
     });
     app.use(createAdminRoutes({
-      ...deps, accountStore: world.accountStore, versionStore: () => ({}), assetStore: {}, staff,
+      ...deps, friendInvites: { inviterEmails: () => new Map([['admin@x.test', 'super@x.test']]) }, accountStore: world.accountStore, versionStore: () => ({}), assetStore: {}, staff,
       adminAuth: createAdminAuth({ accountStore: world.accountStore, apiTokenStore }),
     } as unknown as Parameters<typeof createAdminRoutes>[0]));
     await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
@@ -73,6 +73,12 @@ describe('staff routes', () => {
     });
     return { status: res.status, body: await res.json() };
   };
+
+  it('names who invited each account, and nothing else about the link', async () => {
+    const { body } = await call('admin', 'GET', '/accounts');
+    const by = Object.fromEntries(body.accounts.map((a: { username: string; invitedBy: string | null }) => [a.username, a.invitedBy]));
+    expect(by).toEqual({ Admin: 'Super', Super: null });
+  });
 
   const GIFT_ROUTES = [['GET', '/gifts'], ['POST', '/gifts/preview'], ['POST', '/gifts'], ['POST', '/gifts/x/continue']] as const;
   const VIEW_ROUTES = [['GET', '/views'], ['POST', '/views']] as const;

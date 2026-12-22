@@ -82,6 +82,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'chat_mention', category: 'dm', label: 'Someone said your name in chat', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_accepted', category: 'friend', label: 'Friend request accepted', defaultChannels: ['in_app'] },
+  { eventKey: 'friend_invite_joined', category: 'friend', label: 'A friend joined from your invite link', defaultChannels: ['in_app'] },
+  { eventKey: 'friend_invite_waiting', category: 'friend', label: 'A friend you invited can\'t get into your party yet', defaultChannels: ['in_app'] },
   { eventKey: 'trade_proposed', category: 'trade', label: 'Someone offered you a trade', defaultChannels: [] },
   { eventKey: 'trade_countered', category: 'trade', label: 'A trade offer changed', defaultChannels: [] },
   { eventKey: 'trade_completed', category: 'trade', label: 'A trade went through', defaultChannels: [] },
@@ -235,6 +237,7 @@ export type NotificationNavigationTarget =
   | { kind: 'guild' }
   | { kind: 'quests' }
   | { kind: 'friend_requests' }
+  | { kind: 'friends' }
   | { kind: 'people_here' }
   | { kind: 'dm_reply'; username: string }
   | { kind: 'chat' }
@@ -259,6 +262,10 @@ export function resolveNotificationNavigation(
   switch (entry.eventKey) {
     case 'friend_request_received':
       return { kind: 'friend_requests' };
+    case 'friend_invite_joined':
+      return { kind: 'friends' };
+    case 'friend_invite_waiting':
+      return { kind: 'party' };
     case 'dm_received': {
       const from = entry.payload?.fromUsername;
       return typeof from === 'string' ? { kind: 'dm_reply', username: from } : { kind: 'none' };

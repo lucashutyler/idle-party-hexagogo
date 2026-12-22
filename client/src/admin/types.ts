@@ -87,6 +87,8 @@ export interface AccountData {
   /** True when the role comes from ADMIN_EMAILS and can't be edited here. */
   roleLocked: boolean;
   chatRefusals: ChatRefusalCount | null;
+  /** The player whose invite link they came by. */
+  invitedBy: string | null;
 }
 
 export type AccountSortColumn = 'username' | 'email' | 'status' | 'level' | 'class' | 'created' | 'lastActive';

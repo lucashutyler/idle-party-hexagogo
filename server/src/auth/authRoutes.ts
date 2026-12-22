@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
+import type { FriendInviteLookup } from '@idle-party-rpg/shared';
 import type { Account, AccountStore } from './AccountStore.js';
-import type { TokenStore } from './TokenStore.js';
+import type { ProvedLogin, TokenStore } from './TokenStore.js';
 import type { InviteListStore } from './InviteListStore.js';
+import type { FriendInvites } from '../game/social/FriendInvites.js';
 import { sendMagicLinkEmail } from './EmailService.js';
 import { grantedAdminRole } from './AdminRoles.js';
 import { isStaging } from '../serverRole.js';
@@ -20,11 +22,15 @@ const SIGN_IN_EMAIL_LIMITS = {
   perEmailAndIp: { limit: 3, windowMs: 10 * MINUTE_MS },
   perEmail: { limit: 8, windowMs: 60 * MINUTE_MS },
   perIp: { limit: 100, windowMs: 10 * MINUTE_MS },
+  perInviteCode: { limit: 10, windowMs: 60 * MINUTE_MS },
 };
+const INVITE_LOOKUP_LIMIT_PER_IP = { limit: 30, windowMs: 10 * MINUTE_MS };
 const LOGIN_CODE_LIMIT_PER_IP = { limit: 100, windowMs: 10 * MINUTE_MS };
 
 export const TOO_MANY_SIGN_IN_EMAILS = 'Too many sign-in emails. Use the last one we sent, or try again in a few minutes.';
 export const WRONG_LOGIN_CODE = 'That code doesn\'t match the newest sign-in email.';
+export const INVITE_LINK_GONE = 'That invite link has been used or has run out. Ask your friend for a new one.';
+const TOO_MANY_INVITE_LOOKUPS = 'Too many tries from here. Wait a few minutes, then open the link again.';
 const MALFORMED_LOGIN_CODE = 'Enter the 6-digit code from the email.';
 export const TOO_MANY_SIGN_INS = 'Too many sign-ins from here. Wait a few minutes, then try again.';
 const TOO_MANY_CODE_TRIES = 'Too many tries from here. Wait a few minutes, then try again.';
@@ -33,6 +39,7 @@ interface AuthRouteOptions {
   accountStore: AccountStore;
   tokenStore: TokenStore;
   inviteListStore: InviteListStore;
+  friendInvites: FriendInvites;
 }
 
 function limiterFor({ limit, windowMs }: { limit: number; windowMs: number }): SlidingWindowLimiter {
@@ -43,24 +50,27 @@ function requestIp(req: Request): string {
   return req.ip ?? 'unknown';
 }
 
-export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: AuthRouteOptions): Router {
+export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, friendInvites }: AuthRouteOptions): Router {
   const router = catchRejections(Router());
 
   const emailIpLimiter = limiterFor(SIGN_IN_EMAIL_LIMITS.perEmailAndIp);
   const emailLimiter = limiterFor(SIGN_IN_EMAIL_LIMITS.perEmail);
   const ipLimiter = limiterFor(SIGN_IN_EMAIL_LIMITS.perIp);
   const codeIpLimiter = limiterFor(LOGIN_CODE_LIMIT_PER_IP);
-  for (const limiter of [emailIpLimiter, emailLimiter, ipLimiter, codeIpLimiter]) {
+  const inviteCodeLimiter = limiterFor(SIGN_IN_EMAIL_LIMITS.perInviteCode);
+  const inviteLookupLimiter = limiterFor(INVITE_LOOKUP_LIMIT_PER_IP);
+  for (const limiter of [emailIpLimiter, emailLimiter, ipLimiter, codeIpLimiter, inviteCodeLimiter, inviteLookupLimiter]) {
     tokenStore.pruneWithCleanup(limiter);
   }
 
   /** Counts one sign-in email against every limit, or none when any limit is reached. */
-  function takeSignInEmail(email: string, ip: string): boolean {
+  function takeSignInEmail(email: string, ip: string, inviteCode: string | undefined): boolean {
     const checks: [SlidingWindowLimiter, string, string][] = [
       [emailIpLimiter, `${email}|${ip}`, 'email+ip'],
       [emailLimiter, email, 'email'],
       [ipLimiter, ip, 'ip'],
     ];
+    if (inviteCode) checks.push([inviteCodeLimiter, inviteCode, 'invite link']);
     const blocked = checks.find(([limiter, key]) => !limiter.allows(key));
     if (blocked) {
       console.warn(`[Auth] Sign-in email refused (${blocked[2]} limit) for ${email} from ${ip}`);
@@ -70,7 +80,26 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
     return true;
   }
 
-  function startSession(req: Request, res: Response, email: string, account: Account | null | undefined): void {
+  /** Whether the invite-only gate lets this email in without an invite link. */
+  function passesGate(email: string): boolean {
+    return !isInviteOnly || grantedAdminRole(email, accountStore) !== null || inviteListStore.has(email);
+  }
+
+  /** Uses up the invite link, now that the address is proved. False when the link was all that let them in and it has gone. */
+  async function redeemInvite({ email, inviteCode }: ProvedLogin, username: string | null): Promise<boolean> {
+    if (!inviteCode) return true;
+    const joinList = isInviteOnly ? () => inviteListStore.add(email) : undefined;
+    return await friendInvites.redeem(inviteCode, { email, username }, joinList) || passesGate(email);
+  }
+
+  async function startSession(req: Request, res: Response, login: ProvedLogin, account: Account | null, flow: 'poll' | 'verify'): Promise<void> {
+    const { email } = login;
+    if (!await redeemInvite(login, account?.username ?? null)) {
+      if (flow === 'verify') res.status(403).json({ error: INVITE_LINK_GONE });
+      else res.json({ status: 'expired', error: INVITE_LINK_GONE });
+      return;
+    }
+
     req.session.regenerate((err) => {
       if (err) {
         console.error('[Auth] Session regenerate error:', err);
@@ -96,7 +125,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
         });
 
         res.json({
-          status: 'approved',
+          ...(flow === 'verify' ? { success: true } : { status: 'approved' }),
           email,
           username: account?.username ?? null,
         });
@@ -105,7 +134,21 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
   }
 
   /**
-   * POST /auth/login — { email }
+   * POST /auth/invite — { code }
+   * Who an invite link is from, for the sign-in screen. Uses nothing up.
+   */
+  router.post('/invite', checkBody(AUTH_BODIES.invite, 'code is required'), (req, res) => {
+    if (!inviteLookupLimiter.tryTake(requestIp(req))) {
+      res.status(429).json({ error: TOO_MANY_INVITE_LOOKUPS });
+      return;
+    }
+    const inviter = friendInvites.lookup(req.body.code)?.username;
+    const answer: FriendInviteLookup = inviter ? { valid: true, inviter, inviteOnly: isInviteOnly } : { valid: false, inviteOnly: isInviteOnly };
+    res.json(answer);
+  });
+
+  /**
+   * POST /auth/login — { email, inviteCode? }
    * Dev and test servers: auto-verifies, returns token for client to call /auth/verify
    * Prod: emails a sign-in code and link; the asking browser polls /auth/login-status
    */
@@ -123,21 +166,23 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
       return;
     }
 
-    // Beta gate: only admins (env super admins or granted roles) and invited emails may sign in.
+    const givenCode = typeof req.body.inviteCode === 'string' && req.body.inviteCode ? req.body.inviteCode : undefined;
+    const invitee = { email: trimmed, username: accountStore.getOldUsername(trimmed) };
+    const inviteCode = givenCode && friendInvites.admits(givenCode, invitee) ? givenCode : undefined;
+
+    // Beta gate: only admins (env super admins or granted roles), invited emails and new players with an invite link may sign in.
     // Uses the granted role, not the effective one — a suspended admin should fall through to the
     // deactivated branch below and get the appeal flow, not a generic "invite-only" rejection.
-    if (isInviteOnly) {
-      if (!grantedAdminRole(trimmed, accountStore) && !inviteListStore.has(trimmed)) {
-        res.json({ error: 'This server is invite-only right now. Ask an admin to add your email to the invite list.' });
-        return;
-      }
+    if (!inviteCode && !passesGate(trimmed)) {
+      res.json({ error: givenCode ? INVITE_LINK_GONE : 'This server is invite-only right now. Ask an admin to add your email to the invite list.' });
+      return;
     }
 
     if (isProd && signsInWithoutEmail && !ipLimiter.tryTake(requestIp(req))) {
       res.json({ error: TOO_MANY_SIGN_INS });
       return;
     }
-    if (!signsInWithoutEmail && !takeSignInEmail(trimmed, requestIp(req))) {
+    if (!signsInWithoutEmail && !takeSignInEmail(trimmed, requestIp(req), inviteCode)) {
       res.json({ error: TOO_MANY_SIGN_IN_EMAILS });
       return;
     }
@@ -153,11 +198,11 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
 
     if (signsInWithoutEmail) {
       // Return token directly so client can auto-verify
-      res.json({ mode: 'dev', token: tokenStore.create(trimmed) });
+      res.json({ mode: 'dev', token: tokenStore.create(trimmed, inviteCode) });
       return;
     }
 
-    const { token, loginId, code } = tokenStore.createLogin(trimmed, res.locals.deviceToken ?? '');
+    const { token, loginId, code } = tokenStore.createLogin(trimmed, res.locals.deviceToken ?? '', inviteCode);
     try {
       await sendMagicLinkEmail(trimmed, token, code);
       res.json({ mode: 'prod', loginId, sent: true });
@@ -184,12 +229,13 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
       return;
     }
 
-    const email = tokenStore.verify(token);
-    if (!email) {
+    const login = tokenStore.verify(token);
+    if (!login) {
       res.status(401).json({ error: 'Invalid or expired sign-in link. Please request a new one.' });
       return;
     }
 
+    const { email } = login;
     // Mark account as verified
     await accountStore.setVerified(email);
     const account = accountStore.findByEmail(email);
@@ -200,41 +246,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
       return;
     }
 
-    // Regenerate session to prevent fixation and ensure a fresh cookie is set.
-    // This is critical because the verify request comes from a client-side fetch —
-    // express-session doesn't reliably set cookies when save() is called explicitly.
-    req.session.regenerate((err) => {
-      if (err) {
-        console.error('[Auth] Session regenerate error:', err);
-        res.status(500).json({ error: 'Session error' });
-        return;
-      }
-
-      req.session.email = email;
-      req.session.username = account?.username || undefined;
-
-      req.session.save((err) => {
-        if (err) {
-          console.error('[Auth] Session save error:', err);
-          res.status(500).json({ error: 'Session error' });
-          return;
-        }
-
-        // Record session fingerprint for duplicate detection
-        accountStore.addSessionRecord(email, {
-          deviceToken: res.locals.deviceToken ?? 'unknown',
-          ip: req.ip ?? (req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim()) ?? 'unknown',
-          userAgent: req.headers['user-agent'] ?? 'unknown',
-          timestamp: new Date().toISOString(),
-        });
-
-        res.json({
-          success: true,
-          email,
-          username: account?.username ?? null,
-        });
-      });
-    });
+    await startSession(req, res, login, account, 'verify');
   });
 
   /**
@@ -306,7 +318,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
       return;
     }
 
-    startSession(req, res, result.email, account);
+    await startSession(req, res, result, account, 'poll');
   });
 
   /**
@@ -334,11 +346,12 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
     }
 
     // Approved: consume the login and create session on this device
-    const email = tokenStore.consumeLogin(loginId);
-    if (!email) {
+    const login = tokenStore.consumeLogin(loginId);
+    if (!login) {
       res.json({ status: 'expired' });
       return;
     }
+    const { email } = login;
 
     const account = accountStore.findByEmail(email);
 
@@ -348,7 +361,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
       return;
     }
 
-    startSession(req, res, email, account);
+    await startSession(req, res, login, account, 'poll');
   });
 
   /**
@@ -376,7 +389,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
   });
 
   /**
-   * POST /auth/username — { username }
+   * POST /auth/username — { username, inviteCode? }
    * Choose the authenticated account's username. A chosen name can't change; re-sending it succeeds.
    */
   router.post('/username', checkBody(AUTH_BODIES.username, 'Username is required'), async (req, res) => {
@@ -414,6 +427,12 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
     if (!result.success) {
       res.status(409).json({ error: result.error });
       return;
+    }
+
+    if (typeof req.body.inviteCode === 'string' && oldUsername === null) {
+      // The name is taken by now, so a link that can't be used mustn't fail the request.
+      await redeemInvite({ email: req.session.email, inviteCode: req.body.inviteCode }, oldUsername)
+        .catch(err => console.error('[Auth] Could not use an invite link:', err));
     }
 
     req.session.username = trimmed;

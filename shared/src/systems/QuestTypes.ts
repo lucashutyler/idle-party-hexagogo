@@ -112,6 +112,8 @@ export interface QuestDefinition {
   stageTexts?: string[];
   /** A player who hasn't turned this quest in gains no XP once they reach this level. */
   levelCap?: number;
+  /** Turning this quest in ends the tutorial. At most one quest has it. */
+  endsTutorial?: true;
 }
 
 /** The level a player can't pass yet, and the quest that lifts it. */

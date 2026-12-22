@@ -26,7 +26,7 @@ Analytics counts an action only after these.
 | Trades offered, commissions, party invites and asking to join | 40 | 1 |
 | `combat_view`, `presence`, `set_chat_focus` | overall limit only | |
 
-Handlers' own limits (chat, guild invites, friend requests, the guild list) still apply after these.
+Handlers' own limits (chat, guild invites, friend requests, invite links, the guild list) still apply after these.
 
 **Answers.** `{ type: 'error', code: 'rate_limited' | 'invalid_message', message }`, at most one a second per socket, and none for limits on requests the page makes on its own (`BACKGROUND_TYPES`). Neither code is an answer to one particular action: screens waiting on a reply use `isUnreadRefusal` to stop waiting. A socket refused 1,000 times within a minute is closed with 4008; the player's other tabs stay, and the client waits 15 seconds before it reconnects.
 
