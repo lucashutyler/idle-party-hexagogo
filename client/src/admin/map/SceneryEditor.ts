@@ -40,7 +40,7 @@ function readSheet({ art, columns, rows, names, extras }: SheetForm): { sheet?: 
   const problems: string[] = [];
   const sprites = names.slice(0, last + 1).map((name, i): ScenerySprite => {
     if (!extras[i]?.trim()) return { name };
-    const parsed = parseObject(extras[i], `Light and ground of sprite "${name}"`);
+    const parsed = parseObject(extras[i], `Light, ripples and ground of sprite "${name}"`);
     if ('value' in parsed) return { ...parsed.value, name };
     problems.push(parsed.problem);
     return { name };
@@ -132,9 +132,9 @@ class SceneryEditor {
         <div class="scenery-forms">
           ${this.readOnly ? '<p class="admin-form-hint">Switch to a draft version to edit this scenery.</p>' : ''}
           <fieldset class="admin-form-fieldset"><legend>Pictures on the map</legend>
-            <p class="admin-form-hint">Drawn from top to bottom, so later ones cover earlier ones. "Once found" keeps a picture hidden until that room (column, row) is found: use it where the picture would give a secret away.</p>
+            <p class="admin-form-hint">Drawn from top to bottom, so later ones cover earlier ones. "Once found" keeps a picture hidden until that room (column, row) is found: use it where the picture would give a secret away. Without a height a picture is as high as its size.</p>
             <div class="admin-table-wrap admin-table-scroll"><table class="admin-table scenery-features">
-              <thead><tr><th>Picture</th><th>Column</th><th>Row</th><th>Size</th><th>Once found</th>${this.readOnly ? '' : '<th>Actions</th>'}</tr></thead>
+              <thead><tr><th>Picture</th><th>Column</th><th>Row</th><th>Size</th><th>Height</th><th>Once found</th>${this.readOnly ? '' : '<th>Actions</th>'}</tr></thead>
               <tbody></tbody>
             </table></div>
             ${this.readOnly ? '' : '<button class="admin-btn admin-btn-sm" id="sce-add" type="button">+ Add picture</button>'}
@@ -281,15 +281,15 @@ class SceneryEditor {
   private renderFeatures(): void {
     const off = this.readOnly ? ' disabled' : '';
     const known = this.spriteNames();
-    this.find('.scenery-features tbody').innerHTML = this.features.map(({ id, sprite, at, size, revealAt }, i) => {
+    this.find('.scenery-features tbody').innerHTML = this.features.map(({ id, sprite, at, size, height, revealAt }, i) => {
       const name = escapeHtml(id);
       const names = known.includes(sprite) ? known : [sprite, ...known];
-      const number = (field: string, label: string, value: number, step: string) =>
-        `<td><input type="number" data-field="${field}" aria-label="${label} of ${name}" step="${step}" value="${Number.isFinite(value) ? value : ''}"${off}></td>`;
+      const number = (field: string, label: string, value: number, step: string, empty = '') =>
+        `<td><input type="number" data-field="${field}" aria-label="${label} of ${name}" step="${step}" placeholder="${empty}" value="${Number.isFinite(value) ? value : ''}"${off}></td>`;
       return `<tr data-index="${i}">
         <td><select data-field="sprite" aria-label="Picture of ${name}" title="${name}"${off}>${names.map(each =>
           `<option value="${escapeHtml(each)}"${each === sprite ? ' selected' : ''}>${escapeHtml(each)}</option>`).join('')}</select></td>
-        ${number('col', 'Column', at[0], '0.01')}${number('row', 'Row', at[1], '0.01')}${number('size', 'Size', size, '1')}
+        ${number('col', 'Column', at[0], '0.01')}${number('row', 'Row', at[1], '0.01')}${number('size', 'Size', size, '1')}${number('height', 'Height', height ?? NaN, '1', 'same')}
         <td><input type="text" data-field="revealAt" aria-label="Room that reveals ${name}" placeholder="always" value="${escapeValue(revealAt?.join(', '))}"${off}></td>
         ${this.readOnly ? '' : `<td class="admin-actions-cell">${[['up', '↑', 'Draw earlier'], ['down', '↓', 'Draw later'], ['copy', 'Copy', 'Copy'], ['delete', 'Del', 'Delete']].map(([act, text, label]) =>
           `<button class="admin-btn admin-btn-sm${act === 'delete' ? ' admin-btn-danger' : ''}" type="button" data-act="${act}" aria-label="${label}: ${name}">${text}</button>`).join('')}</td>`}
@@ -307,6 +307,10 @@ class SceneryEditor {
       case 'col': feature.at = [numberIn(value), feature.at[1]]; break;
       case 'row': feature.at = [feature.at[0], numberIn(value)]; break;
       case 'size': feature.size = numberIn(value); break;
+      case 'height':
+        if (value.trim() === '') delete feature.height;
+        else feature.height = numberIn(value);
+        break;
       case 'revealAt': {
         const room = readRoom(value);
         if (room) feature.revealAt = room;
@@ -398,7 +402,7 @@ class SceneryEditor {
   private renderExtras(): void {
     const name = this.sheet.names[this.cell];
     const text = this.find<HTMLTextAreaElement>('#sce-extras');
-    this.find('#sce-extras-label').textContent = `Light, ground and shadow of ${name ? `"${name}"` : `picture ${this.cell + 1}`}, as JSON: glow, pad, shadowDy. Empty for none.`;
+    this.find('#sce-extras-label').textContent = `Light, ripples, ground and shadow of ${name ? `"${name}"` : `picture ${this.cell + 1}`}, as JSON: glow (dy moves it up or down), ripples, pad, shadowDy. Empty for none.`;
     if (text.value !== (this.sheet.extras[this.cell] ?? '')) text.value = this.sheet.extras[this.cell] ?? '';
   }
 

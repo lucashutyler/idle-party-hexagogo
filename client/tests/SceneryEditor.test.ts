@@ -116,6 +116,21 @@ describe('scenery editor', () => {
     ]);
   });
 
+  it('gives a picture a height of its own, shows it, and takes it away', async () => {
+    open();
+    const height = () => rows()[0].querySelector<HTMLInputElement>('[data-field="height"]')!;
+    expect(height().value).toBe('');
+    type(height(), '45');
+    const marker = find<HTMLElement>('.scenery-marker').style;
+    const canvas = find<HTMLCanvasElement>('.scenery-stage canvas');
+    expect(parseFloat(marker.height) * canvas.height / (parseFloat(marker.width) * canvas.width)).toBeCloseTo(0.5, 1);
+    expect((await save())!.features![0]).toEqual({ ...SCENERY.features![0], height: 45 });
+    open({ ...SCENERY, features: [{ ...SCENERY.features![0], height: 45 }] });
+    expect(height().value).toBe('45');
+    type(height(), '');
+    expect((await save())!.features![0]).toEqual(SCENERY.features![0]);
+  });
+
   it('moves the selected picture to where the map is clicked, unless told not to', async () => {
     open();
     const stage = find<HTMLElement>('.scenery-stage');

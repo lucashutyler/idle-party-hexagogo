@@ -2,12 +2,10 @@ import {
   HEX_HEIGHT, HEX_SIZE, HexGrid, HexTile, cubeToOffset, isTileTraversable, offsetToCube, pixelOf, pixelToCube, prepareScenery, visibleScenery,
 } from '@idle-party-rpg/shared';
 import type { MapPoint, MapSceneryDefinition, SceneryRoom, TileTypeDefinition, WorldData } from '@idle-party-rpg/shared';
-import { MapBaker, SEA_COLOR } from '../../ui/MapBaker';
+import { SEA_COLOR } from '../../ui/MapBaker';
 import { bakeRoomsOf } from '../../ui/bakeRooms';
 import { lookBookOf } from '../../ui/tileLooks';
-
-const SLICE_MS = 8;
-const MAX_TEXTURE = 8192;
+import { BakeLoop } from './BakeLoop';
 
 /** `start` is a player who has found nothing but the map's start room. */
 export type PreviewReach = 'all' | 'start';
@@ -28,7 +26,8 @@ function round(value: number): number {
 export class SceneryPreview {
   private readonly stage = document.createElement('div');
   private readonly marker = document.createElement('div');
-  private readonly baker = new MapBaker(() => this.schedule());
+  private readonly loop = new BakeLoop(() => this.requestArt());
+  private readonly baker = this.loop.baker;
   private readonly rooms: SceneryRoom[];
   private found: boolean[] = [];
   private startZone = '';
@@ -36,7 +35,6 @@ export class SceneryPreview {
   private reach: PreviewReach = 'all';
   private scenery: MapSceneryDefinition | null = null;
   private sheetUrl: string | null = null;
-  private frame = 0;
 
   constructor(private readonly host: HTMLElement, private readonly options: PreviewOptions) {
     const { mapId, world, tileTypes } = options;
@@ -60,7 +58,7 @@ export class SceneryPreview {
     this.stage.addEventListener('click', e => this.pick(e));
     host.addEventListener('scroll', () => this.requestArt());
     this.setZoom(0);
-    this.bake();
+    this.loop.bake();
     if (this.baker.terrainCanvas) this.stage.append(this.baker.terrainCanvas);
     this.showFog();
     this.stage.append(this.marker);
@@ -80,7 +78,7 @@ export class SceneryPreview {
     this.reach = reach;
     this.markFound();
     this.pushView();
-    this.bake();
+    this.loop.bake();
     this.showFog();
   }
 
@@ -99,22 +97,21 @@ export class SceneryPreview {
     this.pushView();
   }
 
-  mark(spot: { at: MapPoint; size: number } | null): void {
+  mark(spot: { at: MapPoint; size: number; height?: number } | null): void {
     const { bounds } = this.baker;
+    const height = spot?.height ?? spot?.size ?? NaN;
     const [x, y] = spot ? [pixelOf(spot.at).x, pixelOf(spot.at).y] : [NaN, NaN];
-    this.marker.hidden = !spot || !bounds || !Number.isFinite(x + y + spot.size);
+    this.marker.hidden = !spot || !bounds || !Number.isFinite(x + y + spot.size + height);
     if (this.marker.hidden || !spot || !bounds) return;
     const share = (value: number, of: number) => `${value / of * 100}%`;
     this.marker.style.left = share(x - bounds.minX - spot.size / 2, bounds.w);
-    this.marker.style.top = share(y - bounds.minY - spot.size / 2, bounds.h);
+    this.marker.style.top = share(y - bounds.minY - height / 2, bounds.h);
     this.marker.style.width = share(spot.size, bounds.w);
-    this.marker.style.height = share(spot.size, bounds.h);
+    this.marker.style.height = share(height, bounds.h);
   }
 
   destroy(): void {
-    cancelAnimationFrame(this.frame);
-    this.frame = -1;
-    this.baker.stop();
+    this.loop.destroy();
     this.host.replaceChildren();
   }
 
@@ -132,11 +129,6 @@ export class SceneryPreview {
     const view = visibleScenery(prepareScenery(this.scenery, this.rooms), this.found);
     if (view.sheet && this.sheetUrl) view.sheet = { ...view.sheet, url: this.sheetUrl };
     this.baker.setScenery(view);
-    this.requestArt();
-  }
-
-  private bake(): void {
-    if (this.baker.beginTerrain(MAX_TEXTURE, window.devicePixelRatio || 1)) this.schedule();
     this.requestArt();
   }
 
@@ -160,19 +152,6 @@ export class SceneryPreview {
       x: bounds.minX + this.host.scrollLeft / zoom + halfW, y: bounds.minY + this.host.scrollTop / zoom + halfH,
       halfW: halfW + HEX_SIZE, halfH: halfH + HEX_SIZE,
     });
-  }
-
-  private schedule(): void {
-    if (this.frame === 0) this.frame = requestAnimationFrame(() => this.step());
-  }
-
-  private step(): void {
-    this.frame = 0;
-    const { baker } = this;
-    if (baker.isBaking) baker.stepTerrain(SLICE_MS);
-    else if (baker.shouldRebakeForArt()) this.bake();
-    else baker.stepArt(SLICE_MS);
-    if (baker.isBaking || baker.hasPendingArt) this.schedule();
   }
 
   private pick(event: MouseEvent): void {
