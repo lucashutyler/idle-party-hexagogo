@@ -123,36 +123,41 @@ function stackedTotal(entries: { value: number; effect: PassiveEffect }[]): numb
   return total;
 }
 
-function sumPerMemberPassive(players: PartyCombatant[], kind: PassiveEffectKind): number {
+/** `copyShare` groups an option no content has grouped, as if each further copy had that `stackFactor`. Absent, copies add. */
+function asCopy(effect: PassiveEffect, copyShare: number | undefined): PassiveEffect {
+  return copyShare === undefined || effect.stackGroup ? effect : { ...effect, stackGroup: effect.kind, stackFactor: copyShare };
+}
+
+function sumPerMemberPassive(players: PartyCombatant[], kind: PassiveEffectKind, copyShare?: number): number {
   const partySize = players.length;
   const distinctClasses = new Set(players.map(p => p.className)).size;
   const entries: { value: number; effect: PassiveEffect }[] = [];
   for (const p of players) {
     for (const effect of getPassiveEffects(p, kind)) {
-      if (effect.perPartyMember) entries.push({ value: (effect.flatValue ?? 0) * (effect.perDistinctClass ? distinctClasses : partySize), effect });
+      if (effect.perPartyMember) entries.push({ value: (effect.flatValue ?? 0) * (effect.perDistinctClass ? distinctClasses : partySize), effect: asCopy(effect, copyShare) });
     }
   }
   return stackedTotal(entries);
 }
 
-export function computeRallyMultiplier(players: PartyCombatant[]): number {
-  return sumPerMemberPassive(players, 'party_damage_mult');
+export function computeRallyMultiplier(players: PartyCombatant[], copyShare?: number): number {
+  return sumPerMemberPassive(players, 'party_damage_mult', copyShare);
 }
 
-export function computeNimbleDodge(players: PartyCombatant[]): number {
-  return sumPerMemberPassive(players, 'dodge_party');
+export function computeNimbleDodge(players: PartyCombatant[], copyShare?: number): number {
+  return sumPerMemberPassive(players, 'dodge_party', copyShare);
 }
 
-export function computeUnnerveReduction(players: PartyCombatant[]): number {
-  return sumPerMemberPassive(players, 'enemy_damage_reduction_party');
+export function computeUnnerveReduction(players: PartyCombatant[], copyShare?: number): number {
+  return sumPerMemberPassive(players, 'enemy_damage_reduction_party', copyShare);
 }
 
-export function computeBlessedArmsDamage(players: PartyCombatant[]): number {
+export function computeBlessedArmsDamage(players: PartyCombatant[], copyShare?: number): number {
   const entries: { value: number; effect: PassiveEffect }[] = [];
   for (const p of players) {
     if (p.currentHp <= 0) continue;
     for (const effect of getPassiveEffects(p, 'holy_damage_party')) {
-      entries.push({ value: (effect.valuePerLevel ?? 0) * p.level, effect });
+      entries.push({ value: (effect.valuePerLevel ?? 0) * p.level, effect: asCopy(effect, copyShare) });
     }
   }
   return stackedTotal(entries);

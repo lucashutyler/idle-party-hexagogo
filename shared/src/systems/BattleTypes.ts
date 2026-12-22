@@ -275,6 +275,8 @@ export interface ServerStateMessage {
   chatSeenAt?: number;
   /** World events running now. Absent when there are none. */
   worldEvents?: import('./WorldEventTypes.js').ActiveWorldEvent[];
+  /** The guild rooms this player has found, on every map. Absent in a world with none. */
+  guildWarRooms?: import('./GuildWarTypes.js').GuildWarRoomMark[];
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */

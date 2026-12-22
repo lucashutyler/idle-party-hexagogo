@@ -33,7 +33,7 @@ export interface NotificationCategoryMeta {
 export const NOTIFICATION_CATEGORY_META: NotificationCategoryMeta[] = [
   { category: 'party', label: 'Party' },
   { category: 'guild', label: 'Guild' },
-  { category: 'guild_combat', label: 'Guild Combat' },
+  { category: 'guild_combat', label: 'Guild rooms' },
   { category: 'dm', label: 'Direct Messages' },
   { category: 'friend', label: 'Friends' },
   { category: 'trade', label: 'Trades' },
@@ -73,6 +73,10 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_member_joined', category: 'guild', label: 'Someone joined your guild', defaultChannels: [] },
   { eventKey: 'guild_achievement', category: 'guild', label: 'Your guild earned an achievement', defaultChannels: ['in_app'] },
   { eventKey: 'guild_event_reminder', category: 'guild', label: 'A guild event you answered starts soon', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_war_assigned', category: 'guild_combat', label: 'You were put on a team for a guild room', defaultChannels: [] },
+  { eventKey: 'guild_war_won', category: 'guild_combat', label: 'Your guild won or kept a guild room', defaultChannels: [] },
+  { eventKey: 'guild_war_lost', category: 'guild_combat', label: 'Your guild lost a guild room or an attack', defaultChannels: [] },
+  { eventKey: 'guild_war_match', category: 'guild_combat', label: 'Your team fought for a guild room', defaultChannels: [] },
   { eventKey: 'quest_ready', category: 'quest', label: 'Quest ready to turn in', defaultChannels: [] },
   { eventKey: 'quest_step', category: 'quest', label: 'Quest moved on to its next step', defaultChannels: [] },
   { eventKey: 'quest_weekly_open', category: 'quest', label: 'Weekly quest available again', defaultChannels: [] },
@@ -256,7 +260,7 @@ export function resolveNotificationNavigation(
   entry: Pick<NotificationEntry, 'category' | 'eventKey' | 'payload'>,
 ): NotificationNavigationTarget {
   if (entry.category === 'party') return { kind: 'party' };
-  if (entry.category === 'guild') return { kind: 'guild' };
+  if (entry.category === 'guild' || entry.category === 'guild_combat') return { kind: 'guild' };
   if (entry.category === 'quest') return { kind: 'quests' };
 
   switch (entry.eventKey) {

@@ -21,7 +21,7 @@ Analytics counts an action only after these.
 | All messages together | 600 | 30 |
 | Each type, unless below | 80 | 8 |
 | `shop_buy` (the client sends one per item, so one tap can be 99) | 500 | 20 |
-| `request_state`, `request_codex`, `request_cutscene`, `request_bestiary`, `sync_chat`, `view_player` | 60 | 2 |
+| `request_state`, `request_codex`, `request_cutscene`, `request_bestiary`, `sync_chat`, `view_player`, `request_guild_war`, `request_guild_war_history` | 60 | 2 |
 | `send_gift` (one per kind of item picked) | 300 | 5 |
 | Trades offered, commissions, party invites and asking to join | 40 | 1 |
 | `combat_view`, `presence`, `set_chat_focus` | overall limit only | |

@@ -144,6 +144,32 @@ describe('viewing a player', () => {
     expect(new Set(ws.sent.map(msg => msg.type))).toEqual(new Set(['state', 'combat', 'bestiary', 'codex', 'error']));
   });
 
+  it('answers what the guild room windows ask, as the player, without using up their requests', async () => {
+    const war = vi.spyOn(world.pm, 'buildGuildWar').mockReturnValue({ type: 'guild_war' } as never);
+    const history = vi.spyOn(world.pm, 'buildGuildWarHistory').mockReturnValue('Not found.');
+    const { id, ws } = await open();
+    ws.say({ type: 'request_guild_war' });
+    ws.say({ type: 'request_guild_war_history', roomId: 'keep', before: 4 });
+    expect(war).toHaveBeenCalledWith('Anna', { watching: true });
+    expect(history).toHaveBeenCalledWith('Anna', 'keep', 4, { watching: true });
+    expect(ws.of('guild_war')).toHaveLength(1);
+    expect(ws.of('error')).toEqual([{ type: 'error', message: 'Not found.', code: 'guild_refused' }]);
+    ws.say({ type: 'set_guild_war_ready', ready: true });
+    expect(ws.of('error')).toMatchObject([{ code: 'guild_refused' }, { code: 'view_only' }]);
+
+    expect(watch.usernameViewedIn(id, SUPER.email)).toBe('Anna');
+    expect(watch.usernameViewedIn(id, 'admin@x.test')).toBeUndefined();
+    ws.close();
+    expect(watch.usernameViewedIn(id, SUPER.email)).toBeUndefined();
+  });
+
+  it('shows that there are guild rooms', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, social: { ...real.social!, guildWarRev: '7' } });
+    const { ws } = await open();
+    expect(ws.of('state')[0].social.guildWarRev).toBe('7');
+  });
+
   it('answers nothing about cutscenes, and acks none for the player', async () => {
     const intro = { id: 'intro', name: 'Intro', triggers: [], cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }] };
     Object.assign(world.content, { contentEpoch: 99, getAllCutscenes: () => ({ intro }) });

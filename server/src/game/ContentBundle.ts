@@ -1,6 +1,6 @@
 import { gunzip, gzip } from 'zlib';
 import { promisify } from 'util';
-import { ASSET_KINDS, canonicalAssetId, isAssetKind, isValidAssetId, migrateLegacySet } from '@idle-party-rpg/shared';
+import { ASSET_KINDS, MAX_GUILD_ROOMS, canonicalAssetId, isAssetKind, isValidAssetId, migrateLegacySet } from '@idle-party-rpg/shared';
 import type { AssetKind, ContentNeeds } from '@idle-party-rpg/shared';
 import { z } from 'zod';
 import { Breather } from './Breather.js';
@@ -348,6 +348,7 @@ async function readContent(raw: Record<string, unknown>, newer: boolean): Promis
   reader.finish();
   const snapshot = content as unknown as ContentSnapshot;
   refuseSharedPlaces(snapshot);
+  refuseTooManyGuildRooms(snapshot);
 
   if (reader.unknownFields.size > 0) {
     const fields = [...reader.unknownFields].slice(0, 20).map(([field, count]) => `${field} (${count})`).join(', ');
@@ -366,6 +367,11 @@ function refuseSharedPlaces({ world }: ContentSnapshot): void {
     if (taken.has(place)) throw new BundleError(`This version has two rooms at ${col}, ${row} on map "${mapId}".`);
     taken.add(place);
   }
+}
+
+function refuseTooManyGuildRooms({ world }: ContentSnapshot): void {
+  const count = world.tiles.filter(tile => tile.defendable).length;
+  if (count > MAX_GUILD_ROOMS) throw new BundleError(`This version has ${count} guild rooms, and the most is ${MAX_GUILD_ROOMS}.`);
 }
 
 function pictureHosts(snapshot: ContentSnapshot): string[] {

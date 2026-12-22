@@ -7,10 +7,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'colours'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'warden', 'veteran', 'colours'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'warden'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -66,18 +66,55 @@ export function writePlayers(dataDir: string): void {
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
             : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1 },
         },
+        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : {}),
         ...(partner ? { partyId: `party_${project}`, partyRole: role === 'people' ? 'owner' : 'member', partyGridPosition: role === 'people' ? 4 : 1 } : {}),
       }));
     }
   }
   writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify(accounts));
+  writeOldBattle(dataDir);
+}
+
+/** The veterans' guild won a battle for a guild room today, against a guild that is gone. */
+function writeOldBattle(dataDir: string): void {
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const veterans = { guildId: 'e2e_veterans', name: 'Old Veterans', tag: 'OLD' };
+  const rivals = { guildId: 'e2e_rivals', name: 'Lost Rivals', tag: 'LOST' };
+  const members = PROJECTS.map((project, i) => ({ username: heroName('veteran', project), joinedAt: now, role: i === 0 ? 'leader' : 'member' }));
+  const [{ username: hero }] = members;
+  const battleId = `${day}-e2e-1`;
+  const match = { round: null, a: veterans, b: rivals, winnerId: veterans.guildId };
+  mkdirSync(path.join(dataDir, 'guild-war', 'battles'), { recursive: true });
+  writeFileSync(path.join(dataDir, 'guilds.json'), JSON.stringify([{
+    info: { id: veterans.guildId, name: veterans.name, tag: veterans.tag, leaderUsername: hero, createdAt: now }, members,
+  }]));
+  writeFileSync(path.join(dataDir, 'guild-war', 'state.json'), JSON.stringify({
+    nextAt: null, lastDay: day, seed: 'e2e', owners: [], nextId: 2,
+    standings: [{ guild: veterans, daysHeld: 3, mostRooms: 1 }, { guild: rivals, daysHeld: 2, mostRooms: 1 }],
+    history: [{ id: 1, day, roomId: 'e2e_gone', from: rivals, to: veterans, matches: [{ ...match, battleId }] }],
+  }));
+  writeFileSync(path.join(dataDir, 'guild-war', 'battles', `${battleId}.json`), JSON.stringify({
+    ...match, id: battleId, day, reason: 'wipe', durationMs: 42_000,
+    a: { guild: veterans, fighters: members.map(({ username }, i) => ({ username, position: i * 3 + 2, className: 'Knight', level: 12 })) },
+    b: { guild: rivals, fighters: [{ username: 'rival_mage', position: 0, className: 'Mage', level: 14 }] },
+    log: [
+      { kind: 'damage', text: `${hero} hits rival_mage for 40 physical damage` },
+      { kind: 'damage', text: `rival_mage uses Fireball on ${hero} for 33 magical damage` },
+      { kind: 'heal', text: `${hero} heals ${hero} for 12 HP` },
+      { kind: 'skill', text: `${hero} attacks rival_mage in confusion!` },
+      { kind: 'other', text: 'Sudden death! Every hit grows stronger.' },
+    ],
+  }));
 }
 
 const ROOMS = [
   { ...START, type: 'plains', zone: 'hatchetmill', name: 'Town Square', shopId: 'e2e_shop', npcId: 'e2e_npc' },
   { ...STORY_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Story Corner', npcId: 'e2e_teller' },
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
-  { ...UNFOUND_ROOM, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 } },
+  { col: 3, row: 1, type: 'plains', zone: 'hatchetmill', name: 'Old Watchtower', defendable: { gold: 250, items: [{ itemId: 'leather_vest', quantity: 1, chance: 0.5 }], to: 'bank' } },
+  // Nobody has found this one, so nothing may give its name or that guilds fight over it.
+  { ...UNFOUND_ROOM, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 }, defendable: { gold: 999, to: 'bank' } },
 ];
 
 export async function writeContent(): Promise<void> {
@@ -101,6 +138,8 @@ export async function writeContent(): Promise<void> {
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   for (const room of ROOMS) await put('world/tile', room);
+  const halfADayAway = new Date(Date.now() + 12 * 60 * 60_000).toISOString().slice(11, 16);
+  await put('world/guild-war', { battleTime: halfADayAway, minMemberHours: 0, minGuildMembers: 1, minFighterLevel: 1 });
   const foundRooms = [START, STORY_ROOM].map(({ col, row }) => [col, row]);
   await put(`map-scenery/${DEFAULT_MAP_ID}`, {
     styles: [

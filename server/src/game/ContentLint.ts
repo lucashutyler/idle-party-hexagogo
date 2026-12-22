@@ -43,7 +43,8 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
 
   const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items });
-  add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id)));
+  const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));
+  add('item-no-source', 'items', 'Items nothing gives', items.filter(i => !sources.has(i.id) && !guildRewards.has(i.id)));
 
   const tables: (EncounterTableEntry[] | undefined)[] = [
     ...zones.map(z => z.encounterTable),

@@ -19,8 +19,8 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
 };
 
 /** Every category that has at least one registered event — categories with none stay hidden (no dead rows). */
-function activeCategories(): { category: string; label: string }[] {
-  const withEvents = new Set(OPTIONAL_NOTIFICATION_EVENTS.map(e => e.category));
+function activeCategories(hasGuildRooms: boolean): { category: string; label: string }[] {
+  const withEvents = new Set(OPTIONAL_NOTIFICATION_EVENTS.map(e => e.category).filter(category => category !== 'guild_combat' || hasGuildRooms));
   return NOTIFICATION_CATEGORY_META.filter(c => withEvents.has(c.category));
 }
 
@@ -200,7 +200,7 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
  * server's WS response arrives on a later event-loop tick and would otherwise clobber the just-made change.
  */
 function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: NotificationPreferences, disabledReasons: DisabledReasons, send: () => void): void {
-  const categories = activeCategories();
+  const categories = activeCategories(gameClient.lastState?.social?.guildWarRev !== undefined);
 
   const unavailable = ALL_NOTIFICATION_CHANNELS.flatMap(ch => {
     const reason = disabledReasons[ch];

@@ -4,7 +4,7 @@ import type { ContentData } from '../types';
 import { escapeHtml, escapeValue } from '../api';
 import { MAX_NEW_ROOMS, cellKey } from './mapFill';
 
-type CopiedFields = Pick<WorldTileDefinition, 'name' | 'type' | 'zone' | 'encounterTable' | 'entryRequirements' | 'effects'>;
+type CopiedFields = Pick<WorldTileDefinition, 'name' | 'type' | 'zone' | 'encounterTable' | 'entryRequirements' | 'effects' | 'defendable'>;
 
 /** Rooms as cube steps from the middle one: odd columns sit lower, so column and row steps would bend the shape. */
 export interface CopiedRooms {
@@ -34,6 +34,7 @@ export function copyRooms(rooms: readonly WorldTileDefinition[]): CopiedRooms | 
       const gate = toRoomRequirements(room.entryRequirements, room.requiredItemId);
       if (gate && !isRoomGateEmpty(gate)) fields.entryRequirements = structuredClone(gate);
       if (room.effects) fields.effects = structuredClone(room.effects);
+      if (room.defendable) fields.defendable = structuredClone(room.defendable);
       return { q: cubes[i].q - middle.q, r: cubes[i].r - middle.r, fields };
     }),
   };
@@ -62,6 +63,8 @@ function missingFrom(copied: CopiedRooms, content: ContentData): string | null {
     if (encounter) return `the encounter "${encounter.encounterId}"`;
     const { requiredItemId, requiredQuestIds = [] } = fields.entryRequirements ?? {};
     if (requiredItemId && !content.items[requiredItemId]) return `the item "${requiredItemId}"`;
+    const reward = fields.defendable?.items?.find(entry => !content.items[entry.itemId]);
+    if (reward) return `the item "${reward.itemId}"`;
     const quest = requiredQuestIds.find(id => !content.quests[id]);
     if (quest) return `the quest "${quest}"`;
     const targets = Array.isArray(fields.effects) ? fields.effects.map(effect => effect.target) : [];
