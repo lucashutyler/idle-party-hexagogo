@@ -30,6 +30,16 @@ export interface ReportedMessage {
  * and `tag` are the reporter's guild, which the target may have left. Otherwise they are the target's guild.
  */
 export interface ReportedGuildText {
+  /** Absent on reports from before staff could clear guild text. */
+  id?: string;
+  name: string;
+  tag?: string;
+  motd?: string;
+  description?: string;
+}
+
+/** What a reported guild shows now, for staff to clear. */
+export interface CurrentGuildText {
   name: string;
   tag?: string;
   motd?: string;

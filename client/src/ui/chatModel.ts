@@ -1,5 +1,5 @@
-import type { BlockLevel, ChatChannelType, ChatMessage, ServerStateMessage } from '@idle-party-rpg/shared';
-import { CLIENT_CHAT_CAPS, isChatMention, trimChatHistory } from '@idle-party-rpg/shared';
+import type { BlockLevel, ChatChannelType, ChatMessage, RemovedChatLine, ServerStateMessage } from '@idle-party-rpg/shared';
+import { CLIENT_CHAT_CAPS, isChatMention, removedChatMessage, trimChatHistory } from '@idle-party-rpg/shared';
 
 export const CHAT_ROW_CAP = 200;
 
@@ -83,6 +83,7 @@ export function normalizeChatMessage(raw: ChatMessage): ChatMessage {
     timestamp: Number(raw.timestamp) || 0,
     ...(raw.kind === 'roll' || raw.kind === 'action' || raw.kind === 'motd' ? { kind: raw.kind } : {}),
     ...(typeof raw.senderTag === 'string' && raw.senderTag ? { senderTag: raw.senderTag } : {}),
+    ...(raw.removed === 'officer' || raw.removed === 'staff' ? { removed: raw.removed } : {}),
   };
 }
 
@@ -110,6 +111,19 @@ export class ChatLog {
     this.messages.splice(0, this.messages.length, ...kept);
     this.ids = new Set(kept.map(message => message.id));
     return { added: added.filter(message => this.ids.has(message.id)), inOrder };
+  }
+
+  /** False when nothing here was among them, or it already shows the notice. */
+  markRemoved(lines: readonly RemovedChatLine[]): boolean {
+    let changed = false;
+    for (const { id, by } of lines) {
+      if (!this.ids.has(id)) continue;
+      const index = this.messages.findIndex(message => message.id === id);
+      if (this.messages[index].removed) continue;
+      this.messages[index] = removedChatMessage(this.messages[index], by);
+      changed = true;
+    }
+    return changed;
   }
 
   latestId(): string | undefined {
@@ -305,6 +319,8 @@ export interface ChatRowOptions {
   me: string | undefined;
   /** Off when the view already says which channel this is. */
   showChannel: boolean;
+  /** Set while the reader is moderating: which lines get a Remove button. */
+  canRemove?: (message: ChatMessage) => boolean;
 }
 
 export function renderChatRow(message: ChatMessage, options: ChatRowOptions): string {
@@ -334,8 +350,11 @@ export function renderChatRow(message: ChatMessage, options: ChatRowOptions): st
       + `<span class="chat-msg-dm-to">to</span>`
       + `<button type="button" class="chat-msg-sender chat-msg-sender-btn" data-user="${recipient}">${recipient}${colon}</button>`
     : `<button type="button" class="${senderClass}" data-user="${sender}">${sender}${senderTag}${colon}</button>`;
-  const rowClass = `chat-msg${message.kind === 'motd' ? ' chat-msg-motd' : message.kind ? ' chat-msg-command' : ''}${isChatMention(message, options.me) ? ' chat-msg-mention' : ''}`;
-  return `<div class="${rowClass}" data-ch="${channelType}">${time}${tag}${motdLabel}${names} <span class="chat-msg-text">${text}</span></div>`;
+  const rowClass = `chat-msg${message.kind === 'motd' ? ' chat-msg-motd' : message.kind ? ' chat-msg-command' : ''}${message.removed ? ' chat-msg-removed' : ''}${isChatMention(message, options.me) ? ' chat-msg-mention' : ''}`;
+  const remove = options.canRemove?.(message)
+    ? `<button type="button" class="chat-msg-remove" data-message-id="${escapeChatHtml(message.id)}" aria-label="Remove ${sender}'s message: ${text}">Remove</button>`
+    : '';
+  return `<div class="${rowClass}" data-ch="${channelType}">${time}${tag}${motdLabel}${names} <span class="chat-msg-text">${text}</span>${remove}</div>`;
 }
 
 /** Message rows for the view: the newest `CHAT_ROW_CAP`, with day separators. */

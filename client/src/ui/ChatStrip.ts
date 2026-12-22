@@ -100,6 +100,7 @@ export class ChatStrip {
   private slot: HTMLElement;
   private peekEl: HTMLButtonElement;
   private peekTimer: ReturnType<typeof setTimeout> | undefined;
+  private peekedId = '';
   /** The log's newest timestamp at the last paint; null until there is one, so what is there at load never animates. */
   private knownAt: number | null = null;
 
@@ -133,11 +134,12 @@ export class ChatStrip {
       setHtml(label, message ? previewHtml(preview, message, arriving) : 'Chat');
       if (arriving) settleArrival(label.querySelector('.chat-strip-arrive'));
     });
-    if (!preview.unread) this.hidePeek();
+    if (!preview.unread || (message?.removed && message.id === this.peekedId)) this.hidePeek();
     else if (arriving && message && (preview.mention || PEEK_CHANNELS.has(message.channelType))) this.showPeek(preview, message);
   }
 
   private showPeek(preview: ChatPreview, message: ChatMessage): void {
+    this.peekedId = message.id;
     this.peekEl.innerHTML = peekHtml(preview, message);
     this.peekEl.dataset.ch = preview.mention ? 'mention' : message.channelType;
     this.peekEl.setAttribute('aria-label', `${senderName(preview, message)}: ${message.text}. Open chat`);

@@ -1,3 +1,5 @@
+import type { ClientRequestGuildListMessage, ClientSetGuildListingMessage, GuildFocus } from './GuildFinderTypes.js';
+import type { ClientRequestGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import { stripTextDirectionControls } from './TextControls.js';
 
 /** Highest first. */
@@ -7,7 +9,7 @@ export type GuildRank = typeof GUILD_RANKS[number];
 export type AssignableGuildRank = Exclude<GuildRank, 'leader'>;
 /** Ranks a new member can start at. */
 export type GuildJoinRank = 'member' | 'recruit';
-export type GuildPermission = 'invite' | 'kick' | 'promote' | 'edit_info';
+export type GuildPermission = 'invite' | 'kick' | 'promote' | 'edit_info' | 'applications' | 'moderate_chat';
 export type GuildPermissions = Record<AssignableGuildRank, GuildPermission[]>;
 
 export const GUILD_RANK_LABELS: Readonly<Record<GuildRank, string>> = {
@@ -22,19 +24,21 @@ export const GUILD_PERMISSION_LABELS: Readonly<Record<GuildPermission, string>> 
   kick: 'Remove lower ranks',
   promote: 'Change lower ranks',
   edit_info: 'Edit the message and description',
+  applications: 'Answer applications',
+  moderate_chat: 'Mute lower ranks and remove their messages',
 };
 
 export const ASSIGNABLE_GUILD_RANKS: readonly AssignableGuildRank[] = ['officer', 'member', 'recruit'];
 
 /** What each rank can be allowed to do: a permission that could never reach anyone below the rank is left out. */
 export const GRANTABLE_GUILD_PERMISSIONS: Readonly<Record<AssignableGuildRank, readonly GuildPermission[]>> = {
-  officer: ['invite', 'kick', 'promote', 'edit_info'],
-  member: ['invite', 'kick', 'edit_info'],
-  recruit: ['invite', 'edit_info'],
+  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat'],
+  member: ['invite', 'kick', 'edit_info', 'applications', 'moderate_chat'],
+  recruit: ['invite', 'edit_info', 'applications'],
 };
 
 export const DEFAULT_GUILD_PERMISSIONS: Readonly<Record<AssignableGuildRank, readonly GuildPermission[]>> = {
-  officer: ['invite', 'kick', 'promote', 'edit_info'],
+  officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat'],
   member: ['invite'],
   recruit: [],
 };
@@ -63,6 +67,9 @@ export interface GuildInfo {
   permissions?: GuildPermissions;
   /** Absent → `member`. */
   joinRank?: GuildJoinRank;
+  /** False keeps the guild out of the finder and closes it to applications. Absent → listed. */
+  listed?: boolean;
+  focus?: GuildFocus;
 }
 
 export interface GuildMemberEntry {
@@ -86,7 +93,62 @@ export interface GuildInviteInfo {
   inviterUsername: string;
 }
 
-export const GUILD_LOG_KINDS = ['created', 'invited', 'joined', 'left', 'removed', 'rank', 'leader', 'info', 'permissions'] as const;
+/** How long an application stays open. */
+export const GUILD_APPLICATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Applications one player can have open at once. */
+export const MAX_OPEN_GUILD_APPLICATIONS = 5;
+/** Applications one guild can have waiting. */
+export const MAX_GUILD_APPLICATION_QUEUE = 50;
+
+/** An application as the guild's members who answer it see it. */
+export interface GuildApplicationInfo {
+  username: string;
+  createdAt: number;
+}
+
+/** One of the player's own open applications. */
+export interface OwnGuildApplicationInfo {
+  guildId: string;
+  guildName: string;
+  guildTag?: string;
+}
+
+/** Minutes a guild chat mute can last; null is until someone lifts it. */
+export const GUILD_MUTE_MINUTES = [15, 60, 24 * 60, null] as const;
+export type GuildMuteMinutes = typeof GUILD_MUTE_MINUTES[number];
+
+export interface GuildMuteInfo {
+  username: string;
+  /** Null until someone lifts it. */
+  until: number | null;
+}
+
+export function isGuildMuteMinutes(value: unknown): value is GuildMuteMinutes {
+  return (GUILD_MUTE_MINUTES as readonly unknown[]).includes(value);
+}
+
+export function isMuteActive(mute: Pick<GuildMuteInfo, 'until'>, now: number): boolean {
+  return mute.until === null || mute.until > now;
+}
+
+function waitText(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
+}
+
+/** What a muted member is told about their mute. */
+export function guildMuteText(mute: Pick<GuildMuteInfo, 'until'>, now: number): string {
+  return mute.until === null
+    ? 'You can\'t post in guild chat until your mute is lifted.'
+    : `You can post in guild chat again in ${waitText(mute.until - now)}.`;
+}
+
+export const GUILD_LOG_KINDS = [
+  'created', 'invited', 'joined', 'left', 'removed', 'rank', 'leader', 'info', 'permissions',
+  'accepted', 'declined', 'muted', 'unmuted', 'message_removed', 'cleared',
+] as const;
 export type GuildLogKind = typeof GUILD_LOG_KINDS[number];
 
 /** Each kind keeps its own newest entries, so a run of one can't push out another. */
@@ -99,9 +161,17 @@ export interface GuildLogEntry {
   target?: string;
   /** With `rank`: the rank `target` was given. */
   rank?: AssignableGuildRank;
-  /** With `info`: what was changed. */
-  field?: 'motd' | 'description' | 'tag';
+  /** With `info` and `cleared`: what was changed. */
+  field?: 'motd' | 'description' | 'tag' | 'finder';
+  /** With `muted`: how long for; null is until someone lifts it. */
+  minutes?: GuildMuteMinutes;
 }
+
+/** Guild text the game staff can clear. */
+export const STAFF_CLEARABLE_GUILD_FIELDS = ['tag', 'motd', 'description'] as const;
+export type StaffClearableGuildField = typeof STAFF_CLEARABLE_GUILD_FIELDS[number];
+/** The `actor` of what the staff do; the space keeps it from being anyone's username. */
+export const GUILD_LOG_STAFF = 'Game staff';
 
 export function isAssignableGuildRank(value: unknown): value is AssignableGuildRank {
   return (ASSIGNABLE_GUILD_RANKS as readonly unknown[]).includes(value);
@@ -120,6 +190,11 @@ export function guildRankAllows(info: Pick<GuildInfo, 'permissions'>, rank: Guil
 
 export function outranks(a: GuildRank, b: GuildRank): boolean {
   return GUILD_RANKS.indexOf(a) < GUILD_RANKS.indexOf(b);
+}
+
+/** Whether a message can be removed by someone at `actor`. A sender who has left has no rank; a moderator's own lines are theirs to remove. */
+export function canRemoveGuildMessage(info: Pick<GuildInfo, 'permissions'>, actor: GuildRank, sender: GuildRank | null, own: boolean): boolean {
+  return guildRankAllows(info, actor, 'moderate_chat') && (own || sender === null || outranks(actor, sender));
 }
 
 /** The ranks `actor` could move someone at `target` to, by the actor's own rank. Empty when the actor doesn't outrank them. */
@@ -228,7 +303,48 @@ export interface ClientRequestGuildLogMessage {
   type: 'request_guild_log';
 }
 
+export interface ClientApplyGuildMessage {
+  type: 'apply_guild';
+  guildId: string;
+}
+
+export interface ClientWithdrawGuildApplicationMessage {
+  type: 'withdraw_guild_application';
+  guildId: string;
+}
+
+export interface ClientAnswerGuildApplicationMessage {
+  type: 'answer_guild_application';
+  username: string;
+  accept: boolean;
+}
+
+export interface ClientMuteGuildMemberMessage {
+  type: 'mute_guild_member';
+  username: string;
+  minutes: GuildMuteMinutes;
+}
+
+export interface ClientUnmuteGuildMemberMessage {
+  type: 'unmute_guild_member';
+  username: string;
+}
+
+export interface ClientDeleteGuildMessageMessage {
+  type: 'delete_guild_message';
+  messageId: string;
+}
+
 export type ClientGuildMessage =
+  | ClientApplyGuildMessage
+  | ClientWithdrawGuildApplicationMessage
+  | ClientAnswerGuildApplicationMessage
+  | ClientMuteGuildMemberMessage
+  | ClientUnmuteGuildMemberMessage
+  | ClientDeleteGuildMessageMessage
+  | ClientSetGuildListingMessage
+  | ClientRequestGuildListMessage
+  | ClientRequestGuildLeaderboardMessage
   | ClientCreateGuildMessage
   | ClientInviteGuildMessage
   | ClientAcceptGuildInviteMessage

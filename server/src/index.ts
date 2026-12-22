@@ -1019,6 +1019,7 @@ wss.on('connection', (ws, req) => {
           level: profile.level,
           guildName: guild?.info.name ?? null,
           guildTag: guild?.info.tag,
+          guildApply: playerManager.guildApplyView(username, guild),
           equipment: profile.equipment,
           skillLoadout: profile.skillLoadout,
           itemDefinitions: itemDefs,
@@ -1146,7 +1147,7 @@ wss.on('connection', (ws, req) => {
           reply(false, REPORT_UNKNOWN_PLAYER);
           return;
         }
-        reports.submit({ reporter: username, target: msg.username, reason: msg.reason, details: msg.details, history: session.getChatHistory(), guild: playerManager.guilds.reportedText(msg.username, username) })
+        reports.submit({ reporter: username, target: msg.username, reason: msg.reason, details: msg.details, history: playerManager.reportableHistory(username), guild: playerManager.guilds.reportedText(msg.username, username) })
           .then(refusal => reply(!refusal, refusal ?? 'Report sent. Thank you.'))
           .catch(err => {
             console.error('[Reports] Could not store a report:', err);
@@ -1381,6 +1382,67 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'apply_guild' && typeof msg.guildId === 'string') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.applyToGuild(username, msg.guildId);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'withdraw_guild_application' && typeof msg.guildId === 'string') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.withdrawGuildApplication(username, msg.guildId);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'answer_guild_application' && typeof msg.username === 'string' && typeof msg.accept === 'boolean') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.answerGuildApplication(username, msg.username, msg.accept);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'set_guild_listing' && typeof msg.listed === 'boolean') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.setGuildListing(username, msg.listed, msg.focus ?? null);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'mute_guild_member' && typeof msg.username === 'string') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.muteGuildMember(username, msg.username, msg.minutes);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'unmute_guild_member' && typeof msg.username === 'string') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.unmuteGuildMember(username, msg.username);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'delete_guild_message' && typeof msg.messageId === 'string') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.deleteGuildMessage(username, msg.messageId);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'request_guild_list') {
+        const reply = playerManager.buildGuildList(username, msg.query);
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'request_guild_leaderboard') {
+        const reply = playerManager.buildGuildLeaderboard(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
       // --- Chat messages ---
 
       if (msg.type === 'send_chat' && typeof msg.text === 'string') {
@@ -1396,6 +1458,7 @@ wss.on('connection', (ws, req) => {
           type: 'sync_chat',
           messages: result.messages,
           full: result.full,
+          removed: result.removed,
         }));
         return;
       }

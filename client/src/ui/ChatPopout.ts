@@ -1,5 +1,5 @@
-import type { ChatChannelType, ChatMessage, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
-import { stripTextDirectionControls } from '@idle-party-rpg/shared';
+import type { ChatChannelType, ChatMessage, GuildMuteInfo, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
+import { canRemoveGuildMessage, guildMuteText, guildRankAllows, guildRankOf, isMuteActive, stripTextDirectionControls } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { chatFocusTracker } from '../network/ChatFocusTracker';
 import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
@@ -27,7 +27,9 @@ import {
 } from './chatModel';
 import type { ChatAudience, ChatFilters, ChatMembership, ChatPreview, ChatRowOptions, ChatTab, ChatView } from './chatModel';
 import { wireVerticalSwipe } from './ChatStrip';
+import { confirmDialog } from './ConfirmDialog';
 import { countText } from './countText';
+import { ownGuildRank } from './guildPanel';
 import { bringToFront, registerDismiss, release, setRaised, suspendDismiss } from './ModalStack';
 import { deferWhilePressed, setHtml } from './render';
 
@@ -45,6 +47,7 @@ const FINE_POINTER_QUERY = '(pointer: fine)';
 const PREVIEW_MIN_INTERVAL_MS = 1000;
 const SEEN_SYNC_MIN_INTERVAL_MS = 2000;
 const STATUS_VISIBLE_MS = 6000;
+const MUTE_REPAINT_MS = 15_000;
 const AT_BOTTOM_SLOP_PX = 24;
 /** A send still unanswered after this long is forgotten, so a lost reply can't pair a later refusal with it. */
 const SEND_REPLY_WINDOW_MS = 30_000;
@@ -102,6 +105,8 @@ export class ChatPopout {
   private statusEl!: HTMLElement;
   private unsentEl!: HTMLElement;
   private unsentTextEl!: HTMLElement;
+  private mutedNote!: HTMLElement;
+  private moderateBar!: HTMLElement;
   private composerEl!: HTMLElement;
   private channelSelect!: HTMLSelectElement;
   private dmInput!: HTMLInputElement;
@@ -122,6 +127,9 @@ export class ChatPopout {
   private allChannel: ChatChannelType = 'global';
   private membership: ChatMembership = { inParty: false, partyId: null, guildId: null };
   private blockedKey = '{}';
+  private moderating = false;
+  private moderationKey = '';
+  private muteTimer: ReturnType<typeof setTimeout> | undefined;
 
   private lastSeenAt: number;
   private seedLastSeenFromBacklog: boolean;
@@ -177,6 +185,7 @@ export class ChatPopout {
 
     gameClient.onChat((msg) => this.ingest([msg], false));
     gameClient.onSyncChat((messages) => this.ingest(messages, true));
+    gameClient.onChatRemoved((lines) => this.takeDown(lines));
     gameClient.onChatSeen((seenAt) => this.adoptOtherDeviceSeen(seenAt));
     gameClient.subscribe((state) => this.handleState(state), { replay: true });
     gameClient.onResume(() => gameClient.sendSyncChat(this.log.latestId()));
@@ -304,6 +313,9 @@ export class ChatPopout {
             <button type="button" class="chat-thread-back" aria-label="All conversations">${ICON_BACK}</button>
             <button type="button" class="chat-thread-name"></button>
           </div>
+          <div class="chat-moderate-bar" hidden>
+            <button type="button" class="chat-moderate-toggle" aria-pressed="false">Moderate</button>
+          </div>
           <div class="chat-threads" hidden></div>
           <div class="chat-popout-timeline" role="log" aria-label="Chat messages"></div>
           <button type="button" class="chat-new-pill" hidden></button>
@@ -313,6 +325,7 @@ export class ChatPopout {
             <button type="button" class="chat-icon-btn chat-unsent-dismiss" aria-label="Dismiss unsent messages" title="Dismiss">${ICON_CLOSE}</button>
           </div>
         </div>
+        <div class="chat-muted-note" role="status" hidden></div>
         <div class="chat-popout-composer">
           <select class="chat-popout-channel" aria-label="Send to"></select>
           <input class="chat-popout-dm-target" type="text" placeholder="To…" aria-label="Who to message" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="display:none" />
@@ -335,6 +348,8 @@ export class ChatPopout {
     this.statusEl = this.window.querySelector('.chat-status')!;
     this.unsentEl = this.window.querySelector('.chat-unsent')!;
     this.unsentTextEl = this.window.querySelector('.chat-unsent-text')!;
+    this.mutedNote = this.window.querySelector('.chat-muted-note')!;
+    this.moderateBar = this.window.querySelector('.chat-moderate-bar')!;
     this.composerEl = this.window.querySelector('.chat-popout-composer')!;
     this.channelSelect = this.window.querySelector('.chat-popout-channel')!;
     this.dmInput = this.window.querySelector('.chat-popout-dm-target')!;
@@ -500,6 +515,61 @@ export class ChatPopout {
       if (id === 'party') button.hidden = !this.membership.inParty;
       if (id === 'guild') button.hidden = !this.membership.guildId;
     }
+    this.syncModeration();
+  }
+
+  /** The bar on the Guild tab that turns the Remove buttons on, for ranks that may moderate. */
+  private syncModeration(): void {
+    const social = this.gameClient.lastState?.social ?? null;
+    const own = ownGuildRank(social, this.gameClient.lastState?.username ?? '');
+    const offered = this.tab === 'guild' && !!social?.guild && !!own && guildRankAllows(social.guild, own, 'moderate_chat');
+    if (!offered) this.moderating = false;
+    this.moderateBar.hidden = !offered;
+    const toggle = this.moderateBar.querySelector('.chat-moderate-toggle')!;
+    toggle.textContent = this.moderating ? 'Done' : 'Moderate';
+    toggle.setAttribute('aria-pressed', String(this.moderating));
+  }
+
+  private canRemove(message: ChatMessage): boolean {
+    const state = this.gameClient.lastState;
+    const guild = state?.social?.guild;
+    const own = ownGuildRank(state?.social ?? null, state?.username ?? '');
+    if (!guild || !own || message.removed || message.kind === 'motd' || message.channelType !== 'guild' || message.channelId !== guild.id) return false;
+    const sender = (state.social?.guildMembers ?? []).find(m => m.username === message.senderUsername);
+    return canRemoveGuildMessage(guild, own, sender ? guildRankOf(guild, sender) : null, message.senderUsername === state.username);
+  }
+
+  private async askToRemove(messageId: string): Promise<void> {
+    const message = this.log.messages.find(m => m.id === messageId);
+    if (!message || message.removed) return;
+    const confirmed = await confirmDialog({
+      title: `Remove ${message.senderUsername}'s message?`,
+      body: `"${message.text}"\nEveryone in the guild will see that an officer removed it. The guild log records who did.`,
+      confirmLabel: 'Remove',
+      danger: true,
+    });
+    if (confirmed && !this.gameClient.sendDeleteGuildMessage(messageId)) this.showStatus('Not connected. The message wasn\'t removed.');
+  }
+
+  private takeDown(lines: readonly RemovedChatLine[]): void {
+    if (!this.log.markRemoved(lines)) return;
+    this.invalidateView();
+    this.schedulePreview();
+  }
+
+  private ownMute(): GuildMuteInfo | undefined {
+    const state = this.gameClient.lastState;
+    return state?.social?.guildMutes?.find(m => m.username === state.username && isMuteActive(m, Date.now()));
+  }
+
+  private syncMutedNote(): void {
+    clearTimeout(this.muteTimer);
+    const mute = this.currentChannel() === 'guild' ? this.ownMute() : undefined;
+    this.mutedNote.hidden = !mute;
+    if (!mute) return;
+    const text = guildMuteText(mute, Date.now());
+    if (this.mutedNote.textContent !== text) this.mutedNote.textContent = text;
+    if (mute.until !== null) this.muteTimer = setTimeout(() => this.syncMutedNote(), Math.min(MUTE_REPAINT_MS, Math.max(0, mute.until - Date.now()) + 50));
   }
 
   private syncChannelOptions(): void {
@@ -521,6 +591,7 @@ export class ChatPopout {
     const needsTarget = (onAll && channel === 'dm') || (this.tab === 'dm' && !this.thread);
     this.dmInput.style.display = needsTarget ? '' : 'none';
     this.inputEl.placeholder = this.thread ? `Message ${this.thread}…` : 'Message…';
+    this.syncMutedNote();
   }
 
   private currentChannel(): ChatChannelType {
@@ -578,8 +649,19 @@ export class ChatPopout {
   }
 
   private wireTimeline(): void {
+    this.moderateBar.addEventListener('click', (e) => {
+      if (!(e.target as Element).closest('.chat-moderate-toggle')) return;
+      this.moderating = !this.moderating;
+      this.syncModeration();
+      this.rebuildView();
+    });
     this.timelineEl.addEventListener('click', (e) => {
       const target = e.target as HTMLElement;
+      const removeBtn = target.closest<HTMLElement>('.chat-msg-remove');
+      if (removeBtn) {
+        void this.askToRemove(removeBtn.dataset.messageId!);
+        return;
+      }
       const senderBtn = target.closest<HTMLElement>('.chat-msg-sender-btn');
       if (senderBtn) {
         const username = senderBtn.dataset.user;
@@ -778,6 +860,8 @@ export class ChatPopout {
     if (!state.social) return;
     this.syncMembership(state);
     this.restorePreferences(state);
+    this.syncMutedNote();
+    this.followRanks(state);
 
     const blockedKey = JSON.stringify(state.social.blockedUsers ?? {});
     if (blockedKey !== this.blockedKey) {
@@ -785,6 +869,18 @@ export class ChatPopout {
       this.invalidateView();
       this.schedulePreview();
     }
+  }
+
+  /** Who can be moderated, and by whom, follows the guild's ranks. */
+  private followRanks(state: ServerStateMessage): void {
+    if (this.tab !== 'guild') return;
+    const { guild, guildMembers } = state.social ?? {};
+    const key = JSON.stringify([guild?.leaderUsername, guild?.permissions, (guildMembers ?? []).map(m => [m.username, m.role])]);
+    if (key === this.moderationKey) return;
+    this.moderationKey = key;
+    const wasModerating = this.moderating;
+    this.syncModeration();
+    if (wasModerating) this.invalidateView();
   }
 
   private syncMembership(state: ServerStateMessage): void {
@@ -1031,7 +1127,7 @@ export class ChatPopout {
   }
 
   private rowOptions(): ChatRowOptions {
-    return { me: this.gameClient.lastState?.username, showChannel: this.tab === 'all' };
+    return { me: this.gameClient.lastState?.username, showChannel: this.tab === 'all', ...(this.moderating ? { canRemove: (message: ChatMessage) => this.canRemove(message) } : {}) };
   }
 
   private emptyText(): string {
