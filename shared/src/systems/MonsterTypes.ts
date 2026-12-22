@@ -1,6 +1,5 @@
 import type { ItemDrop } from './ItemTypes.js';
 import type { DamageType } from './CharacterStats.js';
-import type { PartyGridPosition } from './SocialTypes.js';
 import { effectiveMonsterLevel } from './MonsterLevels.js';
 
 // --- Types ---
@@ -71,7 +70,7 @@ export interface MonsterInstance {
   damage: number;
   damageType: DamageType;
   xp: number;
-  gridPosition: PartyGridPosition;
+  gridPosition: number;
   resistances?: Resistance[];
   skills?: MonsterSkillEntry[];
   /** Cooldown milliseconds remaining per skill ID. */
@@ -231,7 +230,7 @@ export const SEED_MONSTERS: Record<string, MonsterDefinition> = {
 // --- Functions ---
 
 /** Create a live monster instance from a definition. */
-export function createMonsterInstance(def: MonsterDefinition, gridPosition: PartyGridPosition = 4): MonsterInstance {
+export function createMonsterInstance(def: MonsterDefinition, gridPosition: number = 4): MonsterInstance {
   const instance: MonsterInstance = {
     id: def.id,
     name: def.name,

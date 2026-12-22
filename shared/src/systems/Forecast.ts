@@ -6,12 +6,12 @@ import type { CombatPace } from './CombatPace.js';
 import { COMBAT_STEP_MS } from './CombatTiming.js';
 import { isBossTier, resolveEnrage } from './CombatScaling.js';
 import type { EncounterDefinition } from './EncounterTypes.js';
-import { createEncounter } from './EncounterTypes.js';
+import { createPack } from './EncounterTypes.js';
 import type { EncounterTableEntry } from './ZoneTypes.js';
 import type { MonsterDefinition, MonsterLevelSource, MonsterSkillEntry, MonsterTier } from './MonsterTypes.js';
 import { effectiveMonsterLevel, effectiveMonsterTier } from './MonsterLevels.js';
 import { MONSTER_SKILL_CATALOG, getMonsterSkillCastTimeMs } from './MonsterSkills.js';
-import type { DungeonDefinition } from './DungeonTypes.js';
+import type { DungeonDefinition, DungeonGridShape } from './DungeonTypes.js';
 import type { SkillDefinition } from './SkillTypes.js';
 import { getSkillTrigger } from './SkillTypes.js';
 import { packRawXp } from './XpRules.js';
@@ -622,7 +622,7 @@ export function encounterMonsterIds(
   return [...new Set(encounterMonsterDefs(encounterId, monsters, encounters).map(def => def.id))];
 }
 
-/** Distinct monster ids a weighted table can put in a fight, mirroring `createEncounter` as `tableShares` does. */
+/** Distinct monster ids a weighted table can put in a fight, mirroring `createPack` as `tableShares` does. */
 export function tableMonsterIds(
   table: readonly EncounterTableEntry[],
   monsters: Record<string, MonsterDefinition>,
@@ -643,7 +643,7 @@ export function tableMonsterIds(
 export interface TableShare {
   entryId: string;
   share: number;
-  /** One-entry table that forces `createEncounter` onto this entry (empty = the fallback). */
+  /** One-entry table that forces `createPack` onto this entry (empty = the fallback). */
   table: EncounterTableEntry[];
 }
 
@@ -719,8 +719,8 @@ class RoomSampler implements Sampler {
   *sim(budget: Budget): SimGenerator {
     const index = this.nextStratum();
     const stratum = this.strata[index];
-    const monsters = createEncounter(undefined, this.input.monsters, {}, this.input.encounters, stratum.table, this.rng);
-    const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace });
+    const { monsters, monsterGrid } = createPack(undefined, this.input.monsters, {}, this.input.encounters, stratum.table, this.rng);
+    const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, monsterGrid });
     const outcome = yield* fightSteps(state, this.rng, this.horizonMs ?? defaultHorizonMs(state), budget);
     const tally = this.tallies[index];
     const packXp = packRawXp(monsters);
@@ -861,6 +861,7 @@ interface FloorPlan {
   number: number;
   strata: TableStratum[];
   table: EncounterTableEntry[];
+  gridShape: DungeonGridShape | undefined;
   boss: boolean;
 }
 
@@ -892,6 +893,7 @@ class DungeonSampler implements Sampler {
         number: startIndex + i + 1,
         strata,
         table,
+        gridShape: floor.gridShape,
         boss: !!floor.isBoss || strata.some(s => s.enemies.some(e => !e.passive && isBossTier(e.tier))),
       };
     });
@@ -910,8 +912,8 @@ class DungeonSampler implements Sampler {
     for (let f = 0; f < this.plans.length; f++) {
       const plan = this.plans[f];
       const tally = this.tallies[f];
-      const monsters = createEncounter(undefined, this.input.monsters, {}, this.input.encounters, plan.table, this.rng);
-      const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace });
+      const { monsters, monsterGrid } = createPack(undefined, this.input.monsters, {}, this.input.encounters, plan.table, this.rng, plan.gridShape);
+      const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, monsterGrid });
       const enrageAt = earliestEnrage(state);
       const last = yield* fightSteps(state, this.rng, this.horizonMs ?? defaultHorizonMs(state), budget);
       totalMs += last.elapsedMs;

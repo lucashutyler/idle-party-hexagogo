@@ -1451,7 +1451,7 @@ body.admin-modal-open { overflow: hidden; }
 /* Encounter grid */
 .enc-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  overflow-x: auto;
   gap: 6px;
 }
 .enc-grid-cell {

@@ -1567,6 +1567,12 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_dungeon_records') {
+        const reply = playerManager.buildDungeonRecords(username, msg.dungeonId);
+        ws.send(JSON.stringify(typeof reply === 'string' ? { type: 'error', message: reply, code: 'dungeon_records_refused' } : reply));
+        return;
+      }
+
       if (msg.type === 'request_guild_bank' && typeof msg.guildId === 'string') {
         const reply = playerManager.buildGuildBank(username, msg.guildId, { log: msg.log === true });
         ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));

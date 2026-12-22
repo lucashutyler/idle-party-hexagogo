@@ -123,6 +123,8 @@ interface PbmInternals {
   handleDungeonFloorCleared(entry: Entry): void;
 }
 
+const resultOf = (player: PlayerSession) => player.getState([]).dungeonResult;
+
 function logOf(player: PlayerSession): string[] {
   return player.toSaveData().combatLog.map(l => l.text);
 }
@@ -1250,7 +1252,6 @@ describe('A finished run leaves a result card until the player acks it', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-  const resultOf = (player: PlayerSession) => player.getState([]).dungeonResult;
 
   it('sums a clear\'s fight pay and floor rewards, with the first-clear bonus apart', async () => {
     const dungeon = makeDungeon({
@@ -1328,5 +1329,113 @@ describe('A finished run leaves a result card until the player acks it', () => {
     pbm.handleDungeonDefeat(pbm.entries.get(alice.getPartyId()!)!);
     expect(resultOf(alice)).toMatchObject({ outcome: 'ejected', floorsCleared: 1 });
     expect(resultOf(alice)).not.toHaveProperty('durationMs');
+  });
+});
+
+describe('Dungeon records', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  const boardOf = (pm: PlayerManager, username = 'alice') => {
+    const reply = pm.buildDungeonRecords(username, DUNGEON_ID);
+    if (typeof reply === 'string') throw new Error(reply);
+    return reply;
+  };
+  const rowsOf = (pm: PlayerManager, metric: string) => boardOf(pm).board!.records.find(r => r.metric === metric)!.rows;
+
+  it('come from the fights of a full clear, with each player\'s level', async () => {
+    const w = await setupDuo();
+    w.enter();
+    const started = Date.now();
+    w.winFight();
+    w.nextFight();
+    w.winFight();
+
+    const [fastest] = rowsOf(w.pm, 'fastest');
+    expect(fastest.value).toBeGreaterThan(0);
+    expect(fastest.value).toBeLessThanOrEqual(Date.now() - started);
+    expect(fastest.holders).toEqual([
+      { username: 'alice', className: 'Knight', level: expect.any(Number) },
+      { username: 'bob', className: 'Priest', level: expect.any(Number) },
+    ]);
+    expect(rowsOf(w.pm, 'damage')[0].value).toBeGreaterThan(0);
+    expect(rowsOf(w.pm, 'least_taken')).toHaveLength(1);
+    expect(resultOf(w.session)).toHaveProperty('records', true);
+  });
+
+  it('never count a wipe, a run walked out of, or one with fewer wins than floors', async () => {
+    const w = await setup();
+    w.enter();
+    w.winFight();
+    w.pbm.handleDungeonDefeat(w.entry());
+    w.enter();
+    w.winFight();
+    w.pm.partyBattles.leaveDungeon(w.partyId);
+    w.enter();
+    w.pbm.handleDungeonFloorCleared(w.entry());
+    w.pbm.handleDungeonFloorCleared(w.entry());
+    expect(w.log()).toContain('Cleared Chief Hall!');
+    expect(w.pm.dungeonRecords.snapshot()).toEqual([]);
+  });
+
+  it('never count a run restored after a restart', async () => {
+    const w = await setup();
+    w.enter();
+    const restarted = w.newManager();
+    restarted.restoreFromSaveData(JSON.parse(JSON.stringify(w.pm.getAllSaveData())) as PlayerSaveData[]);
+    const alice = restarted.getSessionByUsername('alice')!;
+    const entry = () => (restarted.partyBattles as unknown as PbmInternals).entries.get(alice.getPartyId()!)!;
+    for (let floor = 0; floor < 2; floor++) {
+      const { battleId } = entry().battleTimer;
+      for (const monster of entry().battleTimer.currentCombat!.monsters) monster.currentHp = 1;
+      for (let i = 0; i < 1200 && entry().dungeonRun && entry().battleTimer.battleId === battleId; i++) vi.advanceTimersByTime(50);
+    }
+    expect(logOf(alice)).toContain('Cleared Chief Hall!');
+    expect(restarted.dungeonRecords.snapshot()).toEqual([]);
+  });
+
+  it('are shown only for dungeons the player has found, and a hidden one is never named', async () => {
+    const w = await setup();
+    expect(boardOf(w.pm).dungeons).toEqual([{ id: DUNGEON_ID, name: 'Chief Hall' }]);
+    vi.spyOn(w.session, 'isTileIdUnlocked').mockReturnValue(false);
+    expect(boardOf(w.pm)).toEqual({ type: 'dungeon_records', dungeons: [], board: null });
+  });
+
+  it('are off for a dungeon that keeps none', async () => {
+    const w = await setup(makeDungeon({ records: [], floors: [goblinFloor(1)] }));
+    w.enter();
+    w.winFight();
+    expect(w.pm.dungeonRecords.snapshot()).toEqual([]);
+    expect(boardOf(w.pm).board).toBeNull();
+    expect(resultOf(w.session)).not.toHaveProperty('records');
+  });
+
+  it('can only be asked for so often', async () => {
+    const { pm } = await setup();
+    const replies = Array.from({ length: 11 }, () => pm.buildDungeonRecords('alice'));
+    expect(replies.filter(reply => typeof reply === 'string')).toEqual(['Wait a few seconds, then try again.']);
+    vi.advanceTimersByTime(1000);
+    expect(pm.buildDungeonRecords('alice')).toHaveProperty('type', 'dungeon_records');
+  });
+});
+
+describe('A floor with its own grid', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('puts a random pack on it and leaves the next fight outside on 3x3', async () => {
+    const w = await setup(makeDungeon({ floors: [{ ...goblinFloor(1), gridShape: { cols: 5, rows: 1 } }] }));
+    expect(w.entry().battleTimer.currentCombat).not.toHaveProperty('monsterGrid');
+    w.enter();
+    expect(w.entry().battleTimer.currentCombat!.monsterGrid).toEqual({ cols: 5, rows: 1 });
+    w.winFight();
+    w.nextFight();
+    expect(w.entry().battleTimer.currentCombat).not.toHaveProperty('monsterGrid');
+  });
+
+  it('plays a stored shape that cannot be used as 3x3', async () => {
+    const w = await setup(makeDungeon({ floors: [{ ...goblinFloor(1), gridShape: { cols: 9, rows: 0 } }] }));
+    w.enter();
+    expect(w.entry().battleTimer.currentCombat).not.toHaveProperty('monsterGrid');
   });
 });

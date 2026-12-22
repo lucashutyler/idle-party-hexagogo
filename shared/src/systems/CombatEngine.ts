@@ -6,6 +6,8 @@ import type { MonsterSkillDefinition } from './MonsterSkills.js';
 import type { SetBonuses } from './SetTypes.js';
 import { statusResistFactor } from './StatusResist.js';
 import type { PartyGridPosition } from './SocialTypes.js';
+import { PARTY_GRID, monsterGridOf } from './GridShape.js';
+import type { GridShape } from './GridShape.js';
 import type { ActiveEffect, SkillDefinition, SkillTrigger } from './SkillTypes.js';
 import { getSkillCardType, getSkillTrigger, isTimedSkill, resolveActionOrder } from './SkillTypes.js';
 import type { CombatLineKind } from './BattleTypes.js';
@@ -50,7 +52,6 @@ import {
   cureTarget,
   findLiveMonsterAt,
   findLivePlayerAt,
-  findTarget,
   getCol,
   getRow,
   gridEnemyTarget,
@@ -306,11 +307,15 @@ export interface CombatEnrage {
 export interface CombatSetup {
   /** Default AUTHORED_PACE. Real fights pass COMBAT_PACE. */
   pace?: CombatPace;
+  /** The monsters' grid. Absent, or a shape that can't be used, is 3x3. The party's is always 3x3. */
+  monsterGrid?: GridShape;
 }
 
 export interface PartyCombatState {
   /** Fixed for the whole fight: engine time stays in authored units, and clients get it through paceRealMs. */
   pace: CombatPace;
+  /** Set only when the monsters' grid isn't 3x3. */
+  monsterGrid?: GridShape;
   players: PartyCombatant[];
   monsters: CombatMonster[];
   /** Steps processed. */
@@ -385,6 +390,8 @@ export function createPartyCombatState(
   setup: CombatSetup = {},
 ): PartyCombatState {
   const pace = setup.pace ?? AUTHORED_PACE;
+  const monsterGrid = monsterGridOf(setup.monsterGrid);
+  const monsterCols = (monsterGrid ?? PARTY_GRID).cols;
   const sortedPlayers: PartyCombatant[] = players.map(p => ({
     ...p,
     attack: p.attack?.type === 'attack' && isTimedSkill(p.attack) ? p.attack : undefined,
@@ -474,9 +481,9 @@ export function createPartyCombatState(
     enrageState: m.passive ? null : initialEnrage(m),
   }));
   const sortedMonsters = [...builtMonsters].sort((a, b) => {
-    const colDiff = getCol(a.gridPosition) - getCol(b.gridPosition);
+    const colDiff = getCol(a.gridPosition, monsterCols) - getCol(b.gridPosition, monsterCols);
     if (colDiff !== 0) return colDiff;
-    return getRow(a.gridPosition) - getRow(b.gridPosition);
+    return getRow(a.gridPosition, monsterCols) - getRow(b.gridPosition, monsterCols);
   });
 
   sortedMonsters.forEach((m, i) => {
@@ -490,6 +497,7 @@ export function createPartyCombatState(
 
   const state: PartyCombatState = {
     pace,
+    ...(monsterGrid ? { monsterGrid } : {}),
     players: sortedPlayers,
     monsters: sortedMonsters,
     tickCount: 0,
@@ -1093,7 +1101,7 @@ function stampNextAction(step: Step, player: PartyCombatant, event: CombatEvent)
 }
 
 function playerAutoAttack(step: Step, player: PartyCombatant, attack?: SkillDefinition): void {
-  const target = findTarget(player.gridPosition, step.state.monsters, false);
+  const target = gridEnemyTarget(player, step.state);
   if (!target) return;
   step.kit = player.kit;
   const { amount, crit } = rollDamage(step, player, target);
@@ -1198,7 +1206,7 @@ function optionTargetRef(
   let ally: PartyCombatant | null = null;
   switch (effect.kind) {
     case 'stun_single':
-      monster = stunSingleTarget(player, state.monsters, ctx.enemy);
+      monster = stunSingleTarget(player, state, ctx.enemy);
       break;
     case 'target_lowest_hp':
       monster = lowestHpEnemyTarget(state.monsters, ctx.enemy);
@@ -1212,7 +1220,7 @@ function optionTargetRef(
     case 'smite':
     case 'damage_percent':
     case 'high_damage_single':
-      monster = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      monster = gridEnemyTarget(player, state, ctx.enemy);
       break;
     case 'heal_lowest':
     case 'hot_lowest':
@@ -1504,7 +1512,7 @@ function executeEffect(
 
   switch (effect.kind) {
     case 'stun_single': {
-      const target = stunSingleTarget(player, state.monsters, ctx.enemy);
+      const target = stunSingleTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult);
       const stunMs = isAlive(target) ? rollActionStunMs(step, effect.stunChance ?? 0) : 0;
@@ -1538,7 +1546,7 @@ function executeEffect(
       const perHit = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 0.30)));
       let hit = false;
       for (let i = 0; i < hitCount; i++) {
-        const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+        const target = gridEnemyTarget(player, state, ctx.enemy);
         if (!target) break;
         applyDamageToMonster(step, perHit, crit, target, player, false, skill);
         hit = true;
@@ -1586,7 +1594,7 @@ function executeEffect(
     }
 
     case 'stacking_mark': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target)) {
@@ -1608,7 +1616,7 @@ function executeEffect(
     }
 
     case 'remove_buffs': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target) && target.buffs.length > 0) {
@@ -1635,7 +1643,7 @@ function executeEffect(
     }
 
     case 'ignore_dr_single': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       const { amount, crit } = rollDamage(step, player, target, { isActive: true });
       const damage = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 2.0)));
@@ -1654,7 +1662,7 @@ function executeEffect(
     }
 
     case 'dot_attack': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       const dealt = strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target)) {
@@ -1676,7 +1684,7 @@ function executeEffect(
     }
 
     case 'debuff_attack': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult);
       if (isAlive(target)) {
@@ -1691,7 +1699,7 @@ function executeEffect(
     }
 
     case 'smite': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       // TODO: add bonus holy damage vs undead (level × holyMultiplier) when the undead system exists.
       strikeMonster(step, player, skill, target, arcaneMult);
@@ -1744,7 +1752,7 @@ function executeEffect(
     }
 
     case 'damage_percent': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult, effect.damagePercent ?? 0.75);
       return true;
@@ -1779,7 +1787,7 @@ function executeEffect(
     }
 
     case 'high_damage_single': {
-      const target = gridEnemyTarget(player, state.monsters, ctx.enemy);
+      const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
       strikeMonster(step, player, skill, target, arcaneMult, effect.damagePercent ?? 2.50);
       return true;
@@ -1938,7 +1946,7 @@ function monsterCastTarget(state: PartyCombatState, monster: CombatMonster, def:
   if ((def.effect === 'damage' || def.effect === 'dot') && def.targeting === 'lowest_hp_enemy') {
     target = assassinateTarget(state.players);
   } else if ((def.effect === 'damage' || def.effect === 'dot') && def.targeting === 'standard') {
-    target = monsterGridTarget(monster, state.players);
+    target = monsterGridTarget(monster, state);
   }
   return target ? playerRef(target) : undefined;
 }
@@ -2012,7 +2020,7 @@ function resolveMonsterSkill(
       }
       if (def.targeting === 'lowest_hp_enemy' || def.targeting === 'standard') {
         const target = def.targeting === 'standard'
-          ? monsterGridTarget(monster, state.players, locked)
+          ? monsterGridTarget(monster, state, locked)
           : assassinateTarget(state.players, locked);
         if (!target) return false;
         monsterSingleTargetAttack(step, monster, target, {
@@ -2071,7 +2079,7 @@ function resolveMonsterSkill(
         return true;
       }
       let target: PartyCombatant | null = null;
-      if (def.targeting === 'standard') target = monsterGridTarget(monster, state.players, locked);
+      if (def.targeting === 'standard') target = monsterGridTarget(monster, state, locked);
       else if (def.targeting === 'lowest_hp_enemy') target = assassinateTarget(state.players, locked);
       if (!target) return false;
       emit(step, 'attack', { src, dst: playerRef(target), skill: def.name, skillId: entry.skillId });
@@ -2135,7 +2143,7 @@ function healMonster(
 }
 
 function monsterAutoAttack(step: Step, monster: CombatMonster): void {
-  const target = findTarget(monster.gridPosition, step.state.players, true);
+  const target = monsterGridTarget(monster, step.state);
   if (!target) return;
   monsterSingleTargetAttack(step, monster, target, {
     damageType: monster.damageType, lockedCast: false, label: `${monster.name} hits`,

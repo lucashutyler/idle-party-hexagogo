@@ -9,6 +9,8 @@ import { TradeStore } from './social/TradeStore.js';
 import { JsonCommissionStore } from './social/CommissionStore.js';
 import { JsonGuildScoreStore } from './social/GuildScoreStore.js';
 import type { GuildScoreStore } from './social/GuildScoreStore.js';
+import { JsonDungeonRecordStore } from './DungeonRecordStore.js';
+import type { DungeonRecordStore } from './DungeonRecordStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
@@ -42,6 +44,7 @@ export class GameLoop {
   private store: GameStateStore;
   private guildStore: GuildStore;
   private guildScoreStore: GuildScoreStore;
+  private readonly dungeonRecordStore: DungeonRecordStore = new JsonDungeonRecordStore();
   private tradeStore: TradeStore;
   private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
@@ -147,6 +150,7 @@ export class GameLoop {
     t = performance.now();
     const savedMailboxes = await this.mailboxStore.load();
     const savedGuildScores = await this.guildScoreStore.load();
+    const savedDungeonRecords = await this.dungeonRecordStore.load();
     console.log(`[Startup] MailboxStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
 
     // Create player manager now that grids + content are ready
@@ -164,6 +168,7 @@ export class GameLoop {
     this.playerManager.mailboxes.restore(savedMailboxes);
     await this.playerManager.outbox.open(this.outboxStore);
     this.playerManager.guildScores.restore(savedGuildScores);
+    this.playerManager.dungeonRecords.restore(savedDungeonRecords, id => this.contentStore.getDungeon(id) !== undefined);
 
     this.playerManager.tickGuilds();
 
@@ -337,6 +342,7 @@ export class GameLoop {
     await this.playerManager.saveAll(this.store);
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
     await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
+    await this.dungeonRecordStore.save(this.playerManager.dungeonRecords.snapshot());
     await this.tradeStore.save(this.playerManager.trades.getAllTrades());
     await this.commissionStore.save(this.playerManager.commissions.snapshot());
     await this.contentStore.persistIfDirty();

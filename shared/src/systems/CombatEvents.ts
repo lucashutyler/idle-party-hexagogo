@@ -1,6 +1,6 @@
 import type { DamageType } from './CharacterStats.js';
 import type { MonsterLevelSource, MonsterTier } from './MonsterTypes.js';
-import type { PartyGridPosition } from './SocialTypes.js';
+import type { GridShape } from './GridShape.js';
 import type { SkillCardType, SkillTrigger } from './SkillTypes.js';
 
 export type CombatSide = 'player' | 'monster';
@@ -10,7 +10,7 @@ export type CombatResult = 'victory' | 'defeat' | 'retreat';
 
 export interface CombatRef {
   side: CombatSide;
-  pos: PartyGridPosition;
+  pos: number;
 }
 
 export type CombatEventKind =
@@ -96,7 +96,7 @@ export interface ClientCombatEnrage {
 
 export interface ClientCombatUnit {
   side: CombatSide;
-  pos: PartyGridPosition;
+  pos: number;
   hp: number;
   maxHp?: number;
   shield?: number;
@@ -142,4 +142,6 @@ export interface ClientCombatSnapshot {
   finished: boolean;
   result: CombatResult | null;
   units: ClientCombatUnit[];
+  /** Full snapshots only, and only when the monsters' grid isn't 3x3. */
+  monsterGrid?: GridShape;
 }

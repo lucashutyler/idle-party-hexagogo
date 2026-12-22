@@ -17,6 +17,7 @@ export interface DungeonResultView {
 
 export interface DungeonResultOptions {
   onOpenHero?: () => void;
+  onOpenRecords?: (dungeonId: string) => void;
 }
 
 export function formatRunDuration(ms: number): string {
@@ -122,6 +123,10 @@ export class DungeonResultModal {
       ? '<button type="button" class="pixel-btn dungeon-result-hero">See items</button>'
       : '';
 
+    const records = result.records && this.opts.onOpenRecords
+      ? '<button type="button" class="pixel-btn dungeon-result-records">Records</button>'
+      : '';
+
     const overlay = document.createElement('div');
     overlay.className = 'player-options-overlay dungeon-result-overlay';
     overlay.innerHTML = `
@@ -138,6 +143,7 @@ export class DungeonResultModal {
         </div>
         <div class="dungeon-result-actions">
           ${hero}
+          ${records}
           <button type="button" class="pixel-btn dungeon-result-continue">Continue</button>
         </div>
       </div>
@@ -150,6 +156,10 @@ export class DungeonResultModal {
     overlay.querySelector('.dungeon-result-hero')?.addEventListener('click', () => {
       this.acknowledge();
       this.opts.onOpenHero?.();
+    });
+    overlay.querySelector('.dungeon-result-records')?.addEventListener('click', () => {
+      this.acknowledge();
+      this.opts.onOpenRecords?.(result.dungeonId);
     });
     bringToFront(overlay, () => this.acknowledge(), { view: 'dungeon_result' });
     wireFocusOnInteract(overlay);

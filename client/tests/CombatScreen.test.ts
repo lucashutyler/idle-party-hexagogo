@@ -813,8 +813,35 @@ describe('CombatScreen', () => {
       expect(t.enemyCard(1)!.classList.contains('dead')).toBe(true);
     });
 
+    it('lays monsters out on the grid their fight names, and goes back to 3x3 after it', () => {
+      const t = start();
+      const shaped = (battleId: number, monsterGrid?: { cols: number; rows: number }) => {
+        const state = makeState(battleId, GOBLIN, []);
+        return withBattle(state, { combat: {
+          ...snapshot(battleId, GOBLIN), ...(monsterGrid ? { monsterGrid } : {}),
+          units: [ALICE, { ...GOBLIN, pos: 0 }, { ...WOLF, pos: 4 }, { ...WOLF, pos: 7, id: 'bat', name: 'Bat' }],
+        } });
+      };
+      const grid = () => document.querySelector<HTMLElement>('.combat-stage-grid')!;
+      const lanes = () => document.querySelectorAll('.combat-block-enemy .combat-lanes > span').length;
+      t.push(shaped(2, { cols: 4, rows: 2 }));
+      vi.advanceTimersByTime(FRAME_MS * 2);
+      expect(grid().dataset.monsterGrid).toBeDefined();
+      expect(lanes()).toBe(2);
+      const cell = (pos: number) => ['--cell-col', '--cell-row', '--cell-col-reversed'].map(name => t.enemyCard(pos)!.style.getPropertyValue(name));
+      expect(cell(0)).toEqual(['1', '1', '4']);
+      expect(cell(4)).toEqual(['1', '2', '4']);
+      expect(cell(7)).toEqual(['4', '2', '1']);
+
+      t.push(shaped(3));
+      vi.advanceTimersByTime(FRAME_MS * 2);
+      expect(grid().dataset.monsterGrid).toBeUndefined();
+      expect(lanes()).toBe(3);
+    });
+
     it('works out which tracks a side uses', () => {
       expect(usedGridTracks([1, 4])).toEqual({ rows: [true, true, false], cols: [false, true, false] });
+      expect(usedGridTracks([4], { cols: 4, rows: 2 })).toEqual({ rows: [false, true], cols: [true, false, false, false] });
       expect(usedGridTracks([])).toEqual({ rows: [false, false, false], cols: [false, false, false] });
     });
 

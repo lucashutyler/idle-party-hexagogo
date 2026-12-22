@@ -327,10 +327,12 @@ export {
   SEED_ENCOUNTERS,
   resolveEncounter,
   createEncounter,
+  createPack,
   pickWeightedEncounter,
 } from './systems/EncounterTypes.js';
 export type {
   RandomMonsterEntry,
+  RolledPack,
   ExplicitPlacement,
   EncounterDefinition,
 } from './systems/EncounterTypes.js';
@@ -755,6 +757,19 @@ export type {
   DungeonLootItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
+
+export { MAX_GRID_SIDE, PARTY_GRID, facingRow, gridCells, gridShapeText, isGridShape, monsterGridOf } from './systems/GridShape.js';
+export type { GridShape } from './systems/GridShape.js';
+export {
+  DUNGEON_RECORD_LABELS, DUNGEON_RECORD_METRICS, DUNGEON_RECORD_ROWS, compareRecordValues, dungeonRecordMetrics, isDungeonRecordMetric,
+} from './systems/DungeonRecordTypes.js';
+export type {
+  ClientRequestDungeonRecordsMessage, DungeonRecordBoard, DungeonRecordHolder, DungeonRecordMetric, DungeonRecordRow, ServerDungeonRecordsMessage,
+} from './systems/DungeonRecordTypes.js';
+export { emptyDamageTally, noteDamage } from './systems/DamageTally.js';
+export type { DamageTally } from './systems/DamageTally.js';
+export { buildPlayerCombatant, playerBaseStats } from './systems/PlayerCombatant.js';
+export type { PlayerBaseStats, PlayerCombatContent, PlayerCombatSource } from './systems/PlayerCombatant.js';
 
 // Guild finder, applications, chat moderation and scores
 export {

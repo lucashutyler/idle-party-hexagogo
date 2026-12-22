@@ -2,6 +2,7 @@ import type { ClientSocialState, PlayerListEntry, ServerStateMessage } from '@id
 import { isBlockedUser } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
+import { DungeonRecordsPanel } from './DungeonRecordsPanel';
 import { GuildLeaderboard } from './GuildLeaderboard';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
@@ -13,7 +14,7 @@ const ROWS_STEP = 100;
 const GROW_MARGIN_PX = 600;
 const SEARCH_DEBOUNCE_MS = 120;
 
-const TABS = [{ id: 'players', label: 'Players' }, { id: 'guilds', label: 'Guilds' }];
+const TABS = [{ id: 'players', label: 'Players' }, { id: 'guilds', label: 'Guilds' }, { id: 'dungeons', label: 'Dungeons' }];
 
 type SortMode = 'level' | 'status' | 'name';
 type Filter = 'all' | 'room' | 'zone' | 'friends' | 'guild';
@@ -37,13 +38,14 @@ function plural(count: number, noun: string): string {
 }
 
 /**
- * Every player ranked by level, and guilds by their week, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
+ * Every player ranked by level, guilds by their week and the best clears of each dungeon, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
  * growing on scroll. See docs/architecture/client.md → Leaderboard.
  */
 export class LeaderboardModal {
   private overlay: HTMLElement | null = null;
   private body: HTMLElement | null = null;
   private guilds: GuildLeaderboard | null = null;
+  private dungeons: DungeonRecordsPanel | null = null;
   private unsubscribe?: () => void;
   private search = '';
   private sortBy: SortMode = 'level';
@@ -58,6 +60,11 @@ export class LeaderboardModal {
     private worldCache: WorldCache,
     private onUserClick: (username: string, anchor: HTMLElement) => void,
   ) {}
+
+  openDungeon(dungeonId: string): void {
+    this.open();
+    this.showTab('dungeons', dungeonId);
+  }
 
   open(): void {
     if (this.overlay) {
@@ -74,6 +81,7 @@ export class LeaderboardModal {
         </div>
         <div class="leaderboard-tabs"></div>
         <div class="leaderboard-guilds social-panel" hidden></div>
+        <div class="leaderboard-dungeons social-panel" hidden></div>
         <div class="leaderboard-body social-panel">
           <div class="social-users-toolbar">
             <div class="social-toolbar-search">
@@ -105,6 +113,7 @@ export class LeaderboardModal {
     });
     overlay.querySelector('.player-options-close')!.addEventListener('click', close);
     this.guilds = new GuildLeaderboard(overlay.querySelector('.leaderboard-guilds')!, this.gameClient);
+    this.dungeons = new DungeonRecordsPanel(overlay.querySelector('.leaderboard-dungeons')!, this.gameClient, this.onUserClick);
     this.body!.addEventListener('click', (e) => this.onClick(e));
     wireSegments(overlay.querySelector('.leaderboard-tabs')!, tab => this.showTab(tab));
     this.showTab('players');
@@ -135,6 +144,8 @@ export class LeaderboardModal {
     clearTimeout(this.searchTimer);
     this.guilds?.destroy();
     this.guilds = null;
+    this.dungeons?.destroy();
+    this.dungeons = null;
     if (!this.overlay) return;
     release(this.overlay);
     this.overlay.remove();
@@ -142,13 +153,14 @@ export class LeaderboardModal {
     this.body = null;
   }
 
-  private showTab(tab: string): void {
+  private showTab(tab: string, dungeonId?: string): void {
     if (!this.overlay || !this.body) return;
     setHtml(this.overlay.querySelector('.leaderboard-tabs')!, renderSegments(TABS, tab));
-    const guilds = tab === 'guilds';
-    this.body.hidden = guilds;
-    this.overlay.querySelector<HTMLElement>('.leaderboard-guilds')!.hidden = !guilds;
-    if (guilds) this.guilds?.show();
+    this.body.hidden = tab !== 'players';
+    this.overlay.querySelector<HTMLElement>('.leaderboard-guilds')!.hidden = tab !== 'guilds';
+    this.overlay.querySelector<HTMLElement>('.leaderboard-dungeons')!.hidden = tab !== 'dungeons';
+    if (tab === 'guilds') this.guilds?.show();
+    if (tab === 'dungeons') this.dungeons?.show(dungeonId);
   }
 
   private update(state: ServerStateMessage): void {

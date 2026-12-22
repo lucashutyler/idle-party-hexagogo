@@ -130,7 +130,11 @@ const sharedComponents = {
       required: ['floorNumber', 'gridShape', 'encounterTable'],
       properties: {
         floorNumber: { type: 'number' },
-        gridShape: { type: 'object', properties: { cols: { type: 'number' }, rows: { type: 'number' } } },
+        gridShape: {
+          type: 'object',
+          description: "The grid a random encounter's monsters take on this floor. A placed encounter brings its own; the party's is always 3x3.",
+          properties: { cols: { type: 'integer', minimum: 1, maximum: 5 }, rows: { type: 'integer', minimum: 1, maximum: 5 } },
+        },
         encounterTable: {
           type: 'array',
           items: { type: 'object', properties: { encounterId: { type: 'string' }, weight: { type: 'number' } } },
@@ -160,6 +164,7 @@ const sharedComponents = {
         name: { type: 'string' },
         description: { type: 'string' },
         floors: { type: 'array', items: { $ref: '#/components/schemas/DungeonFloor' } },
+        records: { type: 'array', items: { type: 'string', enum: ['fastest', 'damage', 'least_taken'] }, description: 'Records kept and shown to players. Absent keeps all three; empty keeps none.' },
         entryRequirements: {
           type: 'object',
           properties: {

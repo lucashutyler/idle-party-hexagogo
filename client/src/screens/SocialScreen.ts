@@ -275,6 +275,10 @@ export class SocialScreen implements Screen {
     return place && `📍 ${placeText(place)}`;
   }
 
+  openDungeonRecords(dungeonId: string): void {
+    this.leaderboard.openDungeon(dungeonId);
+  }
+
   openLeaderboard(): void {
     this.leaderboard.open();
   }

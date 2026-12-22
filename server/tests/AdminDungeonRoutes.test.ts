@@ -110,6 +110,19 @@ describe('live dungeon routes', () => {
     expect(dungeons.get('hall')!.entryRequirements).toEqual({ minDistinctClasses: 2, maxDistinctClasses: 3 });
   });
 
+  it('refuses a floor grid nobody can fight on, and record names that do not exist', async () => {
+    for (const gridShape of [{ cols: 6, rows: 3 }, { cols: 2.5, rows: 3 }]) {
+      const res = await put({ id: 'hall', name: 'Hall', floors: [floor({ gridShape })] });
+      expect(res.status).toBe(400);
+      expect((await res.json() as { error: string }).error).toContain('from 1 to 5');
+    }
+    for (const records of ['fastest', ['jumps']]) {
+      expect((await put({ id: 'hall', name: 'Hall', floors: [], records })).status).toBe(400);
+    }
+    expect(dungeons.has('hall')).toBe(false);
+    expect((await put({ id: 'hall', name: 'Hall', floors: [floor({ gridShape: { cols: 5, rows: 2 } })], records: [] })).status).toBe(200);
+  });
+
   it('refuses a starter zone flag that is not a boolean, and saves one that is', async () => {
     const zone = { id: 'isle', displayName: 'Isle', levelRange: [1, 2], encounterTable: [] };
     const putZone = (body: object) => fetch(`${base}/zones/isle`, {

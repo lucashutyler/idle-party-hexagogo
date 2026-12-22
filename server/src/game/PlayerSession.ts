@@ -5,15 +5,11 @@ import {
   offsetToCube,
   createCharacter,
   ALL_CLASS_NAMES,
-  CLASS_DEFINITIONS,
   addXp,
   addGold,
-  calculateMaxHp,
-  calculateBaseDamage,
+  playerBaseStats,
+  buildPlayerCombatant,
   xpForNextLevel,
-  computeEquipmentBonuses,
-  computeActiveSetBonuses,
-  mergeSetBonusesIntoEquip,
   MAX_STACK,
   addItemToInventory,
   equipItem,
@@ -57,8 +53,6 @@ import {
   emptyPotionBelt,
   normalizePotionBelt,
   isElixirActive,
-  addBonuses,
-  combatPotionsFor,
   describeElixirBonuses,
   withArticle,
   POTION_BELT_SLOTS,
@@ -74,7 +68,6 @@ import {
   sanitizePartyAutoAccept,
   isAutoAcceptOn,
   masteryRank,
-  masteryRanks,
   masteryBonus,
   isMasteryMoment,
   buildMasteryEntry,
@@ -161,7 +154,6 @@ import type {
   ItemDefinition,
   SetDefinition,
   ShopDefinition,
-  SkillDefinition,
   SkillLoadout,
   SkillContent,
   MailboxEntry,
@@ -171,7 +163,6 @@ import type {
   EnhanceChoice,
   ItemStack,
   RecipeDefinition,
-  SetBonuses,
   ActiveElixir,
   ClientCraftingCatalog,
   ClientCraftingProgress,
@@ -402,55 +393,29 @@ export class PlayerSession {
   /** Get combat info for the party combat system. Requires character to exist. Without `gridPosition` it is read from the party. */
   getCombatInfo(gridPosition?: PartyGridPosition): PartyCombatantInit {
     if (!this.character) throw new Error('getCombatInfo called on characterless session');
-    const baseMaxHp = calculateMaxHp(this.character.level, this.character.className);
-    let baseDamage = calculateBaseDamage(this.character.level, this.character.className);
-    const rawEquipBonuses = computeEquipmentBonuses(this.character.equipment, this.content.itemTable(), this.character.level);
-    const playerDamageType = CLASS_DEFINITIONS[this.character.className].damageType;
-
-    // Compute set bonuses (filtered by class) and merge flat DR/MR/attack into equipBonuses.
-    // Multiplicative bonuses (damagePercent, damageResistancePercent, cooldownReduction)
-    // ride along on `setBonuses` so the combat engine can consume them at the right time.
-    const setResult = computeActiveSetBonuses(this.character.equipment, this.content.getAllSets(), this.character.className);
-    const bonuses = this.withElixir(setResult.bonuses);
-    const equipBonuses = mergeSetBonusesIntoEquip(rawEquipBonuses, bonuses);
-    const flatHp = bonuses.flatHp ?? 0;
-    const percentHp = bonuses.percentHp ?? 0;
-    const maxHp = Math.max(1, Math.floor((baseMaxHp + flatHp) * (1 + percentHp / 100)));
-
-    // Resolve equipped skill definitions from live content. Grants are NOT
-    // auto-appended here — they only gate which skills can occupy a slot.
-    const equippedSkills: (SkillDefinition | null)[] = this.character.skillLoadout.equippedSkills.map(
-      id => id ? this.content.getSkill(id) ?? null : null
-    );
-
-    const info: PartyCombatantInit = {
+    const { className, level, equipment, skillLoadout, inventory } = this.character;
+    return buildPlayerCombatant({
       username: this.username,
-      maxHp,
-      baseDamage,
-      playerDamageType,
-      equipBonuses,
-      setBonuses: bonuses,
+      className,
+      level,
+      equipment,
+      equippedSkills: skillLoadout.equippedSkills,
+      actionOrder: skillLoadout.actionOrder,
       gridPosition: gridPosition ?? this.partyGridPosition(),
-      className: this.character.className,
-      level: this.character.level,
-      equippedSkills,
-    };
-    const attack = findAttackSkill(this.character.className, this.content.getAllSkills());
-    if (attack) info.attack = attack;
-    const actionOrder = this.character.skillLoadout.actionOrder;
-    if (actionOrder?.length) info.actionOrder = [...actionOrder];
-    const mastery = masteryRanks(this.monsterKills, id => this.monsterTier(id));
-    if (Object.keys(mastery).length > 0) info.mastery = mastery;
-    const potions = combatPotionsFor(this.potionBelt, this.character.inventory, id => this.content.getItem(id));
-    if (potions.length > 0) info.potions = potions;
-    return info;
+      elixirItemId: this.runningElixirId(),
+      monsterKills: this.monsterKills,
+      potionBelt: this.potionBelt,
+      inventory,
+    }, {
+      items: this.content.itemTable(),
+      sets: this.content.getAllSets(),
+      skills: this.content.getAllSkills(),
+      tierOf: id => this.monsterTier(id),
+    });
   }
 
-  /** Set bonuses plus the active elixir's buff. */
-  private withElixir(bonuses: SetBonuses): SetBonuses {
-    if (!isElixirActive(this.activeElixir, Date.now())) return bonuses;
-    const def = this.content.getItem(this.activeElixir.itemId);
-    return def?.elixir ? addBonuses(bonuses, def.elixir.bonuses) : bonuses;
+  private runningElixirId(): string | undefined {
+    return isElixirActive(this.activeElixir, Date.now()) ? this.activeElixir.itemId : undefined;
   }
 
   /** Take the potions a finished fight drank out of the bags. */
@@ -1274,22 +1239,20 @@ export class PlayerSession {
 
     let charState: ClientCharacterState | null = null;
     if (this.character) {
-      const baseMaxHp = calculateMaxHp(this.character.level, this.character.className);
-      const setResult = computeActiveSetBonuses(this.character.equipment, this.content.getAllSets(), this.character.className);
-      const bonuses = this.withElixir(setResult.bonuses);
-      const flatHp = bonuses.flatHp ?? 0;
-      const percentHp = bonuses.percentHp ?? 0;
-      const maxHp = Math.max(1, Math.floor((baseMaxHp + flatHp) * (1 + percentHp / 100)));
+      const stats = playerBaseStats(
+        { ...this.character, elixirItemId: this.runningElixirId() },
+        { items: this.content.itemTable(), sets: this.content.getAllSets() },
+      );
 
       charState = {
         className: this.character.className,
         level: this.character.level,
         xp: this.character.xp,
         xpForNextLevel: xpForNextLevel(this.character.level),
-        maxHp,
+        maxHp: stats.maxHp,
         gold: this.character.gold,
-        baseDamage: calculateBaseDamage(this.character.level, this.character.className),
-        damageType: CLASS_DEFINITIONS[this.character.className].damageType,
+        baseDamage: stats.baseDamage,
+        damageType: stats.playerDamageType,
         skillLoadout: this.character.skillLoadout,
         grantedSkillIds: this.getGrantedSkillIds(),
         inventory: { ...this.character.inventory },

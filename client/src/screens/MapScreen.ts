@@ -118,6 +118,7 @@ export class MapScreen implements Screen {
   private shopPopup?: ShopPopup;
   private npcTalkPopup?: NpcTalkPopup;
   private dungeonEntryPopup?: DungeonEntryPopup;
+  private onOpenRecords?: (dungeonId: string) => void;
   private onUserClickCallback?: (username: string, anchor: HTMLElement, tileCol?: number, tileRow?: number) => void;
   private shownForecastKey: string | null = null;
   private sheetMapId: string | null = null;
@@ -194,6 +195,10 @@ export class MapScreen implements Screen {
     else if (e.key === 'Home') this.recenterOnPlayer();
     else return;
     e.preventDefault();
+  }
+
+  setOnOpenRecords(open: (dungeonId: string) => void): void {
+    this.onOpenRecords = open;
   }
 
   setOnUserClick(cb: (username: string, anchor: HTMLElement, tileCol?: number, tileRow?: number) => void): void {
@@ -645,7 +650,7 @@ export class MapScreen implements Screen {
 
     this.shopPopup = new ShopPopup(this.gameClient, this.worldCache);
     this.npcTalkPopup = new NpcTalkPopup(this.gameClient);
-    this.dungeonEntryPopup = new DungeonEntryPopup(this.gameClient);
+    this.dungeonEntryPopup = new DungeonEntryPopup(this.gameClient, dungeonId => this.onOpenRecords?.(dungeonId));
     this.roomView = new RoomView(
       this.container,
       (info) => { this.goFromRoomView(info); },

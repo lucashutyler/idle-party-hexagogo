@@ -46,6 +46,7 @@ export function buildClientCombatSnapshot(state: PartyCombatState, battleId: num
     finished: state.finished,
     result: state.result,
     units,
+    ...(full && state.monsterGrid ? { monsterGrid: state.monsterGrid } : {}),
   };
 }
 

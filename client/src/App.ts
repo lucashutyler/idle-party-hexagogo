@@ -94,6 +94,7 @@ export class App {
   });
   private recapModal?: RecapModal;
   private openedBanner?: OpenedBanner;
+  private openDungeonRecords?: (dungeonId: string) => void;
   private dungeonResultModal?: DungeonResultModal;
   private dungeonRunBanner?: DungeonRunBanner;
   private masteryToasts?: MasteryToasts;
@@ -428,6 +429,9 @@ export class App {
 
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
 
+    mapScreen.setOnOpenRecords(dungeonId => socialScreen.openDungeonRecords(dungeonId));
+    this.openDungeonRecords = dungeonId => socialScreen.openDungeonRecords(dungeonId);
+
     // Wire map username click to social screen popup
     mapScreen.setOnUserClick((username, anchor, tileCol, tileRow) => {
       socialScreen.showUserPopup(username, anchor, tileCol, tileRow);
@@ -646,7 +650,10 @@ export class App {
     this.openedBanner = new OpenedBanner(this.gameClient, this.worldCache, { showRoom, showMap: () => navigate('map') });
 
     this.dungeonResultModal?.destroy();
-    this.dungeonResultModal = new DungeonResultModal(this.gameClient, { onOpenHero: () => navigate('items') });
+    this.dungeonResultModal = new DungeonResultModal(this.gameClient, {
+      onOpenHero: () => navigate('items'),
+      onOpenRecords: dungeonId => this.openDungeonRecords?.(dungeonId),
+    });
     this.dungeonRunBanner?.destroy();
     this.dungeonRunBanner = new DungeonRunBanner(
       this.gameClient,
