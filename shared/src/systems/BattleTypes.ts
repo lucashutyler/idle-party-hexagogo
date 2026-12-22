@@ -253,6 +253,8 @@ export interface ServerStateMessage {
   dungeon?: DungeonRunInfo;
   /** Rooms on `currentMapId` this player has explored and another party member hasn't. Absent when there are none. */
   partyFog?: string[];
+  /** The other waypoints this player has visited. Present only while the party stands at a waypoint, outside a dungeon. */
+  waypoints?: import('../hex/Waypoint.js').ClientWaypoint[];
   /** The last finished run, sent until the client acks it with `ack_dungeon_result`. In memory only. */
   dungeonResult?: DungeonRunResult;
   /** In memory only: a restart starts it over. */
@@ -480,7 +482,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused';
+  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -620,6 +622,12 @@ export interface ClientBindTownMessage {
 export interface ClientUsePortalMessage {
   type: 'use_portal';
   itemId: string;
+}
+
+/** Owners and leaders take the party from the waypoint it stands at to another; the sender pays. */
+export interface ClientUseWaypointMessage {
+  type: 'use_waypoint';
+  roomId: string;
 }
 
 /** Save what is worn and equipped now as a new loadout. */
@@ -787,6 +795,7 @@ export type ClientMessage =
   | ClientLearnRecipeMessage
   | ClientBindTownMessage
   | ClientUsePortalMessage
+  | ClientUseWaypointMessage
   | ClientSaveLoadoutMessage
   | ClientUpdateLoadoutMessage
   | ClientRenameLoadoutMessage

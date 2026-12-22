@@ -8,7 +8,7 @@ import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { ClassName, CurrentGuildText, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import type { ChatRefusalCount, ClassName, CurrentGuildText, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -19,13 +19,17 @@ import { findContentProblems, formatPublishRefusal } from '../game/ContentValida
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import type { AnalyticsService } from '../analytics/AnalyticsService.js';
+import type { GameOutcomeRecorder } from '../analytics/GameOutcomeRecorder.js';
+import { parsePlayerFilter } from '../analytics/playerFilter.js';
 import { registerStaffRoutes } from './staffRoutes.js';
+import { catchRejections, createBodyChecks, unexpectedErrors } from '../validation/checkBody.js';
+import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
 import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
-import { normalizeRoomRequirements, normalizeTransitions, parseWorldEdit } from './worldEditInput.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -40,6 +44,7 @@ interface AdminRouteOptions {
   versionStore: () => VersionStore;
   assetStore: AssetStore;
   analytics?: AnalyticsService;
+  outcomes?: GameOutcomeRecorder;
   reports?: ReportService;
   staff?: StaffTools;
   rebuildGrid: () => number;
@@ -86,9 +91,10 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, reports, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
-  const router = Router();
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
+  const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
+  router.use(createBodyChecks(ADMIN_BODIES));
   const draftEditor = new DraftEditor(getVersionStore(), getContentStore);
 
   /** Shared body of the deprecated artwork upload aliases — validation lives in the store. */
@@ -217,17 +223,41 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     });
   });
 
-  /** Who plays, what they open and where new people stop. `?days=7|30|90`, `?staff=1` counts admins too. */
+  /** Who plays, what they open and where new people stop. `?days=7|30|90`, `?staff=1` counts admins too; the rest narrow the return rates. */
   router.get('/analytics', async (req, res) => {
     const days = ANALYTICS_RANGES.find(range => String(range) === (req.query.days ?? '30'));
     if (!days) { res.status(400).json({ error: `days must be one of ${ANALYTICS_RANGES.join(', ')}` }); return; }
     if (!analytics) { res.status(503).json({ error: 'Analytics is not running.' }); return; }
+    const filter = parsePlayerFilter(req.query);
+    if (!filter) { res.status(400).json({ error: 'That player filter is not one the report knows.' }); return; }
     try {
-      res.json(await analytics.report(days, req.query.staff === '1'));
+      res.json(await analytics.report(days, req.query.staff === '1', filter));
     } catch (err) {
       console.error('[Analytics] Report failed:', err);
       res.status(500).json({ error: 'The report could not be built.' });
     }
+  });
+
+  /** Fights, XP, items and other game totals. `?days=7|30|90`. */
+  router.get('/analytics/outcomes', async (req, res) => {
+    const days = ANALYTICS_RANGES.find(range => String(range) === (req.query.days ?? '30'));
+    if (!days) { res.status(400).json({ error: `days must be one of ${ANALYTICS_RANGES.join(', ')}` }); return; }
+    if (!outcomes) { res.status(503).json({ error: 'Game totals are not being recorded.' }); return; }
+    try {
+      res.json(await outcomes.report(days));
+    } catch (err) {
+      console.error('[Outcomes] Report failed:', err);
+      res.status(500).json({ error: 'The report could not be built.' });
+    }
+  });
+
+  /** The quest that finishes the tutorial, for the new-player steps. Body `{ questId: string | null }`. */
+  router.put('/analytics/tutorial-quest', (req, res) => {
+    const { questId } = (req.body ?? {}) as { questId?: unknown };
+    if (questId !== null && typeof questId !== 'string') { res.status(400).json({ error: 'questId must be a quest id or null.' }); return; }
+    if (questId !== null && !getContentStore().getQuest(questId)) { res.status(404).json({ error: 'The live game has no such quest.' }); return; }
+    if (!analytics?.setTutorialQuest(questId)) { res.status(503).json({ error: 'Analytics is not running.' }); return; }
+    res.json({ questId });
   });
 
   router.get('/accounts', (_req, res) => {
@@ -252,6 +282,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         // here, since reactivating them restores it. Authorization uses resolveAdminRole().
         role: grantedAdminRole(a.email, accountStore),
         roleLocked: isEnvSuperAdmin(a.email),
+        chatRefusals: (a.username && pm.chatRefusalsOf(a.username)) || null,
       };
     });
     res.json({ accounts });
@@ -324,11 +355,14 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.get('/reports', (_req, res) => {
     const all = reports?.list() ?? [];
     const guildsNow: Record<string, CurrentGuildText> = {};
+    const chatRefusals: Record<string, ChatRefusalCount> = {};
     for (const report of all) {
       const guild = report.guild && getPlayerManager().guilds.guildOfReport(report.guild);
       if (guild) guildsNow[report.id] = getPlayerManager().guilds.currentText(guild);
+      const refused = report.resolution ? null : getPlayerManager().chatRefusalsOf(report.target);
+      if (refused) chatRefusals[report.id] = refused;
     }
-    res.json({ reports: all, guildsNow });
+    res.json({ reports: all, guildsNow, chatRefusals });
   });
 
   /** Clear the reported guild's `field` while it still reads `text`: `{ field: 'tag' | 'motd' | 'description', text }`. */
@@ -447,11 +481,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       }
     }
 
+    const waypoint = normalizeWaypoint(req.body.waypoint);
+    if (waypoint === null) {
+      res.status(400).json({ error: WAYPOINT_SHAPE_ERROR });
+      return;
+    }
+
     // Only include encounterTable if it has entries
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions) };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -1720,6 +1760,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   // deprecated artwork aliases, which would otherwise return an HTML error page
   // for an oversized PNG instead of the `{ error }` envelope.
   router.use(['/assets', '/artwork', '/items'], assetUploadErrorHandler);
+  router.use(unexpectedErrors);
 
   return router;
 }

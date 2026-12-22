@@ -10,6 +10,7 @@ import {
   getNeighbor,
   TILE_CONFIGS,
   HEX_SIZE,
+  MAX_WAYPOINT_COST,
   DEFAULT_MAP_ID,
   toRoomRequirements,
   resolveTileRequirements,
@@ -18,6 +19,8 @@ import {
   withRoomFields,
   invertWorldEdit,
   isEmptyWorldEdit,
+  ANALYTICS_RANGES,
+  OUTCOME_MIN_FIGHTS,
 } from '@idle-party-rpg/shared';
 import type {
   CubeCoord,
@@ -28,15 +31,19 @@ import type {
   OffsetCoord,
   MapTransitionLink,
   RoomEntryRequirements,
+  AnalyticsRange,
+  OutcomeFightRow,
+  OutcomeReport,
 } from '@idle-party-rpg/shared';
 
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import { escapeHtml } from '../api';
+import { escapeHtml, fetchAdmin } from '../api';
 import { deferWhilePressed } from '../../ui/render';
 import { MapHistory } from '../map/mapHistory';
 import { NEW_ROOM_NAME, cellKey, cellsInRect, cellsOnLine, floodZone, parseCellKey, planBrush } from '../map/mapFill';
 import type { RoomBrush } from '../map/mapFill';
+import { wipeColor, wipeLegend, wipeText } from '../map/wipeLayer';
 import { MAP_LAYERS, loadMapLayers, saveMapLayers, zoneColors } from '../map/mapLayers';
 import type { MapLayerId } from '../map/mapLayers';
 import { applyLabel, renderBulkPanel } from '../map/BulkPanel';
@@ -130,6 +137,10 @@ export class MapTab implements Tab {
   private brush: RoomBrush = { type: null, zone: null, encounters: 'keep', encounterTable: [] };
   private layers = loadMapLayers();
   private zoneFill = new Map<string, string>();
+  private wipeRange: AnalyticsRange = 30;
+  /** By room id, for `range`; undefined until the layer asks for it. */
+  private roomFights?: { range: AnalyticsRange; rows: Map<string, OutcomeFightRow> };
+  private wipeRequest = 0;
   private messageTimeout: ReturnType<typeof setTimeout> | null = null;
 
   /** Kept across maps and versions, so rooms can be copied from one to another. */
@@ -204,6 +215,9 @@ export class MapTab implements Tab {
             <div class="admin-map-layers" role="group" aria-label="Map layers">
               <span class="admin-map-layers-label">Layers</span>
               ${MAP_LAYERS.map(l => `<label class="admin-checkbox" title="${escapeHtml(l.title)}"><input type="checkbox" data-map-layer="${l.id}"${this.layers.has(l.id) ? ' checked' : ''}> ${l.label}</label>`).join('')}
+              <select id="map-wipe-range" class="admin-select admin-select-sm" aria-label="Lost fights from" style="display:none">
+                ${ANALYTICS_RANGES.map(days => `<option value="${days}"${days === this.wipeRange ? ' selected' : ''}>Last ${days} days</option>`).join('')}
+              </select>
             </div>
             <div id="map-zone-legend" class="admin-map-legend" style="display:none"></div>
             <div id="map-message" class="admin-map-message" role="status" style="display:none"></div>
@@ -221,6 +235,7 @@ export class MapTab implements Tab {
     if (this.paste) this.startPaste(ctx, this.paste.zone);
     this.updateToolbar(ctx);
     this.updateLegend(ctx);
+    this.syncWipeLayer(ctx);
   }
 
   private rebuildMapData(ctx: AdminContext): void {
@@ -470,8 +485,13 @@ export class MapTab implements Tab {
         if (box.checked) this.layers.add(id); else this.layers.delete(id);
         saveMapLayers(this.layers);
         this.updateLegend(ctx);
+        this.syncWipeLayer(ctx);
         this.draw(ctx);
       });
+    });
+    document.getElementById('map-wipe-range')?.addEventListener('change', e => {
+      this.wipeRange = Number((e.target as HTMLSelectElement).value) as AnalyticsRange;
+      this.syncWipeLayer(ctx);
     });
 
     this.mapCanvas.addEventListener('mousemove', e => {
@@ -502,7 +522,8 @@ export class MapTab implements Tab {
     const hoveredOffset = cubeToOffset(hoveredCube);
     const tileDef = this.worldTileDefs.get(`${hoveredOffset.col},${hoveredOffset.row}`);
     if (tileDef) {
-      infoEl.textContent = `${tileDef.name} — ${tileDef.zone} (${hoveredOffset.col}, ${hoveredOffset.row})`;
+      const fights = this.layers.has('wipes') && this.roomFights ? ` · ${wipeText(this.roomFights.rows.get(tileDef.id))}` : '';
+      infoEl.textContent = `${tileDef.name} — ${tileDef.zone} (${hoveredOffset.col}, ${hoveredOffset.row})${fights}`;
       return;
     }
     const slot = this.adjacentSlots.find(s => cubeEquals(s.coord, hoveredCube));
@@ -1047,6 +1068,10 @@ export class MapTab implements Tab {
   }
 
   private fillFor(tile: HexTile, content: ReturnType<AdminContext['getDisplayContent']>): string {
+    if (this.layers.has('wipes') && this.roomFights) {
+      const room = this.worldTileDefs.get(cellKey(cubeToOffset(tile.coord)));
+      return wipeColor(room && this.roomFights.rows.get(room.id));
+    }
     if (this.layers.has('types')) {
       const own = content?.tileTypes?.[tile.type]?.color;
       if (own) return own;
@@ -1081,6 +1106,7 @@ export class MapTab implements Tab {
     glyph('shops', def.shopId ? '🛒' : null, -0.4, 0.4);
     glyph('dungeons', def.dungeonId ? '🏰' : null, 0.4, 0.4);
     glyph('encounters', def.encounterTable?.length ? '⚔️' : null, 0, 0.6);
+    glyph('waypoints', def.waypoint ? '💠' : null, 0.6, 0);
     glyph('gates', isRoomGateEmpty(gate) ? null : '🔒', 0, -0.6);
   }
 
@@ -1294,6 +1320,14 @@ export class MapTab implements Tab {
           itemNoneLabel: '(use type default)',
           hint: 'Every party member must satisfy every requirement to enter this room. Unset fields fall back to the tile type.',
         })}
+        <label class="admin-form-checkbox">
+          <input type="checkbox" id="sidebar-waypoint" ${tile.waypoint ? 'checked' : ''}${disabled}>
+          Waypoint
+        </label>
+        <label id="sidebar-waypoint-cost-row"${tile.waypoint ? '' : ' hidden'}>Gold to travel here
+          <input type="number" id="sidebar-waypoint-cost" min="0" max="${MAX_WAYPOINT_COST}" step="1" value="${tile.waypoint?.cost ?? 0}"${disabled}>
+        </label>
+        <div class="admin-form-hint">Parties at one waypoint can travel to any other that every member has stood in.</div>
         <div class="admin-form-coords">Coordinates (${tile.col}, ${tile.row})</div>
         <label class="admin-form-checkbox">
           <input type="checkbox" id="sidebar-custom-encounters" ${tile.encounterTable?.length ? 'checked' : ''}${disabled}>
@@ -1340,6 +1374,19 @@ export class MapTab implements Tab {
       else delete this.selectedTile.dungeonId;
       this.scheduleSave(ctx);
     });
+    const waypointCheck = document.getElementById('sidebar-waypoint') as HTMLInputElement;
+    const waypointCost = document.getElementById('sidebar-waypoint-cost') as HTMLInputElement;
+    const applyWaypoint = (): void => {
+      if (!this.selectedTile) return;
+      const cost = Math.min(MAX_WAYPOINT_COST, Math.max(0, Math.round(Number(waypointCost.value) || 0)));
+      if (waypointCheck.checked) this.selectedTile.waypoint = { cost };
+      else delete this.selectedTile.waypoint;
+      document.getElementById('sidebar-waypoint-cost-row')!.hidden = !waypointCheck.checked;
+      this.scheduleSave(ctx);
+      this.draw(ctx);
+    };
+    waypointCheck?.addEventListener('change', applyWaypoint);
+    waypointCost?.addEventListener('input', applyWaypoint);
     const applyEntryRequirements = (): void => {
       if (!this.selectedTile) return;
       const reqs = readEntryRequirements('sidebar-req');
@@ -1725,9 +1772,38 @@ export class MapTab implements Tab {
     wire('map-redo', 'Redo', 'Ctrl+Y', this.history.nextRedo);
   }
 
+  /** Reads the live game's room totals when the layer is on. They follow room ids, so a draft shows them too. */
+  private syncWipeLayer(ctx: AdminContext): void {
+    const on = this.layers.has('wipes');
+    const select = document.getElementById('map-wipe-range');
+    if (select) select.style.display = on ? '' : 'none';
+    if (!on) {
+      this.roomFights = undefined;
+      this.wipeRequest++;
+      return;
+    }
+    if (this.roomFights?.range === this.wipeRange) return;
+    const range = this.wipeRange;
+    const request = ++this.wipeRequest;
+    fetchAdmin<OutcomeReport>(`/api/admin/analytics/outcomes?days=${range}`).then(report => {
+      if (request !== this.wipeRequest) return;
+      this.roomFights = { range, rows: new Map(report.rooms.map(row => [row.id, row])) };
+      this.updateLegend(ctx);
+      this.draw(ctx);
+    }).catch(() => {
+      if (request === this.wipeRequest) this.showMessage('The lost fights could not be loaded.', true);
+    });
+  }
+
   private updateLegend(ctx: AdminContext): void {
     const legend = document.getElementById('map-zone-legend');
     if (!legend) return;
+    if (this.layers.has('wipes') && this.roomFights) {
+      legend.style.display = '';
+      legend.innerHTML = wipeLegend(OUTCOME_MIN_FIGHTS).map(({ label, color }) =>
+        `<span class="admin-map-legend-item"><i style="background:${color}"></i>${label}</span>`).join('');
+      return;
+    }
     const shown = this.layers.has('zones') && !this.layers.has('types') && this.mapTiles.length > 0;
     legend.style.display = shown ? '' : 'none';
     if (!shown) { legend.innerHTML = ''; return; }

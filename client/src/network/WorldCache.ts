@@ -50,6 +50,9 @@ export class WorldCache {
   /** Zone IDs that have at least one unlocked tile on the current map. */
   private unlockedZones = new Set<string>();
 
+  /** Every found room's GUID, on any map. */
+  private foundRoomIds: ReadonlySet<string> = new Set<string>();
+
   /** Previous unlock count — used to detect changes (-1 forces a recompute). */
   private lastUnlockedCount = -1;
 
@@ -158,6 +161,7 @@ export class WorldCache {
 
     this.unlockedOffsetKeys.clear();
     this.unlockedZones.clear();
+    this.foundRoomIds = new Set(tileIds);
 
     // Unlock GUIDs span every map the player has visited; only the current
     // map's unlocks affect what the renderer shows.
@@ -207,6 +211,11 @@ export class WorldCache {
   /** Check if a tile is unlocked (player can move to it). */
   isUnlocked(col: number, row: number): boolean {
     return this.unlockedOffsetKeys.has(`${col},${row}`);
+  }
+
+  /** Whether the player has found the room, on any map. */
+  isRoomFound(id: string): boolean {
+    return this.foundRoomIds.has(id);
   }
 
   /** Check if a zone has been unlocked (at least one tile in it is unlocked). */
@@ -361,7 +370,7 @@ export class WorldCache {
     return this.tiles.size > 0;
   }
 
-  private isWalkableRoom(tile: WorldTileDefinition): boolean {
+  isWalkableRoom(tile: WorldTileDefinition): boolean {
     if (tile.type === 'void') return false;
     const def = this.tileTypeDefs.get(tile.type);
     return def ? def.traversable : TILE_CONFIGS[tile.type as TileType]?.traversable ?? true;

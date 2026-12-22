@@ -19,6 +19,13 @@ export function isReportReason(value: unknown): value is ReportReason {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(REPORT_REASONS, value);
 }
 
+/** A player's chat lines refused in about the last day. Kept in memory only, for staff. */
+export interface ChatRefusalCount {
+  spam: number;
+  tooFast: number;
+  lastAt: number;
+}
+
 export interface ReportedMessage {
   channelType: ChatChannelType;
   text: string;

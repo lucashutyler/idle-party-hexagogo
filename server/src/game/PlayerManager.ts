@@ -5,7 +5,7 @@ import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
-import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
+import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
@@ -13,6 +13,7 @@ import { FriendsSystem } from './social/FriendsSystem.js';
 import { GuildScores } from './social/GuildScores.js';
 import { findGuilds } from './social/guildFinder.js';
 import type { GuildMemberFacts } from './social/guildFinder.js';
+import type { GameOutcomeSink } from './GameOutcomes.js';
 import { GuildSystem, GUILD_APPLICATION_NOT_FOUND, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED, GUILD_MESSAGE_NOT_FOUND, NOT_IN_A_GUILD } from './social/GuildSystem.js';
 import type { GuildData, GuildStore } from './social/GuildStore.js';
 import { ChatSystem } from './social/ChatSystem.js';
@@ -31,6 +32,7 @@ import { PartyBattleManager } from './PartyBattleManager.js';
 import type { CombatSendOptions, PortalResult, RoomMoveResult } from './PartyBattleManager.js';
 import { LEADERS_ONLY, moveRefusalText } from './MoveRefusals.js';
 import { routeIndexOf } from './RouteIndexCache.js';
+import { waypointsOf } from './Waypoints.js';
 import type { ContentStore } from './ContentStore.js';
 import type { AccountStore } from '../auth/AccountStore.js';
 import { prepareStatePush, encodeStatePush } from './StatePush.js';
@@ -40,6 +42,7 @@ import type { RosterSnapshot } from './SharedRosters.js';
 import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, guildRankOf, parseGuildListQuery } from '@idle-party-rpg/shared';
 import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ServerChatRemovedMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
+import { ChatSpamGuard } from './social/ChatSpamGuard.js';
 
 /** A socket buffering more than this skips droppable combat messages. */
 export const COMBAT_BACKPRESSURE_BYTES = 256 * 1024;
@@ -196,6 +199,7 @@ export class PlayerManager {
   private wholeStateSockets = new WeakSet<WebSocket>();
   private rosters = new SharedRosters(() => this.rosterSnapshot());
   private readonly chatLimits = new ChatRateLimiter();
+  private readonly chatSpam = new ChatSpamGuard();
   private readonly guildInviteLimits = new RequestLimiter(GUILD_INVITE_LIMIT);
   private readonly guildApplyLimits = new RequestLimiter(GUILD_APPLY_LIMIT);
   private readonly guildMuteLimits = new RequestLimiter(GUILD_MUTE_LIMIT);
@@ -227,6 +231,7 @@ export class PlayerManager {
   readonly notify: NotificationService;
   readonly partyBattles: PartyBattleManager;
   private getAllUsernames: () => string[];
+  private outcomes?: GameOutcomeSink;
   private readonly serverVersion = Date.now().toString();
 
   constructor(grids: WorldGrids, content: ContentStore, guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore) {
@@ -277,6 +282,13 @@ export class PlayerManager {
     this.partyBattles.setAutoRunPolicy((partyId) => this.parties.isAutoRun(partyId));
     this.partyBattles.setDungeonClearListener(members => this.creditDungeonClear(members));
     this.partyBattles.setNotifier((username, eventKey, vars) => this.notify.notify(username, eventKey, vars));
+  }
+
+  /** Who hears what happens in the game from now on. */
+  setOutcomeSink(outcomes: GameOutcomeSink): void {
+    this.outcomes = outcomes;
+    this.partyBattles.setOutcomeSink(outcomes);
+    for (const session of this.sessions.values()) session.outcomes = outcomes;
   }
 
   /** The party's auto-retreat setting: its owner's, read at use time. */
@@ -533,16 +545,27 @@ export class PlayerManager {
     if (typeof route === 'string') return route;
     const line = parseChatLine(text);
     if (typeof line === 'string') return line;
-    if (!this.chatLimits.tryTake(username, channelType)) return CHAT_SEND_LIMIT_REFUSAL;
+    const spam = this.chatSpam.refusalFor(username, channelType, line);
+    if (spam) return spam;
+    if (!this.chatLimits.tryTake(username, channelType)) {
+      this.chatSpam.noteTooFast(username);
+      return CHAT_SEND_LIMIT_REFUSAL;
+    }
 
     const recipients = route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)).map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
     const message = this.chat.sendMessage(username, channelType, route.channelId, line.text, recipients, { kind: line.kind, senderTag: this.guilds.getTag(username) });
     if (!message) return null;
 
+    this.chatSpam.noteSent(username, channelType, line);
     this.sendChatToPlayer(username, message);
     if (channelType === 'dm') this.notifyDmReceived(route.channelId, username, message.text);
     else this.notifyMentions(message, route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)));
     return null;
+  }
+
+  /** For staff: chat lines of this player refused lately, or null. */
+  chatRefusalsOf(username: string): ChatRefusalCount | null {
+    return this.chatSpam.refusalsOf(username);
   }
 
   private notifyMentions(message: ChatMessage, readers: readonly string[]): void {
@@ -722,6 +745,7 @@ export class PlayerManager {
 
   private welcomeToGuild(username: string, guild: GuildData): void {
     this.sessions.get(username)?.setGuildId(guild.info.id);
+    this.outcomes?.event([username], 'guild_joined');
     this.sendStateToGuild(guild);
     this.showGuildMotd(username);
     for (const member of guild.members) {
@@ -946,6 +970,7 @@ export class PlayerManager {
     if (typeof result === 'string') return result;
 
     this.sessions.get(username)?.setGuildId(null);
+    this.outcomes?.event([username], 'guild_left');
     this.sendStateToPlayer(username);
     const guild = before && this.guilds.getGuild(before.info.id);
     if (guild) this.sendStateToGuild(guild);
@@ -974,6 +999,7 @@ export class PlayerManager {
     if (typeof guild === 'string') return guild;
 
     this.sessions.get(target)?.setGuildId(null);
+    this.outcomes?.event([target], 'guild_left');
     this.sendStateToGuild(guild);
     this.sendStateToPlayer(target);
     this.notify.notify(target, 'guild_kicked', {
@@ -1625,6 +1651,7 @@ export class PlayerManager {
 
   /** Wire all callbacks onto a session (social state, battle state, position). */
   private wireCallbacks(session: PlayerSession): void {
+    session.outcomes = this.outcomes;
     session.getSocialState = () => this.getSocialState(session.username, false);
     session.onXpGained = xp => this.creditGuildXp(session, xp);
     session.onCommissionEnded = (job, items, outcome) => this.endCommission(session.username, job, items, outcome);
@@ -1682,6 +1709,10 @@ export class PlayerManager {
     session.getPartyFog = () => {
       const partyId = session.getPartyId();
       return partyId ? this.partyBattles.getPartyFog(partyId, session.username) : null;
+    };
+    session.getWaypoints = () => {
+      const partyId = session.getPartyId();
+      return partyId ? this.partyBattles.getWaypoints(partyId, session.username) : null;
     };
   }
 
@@ -2426,10 +2457,12 @@ export class PlayerManager {
   handlePartyJoin(username: string, partyId: string, oldPartyId: string | null): void {
     if (oldPartyId) this.partyBattles.removeMember(oldPartyId, username);
     this.partyBattles.addMember(partyId, username);
+    this.outcomes?.event([username], 'party_joined');
   }
 
   /** Handle a player leaving/being kicked from a party. Creates new solo party at current position. */
   handlePartyLeave(username: string, oldPartyId: string): void {
+    this.outcomes?.event([username], 'party_left');
     // Capture the position + map BEFORE removeMember — if this was the last member, the
     // entry will be destroyed and we'd lose them (teleporting the player to start).
     const pos = this.partyBattles.getPosition(oldPartyId);
@@ -2542,6 +2575,30 @@ export class PlayerManager {
     const roomId = session.getPortalRoomId();
     if (!roomId) return { success: false, error: moveRefusalText('gone') };
     const result = this.partyBattles.portalTo(partyId, roomId, () => session.removeFromInventory(itemId, 1));
+    if (result.success) {
+      this.outcomes?.item(username, itemId, 'used');
+      this.noteOwnTravelOrder(username);
+    }
+    return result;
+  }
+
+  /** Travel from the waypoint the party stands at to another; this player pays, and only if the trip happens. */
+  handleUseWaypoint(username: string, roomId: string): PortalResult {
+    const session = this.sessions.get(username);
+    const partyId = session?.getPartyId();
+    if (!session?.hasCharacter() || !partyId) return { success: false, error: moveRefusalText('no_party') };
+    const member = this.parties.getParty(partyId)?.members.find(m => m.username === username);
+    if (!member || !canMove(member.role)) return { success: false, error: LEADERS_ONLY.travel };
+    const result = this.partyBattles.portalTo(
+      partyId,
+      roomId,
+      () => { session.deductGold(waypointsOf(this.content).get(roomId) ?? 0); },
+      {
+        refusal: () => this.partyBattles.waypointRefusal(partyId, roomId, session),
+        notFound: "Someone in your party hasn't found that room yet.",
+        arrived: name => `Your party traveled by waypoint to ${name}.`,
+      },
+    );
     if (result.success) this.noteOwnTravelOrder(username);
     return result;
   }

@@ -6,6 +6,8 @@ import type { InviteListStore } from './InviteListStore.js';
 import { sendMagicLinkEmail } from './EmailService.js';
 import { grantedAdminRole } from './AdminRoles.js';
 import { SlidingWindowLimiter } from '../RateLimiter.js';
+import { catchRejections, checkBody, unexpectedErrors } from '../validation/checkBody.js';
+import { AUTH_BODIES } from '../validation/bodySchemas.js';
 
 const isProd = process.env.NODE_ENV === 'production';
 const isInviteOnly = process.env.INVITE_ONLY === 'true';
@@ -38,7 +40,7 @@ function requestIp(req: Request): string {
 }
 
 export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: AuthRouteOptions): Router {
-  const router = Router();
+  const router = catchRejections(Router());
 
   const emailIpLimiter = limiterFor(SIGN_IN_EMAIL_LIMITS.perEmailAndIp);
   const emailLimiter = limiterFor(SIGN_IN_EMAIL_LIMITS.perEmail);
@@ -103,7 +105,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
    * Dev: auto-verifies, returns token for client to call /auth/verify
    * Prod: emails a sign-in code and link; the asking browser polls /auth/login-status
    */
-  router.post('/login', async (req, res) => {
+  router.post('/login', checkBody(AUTH_BODIES.login, 'Email is required'), async (req, res) => {
     const { email } = req.body;
 
     if (!email || typeof email !== 'string') {
@@ -232,7 +234,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
    * The emailed link. Approves the pending login only on the browser that asked for it, whose
    * next poll then gets the session; anywhere else it answers needsCode and approves nothing.
    */
-  router.post('/approve', async (req, res) => {
+  router.post('/approve', checkBody(AUTH_BODIES.approve, 'Token is required'), async (req, res) => {
     const { token } = req.body;
 
     if (!token || typeof token !== 'string') {
@@ -258,7 +260,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
    * POST /auth/login-code — { loginId, code }
    * Signs the asking browser in with the 6-digit code from its sign-in email.
    */
-  router.post('/login-code', async (req, res) => {
+  router.post('/login-code', checkBody(AUTH_BODIES.loginCode, 'loginId and code are required'), async (req, res) => {
     const { loginId, code } = req.body;
 
     if (!loginId || typeof loginId !== 'string' || typeof code !== 'string') {
@@ -369,7 +371,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
    * POST /auth/username — { username }
    * Choose the authenticated account's username. A chosen name can't change; re-sending it succeeds.
    */
-  router.post('/username', async (req, res) => {
+  router.post('/username', checkBody(AUTH_BODIES.username, 'Username is required'), async (req, res) => {
     if (!req.session.email) {
       res.status(401).json({ error: 'Not authenticated' });
       return;
@@ -420,7 +422,7 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
    * POST /auth/appeal — { email, text }
    * Submit a reactivation appeal for a suspended account. No session required.
    */
-  router.post('/appeal', async (req, res) => {
+  router.post('/appeal', checkBody(AUTH_BODIES.appeal, 'Email and appeal text are required'), async (req, res) => {
     const { email, text } = req.body;
     if (!email || typeof email !== 'string' || !text || typeof text !== 'string') {
       res.status(400).json({ error: 'Email and appeal text are required' });
@@ -452,6 +454,8 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore }: 
       res.json({ success: true });
     });
   });
+
+  router.use(unexpectedErrors);
 
   return router;
 }

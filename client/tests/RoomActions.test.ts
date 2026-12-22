@@ -14,6 +14,7 @@ import {
   QUEST_READY_DETAIL,
   ROOM_ICONS,
   actionLabel,
+  actionShortLabel,
   getRoomActions,
   lockTravel,
   questMarks,
@@ -191,6 +192,19 @@ describe('main-story pips', () => {
     } as unknown as ServerStateMessage;
     expect([...questMarks(state).main].sort()).toEqual(['lead', 'm1']);
     expect(questMarks(null).main.size).toBe(0);
+  });
+});
+
+describe('waypoints', () => {
+  const none = { getNpc: () => undefined, getShop: () => undefined, getDungeon: () => undefined, getTileByGuid: () => undefined, getMaps: () => [] };
+
+  it('offers one only in a room with a usable waypoint', () => {
+    const [action, ...rest] = getRoomActions({ waypoint: { cost: 0 } }, none);
+    expect(rest).toEqual([]);
+    expect(action).toMatchObject({ kind: 'waypoint', name: 'Waypoint' });
+    expect([actionLabel(action), actionShortLabel(action)]).toEqual(['Travel by waypoint', 'Waypoint']);
+    expect(getRoomActions({ waypoint: { cost: -1 } }, none)).toEqual([]);
+    expect(getRoomActions({}, none)).toEqual([]);
   });
 });
 

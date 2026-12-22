@@ -35,6 +35,8 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     panBy = vi.fn();
     adjustZoom = vi.fn();
     setLockCheck = vi.fn();
+    setMonsterLookup = vi.fn();
+    focusWithParty = vi.fn();
     setTrackedRoom = vi.fn();
     setOnTrackedRoomClick = vi.fn();
     setEdgeArrowInsets = vi.fn();
@@ -87,6 +89,9 @@ function mount(lastState: unknown = null, tile: Record<string, unknown> = { id: 
     sendMoveTo: vi.fn(() => true),
     sendEnterTransition: vi.fn(() => true),
     sendInspectLock: vi.fn(() => true),
+    lastCodex: null,
+    onCodex: () => () => {},
+    requestCodex: vi.fn(() => null),
     requestForecast: () => null,
     peekForecast: () => null,
   };
@@ -782,6 +787,10 @@ describe('MapScreen room selection', () => {
     map.tap(info());
     expect(screen.dataset.sheet).toBe('bottom');
     expect(screen.dataset.controls).toBe('full');
+
+    Object.defineProperty(screen, 'clientHeight', { configurable: true, value: 112 + 218 });
+    map.tap(info({ col: 4 }));
+    expect(screen.dataset.controls).toBe('most');
 
     Object.defineProperty(screen, 'clientHeight', { configurable: true, value: 149 });
     map.tap(info({ col: 5 }));

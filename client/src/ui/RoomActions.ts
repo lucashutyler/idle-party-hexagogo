@@ -1,3 +1,4 @@
+import { waypointOf } from '@idle-party-rpg/shared';
 import type {
   DungeonDefinition,
   MapTransitionLink,
@@ -10,14 +11,14 @@ import type {
 import { levelBandText } from './roomLevels';
 import type { LevelBand } from './roomLevels';
 
-export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind';
+export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'waypoint';
 
 export interface RoomAction {
   kind: RoomActionKind;
   icon: string;
   name: string;
   detail?: string;
-  /** NPC, shop or dungeon id; for travel, the destination tile GUID. */
+  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for a waypoint. */
   targetId: string;
   questReady?: boolean;
   questAvailable?: boolean;
@@ -48,7 +49,7 @@ export interface RoomActionLookups {
   isLevelDanger?(band: LevelBand): boolean;
 }
 
-export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions'>;
+export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint'>;
 
 export const ROOM_ICONS = {
   shop: '🪙',
@@ -57,6 +58,7 @@ export const ROOM_ICONS = {
   travel: '🌀',
   players: '👥',
   bind: '📍',
+  waypoint: '💠',
   lock: '🔒',
 } as const;
 
@@ -70,7 +72,7 @@ export const LEVEL_DANGER_TEXT = 'Far above your party';
 
 const NO_QUEST_MARKS: QuestMarks = { ready: new Set(), available: new Set(), main: new Set() };
 
-/** Everything a room offers, in display order: NPC, shop, dungeon, then one entry per exit. */
+/** Everything a room offers, in display order: NPC, shop, dungeon, waypoint, then one entry per exit. */
 export function getRoomActions(
   room: RoomContents,
   lookups: RoomActionLookups,
@@ -88,6 +90,8 @@ export function getRoomActions(
   if (dungeon) {
     actions.push({ kind: 'dungeon', icon: ROOM_ICONS.dungeon, name: dungeon.name, targetId: dungeon.id });
   }
+
+  if (waypointOf(room)) actions.push({ kind: 'waypoint', icon: ROOM_ICONS.waypoint, name: 'Waypoint', targetId: '' });
 
   for (const link of room.transitions ?? []) {
     const dest = lookups.getTileByGuid(link.tileId);
@@ -138,6 +142,7 @@ export function actionLabel(action: RoomAction): string {
     case 'dungeon': return `Enter ${action.name}`;
     case 'travel': return `Travel to ${action.name}`;
     case 'bind': return 'Bind town portals here';
+    case 'waypoint': return 'Travel by waypoint';
   }
 }
 
@@ -149,6 +154,7 @@ export function actionShortLabel(action: RoomAction): string {
     case 'dungeon': return 'Dungeon';
     case 'travel': return 'Travel';
     case 'bind': return 'Bind';
+    case 'waypoint': return 'Waypoint';
   }
 }
 

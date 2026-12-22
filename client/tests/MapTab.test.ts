@@ -190,6 +190,22 @@ describe('MapTab undo and redo', () => {
   });
 });
 
+describe('MapTab waypoints', () => {
+  it('sets a waypoint with its cost, and clears it again', async () => {
+    click(1);
+    const id = server.tiles.find(t => t.col === 1)!.id;
+    expect(el('sidebar-waypoint-cost-row').hidden).toBe(true);
+    el<HTMLInputElement>('sidebar-waypoint').click();
+    el<HTMLInputElement>('sidebar-waypoint-cost').value = '25';
+    el('sidebar-waypoint-cost').dispatchEvent(new Event('input'));
+    await settle();
+    expect(serverRoom(id)!.waypoint).toEqual({ cost: 25 });
+    el<HTMLInputElement>('sidebar-waypoint').click();
+    await settle();
+    expect(serverRoom(id)!.waypoint).toBeUndefined();
+  });
+});
+
 describe('MapTab on touch', () => {
   const touch = (name: string, ...cols: number[]) => {
     const e = new Event(name, { bubbles: true, cancelable: true });
@@ -394,6 +410,29 @@ describe('MapTab layers', () => {
     tab.render(container, ctx);
     expect(container.querySelector<HTMLInputElement>('[data-map-layer="types"]')!.checked).toBe(false);
     expect(legend().style.display).toBe('');
+  });
+});
+
+describe('MapTab lost fights layer', () => {
+  it('loads the totals only once it is on, and tells a hovered room\'s numbers', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url);
+      const results = { win: 15, wipe: 5, stall: 0, retreat: 0, run: 0 };
+      return { ok: true, status: 200, json: async () => ({ rooms: [{ id: 'b', label: 'Room b', fights: 20, results }] }) };
+    }));
+    expect(el('map-wipe-range').style.display).toBe('none');
+    const box = container.querySelector<HTMLInputElement>('[data-map-layer="wipes"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await settle();
+    expect(urls).toEqual(['/api/admin/analytics/outcomes?days=30']);
+    expect(el('map-zone-legend').textContent).toContain('Under 20 fights');
+    el('admin-map-canvas').dispatchEvent(new MouseEvent('mousemove', point(1)));
+    expect(el('map-hover-info').textContent).toContain('20 fights: 25% lost');
+    choose('map-wipe-range', '7');
+    await settle();
+    expect(urls.at(-1)).toContain('days=7');
   });
 });
 

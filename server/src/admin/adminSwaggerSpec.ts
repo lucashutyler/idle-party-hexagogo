@@ -1,4 +1,4 @@
-import { MAX_STATUS_RESIST_PERCENT } from '@idle-party-rpg/shared';
+import { MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST } from '@idle-party-rpg/shared';
 
 const sharedComponents = {
   securitySchemes: {
@@ -252,6 +252,14 @@ const sharedComponents = {
         entryRequirements: {
           $ref: '#/components/schemas/RoomEntryRequirements',
           description: 'Gate on entering this room. Overrides the tile type gate field by field.',
+        },
+        waypoint: {
+          type: 'object',
+          description: 'Makes the room a fast-travel stop. Parties that have visited it can travel here from any other waypoint.',
+          required: ['cost'],
+          properties: {
+            cost: { type: 'integer', minimum: 0, maximum: MAX_WAYPOINT_COST, description: 'Gold the traveler who sends the party here pays. 0 = free' },
+          },
         },
         transitions: {
           type: 'array',
@@ -535,10 +543,40 @@ export const adminSwaggerSpec = {
         parameters: [
           { name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } },
           { name: 'staff', in: 'query', description: '1 counts admin accounts too.', schema: { type: 'string', enum: ['1'] } },
+          { name: 'class', in: 'query', description: 'Narrows the return rates, comparisons and breaks to one class, as do the parameters below.', schema: { type: 'string' } },
+          { name: 'device', in: 'query', schema: { type: 'string', enum: ['phone', 'tablet', 'desktop'] } },
+          { name: 'source', in: 'query', schema: { type: 'string' } },
+          { name: 'levels', in: 'query', description: 'A level band as the report labels it, such as 5-9.', schema: { type: 'string' } },
+          { name: 'partied', in: 'query', schema: { type: 'string', enum: ['yes', 'no'] } },
+          { name: 'guild', in: 'query', schema: { type: 'string', enum: ['yes', 'no'] } },
         ],
         responses: {
           200: { description: 'The report (AnalyticsReport in shared/src/systems/AnalyticsTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
+          400: { description: 'Unsupported range or filter' },
+        },
+      },
+    },
+    '/api/admin/analytics/outcomes': {
+      get: {
+        tags: ['Overview'],
+        summary: 'Game totals report',
+        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, and what became of each item. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
+        parameters: [{ name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } }],
+        responses: {
+          200: { description: 'The report (OutcomeReport in shared/src/systems/OutcomeTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
           400: { description: 'Unsupported range' },
+        },
+      },
+    },
+    '/api/admin/analytics/tutorial-quest': {
+      put: {
+        tags: ['Overview'],
+        summary: 'Choose the quest that finishes the tutorial',
+        description: 'Turning it in becomes a step in the player analytics report. Null removes the step.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { questId: { type: 'string', nullable: true } } } } } },
+        responses: {
+          200: { description: 'Saved' },
+          404: { description: 'No such quest in the live game' },
         },
       },
     },

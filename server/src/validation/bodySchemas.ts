@@ -1,0 +1,86 @@
+import { z } from 'zod';
+
+const text = z.string().max(500);
+const longText = z.string().max(20_000);
+const id = z.string().max(500).refine(value => !(value in Object.prototype), 'That id is a reserved word.');
+const part = z.looseObject({});
+const parts = z.array(part).nullish();
+const number = z.number();
+
+/** A definition from the World Manager. Its handler says which fields are missing; this only refuses the wrong kind of value. */
+const content = (fields: z.ZodRawShape = {}) => z.looseObject({ id: id.nullish(), name: text.nullish(), ...fields });
+
+const monster = content({
+  hp: number.nullish(), damage: number.nullish(), xp: number.nullish(), goldMin: number.nullish(), goldMax: number.nullish(), drops: parts,
+});
+const item = content({ grantedSkillIds: z.array(id).nullish() });
+const room = z.looseObject({ mapId: id.nullish(), col: number.nullish(), row: number.nullish() });
+
+export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
+  'PUT /accounts/:email/role': z.looseObject({ role: text.nullish() }),
+  'POST /api-tokens': z.looseObject({ label: text.nullish(), expiresAt: text.nullish() }),
+  'POST /invite-list': z.looseObject({ email: text.nullish() }),
+  'POST /reports/:id/clear-guild-text': z.looseObject({ field: text.nullish(), text: longText.nullish() }),
+  'POST /reports/:id/resolve': z.looseObject({ outcome: text.nullish(), note: longText.optional() }),
+  'POST /gifts/preview': z.looseObject({ audience: part.nullish(), contents: part.nullish() }),
+  'POST /gifts': z.looseObject({ previewId: text.nullish(), confirmation: text.nullish() }),
+  'POST /broadcasts/preview': part,
+  'POST /broadcasts': z.looseObject({ previewId: text.nullish() }),
+  'POST /master-reset': z.looseObject({ confirmation: text.nullish() }),
+  'POST /players/:username/class': z.looseObject({ className: text.nullish() }),
+
+  'PUT /world/tile': room.extend({
+    type: text.nullish(), zone: id.nullish(), name: text.nullish(), encounterTable: parts,
+    shopId: id.nullish(), npcId: id.nullish(), dungeonId: id.nullish(), requiredItemId: id.nullish(),
+  }),
+  'DELETE /world/tile': room,
+  'POST /world/edits': z.looseObject({ edit: part.nullish(), force: z.boolean().optional() }),
+  'PUT /world/start-tile': room,
+  'POST /world/map': content({ startTile: z.looseObject({ col: number, row: number }).nullish() }),
+  'DELETE /world/map': z.looseObject({ id: id.nullish() }),
+
+  'PUT /monsters/:id': monster,
+  'POST /monsters/bulk': z.array(monster),
+  'PUT /items/:id': item,
+  'POST /items/bulk': z.array(item),
+  'PUT /sets/:id': content({ itemIds: z.array(id).nullish(), breakpoints: parts, bonuses: part.nullish() }),
+  'PUT /shops/:id': content({ inventory: parts, henchmanIds: z.array(id).nullish() }),
+  'PUT /henchmen/:id': content({ className: text.nullish(), skillIds: z.array(id).nullish() }),
+  'PUT /recipes/:id': content({ ingredients: parts, result: part.nullish(), enhance: part.nullish() }),
+  'PUT /npcs/:id': content({ emoji: text.nullish(), greeting: longText.nullish(), questIds: z.array(id).nullish() }),
+  'PUT /quests/:id': content({ scope: text.nullish(), objectives: parts, rewards: parts }),
+  'PUT /dungeons/:id': content({ floors: parts }),
+  'PUT /zones/:id': content({ displayName: text.nullish(), levelRange: z.array(number).nullish(), encounterTable: parts }),
+  'PUT /encounters/:id': content({ type: text.nullish() }),
+  'PUT /tile-types/:id': content({
+    icon: text.nullish(), color: text.nullish(), traversable: z.boolean().nullish(), requiredItemId: id.nullish(),
+  }),
+  'PUT /skills/:id': content(),
+  'PUT /skill-slots/:className': z.looseObject({ slots: parts }),
+
+  'POST /versions': z.looseObject({ name: text.nullish(), fromVersionId: id.nullish() }),
+  'PUT /versions/:id': z.looseObject({ name: text.nullish() }),
+  'POST /versions/:id/remove-broken-links': z.looseObject({ type: text.optional(), id: id.optional() }),
+  'POST /versions/:id/schedule': z.looseObject({ runAt: text.nullish() }),
+  'PUT /analytics/tutorial-quest': z.looseObject({ questId: id.nullish() }),
+};
+
+/** Routes that change something but read nothing from a JSON body. */
+export const ADMIN_ROUTES_WITHOUT_BODY: readonly string[] = [
+  'DELETE /api-tokens/:id', 'DELETE /oauth-grants/:id', 'DELETE /invite-list/:email',
+  'POST /players/:username/deactivate', 'POST /players/:username/reactivate', 'POST /gifts/:id/continue',
+  'DELETE /monsters/:id', 'DELETE /items/:id', 'DELETE /sets/:id', 'DELETE /shops/:id', 'DELETE /henchmen/:id', 'DELETE /recipes/:id',
+  'DELETE /npcs/:id', 'DELETE /quests/:id', 'DELETE /dungeons/:id', 'DELETE /zones/:id', 'DELETE /encounters/:id',
+  'DELETE /tile-types/:id', 'DELETE /skills/:id', 'DELETE /versions/:id', 'DELETE /deploy-schedule/:id',
+  'POST /tile-types/seed', 'POST /skills/seed', 'POST /versions/:id/publish', 'POST /versions/:id/deploy',
+  'POST /items/:id/artwork', 'DELETE /items/:id/artwork', 'POST /artwork/:kind/:id', 'DELETE /artwork/:kind/:id',
+  'POST /assets/:kind/:id', 'DELETE /assets/:kind/:id',
+];
+
+export const AUTH_BODIES = {
+  login: z.looseObject({ email: text }),
+  approve: z.looseObject({ token: text }),
+  loginCode: z.looseObject({ loginId: text, code: text }),
+  username: z.looseObject({ username: text }),
+  appeal: z.looseObject({ email: text, text: longText }),
+};

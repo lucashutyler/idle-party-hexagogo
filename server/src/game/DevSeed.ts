@@ -38,6 +38,7 @@ import type { GameStateStore, PlayerSaveData } from './GameStateStore.js';
 import type { AccountStore } from '../auth/AccountStore.js';
 
 const DEV_BOT_COUNT = 100;
+export const DEV_BOT_EMAIL_DOMAIN = '@dev.local';
 const DEV_PARTY_SEED = 7919;
 const DEV_PLAYER_SEED = 1337;
 /** What the v2 generator (seed 1) put where the v3 raid entrance now goes. */
@@ -139,7 +140,7 @@ export async function seedDevPlayers(
 
   for (let i = 1; i <= DEV_BOT_COUNT; i++) {
     const username = botUsername(i);
-    const email = `${username}@dev.local`;
+    const email = `${username}${DEV_BOT_EMAIL_DOMAIN}`;
     const acct = await accounts.createAccount(email);
     await accounts.setVerified(email);
     if (!acct.username) {
@@ -200,7 +201,7 @@ function raidEntranceUpgrade(content: ContentStore, generatedTiles: WorldTileDef
     && live.name === V2_RAID_ENTRANCE.name
     && live.type === V2_RAID_ENTRANCE.type
     && !live.dungeonId && !live.shopId && !live.npcId && !live.requiredItemId
-    && !live.encounterTable && !live.entryRequirements && !live.transitions?.length;
+    && !live.encounterTable && !live.entryRequirements && !live.transitions?.length && !live.waypoint;
   return untouched ? generated : null;
 }
 

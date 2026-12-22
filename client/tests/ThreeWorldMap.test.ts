@@ -369,7 +369,7 @@ describe('ThreeWorldMap overlays', () => {
 
     function lockState(level: number, completed: string[] = []): ServerStateMessage {
       return makeState({
-        unlocked: ['t-home', 't-hall', 't-door'],
+        unlocked: ['t-home', 't-hall', 't-door', 't-cellar'],
         otherPlayers: [],
         character: { level, equipment: {}, inventory: {} } as unknown as ServerStateMessage['character'],
         completedQuests: completed.map(questId => ({ questId, completedAt: '' })),
@@ -584,6 +584,92 @@ describe('ThreeWorldMap overlays', () => {
     const tip = container.querySelector('.canvas-map-tooltip') as HTMLElement;
     expect(tip.style.display).toBe('block');
     expect([...tip.children].map(c => c.textContent)).toEqual(['Zone: Home', '🧙 Mira', '🗝️ Crystal Caves', '👥 1 player here']);
+  });
+
+  it('tooltip names the monsters met in a found room, and says when none are known', async () => {
+    const map = new ThreeWorldMap(container, await makeCache());
+    let met: string[] | null = null;
+    map.setMonsterLookup(() => met);
+    map.applyServerState(makeState());
+    expect(hoverRoom(container, 0, 0).join()).not.toContain('⚔️');
+    met = [];
+    expect(hoverRoom(container, 0, 0)).toContain('⚔️ Monsters unknown');
+    met = ['Rat', 'Bat', 'Wolf', 'Bear'];
+    expect(hoverRoom(container, 0, 0)).toContain('⚔️ Rat, Bat, Wolf +1 more');
+    expect(hoverRoom(container, 2, 0).join()).not.toMatch(/Rat|⚔️/);
+  });
+
+  it('tooltip does not name the room behind a door until it is found', async () => {
+    const door = { id: 't-door', mapId: 'overworld', col: 1, row: 0, type: 'plains', zone: 'z', zoneName: 'Zone', name: 'Door', transitions: [{ mapId: 'cellar', tileId: 't-vault' }] };
+    const vault = { id: 't-vault', mapId: 'cellar', col: 0, row: 0, type: 'plains', zone: 'c', name: 'Vault' };
+    const map = new ThreeWorldMap(container, await makeCache([{ ...door, id: 't-home', col: 0, name: 'Home', transitions: [] }, door, vault]));
+    map.applyServerState(makeState({ unlocked: ['t-home', 't-door'], otherPlayers: [] }));
+    expect(hoverRoom(container, 1, 0)).toEqual(['Zone: Door', "🌀 A door to a room you haven't found"]);
+    map.applyServerState(makeState({ unlocked: ['t-home', 't-door', 't-vault'], otherPlayers: [] }));
+    expect(hoverRoom(container, 1, 0)).toEqual(['Zone: Door', '🌀 Vault']);
+  });
+
+  describe('focusWithParty', () => {
+    async function shown(col: number, insets = { right: 0, bottom: 0 }) {
+      localStorage.setItem('mapZoom2', '1');
+      const el = document.createElement('div');
+      Object.defineProperty(el, 'clientWidth', { value: 400 });
+      Object.defineProperty(el, 'clientHeight', { value: 400 });
+      document.body.appendChild(el);
+      const map = new ThreeWorldMap(el, await makeCache());
+      map.applyServerState(makeState());
+      map.pause();
+      map.focusWithParty(col, 0, insets);
+      const cam = map as unknown as { zoom: number; camWorldX: number };
+      const at = (c: number) => 200 + (cubeToPixel(offsetToCube({ col: c, row: 0 })).x - cam.camWorldX) * cam.zoom;
+      const stored = localStorage.getItem('mapZoom2');
+      localStorage.removeItem('mapZoom2');
+      return { zoom: cam.zoom, party: at(0), room: at(col), stored };
+    }
+
+    it('zooms out until both are in view, clear of the sheet, without changing the saved zoom', async () => {
+      const { zoom, party, room, stored } = await shown(7, { right: 60, bottom: 0 });
+      expect(zoom).toBeLessThan(1);
+      expect(party).toBeGreaterThan(0);
+      expect(room).toBeLessThan(340);
+      expect(party).toBeCloseTo(340 - room, 3);
+      expect(stored).toBe('1');
+    });
+
+    it('leaves the saved zoom alone when a press stops it partway', async () => {
+      localStorage.setItem('mapZoom2', '1');
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+      vi.stubGlobal('cancelAnimationFrame', () => {});
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+      const runFrames = () => { for (const frame of frames.splice(0)) frame(performance.now()); };
+      try {
+        const el = document.createElement('div');
+        Object.defineProperty(el, 'clientWidth', { value: 400 });
+        Object.defineProperty(el, 'clientHeight', { value: 400 });
+        document.body.appendChild(el);
+        const map = new ThreeWorldMap(el, await makeCache());
+        map.applyServerState(makeState());
+        runFrames();
+        map.focusWithParty(7, 0, { right: 0, bottom: 0 });
+        now.mockReturnValue(1010);
+        runFrames();
+        expect((map as unknown as { zoom: number }).zoom).toBeLessThan(1);
+        el.querySelector('canvas')!.dispatchEvent(new MouseEvent('mousedown', { clientX: 200, clientY: 200, bubbles: true }));
+        expect(localStorage.getItem('mapZoom2')).toBe('1');
+      } finally {
+        vi.unstubAllGlobals();
+        now.mockRestore();
+        localStorage.removeItem('mapZoom2');
+      }
+    });
+
+    it('keeps the zoom when both already fit, and shows only the room when they never could', async () => {
+      expect((await shown(1)).zoom).toBe(1);
+      const far = await shown(60);
+      expect(far.zoom).toBe(1);
+      expect(far.room).toBeCloseTo(200, 3);
+    });
   });
 
   it('draws the route as one line ending in a pin, instead of a dot per room', async () => {

@@ -35,6 +35,10 @@ import type { ThreeWorldMap, TileClickInfo } from '../ui/ThreeWorldMap';
 import { NpcTalkPopup } from '../ui/NpcTalkPopup';
 import { DungeonEntryPopup } from '../ui/DungeonEntryPopup';
 import type { MapList } from '../ui/MapList';
+import type { MapSearch } from '../ui/MapSearch';
+import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
+import { metMonsterNames } from '../ui/metMonsters';
+import type { MonsterRoom } from '../ui/metMonsters';
 import { showMapToast } from '../ui/MapToast';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { escapeHtml } from '../ui/ItemIcon';
@@ -52,8 +56,9 @@ import type { LevelNote } from '../ui/roomLevels';
 const SHEET_BOTTOM_HEIGHT = 112;
 const SHEET_SIDE_WIDTH = 320;
 const SIDE_SHEET_MIN_WIDTH = 720;
-/** Map height left over the sheet that the four round controls need. Below it only the recentre button stays. */
-const CONTROLS_FULL_MIN_HEIGHT = 218;
+/** Map height left over the sheet that the five round controls need; then without Search; below that only recentre stays. */
+const CONTROLS_FULL_MIN_HEIGHT = 260;
+const CONTROLS_MOST_MIN_HEIGHT = 218;
 const CONTROLS_RECENTER_MIN_HEIGHT = 56;
 /** Where the current room's chips spell out what they do; narrower, a chip shows one word. */
 const SPELLED_OUT_CHIPS_QUERY = '(min-width: 768px)';
@@ -78,6 +83,11 @@ const MAP_KEY_PAN: Readonly<Record<string, readonly [number, number]>> = {
 const MAPS_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">'
   + '<path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>';
 
+const SEARCH_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">'
+  + '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/></svg>';
+/** The Codex marker moves with every kill, so a hovered or opened room asks for a newer one only this often. */
+export const CODEX_REFRESH_MS = 60_000;
+
 export class MapScreen implements Screen {
   private container: HTMLElement;
   private gameContainer: HTMLElement;
@@ -97,6 +107,10 @@ export class MapScreen implements Screen {
   private routeChip?: HTMLElement;
   private viewBanner?: HTMLElement;
   private mapList?: MapList;
+  private mapSearch?: MapSearch;
+  private waypointList?: WaypointList;
+  private codexAskedAt: number | null = null;
+  private unsubscribeCodex?: () => void;
   private readonly autoRunFill = new AutoRunFill();
   private roomView?: RoomView;
   private roomSheet?: RoomSheet;
@@ -217,6 +231,13 @@ export class MapScreen implements Screen {
     if (info && !info.isCurrentTile) this.selectRoom(info, false);
   }
 
+  /** A searched room, with the party in view too when it is on the same map. */
+  private showSearchedRoom(roomId: string): void {
+    this.focusRoom(roomId);
+    const def = this.worldCache.getTileByGuid(roomId);
+    if (def && def.mapId === this.gameClient.lastState?.currentMapId) this.map?.focusWithParty(def.col, def.row, this.sheetInsets());
+  }
+
   /** Opens the room's sheet and sends Go from it; before the map is first built, both wait for it. */
   goToRoomById(roomId: string): void {
     if (!this.map) {
@@ -302,6 +323,8 @@ export class MapScreen implements Screen {
     this.pendingGoRoomId = null;
     this.roomView?.hide();
     this.mapList?.close();
+    this.mapSearch?.close();
+    this.waypointList?.close();
     if (this.viewBanner) release(this.viewBanner);
     this.unsubscribeState?.();
     this.unsubscribeState = undefined;
@@ -546,7 +569,7 @@ export class MapScreen implements Screen {
   /** The first tap on Map shouldn't also pay for fetching and parsing three.js. */
   private preloadMapCode(): void {
     if (saveDataRequested() || typeof window.requestIdleCallback !== 'function') return;
-    runStepsWhenIdle([() => { void Promise.all([import('../ui/ThreeWorldMap'), import('../ui/MapList')]).catch(() => {}); }]);
+    runStepsWhenIdle([() => { void Promise.all([import('../ui/ThreeWorldMap'), import('../ui/MapList'), import('../ui/MapSearch')]).catch(() => {}); }]);
   }
 
   private async createMap(): Promise<void> {
@@ -613,6 +636,7 @@ export class MapScreen implements Screen {
       room: (tile, state) => previewRoomLock(tile.entryRequirements, state) !== null,
       travel: (link, state) => this.travelLocked(link, state),
     });
+    map.setMonsterLookup((room) => this.monstersMetIn(room));
     map.setOnBackgroundClick((blocked) => {
       this.dismissSheet();
       if (blocked) this.showMoveToast(BLOCKED_ROOM_TEXT);
@@ -650,6 +674,11 @@ export class MapScreen implements Screen {
       const state = this.toRoomForecastState(msg, false);
       this.roomView?.updateForecast(msg.target.tileId, state);
       this.roomSheet?.updateForecast(msg.target.tileId, state);
+    });
+    this.unsubscribeCodex?.();
+    this.unsubscribeCodex = this.gameClient.onCodex((codex) => {
+      const shown = this.roomView?.roomId ? this.worldCache.getTileByGuid(this.roomView.roomId) : undefined;
+      if (shown) this.roomView!.updateMetMonsters(shown.id, metMonsterNames(shown, codex));
     });
     this.roomStatus = new RoomStatusPanel(
       this.container,
@@ -735,7 +764,9 @@ export class MapScreen implements Screen {
     const sheetHeight = this.bottomSheetHeight();
     this.container.style.setProperty('--room-sheet-h', `${sheetHeight}px`);
     const free = this.container.clientHeight - (open && layout === 'bottom' ? sheetHeight : 0);
-    this.container.dataset.controls = free >= CONTROLS_FULL_MIN_HEIGHT ? 'full' : free >= CONTROLS_RECENTER_MIN_HEIGHT ? 'some' : 'none';
+    this.container.dataset.controls = free >= CONTROLS_FULL_MIN_HEIGHT ? 'full'
+      : free >= CONTROLS_MOST_MIN_HEIGHT ? 'most'
+      : free >= CONTROLS_RECENTER_MIN_HEIGHT ? 'some' : 'none';
     const covered = layout === 'side' ? { right: SHEET_SIDE_WIDTH, bottom: 0 } : { right: 0, bottom: sheetHeight };
     this.map?.setEdgeArrowInsets(open ? covered : { right: 0, bottom: 0 });
   }
@@ -906,7 +937,18 @@ export class MapScreen implements Screen {
       this.roomView.forecastTileId = this.remoteForecastTileId(info, tileDef, state);
     }
     this.shownForecastKey = state?.social?.party?.forecastKey ?? null;
+    this.roomView.metMonsters = info.isUnlocked && tileDef ? this.monstersMetIn(tileDef) : null;
     this.roomView.show(info);
+  }
+
+  /** Asks for the Codex when there is none yet or it may have aged; what is cached answers meanwhile. */
+  private monstersMetIn(room: MonsterRoom): string[] | null {
+    const now = Date.now();
+    if (!this.gameClient.lastCodex || this.codexAskedAt === null || now - this.codexAskedAt >= CODEX_REFRESH_MS) {
+      this.codexAskedAt = now;
+      this.gameClient.requestCodex();
+    }
+    return metMonsterNames(room, this.gameClient.lastCodex);
   }
 
   private openCurrentRoom(): void {
@@ -952,7 +994,44 @@ export class MapScreen implements Screen {
       case 'dungeon': this.enterDungeon(action.targetId); break;
       case 'travel': void this.travelThrough(action, false); break;
       case 'bind': this.bindHere(action.targetId); break;
+      case 'waypoint': void this.openWaypoints(); break;
     }
+  }
+
+  private async openWaypoints(): Promise<void> {
+    if (!this.waypointList) {
+      const loaded = await import('../ui/WaypointList').catch(() => null);
+      if (!loaded) {
+        this.showMoveToast(OFFLINE_NOTICE);
+        return;
+      }
+      this.waypointList ??= new loaded.WaypointList(
+        this.gameClient, this.worldCache, () => this.canMove(), (entry) => { void this.travelByWaypoint(entry); },
+      );
+    }
+    if (this.active && this.gameClient.lastState?.waypoints) this.waypointList.open();
+  }
+
+  private async travelByWaypoint(entry: WaypointEntry): Promise<void> {
+    const state = this.gameClient.lastState;
+    const dest = this.worldCache.getTileByGuid(entry.roomId);
+    if (!state || !dest) return;
+    const hires = doorHiresText(state, this.worldCache.getMaps(), dest.mapId);
+    const note = this.exitLevelNote(dest.id, state);
+    if (entry.cost > 0 || hires || note?.danger) {
+      const go = await confirmDialog({
+        title: `Travel to ${entry.name}?`,
+        body: [entry.cost > 0 ? `You pay ${entry.cost.toLocaleString('en-US')} gold for the whole party.` : '', hires ?? ''].filter(Boolean).join(' '),
+        note: note ?? undefined,
+        confirmLabel: 'Travel',
+      });
+      if (!go) return;
+    }
+    if (!this.gameClient.sendUseWaypoint(dest.id)) {
+      this.showMoveToast(OFFLINE_NOTICE);
+      return;
+    }
+    this.followCrossingUntil = performance.now() + OWN_TRAVEL_FOLLOW_MS;
   }
 
   private bindHere(roomId: string): void {
@@ -1179,6 +1258,7 @@ export class MapScreen implements Screen {
     this.zoomControls.className = 'map-zoom-controls';
     this.zoomControls.innerHTML = `
       <button type="button" class="map-zoom-btn map-maps-btn" aria-label="Maps" title="Maps">${MAPS_ICON}</button>
+      <button type="button" class="map-zoom-btn map-search-btn" aria-label="Search the map" title="Search the map">${SEARCH_ICON}</button>
       <button type="button" class="map-zoom-btn map-recenter" aria-label="Recenter on your party" title="Recenter on your party" data-lit="0">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
           <circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>
@@ -1194,6 +1274,11 @@ export class MapScreen implements Screen {
     this.zoomControls.querySelector('.map-maps-btn')!.addEventListener('click', (e) => {
       e.stopPropagation();
       void this.openMapList();
+    });
+
+    this.zoomControls.querySelector('.map-search-btn')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void this.openMapSearch();
     });
 
     this.recenterButton.addEventListener('click', (e) => {
@@ -1222,6 +1307,18 @@ export class MapScreen implements Screen {
       this.mapList ??= new loaded.MapList(this.gameClient, this.worldCache, () => this.viewedMapId, (mapId) => this.viewMap(mapId));
     }
     if (this.active) this.mapList.open();
+  }
+
+  private async openMapSearch(): Promise<void> {
+    if (!this.mapSearch) {
+      const loaded = await import('../ui/MapSearch').catch(() => null);
+      if (!loaded) {
+        this.showMoveToast(OFFLINE_NOTICE);
+        return;
+      }
+      this.mapSearch ??= new loaded.MapSearch(this.gameClient, this.worldCache, (roomId) => this.showSearchedRoom(roomId));
+    }
+    if (this.active) this.mapSearch.open();
   }
 
   private isViewable(mapId: string, state: ServerStateMessage): boolean {

@@ -43,6 +43,7 @@ import {
   ROUTE_WARNING_KINDS,
 } from '@idle-party-rpg/shared';
 import type {
+  ClientWaypoint,
   ClientXpGauge,
   GaugeEntry,
   GaugePayInput,
@@ -90,6 +91,8 @@ import type {
   RoomLockInfo,
   WorldTileDefinition,
   QuestKill,
+  FightResult,
+  GameEvent,
 } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { ServerParty } from './ServerParty.js';
@@ -99,6 +102,7 @@ import { moveRefusalText } from './MoveRefusals.js';
 import type { RouteRefusal } from './MoveRefusals.js';
 import type { PartyRoute, SavedPartyRoute } from './ServerParty.js';
 import { routeIndexOf } from './RouteIndexCache.js';
+import { waypointsOf } from './Waypoints.js';
 import { ServerBattleTimer } from './ServerBattleTimer.js';
 import type { CombatFlush } from './ServerBattleTimer.js';
 import { dungeonForecastKey, liveForecastKey, roomForecastKey } from './ForecastService.js';
@@ -106,6 +110,7 @@ import type { ForecastService, ForecastWork } from './ForecastService.js';
 import { AUTO_RETREAT_SKIP_WINDOW, decideAutoRetreat, doorRetreatDelayMs, isKnownSafe, pickRetreatTarget, stratumUpperPct } from './AutoRetreat.js';
 import type { RelocateCause, RetreatCandidate } from './AutoRetreat.js';
 import type { PlayerSession } from './PlayerSession.js';
+import type { GameOutcomeSink } from './GameOutcomes.js';
 import type { CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -119,6 +124,12 @@ const RETREAT_REASON: Record<PendingRetreat['kind'], string> = {
   skip: 'Your party slips away from the fight.',
   relocate: 'Your party falls back to a safer room.',
   door: 'Your party falls back through the door.',
+};
+const DUNGEON_EVENTS: Record<AwayDungeonOutcome, GameEvent> = {
+  in_progress: 'dungeon_entered',
+  cleared: 'dungeon_cleared',
+  ejected: 'dungeon_wiped',
+  left: 'dungeon_left',
 };
 const ROUTE_CHANGED = 'the way on has changed.';
 
@@ -240,6 +251,19 @@ interface MemberRunLoot {
 
 export type PortalResult = { success: true } | { success: false; error: string };
 
+/** What sets one kind of whole-party jump apart from another. */
+export interface PartyJump {
+  /** Checked against the party as it stands once the fight before the trip is settled. */
+  refusal?: () => string | null;
+  notFound: string;
+  arrived: (roomName: string) => string;
+}
+
+const TOWN_PORTAL_JUMP: PartyJump = {
+  notFound: "Someone in your party hasn't found that town yet.",
+  arrived: name => `A town portal took your party to ${name}.`,
+};
+
 interface PartyBattleEntry {
   partyId: string;
   serverParty: ServerParty;
@@ -306,6 +330,7 @@ export class PartyBattleManager {
   private autoRunPolicy: (partyId: string) => boolean = () => false;
   private notify: Notifier = () => {};
   private onDungeonCleared: (members: readonly string[]) => void = () => {};
+  private outcomes?: GameOutcomeSink;
   private keyingParty = false;
   private gaugeRooms = new Map<string, GaugeRoom>();
   private gaugeRoomsEpoch = -1;
@@ -390,6 +415,10 @@ export class PartyBattleManager {
     this.entries.get(partyId)?.battleTimer.syncAutoRun();
   }
 
+  setOutcomeSink(outcomes: GameOutcomeSink): void {
+    this.outcomes = outcomes;
+  }
+
   setNotifier(notify: Notifier): void {
     this.notify = notify;
   }
@@ -438,6 +467,7 @@ export class PartyBattleManager {
               const rName = tileDef?.name ?? '';
               s.addLogEntry(`Moved to ${zName}${rName ? `, ${rName}` : ''}`, 'move');
               s.quests.applyVisit(tileId, allQuests);
+              s.noteWaypoint(tileId);
             }
           }
           this.onMembersMoved?.(members);
@@ -634,6 +664,7 @@ export class PartyBattleManager {
 
     // Before leaving: a party that stays starts its next fight, and that fight's forecast, at once.
     this.cancelLiveForecast(entry);
+    this.noteFightOutcome(entry, 'run');
     entry.battleTimer.escapeBattle();
 
     for (const m of entry.members) {
@@ -795,10 +826,10 @@ export class PartyBattleManager {
   }
 
   /**
-   * Take the whole party to a room every member has found and may enter, through a town portal.
+   * Take the whole party to a room every member has found and may enter, by town portal or waypoint.
    * `onLeave` runs once nothing can refuse the trip any more, before the party moves.
    */
-  portalTo(partyId: string, tileId: string, onLeave: () => void): PortalResult {
+  portalTo(partyId: string, tileId: string, onLeave: () => void, jump: PartyJump = TOWN_PORTAL_JUMP): PortalResult {
     const entry = this.entries.get(partyId);
     if (!entry) return { success: false, error: moveRefusalText('no_party') };
     entry.battleTimer.settlePendingResult();
@@ -808,7 +839,9 @@ export class PartyBattleManager {
     const tile = grid?.getTileById(tileId);
     if (!mapId || !grid || !tile?.isTraversable) return { success: false, error: moveRefusalText('gone') };
     if (tile.id === entry.serverParty.tile.id) return { success: false, error: 'Your party is already there.' };
-    if (!this.foundByAll(entry.members, tile.id)) return { success: false, error: "Someone in your party hasn't found that town yet." };
+    const refusal = jump.refusal?.();
+    if (refusal) return { success: false, error: refusal };
+    if (!this.foundByAll(entry.members, tile.id)) return { success: false, error: jump.notFound };
     const failure = this.checkRoomEntry(entry.members, tile.entryRequirements);
     if (failure) return { success: false, error: failure.reason };
 
@@ -816,10 +849,49 @@ export class PartyBattleManager {
     this.clearRetreatHold(partyId);
     entry.doorArrival = undefined;
     entry.serverParty.switchMap(grid, tile, mapId);
-    this.arrive(entry, mapId, tile, `A town portal took your party to ${this.roomName(tile)}.`);
+    this.arrive(entry, mapId, tile, jump.arrived(this.roomName(tile)));
     entry.battleTimer.restartBattle();
     for (const m of entry.members) this.broadcastToMember(m);
     return { success: true };
+  }
+
+  /** The other waypoints `username` has visited; null unless the party stands at one outside a dungeon. */
+  getWaypoints(partyId: string, username: string): ClientWaypoint[] | null {
+    const entry = this.entries.get(partyId);
+    const costs = waypointsOf(this.content);
+    if (costs.size === 0 || !entry || entry.dungeonRun || !costs.has(entry.serverParty.tile.id)) return null;
+    const viewer = this.getSession(username);
+    const index = routeIndexOf(this.content);
+    const list: ClientWaypoint[] = [];
+    for (const [roomId, cost] of costs) {
+      if (roomId === entry.serverParty.tile.id || !viewer?.hasFoundWaypoint(roomId)) continue;
+      const waitingOn = [...entry.members].filter(m => !this.hasVisitedWaypoint(m, roomId));
+      const mapId = index.mapOf(roomId);
+      const room = mapId ? this.grids.get(mapId)?.getTileById(roomId) : undefined;
+      const locked = this.checkRoomEntry(entry.members, room?.entryRequirements) !== null;
+      list.push({ roomId, cost, ...(waitingOn.length > 0 ? { waitingOn } : {}), ...(locked ? { locked: true as const } : {}) });
+    }
+    return list;
+  }
+
+  /** Why the party can't take `payer`'s trip between waypoints from where it stands now, or null. */
+  waypointRefusal(partyId: string, roomId: string, payer: PlayerSession): string | null {
+    const entry = this.entries.get(partyId);
+    if (!entry) return moveRefusalText('no_party');
+    const costs = waypointsOf(this.content);
+    if (!costs.has(entry.serverParty.tile.id)) return 'Your party has to stand at a waypoint first.';
+    const cost = costs.get(roomId);
+    if (cost === undefined) return 'There is no waypoint there.';
+    if (!this.hasVisitedWaypoint(payer.username, roomId)) return "You haven't visited that waypoint yet.";
+    const waitingOn = [...entry.members].filter(m => !this.hasVisitedWaypoint(m, roomId));
+    if (waitingOn.length > 0) return `${waitingOn.join(', ')} ${waitingOn.length === 1 ? "hasn't" : "haven't"} visited that waypoint yet.`;
+    if (payer.getGold() < cost) return `You need ${cost.toLocaleString('en-US')} gold for that trip.`;
+    return null;
+  }
+
+  private hasVisitedWaypoint(username: string, roomId: string): boolean {
+    const session = this.getSession(username);
+    return !!session && session.hasFoundWaypoint(roomId) && session.isTileIdUnlocked(roomId);
   }
 
   /** What every way through a door shares. Never restarts the fight or broadcasts: the door step runs inside the battle loop. */
@@ -837,6 +909,7 @@ export class PartyBattleManager {
       session.switchMapGrid(destTile);
       session.addLogEntry(logLine, 'move');
       session.quests.applyVisit(destTile.id, quests);
+      session.noteWaypoint(destTile.id);
     }
     this.onMembersMoved?.(entry.members);
   }
@@ -1507,6 +1580,7 @@ export class PartyBattleManager {
     }
 
     const tileId = entry.serverParty.tile.id;
+    for (const username of entry.members) this.getSession(username)?.noteWaypoint(tileId);
     this.logSidelinedHires(entry, highestLevel(roster.filter(p => !p.isHenchman)));
     const { table, tile } = this.encounterSource(tileId, zone);
     const rolled = rollEncounter(zone, allMonsters, allZones, allEncounters, table);
@@ -1541,6 +1615,7 @@ export class PartyBattleManager {
     this.settlePotions(combat);
 
     if (!entry.dungeonRun) this.noteGaugeFight(entry, combat, result);
+    this.noteFightOutcome(entry, fightResult(combat, result));
     if (result === 'victory') {
       this.payVictory(entry, combat);
       return;
@@ -1552,6 +1627,24 @@ export class PartyBattleManager {
       session.recordAway(l => recordAwayBattle(l, { won: false }));
     }
     if (entry.dungeonRun) this.handleDungeonDefeat(entry);
+  }
+
+  /** Before the result is applied: a win can move the run to its next floor, and a loss ends it. */
+  private noteFightOutcome(entry: PartyBattleEntry, result: FightResult): void {
+    const combat = entry.battleTimer.currentCombat;
+    if (!this.outcomes || !combat) return;
+    const fighters = humansIn(combat);
+    const run = entry.dungeonRun;
+    const tile = entry.serverParty.tile;
+    this.outcomes.fight({
+      result,
+      ms: combatRealElapsedMs(combat),
+      fighters,
+      hires: combat.players.length - fighters.length,
+      place: run
+        ? { dungeonId: run.dungeonId, floor: run.currentFloorIndex + 1 }
+        : { tileId: tile.id, zoneId: tile.zone, encounterId: entry.battle?.entryId ?? '' },
+    });
   }
 
   /** Take each player's drunk potions out of their bags, once per fight. */
@@ -1663,6 +1756,7 @@ export class PartyBattleManager {
         // Dungeon floors aren't overworld tiles — don't unlock neighbours mid-run.
         { unlockTiles: !entry.dungeonRun, kills: killed.length },
       );
+      this.outcomes?.fightXp(fighter, humans.length, hires.length, kept.xp);
       const run = entry.runGauge;
       if (run) run.xp.set(fighter.username, (run.xp.get(fighter.username) ?? 0) + kept.xp);
       const loot = this.runLoot(entry, fighter.username);
@@ -2174,6 +2268,7 @@ export class PartyBattleManager {
     const entry = this.entries.get(partyId);
     const pending = entry?.pendingRetreat;
     if (!entry) return;
+    this.noteFightOutcome(entry, 'retreat');
     this.cancelLiveForecast(entry);
     if (!pending || pending.battleId !== battleId) return;
     entry.pendingRetreat = undefined;
@@ -2396,7 +2491,7 @@ export class PartyBattleManager {
     // Consume the entry item from every member (validation guarantees it's present).
     if (requiredItemId && consumes) {
       for (const username of entry.members) {
-        this.getSession(username)?.removeOneFromInventory(requiredItemId);
+        if (this.getSession(username)?.removeOneFromInventory(requiredItemId)) this.outcomes?.item(username, requiredItemId, 'used');
       }
     }
 
@@ -2657,6 +2752,7 @@ export class PartyBattleManager {
   }
 
   private recordDungeonOutcome(entry: PartyBattleEntry, dungeon: Pick<DungeonDefinition, 'id' | 'name'>, outcome: AwayDungeonOutcome): void {
+    this.outcomes?.event(entry.members, DUNGEON_EVENTS[outcome]);
     const record = { dungeonId: dungeon.id, name: dungeon.name, outcome };
     for (const username of entry.members) this.getSession(username)?.recordAway(l => recordAwayDungeon(l, record));
   }
@@ -2752,6 +2848,12 @@ function copyRun(run: DungeonRunState): DungeonRunState {
 
 function humansIn(combat: PartyCombatState): PartyCombatant[] {
   return combat.players.filter(p => !p.isHenchman);
+}
+
+/** The engine calls a stalled fight a defeat; someone still standing tells them apart. */
+function fightResult(combat: PartyCombatState, result: BattleResult): FightResult {
+  if (result === 'victory') return 'win';
+  return combat.players.some(p => p.currentHp > 0) ? 'stall' : 'wipe';
 }
 
 function highestLevel(humans: readonly { level: number }[]): number {

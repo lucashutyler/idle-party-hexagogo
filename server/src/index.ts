@@ -41,12 +41,20 @@ import { BroadcastService } from './staff/BroadcastService.js';
 import { BROADCAST_LOG_FILE, GIFT_LOG_FILE, JsonStaffLogStore } from './staff/StaffLogStore.js';
 import { AnalyticsService } from './analytics/AnalyticsService.js';
 import { JsonAnalyticsStore } from './analytics/AnalyticsStore.js';
-import { createAnalyticsSources } from './analytics/analyticsSources.js';
+import { createAnalyticsSources, createOutcomeSources } from './analytics/analyticsSources.js';
+import { GameOutcomeRecorder } from './analytics/GameOutcomeRecorder.js';
+import { JsonOutcomeStore } from './analytics/OutcomeStore.js';
 import { createAnalyticsRoutes } from './analytics/analyticsRoutes.js';
 import { mountAssetDirs } from './assetMounts.js';
 import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
 import { JsonSessionStore } from './auth/JsonSessionStore.js';
+import { sessionSecrets } from './auth/sessionSecrets.js';
+import { rotateSessions } from './auth/sessionRotation.js';
+import { SessionWatch } from './auth/SessionWatch.js';
+import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js';
+import { bodyParserErrors } from './validation/checkBody.js';
+import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
 import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice, parseNotificationPreferences } from '@idle-party-rpg/shared';
 import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, isQuestScreen, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
@@ -104,7 +112,7 @@ function goToPlayerReply(result: GoToPlayerResult, username: string, pickUp: boo
 }
 
 function chatRefusal(message: string): ServerErrorMessage {
-  return message === CHAT_SEND_LIMIT_REFUSAL || isCommandRefusal(message)
+  return message === CHAT_SEND_LIMIT_REFUSAL || isSpamRefusal(message) || isCommandRefusal(message)
     ? { type: 'error', message, code: 'chat_refused', sendLimited: true }
     : { type: 'error', message, code: 'chat_refused' };
 }
@@ -130,6 +138,8 @@ const server = createServer(app);
 const store = new JsonFileStore();
 const sessionStore = new JsonSessionStore('data/sessions');
 const accountStore = new AccountStore();
+const sessionWatch = new SessionWatch(sessionStore, username => accountStore.findByUsername(username)?.deactivated === true);
+const messageIntake = new MessageIntake();
 const tokenStore = new TokenStore();
 const inviteListStore = new InviteListStore();
 const apiTokenStore = new ApiTokenStore();
@@ -139,6 +149,7 @@ const gameLoop = new GameLoop(store);
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
+const outcomes = new GameOutcomeRecorder(new JsonOutcomeStore(), createOutcomeSources(accountStore, () => playerManager, () => gameLoop.contentStore));
 // playerManager is set during init(), use gameLoop.playerManager after init
 let playerManager: typeof gameLoop.playerManager;
 
@@ -153,7 +164,7 @@ app.set('trust proxy', 1);
 // --- Session middleware ---
 const sessionMiddleware = session({
   store: sessionStore,
-  secret: process.env.SESSION_SECRET ?? 'dev-secret',
+  secret: sessionSecrets(process.env),
   resave: false,
   rolling: true,
   saveUninitialized: false,
@@ -176,6 +187,7 @@ app.use(cors({
 app.use('/mcp', express.json({ limit: '2mb' }));
 app.use('/api/admin/world/edits', express.json({ limit: '2mb' }));
 app.use(express.json());
+app.use(bodyParserErrors);
 
 // Device token: persistent cookie that survives logout for duplicate detection
 app.use((req, res, next) => {
@@ -197,6 +209,7 @@ app.use((req, res, next) => {
 });
 
 app.use(sessionMiddleware);
+app.use(rotateSessions(sessionStore));
 
 // --- Admin auth (session cookie or API token, both resolved to an admin role) ---
 import { createAdminAuth } from './admin/adminMiddleware.js';
@@ -281,6 +294,7 @@ app.use('/api/admin', createAdminRoutes({
   versionStore: () => gameLoop.versionStore,
   assetStore,
   analytics,
+  outcomes,
   reports,
   staff: { audiences, gifts, broadcasts },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
@@ -331,17 +345,23 @@ if (process.env.NODE_ENV === 'production') {
 // --- WebSocket with session auth ---
 const wss = new WebSocketServer(WS_SERVER_OPTIONS);
 
-/**
- * Parse the session from an HTTP upgrade request.
- * Returns the session's username if authenticated, or null.
- */
-function getSessionUsername(req: IncomingMessage): Promise<string | null> {
+interface UpgradeSession {
+  username: string;
+  sessionId: string;
+  expiresAt: number | null;
+}
+
+/** Parse the session from an HTTP upgrade request, or null when it has no username. */
+function getUpgradeSession(req: IncomingMessage): Promise<UpgradeSession | null> {
   return new Promise((resolve) => {
     // Use express-session middleware to parse the cookie
     const res = { end() {} } as any;
     sessionMiddleware(req as any, res, () => {
-      const sess = (req as any).session;
-      resolve(sess?.username ?? null);
+      const { session: sess, sessionID } = req as any;
+      const expires = sess?.cookie?.expires;
+      resolve(sess?.username
+        ? { username: sess.username, sessionId: sess.currentId ?? sessionID, expiresAt: expires ? new Date(expires).getTime() : null }
+        : null);
     });
   });
 }
@@ -354,9 +374,10 @@ server.on('upgrade', async (req, socket, head) => {
   // Node removes its own listener on upgrade, and ws adds one only in handleUpgrade.
   socket.on('error', warnUpgradeSocketError);
 
-  const username = await getSessionUsername(req).catch(() => null);
+  const signedIn = await getUpgradeSession(req).catch(() => null);
+  const username = signedIn?.username;
 
-  if (!username || username === 'undefined' || isStoreFileName(username)) {
+  if (!signedIn || !username || username === 'undefined' || isStoreFileName(username)) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     socket.destroy();
     return;
@@ -373,6 +394,7 @@ server.on('upgrade', async (req, socket, head) => {
   socket.removeListener('error', warnUpgradeSocketError);
   wss.handleUpgrade(req, socket, head, (ws) => {
     (ws as any)._username = username;
+    sessionWatch.watch(ws, signedIn);
     wss.emit('connection', ws, req);
   });
 });
@@ -409,9 +431,18 @@ wss.on('connection', (ws, req) => {
     ws.close(1011, 'Login failed');
   });
 
+  const intake = messageIntake.connect(username);
+
   ws.on('message', (data) => {
+    if (ws.readyState !== ws.OPEN) return;
+    const received = intake.receive(data);
+    if (!received.ok) {
+      if (received.reply) ws.send(JSON.stringify(received.reply));
+      if (received.close) ws.close(WS_CLOSE_TOO_MANY_MESSAGES, 'Too many messages');
+      return;
+    }
+    const { msg } = received;
     try {
-      const msg = JSON.parse(data.toString());
       analytics.noteAction(username, msg.type);
 
       if (msg.type === 'request_state') {
@@ -832,6 +863,12 @@ wss.on('connection', (ws, req) => {
         const result = playerManager.handleUsePortal(username, msg.itemId);
         if (result.success) return;
         ws.send(JSON.stringify({ type: 'error', message: result.error, code: 'item_use_refused' }));
+        return;
+      }
+
+      if (msg.type === 'use_waypoint' && typeof msg.roomId === 'string') {
+        const result = playerManager.handleUseWaypoint(username, msg.roomId);
+        if (!result.success) ws.send(JSON.stringify(travelRefusal(result.error)));
         return;
       }
 
@@ -1962,12 +1999,14 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
-    } catch {
+    } catch (err) {
+      console.error(`[WS] "${msg.type}" from "${username}" failed:`, err);
       ws.send(JSON.stringify({ type: 'error', message: 'Invalid message format' }));
     }
   });
 
   ws.on('close', () => {
+    sessionWatch.forget(ws);
     playerManager.removeConnection(ws);
     analytics.samplePlayer(username);
   });
@@ -1992,6 +2031,7 @@ async function start() {
   await apiTokenStore.load();
   await mcpOAuthStore.load();
   await analytics.load();
+  await outcomes.load();
   await reports.load();
   setInterval(() => {
     reports.prune().catch(err => console.error('[Reports] Could not delete old reports:', err));
@@ -2001,15 +2041,18 @@ async function start() {
   apiTokenStore.startFlush();
   mcpOAuthStore.startFlush();
   sessionStore.startReap();
+  sessionWatch.start();
 
   const t1 = performance.now();
   await gameLoop.init(accountStore);
   console.log(`[Startup] GameLoop.init completed in ${(performance.now() - t1).toFixed(1)}ms`);
 
   playerManager = gameLoop.playerManager;
+  playerManager.setOutcomeSink(outcomes);
   await gifts.load();
   await broadcasts.load();
   analytics.start();
+  outcomes.start();
 
   server.listen(PORT, () => {
     console.log(`[Startup] Server listening on port ${PORT} — total startup ${(performance.now() - startupStart).toFixed(1)}ms`);
@@ -2022,7 +2065,9 @@ async function shutdown(signal: string) {
   await apiTokenStore.stopFlush();
   await mcpOAuthStore.stopFlush();
   sessionStore.stopReap();
+  sessionWatch.stop();
   await analytics.stop();
+  await outcomes.stop();
   await gameLoop.shutdown();
   process.exit(0);
 }
