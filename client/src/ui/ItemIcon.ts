@@ -68,17 +68,16 @@ export function getItemSetId(itemId: string, setDefs: Record<string, SetDefiniti
   return null;
 }
 
-function renderSlotArt(slot: string, wrapClass: string, imgClass: string, glyphClass: string): string {
+function renderSlotArt(slot: string, wrapClass: string, imgClass: string, glyphClass: string, alt = SLOT_LABELS[slot] ?? slot): string {
   const src = SLOT_ICONS[slot];
   if (!src) return '';
-  const label = SLOT_LABELS[slot] ?? slot;
   const glyph = SLOT_GLYPHS[slot] ?? '';
   const hasArt = isAssetLoaded(src) ? ' has-art' : '';
-  return `<span class="${wrapClass}${hasArt}"><span class="${glyphClass}" aria-hidden="true">${glyph}</span>${renderTrackedImg(src, { className: imgClass, alt: label, lazy: true })}</span>`;
+  return `<span class="${wrapClass}${hasArt}"><span class="${glyphClass}" aria-hidden="true">${glyph}</span>${renderTrackedImg(src, { className: imgClass, alt, lazy: true })}</span>`;
 }
 
 function renderSlotDogear(slot: string): string {
-  return renderSlotArt(slot, 'item-dogear', 'item-dogear-img', 'item-dogear-glyph');
+  return renderSlotArt(slot, 'item-dogear', 'item-dogear-img', 'item-dogear-glyph', '');
 }
 
 export interface ItemIconOptions {
@@ -117,17 +116,17 @@ export function renderItemIcon(itemId: string, def: ItemDefinition, options?: It
   // Custom emoji icon (e.g., potions): render emoji centered, skip artwork lookup + initials.
   let inner: string;
   if (def.iconEmoji) {
-    inner = `<span class="item-square-emoji">${escapeHtml(def.iconEmoji)}</span>`;
+    inner = `<span class="item-square-emoji" aria-hidden="true">${escapeHtml(def.iconEmoji)}</span>`;
   } else {
-    inner = `${renderTrackedImg(artworkUrl('item', itemId), { className: 'item-square-img', lazy: true })}<span class="item-square-initials">${escapeHtml(initials)}</span>`;
+    inner = `${renderTrackedImg(artworkUrl('item', itemId), { className: 'item-square-img', lazy: true })}<span class="item-square-initials" aria-hidden="true">${escapeHtml(initials)}</span>`;
   }
 
   if (options?.showSetIndicator && options.setDefs && getItemSetId(itemId, options.setDefs)) {
-    inner += `<span class="item-square-set">S</span>`;
+    inner += `<span class="item-square-set" aria-hidden="true">S</span>`;
   }
 
   const upgrade = def.variant?.upgrade ?? 0;
-  if (upgrade > 0) inner += `<span class="item-square-upgrade">+${upgrade}</span>`;
+  if (upgrade > 0) inner += `<span class="item-square-upgrade" aria-hidden="true">+${upgrade}</span>`;
 
   if (options?.qty != null && options.qty > 1) {
     inner += `<span class="item-square-qty">${options.qty}</span>`;
@@ -140,9 +139,11 @@ export function renderItemIcon(itemId: string, def: ItemDefinition, options?: It
     }
   }
 
+  if (options?.interactive) inner += `<span class="visually-hidden">${escapeHtml(def.name)}</span>`;
+
   const tooltip = escapeHtml(options?.tooltip ?? def.name);
   const title = options?.tooltip || options?.interactive ? ` title="${tooltip}"` : '';
-  const role = options?.interactive ? ` role="button" tabindex="0" aria-label="${escapeHtml(def.name)}"` : '';
+  const role = options?.interactive ? ' role="button" tabindex="0"' : '';
   return `<div class="item-square${shinyClass}${extraClass}" data-tooltip="${tooltip}"${title}${role} style="--rarity:${rarityColor}${itemBg}"${dataStr}>${inner}</div>`;
 }
 
@@ -155,10 +156,10 @@ export interface ItemCellOptions extends Omit<ItemIconOptions, 'interactive'> {
 export function renderItemCell(itemId: string, def: ItemDefinition, options?: ItemCellOptions): string {
   const color = RARITY_COLORS[def.rarity ?? 'common'] ?? RARITY_COLORS.common;
   const unusable = options?.unusable ? ' item-cell-unusable' : '';
-  const label = escapeHtml(options?.unusable ? `${def.name}, can't be used by your class` : def.name);
-  return `<div class="item-cell${unusable}" role="button" tabindex="0" aria-label="${label}">`
+  const note = options?.unusable ? '<span class="visually-hidden">can\'t be used by your class</span>' : '';
+  return `<div class="item-cell${unusable}" role="button" tabindex="0">`
     + renderItemIcon(itemId, def, options)
-    + `<span class="item-cell-name" style="color:${color}">${escapeHtml(def.name)}</span></div>`;
+    + `<span class="item-cell-name" style="color:${color}">${escapeHtml(def.name)}</span>${note}</div>`;
 }
 
 /** Empty equipment slot showing a faded slot icon. */

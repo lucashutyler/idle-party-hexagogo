@@ -15,6 +15,7 @@ import type {
   DungeonDefinition,
   SkillDefinition,
   SkillSlot,
+  ContentNeeds,
   DesignNote,
   WorldEventDefinition,
 } from '@idle-party-rpg/shared';
@@ -58,6 +59,8 @@ export interface ApiTokenData {
   expiresAt: string | null;
   lastUsedAt: string | null;
   expired: boolean;
+  /** Set on a limited token. */
+  scope?: string;
 }
 
 /** An MCP client an admin approved through the OAuth consent page. */
@@ -127,6 +130,8 @@ export interface ContentVersion {
   createdAt: string;
   createdFrom: string | null;
   publishedAt: string | null;
+  needs?: ContentNeeds;
+  importedFrom?: string;
 }
 
 export type TabId =

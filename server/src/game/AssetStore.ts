@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { ASSET_KIND_INFO, isValidAssetId, canonicalAssetId, assetPublicPath } from '@idle-party-rpg/shared';
@@ -68,7 +69,17 @@ export function inspectPng(buf: Buffer): PngHeader {
   return { width, height };
 }
 
+export interface AssetDigest {
+  id: string;
+  bytes: number;
+  sha256: string;
+}
+
+export const sha256Hex = (data: Buffer): string => crypto.createHash('sha256').update(data).digest('hex');
+
 export class AssetStore {
+  private readonly digests = new Map<string, AssetDigest & { mtimeMs: number }>();
+
   /** Absolute path of a kind's folder. Resolved per call so tests can chdir. */
   private dirFor(kind: AssetKind): string {
     return path.resolve(ASSET_KIND_INFO[kind].dir);
@@ -156,6 +167,26 @@ export class AssetStore {
     } catch {
       return null;
     }
+  }
+
+  /** Size and hash of every file of a kind that can be served, sorted by id. A file is read again only when its size or time changes. */
+  async listDigests(kind: AssetKind): Promise<AssetDigest[]> {
+    const found: AssetDigest[] = [];
+    for (const id of (await this.listIds(kind)).filter(id => isValidAssetId(id) && canonicalAssetId(kind, id) === id).sort()) {
+      const file = path.join(this.dirFor(kind), `${id}.png`);
+      try {
+        const { size, mtimeMs } = await fs.stat(file);
+        let digest = this.digests.get(file);
+        if (!digest || digest.bytes !== size || digest.mtimeMs !== mtimeMs) {
+          digest = { id, bytes: size, mtimeMs, sha256: sha256Hex(await fs.readFile(file)) };
+          this.digests.set(file, digest);
+        }
+        found.push({ id, bytes: digest.bytes, sha256: digest.sha256 });
+      } catch {
+        this.digests.delete(file);
+      }
+    }
+    return found;
   }
 
   /** True when a kind's folder holds art for this id. */

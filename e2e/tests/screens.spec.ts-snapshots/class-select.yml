@@ -1,0 +1,19 @@
+- heading "Choose Your Class" [level=1]
+- paragraph: Each class is weak alone but powerful in a party.
+- radiogroup "Class":
+  - 'radio /Knight Knight Massive HP pool, low damage\. Guard reduces physical damage taken\. \d+ HP, \+5 a level 2 physical damage, \+2 a level Acts every 3\.6 seconds Guard: Armor that grows with your level: blocks about \d+% of physical damage from enemies your level \(less from stronger ones\)\./':
+    - img "Knight": 🛡️
+    - text: "/Knight Massive HP pool, low damage\\. Guard reduces physical damage taken\\. \\d+ HP, \\+5 a level 2 physical damage, \\+2 a level Acts every 3\\.6 seconds Guard: Armor that grows with your level: blocks about \\d+% of physical damage from enemies your level \\(less from stronger ones\\)\\./"
+  - 'radio /Archer Archer High physical damage, very low HP\. Pierce gives critical hits\. 8 HP, \+1 a level \d+ physical damage, \+2\.2 a level Acts every 2 seconds Pierce: \d+% chance to deal a critical hit \(2x damage\)\./':
+    - img "Archer": 🏹
+    - text: "/Archer High physical damage, very low HP\\. Pierce gives critical hits\\. 8 HP, \\+1 a level \\d+ physical damage, \\+2\\.2 a level Acts every 2 seconds Pierce: \\d+% chance to deal a critical hit \\(2x damage\\)\\./"
+  - 'radio /Priest Priest Holy damage, moderate HP\. Bless reduces magical damage for the party\. \d+ HP, \+2 a level 3 holy damage, \+1 a level Acts every 1\.8 seconds Bless: Wards the whole party: blocks about \d+% of magical and holy damage from enemies your level\. Only the strongest Bless in the party counts\./':
+    - img "Priest": ✨
+    - text: "/Priest Holy damage, moderate HP\\. Bless reduces magical damage for the party\\. \\d+ HP, \\+2 a level 3 holy damage, \\+1 a level Acts every 1\\.8 seconds Bless: Wards the whole party: blocks about \\d+% of magical and holy damage from enemies your level\\. Only the strongest Bless in the party counts\\./"
+  - 'radio /Mage Mage High magical damage, very low HP\. Burn increases damage per level\. 8 HP, \+1 a level \d+ magical damage, \+2\.8 a level Acts every 2\.5 seconds Burn: \+2\.8 magical damage per level\./':
+    - img "Mage": 🔮
+    - text: ""
+  - 'radio /Bard Bard Low stats, but Rally makes the whole party hit harder\. \d+ HP, \+1 a level 1 physical damage, \+1\.4 a level Acts every 2\.5 seconds Rally: \+\d+% damage to the whole party for each player in the party\./':
+    - img "Bard": 🎻
+    - text: "/Bard Low stats, but Rally makes the whole party hit harder\\. \\d+ HP, \\+1 a level 1 physical damage, \\+1\\.4 a level Acts every 2\\.5 seconds Rally: \\+\\d+% damage to the whole party for each player in the party\\./"
+- button "Pick a class" [disabled]

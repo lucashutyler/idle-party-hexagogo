@@ -16,11 +16,14 @@
     "build": "npm run build --workspace=shared && npm run build --workspace=client && npm run build --workspace=server",
     "test": "npm run test --workspaces --if-present",
     "test:shared": "npm run test --workspace=shared",
+    "test:e2e": "tsc -p e2e && playwright test --config e2e/playwright.config.ts",
     "typecheck": "tsc --build",
     "content:lab": "tsx tools/content-lab/cli.ts",
     "start": "NODE_ENV=production node server/dist/index.js"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "concurrently": "^9.0.0",
     "typescript": "^5.3.3"
   },

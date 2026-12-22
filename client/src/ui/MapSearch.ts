@@ -62,6 +62,8 @@ export class MapSearch {
     });
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
+      // Closing gives focus back to the opener, which this same Enter would press again.
+      e.preventDefault();
       const first = this.results?.querySelector<HTMLElement>('.map-search-item')?.dataset.roomId;
       if (first) this.pick(first);
     });

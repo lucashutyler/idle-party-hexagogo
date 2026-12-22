@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Idle Party RPG</title>
     <meta name="description" content="An idle RPG you play with friends. Your party keeps adventuring, even while you are away." />
     <meta property="og:type" content="website" />
@@ -34,10 +34,11 @@
       </div>
     </div>
     <div id="app">
-      <div id="top-hud"></div>
-      <div id="persistent-xp-bar"></div>
+      <header id="top-hud"></header>
+      <section id="persistent-xp-bar"></section>
       <nav id="bottom-nav"></nav>
-      <div id="screen-container">
+      <main id="screen-container">
+        <h1 id="screen-title" class="visually-hidden"></h1>
         <div id="screen-offline" class="screen"></div>
         <div id="screen-suspended" class="screen"></div>
         <div id="screen-verify" class="screen"></div>
@@ -53,8 +54,8 @@
         <div id="screen-social" class="screen"></div>
         <div id="screen-craft" class="screen"></div>
         <div id="screen-settings" class="screen"></div>
-      </div>
-      <div id="utility-strip"></div>
+      </main>
+      <section id="utility-strip"></section>
       <div id="chat-popout-root"></div>
     </div>
     <div id="notification-center-root"></div>

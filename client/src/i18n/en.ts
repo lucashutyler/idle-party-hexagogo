@@ -1,6 +1,7 @@
 /** The English table, and the list of keys every other language fills in. See docs/architecture/client.md → Languages. */
 export const EN = {
   'nav.main': 'Main',
+  'nav.shortcuts': 'Shortcuts',
   'nav.map': 'Map',
   'nav.items': 'Hero',
   'nav.combat': 'Battle',
@@ -47,6 +48,9 @@ export const EN = {
   'settings.language': 'Language',
   'settings.language.sub': 'Saved on this device. The game reloads to change it.',
 
+  'testServer.notice': 'Test server. Progress here is separate from the live game.',
+  'testServer.dismiss': 'Hide this notice',
+
   'login.tagline': 'Your party keeps adventuring, even while you are away.',
   'login.email': 'Email',
   'login.email.example': 'you@example.com',
@@ -62,6 +66,7 @@ export const EN = {
   'login.signingIn': 'Signing in…',
   'login.otherEmail': 'Use a different email',
   'login.expired': 'That sign-in expired. Please ask for a new code.',
+  'login.hint.test': 'No email is sent on this test server. A new address makes a new account.',
   'login.invite.title': '{name} invited you to play',
   'login.invite.text': 'New here? Sign in and you become friends. You join their party after the tutorial.',
   'login.invite.gone': 'That invite link has been used or has run out. You can still sign in.',

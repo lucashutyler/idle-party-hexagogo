@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { accessibleName } from './accessibleNames';
 import type { ItemDefinition } from '@idle-party-rpg/shared';
 import { renderItemIcon, renderItemCell, renderEmptySlotIcon, wireRoleButtons, writeItemSquareQty } from '../src/ui/ItemIcon';
 import { closeItemPopup, renderItemPopupContent, showItemPopup } from '../src/ui/ItemPopup';
@@ -120,7 +121,7 @@ describe('renderItemCell', () => {
   it('marks an item the class cannot use, in text as well', () => {
     const cell = mount(renderItemCell('cell_dim', def('cell_dim'), { unusable: true }));
     expect(cell.classList.contains('item-cell-unusable')).toBe(true);
-    expect(cell.getAttribute('aria-label')).toContain("can't be used");
+    expect(accessibleName(cell)).toContain("can't be used");
   });
 
   it('escapes the name', () => {
