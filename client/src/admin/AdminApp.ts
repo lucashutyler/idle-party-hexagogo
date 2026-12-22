@@ -15,6 +15,7 @@ import { fetchAdmin } from './api';
 import { applyUiSize, getUiSize, setUiSize } from './components/UiSize';
 import { closeAllModals } from './components/Modal';
 import { openReview } from './versions/review';
+import { shareHeight } from '../ui/shareHeight';
 import { loadServerInfo, markTestTitle } from '../ui/testServer';
 import type { ContentSection } from './versions/versionApi';
 
@@ -82,6 +83,7 @@ export class AdminApp implements AdminContext {
   accounts: AccountData[] = [];
   private inviteOnly = false;
   private serverInfo: ServerInfo | null = null;
+  private stopSharingHeight = () => {};
   versions: ContentVersion[] = [];
   activeVersionId: string | null = null;
   selectedVersionId: string | null = null;
@@ -320,6 +322,9 @@ export class AdminApp implements AdminContext {
         </div>
       </div>
     `;
+
+    this.stopSharingHeight();
+    this.stopSharingHeight = shareHeight(this.container.querySelector<HTMLElement>('.admin-topbar')!, '--admin-topbar-shown');
 
     // Wire sidebar nav
     this.container.querySelectorAll<HTMLButtonElement>('.admin-sidebar-btn[data-tab]').forEach(btn => {

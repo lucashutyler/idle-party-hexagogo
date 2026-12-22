@@ -1,5 +1,6 @@
 import type { ServerInfo } from '@idle-party-rpg/shared';
 import { t } from '../i18n';
+import { shareHeight } from './shareHeight';
 
 const DISMISSED_KEY = 'testServerNoticeHidden';
 const TITLE_MARK = '[Test] ';
@@ -33,10 +34,12 @@ export function showTestServer(host: HTMLElement = document.body): void {
   hide.setAttribute('aria-label', t('testServer.dismiss'));
   hide.addEventListener('click', () => {
     sessionStorage.setItem(DISMISSED_KEY, '1');
+    stopSharing();
     bar.remove();
     delete document.documentElement.dataset.testServer;
   });
   bar.append(text, hide);
   document.documentElement.dataset.testServer = '';
   host.append(bar);
+  const stopSharing = shareHeight(bar, '--test-server-height');
 }

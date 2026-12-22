@@ -168,7 +168,7 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
   display: flex;
   align-items: center;
   gap: var(--admin-gap-loose);
-  height: var(--admin-topbar-height);
+  min-height: var(--admin-topbar-height);
   padding: 0 var(--admin-pad-page-x);
   background: var(--admin-panel);
   border-bottom: 1px solid var(--admin-border);
@@ -242,7 +242,7 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
 .admin-shell-body {
   display: flex;
   flex: 1;
-  min-height: calc(100vh - var(--admin-topbar-height));
+  min-height: calc(100vh - var(--admin-topbar-shown, var(--admin-topbar-height)));
   position: relative;
 }
 
@@ -256,8 +256,8 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
   flex-direction: column;
   gap: var(--admin-gap-tight);
   position: sticky;
-  top: var(--admin-topbar-height);
-  height: calc(100vh - var(--admin-topbar-height));
+  top: var(--admin-topbar-shown, var(--admin-topbar-height));
+  height: calc(100vh - var(--admin-topbar-shown, var(--admin-topbar-height)));
   overflow-y: auto;
 }
 .admin-sidebar-spacer { flex: 1; }
@@ -294,7 +294,7 @@ a:hover { color: var(--admin-link-hover); text-decoration: underline; }
 .admin-sidebar-backdrop {
   display: none;
   position: fixed;
-  inset: var(--admin-topbar-height) 0 0 0;
+  inset: var(--admin-topbar-shown, var(--admin-topbar-height)) 0 0 0;
   background: rgba(0, 0, 0, 0.4);
   z-index: 40;
 }
@@ -1015,6 +1015,12 @@ body.admin-modal-open { overflow: hidden; }
 .version-check-problems > li { padding: 8px 0; border-top: 1px solid var(--admin-border); overflow-wrap: anywhere; }
 .version-check-link { padding: 2px 4px; background: none; border: none; color: var(--admin-link); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
 .version-check-ids { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 0 6px 16px; }
+.version-header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.version-header-actions [hidden] { display: none; }
+.version-transfer-artwork ul { max-height: 240px; overflow-y: auto; overflow-wrap: anywhere; }
+.version-transfer-artwork > summary { cursor: pointer; }
+.version-transfer-pick { display: flex; flex-direction: column; gap: 4px; }
+.version-transfer-pick select { width: 100%; min-width: 0; }
 .version-schedule-history { margin-top: 12px; }
 .version-schedule-history > summary { cursor: pointer; }
 .version-schedule-time { display: flex; flex-direction: column; gap: 4px; }
@@ -1144,7 +1150,7 @@ body.admin-modal-open { overflow: hidden; }
   gap: var(--admin-gap-tight);
 }
 [data-skills-class] {
-  scroll-margin-top: calc(var(--admin-topbar-height) + var(--admin-gap));
+  scroll-margin-top: calc(var(--admin-topbar-shown, var(--admin-topbar-height)) + var(--admin-gap));
 }
 .skills-class-desc {
   color: var(--admin-text-muted);
@@ -1294,7 +1300,7 @@ body.admin-modal-open { overflow: hidden; }
 }
 .admin-map-layout {
   display: flex;
-  height: calc(100vh - var(--admin-topbar-height) - 40px);
+  height: calc(100vh - var(--admin-topbar-shown, var(--admin-topbar-height)) - 40px);
   min-height: 480px;
 }
 .admin-map-canvas-area {
@@ -1564,13 +1570,13 @@ body.admin-modal-open { overflow: hidden; }
   .admin-topbar-title { display: none; }
   .admin-sidebar {
     position: fixed;
-    top: var(--admin-topbar-height);
+    top: var(--admin-topbar-shown, var(--admin-topbar-height));
     left: 0;
     bottom: 0;
     z-index: 50;
     transform: translateX(-100%);
     transition: transform 0.18s ease;
-    height: calc(100vh - var(--admin-topbar-height));
+    height: calc(100vh - var(--admin-topbar-shown, var(--admin-topbar-height)));
   }
   body.admin-sidebar-open .admin-sidebar { transform: translateX(0); }
   body.admin-sidebar-open .admin-sidebar-backdrop { display: block; }
@@ -1606,13 +1612,20 @@ body.admin-modal-open { overflow: hidden; }
   #version-review-all,
   #version-review-go,
   #version-schedule-go,
-  #version-schedule .admin-btn { min-height: 44px; min-width: 44px; }
+  #version-schedule .admin-btn,
+  .version-header-actions .admin-btn,
+  .version-transfer-pick select,
+  #version-bring-go,
+  #version-transfer .admin-btn { min-height: 44px; min-width: 44px; }
+  #token-scope-input { min-height: 44px; max-width: 100%; }
+  .version-transfer-artwork > summary { padding: 11px 0; }
   .version-diff-section > summary,
   .version-schedule-history > summary,
   #version-checks summary { padding: 11px 0; }
   .admin-map-sidebar { width: 100%; max-height: 60vh; }
 
   .admin-status-bar { font-size: 0.9em; }
+  .admin-topbar { flex-wrap: wrap; padding-block: var(--admin-gap); }
 }
 
 /* ---- API Tokens page ---- */
@@ -1640,6 +1653,8 @@ body.admin-modal-open { overflow: hidden; }
 .admin-table code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 @media (max-width: 600px) {
+  .admin-server { flex: 0 1 auto; max-width: calc(100% - 60px); }
+  .admin-server:not(:empty) ~ .admin-status-bar { flex-basis: 100%; justify-content: flex-start; }
   .admin-status-bar select { max-width: 140px; }
   .admin-stats { grid-template-columns: repeat(2, 1fr); }
   .admin-page-header { flex-direction: column; align-items: flex-start; }

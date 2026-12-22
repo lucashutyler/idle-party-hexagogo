@@ -104,6 +104,7 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `SES_SNS_TOPIC_ARN` | SNS topic that SES reports bounces and spam complaints to | No |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Keys for push notifications (`npx web-push generate-vapid-keys`) and a `mailto:` address for push services to reach you. Without them push shows as not set up | No |
 | `ADMIN_EMAILS` | Comma-separated emails that are automatically **super admins** — the bootstrap set for the World Manager. Super admins grant `admin`/`superadmin` to everyone else from the dashboard. | Yes |
+| `CONTENT_LINK_NAME`, `CONTENT_LINK_URL`, `CONTENT_LINK_TOKEN` | Another server to bring content versions from (see [Move content between servers](#move-content-between-servers)) | No |
 | `INVITE_ONLY` | `true` restricts sign-in to admins, the admin-managed invite list and new players with a player's invite link | No |
 
 ### Notification emails and push
@@ -154,11 +155,23 @@ Pushes to `main` automatically deploy via GitHub Actions. The workflow SSHs into
 
 ### Test server
 
-`sudo ./setup-prod.sh --staging` installs a test server beside or instead of a live one, on the `staging` branch. Add `--no-nginx` when a tunnel connects straight to the game's port. It sets `SERVER_ROLE=staging`, which shows a "Test server" bar, tells search engines to stay away, turns notification emails off, and lets any email address sign in at once with no email sent, as on localhost. Never put real player data on it.
+`sudo ./setup-prod.sh --staging` installs a test server beside or instead of a live one, on the `staging` branch. Add `--no-nginx` when a tunnel connects straight to the game's port. It sets `SERVER_ROLE=staging`, which shows a "Test server" bar, tells search engines to stay away, turns notification emails off, and lets any email address sign in at once with no email sent, as on localhost. Never put real player data on it: the script refuses a folder that already holds a game that isn't a test server.
 
 The super admin is the made-up `ADMIN_EMAILS` address in its `.env`. Treat it like a password: anyone who types it is an admin there.
 
 Pushes to `staging` don't run the deploy workflow. Update the server from a timer that fetches the branch, runs `npm ci`, `deploy/client-release.sh build` and `activate`, and restarts the service.
+
+### Move content between servers
+
+In the World Manager, **Versions** can export a version to a file and import one as a draft. To bring versions straight from another server, such as a test server:
+
+1. On the other server, open **API Tokens** and make a token that allows **Only reading published versions**.
+2. In this server's `.env`, set `CONTENT_LINK_NAME`, `CONTENT_LINK_URL` (https) and `CONTENT_LINK_TOKEN`, then restart it.
+3. **Bring from &lt;name&gt;** appears on the Versions page. The version arrives as a draft; publish and deploy it as usual.
+
+Never put a full token, or any token of the live server, on a test server.
+
+Behind nginx, files over 1 MB need `client_max_body_size 20m;` in the `server` block. New sites have it. Sites that certbot changed are not updated by the deploy, so add it there once by hand and reload nginx. Bringing a version from a linked server doesn't need it.
 
 ### Client releases and rollback
 
@@ -489,6 +502,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Compare any two content versions, see what a deploy changes, and open the entry behind each problem
 - [x] Draft checks for forgotten content, and removal of broken links
 - [x] Scheduled deploys
+- [x] Move versions between servers: export, import, and pull from a linked server
 - [x] Item preview with upgrades, sources and real drop odds
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
