@@ -62,7 +62,9 @@ import { LEADERS_ONLY, moveRefusalText } from './game/MoveRefusals.js';
 import { canMove } from './game/social/PartySystem.js';
 import { parseForecastRequestTarget } from './game/ForecastService.js';
 import { getVapidPublicKey } from './game/social/BrowserPushNotificationDriver.js';
-import { isEmailConfigured } from './auth/EmailService.js';
+import { notificationEmailsOn } from './auth/EmailService.js';
+import { createEmailRoutes } from './email/emailRoutes.js';
+import { SlidingWindowLimiter } from './RateLimiter.js';
 import { CHAT_SEND_LIMIT_REFUSAL, FRIEND_REQUEST_LIMIT, FRIEND_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './game/social/ChatRateLimiter.js';
 import { isCommandRefusal } from './game/social/chatCommands.js';
 import { FRIEND_REQUEST_NOTICE_WINDOW_MS } from './game/social/NotificationService.js';
@@ -146,6 +148,7 @@ const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
 const gameLoop = new GameLoop(store);
+const EMAIL_RESUMES_PER_DAY = 3;
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
@@ -278,10 +281,32 @@ app.get('/api/notifications/vapid-public-key', requireAuth, (_req, res) => {
   res.json({ publicKey: getVapidPublicKey() });
 });
 
-// Whether email notifications can actually be delivered — false only in production without SES configured
-app.get('/api/notifications/email-configured', requireAuth, (_req, res) => {
-  res.json({ configured: isEmailConfigured() });
+// Whether notification emails can be delivered at all, and why they stopped for this player if they did
+app.get('/api/notifications/email-configured', requireAuth, (req, res) => {
+  const account = accountStore.findByUsername(req.session!.username!);
+  res.json({ configured: notificationEmailsOn(), problem: account?.emailProblem?.kind ?? null });
 });
+
+const emailResumes = new SlidingWindowLimiter(EMAIL_RESUMES_PER_DAY, 24 * 60 * 60_000);
+
+app.post('/api/notifications/email-resume', requireAuth, (req, res, next) => {
+  const account = accountStore.findByUsername(req.session!.username!);
+  if (!account?.emailProblem) {
+    res.json({ success: true });
+    return;
+  }
+  if (!emailResumes.tryTake(account.email)) {
+    res.status(429).json({ error: 'That was tried a few times today. Try again tomorrow.' });
+    return;
+  }
+  accountStore.clearEmailProblem(account.email).then(() => res.json({ success: true }), next);
+});
+
+app.use('/api/email', createEmailRoutes({
+  accountStore,
+  turnOffEmail: (username, scope) => playerManager.turnOffEmail(username, scope),
+  topicArn: () => process.env.SES_SNS_TOPIC_ARN?.trim() || undefined,
+}));
 
 app.use('/api/admin', createAdminRoutes({
   playerManager: () => playerManager,

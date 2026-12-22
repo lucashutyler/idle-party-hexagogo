@@ -84,3 +84,23 @@ a:focus-visible {
 .region p:last-child {
   margin-bottom: 0;
 }
+
+button {
+  width: 100%;
+  max-width: 420px;
+  min-height: 48px;
+  margin-bottom: 12px;
+  padding: 10px 16px;
+  border: 2px solid #ffcb3d;
+  border-radius: 12px;
+  background: #18234d;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}

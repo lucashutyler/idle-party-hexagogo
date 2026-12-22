@@ -1661,9 +1661,9 @@ export class PlayerSession {
 
   getNotificationPreferences(): NotificationPreferences { return this.notificationPreferences; }
   setNotificationPreferences(prefs: NotificationPreferences): void {
-    // keep-when-absent: another device's window may predate the quiet hours; turning them off sends `enabled: false`
-    const quietHours = prefs.quietHours ?? this.notificationPreferences.quietHours;
-    this.notificationPreferences = quietHours ? { ...prefs, quietHours } : prefs;
+    // keep-when-absent: another device's window may predate these; turning quiet hours off sends `enabled: false`
+    const { quietHours, cadence } = this.notificationPreferences;
+    this.notificationPreferences = { ...(quietHours ? { quietHours } : {}), ...(cadence ? { cadence } : {}), ...prefs };
   }
 
   getPushSubscriptions(): WebPushSubscription[] { return this.pushSubscriptions; }

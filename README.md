@@ -99,8 +99,33 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `AWS_SECRET_ACCESS_KEY` | AWS credentials for SES | Yes |
 | `AWS_REGION` | AWS region (default: us-east-1) | No |
 | `SES_FROM_EMAIL` | Email sender address | Yes |
+| `NOTIFICATION_EMAILS_PER_DAY` | The most notification emails sent in 24 hours, to all players together (default: 1000). `0` turns them off. Sign-in codes are never counted or held back | No |
+| `SES_NOTIFICATION_CONFIG_SET` | SES configuration set used for notification emails only | No |
+| `SES_SNS_TOPIC_ARN` | SNS topic that SES reports bounces and spam complaints to | No |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Keys for push notifications (`npx web-push generate-vapid-keys`) and a `mailto:` address for push services to reach you. Without them push shows as not set up | No |
 | `ADMIN_EMAILS` | Comma-separated emails that are automatically **super admins** — the bootstrap set for the World Manager. Super admins grant `admin`/`superadmin` to everyone else from the dashboard. | Yes |
 | `INVITE_ONLY` | `true` restricts sign-in to admins plus the admin-managed invite list | No |
+
+### Notification emails and push
+
+All of this is optional. Push and email are off for every player until they turn them on, and if you skip a step here, only what that step adds is missing. Restart the service after changing `.env`.
+
+**Unsubscribe button in mail apps.** Every notification email has unsubscribe links in its text, with nothing to set up. For mail apps to show their own unsubscribe button too, the AWS user needs `ses:SendRawEmail` as well as `ses:SendEmail`. Without it the log says so once and emails go out without the button.
+
+**Bounces and spam complaints.** Set this up so the game stops mailing addresses that fail or complain. Without it the game keeps trying them, which can hurt the sender your sign-in codes share.
+
+1. In Amazon SNS, in the same region as SES, create a **Standard** topic and copy its ARN.
+2. In `.env`, set `SES_SNS_TOPIC_ARN` to that ARN and restart. The game only listens to that topic.
+3. In SES, create a configuration set. Turn on its own suppression list settings and choose no reasons, so a complaint about a notification doesn't also put the address on your account's suppression list, where sign-in codes would stop too.
+4. Add an event destination to it: hard bounces and complaints, to the SNS topic.
+5. Set `SES_NOTIFICATION_CONFIG_SET` to its name and restart. If the name is wrong, notification emails fail and the log says why; sign-in codes don't use it.
+6. In SNS, add an **HTTPS** subscription to the topic with the endpoint `https://<your domain>/api/email/ses-events`. Leave raw message delivery off. The game confirms it by itself, and the subscription then shows as Confirmed.
+
+If Cloudflare or another proxy challenges visitors, let `/api/email/` through: Amazon and mail apps can't answer a challenge.
+
+**Several instances** can share one topic. Give each its own subscription.
+
+**Push on iPhone and iPad** works only for a game opened from the Home Screen, on iOS 16.4 or newer: in Safari tap Share, then Add to Home Screen, open the game from the new icon, sign in and turn push on under Settings → Notifications. The game tells players this in the same place.
 
 ### After Setup
 
@@ -302,6 +327,12 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Notification preferences UI (category × channel grid, per-channel kill switch, enable/disable all)
 - [x] In-app notification bell (dropdown inbox, unread badge, live toasts, ended party invites marked as ended)
 - [x] Quiet hours (push and email held back between two times in the player's time zone, everything still in the bell)
+- [x] Hourly or daily summaries for push and email, kept through a restart and without what was already read
+- [x] Unsubscribe links, email limits, and no more mail to addresses that bounce or complain
+- [x] Tapping a push opens the screen it is about; Home Screen steps for push on iPhone and iPad
+- [x] World event news as its own notification, a few times a day at most
+- [ ] Automatic world event notices (needs world events and timed bosses)
+- [ ] Weekly stats summary by email (monsters defeated, XP, items)
 - [x] Tab title shows new messages and invites while the game is in a background tab
 - [x] PWA scaffolding (installable manifest, service worker, offline app-shell caching)
 - [ ] Guild room combat notifications

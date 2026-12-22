@@ -31,6 +31,7 @@ import { PersistentXpBar } from './ui/PersistentXpBar';
 import { TitleFlasher } from './ui/TitleFlasher';
 import { TopHud } from './ui/TopHud';
 import { NotificationCenter } from './ui/NotificationCenter';
+import { pushTargets } from './network/PushTargets';
 import { RecapModal } from './ui/RecapModal';
 import { OpenedBanner } from './ui/OpenedBanner';
 import { DungeonResultModal } from './ui/DungeonResultModal';
@@ -609,6 +610,7 @@ export class App {
 
     navigate(sessionStorage.getItem(ACTIVE_SCREEN_KEY) ?? DEFAULT_SCREEN);
     shellReady = true;
+    pushTargets.onTarget(target => notifications.openFromPush(target));
 
     this.cancelPrebuild?.();
     if (!saveDataRequested()) this.cancelPrebuild = runStepsWhenIdle(this.screenManager.prebuildSteps(PREBUILT_SCREENS));

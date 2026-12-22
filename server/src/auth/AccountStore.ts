@@ -1,4 +1,5 @@
 import { writeFile, rename, mkdir } from 'fs/promises';
+import { randomUUID } from 'crypto';
 import path from 'path';
 import type { AdminRole } from './AdminRoles.js';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from './nameFilter.js';
@@ -26,6 +27,15 @@ export interface Account {
    * Emails in ADMIN_EMAILS are super admins regardless of this field — see AdminRoles.ts.
    */
   role?: AdminRole;
+  /** Names the account in unsubscribe links, so they hold no email address or name. */
+  mailId?: string;
+  emailProblem?: EmailProblem;
+}
+
+/** Why notification emails to an account stopped. Sign-in emails still go out. */
+export interface EmailProblem {
+  kind: 'bounce' | 'complaint';
+  at: string;
 }
 
 interface AccountsData {
@@ -186,6 +196,35 @@ export class AccountStore {
     const account = this.accounts[email.toLowerCase()];
     if (!account) return;
     account.reactivationRequest = text;
+    await this.save();
+  }
+
+  /** The account's `mailId`, made and saved the first time it is asked for. */
+  async mailIdFor(account: Account): Promise<string> {
+    if (!account.mailId) {
+      account.mailId = randomUUID();
+      await this.save();
+    }
+    return account.mailId;
+  }
+
+  findByMailId(mailId: string): Account | null {
+    return Object.values(this.accounts).find(account => account?.mailId === mailId) ?? null;
+  }
+
+  /** Notes that mail to this address fails or was marked as spam. False when there is no such account. */
+  async setEmailProblem(email: string, kind: EmailProblem['kind']): Promise<boolean> {
+    const account = this.findByEmail(email);
+    if (!account) return false;
+    account.emailProblem = { kind, at: new Date().toISOString() };
+    await this.save();
+    return true;
+  }
+
+  async clearEmailProblem(email: string): Promise<void> {
+    const account = this.findByEmail(email);
+    if (!account?.emailProblem) return;
+    delete account.emailProblem;
     await this.save();
   }
 

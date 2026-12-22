@@ -1,6 +1,6 @@
 import type { GameClient } from '../network/GameClient';
-import type { NotificationEntry, NotificationNavigationTarget, PartyInvite, PartyJoinRequest } from '@idle-party-rpg/shared';
-import { resolveNotificationNavigation } from '@idle-party-rpg/shared';
+import type { NotificationEntry, NotificationNavigationTarget, PartyInvite, PartyJoinRequest, PushTarget } from '@idle-party-rpg/shared';
+import { pushNavigationWithoutEntry, resolveNotificationNavigation } from '@idle-party-rpg/shared';
 import { confirmDialog } from './ConfirmDialog';
 import { bringToFront, dismissModals, release, wireFocusOnInteract } from './ModalStack';
 import { PartyInviteCard } from './PartyInviteCard';
@@ -228,6 +228,16 @@ export class NotificationCenter {
     const id = row.dataset.id!;
     this.gameClient.sendMarkNotificationRead(id);
     this.navigateFor(id);
+  }
+
+  /** Follows a push the player tapped. With no screen of its own to go to, it opens the list. */
+  openFromPush({ id, eventKey }: PushTarget): void {
+    this.gameClient.sendMarkNotificationRead(id);
+    const entry = this.notifications.find(n => n.id === id);
+    const target = entry ? resolveNotificationNavigation(entry) : pushNavigationWithoutEntry(eventKey);
+    dismissModals();
+    if (target.kind === 'none' || (entry && endedNote(entry, this.live))) this.openDropdown();
+    else this.onNavigate(target);
   }
 
   /** Resolves and applies the click-to-navigate target for a notification, closing the dropdown if it navigates. */

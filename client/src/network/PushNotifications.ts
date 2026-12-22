@@ -16,6 +16,14 @@ export function isPushSupported(): boolean {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
+/** Safari there offers push only to a site opened from the Home Screen. An iPad calls itself a Mac, but has a touchscreen. */
+export function needsHomeScreenForPush(): boolean {
+  const { userAgent, maxTouchPoints } = navigator;
+  const isAppleTouch = /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
+  const isInstalled = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
+  return isAppleTouch && !isInstalled && !isPushSupported();
+}
+
 export function getPushPermission(): NotificationPermission | 'unsupported' {
   if (!isPushSupported()) return 'unsupported';
   return Notification.permission;
