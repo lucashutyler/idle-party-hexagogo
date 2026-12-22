@@ -31,9 +31,13 @@ jobs:
         run: npm run build
 
   browser:
-    name: Browser and accessibility tests
+    name: Browser and accessibility tests (${{ matrix.screen }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: [phone, phone-320, desktop]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,13 +55,13 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Test
-        run: npm run test:e2e
+        run: npm run test:e2e -- --project ${{ matrix.screen }}
 
       - name: Keep traces of failures
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-test-results
+          name: browser-test-results-${{ matrix.screen }}
           path: |
             e2e/.results
             e2e/.run/*/game.log
