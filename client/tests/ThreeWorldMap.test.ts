@@ -636,6 +636,34 @@ describe('ThreeWorldMap overlays', () => {
       expect(stored).toBe('1');
     });
 
+    it('leaves the saved zoom alone when a press stops it partway', async () => {
+      localStorage.setItem('mapZoom2', '1');
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+      vi.stubGlobal('cancelAnimationFrame', () => {});
+      const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+      const runFrames = () => { for (const frame of frames.splice(0)) frame(performance.now()); };
+      try {
+        const el = document.createElement('div');
+        Object.defineProperty(el, 'clientWidth', { value: 400 });
+        Object.defineProperty(el, 'clientHeight', { value: 400 });
+        document.body.appendChild(el);
+        const map = new ThreeWorldMap(el, await makeCache());
+        map.applyServerState(makeState());
+        runFrames();
+        map.focusWithParty(7, 0, { right: 0, bottom: 0 });
+        now.mockReturnValue(1010);
+        runFrames();
+        expect((map as unknown as { zoom: number }).zoom).toBeLessThan(1);
+        el.querySelector('canvas')!.dispatchEvent(new MouseEvent('mousedown', { clientX: 200, clientY: 200, bubbles: true }));
+        expect(localStorage.getItem('mapZoom2')).toBe('1');
+      } finally {
+        vi.unstubAllGlobals();
+        now.mockRestore();
+        localStorage.removeItem('mapZoom2');
+      }
+    });
+
     it('keeps the zoom when both already fit, and shows only the room when they never could', async () => {
       expect((await shown(1)).zoom).toBe(1);
       const far = await shown(60);

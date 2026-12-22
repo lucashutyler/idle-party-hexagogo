@@ -1119,13 +1119,14 @@ button.room-sheet-go[hidden] { display: none; }
 #screen-map[data-sheet="bottom"] .map-zoom-controls {
   transform: translateY(calc(-1 * var(--room-sheet-h, 112px)));
 }
+#screen-map[data-controls="most"] button.map-search-btn,
 #screen-map[data-controls="some"] button.map-zoom-btn:not(.map-recenter),
 #screen-map:is([data-controls="some"], [data-controls="none"]) .room-status,
 #screen-map[data-controls="none"] .map-zoom-controls {
   display: none;
 }
 /* A taller map leaves the controls clear of the panel, which is only as tall as its content. */
-@media (max-height: 759px) {
+@media (max-height: 809px) {
   #screen-map[data-sheet="side"] .map-zoom-controls {
     transform: translateX(-320px);
   }

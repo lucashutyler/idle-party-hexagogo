@@ -109,9 +109,14 @@ export class RoomView {
   updateMetMonsters(roomId: string, names: string[] | null): void {
     if (this.overlay.style.display === 'none' || this.roomId !== roomId) return;
     this.metMonsters = names;
+    // On the modal, not the line: showing the line moves every button below it.
+    deferWhilePressed(this.modal, () => this.fillMetMonsters());
+  }
+
+  private fillMetMonsters(): void {
     const line = this.modal.querySelector<HTMLElement>('.room-view-monsters');
     if (!line) return;
-    line.hidden = !names;
+    line.hidden = !this.metMonsters;
     line.textContent = this.metMonstersLine();
   }
 

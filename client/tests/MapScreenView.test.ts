@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RoomLockInfo, ServerMoveBlockedMessage, ServerRouteConfirmMessage, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../src/network/GameClient';
 import { WorldCache } from '../src/network/WorldCache';
@@ -578,6 +578,8 @@ describe('The lock card\'s next step', () => {
 });
 
 describe('traveling by waypoint', () => {
+  beforeAll(async () => { await import('../src/ui/WaypointList'); }, 30_000);
+
   async function atWaypoint(cost: number) {
     const state = partyState({ waypoints: [{ roomId: 'g0', cost }], character: { level: 3, equipment: {}, gold: 100 } as never });
     const m = await mount(state);
@@ -603,6 +605,8 @@ describe('traveling by waypoint', () => {
 });
 
 describe('map search', () => {
+  beforeAll(async () => { await import('../src/ui/MapSearch'); }, 30_000);
+
   async function pick(query: string): Promise<void> {
     document.querySelector<HTMLElement>('.map-search-btn')!.click();
     await vi.waitFor(() => { if (!document.querySelector('.map-search-input')) throw new Error('no search yet'); });

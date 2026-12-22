@@ -56,8 +56,9 @@ import type { LevelNote } from '../ui/roomLevels';
 const SHEET_BOTTOM_HEIGHT = 112;
 const SHEET_SIDE_WIDTH = 320;
 const SIDE_SHEET_MIN_WIDTH = 720;
-/** Map height left over the sheet that the five round controls need. Below it only the recentre button stays. */
+/** Map height left over the sheet that the five round controls need; then without Search; below that only recentre stays. */
 const CONTROLS_FULL_MIN_HEIGHT = 260;
+const CONTROLS_MOST_MIN_HEIGHT = 218;
 const CONTROLS_RECENTER_MIN_HEIGHT = 56;
 /** Where the current room's chips spell out what they do; narrower, a chip shows one word. */
 const SPELLED_OUT_CHIPS_QUERY = '(min-width: 768px)';
@@ -763,7 +764,9 @@ export class MapScreen implements Screen {
     const sheetHeight = this.bottomSheetHeight();
     this.container.style.setProperty('--room-sheet-h', `${sheetHeight}px`);
     const free = this.container.clientHeight - (open && layout === 'bottom' ? sheetHeight : 0);
-    this.container.dataset.controls = free >= CONTROLS_FULL_MIN_HEIGHT ? 'full' : free >= CONTROLS_RECENTER_MIN_HEIGHT ? 'some' : 'none';
+    this.container.dataset.controls = free >= CONTROLS_FULL_MIN_HEIGHT ? 'full'
+      : free >= CONTROLS_MOST_MIN_HEIGHT ? 'most'
+      : free >= CONTROLS_RECENTER_MIN_HEIGHT ? 'some' : 'none';
     const covered = layout === 'side' ? { right: SHEET_SIDE_WIDTH, bottom: 0 } : { right: 0, bottom: sheetHeight };
     this.map?.setEdgeArrowInsets(open ? covered : { right: 0, bottom: 0 });
   }

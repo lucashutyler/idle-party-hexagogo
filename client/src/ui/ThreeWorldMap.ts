@@ -136,6 +136,8 @@ interface CameraAnim {
   targetZoom: number;
   startTime: number;
   duration: number;
+  /** Whether a press that stops it partway stores the zoom it had reached. */
+  savesZoom: boolean;
 }
 
 function easeOutCubic(t: number): number {
@@ -789,7 +791,7 @@ export class ThreeWorldMap {
     const zoom = Math.min(this.camAnim?.targetZoom ?? this.zoom, fit);
     const x = (room.x + party.x + insets.right / zoom) / 2;
     const y = (room.y + party.y + insets.bottom / zoom) / 2;
-    this.animateCamera(x, y, zoom, FOLLOW_TWEEN_MS);
+    this.animateCamera(x, y, zoom, FOLLOW_TWEEN_MS, false);
   }
 
   /** Nudges the camera just enough that a room clears the panel docked at the right or bottom. */
@@ -982,7 +984,7 @@ export class ThreeWorldMap {
     }
   }
 
-  private animateCamera(targetX: number, targetY: number, targetZoom: number, duration: number): void {
+  private animateCamera(targetX: number, targetY: number, targetZoom: number, duration: number, savesZoom = true): void {
     if (this.destroyed) return;
     if (reducedMotion() || this.paused || this.canvasCssWidth() <= 0) {
       this.camWorldX = targetX;
@@ -1004,6 +1006,7 @@ export class ThreeWorldMap {
       targetZoom,
       startTime: performance.now(),
       duration,
+      savesZoom,
     };
     this.ensureAnimLoop();
   }
@@ -1011,7 +1014,7 @@ export class ThreeWorldMap {
   /** Holds the camera where it was last drawn, so that a press hits what the player is looking at. */
   private stopCameraAnim(): void {
     if (!this.camAnim) return;
-    if (this.camAnim.startZoom !== this.camAnim.targetZoom) this.persistZoom(this.zoom);
+    if (this.camAnim.savesZoom && this.camAnim.startZoom !== this.camAnim.targetZoom) this.persistZoom(this.zoom);
     this.camAnim = null;
     this.endGesture();
     this.settleZoom();

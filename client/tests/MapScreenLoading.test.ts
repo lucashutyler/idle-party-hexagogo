@@ -788,6 +788,10 @@ describe('MapScreen room selection', () => {
     expect(screen.dataset.sheet).toBe('bottom');
     expect(screen.dataset.controls).toBe('full');
 
+    Object.defineProperty(screen, 'clientHeight', { configurable: true, value: 112 + 218 });
+    map.tap(info({ col: 4 }));
+    expect(screen.dataset.controls).toBe('most');
+
     Object.defineProperty(screen, 'clientHeight', { configurable: true, value: 149 });
     map.tap(info({ col: 5 }));
     expect(screen.dataset.controls).toBe('none');

@@ -61,6 +61,19 @@ describe('RoomView modal pipeline', () => {
     expect(line()).toBeNull();
   });
 
+  it('waits for a press on a button to end before the monsters line moves it', () => {
+    const view = new RoomView(document.body, () => {});
+    view.roomId = 'room-1';
+    view.show(makeInfo());
+    const line = document.querySelector<HTMLElement>('.room-view-monsters')!;
+    const button = document.querySelector<HTMLElement>('.room-view button')!;
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    view.updateMetMonsters('room-1', ['Rat']);
+    expect(line.hidden).toBe(true);
+    document.dispatchEvent(new Event('pointercancel'));
+    expect(line.hidden).toBe(false);
+  });
+
   it('show() makes the overlay visible (display: flex)', () => {
     const parent = document.createElement('div');
     document.body.appendChild(parent);
