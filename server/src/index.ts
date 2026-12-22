@@ -1528,8 +1528,8 @@ wss.on('connection', (ws, req) => {
           const party = playerManager.parties.getParty(partyId);
           for (const m of party?.members ?? []) {
             const s = playerManager.getSessionByUsername(m.username);
-            if (outgoingName) s?.addLogEntry(`${outgoingName} leaves the party.`, 'move');
-            s?.addLogEntry(`${def.name} joins the party.`, 'move');
+            if (outgoingName) s?.addLogEntry(`${outgoingName} leaves the party.`, 'notice');
+            s?.addLogEntry(`${def.name} joins the party.`, 'notice');
           }
           playerManager.partyBattles.henchmenChanged(partyId, [result]);
           for (const m of party?.members ?? []) playerManager.sendStateToPlayer(m.username);
@@ -1551,7 +1551,7 @@ wss.on('connection', (ws, req) => {
         if (partyId) {
           const party = playerManager.parties.getParty(partyId);
           for (const m of party?.members ?? []) {
-            playerManager.getSessionByUsername(m.username)?.addLogEntry(`${name} leaves the party.`, 'move');
+            playerManager.getSessionByUsername(m.username)?.addLogEntry(`${name} leaves the party.`, 'notice');
           }
           playerManager.partyBattles.henchmenChanged(partyId);
           for (const m of party?.members ?? []) playerManager.sendStateToPlayer(m.username);
@@ -1780,8 +1780,8 @@ wss.on('connection', (ws, req) => {
             return quantity > 1 ? `${name} x${quantity}` : name;
           }).join(', ');
 
-        initiatorSession.addLogEntry(`Trade complete: received ${describeItems(targetOffer.items)} from ${targetOffer.username}`, 'unlock');
-        targetSession.addLogEntry(`Trade complete: received ${describeItems(initiatorOffer.items)} from ${initiatorOffer.username}`, 'unlock');
+        initiatorSession.addLogEntry(`Trade complete: received ${describeItems(targetOffer.items)} from ${targetOffer.username}`, 'loot');
+        targetSession.addLogEntry(`Trade complete: received ${describeItems(initiatorOffer.items)} from ${initiatorOffer.username}`, 'loot');
 
         console.log(`[Trade] Swap complete: ${initiatorOffer.username} ↔ ${targetOffer.username}`);
 

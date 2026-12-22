@@ -687,8 +687,6 @@ button.codex-btn-small::before {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :is(button.codex-row, button.codex-list-link, button.codex-zone) {
-    transition: none;
-  }
+:where(:root[data-motion="reduced"]) :is(button.codex-row, button.codex-list-link, button.codex-zone) {
+  transition: none;
 }

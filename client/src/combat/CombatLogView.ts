@@ -3,10 +3,13 @@ import { deferWhilePressed, setHtml } from '../ui/render';
 import { codexTargetAttr } from '../ui/codexLinks';
 import type { CombatLogBuffer, CombatLogLine } from './CombatLogBuffer';
 import type { CombatLogFormatter } from './CombatLogFormatter';
+import { LOG_FILTERS, saveLogFilters, savedLogFilters, showsLine, toggleLogFilter } from './combatLogFilter';
+import type { LogFilterId } from './combatLogFilter';
 
 /** Enough for the tall desktop log; the short phone ticker clips the older lines off its top. */
 export const TICKER_LINES = 8;
 export const TICKER_MIN_INTERVAL_MS = 250;
+export const FULL_LOG_MAX_LINES = 300;
 
 /** Live ticker plus the expandable full log, both fed by the shared CombatLogBuffer. */
 export class CombatLogView {
@@ -15,11 +18,13 @@ export class CombatLogView {
   private readonly full: HTMLElement;
   private readonly resumeBtn: HTMLElement;
   private readonly fullscreenBtn: HTMLElement;
+  private readonly filterBar: HTMLElement;
   private readonly buffer: CombatLogBuffer;
   private readonly formatter: CombatLogFormatter;
   private active = false;
   private open = false;
   private paused = false;
+  private filters = savedLogFilters();
   private dirty = true;
   private lastTickerAt = -Infinity;
   private lastTickerKey = '';
@@ -39,6 +44,10 @@ export class CombatLogView {
         <span class="combat-log-title">Battle log</span>
         <button type="button" class="log-fullscreen-btn" title="Expand log" aria-label="Expand log">⛶</button>
       </div>
+      <div class="combat-log-filters" role="group" aria-label="Lines to show">
+        <button type="button" class="combat-log-filter" data-log-filter="">All</button>
+        ${LOG_FILTERS.map(f => `<button type="button" class="combat-log-filter" data-log-filter="${f.id}">${f.label}</button>`).join('')}
+      </div>
       <div class="combat-log-ticker" role="log" aria-live="off"></div>
       <div class="combat-log"></div>
       <button type="button" class="log-resume-btn" style="display:none">▼ Resume Live</button>
@@ -47,6 +56,8 @@ export class CombatLogView {
     this.full = wrapper.querySelector('.combat-log')!;
     this.resumeBtn = wrapper.querySelector('.log-resume-btn')!;
     this.fullscreenBtn = wrapper.querySelector('.log-fullscreen-btn')!;
+    this.filterBar = wrapper.querySelector('.combat-log-filters')!;
+    this.paintFilters();
 
     buffer.subscribe(() => this.markDirty());
     this.fullscreenBtn.addEventListener('click', (e) => {
@@ -58,6 +69,10 @@ export class CombatLogView {
       if (this.paused || !this.open) return;
       const { scrollTop, scrollHeight, clientHeight } = this.full;
       if (scrollTop + clientHeight < scrollHeight - 20) this.setPaused(true);
+    });
+    this.filterBar.addEventListener('click', (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-log-filter]')?.dataset.logFilter;
+      if (id !== undefined) this.chooseFilter(id as LogFilterId | '');
     });
     this.resumeBtn.addEventListener('click', () => {
       this.setPaused(false);
@@ -113,6 +128,23 @@ export class CombatLogView {
     this.markDirty();
   }
 
+  private chooseFilter(id: LogFilterId | ''): void {
+    this.filters = id === '' ? new Set() : toggleLogFilter(this.filters, id);
+    saveLogFilters(this.filters);
+    this.paintFilters();
+    this.setPaused(false);
+    this.renderFull(true);
+  }
+
+  private paintFilters(): void {
+    for (const chip of this.filterBar.querySelectorAll<HTMLElement>('[data-log-filter]')) {
+      const id = chip.dataset.logFilter as LogFilterId | '';
+      const on = id === '' ? this.filters.size === 0 : this.filters.has(id);
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-pressed', String(on));
+    }
+  }
+
   private markDirty(): void {
     this.dirty = true;
     if (!this.active || this.frame || this.timer) return;
@@ -161,24 +193,31 @@ export class CombatLogView {
     const entries = this.buffer.entries;
     const rebuild = force || this.renderedGen !== this.buffer.generation || this.renderedFormatter !== this.formatter.version;
     if (rebuild) {
-      this.full.innerHTML = entries.map(line => this.lineHtml(line, true)).join('');
-      this.renderedSeqs = entries.map(e => e.seq);
+      const shown = entries.filter(line => showsLine(this.filters, line)).slice(-FULL_LOG_MAX_LINES);
+      this.full.innerHTML = shown.map(line => this.lineHtml(line, true)).join('');
+      this.renderedSeqs = shown.map(e => e.seq);
       this.renderedGen = this.buffer.generation;
       this.renderedFormatter = this.formatter.version;
     } else {
       const firstSeq = entries.length > 0 ? entries[0].seq : Infinity;
       let drop = 0;
       while (drop < this.renderedSeqs.length && this.renderedSeqs[drop] < firstSeq) drop++;
-      for (let i = 0; i < drop; i++) this.full.firstElementChild?.remove();
-      if (drop > 0) this.renderedSeqs.splice(0, drop);
+      this.dropOldest(drop);
       const lastSeq = this.renderedSeqs.length > 0 ? this.renderedSeqs[this.renderedSeqs.length - 1] : -1;
-      const fresh = entries.filter(e => e.seq > lastSeq);
+      const fresh = entries.filter(e => e.seq > lastSeq && showsLine(this.filters, e)).slice(-FULL_LOG_MAX_LINES);
       if (fresh.length > 0) {
         this.full.insertAdjacentHTML('beforeend', fresh.map(line => this.lineHtml(line, true)).join(''));
         for (const line of fresh) this.renderedSeqs.push(line.seq);
+        this.dropOldest(this.renderedSeqs.length - FULL_LOG_MAX_LINES);
       }
     }
     this.full.scrollTop = this.full.scrollHeight;
+  }
+
+  private dropOldest(count: number): void {
+    if (count <= 0) return;
+    for (let i = 0; i < count; i++) this.full.firstElementChild?.remove();
+    this.renderedSeqs.splice(0, count);
   }
 
   /** Only the full log links Codex lines: a tap on the ticker opens the log. */

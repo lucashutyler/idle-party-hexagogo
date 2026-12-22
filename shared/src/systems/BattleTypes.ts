@@ -88,7 +88,11 @@ export interface ServerCombatMessage {
   snapshot?: ClientCombatSnapshot;
   events: CombatEvent[];
   log: string[];
+  /** One per line of `log`, in the same order. Older servers leave it out. */
+  logKinds?: CombatLineKind[];
 }
+
+export type CombatLineKind = 'damage' | 'heal' | 'skill' | 'death' | 'other';
 
 /** Tells the server whether this socket currently shows the combat view. */
 export interface ClientCombatViewMessage {
@@ -165,7 +169,7 @@ export interface OtherPlayerState {
   dungeonName?: string;
 }
 
-export type CombatLogType = 'battle' | 'victory' | 'defeat' | 'move' | 'unlock' | 'damage' | 'levelup' | 'retreat' | 'mastery' | 'opened' | 'codex';
+export type CombatLogType = 'battle' | 'victory' | 'defeat' | 'move' | 'notice' | 'discover' | 'loot' | 'unlock' | 'damage' | 'levelup' | 'retreat' | 'mastery' | 'opened' | 'codex';
 
 export interface CombatLogEntry {
   id: number;

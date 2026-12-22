@@ -363,7 +363,7 @@ describe('live battle forecasts', () => {
     const combat = w.entry().battleTimer.currentCombat as PartyCombatState;
     const watch = (events: Partial<CombatEvent>[]) => (w.pm.partyBattles as unknown as {
       watchLiveForecastTriggers(partyId: string, flush: CombatFlush): void;
-    }).watchLiveForecastTriggers(w.partyId, { battleId, combat, events: events as CombatEvent[], log: [], snapshot: null });
+    }).watchLiveForecastTriggers(w.partyId, { battleId, combat, events: events as CombatEvent[], log: [], logKinds: [], snapshot: null });
     const liveJobs = () => w.stub.jobs.filter(j => j.key.startsWith(`battle:${battleId}:`)).map(j => j.key);
 
     watch([{ id: 1, t: 0, kind: 'death', dst: { side: 'monster', pos: 4 } }]);
@@ -414,7 +414,7 @@ describe('live forecasts for viewers who arrive mid-fight', () => {
     w.stub.gated.add('battle:');
     const combat = w.entry().battleTimer.currentCombat as PartyCombatState;
     (w.pm.partyBattles as unknown as { watchLiveForecastTriggers(partyId: string, flush: CombatFlush): void })
-      .watchLiveForecastTriggers(w.partyId, { battleId, combat, events: [{ id: 1, t: 0, kind: 'death', dst: { side: 'player', pos: 4 } }] as CombatEvent[], log: [], snapshot: null });
+      .watchLiveForecastTriggers(w.partyId, { battleId, combat, events: [{ id: 1, t: 0, kind: 'death', dst: { side: 'player', pos: 4 } }] as CombatEvent[], log: [], logKinds: [], snapshot: null });
     vi.advanceTimersByTime(LIVE_FORECAST_DEBOUNCE_MS + 100);
 
     const late = createWs();

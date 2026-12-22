@@ -1107,11 +1107,9 @@ div.quest-log-step {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .player-options-overlay > .player-options-modal,
-  .dungeon-entry-overlay > .dungeon-entry-modal,
-  .npc-talk-modal,
-  .shop-opening .shop-popup {
-    animation: none;
-  }
+:where(:root[data-motion="reduced"]) .player-options-overlay > .player-options-modal,
+:where(:root[data-motion="reduced"]) .dungeon-entry-overlay > .dungeon-entry-modal,
+:where(:root[data-motion="reduced"]) .npc-talk-modal,
+:where(:root[data-motion="reduced"]) .shop-opening .shop-popup {
+  animation: none;
 }

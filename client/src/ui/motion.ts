@@ -1,25 +1,60 @@
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';
 
-let reduced: boolean | null = null;
+export const MOTION_OPTIONS = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'reduced', label: 'Reduced' },
+  { id: 'full', label: 'Full' },
+] as const;
 
-function initReduced(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  const mql = window.matchMedia(REDUCED_QUERY);
-  const update = (): void => { reduced = mql.matches; };
-  if (typeof mql.addEventListener === 'function') mql.addEventListener('change', update);
-  else if (typeof mql.addListener === 'function') mql.addListener(update);
-  return mql.matches;
+export type MotionId = typeof MOTION_OPTIONS[number]['id'];
+
+const STORAGE_KEY = 'motion';
+
+let choice: MotionId | null = null;
+let deviceQuery: MediaQueryList | null = null;
+let override: boolean | null = null;
+
+export function savedMotion(): MotionId {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return MOTION_OPTIONS.find(option => option.id === saved)?.id ?? 'auto';
+  } catch {
+    return 'auto';
+  }
 }
 
-/** True when the player asked the OS for reduced motion (tracks changes live). */
+/** Puts the answer on the root as `data-motion`, which the stylesheets read, and keeps it current. */
+export function applyMotion(id: MotionId = savedMotion()): void {
+  choice = id;
+  document.documentElement.dataset.motion = reducedMotion() ? 'reduced' : 'full';
+}
+
+export function setMotion(id: MotionId): void {
+  try { localStorage.setItem(STORAGE_KEY, id); } catch { /* private mode */ }
+  applyMotion(id);
+}
+
+/** The player's Motion setting; on Auto, what the device asks for (tracks changes live). */
 export function reducedMotion(): boolean {
-  if (reduced === null) reduced = initReduced();
-  return reduced;
+  if (override !== null) return override;
+  choice ??= savedMotion();
+  return choice === 'auto' ? deviceReducesMotion() : choice === 'reduced';
 }
 
-/** Test hook: force the reduced-motion answer (`null` re-reads the media query). */
+/** Test hook: force the reduced-motion answer (`null` goes back to the setting). */
 export function setReducedMotionOverride(value: boolean | null): void {
-  reduced = value === null ? initReduced() : value;
+  override = value;
+}
+
+function deviceReducesMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  if (!deviceQuery) {
+    deviceQuery = window.matchMedia(REDUCED_QUERY);
+    const update = (): void => { if (choice) applyMotion(choice); };
+    if (typeof deviceQuery.addEventListener === 'function') deviceQuery.addEventListener('change', update);
+    else if (typeof deviceQuery.addListener === 'function') deviceQuery.addListener(update);
+  }
+  return deviceQuery.matches;
 }
 
 /** `el.animate` that degrades to a no-op where the Web Animations API is missing. */

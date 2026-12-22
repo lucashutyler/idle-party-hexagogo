@@ -426,11 +426,11 @@ export class GameClient {
     const events = msg.events ?? [];
     const log = msg.log ?? [];
     if (msg.snapshot?.full && events.length === 0) {
-      this.combatLog.replaceLive(msg.battleId, log);
+      this.combatLog.replaceLive(msg.battleId, log, msg.logKinds);
     } else {
       let releaseAt = msg.snapshot?.elapsedMs;
       for (const ev of events) if (releaseAt === undefined || ev.t > releaseAt) releaseAt = ev.t;
-      this.combatLog.pushLive(msg.battleId, log, releaseAt);
+      this.combatLog.pushLive(msg.battleId, log, releaseAt, msg.logKinds);
     }
     for (const listener of this.combatListeners) {
       try {

@@ -391,12 +391,10 @@
 @keyframes confirm-rise {
   from { transform: translateY(16px); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .confirm-overlay,
-  .confirm-dialog {
-    animation: none;
-  }
-  .ui-segment::after {
-    transition-duration: 0s;
-  }
+:where(:root[data-motion="reduced"]) .confirm-overlay,
+:where(:root[data-motion="reduced"]) .confirm-dialog {
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) .ui-segment::after {
+  transition-duration: 0s;
 }

@@ -2451,6 +2451,9 @@
   align-items: center;
   gap: 8px;
 }
+.combat-log-filters {
+  display: none;
+}
 .combat-log-title {
   display: none;
   color: var(--text-1);
@@ -2542,6 +2545,49 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   background: var(--grad-danger);
   box-shadow: 0 2px 0 var(--edge-danger), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
+.combat-log-wrapper.fullscreen .combat-log-filters {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 6px calc(12px + var(--safe-right)) 6px calc(14px + var(--safe-left));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--stroke);
+}
+.combat-log-filters::-webkit-scrollbar {
+  display: none;
+}
+.combat-log-filter {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-pill);
+  background: rgba(6, 9, 24, 0.5);
+  color: var(--text-2);
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-synthesis: none;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.combat-log-filter.active {
+  background: var(--grad-secondary);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
+  color: var(--text-1);
+}
+.combat-log-filter:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: -3px;
+}
+.combat-log-wrapper.fullscreen .combat-log:empty::before {
+  content: 'Nothing to show yet.';
+  color: var(--text-3);
+}
 .combat-log-wrapper.fullscreen .combat-log-ticker {
   display: none;
 }
@@ -2589,6 +2635,9 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
 }
 
 @media (min-width: 860px) {
+  .combat-log-wrapper.fullscreen .combat-log-filters {
+    flex-wrap: wrap;
+  }
   .combat-log-wrapper {
     flex: 0 0 calc(148px * var(--text-scale, 1));
     height: calc(148px * var(--text-scale, 1));
@@ -2914,36 +2963,36 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   to { transform: translateY(0); opacity: 1; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .combat-card-stun,
-  .combat-card.targeted .combat-card-portrait::after,
-  .combat-card[data-hp="critical"] .combat-card-hp-fill,
-  .combat-run-hint,
-  .combat-skill-popover,
-  .combat-forecast-popover,
-  .combat-forecast *,
-  .combat-card.enraged .combat-card-body::after,
-  .combat-boss-bar[data-enrage="on"]::after,
-  .monster-popup,
-  .combat-log-wrapper.fullscreen {
-    animation: none;
-  }
-  .combat-card.enraged .combat-card-body::after,
-  .combat-boss-bar[data-enrage="on"]::after {
-    opacity: 1;
-  }
-  .combat-card-hp-chip,
-  .combat-card-hp-fill,
-  .combat-card-hp-shield,
-  .combat-card-body,
-  .combat-stage-grid,
-  .combat-stage::before,
-  .combat-stage-scrim,
-  .combat-status,
-  .combat-boss-fill,
-  .combat-run-btn.combat-run-locked::before {
-    transition: none;
-  }
+:where(:root[data-motion="reduced"]) .combat-card-stun,
+:where(:root[data-motion="reduced"]) .combat-card.targeted .combat-card-portrait::after,
+:where(:root[data-motion="reduced"]) .combat-card[data-hp="critical"] .combat-card-hp-fill,
+:where(:root[data-motion="reduced"]) .combat-run-hint,
+:where(:root[data-motion="reduced"]) .combat-skill-popover,
+:where(:root[data-motion="reduced"]) .combat-forecast-popover,
+:where(:root[data-motion="reduced"]) .combat-forecast *,
+:where(:root[data-motion="reduced"]) .combat-card.enraged .combat-card-body::after,
+:where(:root[data-motion="reduced"]) .combat-boss-bar[data-enrage="on"]::after,
+:where(:root[data-motion="reduced"]) .monster-popup,
+:where(:root[data-motion="reduced"]) .combat-log-wrapper.fullscreen {
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) .combat-card.enraged .combat-card-body::after,
+:where(:root[data-motion="reduced"]) .combat-boss-bar[data-enrage="on"]::after {
+  opacity: 1;
+}
+:where(:root[data-motion="reduced"]) .combat-card-hp-chip,
+:where(:root[data-motion="reduced"]) .combat-card-hp-fill,
+:where(:root[data-motion="reduced"]) .combat-card-hp-shield,
+:where(:root[data-motion="reduced"]) .combat-card-body,
+:where(:root[data-motion="reduced"]) .combat-stage-grid,
+:where(:root[data-motion="reduced"]) .combat-stage::before,
+:where(:root[data-motion="reduced"]) .combat-stage-scrim,
+:where(:root[data-motion="reduced"]) .combat-run-btn,
+:where(:root[data-motion="reduced"]) .combat-dungeon-leave,
+:where(:root[data-motion="reduced"]) .combat-status,
+:where(:root[data-motion="reduced"]) .combat-boss-fill,
+:where(:root[data-motion="reduced"]) .combat-run-btn.combat-run-locked::before {
+  transition: none;
 }
 
 /* ── Dungeon run ─────────────────────────────────────────── */
@@ -3129,8 +3178,6 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   85% { opacity: 1; }
   100% { opacity: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .combat-dungeon-card {
-    animation-name: combat-dungeon-card-fade;
-  }
+:where(:root[data-motion="reduced"]) .combat-dungeon-card {
+  animation-name: combat-dungeon-card-fade;
 }

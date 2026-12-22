@@ -475,14 +475,14 @@ export class PlayerSession {
     if (options?.unlockTiles !== false) {
       const found = this.unlockSystem.unlockAdjacentTiles(tile);
       if (found.length > 0) {
-        this.addLogEntry(`${found.length} new room${found.length > 1 ? 's' : ''} discovered`, 'unlock');
+        this.addLogEntry(`${found.length} new room${found.length > 1 ? 's' : ''} discovered`, 'discover');
       }
     }
 
     let goldAdded = 0;
     if (rewards.gold > 0) {
       goldAdded = addGold(this.character, rewards.gold);
-      this.addLogEntry(`+${rewards.gold} Gold`, 'victory');
+      this.addLogEntry(`+${rewards.gold} Gold`, 'loot');
     }
 
     const stored: string[] = [];
@@ -494,7 +494,7 @@ export class PlayerSession {
         stored.push(itemId);
         const source = rewards.itemSources?.[i];
         if (source !== undefined) this.codex.noteDrop(source, itemId);
-        this.addLogEntry(`Found ${reward.def.name}!`, 'victory');
+        this.addLogEntry(`Found ${reward.def.name}!`, 'loot');
       } else {
         leftBehind++;
       }
@@ -1093,11 +1093,11 @@ export class PlayerSession {
     }
     if (totalGold > 0) {
       addGold(this.character, totalGold);
-      this.addLogEntry(`+${totalGold} Gold (quest reward)`, 'victory');
+      this.addLogEntry(`+${totalGold} Gold (quest reward)`, 'loot');
     }
     for (const itemId of grantedItems) {
       const itemDef = this.content.getItem(itemId);
-      if (itemDef) this.addLogEntry(`Quest reward: ${itemDef.name}`, 'victory');
+      if (itemDef) this.addLogEntry(`Quest reward: ${itemDef.name}`, 'loot');
     }
     this.noteItemsLeftBehind(leftBehind, leftBehind === 1 ? '1 quest reward' : `${leftBehind} quest rewards`);
     if (totalXp > 0) {

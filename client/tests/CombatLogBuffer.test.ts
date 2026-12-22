@@ -62,12 +62,12 @@ describe('CombatLogBuffer journal merge', () => {
 });
 
 describe('CombatLogBuffer ring cap', () => {
-  it('keeps at most 300 lines by default, dropping the oldest', () => {
+  it('keeps at most 1500 lines by default, dropping the oldest', () => {
     const buffer = new CombatLogBuffer();
-    for (let i = 0; i < 40; i++) buffer.pushLive(7, Array.from({ length: 10 }, (_, j) => `line ${i * 10 + j}`));
-    expect(buffer.entries).toHaveLength(300);
+    for (let i = 0; i < 160; i++) buffer.pushLive(7, Array.from({ length: 10 }, (_, j) => `line ${i * 10 + j}`));
+    expect(buffer.entries).toHaveLength(1500);
     expect(buffer.entries[0].text).toBe('line 100');
-    expect(buffer.entries[299].text).toBe('line 399');
+    expect(buffer.entries[1499].text).toBe('line 1599');
   });
 
   it('keys live lines by battle, message sequence and index', () => {
