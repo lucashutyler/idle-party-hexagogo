@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changeGuildWarSettings } from '@idle-party-rpg/shared';
-import type { DefendableRoom, WorldData } from '@idle-party-rpg/shared';
+import type { DefendableRoom, GuildWarAdminStatus, WorldData } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { mountDefendableRoom, rewardText } from '../src/admin/components/DefendableRoomEditor';
 import { GuildWarTab } from '../src/admin/tabs/GuildWarTab';
@@ -74,6 +74,11 @@ describe('the Guild War tab', () => {
   let world: WorldData;
   let readOnly: boolean;
   const openEntry = vi.fn();
+  const status: GuildWarAdminStatus = {
+    nextAt: Date.UTC(2026, 5, 10, 20), lastDay: '2026-06-09',
+    owners: [{ roomId: 'keep', guild: { guildId: 'g1', name: 'Owls <b>', tag: 'OWL' }, days: 4 }, { roomId: 'gone', guild: { guildId: 'g2', name: 'Lanterns' }, days: 1 }],
+    results: [{ roomId: 'keep', to: { guildId: 'g1', name: 'Owls <b>', tag: 'OWL' }, fights: 2 }],
+  };
   const put = vi.fn<(url: string, body: Record<string, unknown>) => void>();
   const tab = new GuildWarTab();
   const ctx = {
@@ -98,7 +103,8 @@ describe('the Guild War tab', () => {
       tiles: [{ id: 'keep', mapId: 'm', col: 4, row: 2, type: 'plains', zone: 'z', name: 'Keep <i>', defendable: { items: [{ itemId: 'gem', quantity: 2 }], to: 'bank' } }],
       guildWar: { lockMinutes: 10 },
     };
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (!init?.body) return { ok: true, status: 200, json: async () => status };
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       put(url, body);
       const changed = changeGuildWarSettings(world.guildWar, body);
@@ -139,5 +145,12 @@ describe('the Guild War tab', () => {
     expect(host.querySelector('#gw-save')).toBeNull();
     await submit();
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it('shows who holds the rooms on this server and what the last battles changed', async () => {
+    tab.render(host, ctx);
+    await vi.waitFor(() => expect(field('#gw-status').querySelectorAll('table')).toHaveLength(2));
+    const rows = [...field('#gw-status').querySelectorAll('tbody tr')].map(row => [...row.children].map(cell => cell.textContent));
+    expect(rows).toEqual([['Keep <i>', 'Owls <b> [OWL]', '4'], ['gone', 'Lanterns', '1'], ['Keep <i>', 'Nobody', 'Owls <b> [OWL]', '2']]);
   });
 });

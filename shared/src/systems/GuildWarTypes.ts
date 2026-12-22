@@ -115,6 +115,14 @@ export interface GuildWarHistoryEntry {
   matches?: GuildWarMatchSummary[];
 }
 
+/** For the World Manager: who holds what on this server, and the last day's results. */
+export interface GuildWarAdminStatus {
+  nextAt: number | null;
+  lastDay: string | null;
+  owners: { roomId: string; guild: WarGuildRef; days: number }[];
+  results: { roomId: string; from?: WarGuildRef; to?: WarGuildRef; fights: number }[];
+}
+
 export interface GuildWarStanding {
   guild: WarGuildRef;
   /** Held now. */

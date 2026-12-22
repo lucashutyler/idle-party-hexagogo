@@ -1289,6 +1289,12 @@ export const adminSwaggerSpec = {
       },
     },
     '/api/admin/world/guild-war': {
+      get: {
+        tags: ['World'],
+        summary: 'Who holds each guild room, and the last day\'s results',
+        description: 'What this server is doing now, whatever version is being edited. The settings and the rooms are in the world data.',
+        responses: { 200: { description: 'nextAt (ms, null without a guild room), lastDay (UTC day), owners and results' } },
+      },
       put: {
         tags: ['World'],
         summary: 'Change the guild war settings',

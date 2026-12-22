@@ -11,7 +11,7 @@ import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import { ALL_CLASS_NAMES, worldEventProblems, ANALYTICS_RANGES, MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { WorldEventDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import type { WorldEventDefinition, ChatRefusalCount, ClassName, CurrentGuildText, GuildWarAdminStatus, LiveOverview, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -649,6 +649,19 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       }
       res.json({ success: true, world: content.getWorld() });
     }
+  });
+
+  /** Who holds each guild room on this server, and what the last battles changed. */
+  router.get('/world/guild-war', (_req, res) => {
+    const { guildWar } = getPlayerManager();
+    const { nextAt, lastDay, owners, history } = guildWar.data;
+    const status: GuildWarAdminStatus = {
+      nextAt,
+      lastDay,
+      owners: owners.flatMap(({ roomId }) => guildWar.ownerOf(roomId) ?? []),
+      results: history.filter(({ day }) => day === lastDay).map(({ roomId, from, to, matches }) => ({ roomId, from, to, fights: matches.length })),
+    };
+    res.json(status);
   });
 
   /** Change the guild war settings: null puts one back to its default. Supports ?versionId= for draft editing. */
