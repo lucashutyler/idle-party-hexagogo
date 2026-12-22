@@ -1,6 +1,6 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import { MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELIXIR_BONUS_FIELDS, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, describeElixirBonuses, describePotion, statusResistTexts } from '@idle-party-rpg/shared';
+import { MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELEMENT_RESIST_LABELS, ELIXIR_BONUS_FIELDS, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, describeElixirBonuses, describePotion, statusResistTexts } from '@idle-party-rpg/shared';
 import type { ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
@@ -22,6 +22,7 @@ const ELIXIR_BONUS_LABELS: Record<keyof ElixirBonuses, string> = {
   percentHp: 'HP %',
   stunResistPercent: 'Stun resist %',
   dotResistPercent: 'Poison/bleed resist %',
+  ...ELEMENT_RESIST_LABELS,
   xpPercent: 'XP from fights %',
   goldPercent: 'Gold from fights %',
   dropPercent: 'Item drops %',

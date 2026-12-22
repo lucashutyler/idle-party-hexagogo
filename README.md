@@ -296,6 +296,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Loadouts (up to 5 saved sets of gear, skills and skill priority; switch from Hero > Gear or Skills)
 - [x] Class system (5 classes: Knight, Archer, Priest, Mage, Bard — weak solo, strong together)
 - [x] Damage types (physical/magical/holy; Knight Guard rates against physical, Priest Bless against magical and holy)
+- [x] Elements (fire, cold, nature and dark as kinds of magical damage; skills and monsters can deal them, monsters can be weak to them, gear, gems, sets and elixirs can resist them; duels too)
 - [x] Henchmen (hireable NPCs for solo players; they wait at a dungeon's entrance while the party runs it, and have a level limit against the party's highest human)
 - [x] Party formation and management (always in a party, join, leave, kick, 3x3 grid, max 5 members)
 - [x] Party roles (owner > leader > member, promote/demote, transfer ownership)

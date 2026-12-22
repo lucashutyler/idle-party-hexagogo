@@ -1,4 +1,5 @@
 import type { ClassName, DamageType } from './CharacterStats.js';
+import { damageFamily, elementResistFactor, isElement } from './Elements.js';
 import type { EquipmentBonuses } from './ItemTypes.js';
 import type { MonsterInstance, MonsterSkillEntry, Resistance } from './MonsterTypes.js';
 import { MONSTER_BUFF_MAX_STACKS, MONSTER_DAMAGE_BUFF_TYPE, MONSTER_SKILL_CATALOG, getMonsterSkillCastTimeMs } from './MonsterSkills.js';
@@ -797,7 +798,7 @@ function monsterLevel(monster: CombatMonster): CombatLevel {
   return { level: sanitizeLevel(monster.level), derived, estimated: derived };
 }
 
-/** A monster's damage to a player: gap × mastery × rating mitigation × set resist %, floor 1. */
+/** A monster's damage to a player: gap × mastery × rating mitigation × set resist % × element resist %, floor 1. */
 export function mitigateHitOnPlayer(
   state: PartyCombatState,
   target: PartyCombatant,
@@ -811,7 +812,8 @@ export function mitigateHitOnPlayer(
   const mastery = attacker ? masteryFactor(target.mastery?.[attacker.id], 'taken') : 1;
   const mitigation = ratingMitigation(incomingRating(target, damageType, state.players), mitigationLevel);
   const scale = state.duel ? duelDamageFactor(state.duel.match, gap) : gap;
-  return scaleDamage(raw, scale * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent) * factor * strikeFactor(attacker, target));
+  return scaleDamage(raw, scale * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent) * factor
+    * elementResistFactor(damageType, target.equipBonuses, target.setBonuses) * strikeFactor(attacker, target));
 }
 
 /** Room effects and world events on both sides of a hit. */
@@ -923,7 +925,7 @@ function pulseDotGroups(dots: DotEffect[]): DotGroup[] {
   const grouped = new Map<string, DotGroup>();
   for (let i = dots.length - 1; i >= 0; i--) {
     const dot = dots[i];
-    const key = `${dot.name}|${dot.source ? `${dot.source.side}:${dot.source.pos}` : ''}`;
+    const key = `${dot.name}|${dot.source ? `${dot.source.side}:${dot.source.pos}` : ''}${isElement(dot.damageType) ? `|${dot.damageType}` : ''}`;
     const group = grouped.get(key);
     if (group) {
       group.total += dot.damagePerTick;
@@ -1158,12 +1160,13 @@ function playerAutoAttack(step: Step, player: PartyCombatant, attack?: SkillDefi
   const target = gridEnemyTarget(player, step.state);
   if (!target) return;
   step.kit = player.kit;
-  const { amount, crit } = rollDamage(step, player, target);
+  const type = attack?.damageType ?? player.playerDamageType;
+  const { amount, crit } = rollDamage(step, player, target, { type });
   const use = emit(step, 'attack', {
     src: playerRef(player), dst: monsterRef(target),
     ...(attack ? { skillId: attack.id, ...recoveryField(step, player, attack) } : {}),
   });
-  applyDamageToMonster(step, amount, crit, target, player, false);
+  applyDamageToMonster(step, amount, crit, target, player, false, type);
   step.kit = 1;
   stampNextAction(step, player, use);
 }
@@ -1175,7 +1178,13 @@ function executeAction(step: Step, player: PartyCombatant, skill: SkillDefinitio
   return effective;
 }
 
-export function rollDamage(step: Step, player: PartyCombatant, target?: CombatMonster, opts?: { isActive?: boolean }): { amount: number; crit: boolean } {
+interface DamageRollOptions {
+  isActive?: boolean;
+  /** Default: the player's own. */
+  type?: DamageType;
+}
+
+export function rollDamage(step: Step, player: PartyCombatant, target?: CombatMonster, opts?: DamageRollOptions): { amount: number; crit: boolean } {
   const roll = computePlayerDamage(player, step.state, step.rng, target, opts);
   return step.kit === 1 ? roll : { ...roll, amount: Math.max(1, Math.round(roll.amount * step.kit)) };
 }
@@ -1304,7 +1313,7 @@ function computePlayerDamage(
   state: PartyCombatState,
   rng: () => number,
   target?: CombatMonster,
-  options?: { isActive?: boolean },
+  options?: DamageRollOptions,
 ): { amount: number; crit: boolean } {
   const variance = Math.floor(rng() * 5) - 2;
   const attackBonus = computeAttackBonus(player.equipBonuses, rng);
@@ -1365,7 +1374,7 @@ function computePlayerDamage(
       damage = Math.floor(damage * (1 + sunderBonus));
     }
 
-    if (player.playerDamageType === 'magical' || player.playerDamageType === 'holy') {
+    if (damageFamily(options?.type ?? player.playerDamageType) !== 'physical') {
       for (const debuff of target.debuffs) {
         if (debuff.type === 'scorch') damage = Math.floor(damage * (1 + debuff.value));
       }
@@ -1394,18 +1403,19 @@ function applyDamageToMonster(
   target: CombatMonster,
   player: PartyCombatant,
   isAoe: boolean,
+  type: DamageType,
   skill?: SkillDefinition,
 ): Strike | null {
   const { state } = step;
   if (state.duel) {
     return hitDuelist(step, player as Duelist, target as Duelist, {
-      raw: damage, holy: kitAmount(step, state.blessedArmsDamage), type: player.playerDamageType, crit, isAoe, skill,
+      raw: damage, holy: kitAmount(step, state.blessedArmsDamage), type, crit, isAoe, skill,
     });
   }
   // DoT riders use pre-scaling damage; gap, mastery and resistance apply again at pulse time.
   const preMrDamage = damage;
 
-  damage = mitigateHitOnMonster(target, damage, player.playerDamageType, player);
+  damage = mitigateHitOnMonster(target, damage, type, player);
   const holyDamage = mitigateHitOnMonster(target, kitAmount(step, state.blessedArmsDamage), 'holy', player);
   const totalDamage = damage + holyDamage;
   const prevHp = target.currentHp;
@@ -1414,7 +1424,7 @@ function applyDamageToMonster(
   const src = playerRef(player);
   const dst = monsterRef(target);
   emit(step, 'damage', {
-    src, dst, amount: damage, dmgType: player.playerDamageType, crit: crit || undefined, skill: skill?.name,
+    src, dst, amount: damage, dmgType: type, crit: crit || undefined, skill: skill?.name,
   });
   if (holyDamage > 0) {
     emit(step, 'damage', { src, dst, amount: holyDamage, dmgType: 'holy', skill: skill?.name });
@@ -1422,9 +1432,9 @@ function applyDamageToMonster(
 
   const verb = skill ? `uses ${skill.name} on` : 'hits';
   if (holyDamage > 0) {
-    logLine(step, 'damage', `${player.username} ${verb} ${target.name} for ${damage} ${player.playerDamageType} + ${holyDamage} holy damage`);
+    logLine(step, 'damage', `${player.username} ${verb} ${target.name} for ${damage} ${type} + ${holyDamage} holy damage`);
   } else {
-    logLine(step, 'damage', `${player.username} ${verb} ${target.name} for ${damage} ${player.playerDamageType} damage`);
+    logLine(step, 'damage', `${player.username} ${verb} ${target.name} for ${damage} ${type} damage`);
   }
 
   applyHitPassives(step, player, target, preMrDamage, isAoe);
@@ -1433,7 +1443,7 @@ function applyDamageToMonster(
     logLine(step, 'death', `${target.name} defeated!`);
     markMonsterDead(step, target, src);
     if (!isAoe && hasPassive(player, 'overflow')) {
-      overflowSplash(step, player, target, totalDamage - prevHp);
+      overflowSplash(step, player, target, totalDamage - prevHp, type);
     }
   }
   return { target, dealt: preMrDamage };
@@ -1469,7 +1479,7 @@ export function applyHitPassives(step: Step, player: PartyCombatant, target: Com
           source: src,
           damagePerTick: Math.max(1, perTick),
           ticksRemaining: 1,
-          damageType: 'magical',
+          damageType: passiveSkill.damageType ?? 'magical',
           permanent: true,
         });
         if (added) emit(step, 'status', { src, dst, name: passiveSkill.name });
@@ -1504,21 +1514,21 @@ function addCappedPermanentDot(owner: PartyCombatant, target: CombatMonster, dot
   return true;
 }
 
-export function overflowSplash(step: Step, player: PartyCombatant, killed: CombatMonster, overkill: number): void {
+export function overflowSplash(step: Step, player: PartyCombatant, killed: CombatMonster, overkill: number, type: DamageType): void {
   if (overkill <= 0) return;
   const others = step.state.monsters.filter(m => isAlive(m) && m !== killed);
   if (others.length === 0) return;
   const splashTarget = others[Math.floor(step.rng() * others.length)];
   if (step.state.duel) {
     hitDuelist(step, player as Duelist, splashTarget as Duelist, {
-      raw: overkill, type: player.playerDamageType, echo: true, skill: getSkillWithPassive(player, 'overflow') ?? undefined,
+      raw: overkill, type, echo: true, skill: getSkillWithPassive(player, 'overflow') ?? undefined,
     });
     return;
   }
   splashTarget.currentHp = Math.max(0, splashTarget.currentHp - overkill);
   const src = playerRef(player);
   emit(step, 'damage', {
-    src, dst: monsterRef(splashTarget), amount: overkill, dmgType: player.playerDamageType,
+    src, dst: monsterRef(splashTarget), amount: overkill, dmgType: type,
     skill: getSkillWithPassive(player, 'overflow')?.name,
   });
   logLine(step, 'damage', `Overflow! ${overkill} damage splashes to ${splashTarget.name}`);
@@ -1573,10 +1583,11 @@ function strikeMonster(
   arcaneMult: number,
   percent?: number,
 ): Strike | null {
-  const { amount, crit } = rollDamage(step, player, target, { isActive: true });
+  const type = skill.damageType ?? player.playerDamageType;
+  const { amount, crit } = rollDamage(step, player, target, { isActive: true, type });
   const raw = amount * arcaneMult;
   const damage = percent === undefined ? raw : Math.max(1, Math.floor(raw * percent));
-  return applyDamageToMonster(step, damage, crit, target, player, false, skill);
+  return applyDamageToMonster(step, damage, crit, target, player, false, type, skill);
 }
 
 function executeEffect(
@@ -1590,6 +1601,7 @@ function executeEffect(
   const { state } = step;
   const sn = skill.name;
   const src = playerRef(player);
+  const type = skill.damageType ?? player.playerDamageType;
 
   switch (effect.kind) {
     case 'stun_single': {
@@ -1623,13 +1635,13 @@ function executeEffect(
 
     case 'multi_hit': {
       const hitCount = effect.hitCount ?? 4;
-      const { amount, crit } = rollDamage(step, player, undefined, { isActive: true });
+      const { amount, crit } = rollDamage(step, player, undefined, { isActive: true, type });
       const perHit = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 0.30)));
       let hit = false;
       for (let i = 0; i < hitCount; i++) {
         const target = gridEnemyTarget(player, state, ctx.enemy);
         if (!target) break;
-        applyDamageToMonster(step, perHit, crit, target, player, false, skill);
+        applyDamageToMonster(step, perHit, crit, target, player, false, type, skill);
         hit = true;
       }
       return hit;
@@ -1715,14 +1727,14 @@ function executeEffect(
 
     case 'multi_hit_random': {
       const hitCount = effect.hitCount ?? 3;
-      const { amount, crit } = rollDamage(step, player, undefined, { isActive: true });
+      const { amount, crit } = rollDamage(step, player, undefined, { isActive: true, type });
       const perHit = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 0.50)));
       let hit = false;
       for (let i = 0; i < hitCount; i++) {
         const alive = state.monsters.filter(isAlive);
         if (alive.length === 0) break;
         const target = alive[Math.floor(step.rng() * alive.length)];
-        applyDamageToMonster(step, perHit, crit, target, player, true, skill);
+        applyDamageToMonster(step, perHit, crit, target, player, true, type, skill);
         hit = true;
       }
       return hit;
@@ -1731,23 +1743,23 @@ function executeEffect(
     case 'ignore_dr_single': {
       const target = gridEnemyTarget(player, state, ctx.enemy);
       if (!target) return false;
-      const { amount, crit } = rollDamage(step, player, target, { isActive: true });
+      const { amount, crit } = rollDamage(step, player, target, { isActive: true, type });
       const raw = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 2.0)));
       if (state.duel) {
-        hitDuelist(step, player as Duelist, target as Duelist, { raw, type: player.playerDamageType, pierces: true, crit, skill });
+        hitDuelist(step, player as Duelist, target as Duelist, { raw, type, pierces: true, crit, skill });
         return true;
       }
       const damage = modifiedHit(raw, player, target);
       const prevHp = target.currentHp;
       target.currentHp = Math.max(0, target.currentHp - damage);
       emit(step, 'damage', {
-        src, dst: monsterRef(target), amount: damage, dmgType: player.playerDamageType, crit: crit || undefined, skill: sn,
+        src, dst: monsterRef(target), amount: damage, dmgType: type, crit: crit || undefined, skill: sn,
       });
       logLine(step, 'damage', `${player.username} snipes ${target.name} for ${damage} damage (ignores DR)`);
       if (!isAlive(target)) {
         logLine(step, 'death', `${target.name} defeated!`);
         markMonsterDead(step, target, src);
-        if (hasPassive(player, 'overflow')) overflowSplash(step, player, target, damage - prevHp);
+        if (hasPassive(player, 'overflow')) overflowSplash(step, player, target, damage - prevHp, type);
       }
       return true;
     }
@@ -1767,7 +1779,7 @@ function executeEffect(
           source: src,
           damagePerTick: Math.max(1, Math.floor(dotTotal / pulses)),
           ticksRemaining: pulses,
-          damageType: player.playerDamageType,
+          damageType: type,
         });
         logLine(step, 'skill', `${target.name} is bleeding!`);
         emit(step, 'status', { src, dst: monsterRef(target), name: sn });
@@ -1859,12 +1871,12 @@ function executeEffect(
           if (!isAlive(monster)) continue;
           any = true;
           if (state.duel) {
-            hitDuelist(step, player as Duelist, monster as Duelist, { raw: baseDamage, type: player.playerDamageType, pierces: true, isAoe: true, skill });
+            hitDuelist(step, player as Duelist, monster as Duelist, { raw: baseDamage, type, pierces: true, isAoe: true, skill });
             continue;
           }
           const damage = modifiedHit(baseDamage, player, monster);
           monster.currentHp = Math.max(0, monster.currentHp - damage);
-          emit(step, 'damage', { src, dst: monsterRef(monster), amount: damage, dmgType: player.playerDamageType, skill: sn });
+          emit(step, 'damage', { src, dst: monsterRef(monster), amount: damage, dmgType: type, skill: sn });
           logLine(step, 'damage', `${player.username}'s ${sn} hits ${monster.name} for ${damage} damage`);
           if (!isAlive(monster)) {
             logLine(step, 'death', `${monster.name} defeated!`);
@@ -1872,12 +1884,12 @@ function executeEffect(
           }
         }
       } else {
-        const { amount, crit } = rollDamage(step, player, undefined, { isActive: true });
+        const { amount, crit } = rollDamage(step, player, undefined, { isActive: true, type });
         const damage = Math.max(1, Math.floor(amount * arcaneMult * (effect.damagePercent ?? 1.0)));
         for (const monster of state.monsters) {
           if (!isAlive(monster)) continue;
           any = true;
-          applyDamageToMonster(step, damage, crit, monster, player, true, skill);
+          applyDamageToMonster(step, damage, crit, monster, player, true, type, skill);
         }
       }
       return any;
@@ -2110,7 +2122,7 @@ function resolveMonsterSkill(
 
   switch (def.effect) {
     case 'damage': {
-      const damageType = def.damageType ?? 'physical';
+      const damageType = entry.damageType ?? def.damageType ?? 'physical';
       const value = scaleDamage(Math.max(1, finiteOr0(entry.value)), monsterPowerMultiplier(monster));
       if (def.targeting === 'aoe_all') {
         const targets = state.players.filter(isAlive);
@@ -2159,7 +2171,7 @@ function resolveMonsterSkill(
 
     case 'dot': {
       const pulses = def.dotDuration ?? 3;
-      const damageType = def.damageType ?? 'magical';
+      const damageType = entry.damageType ?? def.damageType ?? 'magical';
       const perPulse = scaleDamage(Math.max(1, finiteOr0(entry.value)), monsterPowerMultiplier(monster));
       const afflict = (target: PartyCombatant): void => {
         target.dots.push({

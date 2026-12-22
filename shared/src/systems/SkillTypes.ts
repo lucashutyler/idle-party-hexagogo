@@ -1,4 +1,4 @@
-import type { ClassName } from './CharacterStats.js';
+import type { ClassName, DamageType } from './CharacterStats.js';
 
 // --- Types ---
 
@@ -163,6 +163,8 @@ export interface SkillDefinition {
   warmup?: number;
   /** Active only — makes the skill an off-action reaction. */
   trigger?: SkillTrigger;
+  /** What its hits and damage over time deal; default the owner's own type. A passive needs `dot_on_auto`, whose default is magical. */
+  damageType?: DamageType;
 }
 
 export type SkillTrigger = 'ally_targeted' | 'self_hit' | 'enemy_cast' | 'ally_afflicted' | 'ally_low_hp';
@@ -1045,7 +1047,7 @@ export function migrateLegacySkill(
     treeOrder?: number; unlockLevel?: number | null; sortOrder?: number;
     passiveEffect?: PassiveEffect; activeEffect?: ActiveEffect;
     passiveEffects?: PassiveEffect[]; activeEffects?: ActiveEffect[];
-    cooldown?: number; charge?: number; recovery?: number; castTime?: number; warmup?: number; trigger?: SkillTrigger;
+    cooldown?: number; charge?: number; recovery?: number; castTime?: number; warmup?: number; trigger?: SkillTrigger; damageType?: DamageType;
   };
 
   const unlockLevel = raw.unlockLevel !== undefined
@@ -1079,6 +1081,7 @@ export function migrateLegacySkill(
   if (raw.castTime !== undefined) migrated.castTime = raw.castTime;
   if (raw.warmup !== undefined) migrated.warmup = raw.warmup;
   if (raw.trigger !== undefined) migrated.trigger = raw.trigger;
+  if (raw.damageType !== undefined) migrated.damageType = raw.damageType;
   return migrated;
 }
 

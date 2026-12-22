@@ -227,6 +227,25 @@ export {
 export type { StatusResistBonuses, StatusResistField } from './systems/StatusResist.js';
 
 export {
+  DAMAGE_TYPES,
+  ELEMENTS,
+  ELEMENT_LABELS,
+  ELEMENT_RESIST_FIELDS,
+  ELEMENT_RESIST_LABELS,
+  HIGH_ITEM_ELEMENT_RESIST_PERCENT,
+  MAX_ELEMENT_RESIST_PERCENT,
+  damageFamily,
+  elementResistFactor,
+  elementResistTexts,
+  isDamageType,
+  isElement,
+  resistanceFor,
+  resistanceMatrix,
+  resistanceText,
+} from './systems/Elements.js';
+export type { Element, ElementResistBonuses, ElementResistField, ResistanceCell, ResistanceRow } from './systems/Elements.js';
+
+export {
   salvageTable,
   planSalvage,
   maxSalvageCount,
