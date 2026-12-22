@@ -42,6 +42,7 @@ export class UnitCard {
   private readonly iconEl: HTMLElement;
   private readonly nameEl: HTMLElement;
   private readonly pipsEl: HTMLElement;
+  private readonly noteEl: HTMLElement;
   private readonly castLabel: HTMLElement;
   private readonly levelEl: HTMLElement;
   private readonly tierEl: HTMLElement;
@@ -75,7 +76,7 @@ export class UnitCard {
     this.el.dataset.side = side;
     this.el.innerHTML = `
       <div class="combat-card-body">
-        <div class="combat-card-portrait">
+        <div class="combat-card-portrait" aria-hidden="true">
           <div class="combat-card-ring"></div>
           <div class="combat-card-art">
             <span class="combat-card-icon"></span>
@@ -90,16 +91,17 @@ export class UnitCard {
         </div>
         <div class="combat-card-info">
           <div class="combat-card-name"></div>
-          <div class="combat-card-hp">
+          <span class="combat-card-note visually-hidden"></span>
+          <div class="combat-card-hp" aria-hidden="true">
             <div class="combat-card-hp-chip"></div>
             <div class="combat-card-hp-fill"></div>
             <div class="combat-card-hp-shield"></div>
             <div class="combat-card-hp-text"><b></b><span></span></div>
           </div>
-          <div class="combat-card-pips"></div>
+          <div class="combat-card-pips" aria-hidden="true"></div>
         </div>
       </div>
-      <div class="combat-card-cast"><div class="combat-card-cast-fill"></div><span class="combat-card-cast-label"></span></div>
+      <div class="combat-card-cast" aria-hidden="true"><div class="combat-card-cast-fill"></div><span class="combat-card-cast-label"></span></div>
     `;
     this.body = this.el.querySelector('.combat-card-body')!;
     this.portraitEl = this.el.querySelector('.combat-card-portrait')!;
@@ -109,6 +111,7 @@ export class UnitCard {
     this.classIcon = this.el.querySelector('.combat-card-classicon')!;
     this.iconEl = this.el.querySelector('.combat-card-icon')!;
     this.nameEl = this.el.querySelector('.combat-card-name')!;
+    this.noteEl = this.el.querySelector('.combat-card-note')!;
     this.pipsEl = this.el.querySelector('.combat-card-pips')!;
     this.castLabel = this.el.querySelector('.combat-card-cast-label')!;
     this.levelEl = this.el.querySelector('.combat-card-level')!;
@@ -133,7 +136,9 @@ export class UnitCard {
     this.nameEl.innerHTML = taggedNameHtml(id.name, id.guildTag);
     const shownName = id.guildTag ? `${id.name} [${id.guildTag}]` : id.name;
     this.el.title = id.tier && id.tier !== 'trash' ? `${shownName} (${TIER_INFO[id.tier].label})` : shownName;
-    this.paintButtonRole(!id.henchman, id.level ? `${this.el.title}, level ${id.level.level}` : this.el.title);
+    const tierNote = id.tier && id.tier !== 'trash' ? TIER_INFO[id.tier].label : '';
+    this.noteEl.textContent = [tierNote, id.level ? `level ${id.level.level}` : ''].filter(Boolean).join(', ');
+    this.paintButtonRole(!id.henchman);
     this.iconEl.textContent = id.emoji || initials(id.name);
     this.iconEl.classList.toggle('emoji', !!id.emoji);
     loadImage(this.classIcon, id.icon, undefined);
@@ -142,15 +147,14 @@ export class UnitCard {
     this.writeLevel(id.level ?? null);
   }
 
-  /** A hire has nothing to open, so its card is not a button. A button's name hides what is inside it, so health is its description. */
-  private paintButtonRole(opens: boolean, name: string): void {
+  /** A hire has nothing to open, so its card is not a button. Its name is its own text, with health as the description so that a change isn't a new name. */
+  private paintButtonRole(opens: boolean): void {
     if (opens) {
       this.el.setAttribute('role', 'button');
       this.el.tabIndex = 0;
-      this.el.setAttribute('aria-label', name);
       this.el.setAttribute('aria-describedby', this.hpTextId);
     } else {
-      for (const attr of ['role', 'tabindex', 'aria-label', 'aria-describedby']) this.el.removeAttribute(attr);
+      for (const attr of ['role', 'tabindex', 'aria-describedby']) this.el.removeAttribute(attr);
     }
   }
 

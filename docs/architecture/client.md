@@ -58,7 +58,7 @@ Nav icons are content: `navIconHtml(id, label, glyph)` renders an emoji glyph (`
 - Party (screen id `social`): Party, People and Guild segments.
 - Chat: strip or rail, docked column on desktop.
 - Notifications: the bell.
-- Settings: HUD avatar or rail. Codex, Leaderboard, Player Options, notification preferences, Patch Notes, Sign Out.
+- Settings: HUD avatar or rail. Codex, Leaderboard, Redeem a code, Player Options, notification preferences, Patch Notes, Sign Out.
 - Codex: Settings, or any `data-codex` link (item popups, Bestiary rows, battle monster cards, the room sheet, Quest Log objectives, the full battle log). See [`codex.md`](codex.md) → Client.
 
 ## Per-player game state
@@ -432,9 +432,9 @@ Under the invites, `client/src/ui/PartyPrompts.ts` shows the leader prompt (rule
 
 ### Party suggestion
 
-Under the prompts, `client/src/ui/PartySuggestion.ts` offers "Form a party?" when the player is alone and still, outside a dungeon, and someone online in the same room is alone too (`partySuggestionPlayers`). It lists two players with class icons and an Invite each, those who want a party first; "N more here" opens People on Here. It waits 3 seconds after the party reaches a room, and while an invite card or prompt shows, on the Party screen and while a phone's chat covers the map. Closing it hides it for a day (`partySuggestionsHiddenUntil`), and Player Options › Party suggestions turns it off on that device (`partySuggestions`).
+Under the prompts, `client/src/ui/PartySuggestion.ts` offers "Form a party?" when the player is alone and still, outside a dungeon, and someone online in the same room is alone too (`partySuggestionPlayers`). It lists two players with class icons and an Invite each, those who want a party first; "N more here" opens People on Here. It waits 3 seconds after the party reaches a room, and while an invite card or prompt shows, on the Party screen, while a room sheet is docked at the bottom of the map and while a phone's chat covers it. Closing it hides it for a day (`partySuggestionsHiddenUntil`), and Player Options › Party suggestions turns it off on that device (`partySuggestions`).
 
-Layout: fixed, z-index 1400, under every ModalStack layer (from 1500) and over the nav. On phones it spans the width (up to 420px, centred) just above the utility strip and the tab bar, so it never covers the bottom nav; in the grid layouts it sits bottom-left of the main column, beside the rail. It hides while the chat dialog is open, chat is full screen or the player is typing. Below 700px of height, or above an open chat sheet, the leader prompt waits while invite cards show, since two invites and "+N more" fill that space. Only the cards and "+N more" take pointer events. Buttons are at least 44px with a gold border.
+Layout: fixed, z-index 1400, under every ModalStack layer (from 1500) and over the nav. On phones it spans the width (up to 420px, centred) just above the utility strip and the tab bar, so it never covers the bottom nav; in the grid layouts it sits bottom-left of the main column, beside the rail. It hides while the chat dialog is open, chat is full screen or the player is typing. Below 700px of height, or above an open chat sheet, the leader prompt waits while invite cards show, since two invites and "+N more" fill that space. Only the cards and "+N more" take pointer events. `--party-notices-height` gives Hero, Craft and Settings that much more to scroll, so nothing stays under a card. Buttons are at least 44px with a gold border.
 
 **Text size** (Player Options: Normal, Large 1.15, Largest 1.3) is saved per device by `client/src/ui/textSize.ts`, which sets `--text-scale` on the root before the app starts. The `--fs-*` tokens multiply by it, and so must any literal font size of 16px or less, as `calc(11px * var(--text-scale, 1))`, unless it sits in a fixed-size shape (skill cards, pips).
 
@@ -442,7 +442,7 @@ Notification channel/category preferences are a modal opened from the Notificati
 
 ## Settings screen
 
-`SettingsScreen` is a grouped list of `.ui-row` buttons: Game (Help, Codex, Leaderboard, Player Options, Notifications, Privacy), About (Patch Notes, with the version, and links to the Privacy Notice and Terms of Service), Account (Sign Out with "Signed in as…", confirmed through `confirmDialog`). Row values repaint under `deferWhilePressed` and only while the screen is active. The Codex row is a `data-codex="home"` link, hidden until the state carries `character.codexVersion`, so a server without the Codex shows no dead row. Leaderboard calls `setOnOpenLeaderboard`'s callback, which `App` wires to the Party screen's `openLeaderboard` (see Leaderboard). Patch notes are imported from `client/src/screens/PatchNotes.ts` on open and shown in a modal, which keeps them out of the main chunk; a failed import shows a message. `openPlayerOptions()` stays public (see Auto-retreat control).
+`SettingsScreen` is a grouped list of `.ui-row` buttons: Game (Help, Codex, Leaderboard, Redeem a code, Player Options, Notifications, Privacy), About (Patch Notes, with the version, and links to the Privacy Notice and Terms of Service), Account (Sign Out with "Signed in as…", confirmed through `confirmDialog`). Row values repaint under `deferWhilePressed` and only while the screen is active. The Codex row is a `data-codex="home"` link, hidden until the state carries `character.codexVersion`, so a server without the Codex shows no dead row. Leaderboard calls `setOnOpenLeaderboard`'s callback, which `App` wires to the Party screen's `openLeaderboard` (see Leaderboard). Patch notes are imported from `client/src/screens/PatchNotes.ts` on open and shown in a modal, which keeps them out of the main chunk; a failed import shows a message. Redeem a code opens `client/src/ui/RedeemCodeWindow.ts` (see [`social.md`](social.md) → Gift codes). `openPlayerOptions()` stays public (see Auto-retreat control).
 
 ## Privacy Notice and Terms of Service
 
@@ -515,13 +515,13 @@ The rules are in [`social.md`](social.md); this is the rendering. The nav calls 
 
 **Party segment.** Top to bottom:
 
-- **Hero card** (`.party-hero`): "Adventuring alone", "Your party" or "<owner>'s party"; the room and zone; one pip per seat (gold for players, grey for hires, dashed when free) and the count; for a lone player a line on why parties matter and that anyone can be invited from anywhere. Its button is Find players for an owner or leader (People, on Here when someone shares the room, else Online), Find a party for a lone member, Who's online otherwise; Friends opens People on Friends.
-- **Waiting on you** (`.party-needs`, only when something does): the trip under way with Stop; each invite with where it is and Join or Travel and Decline; for owners and leaders each request to join with Accept and Decline; the player's own request with Withdraw.
+- **Hero card** (`.party-hero`): "Adventuring alone", "Your party" or "<owner>'s party"; the room and zone; one pip per seat (gold for players, grey for hires, dashed when free) and the count; for a lone player a line on why parties matter and that anyone can be invited from anywhere. Its button is Find players for an owner or leader (People, on Here when someone shares the room, else Online), Find a party for a lone member, Who's online otherwise; Friends opens People on Friends. Invite a friend, for every member, opens the invite window (below); an empty Friends list offers it too.
+- **Waiting on you** (`.party-needs`, only when something does): the trip under way with Stop; each invite with where it is and Join or Travel and Decline; for owners and leaders each request to join with Accept and Decline; the player's own request with Withdraw. Under it, without a heading, a player who came by an invite link sees what they wait for before they join (`social.friendInviteWait`), except while their own request to join shows.
 - **Members** and hires, **Invites out N/cap** (the party's invites, whoever sent them, "On the way" or "Waiting for an answer · sent by <name>", with Take back for owners and leaders), and Leave Party.
 - **Formation**: the grid (below).
 - **Auto-accept** (`.party-rules`): two rules, "Join parties that invite me" and "Say yes when players ask to join", each with Friends, Guild (while in one) and Everyone chips and the named players as removable chips, and a line on when it applies.
 
-The panel rebuilds only when its key changes: members, invites both ways, requests, rules, the player's room and members' online state.
+The panel rebuilds only when its key changes: members, invites both ways, requests, the invite wait, rules, the player's room and members' online state.
 
 **Party grid.** The grid is compact: 48px rows, faint dashed spots instead of "Empty" text, a gold border on your own cell, keyboard-operable cells and a one-line hint. Member actions wrap only when they don't fit, and Leave Party is a quiet button at the bottom. While `lastState.dungeon` is set, the Leave Party and Kick confirms add that the party's dungeon run will end for everyone (or that your own will, when you are alone). A plain member's row says "Can't move the party". A refused party action shows its reason as a toast.
 
@@ -529,13 +529,15 @@ The panel rebuilds only when its key changes: members, invites both ways, reques
 
 **People segment.** The toolbar (search and the trophy button) is built once, so the search field keeps its text and focus; the chips and the list are repainted on every push, the list through `patchRows`, which writes only rows whose markup changed. Search spans every player whatever the chip. The list shows 100 rows and grows by 100 on Show more; leaving the screen empties it. Status dots update only when someone comes or goes (`syncStatusDots`). The chip is kept in sessionStorage (`socialPeopleFilter`, default Online).
 
+**Invite a friend.** `client/src/ui/FriendInvitesWindow.ts`: Make a link, the open links newest first with Share (only where `navigator.share` exists), Copy and Take back (confirmed), who joined, and the invites left. The address is a read-only field, selected when the browser refuses to copy. The window asks for its data when it opens, after a reconnect and when the friends list changes, since a friend who joins sends no `friend_invites`. A repaint puts the focus back on the same control; after Make a link it goes to the new link, after Take back to Make a link, and a `role="status"` line above the repainted body says what happened.
+
 ## Leaderboard
 
 Players, Guilds and Dungeons tabs; the Guilds tab is `GuildLeaderboard` (see [`social.md`](social.md) → Leaderboard) and the Dungeons tab `DungeonRecordsPanel` (→ Dungeon records). Both ask the server each time they are shown. `openDungeon(id)` opens the window on one dungeon, from Records in the entry popup and on the result card. `client/src/ui/LeaderboardModal.ts`, one instance owned by the Party screen (`openLeaderboard`), in the `.player-options-*` modal shell with its own scrolling body. It subscribes only while open and repaints its rows when players, levels, friends, blocks or who is online change. The list shows 100 rows plus your own, and grows by 100 on scroll or Show more; `patchRows` writes only the rows whose markup changed, so a level-up elsewhere doesn't rebuild the list. Rows use `content-visibility: auto`, and search is debounced 120 ms. Closing it (X, the backdrop, Back, Escape) drops the window, so it reopens at the top.
 
 ## Login and class pick
 
-`LoginScreen` is a real form and label with an "Email me a sign-in code" button, a `role=alert` error and the logo from tracked art (the wordmark shows without art); after sending, the same form shows a labelled sign-in code field. The keyboard auto-opens only on fine pointers. The flow is in [`auth.md`](auth.md). Username, Approve and Verify share `.login-form`. `ClassSelectScreen` shows class art over the class icon in a radio group with arrow keys and a sticky "Play as X". Each card gives damage as it hits in play, with the per-level gain to one decimal, and "Acts every N seconds" to one decimal. `CLASS_CHOICE_TIMEOUT_MS` (10 s) shows a no-answer error, with server refusal and offline paths; a reply that arrives after the timeout still enters the game.
+`LoginScreen` is a real form and label with an "Email me a sign-in code" button, a `role=alert` error and the logo from tracked art (the wordmark shows without art); after sending, the same form shows a labelled sign-in code field. The keyboard auto-opens only on fine pointers. The flow is in [`auth.md`](auth.md). Opened by an invite link, it shows a card with who invited the player, or that the link no longer works (`auth.md` → Invite links). Username, Approve and Verify share `.login-form`. `ClassSelectScreen` shows class art over the class icon in a radio group with arrow keys and a sticky "Play as X". Each card gives damage as it hits in play, with the per-level gain to one decimal, and "Acts every N seconds" to one decimal. `CLASS_CHOICE_TIMEOUT_MS` (10 s) shows a no-answer error, with server refusal and offline paths; a reply that arrives after the timeout still enters the game.
 
 ## Combat screen
 
@@ -643,7 +645,9 @@ The quest section reads the state the recap arrived with, not the ledger: "Ready
 
 **Back without a page animation.** Where the browser has `CloseWatcher` (Chrome; not yet in TypeScript's DOM types, so typed locally), `syncCloseWatcher` holds exactly one while any connected entry has a dismiss, and destroys it when none does. Android's back gesture and button, and Escape, then close the top overlay through `dismissTop` instead of stepping back in history, so the browser plays no back animation and can't leave the page. One at a time on purpose: a watcher made outside a tap joins a group that one Back closes whole, so after each close a fresh one is made for whatever is left. Browsers without it use the history guard in `navigate.ts`.
 
-**Focus.** Opening with a `dismiss` makes `el` a modal. It takes focus on a microtask, because callers often append or reveal it after the call: the panel itself with `tabindex=-1`, not its first control, since focusing a text field would raise a phone's keyboard. Tab stays inside. `release` hands focus back to the opener, unless focus has already moved elsewhere, and never to a text field on a coarse pointer. `holdFocus: false` opts out (chat). Toasts and docked panels take no focus, and a repaint that replaces a focused control restores it itself (party grid, shop).
+**Focus.** Opening with a `dismiss` makes `el` a modal. It takes focus on a microtask, because callers often append or reveal it after the call: the `role="dialog"` element in it (else `el`) with `tabindex=-1`, so a screen reader says the window's name, not its first control, since focusing a text field would raise a phone's keyboard. Tab stays inside. `release` hands focus back to the opener, unless focus has already moved elsewhere, and never to a text field on a coarse pointer. `holdFocus: false` opts out (chat). Toasts and docked panels take no focus, and a repaint that replaces a focused control restores it itself (party grid, shop).
+
+What a window's backdrop covers is `inert` while it is open (`coverBackground`, `client/src/ui/modalBackground.ts`): no press reaches it anyway, and assistive technology then can't either. It goes by area, so what a backdrop leaves uncovered stays usable, and a window with no backdrop (notifications, World view) covers nothing. Toasts, new party invites and anything promoted above the window are left out.
 
 Every overlay on the body or over the shell routes through it and none should hard-code a `z-index`. The one exception is `.toast-stack` at 100000, so a toast stays readable and tappable over any modal. Panels docked inside a screen use local z-indexes.
 
@@ -677,7 +681,25 @@ Targets, checked at 375x812 under 4x CPU throttle in a browser with software ras
 
 Every control needs a name that is words: visible text, `aria-label`, or a `<label>` tied to a field. A placeholder is not a name, and neither is a lone symbol (×, +, −). Dialogs carry `aria-label` or `aria-labelledby`, error lines `role="alert"`, and lines that change on their own `role="status"`. Decoration and bars that repeat a number printed beside them are `aria-hidden`. A `div` that acts on click needs `role="button"`, `tabindex="0"` and `wireRoleButtons`; fighter cards do this when tapping them opens something.
 
+A name must contain the words that are visible on the control, for people who speak to click. Where a control shows text of its own, name it by that text plus `.visually-hidden` additions, with initials, glyphs and shorthand `aria-hidden`, rather than by an `aria-label` that replaces it.
+
+The page has one `h1`: a screen's own title, or `#screen-title`, which `ScreenManager` fills for screens without one. Everything sits in a landmark (`header`, `nav`, `main`, or a labelled `section`).
+
 `client/tests/accessibleNames.ts` lists the controls under an element that have no name. `ScreenNames.test.ts` runs it over sign-in, username, class select, settings and the account screens, and the test files of battle, map, hero, craft, party, shop, the top HUD and the navigation each run it over their own screen. Add the same check with a new screen or window.
+
+### Browser tests
+
+`npm run test:e2e` runs the Playwright suite in `e2e/`, apart from vitest, at 390px, 320px and desktop sizes; CI has its own job for it. `e2e/serve.ts` builds the client and starts the server in `e2e/.run/<port>`, a folder it empties each time (`E2E_PORT` lets two runs go side by side), with made-up players and content from `e2e/world.ts`. It never reads `data/`. Players are listed in `HERO_ROLES`. Tests that only look share one and run at the same time; a test that changes its player for good (`ONE_USE_ROLES`) has its own, and another for a retry, so with `E2E_REUSE=1` those pass only on the server's first run. The "Form a party?" card is off except in its own test.
+
+It runs every axe rule for WCAG 2.2 AA and axe's best practices on every main screen and on the windows listed in `windows.spec.ts`, and checks focus going in and back, Tab going round inside, Escape, announcements, the room cursor and page zoom. Not covered yet: the World view, waypoint list, dungeon entry and result, enhance picker, report dialog, recap, guild finder and lock card.
+
+Axe leaves text over a gradient, image or pseudo-element undecided. `e2e/contrast.ts` measures that text from a screenshot and fails under the same limits. White labels on the blue, green and red fills (`--grad-secondary`, `--grad-success`, `--grad-danger`) are below 4.5:1 and are only counted, in each test's `contrast` annotation, as are faded things that can't be used and initials standing in for missing art.
+
+The snapshots beside the tests are what a screen reader is given; after an intended change, update them with `-- --update-snapshots`. A new screen or window gets a test here. This is Chromium only: it doesn't replace listening with a real screen reader, or iOS.
+
+## Page zoom
+
+The page can be pinched larger. `fitAppToViewport` (`client/src/ui/pageZoom.ts`) sizes `#app` to the visual viewport for the phone keyboard and multiplies by its scale, so zooming doesn't shrink the layout. Two fingers on the map zoom the map; once the page is zoomed (`:root[data-page-zoomed]`) they zoom the page instead, so it can be brought back. On coarse pointers every text field is at least 16px, times the Text size setting, because iOS zooms into a focused field that is smaller.
 
 ## Languages
 
@@ -737,7 +759,18 @@ The 💠 chip of the party's room, or its button in RoomView, opens `WaypointLis
 
 ## Map controls
 
-Round buttons at the map's bottom right (`.map-zoom-controls`): Maps (opens the Maps list, see Multi-map travel), Search (see Map search), recentre, lit while the camera isn't following, then + and −, wired to `recenterOnPlayer` and `adjustZoom` (steps .4, .65, 1, 1.5, 2.5). Recentre also ends a view of another map. `data-controls` on `#screen-map` drops them when the map is too short: `most` drops only Search, so short and landscape phones keep the rest, and `some` keeps only recentre. Pinch and wheel zoom on the map itself. With the map focused, arrow keys pan, + and − zoom and Home returns to the party (ending any view); − at the furthest zoom opens the World view. Choosing a room by keyboard would need a room cursor and doesn't exist yet, so Search, the Maps list and the room status chips are the way in without sight of the canvas.
+Round buttons at the map's bottom right (`.map-zoom-controls`): Maps (opens the Maps list, see Multi-map travel), Search (see Map search), recentre, lit while the camera isn't following, then + and −, wired to `recenterOnPlayer` and `adjustZoom` (steps .4, .65, 1, 1.5, 2.5). Recentre also ends a view of another map. `data-controls` on `#screen-map` drops them when the map is too short: `most` drops only Search, so short and landscape phones keep the rest, and `some` keeps only recentre. Pinch and wheel zoom on the map itself. Keyboard: see Room cursor.
+
+### Room cursor
+
+With `#game-container` focused (`role="application"`, keys described by `#map-keys`), arrow keys move an outlined cursor from room to room, Shift with an arrow pans, + and − zoom, and Home returns the view and the cursor to the party (ending any view); − at the furthest zoom opens the World view. Keys with Ctrl, Alt or Meta are left to the browser.
+
+- **Moving** (`nextRoom`, `client/src/ui/mapCursor.ts`): the room next door on the same row or column, else the nearest room within 45° of that way, so holes in the map are stepped over. With none, it says "No room that way."
+- **Speech** (`ThreeWorldMap.describeRoom` → `spokenRoom`): name, zone, "You are here" or "Explored", "Locked", the distance from the party in columns and rows (on a map the party isn't on, the column and row), then what the room offers. An unfound room says only "Unexplored room", its place, and the padlock or main-story mark the map already draws. `MapScreen.speak` writes it to a visually hidden `role="status"` line.
+- **Enter or Space** opens the RoomView for the party's room and the room sheet for any other, and moves focus there. It never walks: Go is a button in the sheet. Closing the sheet returns focus to the map.
+- The cursor shows only while the map has `:focus-visible` focus and goes away on a press, so touch and mouse never see it.
+- **Where it is**: with the party, following it, until an arrow key moves it or a room is picked by tap, search or tracker. When another map is drawn or its room is gone it starts again: with the party, else at the middle of the view. A push speaks again only when that, or the party being there, or the room being found, changed.
+- **The view** moves only for an arrow key: `keepRoomInView` pans once the cursor leaves the inner frame, and turns follow off. Focus coming back to the map, as when a window closes, moves nothing.
 
 **Route chip** (`.map-route-chip`), up while the party travels (`isTravelling`) outside a dungeon: `→ {room} · N rooms`, plus ` · N doors` while a door is still ahead, and Stop, which sends `stop_travel`: the party stays in whatever room it has reached, even if it stepped on after the client last heard. The room is named only once explored (`destinationName`: the player the party is going to, "{name}" or "Pick up {name}", from `social.partyHeadingTo`; else the route's destination, else the walk's last room), and only the name ellipsizes, so the count stays readable. It sits top-centre on phones, and below the view banner while another map is viewed. From 768px it sits bottom left, clear of the status card, 112px up over a bottom sheet and narrowed beside a side sheet. While it is up, the HUD's route line shows the zone instead.
 

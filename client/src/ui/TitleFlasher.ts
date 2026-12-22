@@ -14,7 +14,7 @@ export function flashTitle({ eventKey, title }: Pick<NotificationEntry, 'eventKe
 
 /** Tells a player on another tab, in this tab's title, that something came in. See docs/architecture/notifications.md → Tab title. */
 export class TitleFlasher {
-  private readonly pageTitle = document.title;
+  private pageTitle = document.title;
   private count = 0;
   private latest = '';
   private showsLatest = false;
@@ -43,6 +43,7 @@ export class TitleFlasher {
 
   private notice(entry: NotificationEntry): void {
     if (!document.hidden) return;
+    if (this.count === 0) this.pageTitle = document.title;
     this.count++;
     this.latest = flashTitle(entry);
     const still = reducedMotion();

@@ -1,3 +1,4 @@
+import type { FriendInviteLookup } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { artworkUrl, renderTrackedImg } from '../ui/assets';
@@ -20,11 +21,13 @@ export class LoginScreen implements Screen {
   private errorEl!: HTMLElement;
   private subtitleEl!: HTMLElement;
   private cancelLink!: HTMLAnchorElement;
+  private inviteEl!: HTMLElement;
   private onLoginCallback: (email: string) => void;
   private onCodeCallback: (code: string) => void;
   private lastEmail = '';
   private resending = false;
   private awaitingCode = false;
+  private instant = false;
 
   constructor(containerId: string, onLogin: (email: string) => void, onCode: (code: string) => void) {
     const el = document.getElementById(containerId);
@@ -58,11 +61,20 @@ export class LoginScreen implements Screen {
     this.showError(message);
   }
 
+  /** Test servers: the address signs in at once, so nothing may promise an email. */
+  useInstantSignIn(): void {
+    this.instant = true;
+    this.fields.querySelector('.login-hint')!.textContent = t('login.hint.test');
+    this.setLoading(this.button.disabled);
+  }
+
   setLoading(loading: boolean): void {
     this.input.disabled = loading;
     this.button.disabled = loading;
     this.resendButton.disabled = loading;
-    this.button.textContent = t(loading ? 'login.sending' : 'login.send');
+    this.button.textContent = this.instant
+      ? t(loading ? 'login.signingIn' : 'login.signIn')
+      : t(loading ? 'login.sending' : 'login.send');
     this.resendButton.textContent = t(loading ? 'login.sending' : 'login.resend');
   }
 
@@ -90,8 +102,20 @@ export class LoginScreen implements Screen {
     if (firstShow && window.matchMedia?.('(pointer: fine)').matches) this.codeInput.focus();
   }
 
-  showExpired(): void {
-    this.showFields(t('login.expired'));
+  /** Back to the email field; `reason` when the server turned the sign-in down. */
+  showExpired(reason?: string): void {
+    this.showFields(t(reason ? 'login.tagline' : 'login.expired'));
+    if (reason) this.showError(reason);
+  }
+
+  /** Who the invite link the player opened is from, or that it no longer works. */
+  showInvite(invite: FriendInviteLookup): void {
+    this.inviteEl.innerHTML = invite.valid
+      ? `<strong class="login-invite-title">${tHtml('login.invite.title', { name: invite.inviter })}</strong>
+        <span class="login-invite-text">${tHtml('login.invite.text')}</span>`
+      : `<span class="login-invite-text">${tHtml(invite.inviteOnly ? 'login.invite.goneInviteOnly' : 'login.invite.gone')}</span>`;
+    this.inviteEl.classList.toggle('gone', !invite.valid);
+    this.inviteEl.hidden = false;
   }
 
   private reset(): void {
@@ -132,6 +156,7 @@ export class LoginScreen implements Screen {
           <h1 class="login-title">Idle Party RPG</h1>
         </div>
         <p class="login-subtitle">${tHtml('login.tagline')}</p>
+        <div class="login-invite" role="status" hidden></div>
         <form class="login-form" novalidate>
           <div class="login-fields">
             <label class="login-label" for="login-email">${tHtml('login.email')}</label>
@@ -176,6 +201,7 @@ export class LoginScreen implements Screen {
     this.errorEl = this.container.querySelector('.login-error')!;
     this.subtitleEl = this.container.querySelector('.login-subtitle')!;
     this.cancelLink = this.container.querySelector('.login-cancel-link')!;
+    this.inviteEl = this.container.querySelector('.login-invite')!;
   }
 
   private wireEvents(): void {

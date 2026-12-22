@@ -13,7 +13,7 @@ const CADENCES: Readonly<Record<DigestCadence, string>> = {
 /** The box that chooses between single notifications and summaries. Changes go into `prefs` and out through `send`. */
 export function renderDigestSettings(container: HTMLElement, prefs: NotificationPreferences, send: () => void): void {
   container.innerHTML = `
-    <h3 class="notif-digest-title">How often</h3>
+    <h2 class="notif-digest-title">How often</h2>
     <div class="notif-digest-fields">
       ${(Object.keys(CHANNELS) as OutsideChannel[]).map(channel => `
         <label>${CHANNELS[channel]}

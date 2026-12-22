@@ -273,7 +273,9 @@ export class QuestsTab implements Tab {
             </select>
           </label>
           <label>Level limit <input type="number" id="qf-level-cap" min="2" value="${w.levelCap ?? ''}" placeholder="(none)"></label>
+          <label class="admin-checkbox"><input type="checkbox" id="qf-ends-tutorial" ${w.endsTutorial ? 'checked' : ''}> Finishing this quest ends the tutorial</label>
         </div>
+        <div class="admin-form-hint">Ends the tutorial: a friend who came by an invite link joins their friend's party once they turn this quest in, and players can invite friends from then on. Players who never turned it in can't invite until they do, whatever their level, so pick a quest established players have done. Analytics counts it as finishing the tutorial too, unless staff chose another quest there; moving the mark dates that step again for everyone. Tick it on one quest at most.</div>
         <div class="admin-form-hint">Level limit: players gain no XP once they reach this level, until they turn this quest in. Use it on a main-story quest they can finish before that level.</div>
         <label>Description
           <textarea id="qf-description" rows="3">${escapeHtml(w.description)}</textarea>
@@ -363,6 +365,8 @@ export class QuestsTab implements Tab {
     } else if (target.id === 'qf-level-cap') {
       const v = parseInt(target.value, 10);
       this.working.levelCap = isNaN(v) || v <= 0 ? undefined : v;
+    } else if (target.id === 'qf-ends-tutorial') {
+      this.working.endsTutorial = (target as HTMLInputElement).checked || undefined;
     } else if (target.classList.contains('qf-obj-screen')) {
       const obj = this.working.objectives[parseInt(target.dataset.idx ?? '-1', 10)];
       if (obj?.kind === 'open' && isQuestScreen(target.value)) obj.screen = target.value;

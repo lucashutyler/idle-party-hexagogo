@@ -87,7 +87,6 @@ export class RoomView {
     this.modal.className = 'room-view';
     this.modal.setAttribute('role', 'dialog');
     this.modal.setAttribute('aria-modal', 'true');
-    this.modal.setAttribute('aria-label', 'Room');
     this.overlay.appendChild(this.modal);
     parent.appendChild(this.overlay);
   }
@@ -142,6 +141,7 @@ export class RoomView {
 
   show(info: TileClickInfo): void {
     const isCurrent = info.isCurrentTile;
+    this.modal.setAttribute('aria-label', info.roomName || (info.isUnlocked ? 'Unnamed Room' : 'Unexplored Room'));
     this.shownForecastTileId = this.forecastProvider ? this.forecastTileId : null;
     this.forecastExpanded = false;
 
@@ -196,7 +196,7 @@ export class RoomView {
       const title = detail ? ` title="${this.escapeHtml(detail)}"` : '';
       const pip = pipSuffix(action);
       const icon = action.kind === 'shop'
-        ? renderAssetImg('shop', action.targetId, { className: 'room-view-action-icon', label: action.name })
+        ? renderAssetImg('shop', action.targetId, { className: 'room-view-action-icon', label: action.name, alt: '' })
         : `<span class="room-view-action-icon room-view-action-icon-emoji${pip}">${this.escapeHtml(action.icon)}</span>`;
       const locked = action.locked
         ? `<span class="room-view-action-lock" role="img" aria-label="${LOCKED_DETAIL}">${ROOM_ICONS.lock}</span>`
@@ -221,7 +221,7 @@ export class RoomView {
         ${this.metMonstersHtml()}
         ${this.effectsHtml()}
         <div class="room-view-here-label">You are here</div>
-        <div class="room-view-parties">
+        <div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
           ${partySection}
           ${otherSection}
         </div>
@@ -266,7 +266,7 @@ export class RoomView {
       : '';
     const otherBoxes = grouped.others.map(g => this.renderPartyBox(g.members, null, 'room-party-other', g.dungeonName)).join('');
     const partiesBlock = (mineBox || otherBoxes)
-      ? `<div class="room-view-parties">
+      ? `<div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
            ${mineBox}
            ${otherBoxes ? `<div class="room-party-other-label">Other parties here</div>${otherBoxes}` : ''}
          </div>`

@@ -65,6 +65,8 @@ function setup() {
     onPlayerProfile: (l: (profile: unknown) => void) => { profileListener = l; return () => {}; },
     onGuildList: () => () => {},
     onDungeonRecords: () => () => {},
+    onFriendInvites: () => () => {},
+    onConnection: () => () => {},
     onGuildLeaderboard: (l: (message: unknown) => void) => { scoresListener = l; return () => {}; },
   }, {
     get(target, prop: string) {
@@ -1623,6 +1625,77 @@ describe('Party screen for screen readers', () => {
     t.screen.setSubTab(tab);
     expect(document.querySelectorAll('button').length).toBeGreaterThan(1);
     expect(unnamedControls()).toEqual([]);
+    t.screen.onDeactivate();
+  });
+});
+
+describe('SocialScreen invite a friend', () => {
+  afterEach(() => {
+    while (dismissTop()) { /* drain */ }
+    document.body.innerHTML = '';
+    sessionStorage.clear();
+  });
+  const openButton = () => document.querySelector<HTMLButtonElement>('.friend-invites-open');
+  beforeEach(() => { sessionStorage.clear(); });
+
+  it('is offered on the Party tab, to plain members too, and on an empty friends list', () => {
+    const t = setup();
+    t.push([], { party: { id: 'p0', members: [{ username: 'bob', role: 'owner', gridPosition: 1 }, { username: 'alice', role: 'member', gridPosition: 4 }], henchmen: [] } });
+    t.screen.onActivate();
+    openButton()!.click();
+    expect(document.querySelector('.friend-invites-modal')).not.toBeNull();
+    expect(t.send('sendRequestFriendInvites')).toHaveBeenCalledOnce();
+
+    t.screen.setSubTab('friends');
+    expect(openButton()).not.toBeNull();
+    t.push([], { friends: ['bob'] });
+    expect(openButton()).toBeNull();
+    t.screen.onDeactivate();
+  });
+
+  it.each([
+    ['tutorial', 'Finish the tutorial'], ['inviter_online', 'is away'], ['seat', 'party is full'], ['free', 'after this dungeon'], ['answer', 'You asked to join'],
+  ])('tells the new player what they wait for: %s', (waitingFor, words) => {
+    const t = setup();
+    t.push([]);
+    t.screen.onActivate();
+    expect(document.querySelector('.party-need-friend')).toBeNull();
+    t.push([], { friendInviteWait: { username: '<i>Bob', waitingFor } });
+    const card = document.querySelector('.party-need-friend')!;
+    expect(card.textContent).toContain(words);
+    expect(card.textContent).toContain('<i>Bob');
+    t.push([]);
+    expect(document.querySelector('.party-need-friend')).toBeNull();
+    t.screen.onDeactivate();
+  });
+
+  it('names the quest that ends the tutorial', () => {
+    const t = setup();
+    t.push([], { friendInviteWait: { username: 'bob', waitingFor: 'tutorial', quest: '<i>First Steps' } });
+    t.screen.onActivate();
+    expect(document.querySelector('.party-need-friend')!.textContent).toContain('Finish the quest "<i>First Steps" to join');
+    t.screen.onDeactivate();
+  });
+
+  it('keeps a friend who came by a link out of the invite count, and doesn\'t say they asked', () => {
+    const t = setup();
+    const invite = { partyId: 'p0', inviterUsername: 'alice', targetUsername: 'carol', timestamp: 1, requested: true, byLink: true };
+    t.push([], { partyOutgoingInvites: [invite], pendingInvites: [{ ...invite, partyId: 'p9', inviterUsername: 'bob', targetUsername: 'alice' }] });
+    t.screen.onActivate();
+    const text = document.body.textContent!;
+    expect(text).toContain('Invites out 0/1');
+    expect(text).toContain('Came by an invite link');
+    expect(text).toContain('bob invited you');
+    expect(text).not.toContain('said yes to your request');
+    t.screen.onDeactivate();
+  });
+
+  it('shows a request to join once', () => {
+    const t = setup();
+    t.push([], { friendInviteWait: { username: 'bob', waitingFor: 'answer' }, outgoingJoinRequest: { targetUsername: 'bob' } });
+    t.screen.onActivate();
+    expect(document.querySelectorAll('.party-need')).toHaveLength(1);
+    expect(document.querySelector('.social-request-withdraw')).not.toBeNull();
     t.screen.onDeactivate();
   });
 });

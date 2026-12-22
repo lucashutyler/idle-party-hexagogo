@@ -101,6 +101,24 @@ describe('QuestsTab hunts, clears and steps', () => {
     expect(bodies[0]).toEqual(STAGED);
   });
 
+  it('marks a quest as the end of the tutorial and takes the mark off again', async () => {
+    const tick = (on: boolean) => {
+      const box = field('#qf-ends-tutorial');
+      box.checked = on;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    container.querySelector<HTMLButtonElement>('.quest-edit-btn')!.click();
+    expect(field('#qf-ends-tutorial').checked).toBe(false);
+    tick(true);
+    await save();
+    expect(bodies[0]).toEqual({ ...STAGED, endsTutorial: true });
+    container.querySelector<HTMLButtonElement>('.quest-edit-btn')!.click();
+    tick(true);
+    tick(false);
+    await save();
+    expect(bodies[1]).toEqual(STAGED);
+  });
+
   it('builds a hunt with filters and a party rule behind a clear step', async () => {
     startNew();
     field<HTMLButtonElement>('.qf-add-objective[data-kind="clear"]').click();

@@ -88,6 +88,12 @@ export function formatDuration(ms: number | null): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+/** Like `formatDuration`, with days for the long ones. */
+export function formatSpan(ms: number | null): string {
+  const hours = (ms ?? 0) / 3_600_000;
+  return hours < 48 ? formatDuration(ms) : `${(hours / 24).toFixed(1)} days`;
+}
+
 export function whole(value: number): string {
   return Math.round(value).toLocaleString('en-US');
 }

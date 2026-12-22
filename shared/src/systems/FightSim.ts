@@ -5,7 +5,7 @@ import { COMBAT_PACE } from './CombatPace.js';
 import { COMBAT_STEP_MS } from './CombatTiming.js';
 import { createRng } from './combat/CombatRng.js';
 import type { DamageTally } from './DamageTally.js';
-import { emptyDamageTally, noteDamage } from './DamageTally.js';
+import { emptyDamageTally, noteDamage, sumDamageTallies } from './DamageTally.js';
 import type { EncounterDefinition } from './EncounterTypes.js';
 import { createPack } from './EncounterTypes.js';
 import type { SimResult } from './Forecast.js';
@@ -117,13 +117,22 @@ export interface SimReport {
   partyTaken: number;
 }
 
+interface FinishedFight {
+  result: SimResult;
+  ms: number;
+  party: DamageTally;
+  monsters: DamageTally;
+  downs: string[];
+}
+
 export interface SimBatch {
   readonly runs: number;
   readonly total: number;
   readonly done: boolean;
   /** Fights on for up to `maxSteps` combat steps. */
   advance(maxSteps: number): void;
-  report(): SimReport;
+  /** Finished fights only: the first `runs` of them, or all. */
+  report(runs?: number): SimReport;
 }
 
 function tableOf(target: Exclude<SimTargetKind, 'character'>, content: SimContent): Record<string, object> {
@@ -241,42 +250,44 @@ export function simNameOf(state: PartyCombatState, { side, pos }: CombatRef): st
 
 /** Fights `total` seeded fights a slice at a time. Two batches with one seed roll the same dice, so a change shows up against less noise. */
 export function createSimBatch(fight: SimFight, total: number, seed: number): SimBatch {
-  const party = emptyDamageTally();
-  const monsters = emptyDamageTally();
-  const downs = new Map<string, number>();
-  const times: number[] = [];
-  const results: Record<SimResult, number> = { victory: 0, defeat: 0, stalemate: 0, timeout: 0 };
-  let current: { state: PartyCombatState; rng: () => number; horizonMs: number } | null = null;
-
-  const finish = (state: PartyCombatState): void => {
-    results[outcomeOf(state, null).result]++;
-    times.push(combatRealElapsedMs(state));
-    for (const { username, currentHp } of state.players) if (currentHp <= 0) downs.set(username, (downs.get(username) ?? 0) + 1);
-    for (const { name } of state.monsters) if (!monsters.taken.has(name)) monsters.taken.set(name, 0);
-  };
+  const finished: FinishedFight[] = [];
+  let current: { state: PartyCombatState; rng: () => number; horizonMs: number; party: DamageTally; monsters: DamageTally } | null = null;
 
   return {
     total,
-    get runs() { return times.length; },
-    get done() { return times.length >= total; },
+    get runs() { return finished.length; },
+    get done() { return finished.length >= total; },
     advance(maxSteps) {
-      for (let left = maxSteps; left > 0 && times.length < total;) {
+      for (let left = maxSteps; left > 0 && finished.length < total;) {
         if (!current) {
-          const opened = openSimFight(fight, seed, times.length);
-          current = { ...opened, horizonMs: defaultHorizonMs(opened.state) };
+          const opened = openSimFight(fight, seed, finished.length);
+          current = { ...opened, horizonMs: defaultHorizonMs(opened.state), party: emptyDamageTally(), monsters: emptyDamageTally() };
         }
-        const { state, horizonMs } = current;
+        const { state, horizonMs, party, monsters } = current;
         const { events } = stepSimFight(current);
         left--;
         noteDamage(party, events, ref => (ref.side === 'player' ? simNameOf(state, ref) : undefined));
         noteDamage(monsters, events, ref => (ref.side === 'monster' ? simNameOf(state, ref) : undefined));
         if (!state.finished && state.elapsedMs < horizonMs) continue;
-        finish(state);
+        for (const { name } of state.monsters) if (!monsters.taken.has(name)) monsters.taken.set(name, 0);
+        finished.push({
+          result: outcomeOf(state, null).result, ms: combatRealElapsedMs(state), party, monsters,
+          downs: state.players.filter(p => p.currentHp <= 0).map(p => p.username),
+        });
         current = null;
       }
     },
-    report() {
-      const runs = times.length;
+    report(first = finished.length) {
+      const fights = finished.slice(0, first);
+      const runs = fights.length;
+      const results: Record<SimResult, number> = { victory: 0, defeat: 0, stalemate: 0, timeout: 0 };
+      const downs = new Map<string, number>();
+      for (const { result, downs: names } of fights) {
+        results[result]++;
+        for (const name of names) downs.set(name, (downs.get(name) ?? 0) + 1);
+      }
+      const party = sumDamageTallies(fights.map(f => f.party));
+      const monsters = sumDamageTallies(fights.map(f => f.monsters));
       const each = (sum: number): number => (runs > 0 ? sum / runs : 0);
       const rows = (tally: DamageTally, names: Iterable<string>): SimFighterReport[] => [...names].map(name => ({
         name, dealt: each(tally.dealt.get(name) ?? 0), taken: each(tally.taken.get(name) ?? 0),
@@ -290,7 +301,7 @@ export function createSimBatch(fight: SimFight, total: number, seed: number): Si
         stalls: results.stalemate + results.timeout,
         winPct: each(results.victory) * 100,
         ci: [lo * 100, hi * 100],
-        medianMs: runs > 0 ? quantile([...times].sort((a, b) => a - b), 0.5) : 0,
+        medianMs: runs > 0 ? quantile(fights.map(f => f.ms).sort((a, b) => a - b), 0.5) : 0,
         party: members,
         monsters: rows(monsters, monsters.taken.keys()).sort((a, b) => b.dealt - a.dealt),
         partyDealt: members.reduce((sum, m) => sum + m.dealt, 0),

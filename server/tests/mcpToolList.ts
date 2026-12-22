@@ -7,6 +7,7 @@ import { registerWriteTools } from '../src/mcp/tools/writeTools.js';
 import { registerValidateTools } from '../src/mcp/tools/validateTools.js';
 import { registerAssetTools } from '../src/mcp/tools/assetTools.js';
 import { registerBalanceTools } from '../src/mcp/tools/balanceTools.js';
+import { registerSimulateTools } from '../src/mcp/tools/simulateTools.js';
 import type { McpToolDeps } from '../src/mcp/tools/McpToolDeps.js';
 
 export async function listTools() {
@@ -18,6 +19,7 @@ export async function listTools() {
   registerValidateTools(server, deps);
   registerAssetTools(server, deps);
   registerBalanceTools(server, deps);
+  registerSimulateTools(server, deps);
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const client = new Client({ name: 'schema-test', version: '1' });

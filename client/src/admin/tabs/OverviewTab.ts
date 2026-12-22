@@ -1,12 +1,14 @@
-import type { LiveCount, LiveOverview } from '@idle-party-rpg/shared';
+import type { AnalyticsRange, AnalyticsReport, LiveCount, LiveOverview } from '@idle-party-rpg/shared';
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import type { OverviewData } from '../types';
 import { escapeHtml, fetchAdmin } from '../api';
 import { deferWhilePressed, setHtml } from '../../ui/render';
 import { empty, section, stat, table } from '../analytics/charts';
+import { newPlayerPathHtml } from '../analytics/newPlayerPath';
 
 export const OVERVIEW_REFRESH_MS = 10_000;
+const NEW_PLAYER_RANGES: readonly AnalyticsRange[] = [7, 30];
 
 export class OverviewTab implements Tab {
   private root: HTMLElement | null = null;
@@ -14,6 +16,8 @@ export class OverviewTab implements Tab {
   private live: LiveOverview | null = null;
   private timer?: ReturnType<typeof setInterval>;
   private asking = false;
+  private range: AnalyticsRange = 7;
+  private newPlayersRequest = 0;
   private readonly onVisible = (): void => { void this.refresh(); };
 
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -25,9 +29,16 @@ export class OverviewTab implements Tab {
         <div class="admin-page-header"><h2>Overview</h2><span class="admin-muted" data-updated></span></div>
         <div data-numbers></div>
         <div data-live></div>
+        ${newPlayersSection()}
       </div>
     `;
+    container.querySelectorAll<HTMLButtonElement>('[data-range]').forEach(button => button.addEventListener('click', () => {
+      this.range = Number(button.dataset.range) as AnalyticsRange;
+      void this.loadNewPlayers();
+    }));
+    container.querySelector('[data-open-analytics]')!.addEventListener('click', () => ctx.openAnalytics());
     this.paint();
+    void this.loadNewPlayers();
     void this.refresh();
     this.timer = setInterval(() => { void this.refresh(); }, OVERVIEW_REFRESH_MS);
     document.addEventListener('visibilitychange', this.onVisible);
@@ -58,6 +69,38 @@ export class OverviewTab implements Tab {
     }
   }
 
+  /** Not on the refresh timer: the report reads every visit in the range. */
+  private async loadNewPlayers(): Promise<void> {
+    const root = this.root;
+    const body = root?.querySelector('[data-new-players]');
+    if (!root || !body) return;
+    const request = ++this.newPlayersRequest;
+    root.querySelectorAll<HTMLElement>('[data-range]').forEach(button => {
+      const on = Number(button.dataset.range) === this.range;
+      button.classList.toggle('admin-btn-secondary', !on);
+      button.setAttribute('aria-pressed', String(on));
+    });
+    body.classList.add('loading');
+    const status = root.querySelector('[data-new-players-status]')!;
+    status.textContent = 'Loading…';
+    let html: string;
+    let loaded: string;
+    try {
+      const report = await fetchAdmin<AnalyticsReport>(`/api/admin/analytics?days=${this.range}`);
+      html = newPlayerPathHtml(report);
+      loaded = `Showing the last ${this.range} days`;
+    } catch (err) {
+      loaded = 'Not loaded';
+      html = empty(`The report could not be loaded. ${escapeHtml(err instanceof Error ? err.message : '')}`);
+    }
+    if (request !== this.newPlayersRequest || this.root !== root) return;
+    status.textContent = loaded;
+    deferWhilePressed(body, () => {
+      setHtml(body, html);
+      body.classList.remove('loading');
+    });
+  }
+
   private note(text: string): void {
     const updated = this.root?.querySelector('[data-updated]');
     if (updated) updated.textContent = text;
@@ -73,6 +116,18 @@ export class OverviewTab implements Tab {
       if (live && this.live) setHtml(live, liveHtml(this.live));
     });
   }
+}
+
+function newPlayersSection(): string {
+  return section('New players', `
+    <div class="analytics-filters">
+      <div class="analytics-ranges" role="group" aria-label="Joined in">
+        ${NEW_PLAYER_RANGES.map(days => `<button type="button" class="admin-btn admin-btn-sm" data-range="${days}">Last ${days} days</button>`).join('')}
+      </div>
+      <button type="button" class="admin-btn admin-btn-sm admin-btn-secondary" data-open-analytics>Open Analytics</button>
+      <span class="admin-muted" role="status" data-new-players-status></span>
+    </div>
+    <div class="analytics-body" data-new-players>${empty('Loading…')}</div>`);
 }
 
 function numbersHtml(data: OverviewData | null, live: LiveOverview | null): string {

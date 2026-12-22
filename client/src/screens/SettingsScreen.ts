@@ -22,6 +22,7 @@ import { MOTION_OPTIONS, savedMotion, setMotion } from '../ui/motion';
 import type { MotionId } from '../ui/motion';
 import { TEXT_SIZES, savedTextSize, setTextSize } from '../ui/textSize';
 import type { TextSizeId } from '../ui/textSize';
+import { openRedeemCode } from '../ui/RedeemCodeWindow';
 import { noteScreenOpened } from '../ui/screenOpened';
 import { changeLocale, currentLocale, localeChoices, t, tHtml } from '../i18n';
 
@@ -76,6 +77,7 @@ export class SettingsScreen implements Screen {
   private patchNotesLoading = false;
   private helpOverlay: HTMLElement | null = null;
   private rowsUnsubscribe?: () => void;
+  private closeRedeemCode?: () => void;
 
   private onOpenLeaderboard?: () => void;
 
@@ -87,12 +89,13 @@ export class SettingsScreen implements Screen {
     this.container.innerHTML = `
       <div class="settings-content">
         <div class="settings-page">
-          <h2 class="settings-title">${tHtml('settings.title')}</h2>
+          <h1 class="settings-title">${tHtml('settings.title')}</h1>
           <div class="ui-section-label">${tHtml('settings.game')}</div>
           <div class="settings-group">
             ${settingsRow('btn-help', '❓', tHtml('settings.help'), tHtml('settings.help.sub'))}
             ${settingsRow('btn-codex', '📖', tHtml('settings.codex'), tHtml('settings.codex.sub'), '', 'data-codex="home" hidden')}
             ${settingsRow('btn-leaderboard', '🏆', tHtml('settings.leaderboard'), tHtml('settings.leaderboard.sub'))}
+            ${settingsRow('btn-redeem-code', '🎁', tHtml('settings.redeem'), tHtml('settings.redeem.sub'))}
             ${settingsRow('btn-player-options', '⚔️', tHtml('settings.options'), '')}
             ${settingsRow('btn-notifications', '🔔', tHtml('settings.notifications'), tHtml('settings.notifications.sub'))}
             ${settingsRow('btn-privacy', '🛡️', tHtml('settings.privacy'), tHtml('settings.privacy.sub'))}
@@ -113,6 +116,10 @@ export class SettingsScreen implements Screen {
 
     this.container.querySelector('#btn-help')!.addEventListener('click', () => this.openHelp());
     this.container.querySelector('#btn-leaderboard')!.addEventListener('click', () => this.onOpenLeaderboard?.());
+    this.container.querySelector('#btn-redeem-code')!.addEventListener('click', () => {
+      this.closeRedeemCode?.();
+      this.closeRedeemCode = openRedeemCode();
+    });
     this.container.querySelector('#btn-player-options')!.addEventListener('click', () => this.openPlayerOptions());
     this.container.querySelector('#btn-notifications')!.addEventListener('click', () => this.openNotificationPreferences());
     this.container.querySelector('#btn-privacy')!.addEventListener('click', () => this.openPrivacy());
@@ -370,7 +377,7 @@ export class SettingsScreen implements Screen {
           </ul>
         </div>
       `).join('');
-      return `<div class="patch-notes-list">${entries}</div>`;
+      return `<div class="patch-notes-list" role="group" aria-label="Changes" tabindex="0">${entries}</div>`;
     } catch {
       return '<div class="ui-empty">The patch notes could not be loaded. Check your connection and try again.</div>';
     }
@@ -433,5 +440,7 @@ export class SettingsScreen implements Screen {
     this.closePlayerOptions();
     this.closePrivacy();
     this.closeHelp();
+    this.closeRedeemCode?.();
+    this.closeRedeemCode = undefined;
   }
 }

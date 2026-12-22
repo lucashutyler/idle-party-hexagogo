@@ -10,6 +10,7 @@ export interface StaffLogStore<T> {
 /** Their own folder, so a player can still be called `gifts`. */
 const STAFF_DIR = path.resolve('data', 'staff');
 export const GIFT_LOG_FILE = path.join(STAFF_DIR, 'gifts.json');
+export const GIFT_CODE_FILE = path.join(STAFF_DIR, 'gift-codes.json');
 export const BROADCAST_LOG_FILE = path.join(STAFF_DIR, 'broadcasts.json');
 export const VIEW_LOG_FILE = path.join(STAFF_DIR, 'views.json');
 
