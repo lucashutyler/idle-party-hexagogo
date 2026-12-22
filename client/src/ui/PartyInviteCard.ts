@@ -1,5 +1,6 @@
 import type { PartyInvite, PartyJoinRequest, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
+import { groupInvite } from './dungeonFinderText';
 import { escapeHtml } from './ItemIcon';
 import { PartyPrompts } from './PartyPrompts';
 import { PartySuggestion } from './PartySuggestion';
@@ -15,10 +16,11 @@ type PartyCard =
   | { kind: 'invite'; key: string; at: number; invite: PartyInvite }
   | { kind: 'request'; key: string; at: number; request: PartyJoinRequest };
 
-/** Everything waiting on the player, newest first; the trip under way always leads. */
+/** Everything waiting on the player, newest first; the trip under way always leads. A dungeon group has its own line instead. */
 export function partyCards(state: ServerStateMessage): PartyCard[] {
   const social = state.social;
-  const invites = social?.pendingInvites ?? [];
+  const toGroup = groupInvite(state);
+  const invites = (social?.pendingInvites ?? []).filter(i => i !== toGroup);
   const trip = invites.find(i => i.accepted);
   const cards: PartyCard[] = [
     ...invites.filter(i => !i.accepted).map((invite): PartyCard => ({ kind: 'invite', key: `invite:${invite.partyId}`, at: invite.timestamp, invite })),

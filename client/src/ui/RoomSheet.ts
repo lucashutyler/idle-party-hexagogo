@@ -18,7 +18,7 @@ import type { RoutePreview } from './routePreview';
 import type { LevelNote } from './roomLevels';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
-import { WANTS_PARTY_TEXT, taggedNameHtml } from './guildTag';
+import { WANTS_PARTY_TEXT, playerBadgesHtml, taggedNameHtml } from './guildTag';
 import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
 
@@ -424,7 +424,7 @@ export class RoomSheet {
       + info.playersHere.map(p =>
         `<button type="button" class="room-sheet-player" data-username="${escapeHtml(p.username)}">`
         + `<span class="room-sheet-player-icon">${classIconHtml(p.className)}</span>`
-        + `<span class="room-sheet-player-name">${taggedNameHtml(p.username, p.guildTag)}</span>${p.wantsParty ? `<span class="wants-party-tag">${WANTS_PARTY_TEXT}</span>` : ''}</button>`).join('');
+        + `<span class="room-sheet-player-name">${taggedNameHtml(p.username, p.guildTag)}</span>${playerBadgesHtml(p)}${p.wantsParty ? `<span class="wants-party-tag">${WANTS_PARTY_TEXT}</span>` : ''}</button>`).join('');
   }
 
   private paintArt({ info, roomId, typeId }: RoomSheetModel, explored: boolean): void {

@@ -430,6 +430,19 @@ Rejections reach the client as a `move_blocked` message (`ServerMoveBlockedMessa
 
 Data-driven content type stored in `data/tile-types.json`, managed by ContentStore, editable via admin dashboard. `TileTypeDefinition` has `id`, `name`, `icon`, `color` (hex string), `traversable`, and optional `entryRequirements` (the default entry gate for all tiles of this type) plus the legacy `requiredItemId` it supersedes. Seed types: Plains, Forest, Mountain (non-trav), Water (non-trav), Town, Dungeon, Void (non-trav), Desert, Lava Field, Beach, Hedge (non-trav), Volcano (non-trav). Per-tile `entryRequirements` on `WorldTileDefinition` overrides the type-level gate field by field — see [Room entry requirements](#room-entry-requirements). Admin can create, edit, and delete tile types (delete blocked if tiles reference the type). Client receives tile type definitions via `GET /api/world` response and uses them for data-driven map rendering (icons, colors, traversability).
 
+### Tile looks
+
+`TileTypeDefinition.look` (`shared/src/systems/TileLookTypes.ts`) says how rooms of a type are drawn on the map. The code knows only the fields; which type looks how is content. The built-in types have looks in the seed.
+
+- `as: 'field'`: the type's picture runs on into neighbouring rooms without seams. It may use a `crop`, be `mixed` with a second smaller copy, take the picture and finish of another field (`ground`), and has a finish: `wash`, `specks`, `scraps` and `light`, drawn in that order. `shore` marks the sides that touch some types.
+- `as: 'stamp'`: a small picture with soft edges on a field: its `ground`, else the commonest walkable field beside it, else `plains` where the map has it, else the map's commonest walkable field.
+- Neither: the picture fills its own room, with a rim. `turn` turns it between two walkable neighbours that are opposite, `varied` changes size and mirroring from room to room.
+- No `look` leaves a built-in type its built-in look, and any other type the plain picture. `{}` is the plain picture for both. Looks are never merged.
+
+`TileLookRules.ts` holds one table with the range and meaning of every field: `tileLookProblems` checks against it in the live route, drafts, MCP, bundles and before a publish, and `describeTileLook` prints it for the MCP cheat sheet. It is built from the same rules as map scenery (`ContentRules.ts`). At most 4 KB, unknown fields refused.
+
+`PUT /api/admin/tile-types/:id` keeps the stored look when `look` is left out and clears it with `null`; `upsert_content` replaces the whole type, look included. An unknown type in a look stops a publish and "Remove broken links" drops it (`TileLookLinks.ts`). A type that another look names can't be deleted. Advice covers a ground that isn't a field, a field on a field that has a ground of its own (only one level is followed there; a stamp's ground is drawn in full), and looks that are live but missing in the version, which a deploy would take away.
+
 ### Room effects
 
 `TileTypeDefinition.effects` is a list of up to 6 `RoomEffect`s: an optional `name`, a `target` (`party`, `class`, `monsters` or `monster_ids` with a `groupName` players read, such as "Undead"), any of `damagePercent`, `damageTakenPercent`, `hpPercent` and `speedPercent`, and an optional `window` in whole UTC hours, which may run past midnight. `WorldTileDefinition.effects` replaces the type's list for one room, and `'none'` takes it away; an absent key keeps the type's. They change fights in that room and never in a dungeon entered from it. Limits and how they stack are in `combat.md` → Fight modifiers. `roomEffectProblems` checks them in the live routes, the draft tools and before a publish, where totals are judged as if every window were open at once.
@@ -447,15 +460,16 @@ Timed bosses don't exist yet.
 `MapSceneryDefinition` (`shared/src/systems/MapSceneryTypes.ts`, `data/map-scenery.json`, never seeded) says how one map is drawn. Its id is the map's id, so there is at most one entry per map. The code knows only the kinds of painter; every map id, tile type, color and place is content. How the client draws it: `client.md` → Map scenery.
 
 - **Styles.** Each has an optional `where` (tile types, walkable or not, an area, named rooms; every part given has to fit), a `ground` picture, and painters under (`paint`) and over (`over`) the pictures. A room gets the first style that fits. Only the last style may lack `where`. A room no style fits keeps its usual look.
-- **Room painters**: `fill`, `path`, `scatter`, `bars`, `blots`, `edge`, `rope`, `sprite`. **Placed painters**, at map positions: `river`, `glow`, `rings`, `gusts`, `bars`, `blots`, `rope`, each with an optional `on` (the same rule as `where`) and `over`.
-- **Features** are sprites at map positions, drawn in list order. Each has an id, made from its sprite's name when none is given. `revealAt` holds one back until that room has been found.
+- **For the whole map.** `usualGround` is the tile type a landmark stands on where its type names no ground and no walkable field is beside it. `tints` lays a color over rooms of some types that have no style, above all water the player only sees from afar: styles are sent for visible rooms only. The first tint that fits counts, and a room with a style never gets one. Both are drawn even when the sheet is missing.
+- **Room painters**: `fill`, `path`, `scatter`, `bars`, `blots`, `edge`, `rope`, `masonry` (bricks whose courses line up from room to room), `sprite`. **Placed painters**, at map positions: `river`, `glow`, `rings`, `gusts`, `bars`, `blots`, `rope`, each with an optional `on` (the same rule as `where`) and `over`.
+- **Features** are sprites at map positions, drawn in list order. Each has an id, made from its sprite's name when none is given. `size` is its width, and its height too unless `height` is given; a sprite's light, ripples, ground and shadow stretch with it. `revealAt` holds one back until that room has been found.
 - **Sheet**: one WebP with a grid of sprites, stored as a `map-sheet` asset. Artwork is live at once, so upload a changed picture under a new id, point a draft at it, and delete the old one after the deploy.
 - **Draw order**: ground, shore, `paint`, `keepArt` with layer `under`, placed, features, `over` and placed painters marked `over`, `keepArt` with layer `over`.
 - **Positions** are `[column, row]`, fractions allowed. The middle of a room in an odd column is at row + 0.5. Lengths are world units: a room is 80 wide.
 
-**Rules.** `MapSceneryRules.ts` holds one table with the range and meaning of every field. `mapSceneryProblems` checks an entry against it and `describeMapScenery` prints it for the MCP cheat sheet, so the two can't disagree. Unknown fields are refused by name. `SCENERY_LIMITS` caps the whole: 64 KB an entry, 80 styles, 200 features, and how much one room and one map may draw, since a room is baked in one go. Two of those limits are counted per room, with the reach the client draws by (`MapSceneryReach.ts`): at most 40 pictures, light, pad and shadow included, and at most 600 glints and reeds from rivers with banks.
+**Rules.** `MapSceneryRules.ts` holds one table with the range and meaning of every field. `mapSceneryProblems` checks an entry against it and `describeMapScenery` prints it for the MCP cheat sheet, so the two can't disagree. Unknown fields are refused by name. `SCENERY_LIMITS` caps the whole: 64 KB an entry, 80 styles, 200 features, and how much one room and one map may draw, since a room is baked in one go. Two of those limits are counted per room, with the reach the client draws by (`MapSceneryReach.ts`): at most 40 pictures, light, ripples, pad and shadow included, and at most 600 glints and reeds from rivers with banks.
 
-**Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
+**Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, a usual ground that isn't a field, walkable rooms no style fits (not on a map whose walkable rooms all go without one), and sheets not uploaded. Moving a room moves no picture.
 
 A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore and themes it would keep, and one without tile types with the live tile types (`loadForChecks`).
 
@@ -467,6 +481,7 @@ A version without the `mapScenery` key keeps the live scenery on deploy, without
 
 - **Rooms**: found rooms, and blocked rooms with fog level 2 or less counted from found rooms only. A walkable room not found yet is never sent. Zones play no part, so the answer changes only when a room is found or the content changes.
 - **Styles and sprites**: only those in use, and styles without their `where`.
+- **`usualGround` and `tints`** are always sent, without types that no room of the map has. They name no room.
 - **Features and points** belong to the room they are in or, off the edge of the map, to the closest room beside them. They are sent when that room is visible and, with `revealAt`, that room is found.
 - **Rivers** are split into steps of at most half a room and cut to the visible stretches, one step longer at each end. Each piece's `from` is how far along the whole river it starts, in world units, so a painter can keep its details in place as more is found.
 
@@ -494,6 +509,19 @@ Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-autho
 - The draft is written first and the submission marked after. The theme's id comes from the submission's, so trying again after a failure writes the same entry, not a second one.
 - `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
 - A renamed player keeps their submissions, with their limits and the choice staff made. A credit already written into a draft or live stays as it was (`social.md` → Renames).
+
+## Game rules
+
+World-wide numbers that belong to no entry live in one object, `GameRules` (`shared/src/systems/GameRules.ts`, `data/game-rules.json`, never seeded), with one section per feature. A section that is `null` or absent is off, and a world that authors none plays as if the feature didn't exist.
+
+| Section | What it does |
+|---|---|
+| `mentoring` `{ mentorMinLevel, newcomerMaxLevel, xpPercent }` | Extra XP while mentors and new players fight together (`combat.md` → Mentoring). `newcomerMaxLevel` 1–200, `mentorMinLevel` at least 5 above it, `xpPercent` 1–25, all whole numbers. |
+
+- **Adding a section.** Give it a type and a check in its own file, then a line in `GAME_RULES_SECTIONS`. Storage, drafts, comparing, checks, REST and bundles follow from that. The MCP patch schema, `GAME_RULES_SCHEMA`, the OpenAPI entry and a form in the World Manager's `GameRulesTab` need it too.
+- **Changing.** `changeGameRules` is behind `set_game_rules` and `PUT /api/admin/game-rules`: only the sections and fields given change, `null` turns a section off, and anything unknown or out of bounds refuses the whole patch. The one exception is a section saved by a newer build and still held after a rollback: `null` clears it.
+- **Deploys.** `toSnapshot` writes every section this build knows, `null` where unset. A newer build's section stays in `data/game-rules.json` untouched but out of new versions, so it never blocks a publish; a draft that holds one fails its check until `null` clears it. A section missing from a snapshot keeps the live one on deploy, and `null` turns it off. Editing an old draft writes only the sections touched, so the rest still follow the live ones.
+- **Reading.** Game code goes through a reader such as `activeMentoring`, which answers `null` for a section that is off or fails its check.
 
 ## Cutscenes
 
@@ -620,7 +648,7 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes, lore, themes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes, lore, themes, game rules). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 
@@ -657,7 +685,7 @@ A version travels as a **bundle**: gzipped JSON with every content section, the 
 
 - Size limits hold before anything is parsed: 16 MB packed, 64 MB unpacked, 2,000,000 values, 1,000 keys in one object. One entry holds at most 50,000 values. Reading gives the thread back every 15 ms, so fights go on.
 - `findContentIssues` runs on it before anyone has looked, so its checks must stay linear in the content. It lists at most 1,000 problems.
-- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, guild war settings and rewards keep the game's own bounds, addresses are https. Cutscenes, lore and map scenery are checked by their own rules (`cutsceneProblems`, `loreProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Those three refuse an unknown field where the other sections drop it, because a scene, a page or a map shown without it could be wrong.
+- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, guild war settings and rewards keep the game's own bounds, addresses are https. Cutscenes, lore and map scenery are checked by their own rules (`cutsceneProblems`, `loreProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Themes and game rules have their own rules too. All of these refuse an unknown field where the other sections drop it, because a scene, a page or a map shown without it could be wrong. A section of the game rules that is `null` arrives as `null` and turns it off; one that is missing keeps the live one, with a warning.
 - An unknown section refuses the import. Unknown fields are dropped with a warning, or refuse it when the bundle comes from a newer update or there are more than 100 kinds of them. Every refusal of a bundle from a newer update says to update the game first.
 - Requests follow no redirects, have time and size limits, and never repeat the other server's error text.
 

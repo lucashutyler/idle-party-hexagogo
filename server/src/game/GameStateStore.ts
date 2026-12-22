@@ -10,6 +10,8 @@ export interface SavedPartyInvite {
   requested?: boolean;
   /** Sent because this player came by the inviter's link. */
   byLink?: boolean;
+  /** Sent by the dungeon finder. */
+  finder?: boolean;
   /** This player accepted it and is travelling to the inviter's party. */
   accepted?: boolean;
 }
@@ -135,6 +137,8 @@ export interface PlayerSaveData {
   partyHeading?: SavedPartyHeading;
   /** Whose party invites and requests to join this player accepts without asking. Absent → nobody's. */
   partyAutoAccept?: PartyAutoAccept;
+  /** Offers to help new players. Absent → no. */
+  mentor?: true;
   /** Capped notification inbox (most recent last). */
   notifications?: NotificationEntry[];
   /** Per-category/channel notification opt-ins. Absent → registry defaults apply. */

@@ -30,6 +30,7 @@ export function contentFiles(content: ContentSnapshot): Record<string, unknown> 
     'cutscenes.json': Object.values(content.cutscenes ?? {}),
     'themes.json': Object.values(content.themes ?? {}),
     'map-scenery.json': Object.values(content.mapScenery ?? {}),
+    'game-rules.json': content.gameRules ?? {},
     'lore/pages.json': Object.values(content.lore ?? {}),
   };
 }

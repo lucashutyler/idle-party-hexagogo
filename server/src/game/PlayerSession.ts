@@ -69,6 +69,7 @@ import {
   DEFAULT_COMBAT_PREFS,
   sanitizeCombatPrefs,
   sanitizePartyAutoAccept,
+  activeMentoring,
   isAutoAcceptOn,
   masteryRank,
   masteryBonus,
@@ -116,6 +117,7 @@ import type {
   ClientXpGauge,
   CombatPrefs,
   PartyAutoAccept,
+  ClientMentoring,
   DungeonRunState,
   DungeonRunResult,
   AwayLedger,
@@ -292,6 +294,7 @@ export class PlayerSession {
   private lastPlace: PlayerPlace | null = null;
   private combatPrefs: CombatPrefs = { ...DEFAULT_COMBAT_PREFS };
   private partyAutoAccept: PartyAutoAccept = sanitizePartyAutoAccept(undefined);
+  private offersMentoring = false;
   private autoRetreatNotified = false;
   private awayLedger: AwayLedger | null = null;
   private pendingRecap: AwayLedger | null = null;
@@ -426,7 +429,7 @@ export class PlayerSession {
   getCombatInfo(gridPosition?: PartyGridPosition): PartyCombatantInit {
     if (!this.character) throw new Error('getCombatInfo called on characterless session');
     const { className, level, equipment, skillLoadout, inventory } = this.character;
-    return buildPlayerCombatant({
+    const info = buildPlayerCombatant({
       username: this.username,
       className,
       level,
@@ -439,6 +442,8 @@ export class PlayerSession {
       potionBelt: this.potionBelt,
       inventory,
     }, this.combatContent());
+    if (this.isMentor()) info.mentor = true;
+    return info;
   }
 
   /** For a guild room battle: the character as it stands, without what is drunk or carried. */
@@ -2382,6 +2387,30 @@ export class PlayerSession {
     this.partyAutoAccept = sanitizePartyAutoAccept(value);
   }
 
+  /** Why the offer can't be made, or null once it is saved. Withdrawing it always works. */
+  setMentor(enabled: boolean): string | null {
+    if (enabled) {
+      if (!this.character) return 'Pick a class first.';
+      const rules = activeMentoring(this.content.getGameRules());
+      if (!rules) return 'There is no mentoring in this world.';
+      if (this.character.level < rules.mentorMinLevel) return `You can mentor from level ${rules.mentorMinLevel}.`;
+    }
+    this.offersMentoring = enabled;
+    return null;
+  }
+
+  isMentor(): boolean {
+    if (!this.offersMentoring || !this.character) return false;
+    const rules = activeMentoring(this.content.getGameRules());
+    return rules !== null && this.character.level >= rules.mentorMinLevel;
+  }
+
+  getMentoring(): ClientMentoring | undefined {
+    const rules = activeMentoring(this.content.getGameRules());
+    if (!rules) return undefined;
+    return { on: this.offersMentoring, minLevel: rules.mentorMinLevel, newcomerMaxLevel: rules.newcomerMaxLevel, xpPercent: rules.xpPercent };
+  }
+
   // ── While you were away ──────────────────────────────────────
 
   isAway(): boolean { return this.awayLedger !== null; }
@@ -2760,6 +2789,7 @@ export class PlayerSession {
       partyAutoAccept: isAutoAcceptOn(this.partyAutoAccept.invites) || isAutoAcceptOn(this.partyAutoAccept.requests)
         ? this.getPartyAutoAccept()
         : undefined,
+      mentor: this.offersMentoring || undefined,
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
@@ -2884,6 +2914,7 @@ export class PlayerSession {
     session.syncLore();
     session['combatPrefs'] = sanitizeCombatPrefs(data.combatPrefs);
     session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
+    session['offersMentoring'] = data.mentor === true;
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;
     const level = data.character?.level ?? 0;
     session['awayLedger'] = sanitizeLedger(data.awayLedger, level);

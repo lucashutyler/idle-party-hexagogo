@@ -1,10 +1,10 @@
 import { gunzip, gzip } from 'zlib';
 import { promisify } from 'util';
-import { ASSET_KINDS, MAX_GUILD_ROOMS, canonicalAssetId, isAssetKind, isValidAssetId, migrateLegacySet } from '@idle-party-rpg/shared';
-import type { AssetKind, ContentNeeds } from '@idle-party-rpg/shared';
+import { ASSET_KINDS, GAME_RULES_KEYS, GAME_RULES_SECTIONS, MAX_GUILD_ROOMS, canonicalAssetId, isAssetKind, isValidAssetId, migrateLegacySet } from '@idle-party-rpg/shared';
+import type { AssetKind, ContentNeeds, GameRules } from '@idle-party-rpg/shared';
 import { z } from 'zod';
 import { Breather } from './Breather.js';
-import { MAP_LIST, ROOM_LIST, SECTION_SHAPES, WORLD_FIELDS, plainText } from './BundleShapes.js';
+import { MAP_LIST, ROOM_LIST, SECTION_SHAPES, WORLD_FIELDS, gameRulesShape, plainText } from './BundleShapes.js';
 import type { SectionShape } from './BundleShapes.js';
 import { compareVersions, currentNeeds, isVersionText, laterNeeds } from './ContentNeeds.js';
 import { CONTENT_SECTION_LABELS } from './ContentSections.js';
@@ -221,6 +221,12 @@ class ContentReader {
 
   constructor(private readonly newer: boolean) {}
 
+  unknownField(name: string): void {
+    const field = name.slice(0, 100);
+    this.unknownFields.set(field, (this.unknownFields.get(field) ?? 0) + 1);
+    if (this.unknownFields.size > MAX_UNKNOWN_FIELDS) throw new BundleError('This holds too many fields this server doesn\'t know to be a version.');
+  }
+
   problem(message: string): void {
     this.problems.push(message);
     if (this.problems.length >= PROBLEMS_SHOWN) this.finish();
@@ -271,9 +277,7 @@ class ContentReader {
       const holder = issue.path.reduce<unknown>((at, key) => (at as Record<PropertyKey, unknown>)[key], entry) as Record<string, unknown>;
       for (const key of issue.keys) {
         delete holder[key];
-        const field = `${section}.${[...issue.path.filter(part => typeof part === 'string'), key].join('.')}`.slice(0, 100);
-        this.unknownFields.set(field, (this.unknownFields.get(field) ?? 0) + 1);
-        if (this.unknownFields.size > MAX_UNKNOWN_FIELDS) throw new BundleError('This holds too many fields this server doesn\'t know to be a version.');
+        this.unknownField(`${section}.${[...issue.path.filter(part => typeof part === 'string'), key].join('.')}`);
       }
     }
     return true;
@@ -329,7 +333,7 @@ function dropBlankTexts(entry: unknown, { issues }: z.ZodError): boolean {
 async function readContent(raw: Record<string, unknown>, newer: boolean): Promise<{ content: ContentSnapshot; warnings: string[] }> {
   const reader = new ContentReader(newer);
   const warnings: string[] = [];
-  const unknownSections = Object.keys(raw).filter(key => key !== 'world' && !Object.prototype.hasOwnProperty.call(SECTION_SHAPES, key));
+  const unknownSections = Object.keys(raw).filter(key => key !== 'world' && key !== 'gameRules' && !Object.prototype.hasOwnProperty.call(SECTION_SHAPES, key));
   if (unknownSections.length > 0) {
     throw new BundleError(`This version holds content this server doesn't know: ${unknownSections.slice(0, PROBLEMS_SHOWN).map(key => `"${key.slice(0, 40)}"`).join(', ')}. Update the game first.`);
   }
@@ -339,6 +343,11 @@ async function readContent(raw: Record<string, unknown>, newer: boolean): Promis
     if (raw[key] !== undefined) content[key] = await reader.list(key, raw[key], shape);
     else if (shape.keptWhenAbsent) warnings.push(`${CONTENT_SECTION_LABELS[key]} aren't in it, so a deploy keeps the ones that are live.`);
     else reader.problem(`${CONTENT_SECTION_LABELS[key]} are missing.`);
+  }
+
+  if (raw.gameRules !== undefined) content.gameRules = readGameRules(reader, raw.gameRules);
+  if (GAME_RULES_KEYS.some(key => (content.gameRules as GameRules | undefined)?.[key] === undefined)) {
+    warnings.push(`Some ${CONTENT_SECTION_LABELS.gameRules.toLowerCase()} aren't in it, so a deploy keeps the ones that are live.`);
   }
 
   const world = (typeof raw.world === 'object' && raw.world !== null ? raw.world : {}) as Record<string, unknown>;
@@ -358,6 +367,25 @@ async function readContent(raw: Record<string, unknown>, newer: boolean): Promis
   const hosts = pictureHosts(snapshot);
   if (hosts.length > 0) warnings.push(`Some portraits load from other sites: ${hosts.slice(0, 10).join(', ')}.`);
   return { content: snapshot, warnings };
+}
+
+/** A section that is null stays so: it turns that section off, where a missing one keeps what is live. */
+function readGameRules(reader: ContentReader, value: unknown): GameRules {
+  const label = CONTENT_SECTION_LABELS.gameRules;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    reader.problem(`${label}: not an object.`);
+    return {};
+  }
+  const held = value as Record<string, unknown>;
+  for (const key of Object.keys(held).filter(key => !(GAME_RULES_KEYS as string[]).includes(key))) {
+    reader.unknownField(`gameRules.${key}`);
+    delete held[key];
+  }
+  for (const key of GAME_RULES_KEYS) {
+    if (held[key] === null || held[key] === undefined) continue;
+    reader.entry('gameRules', `${label}, ${GAME_RULES_SECTIONS[key].label}`, held[key], gameRulesShape(key));
+  }
+  return held as GameRules;
 }
 
 function refuseSharedPlaces({ world }: ContentSnapshot): void {

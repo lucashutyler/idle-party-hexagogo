@@ -1506,8 +1506,8 @@ export class GameClient {
     this.sendRaw({ type: 'transfer_party_ownership', username });
   }
 
-  sendAcceptPartyInvite(partyId: string): void {
-    this.sendRaw({ type: 'accept_party_invite', partyId });
+  sendAcceptPartyInvite(partyId: string): boolean {
+    return this.sendRaw({ type: 'accept_party_invite', partyId });
   }
 
   sendDeclinePartyInvite(partyId: string): void {
@@ -1520,6 +1520,22 @@ export class GameClient {
 
   sendStopPartyTrip(): void {
     this.sendRaw({ type: 'stop_party_trip' });
+  }
+
+  sendJoinDungeonFinder(dungeonIds: string[], minSize?: number): boolean {
+    return this.sendRaw({ type: 'join_dungeon_finder', dungeonIds, ...(minSize === undefined ? {} : { minSize }) });
+  }
+
+  sendLeaveDungeonFinder(): boolean {
+    return this.sendRaw({ type: 'leave_dungeon_finder' });
+  }
+
+  sendAnswerDungeonOffer(groupId: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'answer_dungeon_offer', groupId, accept });
+  }
+
+  sendReadyDungeonGroup(groupId: string, ready: boolean): boolean {
+    return this.sendRaw({ type: 'ready_dungeon_group', groupId, ready });
   }
 
   sendRequestPartyJoin(username: string): void {
@@ -1542,6 +1558,10 @@ export class GameClient {
       ...(opts.pickUp ? { pickUp: true } : {}),
       ...(opts.accept?.length ? { accept: [...opts.accept] } : {}),
     });
+  }
+
+  sendSetMentor(enabled: boolean): void {
+    this.sendRaw({ type: 'set_mentor', enabled });
   }
 
   sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): void {

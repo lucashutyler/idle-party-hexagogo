@@ -1,4 +1,4 @@
-import { SCENERY_LIMITS, assetPublicPath, isValidAssetId, mapSceneryProblems, withFeatureIds } from '@idle-party-rpg/shared';
+import { SCENERY_LIMITS, assetPublicPath, isValidAssetId, mapSceneryProblems, pixelOf, withFeatureIds } from '@idle-party-rpg/shared';
 import type { MapPoint, MapSceneryDefinition, SceneryFeature, SceneryStyle, ScenerySprite, WorldMapMeta } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../AdminContext';
 import { deleteAdmin, escapeHtml, escapeValue, putAdmin } from '../api';
@@ -40,7 +40,7 @@ function readSheet({ art, columns, rows, names, extras }: SheetForm): { sheet?: 
   const problems: string[] = [];
   const sprites = names.slice(0, last + 1).map((name, i): ScenerySprite => {
     if (!extras[i]?.trim()) return { name };
-    const parsed = parseObject(extras[i], `Light and ground of sprite "${name}"`);
+    const parsed = parseObject(extras[i], `Light, ripples and ground of sprite "${name}"`);
     if ('value' in parsed) return { ...parsed.value, name };
     problems.push(parsed.problem);
     return { name };
@@ -65,6 +65,8 @@ class SceneryEditor {
   private selected = -1;
   private cell = 0;
   private picked: MapPoint | null = null;
+  /** The next click on the map is the new place of the selected picture. */
+  private isMoving = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly opened: string;
 
@@ -123,18 +125,18 @@ class SceneryEditor {
             <label>Zoom <select id="sce-zoom">
               <option value="0">Fit width</option><option value="1">100%</option><option value="2">200%</option>
             </select></label>
-            ${this.readOnly ? '' : '<label class="admin-checkbox"><input type="checkbox" id="sce-move" checked> A click moves the selected picture</label>'}
+            ${this.readOnly ? '' : '<button class="admin-btn admin-btn-sm" id="sce-move" type="button" aria-pressed="false" disabled>Move selected picture</button>'}
           </div>
           <div class="scenery-preview" tabindex="0" role="group" aria-label="Map preview"></div>
-          <p class="admin-form-hint" id="sce-place" aria-live="polite">Click the map to read a place.</p>
+          <p class="admin-form-hint" id="sce-place" aria-live="polite">Click a picture on the map to select it, and again for the one under it. A click anywhere reads the place.</p>
           <div id="sce-problems" class="scenery-problems" role="status"></div>
         </section>
         <div class="scenery-forms">
           ${this.readOnly ? '<p class="admin-form-hint">Switch to a draft version to edit this scenery.</p>' : ''}
           <fieldset class="admin-form-fieldset"><legend>Pictures on the map</legend>
-            <p class="admin-form-hint">Drawn from top to bottom, so later ones cover earlier ones. "Once found" keeps a picture hidden until that room (column, row) is found: use it where the picture would give a secret away.</p>
+            <p class="admin-form-hint">Drawn from top to bottom, so later ones cover earlier ones. "Once found" keeps a picture hidden until that room (column, row) is found: use it where the picture would give a secret away. Without a height a picture is as high as its size.</p>
             <div class="admin-table-wrap admin-table-scroll"><table class="admin-table scenery-features">
-              <thead><tr><th>Picture</th><th>Column</th><th>Row</th><th>Size</th><th>Once found</th>${this.readOnly ? '' : '<th>Actions</th>'}</tr></thead>
+              <thead><tr><th>Picture</th><th>Column</th><th>Row</th><th>Size, height</th><th>Once found</th>${this.readOnly ? '' : '<th>Actions</th>'}</tr></thead>
               <tbody></tbody>
             </table></div>
             ${this.readOnly ? '' : '<button class="admin-btn admin-btn-sm" id="sce-add" type="button">+ Add picture</button>'}
@@ -158,7 +160,7 @@ class SceneryEditor {
               <button class="admin-btn admin-btn-sm" id="sce-insert" type="button">Insert</button>
             </div>`}
             <textarea id="sce-rules" class="scenery-rules" rows="22" spellcheck="false" aria-label="Styles and patterns as JSON"${this.readOnly ? ' readonly' : ''}>${escapeHtml(this.rulesText)}</textarea>
-            <p class="admin-form-hint">Holds styles, placed, shadow, shores, softWaterEdges and keepArt. Every field is listed by the MCP tool get_content_schema (mapScenery).</p>
+            <p class="admin-form-hint">Holds styles, placed, shadow, shores, softWaterEdges, keepArt, usualGround (what landmarks stand on) and tints (color over rooms without a style). Every field is listed by the MCP tool get_content_schema (mapScenery).</p>
           </fieldset>
         </div>
       </div>
@@ -213,6 +215,7 @@ class SceneryEditor {
       this.changed();
       this.renderStyleChoices();
     });
+    this.find('#sce-move').addEventListener('click', () => this.setMoving(!this.isMoving));
     this.find('#sce-add').addEventListener('click', () => this.addFeature());
     this.find('#sce-insert').addEventListener('click', () => this.insertPreset());
     this.find('#sce-save').addEventListener('click', () => void this.save());
@@ -251,13 +254,54 @@ class SceneryEditor {
     this.picked = [col, row];
     const type = this.ctx.getDisplayContent()?.world.tiles.find(t => t.mapId === this.map.id && t.col === room.col && t.row === room.row);
     const where = type ? `room ${room.col}, ${room.row} (${type.name || type.type}, ${type.type})` : 'no room here';
-    const moves = this.root.querySelector<HTMLInputElement>('#sce-move')?.checked;
-    const feature = moves ? this.features[this.selected] : undefined;
-    this.find('#sce-place').textContent = `Column ${col}, row ${row}: ${where}.${feature ? ` Moved ${feature.id}.` : ''}`;
-    if (!feature) return;
+    const say = (what = '') => { this.find('#sce-place').textContent = `Column ${col}, row ${row}: ${where}.${what}`; };
+    const feature = this.isMoving ? this.features[this.selected] : undefined;
+    if (!feature) {
+      const hit = this.featureUnder([col, row]);
+      if (hit >= 0) {
+        this.select(hit);
+        this.showSelectedRow();
+      }
+      say(hit >= 0 ? ` Selected ${this.features[hit].id}.` : '');
+      return;
+    }
+    say(` Moved ${feature.id} from ${feature.at.join(', ')}.`);
     feature.at = [col, row];
+    this.setMoving(false);
     this.renderFeatures();
     this.changed();
+  }
+
+  /** The topmost picture there, or the next one down when that is the selected one. -1 for none. */
+  private featureUnder(at: MapPoint): number {
+    const spot = pixelOf(at);
+    const hits = this.features.flatMap(({ at: middle, size, height = size }, i) => {
+      const { x, y } = pixelOf(middle);
+      return Math.abs(spot.x - x) <= size / 2 && Math.abs(spot.y - y) <= height / 2 ? [i] : [];
+    }).reverse();
+    return hits[(hits.indexOf(this.selected) + 1) % hits.length] ?? -1;
+  }
+
+  /** Scrolls only the table, so that the map stays where it is. */
+  private showSelectedRow(): void {
+    const row = this.root.querySelector<HTMLElement>('.scenery-features tr.selected');
+    const box = row?.closest<HTMLElement>('.admin-table-wrap');
+    if (!row || !box) return;
+    const [inner, outer] = [row.getBoundingClientRect(), box.getBoundingClientRect()];
+    box.scrollTop += inner.top - outer.top - (outer.height - inner.height) / 2;
+  }
+
+  private setMoving(isMoving: boolean): void {
+    this.isMoving = isMoving;
+    if (isMoving) this.find('#sce-place').textContent = `Click the new place for ${this.features[this.selected].id}, or press the button again to stop.`;
+    this.showMoveButton();
+  }
+
+  private showMoveButton(): void {
+    const button = this.root.querySelector<HTMLButtonElement>('#sce-move');
+    if (!button) return;
+    button.disabled = !this.features[this.selected];
+    button.setAttribute('aria-pressed', String(this.isMoving));
   }
 
   private rowOf(target: EventTarget | null): number {
@@ -265,12 +309,15 @@ class SceneryEditor {
   }
 
   private select(index: number): void {
+    if (index !== this.selected) this.isMoving = false;
     this.selected = index;
     this.markSelected();
   }
 
   private markSelected(): void {
     this.root.querySelectorAll<HTMLElement>('.scenery-features tbody tr').forEach((row, i) => row.classList.toggle('selected', i === this.selected));
+    if (!this.features[this.selected]) this.isMoving = false;
+    this.showMoveButton();
     this.preview.mark(this.features[this.selected] ?? null);
   }
 
@@ -281,15 +328,16 @@ class SceneryEditor {
   private renderFeatures(): void {
     const off = this.readOnly ? ' disabled' : '';
     const known = this.spriteNames();
-    this.find('.scenery-features tbody').innerHTML = this.features.map(({ id, sprite, at, size, revealAt }, i) => {
+    this.find('.scenery-features tbody').innerHTML = this.features.map(({ id, sprite, at, size, height, revealAt }, i) => {
       const name = escapeHtml(id);
       const names = known.includes(sprite) ? known : [sprite, ...known];
-      const number = (field: string, label: string, value: number, step: string) =>
-        `<td><input type="number" data-field="${field}" aria-label="${label} of ${name}" step="${step}" value="${Number.isFinite(value) ? value : ''}"${off}></td>`;
+      const number = (field: string, label: string, value: number, step: string, empty = '') =>
+        `<input type="number" data-field="${field}" aria-label="${label} of ${name}" step="${step}" placeholder="${empty}" value="${Number.isFinite(value) ? value : ''}"${off}>`;
       return `<tr data-index="${i}">
         <td><select data-field="sprite" aria-label="Picture of ${name}" title="${name}"${off}>${names.map(each =>
-          `<option value="${escapeHtml(each)}"${each === sprite ? ' selected' : ''}>${escapeHtml(each)}</option>`).join('')}</select></td>
-        ${number('col', 'Column', at[0], '0.01')}${number('row', 'Row', at[1], '0.01')}${number('size', 'Size', size, '1')}
+          `<option value="${escapeHtml(each)}"${each === sprite ? ' selected' : ''}>${escapeHtml(each)}</option>`).join('')}</select><span class="scenery-feature-id">${name}</span></td>
+        <td>${number('col', 'Column', at[0], '0.01')}</td><td>${number('row', 'Row', at[1], '0.01')}</td>
+        <td>${number('size', 'Size', size, '1')}${number('height', 'Height', height ?? NaN, '1', 'same')}</td>
         <td><input type="text" data-field="revealAt" aria-label="Room that reveals ${name}" placeholder="always" value="${escapeValue(revealAt?.join(', '))}"${off}></td>
         ${this.readOnly ? '' : `<td class="admin-actions-cell">${[['up', '↑', 'Draw earlier'], ['down', '↓', 'Draw later'], ['copy', 'Copy', 'Copy'], ['delete', 'Del', 'Delete']].map(([act, text, label]) =>
           `<button class="admin-btn admin-btn-sm${act === 'delete' ? ' admin-btn-danger' : ''}" type="button" data-act="${act}" aria-label="${label}: ${name}">${text}</button>`).join('')}</td>`}
@@ -307,6 +355,10 @@ class SceneryEditor {
       case 'col': feature.at = [numberIn(value), feature.at[1]]; break;
       case 'row': feature.at = [feature.at[0], numberIn(value)]; break;
       case 'size': feature.size = numberIn(value); break;
+      case 'height':
+        if (value.trim() === '') delete feature.height;
+        else feature.height = numberIn(value);
+        break;
       case 'revealAt': {
         const room = readRoom(value);
         if (room) feature.revealAt = room;
@@ -350,6 +402,7 @@ class SceneryEditor {
   private insertFeature(feature: Omit<SceneryFeature, 'id'>, index: number): void {
     const named = withFeatureIds({ features: [...this.features, feature] }).features[this.features.length] as SceneryFeature;
     this.features.splice(index, 0, named);
+    this.isMoving = false;
     this.selected = index;
     this.renderFeatures();
     this.changed();
@@ -398,7 +451,7 @@ class SceneryEditor {
   private renderExtras(): void {
     const name = this.sheet.names[this.cell];
     const text = this.find<HTMLTextAreaElement>('#sce-extras');
-    this.find('#sce-extras-label').textContent = `Light, ground and shadow of ${name ? `"${name}"` : `picture ${this.cell + 1}`}, as JSON: glow, pad, shadowDy. Empty for none.`;
+    this.find('#sce-extras-label').textContent = `Light, ripples, ground and shadow of ${name ? `"${name}"` : `picture ${this.cell + 1}`}, as JSON: glow (dy moves it up or down), ripples, pad, shadowDy. Empty for none.`;
     if (text.value !== (this.sheet.extras[this.cell] ?? '')) text.value = this.sheet.extras[this.cell] ?? '';
   }
 

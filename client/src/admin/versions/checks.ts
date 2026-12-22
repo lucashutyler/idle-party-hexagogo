@@ -16,6 +16,7 @@ function entryName(content: ContentData | null, type: ContentSection, id: string
   }
   if (type === 'maps' || type === 'mapScenery') return content?.world.maps.find(m => m.id === id)?.name ?? id;
   if (type === 'world') return 'World settings';
+  if (type === 'gameRules') return 'Game rules';
   if (type === 'guildWar') return 'Guild war settings';
   const list = content?.[type] as Record<string, { name?: string; displayName?: string }> | undefined;
   const entry = list?.[id];

@@ -112,6 +112,14 @@ describe('one picture at a time', () => {
     expect((await read()).features?.map(f => f.id)).toEqual(['tower_1', 'raft', 'boat_1', 'tower_2']);
   });
 
+  it('stretches one, and makes it as high as wide again', async () => {
+    expect(await edit('add_scenery_feature', { sprite: 'boat', at: [4, 2], size: 60, height: 30 })).toMatchObject({ feature: { size: 60, height: 30 } });
+    expect(await edit('update_scenery_feature', { id: 'tower_1', height: 140 })).toMatchObject({ feature: { size: 90, height: 140 } });
+    expect(await edit('update_scenery_feature', { id: 'tower_1', size: 80 })).toMatchObject({ feature: { size: 80, height: 140 } });
+    expect((await edit('update_scenery_feature', { id: 'tower_1', height: 4 })).error).toContain('height must be a number from 8 to 256');
+    expect((await edit('update_scenery_feature', { id: 'tower_1', height: null })).feature).not.toHaveProperty('height');
+  });
+
   it('moves, resizes, reorders and hides one, changing nothing else', async () => {
     expect(await edit('update_scenery_feature', { id: 'tower_1', at: [3.5, 1.25] })).toMatchObject({ feature: { at: [3.5, 1.25], size: 90 } });
     expect(await edit('update_scenery_feature', { id: 'tower_1', size: 120 })).toMatchObject({ feature: { at: [3.5, 1.25], size: 120 } });
@@ -230,7 +238,7 @@ describe('sheets, checks and the cheat sheet', () => {
   });
 
   it('reports scenery problems and advice on a draft', async () => {
-    await save(testScenery({ styles: [{ where: { types: ['test_lost'] } }] }));
+    await save(testScenery({ styles: [{ where: { types: ['test_lost'] } }, { where: { rooms: [[1, 2]] } }] }));
     const { problems, advice } = await use('validate_draft', { versionId });
     expect(problems).toContain("Scenery of map 'test_map': styles[0].where.types[0] references unknown tile type 'test_lost'.");
     expect(advice.join('\n')).toContain('sheet isn\'t uploaded');
