@@ -25,6 +25,7 @@ import type { AccountStore } from '../auth/AccountStore.js';
 import { DeployScheduler } from './DeployScheduler.js';
 import type { DeployResult } from './DeployScheduler.js';
 import { createDeployScheduleStore } from './DeployScheduleStore.js';
+import { needsProblem } from './ContentNeeds.js';
 import { preserveTileGuids } from './TileGuids.js';
 import { seedDevContent, seedDevPlayers } from './DevSeed.js';
 
@@ -299,6 +300,8 @@ export class GameLoop {
     const version = this.versionStore.get(versionId);
     if (!version) return { success: false, error: 'Version not found.' };
     if (version.status !== 'published') return { success: false, error: 'Only published versions can be deployed.' };
+    const tooNew = needsProblem(version.needs);
+    if (tooNew) return { success: false, error: tooNew };
     const live = this.versionStore.getActive();
     if (onlyIfLive !== undefined && (live?.id ?? null) !== onlyIfLive) {
       const expected = (onlyIfLive && this.versionStore.get(onlyIfLive)?.name) || 'a deleted version';

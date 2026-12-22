@@ -97,15 +97,16 @@ Bearer credentials an admin generates for themselves, used by the MCP content-au
 - The secret is `ipr_` + 32 random bytes as hex. It is **returned exactly once**, in the creation response, and stored only as a sha256 hash — `prefix` keeps the first 8 characters in the clear purely so a row is identifiable in the UI.
 - **Scoped to the owner.** `GET`/`POST /api/admin/api-tokens` and `DELETE /api/admin/api-tokens/:id` always operate on the caller's own tokens; revoke is filtered by owner email, so another admin's token id resolves as `404` rather than deleting anything.
 - **Session-only management.** All three routes sit behind `requireSession`, so a leaked token can't mint itself a longer-lived replacement or promote its owner.
-- **Tokens carry no permissions.** Authorization is re-derived from the owner's role on every single request, so a token belonging to someone who was demoted or suspended is inert — there is deliberately no cleanup pass on role removal, and nothing to forget to run.
+- **Tokens carry no permissions of their own.** Authorization is re-derived from the owner's role on every single request, so a token belonging to someone who was demoted or suspended is inert — there is deliberately no cleanup pass on role removal, and nothing to forget to run.
 - Optional expiry (`YYYY-MM-DD` from the dashboard's date picker means "through the end of that day"; a full ISO timestamp also works). An unparseable `expiresAt` counts as expired, so a corrupt record fails closed.
+- **Limited tokens.** `scope: 'content-read'` lets a token list published versions and download them (20 downloads in 10 minutes), and nothing else: `SCOPE_ROUTES` in `adminMiddleware.ts` names the allowed routes, so a new route is closed to it, and `/mcp` is too. It is meant to be stored on another server. Its hash is saved as `content-read:<sha256>`, so an older game version that knows no scopes rejects it instead of treating it as a full token.
 - `lastUsedAt` is stamped in memory on each authenticated request and flushed to disk on a 60-second timer rather than writing the file per request. `startFlush()`/`stopFlush()` are wired in `server/src/index.ts` next to `TokenStore`; `stopFlush()` is awaited on shutdown and persists whatever the last tick missed.
 
 MCP clients can also get a bearer credential through OAuth instead of a pasted token — see `docs/architecture/mcp.md` → OAuth. Those access tokens (`ipoa_…`) resolve through the same principal path below and follow the same rules: role re-checked on every request, `via: 'token'`, so they can't manage tokens or roles either.
 
 ## Unified admin auth
 
-`createAdminAuth({ accountStore, apiTokenStore, oauthStore? })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
+`createAdminAuth({ accountStore, apiTokenStore, oauthStore? })` (`server/src/admin/adminMiddleware.ts`) resolves either credential into one `AdminPrincipal` — `{ email, role, via: 'session' | 'token', label, tokenId?, scope? }` — attached to `req.adminPrincipal`. A bearer token, when present, always wins over a session cookie. It exports four things:
 
 - `requireAdmin` — applied router-wide to `/api/admin/*` and to the `/api-docs/admin` Swagger UI. 401 unauthenticated / invalid or expired token, 403 authenticated-but-not-an-admin.
 - `requireSuperAdmin` — the extra check on role granting and staff gifts.

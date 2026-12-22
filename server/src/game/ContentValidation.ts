@@ -546,10 +546,11 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     for (const problem of questLevelCapProblems(quest, questsById, offeredIds)) problems.push(`Quest '${quest.id}' ${problem}`);
   }
   const cycleReports = new Set<string>();
+  const cleared = new Set<string>();
   for (const startQuest of snapshot.quests ?? []) {
     const path: string[] = [];
     const visiting = new Set<string>();
-    const cycle = findQuestCycle(startQuest.id, questsById, path, visiting);
+    const cycle = findQuestCycle(startQuest.id, questsById, path, visiting, cleared);
     if (cycle) {
       // Dedup by the distinct quest ids involved (order-independent), so the same
       // cycle discovered from different starting quests is only reported once.
@@ -688,14 +689,16 @@ function waypointInfo(snapshot: ContentSnapshot): string[] {
  * Depth-first search for a cycle in the prerequisite graph reachable from `questId`.
  * Returns the cycle as an ordered list of quest ids (first entry repeated at the end
  * conceptually, but callers render it as `a -> b -> a`) or null if no cycle is found
- * from this starting point.
+ * from this starting point. `cleared` holds quests known to lead to no cycle: without it, shared prerequisites double the walk at every step.
  */
 function findQuestCycle(
   questId: string,
   questsById: Map<string, { id: string; prerequisiteQuestIds?: string[] }>,
   path: string[],
   visiting: Set<string>,
+  cleared: Set<string>,
 ): string[] | null {
+  if (cleared.has(questId)) return null;
   if (visiting.has(questId)) {
     const cycleStart = path.indexOf(questId);
     const cycle = path.slice(cycleStart);
@@ -709,10 +712,11 @@ function findQuestCycle(
   path.push(questId);
   for (const preId of quest.prerequisiteQuestIds ?? []) {
     if (!questsById.has(preId)) continue;
-    const found = findQuestCycle(preId, questsById, path, visiting);
+    const found = findQuestCycle(preId, questsById, path, visiting, cleared);
     if (found) return found;
   }
   path.pop();
   visiting.delete(questId);
+  cleared.add(questId);
   return null;
 }

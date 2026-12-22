@@ -1,0 +1,179 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { GAME_VERSION } from '@idle-party-rpg/shared';
+import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
+import type { ContentBundle } from '../src/game/ContentBundle.js';
+import type { ContentSnapshot, ContentVersion } from '../src/game/VersionStore.js';
+
+let createBundle: typeof import('../src/game/ContentBundle.js').createBundle;
+let packBundle: typeof import('../src/game/ContentBundle.js').packBundle;
+let unpackBundle: typeof import('../src/game/ContentBundle.js').unpackBundle;
+let seed: ContentSnapshot;
+let tmpDir: string;
+const originalCwd = process.cwd();
+
+beforeAll(async () => {
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bundle-'));
+  process.chdir(tmpDir);
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  ({ createBundle, packBundle, unpackBundle } = await import('../src/game/ContentBundle.js'));
+  const { ContentStore } = await import('../src/game/ContentStore.js');
+  const store = new ContentStore();
+  await store.load();
+  seed = store.toSnapshot();
+  seed.quests = [{
+    id: 'first', name: 'First', description: 'Go', scope: 'solo', objectives: [{ kind: 'kill', monsterId: seed.monsters[0].id, count: 1 }, { kind: 'visit', tileId: seed.world.tiles[0].id }],
+    rewards: [{ kind: 'gold', amount: 5 }],
+  }];
+});
+
+afterAll(async () => {
+  process.chdir(originalCwd);
+  await fs.rm(tmpDir, { recursive: true, force: true });
+});
+
+const VERSION: ContentVersion = { id: 'v1', name: 'Winter', status: 'published', isActive: true, createdAt: '', createdFrom: null, publishedAt: null };
+const SHA = 'a'.repeat(64);
+
+function bundle(edit: (bundle: ContentBundle, content: ContentSnapshot) => void = () => {}): ContentBundle {
+  const made = structuredClone(createBundle(VERSION, seed, [], 'Test'));
+  edit(made, made.content);
+  return made;
+}
+
+const unpack = async (edit?: Parameters<typeof bundle>[0]) => unpackBundle(await packBundle(bundle(edit)));
+const refusal = (edit: Parameters<typeof bundle>[0]) => expect(unpack(edit)).rejects;
+
+describe('version numbers', () => {
+  it('compares part by part, as numbers', () => {
+    expect(compareVersions('2026.1.2.10', '2026.1.2.9')).toBe(1);
+    expect(compareVersions('2026.01.02.3', '2026.1.2.3')).toBe(0);
+    expect(compareVersions('2026.1.2', '2026.1.2.1')).toBe(-1);
+    expect(compareVersions('2027.1.1.1', '2026.12.31.99')).toBe(1);
+    expect(laterNeeds({ gameVersion: '1.10', schemaVersion: '1.2' }, { gameVersion: '1.9', schemaVersion: '1.3' })).toEqual({ gameVersion: '1.10', schemaVersion: '1.3' });
+  });
+
+  it('refuses a server that is older in either number', () => {
+    const server = { gameVersion: '2026.1.2.9', schemaVersion: '2026.1.1.1' };
+    expect(needsProblem(undefined, server)).toBeNull();
+    expect(needsProblem({ ...server, gameVersion: '2026.1.2.8' }, server)).toBeNull();
+    expect(needsProblem({ ...server, gameVersion: '2026.1.2.10' }, server)).toBe('This version was made for game update 2026.1.2.10. This server runs 2026.1.2.9. Update the game first.');
+    expect(needsProblem({ ...server, schemaVersion: '2026.1.1.2' }, server)).toContain('Update the game first.');
+    expect(needsProblem({ ...server, gameVersion: 'soon' }, server)).toContain('Bring it over again');
+    expect(needsProblem(currentNeeds())).toBeNull();
+  });
+});
+
+describe('round trip', () => {
+  it('brings back every section exactly', async () => {
+    const unpacked = await unpack(b => { b.artwork = [{ kind: 'item', id: 'sword', sha256: SHA, bytes: 10 }]; });
+    expect(unpacked).toMatchObject({ name: 'Winter', needs: currentNeeds(), warnings: [], artwork: [{ kind: 'item', id: 'sword' }] });
+    expect(unpacked.content).toEqual(JSON.parse(JSON.stringify(createBundle(VERSION, seed, [], '').content)));
+  });
+
+  it('accepts room ids made from a place', async () => {
+    const { content } = await unpack((_b, c) => { c.world.tiles[0].id = 'cave:2,4'; });
+    expect(content.world.tiles[0].id).toBe('cave:2,4');
+  });
+
+  it('leaves email addresses out of design notes', () => {
+    const note = { id: 'n', title: 'T', body: 'B', author: 'someone@example.com', createdAt: '', updatedAt: '' };
+    expect(createBundle(VERSION, { ...seed, designNotes: [note] }, [], '').content.designNotes![0].author).toBe('staff');
+  });
+
+  it('says it needs the later of the server and the version', () => {
+    const needs = { gameVersion: '2999.1.1.1', schemaVersion: '1.1' };
+    expect(createBundle({ ...VERSION, needs }, seed, [], '')).toMatchObject({ gameVersion: '2999.1.1.1', schemaVersion: currentNeeds().schemaVersion });
+    expect(bundle()).toMatchObject({ gameVersion: GAME_VERSION });
+  });
+});
+
+describe('what an import refuses', () => {
+  it('files that are something else, too large, or a bomb', async () => {
+    await expect(unpackBundle(Buffer.from('hello'))).rejects.toThrow('not an exported version');
+    await expect(unpackBundle(gzipSync('{oops'))).rejects.toThrow('not an exported version');
+    await expect(unpackBundle(gzipSync('null'))).rejects.toThrow('not an exported version');
+    await expect(unpackBundle(Buffer.alloc(16 * 1024 * 1024 + 1))).rejects.toThrow('16 MB');
+    await expect(unpackBundle(gzipSync(Buffer.alloc(65 * 1024 * 1024)))).rejects.toThrow('too much data');
+    await expect(unpackBundle(gzipSync(`[${'[],'.repeat(2_000_000)}[]]`))).rejects.toThrow('too much data');
+  });
+
+  it('another format, and fields or sections from a newer update', async () => {
+    await refusal(b => { Object.assign(b, { format: 'x' }); }).toThrow('not an exported version');
+    await refusal(b => { Object.assign(b, { formatVersion: 2 }); }).toThrow('Update the game first');
+    await refusal(b => { b.gameVersion = 'latest'; }).toThrow('gameVersion');
+    await refusal((_b, c) => { Object.assign(c, { pets: [] }); }).toThrow('"pets"');
+    await refusal((b, c) => { b.gameVersion = '2999.1.1.1'; Object.assign(c.items[0], { sparkle: 1 }); }).toThrow('items.sparkle (1)');
+  });
+
+  it('missing or wrongly shaped sections', async () => {
+    await refusal((_b, c) => { delete (c as Partial<ContentSnapshot>).items; }).toThrow('Items are missing');
+    await refusal((_b, c) => { Object.assign(c, { items: {} }); }).toThrow('Items: not a list');
+    await refusal((_b, c) => { Object.assign(c, { world: null }); }).toThrow('can\'t be brought in');
+    await refusal((_b, c) => { Object.assign(c, { items: [null] }); }).toThrow('Items, entry 1');
+  });
+
+  it.each([
+    ['a reserved id', (c: ContentSnapshot) => { c.items[0].id = 'constructor'; }, 'reserved'],
+    ['a prototype id', (c: ContentSnapshot) => { c.items[0].id = '__proto__'; }, 'may only hold'],
+    ['a path in an id', (c: ContentSnapshot) => { c.items[0].id = 'a/../b'; }, 'may only hold'],
+    ['markup in an id', (c: ContentSnapshot) => { c.zones[0].id = 'x"onclick=1'; }, 'may only hold'],
+    ['an id used twice', (c: ContentSnapshot) => { c.items[1].id = c.items[0].id; }, 'is there twice'],
+    ['markup in a name', (c: ContentSnapshot) => { c.monsters[0].name = '<img src=x onerror=alert(1)>'; }, 'HTML tag'],
+    ['text that hides', (c: ContentSnapshot) => { c.monsters[0].name = 'Rat\u202eevil'; }, 'hidden characters'],
+    ['text for a number', (c: ContentSnapshot) => { Object.assign(c.monsters[0], { hp: '<b>1' }); }, 'hp'],
+    ['an unknown choice', (c: ContentSnapshot) => { Object.assign(c.items[0], { rarity: 'x" onload="' }); }, 'rarity'],
+    ['a script as a portrait', (c: ContentSnapshot) => { c.npcs![0].artworkUrl = 'javascript:alert(1)'; }, 'https address'],
+    ['a color that ends the style', (c: ContentSnapshot) => { c.tileTypes![0].color = 'red;background:url(x)'; }, 'not a color'],
+    ['a quest goal of an unknown kind', (c: ContentSnapshot) => { Object.assign(c.quests![0].objectives[0], { kind: 'constructor' }); }, 'kind must be one of'],
+    ['a wrong value inside a goal', (c: ContentSnapshot) => { c.quests![0].objectives = [{ kind: 'kill', monsterId: 'a"b', count: 1 }]; }, 'objectives.0.monsterId'],
+    ['a skill that would hit forever', (c: ContentSnapshot) => { c.skills!.find(s => s.activeEffects?.length)!.activeEffects![0].hitCount = 1e9; }, 'hitCount'],
+    ['two rooms in one place', (c: ContentSnapshot) => { Object.assign(c.world.tiles[1], { mapId: c.world.tiles[0].mapId, col: c.world.tiles[0].col, row: c.world.tiles[0].row }); }, 'two rooms at'],
+  ])('%s', async (_what, edit, message) => {
+    await refusal((_b, c) => edit(c)).toThrow(message);
+  });
+
+  it('an artwork list with odd or repeated names', async () => {
+    await refusal(b => { b.artwork = [{ kind: 'item', id: '../x', sha256: SHA, bytes: 1 }]; }).toThrow('artwork list');
+    await refusal(b => { b.artwork = [{ kind: 'item', id: 'x', sha256: 'nope', bytes: 1 }]; }).toThrow('artwork list');
+    await refusal(b => { b.artwork = [{ kind: 'item', id: 'x', sha256: SHA, bytes: 1 }, { kind: 'item', id: 'x', sha256: SHA, bytes: 1 }]; }).toThrow('twice');
+  });
+});
+
+describe('what an import tells', () => {
+  it('drops fields no game update knows, and says so', async () => {
+    const { content, warnings } = await unpack((_b, c) => {
+      Object.assign(c.items[0], { oldField: { deep: 1 } });
+      Object.assign(c.world, { legacy: true });
+      Object.assign(c.quests![0].objectives[0], { note: 'x' });
+    });
+    expect(warnings.join()).toContain('items.oldField (1)');
+    expect(warnings.join()).toContain('world.legacy (1)');
+    expect(warnings.join()).toContain('quests.objectives.note (1)');
+    expect(content.items[0]).not.toHaveProperty('oldField');
+    expect(content.world).not.toHaveProperty('legacy');
+    expect(content.quests![0].objectives[0]).not.toHaveProperty('note');
+  });
+
+  it('drops a __proto__ key without following it', async () => {
+    const raw = gunzipSync(await packBundle(bundle())).toString().replace('"items":[{', '"items":[{"__proto__":{"rarity":"x"},');
+    const { content } = await unpackBundle(gzipSync(raw));
+    expect(Object.keys(content.items[0])).not.toContain('__proto__');
+    expect(Object.getPrototypeOf(content.items[0])).toBe(Object.prototype);
+  });
+
+  it('names sections that stay as they are live, outside portraits and unknown picture kinds', async () => {
+    const { warnings, artwork } = await unpack((b, c) => {
+      delete c.worldEvents;
+      c.npcs![0].artworkUrl = 'https://pictures.example/a.png';
+      b.artwork = [{ kind: 'hologram' as never, id: 'x', sha256: SHA, bytes: 1 }];
+    });
+    expect(warnings.join()).toContain('World events');
+    expect(warnings.join()).toContain('pictures.example');
+    expect(warnings.join()).toContain('1 pictures');
+    expect(artwork).toEqual([]);
+  });
+});

@@ -1015,6 +1015,12 @@ body.admin-modal-open { overflow: hidden; }
 .version-check-problems > li { padding: 8px 0; border-top: 1px solid var(--admin-border); overflow-wrap: anywhere; }
 .version-check-link { padding: 2px 4px; background: none; border: none; color: var(--admin-link); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
 .version-check-ids { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 0 6px 16px; }
+.version-header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.version-header-actions [hidden] { display: none; }
+.version-transfer-artwork ul { max-height: 240px; overflow-y: auto; overflow-wrap: anywhere; }
+.version-transfer-artwork > summary { cursor: pointer; }
+.version-transfer-pick { display: flex; flex-direction: column; gap: 4px; }
+.version-transfer-pick select { width: 100%; min-width: 0; }
 .version-schedule-history { margin-top: 12px; }
 .version-schedule-history > summary { cursor: pointer; }
 .version-schedule-time { display: flex; flex-direction: column; gap: 4px; }
@@ -1606,7 +1612,13 @@ body.admin-modal-open { overflow: hidden; }
   #version-review-all,
   #version-review-go,
   #version-schedule-go,
-  #version-schedule .admin-btn { min-height: 44px; min-width: 44px; }
+  #version-schedule .admin-btn,
+  .version-header-actions .admin-btn,
+  .version-transfer-pick select,
+  #version-bring-go,
+  #version-transfer .admin-btn { min-height: 44px; min-width: 44px; }
+  #token-scope-input { min-height: 44px; max-width: 100%; }
+  .version-transfer-artwork > summary { padding: 11px 0; }
   .version-diff-section > summary,
   .version-schedule-history > summary,
   #version-checks summary { padding: 11px 0; }
