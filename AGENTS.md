@@ -52,7 +52,7 @@ npm run typecheck    # tsc --build (all packages)
 
 Use `Glob`/`Grep`/`ls` to navigate the source tree — no point duplicating it here. For deeper context on specific subsystems, read the topic docs on demand:
 
-- [`docs/architecture/combat.md`](docs/architecture/combat.md) — real-time timeline engine, classes, skill cards (triggers, casts, interrupts, cooldowns), monsters, hit pipeline and invariants, events/snapshots, server battle loop, combat message protocol, journal vs live log.
+- [`docs/architecture/combat.md`](docs/architecture/combat.md) — real-time timeline engine, classes, skill cards (triggers, casts, interrupts, cooldowns), monsters, hit pipeline and invariants, duels between players and the rule that they never change fights against monsters, events/snapshots, server battle loop, combat message protocol, journal vs live log.
 - [`docs/architecture/content.md`](docs/architecture/content.md) — `ContentStore`, parameterized shared functions, zones, monsters, walls, items, `InventoryView`, sets, dungeons, shops, world map, fog of war, item-gated tiles, tile types, `WorldCache`, artwork & imagery (`ASSET_KIND_INFO`), content versioning.
 - [`docs/architecture/codex.md`](docs/architecture/codex.md) — the Codex: what counts as discovered, saved knowledge, recording hooks, `request_codex` snapshot and `codexVersion` marker, content index, secrecy invariant, limits; the client window, `data-codex` links and travel from an entry.
 - [`docs/architecture/social.md`](docs/architecture/social.md) — Social tab segments (Party/Guild/Friends/Ranks), chat protocol and blocking, user popup, View Player, async trades, gift mailbox, social badges, `ClientSocialState`.

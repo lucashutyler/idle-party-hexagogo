@@ -452,6 +452,12 @@ export type {
   SunderMark,
 } from './systems/CombatEngine.js';
 
+// Duels (players against players)
+export { DEFAULT_DUEL_RULES, SUDDEN_DEATH_STEP, SUDDEN_DEATH_STEP_SECONDS, createDuel, stepDuel } from './systems/combat/Duel.js';
+export type { Duel, DuelResult, DuelRules, DuelStep } from './systems/combat/Duel.js';
+export { MAX_MATCH_LOG_LINES, createBracket, createRoomBattle, teamLevels } from './systems/GuildWarBracket.js';
+export type { Bracket, BracketEntrant, BracketPairing, RoomBattle, RoomBattleSetup, WarLogLine, WarMatch, WarTeam } from './systems/GuildWarBracket.js';
+
 // Combat scaling (level-relative mitigation, caps, enrage)
 export {
   ARMOR_K,
