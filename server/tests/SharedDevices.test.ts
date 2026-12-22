@@ -76,6 +76,15 @@ describe('DeviceReviewService', () => {
     expect(service.groups()[0]).toMatchObject({ emails: ['ann', 'bob'], review: { status: 'watching' } });
   });
 
+  it('keeps a reviewed group after the shared sign-ins drop out of the history, until staff clear it', async () => {
+    await service.review(['ann', 'bob', 'cat'], 'watching', 'Look', 'boss');
+    accounts = accounts.map(a => account(a.email, `new-${a.email}`));
+    expect(service.groups()).toEqual([{ emails: ['ann', 'bob', 'cat'], review: expect.objectContaining({ note: 'Look' }) }]);
+    expect(await service.review(['ann', 'bob', 'cat'], null, '', 'boss')).toBe(true);
+    expect(saved).toEqual([]);
+    expect(service.groups()).toEqual([]);
+  });
+
   it('forgets a decision, and drops accounts that are gone at the next start', async () => {
     await service.review(['ann', 'bob', 'cat'], 'watching', 'x', 'boss');
     accounts = accounts.filter(a => a.email !== 'cat');

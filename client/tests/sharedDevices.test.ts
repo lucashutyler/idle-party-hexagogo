@@ -41,13 +41,15 @@ describe('shared devices', () => {
       return { ok, status: ok ? 200 : 409, json: async () => (ok ? { groups: [] } : { error: 'Changed' }) };
     }));
     const saved = vi.fn();
-    wireDeviceGroup(root, group({ review }), saved);
+    const refused = vi.fn();
+    wireDeviceGroup(root, group({ review }), saved, refused);
     const clear = root.querySelector<HTMLButtonElement>('[data-device-status=""]')!;
     clear.click();
     await settle();
     expect(alert).toHaveBeenCalledWith('Changed');
     expect(clear.disabled).toBe(false);
     expect(saved).not.toHaveBeenCalled();
+    expect(refused).toHaveBeenCalledOnce();
     ok = true;
     root.querySelector<HTMLButtonElement>('[data-device-status="watching"]')!.click();
     await settle();

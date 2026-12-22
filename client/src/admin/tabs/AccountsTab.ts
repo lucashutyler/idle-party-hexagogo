@@ -381,7 +381,7 @@ export class AccountsTab implements Tab {
       wireDeviceGroup(modal.body, group, groups => {
         modal.close();
         this.showGroups(groups, ctx);
-      });
+      }, () => { void this.loadSharedDevices(ctx); });
     }
 
     modal.body.querySelector('#account-inspect-btn')?.addEventListener('click', () => {

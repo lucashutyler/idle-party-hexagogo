@@ -16,10 +16,10 @@ export function emailsByDevice(accounts: readonly Account[]): Map<string, string
   return new Map([...devices].filter(([, emails]) => emails.size > 1).map(([token, emails]) => [token, [...emails]]));
 }
 
-/** Accounts linked by a shared device, directly or through another account. Emails are in order. */
-export function sharedDeviceGroups(accounts: readonly Account[]): string[][] {
+/** Accounts linked by a shared device or by one of `known`, directly or through another account. Emails are in order. */
+export function sharedDeviceGroups(accounts: readonly Account[], known: readonly (readonly string[])[] = []): string[][] {
   const groupOf = new Map<string, Set<string>>();
-  for (const emails of emailsByDevice(accounts).values()) {
+  for (const emails of [...emailsByDevice(accounts).values(), ...known.filter(emails => emails.length > 1)]) {
     const joined = new Set(emails);
     for (const email of emails) for (const other of groupOf.get(email) ?? []) joined.add(other);
     for (const email of joined) groupOf.set(email, joined);

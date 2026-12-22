@@ -50,6 +50,7 @@ A persistent `_dt` cookie (UUID, 10-year expiry, httpOnly) is set on every reque
 
 - A review belongs to a set of accounts. It still covers the group when an account leaves it; when one joins, the group needs review again and the old decision is shown as outdated.
 - Saving names the exact accounts the staff member saw, and gets a 409 if the group has changed.
+- The session history is short, so a shared sign-in drops out of it in time. A reviewed group stays until staff clear it, so its note never becomes unreachable.
 - Reviews are dropped at boot for accounts that no longer exist. Overview shows how many groups nobody has reviewed.
 
 ## Invite-only beta gate

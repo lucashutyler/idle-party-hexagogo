@@ -22,8 +22,12 @@ export class DeviceReviewService {
     if (this.reviews.length !== saved.length || this.reviews.some((review, i) => review !== saved[i])) await this.store.save(this.reviews);
   }
 
+  /** A reviewed group stays after its shared sign-ins drop out of the short session history, so staff can still see and clear the note. */
   groups(): SharedDeviceGroup[] {
-    return sharedDeviceGroups(this.accounts.getAllAccounts()).map(emails => {
+    const accounts = this.accounts.getAllAccounts();
+    const existing = new Set(accounts.map(account => account.email));
+    const reviewed = withoutEmails(this.reviews, email => !existing.has(email)).map(review => review.emails);
+    return sharedDeviceGroups(accounts, reviewed).map(emails => {
       const review = this.reviews.find(r => emails.every(email => r.emails.includes(email))) ?? null;
       const outdated = review ? undefined : [...this.reviews].reverse().find(r => r.emails.some(email => emails.includes(email)));
       return { emails, review, ...(outdated ? { outdated } : {}) };

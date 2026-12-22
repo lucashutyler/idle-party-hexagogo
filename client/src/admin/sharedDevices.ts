@@ -65,7 +65,7 @@ export function deviceGroupHtml(group: SharedDeviceGroup, email: string, account
   </div>`;
 }
 
-export function wireDeviceGroup(root: HTMLElement, group: SharedDeviceGroup, saved: (groups: SharedDeviceGroup[]) => void): void {
+export function wireDeviceGroup(root: HTMLElement, group: SharedDeviceGroup, saved: (groups: SharedDeviceGroup[]) => void, refused: () => void): void {
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-device-status]')];
   for (const button of buttons) {
     button.addEventListener('click', async () => {
@@ -78,6 +78,7 @@ export function wireDeviceGroup(root: HTMLElement, group: SharedDeviceGroup, sav
       } catch (err) {
         alert(err instanceof Error ? err.message : 'That could not be saved.');
         for (const b of buttons) b.disabled = false;
+        refused();
       }
     });
   }
