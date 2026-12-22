@@ -81,6 +81,7 @@ export function normalizeChatMessage(raw: ChatMessage): ChatMessage {
     senderUsername: String(raw.senderUsername ?? ''),
     text: String(raw.text ?? ''),
     timestamp: Number(raw.timestamp) || 0,
+    ...(raw.kind === 'roll' || raw.kind === 'action' ? { kind: raw.kind } : {}),
   };
 }
 
@@ -335,12 +336,13 @@ export function renderChatRow(message: ChatMessage, options: ChatRowOptions): st
     : '';
   const senderClass = `chat-msg-sender chat-msg-sender-btn${mine ? ' chat-msg-mine' : ''}`;
   const recipient = isDm && mine && options.showChannel ? escapeChatHtml(message.channelId) : '';
+  const colon = message.kind ? '' : ':';
   const names = recipient
     ? `<button type="button" class="${senderClass}" data-user="${sender}">${sender}</button>`
       + `<span class="chat-msg-dm-to">to</span>`
-      + `<button type="button" class="chat-msg-sender chat-msg-sender-btn" data-user="${recipient}">${recipient}:</button>`
-    : `<button type="button" class="${senderClass}" data-user="${sender}">${sender}:</button>`;
-  const rowClass = isChatMention(message, options.me) ? 'chat-msg chat-msg-mention' : 'chat-msg';
+      + `<button type="button" class="chat-msg-sender chat-msg-sender-btn" data-user="${recipient}">${recipient}${colon}</button>`
+    : `<button type="button" class="${senderClass}" data-user="${sender}">${sender}${colon}</button>`;
+  const rowClass = `chat-msg${message.kind ? ' chat-msg-command' : ''}${isChatMention(message, options.me) ? ' chat-msg-mention' : ''}`;
   return `<div class="${rowClass}" data-ch="${channelType}">${time}${tag}${names} <span class="chat-msg-text">${text}</span></div>`;
 }
 

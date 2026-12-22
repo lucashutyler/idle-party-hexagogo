@@ -112,6 +112,8 @@ What the player has read is one timestamp per account, so a line read on one dev
 
 `ChatSystem.sendMessage` removes text direction controls (U+202A–U+202E, U+2066–U+2069) before the 500-character check, so a message made only of them is dropped. Zero-width joiners stay. The DM notification uses the cleaned text. `stripTextDirectionControls` and `hasTextDirectionControls` live in `shared/src/systems/SocialTypes.ts`; `ChatPopout` strips the same characters before sending, so the echo matches the send it answers and a message made only of them is never sent.
 
+**Commands.** `parseChatLine` (`server/src/game/social/chatCommands.ts`) reads `/roll`, `/roll N`, `/roll XdY` and `/me text` on the server and sets `ChatMessage.kind` (`roll` or `action`), which the client draws without a colon and in its own style. Only the server sets `kind`, so a typed line can't pass for a roll. A line shaped like a command but unknown or malformed is refused with a hint, and the refusal carries `sendLimited` so the client doesn't read it as a wrong recipient. To add a command, add it to `COMMANDS`.
+
 `send_chat` goes through `PlayerManager.sendPlayerChat`, which validates `channelId` against the channel type and refuses anything else with a `chat_refused` error:
 
 | Channel | `channelId` must be |

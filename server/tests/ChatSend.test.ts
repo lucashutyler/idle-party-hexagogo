@@ -833,3 +833,20 @@ describe('chat read point', () => {
     expect(t.pm.getSessionByUsername('dana')!.getChatSeenAt()).toBe(0);
   });
 });
+
+describe('chat commands', () => {
+  it('sends the outcome, marked by the server, and never the typed line', async () => {
+    const t = await setup('alice', 'bob');
+    expect(t.pm.sendPlayerChat('alice', 'tile', '', '/roll 20')).toBeNull();
+    expect(t.pm.sendPlayerChat('alice', 'tile', '', 'rolled 100 (1 to 100)')).toBeNull();
+    const [rolled, typed] = t.historyOf('bob').filter(m => m.senderUsername === 'alice');
+    expect(rolled).toMatchObject({ kind: 'roll', text: expect.stringMatching(/^rolled \d+ \(1 to 20\)$/) });
+    expect(typed.kind).toBeUndefined();
+  });
+
+  it('refuses a mistyped command and delivers nothing', async () => {
+    const t = await setup('alice', 'bob');
+    expect(t.pm.sendPlayerChat('alice', 'tile', '', '/rol 20')).toContain('Unknown command');
+    expect(t.historyOf('bob').filter(m => m.senderUsername === 'alice')).toEqual([]);
+  });
+});

@@ -868,7 +868,7 @@ export class ChatPopout {
     }
     for (const message of added) {
       if (message.senderUsername !== me) continue;
-      const echoed = this.pendingSends.findIndex(pending => pending.text === message.text);
+      const echoed = this.pendingSends.findIndex(pending => (message.kind ? pending.text.startsWith('/') : pending.text === message.text));
       if (echoed >= 0) this.pendingSends.splice(echoed, 1);
     }
     this.schedulePreview();

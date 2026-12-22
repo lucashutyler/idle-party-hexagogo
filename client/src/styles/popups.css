@@ -325,7 +325,7 @@ button.notif-prefs-bulk-btn {
 .login-sent .login-input {
   width: 100%;
   min-height: 48px;
-  font-size: 16px;
+  font-size: calc(16px * var(--text-scale, 1));
 }
 .login-sent .login-code-input {
   font-size: var(--fs-xl);

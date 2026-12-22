@@ -32,7 +32,7 @@ export type PartyState = 'idle' | 'moving' | 'in_battle';
 
 export const RESULT_PAUSE = 600;      // ms to show victory/defeat before movement
 export const MOVE_DURATION = 400;     // ms for tile movement (client animation)
-export const GAME_VERSION = '2026.12.21.4'; // Keep in sync with PATCH_NOTES in client
+export const GAME_VERSION = '2026.12.21.5'; // Keep in sync with PATCH_NOTES in client
 
 // --- Protocol types (server → client, client → server) ---
 
@@ -505,7 +505,7 @@ export interface ServerErrorMessage {
   code?: ServerErrorCode;
   /** Set on `quest_refused`: the quest the refused accept/turn-in named. */
   questId?: string;
-  /** Set on a `chat_refused` for sending too fast: the channel and recipient were fine. */
+  /** Set on a `chat_refused` about the line itself (sent too fast, or a bad command): the channel and recipient were fine. */
   sendLimited?: true;
 }
 

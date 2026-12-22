@@ -381,7 +381,7 @@
 }
 @media (pointer: coarse) {
   .items-search-input {
-    font-size: 16px;
+    font-size: calc(16px * var(--text-scale, 1));
   }
 }
 .items-inv-grid,

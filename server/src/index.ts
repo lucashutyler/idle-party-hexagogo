@@ -50,6 +50,7 @@ import { parseForecastRequestTarget } from './game/ForecastService.js';
 import { getVapidPublicKey } from './game/social/BrowserPushNotificationDriver.js';
 import { isEmailConfigured } from './auth/EmailService.js';
 import { CHAT_SEND_LIMIT_REFUSAL, FRIEND_REQUEST_LIMIT, FRIEND_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './game/social/ChatRateLimiter.js';
+import { isCommandRefusal } from './game/social/chatCommands.js';
 import { FRIEND_REQUEST_NOTICE_WINDOW_MS } from './game/social/NotificationService.js';
 
 /**
@@ -97,7 +98,7 @@ function goToPlayerReply(result: GoToPlayerResult, username: string, pickUp: boo
 }
 
 function chatRefusal(message: string): ServerErrorMessage {
-  return message === CHAT_SEND_LIMIT_REFUSAL
+  return message === CHAT_SEND_LIMIT_REFUSAL || isCommandRefusal(message)
     ? { type: 'error', message, code: 'chat_refused', sendLimited: true }
     : { type: 'error', message, code: 'chat_refused' };
 }

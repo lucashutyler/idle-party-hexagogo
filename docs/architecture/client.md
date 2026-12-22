@@ -384,6 +384,8 @@ Under the invites, `client/src/ui/PartyPrompts.ts` shows the leader prompt (rule
 
 Layout: fixed, z-index 1400, under every ModalStack layer (from 1500) and over the nav. On phones it spans the width (up to 420px, centred) just above the utility strip and the tab bar, so it never covers the bottom nav; in the grid layouts it sits bottom-left of the main column, beside the rail. It hides while the chat dialog is open, chat is full screen or the player is typing. Below 700px of height, or above an open chat sheet, the leader prompt waits while invite cards show, since two invites and "+N more" fill that space. Only the cards and "+N more" take pointer events. Buttons are at least 44px with a gold border.
 
+**Text size** (Player Options: Normal, Large 1.15, Largest 1.3) is saved per device by `client/src/ui/textSize.ts`, which sets `--text-scale` on the root before the app starts. The `--fs-*` tokens multiply by it, and so must any literal font size of 16px or less, as `calc(11px * var(--text-scale, 1))`, unless it sits in a fixed-size shape (skill cards, pips).
+
 Notification channel/category preferences are a modal opened from the Notifications row on `SettingsScreen` (`client/src/ui/NotificationPreferences.ts`) — a category × channel checkbox grid in the same `.player-options-*` modal shell as Player Options and the Quest Log.
 
 ## Settings screen

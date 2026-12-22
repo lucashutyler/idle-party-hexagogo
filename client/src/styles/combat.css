@@ -181,7 +181,7 @@
   width: 14px;
   height: 14px;
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   line-height: 14px;
   text-align: center;
   text-shadow: none;
@@ -228,7 +228,7 @@
 }
 .combat-forecast .forecast-chip .forecast-win {
   overflow: hidden;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   word-spacing: -0.2em;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
 }
@@ -522,7 +522,7 @@
   border: 1.5px solid var(--outline);
   background: rgba(6, 9, 24, 0.8);
   box-shadow: inset 0 1px 0 var(--stroke-hi), 0 2px 6px rgba(0, 0, 0, 0.45);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   line-height: 1;
 }
 .combat-boss-name {
@@ -570,7 +570,7 @@
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
   text-shadow: 0 0 2px #000, 0 1px 0 #000;
   pointer-events: none;
@@ -581,7 +581,7 @@
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
@@ -602,7 +602,7 @@
   }
   .combat-boss-name,
   .combat-boss-enrage {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale, 1));
   }
   .combat-boss-track {
     height: 15px;
@@ -1321,7 +1321,7 @@
   position: absolute;
   top: -6px;
   right: -4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   line-height: 1;
 }
 .combat-card.stunned .combat-card-stun {
@@ -1578,7 +1578,7 @@
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: pre;
@@ -1748,7 +1748,7 @@
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   line-height: 1.1;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1838,7 +1838,7 @@
   display: block;
   margin-bottom: 1px;
   color: var(--orange);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   letter-spacing: 0.08em;
 }
 .combat-floater.dot {
@@ -1882,7 +1882,7 @@
   border-radius: 8px;
   background: var(--rc);
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
   line-height: 1;
 }
 .combat-reaction-text {
@@ -2099,6 +2099,13 @@
   -webkit-tap-highlight-color: transparent;
   transition: opacity 150ms ease-out;
 }
+@media (max-width: 767px) {
+  /* The card is a fixed size, so its text does not follow the text size setting. */
+  .combat-skill {
+    --fs-2xs: 11px;
+    --fs-xs: 12px;
+  }
+}
 .combat-skill::before {
   content: '';
   position: absolute;
@@ -2263,7 +2270,7 @@
 }
 .combat-skill-passive-icon {
   color: var(--tc);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
 }
 .combat-skill-passive-name {
   min-width: 0;
@@ -2367,7 +2374,7 @@
   border-radius: 8px;
   background: linear-gradient(rgba(var(--tc-rgb), 0.3), rgba(var(--tc-rgb), 0.3)), #0b1130;
   box-shadow: inset 0 0 0 1.5px var(--tc);
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
 }
 .combat-skill-popover-name {
   flex: 1;
@@ -2385,7 +2392,7 @@
   background: rgba(var(--tc-rgb), 0.22);
   border: 1.5px solid var(--tc);
   color: var(--tc);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   font-weight: 900;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -2430,8 +2437,8 @@
 .combat-log-wrapper {
   position: relative;
   z-index: 6;
-  flex: 0 0 48px;
-  height: 48px;
+  flex: 0 0 calc(48px * var(--text-scale, 1));
+  height: calc(48px * var(--text-scale, 1));
   background: rgba(5, 8, 22, 0.94);
   border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -2469,7 +2476,7 @@
   background: linear-gradient(180deg, #3a4a92 0%, #25326b 100%);
   box-shadow: 0 2px 0 #121a44, inset 0 1px 0 var(--stroke-hi);
   color: var(--text-1);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -2486,9 +2493,9 @@
   padding: 1px calc(40px + var(--safe-right)) 7px calc(10px + var(--safe-left));
   overflow: hidden;
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--text-scale, 1));
   font-weight: 700;
-  line-height: 13px;
+  line-height: calc(13px * var(--text-scale, 1));
   -webkit-mask: linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, #000 45%);
   mask: linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, #000 45%);
 }
@@ -2583,8 +2590,8 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
 
 @media (min-width: 860px) {
   .combat-log-wrapper {
-    flex: 0 0 148px;
-    height: 148px;
+    flex: 0 0 calc(148px * var(--text-scale, 1));
+    height: calc(148px * var(--text-scale, 1));
   }
   .combat-log-wrapper:not(.fullscreen) .combat-log-controls {
     top: 7px;
@@ -2599,7 +2606,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   .combat-log-ticker {
     padding: 26px calc(14px + var(--safe-right)) 6px calc(10px + var(--safe-left));
     font-size: var(--fs-xs);
-    line-height: 14.5px;
+    line-height: calc(14.5px * var(--text-scale, 1));
     -webkit-mask: none;
     mask: none;
   }
@@ -2612,7 +2619,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   #screen-combat.active {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: 36px auto minmax(0, 1fr) 148px;
+    grid-template-rows: 36px auto minmax(0, 1fr) calc(148px * var(--text-scale, 1));
   }
   .combat-header,
   .combat-quest-tracker,
@@ -2741,7 +2748,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   line-height: 1;
 }
 .monster-popup-con {
@@ -2766,7 +2773,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   border: 1.5px solid #aab6d6;
   background: rgba(170, 182, 214, 0.16);
   color: #e6ebff;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   font-weight: 900;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2823,7 +2830,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale, 1));
   line-height: 12px;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 0 #000;

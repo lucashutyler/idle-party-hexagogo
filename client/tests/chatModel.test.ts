@@ -461,6 +461,15 @@ describe('renderChatRow', () => {
 
   const options = { me: 'me', showChannel: true };
 
+  it('draws a command without a colon, and only when the server marked it', () => {
+    const rolled = rowElement(renderChatRow(normalizeChatMessage(msg({ text: 'rolled 7 (1 to 20)', kind: 'roll' })), options));
+    expect(rolled.classList.contains('chat-msg-command')).toBe(true);
+    expect(rolled.querySelector('.chat-msg-sender')!.textContent).toBe('bob');
+    const typed = rowElement(renderChatRow(normalizeChatMessage(msg({ text: 'rolled 7 (1 to 20)', kind: 'x' as never })), options));
+    expect(typed.classList.contains('chat-msg-command')).toBe(false);
+    expect(typed.querySelector('.chat-msg-sender')!.textContent).toBe('bob:');
+  });
+
   it('cannot be broken out of through channelId or the sender name', () => {
     const payload = 'x" onmouseover="alert(1)" data-y="';
     const row = rowElement(renderChatRow(msg({
