@@ -72,6 +72,7 @@ const CHARTING_TEXT = 'Charting the map…';
 const UNVISITED_MAP_TEXT = "You haven't visited that map yet.";
 const ROOM_GONE_TEXT = 'That room is gone.';
 const OWN_TRAVEL_FOLLOW_MS = 5000;
+const MINUTE_MS = 60_000;
 /** How long Go and a door wait for the server's answer before the sheet closes and a refusal becomes a toast. */
 export const ORDER_ANSWER_MS = 5000;
 /** Quick taps across the map shouldn't each ask the server about a lock. */
@@ -150,6 +151,9 @@ export class MapScreen implements Screen {
   /** `lock` is the server's card on show: null until it arrives, and once the server finds the door open. */
   private lockDialog: { dialog: LockDialog; target: Extract<LockTarget, { kind: 'door' }>; key: string; lock: RoomLockInfo | null } | null = null;
   private openQuestLog?: () => void;
+  /** A harvest waiting for its answer, and the newest journal line before it. */
+  private pendingHarvest: { name: string; lastLogId: number; sentAt: number } | null = null;
+  private harvestTimer: ReturnType<typeof setTimeout> | undefined;
   /** The room the player moved the keyboard to or picked, kept while something else has focus; null follows the party. */
   private cursor: (OffsetCoord & { mapId: string }) | null = null;
   /** The map has the keyboard's focus, even while it is still loading. */
@@ -195,6 +199,10 @@ export class MapScreen implements Screen {
     this.gameClient.onServerError((message, code) => {
       if (code === 'dungeon_entry_refused' && !this.dungeonEntryPopup?.isOpen) this.showMoveToast(message);
       if (code === 'travel_refused') this.onTravelRefused(message);
+      if (code === 'harvest_refused') {
+        this.pendingHarvest = null;
+        this.showMoveToast(message);
+      }
       if (code === 'item_use_refused' && this.pendingBindRoomId) {
         this.pendingBindRoomId = null;
         this.showMoveToast(message);
@@ -447,6 +455,8 @@ export class MapScreen implements Screen {
     this.hideCursor();
     this.dismissSheet();
     this.closeLockDialog();
+    clearTimeout(this.harvestTimer);
+    this.pendingHarvest = null;
     this.pendingTravel = null;
     this.pendingGoRoomId = null;
     this.roomView?.hide();
@@ -1111,6 +1121,7 @@ export class MapScreen implements Screen {
       getMaps: () => this.worldCache.getMaps(),
       getRoomLevels: def => this.worldCache.getRoomLevels(def),
       isLevelDanger: band => isLevelDanger(band, best),
+      getHarvest: () => state.harvest,
     };
     const room = state.dungeon ? { npcId: tile.npcId, shopId: shop?.id } : { ...tile, shopId: shop?.id };
     return this.withTravelLocks(getRoomActions(room, lookups, questMarks(state)), room, state);
@@ -1134,6 +1145,7 @@ export class MapScreen implements Screen {
       case 'travel': void this.travelThrough(action, false); break;
       case 'bind': this.bindHere(action.targetId); break;
       case 'waypoint': void this.openWaypoints(); break;
+      case 'harvest': this.harvest(action); break;
     }
   }
 
@@ -1190,6 +1202,40 @@ export class MapScreen implements Screen {
       return;
     }
     this.followCrossingUntil = performance.now() + OWN_TRAVEL_FOLLOW_MS;
+  }
+
+  private harvest({ name, blocked }: RoomAction): void {
+    if (blocked) {
+      this.showMoveToast(`${name}: ${blocked.charAt(0).toLowerCase()}${blocked.slice(1)}.`);
+      return;
+    }
+    const now = performance.now();
+    if (this.pendingHarvest && now - this.pendingHarvest.sentAt < ORDER_ANSWER_MS) return;
+    const lastLogId = Math.max(0, ...(this.gameClient.lastState?.combatLog ?? []).map(({ id }) => id));
+    this.pendingHarvest = this.gameClient.sendHarvest() ? { name, lastLogId, sentAt: now } : null;
+    if (!this.pendingHarvest) this.showMoveToast(OFFLINE_NOTICE);
+  }
+
+  /** The journal line that answers the harvest says what was found. */
+  private confirmHarvest(state: ServerStateMessage): void {
+    const pending = this.pendingHarvest;
+    if (!pending) return;
+    const line = state.combatLog?.find(({ id, type, text }) => id > pending.lastLogId && type === 'loot' && text.startsWith(`${pending.name}: `));
+    const waitStarted = (state.harvest?.readyAt ?? 0) > Date.now();
+    if (!line && !waitStarted) return;
+    this.pendingHarvest = null;
+    this.showMoveToast(line?.text ?? `${pending.name}: your bags had no room for what you found.`);
+  }
+
+  /** Counts the wait down between pushes, on the chip and in the open room card. */
+  private refreshHarvest(state: ServerStateMessage | null): void {
+    clearTimeout(this.harvestTimer);
+    if (!this.active || !state?.harvest) return;
+    const action = this.currentRoomActions(state).find(({ kind }) => kind === 'harvest');
+    const room = this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row);
+    if (action && room) this.roomView?.updateHarvest(room.id, action);
+    const wait = (state.harvest.readyAt ?? 0) - Date.now();
+    if (wait > 0) this.harvestTimer = setTimeout(() => this.updateRoomStatus(this.gameClient.lastState), wait % MINUTE_MS || MINUTE_MS);
   }
 
   private bindHere(roomId: string): void {
@@ -1336,6 +1382,7 @@ export class MapScreen implements Screen {
   }
 
   private updateRoomStatus(state: ServerStateMessage | null): void {
+    this.refreshHarvest(state);
     if (!this.roomStatus) return;
     const tile = state?.character
       ? this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row)
@@ -1653,6 +1700,7 @@ export class MapScreen implements Screen {
       }
       this.refreshOpenRoomForecast();
       this.confirmBind(state);
+      this.confirmHarvest(state);
       this.updateRoomStatus(state);
       this.updateRouteChip(state);
       if (this.arrivedOrOnTheWay(state)) this.dismissSheet();

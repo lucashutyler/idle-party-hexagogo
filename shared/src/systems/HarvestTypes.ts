@@ -106,6 +106,14 @@ export function harvestSpotOf(
   return spot && harvestProblems(spot.node).length === 0 ? spot : null;
 }
 
+/** The node a found room shows on the client, whose copy has no loot. */
+export function publicHarvestOf(
+  room: { harvest?: PublicHarvestNode | 'none' },
+  tileType: { harvest?: PublicHarvestNode } | undefined,
+): PublicHarvestNode | undefined {
+  return room.harvest === 'none' ? undefined : room.harvest ?? tileType?.harvest;
+}
+
 /** A room or tile type as clients may see it: its node without the loot. */
 export function withoutHarvestLoot<T extends { harvest?: HarvestOverride }>(entry: T): Omit<T, 'harvest'> & { harvest?: PublicHarvestNode | 'none' } {
   const { harvest } = entry;

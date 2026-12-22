@@ -863,6 +863,7 @@ export {
   harvestTypeKey,
   harvestLoot,
   withoutHarvestLoot,
+  publicHarvestOf,
 } from './systems/HarvestTypes.js';
 export type { HarvestNode, HarvestOverride, HarvestSpot, PublicHarvestNode, ClientHarvest } from './systems/HarvestTypes.js';
 

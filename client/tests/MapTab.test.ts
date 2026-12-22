@@ -112,6 +112,44 @@ function type(value: string): void {
   input.dispatchEvent(new Event('input'));
 }
 
+describe('MapTab harvest', () => {
+  const node = { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1, minQty: 1, maxQty: 1 }] };
+
+  it('starts a room\'s own node from its type\'s, and saves each choice', async () => {
+    content.tileTypes!.plains.harvest = node;
+    click(1);
+    expect(el('sidebar-harvest-mode').textContent).toContain('As the room type (Vein)');
+    choose('sidebar-harvest-mode', 'own');
+    await settle();
+    expect(serverRoom('b')!.harvest).toEqual(node);
+    const name = document.querySelector<HTMLInputElement>('#sidebar-harvest .hn-name')!;
+    for (const [value, saved] of [['Deep vein', 'Deep vein'], ['', 'Deep vein'], ['Rich vein', 'Rich vein']]) {
+      name.value = value;
+      for (const item of document.querySelectorAll<HTMLSelectElement>('.hn-item')) item.value = 'ore';
+      name.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      expect(serverRoom('b')!.harvest).toMatchObject({ name: saved });
+    }
+    choose('sidebar-harvest-mode', 'none');
+    await settle();
+    expect(serverRoom('b')!.harvest).toBe('none');
+    expect(document.querySelector('.hn-name')).toBeNull();
+    choose('sidebar-harvest-mode', '');
+    await settle();
+    expect(serverRoom('b')!.harvest).toBeUndefined();
+  });
+
+  it('keeps a room\'s node when something else is edited', async () => {
+    server.tiles[1].harvest = node;
+    content = { ...content, world: structuredClone(server) };
+    tab.render(container, ctx);
+    click(1);
+    type('Forge');
+    await settle();
+    expect(serverRoom('b')).toMatchObject({ name: 'Forge', harvest: node });
+  });
+});
+
 describe('MapTab undo and redo', () => {
   it('undoes and redoes a rename typed over several autosaves as one step', async () => {
     click(1);

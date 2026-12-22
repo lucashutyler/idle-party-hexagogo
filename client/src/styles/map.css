@@ -1441,6 +1441,28 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
     font-size: var(--fs-2xs);
   }
 }
+.room-status-chip-waiting .room-status-chip-icon {
+  opacity: 0.5;
+}
+button.room-view-action-harvest {
+  max-width: 100%;
+}
+button.room-view-action-harvest[aria-disabled="true"] {
+  opacity: 0.8;
+  pointer-events: none;
+}
+.room-view-action-harvest .room-view-action-icon-emoji {
+  flex: none;
+}
+.room-view-action-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.room-view-action-wait {
+  font-size: var(--fs-xs);
+}
 .room-view-action-level {
   margin-left: 6px;
   color: var(--text-2);

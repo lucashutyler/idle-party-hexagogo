@@ -7,10 +7,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather'];
 
 /** Scenery colors: of two rooms every hero has found, and of one nobody has. */
 export const FOUND_COLOR = '#7a4fb0';
@@ -19,7 +19,10 @@ export const UNFOUND_ROOM = { col: 4, row: 1 };
 
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
+const HARVEST_ROOM = { col: 3, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
+
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM };
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -51,7 +54,7 @@ export function writePlayers(dataDir: string): void {
         battleCount: 0,
         combatLog: [],
         unlockedKeys: EXPLORED.map(cubeKey),
-        position: role === 'scene' ? STORY_ROOM : START,
+        position: HERO_ROOMS[role] ?? START,
         target: null,
         movementQueue: [],
         partyAutoRun: false,
@@ -69,6 +72,10 @@ export function writePlayers(dataDir: string): void {
 const ROOMS = [
   { ...START, type: 'plains', zone: 'hatchetmill', name: 'Town Square', shopId: 'e2e_shop', npcId: 'e2e_npc' },
   { ...STORY_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Story Corner', npcId: 'e2e_teller' },
+  {
+    ...HARVEST_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Mill Pond',
+    harvest: { name: 'Reeds by the old mill pond', icon: '🌾', verb: 'Gather', waitMinutes: 90, loot: [{ itemId: 'mangy_pelt', chance: 1, minQty: 2, maxQty: 2 }] },
+  },
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
   { ...UNFOUND_ROOM, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 } },
 ];

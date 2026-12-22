@@ -140,12 +140,13 @@ const tick = async () => { for (let i = 0; i < 5; i++) await flush(); };
 
 interface Mounted {
   screen: MapScreen;
-  gameClient: GameClient & { sendMoveTo: ReturnType<typeof vi.fn>; requestForecast: ReturnType<typeof vi.fn> };
+  gameClient: GameClient & { sendMoveTo: ReturnType<typeof vi.fn>; requestForecast: ReturnType<typeof vi.fn>; sendHarvest: ReturnType<typeof vi.fn> };
   cache: WorldCache;
   map: StubMap;
   push: (state: ServerStateMessage) => void;
   confirmRoute: (msg: ServerRouteConfirmMessage) => void;
   moveBlocked: (msg: ServerMoveBlockedMessage) => void;
+  serverError: (message: string, code?: string) => void;
 }
 
 async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) => void): Promise<Mounted> {
@@ -166,6 +167,7 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
   const stateListeners: ((s: ServerStateMessage) => void)[] = [];
   let routeConfirm: (msg: ServerRouteConfirmMessage) => void = () => {};
   let moveBlocked: (msg: ServerMoveBlockedMessage) => void = () => {};
+  let serverError: (message: string, code?: string) => void = () => {};
   const gameClient = {
     lastState: state,
     lastStateAt: 0,
@@ -174,7 +176,7 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     onRouteConfirm: (l: (msg: ServerRouteConfirmMessage) => void) => { routeConfirm = l; return () => {}; },
     onLockInfo: () => () => {},
     onConnection: () => () => {},
-    onServerError: () => () => {},
+    onServerError: (l: (message: string, code?: string) => void) => { serverError = l; return () => {}; },
     onForecast: () => () => {},
     subscribe: vi.fn((l: (s: ServerStateMessage) => void) => { stateListeners.push(l); return () => {}; }),
     sendMoveTo: vi.fn(() => true),
@@ -186,6 +188,7 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     requestCodex: vi.fn(() => null),
     requestForecast: vi.fn(() => null),
     sendUseWaypoint: vi.fn(() => true),
+    sendHarvest: vi.fn(() => true),
     peekForecast: () => null,
   } as unknown as Mounted['gameClient'];
   const screen = new MapScreen('map-screen', gameClient, cache);
@@ -197,7 +200,7 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     (gameClient as unknown as { lastState: ServerStateMessage }).lastState = next;
     for (const l of stateListeners) l(next);
   };
-  return { screen, gameClient, cache, map, push, confirmRoute: msg => routeConfirm(msg), moveBlocked: msg => moveBlocked(msg) };
+  return { screen, gameClient, cache, map, push, confirmRoute: msg => routeConfirm(msg), moveBlocked: msg => moveBlocked(msg), serverError: (message, code) => serverError(message, code) };
 }
 
 const banner = () => document.querySelector<HTMLElement>('.map-view-banner');
@@ -863,5 +866,55 @@ describe('The world view', () => {
     await openMaps();
     expect(document.querySelector('.map-list-world')).toBeNull();
     expect((await loadCache(oneMap)).roomsFoundByMap([]).size).toBe(1);
+  });
+});
+
+describe('harvesting in the party\'s room', () => {
+  const at = (overrides: Partial<ServerStateMessage> = {}) => partyState({ harvest: { name: 'Iron vein', verb: 'Mine' }, combatLog: [{ id: 7, type: 'loot', text: 'Iron vein: 9 Old ore' }], ...overrides });
+  const chip = () => document.querySelector<HTMLElement>('.room-status-chip')!;
+  const later = (minutes: number) => ({ name: 'Iron vein', verb: 'Mine', readyAt: Date.now() + minutes * 60_000 });
+
+  it('sends one order, then says what the journal says was found', async () => {
+    const m = await mount(at());
+    chip().click();
+    chip().click();
+    expect(m.gameClient.sendHarvest).toHaveBeenCalledTimes(1);
+    m.push(at());
+    expect(toast()).toBeUndefined();
+    m.push(at({ harvest: later(42), combatLog: [{ id: 7, type: 'loot', text: 'Iron vein: 9 Old ore' }, { id: 8, type: 'loot', text: 'Iron vein: 2 Ore' }] }));
+    expect(toast()).toBe('Iron vein: 2 Ore');
+    expect(chip().title).toBe('Mine Iron vein · Ready in 42 min');
+    chip().click();
+    expect(toast()).toBe('Iron vein: ready in 42 min.');
+    expect(m.gameClient.sendHarvest).toHaveBeenCalledTimes(1);
+    m.screen.onDeactivate();
+  });
+
+  it('says so when nothing fitted, and shows a refusal', async () => {
+    const m = await mount(at());
+    chip().click();
+    m.serverError('Your bags have no room for anything found here.', 'harvest_refused');
+    expect(toast()).toBe('Your bags have no room for anything found here.');
+    chip().click();
+    expect(m.gameClient.sendHarvest).toHaveBeenCalledTimes(2);
+    m.push(at({ harvest: later(42) }));
+    expect(toast()).toBe('Iron vein: your bags had no room for what you found.');
+    m.screen.onDeactivate();
+  });
+
+  it('counts down in the open room card without a push', async () => {
+    const m = await mount(at({ harvest: later(2) }));
+    tapRoom(m, 0);
+    const button = () => document.querySelector<HTMLElement>('.room-view-action-harvest')!;
+    expect(button().textContent).toContain('Ready in 2 min');
+    vi.useFakeTimers({ now: Date.now() });
+    m.push(at({ harvest: later(2) }));
+    vi.advanceTimersByTime(60_000);
+    expect(button().textContent).toContain('Ready in 1 min');
+    expect(chip().title).toContain('Ready in 1 min');
+    vi.advanceTimersByTime(60_000);
+    expect(button().hasAttribute('aria-disabled')).toBe(false);
+    m.screen.onDeactivate();
+    vi.useRealTimers();
   });
 });

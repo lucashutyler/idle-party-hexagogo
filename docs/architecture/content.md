@@ -83,6 +83,7 @@ A tile type or a room can have a `harvest` node (`HarvestNode`, `shared/src/syst
 - **Refusals** come back as an `error` with code `harvest_refused` and start no wait: no class yet, inside a dungeon, no node, level too low, still waiting, nothing for this class, or full stacks of everything the node could give. Rolls that give nothing do start the wait, and so does a harvest that only partly fits. `harvestSpotHere` is the one place that says where nobody may harvest.
 - **The wait** belongs to the player. Rooms that get their node from a tile type share one wait, so walking through twenty forests pays once; a room's own node has its own. It is saved as `harvestReadyAt`, so a party change, class change or restart doesn't reset it, and it never lasts longer than one whole wait of the node as authored now.
 - **State.** `ServerStateMessage.harvest` (`{ name, icon?, verb, readyAt?, lockedLevel? }`) is present only while the party stands at a node outside a dungeon.
+- **In the game.** See `client.md` → Harvesting.
 - **Secrecy.** Players never get the loot or its odds. `getWorldData`, which is what `GET /api/world` sends, passes rooms and tile types through `withoutHarvestLoot`. The rest of a node goes out with every room, like the room's name.
 - **Checks.** `harvestProblems` guards the live routes, room edits, the draft tools and publishing, and refuses unknown fields. Validation also reports loot that names an unknown item, and notes nodes nobody can walk to and nodes with nothing certain for every class. An item a node gives can't be deleted.
 

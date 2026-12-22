@@ -52,6 +52,7 @@ import type { CopiedRooms, PastePlan } from '../map/mapClipboard';
 import { renderEncounterRows } from '../map/EncounterRows';
 import { WorldEditRefused, conflictQuestion, postWorldEdit } from '../map/worldEditApi';
 import { mountRoomEffects } from '../components/RoomEffects';
+import { mountHarvestNode } from '../components/HarvestNode';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
 
 // Maps CUBE_DIRECTIONS index → hex corner indices for the shared edge.
@@ -1337,6 +1338,14 @@ export class MapTab implements Tab {
           </select>
         </label>
         <div id="sidebar-effects"></div>
+        <label>Harvest
+          <select id="sidebar-harvest-mode"${disabled}>
+            <option value=""${tile.harvest ? '' : ' selected'}>As the room type (${escapeHtml(tileTypeDef?.harvest?.name ?? 'none')})</option>
+            <option value="none"${tile.harvest === 'none' ? ' selected' : ''}>None in this room</option>
+            <option value="own"${tile.harvest && tile.harvest !== 'none' ? ' selected' : ''}>Its own</option>
+          </select>
+        </label>
+        <div id="sidebar-harvest"></div>
         <div class="admin-form-coords">Coordinates (${tile.col}, ${tile.row})</div>
         <label class="admin-form-checkbox">
           <input type="checkbox" id="sidebar-custom-encounters" ${tile.encounterTable?.length ? 'checked' : ''}${disabled}>
@@ -1397,6 +1406,7 @@ export class MapTab implements Tab {
     waypointCheck?.addEventListener('change', applyWaypoint);
     waypointCost?.addEventListener('input', applyWaypoint);
     this.wireRoomEffects(ctx);
+    this.wireRoomHarvest(ctx);
     const applyEntryRequirements = (): void => {
       if (!this.selectedTile) return;
       const reqs = readEntryRequirements('sidebar-req');
@@ -1484,6 +1494,38 @@ export class MapTab implements Tab {
       if (!this.selectedTile) return;
       if (mode.value === 'none') this.selectedTile.effects = 'none';
       else delete this.selectedTile.effects;
+      this.scheduleSave(ctx);
+      showOwn();
+    });
+    showOwn();
+  }
+
+  private wireRoomHarvest(ctx: AdminContext): void {
+    const mode = document.getElementById('sidebar-harvest-mode') as HTMLSelectElement | null;
+    const host = document.getElementById('sidebar-harvest');
+    if (!mode || !host) return;
+    const showOwn = (): void => {
+      host.innerHTML = '';
+      if (mode.value !== 'own') return;
+      const current = this.selectedTile?.harvest;
+      mountHarvestNode(host, {
+        harvest: current === 'none' ? undefined : current,
+        items: Object.values(ctx.getDisplayContent()?.items ?? {}),
+        readOnly: ctx.isReadOnly(),
+        onChange: ({ harvest }) => {
+          if (!this.selectedTile || !harvest) return;
+          this.selectedTile.harvest = harvest;
+          this.scheduleSave(ctx);
+        },
+      });
+    };
+    mode.addEventListener('change', () => {
+      const room = this.selectedTile;
+      if (!room) return;
+      const typeNode = ctx.getDisplayContent()?.tileTypes?.[room.type]?.harvest;
+      if (mode.value === 'none') room.harvest = 'none';
+      else if (mode.value === 'own' && typeNode) room.harvest = structuredClone(typeNode);
+      else delete room.harvest;
       this.scheduleSave(ctx);
       showOwn();
     });

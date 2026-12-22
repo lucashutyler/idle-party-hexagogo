@@ -1996,7 +1996,8 @@ export class ThreeWorldMap {
       const actions = this.markerActions(key, def, state);
       if (actions.length === 0) continue;
       this.roomActions.set(key, actions);
-      markers.appendChild(this.buildMarker(def.col, def.row, actions));
+      const marked = actions.filter(action => !action.fromType);
+      if (marked.length > 0) markers.appendChild(this.buildMarker(def.col, def.row, marked));
     }
     this.markersEl.replaceChildren(markers);
     this.updateQuestTargetsOverlay();
