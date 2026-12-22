@@ -8,7 +8,7 @@ import { asDeployed, diffSnapshots } from '../game/ContentDiff.js';
 import { CONTENT_SECTION_LABELS, isContentSection } from '../game/ContentSections.js';
 import { findContentAdvice, findMonsterAdvice } from '../game/ContentLint.js';
 import { findContentIssues } from '../game/ContentValidation.js';
-import { liveScenes, withLiveCutscenes } from '../game/CutsceneContent.js';
+import { liveContentOf, withLiveContent } from '../game/LiveContent.js';
 
 export interface VersionToolDeps {
   adminAuth: AdminAuth;
@@ -43,7 +43,7 @@ export function registerVersionToolRoutes(router: Router, deps: VersionToolDeps)
       res.status(404).json({ error: 'Version not found.' });
       return;
     }
-    const snapshot = withLiveCutscenes(await versions.loadSnapshot(req.params.id), liveScenes(contentStore()));
+    const snapshot = withLiveContent(await versions.loadSnapshot(req.params.id), liveContentOf(contentStore()));
     res.json({
       labels: CONTENT_SECTION_LABELS,
       problems: findContentIssues(snapshot),

@@ -6,9 +6,10 @@ import {
   isAuthoredMonsterLevel,
   isGridShape,
   isTileTraversable,
+  loreProblems,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -82,7 +83,24 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
     || ((t.kind === 'dungeon_floor' || t.kind === 'dungeon_cleared') && !placedDungeons.has(t.dungeonId)))));
   add('cutscene-crowded', 'cutscenes', `More than ${MAX_SCENES_PER_MOMENT} cutscenes on one moment, so they play one after another`, crowdedCutscenes(cutscenes));
 
-  add('room-cut-off', 'rooms', 'Rooms no path or door leads to', roomsCutOff(snapshot));
+  const cutOff = roomsCutOff(snapshot);
+  add('room-cut-off', 'rooms', 'Rooms no path or door leads to', cutOff);
+
+  const lore = (snapshot.lore ?? []).filter(page => loreProblems(page).length === 0);
+  const cutOffIds = new Set(cutOff.map(room => room.id));
+  const typesById = new Map((snapshot.tileTypes ?? []).map(type => [type.id, type]));
+  const foundRooms = new Set(world.tiles.filter(t => isTileTraversable(t.type, typesById.get(t.type)) && !cutOffIds.has(t.id)).map(t => t.id));
+  const canHappen = (trigger: LoreTrigger): boolean => {
+    switch (trigger.kind) {
+      case 'room': return foundRooms.has(trigger.roomId);
+      case 'monster': return metIds.has(trigger.monsterId);
+      case 'item': return sources.has(trigger.itemId);
+      case 'quest': return offered.has(trigger.questId);
+      case 'dungeon': return placedDungeons.has(trigger.dungeonId);
+    }
+  };
+  add('lore-unreachable', 'lore', 'Lore pages no player can find: nothing they hang on can happen', lore.filter(page => !page.triggers.some(canHappen)));
+  add('lore-same-order', 'lore', 'Lore pages with the same place in the same series', sharedPlaces(lore));
   return advice;
 }
 
@@ -119,6 +137,12 @@ function crowdedCutscenes(cutscenes: readonly CutsceneDefinition[]): CutsceneDef
   }
   const crowded = new Set([...byMoment.values()].filter(scenes => scenes.size > MAX_SCENES_PER_MOMENT).flatMap(scenes => [...scenes]));
   return cutscenes.filter(scene => crowded.has(scene));
+}
+
+function sharedPlaces(lore: readonly LoreDefinition[]): LoreDefinition[] {
+  const placeOf = (page: LoreDefinition) => (page.order === undefined ? undefined : `${page.order}:${page.series}`);
+  const places = lore.map(placeOf);
+  return lore.filter((_page, i) => places[i] !== undefined && places.indexOf(places[i]) !== places.lastIndexOf(places[i]));
 }
 
 function roomsCutOff({ world, tileTypes = [] }: ContentSnapshot): { id: string }[] {

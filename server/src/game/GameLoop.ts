@@ -26,6 +26,7 @@ import { DeployScheduler } from './DeployScheduler.js';
 import type { DeployResult } from './DeployScheduler.js';
 import { createDeployScheduleStore } from './DeployScheduleStore.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
+import { findLoreIssues } from './LoreContent.js';
 import { needsProblem } from './ContentNeeds.js';
 import { preserveTileGuids } from './TileGuids.js';
 import { seedDevContent, seedDevPlayers } from './DevSeed.js';
@@ -321,9 +322,10 @@ export class GameLoop {
     //    This keeps player unlock data valid after deploying an old snapshot.
     const snapshot = await this.versionStore.loadSnapshot(versionId);
     const liveWorld = this.contentStore.getWorld();
-    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes);
+    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore);
     await this.contentStore.replaceAll(snapshot);
-    const warnings = findCutsceneIssues(this.contentStore.toSnapshot()).map(issue => issue.message);
+    const deployed = this.contentStore.toSnapshot();
+    const warnings = [...findCutsceneIssues(deployed), ...findLoreIssues(deployed)].map(issue => issue.message);
     for (const warning of warnings) console.warn(`[GameLoop] Deployed with a problem: ${warning}`);
 
     // 2. Rebuild grid, refresh party tiles, relocate displaced parties
@@ -333,6 +335,7 @@ export class GameLoop {
     //     all sessions, not just online ones (idle sessions keep fighting).
     for (const session of this.playerManager.getAllSessions()) {
       session.autoUnlockSkills();
+      session.syncLore();
     }
 
     // 3. Set as active version

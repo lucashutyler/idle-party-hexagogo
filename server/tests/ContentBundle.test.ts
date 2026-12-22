@@ -4,7 +4,7 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GAME_VERSION } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, DungeonDefinition, DungeonReward } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, LoreDefinition, DungeonDefinition, DungeonReward } from '@idle-party-rpg/shared';
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
 import { preserveTileGuids } from '../src/game/TileGuids.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
@@ -31,6 +31,7 @@ beforeAll(async () => {
     rewards: [{ kind: 'gold', amount: 5 }],
   }];
   seed.cutscenes = [scene()];
+  seed.lore = [page()];
 });
 
 afterAll(async () => {
@@ -82,6 +83,28 @@ const scene = (): CutsceneDefinition => ({
     { id: 's2', kind: 'enter', actorId: 'you', at: 'left' },
     { id: 's3', kind: 'say', actorId: 'you', text: 'Is 3 < 4? Yes.' },
   ],
+});
+
+const page = (): LoreDefinition => ({
+  id: 'harbor_1', title: 'The Harbor', text: 'Is 3 < 4? Yes.', series: 'Harbor', order: 1, icon: '🔔', triggers: [{ kind: 'room', roomId: seed.world.tiles[0].id }],
+});
+
+describe('lore', () => {
+  const importing = (edit: (p: LoreDefinition) => void) => unpack((_b, c) => edit(c.lore![0]));
+
+  it('refuses tags, unsafe ids and what the game itself refuses', async () => {
+    await expect(importing(p => { p.title = '<img src=x>'; })).rejects.toThrow('HTML tag');
+    await expect(importing(p => { p.text = 'Hi <b>you</b>'; })).rejects.toThrow('HTML tag');
+    await expect(importing(p => { p.triggers = [{ kind: 'item', itemId: '" onclick="x' }]; })).rejects.toThrow('itemId');
+    await expect(importing(p => { p.triggers = []; })).rejects.toThrow('triggers');
+  });
+
+  it('follows a room to its id on this server', () => {
+    const tiles = structuredClone(seed.world.tiles);
+    const lore = [page()];
+    preserveTileGuids(tiles.map((t, i) => (i === 0 ? { ...t, id: 'here' } : t)), tiles, [], [], lore);
+    expect(lore[0].triggers).toEqual([{ kind: 'room', roomId: 'here' }]);
+  });
 });
 
 describe('cutscenes', () => {

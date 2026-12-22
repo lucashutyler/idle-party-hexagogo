@@ -19,6 +19,7 @@ import type {
   DesignNote,
   WorldEventDefinition,
   CutsceneDefinition,
+  LoreDefinition,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -121,6 +122,7 @@ export interface ContentData {
   designNotes: Record<string, DesignNote>;
   worldEvents: Record<string, WorldEventDefinition>;
   cutscenes: Record<string, CutsceneDefinition>;
+  lore: Record<string, LoreDefinition>;
   world: WorldData;
 }
 

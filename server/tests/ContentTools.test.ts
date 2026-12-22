@@ -38,6 +38,7 @@ function makeSnapshot(): ContentSnapshot {
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
       triggers: [{ kind: 'enter_room', roomId: 'b' }, { kind: 'npc_talk', npcId: 'bob' }],
     }],
+    lore: [{ id: 'tale', title: 'Tale', text: 'Long ago.', series: 'Tales', order: 1, triggers: [{ kind: 'room', roomId: 'c' }] }],
     world: {
       startTile: { col: 0, row: 0 },
       tiles: [
@@ -58,6 +59,7 @@ describe('diffSnapshots', () => {
     a.transitions![0].tileId = 'c2';
     (after.quests![0].objectives[0] as { tileId: string }).tileId = 'b2';
     after.cutscenes![0].triggers[0] = { kind: 'enter_room', roomId: 'b2' };
+    after.lore![0].triggers[0] = { kind: 'room', roomId: 'c2' };
     expect(diffSnapshots(makeSnapshot(), after)).toEqual([]);
     expect(after.world.tiles[0].id).toBe('a2');
   });
@@ -106,7 +108,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -229,6 +231,7 @@ describe('content advice', () => {
       'recipe-untaught': ['secret'],
       'room-cut-off': ['c'],
       'cutscene-unreachable': ['arrival'],
+      'lore-unreachable': ['tale'],
     });
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
   });
@@ -245,6 +248,26 @@ describe('content advice', () => {
     expect(rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'] });
     snapshot.cutscenes.push({ ...scene, id: 'three', triggers: [moment] });
     expect(rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'], 'cutscene-crowded': ['one', 'two', 'three'] });
+  });
+
+  it('points out lore nobody can find, but not a page with one way left, nor a damaged one', () => {
+    const snapshot = makeSnapshot();
+    const page = (id: string, ...triggers: LoreTrigger[]): LoreDefinition => ({ id, title: id, text: 'Long ago.', triggers });
+    snapshot.monsters.push({ id: 'ghost', name: 'Ghost', passive: true } as never);
+    snapshot.items.push({ id: 'dust', name: 'Dust', rarity: 'common', value: 1 });
+    const dead: LoreTrigger[] = [{ kind: 'monster', monsterId: 'ghost' }, { kind: 'item', itemId: 'dust' }];
+    snapshot.lore = [
+      page('never', ...dead), page('still', ...dead, { kind: 'quest', questId: 'hunt' }),
+      page('den', { kind: 'dungeon', dungeonId: 'den' }), page('rat', { kind: 'monster', monsterId: 'rat', kills: 5 }), { id: 'damaged' } as never,
+    ];
+    expect(rules(snapshot)['lore-unreachable']).toEqual(['never']);
+  });
+
+  it('points out two lore pages in one place of a series', () => {
+    const snapshot = makeSnapshot();
+    const [page] = snapshot.lore!;
+    snapshot.lore = [page, { ...page, id: 'twin' }, { ...page, id: 'other', series: 'Others' }, { ...page, id: 'later', order: 2 }, { ...page, id: 'loose', order: undefined }];
+    expect(rules(snapshot)).toEqual({ 'lore-same-order': ['tale', 'twin'] });
   });
 
   it('groups monsters with no level or tier, and caps the ids it lists', () => {

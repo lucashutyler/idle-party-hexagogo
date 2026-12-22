@@ -56,7 +56,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendCommissionRespond('c1', true), c => c.sendCommissionWithdraw('c1'),
   c => c.sendSetPotionBelt(0, 'potion'), c => c.sendSetPotionBelt(1, null), c => c.sendDrinkElixir('elixir'), c => c.sendCraftCancel(0),
   c => c.sendAcceptQuest('q'), c => c.sendTurnInQuest('q'), c => c.sendAbandonQuest('q'), c => c.sendQuestScreenOpened('codex'),
-  c => c.sendRequestCutscene('intro'), c => c.ackCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.leaveCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.sendNpcTalked('mira'), c => c.sendSetCutsceneAutoplay(false),
+  c => c.sendRequestLore('harbor_1'), c => c.sendRequestCutscene('intro'), c => c.ackCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.leaveCutscene({ id: 'intro', at: 1_800_000_000_000 }), c => c.sendNpcTalked('mira'), c => c.sendSetCutsceneAutoplay(false),
   c => c.sendViewPlayer(LONG_NAME),
   c => c.sendReactChat('m1', '❤️', true), c => c.sendAnswerMessageRequest(LONG_NAME, false), c => c.requestPlayerLocations(),
   c => c.sendSetPrivacy({ directMessages: 'known', friendRequests: 'nobody', shareLocation: false }),

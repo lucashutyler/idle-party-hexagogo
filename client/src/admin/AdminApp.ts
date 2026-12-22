@@ -42,6 +42,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   skillSlotSchedules: 'skills',
   worldEvents: 'world-events',
   cutscenes: 'cutscenes',
+  lore: 'versions',
   designNotes: 'versions',
 };
 

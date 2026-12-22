@@ -158,6 +158,7 @@ export class PlayerWatch {
     if (username && !this.endReason(viewId, email)) {
       if (type === 'request_bestiary') return this.reply(ws, this.deps.playerManager().buildBestiary(username));
       if (type === 'request_codex') return this.reply(ws, this.sessionOf(username)?.buildCodex());
+      if (type === 'request_lore') return this.reply(ws, this.deps.playerManager().buildLorePage(username, received.msg.loreId));
     }
     this.refuse(view, type);
   }

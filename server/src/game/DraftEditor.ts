@@ -21,15 +21,16 @@ import type {
   WorldEventDefinition,
   CutsceneDefinition,
   CutsceneStep,
+  LoreDefinition,
   WorldTileDefinition,
   WorldMapChange,
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
-import { cutscenesOf, liveScenes } from './CutsceneContent.js';
+import { cutscenesOf, liveContentOf, loreOf } from './LiveContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
@@ -40,7 +41,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents', 'cutscenes',
+  'skills', 'designNotes', 'worldEvents', 'cutscenes', 'lore',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -809,7 +810,7 @@ export class DraftEditor {
 
   /** Like `worldEventsOf`, with room triggers pointed at the draft's own rooms. */
   private cutscenesOf(snapshot: ContentSnapshot): CutsceneDefinition[] {
-    snapshot.cutscenes ??= cutscenesOf(snapshot, liveScenes(this.liveContent())) ?? [];
+    snapshot.cutscenes ??= cutscenesOf(snapshot, liveContentOf(this.liveContent())) ?? [];
     return snapshot.cutscenes;
   }
 
@@ -842,6 +843,45 @@ export class DraftEditor {
       scenes.splice(idx, 1);
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: scenes };
+    });
+  }
+
+  // --- Lore CRUD ---
+
+  /** Like `cutscenesOf`, for lore pages. */
+  private loreOf(snapshot: ContentSnapshot): LoreDefinition[] {
+    snapshot.lore ??= loreOf(snapshot, liveContentOf(this.liveContent())) ?? [];
+    return snapshot.lore;
+  }
+
+  private upsertLoreCore(snapshot: ContentSnapshot, page: LoreDefinition): string | null {
+    const problems = loreProblems(page);
+    if (problems.length > 0) return `Lore page '${page.id}': ${problems.join(' ')}`;
+    const pages = this.loreOf(snapshot);
+    const idx = pages.findIndex(p => p.id === page.id);
+    const tooMany = idx < 0 ? loreCountProblem(pages.length + 1) : null;
+    if (tooMany) return tooMany;
+    if (idx >= 0) pages[idx] = page; else pages.push(page);
+    return null;
+  }
+
+  upsertLore(versionId: string, page: LoreDefinition): Promise<DraftResult<LoreDefinition>> {
+    return this.editDraft<DraftResult<LoreDefinition>>(versionId, async snapshot => {
+      const err = this.upsertLoreCore(snapshot, page);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.lore ?? [] };
+    });
+  }
+
+  deleteLore(versionId: string, id: string): Promise<DraftResult<LoreDefinition>> {
+    return this.editDraft<DraftResult<LoreDefinition>>(versionId, async snapshot => {
+      const pages = this.loreOf(snapshot);
+      const idx = pages.findIndex(p => p.id === id);
+      if (idx < 0) return { success: false, status: 400, error: 'Lore page not found.' };
+      pages.splice(idx, 1);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: pages };
     });
   }
 
@@ -1074,7 +1114,7 @@ export class DraftEditor {
   mergeZones(versionId: string, input: MergeZonesInput): Promise<DraftMergeZonesResult> {
     return this.editDraft<DraftMergeZonesResult>(versionId, async snapshot => {
       const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(this.liveContent().getAllTileTypes());
-      const kept = cutscenesOf(snapshot, liveScenes(this.liveContent()));
+      const kept = cutscenesOf(snapshot, liveContentOf(this.liveContent()));
       if (kept?.some(scene => cutsceneTriggers(scene).some(t => t.kind === 'enter_zone' && input.from.includes(t.zoneId)))) snapshot.cutscenes = kept;
       const outcome = mergeZonesInSnapshot(snapshot, input, tileTypes);
       if (typeof outcome === 'string') return { success: false, status: 400, error: outcome };
@@ -1091,15 +1131,16 @@ export class DraftEditor {
         return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
       }
       if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
-      const borrowed = snapshot.cutscenes === undefined && types.includes('cutscenes');
-      if (borrowed) this.cutscenesOf(snapshot);
+      const borrowed = (['cutscenes', 'lore'] as const).filter(type => snapshot[type] === undefined && types.includes(type));
+      if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
+      if (borrowed.includes('lore')) this.loreOf(snapshot);
       const plan = planTextReplace(snapshot, find, replace, types);
-      if (borrowed && !plan.changes.some(c => c.type === 'cutscenes')) delete snapshot.cutscenes;
+      for (const type of borrowed) if (!plan.changes.some(c => c.type === type)) delete snapshot[type];
       if (dryRun || plan.changes.length === 0) {
         return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
       }
       plan.apply();
-      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes);
+      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes) ?? this.changedLoreProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1128,6 +1169,15 @@ export class DraftEditor {
     return null;
   }
 
+  private changedLoreProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'lore').map(c => c.id));
+    for (const page of snapshot.lore ?? []) {
+      const problems = changedIds.has(page.id) ? loreProblems(page) : [];
+      if (problems.length > 0) return `Lore page '${page.id}' would fail validation: ${problems.join(' ')}`;
+    }
+    return null;
+  }
+
   // --- Generic dispatch (MCP write tools) ---
 
   /** Reads a type's array off an already-loaded snapshot (defaulting absent optional arrays to []). */
@@ -1148,7 +1198,8 @@ export class DraftEditor {
       case 'skills': return snapshot.skills ?? [];
       case 'designNotes': return snapshot.designNotes ?? [];
       case 'worldEvents': return snapshot.worldEvents ?? [];
-      case 'cutscenes': return cutscenesOf(snapshot, liveScenes(this.liveContent())) ?? [];
+      case 'cutscenes': return cutscenesOf(snapshot, liveContentOf(this.liveContent())) ?? [];
+      case 'lore': return loreOf(snapshot, liveContentOf(this.liveContent())) ?? [];
     }
   }
 
@@ -1175,6 +1226,7 @@ export class DraftEditor {
       case 'designNotes': return this.upsertDesignNoteCore(snapshot, entry as DesignNote);
       case 'worldEvents': return this.upsertWorldEventCore(snapshot, entry as WorldEventDefinition);
       case 'cutscenes': return this.upsertCutsceneCore(snapshot, entry as CutsceneDefinition);
+      case 'lore': return this.upsertLoreCore(snapshot, entry as LoreDefinition);
     }
   }
 
@@ -1224,6 +1276,7 @@ export class DraftEditor {
       case 'designNotes': return this.deleteDesignNote(versionId, id);
       case 'worldEvents': return this.deleteWorldEvent(versionId, id);
       case 'cutscenes': return this.deleteCutscene(versionId, id);
+      case 'lore': return this.deleteLore(versionId, id);
     }
   }
 }

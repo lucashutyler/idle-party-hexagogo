@@ -37,6 +37,7 @@ export const LIST_TITLES: Readonly<Record<CodexKind, string>> = {
   room: 'Rooms',
   shop: 'Shops',
   cutscene: t('codex.cutscenes'),
+  lore: t('codex.lore'),
 };
 
 const LIST_ORDER: readonly CodexKind[] = ['monster', 'item', 'room', 'shop', 'cutscene'];
@@ -49,6 +50,7 @@ const MISSING_HINTS: Readonly<Record<CodexKind, string>> = {
   room: "Rooms appear here once you've found them on the map.",
   shop: 'Shops appear here once your party has stood in their room.',
   cutscene: t('codex.cutscenes.hint'),
+  lore: t('codex.lore.hint'),
 };
 
 export const TRAVEL_BLOCK_TEXT: Readonly<Record<Exclude<CodexTravelBlock, null>, string>> = {
@@ -258,6 +260,7 @@ function refRow(ref: CodexRef, ctx: CodexViewContext, tags = ''): string {
       const scene = ctx.index.cutscenes.get(ref.id);
       return scene ? cutsceneRow(scene, tags) : '';
     }
+    case 'lore': return '';
   }
 }
 
@@ -315,6 +318,7 @@ export function codexHomeHtml(ctx: CodexViewContext, opts: CodexHomeOptions): st
     room: index.rooms.size,
     shop: index.shops.size,
     cutscene: index.cutscenes.size,
+    lore: 0,
   };
   // Nobody is told about cutscenes before their first one.
   const lists = LIST_ORDER.filter(kind => kind !== 'cutscene' || counts.cutscene > 0).map(kind =>
@@ -655,5 +659,6 @@ export function codexEntryHtml(ref: CodexRef, ctx: CodexViewContext, expanded: b
     case 'room': return codexRoomHtml(ref.id, ctx);
     case 'shop': return codexShopHtml(ref.id, ctx);
     case 'cutscene': return codexCutsceneHtml(ref.id, ctx);
+    case 'lore': return codexMissingHtml('lore');
   }
 }

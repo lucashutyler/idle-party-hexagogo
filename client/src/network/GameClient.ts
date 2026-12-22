@@ -1028,6 +1028,12 @@ export class GameClient {
     this.sendRaw({ type: 'craft_cancel', index });
   }
 
+  // --- Lore ---
+
+  sendRequestLore(loreId: string): boolean {
+    return this.sendRaw({ type: 'request_lore', loreId });
+  }
+
   // --- Cutscenes ---
 
   sendRequestCutscene(cutsceneId: string): boolean {

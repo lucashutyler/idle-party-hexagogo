@@ -91,6 +91,7 @@ export class CodexModal {
     room: listState('name'),
     shop: listState('newest'),
     cutscene: listState('newest'),
+    lore: listState('newest'),
   };
   private seenAtOpen: readonly string[] | null = null;
   private memo: { key: readonly unknown[]; index: CodexIndex } | null = null;

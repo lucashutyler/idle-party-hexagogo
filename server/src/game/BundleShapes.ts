@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, MAX_CUTSCENES, cutsceneProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
+  ALL_CLASS_NAMES, MAX_CUTSCENES, MAX_LORE_PAGES, cutsceneProblems, loreProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, ITEM_MATERIALS, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, SKILL_TRIGGER_VALUES,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec, HenchmanDefinition,
@@ -252,10 +252,10 @@ const map = object<WorldMapMeta>({ id: safeId, name, startTile: position, worldP
 
 export const WORLD_FIELDS = { startTile: position, defaultMapId: safeId } satisfies Record<Exclude<keyof WorldData, 'maps' | 'tiles'>, z.ZodType>;
 export const MAP_LIST = { entry: map, max: 500 };
-/** A scene has its own strict check. What it lacks is the rule on tags, and on ids of other content. */
-const cutscene = z.unknown().superRefine((scene, ctx) => {
-  const problems = cutsceneProblems(scene);
-  if (problems.length === 0) checkTexts(scene, [], ctx);
+/** For entries with a strict check of their own. What that lacks is the rule on tags, and on ids of other content. */
+const checkedBy = (problemsOf: (entry: unknown) => string[]) => z.unknown().superRefine((entry, ctx) => {
+  const problems = problemsOf(entry);
+  if (problems.length === 0) checkTexts(entry, [], ctx);
   for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
 
@@ -297,5 +297,6 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   skillSlotSchedules: { entry: skillSlotSchedule, max: 100, keptWhenAbsent: true },
   designNotes: { entry: designNote, max: 10_000, keptWhenAbsent: true },
   worldEvents: { entry: worldEvent, max: 1_000, keptWhenAbsent: true },
-  cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
+  cutscenes: { entry: checkedBy(cutsceneProblems), max: MAX_CUTSCENES, keptWhenAbsent: true },
+  lore: { entry: checkedBy(loreProblems), max: MAX_LORE_PAGES, keptWhenAbsent: true },
 };

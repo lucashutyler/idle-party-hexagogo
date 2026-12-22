@@ -61,6 +61,7 @@ export const CODEX_SORTS: Readonly<Record<CodexListSort, readonly CodexSort[]>> 
   item: ['newest', 'name', 'rarity'],
   shop: ['newest', 'name'],
   cutscene: ['newest', 'name'],
+  lore: ['newest', 'name'],
 };
 
 export const CODEX_SORT_LABELS: Readonly<Record<CodexSort, string>> = {
@@ -232,6 +233,7 @@ export function hasCodexEntry(index: CodexIndex, ref: CodexRef): boolean {
     case 'shop': return index.shops.has(ref.id);
     case 'room': return index.rooms.has(ref.id);
     case 'cutscene': return index.cutscenes.has(ref.id);
+    case 'lore': return false;
   }
 }
 
@@ -243,7 +245,7 @@ export function monsterKills(monster: CodexMonster, state: Pick<ServerStateMessa
 
 /** Name matches by kind, each sorted by name. Rooms also match their zone's name. */
 export function searchCodex(index: CodexIndex, query: string, kind?: CodexKind): Record<CodexKind, CodexRef[]> {
-  const found: Record<CodexKind, CodexRef[]> = { monster: [], item: [], room: [], shop: [], cutscene: [] };
+  const found: Record<CodexKind, CodexRef[]> = { monster: [], item: [], room: [], shop: [], cutscene: [], lore: [] };
   const q = query.trim().toLowerCase();
   if (!q) return found;
   const hit = (...names: (string | undefined)[]) => names.some(name => !!name && name.toLowerCase().includes(q));

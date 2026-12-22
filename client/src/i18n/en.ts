@@ -105,6 +105,8 @@ export const EN = {
   'username.error.length': 'Username must be 1-{max} characters',
   'username.error.letters': 'Letters, numbers, hyphens, underscores only',
 
+  'codex.lore': 'Lore',
+  'codex.lore.hint': "Lore pages appear here once you've found them.",
   'codex.cutscenes': 'Cutscenes',
   'codex.cutscenes.hint': "Cutscenes appear here once you've come to them.",
   'codex.cutscene.watched': 'Watched',

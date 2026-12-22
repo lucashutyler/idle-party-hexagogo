@@ -16,6 +16,7 @@ export const REPLACE_TEXT_FIELDS = {
   rooms: ['name'],
   worldEvents: ['name', 'description'],
   cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
+  lore: ['title', 'text', 'series'],
 } as const;
 
 export type ReplaceTextType = keyof typeof REPLACE_TEXT_FIELDS;

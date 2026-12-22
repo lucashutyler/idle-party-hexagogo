@@ -1,8 +1,8 @@
 import { migrateLegacySet, sameRoomValue } from '@idle-party-rpg/shared';
 import type { WorldTileDefinition } from '@idle-party-rpg/shared';
-import { cutscenesOf } from './CutsceneContent.js';
 import { CONTENT_SECTIONS, CONTENT_SECTION_LABELS } from './ContentSections.js';
 import type { ContentSection } from './ContentSections.js';
+import { cutscenesOf, loreOf } from './LiveContent.js';
 import { preserveTileGuids } from './TileGuids.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -45,6 +45,7 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
     designNotes: snapshot.designNotes ?? designNotes,
     worldEvents: snapshot.worldEvents ?? worldEvents,
     cutscenes: cutscenesOf(snapshot, live),
+    lore: loreOf(snapshot, live),
     tileTypes: snapshot.tileTypes?.length ? snapshot.tileTypes : tileTypes,
   };
 }
@@ -53,7 +54,7 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
 export function diffSnapshots(before: ContentSnapshot, after: ContentSnapshot): SectionDiff[] {
   const next = structuredClone(after);
   // A deploy carries room ids over by position, so ids alone never count as a change.
-  preserveTileGuids(before.world.tiles, next.world.tiles, next.quests, next.cutscenes);
+  preserveTileGuids(before.world.tiles, next.world.tiles, next.quests, next.cutscenes, next.lore);
 
   const diffs: SectionDiff[] = [];
   for (const type of CONTENT_SECTIONS) {

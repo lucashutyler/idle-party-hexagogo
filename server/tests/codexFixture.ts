@@ -10,6 +10,7 @@ import type {
   NpcDefinition,
   QuestDefinition,
   RecipeDefinition,
+  LoreDefinition,
   ServerCodexMessage,
   ShopDefinition,
   TileTypeDefinition,
@@ -275,7 +276,16 @@ export function expectOnlyDiscovered(
     for (const d of m.drops) expect(knowledge.dropsOf(m.id).get(d.itemId), `drop ${m.id} -> ${d.itemId}`).toBe(d.seen);
   }
 
+  for (const id of [...(reply.lore ?? []), ...reply.recent.filter(r => r.kind === 'lore')].map(entry => entry.id)) {
+    expect(knowledge.hasLore(id), `lore ${id}`).toBe(true);
+  }
+
   const json = JSON.stringify(reply);
+  for (const page of Object.values(content.getAllLore()) as LoreDefinition[]) {
+    expect(json.includes(page.text), `text of lore ${page.id}`).toBe(false);
+    if (knowledge.hasLore(page.id)) continue;
+    for (const part of [page.id, page.title]) expect(json.includes(part), `unfound lore ${part}`).toBe(false);
+  }
   for (const encounter of Object.values(content.getAllEncounters()) as EncounterDefinition[]) {
     expect(json.includes(`"${encounter.id}"`), `encounter id ${encounter.id}`).toBe(false);
     expect(json.includes(encounter.name), `encounter name ${encounter.name}`).toBe(false);

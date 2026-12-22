@@ -144,6 +144,19 @@ describe('viewing a player', () => {
     expect(new Set(ws.sent.map(msg => msg.type))).toEqual(new Set(['state', 'combat', 'bestiary', 'codex', 'error']));
   });
 
+  it('shows a lore page the player has found, and no other', async () => {
+    const page = (id: string, monsterId: string) => ({ id, title: id, text: `About ${id}.`, triggers: [{ kind: 'monster', monsterId }] });
+    Object.assign(world.content, { contentEpoch: 98, getAllLore: () => ({ known: page('known', 'toad'), hidden: page('hidden', 'ghost') }) });
+    world.pm.getSessionByUsername('Anna')!['codex'].noteFight(['toad'], {} as never);
+    const { ws } = await open();
+    ws.say({ type: 'request_lore', loreId: 'known' });
+    ws.say({ type: 'request_lore', loreId: 'hidden' });
+    expect(ws.of('lore_page')).toEqual([
+      { type: 'lore_page', loreId: 'known', page: { id: 'known', title: 'known', text: 'About known.' } },
+      { type: 'lore_page', loreId: 'hidden', page: null },
+    ]);
+  });
+
   it('answers nothing about cutscenes, and acks none for the player', async () => {
     const intro = { id: 'intro', name: 'Intro', triggers: [], cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }] };
     Object.assign(world.content, { contentEpoch: 99, getAllCutscenes: () => ({ intro }) });
