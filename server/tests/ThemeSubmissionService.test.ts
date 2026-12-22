@@ -214,6 +214,21 @@ describe('ThemeSubmissionService', () => {
     expect(JSON.parse(await fs.readFile(file, 'utf8')).map((s: ThemeSubmission) => s.author)).toEqual(['Willow', 'Mira']);
   });
 
+  it.each([
+    ['one by one', () => service.remove(first().id)],
+    ['when their time is up', () => service.prune()],
+  ])('gives a renamed player back what could not be deleted %s', async (_how, drop) => {
+    await submit();
+    await service.decline(first().id, 'boss', 'No.');
+    now += DECIDED_THEME_KEEP_MS + 1;
+    vi.spyOn(JsonThemeSubmissionStore.prototype, 'save').mockRejectedValueOnce(new Error('disk full'));
+    const dropped = drop();
+    service.rename('Fern', 'Willow');
+    await expect(dropped).rejects.toThrow('disk full');
+    expect(service.list().map(s => s.author)).toEqual(['Willow']);
+    await vi.waitFor(async () => expect(JSON.parse(await fs.readFile(file, 'utf8')).map((s: ThemeSubmission) => s.author)).toEqual(['Willow']));
+  });
+
   it('moves a damaged file aside and starts empty', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await fs.writeFile(file, '{oops');

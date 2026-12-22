@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DungeonDefinition, ThemeSubmission } from '@idle-party-rpg/shared';
+import type { DungeonDefinition, ThemeDesign, ThemeSubmission } from '@idle-party-rpg/shared';
 import { AnalyticsService } from '../src/analytics/AnalyticsService.js';
 import type { AnalyticsState, AnalyticsStore } from '../src/analytics/AnalyticsStore.js';
 import { GameOutcomeRecorder } from '../src/analytics/GameOutcomeRecorder.js';
@@ -31,6 +31,7 @@ const OLD = 'Ada';
 const NEW = 'Zelda';
 const NAMES_OLD = /\bAda\b/;
 const BOSS = { email: 'boss@x.test', label: 'Boss' };
+const ADA_AS_STAFF = { email: 'ada@x.test', label: OLD };
 
 /** Where the old name stays on purpose. See docs/architecture/social.md → Renames. */
 const KEPT = [
@@ -41,11 +42,13 @@ const KEPT = [
   /^disk\.battles/, // a guild battle, blow by blow
   /\.log\[\d+\]\.fighters/,
   /^pm\.rosters\..*\.log\[\d+\]\.key$/, // tells players online that the old name has gone
+  /(\.resolution|\.decision|\.log\.entries\[\d+\]|^(gifts|codes|views)\[\d+\])\.(by|offBy)$/, // the staff member who acted
   /\.audienceLabel$/, // who staff picked, in words
   /\.deps\.(store|useStore)\.|\.store\.saved\[/, // files, written a moment later and checked on their own
 ];
 
-interface World { w: WarWorld; services: Record<string, UsernameKeyed>; systems: UsernameKeyed[] }
+type Outside = ReturnType<typeof outsideServices>;
+interface World extends Outside { w: WarWorld; systems: UsernameKeyed[] }
 
 /** Every place under `root` that holds the old name, by path. */
 function placesNaming(root: Record<string, unknown>): string[] {
@@ -117,8 +120,23 @@ function outsideServices(w: WarWorld) {
   };
 }
 
+/** Ada is also on the staff, and has acted on others. */
+async function actAsStaff(services: Outside['services'], theme: ThemeDesign): Promise<void> {
+  const { gifts, broadcasts, giftCodes, playerWatch, reports, themeSubmissions } = services;
+  const audience = { kind: 'players', usernames: ['Bo'] };
+  await gifts.send(ADA_AS_STAFF, gifts.preview(ADA_AS_STAFF, audience, { gold: 5 }).previewId, undefined);
+  await broadcasts.send(ADA_AS_STAFF, broadcasts.preview(ADA_AS_STAFF, { audience, text: 'Back at noon' }).previewId);
+  const codes = await giftCodes.create(ADA_AS_STAFF, { label: 'Fair', kind: 'shared', code: 'AUTUMNFAIR', uses: 5, contents: { gold: 5 }, expiresAt: Date.now() + 1e8 });
+  await giftCodes.turnOff(ADA_AS_STAFF, codes.id);
+  await playerWatch.start(ADA_AS_STAFF, 'Bo');
+  await reports.submit({ reporter: 'Bo', target: 'Cy', reason: 'spam', details: '', history: [] });
+  expect(await reports.resolve(reports['reports'].at(-1)!.id, 'dismissed', '', OLD)).toBe(true);
+  await themeSubmissions.handle('Bo', { type: 'submit_theme', theme, showName: true });
+  expect(await themeSubmissions.decline(themeSubmissions.list()[0].id, OLD, 'No.')).toMatchObject({ success: true });
+}
+
 /** Ada has used everything there is, and others have dealt with her. */
-async function busyWorld(): Promise<World & { stores: object }> {
+async function busyWorld(): Promise<World> {
   vi.setSystemTime(NOON);
   const w = new WarWorld();
   await w.start();
@@ -192,6 +210,7 @@ async function busyWorld(): Promise<World & { stores: object }> {
   await services.giftCodes.redeem(OLD, 'SUMMERPARTY');
   const { id: _id, ...theme } = testTheme();
   expect(await services.themeSubmissions.handle(OLD, { type: 'submit_theme', theme, showName: true })).not.toHaveProperty('error');
+  await actAsStaff(services, theme);
   await w.save();
   vi.setSystemTime(w.war.data.nextAt!);
   for (let i = 0; i < 3 && !await w.war.tick(); i++);
@@ -226,8 +245,20 @@ describe('the old name after a rename', () => {
     expect(await leaksOf(world)).toEqual([]);
     const { battles, guilds, players, mailboxes, journal, war } = world.w.disk;
     expect(placesNaming({ 'disk.battles': battles, guilds, players, mailboxes, journal, war })).toEqual([]);
-    const { gifts, codes, uses, views, themes } = world.stores as ReturnType<typeof outsideServices>['stores'];
+    const { gifts, codes, uses, views, themes } = world.stores;
     expect(placesNaming({ gifts: gifts.saved, codes: codes.saved, uses: await uses.load(), views: views.saved, themes: themes.saved })).toEqual([]);
+  });
+
+  it('stays on what the player did as staff', async () => {
+    const world = await busyWorld();
+    await leaksOf(world);
+    const { gifts, codes, broadcasts, views, themes } = world.stores;
+    expect(gifts.saved.map(gift => gift.by)).toEqual([OLD]);
+    expect(broadcasts.saved.map(sent => sent.by)).toEqual([OLD]);
+    expect(codes.saved.at(-1)).toMatchObject({ by: OLD, offBy: OLD });
+    expect(views.saved.map(view => view.by)).toEqual([OLD, 'Boss']);
+    expect(themes.saved.at(-1)).toMatchObject({ author: 'Bo', decision: { by: OLD } });
+    expect(world.services.reports['reports'].at(-1)?.resolution?.by).toBe(OLD);
   });
 
   it('is found when any one system misses the rename', async () => {

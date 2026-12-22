@@ -33,6 +33,8 @@ export class ThemeSubmissionService {
   private submissions: ThemeSubmission[] = [];
   /** Being accepted: the draft is written first, so nothing else may decide it meanwhile. */
   private readonly accepting = new Set<string>();
+  /** Out of the list while their deletion is saved. A failed save puts them back, so a rename covers them too. */
+  private readonly dropping = new Set<ThemeSubmission>();
   private saveChain: Promise<void> = Promise.resolve();
 
   constructor(
@@ -118,7 +120,7 @@ export class ThemeSubmissionService {
 
   /** The credit on a theme already written into a draft stays as it was. */
   rename(oldUsername: string, newUsername: string): void {
-    const own = this.submissions.filter(s => s.author === oldUsername);
+    const own = [...this.submissions, ...this.dropping].filter(s => s.author === oldUsername);
     if (own.length === 0) return;
     for (const submission of own) submission.author = newUsername;
     this.save().catch(err => console.error('[Themes] Could not save after a rename:', err));
@@ -158,11 +160,14 @@ export class ThemeSubmissionService {
   private async drop(gone: readonly ThemeSubmission[]): Promise<void> {
     if (gone.length === 0) return;
     this.submissions = this.submissions.filter(s => !gone.includes(s));
+    for (const submission of gone) this.dropping.add(submission);
     try {
       await this.save();
     } catch (err) {
       this.submissions = [...this.submissions, ...gone].sort((a, b) => a.createdAt - b.createdAt);
       throw err;
+    } finally {
+      for (const submission of gone) this.dropping.delete(submission);
     }
   }
 

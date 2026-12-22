@@ -329,7 +329,7 @@ A player in the game gives `'moved'`. One without a session (suspended, or never
 
 The file under the old name is the renamed player's until a save pass deletes it (`staleSaves`). Whoever signs in under that name before then starts afresh instead of loading it.
 
-**History keeps the name of its time**: journal lines, what a notification said, what a report quotes, guild log lines about guild battles and the battle logs, finished staff gifts, announcements and views, gift labels, and the credit on a theme that is already in a draft or in the game (staff can edit it like any content). The payload of a notification follows, so its buttons still work. A renamed player's own chat lines follow, because blocks match on the name a line carries.
+**History keeps the name of its time**: journal lines, what a notification said, what a report quotes, guild log lines about guild battles and the battle logs, finished staff gifts, announcements and views, gift labels, the staff member named on what they did or decided (gifts, gift codes, announcements, views, reports, theme submissions, shared-device reviews and scheduled deploys), and the credit on a theme that is already in a draft or in the game (staff can edit it like any content). The payload of a notification follows, so its buttons still work. A renamed player's own chat lines follow, because blocks match on the name a line carries.
 
 **Before renames are turned on:**
 
