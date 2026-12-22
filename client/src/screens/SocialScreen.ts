@@ -2,6 +2,7 @@ import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
 import { MAX_PARTY_SIZE, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
+import { noteSubView } from '../network/ActivityTracker';
 import type { WorldCache } from '../network/WorldCache';
 import { RARITY_COLORS, RARITY_ORDER, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
 import { renderItemPopupContent } from '../ui/ItemPopup';
@@ -255,6 +256,10 @@ export class SocialScreen implements Screen {
     setHtml(this.segmentsContainer, renderSegments(items, this.activeTab));
   }
 
+  getSubTab(): string {
+    return this.activeTab;
+  }
+
   /** Switch sub-view, from the segments or a navigation target. */
   setSubTab(requested: string): void {
     const tab = resolveSubTab(requested);
@@ -268,6 +273,7 @@ export class SocialScreen implements Screen {
     this.gridMoveFinish?.();
     this.activeTab = tab;
     sessionStorage.setItem('socialSubTab', this.activeTab);
+    noteSubView('social', this.activeTab);
     this.renderSegmentBar();
     this.lastRenderedGuildKey = '';
     this.lastRenderedPartyKey = '';
@@ -888,7 +894,7 @@ export class SocialScreen implements Screen {
     this.popupOverlay = overlay;
     this.popupEl = popup;
     bringToFront(overlay);
-    bringToFront(popup, () => this.dismissPopup());
+    bringToFront(popup, () => this.dismissPopup(), { view: 'player_menu' });
 
     if (!asSheet) this.placePopupAtAnchor(popup, anchor);
     window.addEventListener('resize', this.onPopupViewportResize);
@@ -1818,7 +1824,7 @@ export class SocialScreen implements Screen {
 
     document.body.appendChild(overlay);
     this.tradeModalEl = overlay;
-    bringToFront(overlay, () => this.dismissTradeModal());
+    bringToFront(overlay, () => this.dismissTradeModal(), { view: 'trade' });
     wireFocusOnInteract(overlay);
     this.updateTradeModal();
   }
@@ -2141,7 +2147,7 @@ export class SocialScreen implements Screen {
 
     document.body.appendChild(overlay);
     this.giftModalEl = overlay;
-    bringToFront(overlay, () => this.dismissGiftModal());
+    bringToFront(overlay, () => this.dismissGiftModal(), { view: 'gift' });
     wireFocusOnInteract(overlay);
     this.updateGiftModal();
   }
@@ -2584,7 +2590,7 @@ export class SocialScreen implements Screen {
     }
 
     document.body.appendChild(overlay);
-    bringToFront(overlay, dismiss);
+    bringToFront(overlay, dismiss, { view: 'player_profile' });
     wireFocusOnInteract(overlay);
   }
 
@@ -2626,7 +2632,7 @@ export class SocialScreen implements Screen {
     overlay.querySelector('.profile-item-close-btn')!.addEventListener('click', dismiss);
 
     document.body.appendChild(overlay);
-    bringToFront(overlay, dismiss);
+    bringToFront(overlay, dismiss, { view: 'item' });
     wireFocusOnInteract(overlay);
   }
 }

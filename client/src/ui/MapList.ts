@@ -74,7 +74,7 @@ export class MapList {
       this.close();
       this.onPick(mapId);
     });
-    bringToFront(overlay, () => this.close());
+    bringToFront(overlay, () => this.close(), { view: 'map_list' });
 
     this.render();
     this.unsubscribe = this.gameClient.subscribe(() => {

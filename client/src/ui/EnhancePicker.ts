@@ -116,7 +116,7 @@ class EnhancePicker {
     this.overlay.addEventListener('input', (e) => this.onInput(e));
     wireRoleButtons(this.overlay);
     document.body.appendChild(this.overlay);
-    bringToFront(this.overlay, this.close);
+    bringToFront(this.overlay, this.close, { view: 'enhance' });
     this.render();
   }
 

@@ -1,8 +1,12 @@
+import { noteScreen } from '../network/ActivityTracker';
+
 export interface Screen {
   onActivate(): void;
   onDeactivate(): void;
   /** Selects a sub-view, from the `sub` part of a navigation target. */
   setSubTab?(sub: string): void;
+  /** The sub-view showing, for player analytics. */
+  getSubTab?(): string;
   /** Renders the latest state while hidden, so the first visit only has to show it. Must not subscribe or send. */
   prebuild?(): void;
 }
@@ -73,6 +77,7 @@ export class ScreenManager {
     }
 
     this.activeScreenId = id;
+    noteScreen(id, next?.screen.getSubTab?.());
     // Expose the active screen on the body so global CSS can adapt
     // (e.g. mobile chat sheet replaces the combat log instead of stacking).
     document.body.dataset.activeScreen = id;

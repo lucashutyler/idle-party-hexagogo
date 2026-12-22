@@ -394,7 +394,7 @@ export class ChatPopout {
     if (!this.isOpen) return;
     const layout = this.currentLayout();
     const raised = this.typing || layout !== 'column';
-    if (promote && raised) bringToFront(this.root, () => this.close(), { holdFocus: false });
+    if (promote && raised) bringToFront(this.root, () => this.close(), { holdFocus: false, view: 'chat' });
     else if (layout === 'column' && !this.typing) suspendDismiss(this.root);
     else registerDismiss(this.root, () => this.close());
     setRaised(this.root, raised);

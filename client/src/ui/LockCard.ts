@@ -246,7 +246,7 @@ export function showLockDialog(opts: LockDialogOptions): LockDialog {
   });
 
   document.body.appendChild(overlay);
-  bringToFront(overlay, close);
+  bringToFront(overlay, close, { view: 'lock' });
   overlay.querySelector<HTMLElement>('.lock-dialog-close')!.focus({ preventScroll: true });
 
   return {

@@ -19,6 +19,7 @@ const LIVE_VERSION_ID = '__live__';
 
 import type { Tab } from './tabs/Tab';
 import { OverviewTab } from './tabs/OverviewTab';
+import { AnalyticsTab } from './tabs/AnalyticsTab';
 import { AccountsTab } from './tabs/AccountsTab';
 import { InviteListTab } from './tabs/InviteListTab';
 import { MonstersTab } from './tabs/MonstersTab';
@@ -56,6 +57,7 @@ export class AdminApp implements AdminContext {
 
   private tabs: Record<TabId, Tab> = {
     'overview':   new OverviewTab(),
+    'analytics':  new AnalyticsTab(),
     'accounts':   new AccountsTab(),
     'invite-list': new InviteListTab(),
     'monsters':   new MonstersTab(),

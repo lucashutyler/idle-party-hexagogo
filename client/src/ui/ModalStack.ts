@@ -3,6 +3,8 @@
  * `bringToFront` on open and on interaction, `release` on close. See docs/architecture/client.md.
  */
 
+import type { AnalyticsView } from '@idle-party-rpg/shared';
+
 const BASE_Z = 1500;
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 let counter = 0;
@@ -13,6 +15,7 @@ interface StackEntry {
   back?: () => boolean;
   holdsFocus: boolean;
   returnFocus: HTMLElement | null;
+  view?: AnalyticsView;
 }
 
 export interface BringToFrontOptions {
@@ -20,9 +23,30 @@ export interface BringToFrontOptions {
   holdFocus?: boolean;
   /** Back and Escape call this first; true means it stepped back inside the overlay, which stays open. */
   back?: () => boolean;
+  /** Name this window is recorded under in player analytics. */
+  view?: AnalyticsView;
 }
 
 const tracked = new Map<HTMLElement, StackEntry>();
+let onStackChange: (() => void) | null = null;
+
+/** Called, batched into a microtask, after windows open or close. */
+export function setStackListener(listener: (() => void) | null): void {
+  onStackChange = listener;
+}
+
+function noteStackChange(): void {
+  if (onStackChange) queueMicrotask(() => onStackChange?.());
+}
+
+/** The named window on top, or null when the screen itself is showing. */
+export function topView(): AnalyticsView | null {
+  let top: StackEntry | null = null;
+  for (const [el, entry] of tracked) {
+    if (entry.view && entry.dismiss && el.isConnected && (!top || entry.order > top.order)) top = entry;
+  }
+  return top?.view ?? null;
+}
 
 /** The browser's CloseWatcher, not yet in TypeScript's DOM types. */
 interface CloseWatcherLike {
@@ -135,11 +159,13 @@ export function bringToFront(el: HTMLElement, dismiss?: () => void, options: Bri
     dismiss: dismiss ?? existing?.dismiss,
     back: options.back ?? existing?.back,
     holdsFocus: existing?.holdsFocus || opensModal,
+    view: options.view ?? existing?.view,
     returnFocus: opensModal ? (opener && !el.contains(opener) ? opener : null) : existing?.returnFocus ?? null,
   });
   // A microtask: callers often append or reveal `el` after this call, and it can't take focus until then.
   if (opensModal) queueMicrotask(() => focusModal(el));
   if (dismiss) queueMicrotask(syncCloseWatcher);
+  noteStackChange();
 }
 
 /** Make Back and Escape close `el` without touching its z-index, for panels docked inside a screen. Undo with `release`. */
@@ -152,6 +178,7 @@ export function registerDismiss(el: HTMLElement, dismiss: () => void): void {
     tracked.set(el, { order: counter, dismiss, holdsFocus: false, returnFocus: null });
   }
   syncCloseWatcher();
+  noteStackChange();
 }
 
 /** Back and Escape skip `el`, but it holds its place in the order until `registerDismiss` gives it a dismiss again. */
@@ -164,6 +191,7 @@ export function suspendDismiss(el: HTMLElement): void {
     tracked.set(el, { order: counter, holdsFocus: false, returnFocus: null });
   }
   syncCloseWatcher();
+  noteStackChange();
 }
 
 /** Lift `el` to the z-index of its place in the order, or drop it back into the page, without moving it in that order. */
@@ -180,6 +208,7 @@ export function release(el: HTMLElement): void {
   tracked.delete(el);
   if (entry?.holdsFocus) restoreFocus(el, entry.returnFocus);
   syncCloseWatcher();
+  noteStackChange();
 }
 
 /** Step back inside, or else dismiss, the most recently promoted overlay that can be dismissed. Returns whether there was one. */

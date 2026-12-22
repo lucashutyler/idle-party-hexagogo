@@ -1,4 +1,5 @@
 import type { Screen } from './ScreenManager';
+import { noteSubView } from '../network/ActivityTracker';
 import { artworkUrl, renderTrackedImg } from '../ui/assets';
 
 const TAGLINE = 'Your party keeps adventuring, even while you are away.';
@@ -73,6 +74,7 @@ export class LoginScreen implements Screen {
   showCheckEmail(onCancel?: () => void): void {
     const firstShow = !this.awaitingCode;
     this.awaitingCode = true;
+    noteSubView('login', 'code');
     this.subtitleEl.style.display = 'none';
     this.fields.style.display = 'none';
     this.sent.style.display = '';
@@ -98,6 +100,7 @@ export class LoginScreen implements Screen {
   }
 
   private reset(): void {
+    noteSubView('login', '');
     this.showFields(TAGLINE);
   }
 

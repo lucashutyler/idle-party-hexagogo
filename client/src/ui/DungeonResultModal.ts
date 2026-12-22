@@ -151,7 +151,7 @@ export class DungeonResultModal {
       this.acknowledge();
       this.opts.onOpenHero?.();
     });
-    bringToFront(overlay, () => this.acknowledge());
+    bringToFront(overlay, () => this.acknowledge(), { view: 'dungeon_result' });
     wireFocusOnInteract(overlay);
     (overlay.querySelector('.dungeon-result-continue') as HTMLElement | null)?.focus({ preventScroll: true });
   }

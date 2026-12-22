@@ -23,6 +23,7 @@ import {
   MAX_CRAFT_QUEUE,
 } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
+import { noteSubView } from '../network/ActivityTracker';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { RARITY_COLORS, escapeHtml, renderItemIcon, wireRoleButtons } from '../ui/ItemIcon';
 import { closeItemPopup, showItemPopup } from '../ui/ItemPopup';
@@ -136,6 +137,11 @@ export class CraftingScreen implements Screen {
 
   setSubTab(id: string): void {
     this.filter = id === 'craftable' || id === 'commissions' ? id : 'all';
+    noteSubView('craft', this.filter);
+  }
+
+  getSubTab(): string {
+    return this.filter;
   }
 
   private updateFromState(state: ServerStateMessage): void {

@@ -1081,3 +1081,33 @@ export type {
   SummarizeOptions,
   TableShare,
 } from './systems/Forecast.js';
+export {
+  ANALYTICS_VIEWS,
+  ANALYTICS_ACTIONS,
+  ANALYTICS_FUNNEL,
+  ANALYTICS_MILESTONES,
+  ANALYTICS_MAX_EVENTS,
+  ANALYTICS_MAX_STRETCH_MS,
+  ANALYTICS_VISIT_GAP_MS,
+  ANALYTICS_RANGES,
+  isAnalyticsView,
+  isAnalyticsAction,
+} from './systems/AnalyticsTypes.js';
+export type {
+  AnalyticsView,
+  AnalyticsAction,
+  AnalyticsFunnelStep,
+  AnalyticsMilestone,
+  AnalyticsStep,
+  AnalyticsDevice,
+  AnalyticsEvent,
+  AnalyticsBatch,
+  AnalyticsRange,
+  AnalyticsCount,
+  AnalyticsDay,
+  AnalyticsViewRow,
+  AnalyticsActionRow,
+  AnalyticsReturnRate,
+  AnalyticsCohort,
+  AnalyticsReport,
+} from './systems/AnalyticsTypes.js';

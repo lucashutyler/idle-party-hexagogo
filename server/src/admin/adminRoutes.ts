@@ -6,7 +6,7 @@ import type { AccountStore } from '../auth/AccountStore.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
-import { ALL_CLASS_NAMES, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, ANALYTICS_RANGES, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
 import type { ClassName, SkillDefinition, SkillSlot, SkillSlotType, RoomEntryRequirements } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -17,6 +17,7 @@ import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { findContentProblems, formatPublishRefusal } from '../game/ContentValidation.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
+import type { AnalyticsService } from '../analytics/AnalyticsService.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
 
@@ -51,6 +52,7 @@ interface AdminRouteOptions {
   contentStore: () => ContentStore;
   versionStore: () => VersionStore;
   assetStore: AssetStore;
+  analytics?: AnalyticsService;
   rebuildGrid: () => number;
   deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number }>;
 }
@@ -94,7 +96,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
   const router = Router();
   router.use(adminAuth.requireAdmin);
   const draftEditor = new DraftEditor(getVersionStore(), getContentStore);
@@ -222,6 +224,19 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       totalAccounts: accountStore.getAllAccounts().length,
       uptime: Math.floor(process.uptime()),
     });
+  });
+
+  /** Who plays, what they open and where new people stop. `?days=7|30|90`, `?staff=1` counts admins too. */
+  router.get('/analytics', async (req, res) => {
+    const days = ANALYTICS_RANGES.find(range => String(range) === (req.query.days ?? '30'));
+    if (!days) { res.status(400).json({ error: `days must be one of ${ANALYTICS_RANGES.join(', ')}` }); return; }
+    if (!analytics) { res.status(503).json({ error: 'Analytics is not running.' }); return; }
+    try {
+      res.json(await analytics.report(days, req.query.staff === '1'));
+    } catch (err) {
+      console.error('[Analytics] Report failed:', err);
+      res.status(500).json({ error: 'The report could not be built.' });
+    }
   });
 
   router.get('/accounts', (_req, res) => {

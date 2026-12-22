@@ -124,7 +124,7 @@ export class QuestLog {
       this.render(this.gameClient.lastState);
     });
 
-    bringToFront(overlay, () => this.close());
+    bringToFront(overlay, () => this.close(), { view: 'quest_log' });
     wireFocusOnInteract(overlay);
 
     this.render(this.gameClient.lastState);

@@ -5,7 +5,7 @@ import type { GameClient } from '../network/GameClient';
 import { renderNotificationPreferences } from '../ui/NotificationPreferences';
 import { escapeHtml } from '../ui/ItemIcon';
 import { deferWhilePressed, setHtml } from '../ui/render';
-import type { AutoRetreatPct } from '@idle-party-rpg/shared';
+import type { AnalyticsView, AutoRetreatPct } from '@idle-party-rpg/shared';
 import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, GAME_VERSION } from '@idle-party-rpg/shared';
 import { autoRetreatLine, formatPct } from '../combat/ForecastFormat';
 import { confirmDialog } from '../ui/ConfirmDialog';
@@ -91,7 +91,7 @@ export class SettingsScreen implements Screen {
 
   openHelp(): void {
     if (this.helpOverlay) bringToFront(this.helpOverlay);
-    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(), () => this.closeHelp());
+    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(), () => this.closeHelp(), 'help');
     noteScreenOpened('help');
   }
 
@@ -134,7 +134,7 @@ export class SettingsScreen implements Screen {
 
     this.wireAutoRetreat(overlay);
 
-    bringToFront(overlay, close);
+    bringToFront(overlay, close, { view: 'options' });
     wireFocusOnInteract(overlay);
   }
 
@@ -221,7 +221,7 @@ export class SettingsScreen implements Screen {
       return;
     }
 
-    const overlay = this.mountSheet('Notifications', 'notif-prefs-modal', '<div class="notif-prefs-body"></div>', () => this.closeNotificationPreferences());
+    const overlay = this.mountSheet('Notifications', 'notif-prefs-modal', '<div class="notif-prefs-body"></div>', () => this.closeNotificationPreferences(), 'notification_settings');
     this.notifPrefsOverlay = overlay;
     renderNotificationPreferences(overlay.querySelector('.notif-prefs-body') as HTMLElement, this.gameClient);
   }
@@ -244,7 +244,7 @@ export class SettingsScreen implements Screen {
     const body = await this.patchNotesHtml();
     if (!this.patchNotesLoading) return;
     this.patchNotesLoading = false;
-    this.patchNotesOverlay = this.mountSheet('Patch Notes', 'patch-notes-modal', body, () => this.closePatchNotes());
+    this.patchNotesOverlay = this.mountSheet('Patch Notes', 'patch-notes-modal', body, () => this.closePatchNotes(), 'patch_notes');
   }
 
   private async patchNotesHtml(): Promise<string> {
@@ -271,7 +271,7 @@ export class SettingsScreen implements Screen {
     this.patchNotesOverlay = null;
   }
 
-  private mountSheet(title: string, modalClass: string, bodyHtml: string, close: () => void): HTMLElement {
+  private mountSheet(title: string, modalClass: string, bodyHtml: string, close: () => void, view: AnalyticsView): HTMLElement {
     const overlay = document.createElement('div');
     overlay.className = 'player-options-overlay';
     overlay.innerHTML = `
@@ -288,7 +288,7 @@ export class SettingsScreen implements Screen {
       if (e.target === overlay) close();
     });
     overlay.querySelector('.player-options-close')!.addEventListener('click', close);
-    bringToFront(overlay, close);
+    bringToFront(overlay, close, { view });
     wireFocusOnInteract(overlay);
     return overlay;
   }

@@ -107,7 +107,7 @@ export class ShopPopup {
     this.renderCurrentView(state);
     this.overlay.style.display = 'flex';
     this.overlay.classList.add('shop-opening');
-    bringToFront(this.overlay, () => this.dismiss());
+    bringToFront(this.overlay, () => this.dismiss(), { view: 'shop' });
 
     this.unsubscribeState?.();
     this.unsubscribeState = this.gameClient.subscribe(() => {

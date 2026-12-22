@@ -112,7 +112,7 @@ export class RoomView {
 
     this.overlay.style.display = 'flex';
     this.overlay.classList.toggle('room-view-overlay-current', isCurrent);
-    bringToFront(this.overlay, () => this.hide());
+    bringToFront(this.overlay, () => this.hide(), { view: 'room' });
     this.initForecastSlot();
 
     // If we just transitioned from a remote popup at this same tile, animate

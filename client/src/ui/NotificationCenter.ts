@@ -174,7 +174,7 @@ export class NotificationCenter {
       panel.classList.add('notif-dropdown-shown');
     });
 
-    bringToFront(panel, () => this.closeDropdown());
+    bringToFront(panel, () => this.closeDropdown(), { view: 'notifications' });
     wireFocusOnInteract(panel);
   }
 

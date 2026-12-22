@@ -196,7 +196,7 @@ export class CodexModal {
       gameClient.onCodex(() => this.onCodex()),
     );
     this.refetch();
-    bringToFront(overlay, () => this.close(), { back: () => this.back() });
+    bringToFront(overlay, () => this.close(), { back: () => this.back(), view: 'codex' });
     wireFocusOnInteract(overlay);
   }
 

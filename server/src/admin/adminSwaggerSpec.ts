@@ -452,6 +452,21 @@ export const adminSwaggerSpec = {
         },
       },
     },
+    '/api/admin/analytics': {
+      get: {
+        tags: ['Overview'],
+        summary: 'Player analytics report',
+        description: 'Visitors, the new-player funnel, screens, actions, return rates and where new people stop. Days are UTC. See docs/architecture/analytics.md.',
+        parameters: [
+          { name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } },
+          { name: 'staff', in: 'query', description: '1 counts admin accounts too.', schema: { type: 'string', enum: ['1'] } },
+        ],
+        responses: {
+          200: { description: 'The report (AnalyticsReport in shared/src/systems/AnalyticsTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
+          400: { description: 'Unsupported range' },
+        },
+      },
+    },
     // ── Access ──
     '/api/admin/me': {
       get: {

@@ -26,6 +26,7 @@ import {
   resolveActionOrder,
 } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
+import { noteSubView } from '../network/ActivityTracker';
 import type { WorldCache } from '../network/WorldCache';
 import {
   RARITY_ORDER,
@@ -195,6 +196,10 @@ export class CharItemsScreen implements Screen {
 
   setSubTab(sub: string): void {
     if (isHeroTab(sub)) this.selectTab(sub);
+  }
+
+  getSubTab(): string {
+    return this.tab;
   }
 
   onActivate(): void {
@@ -459,6 +464,7 @@ export class CharItemsScreen implements Screen {
     this.contentEl.scrollTop = this.tabScrollTop[tab];
     this.renderSegmentBar();
     sessionStorage.setItem(HERO_TAB_KEY, tab);
+    noteSubView('items', tab);
   }
 
   private renderSegmentBar(): void {
@@ -866,7 +872,7 @@ export class CharItemsScreen implements Screen {
     const close = () => this.closeSkillPopup();
 
     document.body.appendChild(overlay);
-    bringToFront(overlay, close);
+    bringToFront(overlay, close, { view: 'skill_picker' });
     this.skillPopupOpen = true;
 
     overlay.addEventListener('click', (e) => {
@@ -1311,7 +1317,7 @@ export class CharItemsScreen implements Screen {
       </div>
     `;
     this.modalOverlay.style.display = 'flex';
-    bringToFront(this.modalOverlay, () => this.hideModal());
+    bringToFront(this.modalOverlay, () => this.hideModal(), { view: 'item' });
   }
 
   private onModalClick(e: Event): void {
