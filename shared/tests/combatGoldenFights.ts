@@ -12,6 +12,16 @@ import type { SkillDefinition } from '../src/systems/SkillTypes';
 import type { PartyGridPosition } from '../src/systems/SocialTypes';
 import { createRng } from '../src/systems/combat/CombatRng';
 import { makeMonster, makePlayer } from './combatTestUtils';
+import { SEED_ENCOUNTERS } from '../src/systems/EncounterTypes';
+import { openSimFight, prepareSim } from '../src/systems/FightSim';
+import type { SimContent } from '../src/systems/FightSim';
+import { SEED_ITEMS } from '../src/systems/ItemTypes';
+import { SEED_MONSTERS } from '../src/systems/MonsterTypes';
+import { SEED_SKILL_SLOT_SCHEDULES } from '../src/systems/SkillTypes';
+import { SEED_ZONES } from '../src/systems/ZoneTypes';
+import { firstSkills, newCharacter } from '../src/systems/SimSetup';
+import { DEFAULT_DUEL_RULES, createDuel, stepDuel } from '../src/systems/combat/Duel';
+import { randomClasses, seedTeam } from './duelTestUtils';
 
 export const GOLDEN_FIGHTS = 400;
 const GROUPS = 8;
@@ -129,4 +139,63 @@ export function runGoldenFights(): GoldenRun {
   }
   run.digests = hashes.map(h => h.digest('hex').slice(0, 16));
   return run;
+}
+
+const digestOf = (parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+
+/** Every seed encounter 50 times, first as authored, then with a strength or weakness to each of the three oldest damage types. */
+export function goldenEncounterDigests(): Record<string, string> {
+  const resistances = [
+    { damageType: 'physical' as const, flatReduction: 6, percentReduction: 10 },
+    { damageType: 'magical' as const, flatReduction: 0, percentReduction: -30 },
+    { damageType: 'holy' as const, flatReduction: 3, percentReduction: 25 },
+  ];
+  const content = (resisting: boolean): SimContent => ({
+    monsters: resisting ? Object.fromEntries(Object.entries(SEED_MONSTERS).map(([id, def]) => [id, { ...def, resistances }])) : SEED_MONSTERS,
+    items: SEED_ITEMS, sets: {}, zones: SEED_ZONES, encounters: SEED_ENCOUNTERS, henchmen: {},
+    skills: { skills: SEED_SKILLS, slotSchedules: SEED_SKILL_SLOT_SCHEDULES },
+  });
+  const digests: Record<string, string> = {};
+  for (const resisting of [false, true]) {
+    const world = content(resisting);
+    const characters = ALL_CLASS_NAMES.map((className, i) => {
+      const member = newCharacter(className, 12, SEATS[i], className, world);
+      return { ...member, equippedSkills: firstSkills(member, world) };
+    });
+    for (const encounterId of Object.keys(SEED_ENCOUNTERS)) {
+      const fight = prepareSim({ characters, hires: [], place: { table: [{ encounterId, weight: 1 }] } }, world);
+      if ('problem' in fight) throw new Error(fight.problem);
+      const parts: unknown[] = [];
+      for (let run = 0; run < 50; run++) {
+        const { state, rng } = openSimFight(fight, 1, run);
+        while (!state.finished && state.elapsedMs < 60_000) {
+          const { events, logEntries } = processCombatStep(state, 100, rng);
+          parts.push(events, logEntries);
+        }
+        parts.push(state.players.map(p => p.currentHp), state.monsters.map(m => m.currentHp), rng());
+      }
+      digests[`${encounterId}${resisting ? ' resisting' : ''}`] = digestOf(parts);
+    }
+  }
+  return digests;
+}
+
+/** Duels between random teams of seed skills, every other one in gear. */
+export function goldenDuelDigests(): string[] {
+  const groups: unknown[][] = [[], [], [], []];
+  for (let fight = 0; fight < 80; fight++) {
+    const build = createRng(fight + 500);
+    const level = 10 + fight % 50;
+    const [a, b] = ['a', 'b'].map(tag => seedTeam(tag, randomClasses(build), level, build).map(member => (fight % 2 === 0 ? member : {
+      ...member,
+      equipBonuses: { bonusAttackMin: 1, bonusAttackMax: 6, damageReductionMin: 2, damageReductionMax: level, magicReductionMin: 1, magicReductionMax: level, dotResistPercent: 10 },
+      setBonuses: { damagePercent: 10, damageResistancePercent: 5, stunResistPercent: 20 },
+    })));
+    const rng = createRng(fight + 900);
+    const duel = createDuel(a, b, fight % 3 === 0 ? { ...DEFAULT_DUEL_RULES, levelGap: true } : DEFAULT_DUEL_RULES);
+    const parts = groups[fight % groups.length];
+    while (!duel.result) parts.push(stepDuel(duel, rng));
+    parts.push(duel.result, [...duel.a.players, ...duel.b.players].map(p => p.currentHp), rng());
+  }
+  return groups.map(digestOf);
 }

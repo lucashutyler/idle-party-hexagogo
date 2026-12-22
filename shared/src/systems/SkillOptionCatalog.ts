@@ -1,4 +1,5 @@
 import { ALL_CLASS_NAMES } from './CharacterStats.js';
+import { DAMAGE_TYPES, isDamageType } from './Elements.js';
 import { SKILL_TRIGGER_VALUES, getSkillTrigger, isTimedSkill } from './SkillTypes.js';
 import type {
   ActiveEffect,
@@ -64,6 +65,19 @@ export const ALL_PASSIVE_EFFECT_KINDS: PassiveEffectKind[] = [
   'enemy_damage_reduction_party', 'same_class_damage',
 ];
 
+/** Active options whose damage takes the skill's own type. Brace and reflect is always physical. */
+export const TYPED_DAMAGE_EFFECT_KINDS: readonly ActiveEffectKind[] = [
+  'stun_single', 'multi_hit', 'target_lowest_hp', 'stacking_mark', 'remove_buffs', 'multi_hit_random', 'ignore_dr_single',
+  'dot_attack', 'debuff_attack', 'smite', 'damage_percent', 'damage_aoe_all', 'high_damage_single',
+];
+
+/** Whether all the damage the skill deals passes resistances by, so that no weakness adds to it either. */
+export function ignoresResistances({ activeEffects, passiveEffects }: Pick<SkillDefinition, 'activeEffects' | 'passiveEffects'>): boolean {
+  const dealing = (activeEffects ?? []).filter(e => TYPED_DAMAGE_EFFECT_KINDS.includes(e.kind));
+  return dealing.length > 0 && !passiveEffects?.some(e => e.kind === 'dot_on_auto')
+    && dealing.every(e => e.kind === 'ignore_dr_single' || (e.kind === 'damage_aoe_all' && !!e.damagePerLevel));
+}
+
 /** Every active effect kind the engine supports (23). */
 export const ALL_ACTIVE_EFFECT_KINDS: ActiveEffectKind[] = [
   'stun_single', 'stun_aoe', 'heal_lowest', 'multi_hit', 'target_lowest_hp',
@@ -116,7 +130,7 @@ const CATALOG = {
     kind: 'magical_reduction_party',
     slotType: 'passive',
     label: 'Party magic/holy reduction',
-    description: 'Party-wide magical AND holy rating while the owner is alive: rating = 2 × value × owner level; mitigation = rating / (rating + 4 × attacker level), max 80%. Applies to direct hits and DoT pulses; this is the only reduction that touches holy damage. Bless uses the highest owner — owners do not stack.',
+    description: 'Party-wide magical (fire, cold, nature and dark included) AND holy rating while the owner is alive: rating = 2 × value × owner level; mitigation = rating / (rating + 4 × attacker level), max 80%. Applies to direct hits and DoT pulses; this is the only reduction that touches holy damage. Bless uses the highest owner — owners do not stack.',
     targeting: 'party',
     params: [
       { key: 'valuePerLevel', label: 'Reduction per level', input: 'number', min: 0, step: 1, required: true },
@@ -303,7 +317,7 @@ const CATALOG = {
     kind: 'dot_on_auto',
     slotType: 'passive',
     label: 'Permanent burn on hit',
-    description: 'Every single-target hit adds a PERMANENT DoT stack dealing (value × pre-resistance damage) magical damage on each of the target\'s pulses (once per second) for the rest of combat; resistance is applied at pulse time. AoE hits never apply stacks. Each equipped option adds its own stack per hit. DoT log entries group by skill name — two skills with the same name merge in the log.',
+    description: 'Every single-target hit adds a PERMANENT DoT stack dealing (value × pre-resistance damage) damage (the skill\'s damageType, magical by default) on each of the target\'s pulses (once per second) for the rest of combat; resistance is applied at pulse time. AoE hits never apply stacks. Each equipped option adds its own stack per hit. DoT log entries group by skill name — two skills with the same name merge in the log.',
     targeting: 'single enemy',
     params: [
       { key: 'dotPercent', label: 'Stack damage fraction', input: 'percent', min: 0, max: 5, step: 0.01, required: true },
@@ -332,7 +346,7 @@ const CATALOG = {
     kind: 'scorch',
     slotType: 'passive',
     label: 'Scorch debuff on hit',
-    description: 'Enemies damaged by the owner take +value magical/holy damage from all sources for 2 seconds (duration fixed by the engine). Shared debuff bucket: every scorch option writes the same "scorch" debuff — reapplying (from any skill) refreshes the duration instead of stacking. Only magical/holy attackers benefit. First-match: only the first equipped skill\'s value is applied.',
+    description: 'Enemies damaged by the owner take +value damage from every magical, holy, fire, cold, nature and dark hit for 2 seconds (duration fixed by the engine). Shared debuff bucket: every scorch option writes the same "scorch" debuff — reapplying (from any skill) refreshes the duration instead of stacking. Physical hits do not benefit. First-match: only the first equipped skill\'s value is applied.',
     targeting: 'single enemy',
     params: [
       { key: 'flatValue', label: 'Bonus damage taken', input: 'percent', min: 0, max: 5, step: 0.01, required: true },
@@ -709,6 +723,7 @@ export function validateSkillDefinition(def: SkillDefinition, content?: SkillCon
     if (def.recovery !== undefined) errors.push('Recovery only applies to active and attack skills.');
   }
   if (def.type === 'attack') validateAttackSkill(def, content, errors);
+  if (def.damageType !== undefined) validateDamageType(def, errors);
 
   if (def.type === 'passive' && activeEffects.length > 0) {
     errors.push('Passive skills cannot have active options.');
@@ -721,6 +736,16 @@ export function validateSkillDefinition(def: SkillDefinition, content?: SkillCon
   activeEffects.forEach((effect, i) => validateOption(effect, 'active', i, errors));
 
   return errors;
+}
+
+function validateDamageType(def: SkillDefinition, errors: string[]): void {
+  if (!isDamageType(def.damageType)) {
+    errors.push(`Unknown damage type "${String(def.damageType)}". Expected one of: ${DAMAGE_TYPES.join(', ')}.`);
+    return;
+  }
+  if (def.type === 'attack') return;
+  const deals = def.passiveEffects?.some(e => e.kind === 'dot_on_auto') || def.activeEffects?.some(e => TYPED_DAMAGE_EFFECT_KINDS.includes(e.kind));
+  if (!deals) errors.push('A damage type does nothing on this skill: none of its options deals damage of its own.');
 }
 
 function validateAttackSkill(def: SkillDefinition, content: SkillContent | undefined, errors: string[]): void {

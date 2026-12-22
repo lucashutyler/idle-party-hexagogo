@@ -15,6 +15,7 @@ import type {
 import {
   CLASS_ICONS,
   getSkillCardType,
+  isDamageType,
   isTimedSkill,
   getSkillTrigger,
   henchmanDisplayNames,
@@ -31,6 +32,7 @@ import { artworkUrl, placeholderUrl } from '../ui/assets';
 import { wireRoleButtons } from '../ui/ItemIcon';
 import { bringToFront, registerDismiss, release, wireFocusOnInteract } from '../ui/ModalStack';
 import { codexLinkHtml } from '../ui/codexLinks';
+import { monsterTraitsHtml } from '../ui/damageTypes';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { discoveredRoomName } from '../ui/routeSummary';
 import { autoRunTitle } from '../ui/autoRunText';
@@ -141,9 +143,7 @@ export function mergeLiveForecast(prev: LiveForecast | undefined, msg: ServerFor
 }
 
 function variantFor(dmgType: string | undefined): FloaterVariant {
-  if (dmgType === 'magical') return 'magical';
-  if (dmgType === 'holy') return 'holy';
-  return 'physical';
+  return isDamageType(dmgType) ? dmgType : 'physical';
 }
 
 interface MonsterPopupState {
@@ -1733,6 +1733,7 @@ export class CombatScreen implements Screen {
         <div class="monster-popup-name">${escapeHtml(name)}</div>
         ${st.id ? codexLinkHtml({ kind: 'monster', id: st.id }, 'Codex ›', 'monster-popup-codex') : ''}
         ${this.monsterMetaHtml(st)}
+        <div class="monster-popup-traits"></div>
         <div class="monster-popup-hp"><div class="monster-popup-hp-fill"></div><span></span></div>
         <div class="monster-popup-status"></div>
         <div class="monster-popup-cast"></div>
@@ -1752,6 +1753,29 @@ export class CombatScreen implements Screen {
     wireFocusOnInteract(overlay);
     this.monsterPopup = { overlay, key: unit.key, battleId: this.renderedBattleId, lastKey: '' };
     this.paintMonsterPopup(this.monsterPopup, unit);
+    if (st.id) this.showMonsterTraits(overlay, st.id);
+  }
+
+  /** From the player's Codex, which learns of the monster as the fight starts. */
+  private showMonsterTraits(overlay: HTMLElement, monsterId: string): void {
+    const cached = this.gameClient.lastCodex;
+    const known = () => this.gameClient.lastCodex?.monsters.find(m => m.id === monsterId);
+    const upToDate = () => !!known()
+      && (this.gameClient.lastCodex !== cached || cached?.version === this.gameClient.lastState?.character?.codexVersion);
+    const paint = () => setHtml(overlay.querySelector<HTMLElement>('.monster-popup-traits')!, monsterTraitsHtml(known()?.traits));
+    paint();
+    if (upToDate()) return;
+    const stops: (() => void)[] = [];
+    const settled = () => {
+      if (overlay.isConnected && !upToDate()) return false;
+      for (const stop of stops) stop();
+      paint();
+      return true;
+    };
+    stops.push(this.gameClient.onCodex(settled));
+    // The next state may be the first to say that the Codex has grown.
+    stops.push(this.gameClient.subscribe(() => { if (!settled()) this.gameClient.requestCodex(); }));
+    this.gameClient.requestCodex();
   }
 
   private monsterMetaHtml(st: UnitStatics): string {

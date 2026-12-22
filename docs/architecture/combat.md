@@ -315,7 +315,18 @@ An active elixir's percents for XP, coins and drops are described under [Fight m
 
 ## Damage types
 
-`DamageType = 'physical' | 'magical' | 'holy'`. Monsters and player classes each have a damage type. Against players: physical is mitigated by gear DR (`damageReductionMin/Max`) + Knight Guard (self only); magical by gear MR (`magicReductionMin/Max`) + Priest Bless (party-wide); holy by Bless alone. All of it is a **rating**, not a flat subtraction — see below.
+`DamageType = 'physical' | 'magical' | 'holy' | 'fire' | 'cold' | 'nature' | 'dark'`; `DAMAGE_TYPES` in `Elements.ts` is the one list that validators, schemas and forms read. Monsters and player classes each have a damage type. Against players: physical is mitigated by gear DR (`damageReductionMin/Max`) + Knight Guard (self only); magical by gear MR (`magicReductionMin/Max`) + Priest Bless (party-wide); holy by Bless alone. All of it is a **rating**, not a flat subtraction — see below.
+
+**Elements.** Fire, cold, nature and dark are kinds of magical damage (`damageFamily`), so every rule about magical damage covers them: magic armor and Bless stop them, Scorch raises them, and Shield Bash and Brace answer only physical hits. A new rule should ask for `damageFamily(type)`, not compare with `'magical'`. On top of that:
+
+- **Players** have a resistance per element (`fireResistPercent` and so on) from gear, gems, enchants, sets and elixirs, added up and capped at `MAX_ELEMENT_RESIST_PERCENT` (40). It multiplies in after magic armor, in `mitigateHitOnPlayer`, for direct hits and damage over time, in duels too. Plain magical hits ignore it.
+- **Monsters** meet a type with their entry for it. An element without one falls back to the `magical` entry (`resistanceFor`); the two never add up. A negative percent is a weakness, down to −100 (double damage). `resistanceMatrix` lists every monster against every type.
+- **What a hit is** comes from the skill: `SkillDefinition.damageType` on an attack, an active that deals damage of its own (`TYPED_DAMAGE_EFFECT_KINDS`), or a skill with `dot_on_auto`; without one, the type of whoever uses it. Damage over time and overflow keep the type of the hit they came from. A monster's skill entry can override its catalog type the same way. Weapons have no element, and no element carries an effect of its own.
+- **True damage** (`ignore_dr_single`, and `damage_aoe_all` with flat damage per level) skips resistances and so weaknesses too: there a damage type only names the damage. `ignoresResistances(skill)` tells; the skill card, the skill form and the content check say so.
+- Stacks of one name are one damage line, except that different elements stay apart.
+- **What players see:** `monsterTraits` puts a monster's attack elements, weaknesses and resistances into words for the Codex and the battle monster popup. The battle messages don't carry them. Next to "magical" the client names the elements that follow it. Damage numbers and the log show an element with its icon.
+
+Content with no element fights exactly as it did before they existed, down to the roll and the event: no element field is written where none is authored, and `CombatGolden.test.ts` holds seed encounters, resisting monsters and duels to digests recorded beforehand.
 
 ## Level-relative scaling
 
@@ -338,7 +349,7 @@ Every flat subtraction is gone. Constants and helpers live in `shared/src/system
 - `ratingMitigation(R, L) = min(MAX_MITIGATION, R / (R + ARMOR_K × max(1, L)))` — L is the attacker's level; a rating equal to 4 × attacker level halves damage. Negative or non-finite ratings count as 0.
 - `levelGapMultiplier(a, d) = clamp(1 + 0.05 × (min(a, d) + 40) / 50 × (a − d), 0.5, 1.5)` — the slope grows with level (0.041 per level at L1, 0.05 at L10, 0.09 at L50), so a 3-level gap bites harder late than early.
 - `scaleDamage(raw, factor) = max(1, floor(raw × factor))` for raw ≥ 1; raw 0 (or NaN) stays 0. A `1 + 1e-12` tolerance keeps float noise (100 × 0.2 = 19.999…) from flooring a whole number down.
-- **Hit on a player** (direct and each DoT pulse group — one group per (name, source), so same-named DoTs from different sources never share a gap or mastery): `raw × gap × mastery × (1 − ratingMitigation(rating, L)) × (1 − clamp(setDamageResistancePercent/100, 0, 0.75))`, one floor, min 1. Rating = gear average (`(min + max) / 2` summed, the per-hit DR/MR roll is gone) + Guard (physical) / + Bless (magical) / Bless only (holy). Bless takes the **strongest living owner** — owners do not stack. Shields absorb afterwards; the hit-pipeline order is unchanged.
+- **Hit on a player** (direct and each DoT pulse group — one group per (name, source), so same-named DoTs from different sources never share a gap or mastery): `raw × gap × mastery × (1 − ratingMitigation(rating, L)) × (1 − clamp(setDamageResistancePercent/100, 0, 0.75)) × (1 − element resistance)`, one floor, min 1. Rating = gear average (`(min + max) / 2` summed, the per-hit DR/MR roll is gone) + Guard (physical) / + Bless (magical and elements) / Bless only (holy). Bless takes the **strongest living owner** — owners do not stack. Shields absorb afterwards; the hit-pipeline order is unchanged.
 - **Hit on a monster**: `raw × gap × mastery × (1 − ratingMitigation(flatReduction, L_player)) × (1 − clamp(percentReduction/100, −1, 0.75))`, min 1. A negative flat counts as 0 (a weakness needs a negative percent; −100 % doubles damage). Bypasses stay bypasses: Snipe, Shield Slam reflect, Overflow, Chaos and Dissonance's flat damage.
 - **Enemy damage debuffs** (Unnerve, Lullaby, Crippling Shot) multiply as floats, combined reduction ≤ 60 %, one floor at the end; enrage multiplies on top (`getMonsterDamage`).
 - **Ramp caps**: Focus ≤ 5 consecutive-hit stacks; Sunder ≤ 3 marks (still logs at the cap); War Song ≤ 5 (held at the cap); Ignite ≤ `round(8 / kit)` stacks per (source, target), by its owner's kit — at the cap a new hit replaces the weakest stack.
@@ -449,7 +460,7 @@ A duel is a fight between two teams of players (`shared/src/systems/combat/Duel.
 
 **One engine, two views.** Each side has an ordinary `PartyCombatState`. A fighter is a single object that sits in `players` of its own view and in `monsters` of the other's, so skills aimed at a monster hit the fighter itself and nothing has to be synced. `state.duel` marks a view, and every duel rule in `CombatEngine.ts` sits behind it. Side A reads as `player` in events and refs, side B as `monster`. Both views and the event ids share one `DuelMatch`.
 
-**The PvE rule.** An edit for duels must never add a key to a monster fight's state, or move or add an `rng()` call outside a `state.duel` branch. `CombatGolden.test.ts` hashes 400 fights against monsters that cover every seed skill and monster skill; it only changes when fights against monsters are meant to change.
+**The PvE rule.** An edit for duels must never add a key to a monster fight's state, or move or add an `rng()` call outside a `state.duel` branch. `CombatGolden.test.ts` hashes 400 fights against monsters that cover every seed skill and monster skill, the seed encounters, and 80 duels; it only changes when fights are meant to change.
 
 **Step order.** Status pass for both sides, end check, interrupts due, fighters seat by seat, level triggers. A coin per step picks the side that goes first, because always going first wins about 72 % of even fights.
 

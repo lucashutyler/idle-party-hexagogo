@@ -47,7 +47,7 @@ import { needsProblem } from '../game/ContentNeeds.js';
 import { serverInfo } from '../serverInfo.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
-import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
+import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
 import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
@@ -777,9 +777,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: 'Missing required fields: id, name, hp, damage, damageType, xp, goldMin, goldMax' });
       return;
     }
-    const scalingProblems = monsterScalingProblems(monster);
-    if (scalingProblems.length > 0) {
-      res.status(400).json({ error: scalingProblems.join(' ') });
+    const problems = [...monsterScalingProblems(monster), ...monsterDamageTypeProblems(monster)];
+    if (problems.length > 0) {
+      res.status(400).json({ error: problems.join(' ') });
       return;
     }
 
@@ -831,7 +831,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         errors.push(`Monster at index ${i}: missing required fields (id, name, hp, damage, damageType, xp, goldMin, goldMax)`);
         continue;
       }
-      for (const problem of monsterScalingProblems(m)) errors.push(`Monster at index ${i}: ${problem}`);
+      for (const problem of [...monsterScalingProblems(m), ...monsterDamageTypeProblems(m)]) errors.push(`Monster at index ${i}: ${problem}`);
     }
     if (errors.length > 0) {
       res.status(400).json({ error: 'Validation failed', errors });
@@ -872,7 +872,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const item = items[i];
       if (!item.id || !item.name || !item.rarity) {
         errors.push(`Item at index ${i}: missing required fields (id, name, rarity)`);
+        continue;
       }
+      for (const problem of itemElementResistProblems(item)) errors.push(`Item at index ${i}: ${problem}`);
     }
     if (errors.length > 0) {
       res.status(400).json({ error: 'Validation failed', errors });
@@ -898,6 +900,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const item = req.body;
     if (!item.id || !item.name || !item.rarity) {
       res.status(400).json({ error: 'Missing required fields: id, name, rarity' });
+      return;
+    }
+    const resistProblems = itemElementResistProblems(item);
+    if (resistProblems.length > 0) {
+      res.status(400).json({ error: resistProblems.join(' ') });
       return;
     }
     const grantedSkillIds: string[] = Array.isArray(item.grantedSkillIds) ? item.grantedSkillIds : [];
@@ -1007,6 +1014,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     const set = migrateLegacySet(raw);
+    const resistProblems = setElementResistProblems(set);
+    if (resistProblems.length > 0) {
+      res.status(400).json({ error: resistProblems.join(' ') });
+      return;
+    }
     // Collect every skill this set's breakpoints grant (validated against the target store below)
     const setGrantIds: string[] = [];
     for (const bp of set.breakpoints ?? []) {
@@ -1123,6 +1135,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
     if (!ALL_CLASS_NAMES.includes(henchman.className as ClassName)) {
       res.status(400).json({ error: `Invalid class. Valid classes: ${ALL_CLASS_NAMES.join(', ')}` });
+      return;
+    }
+    const typeProblems = henchmanDamageTypeProblems(henchman);
+    if (typeProblems.length > 0) {
+      res.status(400).json({ error: typeProblems.join(' ') });
       return;
     }
     if (!Array.isArray(henchman.skillIds)) henchman.skillIds = [];

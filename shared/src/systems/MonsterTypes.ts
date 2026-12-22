@@ -34,6 +34,8 @@ export interface MonsterSkillEntry {
   cooldown: number;
   /** Seconds of telegraphed wind-up; overrides the catalog default. */
   castTime?: number;
+  /** What it deals; overrides the catalog's. Damage and damage over time only. */
+  damageType?: DamageType;
 }
 
 export interface MonsterDefinition {

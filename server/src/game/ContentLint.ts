@@ -1,7 +1,10 @@
 import {
+  ELEMENT_RESIST_FIELDS,
+  HIGH_ITEM_ELEMENT_RESIST_PERCENT,
   areasReachedFrom,
   buildRouteIndex,
   cutsceneProblems,
+  ignoresResistances,
   indexItemSources,
   isAuthoredMonsterLevel,
   isGridShape,
@@ -37,7 +40,7 @@ const LOOKALIKE_STEP = 10;
 /** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
 export async function findContentAdvice(snapshot: ContentSnapshot): Promise<ContentAdvice[]> {
   const { monsters, items, zones, world } = snapshot;
-  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [] } = snapshot;
+  const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [], skills = [] } = snapshot;
   const cutscenes = (snapshot.cutscenes ?? []).filter(c => cutsceneProblems(c).length === 0);
   const advice: ContentAdvice[] = [];
   const add = (rule: string, type: ContentSection, title: string, entries: readonly { id: string }[]): void => {
@@ -46,6 +49,13 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
 
   add('gear-no-value', 'items', 'Gear with no gold value set, so it sells for 1', items.filter(i => i.equipSlot && i.value === undefined));
   add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
+
+  add('item-resist-high', 'items', `Items with more than ${HIGH_ITEM_ELEMENT_RESIST_PERCENT}% resistance to one element, which one piece reaches on its own`,
+    items.filter(i => ELEMENT_RESIST_FIELDS.some(field => (i[field] ?? 0) > HIGH_ITEM_ELEMENT_RESIST_PERCENT)));
+  add('monster-resist-repeated', 'monsters', 'Monsters with two resistances to one damage type, where only the first counts',
+    monsters.filter(m => new Set(m.resistances?.map(r => r.damageType)).size < (m.resistances?.length ?? 0)));
+  add('skill-type-ignores-resistances', 'skills', 'Skills with a damage type whose damage ignores resistances, so no weakness adds to it',
+    skills.filter(s => s.damageType !== undefined && ignoresResistances(s)));
 
   const sources = indexItemSources({ monsters, dungeons, shops, recipes, quests, items, tileTypes: snapshot.tileTypes ?? [], rooms: world.tiles });
   const guildRewards = new Set(world.tiles.flatMap(t => (t.defendable?.items ?? []).map(entry => entry.itemId)));

@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_THEMES, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems,
 } from '@idle-party-rpg/shared';
@@ -68,12 +68,15 @@ const flag = z.boolean();
 const ids = (max: number) => z.array(safeId).max(max);
 const list = (entry: z.ZodType, max = 1000) => z.array(entry).max(max);
 const className = z.enum(ALL_CLASS_NAMES);
-const damageType = z.enum(['physical', 'magical', 'holy']);
+const damageType = z.enum(DAMAGE_TYPES);
 const position = z.strictObject({ col: coordinate, row: coordinate });
 const gridShape = z.strictObject({ cols: loopCount, rows: loopCount });
 const encounterTable = list(z.strictObject({ encounterId: safeId, weight: number }));
 
-const resists = { stunResistPercent: number.optional(), dotResistPercent: number.optional() };
+const resists = {
+  stunResistPercent: number.optional(), dotResistPercent: number.optional(),
+  fireResistPercent: number.optional(), coldResistPercent: number.optional(), natureResistPercent: number.optional(), darkResistPercent: number.optional(),
+};
 const statBonuses = {
   ...resists,
   cooldownReduction: number.optional(), damagePercent: number.optional(), damageResistancePercent: number.optional(),
@@ -107,7 +110,7 @@ const monster = object<MonsterDefinition>({
   id: safeId, name, hp: number, damage: number, damageType, xp: number, goldMin: number, goldMax: number,
   drops: list(z.strictObject({ itemId: safeId, chance: number })).optional(),
   resistances: list(z.strictObject({ damageType, flatReduction: number, percentReduction: number })).optional(),
-  skills: list(object<MonsterSkillEntry>({ skillId: safeId, value: number, cooldown: number, castTime: number.optional() })).optional(),
+  skills: list(object<MonsterSkillEntry>({ skillId: safeId, value: number, cooldown: number, castTime: number.optional(), damageType: damageType.optional() })).optional(),
   attackInterval: number.optional(), passive: flag.optional(), description: longText.optional(), level: number.optional(),
   tier: z.enum(MONSTER_TIERS).optional(),
   enrage: object<MonsterEnrage>({ afterSeconds: number, stepSeconds: number.optional(), stepPercent: number.optional(), maxStacks: number.optional() }).optional(),
@@ -205,7 +208,7 @@ const skill = object<SkillDefinition>({
   id: safeId, name, description: longText, className, type: z.enum(['passive', 'active', 'attack']), unlockLevel: number.nullable(), sortOrder: number,
   passiveEffects: list(passiveEffect, 50).optional(), activeEffects: list(activeEffect, 50).optional(),
   cooldown: number.optional(), charge: number.optional(), recovery: number.optional(), castTime: number.optional(), warmup: number.optional(),
-  trigger: z.enum(SKILL_TRIGGER_VALUES).optional(),
+  trigger: z.enum(SKILL_TRIGGER_VALUES).optional(), damageType: damageType.optional(),
 });
 const skillSlotSchedule = z.strictObject({
   className, slots: list(z.strictObject({ type: z.enum(['passive', 'active']), unlocksAtLevel: number }), 100),

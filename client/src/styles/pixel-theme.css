@@ -126,6 +126,10 @@
   --dmg-magical: #c792ff;
   --dmg-holy: #ffe066;
   --dmg-shield: var(--cyan);
+  --dmg-fire: #ff7043;
+  --dmg-cold: #6aa9ff;
+  --dmg-nature: #a4c639;
+  --dmg-dark: #ff6fb5;
   --heal: #5dff9a;
 
   --hp-ally-a: #7dffad;
@@ -322,7 +326,32 @@ button, input, select, textarea {
 /* Damage type color coding */
 .dmg-physical { color: var(--accent-orange); }
 .dmg-magical { color: var(--dmg-magical); }
-.dmg-holy { color: var(--accent-gold); }
+.dmg-holy { color: var(--dmg-holy); }
+.dmg-fire { color: var(--dmg-fire); }
+.dmg-cold { color: var(--dmg-cold); }
+.dmg-nature { color: var(--dmg-nature); }
+.dmg-dark { color: var(--dmg-dark); }
+
+.monster-traits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+}
+.monster-trait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.monster-trait-label { color: var(--text-2); }
+.monster-trait > [class^="dmg-"] {
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: var(--bg-1);
+}
 
 /* ── Settings Screen ────────────────────────────────────── */
 

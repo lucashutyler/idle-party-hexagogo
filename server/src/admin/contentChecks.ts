@@ -1,5 +1,8 @@
-import { DUNGEON_RECORD_METRICS, MAX_GRID_SIDE, MONSTER_TIERS, PARTY_GRID, distinctClassProblems, gridCells, isDungeonRecordMetric, isGridShape, isValidFloorFactor } from '@idle-party-rpg/shared';
-import type { DungeonDefinition, EncounterDefinition, MonsterDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
+import {
+  DAMAGE_TYPES, DUNGEON_RECORD_METRICS, ELEMENT_RESIST_FIELDS, MAX_ELEMENT_RESIST_PERCENT, MAX_GRID_SIDE, MONSTER_SKILL_CATALOG, MONSTER_TIERS, PARTY_GRID, distinctClassProblems,
+  gridCells, isDamageType, isDungeonRecordMetric, isGridShape, isValidFloorFactor,
+} from '@idle-party-rpg/shared';
+import type { DungeonDefinition, ElementResistBonuses, EncounterDefinition, HenchmanDefinition, ItemDefinition, MonsterDefinition, SetDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
 
 /** Range checks for level/tier/enrage, shared by the admin routes and validate_draft. */
 
@@ -23,6 +26,48 @@ export function monsterScalingProblems(monster: MonsterDefinition): string[] {
   }
   if (monster.enrage !== undefined) problems.push(...enrageProblems(monster.enrage, label));
   return problems;
+}
+
+const DAMAGE_TYPE_RULE = `must be one of ${DAMAGE_TYPES.join(', ')}`;
+
+export function monsterDamageTypeProblems({ id, damageType, resistances, skills }: MonsterDefinition): string[] {
+  const label = `Monster '${id}'`;
+  const problems = damageType === undefined || isDamageType(damageType) ? [] : [`${label} damageType ${DAMAGE_TYPE_RULE} (got ${String(damageType)}).`];
+  listOf(resistances).forEach((entry, index) => {
+    if (!isDamageType(entry?.damageType)) problems.push(`${label} resistance ${index} damageType ${DAMAGE_TYPE_RULE} (got ${String(entry?.damageType)}).`);
+  });
+  listOf(skills).forEach((entry, index) => {
+    if (entry?.damageType === undefined) return;
+    if (!isDamageType(entry.damageType)) {
+      problems.push(`${label} skill ${index} damageType ${DAMAGE_TYPE_RULE} (got ${String(entry.damageType)}).`);
+      return;
+    }
+    const effect = MONSTER_SKILL_CATALOG[entry.skillId]?.effect;
+    if (effect && effect !== 'damage' && effect !== 'dot') problems.push(`${label} skill ${index} damageType does nothing: '${entry.skillId}' deals no damage.`);
+  });
+  return problems;
+}
+
+export function henchmanDamageTypeProblems({ id, damageType }: HenchmanDefinition): string[] {
+  return damageType === undefined || isDamageType(damageType) ? [] : [`Henchman '${id}' damageType ${DAMAGE_TYPE_RULE}, or omitted for physical (got ${String(damageType)}).`];
+}
+
+export function elementResistProblems(bonuses: ElementResistBonuses | null | undefined): string[] {
+  return ELEMENT_RESIST_FIELDS
+    .filter(field => bonuses?.[field] !== undefined && !isIntegerInRange(bonuses[field], 0, MAX_ELEMENT_RESIST_PERCENT))
+    .map(field => `${field} must be a whole number from 0 to ${MAX_ELEMENT_RESIST_PERCENT}.`);
+}
+
+/** On the item itself and on what drinking it gives. */
+export function itemElementResistProblems(item: ItemDefinition): string[] {
+  return [
+    ...elementResistProblems(item).map(problem => `Item '${item.id}' ${problem}`),
+    ...elementResistProblems(item.elixir?.bonuses).map(problem => `Item '${item.id}' elixir ${problem}`),
+  ];
+}
+
+export function setElementResistProblems(set: SetDefinition): string[] {
+  return set.breakpoints.flatMap((bp, index) => elementResistProblems(bp.bonuses).map(problem => `Set '${set.id}' breakpoint ${index} ${problem}`));
 }
 
 export function zoneProblems(zone: ZoneDefinition): string[] {
@@ -112,6 +157,10 @@ function enrageProblems(enrage: unknown, label: string): string[] {
     }
   }
   return problems;
+}
+
+function listOf<T>(value: readonly T[] | null | undefined): readonly (T | null | undefined)[] {
+  return Array.isArray(value) ? value : [];
 }
 
 function isNumberInRange(value: unknown, min: number, max: number): boolean {

@@ -53,6 +53,25 @@ describe('createSimBatch', () => {
   });
 });
 
+describe('elements', () => {
+  const change = (value: number): SimChange => ({ target: 'item', id: 'blade', field: 'fireResistPercent', value });
+
+  it('tries a resistance, and refuses one the game would not take', () => {
+    expect(ready({ changes: [change(25)] }).players[0].equipBonuses?.fireResistPercent).toBe(25);
+    for (const value of [41, 2.5]) expect(prepareSim(setup({ changes: [change(value)] }), CONTENT)).toEqual({ problem: 'Fire resistance must be a whole number from 0 to 40.' });
+  });
+
+  it('counts in the fights it runs', () => {
+    const monsters = { ...SEED_MONSTERS, bandit: { ...SEED_MONSTERS.bandit, damageType: 'fire' as const } };
+    const taken = (value: number) => {
+      const fight = prepareSim(setup({ characters: [character('Ann', 5)], changes: [change(value)] }), { ...CONTENT, monsters });
+      if ('problem' in fight) throw new Error(fight.problem);
+      return finished(fight, 20).party[0].taken;
+    };
+    expect(taken(40)).toBeLessThan(taken(0));
+  });
+});
+
 describe('prepareSim', () => {
   it('says why a party cannot fight', () => {
     const problem = (extra: Partial<SimSetup>) => prepareSim(setup(extra), CONTENT);

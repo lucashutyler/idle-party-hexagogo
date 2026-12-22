@@ -1,4 +1,5 @@
 import {
+  DAMAGE_TYPES, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, MAX_ELEMENT_RESIST_PERCENT,
   describeMapScenery,
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MIN_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
@@ -16,6 +17,11 @@ const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => 
     : { type: info.kind === 'flag' ? 'boolean' : 'string' };
   return [key, { ...shape, nullable: true, default: GUILD_WAR_DEFAULTS[key], description: info.description }];
 }));
+
+const elementResistProperties = Object.fromEntries(ELEMENT_RESIST_FIELDS.map(field => [field, {
+  type: 'integer', minimum: 0, maximum: MAX_ELEMENT_RESIST_PERCENT,
+  description: `${ELEMENT_RESIST_LABELS[field]}: percent off that damage, after magic armor. Gear, sets and elixirs add up to at most ${MAX_ELEMENT_RESIST_PERCENT}. Same places as stunResistPercent.`,
+}]));
 
 const sharedComponents = {
   securitySchemes: {
@@ -50,6 +56,7 @@ const sharedComponents = {
         value: { type: 'number' },
         stunResistPercent: { type: 'integer', minimum: 0, maximum: MAX_STATUS_RESIST_PERCENT, description: `Percent off how long stuns and silences last. Gear, sets and elixirs add up to at most ${MAX_STATUS_RESIST_PERCENT}. Also valid on set bonuses, elixir bonuses, gems and enchants.` },
         dotResistPercent: { type: 'integer', minimum: 0, maximum: MAX_STATUS_RESIST_PERCENT, description: 'Percent off damage over time (poisons, bleeds, curses). Same cap and places as stunResistPercent.' },
+        ...elementResistProperties,
         salvage: {
           type: 'array',
           description: 'What breaking one copy down can give. Without it players can\'t salvage the item.',
@@ -114,7 +121,7 @@ const sharedComponents = {
         },
         hp: { type: 'number' },
         damage: { type: 'number' },
-        damageType: { type: 'string', enum: ['physical', 'magical', 'holy'] },
+        damageType: { type: 'string', enum: [...DAMAGE_TYPES] },
         xp: { type: 'number' },
         goldMin: { type: 'number' },
         goldMax: { type: 'number' },
@@ -131,13 +138,13 @@ const sharedComponents = {
         attackInterval: { type: 'number', description: 'Seconds between the monster\'s actions (default 1; clamped to >= 0.3)' },
         resistances: {
           type: 'array',
-          description: 'Reduce incoming player damage of one type',
+          description: 'Change incoming player damage of one type. fire, cold, nature and dark are kinds of magical damage: an entry for one of them applies instead of the magical entry, and the magical entry covers those without their own',
           items: {
             type: 'object',
             properties: {
-              damageType: { type: 'string', enum: ['physical', 'magical', 'holy'] },
+              damageType: { type: 'string', enum: [...DAMAGE_TYPES] },
               flatReduction: { type: 'number', description: 'Armor rating vs the attacking player\'s level: mitigates R / (R + 4 x level), max 80 %' },
-              percentReduction: { type: 'number', description: '0-100 (capped at 75)' },
+              percentReduction: { type: 'number', description: 'Percent off, at most 75 counts. Negative = a weakness, down to -100 (double damage)' },
             },
           },
         },
@@ -152,6 +159,7 @@ const sharedComponents = {
               value: { type: 'number', description: 'Damage / heal / DoT amount' },
               cooldown: { type: 'number', description: 'Seconds after use (>= 0; 0 = every action)' },
               castTime: { type: 'number', description: 'Seconds of telegraphed wind-up; overrides the catalog default' },
+              damageType: { type: 'string', enum: [...DAMAGE_TYPES], description: 'What it deals; overrides the catalog. Only on a skill whose effect is damage or dot' },
             },
           },
         },
@@ -263,6 +271,7 @@ const sharedComponents = {
           enum: ['ally_targeted', 'self_hit', 'enemy_cast', 'ally_afflicted', 'ally_low_hp'],
           description: 'Actives only: fire as an off-action reaction. Omitted on a redirect_hit skill = ally_targeted, on a brace_reflect skill = self_hit',
         },
+        damageType: { type: 'string', enum: [...DAMAGE_TYPES], description: 'What it deals. Omitted = the type of whoever uses it. On an attack, an active that deals damage, or a passive with dot_on_auto (magical when omitted); refused elsewhere' },
       },
     },
     SkillSlot: {

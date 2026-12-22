@@ -24,6 +24,10 @@
   --admin-dmg-magical-border: #a78bfa;
   --admin-dmg-holy: #a16207;
   --admin-dmg-holy-border: #ca8a04;
+  --admin-dmg-fire: #b93815;
+  --admin-dmg-cold: #1d5fc4;
+  --admin-dmg-nature: #3f7212;
+  --admin-dmg-dark: #a8216b;
   --admin-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.06);
 
   /* UI size scale (overridden per data-admin-size) */
@@ -135,6 +139,10 @@
     --admin-dmg-magical-border: #7c3aed;
     --admin-dmg-holy: #e0b34c;
     --admin-dmg-holy-border: #a16207;
+    --admin-dmg-fire: #ff9474;
+    --admin-dmg-cold: #8fbcff;
+    --admin-dmg-nature: #a9cf5a;
+    --admin-dmg-dark: #ff93c8;
     --admin-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 12px rgba(0, 0, 0, 0.3);
   }
 }
@@ -1409,6 +1417,14 @@ body.admin-modal-open { overflow: hidden; }
   color: var(--admin-dmg-holy);
   border-color: var(--admin-dmg-holy-border);
 }
+.admin-pill-fire { color: var(--admin-dmg-fire); border-color: currentColor; }
+.admin-pill-cold { color: var(--admin-dmg-cold); border-color: currentColor; }
+.admin-pill-nature { color: var(--admin-dmg-nature); border-color: currentColor; }
+.admin-pill-dark { color: var(--admin-dmg-dark); border-color: currentColor; }
+.mf-res-name { flex: 0 0 5.5em; }
+.monster-resistance-row input[type="number"] { width: 5.5em; }
+.monster-resistance-row input[type="checkbox"] { min-width: 0; }
+.monster-weak { font-weight: 700; }
 
 /* ---- Map page ---- */
 .admin-page-map {

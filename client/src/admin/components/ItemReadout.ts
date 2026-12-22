@@ -1,4 +1,5 @@
 import {
+  ELEMENT_RESIST_FIELDS,
   MAX_UPGRADE_LEVEL,
   STATUS_RESIST_FIELDS,
   averageTries,
@@ -10,7 +11,7 @@ import {
   resolveItemVariant,
   triesForOdds,
 } from '@idle-party-rpg/shared';
-import type { ElixirBonuses, EquipSlot, ItemDefinition, ItemSource, ItemSourceKind, SkillDefinition, StatusResistField } from '@idle-party-rpg/shared';
+import type { ElementResistField, ElixirBonuses, EquipSlot, ItemDefinition, ItemSource, ItemSourceKind, SkillDefinition, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml } from '../api';
 import type { ContentData } from '../types';
 
@@ -75,7 +76,7 @@ export function readItemPreview(root: ParentNode, saved: ItemDefinition): ItemDe
   item.magicReductionMin = number('#if-mrMin');
   item.magicReductionMax = number('#if-mrMax');
   for (const input of root.querySelectorAll<HTMLInputElement>('.if-resist')) {
-    item[input.dataset.field as StatusResistField] = number(`.if-resist[data-field="${input.dataset.field}"]`);
+    item[input.dataset.field as StatusResistField | ElementResistField] = number(`.if-resist[data-field="${input.dataset.field}"]`);
   }
   const checked = (selector: string) => [...root.querySelectorAll<HTMLInputElement>(selector)].filter(box => box.checked).map(box => box.value);
   item.classRestriction = checked('.if-class-check');
@@ -127,7 +128,7 @@ export function itemPreviewHtml(item: ItemDefinition, skills: Record<string, Ski
   rows.push(`<tr><th scope="row">Sells for</th>${copies.map(copy => `<td>${copy.value ?? 1}g</td>`).join('')}</tr>`);
 
   const backwards = STATS.filter(s => (item[s.min] ?? 0) > (item[s.max] ?? 0)).map(s => s.label);
-  const resists = STATUS_RESIST_FIELDS.some(field => (item[field] ?? 0) > 0);
+  const resists = [...STATUS_RESIST_FIELDS, ...ELEMENT_RESIST_FIELDS].some(field => (item[field] ?? 0) > 0);
   return `
     <p>Players read: <strong>${escapeHtml(getItemEffectText(item, skills))}</strong></p>
     ${backwards.length > 0 ? `<div class="admin-warn-box">The least is higher than the most: ${escapeHtml(backwards.join(', '))}.</div>` : ''}
