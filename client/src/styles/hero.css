@@ -1272,14 +1272,12 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .item-popup-overlay > .item-popup,
-  .charitems-skill-popup {
-    animation: none;
-  }
-  .craft-progress-fill,
-  .charitems-xp-fill,
-  .craft-skill-xpfill {
-    transition: none;
-  }
+:where(:root[data-motion="reduced"]) .item-popup-overlay > .item-popup,
+:where(:root[data-motion="reduced"]) .charitems-skill-popup {
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) .craft-progress-fill,
+:where(:root[data-motion="reduced"]) .charitems-xp-fill,
+:where(:root[data-motion="reduced"]) .craft-skill-xpfill {
+  transition: none;
 }

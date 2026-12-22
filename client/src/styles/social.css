@@ -820,17 +820,15 @@ button.social-modal-close,
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .user-popup-overlay-sheet,
-  .user-popup-sheet,
-  .trade-modal-overlay > .trade-modal,
-  .player-profile-overlay > .player-profile-modal {
-    animation: none;
-  }
-  .social-party-cell.grid-move-anim,
-  .social-party-grid .social-party-cell.grid-flash-red {
-    animation-duration: 1ms;
-  }
+:where(:root[data-motion="reduced"]) .user-popup-overlay-sheet,
+:where(:root[data-motion="reduced"]) .user-popup-sheet,
+:where(:root[data-motion="reduced"]) .trade-modal-overlay > .trade-modal,
+:where(:root[data-motion="reduced"]) .player-profile-overlay > .player-profile-modal {
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) .social-party-cell.grid-move-anim,
+:where(:root[data-motion="reduced"]) .social-party-grid .social-party-cell.grid-flash-red {
+  animation-duration: 1ms;
 }
 
 /* ── Party hub: who, where, seats, what waits on you ───────── */
@@ -933,9 +931,7 @@ button.social-modal-close,
   0%, 100% { box-shadow: 0 0 0 0 rgba(255, 203, 61, 0); }
   50% { box-shadow: 0 0 0 6px rgba(255, 203, 61, 0.22); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .party-hero.solo .party-hero-find { animation: none; }
-}
+:where(:root[data-motion="reduced"]) .party-hero.solo .party-hero-find { animation: none; }
 
 .party-needs {
   display: flex;

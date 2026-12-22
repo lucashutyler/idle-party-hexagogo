@@ -659,6 +659,7 @@ export class PartyBattleManager {
       snapshot: buildClientCombatSnapshot(combat, timer.battleId, true),
       events: [],
       log: timer.recentLog,
+      logKinds: timer.recentLogKinds,
     };
   }
 
@@ -810,7 +811,7 @@ export class PartyBattleManager {
     for (const hired of hires) {
       const text = line(this.content.getHenchman(hired.henchmanId)?.name ?? 'Your henchman');
       for (const username of entry.members) {
-        this.getSession(username)?.addLogEntry(text, 'move');
+        this.getSession(username)?.addLogEntry(text, 'notice');
       }
     }
   }
@@ -1690,6 +1691,7 @@ export class PartyBattleManager {
       battleId: flush.battleId,
       events: flush.events,
       log: flush.log,
+      logKinds: flush.logKinds,
     };
     if (flush.snapshot) {
       message.snapshot = buildClientCombatSnapshot(flush.combat, flush.battleId, flush.snapshot === 'full');
@@ -2543,7 +2545,7 @@ export class PartyBattleManager {
           if (dungeon.firstClearGold && dungeon.firstClearGold > 0) {
             session.grantRewardGold(dungeon.firstClearGold);
             firstClear.gold = dungeon.firstClearGold;
-            session.addLogEntry(`First-clear bonus: +${dungeon.firstClearGold} Gold!`, 'victory');
+            session.addLogEntry(`First-clear bonus: +${dungeon.firstClearGold} Gold!`, 'loot');
           }
           if (dungeon.firstClearXp && dungeon.firstClearXp > 0) {
             firstClear.xp = session.grantRewardXp(dungeon.firstClearXp, 'First-clear bonus');
@@ -2555,7 +2557,7 @@ export class PartyBattleManager {
             if (!itemDef) continue;
             for (let i = 0; i < quantity; i++) {
               if (session.grantRewardItem(itemId)) {
-                session.addLogEntry(`First-clear reward: ${itemDef.name}!`, 'victory');
+                session.addLogEntry(`First-clear reward: ${itemDef.name}!`, 'loot');
                 addItem(firstClear.items, itemId);
               }
             }
@@ -2674,7 +2676,7 @@ export class PartyBattleManager {
         if (!itemDef) continue;
         for (let i = 0; i < quantity; i++) {
           if (session.grantRewardItem(itemId)) {
-            session.addLogEntry(`${label}: ${itemDef.name}!`, 'victory');
+            session.addLogEntry(`${label}: ${itemDef.name}!`, 'loot');
             const loot = this.runLoot(entry, username);
             if (loot) addItem(loot.items, itemId);
           }

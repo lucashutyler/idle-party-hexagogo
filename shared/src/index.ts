@@ -436,6 +436,7 @@ export type {
   OtherPlayerState,
   RosterChange,
   RosterChanges,
+  CombatLineKind,
   CombatLogType,
   CombatLogEntry,
   ServerStateMessage,

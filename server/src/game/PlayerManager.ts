@@ -2899,7 +2899,7 @@ export class PlayerManager {
     const itemName = this.itemName(commission.choice.targetKey);
     if (!accept) {
       this.returnCommission(commission);
-      this.sessions.get(crafter)?.addLogEntry(`Turned down ${commission.owner}'s request.`, 'move');
+      this.sessions.get(crafter)?.addLogEntry(`Turned down ${commission.owner}'s request.`, 'notice');
       this.notify.notify(commission.owner, 'commission_answered', {
         title: 'Request turned down',
         body: `${crafter} turned down your request. Your ${itemName} and materials are back with you.`,
@@ -2931,7 +2931,7 @@ export class PlayerManager {
     if (!commission || commission.owner !== owner) return 'That request is no longer open.';
     if (commission.acceptedAt !== undefined) return `${commission.crafter} has already started; ask them to cancel it.`;
     this.returnCommission(commission);
-    this.sessions.get(owner)?.addLogEntry(`Took back your request to ${commission.crafter}.`, 'move');
+    this.sessions.get(owner)?.addLogEntry(`Took back your request to ${commission.crafter}.`, 'notice');
     this.sendStateToPlayer(commission.crafter);
     return null;
   }
@@ -2969,14 +2969,14 @@ export class PlayerManager {
       if (tip > 0) {
         const crafterSession = this.sessions.get(crafter);
         crafterSession?.grantGold(tip);
-        crafterSession?.addLogEntry(`${owner} tipped you ${tip} gold.`, 'victory');
+        crafterSession?.addLogEntry(`${owner} tipped you ${tip} gold.`, 'loot');
       }
       const worked = items[0] ? this.itemName(items[0].itemId) : 'your item';
       body = outcome === 'success'
         ? `${crafter} finished ${recipeName}: ${worked} is back with you.`
         : `${crafter}'s ${recipeName} failed. The materials were used up; ${worked} is back with you unchanged.`;
     }
-    this.sessions.get(owner)?.addLogEntry(body, outcome === 'success' ? 'unlock' : 'move');
+    this.sessions.get(owner)?.addLogEntry(body, outcome === 'success' ? 'unlock' : 'notice');
     this.notify.notify(owner, 'commission_finished', {
       title: outcome === 'success' ? 'Commission finished' : outcome === 'failure' ? 'Commission failed' : 'Commission cancelled',
       body,
@@ -2988,7 +2988,7 @@ export class PlayerManager {
   private expireCommissions(now: number): void {
     for (const commission of this.commissions.expired(now)) {
       this.returnCommission(commission);
-      this.sessions.get(commission.owner)?.addLogEntry(`${commission.crafter} didn't answer your request in time. Your things are back with you.`, 'move');
+      this.sessions.get(commission.owner)?.addLogEntry(`${commission.crafter} didn't answer your request in time. Your things are back with you.`, 'notice');
       this.sendStateToPlayer(commission.crafter);
     }
   }
@@ -3014,7 +3014,7 @@ export class PlayerManager {
     if (!session.addToInventory(entry.itemId, entry.quantity)) return 'Inventory full for that item (max 99)';
 
     this.mailboxes.removeEntry(username, entryId);
-    session.addLogEntry(`Accepted ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'unlock');
+    session.addLogEntry(`Accepted ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'loot');
 
     this.sendStateToPlayer(username);
     return null;
@@ -3035,7 +3035,7 @@ export class PlayerManager {
       this.sendStateToPlayer(returnTo);
     }
     const session = this.sessions.get(username);
-    session?.addLogEntry(`Declined ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'move');
+    session?.addLogEntry(`Declined ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'notice');
 
     this.sendStateToPlayer(username);
     return null;

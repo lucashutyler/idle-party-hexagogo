@@ -10,6 +10,10 @@ import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, GAME_VERSION } from '@idle-
 import { autoRetreatLine, formatPct } from '../combat/ForecastFormat';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { helpHtml } from '../ui/HelpTopics';
+import { DAMAGE_NUMBER_OPTIONS, savedDamageNumbers, setDamageNumbers } from '../ui/damageNumbers';
+import type { DamageNumbersId } from '../ui/damageNumbers';
+import { MOTION_OPTIONS, savedMotion, setMotion } from '../ui/motion';
+import type { MotionId } from '../ui/motion';
 import { TEXT_SIZES, savedTextSize, setTextSize } from '../ui/textSize';
 import type { TextSizeId } from '../ui/textSize';
 import { noteScreenOpened } from '../ui/screenOpened';
@@ -37,6 +41,20 @@ function settingsLinkRow(href: string, glyph: string, title: string, sub: string
       </span>
       <span class="settings-row-chevron" aria-hidden="true">›</span>
     </a>
+  `;
+}
+
+function deviceOptionRow(key: string, label: string, options: readonly { id: string; label: string }[], current: string, desc: string): string {
+  const buttons = options.map(option => {
+    const on = option.id === current;
+    return `<button type="button" class="settings-seg-btn${on ? ' active' : ''}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-choice="${option.id}">${option.label}</button>`;
+  }).join('');
+  return `
+    <li class="settings-option-row settings-option-row-${key}">
+      <div class="settings-option-label" id="po-${key}-label">${label}</div>
+      <div class="settings-segmented" role="radiogroup" aria-labelledby="po-${key}-label">${buttons}</div>
+      <div class="settings-option-desc">${desc}</div>
+    </li>
   `;
 }
 
@@ -135,7 +153,9 @@ export class SettingsScreen implements Screen {
         </div>
         <ul class="settings-options-list">
           ${this.renderAutoRetreatRow()}
-          ${this.renderTextSizeRow()}
+          ${deviceOptionRow('text', 'Text size', TEXT_SIZES, savedTextSize(), 'Saved on this device.')}
+          ${deviceOptionRow('numbers', 'Damage numbers', DAMAGE_NUMBER_OPTIONS, savedDamageNumbers(), 'Show damage, healing and shield amounts over fighters. Words like DODGE always show. Saved on this device.')}
+          ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
         </ul>
       </div>
     `;
@@ -152,7 +172,9 @@ export class SettingsScreen implements Screen {
 
     this.wireSegments(overlay.querySelector('.settings-option-row-retreat'), btn =>
       this.gameClient.sendSetCombatPrefs(Number(btn.dataset.retreat) as AutoRetreatPct));
-    this.wireSegments(overlay.querySelector('.settings-option-row-text'), btn => setTextSize(btn.dataset.textSize as TextSizeId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-text'), btn => setTextSize(btn.dataset.choice as TextSizeId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-numbers'), btn => setDamageNumbers(btn.dataset.choice as DamageNumbersId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-motion'), btn => setMotion(btn.dataset.choice as MotionId));
 
     bringToFront(overlay, close, { view: 'options' });
     wireFocusOnInteract(overlay);
@@ -192,21 +214,6 @@ export class SettingsScreen implements Screen {
         <div class="settings-segmented" role="radiogroup" aria-labelledby="po-retreat-label">${buttons}</div>
         <div class="settings-option-desc">Leave overworld fights when your party's chance to win is below this. Dungeons are not affected.</div>
         ${this.autoRetreatNote()}
-      </li>
-    `;
-  }
-
-  private renderTextSizeRow(): string {
-    const current = savedTextSize();
-    const buttons = TEXT_SIZES.map(size => {
-      const on = size.id === current;
-      return `<button type="button" class="settings-seg-btn${on ? ' active' : ''}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-text-size="${size.id}">${size.label}</button>`;
-    }).join('');
-    return `
-      <li class="settings-option-row settings-option-row-text">
-        <div class="settings-option-label" id="po-text-label">Text size</div>
-        <div class="settings-segmented" role="radiogroup" aria-labelledby="po-text-label">${buttons}</div>
-        <div class="settings-option-desc">Saved on this device.</div>
       </li>
     `;
   }

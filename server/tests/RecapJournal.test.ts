@@ -124,6 +124,12 @@ describe('Full bags', () => {
 });
 
 describe('Victory lines', () => {
+  it('types gold and finds as loot', () => {
+    const { session, hex } = setup();
+    session.handleVictory({ xp: 3, gold: 4, items: ['bar'] }, hex('start'), { unlockTiles: false });
+    expect(journal(session, 'loot')).toEqual(['+4 Gold', 'Found Iron Bar!']);
+  });
+
   it('leaves out +0 XP but keeps the victory, gold and finds', () => {
     const { session, hex } = setup();
     session.handleVictory({ xp: 0, gold: 4, items: ['bar'] }, hex('start'), { unlockTiles: false });
@@ -136,9 +142,9 @@ describe('Victory lines', () => {
   it('says new rooms were discovered', () => {
     const { session, hex } = setup();
     session.handleVictory({ xp: 1, gold: 0, items: [] }, hex('far'));
-    expect(journal(session, 'unlock')).toEqual(['2 new rooms discovered']);
+    expect(journal(session, 'discover')).toEqual(['2 new rooms discovered']);
     session.handleVictory({ xp: 1, gold: 0, items: [] }, hex('farEast'));
-    expect(journal(session, 'unlock')).toEqual(['2 new rooms discovered', '1 new room discovered']);
+    expect(journal(session, 'discover')).toEqual(['2 new rooms discovered', '1 new room discovered']);
     expect(journal(session).some(t => /unlocked/i.test(t))).toBe(false);
   });
 });

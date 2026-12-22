@@ -251,9 +251,12 @@ describe('ServerBattleTimer', () => {
       const all = h.flushes.flatMap(f => f.log);
       expect(all.length).toBeGreaterThan(LIVE_LOG_RING_SIZE);
       expect(h.timer.recentLog).toEqual(all.slice(-LIVE_LOG_RING_SIZE));
+      expect(h.flushes.every(f => f.logKinds.length === f.log.length)).toBe(true);
+      expect(h.timer.recentLogKinds).toEqual(h.flushes.flatMap(f => f.logKinds).slice(-LIVE_LOG_RING_SIZE));
 
       h.timer.restartBattle();
       expect(h.timer.recentLog).toEqual([]);
+      expect(h.timer.recentLogKinds).toEqual([]);
       h.timer.destroy();
     });
 

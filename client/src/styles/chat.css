@@ -860,15 +860,13 @@ body[data-chat-layout="column"] .chat-popout-composer .chat-popout-dm-target {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  body[data-chat-layout="sheet"] #chat-popout-root .chat-popout {
-    animation: none;
-  }
-  .chat-strip-arrive,
-  .chat-peek-in {
-    animation: none;
-  }
-  .chat-tab::after {
-    transition-duration: 0s;
-  }
+:where(:root[data-motion="reduced"]) body[data-chat-layout="sheet"] #chat-popout-root .chat-popout {
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) .chat-strip-arrive,
+:where(:root[data-motion="reduced"]) .chat-peek-in {
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) .chat-tab::after {
+  transition-duration: 0s;
 }

@@ -211,7 +211,8 @@ button, input, select, textarea {
   padding: 2px 0;
 }
 
-.log-entry.victory {
+.log-entry.victory,
+.log-entry.loot {
   color: var(--accent-green);
 }
 
@@ -223,11 +224,13 @@ button, input, select, textarea {
   color: var(--accent-orange);
 }
 
-.log-entry.move {
+.log-entry.move,
+.log-entry.notice {
   color: var(--accent-blue);
 }
 
-.log-entry.unlock {
+.log-entry.unlock,
+.log-entry.discover {
   color: var(--accent-gold);
 }
 
@@ -4132,15 +4135,28 @@ button.room-status-chip:active {
 }
 
 /* ── Reduced motion ──────────────────────────────────────── */
+:where(:root[data-motion="reduced"]) .three-map-party-inner,
+:where(:root[data-motion="reduced"]) .three-map-party[data-visual="fighting"] .three-map-party-inner,
+:where(:root[data-motion="reduced"]) .splash-wordmark,
+:where(:root[data-motion="reduced"]) .splash-loader span {
+  animation: none;
+}
+:where(:root[data-motion="reduced"]) #splash {
+  transition-duration: 0s;
+}
+:where(:root[data-motion="reduced"]) .notif-bell-btn,
+:where(:root[data-motion="reduced"]) .notif-dropdown,
+:where(:root[data-motion="reduced"]) .notif-toast {
+  transition: none;
+}
+:where(:root[data-motion="reduced"]) .class-restriction-pulse {
+  animation: none;
+  outline: 2px solid var(--accent-red);
+}
+/* The splash shows while the script that sets data-motion is still loading. */
 @media (prefers-reduced-motion: reduce) {
-  .three-map-party-inner,
-  .three-map-party[data-visual="fighting"] .three-map-party-inner,
-  .splash-wordmark,
-  .splash-loader span {
+  :root:not([data-motion]) :is(.splash-wordmark, .splash-loader span) {
     animation: none;
-  }
-  #splash {
-    transition-duration: 0s;
   }
 }
 

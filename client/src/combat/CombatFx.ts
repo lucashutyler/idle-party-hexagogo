@@ -1,4 +1,5 @@
 import { SKILL_CARD_TYPE_INFO } from '@idle-party-rpg/shared';
+import { damageNumbersOn } from '../ui/damageNumbers';
 import { fx, reducedMotion } from '../ui/motion';
 import { escapeHtml, formatAmount } from './CombatFormat';
 
@@ -93,8 +94,9 @@ export class CombatFx {
     return this.bannerShown;
   }
 
-  /** Damage/heal number over a unit; hits on the same unit within FLOATER_MERGE_MS merge into one. */
+  /** Damage, heal or shield number over a unit, unless the player turned numbers off; hits on the same unit within FLOATER_MERGE_MS merge into one. */
   number(key: string, at: FxPoint, amount: number, variant: FloaterVariant, opts: { crit?: boolean; overTime?: boolean; now?: number } = {}): void {
+    if (!damageNumbersOn()) return;
     const now = opts.now ?? performance.now();
     const merge = this.floaters.find(f => f.busy && f.key === key && f.variant === variant && now - f.bornAt <= FLOATER_MERGE_MS);
     if (merge) {
@@ -238,6 +240,7 @@ export class CombatFx {
   }
 
   flash(overlay: HTMLElement, strength = 0.85, duration = 260): void {
+    if (reducedMotion()) return;
     fx(overlay, [{ opacity: strength }, { opacity: 0 }], { duration, easing: 'ease-out' });
   }
 
