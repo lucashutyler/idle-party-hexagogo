@@ -147,6 +147,8 @@ describe('RoomSheet', () => {
     const station = 'Forge <b>: some recipes start here';
     sheet.show(makeModel({ station }));
     expect(q('.room-sheet-sub-station').textContent).toBe(station);
+    sheet.show(makeModel({ station, paysNoXp: true }));
+    expect(q('.room-sheet-sub-noxp').nextElementSibling).toBe(q('.room-sheet-sub-station'));
     sheet.show(makeModel({ station, info: makeInfo({ col: 6, isUnlocked: false }) }));
     expect(parent.querySelector('.room-sheet-sub-station')).toBeNull();
   });

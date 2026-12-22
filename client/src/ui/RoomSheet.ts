@@ -414,7 +414,7 @@ export class RoomSheet {
         + `<span class="room-sheet-action-name">${escapeHtml(action.name)}</span></span>`;
     }).join('');
     return this.nameHtml(info.roomName || 'Unnamed Room', this.roomLocked(model))
-      + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${station}${partyFog}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}</div>`
+      + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${noXp}${station}</div>`
       + (icons ? `<div class="room-sheet-actions">${icons}</div>` : '');
   }
 

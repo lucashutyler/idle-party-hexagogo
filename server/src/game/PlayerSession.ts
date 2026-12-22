@@ -1552,7 +1552,7 @@ export class PlayerSession {
     if (!this.character) return false;
     if (this.craftQueue.jobs.length === 0) return false;
     const recipes = this.content.getAllRecipes();
-    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id));
+    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id), id => this.canLeadTo(id));
     if (events.length === 0) return false;
     let totalCraftXp = 0;
     let produced = false;
@@ -1560,7 +1560,7 @@ export class PlayerSession {
       const recipe = recipes[ev.recipeId];
       if (recipe && !ev.handedBack) this.noteCraftOutcome(recipe, ev);
       if (ev.handedBack) {
-        this.addLogEntry(`${recipe?.name ?? 'A recipe'} now needs a room to lead to. You have your materials back.`, 'battle');
+        this.endHandedBackJob(recipe?.name ?? 'A recipe', ev);
       } else if (ev.job.commission) {
         this.onCommissionEnded?.(ev.job, ev.outputs, ev.success ? 'success' : 'failure');
         const verb = ev.success ? 'Finished' : 'Failed at';
@@ -1588,6 +1588,17 @@ export class PlayerSession {
       }
     }
     return true;
+  }
+
+  private endHandedBackJob(name: string, { job, outputs }: CompletedJobEvent): void {
+    const why = job.destinationTileId ? `The room ${name} was to lead to is gone.` : `${name} now needs a room to lead to.`;
+    if (job.artisan) this.grantGold(job.artisan.gold, 'gold_refunds');
+    if (job.commission) {
+      this.onCommissionEnded?.(job, outputs, 'cancelled');
+      this.addLogEntry(`${why} ${job.commission.owner}'s things are on their way back.`, 'battle');
+    } else {
+      this.addLogEntry(`${why} You have your ${job.artisan ? 'things and gold' : 'materials'} back.`, 'battle');
+    }
   }
 
   /** Counted when the job ends: a cancelled one gives everything back. An enhanced item is the same item, so it isn't used or made. */

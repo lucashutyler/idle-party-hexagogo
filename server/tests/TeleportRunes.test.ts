@@ -64,6 +64,18 @@ describe('crafting a teleport rune', () => {
     expect(JSON.stringify(back.getState([]))).toContain('Carve a Rune now needs a room to lead to. You have your materials back.');
   });
 
+  it('gives the materials back when the room picked is gone by the time the job ends', async () => {
+    const t = await runeWorld(['ann']);
+    t.reveal('ann', 'e1');
+    carve(t, 'ann', ROOM.e1);
+    const getTileById = t.content.getTileById.bind(t.content);
+    Object.assign(t.content, { getTileById: (id: string) => (id === ROOM.e1 ? undefined : getTileById(id)) });
+    t.sessions.ann.processCraftCompletions(10_000);
+    expect(t.sessions.ann.getInventoryCount('dust')).toBe(5);
+    expect(t.sessions.ann.getInventoryCount(keyOf('e1'))).toBe(0);
+    expect(JSON.stringify(t.sessions.ann.getState([]))).toContain('The room Carve a Rune was to lead to is gone. You have your materials back.');
+  });
+
   it('finishes offline for the room picked before a restart', async () => {
     const t = await runeWorld(['ann']);
     t.reveal('ann', 'e1');

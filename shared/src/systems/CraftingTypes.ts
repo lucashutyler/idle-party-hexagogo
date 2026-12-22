@@ -465,7 +465,7 @@ export interface CompletedJobEvent {
   delivered: ItemStack[];
   /** Output quantity lost to MAX_STACK overflow. */
   quantityLost: number;
-  /** The recipe came to need a room after this was queued, so the materials went back instead. */
+  /** A rune with no room to lead to: none was picked before the recipe made runes, or it is gone. What the job held went back instead. */
   handedBack?: true;
 }
 
@@ -525,6 +525,7 @@ export function processCompletions(
   craftLevel: number = 1,
   rng: () => number = Math.random,
   lookup?: ItemLookup,
+  canLeadTo: (roomId: string) => boolean = () => true,
 ): CompletedJobEvent[] {
   const events: CompletedJobEvent[] = [];
   while (queue.jobs.length > 0 && queue.activeStartedAtMs !== null) {
@@ -540,7 +541,7 @@ export function processCompletions(
     }
     const completesAt = queue.activeStartedAtMs + recipe.durationSeconds * 1000;
     if (completesAt > now) break;
-    if (makesRune(recipe, lookup) && !head.destinationTileId) {
+    if (makesRune(recipe, lookup) && !(head.destinationTileId && canLeadTo(head.destinationTileId))) {
       events.push({ ...deliver(inventory, recipe.id, head, false, jobHeldItems(recipe, head)), handedBack: true });
     } else {
       const success = rng() < jobSuccessChance(recipe, head, craftLevel);

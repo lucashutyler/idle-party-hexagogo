@@ -55,6 +55,11 @@ describe('staff gifts', () => {
     expect(log.saved).toEqual([]);
   });
 
+  it('gives out no rune, which would lead nowhere', () => {
+    expect(() => gifts.preview(BOSS, EVERYONE, { itemId: 'rune', quantity: 1 })).toThrow(/only leads somewhere once a player has crafted it/);
+    expect(world.audiences.options().items.map(item => item.id)).toEqual(['gem']);
+  });
+
   it('delivers, records who sent it, and hands over the item and the gold', async () => {
     const goldBefore = world.held('Anna').gold;
     expect(await sendToAll()).toMatchObject({ by: 'Boss', status: 'sent', sentCount: 2, recipientCount: 2 });
