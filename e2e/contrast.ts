@@ -40,9 +40,13 @@ function measureWords(page: Page, targets: readonly Target[]): Promise<Words[]> 
       });
       const clips: DOMRect[] = [];
       for (let up: Element | null = el; up; up = up.parentElement) {
-        if (getComputedStyle(up).overflowY === 'visible') continue;
-        const { left, top } = up.getBoundingClientRect();
-        clips.push(new DOMRect(left + up.clientLeft, top + up.clientTop, up.clientWidth, up.clientHeight));
+        const { overflowY, position } = getComputedStyle(up);
+        if (overflowY !== 'visible') {
+          const { left, top } = up.getBoundingClientRect();
+          clips.push(new DOMRect(left + up.clientLeft, top + up.clientTop, up.clientWidth, up.clientHeight));
+        }
+        // Nothing further out clips a fixed box.
+        if (position === 'fixed') break;
       }
       const spots = rects.flatMap(({ x, y, width, height }) => Array.from({ length: 60 }, (_, i) => ({
         x: Math.round(x + width * ((i % 12) + 0.5) / 12), y: Math.round(y + height * (0.25 + 0.5 * Math.floor(i / 12) / 4)),
@@ -62,11 +66,15 @@ function measureWords(page: Page, targets: readonly Target[]): Promise<Words[]> 
  * so are words that moved or changed meanwhile.
  */
 export async function lowContrast(page: Page, incomplete: readonly Result[]): Promise<string[]> {
-  const targets = incomplete.filter(({ id }) => id === 'color-contrast').flatMap(({ nodes }) => nodes)
-    .map(node => ({ selector: node.target.join(' '), needs: parseFloat((node.any[0]?.data as { expectedContrastRatio?: string } | undefined)?.expectedContrastRatio ?? '4.5') }));
+  return lowContrastOf(page, incomplete.filter(({ id }) => id === 'color-contrast').flatMap(({ nodes }) => nodes)
+    .map(node => ({ selector: node.target.join(' '), needs: parseFloat((node.any[0]?.data as { expectedContrastRatio?: string } | undefined)?.expectedContrastRatio ?? '4.5') })));
+}
+
+/** `strict` is for text a test names itself, such as a disabled button's, which axe skips: nothing is excused, and text that can't be measured is a problem. */
+export async function lowContrastOf(page: Page, targets: readonly Target[], strict = false): Promise<string[]> {
   if (targets.length === 0) return [];
   const words = await measureWords(page, targets);
-  if (words.length === 0) return [];
+  if (words.length === 0) return strict ? ['nothing was measured'] : [];
   const style = await page.addStyleTag({ content: HIDE_TEXT });
   const image = (await page.screenshot({ scale: 'css' })).toString('base64');
   await style.evaluate(el => (el as HTMLElement).remove());
@@ -102,5 +110,6 @@ export async function lowContrast(page: Page, incomplete: readonly Result[]): Pr
     });
   }, { image, words: still });
   test.info().annotations.push({ type: 'contrast', description: `${targets.length} undecided by axe, ${still.length} measured, ${low.filter(({ known }) => known).length} low by design` });
-  return low.filter(({ known }) => !known).map(({ line }) => line);
+  const missed = strict ? targets.filter(({ selector }) => !still.some(word => word.selector === selector)).map(({ selector }) => `${selector} was not measured`) : [];
+  return [...low.filter(({ known }) => strict || !known).map(({ line }) => line), ...missed];
 }

@@ -13,7 +13,8 @@ export const REPLACE_TEXT_FIELDS = {
   shops: ['name'],
   zones: ['displayName'],
   encounters: ['name'],
-  rooms: ['name'],
+  rooms: ['name', 'harvest.name', 'harvest.verb'],
+  tileTypes: ['name', 'harvest.name', 'harvest.verb'],
   worldEvents: ['name', 'description'],
   cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
   lore: ['title', 'text', 'series'],
@@ -64,12 +65,19 @@ interface TextSlot {
   write: (text: string) => void;
 }
 
-/** The strings of a field: the field itself, each string of a list as `field[i]`, or for `list[].field` that field of each entry as `list[id].field`. */
+/** The strings of a field: the field itself, each string of a list as `field[i]`, for `list[].field` that field of each entry as `list[id].field`, or for `part.field` that field of an object. */
 function textSlots(entry: Record<string, unknown>, field: string): TextSlot[] {
   const [list, inner] = field.split('[].');
   if (inner) {
     const rows = Array.isArray(entry[list]) ? entry[list] as Record<string, unknown>[] : [];
     return rows.flatMap(row => textSlots(row, inner).map(slot => ({ ...slot, label: `${list}[${String(row.id)}].${slot.label}` })));
+  }
+  const [part, partField] = field.split('.');
+  if (partField) {
+    const value = entry[part];
+    return typeof value === 'object' && value !== null
+      ? textSlots(value as Record<string, unknown>, partField).map(slot => ({ ...slot, label: field }))
+      : [];
   }
   const value = entry[field];
   if (typeof value === 'string') return [{ label: field, text: value, write: text => { entry[field] = text; } }];

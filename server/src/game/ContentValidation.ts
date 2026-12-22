@@ -2,6 +2,7 @@ import {
   MAX_BOOSTER_REWARD_PERCENT,
   rewardPercentProblems,
   roomEffectProblems,
+  harvestProblems,
   worldEventProblems,
   themeCountProblem,
   themeProblems,
@@ -37,7 +38,7 @@ import {
   validateSkillDefinition,
   mapPlacementProblem,
 } from '@idle-party-rpg/shared';
-import type { DefendableRoom, DungeonReward, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { DefendableRoom, DungeonReward, HarvestOverride, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
@@ -51,6 +52,7 @@ import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
 import { sceneryProblems } from './SceneryChecks.js';
+import { harvestInfo } from './HarvestContent.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -296,6 +298,17 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
   };
 
+  const checkHarvest = (harvest: HarvestOverride | undefined, label: string): void => {
+    if (harvest === undefined || harvest === 'none') return;
+    const shape = harvestProblems(harvest);
+    problems.push(...shape.map(problem => `${label} ${problem}`));
+    if (shape.length > 0) return;
+    const fixable = harvest.loot.some(entry => itemIds.has(entry.itemId));
+    for (const { itemId } of harvest.loot) {
+      if (!itemIds.has(itemId)) problems.brokenLink(`${label} harvest gives unknown item '${itemId}'.`, fixable);
+    }
+  };
+
   const checkDefendable = (tile: WorldTileDefinition, defendable: DefendableRoom): void => {
     const label = `Room '${tile.name}' (${tile.id})`;
     const shape = defendableProblems(defendable);
@@ -391,6 +404,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     checkRoomRequirements(tile.entryRequirements, `Room '${tile.name}' (${tile.id})`);
     checkEffects(tile.effects, `Room '${tile.name}' (${tile.id})`);
+    checkHarvest(tile.harvest, `Room '${tile.name}' (${tile.id})`);
     if (tile.waypoint) {
       if (!isWaypointCost(tile.waypoint.cost)) {
         problems.push(`Room '${tile.name}' (${tile.id}) waypoint cost must be a whole number from 0 to ${MAX_WAYPOINT_COST}.`);
@@ -507,6 +521,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     checkRoomRequirements(tileType.entryRequirements, `Tile type '${tileType.id}'`);
     checkEffects(tileType.effects, `Tile type '${tileType.id}'`);
+    checkHarvest(tileType.harvest, `Tile type '${tileType.id}'`);
   }
 
   // --- Shops ---
@@ -749,7 +764,7 @@ export function findContentInfo(snapshot: ContentSnapshot): string[] {
       info.push(`Monster '${monster.id}' has no tier, but its HP is in the '${suggested}' range for its damage — consider tier '${suggested}' (tiers are never set automatically).`);
     }
   }
-  info.push(...waypointInfo(snapshot));
+  info.push(...waypointInfo(snapshot), ...harvestInfo(snapshot));
   return info;
 }
 

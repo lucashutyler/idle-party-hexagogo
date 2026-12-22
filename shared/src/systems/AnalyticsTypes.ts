@@ -100,6 +100,7 @@ export const ANALYTICS_ACTIONS = {
   use_portal: 'Use a town portal',
   use_waypoint: 'Travel by waypoint',
   recall: 'Return to town',
+  harvest: 'Harvest in a room',
   craft_queue: 'Craft an item',
   artisan_order: 'Order from an artisan',
   commission_request: 'Commission a player',

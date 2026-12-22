@@ -901,6 +901,25 @@ export type {
   QuestChainNext,
 } from './systems/QuestTypes.js';
 
+// Harvest nodes
+export {
+  DEFAULT_HARVEST_VERB,
+  MAX_HARVEST_NAME,
+  MAX_HARVEST_VERB,
+  MAX_HARVEST_ICON,
+  MIN_HARVEST_WAIT_MINUTES,
+  MAX_HARVEST_WAIT_MINUTES,
+  MAX_HARVEST_LOOT,
+  harvestProblems,
+  harvestSpotOf,
+  harvestRoomKey,
+  harvestTypeKey,
+  harvestLoot,
+  withoutHarvestLoot,
+  publicHarvestOf,
+} from './systems/HarvestTypes.js';
+export type { HarvestNode, HarvestOverride, HarvestSpot, PublicHarvestNode, ClientHarvest } from './systems/HarvestTypes.js';
+
 // Dungeon types
 export {
   SEED_DUNGEONS,
@@ -951,7 +970,7 @@ export type { FightKind, SimPlaceContent } from './systems/SimSetup.js';
 // Guild finder, applications, chat moderation and scores
 export {
   GUILD_LOG_STAFF, GUILD_MUTE_MINUTES, GUILD_APPLICATION_TTL_MS, MAX_GUILD_APPLICATION_QUEUE, MAX_OPEN_GUILD_APPLICATIONS, STAFF_CLEARABLE_GUILD_FIELDS,
-  canRemoveGuildMessage, guildMuteText, isGuildMuteMinutes, isMuteActive,
+  canRemoveGuildMessage, guildMuteText, waitText, isGuildMuteMinutes, isMuteActive,
 } from './systems/GuildTypes.js';
 export type { GuildApplicationInfo, GuildMuteInfo, GuildMuteMinutes, OwnGuildApplicationInfo, StaffClearableGuildField } from './systems/GuildTypes.js';
 export {

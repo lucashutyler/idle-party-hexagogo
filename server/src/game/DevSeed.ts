@@ -202,7 +202,7 @@ function raidEntranceUpgrade(content: ContentStore, generatedTiles: WorldTileDef
     && live.name === V2_RAID_ENTRANCE.name
     && live.type === V2_RAID_ENTRANCE.type
     && !live.dungeonId && !live.shopId && !live.npcId && !live.requiredItemId
-    && !live.encounterTable && !live.entryRequirements && !live.transitions?.length && !live.waypoint && !live.defendable;
+    && !live.encounterTable && !live.entryRequirements && !live.transitions?.length && !live.waypoint && !live.harvest && !live.defendable;
   return untouched ? generated : null;
 }
 

@@ -170,6 +170,19 @@ describe('room entry', () => {
     expect(el.querySelector<HTMLElement>('[data-codex-show]')!.dataset.codexShow).toBe('g_dock');
   });
 
+  it('names the harvest node here, the room\'s own or its type\'s', async () => {
+    const quarry = { ...CODEX_WORLD.tileTypes.plains, id: 'quarry', harvest: { name: 'Copper <b> seam', waitMinutes: 60 } };
+    const reeds = { name: 'Reed bed', icon: '🌾', waitMinutes: 60 };
+    const here = async (extra: object) => {
+      const tiles = CODEX_WORLD.tiles.map(tile => (tile.id === 'g_field' ? { ...tile, type: 'quarry', ...extra } : tile));
+      world = await loadCodexWorld({ ...CODEX_WORLD, tiles, tileTypes: { ...CODEX_WORLD.tileTypes, quarry } });
+      return sectionText(render(codexEntryHtml({ kind: 'room', id: 'g_field' }, ctx(), false)), 'Here');
+    };
+    expect(await here({})).toBe('Here 🧺 Copper <b> seam');
+    expect(await here({ harvest: reeds })).toBe('Here 🌾 Reed bed');
+    expect(await here({ harvest: 'none' })).toBe('');
+  });
+
   it('shows the party\'s own room without Go', () => {
     const el = render(codexEntryHtml({ kind: 'room', id: 'g_field' }, ctx(), false));
     expect(text(el.querySelector('.codex-chip-here'))).toBe('You are here');

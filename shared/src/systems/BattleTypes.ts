@@ -269,6 +269,8 @@ export interface ServerStateMessage {
   partyFog?: string[];
   /** The other waypoints this player has visited. Present only while the party stands at a waypoint, outside a dungeon. */
   waypoints?: import('../hex/Waypoint.js').ClientWaypoint[];
+  /** What this player can gather in the party's room. Absent without a node there and inside a dungeon. */
+  harvest?: import('./HarvestTypes.js').ClientHarvest;
   /** The last finished run, sent until the client acks it with `ack_dungeon_result`. In memory only. */
   dungeonResult?: DungeonRunResult;
   /** Absent when no scene waits and scenes play on their own. */
@@ -505,7 +507,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'harvest_refused' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -667,6 +669,11 @@ export interface ClientUseWaypointMessage {
 /** Take the party back to this player's town, for free, once per RECALL_COOLDOWN_MS. */
 export interface ClientRecallMessage {
   type: 'recall';
+}
+
+/** Gather from the node in the party's room, for this player alone. */
+export interface ClientHarvestMessage {
+  type: 'harvest';
 }
 
 export const RECALL_COOLDOWN_MS = 30 * 60 * 1000;
@@ -838,6 +845,7 @@ export type ClientMessage =
   | ClientUsePortalMessage
   | ClientUseWaypointMessage
   | ClientRecallMessage
+  | ClientHarvestMessage
   | ClientSaveLoadoutMessage
   | ClientUpdateLoadoutMessage
   | ClientRenameLoadoutMessage

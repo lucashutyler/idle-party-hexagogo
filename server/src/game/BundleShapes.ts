@@ -5,7 +5,7 @@ import {
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
-  GuildWarSettings, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
+  GuildWarSettings, HarvestNode, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
   QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition,
   TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition,
 } from '@idle-party-rpg/shared';
@@ -238,8 +238,12 @@ const roomEffects = list(z.strictObject({
   damagePercent: number.optional(), damageTakenPercent: number.optional(), hpPercent: number.optional(), speedPercent: number.optional(),
 }), 50);
 
+const harvest = object<HarvestNode>({
+  name, icon: emoji.optional(), verb: name.optional(), waitMinutes: number, minLevel: number.optional(), loot: list(dungeonReward, 100),
+});
+
 const tileType = object<TileTypeDefinition>({
-  id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(),
+  id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(), harvest: harvest.optional(),
 });
 
 const defendable = object<DefendableRoom>({
@@ -274,6 +278,7 @@ const room = object<WorldTileDefinition>({
   transitions: list(object<MapTransitionLink>({ mapId: safeId, tileId: safeId, entryRequirements }), 100).optional(),
   waypoint: z.strictObject({ cost: number }).optional(),
   effects: checkWith(value => (value === 'none' ? z.literal('none') : roomEffects), '').optional(),
+  harvest: checkWith(value => (value === 'none' ? z.literal('none') : harvest), '').optional(),
   defendable: defendable.optional(),
 });
 

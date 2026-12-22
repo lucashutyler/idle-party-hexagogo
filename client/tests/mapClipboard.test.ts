@@ -81,6 +81,7 @@ describe('planning a paste', () => {
     ['item', { entryRequirements: { requiredItemId: 'gone' } }, 'item "gone"'],
     ['quest', { entryRequirements: { requiredQuestIds: ['errand', 'gone'] } }, 'quest "gone"'],
     ['effect monster', { effects: [{ target: { kind: 'monster_ids', monsterIds: ['rat', 'gone'] }, hpPercent: 5 }] }, 'monster "gone"'],
+    ['harvest item', { harvest: { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'gone', chance: 1 }] } }, 'item "gone"'],
   ])('refuses rooms whose %s this version lacks', (_what, extra, message) => {
     const plan = planPaste(copyRooms([room('a', 0, 0, extra)])!, { col: 9, row: 9 }, 'main', null, content([]));
     expect(plan.problem).toContain(message);
@@ -91,6 +92,17 @@ describe('planning a paste', () => {
     expect(planPaste(copyRooms(many)!, { col: 0, row: 500 }, 'main', null, content([])).problem).toContain('500');
     expect(planPaste(copyRooms(many.slice(1))!, { col: 0, row: 500 }, 'main', null, content([])).problem).toBeNull();
   });
+});
+
+it('copies a room\'s own harvest node, and that it has none', () => {
+  for (const harvest of ['none' as const, { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] }]) {
+    expect(copyRooms([room('a', 0, 0, { harvest })])!.rooms[0].fields.harvest).toEqual(harvest);
+  }
+});
+
+it('copies a harvest node and a guild reward together', () => {
+  const fields = { harvest: { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] }, defendable: { gold: 5, to: 'bank' as const } };
+  expect(copyRooms([room('a', 0, 0, fields)])!.rooms[0].fields).toMatchObject(fields);
 });
 
 it('copies a room\'s own fight effects, and that it has none', () => {

@@ -25,6 +25,8 @@ interface Chip {
   levelDanger?: boolean;
   pip?: string;
   locked?: boolean;
+  /** Can't be used yet; a tap says why. */
+  waiting?: boolean;
   onClick?: () => void;
 }
 
@@ -94,12 +96,13 @@ export class RoomStatusPanel {
       icon: action.icon,
       label: actionLabel(action),
       short: actionShortLabel(action),
-      badge: action.locked ? ROOM_ICONS.lock : undefined,
+      badge: action.locked ? ROOM_ICONS.lock : action.waitBadge,
       detail: action.locked ? LOCKED_DETAIL : action.danger ? `${action.detail} · ${LEVEL_DANGER_TEXT}` : action.detail,
-      level: action.kind === 'travel' && !action.locked ? action.detail : undefined,
+      level: action.kind === 'travel' && !action.locked ? action.detail : action.blocked,
       levelDanger: !action.locked && action.danger,
       pip: questPipClass(action),
       locked: action.locked,
+      waiting: action.blocked !== undefined,
       onClick: () => this.onAction(action),
     }));
     if (status.othersHere > 0) {
@@ -128,6 +131,7 @@ export class RoomStatusPanel {
     const el = document.createElement(chip.onClick ? 'button' : 'div');
     el.className = chip.onClick ? 'room-status-chip' : 'room-status-chip room-status-chip-static';
     if (chip.locked) el.classList.add('room-status-chip-locked');
+    if (chip.waiting) el.classList.add('room-status-chip-waiting');
     if (chip.onClick) {
       (el as HTMLButtonElement).type = 'button';
       el.dataset.chipIndex = String(index);
