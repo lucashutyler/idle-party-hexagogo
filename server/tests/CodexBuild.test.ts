@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { deflateRawSync } from 'zlib';
-import type { CodexSaveData, EncounterDefinition, MonsterDefinition, ServerCodexMessage, ShopDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { CodexSaveData, EncounterDefinition, LoreDefinition, MonsterDefinition, ServerCodexMessage, ShopDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { CodexKnowledge } from '../src/game/codex/CodexKnowledge.js';
 import { buildCodexMessage, codexContentIndex } from '../src/game/codex/CodexBuild.js';
 import type { CodexContent } from '../src/game/codex/CodexBuild.js';
@@ -18,7 +18,12 @@ function build(content: CodexContent, save: CodexSaveData, unlocked: readonly st
 }
 
 describe('Codex reply secrecy', () => {
+  const tale = (id: string): LoreDefinition => (
+    { id, title: `Tale of ${id}`, text: `Once, in ${id}, nobody spoke.`, series: 'Quiet Tales', order: 1, triggers: [{ kind: 'monster', monsterId: 'toad' }] }
+  );
+  const lore = { sedge: tale('sedge'), fen: tale('fen') };
   const states: [string, CodexSaveData, string[]][] = [
+    ['one lore page', { lore: ['fen', 'gone_page'], recent: [{ kind: 'lore', id: 'gone_page' }, { kind: 'lore', id: 'sedge' }, { kind: 'lore', id: 'fen' }] }, ['field']],
     ['empty', {}, ['field']],
     ['a first fight', { monsters: ['goblin'], encounters: ['goblins'] }, ['field', 'mill', 'gate']],
     ['a shop visit', { monsters: ['goblin', 'wolf'], encounters: ['goblins', 'wolves'], shops: ['mill_post'], items: ['ear'] }, ['field', 'mill']],
@@ -45,12 +50,20 @@ describe('Codex reply secrecy', () => {
 
   for (const [name, save, unlocked] of states) {
     it(`holds only discovered facts: ${name}`, () => {
-      const content = codexContent();
+      const content = Object.assign(codexContent(), { getAllLore: () => lore });
       const kills = { goblin: 3, wolf: 1, ghost_monster: 2 };
       const { reply, knowledge } = build(content, save, unlocked, kills);
       expectOnlyDiscovered(reply, knowledge, content, unlocked, kills);
     });
   }
+
+  it('lists found lore without its text or triggers, and leaves the key out when there is none', () => {
+    const content = Object.assign(codexContent(), { getAllLore: () => lore });
+    const { reply } = build(content, { lore: ['fen'], recent: [{ kind: 'lore', id: 'sedge' }, { kind: 'lore', id: 'fen' }] });
+    expect(reply.lore).toEqual([{ id: 'fen', title: 'Tale of fen', series: 'Quiet Tales', order: 1 }]);
+    expect(reply.recent).toEqual([{ kind: 'lore', id: 'fen' }]);
+    expect(build(content, {}).reply).not.toHaveProperty('lore');
+  });
 
   it('never names a monster the player has not met, even in fights and tables', () => {
     const { reply } = build(codexContent(), { monsters: ['goblin'], encounters: ['camp', 'goblins'] }, ['ridge', 'field']);

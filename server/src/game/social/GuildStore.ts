@@ -4,7 +4,7 @@ import {
   parseGuildTag,
 } from '@idle-party-rpg/shared';
 import type {
-  GuildApplicationInfo, GuildBankLogEntry, GuildEventInfo, GuildEventReply, GuildInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo, ItemStack,
+  GuildApplicationInfo, GuildBankLogEntry, GuildEventInfo, GuildEventReply, GuildInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo, ItemStack, WarFighterSlot,
 } from '@idle-party-rpg/shared';
 import { UnreadableDataFileError, isDamagedDataFileError, isJsonObject, moveAside, readJsonFile, writeJsonFileAtomic } from '../JsonFiles.js';
 
@@ -66,10 +66,22 @@ export interface GuildData {
   /** Absent until something is counted. */
   progress?: GuildProgress;
   achievements?: { id: string; at: number }[];
+  /** Teams for guild rooms, by room id. A room without fighters has no entry. */
+  warTeams?: Record<string, WarFighterSlot[]>;
+  /** Room rewards the bank had no room for. They go in as it empties. */
+  warRewards?: HeldWarReward[];
+  /** The saved `permissions` were chosen after `war` existed, so leaving it out was meant. */
+  knowsWarPermission?: true;
 }
 
-export function bankHoldsAnything({ bank }: GuildData): boolean {
-  return !!bank && (bank.gold > 0 || bank.items.length > 0);
+/** An item, or gold when `itemId` is null. */
+export interface HeldWarReward {
+  itemId: string | null;
+  amount: number;
+}
+
+export function bankHoldsAnything({ bank, warRewards }: GuildData): boolean {
+  return !!warRewards?.length || (!!bank && (bank.gold > 0 || bank.items.length > 0));
 }
 
 const GUILD_FILE = path.resolve('data', 'guilds.json');
@@ -244,6 +256,32 @@ function isEarnedAchievement(value: unknown): value is { id: string; at: number 
   return isJsonObject(value) && GUILD_ACHIEVEMENTS.some(a => a.id === value.id) && Number.isFinite(value.at);
 }
 
+function isWarFighterSlot(value: unknown): value is WarFighterSlot {
+  return isJsonObject(value) && typeof value.username === 'string' && Number.isInteger(value.position) && (value.position as number) >= 0 && (value.position as number) <= 8;
+}
+
+function isHeldWarReward(value: unknown): value is HeldWarReward {
+  return isJsonObject(value) && (value.itemId === null || typeof value.itemId === 'string') && isWholeItemCount(value.amount);
+}
+
+function readableWarTeams(value: unknown, members: readonly GuildMemberEntry[]): { warTeams?: Record<string, WarFighterSlot[]> } {
+  if (!isJsonObject(value)) return {};
+  const ready = new Set(members.filter(m => m.warReady).map(m => m.username));
+  const teams = Object.entries(value).flatMap(([roomId, slots]): [string, WarFighterSlot[]][] => {
+    const fighters = Array.isArray(slots) ? slots.filter(isWarFighterSlot).filter(slot => ready.has(slot.username)) : [];
+    return fighters.length > 0 ? [[roomId, fighters]] : [];
+  });
+  return teams.length > 0 ? { warTeams: Object.fromEntries(teams) } : {};
+}
+
+/** Officers get `war` once in a guild whose own rank settings are older than it; after that the leader's choice stands. */
+function withWarPermission(guild: GuildData): GuildData {
+  const { permissions } = guild.info;
+  if (!permissions || guild.knowsWarPermission) return guild;
+  const officer = permissions.officer.includes('war') ? permissions.officer : [...permissions.officer, 'war' as const];
+  return { ...guild, info: { ...guild.info, permissions: { ...permissions, officer } }, knowsWarPermission: true };
+}
+
 function readableList<K extends string, T>(key: K, value: unknown, isReadable: (entry: unknown) => entry is T): { [P in K]?: T[] } {
   const list = Array.isArray(value) ? value.filter(isReadable) : [];
   return (list.length > 0 ? { [key]: list } : {}) as { [P in K]?: T[] };
@@ -251,9 +289,9 @@ function readableList<K extends string, T>(key: K, value: unknown, isReadable: (
 
 /** Anything unreadable outside `info`'s first fields and `members` is dropped on its own: it must never cost the guild. */
 function withReadableExtras(guild: GuildData): GuildData {
-  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, ...rest } = guild;
+  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, warTeams, warRewards, knowsWarPermission, ...rest } = guild;
   const { events: readableEvents } = readableList('events', events, isGuildEvent);
-  return {
+  return withWarPermission({
     ...rest,
     info: withReadableInfo(guild.info),
     ...readableList('invites', invites, isGuildInvite),
@@ -265,7 +303,10 @@ function withReadableExtras(guild: GuildData): GuildData {
     ...(readableEvents ? { events: readableEvents.map(event => ({ ...event, replies: event.replies.filter(isEventReply) })) } : {}),
     ...readableProgress(progress),
     ...readableList('achievements', achievements, isEarnedAchievement),
-  };
+    ...readableWarTeams(warTeams, guild.members),
+    ...readableList('warRewards', warRewards, isHeldWarReward),
+    ...(knowsWarPermission === true ? { knowsWarPermission } : {}),
+  });
 }
 
 function withReadableInfo(info: GuildInfo): GuildInfo {

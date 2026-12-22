@@ -364,7 +364,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [ ] Weekly stats summary by email (monsters defeated, XP, items)
 - [x] Tab title shows new messages and invites while the game is in a background tab
 - [x] PWA scaffolding (installable manifest, service worker, offline app-shell caching)
-- [ ] Guild room combat notifications
+- [x] Guild room notifications (picked for a team, rooms won, kept and lost, how your team did)
 - [ ] SMS / Discord channel drivers
 
 ### Towns & Economy
@@ -453,12 +453,13 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Names on every control of the main screens for screen readers, checked by tests
 - [x] Rooms on the map can be reached, heard and opened from the keyboard, and the page can be pinched larger
 - [x] Browser tests of every main screen and most windows for accessibility rules, focus and Escape
+- [x] Colours setting for red-green and blue-yellow colour blindness, with a rarity bar on items so colour is never the only sign
 - [x] Text table for other languages (navigation, settings list, sign-in, name and class pick so far; English only for players)
 - [x] Modern mobile-game visual style (Lilita One + Nunito, glossy panels, chunky buttons, design tokens)
 - [x] Real-time combat screen (action rings, cast bars with telegraphs, status pips, floating numbers, reaction cards, skill bar with charge sweeps, live log ticker, between-fights status chip, art that fills small boards; adapts to portrait/landscape; honours reduced motion)
 - [x] One toast system for refusals, notifications, recaps and unlocks, with a notice when players walk into your room (can be turned off)
 - [x] Combat display options (battle log filters for damage, healing, skills, loot, deaths and rooms; damage numbers on or off; motion follows the device, reduced or full; saved per device)
-- [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 19 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, cutscenes, the splash logo, the class/slot/nav icon sets, and map sheets — all declared once in a shared registry
+- [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 20 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, cutscenes, lore pages, the splash logo, the class/slot/nav icon sets, and map sheets — all declared once in a shared registry
 - [x] Nav battle status indicators (ring while fighting, flash on victory/defeat)
 - [x] Server unavailable / offline screen with retry
 - [x] Desktop font scaling (token font scale, larger on desktop via media query)
@@ -500,6 +501,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
 - [x] Gift codes (one shared code or a batch of single-use ones, redeemed in Settings into the mailbox)
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
+- [x] Guild rooms and guild war settings (a daily reward per room, when battles are fought and under which rules)
+- [x] Guild room battles on the server (teams, the daily battle, rewards, history and logs)
+- [x] Guild rooms on the map, in the room sheet and in the guild panel
 - [x] World events tab, and room effects in the tile type and room editors
 - [x] Read-only player inspector with JSON export
 - [x] View as player (super admins watch a player's game live, read only, without showing them online; every view is logged)
@@ -517,7 +521,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
 - [x] Skill tree editor (skills as versioned content — composable effect options, editable unlock levels, per-class slot schedules, item/set skill grants)
-- [x] CRM artwork upload pipeline (17 of the 19 asset kinds share one upload API; items / monsters / zones / tile types / map parchment / cutscene pictures also have an in-modal uploader)
+- [x] CRM artwork upload pipeline (18 of the 20 asset kinds share one upload API; items / monsters / zones / tile types / map parchment / cutscene pictures / lore pictures also have an in-modal uploader)
 - [ ] Set and shop artwork management (deferred — set art has no render site, and shop art is fetched by zone id rather than shop id)
 - [x] Asset coverage report (which content is still missing artwork, accounting for fallback chains, plus orphaned files)
 - [x] Game designer access only
@@ -533,6 +537,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] simulate_battle — test fights over MCP: a made-up party against an encounter, zone, room or dungeon floor, live or draft, with the win rate, a fight log and what-if numbers (#299)
 - [x] Cutscene authoring over MCP: whole scenes, single steps, pictures and checks
 - [x] Cutscene triggers on the server: who reaches which scene and when, a short queue, saving and secrecy
+- [x] Lore pages on the server: found by exploring, fighting, questing and clearing dungeons, saved and kept secret, with authoring over MCP
+- [x] Lore in the Codex window, and a Lore tab in the World Manager
 - [x] Cutscene playback: full-screen scenes that wait for a quiet moment, can always be skipped and can be watched again from the Codex
 - [x] OAuth sign-in for MCP clients — connect with just the server URL and approve on a consent page while signed in as an admin
 

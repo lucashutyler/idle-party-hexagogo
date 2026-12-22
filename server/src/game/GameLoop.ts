@@ -11,6 +11,8 @@ import { JsonGuildScoreStore } from './social/GuildScoreStore.js';
 import type { GuildScoreStore } from './social/GuildScoreStore.js';
 import { JsonDungeonRecordStore } from './DungeonRecordStore.js';
 import type { DungeonRecordStore } from './DungeonRecordStore.js';
+import { JsonGuildWarStore } from './GuildWarStore.js';
+import type { GuildWarStore } from './GuildWarStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
@@ -26,6 +28,7 @@ import { DeployScheduler } from './DeployScheduler.js';
 import type { DeployResult } from './DeployScheduler.js';
 import { createDeployScheduleStore } from './DeployScheduleStore.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
+import { findLoreIssues } from './LoreContent.js';
 import { needsProblem } from './ContentNeeds.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
 import { preserveTileGuids } from './TileGuids.js';
@@ -49,6 +52,7 @@ export class GameLoop {
   private guildStore: GuildStore;
   private guildScoreStore: GuildScoreStore;
   private readonly dungeonRecordStore: DungeonRecordStore = new JsonDungeonRecordStore();
+  private readonly guildWarStore: GuildWarStore = new JsonGuildWarStore();
   private tradeStore: TradeStore;
   private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
@@ -148,7 +152,7 @@ export class GameLoop {
     this.grids = new WorldGrids(this.contentStore);
     console.log(`[Startup] World grids built (${this.grids.totalSize()} tiles across ${this.grids.mapIds().length} map(s)) in ${(performance.now() - t).toFixed(1)}ms`);
 
-    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore });
+    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore, guildWar: this.guildWarStore });
     if (replayed) console.log('[Startup] Finished a save that was cut short');
 
     // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
@@ -159,6 +163,7 @@ export class GameLoop {
     const savedMailboxes = await this.mailboxStore.load();
     const savedGuildScores = await this.guildScoreStore.load();
     const savedDungeonRecords = await this.dungeonRecordStore.load();
+    const savedGuildWar = await this.guildWarStore.load();
     console.log(`[Startup] MailboxStore loaded in ${(performance.now() - t).toFixed(1)}ms`);
 
     // Create player manager now that grids + content are ready
@@ -172,7 +177,9 @@ export class GameLoop {
       this.saveJournal,
       this.tradeStore,
       this.commissionStore,
+      this.guildWarStore,
     );
+    this.playerManager.guildWar.restore(savedGuildWar);
     this.playerManager.partyBattles.setForecaster(this.forecaster);
 
     this.playerManager.mailboxes.restore(savedMailboxes);
@@ -246,6 +253,7 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] World event tick failed:', err); }
       try { this.playerManager.tickGuilds(); }
       catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
+      this.tickGuildWar().catch(err => console.error('[GameLoop] Guild room battles failed:', err));
       this.playerManager.notify.flushDigests().catch(err => console.error('[GameLoop] Notification summaries failed:', err));
       this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
     }, CRAFT_TICK_MS);
@@ -283,6 +291,7 @@ export class GameLoop {
       clearInterval(this.craftTickInterval);
       this.craftTickInterval = undefined;
     }
+    await this.playerManager.guildWar.stop();
     clearInterval(this.friendInviteInterval);
     await this.deploySchedule.stop();
     await this.deployChain;
@@ -323,9 +332,10 @@ export class GameLoop {
     const snapshot = await this.versionStore.loadSnapshot(versionId);
     await checkSceneryAhead(snapshot.mapScenery);
     const liveWorld = this.contentStore.getWorld();
-    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes);
+    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore);
     await this.contentStore.replaceAll(snapshot);
-    const warnings = findCutsceneIssues(this.contentStore.toSnapshot()).map(issue => issue.message);
+    const deployed = this.contentStore.toSnapshot();
+    const warnings = [...findCutsceneIssues(deployed), ...findLoreIssues(deployed)].map(issue => issue.message);
     for (const warning of warnings) console.warn(`[GameLoop] Deployed with a problem: ${warning}`);
 
     // 2. Rebuild grid, refresh party tiles, relocate displaced parties
@@ -335,6 +345,7 @@ export class GameLoop {
     //     all sessions, not just online ones (idle sessions keep fighting).
     for (const session of this.playerManager.getAllSessions()) {
       session.autoUnlockSkills();
+      session.syncLore();
     }
 
     // 3. Set as active version
@@ -366,6 +377,11 @@ export class GameLoop {
     const relocated = this.playerManager.relocateDisplacedParties(this.grids, this.contentStore);
     this.playerManager.partyBattles.endOrphanedRuns();
     return relocated;
+  }
+
+  /** Not part of `tickGuilds`, which also runs at boot, when no fighter is restored yet and every team would look empty. */
+  private async tickGuildWar(): Promise<void> {
+    if (await this.playerManager.guildWar.tick()) await this.saveAll();
   }
 
   private async savePass(): Promise<void> {

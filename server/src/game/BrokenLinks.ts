@@ -1,5 +1,5 @@
 import { harvestLoot } from '@idle-party-rpg/shared';
-import type { DungeonReward, EncounterTableEntry, HarvestOverride } from '@idle-party-rpg/shared';
+import type { DefendableRoom, DungeonReward, EncounterTableEntry, HarvestOverride } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
@@ -23,6 +23,11 @@ export function unfixableTables(snapshot: ContentSnapshot): ReadonlySet<Encounte
     if (table.length > 0 && !table.some(entry => known.has(entry.encounterId))) stuck.add(table);
   }
   return stuck;
+}
+
+/** Whether a room's guild reward still has something in it without its unknown items. */
+export function keepsRoomReward({ gold, items = [] }: DefendableRoom, known: ReadonlySet<string>): boolean {
+  return gold !== undefined || items.some(entry => known.has(entry.itemId));
 }
 
 /**
@@ -70,6 +75,10 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
     keepLoot(tile);
     keep(tile.transitions, link => mapOfRoom.has(link.tileId) && mapOfRoom.get(link.tileId) === link.mapId);
     if (tile.transitions?.length === 0) delete tile.transitions;
+    if (tile.defendable && keepsRoomReward(tile.defendable, items)) {
+      keep(tile.defendable.items, entry => items.has(entry.itemId));
+      if (tile.defendable.items?.length === 0) delete tile.defendable.items;
+    }
   }
   for (const monster of snapshot.monsters) {
     if (wanted('monsters', monster.id)) keep(monster.drops, drop => items.has(drop.itemId));

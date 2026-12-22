@@ -122,10 +122,26 @@ describe('guild forms', () => {
     field('[name="joinRank"][value="member"]').checked = false;
     field('[name="joinRank"][value="recruit"]').checked = true;
     save();
-    const sent = { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events'], member: ['invite', 'kick'], recruit: [] };
+    const sent = { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'], member: ['invite', 'kick'], recruit: [] };
     expect(t.client.sendSetGuildPermissions).toHaveBeenCalledWith(sent, 'recruit');
     t.push(guild({ permissions: sent as unknown as GuildInfo['permissions'], joinRank: 'recruit' }));
     expect(dialog()).toBeNull();
+  });
+
+  it('hides the guild room permission in a world without guild rooms, and keeps it', () => {
+    const t = fakeClient(guild());
+    openGuildRankSettings(t.game);
+    expect(document.querySelector('[value="war"]')).toBeNull();
+    dismissTop();
+    t.client.lastState.social!.guildWarRev = '1';
+    openGuildRankSettings(t.game);
+    expect(field('[name="officer"][value="war"]').checked).toBe(true);
+  });
+
+  it('offers guild rooms only in a world that has them', () => {
+    const html = (has: boolean) => guildHeaderHtml(guild(), 'member', 4, 2, false, has);
+    expect(html(true)).toContain('data-guild-tool="rooms"');
+    expect(html(false)).not.toContain('data-guild-tool="rooms"');
   });
 
   it('unlists the guild and sets its focus', () => {
@@ -215,6 +231,9 @@ describe('guild log', () => {
     expect(guildLogText({ at: 1, kind: 'info', actor: 'oz', field: 'motd' })).toBe('oz changed the message of the day.');
     expect(guildLogText({ at: 1, kind: 'muted', actor: 'oz', target: 'bob', minutes: 1440 })).toBe('oz muted bob in guild chat for 24 hours.');
     expect(guildLogText({ at: 1, kind: 'muted', actor: 'oz', target: 'bob', minutes: null })).toBe('oz muted bob in guild chat until someone lifts it.');
+    expect((['war_won', 'war_kept', 'war_lost', 'war_failed'] as const).map(kind => guildLogText({ at: 1, kind, actor: 'Owls', detail: 'The keep' }))).toEqual([
+      'Owls won The keep.', 'Owls kept The keep.', 'Owls lost The keep.', 'Owls attacked The keep and didn\'t take it.',
+    ]);
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'tag' })).toBe('Game staff cleared the guild tag.');
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'event' })).toBe('Game staff cleared a planned event.');
     expect(guildLogRowsHtml([], 'all')).toContain('Nothing has been recorded yet.');

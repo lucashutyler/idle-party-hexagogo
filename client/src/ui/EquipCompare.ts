@@ -1,6 +1,6 @@
 import type { ItemDefinition, StatusResistField } from '@idle-party-rpg/shared';
 import { getItemsDisplacedByEquip } from '@idle-party-rpg/shared';
-import { RARITY_COLORS, escapeHtml } from './ItemIcon';
+import { rarityNameHtml } from './ItemIcon';
 
 type StatKey = 'atk' | 'dr' | 'mr' | StatusResistField;
 
@@ -51,7 +51,7 @@ export function renderEquipCompareBlock(
   }).join('');
 
   const names = displaced
-    .map(def => `<span style="color:${RARITY_COLORS[def.rarity ?? 'common'] ?? '#e8e8e8'}">${escapeHtml(def.name)}</span>`)
+    .map(def => rarityNameHtml(def.name, def.rarity))
     .join(' + ');
 
   return `

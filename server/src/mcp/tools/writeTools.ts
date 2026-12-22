@@ -1,7 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES } from '@idle-party-rpg/shared';
-import type { HarvestOverride, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
+import {
+  ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES,
+  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
+  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
+} from '@idle-party-rpg/shared';
+import type { DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
@@ -70,6 +74,25 @@ const HARVEST_SCHEMA = z.strictObject({
   })).min(1).max(MAX_HARVEST_LOOT),
 });
 
+const DEFENDABLE_SCHEMA = z.strictObject({
+  gold: z.number().int().min(1).max(MAX_ROOM_REWARD_GOLD).optional(),
+  items: z.array(z.strictObject({
+    itemId: z.string().min(1),
+    quantity: z.number().int().min(1).max(MAX_ROOM_REWARD_QUANTITY),
+    chance: z.number().gt(0).max(1).optional().describe('0-1, rolled once a day for the whole amount. Absent = always.'),
+  })).max(MAX_ROOM_REWARD_ITEMS).optional(),
+  to: z.enum(ROOM_REWARD_TARGETS).describe("'bank' = the owner guild's bank, 'defenders' = shared out among the fighters it put on this room."),
+});
+
+function guildWarSettingSchema(key: keyof GuildWarSettings): z.ZodType {
+  const info = GUILD_WAR_SETTING_INFO[key];
+  const number = info.kind === 'number' ? z.number().min(info.min).max(info.max) : null;
+  const value = number ? (info.kind === 'number' && info.whole ? number.int() : number) : info.kind === 'flag' ? z.boolean() : z.string();
+  return value.nullish().describe(`${info.description} Default ${GUILD_WAR_DEFAULTS[key]}.`);
+}
+
+const GUILD_WAR_SETTINGS_SCHEMA = z.strictObject(Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => [key, guildWarSettingSchema(key)])));
+
 const TILE_INPUT_SHAPE = {
   mapId: z.string().optional(),
   col: z.number(),
@@ -100,6 +123,8 @@ const TILE_INPUT_SHAPE = {
     .describe('Small changes to fights in this room, in place of its tile type\'s effects; \'none\' only takes those away. See the tileTypes schema for the caps.'),
   harvest: z.union([z.literal('none'), HARVEST_SCHEMA]).optional()
     .describe('A node each player can gather from by hand in this room, in place of its tile type\'s; \'none\' only takes that away. See the tileTypes schema.'),
+  defendable: DEFENDABLE_SCHEMA.optional()
+    .describe('Makes this a guild room: guilds fight over it once a day and its owner gets this reward. Needs a walkable room. See get_content_schema type guildWar.'),
 };
 
 export async function upsertContent(deps: McpToolDeps, type: DraftContentType, versionId: string, entry: Record<string, unknown>) {
@@ -149,6 +174,7 @@ interface UpsertTileInput {
   waypoint?: RoomWaypoint;
   effects?: RoomEffectsOverride;
   harvest?: HarvestOverride;
+  defendable?: DefendableRoom;
 }
 
 interface ClearedRoomFields {
@@ -245,6 +271,16 @@ export async function setStartTile(deps: McpToolDeps, versionId: string, mapId: 
     const result = await deps.draftEditor.setStartTile(versionId, mapId, col, row);
     if (!result.success) return { error: result.error };
     return { success: true, mapId: mapId || result.world.defaultMapId, startTile: { col, row } };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+export async function setGuildWarSettings(deps: McpToolDeps, versionId: string, change: Record<string, unknown>) {
+  try {
+    const result = await deps.draftEditor.setGuildWarSettings(versionId, change);
+    if (!result.success) return { error: result.error };
+    return { success: true, authored: result.world.guildWar ?? {}, inForce: resolveGuildWarSettings(result.world.guildWar) };
   } catch (err) {
     return { error: errorMessage(err) };
   }
@@ -389,7 +425,7 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'upsert_tiles',
     {
-      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, effects, harvest, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
+      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, effects, harvest, defendable, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
       inputSchema: {
         versionId: z.string(),
         tiles: z.array(z.object(TILE_INPUT_SHAPE)),
@@ -469,6 +505,18 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
     },
     async (args) => {
       const result = await setStartTile(deps, args.versionId, args.mapId, args.col, args.row);
+      return toolResult(result);
+    },
+  );
+
+  server.registerTool(
+    'set_guild_war_settings',
+    {
+      description: 'Change how the daily battles for guild rooms run in a draft version. Only the keys given change; null puts one back to its default. Returns the authored values and all settings in force. Rooms are marked with upsert_tiles (defendable).',
+      inputSchema: { versionId: z.string(), settings: GUILD_WAR_SETTINGS_SCHEMA },
+    },
+    async (args) => {
+      const result = await setGuildWarSettings(deps, args.versionId, args.settings);
       return toolResult(result);
     },
   );

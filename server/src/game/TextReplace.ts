@@ -17,6 +17,7 @@ export const REPLACE_TEXT_FIELDS = {
   tileTypes: ['name', 'harvest.name', 'harvest.verb'],
   worldEvents: ['name', 'description'],
   cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
+  lore: ['title', 'text', 'series'],
 } as const;
 
 export type ReplaceTextType = keyof typeof REPLACE_TEXT_FIELDS;

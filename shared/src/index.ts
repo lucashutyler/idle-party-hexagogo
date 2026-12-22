@@ -40,6 +40,10 @@ export type { PlacedMap, WorldLayout, WorldMapChange } from './hex/MapPlacement.
 export { MAX_WAYPOINT_COST, isWaypointCost, waypointOf } from './hex/Waypoint.js';
 export type { ClientWaypoint, RoomWaypoint } from './hex/Waypoint.js';
 export {
+  MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, ROOM_REWARD_TARGETS, cleanDefendable, defendableProblems, roomRewarding,
+} from './hex/DefendableRoom.js';
+export type { DefendableRoom, RoomRewardItem, RoomRewardTarget } from './hex/DefendableRoom.js';
+export {
   ROOM_EDIT_FIELDS,
   applyWorldEdit,
   diffRoomFields,
@@ -352,6 +356,27 @@ export { prepareScenery, unseenScenery, visibleScenery } from './systems/MapScen
 export type { PreparedScenery, UnseenScenery } from './systems/MapSceneryView.js';
 export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
 
+// Lore
+export {
+  LORE_TRIGGER_INFO,
+  MAX_LORE_ID,
+  MAX_LORE_TITLE,
+  MAX_LORE_TEXT,
+  MAX_LORE_SERIES,
+  MAX_LORE_ORDER,
+  MAX_LORE_ICON,
+  MAX_LORE_TRIGGERS,
+  MAX_LORE_KILLS,
+  MAX_LORE_PAGES,
+  loreProblems,
+  loreCountProblem,
+  loreTargetOf,
+  loreTriggers,
+} from './systems/LoreTypes.js';
+export type {
+  LoreTrigger, LoreTriggerKind, LoreTriggerInfo, LoreDefinition, CodexLore, LorePage, ClientRequestLoreMessage, ServerLorePageMessage,
+} from './systems/LoreTypes.js';
+
 // Cutscenes
 export {
   CUTSCENE_ART_KINDS,
@@ -508,6 +533,21 @@ export type {
   CombatDebuff,
   SunderMark,
 } from './systems/CombatEngine.js';
+
+// Duels (players against players)
+export { DEFAULT_DUEL_RULES, SUDDEN_DEATH_STEP, SUDDEN_DEATH_STEP_SECONDS, createDuel, stepDuel } from './systems/combat/Duel.js';
+export type { Duel, DuelResult, DuelRules, DuelStep } from './systems/combat/Duel.js';
+export {
+  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, changeGuildWarSettings, guildWarProblems, resolveGuildWarSettings,
+} from './systems/GuildWarSettings.js';
+export type { GuildWarSettingInfo, GuildWarSettings } from './systems/GuildWarSettings.js';
+export { GUILD_WAR_HISTORY_PAGE, GUILD_WAR_LOG_KEEP_DAYS, GUILD_WAR_SENDER, MAX_WAR_FIGHTERS } from './systems/GuildWarTypes.js';
+export type {
+  ClientGuildWarMessage, GuildWarAdminStatus, GuildWarBattleLog, GuildWarHistoryEntry, GuildWarMatchSummary, GuildWarMemberView, GuildWarRoomMark, GuildWarRoomView, GuildWarStanding,
+  ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighter, WarFighterSlot, WarGuildRef, WarLineup,
+} from './systems/GuildWarTypes.js';
+export { MAX_MATCH_LOG_LINES, createBracket, createRoomBattle, teamLevels } from './systems/GuildWarBracket.js';
+export type { Bracket, BracketEntrant, BracketPairing, RoomBattle, RoomBattleSetup, WarLogLine, WarMatch, WarTeam } from './systems/GuildWarBracket.js';
 
 // Combat scaling (level-relative mitigation, caps, enrage)
 export {

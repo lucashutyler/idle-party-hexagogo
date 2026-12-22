@@ -37,6 +37,7 @@ import {
   renderItemCell,
   renderEmptySlotIcon,
   RARITY_COLORS,
+  rarityNameHtml,
   escapeHtml,
   wireRoleButtons,
   writeItemSquareQty,
@@ -1374,7 +1375,7 @@ export class CharItemsScreen implements Screen {
         : purseFull ? '<div class="mailbox-warn">You can\'t carry that much gold. Spend some first.</div>' : '';
       const expiry = expiryText(entry, Date.now());
       const icon = itemId && def ? renderItemIcon(itemId, def, { extraClass: 'hero-row-icon' }) : '';
-      const refuse = entry.staffGiftId || entry.returned
+      const refuse = entry.staffGiftId || entry.war || entry.returned
         ? `<button class="social-action-btn remove-friend" data-mb-action="discard" data-entry-id="${escapeHtml(entry.id)}">Discard</button>`
         : `<button class="social-action-btn remove-friend" data-mb-action="deny" data-entry-id="${escapeHtml(entry.id)}">Decline</button>`;
       return `<div class="mailbox-row${message ? ' mailbox-row-noted' : ''}">
@@ -1426,8 +1427,8 @@ export class CharItemsScreen implements Screen {
       const summarize = (offer: TradeOffer | null) => {
         const parts = (offer?.items ?? []).map(({ itemId, quantity }) => {
           const def = this.itemDefs[itemId];
-          const color = def ? (RARITY_COLORS[def.rarity] ?? 'var(--text-1)') : 'var(--text-1)';
-          return `<span class="trade-row-item" style="color:${color}">${escapeHtml(def?.name ?? itemId)} ×${quantity}</span>`;
+          const text = `${def?.name ?? itemId} ×${quantity}`;
+          return `<span class="trade-row-item">${def ? rarityNameHtml(text, def.rarity) : escapeHtml(text)}</span>`;
         });
         if (offer?.gold) parts.push(`<span class="trade-row-item trade-gold">${offer.gold.toLocaleString()} gold</span>`);
         return parts.join(', ') || '<span class="trade-row-empty">nothing</span>';

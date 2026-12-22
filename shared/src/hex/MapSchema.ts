@@ -3,6 +3,8 @@ import type { EncounterTableEntry } from '../systems/ZoneTypes.js';
 import type { RoomEntryRequirements } from '../systems/RoomRequirements.js';
 import type { RoomEffectsOverride } from '../systems/FightModifiers.js';
 import type { HarvestOverride } from '../systems/HarvestTypes.js';
+import type { GuildWarSettings } from '../systems/GuildWarSettings.js';
+import type { DefendableRoom } from './DefendableRoom.js';
 import type { RoomWaypoint } from './Waypoint.js';
 
 /**
@@ -73,6 +75,8 @@ export interface WorldTileDefinition {
   effects?: RoomEffectsOverride;
   /** Replaces the tile type's harvest node; 'none' only takes it away. */
   harvest?: HarvestOverride;
+  /** Guilds fight over this room once a day. Never sent with the world: the server tells who may know. */
+  defendable?: DefendableRoom;
 }
 
 /**
@@ -117,6 +121,8 @@ export interface WorldData {
   /** Map new players spawn on. Defaults to DEFAULT_MAP_ID. */
   defaultMapId: string;
   tiles: WorldTileDefinition[];
+  /** Only what differs from `GUILD_WAR_DEFAULTS`. */
+  guildWar?: Partial<GuildWarSettings>;
 }
 
 /** Canonical id for the single map every legacy world is normalized into. */

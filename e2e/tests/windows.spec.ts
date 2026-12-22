@@ -79,7 +79,7 @@ test('item popup', async ({ page }) => {
   await enterGame(page, 'items');
   await openTab(page, 'items');
   const item = page.locator('.item-cell').filter({ hasText: 'Leather Vest' });
-  await expect(item).toHaveAccessibleName('2 Leather Vest');
+  await expect(item).toHaveAccessibleName('2 Common Leather Vest');
   const popup = page.locator('.item-popup');
   await expectModalKeyboard(page, item, popup);
   await item.click();

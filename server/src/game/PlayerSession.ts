@@ -207,8 +207,10 @@ import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/Cuts
 import { hasEnteredElsewhere, roomsNeverWonIn } from './cutscenes/CutscenePlaces.js';
 import type { PlayerPlace } from './cutscenes/CutscenePlaces.js';
 import { CutsceneProgress } from './cutscenes/CutsceneProgress.js';
+import { hasEarnedLore, loreIndexOf } from './codex/LoreIndex.js';
+import type { LoreFacts } from './codex/LoreIndex.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
-import type { ClientCutscenes, CutsceneScript, CutsceneTriggerKind } from '@idle-party-rpg/shared';
+import type { ClientCutscenes, CutsceneScript, CutsceneTriggerKind, LorePage, LoreTriggerKind } from '@idle-party-rpg/shared';
 import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
 import type { ActiveWorldEvent, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
@@ -281,6 +283,8 @@ export class PlayerSession {
   /** Monster ids by most recent kill, newest first. In memory only. */
   private recentKills: string[] = [];
   private codex = new CodexKnowledge();
+  /** The content lore was last worked out for. In memory only. */
+  private loreEpoch: number | null = null;
   private cutscenes = new CutsceneProgress();
   /** Where the last overworld fight began. In memory only. */
   private lastPlace: PlayerPlace | null = null;
@@ -387,6 +391,7 @@ export class PlayerSession {
     }
 
     this.unlockSystem = new UnlockSystem(this.defaultGrid(), startTile);
+    this.syncLore();
   }
 
   /** The world's default (spawn) map grid — used for spawn / starting-tile lookups. */
@@ -431,12 +436,31 @@ export class PlayerSession {
       monsterKills: this.monsterKills,
       potionBelt: this.potionBelt,
       inventory,
-    }, {
+    }, this.combatContent());
+  }
+
+  /** For a guild room battle: the character as it stands, without what is drunk or carried. */
+  getDuelInfo(gridPosition: PartyGridPosition): PartyCombatantInit {
+    if (!this.character) throw new Error('getDuelInfo called on characterless session');
+    const { className, level, equipment, skillLoadout } = this.character;
+    return buildPlayerCombatant({
+      username: this.username,
+      className,
+      level,
+      equipment,
+      equippedSkills: skillLoadout.equippedSkills,
+      actionOrder: skillLoadout.actionOrder,
+      gridPosition,
+    }, this.combatContent());
+  }
+
+  private combatContent(): Parameters<typeof buildPlayerCombatant>[1] {
+    return {
       items: this.content.itemTable(),
       sets: this.content.getAllSets(),
       skills: this.content.getAllSkills(),
       tierOf: id => this.monsterTier(id),
-    });
+    };
   }
 
   private runningElixirId(): string | undefined {
@@ -675,9 +699,11 @@ export class PlayerSession {
     this.addLogEntry('Victory!', 'victory');
 
     if (options?.unlockTiles !== false) {
+      this.syncLore();
       const found = this.unlockSystem.unlockAdjacentTiles(tile);
       if (found.length > 0) {
         this.addLogEntry(`${found.length} new room${found.length > 1 ? 's' : ''} discovered`, 'discover');
+        this.noteRoomsFound(found);
       }
     }
 
@@ -934,7 +960,7 @@ export class PlayerSession {
       startTile: world.startTile,
       defaultMapId: world.defaultMapId,
       maps: world.maps,
-      tiles: world.tiles.map(wt => {
+      tiles: world.tiles.map(({ defendable: _secret, ...wt }) => {
         const zone = getZone(wt.zone, allZones);
         return {
           ...withoutHarvestLoot(wt),
@@ -1304,6 +1330,7 @@ export class PlayerSession {
     if (!def) return { success: false, error: 'Quest not found.' };
 
     const before = this.gateProgress();
+    this.syncLore();
     const result = this.quests.turnIn(
       questId,
       this.content.getAllQuests(),
@@ -1359,6 +1386,7 @@ export class PlayerSession {
       this.addLogEntry(`Next quest: ${questTitle({ name: next.name })}. Talk to ${next.npcName}.`, 'unlock', { roomId: next.roomId });
     }
     this.announceOpenings(before);
+    this.noteLore('quest', questId);
     this.cutsceneMoment('quest_turned_in', questId, () => !before.completed.has(questId));
     return { success: true };
   }
@@ -1371,6 +1399,7 @@ export class PlayerSession {
     // First: it can finish a quest, which moves the journal, the Codex marker and the scenes below.
     const questBlock = this.buildQuestState();
     const cutscenes = this.cutsceneState();
+    this.syncLore();
 
     let charState: ClientCharacterState | null = null;
     if (this.character) {
@@ -2011,7 +2040,11 @@ export class PlayerSession {
   hasDungeonCleared(dungeonId: string): boolean { return this.clearedDungeons.has(dungeonId); }
 
   /** Record a dungeon as cleared by this player. */
-  markDungeonCleared(dungeonId: string): void { this.clearedDungeons.add(dungeonId); }
+  markDungeonCleared(dungeonId: string): void {
+    this.syncLore();
+    this.clearedDungeons.add(dungeonId);
+    this.noteLore('dungeon', dungeonId);
+  }
 
   /** All dungeon IDs this player has cleared (for persistence). */
   getClearedDungeons(): string[] { return [...this.clearedDungeons]; }
@@ -2022,6 +2055,7 @@ export class PlayerSession {
 
   /** Credit kills (one entry per monster killed); rank-ups go to the journal and the away recap. */
   recordKills(killed: readonly KilledMonster[]): void {
+    this.syncLore();
     const tally = new Map<string, { monster: KilledMonster; count: number }>();
     for (const monster of killed) {
       const seen = tally.get(monster.id);
@@ -2033,6 +2067,7 @@ export class PlayerSession {
       const after = before + count;
       this.monsterKills[monster.id] = after;
       this.recentKills = [monster.id, ...this.recentKills.filter(id => id !== monster.id)].slice(0, MASTERY_RECENT_COUNT);
+      this.noteLore('monster', monster.id);
       this.cutsceneMoment('kill_monster', monster.id, () => before === 0);
       const rankFrom = masteryRank(before, monster.tier);
       const rankTo = masteryRank(after, monster.tier);
@@ -2094,17 +2129,22 @@ export class PlayerSession {
 
   /** Credit a fight this player is in; each first meeting with a monster gets its own journal line. */
   noteCodexFight(monsters: readonly Pick<MonsterInstance, 'id' | 'name'>[], place: CodexFightPlace): void {
+    this.syncLore();
     const met = this.codex.noteFight(monsters.map(m => m.id), place);
     for (const id of met) {
       const name = monsters.find(m => m.id === id)?.name ?? id;
       this.addLogEntry(`New in your Codex: ${name}.`, 'codex', { codex: { kind: 'monster', id } });
     }
+    for (const id of met) this.noteLore('monster', id);
     for (const id of new Set(monsters.map(m => m.id))) this.cutsceneMoment('meet_monster', id, () => met.includes(id));
   }
 
   /** An item reached the bags, by any route. */
   private noteItemHeld(itemId: string): void {
-    if (this.codex.noteItem(itemId)) this.cutsceneMoment('get_item', itemId);
+    this.syncLore();
+    if (!this.codex.noteItem(itemId)) return;
+    this.noteLore('item', itemId);
+    this.cutsceneMoment('get_item', itemId);
   }
 
   /** Credit a shop the player bought or hired from, as a fight in its room would. */
@@ -2114,6 +2154,7 @@ export class PlayerSession {
 
   /** This player's whole Codex reply; its version is the `codexVersion` the state carries. */
   buildCodex(): ServerCodexMessage {
+    this.syncLore();
     const unlocked = this.unlockSystem.getUnlockedKeys();
     return buildCodexMessage(
       {
@@ -2143,6 +2184,52 @@ export class PlayerSession {
 
   private codexVersion(unlockedCount: number): string {
     return `${this.content.contentEpoch}.${this.codex.serial}.${this.codex.revision + this.cutscenes.revision}.${unlockedCount}`;
+  }
+
+  // ── Lore ──────────────────────────────────────
+
+  /** Adds, without a line, every page the player has already earned. Once per content epoch. See docs/architecture/codex.md → Lore. */
+  syncLore(): void {
+    if (this.loreEpoch === this.content.contentEpoch) return;
+    this.loreEpoch = this.content.contentEpoch;
+    const facts = this.loreFacts();
+    for (const page of loreIndexOf(this.content).pages.values()) {
+      if (!this.codex.hasLore(page.id) && hasEarnedLore(page, facts)) this.codex.backfillLore(page.id);
+    }
+  }
+
+  /** What the player's client needs to show a page they have found, or null. */
+  lorePage(id: string): LorePage | null {
+    this.syncLore();
+    const page = this.codex.hasLore(id) ? loreIndexOf(this.content).pages.get(id) : undefined;
+    return page ? { id: page.id, title: page.title, text: page.text } : null;
+  }
+
+  /** The player just did this. Call `syncLore` before their record changes and this after, or the page is added without a line. */
+  private noteLore(kind: LoreTriggerKind, target: string): void {
+    const pages = loreIndexOf(this.content).pagesOn(kind, target).filter(page => !this.codex.hasLore(page.id));
+    if (pages.length === 0) return;
+    const facts = this.loreFacts();
+    for (const page of pages) {
+      if (!hasEarnedLore(page, facts) || !this.codex.noteLore(page.id)) continue;
+      this.addLogEntry(`New in your Codex: ${page.title}.`, 'codex', { codex: { kind: 'lore', id: page.id } });
+    }
+  }
+
+  private noteRoomsFound(rooms: readonly HexTile[]): void {
+    for (const room of rooms) this.noteLore('room', room.id);
+  }
+
+  private loreFacts(): LoreFacts {
+    const finished = this.quests.getCompletedQuestIds();
+    return {
+      foundRoom: id => this.unlockSystem.isUnlockedByKey(id),
+      metMonster: id => this.codex.hasMonster(id),
+      kills: id => killCount(this.monsterKills, id),
+      heldItem: id => this.codex.hasItem(id),
+      finishedQuest: id => finished.has(id),
+      clearedDungeon: id => this.clearedDungeons.has(id),
+    };
   }
 
   // ── Cutscenes ──────────────────────────────────────
@@ -2516,11 +2603,10 @@ export class PlayerSession {
 
   /** Force-unlock a tile and its adjacent tiles (for relocation after deploy). */
   forceUnlockTileArea(tile: HexTile): void {
-    this.unlockSystem.forceUnlock(tile);
-    const neighbors = this.currentGrid().getTraversableNeighbors(tile.coord);
-    for (const neighbor of neighbors) {
-      this.unlockSystem.forceUnlock(neighbor);
-    }
+    const found = [tile, ...this.currentGrid().getTraversableNeighbors(tile.coord)].filter(room => !this.unlockSystem.isUnlocked(room));
+    this.syncLore();
+    for (const room of found) this.unlockSystem.forceUnlock(room);
+    this.noteRoomsFound(found);
   }
 
   /**
@@ -2552,6 +2638,8 @@ export class PlayerSession {
     this.codex = new CodexKnowledge();
     this.cutscenes.reset(cutsceneIndexOf(this.content).scenes);
     this.lastPlace = null;
+    this.loreEpoch = null;
+    this.syncLore();
     this.awayLedger = null;
     this.pendingRecap = null;
 
@@ -2764,6 +2852,8 @@ export class PlayerSession {
     session['recentKills'] = [];
     session['codex'] = CodexKnowledge.fromSave(data.codex);
     session['codex'].mergeBackfill(session.codexBackfill(data.dungeonRun?.dungeonId));
+    session['loreEpoch'] = null;
+    session.syncLore();
     session['combatPrefs'] = sanitizeCombatPrefs(data.combatPrefs);
     session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;

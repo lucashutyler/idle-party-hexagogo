@@ -40,6 +40,13 @@ describe('copying rooms', () => {
     });
   });
 
+  it('copies a guild room with its reward, and refuses where the item is missing', () => {
+    const source = room('a', 0, 0, { defendable: { items: [{ itemId: 'key', quantity: 2 }], to: 'bank' } });
+    const copied = copyRooms([source])!;
+    expect(planPaste(copied, { col: 5, row: 5 }, 'main', null, content([source])).creates[0].defendable).toEqual(source.defendable);
+    expect(planPaste(copied, { col: 5, row: 5 }, 'main', null, content([source], { items: {} })).problem).toContain('the item "key"');
+  });
+
   it('copies nothing from nothing', () => expect(copyRooms([])).toBeNull());
 });
 
@@ -91,6 +98,11 @@ it('copies a room\'s own harvest node, and that it has none', () => {
   for (const harvest of ['none' as const, { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] }]) {
     expect(copyRooms([room('a', 0, 0, { harvest })])!.rooms[0].fields.harvest).toEqual(harvest);
   }
+});
+
+it('copies a harvest node and a guild reward together', () => {
+  const fields = { harvest: { name: 'Vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] }, defendable: { gold: 5, to: 'bank' as const } };
+  expect(copyRooms([room('a', 0, 0, fields)])!.rooms[0].fields).toMatchObject(fields);
 });
 
 it('copies a room\'s own fight effects, and that it has none', () => {

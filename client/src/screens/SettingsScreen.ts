@@ -3,7 +3,9 @@ import { logout } from '../network/AuthClient';
 import { bringToFront, release, wireFocusOnInteract } from '../ui/ModalStack';
 import type { GameClient } from '../network/GameClient';
 import { renderNotificationPreferences } from '../ui/NotificationPreferences';
-import { escapeHtml } from '../ui/ItemIcon';
+import { RARITY_COLORS, escapeHtml, rarityLabel } from '../ui/ItemIcon';
+import { COLOR_VISIONS, savedColorVision, setColorVision } from '../ui/colorVision';
+import type { ColorVisionId } from '../ui/colorVision';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import type { AnalyticsView, AutoRetreatPct, PrivacySettings } from '@idle-party-rpg/shared';
 import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, DEFAULT_PRIVACY, GAME_VERSION } from '@idle-party-rpg/shared';
@@ -25,6 +27,7 @@ import type { TextSizeId } from '../ui/textSize';
 import { openRedeemCode } from '../ui/RedeemCodeWindow';
 import { noteScreenOpened } from '../ui/screenOpened';
 import { changeLocale, currentLocale, localeChoices, t, tHtml } from '../i18n';
+import type { TextKey } from '../i18n/format';
 
 function settingsRow(id: string, glyph: string, title: string, sub: string, extraClass = '', attrs = ''): string {
   return `
@@ -52,7 +55,7 @@ function settingsLinkRow(href: string, glyph: string, title: string, sub: string
   `;
 }
 
-function deviceOptionRow(key: string, label: string, options: readonly { id: string; label: string }[], current: string, desc: string): string {
+function deviceOptionRow(key: string, label: string, options: readonly { id: string; label: string }[], current: string, desc: string, extra = ''): string {
   const buttons = options.map(option => {
     const on = option.id === current;
     return `<button type="button" class="settings-seg-btn${on ? ' active' : ''}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-choice="${option.id}">${option.label}</button>`;
@@ -61,9 +64,24 @@ function deviceOptionRow(key: string, label: string, options: readonly { id: str
     <li class="settings-option-row settings-option-row-${key}">
       <div class="settings-option-label" id="po-${key}-label">${label}</div>
       <div class="settings-segmented" role="radiogroup" aria-labelledby="po-${key}-label">${buttons}</div>
+      ${extra}
       <div class="settings-option-desc">${desc}</div>
     </li>
   `;
+}
+
+const COLOR_VISION_LABELS = {
+  off: 'settings.colours.off',
+  redgreen: 'settings.colours.redgreen',
+  blueyellow: 'settings.colours.blueyellow',
+} as const satisfies Record<ColorVisionId, TextKey>;
+
+function colorVisionRow(): string {
+  const options = COLOR_VISIONS.map(id => ({ id, label: tHtml(COLOR_VISION_LABELS[id]) }));
+  const samples = Object.entries(RARITY_COLORS).map(([rarity, color]) =>
+    `<li style="color:${color}"><span class="rarity-swatch-chip" data-rarity="${rarity}" aria-hidden="true"></span>${rarityLabel(rarity)}</li>`).join('');
+  return deviceOptionRow('colours', tHtml('settings.colours'), options, savedColorVision(), tHtml('settings.colours.sub'),
+    `<ul class="rarity-swatches">${samples}</ul>`);
 }
 
 export class SettingsScreen implements Screen {
@@ -172,6 +190,7 @@ export class SettingsScreen implements Screen {
         <ul class="settings-options-list">
           ${this.renderAutoRetreatRow()}
           ${deviceOptionRow('text', 'Text size', TEXT_SIZES, savedTextSize(), 'Saved on this device.')}
+          ${colorVisionRow()}
           ${deviceOptionRow('numbers', 'Damage numbers', DAMAGE_NUMBER_OPTIONS, savedDamageNumbers(), 'Show damage, healing and shield amounts over fighters. Words like DODGE always show. Saved on this device.')}
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
           ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
@@ -198,6 +217,7 @@ export class SettingsScreen implements Screen {
     this.wireSegments(overlay.querySelector('.settings-option-row-retreat'), btn =>
       this.gameClient.sendSetCombatPrefs(Number(btn.dataset.retreat) as AutoRetreatPct));
     this.wireSegments(overlay.querySelector('.settings-option-row-text'), btn => setTextSize(btn.dataset.choice as TextSizeId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-colours'), btn => setColorVision(btn.dataset.choice as ColorVisionId));
     this.wireSegments(overlay.querySelector('.settings-option-row-numbers'), btn => setDamageNumbers(btn.dataset.choice as DamageNumbersId));
     this.wireSegments(overlay.querySelector('.settings-option-row-motion'), btn => setMotion(btn.dataset.choice as MotionId));
     this.wireSegments(overlay.querySelector('.settings-option-row-arrivals'), btn => setArrivalNotices(btn.dataset.choice as ArrivalNoticesId));

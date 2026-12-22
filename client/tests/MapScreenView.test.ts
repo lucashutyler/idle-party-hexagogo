@@ -300,6 +300,19 @@ describe('The room cursor while the map or the party changes', () => {
     expect(spoken()).toBe('vale 1, you are here');
   });
 
+  it('speaks again when a guild room it has found changes hands or is attacked', async () => {
+    const held = (name: string, contested?: true) => at(0, { unlocked: ['v0', 'v1'], guildWarRooms: [{ roomId: 'v1', owner: { guildId: name, name }, contested }] });
+    const m = await mount(held('Owls'));
+    container().focus();
+    press('ArrowRight');
+    const status = document.querySelector('.map-spoken')!;
+    for (const [push, says] of [[held('Owls'), ''], [held('Owls', true), 'vale 1'], [held('Lanterns'), 'vale 1']] as const) {
+      status.textContent = '';
+      m.push(push);
+      expect(spoken()).toBe(says);
+    }
+  });
+
   it('is on the room last picked by search, tracker or tap', async () => {
     const m = await mount();
     m.screen.focusRoom('v2');

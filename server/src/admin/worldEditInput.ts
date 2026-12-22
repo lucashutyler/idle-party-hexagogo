@@ -1,6 +1,6 @@
-import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanRoomEffects, harvestProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
+import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanDefendable, cleanRoomEffects, defendableProblems, harvestProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
 import type {
-  EncounterTableEntry, HarvestOverride, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
+  DefendableRoom, EncounterTableEntry, HarvestOverride, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 
 type Raw = Record<string, unknown>;
@@ -64,6 +64,13 @@ export function parseHarvest(raw: unknown): { harvest: HarvestOverride | undefin
   return problems.length > 0 ? { error: problems.join(' ') } : { harvest: raw as HarvestOverride };
 }
 
+/** A room's daily guild battle from a request body: undefined for a room nobody fights over. */
+export function parseDefendable(raw: unknown): { defendable: DefendableRoom | undefined } | { error: string } {
+  if (raw === undefined || raw === null) return { defendable: undefined };
+  const problems = defendableProblems(raw);
+  return problems.length > 0 ? { error: problems.join(' ') } : { defendable: cleanDefendable(raw as DefendableRoom) };
+}
+
 class BadWorldEdit extends Error {}
 
 function asRecord(raw: unknown, what: string): Raw {
@@ -117,6 +124,12 @@ function cleanHarvest(raw: unknown): HarvestOverride | null {
   return parsed.harvest ?? null;
 }
 
+function cleanGuildBattle(raw: unknown): DefendableRoom | null {
+  const parsed = parseDefendable(raw);
+  if ('error' in parsed) throw new BadWorldEdit(parsed.error);
+  return parsed.defendable ?? null;
+}
+
 function cleanFields(raw: Raw): RoomFields {
   const out: Raw = {};
   for (const field of ROOM_EDIT_FIELDS) {
@@ -125,6 +138,7 @@ function cleanFields(raw: Raw): RoomFields {
     switch (field) {
       case 'encounterTable': out[field] = cleanEncounterTable(value); break;
       case 'entryRequirements': out[field] = normalizeRoomRequirements(value) ?? null; break;
+      case 'defendable': out[field] = cleanGuildBattle(value); break;
       case 'effects': out[field] = cleanEffects(value); break;
       case 'harvest': out[field] = cleanHarvest(value); break;
       case 'waypoint': out[field] = cleanWaypoint(value); break;

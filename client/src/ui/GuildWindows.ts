@@ -1,4 +1,4 @@
-import type { AssignableGuildRank, ClientSocialState, GuildFocus, GuildInfo, GuildLogEntry, GuildLogKind, GuildMemberEntry, GuildMuteInfo, GuildMuteMinutes, GuildPermissions } from '@idle-party-rpg/shared';
+import type { AssignableGuildRank, ClientSocialState, GuildFocus, GuildInfo, GuildLogEntry, GuildLogKind, GuildMemberEntry, GuildMuteInfo, GuildMuteMinutes, GuildPermission, GuildPermissions } from '@idle-party-rpg/shared';
 import {
   ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GUILD_ACHIEVEMENTS, GRANTABLE_GUILD_PERMISSIONS, GUILD_FOCUSES, GUILD_FOCUS_LABELS, GUILD_MUTE_MINUTES, GUILD_PERMISSION_LABELS, GUILD_RANK_LABELS, MAX_GUILD_DESCRIPTION,
   MAX_GUILD_MOTD, MAX_GUILD_TAG, cleanGuildDescription, cleanGuildMotd, guildRankOf, guildRanksToGive, isAssignableGuildRank, parseGuildTag,
@@ -174,10 +174,11 @@ export function openGuildRankSettings(gameClient: GameClient): void {
   if (!guild) return;
   const before = currentPermissions(guild);
   const joinRank = guild.joinRank ?? 'member';
+  const hidden: ReadonlySet<GuildPermission> = new Set(gameClient.lastState?.social?.guildWarRev === undefined ? ['war'] : []);
   const rankHtml = ASSIGNABLE_GUILD_RANKS.map(rank => `
     <fieldset class="guild-form-ranks">
       <legend>${GUILD_RANK_LABELS[rank]}</legend>
-      ${GRANTABLE_GUILD_PERMISSIONS[rank].map(permission => `
+      ${GRANTABLE_GUILD_PERMISSIONS[rank].filter(p => !hidden.has(p)).map(permission => `
         <label class="report-reason"><input type="checkbox" name="${rank}" value="${permission}"${before[rank].includes(permission) ? ' checked' : ''}> ${GUILD_PERMISSION_LABELS[permission]}</label>`).join('')}
     </fieldset>`).join('');
   const joinHtml = (['member', 'recruit'] as const).map(rank => `
@@ -189,7 +190,7 @@ export function openGuildRankSettings(gameClient: GameClient): void {
       <fieldset class="guild-form-ranks"><legend>New members start as</legend>${joinHtml}</fieldset>`,
     read: (f) => {
       const checked = (rank: AssignableGuildRank): GuildPermissions[AssignableGuildRank] =>
-        GRANTABLE_GUILD_PERMISSIONS[rank].filter(p => f.querySelector<HTMLInputElement>(`[name="${rank}"][value="${p}"]`)!.checked);
+        GRANTABLE_GUILD_PERMISSIONS[rank].filter(p => (hidden.has(p) ? before[rank].includes(p) : f.querySelector<HTMLInputElement>(`[name="${rank}"][value="${p}"]`)!.checked));
       const permissions: GuildPermissions = { officer: checked('officer'), member: checked('member'), recruit: checked('recruit') };
       const start = f.querySelector<HTMLInputElement>('[name="joinRank"][value="recruit"]')!.checked ? 'recruit' : 'member';
       if (start === joinRank && samePermissions(permissions, before)) return null;
@@ -306,6 +307,7 @@ const LOG_FILTERS: readonly { id: string; label: string; kinds: readonly GuildLo
   { id: 'info', label: 'Message and tag', kinds: ['info', 'cleared'] },
   { id: 'chat', label: 'Chat', kinds: ['muted', 'unmuted', 'message_removed'] },
   { id: 'events', label: 'Events', kinds: ['event_planned', 'event_cancelled', 'achievement'] },
+  { id: 'rooms', label: 'Guild rooms', kinds: ['war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed'] },
 ];
 
 const INFO_FIELDS: Readonly<Record<NonNullable<GuildLogEntry['field']>, string>> = {
@@ -315,6 +317,8 @@ const INFO_FIELDS: Readonly<Record<NonNullable<GuildLogEntry['field']>, string>>
   finder: 'the guild finder settings',
   event: 'a planned event',
 };
+
+const UNFOUND_ROOM = 'a room you haven\'t found';
 
 export function guildLogText(entry: GuildLogEntry): string {
   const { actor, target = 'someone' } = entry;
@@ -337,6 +341,11 @@ export function guildLogText(entry: GuildLogEntry): string {
     case 'event_planned': return `${actor} planned an event: ${entry.detail ?? 'no name'}.`;
     case 'event_cancelled': return `${actor} cancelled an event: ${entry.detail ?? 'no name'}.`;
     case 'achievement': return `${actor} earned ${GUILD_ACHIEVEMENTS.find(a => a.id === entry.detail)?.name ?? 'an achievement'}.`;
+    case 'war_team': return `${actor} changed the team for ${entry.detail ?? UNFOUND_ROOM}.`;
+    case 'war_won': return `${actor} won ${entry.detail ?? UNFOUND_ROOM}.`;
+    case 'war_kept': return `${actor} kept ${entry.detail ?? UNFOUND_ROOM}.`;
+    case 'war_failed': return `${actor} attacked ${entry.detail ?? UNFOUND_ROOM} and didn't take it.`;
+    case 'war_lost': return `${actor} lost ${entry.detail ?? UNFOUND_ROOM}.`;
     case 'cleared': return `${actor} cleared ${entry.field ? INFO_FIELDS[entry.field] : 'the guild page'}.`;
   }
 }

@@ -17,6 +17,7 @@
 
 import { assetFormat, assetPublicPath } from '@idle-party-rpg/shared';
 import type { ManagedAssetKind } from '@idle-party-rpg/shared';
+import { forgetArtUrls } from '../map/roomArt';
 
 export interface ArtworkSectionOpts {
   /**
@@ -84,6 +85,7 @@ async function uploadArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
       alert(data.error || 'Failed to upload artwork');
       return;
     }
+    forgetArtUrls(opts.kind);
     alert('Artwork uploaded successfully.');
     // The response carries the stored file's URL already stamped with its
     // write time, so the preview refreshes without a cache-busting guess.
@@ -113,6 +115,7 @@ async function removeArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
       alert(data.error || 'Failed to remove artwork');
       return;
     }
+    forgetArtUrls(opts.kind);
     alert('Artwork removed.');
     const preview = root.querySelector('[data-artwork-preview]') as HTMLImageElement | null;
     if (preview) preview.style.display = 'none';

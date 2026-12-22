@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_ACTION_ORDER_LENGTH, MAX_SELL_LINES } from '@idle-party-rpg/shared';
+import { MAX_ACTION_ORDER_LENGTH, MAX_SELL_LINES, MAX_WAR_FIGHTERS } from '@idle-party-rpg/shared';
 import type { ClientMessage } from '@idle-party-rpg/shared';
 
 type ClientMessageType = ClientMessage['type'];
@@ -64,6 +64,7 @@ const SCHEMAS = {
   ack_recap: withId,
   ack_dungeon_result: withId,
   request_cutscene: message({ cutsceneId: id }),
+  request_lore: message({ loreId: id }),
   ack_cutscene: message({ cutsceneId: id, at: z.number(), left: z.literal(true).optional() }),
   npc_talked: message({ npcId: id }),
   set_cutscene_autoplay: message({ enabled: z.boolean() }),
@@ -149,6 +150,10 @@ const SCHEMAS = {
   cancel_guild_event: withId,
   answer_guild_event: message({ id, answer: shortText }),
   request_guild_achievements: empty,
+  request_guild_war: empty,
+  set_guild_war_ready: message({ ready: z.boolean() }),
+  set_guild_war_team: message({ roomId: id, fighters: z.array(z.looseObject({ username: playerName, position: whole.min(0).max(8) })).max(MAX_WAR_FIGHTERS) }),
+  request_guild_war_history: message({ roomId: id.optional(), before: whole.optional() }),
 
   send_chat: message({ channelType: shortText, channelId: playerName, text: longText }),
   sync_chat: message({ sinceId: id.nullish() }),

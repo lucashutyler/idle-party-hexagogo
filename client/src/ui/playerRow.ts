@@ -1,6 +1,7 @@
 import { classIconHtml } from '@idle-party-rpg/shared';
 import { taggedNameHtml } from './guildTag';
 import { escapeHtml } from './ItemIcon';
+import { keepFocus } from './sameControl';
 
 export interface PlayerRowOptions {
   username: string;
@@ -39,7 +40,7 @@ export function playerRowHtml(o: PlayerRowOptions): string {
   </div>`;
 }
 
-/** Writes only the rows whose markup changed, so a level-up elsewhere in a long list doesn't rebuild it. Each entry is one element. */
+/** Writes only the rows whose markup changed, so a level-up elsewhere in a long list doesn't rebuild it. Focus stays on the same control. Each entry is one element. */
 export function patchRows(list: Element, shown: readonly string[], rows: string[]): string[] {
   if (list.children.length !== shown.length) {
     list.innerHTML = '';
@@ -49,11 +50,13 @@ export function patchRows(list: Element, shown: readonly string[], rows: string[
   const parsed = document.createElement('template');
   parsed.innerHTML = changed.map(i => rows[i]).join('');
   const replacements = [...parsed.content.children];
-  changed.forEach((rowIndex, i) => {
-    const current = list.children[rowIndex];
-    if (current) current.replaceWith(replacements[i]);
-    else list.appendChild(replacements[i]);
+  keepFocus(list, () => {
+    changed.forEach((rowIndex, i) => {
+      const current = list.children[rowIndex];
+      if (current) current.replaceWith(replacements[i]);
+      else list.appendChild(replacements[i]);
+    });
+    while (list.children.length > rows.length) list.lastElementChild!.remove();
   });
-  while (list.children.length > rows.length) list.lastElementChild!.remove();
   return rows;
 }

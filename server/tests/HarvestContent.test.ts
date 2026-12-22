@@ -73,6 +73,22 @@ describe('through the MCP server', () => {
     expect(await readRoom()).not.toHaveProperty('harvest');
   });
 
+  it('keeps a node beside a guild reward in the same room', async () => {
+    const both = { harvest: NODE, defendable: { gold: 50, items: [{ itemId: ORE.id, quantity: 2 }], to: 'bank' } };
+    expect(await upsertRoom(both)).toMatchObject({ success: true });
+    expect(await readRoom()).toMatchObject(both);
+    const put = await server.request('PUT', `/api/admin/world/tile?versionId=${versionId}`, { ...room, ...both, name: 'Deep Pit' });
+    expect(put.status).toBe(200);
+    expect(await readRoom()).toMatchObject({ ...both, name: 'Deep Pit' });
+
+    const content = await snapshot();
+    const pit = content.world.tiles.find(t => t.name === 'Deep Pit')!;
+    (pit.harvest as HarvestNode).loot.push({ itemId: 'nowhere', chance: 1 });
+    pit.defendable!.items!.push({ itemId: 'nowhere', quantity: 1 });
+    expect(removeBrokenLinks(content, { type: 'rooms', id: pit.id })).toBe(2);
+    expect(pit).toMatchObject(both);
+  });
+
   it('refuses bad nodes and saves nothing', async () => {
     expect(await upsertType({ harvest: { ...NODE, waitMinutes: 1 } })).toMatchObject({ error: expect.stringContaining('waitMinutes') });
     expect(await upsertType({ harvest: { ...NODE, waits: 60 } })).toMatchObject({ error: expect.stringContaining("'waits'") });
