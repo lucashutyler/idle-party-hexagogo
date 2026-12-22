@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_WAYPOINT_COST } from '@idle-party-rpg/shared';
-import type { ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint } from '@idle-party-rpg/shared';
+import type { ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
@@ -177,11 +177,11 @@ export async function deleteTiles(deps: McpToolDeps, versionId: string, tiles: D
   }
 }
 
-export async function createMap(deps: McpToolDeps, versionId: string, id: string, name: string, startTile?: { col: number; row: number }) {
+export async function createMap(deps: McpToolDeps, versionId: string, change: Omit<WorldMapChange, 'startTile'> & Partial<Pick<WorldMapChange, 'startTile'>>) {
   try {
-    const result = await deps.draftEditor.upsertMap(versionId, { id, name, startTile: startTile ?? { col: 0, row: 0 } });
+    const result = await deps.draftEditor.upsertMap(versionId, { ...change, startTile: change.startTile ?? { col: 0, row: 0 } });
     if (!result.success) return { error: result.error };
-    return { success: true, map: result.world.maps.find(m => m.id === id) };
+    return { success: true, map: result.world.maps.find(m => m.id === change.id) };
   } catch (err) {
     return { error: errorMessage(err) };
   }
@@ -353,16 +353,20 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'create_map',
     {
-      description: 'Create a new world map in a draft version.',
+      description: "Create a world map in a draft version, or rename or place an existing one. worldPosition is the map's cell on the players' world view (whole numbers from 0 to 19; without one the view places it itself) and parentMapId the map it is inside, such as a cave under an island (one level). Both keep their value when left out and are cleared by null.",
       inputSchema: {
         versionId: z.string(),
         id: z.string(),
         name: z.string(),
         startTile: z.object({ col: z.number(), row: z.number() }).optional(),
+        worldPosition: z.object({ col: z.number(), row: z.number() }).nullish(),
+        parentMapId: z.string().nullish(),
       },
     },
     async (args) => {
-      const result = await createMap(deps, args.versionId, args.id, args.name, args.startTile);
+      const result = await createMap(deps, args.versionId, {
+        id: args.id, name: args.name, startTile: args.startTile, worldPosition: args.worldPosition, parentMapId: args.parentMapId,
+      });
       return toolResult(result);
     },
   );

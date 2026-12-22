@@ -1600,5 +1600,6 @@ describe('Party screen for screen readers', () => {
     t.screen.setSubTab(tab);
     expect(document.querySelectorAll('button').length).toBeGreaterThan(1);
     expect(unnamedControls()).toEqual([]);
+    t.screen.onDeactivate();
   });
 });

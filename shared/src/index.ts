@@ -32,6 +32,8 @@ export type { RouteRoom, RouteDoor, RouteIndex } from './hex/WorldRoute.js';
 // Map
 export { WORLD_MAP, DEFAULT_MAP_ID, migrateWorldData, zoneMapConflict, findZonesSpanningMaps } from './hex/MapSchema.js';
 export type { MapSchema, TileDefinition, WorldTileDefinition, WorldData, WorldMapMeta, MapTransitionLink } from './hex/MapSchema.js';
+export { WORLD_VIEW_CELLS, changedMap, layoutWorld, mapPlacementProblem, mapsWithout } from './hex/MapPlacement.js';
+export type { PlacedMap, WorldLayout, WorldMapChange } from './hex/MapPlacement.js';
 export { MAX_WAYPOINT_COST, isWaypointCost, waypointOf } from './hex/Waypoint.js';
 export type { ClientWaypoint, RoomWaypoint } from './hex/Waypoint.js';
 export {

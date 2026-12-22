@@ -41,6 +41,8 @@ export class MapList {
     private readonly worldCache: WorldCache,
     private readonly viewedMapId: () => string | null,
     private readonly onPick: (mapId: string) => void,
+    /** Opens the world view; null while there is only one map. */
+    private readonly worldView: () => (() => void) | null = () => null,
   ) {}
 
   get isOpen(): boolean {
@@ -69,6 +71,11 @@ export class MapList {
         this.close();
         return;
       }
+      if (e.target instanceof Element && e.target.closest('.map-list-world')) {
+        this.close();
+        this.worldView()?.();
+        return;
+      }
       const mapId = e.target instanceof Element ? e.target.closest<HTMLElement>('.map-list-item')?.dataset.mapId : undefined;
       if (!mapId) return;
       this.close();
@@ -95,7 +102,8 @@ export class MapList {
   private render(): void {
     if (!this.body) return;
     const entries = mapListEntries(this.gameClient.lastState, this.worldCache, this.viewedMapId());
-    setHtml(this.body, `<ul class="map-list">${entries.map(entryHtml).join('')}</ul>`);
+    const world = this.worldView() ? '<button type="button" class="map-list-world">See the whole world</button>' : '';
+    setHtml(this.body, `${world}<ul class="map-list">${entries.map(entryHtml).join('')}</ul>`);
   }
 }
 

@@ -1125,7 +1125,8 @@ export const adminSwaggerSpec = {
     '/api/admin/world/map': {
       post: {
         tags: ['World'],
-        summary: 'Create or rename a map',
+        summary: 'Create, rename or place a map',
+        description: 'For an existing map, startTile is ignored. worldPosition and parentMapId keep their value when left out and are cleared by null.',
         parameters: [
           { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
         ],
@@ -1134,12 +1135,14 @@ export const adminSwaggerSpec = {
           content: { 'application/json': { schema: {
             type: 'object',
             required: ['id', 'name'],
-            properties: { id: { type: 'string' }, name: { type: 'string' }, startTile: { type: 'object', properties: { col: { type: 'number' }, row: { type: 'number' } } } },
+            properties: { id: { type: 'string' }, name: { type: 'string' }, startTile: { type: 'object', properties: { col: { type: 'number' }, row: { type: 'number' } } },
+              worldPosition: { type: 'object', nullable: true, description: 'Cell on the players\' world view, whole numbers from 0 to 19', properties: { col: { type: 'integer' }, row: { type: 'integer' } } },
+              parentMapId: { type: 'string', nullable: true, description: 'The map this one is inside, one level deep' } },
           } } },
         },
         responses: {
-          200: { description: 'Map created/renamed, returns world data' },
-          400: { description: 'Missing id/name' },
+          200: { description: 'Map saved, returns world data' },
+          400: { description: 'Missing id/name, or a place or outer map that can\'t be used' },
         },
       },
       delete: {

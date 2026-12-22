@@ -308,6 +308,15 @@ The map draws one map at a time: the party's, or one the player is viewing. `Thr
 
 **Budget.** Switching the view costs one bake, the same as a map change; switching tabs costs none.
 
+## World view
+
+`WorldView` (`client/src/ui/WorldView.ts`, its own chunk) covers the map screen with one shape for each map the player has found. It exists only while the world has more than one map with rooms; with one map no control, sheet or gesture differs from before.
+
+- **Opening.** "See the whole world" at the top of the Maps list, or zooming out when the map is already at its furthest: the − button or key, a new turn of the wheel (one that starts at least 250 ms after the last, so the turn that reached the end stops there), or a pinch that began near the end and closed to under 70% (`ThreeWorldMap.setOnZoomPastEnd`).
+- **Closing.** Back, Escape, ×, +, a new wheel turn inward at the top of the list, or a pinch out. Tapping a map calls `MapScreen.viewMap`. Leaving the Map tab, "Go" and showing a room elsewhere in the UI close it too.
+- **What it may show.** The entries are the Maps list's (`mapListEntries`), so both agree on what is found. `layoutWorld` (`shared/src/hex/MapPlacement.ts`) is given only found maps: columns and rows with none close up, so no gap points at an unknown map, and a map whose outer map is unknown stands alone without naming it. Shapes are drawn from found rooms only (`landShape`).
+- **Cost.** DOM and CSS grid with native scrolling; each shape is a small canvas drawn once and again only when the found rooms, the party's map or the content change. No animation runs while it is open, and it opens with one 180 ms transform and opacity animation that reduced motion turns off.
+
 ## Lock preview
 
 `client/src/ui/RoomEntryCheck.ts`, the room sibling of `DungeonEntryCheck`, tells the client what the server's room gate would refuse, using the shared `validateRoomEntryAll` on the same inputs the server builds:
@@ -644,6 +653,21 @@ Targets, checked at 375x812 under 4x CPU throttle in a browser with software ras
 
 `client/index.html` links `manifest.webmanifest` and sets the theme-color/apple-mobile-web-app meta tags; `client/public/sw.js` (plain, hand-written — not Vite-processed, just copied as-is to the build root) handles app-shell caching and the `push`/`notificationclick` events for the browser-push notification channel. `main.ts` registers it via `registerServiceWorker()` (`client/src/network/PushNotifications.ts`), which no-ops in dev (`import.meta.env.DEV`) so a stale service worker never shadows local changes. `admin.html` deliberately has none of this — only the player-facing client is installable. Full details in [`notifications.md`](notifications.md).
 
+## Names for screen readers
+
+Every control needs a name that is words: visible text, `aria-label`, or a `<label>` tied to a field. A placeholder is not a name, and neither is a lone symbol (×, +, −). Dialogs carry `aria-label` or `aria-labelledby`, error lines `role="alert"`, and lines that change on their own `role="status"`. Decoration and bars that repeat a number printed beside them are `aria-hidden`. A `div` that acts on click needs `role="button"`, `tabindex="0"` and `wireRoleButtons`; fighter cards do this when tapping them opens something.
+
+`client/tests/accessibleNames.ts` lists the controls under an element that have no name. `ScreenNames.test.ts` runs it over sign-in, username, class select, settings and the account screens, and the test files of battle, map, hero, craft, party, shop, the top HUD and the navigation each run it over their own screen. Add the same check with a new screen or window.
+
+## Languages
+
+Text a player reads can come from a table instead of the source: `t(key, params)` for plain text and `tHtml` for markup (it escapes the text and the values; a value given as `{ html }` is trusted markup). `client/src/i18n/en.ts` is the English table and the list of keys; TypeScript takes a text's placeholders from it, so a missing or misspelt one doesn't compile. An entry with `one`/`other` forms is chosen by `params.count` through `Intl.PluralRules`, and `formatNumber`/`formatDate` write in the current language. Never join translated pieces into a sentence: other languages order words differently.
+
+- **A language** is an entry in `LOCALES` (`client/src/i18n/index.ts`) whose table loads in its own chunk before the first screen is built. A key it lacks shows in English, and so does everything if the table can't load. `offered: true` puts it in Player Options → Language, a row that appears once there is more than one to choose from, and lets the browser's own language pick it. The choice is saved in localStorage `locale`; changing it reloads the page.
+- **The test language** `pseudo` is not offered. `?locale=pseudo` turns on accented, bracketed text about a third longer than English and `?locale=en` turns it off. Text without brackets hasn't been moved to the table; text that is cut off won't fit in German either. `i18n.test.ts` fails when a converted screen has text outside the table.
+- **Converted so far:** the tab bar, side rail and chat and quest buttons, the settings list, sign-in, username and class select.
+- **Not covered.** Sentences the server writes (refusals, chat system lines, notifications, emails) need a code and values sent instead of finished text, which the client then looks up; the error codes on `error` messages are a start. Names and descriptions from the World Manager, and class names and descriptions in `shared`, need a field for each language in the content itself. Neither belongs in this table.
+
 ## Image-everywhere convention
 
 `client/src/ui/assets.ts` exposes `artworkUrl(kind, id)`, `placeholderUrl(name, opts?)`, and `renderAssetImg(kind, id, opts)`. Convention: `<mount>/{id}.png`, falling through to generated offline art so layouts always have shape: `placeholderUrl(label, opts)` returns an inline SVG data URI whose colour is derived from the label — a glossy tile with initials (or an emoji `glyph`) for square sizes, a text-free landscape for wide backdrops. Nothing is fetched from a third-party placeholder service.
@@ -693,7 +717,7 @@ The 💠 chip of the party's room, or its button in RoomView, opens `WaypointLis
 
 ## Map controls
 
-Round buttons at the map's bottom right (`.map-zoom-controls`): Maps (opens the Maps list, see Multi-map travel), Search (see Map search), recentre, lit while the camera isn't following, then + and −, wired to `recenterOnPlayer` and `adjustZoom` (steps .4, .65, 1, 1.5, 2.5). Recentre also ends a view of another map. `data-controls` on `#screen-map` drops them when the map is too short: `most` drops only Search, so short and landscape phones keep the rest, and `some` keeps only recentre. Pinch and wheel zoom on the map itself. With the map focused, arrow keys pan, + and − zoom and Home returns to the party (ending any view); choosing a room by keyboard would need a room cursor and doesn't exist yet.
+Round buttons at the map's bottom right (`.map-zoom-controls`): Maps (opens the Maps list, see Multi-map travel), Search (see Map search), recentre, lit while the camera isn't following, then + and −, wired to `recenterOnPlayer` and `adjustZoom` (steps .4, .65, 1, 1.5, 2.5). Recentre also ends a view of another map. `data-controls` on `#screen-map` drops them when the map is too short: `most` drops only Search, so short and landscape phones keep the rest, and `some` keeps only recentre. Pinch and wheel zoom on the map itself. With the map focused, arrow keys pan, + and − zoom and Home returns to the party (ending any view); − at the furthest zoom opens the World view. Choosing a room by keyboard would need a room cursor and doesn't exist yet, so Search, the Maps list and the room status chips are the way in without sight of the canvas.
 
 **Route chip** (`.map-route-chip`), up while the party travels (`isTravelling`) outside a dungeon: `→ {room} · N rooms`, plus ` · N doors` while a door is still ahead, and Stop, which sends `stop_travel`: the party stays in whatever room it has reached, even if it stepped on after the client last heard. The room is named only once explored (`destinationName`: the player the party is going to, "{name}" or "Pick up {name}", from `social.partyHeadingTo`; else the route's destination, else the walk's last room), and only the name ellipsizes, so the count stays readable. It sits top-centre on phones, and below the view banner while another map is viewed. From 768px it sits bottom left, clear of the status card, 112px up over a bottom sheet and narrowed beside a side sheet. While it is up, the HUD's route line shows the zone instead.
 

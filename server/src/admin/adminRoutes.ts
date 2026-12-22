@@ -621,15 +621,15 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
-  /** Create or rename a map. Supports ?versionId= for draft editing. */
+  /** Create, rename or place a map. Supports ?versionId= for draft editing. */
   router.post('/world/map', async (req, res) => {
     const versionId = req.query.versionId as string | undefined;
-    const { id, name, startTile } = req.body;
+    const { id, name, startTile, worldPosition, parentMapId } = req.body;
     if (!id || !name) {
       res.status(400).json({ error: 'Missing required fields: id, name' });
       return;
     }
-    const meta = { id: id as string, name: name as string, startTile: startTile ?? { col: 0, row: 0 } };
+    const meta = { id: id as string, name: name as string, startTile: startTile ?? { col: 0, row: 0 }, worldPosition, parentMapId };
 
     if (versionId) {
       const result = await draftEditor.upsertMap(versionId, meta);

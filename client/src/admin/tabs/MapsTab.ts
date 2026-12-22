@@ -1,9 +1,17 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import type { WorldData, WorldMapMeta } from '@idle-party-rpg/shared';
+import { WORLD_VIEW_CELLS } from '@idle-party-rpg/shared';
 import { escapeHtml, postAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
+
+/** Maps this one can be inside: not itself, and only one level deep. */
+function outerMapOptions(maps: readonly WorldMapMeta[], map: WorldMapMeta): string {
+  const options = maps.filter(m => m.id !== map.id && (!m.parentMapId || m.id === map.parentMapId));
+  return '<option value="">None</option>' + options.map(m =>
+    `<option value="${escapeHtml(m.id)}"${m.id === map.parentMapId ? ' selected' : ''}>${escapeHtml(m.name)}</option>`).join('');
+}
 
 /**
  * Maps management tab — create / rename / delete the world's maps.
@@ -122,18 +130,23 @@ export class MapsTab implements Tab {
   private promptEditMap(ctx: AdminContext, map: WorldMapMeta): void {
     const readOnly = ctx.isReadOnly();
     const dis = readOnly ? ' disabled' : '';
+    const maps = ctx.getDisplayContent()?.world.maps ?? [];
     // Renaming flows through versioning (draft only); artwork is a live global
     // asset, so the background uploader works regardless of draft mode.
     const nameActions = readOnly
-      ? '<div class="admin-form-hint">Switch to a draft version to rename this map.</div>'
-      : '<div class="admin-modal-actions"><button class="admin-btn admin-btn-primary" id="edit-map-save" type="button">Save name</button></div>';
+      ? '<div class="admin-form-hint">Switch to a draft version to rename or place this map.</div>'
+      : '<div class="admin-modal-actions"><button class="admin-btn admin-btn-primary" id="edit-map-save" type="button">Save</button></div>';
     const modal = openModal({
       title: `Edit "${escapeHtml(map.name)}"`,
       width: '460px',
       bodyHtml: `
         <div class="admin-form-grid">
           <label>Name<input type="text" id="edit-map-name" value="${escapeHtml(map.name)}"${dis}></label>
+          <label>Inside map<select id="edit-map-parent"${dis}>${outerMapOptions(maps, map)}</select></label>
+          <label>World view column (0-${WORLD_VIEW_CELLS - 1})<input type="number" id="edit-map-col" min="0" max="${WORLD_VIEW_CELLS - 1}" value="${map.worldPosition?.col ?? ''}"${dis}></label>
+          <label>World view row (0-${WORLD_VIEW_CELLS - 1})<input type="number" id="edit-map-row" min="0" max="${WORLD_VIEW_CELLS - 1}" value="${map.worldPosition?.row ?? ''}"${dis}></label>
         </div>
+        <p class="admin-form-hint">Where players see this map when they zoom out to the whole world. Leave both empty to have it placed for you. A map inside another is listed under that one instead.</p>
         <div id="edit-map-error" class="admin-map-sidebar-error"></div>
         ${nameActions}
         <fieldset class="admin-form-fieldset">
@@ -150,9 +163,12 @@ export class MapsTab implements Tab {
       modal.body.querySelector('#edit-map-save')?.addEventListener('click', async () => {
         const name = nameInput.value.trim();
         if (!name) { errorEl.textContent = 'Name is required.'; return; }
+        const [col, row] = ['#edit-map-col', '#edit-map-row'].map(id => (modal.body.querySelector(id) as HTMLInputElement).value.trim());
+        if ((col === '') !== (row === '')) { errorEl.textContent = 'Give both a column and a row, or neither.'; return; }
+        const worldPosition = col === '' ? null : { col: Number(col), row: Number(row) };
+        const parentMapId = (modal.body.querySelector('#edit-map-parent') as HTMLSelectElement).value || null;
         try {
-          // Same id → server updates the name only.
-          const data = await postAdmin<{ world: WorldData }>(`/api/admin/world/map${ctx.versionQueryParam()}`, { id: map.id, name });
+          const data = await postAdmin<{ world: WorldData }>(`/api/admin/world/map${ctx.versionQueryParam()}`, { id: map.id, name, worldPosition, parentMapId });
           modal.close();
           await this.applyWorld(ctx, data.world);
         } catch (err) {

@@ -10,6 +10,7 @@ import type {
   ShopDefinition,
   SetDefinition,
   SkillDefinition,
+  WorldMapChange,
 } from '@idle-party-rpg/shared';
 
 // Both ContentStore and VersionStore resolve their data dirs from process.cwd() at
@@ -107,6 +108,49 @@ async function setupDraft(): Promise<{
   const version = await versionStore.createDraft('test draft', null, snapshot);
   return { contentStore, versionStore, draftEditor, versionId: version.id };
 }
+
+describe('maps on the world view', () => {
+  const startTile = { col: 3, row: 4 };
+
+  it('places a map, keeps the place on a rename, and refuses one that is taken, in a draft and live', async () => {
+    const { contentStore, draftEditor, versionStore, versionId } = await setupDraft();
+    const savers = [
+      { save: (change: WorldMapChange) => draftEditor.upsertMap(versionId, change), maps: async () => (await versionStore.loadSnapshot(versionId)).world.maps },
+      { save: (change: WorldMapChange) => contentStore.addOrUpdateMap(change), maps: async () => contentStore.getMaps() },
+    ];
+    for (const { save, maps } of savers) {
+      expect((await save({ id: 'isle', name: 'Isle', startTile, worldPosition: { col: 2, row: 1 } })).success).toBe(true);
+      expect((await save({ id: 'cave', name: 'Cave', startTile, parentMapId: 'isle' })).success).toBe(true);
+      expect((await save({ id: 'isle', name: 'Island', startTile: { col: 0, row: 0 } })).success).toBe(true);
+      expect((await maps()).find(m => m.id === 'isle')).toEqual({ id: 'isle', name: 'Island', startTile, worldPosition: { col: 2, row: 1 } });
+
+      const taken = await save({ id: 'rock', name: 'Rock', startTile, worldPosition: { col: 2, row: 1 } });
+      expect(taken.success).toBe(false);
+      expect((await maps()).some(m => m.id === 'rock')).toBe(false);
+    }
+  });
+
+  it('deleting a map lets go of the maps inside it', async () => {
+    const { contentStore, draftEditor, versionStore, versionId } = await setupDraft();
+    for (const change of [{ id: 'isle', name: 'Isle', startTile }, { id: 'cave', name: 'Cave', startTile, parentMapId: 'isle' }]) {
+      await draftEditor.upsertMap(versionId, change);
+      await contentStore.addOrUpdateMap(change);
+    }
+    expect((await draftEditor.deleteMap(versionId, 'isle')).success).toBe(true);
+    expect((await contentStore.deleteMap('isle')).success).toBe(true);
+    const cave = { id: 'cave', name: 'Cave', startTile };
+    expect((await versionStore.loadSnapshot(versionId)).world.maps.find(m => m.id === 'cave')).toEqual(cave);
+    expect(contentStore.getMaps().find(m => m.id === 'cave')).toEqual(cave);
+  });
+
+  it('a version holding a map inside one that is missing cannot be published', async () => {
+    const { contentStore } = await setupDraft();
+    const snapshot = contentStore.toSnapshot();
+    snapshot.world.maps[0] = { ...snapshot.world.maps[0], parentMapId: 'nowhere' };
+    const { findContentProblems } = await import('../src/game/ContentValidation.js');
+    expect(JSON.stringify(findContentProblems(snapshot))).toContain('nowhere');
+  });
+});
 
 describe('DraftEditor', () => {
   it('upserts a brand-new monster into a draft and round-trips it', async () => {

@@ -75,6 +75,10 @@ const FIT_MARGIN_PX = 40;
 const TOOLTIP_MONSTERS = 3;
 const UNKNOWN_DOOR_TEXT = "A door to a room you haven't found";
 const MAX_ZOOM = 2.5;
+/** A pinch from about this far out, squeezed to this share of where it began, asks for more than the map has. */
+const PAST_END_FROM = MIN_ZOOM * 1.1;
+const PAST_END_RATIO = 0.7;
+const NEW_WHEEL_GESTURE_MS = 250;
 const ZOOM_STEPS = [0.4, 0.65, 1.0, 1.5, 2.5] as const;
 const ZOOM_STORAGE_KEY = 'mapZoom2';
 const PHONE_DEFAULT_ZOOM = 0.65;
@@ -322,6 +326,9 @@ export class ThreeWorldMap {
   private isPinching = false;
   /** A touch sequence that ever had two fingers down must never end in a tap. */
   private pinchedThisTouch = false;
+  private pinchedPastEnd = false;
+  private lastWheelAt = -Infinity;
+  private onZoomPastEnd?: () => void;
   private lastTouch: { x: number; y: number } | null = null;
 
   private onTileClickFn?: (info: TileClickInfo) => void;
@@ -557,8 +564,18 @@ export class ThreeWorldMap {
     this.requestRender();
   }
 
+  /** Called when the player zooms out while the map is already as far out as it goes. */
+  setOnZoomPastEnd(cb: () => void): void {
+    this.onZoomPastEnd = cb;
+  }
+
   adjustZoom(delta: number): void {
-    const target = this.nextZoomStep(this.camAnim?.targetZoom ?? this.zoom, delta > 0 ? 1 : -1);
+    const from = this.camAnim?.targetZoom ?? this.zoom;
+    if (delta < 0 && from <= MIN_ZOOM) {
+      this.onZoomPastEnd?.();
+      return;
+    }
+    const target = this.nextZoomStep(from, delta > 0 ? 1 : -1);
     this.zoomAt(target, this.canvasCssWidth() / 2, this.canvasCssHeight() / 2);
   }
 
@@ -1119,6 +1136,13 @@ export class ThreeWorldMap {
       const rect = this.canvas.getBoundingClientRect();
       const cx = e.clientX - rect.left;
       const cy = e.clientY - rect.top;
+      const now = performance.now();
+      const freshTurn = now - this.lastWheelAt > NEW_WHEEL_GESTURE_MS;
+      this.lastWheelAt = now;
+      if (freshTurn && e.deltaY > 0 && !this.camAnim && this.zoom <= MIN_ZOOM) {
+        this.onZoomPastEnd?.();
+        return;
+      }
       const target = this.nextZoomStep(this.camAnim?.targetZoom ?? this.zoom, e.deltaY > 0 ? -1 : 1);
       this.zoomAt(target, cx, cy);
     }, { passive: false });
@@ -1185,6 +1209,8 @@ export class ThreeWorldMap {
     this.endGesture();
     this.settleZoom();
     if (this.following && this.partyLeftFollowFrame()) this.setFollowing(false);
+    if (this.pinchedPastEnd) this.onZoomPastEnd?.();
+    this.pinchedPastEnd = false;
   }
 
   private beginPinch(e: TouchEvent): void {
@@ -1199,6 +1225,7 @@ export class ThreeWorldMap {
     this.pinchStartCamX = this.camWorldX;
     this.pinchStartCamY = this.camWorldY;
     this.isPinching = true;
+    this.pinchedPastEnd = false;
     this.pinchedThisTouch = true;
     this.isDragging = false;
     this.camAnim = null;
@@ -1212,6 +1239,7 @@ export class ThreeWorldMap {
     const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     if (this.pinchStartDistance <= 0) return;
     const ratio = dist / this.pinchStartDistance;
+    this.pinchedPastEnd = this.pinchStartZoom <= PAST_END_FROM && ratio < PAST_END_RATIO;
     const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.pinchStartZoom * ratio));
     const cw = this.canvasCssWidth();
     const ch = this.canvasCssHeight();

@@ -52,6 +52,7 @@ export const ANALYTICS_VIEWS = {
   shop: 'Shop',
   skill_picker: 'Skill picker',
   trade: 'Trade',
+  world: 'World view',
   waypoints: 'Waypoints',
 } as const;
 

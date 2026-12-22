@@ -90,6 +90,10 @@ export interface WorldMapMeta {
   name: string;
   /** Default centering / fallback arrival tile for this map. */
   startTile: { col: number; row: number };
+  /** Cell on the world view, which places a map without one itself. See MapPlacement.ts. */
+  worldPosition?: { col: number; row: number };
+  /** The map this one is inside, such as a cave under an island: the world view lists it there. */
+  parentMapId?: string;
 }
 
 /**

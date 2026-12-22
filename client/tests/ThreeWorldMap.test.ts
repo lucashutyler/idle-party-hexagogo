@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cubeToPixel, offsetToCube } from '@idle-party-rpg/shared';
 import type { HexTile, MapTransitionLink, QuestDefinition, QuestProgressEntry, ServerStateMessage } from '@idle-party-rpg/shared';
 
@@ -855,6 +855,62 @@ describe('ThreeWorldMap overlays', () => {
     touch(canvas, 'touchstart', [{ x: 0, y: 0 }]);
     touch(canvas, 'touchend', []);
     expect(onTile).toHaveBeenCalledOnce();
+  });
+
+  describe('zooming out past the end', () => {
+    async function mapAt(zoom: string) {
+      localStorage.setItem('mapZoom2', zoom);
+      Object.defineProperty(container, 'clientWidth', { value: 400 });
+      Object.defineProperty(container, 'clientHeight', { value: 400 });
+      const map = new ThreeWorldMap(container, await makeCache());
+      const past = vi.fn();
+      map.setOnZoomPastEnd(past);
+      map.applyServerState(makeState());
+      return { map, past, canvas: container.querySelector('canvas')! };
+    }
+    afterEach(() => { localStorage.removeItem('mapZoom2'); });
+
+    it('is told by the button and keys once the map is as far out as it goes', async () => {
+      const far = await mapAt('0.4');
+      far.map.adjustZoom(-1);
+      expect(far.past).toHaveBeenCalledOnce();
+      far.map.adjustZoom(1);
+      expect(far.past).toHaveBeenCalledOnce();
+    });
+
+    it('is not told on the step that reaches the end', async () => {
+      const near = await mapAt('0.65');
+      near.map.adjustZoom(-1);
+      expect(near.past).not.toHaveBeenCalled();
+    });
+
+    it('takes a new turn of the wheel, not the rest of the one that reached the end', async () => {
+      const now = vi.spyOn(performance, 'now').mockReturnValue(10_000);
+      const { past, canvas } = await mapAt('0.4');
+      const wheel = (deltaY: number) => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, cancelable: true }));
+      wheel(10);
+      expect(past).toHaveBeenCalledOnce();
+      now.mockReturnValue(10_100);
+      wheel(10);
+      expect(past).toHaveBeenCalledOnce();
+      now.mockReturnValue(11_000);
+      wheel(-10);
+      expect(past).toHaveBeenCalledOnce();
+      now.mockRestore();
+    });
+
+    it('takes a pinch that began far out and closed well past the end', async () => {
+      const { past, canvas } = await mapAt('0.4');
+      const pinch = (to: number) => {
+        touch(canvas, 'touchstart', [{ x: 0, y: 0 }, { x: 100, y: 0 }]);
+        touch(canvas, 'touchmove', [{ x: 0, y: 0 }, { x: to, y: 0 }]);
+        touch(canvas, 'touchend', []);
+      };
+      pinch(90);
+      expect(past).not.toHaveBeenCalled();
+      pinch(50);
+      expect(past).toHaveBeenCalledOnce();
+    });
   });
 
   it('writes the zoom only at the end of a pinch', async () => {
