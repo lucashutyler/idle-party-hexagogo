@@ -64,6 +64,17 @@ describe('commissions', () => {
     expect(pm.commissionCrafters('ann')).toEqual([{ username: 'kit', className: 'Knight', level: 1, craftLevel: 1 }]);
   });
 
+  it('turns down work the crafter has not learned', async () => {
+    const { pm, owner, smith } = await friendsPair();
+    const before = { ...owner.getInventory() };
+    vi.spyOn(pm['content'], 'getRecipe').mockImplementation((id: string) => RECIPES[id] && { ...RECIPES[id], mustLearn: true });
+    expect(pm.requestCommission('ann', 'kit', 'rivet', { targetKey: 'vest' }, 25)).toBe("kit hasn't learned that work yet.");
+    expect(owner.getInventory()).toEqual(before);
+    (smith as unknown as { knownRecipes: Set<string> }).knownRecipes.add('rivet');
+    expect(pm.commissionCrafters('ann')[0].knownRecipeIds).toEqual(['rivet']);
+    expect(pm.requestCommission('ann', 'kit', 'rivet', { targetKey: 'vest' }, 25)).toBeNull();
+  });
+
   it('holds the item, materials and tip until the crafter answers', async () => {
     const { pm, owner } = await friendsPair();
     expect(pm.requestCommission('ann', 'kit', 'rivet', { targetKey: 'vest' }, 25)).toBeNull();

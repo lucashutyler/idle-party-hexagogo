@@ -65,7 +65,7 @@ const NOTHING_QUEUED: CraftQueueState = { activeStartedAtMs: null, jobs: [] };
 
 /** Blocked recipes sink in this order: the closer to craftable, the higher. */
 const BLOCK_RANK: Record<string, number> = {
-  missing_ingredients: 1, no_target: 1, craft_level_too_low: 2, level_too_low: 2, class_restricted: 3,
+  missing_ingredients: 1, no_target: 1, craft_level_too_low: 2, level_too_low: 2, not_learned: 3, class_restricted: 3,
 };
 
 type CraftFilter = 'all' | 'craftable' | 'commissions';
@@ -95,6 +95,7 @@ export class CraftingScreen implements Screen {
   private lastClassName: string | null = null;
   private lastLevel = 0;
   private lastGold = 0;
+  private knownRecipeIds: string[] = [];
   private lastUsername = '';
   private lastCommissions: ClientCommission[] = [];
   private lastCrafters: CommissionCrafter[] = [];
@@ -172,6 +173,7 @@ export class CraftingScreen implements Screen {
     this.lastClassName = state.character?.className ?? null;
     this.lastLevel = state.character?.level ?? 0;
     this.lastGold = state.character?.gold ?? 0;
+    this.knownRecipeIds = state.character?.knownRecipeIds ?? [];
     this.lastUsername = state.username ?? '';
     this.lastCommissions = state.social?.commissions ?? [];
     this.lastCrafters = (state.social?.commissionCrafters ?? []).filter(c => c.username !== this.lastUsername);
@@ -279,6 +281,7 @@ export class CraftingScreen implements Screen {
     }
     this.openPicker(recipe, {
       kind: 'self', queue: c.queue, className: this.lastClassName, level: this.lastLevel, craftLevel: this.craftLevel,
+      knownRecipeIds: this.knownRecipeIds,
     }, ({ choice }) => this.gameClient.sendCraftQueue(recipe.id, choice));
   }
 
@@ -407,6 +410,7 @@ export class CraftingScreen implements Screen {
     const check = canQueueRecipe(recipe, this.lastInventory, NOTHING_QUEUED, this.lastClassName, this.lastLevel, {
       craftLevel: this.craftLevel,
       lookup: this.lookup,
+      knownRecipeIds: this.knownRecipeIds,
     });
     if (check.ok) return null;
     if (check.reason === 'no_target' && recipe.enhance) {
@@ -516,6 +520,7 @@ export class CraftingScreen implements Screen {
       case 'level_too_low': return `Requires level ${recipe.requiredLevel}`;
       case 'craft_level_too_low': return `Requires craft level ${recipe.requiredCraftLevel}`;
       case 'class_restricted': return `${(recipe.classRestriction ?? []).join(', ')} only`;
+      case 'not_learned': return 'Not learned yet: find its recipe first';
       case 'missing_ingredients': return 'Missing materials';
       case 'no_target': return 'Nothing in your bags it can work on';
       default: return ENQUEUE_ERROR_TEXT[reason as keyof typeof ENQUEUE_ERROR_TEXT] ?? '';

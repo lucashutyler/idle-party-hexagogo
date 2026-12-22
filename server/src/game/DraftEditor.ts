@@ -24,6 +24,7 @@ import type {
 } from '@idle-party-rpg/shared';
 import { applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
+import { findRecipeTeacher } from './RecipeTeachers.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
 import { planTextReplace, REPLACE_TEXT_MIN_FIND_LENGTH } from './TextReplace.js';
 import type { ReplaceTextType, TextChange } from './TextReplace.js';
@@ -216,6 +217,8 @@ export class DraftEditor {
     if (idx < 0) return 'Item not found.';
     const referencingMonster = snapshot.monsters.find(m => m.drops?.some(d => d.itemId === id));
     if (referencingMonster) return `Cannot delete: item is referenced in ${referencingMonster.name}'s drop table.`;
+    const salvagedFrom = snapshot.items.find(i => i.id !== id && i.salvage?.some(e => e.itemId === id));
+    if (salvagedFrom) return `Cannot delete: ${salvagedFrom.name} is salvaged into this item.`;
     snapshot.items.splice(idx, 1);
     return null;
   }
@@ -383,11 +386,12 @@ export class DraftEditor {
     });
   }
 
-  // No referential guard on delete — mirrors ContentStore.deleteRecipe.
   private deleteRecipeCore(snapshot: ContentSnapshot, id: string): string | null {
     if (!snapshot.recipes) snapshot.recipes = [];
     const idx = snapshot.recipes.findIndex(r => r.id === id);
     if (idx < 0) return 'Recipe not found.';
+    const taughtBy = findRecipeTeacher(id, snapshot.items, snapshot.quests ?? []);
+    if (taughtBy) return `Cannot delete: recipe is taught by ${taughtBy}.`;
     snapshot.recipes.splice(idx, 1);
     return null;
   }

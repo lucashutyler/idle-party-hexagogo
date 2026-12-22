@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CommissionCrafter, ItemDefinition, RecipeDefinition } from '@idle-party-rpg/shared';
 import { buildItemKey } from '@idle-party-rpg/shared';
-import { clientItemLookup, eligibleCrafters, formatDuration, itemKeyName, percentText } from '../src/ui/EnhancePicker';
+import { clientItemLookup, eligibleCrafters, formatDuration, itemKeyName, openEnhancePicker, percentText } from '../src/ui/EnhancePicker';
+import type { EnhancePickerMode } from '../src/ui/EnhancePicker';
 
 const SWORD: ItemDefinition = { id: 'sword', name: 'Sword', rarity: 'common', equipSlot: 'mainhand', material: 'metal', bonusAttackMax: 10 };
 const UPGRADE_KEY = buildItemKey({ baseId: 'sword', upgrade: 2, sockets: [], enchantId: null });
@@ -50,6 +51,38 @@ describe('eligibleCrafters', () => {
       crafter('tooLow', 'Archer', 8, 5),
     ]);
     expect(picked.map(c => c.username)).toEqual(['ok']);
+  });
+
+  it('leaves out crafters who have not learned the work', () => {
+    const secret = { ...recipe, mustLearn: true };
+    const picked = eligibleCrafters(secret, [crafter('new', 'Archer', 12, 5), { ...crafter('taught', 'Archer', 12, 5), knownRecipeIds: ['r'] }]);
+    expect(picked.map(c => c.username)).toEqual(['taught']);
+  });
+});
+
+describe('the confirm button on work that must be learned', () => {
+  const secret: RecipeDefinition = { id: 'r', name: 'Upgrade', durationSeconds: 60, ingredients: [], mustLearn: true, enhance: { action: 'upgrade', toLevel: 1 } };
+  const self = (knownRecipeIds: string[]): EnhancePickerMode =>
+    ({ kind: 'self', queue: { activeStartedAtMs: null, jobs: [] }, className: 'Archer', level: 5, craftLevel: 1, knownRecipeIds });
+  const friend: EnhancePickerMode =
+    { kind: 'commission', gold: 0, crafters: [{ username: 'taught', className: 'Archer', level: 5, craftLevel: 1, knownRecipeIds: ['r'] }] };
+
+  function press(mode: EnhancePickerMode): ReturnType<typeof vi.fn> {
+    const onConfirm = vi.fn();
+    const close = openEnhancePicker({ recipe: secret, mode, inventory: { sword: 1 }, itemDefs: { sword: SWORD }, onConfirm });
+    for (const kind of ['target', 'crafter']) document.querySelector<HTMLElement>(`[data-pick="${kind}"]`)?.click();
+    document.querySelector<HTMLElement>('.enhance-confirm')!.click();
+    close();
+    return onConfirm;
+  }
+
+  it('works for a player who learned it, and for a crafter who did', () => {
+    expect(press(self(['r']))).toHaveBeenCalledOnce();
+    expect(press(friend)).toHaveBeenCalledOnce();
+  });
+
+  it('stays off for a player who has not', () => {
+    expect(press(self([]))).not.toHaveBeenCalled();
   });
 });
 

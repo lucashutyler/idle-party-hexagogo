@@ -10,7 +10,7 @@ import type {
 import { levelBandText } from './roomLevels';
 import type { LevelBand } from './roomLevels';
 
-export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel';
+export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind';
 
 export interface RoomAction {
   kind: RoomActionKind;
@@ -56,6 +56,7 @@ export const ROOM_ICONS = {
   dungeon: '🗝️',
   travel: '🌀',
   players: '👥',
+  bind: '📍',
   lock: '🔒',
 } as const;
 
@@ -104,6 +105,16 @@ export function getRoomActions(
   return actions;
 }
 
+/** Offers to make the town room the party stands in the player's portal destination; empty when it already is, or the world has no portals. */
+export function bindAction(
+  room: Pick<WorldTileDefinition, 'id' | 'type' | 'name'>,
+  state: Pick<ServerStateMessage, 'character' | 'dungeon'>,
+): RoomAction[] {
+  const boundRoomId = state.character?.boundRoomId;
+  if (room.type !== 'town' || state.dungeon || !boundRoomId || boundRoomId === room.id) return [];
+  return [{ kind: 'bind', icon: ROOM_ICONS.bind, name: room.name, targetId: room.id }];
+}
+
 /** Marks each travel action whose exit `isLocked` refuses; other actions pass through untouched. */
 export function lockTravel(
   actions: RoomAction[],
@@ -126,6 +137,7 @@ export function actionLabel(action: RoomAction): string {
     case 'shop': return action.name;
     case 'dungeon': return `Enter ${action.name}`;
     case 'travel': return `Travel to ${action.name}`;
+    case 'bind': return 'Bind town portals here';
   }
 }
 
@@ -136,6 +148,7 @@ export function actionShortLabel(action: RoomAction): string {
     case 'shop': return action.icon === ROOM_ICONS.hire ? 'Hire' : 'Shop';
     case 'dungeon': return 'Dungeon';
     case 'travel': return 'Travel';
+    case 'bind': return 'Bind';
   }
 }
 

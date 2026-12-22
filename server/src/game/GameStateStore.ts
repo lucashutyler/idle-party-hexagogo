@@ -82,6 +82,10 @@ export interface PlayerSaveData {
   activeElixir?: ActiveElixir;
   /** Saved gear and skill sets. Absent → none. Dropped on a class change. */
   loadouts?: GearLoadout[];
+  /** Recipes learned from scrolls and quests. Absent → none. */
+  knownRecipeIds?: string[];
+  /** Town room portal scrolls lead to. Absent → the world's start room. */
+  boundRoomId?: string;
   /** Active quests the player has accepted (status: accepted/in_progress/ready). */
   activeQuests?: QuestProgressEntry[];
   /** Completed (turned-in) quests history. */

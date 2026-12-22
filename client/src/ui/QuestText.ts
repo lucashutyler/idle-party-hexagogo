@@ -109,6 +109,7 @@ function openText(screen: QuestScreen, cap: number): string {
 function rewardText(reward: QuestReward, resolutions: QuestResolutions): string {
   if (reward.kind === 'xp') return `${reward.amount.toLocaleString('en-US')} XP`;
   if (reward.kind === 'gold') return `${reward.amount.toLocaleString('en-US')} Gold`;
+  if (reward.kind === 'recipe') return `Recipe: ${escapeHtml(resolutions?.recipes?.[reward.recipeId] ?? 'unknown recipe')}`;
   return `${reward.quantity}× ${escapeHtml(resolutions?.items[reward.itemId] ?? 'unknown item')}`;
 }
 

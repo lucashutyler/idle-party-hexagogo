@@ -3,10 +3,12 @@ import { isTimedSkill } from './SkillTypes.js';
 import type { SkillDefinition } from './SkillTypes.js';
 import { COMBAT_PACE } from './CombatPace.js';
 import { baseItemId } from './ItemVariants.js';
+import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
+import type { StatusResistBonuses } from './StatusResist.js';
 
 // --- Types ---
 
-export interface SetBonuses {
+export interface SetBonuses extends StatusResistBonuses {
   /** Lower active skill cooldowns by X seconds. */
   cooldownReduction?: number;
   /** X% increased damage (applied after flat damage calc, stacks additively). */
@@ -182,6 +184,8 @@ export function computeActiveSetBonuses(
     bonusAttackMax: 0,
     flatHp: 0,
     percentHp: 0,
+    stunResistPercent: 0,
+    dotResistPercent: 0,
     grantedSkillIds: [],
   };
 
@@ -211,6 +215,7 @@ export function computeActiveSetBonuses(
     combined.bonusAttackMax += b.bonusAttackMax ?? 0;
     combined.flatHp += b.flatHp ?? 0;
     combined.percentHp += b.percentHp ?? 0;
+    for (const field of STATUS_RESIST_FIELDS) combined[field] += b[field] ?? 0;
     if (b.grantedSkillIds) {
       for (const skillId of b.grantedSkillIds) {
         if (!combined.grantedSkillIds.includes(skillId)) combined.grantedSkillIds.push(skillId);
@@ -252,13 +257,15 @@ export function computeGrantedSkillIds(
 
 /**
  * Merge set flat bonuses into equipment bonuses.
- * Returns a new EquipmentBonuses with set bonuses added.
+ * Returns a new EquipmentBonuses with set bonuses added. Status resistance stays the gear's own:
+ * combat adds the set's share itself.
  */
 export function mergeSetBonusesIntoEquip(
   equipBonuses: EquipmentBonuses,
   setBonuses: SetBonuses,
 ): EquipmentBonuses {
   return {
+    ...equipBonuses,
     bonusAttackMin: equipBonuses.bonusAttackMin + (setBonuses.bonusAttackMin ?? 0),
     bonusAttackMax: equipBonuses.bonusAttackMax + (setBonuses.bonusAttackMax ?? 0),
     damageReductionMin: equipBonuses.damageReductionMin + (setBonuses.damageReductionMin ?? 0),
@@ -351,6 +358,7 @@ export function getSetBonusText(bonuses: SetBonuses, skills?: Record<string, Ski
   }
   if (bonuses.flatHp) parts.push(`+${bonuses.flatHp} HP`);
   if (bonuses.percentHp) parts.push(`+${bonuses.percentHp}% HP`);
+  parts.push(...statusResistTexts(bonuses));
   if (bonuses.grantedSkillIds) {
     for (const skillId of bonuses.grantedSkillIds) {
       parts.push(`Grants skill: ${skills?.[skillId]?.name ?? skillId}`);

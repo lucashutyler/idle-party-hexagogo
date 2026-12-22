@@ -238,6 +238,8 @@ interface MemberRunLoot {
   firstClear?: LootTally;
 }
 
+export type PortalResult = { success: true } | { success: false; error: string };
+
 interface PartyBattleEntry {
   partyId: string;
   serverParty: ServerParty;
@@ -792,16 +794,48 @@ export class PartyBattleManager {
     return { success: true };
   }
 
+  /**
+   * Take the whole party to a room every member has found and may enter, through a town portal.
+   * `onLeave` runs once nothing can refuse the trip any more, before the party moves.
+   */
+  portalTo(partyId: string, tileId: string, onLeave: () => void): PortalResult {
+    const entry = this.entries.get(partyId);
+    if (!entry) return { success: false, error: moveRefusalText('no_party') };
+    entry.battleTimer.settlePendingResult();
+    if (entry.dungeonRun) return { success: false, error: moveRefusalText('in_dungeon') };
+    const mapId = routeIndexOf(this.content).mapOf(tileId);
+    const grid = mapId ? this.grids.get(mapId) : undefined;
+    const tile = grid?.getTileById(tileId);
+    if (!mapId || !grid || !tile?.isTraversable) return { success: false, error: moveRefusalText('gone') };
+    if (tile.id === entry.serverParty.tile.id) return { success: false, error: 'Your party is already there.' };
+    if (!this.foundByAll(entry.members, tile.id)) return { success: false, error: "Someone in your party hasn't found that town yet." };
+    const failure = this.checkRoomEntry(entry.members, tile.entryRequirements);
+    if (failure) return { success: false, error: failure.reason };
+
+    onLeave();
+    this.clearRetreatHold(partyId);
+    entry.doorArrival = undefined;
+    entry.serverParty.switchMap(grid, tile, mapId);
+    this.arrive(entry, mapId, tile, `A town portal took your party to ${this.roomName(tile)}.`);
+    entry.battleTimer.restartBattle();
+    for (const m of entry.members) this.broadcastToMember(m);
+    return { success: true };
+  }
+
   /** What every way through a door shares. Never restarts the fight or broadcasts: the door step runs inside the battle loop. */
   private afterDoorCrossing(entry: PartyBattleEntry, link: MapTransitionLink, fromTileId: string, destTile: HexTile, destName: string): void {
     entry.doorArrival = { at: Date.now(), fromTileId, tileId: destTile.id };
-    this.announceHenchmenLeft(entry, this.dismissHenchmenOffMap(entry.partyId, link.mapId));
+    this.arrive(entry, link.mapId, destTile, `Traveled to ${destName}.`);
+  }
+
+  private arrive(entry: PartyBattleEntry, mapId: string, destTile: HexTile, logLine: string): void {
+    this.announceHenchmenLeft(entry, this.dismissHenchmenOffMap(entry.partyId, mapId));
     const quests = this.content.getQuestCatalog();
     for (const username of entry.members) {
       const session = this.getSession(username);
       if (!session) continue;
       session.switchMapGrid(destTile);
-      session.addLogEntry(`Traveled to ${destName}.`, 'move');
+      session.addLogEntry(logLine, 'move');
       session.quests.applyVisit(destTile.id, quests);
     }
     this.onMembersMoved?.(entry.members);

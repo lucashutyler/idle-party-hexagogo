@@ -12,6 +12,7 @@ import type {
   SkillDefinition,
   ActiveElixir,
 } from '@idle-party-rpg/shared';
+import { MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, computeActiveSetBonuses, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
 import { COMBAT_PACE, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
 import {
   computeEquipmentBonuses,
@@ -44,6 +45,8 @@ import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, missingAssetRetryCount, renderTrackedImg } from '../ui/assets';
 import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
 import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
+import { canSalvage, salvageConfirm, salvageLimit } from '../ui/salvage';
+import { doorHiresText } from '../ui/travelWarnings';
 import { classAttackSkill, renderSkillCardChip, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { BestiaryCard, BestiaryModal } from '../ui/BestiaryModal';
 import { explorationCardHtml } from '../ui/ExplorationCard';
@@ -91,6 +94,8 @@ const STAT_TOOLTIPS: Record<string, { full: string; desc: string }> = {
   DR: { full: 'Damage Reduction', desc: 'Reduces incoming physical damage (per hit).' },
   MR: { full: 'Magic Resistance', desc: 'Reduces incoming magical damage. Holy damage is unaffected.' },
   HP: { full: 'Hit Points', desc: 'Maximum health pool.' },
+  stunResistPercent: { full: 'Stun Resistance', desc: `Stuns and silences on you end sooner. Never above ${MAX_STATUS_RESIST_PERCENT}%.` },
+  dotResistPercent: { full: 'Poison and Bleed Resistance', desc: `Poisons, bleeds and curses hurt you less. Never above ${MAX_STATUS_RESIST_PERCENT}%.` },
 };
 
 export class CharItemsScreen implements Screen {
@@ -148,6 +153,7 @@ export class CharItemsScreen implements Screen {
   private unsubscribe?: () => void;
   private unsubEquipBlocked?: () => void;
   private unsubBestiary?: () => void;
+  private unsubErrors?: () => void;
 
   private itemDefs: Record<string, ItemDefinition> = {};
   private itemDefsJson = '';
@@ -219,6 +225,10 @@ export class CharItemsScreen implements Screen {
       if (this.isActive) this.showEquipBlockedModal(msg);
     });
 
+    this.unsubErrors = this.gameClient.onServerError((message, code) => {
+      if (this.isActive && code === 'item_use_refused') this.showNotice("That didn't work", message);
+    });
+
     this.unsubBestiary = this.gameClient.onBestiary(() => {
       deferWhilePressed(this.container, () => {
         const current = this.gameClient.lastState;
@@ -239,6 +249,8 @@ export class CharItemsScreen implements Screen {
     this.unsubEquipBlocked = undefined;
     this.unsubBestiary?.();
     this.unsubBestiary = undefined;
+    this.unsubErrors?.();
+    this.unsubErrors = undefined;
     clearTimeout(this.longFightTimer);
     this.bestiaryModal.close();
     this.loadoutsModal.close();
@@ -955,7 +967,14 @@ export class CharItemsScreen implements Screen {
       </div>
     `).join(''));
 
-    setHtml(this.statListEl, stats.map(({ key, value, sub }) => `
+    const setBonuses = computeActiveSetBonuses(char.equipment, this.setDefs, char.className).bonuses;
+    const elixirBonuses = this.lastElixir ? this.itemDefs[this.lastElixir.itemId]?.elixir?.bonuses : undefined;
+    const resists = STATUS_RESIST_FIELDS
+      .map(key => ({ key, percent: statusResistPercent(key, bonuses, setBonuses, elixirBonuses) }))
+      .filter(({ percent }) => percent > 0)
+      .map(({ key, percent }) => ({ key, value: `${percent}%`, sub: '' }));
+
+    setHtml(this.statListEl, [...stats, ...resists].map(({ key, value, sub }) => `
       <div class="hero-stat-row">
         <div class="hero-stat-row-head">
           <span class="hero-stat-row-name">${STAT_TOOLTIPS[key].full}${sub ? ` <span class="charitems-stat-sub">${escapeHtml(sub)}</span>` : ''}</span>
@@ -1442,10 +1461,14 @@ export class CharItemsScreen implements Screen {
         const blocked = this.canUse(def) ? '' : ' popup-action-blocked';
         actionsHtml += `<button class="popup-action-drink${blocked}">Drink</button>`;
       }
+      const kept = this.questKeptItemIds.has(itemId);
+      if (def.teachesRecipeId && count > 0 && !kept) actionsHtml += this.learnButtonHtml(def.teachesRecipeId);
+      if (def.portal && count > 0 && !kept) actionsHtml += '<button class="popup-action-portal">Open portal</button>';
       if (this.questKeptItemIds.has(itemId)) {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
         actionsHtml += `<button class="popup-action-sell">Sell (${itemSellValue(def)}g each)</button>`;
+        if (count > 0 && canSalvage(def, this.itemDefs)) actionsHtml += '<button class="popup-action-salvage">Salvage</button>';
         actionsHtml += `<button class="popup-action-destroy danger" data-item="${escapeHtml(itemId)}" data-max="${count}">Destroy</button>`;
       }
     }
@@ -1503,6 +1526,15 @@ export class CharItemsScreen implements Screen {
 
     this.modalOverlay.querySelector('.popup-action-drink')?.addEventListener('click', () => void this.drinkElixir(itemId, def));
 
+    this.modalOverlay.querySelector('.popup-action-learn')?.addEventListener('click', () => {
+      this.gameClient.sendLearnRecipe(itemId);
+      this.hideModal();
+    });
+
+    this.modalOverlay.querySelector('.popup-action-portal')?.addEventListener('click', () => void this.openPortal(itemId, def));
+
+    this.modalOverlay.querySelector('.popup-action-salvage')?.addEventListener('click', () => this.startSalvage(itemId, def));
+
     this.modalOverlay.querySelector('.popup-action-sell')?.addEventListener('click', () => {
       this.showCountModal({
         itemName: def.name,
@@ -1557,6 +1589,76 @@ export class CharItemsScreen implements Screen {
     }
     this.gameClient.sendDrinkElixir(itemId);
     this.hideModal();
+  }
+
+  private learnButtonHtml(recipeId: string): string {
+    const state = this.gameClient.lastState;
+    const recipe = state?.craftingCatalog?.recipes.find(r => r.id === recipeId);
+    if (!recipe) return '<span class="popup-action-kept">Your class can\'t learn this</span>';
+    if (knowsRecipe(recipe, state?.character?.knownRecipeIds)) return '<span class="popup-action-kept">You know this recipe</span>';
+    return `<button class="popup-action-learn">Learn ${escapeHtml(recipe.name)}</button>`;
+  }
+
+  private async openPortal(itemId: string, def: ItemDefinition): Promise<void> {
+    const state = this.gameClient.lastState;
+    const room = this.worldCache.getTileByGuid(state?.character?.boundRoomId ?? '');
+    if (!state || !room) {
+      this.showNotice(def.name, 'You have no town to go to yet. Bind yourself in a town first.');
+      return;
+    }
+    if (state.dungeon) {
+      this.showNotice(def.name, 'Leave the dungeon first.');
+      return;
+    }
+    const me = state.social?.party?.members.find(m => m.username === state.username);
+    if (me?.role === 'member') {
+      this.showNotice(def.name, 'Only the party owner or a leader can open a portal.');
+      return;
+    }
+    this.hideModal();
+    const hires = doorHiresText(state, this.worldCache.getMaps(), room.mapId);
+    const go = await confirmDialog({
+      title: `Open a portal to ${room.name}?`,
+      body: `Your whole party goes there right away. This uses up one ${def.name}.`,
+      note: hires ? { text: hires, danger: true } : undefined,
+      confirmLabel: 'Go',
+    });
+    if (go) this.gameClient.sendUsePortal(itemId);
+  }
+
+  private startSalvage(itemId: string, def: ItemDefinition): void {
+    const max = salvageLimit(itemId, this.lastInventory, this.itemDefs);
+    if (max === 0) {
+      this.showNotice(`Can't salvage ${def.name}`, 'Your bags might not have room for the materials. Use or sell some first.');
+    } else if (max === 1) {
+      void this.confirmSalvage(itemId, 1);
+    } else {
+      this.showCountModal({
+        itemName: def.name,
+        max,
+        verb: 'Salvage',
+        danger: true,
+        onConfirm: (n) => void this.confirmSalvage(itemId, n),
+        onCancel: () => this.showItemPopup(itemId, 'inventory', undefined),
+      });
+    }
+  }
+
+  private async confirmSalvage(itemId: string, count: number): Promise<void> {
+    const state = this.gameClient.lastState;
+    const options = state ? salvageConfirm(state, itemId, count) : null;
+    if (!options) return;
+    this.hideModal();
+    if (await confirmDialog(options)) this.whenNotQuestKept(itemId, () => this.gameClient.sendSalvageItems(itemId, count));
+  }
+
+  private showNotice(title: string, message: string): void {
+    this.openModal(`
+      <div class="item-popup-name">${escapeHtml(title)}</div>
+      <div class="item-popup-stats items-modal-prompt">${escapeHtml(message)}</div>
+      <div class="item-popup-actions"><button class="items-modal-cancel">OK</button></div>
+    `);
+    this.modalOverlay.querySelector('.items-modal-cancel')!.addEventListener('click', () => this.hideModal());
   }
 
   /** A push may have marked the item as needed for a quest while a prompt was open; its popup then says so. */

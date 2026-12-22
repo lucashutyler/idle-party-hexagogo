@@ -39,7 +39,7 @@ export class RecipesTab implements Tab {
         </td>
       `;
       return `<tr>
-        <td>${escapeHtml(r.name)}</td>
+        <td>${escapeHtml(r.name)}${r.mustLearn ? ' <span class="admin-form-hint">(must be learned)</span>' : ''}</td>
         <td>${cls}</td>
         <td>${escapeHtml(recipeOutcomeText(r, items))}</td>
         <td>${ings || '<span class="admin-form-hint">none</span>'}</td>
@@ -140,6 +140,7 @@ export class RecipesTab implements Tab {
           <option value="enhance" ${isEnhance ? 'selected' : ''}>Works on an item</option>
         </select></label>
       </div>
+      <label class="admin-checkbox"><input type="checkbox" id="rcf-must-learn" ${r.mustLearn ? 'checked' : ''}> Must be learned (from a recipe scroll or a quest reward). Town artisans can always do it.</label>
       <p class="admin-form-hint">Success chance from the worker's craft level: equal 10%, +1 25%, +2 50%, +3 or more 100%. A failure uses up the materials, never the gear.</p>
       <label>Description<textarea id="rcf-description" rows="2" placeholder="Flavor text shown on the recipe card.">${escapeHtml(r.description ?? '')}</textarea></label>
       <fieldset class="admin-form-fieldset">
@@ -273,6 +274,7 @@ export class RecipesTab implements Tab {
       durationSeconds,
       xpReward,
       ingredients,
+      ...((root.querySelector('#rcf-must-learn') as HTMLInputElement).checked ? { mustLearn: true } : {}),
       ...(enhance ? { enhance } : { result: { itemId: resultItemId, quantity: resultQty } }),
     };
 

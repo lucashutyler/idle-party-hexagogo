@@ -113,4 +113,5 @@ describe('questStepHtml', () => {
 it('groups large XP and gold rewards', () => {
   expect(rewardsText([{ kind: 'xp', amount: 320000 }, { kind: 'gold', amount: 1054 }], resolutions))
     .toBe('320,000 XP, 1,054 Gold');
+  expect(rewardsText([{ kind: 'recipe', recipeId: 'r1' }], { ...resolutions, recipes: { r1: 'Moon Blade' } })).toBe('Recipe: Moon Blade');
 });

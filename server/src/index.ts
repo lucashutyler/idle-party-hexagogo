@@ -804,6 +804,36 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if ((msg.type === 'salvage_items' || msg.type === 'learn_recipe') && typeof msg.itemId === 'string') {
+        const session = playerManager.getSessionByUsername(username);
+        const refusal = !session ? { type: 'error', message: 'No session' }
+          : msg.type === 'salvage_items' ? session.handleSalvageItems(msg.itemId, msg.quantity)
+            : session.handleLearnRecipe(msg.itemId);
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'bind_town') {
+        const refusal = playerManager.getSessionByUsername(username)?.handleBindTown();
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'use_portal' && typeof msg.itemId === 'string') {
+        const result = playerManager.handleUsePortal(username, msg.itemId);
+        if (result.success) return;
+        ws.send(JSON.stringify({ type: 'error', message: result.error, code: 'item_use_refused' }));
+        return;
+      }
+
       // --- Loadout messages ---
 
       if (msg.type === 'save_loadout' || msg.type === 'update_loadout' || msg.type === 'rename_loadout' || msg.type === 'delete_loadout') {

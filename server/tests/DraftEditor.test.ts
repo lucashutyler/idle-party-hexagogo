@@ -211,6 +211,34 @@ describe('DraftEditor', () => {
     });
   });
 
+  describe('salvage and taught recipe delete guards', () => {
+    const item = (id: string, extra: Partial<ItemDefinition> = {}): ItemDefinition => ({ id, name: `Item ${id}`, rarity: 'common', ...extra });
+    const recipe = { id: 't_secret', name: 'Secret', durationSeconds: 1, ingredients: [], result: { itemId: 't_scrap', quantity: 1 }, mustLearn: true };
+
+    it('keeps a material another item is salvaged into and a recipe a scroll teaches, in a draft', async () => {
+      const { draftEditor, versionId } = await setupDraft();
+      await draftEditor.upsertItem(versionId, item('t_scrap'));
+      await draftEditor.upsertItem(versionId, item('t_blade', { salvage: [{ itemId: 't_scrap', quantity: 1 }] }));
+      expect((await draftEditor.upsertRecipe(versionId, recipe)).success).toBe(true);
+      await draftEditor.upsertItem(versionId, item('t_page', { teachesRecipeId: 't_secret' }));
+      expect(await draftEditor.deleteItem(versionId, 't_scrap')).toMatchObject({ success: false, error: expect.stringContaining('Item t_blade') });
+      expect(await draftEditor.deleteRecipe(versionId, 't_secret')).toMatchObject({ success: false, error: expect.stringContaining('Item t_page') });
+      await draftEditor.deleteItem(versionId, 't_page');
+      expect(await draftEditor.deleteRecipe(versionId, 't_secret')).toMatchObject({ success: true });
+    });
+
+    it('keeps both in live content too', async () => {
+      const content = new ContentStore();
+      await content.load();
+      await content.addOrUpdateItem(item('t_scrap'));
+      await content.addOrUpdateItem(item('t_blade', { salvage: [{ itemId: 't_scrap', quantity: 1 }] }));
+      await content.addOrUpdateItem(item('t_page', { teachesRecipeId: 't_secret' }));
+      await content.addOrUpdateRecipe(recipe);
+      expect(await content.deleteItem('t_scrap')).toMatchObject({ success: false });
+      expect(await content.deleteRecipe('t_secret')).toMatchObject({ success: false });
+    });
+  });
+
   describe('intentional asymmetry: monsters and sets have no delete guard', () => {
     it('allows deleting a monster still referenced by an encounter monsterPool', async () => {
       const { draftEditor, versionId } = await setupDraft();

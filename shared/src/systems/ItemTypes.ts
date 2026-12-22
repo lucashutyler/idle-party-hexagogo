@@ -2,6 +2,9 @@ import type { SkillDefinition } from './SkillTypes.js';
 import type { ElixirEffect, PotionEffect } from './ConsumableTypes.js';
 import { describeElixirBonuses, describePotion } from './ConsumableTypes.js';
 import type { ItemMaterial, ItemVariantParts } from './ItemVariants.js';
+import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
+import type { StatusResistBonuses } from './StatusResist.js';
+import type { SalvageEntry } from './SalvageTypes.js';
 
 // --- Types ---
 
@@ -9,7 +12,7 @@ export type ItemRarity = 'janky' | 'common' | 'uncommon' | 'rare' | 'epic' | 'le
 
 export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'bracers' | 'gloves' | 'mainhand' | 'offhand' | 'twohanded' | 'foot' | 'ring' | 'necklace' | 'back' | 'relic';
 
-export interface ItemDefinition {
+export interface ItemDefinition extends StatusResistBonuses {
   id: string;
   name: string;
   /** Flavor text shown in the item's popup. */
@@ -44,6 +47,12 @@ export interface ItemDefinition {
   iconColor?: string;
   /** Skill IDs this item grants while equipped (availability only — the player still equips the skill into a slot). */
   grantedSkillIds?: string[];
+  /** What breaking one copy down can give. Without it the item can't be salvaged. */
+  salvage?: SalvageEntry[];
+  /** A recipe scroll: learning from it uses it up. See RecipeDefinition.mustLearn. */
+  teachesRecipeId?: string;
+  /** A town portal scroll: takes the whole party to the reader's bound town. */
+  portal?: boolean;
 }
 
 export interface ItemDrop {
@@ -56,7 +65,7 @@ export interface SellLine {
   quantity: number;
 }
 
-export interface EquipmentBonuses {
+export interface EquipmentBonuses extends StatusResistBonuses {
   bonusAttackMin: number;
   bonusAttackMax: number;
   damageReductionMin: number;
@@ -693,6 +702,10 @@ export function computeEquipmentBonuses(
     bonuses.damageReductionMax += (def.damageReductionMax ?? 0) * scale;
     bonuses.magicReductionMin += (def.magicReductionMin ?? 0) * scale;
     bonuses.magicReductionMax += (def.magicReductionMax ?? 0) * scale;
+    for (const field of STATUS_RESIST_FIELDS) {
+      const resist = def[field] ?? 0;
+      if (resist > 0) bonuses[field] = (bonuses[field] ?? 0) + resist;
+    }
   }
 
   return bonuses;
@@ -714,13 +727,15 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
   if (def.magicReductionMin != null && def.magicReductionMax != null && def.magicReductionMax > 0) {
     parts.push(`Blocks ${def.magicReductionMin}-${def.magicReductionMax} magic damage`);
   }
-  const grantParts: string[] = [];
+  const grantParts: string[] = statusResistTexts(def);
   if (def.grantedSkillIds) {
     for (const skillId of def.grantedSkillIds) {
       grantParts.push(`Grants skill: ${skills?.[skillId]?.name ?? skillId}`);
     }
   }
   if (def.potion) return describePotion(def.potion);
+  if (def.portal) return 'Takes your party to your bound town';
+  if (def.teachesRecipeId) return 'Teaches a recipe';
   if (def.elixir) return `Drink: ${describeElixirBonuses(def.elixir.bonuses)} for ${def.elixir.durationMinutes} min${classTag(def)}`;
   if (def.socketable || def.enchantment) {
     const prefix = def.socketable ? 'In a socket' : 'As an enchant';

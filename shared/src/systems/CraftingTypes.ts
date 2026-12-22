@@ -65,6 +65,8 @@ export interface RecipeDefinition {
   result?: RecipeResult;
   /** Set on a recipe that works on an existing item instead of making one. */
   enhance?: EnhanceSpec;
+  /** Only players who learned it, from a recipe scroll or a quest, can do it. Town artisans always can. */
+  mustLearn?: boolean;
 }
 
 /** What the player picks when queueing an enhancement. */
@@ -123,6 +125,7 @@ export type EnqueueError =
   | 'level_too_low'
   | 'craft_level_too_low'
   | 'class_restricted'
+  | 'not_learned'
   | 'missing_ingredients'
   | EnhanceError;
 
@@ -134,6 +137,7 @@ export const ENQUEUE_ERROR_TEXT: Record<EnqueueError | 'no_character' | 'unknown
   level_too_low: 'You are not high enough level for this recipe.',
   craft_level_too_low: 'Your craft level is too low for this work.',
   class_restricted: 'Your class cannot do this work.',
+  not_learned: 'You have not learned this recipe yet.',
   missing_ingredients: 'Missing materials.',
   no_target: 'Pick an item from your bags to work on.',
   not_enhanceable: 'That item cannot be worked on.',
@@ -155,6 +159,7 @@ export interface CrafterContext {
   lookup?: ItemLookup;
   /** A town artisan does the work: no class or craft-level gate, artisan caps instead. */
   artisan?: ArtisanOrder;
+  knownRecipeIds?: readonly string[];
 }
 
 const MAX_CHOICE_KEY_LENGTH = 200;
@@ -208,17 +213,24 @@ export function artisanBlock(recipe: RecipeDefinition, choice: EnhanceChoice | u
   return null;
 }
 
-/** Who may do the recipe and whether they are skilled enough, ignoring materials and the queue. */
+/** Whether a player who learned `knownRecipeIds` has this recipe. One that needn't be learned is everyone's. */
+export function knowsRecipe(recipe: RecipeDefinition, knownRecipeIds: readonly string[] | undefined): boolean {
+  return !recipe.mustLearn || !!knownRecipeIds?.includes(recipe.id);
+}
+
+/** Who may do the recipe and whether they know it and are skilled enough, ignoring materials and the queue. */
 export function crafterBlock(
   recipe: RecipeDefinition,
   className: string | null,
   level: number,
   craftLevel: number = 1,
+  knownRecipeIds?: readonly string[],
 ): EnqueueError | null {
   if (recipe.requiredLevel != null && level < recipe.requiredLevel) return 'level_too_low';
   if (recipe.classRestriction && recipe.classRestriction.length > 0) {
     if (!className || !recipe.classRestriction.includes(className)) return 'class_restricted';
   }
+  if (!knowsRecipe(recipe, knownRecipeIds)) return 'not_learned';
   if (craftSuccessChance(craftLevel, recipe.requiredCraftLevel) <= 0) return 'craft_level_too_low';
   return null;
 }
@@ -270,7 +282,7 @@ export function canQueueRecipe(
   choice?: EnhanceChoice,
 ): { ok: true } | { ok: false; reason: EnqueueError } {
   if (queue.jobs.length >= MAX_CRAFT_QUEUE) return { ok: false, reason: 'queue_full' };
-  const block = crafter.artisan ? artisanBlock(recipe, choice) : crafterBlock(recipe, className, level, crafter.craftLevel);
+  const block = crafter.artisan ? artisanBlock(recipe, choice) : crafterBlock(recipe, className, level, crafter.craftLevel, crafter.knownRecipeIds);
   if (block) return { ok: false, reason: block };
   if (!hasIngredients(recipe, inventory, choice)) return { ok: false, reason: 'missing_ingredients' };
   if (recipe.enhance) {

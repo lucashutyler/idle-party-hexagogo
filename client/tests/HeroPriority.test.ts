@@ -43,6 +43,7 @@ function setup(loadout: object, skills: Record<string, SkillDefinition> = CATALO
     get lastState() { return lastState; },
     subscribe: (l: StateListener) => { listeners.add(l); return () => { listeners.delete(l); }; },
     onEquipBlocked: () => () => {},
+    onServerError: () => () => {},
     onBestiary: () => () => {},
     requestBestiary: vi.fn(),
     sendEquipSkill: vi.fn(),

@@ -136,6 +136,10 @@ export interface ClientCharacterState {
   activeElixir?: import('./ConsumableTypes.js').ActiveElixir;
   /** Saved gear and skill sets. Absent when none. */
   loadouts?: import('./LoadoutTypes.js').GearLoadout[];
+  /** Recipes this player learned. Absent when none. */
+  knownRecipeIds?: string[];
+  /** The town room a portal scroll takes them to. Absent when they have nowhere to go. */
+  boundRoomId?: string;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -242,6 +246,8 @@ export interface ServerStateMessage {
     /** Zone names for hunt objectives and dungeon names for clear objectives. */
     zones?: Record<string, string>;
     dungeons?: Record<string, string>;
+    /** Names of recipes given as rewards. */
+    recipes?: Record<string, string>;
   };
   /** Active dungeon run state (floor progress) — present only while the party is inside a dungeon. */
   dungeon?: DungeonRunInfo;
@@ -474,7 +480,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'guild_refused' | 'friend_refused' | 'loadout_refused';
+  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -590,6 +596,30 @@ export interface ClientShopSellMessage {
 export interface ClientShopSellManyMessage {
   type: 'shop_sell_many';
   lines: import('./ItemTypes.js').SellLine[];
+}
+
+/** Break copies in the bags down for materials. */
+export interface ClientSalvageItemsMessage {
+  type: 'salvage_items';
+  itemId: string;
+  quantity: number;
+}
+
+/** Read a recipe scroll. */
+export interface ClientLearnRecipeMessage {
+  type: 'learn_recipe';
+  itemId: string;
+}
+
+/** Make the town room the party stands in the player's own portal destination. */
+export interface ClientBindTownMessage {
+  type: 'bind_town';
+}
+
+/** Owners and leaders take the party to their own bound town. */
+export interface ClientUsePortalMessage {
+  type: 'use_portal';
+  itemId: string;
 }
 
 /** Save what is worn and equipped now as a new loadout. */
@@ -753,6 +783,10 @@ export type ClientMessage =
   | ClientShopBuyMessage
   | ClientShopSellMessage
   | ClientShopSellManyMessage
+  | ClientSalvageItemsMessage
+  | ClientLearnRecipeMessage
+  | ClientBindTownMessage
+  | ClientUsePortalMessage
   | ClientSaveLoadoutMessage
   | ClientUpdateLoadoutMessage
   | ClientRenameLoadoutMessage

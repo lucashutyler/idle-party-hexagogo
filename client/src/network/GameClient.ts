@@ -842,6 +842,22 @@ export class GameClient {
     return this.sendRaw({ type: 'shop_sell_many', lines });
   }
 
+  sendSalvageItems(itemId: string, quantity: number): boolean {
+    return this.sendRaw({ type: 'salvage_items', itemId, quantity });
+  }
+
+  sendLearnRecipe(itemId: string): boolean {
+    return this.sendRaw({ type: 'learn_recipe', itemId });
+  }
+
+  sendBindTown(): boolean {
+    return this.sendRaw({ type: 'bind_town' });
+  }
+
+  sendUsePortal(itemId: string): boolean {
+    return this.sendRaw({ type: 'use_portal', itemId });
+  }
+
   // --- Loadouts ---
 
   sendSaveLoadout(name: string): boolean {

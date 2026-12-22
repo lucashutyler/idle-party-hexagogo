@@ -158,6 +158,8 @@ Player damage = `baseDamage + variance(-2..+2) + equipBonus` (min 1), then Inten
 
 `STUN_MS` = 1 s (a player's action can stun for longer, see [Combat pace](#combat-pace)), and a stun never stacks: `stunRemainingMs = max(current, new)`. A stun freezes the victim's action timer, cooldowns and cast progress. A stun on a **casting monster interrupts** the cast (`interrupt` event, "X's Fireball is interrupted!"); a stun on a **casting player pauses** the cast, which resumes when the stun ends or is cured. Iron Will (`stun_immune`) resists at application time (`resist` event, "X's Iron Will resists the stun!") and never shows as stunned. "X is stunned!" is logged once when a monster stun lands. Walls can never be stunned: `stun_single` still hits a wall but skips the stun; `stun_aoe`, Lullaby and Chaos skip walls entirely.
 
+**Resistance.** A stun on a player lasts `STUN_MS × (1 − stunResistPercent)` and a damage pulse on a player is multiplied by `1 − dotResistPercent`, floor 1. Both add gear, set and elixir and are capped at 40% (`statusResistFactor`), so Iron Will and the Priest's cures stay the only full answers. Monsters are not affected.
+
 ## Skills as cards
 
 Every skill has a **card type**, derived by `getSkillCardType(skill)` (`SkillTypes.ts`, first match wins) and described by `SKILL_CARD_TYPE_INFO` (label, icon, blurb):
