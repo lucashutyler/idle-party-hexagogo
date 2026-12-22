@@ -61,6 +61,8 @@ function setup(className: string, inventory: Record<string, number>, equipment: 
     get lastStateAt() { return lastStateAt; },
     subscribe: (l: StateListener) => { listeners.add(l); return () => { listeners.delete(l); }; },
     onEquipBlocked: () => () => {},
+    onLoadoutApplied: () => () => {},
+    onServerError: () => () => {},
     onBestiary: (l: () => void) => { bestiaryListener = l; return () => {}; },
     requestBestiary: vi.fn(),
     sendEquipItem: vi.fn(),
@@ -125,6 +127,19 @@ describe('CharItemsScreen', () => {
 
     t.push(makeState('Knight', {}, EMPTY));
     expect(cell()).toBeTruthy();
+  });
+
+  it('opens loadouts from Gear and from Skills, and closes them on leaving', () => {
+    const t = setup('Knight', {}, EMPTY);
+    const buttons = [...document.querySelectorAll<HTMLElement>('.hero-loadouts-btn')];
+    expect(buttons.map(b => b.closest<HTMLElement>('[data-pane]')!.dataset.pane)).toEqual(['gear', 'skills']);
+    for (const button of buttons) {
+      expect(button.textContent).toContain('Save this gear and skills');
+      button.click();
+      expect(document.querySelectorAll('.loadouts-dialog')).toHaveLength(1);
+    }
+    t.screen.onDeactivate();
+    expect(document.querySelector('.loadouts-dialog')).toBeNull();
   });
 
   it('keeps the prebuilt nodes on the first visit when nothing changed', () => {

@@ -279,6 +279,52 @@
   --mt-btn-fg: var(--text-1);
   --mt-btn-text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
 }
+.confirm-list {
+  flex: none;
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0 10px;
+  list-style: none;
+  background: var(--bg-1);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-md);
+}
+.confirm-list:focus-visible {
+  outline: 2px solid var(--gold);
+}
+.confirm-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 10px;
+  padding: 6px 0;
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+}
+.confirm-list-row + .confirm-list-row {
+  border-top: 1px solid var(--stroke);
+}
+.confirm-list-text {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.confirm-list-detail {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.confirm-list-warning {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--text-1);
+}
+.confirm-list-warning::before {
+  content: '⚠ ';
+}
 /* ── Report dialog ───────────────────────────────────────── */
 .report-reasons {
   display: flex;

@@ -24,6 +24,7 @@ const MILESTONE_BY_ACTION: Partial<Record<AnalyticsAction, AnalyticsMilestone>> 
   equip_skill: 'skill_set',
   shop_buy: 'shopped',
   shop_sell: 'shopped',
+  shop_sell_many: 'shopped',
   craft_queue: 'crafted',
   artisan_order: 'crafted',
   hire_henchman: 'hired',

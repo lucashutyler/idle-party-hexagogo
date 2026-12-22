@@ -1,7 +1,7 @@
 import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
-import type { ShopDefinition, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
+import type { SellLine, ShopDefinition, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
 import {
   getUnequippedCount,
   listUnequippedEntries,
@@ -12,6 +12,7 @@ import {
   MAX_PARTY_SIZE,
   MAX_HENCHMEN_PER_PARTY,
   MAX_STACK,
+  MAX_SELL_LINES,
   ARTISAN_MAX_UPGRADE,
   ARTISAN_SUCCESS_CHANCE,
   ENHANCE_ACTION_LABELS,
@@ -21,6 +22,7 @@ import { renderItemPopupContent } from './ItemPopup';
 import { renderEquipCompareBlock } from './EquipCompare';
 import { renderTrackedImg } from './assets';
 import { deferWhilePressed } from './render';
+import { saleConfirm, saleCount, saleLines, saleTotal } from './bulkSale';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { confirmDialog } from './ConfirmDialog';
 import { hireLeftBehindText, routeLeavesMap } from './travelWarnings';
@@ -56,6 +58,12 @@ interface PendingBuy {
   refusal: string | null;
 }
 
+interface PendingBulkSale {
+  startCounts: Record<string, number>;
+  count: number;
+  gold: number;
+}
+
 export class ShopPopup {
   private overlay: HTMLElement;
   private gameClient: GameClient;
@@ -70,6 +78,9 @@ export class ShopPopup {
   private pendingHireId: string | null = null;
   private pendingBuy: PendingBuy | null = null;
   private pendingSell: PendingSell | null = null;
+  private pendingBulkSale: PendingBulkSale | null = null;
+  /** Stacks picked for a bulk sale; null while not picking. */
+  private selected: Set<string> | null = null;
   /** Craft queue length when an artisan order went out; a longer queue means the artisan took it. */
   private pendingOrderQueue: number | null = null;
   private closePicker: (() => void) | null = null;
@@ -100,6 +111,7 @@ export class ShopPopup {
     if (!shop) return;
     const hasOffers = (state.henchmanOffers?.length ?? 0) > 0;
     const hasServices = (shop.services?.length ?? 0) > 0;
+    this.selected = null;
     this.mode = shop.inventory.length > 0 ? 'buy' : hasOffers ? 'hire' : hasServices ? 'services' : 'buy';
     this.view = { kind: 'grid' };
     this.notice = null;
@@ -114,6 +126,7 @@ export class ShopPopup {
       this.settleHire();
       this.settleBuy();
       this.settleSell();
+      this.settleBulkSale();
       this.settleOrder();
       deferWhilePressed(this.overlay, () => this.refresh());
     });
@@ -122,8 +135,9 @@ export class ShopPopup {
     this.unsubscribeError = this.gameClient.onServerError((message, code) => {
       if (!this.isOpen()) return;
       // The refusal's own toast says why; the sale just stops waiting.
-      if (code === 'item_protected' && this.pendingSell) {
+      if (code === 'item_protected' && (this.pendingSell || this.pendingBulkSale)) {
         this.pendingSell = null;
+        this.pendingBulkSale = null;
         return;
       }
       if (code) return;
@@ -136,6 +150,9 @@ export class ShopPopup {
         this.settleBuy();
       } else if (this.pendingSell) {
         this.pendingSell = null;
+        this.setNotice(message);
+      } else if (this.pendingBulkSale) {
+        this.pendingBulkSale = null;
         this.setNotice(message);
       } else if (this.pendingOrderQueue !== null) {
         this.pendingOrderQueue = null;
@@ -162,6 +179,8 @@ export class ShopPopup {
     this.pendingHireId = null;
     this.pendingBuy = null;
     this.pendingSell = null;
+    this.pendingBulkSale = null;
+    this.selected = null;
     this.pendingOrderQueue = null;
     this.closePicker?.();
     this.closePicker = null;
@@ -172,8 +191,13 @@ export class ShopPopup {
     this.notice = null;
   }
 
-  /** Back and Escape step out of a detail view first, then close the shop. */
+  /** Back and Escape step out of a detail view or a selection first, then close the shop. */
   private dismiss(): void {
+    if (this.view.kind === 'grid' && this.selected) {
+      this.selected = null;
+      this.rerender();
+      return;
+    }
     if (this.view.kind === 'grid') {
       this.hide();
       return;
@@ -231,6 +255,7 @@ export class ShopPopup {
     if (this.mode === 'hire' && offers.length === 0) this.mode = 'buy';
     if (this.mode === 'services' && !(shop.services?.length)) this.mode = 'buy';
     this.dropStaleView(state, offers);
+    this.dropStaleSelection(state);
 
     const key = this.renderKey(state, shop, offers);
     if (key === this.lastRenderKey) {
@@ -285,6 +310,17 @@ export class ShopPopup {
     if (stale) this.view = { kind: 'grid' };
   }
 
+  private dropStaleSelection(state: ServerStateMessage): void {
+    if (!this.selected) return;
+    const inventory = state.character?.inventory ?? {};
+    const anySellable = saleLines(state, listUnequippedEntries(inventory).map(([itemId]) => itemId)).length > 0;
+    if (this.mode !== 'sell' || !anySellable) {
+      this.selected = null;
+      return;
+    }
+    this.selected = new Set(saleLines(state, this.selected).map(line => line.itemId));
+  }
+
   private renderKey(state: ServerStateMessage, shop: ShopDefinition, offers: HenchmanOffer[]): string {
     const char = state.character;
     const view = this.view;
@@ -293,6 +329,8 @@ export class ShopPopup {
         : view.kind === 'sell' ? { kind: view.kind, itemId: view.itemId }
           : view,
       mode: this.mode,
+      selected: this.selected ? [...this.selected] : null,
+      loadouts: this.selected ? state.character?.loadouts ?? [] : null,
       notice: this.notice,
       shopId: shop.id,
       shopInv: shop.inventory,
@@ -408,6 +446,83 @@ export class ShopPopup {
     this.setNotice(`You sold ${noun} for ${pending.qty * pending.value} gold.`);
   }
 
+  private settleBulkSale(): void {
+    const pending = this.pendingBulkSale;
+    const char = this.gameClient.lastState?.character;
+    if (!pending || !char) return;
+    let waiting = false;
+    for (const [itemId, start] of Object.entries(pending.startCounts)) {
+      const count = getUnequippedCount(itemId, char.inventory);
+      if (count < start) continue;
+      waiting = true;
+      pending.startCounts[itemId] = count;
+    }
+    if (waiting) return;
+    this.pendingBulkSale = null;
+    this.setNotice(`You sold ${pending.count === 1 ? '1 item' : `${pending.count.toLocaleString()} items`} for ${pending.gold.toLocaleString()} gold.`);
+  }
+
+  private toggleSelected(itemId: string): void {
+    const state = this.gameClient.lastState;
+    if (!this.selected || !state) return;
+    if (this.selected.has(itemId)) this.selected.delete(itemId);
+    else if (saleLines(state, [itemId]).length > 0) this.selected.add(itemId);
+    this.rerender();
+  }
+
+  /** Sells exactly what the prompt listed: if the bags changed meanwhile, nothing is sent. */
+  private async sellSelected(): Promise<void> {
+    const state = this.gameClient.lastState;
+    if (!state || !this.selected) return;
+    const lines = saleLines(state, this.selected);
+    if (lines.length === 0) return;
+    if (lines.length > MAX_SELL_LINES) {
+      this.setNotice(`Sell at most ${MAX_SELL_LINES} kinds of item at once.`);
+      this.rerender();
+      return;
+    }
+    if (!await confirmDialog(saleConfirm(lines)) || !this.isOpen()) return;
+
+    const now = this.gameClient.lastState;
+    const inventory = now?.character?.inventory ?? {};
+    const stillThere = !!now && saleLines(now, lines.map(line => line.itemId)).length === lines.length
+      && lines.every(line => getUnequippedCount(line.itemId, inventory) >= line.quantity);
+    const sale: SellLine[] = lines.map(({ itemId, quantity }) => ({ itemId, quantity }));
+    if (!stillThere) {
+      this.setNotice('Your bags changed, so nothing was sold. Check your selection.');
+    } else if (this.gameClient.sendShopSellMany(sale)) {
+      this.pendingBulkSale = {
+        startCounts: Object.fromEntries(lines.map(({ itemId }) => [itemId, getUnequippedCount(itemId, inventory)])),
+        count: saleCount(lines),
+        gold: saleTotal(lines),
+      };
+      this.selected = null;
+    } else {
+      this.setNotice(OFFLINE_NOTICE);
+    }
+    this.rerender();
+  }
+
+  private sellBarHtml(state: ServerStateMessage): string {
+    if (!this.selected) {
+      return `<div class="shop-detail-controls shop-bulk-bar">
+        <button type="button" class="item-popup-btn item-popup-btn-secondary shop-bulk-start" data-focus-key="bulk:start">Sell several</button>
+      </div>`;
+    }
+    const lines = saleLines(state, this.selected);
+    const count = saleCount(lines);
+    const summary = lines.length === 0
+      ? 'Tap items to pick whole stacks'
+      : `${count === 1 ? '1 item' : `${count.toLocaleString()} items`} · ${saleTotal(lines).toLocaleString()} gold`;
+    return `<div class="shop-detail-controls shop-bulk-bar">
+      <div class="shop-detail-total" role="status">${summary}</div>
+      <div class="shop-detail-actions">
+        <button type="button" class="item-popup-btn item-popup-btn-primary shop-action-confirm shop-bulk-sell" data-focus-key="bulk:sell"${lines.length === 0 ? ' disabled' : ''}>Sell</button>
+        <button type="button" class="item-popup-btn item-popup-btn-secondary shop-detail-back shop-bulk-cancel" data-focus-key="bulk:cancel">Cancel</button>
+      </div>
+    </div>`;
+  }
+
   private headerHtml(title: string, gold: number | null): string {
     return `
       <div class="shop-header">
@@ -448,8 +563,11 @@ export class ShopPopup {
       ? `<button class="shop-toggle-btn${this.mode === 'services' ? ' active' : ''}" data-mode="services" data-focus-key="mode:services">Services</button>`
       : '';
 
+    const canSell = this.mode === 'sell'
+      && saleLines(state, listUnequippedEntries(char.inventory).map(([itemId]) => itemId)).length > 0;
+
     this.overlay.innerHTML = `
-      <div class="shop-popup" role="dialog" aria-label="${escapeHtml(shop.name)}">
+      <div class="shop-popup${canSell ? ' shop-has-bar' : ''}" role="dialog" aria-label="${escapeHtml(shop.name)}">
         ${this.headerHtml(shop.name, char.gold)}
         ${this.noticeHtml()}
         <div class="shop-toggle">
@@ -459,12 +577,26 @@ export class ShopPopup {
           ${servicesToggle}
         </div>
         ${listHtml}
+        ${canSell ? this.sellBarHtml(state) : ''}
       </div>
     `;
+
+    this.overlay.querySelector('.shop-bulk-start')?.addEventListener('click', () => {
+      this.selected = new Set();
+      this.focusKey = 'bulk:cancel';
+      this.rerender();
+    });
+    this.overlay.querySelector('.shop-bulk-cancel')?.addEventListener('click', () => {
+      this.selected = null;
+      this.focusKey = 'bulk:start';
+      this.rerender();
+    });
+    this.overlay.querySelector('.shop-bulk-sell')?.addEventListener('click', () => void this.sellSelected());
 
     for (const btn of this.overlay.querySelectorAll<HTMLElement>('.shop-toggle-btn')) {
       btn.addEventListener('click', () => {
         this.mode = btn.dataset.mode as ShopMode;
+        this.selected = null;
         this.view = { kind: 'grid' };
         this.rerender();
       });
@@ -492,10 +624,18 @@ export class ShopPopup {
     }
 
     for (const cell of this.overlay.querySelectorAll<HTMLElement>('.shop-item-cell')) {
+      if (this.selected) {
+        const itemId = cell.querySelector<HTMLElement>('.shop-item-square')?.dataset.itemId ?? '';
+        cell.setAttribute('aria-pressed', String(this.selected.has(itemId)));
+      }
       const open = () => {
         const el = cell.querySelector<HTMLElement>('.shop-item-square');
         const itemId = el?.dataset.itemId;
         if (!el || !itemId) return;
+        if (this.selected) {
+          this.toggleSelected(itemId);
+          return;
+        }
         this.view = this.mode === 'buy'
           ? { kind: 'buy', itemId, price: parseInt(el.dataset.price ?? '0', 10), qty: 1 }
           : { kind: 'sell', itemId, qty: 1 };

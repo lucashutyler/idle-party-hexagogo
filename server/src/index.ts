@@ -783,6 +783,42 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'shop_sell_many') {
+        const session = playerManager.getSessionByUsername(username);
+        const refusal = session ? session.handleSellMany(msg.lines) : { type: 'error', message: 'No session' };
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      // --- Loadout messages ---
+
+      if (msg.type === 'save_loadout' || msg.type === 'update_loadout' || msg.type === 'rename_loadout' || msg.type === 'delete_loadout') {
+        const session = playerManager.getSessionByUsername(username);
+        const refusal = !session ? { type: 'error', message: 'No session' }
+          : msg.type === 'save_loadout' ? session.handleSaveLoadout(msg.name)
+            : msg.type === 'update_loadout' ? session.handleUpdateLoadout(msg.id)
+              : msg.type === 'rename_loadout' ? session.handleRenameLoadout(msg.id, msg.name)
+                : session.handleDeleteLoadout(msg.id);
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'apply_loadout') {
+        const session = playerManager.getSessionByUsername(username);
+        const result = session ? session.handleApplyLoadout(msg.id) : { type: 'error', message: 'No session' };
+        if (result.type === 'loadout_applied') playerManager.sendStateToParty(username);
+        ws.send(JSON.stringify(result));
+        return;
+      }
+
       // --- Crafting messages ---
 
       if (msg.type === 'craft_queue' && typeof msg.recipeId === 'string') {

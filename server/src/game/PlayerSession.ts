@@ -106,6 +106,14 @@ import {
   isBlockedUser,
   createPaysXpCheck,
   passesGate,
+  MAX_LOADOUTS,
+  MAX_LOADOUT_NAME_LENGTH,
+  MAX_SELL_LINES,
+  cleanLoadoutName,
+  planLoadoutEquipment,
+  planLoadoutSkills,
+  sanitizeLoadouts,
+  snapshotLoadout,
 } from '@idle-party-rpg/shared';
 import { COMBAT_PACE, hireLevelLimitText, isHireWithinLevelLimit, paceHitDamage } from '@idle-party-rpg/shared';
 import type {
@@ -175,7 +183,9 @@ import type {
   WorldMapMeta,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
+import type { GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
+import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
 import type { PlayerSaveData } from './GameStateStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -205,6 +215,8 @@ import {
 const MAX_LOG_ENTRIES = 1000;
 const MAX_SAVE_LOG_ENTRIES = 1000;
 const MASTERY_RECENT_COUNT = 5;
+/** A bulk sale's journal line names this many items, then counts the rest. */
+const SOLD_NAMES_IN_LOG = 3;
 /** A victory at or below this share of party HP becomes a recap moment. */
 const CLOSE_CALL_MOMENT_PCT = 20;
 /** More openings than this at once share one "Now open" line. */
@@ -258,6 +270,7 @@ export class PlayerSession {
   private craftQueue: CraftQueueState = emptyCraftQueue();
   private potionBelt: (string | null)[] = emptyPotionBelt();
   private activeElixir: ActiveElixir | null = null;
+  private loadouts: GearLoadout[] = [];
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
@@ -769,6 +782,7 @@ export class PlayerSession {
     }
     this.potionBelt.forEach(addDef);
     addDef(this.activeElixir?.itemId);
+    for (const loadout of this.loadouts) Object.values(loadout.equipment).forEach(addDef);
 
     const socialItemIds = [
       ...(social?.mailbox ?? []).map(entry => entry.itemId),
@@ -1147,6 +1161,7 @@ export class PlayerSession {
         potionBelt: [...this.potionBelt],
       };
       if (isElixirActive(this.activeElixir, Date.now())) charState.activeElixir = { ...this.activeElixir };
+      if (this.loadouts.length > 0) charState.loadouts = this.loadouts;
       const levelLimit = this.levelLimit();
       if (levelLimit) charState.levelLimit = levelLimit;
       const inventory = this.character.inventory;
@@ -1924,6 +1939,7 @@ export class PlayerSession {
     }
     this.character.className = className;
     this.character.skillLoadout = createDefaultSkillLoadout(className, this.skillContent());
+    this.loadouts = [];
     this.autoUnlockSkills();
     this.addLogEntry(`Class changed to ${className}!`, 'battle');
   }
@@ -2044,6 +2060,7 @@ export class PlayerSession {
     if (this.character) {
       this.character = createCharacter(this.character.className, this.skillContent());
     }
+    this.loadouts = [];
 
     this.battleCount = 0;
     this.combatLog = [];
@@ -2125,6 +2142,7 @@ export class PlayerSession {
       craftQueue: { activeStartedAtMs: this.craftQueue.activeStartedAtMs, jobs: this.craftQueue.jobs.map(job => ({ ...job })) },
       potionBelt: this.potionBelt.some(Boolean) ? [...this.potionBelt] : undefined,
       activeElixir: isElixirActive(this.activeElixir, Date.now()) ? { ...this.activeElixir } : undefined,
+      loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
       weeklyCompletions: this.quests.toSaveData().weeklyCompletions,
@@ -2277,6 +2295,8 @@ export class PlayerSession {
     session['potionBelt'] = normalizePotionBelt(data.potionBelt);
     session['activeElixir'] = data.activeElixir && typeof data.activeElixir.itemId === 'string' ? { ...data.activeElixir } : null;
 
+    session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
+
     // XP rate tracking — auto-start from session restore time
     session['xpRateStartTime'] = Date.now();
     session['xpRateXpTotal'] = 0;
@@ -2347,6 +2367,76 @@ export class PlayerSession {
     const result = unequipItem(this.character.inventory, this.character.equipment, slot, this.content.itemTable());
     if (result.success) this.reconcileLoadoutAfterEquipmentChange();
     return { success: result.success };
+  }
+
+  /** Save what is worn and equipped now under `name`. Null once saved. */
+  handleSaveLoadout(name: unknown): ServerErrorMessage | null {
+    if (!this.character) return loadoutRefusal('Pick a class first.');
+    if (this.loadouts.length >= MAX_LOADOUTS) return loadoutRefusal(`You can keep ${MAX_LOADOUTS} loadouts. Delete one first.`);
+    const cleaned = cleanLoadoutName(name);
+    const refusal = this.loadoutNameRefusal(cleaned);
+    if (refusal) return refusal;
+    this.loadouts = [...this.loadouts, snapshotLoadout(randomUUID(), cleaned, this.character.equipment, this.character.skillLoadout)];
+    return null;
+  }
+
+  handleUpdateLoadout(id: string): ServerErrorMessage | null {
+    const loadout = this.loadouts.find(l => l.id === id);
+    if (!this.character || !loadout) return loadoutRefusal(LOADOUT_GONE);
+    const updated = snapshotLoadout(id, loadout.name, this.character.equipment, this.character.skillLoadout);
+    this.loadouts = this.loadouts.map(l => (l === loadout ? updated : l));
+    return null;
+  }
+
+  handleRenameLoadout(id: string, name: unknown): ServerErrorMessage | null {
+    const loadout = this.loadouts.find(l => l.id === id);
+    if (!loadout) return loadoutRefusal(LOADOUT_GONE);
+    const cleaned = cleanLoadoutName(name);
+    const refusal = this.loadoutNameRefusal(cleaned, id);
+    if (refusal) return refusal;
+    this.loadouts = this.loadouts.map(l => (l === loadout ? { ...l, name: cleaned } : l));
+    return null;
+  }
+
+  handleDeleteLoadout(id: string): ServerErrorMessage | null {
+    if (!this.loadouts.some(l => l.id === id)) return loadoutRefusal(LOADOUT_GONE);
+    this.loadouts = this.loadouts.filter(l => l.id !== id);
+    return null;
+  }
+
+  /** Wear and equip a saved loadout. Fights read gear and skills when they are built, so it counts from the next one. */
+  handleApplyLoadout(id: string): ServerErrorMessage | ServerLoadoutAppliedMessage {
+    const loadout = this.loadouts.find(l => l.id === id);
+    if (!this.character || !loadout) return loadoutRefusal(LOADOUT_GONE);
+    const { className, level } = this.character;
+    const gear = planLoadoutEquipment({
+      saved: loadout.equipment,
+      inventory: this.character.inventory,
+      equipment: this.character.equipment,
+      getItem: itemId => this.content.getItem(itemId),
+      className,
+      lockedItemIds: this.getLockedItemIds(),
+    });
+    const skills = planLoadoutSkills({
+      saved: loadout,
+      current: this.character.skillLoadout,
+      className,
+      level,
+      grantedSkillIds: computeGrantedSkillIds(gear.equipment, this.content.itemTable(), this.content.getAllSets(), className),
+      content: this.skillContent(),
+    });
+    this.character.inventory = gear.inventory;
+    this.character.equipment = gear.equipment;
+    this.character.skillLoadout = skills.skillLoadout;
+    return { type: 'loadout_applied', name: loadout.name, skipped: [...gear.skipped, ...skills.skipped] };
+  }
+
+  private loadoutNameRefusal(name: string, ownId?: string): ServerErrorMessage | null {
+    if (!name) return loadoutRefusal('Give the loadout a name.');
+    if (name.length > MAX_LOADOUT_NAME_LENGTH) return loadoutRefusal(`Keep the name to ${MAX_LOADOUT_NAME_LENGTH} characters.`);
+    if (hasBlockedTerm(name)) return loadoutRefusal(BLOCKED_NAME_REFUSAL);
+    const taken = this.loadouts.some(l => l.id !== ownId && l.name.toLowerCase() === name.toLowerCase());
+    return taken ? loadoutRefusal('You already have a loadout with that name.') : null;
   }
 
   /** Check why equip failed — returns the blocking item info if inventory full. */
@@ -2452,6 +2542,39 @@ export class PlayerSession {
     return null;
   }
 
+  /** Sell every line or none, at the items' sell values. Null once sold. */
+  handleSellMany(raw: unknown): ServerErrorMessage | null {
+    if (!Array.isArray(raw) || raw.length === 0) return plainError('Nothing to sell');
+    if (raw.length > MAX_SELL_LINES) return plainError(`Sell at most ${MAX_SELL_LINES} kinds of item at once.`);
+
+    const lines: (SellLine & { def: ItemDefinition })[] = [];
+    const seen = new Set<string>();
+    for (const line of raw as unknown[]) {
+      if (!isRecord(line) || typeof line.itemId !== 'string' || !isWholeItemCount(line.quantity)) return plainError('Invalid quantity');
+      const { itemId, quantity } = line;
+      if (seen.has(itemId)) return plainError('An item is listed twice. Nothing was sold.');
+      seen.add(itemId);
+      const held = this.getInventoryCount(itemId);
+      const def = held > 0 ? this.content.getItem(itemId) : undefined;
+      if (held < quantity) return plainError(`You no longer have ${quantity} ${def?.name ?? 'of an item you picked'}. Nothing was sold.`);
+      if (!def) return plainError('Unknown item');
+      const kept = this.protectedItemRefusal(itemId);
+      if (kept) return kept;
+      lines.push({ itemId, quantity, def });
+    }
+
+    let gold = 0;
+    for (const { itemId, quantity, def } of lines) {
+      this.removeFromInventory(itemId, quantity);
+      gold += itemSellValue(def) * quantity;
+    }
+    this.grantGold(gold);
+    const names = lines.slice(0, SOLD_NAMES_IN_LOG).map(l => (l.quantity > 1 ? `${l.def.name} x${l.quantity}` : l.def.name));
+    const rest = lines.length - names.length;
+    this.addLogEntry(`Sold ${names.join(', ')}${rest > 0 ? ` and ${rest} more` : ''} for ${gold} gold`, 'victory');
+    return null;
+  }
+
   /** Items an unfinished one-time quest collects that nothing repeatable hands out. See docs/architecture/content.md → Quest items. */
   questKeptItemIds(): string[] {
     const questOnly = questOnlyCollectItems(this.content);
@@ -2474,6 +2597,12 @@ export class PlayerSession {
     return { type: 'error', message: `${name} is needed for a quest.`, code: 'item_protected' };
   }
 
+}
+
+const LOADOUT_GONE = 'That loadout is gone.';
+
+function loadoutRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'loadout_refused' };
 }
 
 function plainError(message: string): ServerErrorMessage {

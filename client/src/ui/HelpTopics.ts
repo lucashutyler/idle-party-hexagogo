@@ -58,6 +58,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     body: [
       'Hero, then Gear: tap an item in your bag and choose Equip, or tap an empty slot to see what fits.',
       'Hero, then Skills: new skills unlock as you level. Put them in your slots and set the order your hero uses them in.',
+      'Loadouts, on both of those screens, save your gear and skills as a set you can switch to in two taps.',
     ],
   },
   {

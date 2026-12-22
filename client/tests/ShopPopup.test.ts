@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HenchmanOffer, ItemDefinition, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
+import type { GearLoadout, HenchmanOffer, ItemDefinition, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
 import { ShopPopup } from '../src/ui/ShopPopup';
 import { dismissTop } from '../src/ui/ModalStack';
 import { hireLeftBehindText } from '../src/ui/travelWarnings';
@@ -36,6 +36,7 @@ interface StateParts {
   hired?: { henchmanId: string; instanceId: string }[];
   sets?: Record<string, SetDefinition>;
   kept?: string[];
+  loadouts?: GearLoadout[];
   /** The party's route still has a door to another map ahead. */
   leavesMap?: boolean;
 }
@@ -48,6 +49,7 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
       inventory: parts.inventory ?? {},
       equipment: parts.equipment ?? { mainhand: 'oak_staff', offhand: null },
       questKeptItemIds: parts.kept,
+      loadouts: parts.loadouts,
     },
     shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK },
     henchmanOffers: parts.offers ?? [],
@@ -72,6 +74,7 @@ function setup(initial: StateParts = {}) {
     onServerError: (l: ErrorListener) => { errorListeners.add(l); return () => { errorListeners.delete(l); }; },
     sendShopBuy: vi.fn(() => true),
     sendShopSell: vi.fn(() => true),
+    sendShopSellMany: vi.fn(() => true),
     sendHireHenchman: vi.fn(),
   };
   const worldCache = { getSkillContent: () => ({ skills: {} }) } as unknown as WorldCache;
@@ -451,6 +454,135 @@ describe('ShopPopup', () => {
       expect(t.q('.shop-notice')).toBeNull();
       t.serverError('Stray error');
       expect(t.q('.shop-notice')).toBeNull();
+    });
+  });
+
+  describe('bulk sell', () => {
+    const cell = (itemId: string) => document.querySelector(`.shop-item-square[data-item-id="${itemId}"]`)!.closest<HTMLElement>('.shop-item-cell')!;
+    const text = (selector: string) => document.querySelector(selector)?.textContent?.trim();
+    const answer = async (selector: string) => {
+      document.querySelector<HTMLElement>(`.confirm-dialog ${selector}`)!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    const picking = (parts: StateParts = {}) => {
+      const t = setup({ inventory: { oak_staff: 2, gem: 3, potion: 1 }, equipment: {}, ...parts });
+      t.q('.shop-toggle-btn[data-mode="sell"]')!.click();
+      t.q('.shop-bulk-start')!.click();
+      return t;
+    };
+
+    it('offers it only on Sell with something to sell', () => {
+      const t = setup({ inventory: {} });
+      expect(t.q('.shop-bulk-bar')).toBeNull();
+      t.q('.shop-toggle-btn[data-mode="sell"]')!.click();
+      expect(t.q('.shop-bulk-bar')).toBeNull();
+    });
+
+    it('toggles whole stacks and keeps a running total', () => {
+      const t = picking();
+      expect(t.q<HTMLButtonElement>('.shop-bulk-sell')!.disabled).toBe(true);
+      cell('oak_staff').click();
+      cell('gem').click();
+      expect(text('.shop-bulk-bar .shop-detail-total')).toBe('5 items · 5 gold');
+      expect(cell('gem').getAttribute('aria-pressed')).toBe('true');
+      cell('gem').click();
+      expect(cell('gem').getAttribute('aria-pressed')).toBe('false');
+      expect(text('.shop-bulk-bar .shop-detail-total')).toBe('2 items · 2 gold');
+    });
+
+    it('keeps the selection across pushes and drops what is gone or kept for a quest', () => {
+      const t = picking();
+      for (const id of ['oak_staff', 'gem', 'potion']) cell(id).click();
+      t.push({ inventory: { oak_staff: 4, gem: 3 }, kept: ['gem'] });
+      expect(cell('oak_staff').getAttribute('aria-pressed')).toBe('true');
+      expect(text('.shop-bulk-bar .shop-detail-total')).toBe('4 items · 4 gold');
+    });
+
+    it('names every item and puts the ones to check first', async () => {
+      const t = picking({ loadouts: [{ id: 'l', name: 'L', equipment: { mainhand: 'oak_staff' }, equippedSkills: [] }] });
+      for (const id of ['potion', 'oak_staff', 'gem']) cell(id).click();
+      t.q('.shop-bulk-sell')!.click();
+      expect(text('.confirm-title')).toBe('Sell 6 items for 6 gold?');
+      expect([...document.querySelectorAll('.confirm-list-text')].map(el => el.textContent)).toEqual(['Gem ×3', 'Oak Staff ×2', 'Red Potion ×1']);
+      expect([...document.querySelectorAll('.confirm-list-warning')].map(el => el.textContent)).toEqual(['Rare', 'In a loadout']);
+      expect(text('.confirm-note[data-danger="1"]')).toContain('2 of these are rare or better');
+      await answer('.confirm-cancel');
+      expect(t.gameClient.sendShopSellMany).not.toHaveBeenCalled();
+      expect(cell('gem').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('sends one sale and reports it once the items are gone', async () => {
+      const t = picking();
+      cell('oak_staff').click();
+      cell('potion').click();
+      t.q('.shop-bulk-sell')!.click();
+      expect(t.q('.confirm-list-warning')).toBeNull();
+      await answer('.confirm-ok');
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }, { itemId: 'potion', quantity: 1 }]);
+      t.push({ gold: 101 });
+      expect(t.q('.shop-notice')).toBeNull();
+      t.push({ inventory: { gem: 3 } });
+      expect(text('.shop-notice')).toBe('You sold 3 items for 3 gold.');
+    });
+
+    it('sells only what the prompt listed when more arrives, and nothing when some has gone', async () => {
+      const t = picking();
+      cell('oak_staff').click();
+      t.q('.shop-bulk-sell')!.click();
+      t.push({ inventory: { oak_staff: 5 } });
+      await answer('.confirm-ok');
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }]);
+      t.push({ inventory: { oak_staff: 3 } });
+      expect(text('.shop-notice')).toContain('You sold 2 items');
+
+      t.gameClient.sendShopSellMany.mockClear();
+      t.q('.shop-bulk-start')!.click();
+      cell('oak_staff').click();
+      t.q('.shop-bulk-sell')!.click();
+      t.push({ inventory: { oak_staff: 1 } });
+      await answer('.confirm-ok');
+      expect(t.gameClient.sendShopSellMany).not.toHaveBeenCalled();
+      expect(text('.shop-notice')).toContain('nothing was sold');
+    });
+
+    it('reports a sale when another of the item dropped just before it went through', async () => {
+      const t = picking();
+      cell('potion').click();
+      t.q('.shop-bulk-sell')!.click();
+      await answer('.confirm-ok');
+      t.push({ inventory: { gem: 3, potion: 2 } });
+      expect(t.q('.shop-notice')).toBeNull();
+      t.push({ inventory: { gem: 3, potion: 1 } });
+      expect(text('.shop-notice')).toBe('You sold 1 item for 1 gold.');
+    });
+
+    it('can sell again when the last sale was never answered', async () => {
+      const t = picking();
+      for (const itemId of ['potion', 'gem']) {
+        if (itemId === 'gem') t.q('.shop-bulk-start')!.click();
+        cell(itemId).click();
+        t.q('.shop-bulk-sell')!.click();
+        await answer('.confirm-ok');
+      }
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows a refusal', async () => {
+      const t = picking();
+      cell('gem').click();
+      t.q('.shop-bulk-sell')!.click();
+      await answer('.confirm-ok');
+      t.serverError('You no longer have 3 Gem. Nothing was sold.');
+      expect(text('.shop-notice')).toBe('You no longer have 3 Gem. Nothing was sold.');
+    });
+
+    it('leaves picking with Back before closing the shop', () => {
+      const t = picking();
+      dismissTop();
+      expect(t.q('.shop-bulk-start')).not.toBeNull();
+      dismissTop();
+      expect(t.q('.shop-popup')).toBeNull();
     });
   });
 

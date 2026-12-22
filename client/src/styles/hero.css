@@ -303,6 +303,159 @@
   transform: translateY(1px);
 }
 
+/* ── Loadouts ────────────────────────────────────────────── */
+.hero-loadouts-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  box-sizing: border-box;
+  color: var(--text-1);
+  background: var(--surface-1);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.hero-loadouts-btn::after {
+  content: '›';
+  flex: none;
+  color: var(--text-2);
+}
+.hero-loadouts-btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.hero-loadouts-label {
+  flex: none;
+  font-weight: 800;
+}
+.hero-loadouts-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.loadouts-dialog {
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+.loadouts-dialog > * {
+  flex: none;
+}
+.loadouts-dialog [hidden] {
+  display: none;
+}
+.loadouts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.loadouts-header .loadouts-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.loadouts-notice {
+  padding: 8px 10px;
+  border: 1px solid var(--green);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.loadouts-notice[data-warn] {
+  border-color: var(--gold);
+}
+.loadouts-notice:empty,
+.loadouts-list:empty {
+  display: none;
+}
+.loadouts-notice ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.loadouts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.loadouts-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-1);
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+}
+.loadouts-row[data-in-use] {
+  border-color: var(--gold);
+}
+.loadouts-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.loadouts-row-text {
+  flex: 1;
+  min-width: 0;
+}
+.loadouts-row-name {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.loadouts-row-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.loadouts-row-actions,
+.loadouts-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.loadouts-dialog .pixel-btn {
+  min-height: 44px;
+  padding-inline: 8px;
+}
+.loadouts-dialog .loadouts-use {
+  flex: none;
+  min-width: 72px;
+}
+:is(.loadouts-row-actions, .loadouts-form-actions) .pixel-btn {
+  flex: 1 0 auto;
+}
+.loadouts-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.loadouts-form-label,
+.loadouts-full {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.loadouts-dialog .loadouts-name {
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+@media (pointer: coarse) {
+  .loadouts-dialog .loadouts-name {
+    font-size: calc(16px * var(--text-scale, 1));
+  }
+}
+
 /* ── Rarity: a static ring, never an animation ───────────── */
 .item-square:is(.item-rarity-epic, .item-rarity-legendary, .item-rarity-heirloom) {
   border-color: var(--rarity);
@@ -1175,7 +1328,7 @@
 /* ── Roomy and narrow main columns ───────────────────────── */
 @container hero (width >= 560px) {
   .hero-loadout {
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: stretch;
   }
   .hero-banner {
@@ -1211,7 +1364,7 @@
   .hero-loadout {
     position: sticky;
     top: 56px;
-    flex-direction: column;
+    flex-flow: column nowrap;
   }
   .hero-banner {
     flex: none;
