@@ -68,7 +68,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /zones/:id': content({ displayName: text.nullish(), levelRange: z.array(number).nullish(), encounterTable: parts }),
   'PUT /encounters/:id': content({ type: text.nullish(), placements: parts }),
   'PUT /tile-types/:id': content({
-    icon: text.nullish(), color: text.nullish(), traversable: z.boolean().nullish(), requiredItemId: id.nullish(),
+    icon: text.nullish(), color: text.nullish(), traversable: z.boolean().nullish(), requiredItemId: id.nullish(), look: part.nullish(),
   }),
   'PUT /skills/:id': content(),
   'PUT /skill-slots/:className': z.looseObject({ slots: parts }),

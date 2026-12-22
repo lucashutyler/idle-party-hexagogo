@@ -3,6 +3,7 @@ import type { MapSceneryView, RoomPainter } from '@idle-party-rpg/shared';
 import { MapBaker } from '../src/ui/MapBaker';
 import type { BakeRoom } from '../src/ui/MapBaker';
 import { SceneryLayer, planChanged } from '../src/ui/scenery/SceneryLayer';
+import { lookBookOf } from '../src/ui/tileLooks';
 import { FakeImage, WHOLE_MAP, bakeAll, linkRooms, patchAll, recordCanvases } from './bakeRecorder';
 import type { RoomSpec } from './bakeRecorder';
 
@@ -192,6 +193,35 @@ describe('MapBaker with scenery', () => {
     expect(log.some(line => line.endsWith(`drawImage(image ${SHEET_URL}, 64, 128, 64, 128, -20, -20, 40, 40)`))).toBe(true);
   });
 
+  it('draws a wide feature with raised light and rings on the water', async () => {
+    const rooms = linkRooms(row(1));
+    const baker = bakerFor(rooms);
+    baker.setScenery(withTree(rooms, {
+      sheet: { url: SHEET_URL, columns: 1, rows: 1, sprites: [{
+        name: 'tree', cell: 0, glow: { color: '#ffffff', radius: 0.5, dy: -0.25 },
+        ripples: { color: '#a1b2c3', width: 2, dy: 0.5, radii: [0.25, 0.5], squash: 0.5, tilt: 0 },
+        pad: { color: TREE, dy: 0.5, rx: 0.5, ry: 0.25, tilt: 0 },
+      }] },
+      features: [{ sprite: 'tree', at: [0, 0], size: 80, height: 40 }],
+    }));
+    await FakeImage.named(SHEET_URL).arrive();
+    log.length = 0;
+    bakeAll(baker);
+    const drawn = log.slice(log.findIndex(line => line.includes('createRadial'))).filter(line => /createRadialGradient|ellipse|drawImage\(image/.test(line)).map(line => line.replace(/^[^.]*\./, '').replace(/ = .*/, ''));
+    expect(drawn).toEqual([
+      'createRadialGradient(0, -10, 0, 0, -10, 40)',
+      'ellipse(0, 20, 20, 5, 0, 0, 6.283185)', 'ellipse(0, 20, 40, 10, 0, 0, 6.283185)', 'ellipse(0, 20, 40, 10, 0, 0, 6.283185)',
+      `drawImage(image ${SHEET_URL}, 0, 0, 256, 256, -40, -20, 80, 40)`,
+    ]);
+  });
+
+  it('repaints a room when only the height of a feature changes', () => {
+    const rooms = linkRooms(row(1));
+    const layer = (height?: number) => new SceneryLayer(withTree(rooms, { features: [{ sprite: 'tree', at: [0, 0], size: 40, ...(height ? { height } : {}) }] }), rooms, null, lookBookOf());
+    expect(planChanged(layer(), layer(60), rooms[0])).toBe(true);
+    expect(planChanged(layer(), layer(40), rooms[0])).toBe(false);
+  });
+
   it('keeps a room\'s own artwork on top of scenery', async () => {
     const rooms = linkRooms([{ col: 0, row: 0, guid: 'own' }]);
     const baker = bakerFor(rooms);
@@ -249,12 +279,12 @@ describe('MapBaker with scenery', () => {
   it('repaints a room when a picture comes to stand in it, and not when only the numbering of styles moves', () => {
     const rooms = linkRooms(row(10));
     const fill: RoomPainter[] = [{ kind: 'fill', color: '#abcdef' }];
-    const before = new SceneryLayer(viewOf(rooms, { styles: [{ paint: fill }] }), rooms, null);
-    const renumbered = new SceneryLayer(viewOf(rooms, { styles: [{}, { paint: fill }], rooms: everyRoom(rooms, 1) }), rooms, null);
+    const before = new SceneryLayer(viewOf(rooms, { styles: [{ paint: fill }] }), rooms, null, lookBookOf());
+    const renumbered = new SceneryLayer(viewOf(rooms, { styles: [{}, { paint: fill }], rooms: everyRoom(rooms, 1) }), rooms, null, lookBookOf());
     expect(rooms.filter(room => planChanged(before, renumbered, room))).toEqual([]);
     const lit = new SceneryLayer(viewOf(rooms, {
       placed: [{ kind: 'glow', at: [[5, 0.5]], radius: 25, stops: [[0, '#fff'], [1, '#fff0']] }],
-    }), rooms, null);
+    }), rooms, null, lookBookOf());
     expect(rooms.filter(room => planChanged(before, lit, room)).map(room => room.col)).toEqual([4, 5, 6]);
   });
 
@@ -264,8 +294,8 @@ describe('MapBaker with scenery', () => {
       kind: 'river', bands: [[30, '#123456']], banks: { glint: '#ffffff', reeds: ['#111111', '#222222'] },
       lines: [{ from: from * 60, points: Array.from({ length: (to - from) * 2 + 1 }, (_, i) => [from + i / 2, 0.25]) }],
     }];
-    const before = new SceneryLayer(viewOf(rooms, { placed: course(4, 10) }), rooms, null);
-    const after = new SceneryLayer(viewOf(rooms, { placed: course(2, 10) }), rooms, null);
+    const before = new SceneryLayer(viewOf(rooms, { placed: course(4, 10) }), rooms, null, lookBookOf());
+    const after = new SceneryLayer(viewOf(rooms, { placed: course(2, 10) }), rooms, null, lookBookOf());
     expect(rooms.filter(room => planChanged(before, after, room)).map(room => room.col)).toEqual([1, 2, 3, 4, 5]);
   });
 

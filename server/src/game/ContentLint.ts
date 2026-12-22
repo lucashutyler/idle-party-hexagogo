@@ -9,9 +9,10 @@ import {
   loreProblems,
   prepareScenery,
   unseenScenery,
+  tileLookProblems,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, SceneryRoom } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, SceneryRoom, TileTypeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -30,8 +31,8 @@ export interface ContentAdvice {
 const LISTED_IDS = 20;
 const MAX_SCENES_PER_MOMENT = 2;
 
-/** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
-export async function findContentAdvice(snapshot: ContentSnapshot): Promise<ContentAdvice[]> {
+/** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. `liveTypes` shows which looks a deploy would lose. */
+export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Readonly<Record<string, TileTypeDefinition>> = {}): Promise<ContentAdvice[]> {
   const { monsters, items, zones, world } = snapshot;
   const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [] } = snapshot;
   const cutscenes = (snapshot.cutscenes ?? []).filter(c => cutsceneProblems(c).length === 0);
@@ -90,6 +91,11 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
     || ((t.kind === 'dungeon_floor' || t.kind === 'dungeon_cleared') && !placedDungeons.has(t.dungeonId)))));
   add('cutscene-crowded', 'cutscenes', `More than ${MAX_SCENES_PER_MOMENT} cutscenes on one moment, so they play one after another`, crowdedCutscenes(cutscenes));
 
+  const { tileTypes = [] } = snapshot;
+  add('tile-look-ground', 'tileTypes', 'Tile types whose map look has a ground that isn\'t a field, or takes a field that has a ground of its own', withOddGround(tileTypes));
+  add('tile-type-look-lost', 'tileTypes', 'Tile types that have a map look live and none in this version, so deploying it takes the look away',
+    tileTypes.filter(type => type.look === undefined && liveTypes[type.id]?.look !== undefined));
+
   advice.push(...await sceneryAdvice(snapshot));
 
   const cutOff = roomsCutOff(snapshot);
@@ -116,6 +122,18 @@ export async function findContentAdvice(snapshot: ContentSnapshot): Promise<Cont
   add('lore-unreachable', 'lore', 'Lore pages no player can find: nothing they hang on can happen', lore.filter(page => !page.triggers.some(canHappen)));
   add('lore-same-order', 'lore', 'Lore pages with the same place in the same series', sharedPlaces(lore));
   return advice;
+}
+
+/** A field takes the picture of its ground, but not the ground below that. A stamp's ground is drawn in full. */
+function withOddGround(tileTypes: readonly TileTypeDefinition[]): TileTypeDefinition[] {
+  const sound = tileTypes.filter(({ id, look }) => look && tileLookProblems(id, look).length === 0);
+  const looks = new Map(sound.map(({ id, look }) => [id, look]));
+  const known = new Set(tileTypes.map(type => type.id));
+  return sound.filter(({ look }) => {
+    if (!look?.ground || !known.has(look.ground)) return false;
+    const ground = looks.get(look.ground);
+    return ground?.as !== 'field' || (look.as === 'field' && ground.ground !== undefined);
+  });
 }
 
 /** Sound entries only: `findContentIssues` reports the rest. */
@@ -146,8 +164,10 @@ async function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: Content
       features.filter(f => f.revealAt && !rooms.some(r => r.walkable && r.col === f.revealAt![0] && r.row === f.revealAt![1])).map(f => f.id));
     if (styles.length === 0) continue;
     add('scenery-style-unused', 'Scenery styles that no room players can see gets', unseen.styles.map(i => `styles[${i}]`));
-    add('scenery-room-unstyled', 'Walkable rooms no scenery style fits',
-      rooms.filter((room, i) => room.walkable && prepared.styleOfRoom[i] < 0).map(room => `${room.col},${room.row}`));
+    const isStyled = (_: SceneryRoom, i: number) => prepared.styleOfRoom[i] >= 0;
+    const walkable = rooms.filter(room => room.walkable);
+    const unstyled = rooms.filter((room, i) => room.walkable && !isStyled(room, i));
+    if (unstyled.length < walkable.length) add('scenery-room-unstyled', 'Walkable rooms no scenery style fits', unstyled.map(room => `${room.col},${room.row}`));
   }
   return advice;
 }

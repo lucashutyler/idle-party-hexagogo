@@ -89,9 +89,9 @@ Referential-integrity guards mirror `ContentStore`'s live-delete guards (item re
 - `update_cutscene` / `upsert_cutscene_step` / `move_cutscene_step` / `delete_cutscene_step` — change part of a cutscene without sending all of it: its name, triggers, repeat or cast, or one step by id. Each checks the whole scene with `cutsceneProblems` and saves nothing if it fails. They return the step ids in order. See `content.md` → Cutscenes.
 - `set_skill_slots` — set a class's full skill-slot unlock schedule.
 
-**Map scenery** (`tools/sceneryTools.ts`) — draft-scoped edits to one part of a map's scenery, so nobody has to resend up to 64 KB to move one tree. Whole entries go through the generic tools with type `mapScenery`; `list_content` labels them with the map's name, and a draft from before the key existed reads as the live scenery it would keep. `get_content_schema` returns `fields` (every field, its range and meaning, from the table that checks it) and `example`, a complete entry. Each edit runs the same checks as a whole entry. See `content.md` → Map scenery.
+**Map scenery** (`tools/sceneryTools.ts`) — draft-scoped edits to one part of a map's scenery, so nobody has to resend up to 64 KB to move one tree. Whole entries go through the generic tools with type `mapScenery`; `list_content` labels them with the map's name, and a draft from before the key existed reads as the live scenery it would keep. `get_content_schema` returns `fields` (every field, its range and meaning, from the table that checks it) and `example`, a complete entry. Each edit runs the same checks as a whole entry. For `tileTypes` the schema returns `look` the same way, with `lookExamples` (`content.md` → Tile looks). See `content.md` → Map scenery.
 - `add_scenery_feature` — place one more picture. `before` puts it under another. Returns it with its id.
-- `update_scenery_feature` — move, resize or reorder one, change its sprite, or set or clear (null) `revealAt`.
+- `update_scenery_feature` — move, resize or reorder one, change its sprite, or set or clear (null) `revealAt` and `height`.
 - `remove_scenery_feature` — take one away.
 - `set_scenery_type_style` — set the style of one tile type, or clear it with `style: null`. The type is first taken out of styles it shares. Styles for an area or named rooms stay, and those that come first are listed in `earlierStyles`.
 

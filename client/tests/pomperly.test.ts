@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { cubeToOffset, getNeighbors, offsetToCube } from '@idle-party-rpg/shared';
 import { hexVariant } from '../src/ui/mapTerrain';
 import { buildingIndex, onAvenue } from '../src/ui/pomperly';
-import { hexArt } from '../src/ui/mapHexArt';
+import { hexArt as artOf } from '../src/ui/mapHexArt';
+import { lookBookOf } from '../src/ui/tileLooks';
 import type { BakeRoom } from '../src/ui/MapBaker';
+
+const hexArt = (room: BakeRoom) => artOf(room, lookBookOf());
 
 function tile(type: string, col = 0, row = 0): BakeRoom {
   return { mapId: 'pm_pomperly', col, row, type, variant: hexVariant(col, row), neighbors: Array(6).fill(null) } as BakeRoom;

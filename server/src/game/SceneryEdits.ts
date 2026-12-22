@@ -1,8 +1,9 @@
 import type { MapSceneryDefinition, SceneryFeature, SceneryStyle } from '@idle-party-rpg/shared';
 
-/** Null clears `revealAt`. `before` puts the picture under the one named, null on top of all. */
+/** Null clears `revealAt` and `height`. `before` puts the picture under the one named, null on top of all. */
 export type FeatureChange = Partial<Pick<SceneryFeature, 'sprite' | 'at' | 'size'>> & {
   revealAt?: SceneryFeature['revealAt'] | null;
+  height?: number | null;
   before?: string | null;
 };
 
@@ -15,13 +16,15 @@ export function addFeature(def: MapSceneryDefinition, feature: Omit<SceneryFeatu
   return withFeatures(def, features, feature as SceneryFeature, before ?? null);
 }
 
-export function changeFeature(def: MapSceneryDefinition, id: string, { before, revealAt, ...change }: FeatureChange): Edited {
+export function changeFeature(def: MapSceneryDefinition, id: string, { before, revealAt, height, ...change }: FeatureChange): Edited {
   const features = def.features ?? [];
   const index = features.findIndex(feature => feature.id === id);
   if (index < 0) return noFeature(id);
   const next: SceneryFeature = { ...features[index], ...definedOnly(change) };
   if (revealAt) next.revealAt = revealAt;
   else if (revealAt === null) delete next.revealAt;
+  if (height === null) delete next.height;
+  else if (height !== undefined) next.height = height;
   if (before === undefined) return { ...def, features: features.map((feature, i) => (i === index ? next : feature)) };
   if (before === id) return 'A feature can\'t go under itself.';
   return withFeatures(def, features.filter((_, i) => i !== index), next, before);

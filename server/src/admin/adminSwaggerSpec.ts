@@ -1,5 +1,6 @@
 import {
   describeMapScenery,
+  describeTileLook,
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
@@ -299,6 +300,11 @@ const sharedComponents = {
         speedPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
       },
     },
+    TileTypeLook: {
+      type: 'object', nullable: true, additionalProperties: false,
+      description: 'How rooms of a tile type are drawn on the map. In a PUT, leaving `look` out keeps the stored one, null clears it, and {} is the plain picture. At most 4 KB. Unknown fields are refused.',
+      properties: Object.fromEntries(Object.entries(describeTileLook().fields).map(([field, description]) => [field, { description }])),
+    },
     MapSceneryDefinition: {
       type: 'object',
       required: ['id', 'styles'],
@@ -557,6 +563,7 @@ const sharedComponents = {
           type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' },
           description: 'Changes to fights in every room of this type that has none of its own.',
         },
+        look: { $ref: '#/components/schemas/TileTypeLook' },
       },
     },
     AssetKindInfo: {

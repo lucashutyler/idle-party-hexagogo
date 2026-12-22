@@ -81,7 +81,7 @@ export function visibleScenery(scenery: PreparedScenery, found: readonly boolean
   const styles = usedStyles.map(index => withoutWhere(def.styles[index]));
   const features = scenery.features
     .filter(({ room, waitsFor }) => isVisible(room) && (waitsFor === undefined || (waitsFor !== null && found[waitsFor])))
-    .map(({ value: { sprite, at, size } }) => ({ sprite, at, size }));
+    .map(({ value: { sprite, at, size, height } }) => ({ sprite, at, size, ...(height !== undefined ? { height } : {}) }));
   const sheet = usedSheet(def, styles, features);
   const keptArt = def.keepArt?.types.filter(type => scenery.rooms.some((room, i) => visible[i] && room.type === type)) ?? [];
   return {

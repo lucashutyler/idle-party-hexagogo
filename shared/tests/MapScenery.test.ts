@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SCENERY_LIMITS, describeMapScenery, mapSceneryProblems, sceneryStyleIndexes, withFeatureIds,
+  SCENERY_LIMITS, describeMapScenery, mapSceneryProblems, prepareScenery, sceneryStyleIndexes, spriteReach, visibleScenery, withFeatureIds,
   type MapSceneryDefinition, type PlacedPainter, type RoomPainter, type RoomSelector,
 } from '../src/index.js';
 
@@ -22,6 +22,7 @@ const ROOM_PAINTERS: Record<RoomPainter['kind'], RoomPainter> = {
   blots: { kind: 'blots', items: [[0, 0, 24, 11, 0.3]], color: '#0004', turnByRoom: true },
   edge: { kind: 'edge', toward: { notTypes: [] }, bands: [[0, 8, GREY], [6, 3, '#fff8']], length: 38, fade: true },
   rope: { kind: 'rope', from: [-30, 0], to: [30, 0], bend: [0, 8], strands: [[7, '#543'], [4, '#876']], posts: 'tall', postColors: ['#222', '#555'] },
+  masonry: { kind: 'masonry', brick: [18, 8], gap: 0.6, mortar: '#282423', colors: [GREY, '#777'], light: '#fff3', shade: '#0006' },
   sprite: { kind: 'sprite', names: ['reeds'], x: 4, y: -6, size: 40, sizeJitter: 6, jitter: 4, chance: 1, toward: 'blocked' },
 };
 
@@ -239,6 +240,42 @@ describe('withFeatureIds', () => {
 
   it('leaves anything malformed for the checks', () => {
     for (const bad of [null, 5, {}, { features: 5 }, { features: [null, 5, {}] }]) expect(() => withFeatureIds(bad)).not.toThrow();
+  });
+});
+
+describe('stretched pictures, light, ripples and brickwork', () => {
+  const sprite = { name: 'boat', cell: 0 };
+  const ripples = { color: '#fff', width: 1, dy: 0.4, radii: [0.3, 0.6], squash: 0.3, tilt: 0 };
+  const entry = (over: object): MapSceneryDefinition => ({
+    id: 'test_map', styles: [], sheet: { art: 'test_sheet', columns: 1, rows: 1, sprites: [{ name: 'boat', glow: { color: '#fff', radius: 0.5, dy: -0.2 }, ripples }] },
+    features: [{ id: 'boat_1', sprite: 'boat', at: [1, 1], size: 60, height: 30 }], ...over,
+  });
+  const wall = (over: object = {}) => entry({ styles: [{ paint: [{ kind: 'masonry', brick: [18, 8], gap: 0.6, mortar: '#222', colors: ['#444', '#555'], light: '#fff3', shade: '#0003', ...over }] }] });
+
+  it('accepts them, and refuses what is out of range by name', () => {
+    expect(mapSceneryProblems(entry({}))).toEqual([]);
+    expect(mapSceneryProblems(wall())).toEqual([]);
+    expect(mapSceneryProblems(entry({ features: [{ id: 'boat_1', sprite: 'boat', at: [1, 1], size: 60, height: 4 }] }))).toEqual(['features[0].height must be a number from 8 to 256.']);
+    expect(mapSceneryProblems(wall({ gap: 9 }))[0]).toContain('styles[0].paint[0].gap');
+  });
+
+  it('refuses bricks so small that a room would take too many shapes', () => {
+    expect(mapSceneryProblems(wall({ brick: [6, 3] })).join()).toMatch(/shapes|600/);
+  });
+
+  it('reaches as far as the farthest of its parts, by width and by height', () => {
+    expect(spriteReach(sprite, undefined, 60)).toBe(30);
+    expect(spriteReach(sprite, undefined, 60, 120)).toBe(60);
+    expect(spriteReach({ ...sprite, glow: { color: '#fff', radius: 0.5, dy: -0.5 } }, undefined, 100, 40)).toBeCloseTo(70);
+    expect(spriteReach({ ...sprite, ripples: { ...ripples, width: 2 } }, undefined, 100, 50)).toBeCloseTo(0.4 * 50 + 60 + 1);
+  });
+
+  it('sends a height to players only where there is one', () => {
+    const rooms = [{ col: 1, row: 1, type: 'test_yard', walkable: true }];
+    const features = [{ id: 'a', sprite: 'boat', at: [1, 1], size: 60, height: 30 }, { id: 'b', sprite: 'boat', at: [1, 1], size: 60 }];
+    expect(visibleScenery(prepareScenery(entry({ features }), rooms), [true]).features).toEqual([
+      { sprite: 'boat', at: [1, 1], size: 60, height: 30 }, { sprite: 'boat', at: [1, 1], size: 60 },
+    ]);
   });
 });
 

@@ -304,7 +304,7 @@ describe('checks on a version', () => {
   it('advises on pictures and styles nobody will see, rooms without a style and sheets not uploaded', async () => {
     const { styles } = testScenery();
     const snapshot = withScenery(testScenery({
-      styles: [styles[1], { where: { types: ['test_shrine'] } }],
+      styles: [styles[1], { where: { types: ['test_shrine'] } }, { where: { rooms: [[1, 2]] } }],
       features: [
         { id: 'far_tower', sprite: 'tower', at: [40, 40], size: 40 },
         { id: 'shut_tower', sprite: 'tower', at: [2, 2], size: 40, revealAt: [2, 0] },

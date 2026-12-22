@@ -13,11 +13,11 @@ import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
-  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
+  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind, loreCountProblem, loreProblems,
 } from '@idle-party-rpg/shared';
 import type {
-  CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
+  TileTypeDefinition, TileTypeLook, CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
   SkillSlotType, GuildWarAdminStatus, LoreDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
@@ -1657,8 +1657,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.put('/tile-types/:id', async (req, res) => {
     const versionId = req.query.versionId as string | undefined;
     const tileTypeId = req.params.id;
-    const { name, icon, color, traversable, requiredItemId, entryRequirements } = req.body as {
-      name?: string; icon?: string; color?: string; traversable?: boolean; requiredItemId?: string; entryRequirements?: unknown;
+    const { name, icon, color, traversable, requiredItemId, entryRequirements, look } = req.body as {
+      name?: string; icon?: string; color?: string; traversable?: boolean; requiredItemId?: string; entryRequirements?: unknown; look?: TileTypeLook | null;
     };
 
     if (!name || typeof name !== 'string') {
@@ -1680,7 +1680,15 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
 
-    const def = {
+    const lookProblems = look ? tileLookProblems(tileTypeId, look) : [];
+    if (lookProblems.length > 0) {
+      res.status(400).json({ error: lookProblems.join(' ') });
+      return;
+    }
+
+    // keep-when-absent: no `look` keeps the stored one, null clears it
+    const keepsLook = look === undefined;
+    const def: TileTypeDefinition = {
       id: tileTypeId,
       name,
       icon: icon ?? '',
@@ -1689,15 +1697,16 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       requiredItemId: requiredItemId || undefined,
       entryRequirements: normalizeRoomRequirements(entryRequirements),
       effects: typeEffects.effects,
+      look: look ?? undefined,
     };
 
     if (versionId) {
-      const result = await draftEditor.upsertTileType(versionId, def);
+      const result = await draftEditor.upsertTileType(versionId, def, keepsLook);
       if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
       res.json({ success: true, tileTypes: toRecord(result.entries) });
     } else {
       const content = getContentStore();
-      await content.addOrUpdateTileType(def);
+      await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
       res.json({ success: true, tileTypes: content.getAllTileTypes() });
     }
   });

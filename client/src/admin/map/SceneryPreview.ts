@@ -4,6 +4,7 @@ import {
 import type { MapPoint, MapSceneryDefinition, SceneryRoom, TileTypeDefinition, WorldData } from '@idle-party-rpg/shared';
 import { MapBaker, SEA_COLOR } from '../../ui/MapBaker';
 import { bakeRoomsOf } from '../../ui/bakeRooms';
+import { lookBookOf } from '../../ui/tileLooks';
 
 const SLICE_MS = 8;
 const MAX_TEXTURE = 8192;
@@ -49,7 +50,7 @@ export class SceneryPreview {
     }
     const { rooms, landmarks } = bakeRoomsOf(grid, mapId, { icon: type => tileTypes[type]?.icon, roomId: (col, row) => ids.get(`${col},${row}`) });
     this.markFound();
-    this.baker.setRooms(rooms, landmarks, room => this.foundCells.has(`${room.col},${room.row}`), true);
+    this.baker.setRooms(rooms, landmarks, room => this.foundCells.has(`${room.col},${room.row}`), true, lookBookOf(type => tileTypes[type]));
 
     this.stage.className = 'scenery-stage';
     this.stage.style.background = SEA_COLOR;

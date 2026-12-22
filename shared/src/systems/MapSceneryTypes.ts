@@ -42,7 +42,8 @@ export interface ScenerySheet {
 
 export interface ScenerySprite {
   name: string;
-  glow?: { color: SceneryColor; fadeTo?: SceneryColor; radius: number };
+  glow?: { color: SceneryColor; fadeTo?: SceneryColor; radius: number; dy?: number };
+  ripples?: { color: SceneryColor; width: number; dy: number; radii: number[]; squash: number; tilt: number };
   pad?: { color: SceneryColor; dy: number; rx: number; ry: number; tilt: number };
   shadowDy?: number;
 }
@@ -53,7 +54,9 @@ export interface SceneryFeature {
   id: string;
   sprite: string;
   at: MapPoint;
+  /** Its width, and its height too unless that is given. */
   size: number;
+  height?: number;
   /** Also stays hidden until this room has been found. */
   revealAt?: MapPoint;
 }
@@ -138,6 +141,15 @@ export type RoomPainter =
   }
   | ({ kind: 'rope' } & SceneryRope)
   | {
+    kind: 'masonry';
+    brick: [width: number, height: number];
+    gap: number;
+    mortar: SceneryColor;
+    colors: SceneryColor[];
+    light?: SceneryColor;
+    shade?: SceneryColor;
+  }
+  | {
     kind: 'sprite';
     names: string[];
     x: number;
@@ -179,7 +191,7 @@ export interface MapSceneryView {
   rooms: [col: number, row: number, style: number][];
   styles: Omit<SceneryStyle, 'where'>[];
   placed: PlacedView[];
-  features: Pick<SceneryFeature, 'sprite' | 'at' | 'size'>[];
+  features: Pick<SceneryFeature, 'sprite' | 'at' | 'size' | 'height'>[];
 }
 
 /** `on` lists indices into the view's `rooms`. */

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GAME_VERSION, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_GUILD_ROOMS } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition, DefendableRoom, LoreDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, DungeonDefinition, DungeonReward, MapSceneryDefinition, DefendableRoom, LoreDefinition, TileTypeLook } from '@idle-party-rpg/shared';
 import { compareVersions, currentNeeds, laterNeeds, needsProblem } from '../src/game/ContentNeeds.js';
 import { preserveTileGuids } from '../src/game/TileGuids.js';
 import type { ContentBundle } from '../src/game/ContentBundle.js';
@@ -209,6 +209,23 @@ describe('map scenery', () => {
     const { content, warnings } = await unpack((_b, c) => { delete c.mapScenery; });
     expect(content).not.toHaveProperty('mapScenery');
     expect(warnings.join()).toContain('Map scenery');
+  });
+});
+
+describe('tile type looks', () => {
+  const importing = (look: unknown) => (_b: ContentBundle, c: ContentSnapshot) => { c.tileTypes!.find(t => t.id === 'test_road')!.look = look as TileTypeLook; };
+
+  it('come over as they are, an empty one too', async () => {
+    for (const look of [{}, { as: 'field', ground: 'test_marsh', wash: '#e6d9bc78' }] as TileTypeLook[]) {
+      expect((await unpack(importing(look))).content.tileTypes!.find(t => t.id === 'test_road')!.look).toEqual(look);
+    }
+  });
+
+  it('are refused with what the game itself refuses, and with unsafe ids', async () => {
+    await refusal(importing({ as: 'field', sparkle: 1 })).toThrow('look.sparkle is not a field here');
+    await refusal(importing({ as: 'field', ground: 'test_road' })).toThrow('look.ground must be another tile type');
+    await refusal(importing({ as: 'field', ground: '<b>marsh' })).toThrow(/ground/);
+    await refusal(importing({ as: 'field', shore: { types: ['<b>marsh'] } })).toThrow(/types/);
   });
 });
 

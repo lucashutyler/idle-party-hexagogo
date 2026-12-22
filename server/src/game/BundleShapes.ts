@@ -2,6 +2,7 @@ import {
   ALL_CLASS_NAMES, MAX_CUTSCENES, MAX_LORE_PAGES, cutsceneProblems, loreProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems,
+  tileLookProblems,
 } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
@@ -240,6 +241,13 @@ const roomEffects = list(z.strictObject({
 
 const tileType = object<TileTypeDefinition>({
   id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(),
+  look: z.unknown().optional(),
+}).superRefine((entry, ctx) => {
+  const { id, look } = entry as TileTypeDefinition;
+  if (look === undefined) return;
+  const problems = tileLookProblems(id, look);
+  if (problems.length === 0) checkTexts(look, ['look'], /^(ground|types)$/, ctx);
+  for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
 
 const defendable = object<DefendableRoom>({
