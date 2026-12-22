@@ -1,10 +1,14 @@
 import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, GuildMemberEntry, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
+import type { GuildEventAnswer, GuildInfo, GuildRank } from '@idle-party-rpg/shared';
 import { MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
 import { guildTagHtml, guildTagOf, taggedNameHtml } from '../ui/guildTag';
+import { openGuildAchievements } from '../ui/GuildAchievementsWindow';
+import { openGuildBank, openGuildBankLimits } from '../ui/GuildBankWindow';
+import { canCancelGuildEvent, guildEventHtml, openGuildEventForm, unansweredGuildEvents } from '../ui/guildEvents';
 import { openGuildFinder } from '../ui/GuildFinder';
 import { muteEndText, openGuildInfoForm, openGuildListingForm, openGuildLog, openGuildMemberRank, openGuildMuteForm, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
 import type { WorldCache } from '../network/WorldCache';
@@ -256,7 +260,7 @@ export class SocialScreen implements Screen {
     const badges: Partial<Record<SubTab, number>> = {
       party: (social?.pendingInvites ?? []).filter(i => !i.accepted).length + (social?.joinRequests?.length ?? 0),
       people: social?.incomingFriendRequests?.length ?? 0,
-      guild: (social?.guildInvites?.length ?? 0) + (social?.guildApplications?.length ?? 0),
+      guild: (social?.guildInvites?.length ?? 0) + (social?.guildApplications?.length ?? 0) + unansweredGuildEvents(social ?? null, this.lastState?.username ?? ''),
     };
     const items = SUB_TABS.map(t => ({ ...t, badge: badges[t.id] }));
     setHtml(this.segmentsContainer, renderSegments(items, this.activeTab));
@@ -426,7 +430,24 @@ export class SocialScreen implements Screen {
           case 'finder': openGuildListingForm(this.gameClient); break;
           case 'ranks': openGuildRankSettings(this.gameClient); break;
           case 'log': openGuildLog(this.gameClient); break;
+          case 'bank': openGuildBank(this.gameClient); break;
+          case 'bank_limits': openGuildBankLimits(this.gameClient); break;
+          case 'achievements': openGuildAchievements(this.gameClient); break;
         }
+        return;
+      }
+      if (btn.matches('.guild-event-plan')) {
+        openGuildEventForm(this.gameClient, this.worldCache.getDungeons());
+        return;
+      }
+      const eventId = btn.dataset.eventId;
+      if (btn.matches('.guild-event-answer') && eventId) {
+        this.gameClient.sendAnswerGuildEvent(eventId, btn.dataset.answer as GuildEventAnswer);
+        return;
+      }
+      if (btn.matches('.guild-event-cancel') && eventId) {
+        const event = this.lastSocial?.guildEvents?.find(e => e.id === eventId);
+        this.confirmThen({ title: `Cancel ${event?.title ?? 'this event'}?`, confirmLabel: 'Cancel event', cancelLabel: 'Keep it', danger: true }, () => this.gameClient.sendCancelGuildEvent(eventId));
         return;
       }
       if (btn.matches('.social-guild-rank-btn') && username) { this.changeGuildRank(username); return; }
@@ -585,6 +606,7 @@ export class SocialScreen implements Screen {
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
       applications: social.guildApplications ?? [],
       mutes: social.guildMutes ?? [],
+      events: (social.guildEvents ?? []).map(event => ({ ...event, started: event.startsAt <= Date.now() })),
     });
   }
 
@@ -1287,6 +1309,7 @@ export class SocialScreen implements Screen {
     setHtml(this.panelContainer, `
       ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen)}
       ${this.guildApplicationsHtml(social)}
+      ${this.guildEventsHtml(guild, own, social)}
       ${this.sectionLabel('Members', members.length)}
       <div class="social-user-list social-guild-members">
         ${members.map(m => this.playerRowHtml({
@@ -1303,6 +1326,19 @@ export class SocialScreen implements Screen {
         <button type="button" class="social-action-btn social-leave-btn social-guild-leave-btn">Leave Guild</button>
       </div>
     `);
+  }
+
+  private guildEventsHtml(guild: GuildInfo, own: GuildRank, social: ClientSocialState): string {
+    const events = social.guildEvents ?? [];
+    const self = this.lastState?.username ?? '';
+    const rows = events.map(event => guildEventHtml(event, {
+      self,
+      canCancel: canCancelGuildEvent(guild, own, self, social.guildMembers ?? [], event),
+      dungeonName: event.dungeonId ? this.worldCache.getDungeon(event.dungeonId)?.name : undefined,
+    })).join('');
+    return `${this.sectionLabel('Events', events.length)}
+      ${rows || '<div class="social-guild-note">Nothing is planned.</div>'}
+      ${guildRankAllows(guild, own, 'events') ? '<button type="button" class="social-action-btn guild-event-plan">Plan an event</button>' : ''}`;
   }
 
   private guildApplicationsHtml(social: ClientSocialState): string {

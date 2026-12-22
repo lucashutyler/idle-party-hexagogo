@@ -1,6 +1,6 @@
 import type { AssignableGuildRank, ClientSocialState, GuildFocus, GuildInfo, GuildLogEntry, GuildLogKind, GuildMemberEntry, GuildMuteInfo, GuildMuteMinutes, GuildPermissions } from '@idle-party-rpg/shared';
 import {
-  ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GRANTABLE_GUILD_PERMISSIONS, GUILD_FOCUSES, GUILD_FOCUS_LABELS, GUILD_MUTE_MINUTES, GUILD_PERMISSION_LABELS, GUILD_RANK_LABELS, MAX_GUILD_DESCRIPTION,
+  ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GUILD_ACHIEVEMENTS, GRANTABLE_GUILD_PERMISSIONS, GUILD_FOCUSES, GUILD_FOCUS_LABELS, GUILD_MUTE_MINUTES, GUILD_PERMISSION_LABELS, GUILD_RANK_LABELS, MAX_GUILD_DESCRIPTION,
   MAX_GUILD_MOTD, MAX_GUILD_TAG, cleanGuildDescription, cleanGuildMotd, guildRankOf, guildRanksToGive, isAssignableGuildRank, parseGuildTag,
 } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
@@ -17,7 +17,7 @@ const TAG_SHAPE = 'A guild tag is 2 to 5 letters or numbers.';
 
 type IsSaved = (guild: GuildInfo, members: readonly GuildMemberEntry[], social: ClientSocialState) => boolean;
 
-interface GuildFormOptions {
+export interface GuildFormOptions {
   title: string;
   body: string;
   saveLabel?: string;
@@ -26,7 +26,7 @@ interface GuildFormOptions {
 }
 
 /** A form that stays open with what was typed until the guild shows the change, so a refusal loses nothing. */
-function openGuildForm(gameClient: GameClient, options: GuildFormOptions): { form: HTMLFormElement; close: () => void } {
+export function openGuildForm(gameClient: GameClient, options: GuildFormOptions): { form: HTMLFormElement; close: () => void } {
   const overlay = document.createElement('div');
   overlay.className = 'confirm-overlay';
   overlay.innerHTML = `
@@ -302,9 +302,10 @@ const LOG_FILTERS: readonly { id: string; label: string; kinds: readonly GuildLo
   { id: 'invited', label: 'Invites', kinds: ['invited'] },
   { id: 'joined', label: 'Joined', kinds: ['created', 'joined', 'accepted', 'declined'] },
   { id: 'left', label: 'Left', kinds: ['left', 'removed'] },
-  { id: 'ranks', label: 'Ranks', kinds: ['rank', 'leader', 'permissions'] },
+  { id: 'ranks', label: 'Ranks', kinds: ['rank', 'leader', 'permissions', 'bank_limits'] },
   { id: 'info', label: 'Message and tag', kinds: ['info', 'cleared'] },
   { id: 'chat', label: 'Chat', kinds: ['muted', 'unmuted', 'message_removed'] },
+  { id: 'events', label: 'Events', kinds: ['event_planned', 'event_cancelled', 'achievement'] },
 ];
 
 const INFO_FIELDS: Readonly<Record<NonNullable<GuildLogEntry['field']>, string>> = {
@@ -331,6 +332,10 @@ export function guildLogText(entry: GuildLogEntry): string {
     case 'muted': return `${actor} muted ${target} in guild chat${typeof entry.minutes === 'number' ? ` for ${muteLengthLabel(entry.minutes)}` : ' until someone lifts it'}.`;
     case 'unmuted': return `${actor} unmuted ${target} in guild chat.`;
     case 'message_removed': return `${actor} removed a message by ${target} from guild chat.`;
+    case 'bank_limits': return `${actor} changed the bank limits.`;
+    case 'event_planned': return `${actor} planned an event: ${entry.detail ?? 'no name'}.`;
+    case 'event_cancelled': return `${actor} cancelled an event: ${entry.detail ?? 'no name'}.`;
+    case 'achievement': return `${actor} earned ${GUILD_ACHIEVEMENTS.find(a => a.id === entry.detail)?.name ?? 'an achievement'}.`;
     case 'cleared': return `${actor} cleared ${entry.field ? INFO_FIELDS[entry.field] : 'the guild page'}.`;
   }
 }

@@ -325,6 +325,11 @@ export class WorldCache {
     return this.roomsByNpc.get(npcId) ?? [];
   }
 
+  /** Every dungeon, by name. */
+  getDungeons(): DungeonDefinition[] {
+    return [...this.dungeons.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /** Get a dungeon definition by ID. */
   getDungeon(id: string): DungeonDefinition | undefined {
     return this.dungeons.get(id);

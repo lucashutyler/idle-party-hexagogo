@@ -268,6 +268,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Guild finder (search and filters by size, activity and focus) and applications from it or from a player's profile
 - [x] Guild chat moderation (mutes for a set time or until lifted, removing messages)
 - [x] Repeated messages and links refused in public chat, with short waits; staff see the count
+- [x] Guild bank (shared items and gold, daily limits per rank, history)
+- [x] Guild events (planned dates members answer, with a reminder)
+- [x] Guild achievements
 - [x] Weekly guild leaderboard (XP and dungeons cleared, with last week's winners)
 - [x] Chat system (unified timeline, 7 channels: Room/Zone/Party/Guild/Global/DM/Server, per-user persistent history, timestamps, clickable senders + channel tags, All/Party/Guild/DMs tabs, channel filters, DM threads)
 - [x] Chat history kept per channel group (DMs, party and guild, public), so private messages stay however busy public chat is
@@ -294,14 +297,14 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Party notifications (invite received, kicked, promoted, demoted, ownership transferred, member joined/left)
 - [x] DM notifications (suppressed while actively viewing that conversation)
 - [x] Friend-request notifications (received + accepted)
-- [x] Guild notifications (invite received, application received or answered, removed from guild, new leader, rank changed, muted)
+- [x] Guild notifications (invite received, application received or answered, removed from guild, new leader, promoted, demoted, muted, achievement earned, event reminder)
 - [x] Repeat friend requests and party or guild invites from the same sender notify once per window
 - [x] Notification preferences UI (category × channel grid, per-channel kill switch, enable/disable all)
 - [x] In-app notification bell (dropdown inbox, unread badge, live toasts, ended party invites marked as ended)
 - [x] Quiet hours (push and email held back between two times in the player's time zone, everything still in the bell)
 - [x] Tab title shows new messages and invites while the game is in a background tab
 - [x] PWA scaffolding (installable manifest, service worker, offline app-shell caching)
-- [ ] More guild event notifications (achievements, raid reminders)
+- [ ] Guild room combat notifications
 - [ ] SMS / Discord channel drivers
 
 ### Towns & Economy

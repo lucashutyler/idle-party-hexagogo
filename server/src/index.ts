@@ -1521,6 +1521,51 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_guild_bank' && typeof msg.guildId === 'string') {
+        const reply = playerManager.buildGuildBank(username, msg.guildId, { log: msg.log === true });
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
+      if ((msg.type === 'guild_bank_deposit' || msg.type === 'guild_bank_withdraw') && typeof msg.guildId === 'string') {
+        const itemId = typeof msg.itemId === 'string' ? msg.itemId : null;
+        const refusal = playerManager.moveGuildBank(username, msg.type === 'guild_bank_deposit' ? 'deposit' : 'withdraw', msg.guildId, itemId, msg.amount);
+        if (refusal) ws.send(JSON.stringify(typeof refusal === 'string' ? guildRefusal(refusal) : refusal));
+        const reply = playerManager.buildGuildBank(username, msg.guildId, { answering: true });
+        if (typeof reply !== 'string') ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'set_guild_bank_limits') {
+        const refusal = playerManager.setGuildBankLimits(username, msg.limits);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'create_guild_event' && typeof msg.title === 'string' && typeof msg.startsAt === 'number') {
+        const refusal = playerManager.createGuildEvent(username, msg.title, msg.startsAt, typeof msg.dungeonId === 'string' ? msg.dungeonId : undefined);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'cancel_guild_event' && typeof msg.id === 'string') {
+        const refusal = playerManager.cancelGuildEvent(username, msg.id);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'answer_guild_event' && typeof msg.id === 'string') {
+        const refusal = playerManager.answerGuildEvent(username, msg.id, msg.answer);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'request_guild_achievements') {
+        const reply = playerManager.buildGuildAchievements(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
       // --- Chat messages ---
 
       if (msg.type === 'send_chat' && typeof msg.text === 'string') {
@@ -1941,6 +1986,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        playerManager.saveTogether(initiatorOffer.username, targetOffer.username);
         const swapFailure = swapTradeItems(initiatorSession, initiatorOffer.items, targetSession, targetOffer.items);
         if (swapFailure) {
           const message = swapFailure === 'inventory_full' ? 'Trade failed — inventory full' : 'Trade failed — item no longer available';

@@ -2794,6 +2794,22 @@ export class PlayerSession {
     return null;
   }
 
+  /** Why `quantity` copies can't go from the bags into a guild bank; null when they can. */
+  bankDepositRefusal(itemId: string, quantity: number): ServerErrorMessage | null {
+    if (!this.character) return itemRefusal('Pick a class first.');
+    const held = hasOwn(this.character.inventory, itemId) ? this.getInventoryCount(itemId) : 0;
+    const def = held > 0 ? this.content.getItem(itemId) : undefined;
+    if (!def || held < quantity) return itemRefusal(`You no longer have ${quantity} ${def?.name ?? 'of that item'}.`);
+    return this.protectedItemRefusal(itemId);
+  }
+
+  /** Items from a guild bank. False, with nothing added, when the bags have no room for all of them. */
+  takeFromBank(itemId: string, quantity: number): boolean {
+    if (!this.addToInventory(itemId, quantity)) return false;
+    this.refreshCollectQuests();
+    return true;
+  }
+
   /** Items an unfinished one-time quest collects that nothing repeatable hands out. See docs/architecture/content.md → Quest items. */
   questKeptItemIds(): string[] {
     const questOnly = questOnlyCollectItems(this.content);
