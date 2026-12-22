@@ -62,6 +62,7 @@ interface TokenBucket {
 type PlayerChatChannel = Exclude<ChatChannelType, 'server'>;
 
 const PLAYER_CHAT_CHANNELS: readonly unknown[] = ['tile', 'zone', 'party', 'guild', 'dm', 'global'] satisfies PlayerChatChannel[];
+const FRIEND_REQUEST_REFUSED = 'That player can\'t be added.';
 const INVALID_CHANNEL = 'Invalid channel';
 
 function isPlayerChatChannel(value: unknown): value is PlayerChatChannel {
@@ -490,7 +491,7 @@ export class PlayerManager {
     if (typeof route === 'string') return route;
     if (!this.chatLimits.tryTake(username, channelType)) return CHAT_SEND_LIMIT_REFUSAL;
 
-    const recipients = route.recipients.map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
+    const recipients = route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)).map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
     const message = this.chat.sendMessage(username, channelType, route.channelId, text, recipients);
     if (!message) return null;
 
@@ -544,6 +545,12 @@ export class PlayerManager {
         if (channelId !== '') return INVALID_CHANNEL;
         return { channelId, recipients: othersWhere(() => true) };
     }
+  }
+
+  /** A `dm` block stops direct messages; an `all` block stops every channel. */
+  private isChatBlocked(recipient: string, sender: string, channelType: PlayerChatChannel): boolean {
+    const blocked = this.sessions.get(recipient)?.getBlockedUsers() ?? {};
+    return isBlockedUser(sender, blocked) && (channelType === 'dm' || blocked[sender] === 'all');
   }
 
   private notifyDmReceived(recipient: string, sender: string, text: string): void {
@@ -2662,6 +2669,14 @@ export class PlayerManager {
 
     console.log(`[PlayerManager] Master reset: ${count} players reset to start`);
     return count;
+  }
+
+  /** The account a friend request may go to, under its own spelling, or why it can't be sent. */
+  friendRequestTarget(username: string, name: string): { target: string } | { refusal: string } {
+    const target = this.accountStore.findByUsername(name)?.username;
+    if (!target) return { refusal: 'Player not found' };
+    if (!this.sessions.get(target)?.hasCharacter() || this.isTradeBlocked(username, target)) return { refusal: FRIEND_REQUEST_REFUSED };
+    return { target };
   }
 
   /** Check if either player has the other blocked (in either direction). */

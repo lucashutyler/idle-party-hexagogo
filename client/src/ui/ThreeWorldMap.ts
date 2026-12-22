@@ -6,6 +6,7 @@ import {
   getNeighbors,
   pixelToCube,
   offsetToCube,
+  cubeDistance,
   cubeToPixel,
   cubeToOffset,
 } from '@idle-party-rpg/shared';
@@ -573,7 +574,7 @@ export class ThreeWorldMap {
     this.worldCache.setCurrentMap(shown);
     const mapChanged = shown !== this.gridMapId;
     const firstState = this.isFirstState;
-    const shouldSnap = !!snap || firstState || mapChanged;
+    const shouldSnap = !!snap || firstState || mapChanged || (onPartyMap && this.partyJumped(state.party));
     if (mapChanged) {
       this.loadParchment(shown);
       this.grid = this.buildGridFromCache(true);
@@ -834,6 +835,13 @@ export class ThreeWorldMap {
     return { rooms: [...byTile.values()], landmarks };
   }
 
+
+  /** A door to another part of the same map moves the party further than a step. */
+  private partyJumped(party: { col: number; row: number }): boolean {
+    if (!this.partyRendered) return false;
+    const from = offsetToCube({ col: this.partyTargetCol, row: this.partyTargetRow });
+    return cubeDistance(from, offsetToCube({ col: party.col, row: party.row })) > 1;
+  }
 
   private centerOnParty(): void {
     if (!this.partyRendered) return;

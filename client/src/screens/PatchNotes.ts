@@ -1,5 +1,12 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.21.2',
+    notes: [
+      'Blocking a player now stops their messages from reaching you at all, and neither of you can send the other a friend request. Messages sent while they were blocked don\'t appear if you unblock them later.',
+      'The map now jumps straight to your party when a door takes you to another part of the same map.',
+    ],
+  },
+  {
     version: '2026.12.21.1',
     notes: [
       'The game now has a Privacy Notice and Terms of Service. Read them from the sign-in screen, or in Settings under About.',

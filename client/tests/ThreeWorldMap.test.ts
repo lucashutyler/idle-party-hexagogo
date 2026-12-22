@@ -810,10 +810,22 @@ describe('ThreeWorldMap overlays', () => {
     map.applyServerState(makeState());
     const tween = vi.spyOn(map as unknown as { animateCamera: () => void }, 'animateCamera');
     map.setSelectedRoom({ col: 1, row: 0 });
-    map.applyServerState(makeState({ party: { col: 12, row: 0, state: 'moving', path: [] } }));
+    for (let col = 1; col <= 12; col++) map.applyServerState(makeState({ party: { col, row: 0, state: 'moving', path: [] } }));
     expect(tween).not.toHaveBeenCalled();
     map.setSelectedRoom(null);
     expect(tween).toHaveBeenCalledOnce();
+  });
+
+  it('centers at once when a door takes the party across the same map, even with a room selected', async () => {
+    const map = new ThreeWorldMap(container, await makeCache());
+    map.applyServerState(makeState());
+    map.setSelectedRoom({ col: 1, row: 0 });
+    map.applyServerState(makeState({ party: { col: 12, row: 0, state: 'idle', path: [] } } as unknown as Partial<ServerStateMessage>));
+    const camera = map as unknown as { camWorldX: number; camWorldY: number };
+    const arrived = cubeToPixel(offsetToCube({ col: 12, row: 0 }));
+    expect(camera.camWorldX).toBeCloseTo(arrived.x, 4);
+    expect(camera.camWorldY).toBeCloseTo(arrived.y, 4);
+    expect(container.querySelector<HTMLElement>('.three-map-party')!.dataset.snap).toBe('1');
   });
 
   it('outlines the selected room', async () => {
