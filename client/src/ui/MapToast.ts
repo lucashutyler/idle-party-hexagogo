@@ -1,28 +1,14 @@
-export const MAP_TOAST_MS = 6000;
+import { dismissToast, showToast, TOAST_MS } from './Toast';
 
-let current: { el: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null;
+export const MAP_TOAST_MS = TOAST_MS;
+const KEY = 'map';
 
-/** Shows `message` over the map, replacing any toast already up. A tap dismisses it early. */
+/** A refusal or answer to a tap, one at a time: over `container`, or in the toast stack for `document.body`. */
 export function showMapToast(container: HTMLElement, message: string): HTMLElement {
-  dismissMapToast();
-
-  const el = document.createElement('div');
-  el.className = 'map-toast';
-  el.setAttribute('role', 'status');
-  el.textContent = message;
-  el.style.setProperty('--toast-ms', `${MAP_TOAST_MS}ms`);
-  el.addEventListener('click', () => {
-    if (current?.el === el) dismissMapToast();
-  });
-  container.appendChild(el);
-
-  current = { el, timer: setTimeout(dismissMapToast, MAP_TOAST_MS) };
-  return el;
+  const over = container === document.body ? undefined : container;
+  return showToast({ kind: 'map', key: KEY, text: message, container: over }).el;
 }
 
 export function dismissMapToast(): void {
-  if (!current) return;
-  clearTimeout(current.timer);
-  current.el.remove();
-  current = null;
+  dismissToast(KEY);
 }

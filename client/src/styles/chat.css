@@ -246,7 +246,7 @@ body[data-chat-typing] #chat-popout-root .chat-popout {
   padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
   border: none;
 }
-body:is([data-chat-layout="full"], [data-chat-typing]) .notif-toast-stack {
+body:is([data-chat-layout="full"], [data-chat-typing]) .toast-stack {
   top: calc(var(--safe-top) + 42px);
 }
 body:is([data-chat-layout="full"], [data-chat-typing]) .chat-filter-pop {

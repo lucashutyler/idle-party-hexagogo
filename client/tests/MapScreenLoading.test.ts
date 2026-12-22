@@ -1145,7 +1145,7 @@ describe('MapScreen status chips', () => {
     const lock = { roomId: 'room-1', door: true, doorTileId: 'far', requirements: [{ kind: 'item', itemName: 'Tide Charm', members: [{ username: 'me', met: false }] }] };
     for (const listener of moveBlockedListeners) listener({ type: 'move_blocked', requirement: 'item', reason: 'Tide Charm is required to enter this room.', missingPlayers: ['me'], lock });
     expect(document.querySelector('.lock-dialog')).toBeNull();
-    expect(document.querySelector('body > .map-toast')?.textContent).toBe('Tide Charm is required to enter this room.');
+    expect(document.querySelector('.toast-stack .map-toast')?.textContent).toBe('Tide Charm is required to enter this room.');
   });
 
   it('hands the map checks that padlock rooms and exits the party would be refused', async () => {

@@ -32,7 +32,7 @@ const line = (id: number, text: string, type: CombatLogEntry['type'] = 'victory'
   ({ id, text, type, ...(roomId ? { roomId } : {}) });
 
 function banner(): HTMLButtonElement | null {
-  return document.querySelector('.opened-banner');
+  return document.querySelector('.opened-toast');
 }
 
 /** The party is on map `vale` while the player looks at map `grotto`, which is the one drawn. */

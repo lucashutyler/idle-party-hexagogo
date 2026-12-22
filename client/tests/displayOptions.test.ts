@@ -150,7 +150,6 @@ describe('stylesheets', () => {
   });
 
   it('still every keyframe animation when reduced, with a rule that wins over it', () => {
-    const PLAYED_WHEN_REDUCED = ['.map-toast'];
     const main = readFileSync(resolve(__dirname, '../src/main.ts'), 'utf8');
     const css = [...main.matchAll(/'\.\/styles\/([\w-]+\.css)'/g)]
       .map(m => readFileSync(resolve(dir, m[1]), 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -168,6 +167,6 @@ describe('stylesheets', () => {
     expect(animated.size).toBeGreaterThan(30);
     const wins = (selector: string, at: number) => [...guarded].some(([g, i]) => i > at && (g === selector || g.endsWith(` ${selector}`)));
     const loose = [...animated].filter(([selector, at]) => !wins(selector, at)).map(([selector]) => selector);
-    expect(loose).toEqual(PLAYED_WHEN_REDUCED);
+    expect(loose).toEqual([]);
   });
 });

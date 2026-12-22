@@ -5,6 +5,8 @@ import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderAssetImg } from './assets';
 import { codexTargetAttr } from './codexLinks';
 import { deferWhilePressed } from './render';
+import type { Toast } from './Toast';
+import { showToast } from './Toast';
 
 export type BestiarySort = 'closest' | 'kills' | 'name' | 'rank';
 
@@ -369,8 +371,7 @@ export function masteryToastText(entry: Pick<MasteryEntry, 'name' | 'rank' | 'bo
 export class MasteryToasts {
   private known = new Map<string, number>();
   private discovered: number | null = null;
-  private toast: HTMLElement | null = null;
-  private timer?: ReturnType<typeof setTimeout>;
+  private toast: Toast | null = null;
   private unsubscribers: (() => void)[] = [];
 
   constructor(private gameClient: GameClient, private onOpen: () => void) {
@@ -384,7 +385,7 @@ export class MasteryToasts {
   destroy(): void {
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.unsubscribers = [];
-    this.remove();
+    this.toast?.dismiss();
   }
 
   private seed(entries: readonly MasteryEntry[]): void {
@@ -403,29 +404,13 @@ export class MasteryToasts {
   }
 
   private show(entry: MasteryEntry): void {
-    this.remove();
-    const toast = document.createElement('button');
-    toast.type = 'button';
-    toast.className = 'recap-toast mastery-toast';
-    toast.setAttribute('role', 'status');
-    toast.textContent = `⭐ ${masteryToastText(entry)}`;
-    toast.addEventListener('click', () => {
-      this.remove();
-      this.onOpen();
+    this.toast = showToast({
+      kind: 'mastery',
+      key: 'mastery',
+      text: `⭐ ${masteryToastText(entry)}`,
+      durationMs: MASTERY_TOAST_MS,
+      onTap: this.onOpen,
     });
-    document.body.appendChild(toast);
-    bringToFront(toast);
-    this.toast = toast;
-    this.timer = setTimeout(() => this.remove(), MASTERY_TOAST_MS);
-  }
-
-  private remove(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    if (!this.toast) return;
-    release(this.toast);
-    this.toast.remove();
-    this.toast = null;
   }
 }
 

@@ -27,12 +27,14 @@ import { QuestLog } from './ui/QuestLog';
 import { QuestScreenSteps } from './ui/QuestScreenSteps';
 import { noteScreenOpened, onScreenOpened, questScreenOf } from './ui/screenOpened';
 import { PersistentXpBar } from './ui/PersistentXpBar';
+import { TitleFlasher } from './ui/TitleFlasher';
 import { TopHud } from './ui/TopHud';
 import { NotificationCenter } from './ui/NotificationCenter';
 import { RecapModal } from './ui/RecapModal';
 import { OpenedBanner } from './ui/OpenedBanner';
 import { DungeonResultModal } from './ui/DungeonResultModal';
 import { DungeonRunBanner } from './ui/DungeonRunBanner';
+import { ArrivalToasts } from './ui/ArrivalToasts';
 import { BestiaryModal, MasteryToasts } from './ui/BestiaryModal';
 import { OPEN_OPTIONS_ATTR } from './ui/ForecastChip';
 import { chatFocusTracker } from './network/ChatFocusTracker';
@@ -93,6 +95,8 @@ export class App {
   private dungeonResultModal?: DungeonResultModal;
   private dungeonRunBanner?: DungeonRunBanner;
   private masteryToasts?: MasteryToasts;
+  private arrivalToasts?: ArrivalToasts;
+  private titleFlasher?: TitleFlasher;
   private codexModal?: CodexModal;
   private openOptionsDelegate?: (e: MouseEvent) => void;
   private removeShellListeners?: () => void;
@@ -616,6 +620,12 @@ export class App {
     this.masteryToasts?.destroy();
     const bestiaryModal = new BestiaryModal(this.gameClient);
     this.masteryToasts = new MasteryToasts(this.gameClient, () => bestiaryModal.open());
+
+    this.arrivalToasts?.destroy();
+    this.arrivalToasts = new ArrivalToasts(this.gameClient);
+
+    this.titleFlasher?.destroy();
+    this.titleFlasher = new TitleFlasher(this.gameClient);
 
     this.recapModal?.destroy();
     this.recapModal = new RecapModal(this.gameClient, {

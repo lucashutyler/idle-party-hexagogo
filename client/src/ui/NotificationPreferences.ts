@@ -6,6 +6,7 @@ import {
 import type { NotificationChannel, NotificationPreferences } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { confirmDialog } from './ConfirmDialog';
+import { renderQuietHours } from './QuietHoursSettings';
 import { deferWhilePressed } from './render';
 import { subscribeToPush, unsubscribeFromPush, getPushPermission, isPushSupported, isPushConfiguredOnServer } from '../network/PushNotifications';
 
@@ -27,7 +28,11 @@ export function resolvePreferences(saved: NotificationPreferences | undefined): 
   for (const def of OPTIONAL_NOTIFICATION_EVENTS) {
     events[def.eventKey] = [...(saved?.events[def.eventKey] ?? def.defaultChannels.filter(ch => !saved?.channelDisabled[ch]))];
   }
-  return { events, channelDisabled: { ...(saved?.channelDisabled ?? {}) } };
+  return {
+    events,
+    channelDisabled: { ...(saved?.channelDisabled ?? {}) },
+    ...(saved?.quietHours ? { quietHours: { ...saved.quietHours } } : {}),
+  };
 }
 
 /**
@@ -63,7 +68,10 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
 
   const disabledReasons: DisabledReasons = {};
   if (!isPushSupported()) disabledReasons.browser_push = 'Not supported in this browser';
-  renderGrid(container, gameClient, prefs, disabledReasons);
+  container.innerHTML = '<div class="notif-quiet"></div><div class="notif-prefs-channels"></div>';
+  renderQuietHours(container.querySelector('.notif-quiet') as HTMLElement, prefs, () => gameClient.sendSetNotificationPreferences(prefs));
+  const channels = container.querySelector('.notif-prefs-channels') as HTMLElement;
+  renderGrid(channels, gameClient, prefs, disabledReasons);
 
   const pushCheck = disabledReasons.browser_push
     ? Promise.resolve()
@@ -77,7 +85,7 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
   Promise.all([pushCheck, emailCheck]).then(() => {
     if (!container.isConnected) return;
     if (disabledReasons.browser_push || disabledReasons.email) {
-      deferWhilePressed(container, () => renderGrid(container, gameClient, prefs, disabledReasons));
+      deferWhilePressed(channels, () => renderGrid(channels, gameClient, prefs, disabledReasons));
     }
   });
 }

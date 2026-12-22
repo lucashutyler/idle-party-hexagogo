@@ -608,10 +608,6 @@ body[data-chat-layout="full"] #chat-popout-root .chat-popout {
 }
 
 /* ── Notifications ───────────────────────────────────────── */
-/* Above every ModalStack z-index: a toast must stay readable and tappable over any modal. */
-.notif-toast-stack {
-  z-index: 100000;
-}
 .notif-dropdown-actions [hidden] {
   display: none;
 }
@@ -854,10 +850,6 @@ body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
   #chat-popout-root .chat-popout {
     padding: 0 var(--safe-right) var(--safe-bottom) 0;
     border-width: 0 0 0 1px;
-  }
-  body[data-chat-open="1"]:not([data-chat-layout="full"]) .notif-toast-stack {
-    right: calc(var(--chat-column-width) + var(--safe-right) + 12px);
-    max-width: calc(100vw - var(--rail-width) - var(--safe-left) - var(--chat-column-width) - var(--safe-right) - 24px);
   }
 
   #bottom-nav {

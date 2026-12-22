@@ -67,6 +67,7 @@ import {
   xpForCraftLevel,
   getCraftSkillName,
   emptyNotificationPreferences,
+  parseNotificationPreferences,
   STATE_LOG_TAIL,
   DEFAULT_COMBAT_PREFS,
   sanitizeCombatPrefs,
@@ -2283,7 +2284,7 @@ export class PlayerSession {
     if (typeof data.chatSeenAt === 'number') session.markChatSeen(data.chatSeenAt);
     session['initialMailbox'] = data.mailbox ? [...data.mailbox] : [];
     session['initialNotifications'] = data.notifications ? [...data.notifications] : [];
-    session['notificationPreferences'] = data.notificationPreferences ?? emptyNotificationPreferences();
+    session['notificationPreferences'] = parseNotificationPreferences(data.notificationPreferences);
     session['pushSubscriptions'] = data.pushSubscriptions ? [...data.pushSubscriptions] : [];
     session['chatFocus'] = null;
     session['acceptingQuestId'] = null;

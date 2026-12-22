@@ -1,11 +1,13 @@
 import { randomUUID } from 'crypto';
-import { getNotificationEventDefinition } from '@idle-party-rpg/shared';
+import { getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
 import type { NotificationChannel, NotificationEntry, NotificationPreferences } from '@idle-party-rpg/shared';
 
 export interface NotificationDeliveryContext {
   username: string;
   entry: NotificationEntry;
+  /** Keep the entry but show no live toast: the player has this event off in-app. */
+  inboxOnly?: true;
 }
 
 /** Add a new delivery avenue (SMS, Discord, ...) by implementing this — no dispatcher changes needed. */
@@ -92,6 +94,10 @@ export class NotificationService {
     const channels = def.required ? def.defaultChannels : resolveEnabledChannels(eventKey, def.defaultChannels, prefs);
     if (channels.length === 0) return;
 
+    const heldForQuiet = isQuietAt(prefs?.quietHours, this.now());
+    const inboxOnly = heldForQuiet && !channels.includes('in_app');
+    const sending: NotificationChannel[] = heldForQuiet ? ['in_app'] : channels;
+
     const entry: NotificationEntry = {
       id: randomUUID(),
       category: def.category,
@@ -103,13 +109,13 @@ export class NotificationService {
       readAt: null,
     };
 
-    for (const channel of channels) {
+    for (const channel of sending) {
       const driver = this.drivers.find(d => d.channel === channel);
       if (!driver) continue;
       const outgoing = this.withinLimit(username, channel, entry);
       if (!outgoing) continue;
       try {
-        void driver.deliver({ username, entry: outgoing });
+        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}) });
       } catch (err) {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }

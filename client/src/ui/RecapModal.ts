@@ -24,6 +24,8 @@ import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderItemIcon } from './ItemIcon';
 import { reducedMotion } from './motion';
 import { OPEN_OPTIONS_ATTR } from './ForecastChip';
+import type { Toast } from './Toast';
+import { showToast } from './Toast';
 import { pausedLimit, pausedLimitText } from './QuestLogModel';
 import { objectiveText } from './QuestText';
 
@@ -328,8 +330,7 @@ export interface RecapModalOptions {
 /** "While you were away": a toast for short quiet absences, otherwise a modal; acknowledged on Continue. */
 export class RecapModal {
   private overlay: HTMLElement | null = null;
-  private toast: HTMLElement | null = null;
-  private toastTimer?: ReturnType<typeof setTimeout>;
+  private toast: Toast | null = null;
   private shownId: string | null = null;
   private unsubscribe: () => void;
   private keyHandler = (e: KeyboardEvent): void => {
@@ -370,20 +371,16 @@ export class RecapModal {
   }
 
   private showToast(recap: AwayLedger): void {
-    const toast = document.createElement('button');
-    toast.type = 'button';
-    toast.className = 'recap-toast';
-    toast.setAttribute('role', 'status');
     const ready = recapReadyQuests(this.gameClient.lastState);
-    toast.textContent = recapToastText(recap, this.now(), ready.names.length + ready.more);
-    toast.addEventListener('click', () => {
-      this.removeToast();
-      this.showModal(recap);
+    this.toast = showToast({
+      kind: 'recap',
+      key: 'recap',
+      text: recapToastText(recap, this.now(), ready.names.length + ready.more),
+      durationMs: TOAST_LIFETIME_MS,
+      rank: 'high',
+      onTap: () => this.showModal(recap),
+      onTimeout: () => this.acknowledge(),
     });
-    document.body.appendChild(toast);
-    bringToFront(toast);
-    this.toast = toast;
-    this.toastTimer = setTimeout(() => this.acknowledge(), TOAST_LIFETIME_MS);
   }
 
   private showModal(recap: AwayLedger): void {
@@ -518,7 +515,7 @@ export class RecapModal {
   private isTopmost(): boolean {
     const z = Number(this.overlay?.style.zIndex || 0);
     return ![...document.querySelectorAll<HTMLElement>('body > *')]
-      .some(el => el !== this.overlay && el !== this.toast && el.getAttribute('role') !== 'status'
+      .some(el => el !== this.overlay && el.getAttribute('role') !== 'status'
         && Number(el.style.zIndex || 0) > z);
   }
 
@@ -528,18 +525,9 @@ export class RecapModal {
     if (id) this.gameClient.sendAckRecap(id);
   }
 
-  private removeToast(): void {
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = undefined;
-    if (this.toast) {
-      release(this.toast);
-      this.toast.remove();
-      this.toast = null;
-    }
-  }
-
   private closeAll(): void {
-    this.removeToast();
+    this.toast?.dismiss();
+    this.toast = null;
     if (this.overlay) {
       document.removeEventListener('keydown', this.keyHandler);
       release(this.overlay);

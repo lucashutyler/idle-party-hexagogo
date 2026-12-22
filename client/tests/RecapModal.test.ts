@@ -14,6 +14,7 @@ import {
 } from '../src/ui/RecapModal';
 import { setReducedMotionOverride } from '../src/ui/motion';
 import type { GameClient } from '../src/network/GameClient';
+import { showToast } from '../src/ui/Toast';
 
 const P = ' %';
 const NOW = 1_700_000_000_000;
@@ -320,14 +321,15 @@ describe('RecapModal', () => {
     const modal = new RecapModal(client as unknown as GameClient, { now: () => NOW });
     client.recapListener!(ledger({ battles: 120, wins: 82, losses: 38 }));
     const overlay = document.querySelector('.recap-overlay') as HTMLElement;
-    const toast = document.createElement('button');
-    toast.className = 'recap-toast mastery-toast';
-    toast.setAttribute('role', 'status');
-    toast.style.zIndex = String(parseInt(overlay.style.zIndex, 10) + 1);
-    document.body.appendChild(toast);
+    const toast = showToast({ kind: 'mastery', text: 'Mastery rank 2: Goblin' });
+    const banner = document.createElement('div');
+    banner.setAttribute('role', 'status');
+    banner.style.zIndex = String(parseInt(overlay.style.zIndex, 10) + 1);
+    document.body.appendChild(banner);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(client.sendAckRecap).toHaveBeenCalledWith('r1');
-    toast.remove();
+    toast.dismiss();
+    banner.remove();
     modal.destroy();
   });
 
@@ -353,6 +355,33 @@ describe('RecapModal', () => {
     vi.advanceTimersByTime(8000);
     expect(client.sendAckRecap).toHaveBeenCalledWith('r1');
     expect(document.querySelector('.recap-toast')).toBeNull();
+    modal.destroy();
+    vi.useRealTimers();
+  });
+
+  it('keeps its toast, and so the acknowledgement, when other toasts crowd the stack', () => {
+    vi.useFakeTimers();
+    const client = fakeClient();
+    const modal = new RecapModal(client as unknown as GameClient, { now: () => NOW });
+    client.recapListener!(ledger({ since: NOW - 12 * MIN, until: NOW }));
+    for (let i = 0; i < 6; i++) showToast({ kind: 'notif', text: `Message ${i}` });
+    expect(document.querySelector('.recap-toast')).not.toBeNull();
+    expect(client.sendAckRecap).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(8000);
+    expect(client.sendAckRecap).toHaveBeenCalledTimes(1);
+    modal.destroy();
+    vi.useRealTimers();
+  });
+
+  it('does not acknowledge a recap whose toast is cleared from elsewhere', () => {
+    vi.useFakeTimers();
+    const client = fakeClient();
+    const modal = new RecapModal(client as unknown as GameClient, { now: () => NOW });
+    client.recapListener!(ledger({ since: NOW - 12 * MIN, until: NOW }));
+    client.recapListener!(null);
+    expect(document.querySelector('.recap-toast')).toBeNull();
+    vi.advanceTimersByTime(10_000);
+    expect(client.sendAckRecap).not.toHaveBeenCalled();
     modal.destroy();
     vi.useRealTimers();
   });

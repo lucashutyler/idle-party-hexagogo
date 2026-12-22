@@ -29,7 +29,6 @@ describe('showMapToast', () => {
     const toast = showMapToast(container, message);
 
     expect(toast.textContent).toBe(message);
-    expect(toast.style.getPropertyValue('--toast-ms')).toBe(`${MAP_TOAST_MS}ms`);
     vi.advanceTimersByTime(MAP_TOAST_MS - 1);
     expect(toast.isConnected).toBe(true);
     vi.advanceTimersByTime(1);
@@ -97,7 +96,7 @@ describe('MapScreen dungeon refusals', () => {
     const away = mountScreen(false);
     away.sendError('Only the party owner or a leader can leave a dungeon', 'travel_refused');
     expect(away.toast()).toBeNull();
-    expect(document.querySelector('body > .map-toast')?.textContent).toBe('Only the party owner or a leader can leave a dungeon');
+    expect(document.querySelector('.toast-stack .map-toast')?.textContent).toBe('Only the party owner or a leader can leave a dungeon');
   });
 
   it('leaves other errors and refusals the open entry popup shows itself alone', () => {
@@ -113,11 +112,11 @@ describe('MapScreen dungeon refusals', () => {
 });
 
 describe('map toast layout', () => {
-  const css = readFileSync(resolve(__dirname, '../src/styles/pixel-theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readFileSync(resolve(__dirname, '../src/styles/toast.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
 
   it('sizes a centred toast to its text, so a long refusal is not squeezed into half the screen', () => {
-    const centred = rules.find(r => r.selector === '.map-toast' && /left:\s*50%/.test(r.body));
+    const centred = rules.find(r => r.selector === '.toast-over' && /left:\s*50%/.test(r.body));
     expect(centred?.body).toMatch(/width:\s*max-content/);
     expect(centred?.body).toMatch(/max-width:\s*min\(90%/);
   });
