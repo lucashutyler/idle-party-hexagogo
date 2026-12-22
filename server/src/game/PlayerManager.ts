@@ -2234,7 +2234,7 @@ export class PlayerManager {
       partyHeadingTo: partyData ? this.headingInfo(partyData.id) : null,
       partyAutoAccept: session?.getPartyAutoAccept(),
       friendInviteWait: this.friendInviteWaits.get(username),
-      dungeonFinder: this.dungeonFinder.stateOf(username),
+      dungeonFinder: this.dungeonFinder.viewFor(username),
       privacy: session?.contacts.getPrivacy(),
       recentPartyMembers: this.recentPartyMembers(session),
       onlinePlayers: withRosters ? this.getOnlinePlayers() : [],

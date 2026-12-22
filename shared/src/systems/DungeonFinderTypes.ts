@@ -34,6 +34,8 @@ export interface DungeonFinderOffer {
   groupId: string;
   dungeonId: string;
   expiresAt: number;
+  /** Time left when this was sent, for a player whose clock is wrong. */
+  leftMs?: number;
   seats: DungeonFinderSeat[];
   accepted: number;
   answered?: true;
@@ -46,6 +48,8 @@ export interface DungeonFinderGroup {
   /** The entrance the group meets at. */
   roomId: string;
   expiresAt: number;
+  /** As in an offer; only in the `ready` step. */
+  leftMs?: number;
   members: DungeonFinderMember[];
 }
 

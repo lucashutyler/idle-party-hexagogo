@@ -251,6 +251,13 @@ export class DungeonFinder {
     };
   }
 
+  /** What the player is sent. Kept out of `stateOf`, which decides whether anything changed. */
+  viewFor(username: string): DungeonFinderState | undefined {
+    const state = this.stateOf(username);
+    if (state?.step !== 'offer' && state?.step !== 'ready') return state;
+    return { ...state, leftMs: Math.max(0, state.expiresAt - this.now()) };
+  }
+
   tick(): void {
     const now = this.now();
     for (const entry of [...this.entries]) this.checkEntry(entry, now);

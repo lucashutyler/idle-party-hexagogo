@@ -40,6 +40,7 @@ import { kickConfirmOptions } from '../ui/partyInviteActions';
 import type { ThreeWorldMap, TileClickInfo } from '../ui/ThreeWorldMap';
 import { NpcTalkPopup } from '../ui/NpcTalkPopup';
 import { DungeonEntryPopup } from '../ui/DungeonEntryPopup';
+import { openDungeonFinder } from '../ui/DungeonFinderWindow';
 import type { MapList } from '../ui/MapList';
 import type { MapSearch } from '../ui/MapSearch';
 import type { WorldView } from '../ui/WorldView';
@@ -791,7 +792,9 @@ export class MapScreen implements Screen {
 
     this.shopPopup = new ShopPopup(this.gameClient, this.worldCache);
     this.npcTalkPopup = new NpcTalkPopup(this.gameClient, this.worldCache);
-    this.dungeonEntryPopup = new DungeonEntryPopup(this.gameClient, dungeonId => this.onOpenRecords?.(dungeonId));
+    this.dungeonEntryPopup = new DungeonEntryPopup(
+      this.gameClient, dungeonId => this.onOpenRecords?.(dungeonId), dungeonId => openDungeonFinder(this.gameClient, this.worldCache, dungeonId),
+    );
     this.roomView = new RoomView(
       this.container,
       (info) => { this.goFromRoomView(info); },

@@ -2,7 +2,7 @@
 /* Above every ModalStack z-index: a toast must stay readable and tappable over any modal. */
 .toast-stack {
   position: fixed;
-  top: calc(var(--hud-total) + var(--xpbar-height) + 6px);
+  top: calc(var(--hud-total) + var(--xpbar-height) + var(--finder-line-height, 0px) + 6px);
   left: calc(8px + var(--safe-left));
   right: calc(8px + var(--safe-right));
   z-index: 100000;

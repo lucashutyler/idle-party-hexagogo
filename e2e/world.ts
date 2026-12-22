@@ -7,10 +7,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'seeker', 'ally', 'stranger'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'warden', 'reader', 'author'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'warden', 'reader', 'author', 'seeker', 'ally', 'stranger'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -39,6 +39,28 @@ const HARVEST_ROOM = { col: 3, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
 const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, elements: ELEMENT_ROOM };
+
+/** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
+export const FINDER_DUNGEONS = [
+  { id: 'e2e_vault_1', name: 'The Vault of the Forgotten Harbormaster', room: { col: 4, row: 2 } },
+  { id: 'e2e_vault_2', name: 'The Drowned Archive', room: { col: 5, row: 2 } },
+  { id: 'e2e_vault_3', name: 'The Salt Mine', room: { col: 5, row: 1 } },
+];
+const FINDER_ROLES: readonly HeroRole[] = ['seeker', 'ally', 'stranger'];
+
+export function finderDungeon(project: string): typeof FINDER_DUNGEONS[number] {
+  return FINDER_DUNGEONS[PROJECTS.findIndex(name => name === project)];
+}
+
+function roomOf(role: HeroRole, project: string): { col: number; row: number } {
+  if (role === 'ally' || role === 'stranger') return finderDungeon(project).room;
+  return HERO_ROOMS[role] ?? START;
+}
+
+function foundRooms(role: HeroRole): { col: number; row: number }[] {
+  if (role === 'elements') return [...EXPLORED, ELEMENT_ROOM];
+  return FINDER_ROLES.includes(role) ? [...EXPLORED, ...FINDER_DUNGEONS.map(({ room }) => room)] : EXPLORED;
+}
 
 export function heroName(role: HeroRole, project: string, retry = 0): string {
   const again = retry > 0 && ONE_USE_ROLES.includes(role) ? '_again' : '';
@@ -69,14 +91,14 @@ export function writePlayers(dataDir: string): void {
         username,
         battleCount: 0,
         combatLog: [],
-        unlockedKeys: (role === 'elements' ? [...EXPLORED, ELEMENT_ROOM] : EXPLORED).map(cubeKey),
-        position: HERO_ROOMS[role] ?? START,
+        unlockedKeys: foundRooms(role).map(cubeKey),
+        position: roomOf(role, project),
         target: null,
         movementQueue: [],
         partyAutoRun: false,
         ...(role === 'elements' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
         character: {
-          className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : {}) },
+          className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
             : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}) },
@@ -176,6 +198,13 @@ export async function writeContent(): Promise<void> {
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   await put(`themes/${TEST_THEME.id}`, TEST_THEME);
   for (const room of ROOMS) await put('world/tile', room);
+  for (const { id, name, room } of FINDER_DUNGEONS) {
+    await put(`dungeons/${id}`, {
+      id, name, entryRequirements: { minLevel: 5, maxPartySize: 3 },
+      floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: ELEMENT_WOLF, weight: 1 }] }],
+    });
+    await put('world/tile', { ...room, type: 'forest', zone: 'darkwood', name: `Way to ${name}`, dungeonId: id });
+  }
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {
     ...harbor, id: 'e2e_lore_1', order: 1, title: 'The Night the Bells Stopped Ringing Over the Water', triggers: [{ kind: 'item', itemId: 'cracked_idol' }],
@@ -186,10 +215,10 @@ export async function writeContent(): Promise<void> {
   await put('lore/e2e_lore_4', { id: 'e2e_lore_4', series: 'HarborLedger'.repeat(5), title: 'A Ledger', text: 'Ropes, two. Bells, none.', triggers: [{ kind: 'item', itemId: 'waterskin' }] });
   const halfADayAway = new Date(Date.now() + 12 * 60 * 60_000).toISOString().slice(11, 16);
   await put('world/guild-war', { battleTime: halfADayAway, minMemberHours: 0, minGuildMembers: 1, minFighterLevel: 1 });
-  const foundRooms = [START, STORY_ROOM].map(({ col, row }) => [col, row]);
+  const coloredRooms = [START, STORY_ROOM].map(({ col, row }) => [col, row]);
   await put(`map-scenery/${DEFAULT_MAP_ID}`, {
     styles: [
-      { where: { rooms: foundRooms }, over: [{ kind: 'fill', color: FOUND_COLOR }] },
+      { where: { rooms: coloredRooms }, over: [{ kind: 'fill', color: FOUND_COLOR }] },
       { where: { rooms: [[UNFOUND_ROOM.col, UNFOUND_ROOM.row]] }, over: [{ kind: 'fill', color: UNFOUND_COLOR }] },
     ],
   });

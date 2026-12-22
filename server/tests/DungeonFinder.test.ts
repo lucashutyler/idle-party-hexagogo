@@ -247,6 +247,17 @@ describe('the dungeon finder', () => {
     expect(w.finder.join('P1', ['crypt'])).toBeNull();
   });
 
+  it('sends the time left without counting it as a change', () => {
+    offerThree();
+    const before = JSON.stringify(w.finder.stateOf('K1'));
+    w.now += 5_000;
+    expect(JSON.stringify(w.finder.stateOf('K1'))).toBe(before);
+    expect(w.finder.viewFor('K1')).toMatchObject({ step: 'offer', leftMs: OFFER_MS - 5_000 });
+    expect(w.finder.viewFor('B1')).toBeUndefined();
+    w.answer(true, 'K1', 'P1', 'M1');
+    expect(w.finder.viewFor('K1')).not.toHaveProperty('leftMs');
+  });
+
   it('drops whoever doesn\'t answer in time', () => {
     offerThree();
     w.answer(true, 'K1', 'M1');
