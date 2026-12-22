@@ -16,7 +16,7 @@ import { GiftService } from '../src/staff/GiftService.js';
 import { PlayerWatch } from '../src/staff/PlayerWatch.js';
 import { JsonStaffLogStore } from '../src/staff/StaffLogStore.js';
 import { buildPlayerInspection } from '../src/staff/playerInspection.js';
-import { StaffWorld, memoryLog, staffContent } from './staffFixture.js';
+import { StaffWorld, memoryLog, memoryUses, staffContent } from './staffFixture.js';
 
 type Caller = 'super' | 'admin' | 'token' | 'nobody';
 
@@ -37,7 +37,7 @@ describe('staff routes', () => {
     const staff = {
       audiences: world.audiences,
       gifts: new GiftService({ ...deps, store: memoryLog() }),
-      giftCodes: new GiftCodeService({ ...deps, accountStore: world.accountStore, store: memoryLog() }),
+      giftCodes: new GiftCodeService({ ...deps, accountStore: world.accountStore, store: memoryLog(), useStore: memoryUses() }),
       broadcasts: new BroadcastService({ ...deps, store: memoryLog() }),
       watch: new PlayerWatch({ playerManager: deps.playerManager, accountStore: world.accountStore, store: memoryLog() }),
     };

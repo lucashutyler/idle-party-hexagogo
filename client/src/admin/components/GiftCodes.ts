@@ -2,12 +2,12 @@ import { MAX_GIFT_CODES_PER_SET, MAX_GIFT_CODE_LABEL, MAX_GIFT_CODE_LENGTH, MAX_
 import type { GiftCodeKind, GiftCodeRequest, GiftCodeSetView, GiftCodeStatus, StaffToolOptions } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
+import { keepFocus } from '../keepFocus';
 import { toLocalInput } from '../versions/schedule';
 import { contentsText, emptyGiftForm, giftContentsHtml, toContents, wireGiftContents } from './GiftContents';
 
 const STALE_AFTER_MS = 5_000;
 const DEFAULT_LIFE_MS = 30 * 24 * 60 * 60_000;
-const NAMES_SHOWN = 200;
 
 const emptyCodeForm = () => ({
   label: '', kind: 'shared' as GiftCodeKind, code: '', uses: '', count: '', startsAt: '', expiresAt: toLocalInput(Date.now() + DEFAULT_LIFE_MS),
@@ -46,8 +46,10 @@ export function mostGivenText(request: GiftCodeRequest, itemName?: string): stri
 export class GiftCodesSection {
   private form = emptyCodeForm();
   private sets: GiftCodeSetView[] = [];
-  private loadedAt = 0;
+  private triedAt = 0;
+  private loaded = false;
   private loading = false;
+  private loadError = '';
   private error = '';
   private notice = '';
   private busy = false;
@@ -78,14 +80,18 @@ export class GiftCodesSection {
       ${this.error ? `<p class="admin-error" role="alert">${escapeHtml(this.error)}</p>` : ''}
       <button class="admin-btn admin-btn-primary" id="gift-code-make"${this.busy ? ' disabled' : ''}>Make ${kind === 'shared' ? 'code' : 'codes'}</button>
       <h4>Codes made</h4>
-      ${giftCodeListHtml(this.sets, this.loadedAt > 0, this.busy)}
+      ${this.loadError ? `<p class="admin-error" role="alert">${escapeHtml(this.loadError)}</p>` : ''}
+      ${this.loadError && !this.loaded ? '' : giftCodeListHtml(this.sets, this.loaded, this.busy)}
     </div>`;
   }
 
   wire(root: HTMLElement, items: StaffToolOptions['items'], ctx: AdminContext): void {
     root.querySelectorAll<HTMLInputElement>('[name="gift-code-kind"]').forEach(radio => radio.addEventListener('change', () => {
       this.form.kind = radio.value as GiftCodeKind;
-      ctx.rerenderTab();
+      keepFocus(root, () => {
+        root.querySelector('#gift-codes')!.outerHTML = this.html(items);
+        this.wire(root, items, ctx);
+      });
     }));
     root.querySelectorAll<HTMLInputElement>('[data-gift-code]').forEach(field => field.addEventListener('input', () => {
       this.form[field.dataset.giftCode as TextField] = field.value;
@@ -94,7 +100,10 @@ export class GiftCodesSection {
     root.querySelector('#gift-code-make')!.addEventListener('click', () => void this.make(items, ctx));
     root.querySelectorAll<HTMLButtonElement>('[data-codes-copy]').forEach(btn => btn.addEventListener('click', () => void this.copy(btn)));
     root.querySelectorAll<HTMLButtonElement>('[data-codes-off]').forEach(btn => btn.addEventListener('click', () => void this.turnOff(btn.dataset.codesOff!, ctx)));
-    if (Date.now() - this.loadedAt > STALE_AFTER_MS && !this.busy && !this.loading) void this.refresh(ctx);
+  }
+
+  refreshIfStale(ctx: AdminContext): void {
+    if (Date.now() - this.triedAt > STALE_AFTER_MS && !this.busy && !this.loading) void this.refresh(ctx);
   }
 
   private async make(items: StaffToolOptions['items'], ctx: AdminContext): Promise<void> {
@@ -122,7 +131,7 @@ export class GiftCodesSection {
     const set = this.sets.find(other => other.id === btn.dataset.codesCopy);
     if (!set) return;
     try {
-      await navigator.clipboard.writeText(set.codes.join('\n'));
+      await navigator.clipboard.writeText(codesToCopy(set).join('\n'));
       btn.textContent = 'Copied';
     } catch {
       btn.textContent = 'Copy them from the Code column';
@@ -147,11 +156,13 @@ export class GiftCodesSection {
     this.loading = true;
     try {
       this.sets = (await fetchAdmin<{ sets: GiftCodeSetView[] }>('/api/admin/gift-codes')).sets;
+      this.loaded = true;
+      this.loadError = '';
     } catch (err) {
-      this.error ||= err instanceof Error ? err.message : 'Gift codes could not be loaded.';
+      this.loadError = err instanceof Error ? err.message : 'Gift codes could not be loaded.';
     }
     this.loading = false;
-    this.loadedAt = Date.now();
+    this.triedAt = Date.now();
     if (document.getElementById('gift-codes')) ctx.rerenderTab();
   }
 }
@@ -160,23 +171,40 @@ const STATUS_TEXT: Record<GiftCodeStatus, string> = {
   waiting: 'Not started', on: 'On', used_up: 'Used up', ended: 'Ended', off: 'Turned off',
 };
 
+const isBatch = (set: GiftCodeSetView): boolean => set.codes.length > 1;
+
+function unusedCodes(set: GiftCodeSetView): string[] {
+  const used = new Set(set.uses.map(use => use.code));
+  return set.codes.filter(code => !used.has(code));
+}
+
+const codesToCopy = (set: GiftCodeSetView): string[] => (isBatch(set) ? unusedCodes(set) : set.codes);
+
+function codesHtml(set: GiftCodeSetView): string {
+  if (!isBatch(set)) return `<code>${escapeHtml(set.codes[0])}</code>`;
+  const unused = new Set(unusedCodes(set));
+  const lines = set.codes.map(code => escapeHtml(code) + (unused.has(code) ? '' : ' (used)'));
+  return `<details><summary>${set.codes.length} codes, ${unused.size} unused</summary><code class="gift-code-list">${lines.join('\n')}</code></details>`;
+}
+
 export function giftCodeListHtml(sets: readonly GiftCodeSetView[], loaded: boolean, busy: boolean): string {
   if (sets.length === 0) return `<p class="admin-muted">${loaded ? 'No codes yet.' : 'Loading...'}</p>`;
   const time = (at: number) => new Date(at).toLocaleString();
   const rows = sets.map(set => {
-    const canTurnOff = set.status !== 'off' && set.status !== 'ended';
-    const rest = set.uses.length - NAMES_SHOWN;
+    const isOver = set.status === 'off' || set.status === 'ended';
+    const canCopy = !isBatch(set) || (!isOver && unusedCodes(set).length > 0);
+    const rest = set.useCount - set.uses.length;
     return `<tr>
       <td>${escapeHtml(set.label)}<div class="admin-muted">${escapeHtml(set.by)}, ${time(set.createdAt)}</div></td>
-      <td>${set.codes.length === 1 ? `<code>${escapeHtml(set.codes[0])}</code>` : `<details><summary>${set.codes.length} codes</summary><code class="gift-code-list">${set.codes.map(escapeHtml).join('\n')}</code></details>`}</td>
+      <td>${codesHtml(set)}</td>
       <td>${escapeHtml(contentsText(set.contents, set.itemName))}${set.contents.message ? `<div class="admin-muted">${escapeHtml(set.contents.message)}</div>` : ''}</td>
-      <td>${set.uses.length.toLocaleString()} of ${(set.codes.length * set.usesPerCode).toLocaleString()}
-        ${set.uses.length > 0 ? `<details><summary>Who used it</summary><ul class="gift-code-uses">${set.uses.slice(0, NAMES_SHOWN).map(use =>
-          `<li>${escapeHtml(use.username)}, ${time(use.at)}${set.codes.length > 1 ? ` <code>${escapeHtml(use.code)}</code>` : ''}</li>`).join('')}${rest > 0 ? `<li>and ${rest.toLocaleString()} more</li>` : ''}</ul></details>` : ''}</td>
+      <td>${set.useCount.toLocaleString()} of ${(set.codes.length * set.usesPerCode).toLocaleString()}
+        ${set.uses.length > 0 ? `<details><summary>Who used it</summary><ul class="gift-code-uses">${set.uses.map(use =>
+          `<li>${escapeHtml(use.username)}, ${time(use.at)}${isBatch(set) ? ` <code>${escapeHtml(use.code)}</code>` : ''}</li>`).join('')}${rest > 0 ? `<li>and ${rest.toLocaleString()} more</li>` : ''}</ul></details>` : ''}</td>
       <td>${set.startsAt ? `${time(set.startsAt)} to ` : ''}${time(set.expiresAt)}</td>
       <td>${STATUS_TEXT[set.status]}${set.offBy ? `<div class="admin-muted">${escapeHtml(set.offBy)}, ${time(set.offAt!)}</div>` : ''}</td>
-      <td><button class="admin-btn admin-btn-sm" data-codes-copy="${escapeHtml(set.id)}">Copy ${set.codes.length === 1 ? 'code' : 'codes'}</button>
-        ${canTurnOff ? `<button class="admin-btn admin-btn-sm admin-btn-danger" data-codes-off="${escapeHtml(set.id)}"${busy ? ' disabled' : ''}>Turn off</button>` : ''}</td>
+      <td>${canCopy ? `<button class="admin-btn admin-btn-sm" data-codes-copy="${escapeHtml(set.id)}">Copy ${isBatch(set) ? 'unused codes' : 'code'}</button>` : ''}
+        ${!isOver ? `<button class="admin-btn admin-btn-sm admin-btn-danger" data-codes-off="${escapeHtml(set.id)}"${busy ? ' disabled' : ''}>Turn off</button>` : ''}</td>
     </tr>`;
   }).join('');
   return `<div class="admin-table-wrap"><table class="admin-table">

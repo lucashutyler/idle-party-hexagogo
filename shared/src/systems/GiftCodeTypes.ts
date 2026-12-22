@@ -4,6 +4,8 @@ export const MIN_GIFT_CODE_LENGTH = 6;
 export const MAX_GIFT_CODE_LENGTH = 24;
 export const MAX_GIFT_CODES_PER_SET = 500;
 export const MAX_GIFT_CODE_USES = 100_000;
+/** How many uses of a shared code the World Manager lists. */
+export const GIFT_CODE_USES_SHOWN = 200;
 export const MAX_GIFT_CODE_LABEL = 80;
 export const MAX_GIFT_CODE_MS = 366 * 24 * 60 * 60_000;
 
@@ -41,7 +43,8 @@ export interface GiftCodeSetView {
   offAt?: number;
   offBy?: string;
   status: GiftCodeStatus;
-  /** Newest first. */
+  useCount: number;
+  /** Newest first. Every use of a batch, or the last `GIFT_CODE_USES_SHOWN` of a shared code. */
   uses: { username: string; code: string; at: number }[];
 }
 

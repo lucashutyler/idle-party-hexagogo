@@ -42,6 +42,7 @@ import { JsonDeviceReviewStore } from './moderation/DeviceReviewStore.js';
 import { StaffAudiences } from './staff/StaffAudience.js';
 import { GiftService } from './staff/GiftService.js';
 import { GiftCodeService } from './staff/GiftCodeService.js';
+import { JsonlGiftCodeUseStore } from './staff/GiftCodeUseStore.js';
 import { createGiftCodeRoutes } from './staff/giftCodeRoutes.js';
 import { BroadcastService } from './staff/BroadcastService.js';
 import { PlayerWatch, viewIdOf } from './staff/PlayerWatch.js';
@@ -173,7 +174,7 @@ let playerManager: typeof gameLoop.playerManager;
 const staffDeps = { playerManager: () => playerManager, contentStore: () => gameLoop.contentStore };
 const audiences = new StaffAudiences({ ...staffDeps, accountStore });
 const gifts = new GiftService({ ...staffDeps, audiences, store: new JsonStaffLogStore(GIFT_LOG_FILE) });
-const giftCodes = new GiftCodeService({ ...staffDeps, audiences, accountStore, store: new JsonStaffLogStore(GIFT_CODE_FILE) });
+const giftCodes = new GiftCodeService({ ...staffDeps, audiences, accountStore, store: new JsonStaffLogStore(GIFT_CODE_FILE), useStore: new JsonlGiftCodeUseStore() });
 const broadcasts = new BroadcastService({ ...staffDeps, audiences, store: new JsonStaffLogStore(BROADCAST_LOG_FILE) });
 const playerWatch = new PlayerWatch({ playerManager: staffDeps.playerManager, accountStore, store: new JsonStaffLogStore(VIEW_LOG_FILE) });
 

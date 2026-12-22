@@ -1781,7 +1781,7 @@ export const adminSwaggerSpec = {
     '/api/admin/gift-codes': {
       get: {
         tags: ['Staff tools'], security: [{ sessionCookie: [] }],
-        summary: 'Gift codes, newest first, with who used them (super admin)',
+        summary: 'Gift codes, newest first, with how many uses and who used them: everyone for a batch, the last 200 for a shared code (super admin)',
         responses: { 200: { description: 'The code sets' } },
       },
       post: {
@@ -2046,7 +2046,7 @@ export const gameSwaggerSpec = {
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['code'], properties: { code: { type: 'string' } } } } } },
         responses: {
           200: { description: 'Returns { contents, itemName? }' }, 404: { description: 'No such code' },
-          409: { description: 'Run out, used up, already used by this account, or no character yet' }, 429: { description: 'Too many tries' },
+          409: { description: 'Expired, used up, already used by this account, or no character yet' }, 429: { description: 'Too many tries' },
         },
       },
     },

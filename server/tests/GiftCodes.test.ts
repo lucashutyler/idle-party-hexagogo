@@ -1,24 +1,30 @@
 import express from 'express';
+import { appendFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_GIFT_CODE_MS, STAFF_SENDER_NAME, normalizeGiftCode } from '@idle-party-rpg/shared';
+import { GIFT_CODE_USES_SHOWN, MAX_GIFT_CODE_MS, STAFF_SENDER_NAME, normalizeGiftCode } from '@idle-party-rpg/shared';
 import { GiftCodeService } from '../src/staff/GiftCodeService.js';
 import type { GiftCodeSet } from '../src/staff/GiftCodeService.js';
+import { JsonlGiftCodeUseStore } from '../src/staff/GiftCodeUseStore.js';
+import type { GiftCodeUse } from '../src/staff/GiftCodeUseStore.js';
 import { TRIES_PER_ACCOUNT, TRIES_PER_IP, createGiftCodeRoutes } from '../src/staff/giftCodeRoutes.js';
-import { StaffWorld, memoryLog } from './staffFixture.js';
+import { StaffWorld, memoryLog, memoryUses } from './staffFixture.js';
 
 const BOSS = { email: 'boss@x.test', label: 'Boss' };
 const DAY = 24 * 60 * 60_000;
 
 let world: StaffWorld;
 let log: ReturnType<typeof memoryLog<GiftCodeSet>>;
+let uses: ReturnType<typeof memoryUses>;
 let codes: GiftCodeService;
 let now: number;
 
 const newService = async () => {
   codes = new GiftCodeService({
-    playerManager: () => world.pm, contentStore: () => world.content, accountStore: world.accountStore, audiences: world.audiences, store: log, now: () => now,
+    playerManager: () => world.pm, contentStore: () => world.content, accountStore: world.accountStore, audiences: world.audiences, store: log, useStore: uses, now: () => now,
   });
   await codes.load();
 };
@@ -37,6 +43,7 @@ beforeEach(async () => {
   now = Date.now();
   world = new StaffWorld();
   log = memoryLog<GiftCodeSet>();
+  uses = memoryUses();
   await world.boot();
   await world.join('Anna');
   await world.join('Bert', { className: 'Mage' });
@@ -65,7 +72,7 @@ describe('redeeming a gift code', () => {
     const { id } = await shared({ startsAt: now + 1000 });
     await expect(codes.redeem('Anna', 'SUMMERPARTY')).rejects.toThrow('isn\'t valid');
     now += DAY;
-    await expect(codes.redeem('Anna', 'SUMMERPARTY')).rejects.toThrow('has run out');
+    await expect(codes.redeem('Anna', 'SUMMERPARTY')).rejects.toThrow('has expired');
     now -= DAY / 2;
     expect(await codes.turnOff(BOSS, id)).toMatchObject({ status: 'off', offBy: 'Boss' });
     await expect(codes.redeem('Anna', 'SUMMERPARTY')).rejects.toThrow('isn\'t valid');
@@ -126,7 +133,7 @@ describe('redeeming a gift code', () => {
 describe('a gift code when something fails', () => {
   it('uses nothing up when the use can\'t be written down', async () => {
     await shared({ uses: 1 });
-    vi.spyOn(log, 'save').mockRejectedValueOnce(new Error('disk full'));
+    vi.spyOn(uses, 'append').mockRejectedValueOnce(new Error('disk full'));
     await expect(codes.redeem('Anna', 'SUMMERPARTY')).rejects.toThrow('disk full');
     expect(mailbox('Anna')).toEqual([]);
     await codes.redeem('Bert', 'SUMMERPARTY');
@@ -138,42 +145,161 @@ describe('a gift code when something fails', () => {
     await expect(codes.redeem('Anna', 'SUMMERPARTY')).rejects.toThrow('disk full');
     await expect(codes.redeem('Bert', 'SUMMERPARTY')).rejects.toThrow('used up');
     vi.mocked(world.mailboxStore.save).mockRestore();
-    const saved = structuredClone(log.saved);
+    const saved = structuredClone(uses.lines);
     await codes.redeem('Anna', 'SUMMERPARTY');
     expect(mailbox('Anna')).toHaveLength(1);
 
-    log.saved = saved;
+    uses.lines = saved;
     world.mailboxFile = new Map();
     await restart();
-    expect(log.saved[0].redemptions).toEqual([]);
+    expect(uses.lines).toEqual([]);
     await codes.redeem('Bert', 'SUMMERPARTY');
   });
 
   it('never pays twice when it stopped between the mailbox and the record', async () => {
     const { codes: [first, second] } = await batch(2);
-    const save = log.save;
-    vi.spyOn(log, 'save').mockImplementationOnce(save).mockRejectedValueOnce(new Error('killed'));
+    const append = uses.append;
+    vi.spyOn(uses, 'append').mockImplementationOnce(append).mockRejectedValueOnce(new Error('killed'));
     await expect(codes.redeem('Anna', first)).rejects.toThrow('killed');
     expect(mailbox('Anna')).toEqual([]);
     expect(world.mailboxFile.get('Anna')).toHaveLength(1);
 
     await restart();
     expect(mailbox('Anna')).toHaveLength(1);
-    expect(log.saved[0].redemptions).toMatchObject([{ username: 'Anna', code: first }]);
-    expect(log.saved[0].redemptions[0]).not.toHaveProperty('pending');
+    expect(uses.lines).toMatchObject([{ username: 'Anna', code: first }]);
+    expect(uses.lines[0]).not.toHaveProperty('pending');
     await expect(codes.redeem('Anna', second)).rejects.toThrow('already used');
     await expect(codes.redeem('Bert', first)).rejects.toThrow('used up');
   });
 
   it('sends the same gift once when the player asks again without a restart', async () => {
     const { codes: [first, second] } = await batch(2);
-    const save = log.save;
-    vi.spyOn(log, 'save').mockImplementationOnce(save).mockRejectedValueOnce(new Error('disk full'));
+    const append = uses.append;
+    vi.spyOn(uses, 'append').mockImplementationOnce(append).mockRejectedValueOnce(new Error('disk full'));
     await expect(codes.redeem('Anna', first)).rejects.toThrow('disk full');
     await codes.redeem('Anna', second);
     expect(mailbox('Anna')).toHaveLength(1);
     expect(world.mailboxFile.get('Anna')).toHaveLength(1);
     await codes.redeem('Bert', second);
+  });
+
+  it.each([
+    ['turned off', async (id: string) => { await codes.turnOff(BOSS, id); }, 'isn\'t valid'],
+    ['past its end', async () => { now += 2 * DAY; }, 'has expired'],
+  ])('still sends an unfinished gift when the code is %s before the player asks again', async (_name, end, refusal) => {
+    const { id } = await shared();
+    const append = uses.append;
+    vi.spyOn(uses, 'append').mockImplementationOnce(append).mockRejectedValueOnce(new Error('disk full'));
+    await expect(codes.redeem('Anna', 'SUMMERPARTY')).rejects.toThrow('disk full');
+    await end(id);
+    await world.pm.saveMailboxes();
+    expect(world.mailboxFile.get('Anna')).toBeUndefined();
+
+    await expect(codes.redeem('Bert', 'SUMMERPARTY')).rejects.toThrow(refusal);
+    await codes.redeem('Anna', 'SUMMERPARTY');
+    expect(mailbox('Anna')).toHaveLength(1);
+    await expect(codes.redeem('Anna', 'SUMMERPARTY')).rejects.toThrow(refusal);
+    expect(codes.list()[0].useCount).toBe(1);
+  });
+
+  it('tells everyone in a batch that failed, and lets each try again', async () => {
+    await shared({ uses: 2 });
+    vi.spyOn(world.mailboxStore, 'save').mockRejectedValueOnce(new Error('disk full'));
+    const both = () => Promise.allSettled([codes.redeem('Anna', 'SUMMERPARTY'), codes.redeem('Bert', 'SUMMERPARTY')]);
+    expect((await both()).map(r => r.status)).toEqual(['rejected', 'rejected']);
+    expect((await both()).map(r => r.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect([mailbox('Anna').length, mailbox('Bert').length]).toEqual([1, 1]);
+  });
+});
+
+describe('a popular gift code', () => {
+  const crowd = async (size: number) => {
+    const names = Array.from({ length: size }, (_, i) => `Guest${i}`);
+    for (const name of names) await world.join(name);
+    return names;
+  };
+
+  it('serves a crowd in a few writes and never writes the sets again', async () => {
+    const names = await crowd(150);
+    await shared({ uses: 149 });
+    const sets = vi.spyOn(log, 'save');
+    const mailboxes = vi.spyOn(world.mailboxStore, 'save');
+    const results = await Promise.allSettled(names.map(name => codes.redeem(name, 'SUMMERPARTY')));
+    expect(results.map(r => r.status)).toEqual([...Array(149).fill('fulfilled'), 'rejected']);
+    for (const name of names.slice(0, 149)) expect(mailbox(name)).toHaveLength(1);
+    expect(mailboxes).toHaveBeenCalledTimes(2);
+    expect(sets).not.toHaveBeenCalled();
+  });
+
+  it('refuses a wrong code without waiting for the write that is running', async () => {
+    await shared();
+    let finish = () => {};
+    vi.spyOn(uses, 'append').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const first = codes.redeem('Anna', 'SUMMERPARTY');
+    await vi.waitFor(() => expect(uses.append).toHaveBeenCalled());
+    await expect(codes.redeem('Bert', 'NOTHING1')).rejects.toThrow('isn\'t valid');
+    finish();
+    await first;
+  });
+
+  it('lists the newest uses of a shared code, and every use of a batch', async () => {
+    const set = await shared({ uses: 1000 });
+    const prizes = await batch(300);
+    uses.lines = [set, prizes].flatMap(({ id, codes: words }) => Array.from({ length: 250 }, (_, i): GiftCodeUse => (
+      { id: `${id}-${i}`, setId: id, email: `u${i}@x.test`, username: `U${i}`, code: words[i] ?? words[0], at: i })));
+    await restart();
+    const [batchView, sharedView] = codes.list();
+    expect(sharedView.useCount).toBe(250);
+    expect(sharedView.uses).toHaveLength(GIFT_CODE_USES_SHOWN);
+    expect(sharedView.uses[0].username).toBe('U249');
+    expect(batchView.uses).toHaveLength(250);
+  });
+});
+
+describe('the file of gift code uses', () => {
+  let dir: string;
+  let file: string;
+  const use = (id: string, over: Partial<GiftCodeUse> = {}): GiftCodeUse => ({ id, setId: 's', email: `${id}@x.test`, username: 'Zoë', code: 'C', at: 1, ...over });
+  const reload = () => new JsonlGiftCodeUseStore(file).load();
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'gift-code-uses-'));
+    file = join(dir, 'staff', 'uses.jsonl');
+  });
+  afterEach(() => rm(dir, { recursive: true, force: true }));
+
+  it('starts empty, adds lines and keeps the last one for each use', async () => {
+    const store = new JsonlGiftCodeUseStore(file);
+    expect(await store.load()).toEqual([]);
+    await store.append([use('a', { pending: true }), use('b')]);
+    const before = await readFile(file, 'utf-8');
+    await store.append([use('a')]);
+    expect((await readFile(file, 'utf-8')).startsWith(before)).toBe(true);
+    expect(await reload()).toEqual([use('a'), use('b')]);
+    await store.save([use('b')]);
+    await store.append([use('c')]);
+    expect(await reload()).toEqual([use('b'), use('c')]);
+  });
+
+  it('writes over a line that was cut off', async () => {
+    await new JsonlGiftCodeUseStore(file).append([use('a')]);
+    await appendFile(file, '{"id":"b","setId":"s","username":"Zo');
+    const store = new JsonlGiftCodeUseStore(file);
+    expect(await store.load()).toEqual([use('a')]);
+    await store.append([use('c')]);
+    expect(await reload()).toEqual([use('a'), use('c')]);
+    expect(await readdir(join(dir, 'staff'))).toEqual(['uses.jsonl']);
+  });
+
+  it('keeps every readable line of a damaged file, and a copy of it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await new JsonlGiftCodeUseStore(file).append([use('a'), use('b')]);
+    const damaged = (await readFile(file, 'utf-8')).replace('\n', '\nnot json\n[]\n');
+    await writeFile(file, damaged);
+    expect(await reload()).toEqual([use('a'), use('b')]);
+    const copy = (await readdir(join(dir, 'staff'))).find(name => name.includes('.unreadable-'))!;
+    expect(await readFile(join(dir, 'staff', copy), 'utf-8')).toBe(damaged);
+    expect(await reload()).toEqual([use('a'), use('b')]);
   });
 });
 
@@ -260,7 +386,7 @@ describe('POST /redeem', () => {
     expect(await ask('Anna', { code: 'summer-party' })).toEqual({ status: 409, body: { error: 'You already used this gift.' } });
     expect(await ask('Anna', { code: 5 })).toEqual({ status: 400, body: { error: 'That code isn\'t valid.' } });
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(log, 'save').mockRejectedValueOnce(new Error('secret detail'));
+    vi.spyOn(uses, 'append').mockRejectedValueOnce(new Error('secret detail'));
     const failed = await ask('Bert', { code: 'summer-party' });
     expect(failed.status).toBe(500);
     expect(JSON.stringify(failed.body)).not.toContain('secret');

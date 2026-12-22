@@ -990,7 +990,7 @@ export type {
 
 // Gift codes
 export {
-  MAX_GIFT_CODES_PER_SET, MAX_GIFT_CODE_LABEL, MAX_GIFT_CODE_LENGTH, MAX_GIFT_CODE_MS, MAX_GIFT_CODE_USES, MIN_GIFT_CODE_LENGTH, normalizeGiftCode,
+  GIFT_CODE_USES_SHOWN, MAX_GIFT_CODES_PER_SET, MAX_GIFT_CODE_LABEL, MAX_GIFT_CODE_LENGTH, MAX_GIFT_CODE_MS, MAX_GIFT_CODE_USES, MIN_GIFT_CODE_LENGTH, normalizeGiftCode,
 } from './systems/GiftCodeTypes.js';
 export type { GiftCodeKind, GiftCodeRequest, GiftCodeReward, GiftCodeSetView, GiftCodeStatus } from './systems/GiftCodeTypes.js';
 

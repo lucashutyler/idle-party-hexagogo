@@ -35,8 +35,8 @@ export function openRedeemCode(): () => void {
           <button type="submit" class="pixel-btn confirm-ok redeem-submit">${tHtml('redeem.submit')}</button>
         </div>
         <div id="redeem-error" class="redeem-error" role="alert"></div>
-        <div class="redeem-done" role="status"></div>
-        <button type="button" class="pixel-btn redeem-mailbox" hidden>${tHtml('redeem.openMailbox')}</button>
+        <div id="redeem-done" class="redeem-done" role="status"></div>
+        <button type="button" class="pixel-btn redeem-mailbox" aria-describedby="redeem-done" hidden>${tHtml('redeem.openMailbox')}</button>
       </form>
     </div>
   `;

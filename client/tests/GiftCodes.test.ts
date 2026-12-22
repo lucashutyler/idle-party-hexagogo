@@ -48,6 +48,7 @@ describe('redeem a code window', () => {
     expect(document.querySelector('.redeem-modal img')).toBeNull();
     expect($<HTMLInputElement>('.redeem-code').value).toBe('');
     expect(document.activeElement).toBe($('.redeem-mailbox'));
+    expect(document.getElementById($('.redeem-mailbox').getAttribute('aria-describedby')!)).toBe($('.redeem-done'));
 
     $('.redeem-mailbox').click();
     expect(document.querySelector('.redeem-modal')).toBeNull();
@@ -84,7 +85,89 @@ describe('redeem a code window', () => {
 describe('gift codes in the World Manager', () => {
   const set = (over: Partial<GiftCodeSetView> = {}): GiftCodeSetView => ({
     id: 'a', label: EVIL, by: EVIL, createdAt: 1, contents: { itemId: 'gem', quantity: 2, message: EVIL }, itemName: EVIL,
-    codes: ['ONE', 'TWO'], usesPerCode: 1, expiresAt: 2, status: 'on', uses: [{ username: EVIL, code: 'ONE', at: 1 }], ...over,
+    codes: ['ONE', 'TWO'], usesPerCode: 1, expiresAt: 2, status: 'on', uses: [{ username: EVIL, code: 'ONE', at: 1 }], useCount: 1, ...over,
+  });
+
+  let sets: GiftCodeSetView[] = [];
+  const openTab = (): HTMLElement => {
+    document.body.innerHTML = '<div id="admin-content"></div>';
+    const root = $('#admin-content');
+    const tab = new GiftsTab();
+    const ctx = { rerenderTab: () => tab.render(root, ctx) } as unknown as AdminContext;
+    tab.render(root, ctx);
+    return root;
+  };
+  const list = () => ({ guilds: [], zones: [], items: [], gifts: [], sets });
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+
+  it('marks the used codes of a batch and copies only the rest', async () => {
+    const codes = Array.from({ length: 500 }, (_, i) => `C${i}`);
+    const uses = codes.slice(0, 300).map(code => ({ username: 'U', code, at: 1 })).reverse();
+    sets = [set({ codes, uses, useCount: 300 })];
+    vi.stubGlobal('fetch', vi.fn(async () => answer(200, list())));
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const root = openTab();
+    await vi.waitFor(() => expect(root.textContent).toContain('500 codes, 200 unused'));
+    const lines = $('.gift-code-list').textContent!.split('\n');
+    expect([lines[250], lines[300]]).toEqual(['C250 (used)', 'C300']);
+    expect($('[data-codes-copy]').textContent).toBe('Copy unused codes');
+    $('[data-codes-copy]').click();
+    expect(writeText).toHaveBeenCalledWith(codes.slice(300).join('\n'));
+    expect(giftCodeListHtml([set({ status: 'off' })], true, false)).not.toContain('data-codes-copy');
+    expect(giftCodeListHtml([set({ codes: ['ONE'], uses: [], useCount: 1200, usesPerCode: 5000 })], true, false)).toContain('1,200 of 5,000');
+  });
+
+  it('says a load failed, not that there are no codes, until a load works', async () => {
+    sets = [];
+    const request = vi.fn(async () => answer(500, {}));
+    vi.stubGlobal('fetch', request);
+    const root = openTab();
+    await vi.waitFor(() => expect(root.querySelectorAll('.admin-error')).toHaveLength(2));
+    expect(root.textContent).not.toContain('No codes yet.');
+    expect(root.textContent).not.toContain('Nothing has been sent yet.');
+    request.mockImplementation(async () => answer(200, list()));
+    $('#gifts-refresh').click();
+    await vi.waitFor(() => expect(root.textContent).toContain('No codes yet.'));
+    await vi.waitFor(() => expect(root.textContent).toContain('Nothing has been sent yet.'));
+    expect(root.querySelector('.admin-error')).toBeNull();
+  });
+
+  it('loads once, and keeps the keyboard where it was through a new kind and a late refresh', async () => {
+    sets = [];
+    const held: (() => void)[] = [];
+    let slow = true;
+    const request = vi.fn(async (url: string) => {
+      if (slow && url.includes('staff-options')) await new Promise<void>(resolve => { held.push(resolve); });
+      return answer(200, list());
+    });
+    vi.stubGlobal('fetch', request);
+    const root = openTab();
+    await vi.waitFor(() => expect(root.textContent).toContain('No codes yet.'));
+    const name = $<HTMLInputElement>('[data-gift-code="label"]');
+    name.focus();
+    name.value = 'Party';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    name.setSelectionRange(2, 2);
+    slow = false;
+    held.forEach(resolve => resolve());
+    await vi.waitFor(() => expect(root.textContent).toContain('Nothing has been sent yet.'));
+    await settle();
+    expect(request).toHaveBeenCalledTimes(3);
+    const redrawn = $<HTMLInputElement>('[data-gift-code="label"]');
+    expect(redrawn).not.toBe(name);
+    expect(document.activeElement).toBe(redrawn);
+    expect([redrawn.value, redrawn.selectionStart]).toEqual(['Party', 2]);
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    const batch = $<HTMLInputElement>('[name="gift-code-kind"][value="batch"]');
+    batch.focus();
+    batch.checked = true;
+    batch.dispatchEvent(new Event('change', { bubbles: true }));
+    expect($('[data-gift-code="count"]')).not.toBeNull();
+    expect(document.activeElement).toBe($('[name="gift-code-kind"][value="batch"]'));
+    await settle();
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it('escapes what it lists, and only offers to turn off what still works', () => {
@@ -103,28 +186,24 @@ describe('gift codes in the World Manager', () => {
   });
 
   it('asks first, sends the form, and shows and turns off the new code', async () => {
-    let sets: GiftCodeSetView[] = [];
+    sets = [];
     const posted: { url: string; body: object }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
         posted.push({ url, body: JSON.parse(String(init.body)) });
-        sets = [set({ label: 'Party', codes: ['SUMMER'], usesPerCode: 5, uses: [], status: url.endsWith('/off') ? 'off' : 'on' })];
+        sets = [set({ label: 'Party', codes: ['SUMMER'], usesPerCode: 5, uses: [], useCount: 0, status: url.endsWith('/off') ? 'off' : 'on' })];
         return answer(200, { set: sets[0] });
       }
       return answer(200, { guilds: [], zones: [], items: [{ id: 'gem', name: 'Gem', rarity: 'common' }], gifts: [], sets });
     }));
     const ask = vi.fn(() => false);
     vi.stubGlobal('confirm', ask);
-    document.body.innerHTML = '<div id="admin-content"></div>';
-    const root = $('#admin-content');
-    const tab = new GiftsTab();
-    const ctx = { rerenderTab: () => tab.render(root, ctx) } as unknown as AdminContext;
+    const root = openTab();
     const type = (selector: string, value: string) => {
       const field = $<HTMLInputElement>(selector);
       field.value = value;
       field.dispatchEvent(new Event('input', { bubbles: true }));
     };
-    tab.render(root, ctx);
     await vi.waitFor(() => expect(root.textContent).toContain('No codes yet.'));
     await vi.waitFor(() => expect(root.querySelector('#gift-code-item [value="gem"]')).not.toBeNull());
 

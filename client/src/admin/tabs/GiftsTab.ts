@@ -5,6 +5,7 @@ import type { AdminContext } from '../AdminContext';
 import { escapeHtml, fetchAdmin, postAdmin } from '../api';
 import { FORM_CHANGED, audienceFieldsHtml, emptyAudienceForm, playerCount, recipientsHtml, toAudience, wireAudienceFields } from '../components/AudiencePicker';
 import { GiftCodesSection } from '../components/GiftCodes';
+import { keepFocus } from '../keepFocus';
 import { contentsText, emptyGiftForm, giftContentsHtml, toContents, wireGiftContents } from '../components/GiftContents';
 
 const STALE_AFTER_MS = 5_000;
@@ -13,7 +14,10 @@ const STALE_AFTER_MS = 5_000;
 export class GiftsTab implements Tab {
   private options: StaffToolOptions = { guilds: [], zones: [], items: [] };
   private history: GiftBatchView[] = [];
-  private loadedAt = 0;
+  private triedAt = 0;
+  private loaded = false;
+  private loading = false;
+  private loadError = '';
   private error = '';
   private notice = '';
   private audience = emptyAudienceForm();
@@ -23,6 +27,12 @@ export class GiftsTab implements Tab {
   private readonly codes = new GiftCodesSection();
 
   render(container: HTMLElement, ctx: AdminContext): void {
+    keepFocus(container, () => this.draw(container, ctx));
+    if (Date.now() - this.triedAt > STALE_AFTER_MS && !this.busy && !this.loading) void this.refresh(ctx);
+    this.codes.refreshIfStale(ctx);
+  }
+
+  private draw(container: HTMLElement, ctx: AdminContext): void {
     container.innerHTML = `
       <div class="admin-page">
         <div class="admin-page-header"><h2>Gifts</h2><button class="admin-btn admin-btn-sm" id="gifts-refresh">Refresh</button></div>
@@ -35,12 +45,12 @@ export class GiftsTab implements Tab {
         <div id="gift-preview">${this.preview ? giftPreviewHtml(this.preview, this.busy) : ''}</div>
         <div class="admin-page-section">
           <h3>Sent gifts</h3>
-          ${giftHistoryHtml(this.history, this.loadedAt > 0)}
+          ${this.loadError ? `<p class="admin-error" role="alert">${escapeHtml(this.loadError)}</p>` : ''}
+          ${this.loadError && !this.loaded ? '' : giftHistoryHtml(this.history, this.loaded)}
         </div>
         ${this.codes.html(this.options.items)}
       </div>`;
     this.wire(container, ctx);
-    if (Date.now() - this.loadedAt > STALE_AFTER_MS && !this.busy) void this.refresh(ctx);
   }
 
   private wire(container: HTMLElement, ctx: AdminContext): void {
@@ -108,6 +118,7 @@ export class GiftsTab implements Tab {
   }
 
   private async refresh(ctx: AdminContext): Promise<void> {
+    this.loading = true;
     try {
       const [options, { gifts }] = await Promise.all([
         fetchAdmin<StaffToolOptions>('/api/admin/staff-options'),
@@ -115,10 +126,13 @@ export class GiftsTab implements Tab {
       ]);
       this.options = options;
       this.history = gifts;
+      this.loaded = true;
+      this.loadError = '';
     } catch (err) {
-      this.error ||= err instanceof Error ? err.message : 'Gifts could not be loaded.';
+      this.loadError = err instanceof Error ? err.message : 'Gifts could not be loaded.';
     }
-    this.loadedAt = Date.now();
+    this.loading = false;
+    this.triedAt = Date.now();
     if (document.getElementById('gifts-refresh')) ctx.rerenderTab();
   }
 }

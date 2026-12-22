@@ -1354,5 +1354,6 @@ div.quest-log-step {
 .redeem-submit { flex: 1 0 116px; }
 .redeem-error { font-size: var(--fs-sm); font-weight: 700; color: var(--red); }
 .redeem-done { font-size: var(--fs-md); font-weight: 700; overflow-wrap: anywhere; }
-:is(.redeem-error, .redeem-done):empty,
+/* Kept in the page, since a live region that was hidden may not be read out; the margin cancels the form's gap. */
+:is(.redeem-error, .redeem-done):empty { margin-top: -8px; }
 .redeem-mailbox[hidden] { display: none; }
