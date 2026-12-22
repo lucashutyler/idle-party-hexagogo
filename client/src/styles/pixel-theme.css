@@ -746,44 +746,6 @@ button, input, select, textarea {
   }
 }
 
-/* Map toast (ephemeral tooltip shown when action is blocked) */
-/* Not over the map: above everything else on screen. */
-body > .map-toast {
-  position: fixed;
-  top: calc(16px + var(--safe-top, 0px));
-  bottom: auto;
-  z-index: 100001;
-}
-
-.map-toast {
-  position: absolute;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 16px;
-  background: var(--bg-panel-light);
-  border: 2px solid var(--accent-gold);
-  color: var(--accent-gold);
-  font-family: var(--pixel-font);
-  font-size: var(--fs-sm);
-  /* Gate rejections are full sentences — wrap rather than run off the map. */
-  white-space: normal;
-  /* Without it, left: 50% caps the width at half the map. */
-  width: max-content;
-  max-width: min(90%, 30rem);
-  text-align: center;
-  z-index: 200;
-  pointer-events: auto;
-  cursor: pointer;
-  /* --toast-ms is set per toast by MapToast.ts to match its removal timer. */
-  animation: toast-fade var(--toast-ms, 6s) ease-out forwards;
-}
-
-@keyframes toast-fade {
-  0%, 85% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
 .map-zoom-controls {
   position: absolute;
   bottom: 16px;
@@ -887,11 +849,6 @@ button.room-status-chip:active {
 }
 
 @media (min-width: 768px) {
-  /* The room status card takes the top-left here, so the toast would cover its chips. */
-  .map-toast {
-    top: auto;
-    bottom: 16px;
-  }
   .room-status {
     top: 12px;
     bottom: auto;
@@ -3770,7 +3727,7 @@ button.room-status-chip:active {
   margin-top: 8px;
 }
 
-/* ── Notification Center (bell + dropdown + toast) ────────── */
+/* ── Notification Center (bell + dropdown) ────────── */
 
 .notif-bell-btn {
   position: fixed;
@@ -3998,53 +3955,6 @@ button.room-status-chip:active {
   color: var(--text-dim);
 }
 
-.notif-toast-stack {
-  position: fixed;
-  top: calc(var(--hud-total) + var(--xpbar-height) + 6px);
-  right: calc(8px + var(--safe-right));
-  z-index: 1002;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 260px;
-  max-width: calc(100vw - 16px);
-  pointer-events: none;
-}
-.notif-toast {
-  pointer-events: auto;
-  background: var(--bg-panel);
-  border: 2px solid var(--accent-gold);
-  border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  cursor: pointer;
-  font-family: var(--pixel-font);
-  opacity: 0;
-  transform: translateX(20px);
-  transition: opacity 0.2s ease-out, transform 0.2s ease-out;
-}
-.notif-toast.notif-toast-shown {
-  opacity: 1;
-  transform: translateX(0);
-}
-.notif-toast.notif-toast-leaving {
-  opacity: 0;
-  transform: translateX(20px);
-}
-.notif-toast-title {
-  font-size: var(--fs-2xs);
-  color: var(--accent-gold);
-}
-.notif-toast-text {
-  font-size: var(--fs-2xs);
-  color: var(--text-secondary);
-  line-height: 1.5;
-  word-break: break-word;
-}
-
 /* ── Notification Preferences grid (Settings → Notifications) ── */
 
 .notif-prefs-modal {
@@ -4145,8 +4055,7 @@ button.room-status-chip:active {
   transition-duration: 0s;
 }
 :where(:root[data-motion="reduced"]) .notif-bell-btn,
-:where(:root[data-motion="reduced"]) .notif-dropdown,
-:where(:root[data-motion="reduced"]) .notif-toast {
+:where(:root[data-motion="reduced"]) .notif-dropdown {
   transition: none;
 }
 :where(:root[data-motion="reduced"]) [data-class-restriction].class-restriction-pulse {
@@ -4174,11 +4083,5 @@ button.room-status-chip:active {
 @media (min-width: 768px) {
   .notif-dropdown {
     width: 380px;
-  }
-}
-@media (min-width: 900px) {
-  .notif-toast-stack {
-    right: calc(12px + var(--safe-right));
-    width: 300px;
   }
 }

@@ -296,6 +296,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Repeat friend requests and party or guild invites from the same sender notify once per window
 - [x] Notification preferences UI (category × channel grid, per-channel kill switch, enable/disable all)
 - [x] In-app notification bell (dropdown inbox, unread badge, live toasts, ended party invites marked as ended)
+- [x] Quiet hours (push and email held back between two times in the player's time zone, everything still in the bell)
+- [x] Tab title shows new messages and invites while the game is in a background tab
 - [x] PWA scaffolding (installable manifest, service worker, offline app-shell caching)
 - [ ] More guild event notifications (achievements, raid reminders)
 - [ ] SMS / Discord channel drivers
@@ -373,6 +375,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Mobile-first responsive design
 - [x] Modern mobile-game visual style (Lilita One + Nunito, glossy panels, chunky buttons, design tokens)
 - [x] Real-time combat screen (action rings, cast bars with telegraphs, status pips, floating numbers, reaction cards, skill bar with charge sweeps, live log ticker, between-fights status chip, art that fills small boards; adapts to portrait/landscape; honours reduced motion)
+- [x] One toast system for refusals, notifications, recaps and unlocks, with a notice when players walk into your room (can be turned off)
 - [x] Combat display options (battle log filters for damage, healing, skills, loot, deaths and rooms; damage numbers on or off; motion follows the device, reduced or full; saved per device)
 - [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 17 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, the splash logo, and the class/slot/nav icon sets — all declared once in a shared registry
 - [x] Nav battle status indicators (ring while fighting, flash on victory/defeat)

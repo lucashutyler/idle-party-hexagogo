@@ -858,6 +858,7 @@ export {
   OPTIONAL_NOTIFICATION_EVENTS,
   getNotificationEventDefinition,
   emptyNotificationPreferences,
+  parseNotificationPreferences,
   resolveNotificationNavigation,
 } from './systems/NotificationTypes.js';
 export type {
@@ -880,6 +881,14 @@ export type {
   ServerNotificationMessage,
   NotificationNavigationTarget,
 } from './systems/NotificationTypes.js';
+export {
+  DEFAULT_QUIET_START_MINUTE,
+  DEFAULT_QUIET_END_MINUTE,
+  isQuietAt,
+  isTimeZone,
+  parseQuietHours,
+} from './systems/QuietHours.js';
+export type { QuietHours } from './systems/QuietHours.js';
 
 // Imagery / assets registry
 export {

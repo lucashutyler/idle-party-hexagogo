@@ -1,11 +1,13 @@
 import { randomUUID } from 'crypto';
-import { getNotificationEventDefinition } from '@idle-party-rpg/shared';
+import { getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
 import type { NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences } from '@idle-party-rpg/shared';
 
 export interface NotificationDeliveryContext {
   username: string;
   entry: NotificationEntry;
+  /** Keep the entry but show no live toast: the player has this event off in-app. */
+  inboxOnly?: true;
 }
 
 /** Add a new delivery avenue (SMS, Discord, ...) by implementing this — no dispatcher changes needed. */
@@ -20,6 +22,8 @@ export interface NotifyVars {
   payload?: Record<string, unknown>;
   /** Of the channels the player has on, use only these. */
   onlyChannels?: readonly NotificationChannel[];
+  /** The player already got this in-app, so quiet hours must not add it to the inbox again. */
+  inInbox?: boolean;
 }
 
 /** Skips delivery when this recipient got the same event with the same `dedupeKey` within the last `withinMs`. */
@@ -94,6 +98,11 @@ export class NotificationService {
     const channels = this.channelsFor(username, def).filter(ch => vars.onlyChannels?.includes(ch) ?? true);
     if (channels.length === 0) return;
 
+    const heldForQuiet = isQuietAt(this.getPreferences(username)?.quietHours, this.now());
+    if (heldForQuiet && vars.inInbox) return;
+    const inboxOnly = heldForQuiet && !channels.includes('in_app');
+    const sending: NotificationChannel[] = heldForQuiet ? ['in_app'] : channels;
+
     const entry: NotificationEntry = {
       id: randomUUID(),
       category: def.category,
@@ -105,13 +114,13 @@ export class NotificationService {
       readAt: null,
     };
 
-    for (const channel of channels) {
+    for (const channel of sending) {
       const driver = this.drivers.find(d => d.channel === channel);
       if (!driver) continue;
       const outgoing = this.withinLimit(username, channel, entry);
       if (!outgoing) continue;
       try {
-        void driver.deliver({ username, entry: outgoing });
+        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}) });
       } catch (err) {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }

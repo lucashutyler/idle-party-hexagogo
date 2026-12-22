@@ -5,6 +5,9 @@
 // A new delivery *channel* is one NotificationChannelDriver implementation on
 // the server — nothing here needs to change for either addition.
 
+import type { QuietHours } from './QuietHours.js';
+import { parseQuietHours } from './QuietHours.js';
+
 export type NotificationCategory =
   | 'party'
   | 'guild'
@@ -99,10 +102,30 @@ export interface NotificationPreferences {
   events: Record<string, NotificationChannel[]>;
   /** Master per-channel kill switch — true fully disables that channel regardless of event settings. */
   channelDisabled: Partial<Record<NotificationChannel, boolean>>;
+  /** Absent → never set. */
+  quietHours?: QuietHours;
 }
 
 export function emptyNotificationPreferences(): NotificationPreferences {
   return { events: {}, channelDisabled: {} };
+}
+
+/** Preferences from a message or a save, with everything unknown or malformed left out. */
+export function parseNotificationPreferences(raw: unknown): NotificationPreferences {
+  const prefs = emptyNotificationPreferences();
+  if (!raw || typeof raw !== 'object') return prefs;
+  const { events, channelDisabled, quietHours } = raw as { events?: Record<string, unknown>; channelDisabled?: Record<string, unknown>; quietHours?: unknown };
+  for (const { eventKey } of OPTIONAL_NOTIFICATION_EVENTS) {
+    const channels = events?.[eventKey];
+    if (Array.isArray(channels)) prefs.events[eventKey] = ALL_NOTIFICATION_CHANNELS.filter(ch => channels.includes(ch));
+  }
+  for (const channel of ALL_NOTIFICATION_CHANNELS) {
+    const disabled = channelDisabled?.[channel];
+    if (typeof disabled === 'boolean') prefs.channelDisabled[channel] = disabled;
+  }
+  const quiet = parseQuietHours(quietHours);
+  if (quiet) prefs.quietHours = quiet;
+  return prefs;
 }
 
 // --- Inbox entries (persisted + sent to client) ---

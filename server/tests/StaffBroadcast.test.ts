@@ -87,6 +87,17 @@ describe('staff broadcasts', () => {
     expect(outside).not.toContain('Anna');
   });
 
+  it('puts it in the inbox once during quiet hours, however the player gets it', async () => {
+    const quietHours = { enabled: true, startMinute: 0, endMinute: 0, timeZone: 'UTC' };
+    prefer('Anna', { events: { server_announcement: ['in_app', 'email'] }, quietHours });
+    prefer('Bert', { events: { server_announcement: ['email'] }, quietHours });
+    await send({ text: 'News', channels: ['email'] });
+    expect(inbox('Anna')).toEqual([['server_announcement', 'News']]);
+    expect(inbox('Bert')).toEqual([['server_announcement', 'News']]);
+    await send({ text: 'Down now', critical: true, channels: ['email'] });
+    expect(inbox('Bert').slice(1)).toEqual([['server_notice', 'Down now']]);
+  });
+
   it('stops after a few an hour, also across a restart', async () => {
     for (let i = 0; i < BROADCASTS_PER_HOUR; i++) await send({ text: `News ${i}` });
     await expect(send({ text: 'More' })).rejects.toMatchObject({ status: 429 });

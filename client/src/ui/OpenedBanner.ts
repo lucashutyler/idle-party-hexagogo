@@ -1,8 +1,9 @@
 import type { CombatLogEntry, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
-import { bringToFront, release } from './ModalStack';
 import { deferWhilePressed } from './render';
+import type { Toast } from './Toast';
+import { showToast } from './Toast';
 
 export const OPENED_BANNER_MS = 10_000;
 
@@ -25,8 +26,7 @@ export function newOpenings(log: readonly CombatLogEntry[], lastSeenId: number):
 export class OpenedBanner {
   /** Null until the first state: whatever that one holds is already known. */
   private lastSeenId: number | null = null;
-  private banner: HTMLElement | null = null;
-  private timer?: ReturnType<typeof setTimeout>;
+  private toast: Toast | null = null;
   private unsubscribe: () => void;
 
   constructor(
@@ -39,7 +39,7 @@ export class OpenedBanner {
 
   destroy(): void {
     this.unsubscribe();
-    this.remove();
+    this.toast?.dismiss();
   }
 
   private update(state: ServerStateMessage): void {
@@ -54,34 +54,20 @@ export class OpenedBanner {
     const newest = openings[openings.length - 1];
     if (!newest) return;
     const text = openings.length > 1 ? `${newest.text} (+${openings.length - 1} more)` : newest.text;
-    if (this.banner) deferWhilePressed(this.banner, () => this.show(text, newest.roomId));
+    if (this.toast) deferWhilePressed(this.toast.el, () => this.show(text, newest.roomId));
     else this.show(text, newest.roomId);
   }
 
   private show(text: string, roomId: string | undefined): void {
-    this.remove();
-    const banner = document.createElement('button');
-    banner.type = 'button';
-    banner.className = 'opened-banner';
-    banner.setAttribute('role', 'status');
-    banner.textContent = `🔓 ${text}`;
-    banner.addEventListener('click', () => {
-      this.remove();
-      if (roomId && this.worldCache.getTileByGuid(roomId)) this.actions.showRoom(roomId);
-      else this.actions.showMap();
+    this.toast = showToast({
+      kind: 'opened',
+      key: 'opened',
+      text: `🔓 ${text}`,
+      durationMs: OPENED_BANNER_MS,
+      onTap: () => {
+        if (roomId && this.worldCache.getTileByGuid(roomId)) this.actions.showRoom(roomId);
+        else this.actions.showMap();
+      },
     });
-    document.body.appendChild(banner);
-    bringToFront(banner);
-    this.banner = banner;
-    this.timer = setTimeout(() => this.remove(), OPENED_BANNER_MS);
-  }
-
-  private remove(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    if (!this.banner) return;
-    release(this.banner);
-    this.banner.remove();
-    this.banner = null;
   }
 }

@@ -48,7 +48,7 @@ import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
 import { JsonSessionStore } from './auth/JsonSessionStore.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
-import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice } from '@idle-party-rpg/shared';
+import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice, parseNotificationPreferences } from '@idle-party-rpg/shared';
 import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, isQuestScreen, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
 import { LEADERS_ONLY, moveRefusalText } from './game/MoveRefusals.js';
 import { canMove } from './game/social/PartySystem.js';
@@ -1276,7 +1276,7 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'set_notification_preferences' && msg.preferences && typeof msg.preferences === 'object') {
         const session = playerManager.getSessionByUsername(username);
         if (session) {
-          session.setNotificationPreferences(msg.preferences);
+          session.setNotificationPreferences(parseNotificationPreferences(msg.preferences));
           playerManager.sendStateToPlayer(username);
         }
         return;

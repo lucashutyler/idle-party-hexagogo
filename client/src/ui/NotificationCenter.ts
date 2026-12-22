@@ -5,8 +5,8 @@ import { confirmDialog } from './ConfirmDialog';
 import { bringToFront, dismissModals, release, wireFocusOnInteract } from './ModalStack';
 import { PartyInviteCard } from './PartyInviteCard';
 import { deferWhilePressed, setHtml } from './render';
+import { showToast } from './Toast';
 
-const TOAST_LIFETIME_MS = 6000;
 const PARTY_INVITE_EVENT = 'party_invite_received';
 const PARTY_JOIN_REQUEST_EVENT = 'party_join_request';
 /** These show as party cards rather than toasts. */
@@ -51,13 +51,12 @@ function escapeHtml(s: string): string {
 }
 
 /**
- * Global notification bell + dropdown inbox + live toast stack + party invite cards. The bell mounts into the
+ * Global notification bell + dropdown inbox + live toasts + party invite cards. The bell mounts into the
  * top HUD's bell slot when present; the rest lives in #notification-center-root.
  */
 export class NotificationCenter {
   private root: HTMLElement;
   private bellButton: HTMLButtonElement;
-  private toastStack: HTMLElement;
   private inviteCard: PartyInviteCard;
   private dropdown: HTMLElement | null = null;
   private notifications: NotificationEntry[] = [];
@@ -89,10 +88,6 @@ export class NotificationCenter {
       this.onNavigate({ kind: 'party' });
     });
     this.root.appendChild(this.inviteCard.root);
-
-    this.toastStack = document.createElement('div');
-    this.toastStack.className = 'notif-toast-stack';
-    this.root.appendChild(this.toastStack);
 
     document.addEventListener('click', () => this.closeDropdown());
 
@@ -247,29 +242,17 @@ export class NotificationCenter {
 
   private showToast(notification: NotificationEntry): void {
     if (CARD_EVENTS.has(notification.eventKey) && this.inviteCard.root.isConnected) return;
-    const toast = document.createElement('div');
-    toast.className = 'notif-toast';
-    toast.innerHTML = `
-      <span class="notif-toast-title">${escapeHtml(notification.title)}</span>
-      <span class="notif-toast-text">${escapeHtml(notification.body)}</span>
-    `;
-    toast.addEventListener('click', () => {
-      this.gameClient.sendMarkNotificationRead(notification.id);
-      const target = resolveNotificationNavigation(notification);
-      if (target.kind !== 'none') {
+    showToast({
+      kind: 'notif',
+      title: notification.title,
+      text: notification.body,
+      onTap: () => {
+        this.gameClient.sendMarkNotificationRead(notification.id);
+        const target = resolveNotificationNavigation(notification);
+        if (target.kind === 'none') return;
         dismissModals();
         this.onNavigate(target);
-      }
-      dismiss();
+      },
     });
-
-    const dismiss = () => {
-      toast.classList.add('notif-toast-leaving');
-      setTimeout(() => toast.remove(), 300);
-    };
-
-    this.toastStack.appendChild(toast);
-    requestAnimationFrame(() => toast.classList.add('notif-toast-shown'));
-    setTimeout(dismiss, TOAST_LIFETIME_MS);
   }
 }

@@ -1,7 +1,8 @@
 import type { DungeonRunInfo, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
-import { bringToFront, release } from './ModalStack';
 import { deferWhilePressed } from './render';
+import type { Toast } from './Toast';
+import { showToast } from './Toast';
 
 export const DUNGEON_BANNER_MS = 8000;
 
@@ -17,8 +18,7 @@ export function newRunStarted(previous: ServerStateMessage | null, next: ServerS
  */
 export class DungeonRunBanner {
   private previous: ServerStateMessage | null = null;
-  private banner: HTMLElement | null = null;
-  private timer?: ReturnType<typeof setTimeout>;
+  private toast: Toast | null = null;
   private unsubscribe: () => void;
 
   constructor(
@@ -31,45 +31,29 @@ export class DungeonRunBanner {
 
   destroy(): void {
     this.unsubscribe();
-    this.remove();
+    this.toast?.dismiss();
   }
 
   private update(state: ServerStateMessage): void {
     const run = newRunStarted(this.previous, state);
     this.previous = state;
-    if (!state.dungeon) this.remove();
+    if (!state.dungeon) this.toast?.dismiss();
     if (!run) return;
     // After every subscriber: the entry dialog of the player who tapped Enter switches to Battle first.
     queueMicrotask(() => {
       if (this.isBattleShowing() || this.previous?.dungeon?.dungeonId !== run.dungeonId) return;
-      if (this.banner) deferWhilePressed(this.banner, () => this.show(run));
+      if (this.toast) deferWhilePressed(this.toast.el, () => this.show(run));
       else this.show(run);
     });
   }
 
   private show(run: DungeonRunInfo): void {
-    this.remove();
-    const banner = document.createElement('button');
-    banner.type = 'button';
-    banner.className = 'opened-banner dungeon-run-banner';
-    banner.setAttribute('role', 'status');
-    banner.textContent = `🗝️ Your party entered ${run.name}. Watch the fight`;
-    banner.addEventListener('click', () => {
-      this.remove();
-      this.showBattle();
+    this.toast = showToast({
+      kind: 'dungeon',
+      key: 'dungeon',
+      text: `🗝️ Your party entered ${run.name}. Watch the fight`,
+      durationMs: DUNGEON_BANNER_MS,
+      onTap: this.showBattle,
     });
-    document.body.appendChild(banner);
-    bringToFront(banner);
-    this.banner = banner;
-    this.timer = setTimeout(() => this.remove(), DUNGEON_BANNER_MS);
-  }
-
-  private remove(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    if (!this.banner) return;
-    release(this.banner);
-    this.banner.remove();
-    this.banner = null;
   }
 }

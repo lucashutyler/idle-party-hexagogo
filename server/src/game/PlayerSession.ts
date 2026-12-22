@@ -67,6 +67,7 @@ import {
   xpForCraftLevel,
   getCraftSkillName,
   emptyNotificationPreferences,
+  parseNotificationPreferences,
   STATE_LOG_TAIL,
   DEFAULT_COMBAT_PREFS,
   sanitizeCombatPrefs,
@@ -1508,7 +1509,11 @@ export class PlayerSession {
   }
 
   getNotificationPreferences(): NotificationPreferences { return this.notificationPreferences; }
-  setNotificationPreferences(prefs: NotificationPreferences): void { this.notificationPreferences = prefs; }
+  setNotificationPreferences(prefs: NotificationPreferences): void {
+    // keep-when-absent: another device's window may predate the quiet hours; turning them off sends `enabled: false`
+    const quietHours = prefs.quietHours ?? this.notificationPreferences.quietHours;
+    this.notificationPreferences = quietHours ? { ...prefs, quietHours } : prefs;
+  }
 
   getPushSubscriptions(): WebPushSubscription[] { return this.pushSubscriptions; }
   addPushSubscription(sub: WebPushSubscription): void {
@@ -2316,7 +2321,7 @@ export class PlayerSession {
     session['initialMailbox'] = data.mailbox ? [...data.mailbox] : [];
     session['claimedGiftIds'] = Array.isArray(data.claimedGiftIds) ? data.claimedGiftIds.filter(id => typeof id === 'string') : [];
     session['initialNotifications'] = data.notifications ? [...data.notifications] : [];
-    session['notificationPreferences'] = data.notificationPreferences ?? emptyNotificationPreferences();
+    session['notificationPreferences'] = parseNotificationPreferences(data.notificationPreferences);
     session['pushSubscriptions'] = data.pushSubscriptions ? [...data.pushSubscriptions] : [];
     session['chatFocus'] = null;
     session['acceptingQuestId'] = null;

@@ -32,7 +32,7 @@ const line = (id: number, text: string, type: CombatLogEntry['type'] = 'victory'
   ({ id, text, type, ...(roomId ? { roomId } : {}) });
 
 function banner(): HTMLButtonElement | null {
-  return document.querySelector('.opened-banner');
+  return document.querySelector('.opened-toast');
 }
 
 /** The party is on map `vale` while the player looks at map `grotto`, which is the one drawn. */
@@ -130,6 +130,20 @@ describe('OpenedBanner', () => {
     client.push(log);
     client.push([...log, line(2, 'Victory!')]);
     expect(banner()).toBeNull();
+    opened.destroy();
+  });
+
+  it('shows an opening that came in under the finger as the last banner ran out', () => {
+    const client = fakeClient([]);
+    const { opened } = mount(client);
+    client.push([line(1, 'Now open: East Field', 'opened')]);
+    vi.advanceTimersByTime(OPENED_BANNER_MS - 10);
+    banner()!.querySelector('button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    client.push([line(1, 'Now open: East Field', 'opened'), line(2, 'Now open: Old Mill', 'opened')]);
+    vi.advanceTimersByTime(20);
+    document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    vi.advanceTimersByTime(500);
+    expect(banner()?.textContent).toBe('🔓 Now open: Old Mill');
     opened.destroy();
   });
 

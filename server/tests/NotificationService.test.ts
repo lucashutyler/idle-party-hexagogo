@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NotificationService, OUTBOUND_LIMITS } from '../src/game/social/NotificationService.js';
+import { InAppNotificationDriver } from '../src/game/social/InAppNotificationDriver.js';
+import type { NotificationSystem } from '../src/game/social/NotificationSystem.js';
 import type { NotificationChannelDriver, NotificationDeliveryContext } from '../src/game/social/NotificationService.js';
 import type { NotificationChannel, NotificationPreferences } from '@idle-party-rpg/shared';
 import { emptyNotificationPreferences } from '@idle-party-rpg/shared';
@@ -224,5 +226,79 @@ describe('outbound limits', () => {
     service.notify('Quill', 'quest_ready', { title: 'Quest ready', body: '' });
     service.notify('Quill', 'chat_mention', { title: 'Mentioned', body: '' });
     expect(titles(push).slice(-2)).toEqual(['Quest ready', 'Mentioned']);
+  });
+});
+
+describe('NotificationService quiet hours', () => {
+  const vars = { title: 'Message from bob', body: 'hi' };
+  const quietHours = { enabled: true, startMinute: 22 * 60, endMinute: 8 * 60, timeZone: 'America/New_York' };
+  const NIGHT = Date.UTC(2026, 0, 15, 4, 0);
+  const DAY = Date.UTC(2026, 0, 15, 17, 0);
+  let now: number;
+  let prefs: NotificationPreferences;
+  let inApp: ReturnType<typeof makeDriver>;
+  let push: ReturnType<typeof makeDriver>;
+  let email: ReturnType<typeof makeDriver>;
+  let service: NotificationService;
+
+  beforeEach(() => {
+    now = NIGHT;
+    prefs = { events: { dm_received: ['in_app', 'browser_push', 'email'] }, channelDisabled: {}, quietHours };
+    [inApp, push, email] = [makeDriver('in_app'), makeDriver('browser_push'), makeDriver('email')];
+    service = new NotificationService(() => prefs, [inApp.driver, push.driver, email.driver], () => now);
+  });
+
+  const sent = () => [inApp, push, email].map(d => d.deliver.mock.calls.length);
+
+  it('hold back push and email but not the inbox, and only until they end', () => {
+    service.notify('alice', 'dm_received', vars);
+    expect(sent()).toEqual([1, 0, 0]);
+    expect(inApp.deliver.mock.calls[0][0].inboxOnly).toBeUndefined();
+    now = DAY;
+    service.notify('alice', 'dm_received', vars);
+    expect(sent()).toEqual([2, 1, 1]);
+    expect(push.deliver.mock.calls[0][0].entry.title).toBe('Message from bob');
+  });
+
+  it('put a push-only event in the inbox without a live toast', () => {
+    prefs.events.dm_received = ['browser_push'];
+    prefs.channelDisabled = { in_app: true };
+    service.notify('alice', 'dm_received', vars);
+    expect(sent()).toEqual([1, 0, 0]);
+    expect(inApp.deliver.mock.calls[0][0].inboxOnly).toBe(true);
+    now = DAY;
+    service.notify('alice', 'dm_received', vars);
+    expect(sent()).toEqual([1, 1, 0]);
+  });
+
+  it('leave an event the player turned off alone', () => {
+    prefs.events.dm_received = [];
+    service.notify('alice', 'dm_received', vars);
+    expect(sent()).toEqual([0, 0, 0]);
+  });
+
+  it('still deliver a required event to the inbox', () => {
+    service.notify('alice', 'staff_warning', vars);
+    expect(sent()).toEqual([1, 0, 0]);
+  });
+
+  it('with a time zone nobody knows, send as usual instead of throwing', () => {
+    prefs.quietHours = { ...quietHours, startMinute: 0, endMinute: 0, timeZone: 'Mars/Olympus' };
+    expect(() => service.notify('alice', 'dm_received', vars)).not.toThrow();
+    expect(sent()).toEqual([1, 1, 1]);
+  });
+});
+
+describe('InAppNotificationDriver', () => {
+  it('keeps an inbox-only entry without a live toast', () => {
+    const addEntry = vi.fn();
+    const pushLive = vi.fn();
+    const driver = new InAppNotificationDriver({ addEntry } as unknown as NotificationSystem, pushLive);
+    const entry = { id: 'n1' } as NotificationDeliveryContext['entry'];
+    driver.deliver({ username: 'alice', entry, inboxOnly: true });
+    expect(addEntry).toHaveBeenCalledWith('alice', entry);
+    expect(pushLive).not.toHaveBeenCalled();
+    driver.deliver({ username: 'alice', entry });
+    expect(pushLive).toHaveBeenCalledTimes(1);
   });
 });
