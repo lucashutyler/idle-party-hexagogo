@@ -245,7 +245,7 @@ Open commissions live in `CommissionSystem`, saved to `data/commissions.json` by
 
 ## Social badges
 
-Red dot on the Party tab when there are pending friend requests, party invites (an invite put off with Later on its card still counts) guild invites, or guild applications they can answer. Segment counts: Party (invites waiting on the player, not the one being travelled to, plus requests to join their party), People (incoming friend requests), Guild (open guild invites and applications they can answer). Trades and gifts badge the Hero tab instead. The rail's Chat tab and the strip show one unread count, driven by `ChatPopout`.
+Red dot on the Party tab when there are pending friend requests, party invites (an invite put off with Later on its card still counts), guild invites, or guild applications they can answer. Segment counts: Party (invites waiting on the player, not the one being travelled to, plus requests to join their party), People (incoming friend requests), Guild (open guild invites and applications they can answer). Trades and gifts badge the Hero tab instead. The rail's Chat tab and the strip show one unread count, driven by `ChatPopout`.
 
 ## Social state
 

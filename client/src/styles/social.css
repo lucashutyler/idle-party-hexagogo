@@ -1274,7 +1274,9 @@ button.party-rule-user-remove {
 .guild-finder-row {
   flex-wrap: wrap;
 }
-.guild-finder-row .social-user-name {
+.guild-finder-row .social-user-name,
+.guild-finder-row .social-user-sub {
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .guild-finder-applied {
@@ -1322,6 +1324,13 @@ button.party-rule-user-remove {
 }
 .guild-scores .social-user-count {
   margin: 10px 0 6px;
+}
+.guild-scores .social-rank-row > .social-user-text {
+  min-width: 0;
+}
+.guild-scores .social-rank-row .social-user-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .guild-score {
   flex: none;

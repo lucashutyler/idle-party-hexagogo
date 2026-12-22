@@ -898,6 +898,20 @@ describe('SocialScreen guild applications', () => {
     expect(btn('1')).toBeNull();
   });
 
+  it('lets an application be answered again after a refusal left it open', () => {
+    const t = setup();
+    const waiting = { ...member, guildApplications: [{ username: 'Quill', createdAt: 1 }] };
+    t.screen.onActivate();
+    t.push([], waiting);
+    t.screen.setSubTab('guild');
+    const accept = () => document.querySelector<HTMLButtonElement>('.social-guild-application-btn[data-accept="1"]')!;
+    t.send('sendAnswerGuildApplication').mockReturnValue(true);
+    accept().click();
+    expect(accept().disabled).toBe(true);
+    t.push([], waiting);
+    expect(accept().disabled).toBe(false);
+  });
+
   it('shows a guildless player their own applications, to withdraw, and keeps the typed name', () => {
     const t = setup();
     t.screen.onActivate();

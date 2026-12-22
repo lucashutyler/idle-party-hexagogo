@@ -865,13 +865,15 @@ export class PlayerManager {
   private takeDownChatLines(lines: ReadonlyMap<string, ChatRemover>): void {
     for (const [reader, session] of this.sessions) {
       const changed = session.removeChatLines(lines);
-      if (changed.length === 0) continue;
-      const message: ServerChatRemovedMessage = { type: 'chat_removed', lines: changed };
-      const payload = JSON.stringify(message);
-      for (const ws of this.playerConnections.get(reader) ?? []) {
-        if (ws.readyState === WebSocket.OPEN) ws.send(payload);
+      if (changed.length > 0) {
+        const message: ServerChatRemovedMessage = { type: 'chat_removed', lines: changed };
+        const payload = JSON.stringify(message);
+        for (const ws of this.playerConnections.get(reader) ?? []) {
+          if (ws.readyState === WebSocket.OPEN) ws.send(payload);
+        }
       }
-      const quoted = changed.filter(line => this.notifications.replaceQuotedMessage(reader, line.id, CHAT_REMOVED_TEXT[line.by]));
+      // An inbox can still quote a line that has dropped out of the history.
+      const quoted = [...lines].filter(([id, by]) => this.notifications.replaceQuotedMessage(reader, id, CHAT_REMOVED_TEXT[by]));
       if (quoted.length > 0) this.sendStateToPlayer(reader);
     }
   }

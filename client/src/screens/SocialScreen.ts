@@ -596,7 +596,10 @@ export class SocialScreen implements Screen {
       this.renderGuildPanel();
       return;
     }
-    if (social.guild) return;
+    if (social.guild) {
+      for (const btn of this.panelContainer.querySelectorAll<HTMLButtonElement>('.social-guild-application-btn:disabled')) btn.disabled = false;
+      return;
+    }
     this.renderGuildInvites();
     this.syncGuildCreateButton();
   }

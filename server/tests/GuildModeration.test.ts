@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { GUILD_LOG_STAFF, MIN_GUILD_LEVEL } from '@idle-party-rpg/shared';
+import { GUILD_LOG_STAFF, MIN_GUILD_LEVEL, SERVER_CHAT_CAPS } from '@idle-party-rpg/shared';
 import type { ChatMessage, GuildInfo } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import { ReportService } from '../src/moderation/ReportService.js';
@@ -129,6 +129,17 @@ describe('guild chat moderation', () => {
     expect(pm.deleteGuildMessage('Ofelia', lineId('@Milo rude words'))).toBeNull();
     expect(quotes()).toEqual([NOTICE]);
     expect(line('Mira', lineId(NOTICE))?.removed).toBe('officer');
+  });
+
+  it('covers the quote in a mention whose line the reader no longer has', () => {
+    say('Mira', '@Milo rude words');
+    const messageId = lineId('@Milo rude words');
+    for (let i = 0; i < SERVER_CHAT_CAPS.group; i++) {
+      session('Milo').addChatMessage({ id: `party-${i}`, channelType: 'party', channelId: 'p', senderUsername: 'Quill', text: 'hi', timestamp: i });
+    }
+    expect(line('Milo', messageId)).toBeUndefined();
+    expect(pm.deleteGuildMessage('Ofelia', messageId)).toBeNull();
+    expect(pm.notifications.getInbox('Milo').filter(n => n.eventKey === 'chat_mention').map(n => n.body)).toEqual([NOTICE]);
   });
 
   it('is applied to a history saved before the removal', async () => {
