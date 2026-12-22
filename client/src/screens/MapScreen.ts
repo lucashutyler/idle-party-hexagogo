@@ -169,6 +169,7 @@ export class MapScreen implements Screen {
     });
     this.gameClient.onLockInfo((msg) => { this.onLockInfo(msg); });
     this.gameClient.onConnection((connected) => {
+      if (connected) this.map?.retryScenery();
       if (!connected && this.takePendingGo()) this.roomSheet?.setNotice(OFFLINE_NOTICE);
     });
     // While the entry popup is open it shows the refusal itself.

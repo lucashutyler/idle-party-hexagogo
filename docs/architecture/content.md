@@ -411,7 +411,7 @@ Timed bosses don't exist yet.
 
 ## Map scenery
 
-`MapSceneryDefinition` (`shared/src/systems/MapSceneryTypes.ts`, `data/map-scenery.json`, never seeded) says how one map is drawn. Its id is the map's id, so there is at most one entry per map. The code knows only the kinds of painter; every map id, tile type, color and place is content. **The client doesn't draw it yet.**
+`MapSceneryDefinition` (`shared/src/systems/MapSceneryTypes.ts`, `data/map-scenery.json`, never seeded) says how one map is drawn. Its id is the map's id, so there is at most one entry per map. The code knows only the kinds of painter; every map id, tile type, color and place is content. How the client draws it: `client.md` → Map scenery.
 
 - **Styles.** Each has an optional `where` (tile types, walkable or not, an area, named rooms; every part given has to fit), a `ground` picture, and painters under (`paint`) and over (`over`) the pictures. A room gets the first style that fits. Only the last style may lack `where`. A room no style fits keeps its usual look.
 - **Room painters**: `fill`, `path`, `scatter`, `bars`, `blots`, `edge`, `rope`, `sprite`. **Placed painters**, at map positions: `river`, `glow`, `rings`, `gusts`, `bars`, `blots`, `rope`, each with an optional `on` (the same rule as `where`) and `over`.

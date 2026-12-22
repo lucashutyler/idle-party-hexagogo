@@ -96,6 +96,36 @@ function hoverRoom(container: HTMLElement, col: number, row: number): string[] {
   return [...tip.children].map(c => c.textContent ?? '');
 }
 
+describe('ThreeWorldMap scenery', () => {
+  const asked = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter(url => url.includes('/scenery'));
+
+  it('asks for the drawn map, for a map switch, and once more after a find on a map that has scenery', async () => {
+    const container = document.createElement('div');
+    const cache = await makeCache();
+    const map = new ThreeWorldMap(container, cache);
+    const world = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => (String(url).includes('/scenery')
+      ? json({ scenery: { mapId: 'overworld', rooms: [], styles: [], placed: [], features: [] } }) : world(url, init)));
+    expect(asked()).toEqual([]);
+
+    vi.useFakeTimers();
+    map.applyServerState(makeState());
+    map.applyServerState(makeState());
+    expect(asked()).toEqual(['/api/maps/overworld/scenery']);
+    await vi.advanceTimersByTimeAsync(0);
+    map.applyServerState(makeState({ unlocked: ['t-home', 't-shop', 't-fog'] }));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(asked()).toHaveLength(2);
+
+    map.applyServerState(makeState({ currentMapId: 'cellar', unlocked: ['t-home', 't-shop', 't-fog', 't-cellar'] }));
+    expect(asked().slice(2)).toEqual(['/api/maps/cellar/scenery']);
+    map.destroy();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked()).toHaveLength(3);
+    vi.useRealTimers();
+  });
+});
+
 describe('ThreeWorldMap overlays', () => {
   let container: HTMLElement;
   beforeEach(() => { document.body.innerHTML = ''; container = document.createElement('div'); document.body.appendChild(container); });

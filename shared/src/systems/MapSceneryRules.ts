@@ -201,7 +201,7 @@ const SCATTER_FIELDS: Fields = {
   width: need(range(0.1, 60), 'random width of each'),
   height: may(range(0.1, 60), 'random height of each; without height and aspect it equals the width'),
   aspect: may(num(0.05, 4), 'height as a share of the same random width, in place of height'),
-  tilt: may(angle, 'turn of each, in radians'),
+  tilt: may(angle, 'turn of each, in radians; without it a crack turns at random and the rest lie flat'),
   colors: need(colors, 'used in turn; a brick takes the first for its shaded side and a crack the second for its outline'),
   rim: may(object({
     beyond: need(num(1, 60), 'distance from the middle'),

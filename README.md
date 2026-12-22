@@ -406,7 +406,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Multiple connections per username (same login in multiple tabs stays in sync)
 - [x] World events, once or weekly, that change XP, coins, drops, monster HP and monster damage for everyone while they run
 - [x] Map scenery as content — ground, patterns, rivers and pictures per map, checked, versioned, and sent only for rooms a player has found
-- [ ] Map scenery drawn on the world map, and an editor for it in the World Manager
+- [x] Map scenery drawn on the world map as rooms are found, and the plain map wherever there is none
+- [ ] A map scenery editor in the World Manager
 - [x] Room effects by tile type or room: small changes to damage, damage taken, HP or speed, some only at certain hours
 - [x] Server-side combat journal (last 1000 entries saved, last 100 in each state push) + live combat stream (batched events/snapshots, only to sockets showing the combat view)
 - [x] Persistent game state across server restarts
