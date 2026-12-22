@@ -1374,7 +1374,7 @@ export class CharItemsScreen implements Screen {
         : purseFull ? '<div class="mailbox-warn">You can\'t carry that much gold. Spend some first.</div>' : '';
       const expiry = expiryText(entry, Date.now());
       const icon = itemId && def ? renderItemIcon(itemId, def, { extraClass: 'hero-row-icon' }) : '';
-      const refuse = entry.staffGiftId || entry.returned
+      const refuse = entry.staffGiftId || entry.war || entry.returned
         ? `<button class="social-action-btn remove-friend" data-mb-action="discard" data-entry-id="${escapeHtml(entry.id)}">Discard</button>`
         : `<button class="social-action-btn remove-friend" data-mb-action="deny" data-entry-id="${escapeHtml(entry.id)}">Decline</button>`;
       return `<div class="mailbox-row${message ? ' mailbox-row-noted' : ''}">

@@ -122,7 +122,7 @@ describe('guild forms', () => {
     field('[name="joinRank"][value="member"]').checked = false;
     field('[name="joinRank"][value="recruit"]').checked = true;
     save();
-    const sent = { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events'], member: ['invite', 'kick'], recruit: [] };
+    const sent = { officer: ['invite', 'kick', 'promote', 'edit_info', 'applications', 'moderate_chat', 'events', 'war'], member: ['invite', 'kick'], recruit: [] };
     expect(t.client.sendSetGuildPermissions).toHaveBeenCalledWith(sent, 'recruit');
     t.push(guild({ permissions: sent as unknown as GuildInfo['permissions'], joinRank: 'recruit' }));
     expect(dialog()).toBeNull();

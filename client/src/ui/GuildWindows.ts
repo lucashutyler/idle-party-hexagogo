@@ -306,6 +306,7 @@ const LOG_FILTERS: readonly { id: string; label: string; kinds: readonly GuildLo
   { id: 'info', label: 'Message and tag', kinds: ['info', 'cleared'] },
   { id: 'chat', label: 'Chat', kinds: ['muted', 'unmuted', 'message_removed'] },
   { id: 'events', label: 'Events', kinds: ['event_planned', 'event_cancelled', 'achievement'] },
+  { id: 'rooms', label: 'Guild rooms', kinds: ['war_team', 'war_won', 'war_lost'] },
 ];
 
 const INFO_FIELDS: Readonly<Record<NonNullable<GuildLogEntry['field']>, string>> = {
@@ -315,6 +316,8 @@ const INFO_FIELDS: Readonly<Record<NonNullable<GuildLogEntry['field']>, string>>
   finder: 'the guild finder settings',
   event: 'a planned event',
 };
+
+const UNFOUND_ROOM = 'a room you haven\'t found';
 
 export function guildLogText(entry: GuildLogEntry): string {
   const { actor, target = 'someone' } = entry;
@@ -337,6 +340,9 @@ export function guildLogText(entry: GuildLogEntry): string {
     case 'event_planned': return `${actor} planned an event: ${entry.detail ?? 'no name'}.`;
     case 'event_cancelled': return `${actor} cancelled an event: ${entry.detail ?? 'no name'}.`;
     case 'achievement': return `${actor} earned ${GUILD_ACHIEVEMENTS.find(a => a.id === entry.detail)?.name ?? 'an achievement'}.`;
+    case 'war_team': return `${actor} changed the team for ${entry.detail ?? UNFOUND_ROOM}.`;
+    case 'war_won': return `${actor} won ${entry.detail ?? UNFOUND_ROOM}.`;
+    case 'war_lost': return `${actor} lost ${entry.detail ?? UNFOUND_ROOM}.`;
     case 'cleared': return `${actor} cleared ${entry.field ? INFO_FIELDS[entry.field] : 'the guild page'}.`;
   }
 }

@@ -6,7 +6,7 @@ import {
 } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, CurrentGuildText, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo, GuildPermission, GuildRank,
-  OwnGuildApplicationInfo, ReportedGuildEvent, ReportedGuildText, StaffClearableGuildField,
+  OwnGuildApplicationInfo, ReportedGuildEvent, ReportedGuildText, StaffClearableGuildField, WarFighterSlot,
 } from '@idle-party-rpg/shared';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm, hasBlockedTermInText } from '../../auth/nameFilter.js';
 import { looksLikeStaffTag } from '../../auth/reservedUsernames.js';
@@ -51,6 +51,7 @@ export const RANK_REFUSALS: Readonly<Record<GuildPermission, string>> = {
   applications: 'Your guild rank can\'t answer applications.',
   moderate_chat: 'Your guild rank can\'t moderate guild chat.',
   events: 'Your guild rank can\'t plan events.',
+  war: 'Your guild rank can\'t pick teams for guild rooms.',
 };
 
 /**
@@ -431,6 +432,7 @@ export class GuildSystem {
     if (same) return guild;
 
     guild.info = { ...guild.info, permissions: parsed, joinRank };
+    guild.knowsWarPermission = true;
     this.record(guild, { kind: 'permissions', actor: leader });
     return guild;
   }
@@ -458,6 +460,46 @@ export class GuildSystem {
       this.makeLeader(guild, successor.username, username);
     }
     return true;
+  }
+
+  /** Turning it off also takes the member off their team. */
+  setWarReady(username: string, ready: boolean): GuildData | string {
+    const guild = this.store.findByMember(username);
+    if (!guild) return NOT_IN_A_GUILD;
+    if (!ready) this.dropFromWar(username);
+    else guild.members = guild.members.map(m => (m.username === username ? { ...m, warReady: true } : m));
+    return guild;
+  }
+
+  /** The one way out of a team: opting out, leaving, being removed and suspension all come here. False when there was nothing to drop. */
+  dropFromWar(username: string): boolean {
+    const guild = this.store.findByMember(username);
+    if (!guild) return false;
+    const wasReady = guild.members.some(m => m.username === username && m.warReady);
+    guild.members = guild.members.map((m) => {
+      if (m.username !== username) return m;
+      const { warReady: _warReady, ...rest } = m;
+      return rest;
+    });
+    for (const [roomId, team] of Object.entries(guild.warTeams ?? {})) {
+      if (team.some(slot => slot.username === username)) this.setWarTeam(guild, roomId, team.filter(slot => slot.username !== username));
+    }
+    return wasReady;
+  }
+
+  setWarTeam(guild: GuildData, roomId: string, fighters: WarFighterSlot[]): void {
+    const { [roomId]: _replaced, ...others } = guild.warTeams ?? {};
+    const teams = fighters.length > 0 ? { ...others, [roomId]: fighters } : others;
+    if (Object.keys(teams).length > 0) guild.warTeams = teams;
+    else delete guild.warTeams;
+  }
+
+  /** For a master reset. */
+  clearWar(): void {
+    for (const guild of this.store.getAll()) {
+      delete guild.warTeams;
+      delete guild.warRewards;
+    }
   }
 
   /** The guild's members with the rank each really has. */
@@ -580,6 +622,7 @@ export class GuildSystem {
   }
 
   private dropMember(guild: GuildData, username: string): void {
+    this.dropFromWar(username);
     guild.members = guild.members.filter(m => m.username !== username);
     if (guild.events) guild.events = guild.events.map(event => ({ ...event, replies: event.replies.filter(r => r.username !== username) }));
   }

@@ -130,11 +130,14 @@ describe('GuildStore', () => {
         id: 'g_1', name: 'Hall', leaderUsername: 'alice', createdAt: 1, tag: 'HALL', motd: 'Hi', motdBy: 'alice', motdAt: 5, description: 'Us\nall', descriptionBy: 'bob',
         permissions: { officer: ['kick'], member: [], recruit: ['invite'] }, joinRank: 'recruit', listed: false, focus: 'dungeons',
       },
-      members: [{ username: 'alice', joinedAt: 1, role: 'leader' }, { username: 'bob', joinedAt: 2, role: 'officer' }],
+      members: [{ username: 'alice', joinedAt: 1, role: 'leader' }, { username: 'bob', joinedAt: 2, role: 'officer', warReady: true }],
       log: [{ at: 1, kind: 'created', actor: 'alice' }, { at: 2, kind: 'rank', actor: 'alice', target: 'bob', rank: 'officer' }],
       applications: [{ username: 'Mira', createdAt: 5 }],
       mutes: [{ username: 'bob', until: null }],
       removedMessages: [{ id: 'm1', sender: 'bob', text: 'Rude', removedAt: 6 }],
+      warTeams: { keep: [{ username: 'bob', position: 4 }] },
+      warRewards: [{ itemId: null, amount: 9 }, { itemId: 'gem', amount: 2 }],
+      knowsWarPermission: true,
     };
     const store = new GuildStore();
     store.set('g_1', full);
@@ -142,6 +145,30 @@ describe('GuildStore', () => {
     const loaded = new GuildStore();
     await loaded.load();
     expect(loaded.getAll()).toEqual([full]);
+  });
+
+  it('gives officers the right to pick teams once, and leaves it off after the leader takes it away', async () => {
+    const permissions = { officer: ['kick'], member: [], recruit: [] };
+    await fs.writeFile(file(), JSON.stringify([{ ...GUILD, info: { ...GUILD.info, permissions } }]));
+    const store = new GuildStore();
+    await store.load();
+    const guild = store.getAll()[0];
+    expect(guild.info.permissions!.officer).toEqual(['kick', 'war']);
+    guild.info.permissions!.officer = ['kick'];
+    await store.save();
+    const again = new GuildStore();
+    await again.load();
+    expect(again.getAll()[0].info.permissions!.officer).toEqual(['kick']);
+  });
+
+  it('drops only the unreadable parts of guild room teams', async () => {
+    const members = [{ username: 'alice', joinedAt: 1, role: 'leader', warReady: true }, { username: 'bob', joinedAt: 2 }];
+    const warTeams = { keep: [{ username: 'alice', position: 4 }, { username: 'alice', position: 12 }, { username: 'bob', position: 1 }], mill: 'x' };
+    await fs.writeFile(file(), JSON.stringify([{ ...GUILD, members, warTeams, warRewards: [{ itemId: 'gem', amount: -1 }, { itemId: 'gem', amount: 1 }] }]));
+    const store = new GuildStore();
+    await store.load();
+    expect(store.getAll()[0]).toMatchObject({ warTeams: { keep: [{ username: 'alice', position: 4 }] }, warRewards: [{ itemId: 'gem', amount: 1 }] });
+    expect(store.getAll()[0].warTeams).not.toHaveProperty('mill');
   });
 
   it('drops only the unreadable new fields and keeps the guild', async () => {

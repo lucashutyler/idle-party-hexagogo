@@ -231,6 +231,8 @@ export interface MailboxEntry extends MailboxContents {
   expiresAt?: number;
   /** From the game's staff, with the send it belongs to: it can be taken or thrown away, never sent back. */
   staffGiftId?: string;
+  /** A share of a guild room's reward: it can be taken or thrown away, and never expires or goes back. */
+  war?: true;
   /** True if this entry is a returned (denied) gift back to the original sender. */
   returned?: boolean;
   /** An item coming back from a commission: it can only be taken, never sent back. */
@@ -361,6 +363,8 @@ export interface ClientSocialState {
   guildMutes?: GuildMuteInfo[];
   /** Changes whenever the guild's bank does; absent while the bank has never been used. */
   guildBankRev?: number;
+  /** Differs from the last one whenever `guild_war` would. Absent in a world with no guild rooms. */
+  guildWarRev?: string;
   /** The guild's planned events, soonest first. */
   guildEvents?: import('./GuildEventTypes.js').GuildEventInfo[];
   party: GamePartyInfo | null;

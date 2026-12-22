@@ -88,21 +88,25 @@ export class MailboxSystem {
     return this.addContents(toUsername, fromUsername, { itemId, quantity }, options);
   }
 
-  /** Append an entry holding an item, gold or both. */
+  /** Append an entry holding an item, gold or both. One whose `id` is already in the box is left as it is. */
   addContents(
     toUsername: string,
     fromUsername: string,
     contents: MailboxContents,
-    options?: { returned?: boolean; commission?: boolean; expiresAt?: number },
+    options?: { returned?: boolean; commission?: boolean; expiresAt?: number; war?: boolean },
+    id = `gift_${randomUUID()}`,
   ): MailboxEntry {
+    const known = this.findEntry(toUsername, id);
+    if (known) return known;
     const entry: MailboxEntry = {
-      id: `gift_${randomUUID()}`,
+      id,
       fromUsername,
       ...contents,
       sentAt: Date.now(),
       ...(options?.expiresAt !== undefined ? { expiresAt: options.expiresAt } : {}),
       ...(options?.returned ? { returned: true } : {}),
       ...(options?.commission ? { commission: true } : {}),
+      ...(options?.war ? { war: true as const } : {}),
     };
     let list = this.boxes.get(toUsername);
     if (!list) {
@@ -151,7 +155,7 @@ export class MailboxSystem {
     const due: { username: string; entry: MailboxEntry }[] = [];
     for (const [username, entries] of this.boxes) {
       entries.forEach((entry, i) => {
-        if (entry.returned || entry.commission || entry.staffGiftId !== undefined) return;
+        if (entry.returned || entry.commission || entry.war || entry.staffGiftId !== undefined) return;
         if (typeof entry.expiresAt !== 'number') entries[i] = { ...entry, expiresAt: now + ttlMs };
         else if (entry.expiresAt <= now) due.push({ username, entry });
       });
@@ -192,6 +196,11 @@ export class MailboxSystem {
     return removed;
   }
 
+  /** Undoes `takeRemoved` for a save that failed. */
+  putBackRemoved(earlier: ReadonlyMap<string, MailboxEntry[]>): void {
+    this.removed = mailboxesWithEntriesFrom(earlier, this.removed);
+  }
+
   /** All current usernames with mailbox entries. */
   getAllUsernames(): string[] {
     return Array.from(this.boxes.keys());
@@ -208,5 +217,5 @@ export class MailboxSystem {
 }
 
 function isFromPlayer(entry: MailboxEntry, username: string): boolean {
-  return entry.fromUsername === username && entry.staffGiftId === undefined;
+  return entry.fromUsername === username && entry.staffGiftId === undefined && !entry.war;
 }

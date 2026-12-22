@@ -2,7 +2,7 @@ import {
   DEFAULT_GUILD_BANK_LIMITS, GUILD_BANK_LOG_CAP, GUILD_BANK_LOG_KEEP_MS, GUILD_BANK_MAX_STACK, GUILD_BANK_SLOTS, MAX_GOLD, NO_GUILD_BANK_LIMIT, guildBankDay, parseGuildBankLimits,
 } from '@idle-party-rpg/shared';
 import type { GuildBankLimit, GuildBankLogEntry, ItemStack } from '@idle-party-rpg/shared';
-import type { GuildBankData, GuildData } from './GuildStore.js';
+import type { GuildBankData, GuildData, HeldWarReward } from './GuildStore.js';
 import { GUILD_LEADER_ONLY, NOT_IN_A_GUILD } from './GuildSystem.js';
 import type { GuildSystem } from './GuildSystem.js';
 
@@ -69,6 +69,38 @@ export class GuildBanks {
     const others = guild.bank?.taken?.day === day ? guild.bank.taken.members.filter(m => m.username !== username) : [];
     this.bankOf(guild).taken = { day, members: [...others, next] };
     this.record(guild, 'withdraw', username, move);
+  }
+
+  /** Puts in what fits, in `actor`'s name, and keeps the rest for `takeInHeld`. */
+  receive(guild: GuildData, actor: string, moves: readonly GuildBankMove[]): void {
+    const held = new Map((guild.warRewards ?? []).map(({ itemId, amount }) => [itemId, amount]));
+    for (const move of moves) {
+      const fits = Math.min(move.amount, this.roomFor(guild, move.itemId));
+      if (fits > 0) this.deposit(guild, actor, { ...move, amount: fits });
+      if (move.amount > fits) held.set(move.itemId, (held.get(move.itemId) ?? 0) + move.amount - fits);
+    }
+    this.setHeld(guild, [...held].map(([itemId, amount]) => ({ itemId, amount })));
+  }
+
+  /** Whether any of what was held back went in. */
+  takeInHeld(guild: GuildData, actor: string, itemName: (itemId: string) => string): boolean {
+    const held = guild.warRewards;
+    if (!held?.some(({ itemId }) => this.roomFor(guild, itemId) > 0)) return false;
+    delete guild.warRewards;
+    this.receive(guild, actor, held.map(({ itemId, amount }) => ({ itemId, amount, ...(itemId === null ? {} : { itemName: itemName(itemId) }) })));
+    return true;
+  }
+
+  private setHeld(guild: GuildData, held: HeldWarReward[]): void {
+    if (held.length > 0) guild.warRewards = held;
+    else delete guild.warRewards;
+  }
+
+  private roomFor(guild: GuildData, itemId: string | null): number {
+    const held = this.held(guild, itemId);
+    if (itemId === null) return Math.max(0, MAX_GOLD - held);
+    if (held === 0 && (guild.bank?.items.length ?? 0) >= GUILD_BANK_SLOTS) return 0;
+    return Math.max(0, GUILD_BANK_MAX_STACK - held);
   }
 
   /** Leader only. */

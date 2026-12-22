@@ -44,6 +44,9 @@ export const GUILD_EVENT_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_00
 export const GUILD_EVENT_LIMIT_REFUSAL = 'You\'ve changed a lot of events. Try again in a few minutes.';
 export const GUILD_EVENT_ANSWER_LIMIT: RequestLimit = { limit: 30, windowMs: 60_000 };
 export const GUILD_EVENT_ANSWER_LIMIT_REFUSAL = 'You\'ve changed your answers a lot. Wait a minute.';
+/** Team changes and turning "Fight for my guild" on or off, counted apart. */
+export const GUILD_WAR_LIMIT: RequestLimit = { limit: 40, windowMs: 10 * 60_000 };
+export const GUILD_WAR_LIMIT_REFUSAL = 'You\'ve changed that a lot. Try again in a few minutes.';
 export const JOIN_REQUEST_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const JOIN_REQUEST_LIMIT_REFUSAL = 'You\'ve asked to join a lot of parties. Try again in a few minutes.';
 /** First messages to players the sender has no conversation or tie with. */

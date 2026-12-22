@@ -5,7 +5,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage,
-  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildBankMessage,
+  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
   ChatLineReactions, ChatReactionChange, ChatReactionEmoji, MessageRequest, PlayerPlace, PrivacySettings, ServerPlayerLocationsMessage,
@@ -66,6 +66,8 @@ type ForecastListener = (message: ServerForecastMessage) => void;
 type BestiaryListener = (message: ServerBestiaryMessage) => void;
 type CodexListener = (message: ServerCodexMessage) => void;
 type GuildBankListener = (message: ServerGuildBankMessage) => void;
+type GuildWarListener = (message: ServerGuildWarMessage) => void;
+type GuildWarHistoryListener = (message: ServerGuildWarHistoryMessage) => void;
 type GuildAchievementsListener = (message: ServerGuildAchievementsMessage) => void;
 type GuildLogListener = (message: ServerGuildLogMessage) => void;
 type RecapListener = (recap: AwayLedger | null) => void;
@@ -131,6 +133,8 @@ export class GameClient {
   private bestiaryListeners = new Set<BestiaryListener>();
   private codexListeners = new Set<CodexListener>();
   private guildBankListeners = new Set<GuildBankListener>();
+  private guildWarListeners = new Set<GuildWarListener>();
+  private guildWarHistoryListeners = new Set<GuildWarHistoryListener>();
   private guildAchievementsListeners = new Set<GuildAchievementsListener>();
   private guildLogListeners = new Set<GuildLogListener>();
   private recapListeners = new Set<RecapListener>();
@@ -449,6 +453,22 @@ export class GameClient {
             listener(msg as ServerGuildAchievementsMessage);
           } catch (err) {
             console.error('[GameClient] error in guild achievements listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_war') {
+        for (const listener of this.guildWarListeners) {
+          try {
+            listener(msg as ServerGuildWarMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild war listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_war_history') {
+        for (const listener of this.guildWarHistoryListeners) {
+          try {
+            listener(msg as ServerGuildWarHistoryMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild war history listener:', err);
           }
         }
       } else if (msg.type === 'guild_list') {
@@ -1179,6 +1199,34 @@ export class GameClient {
     return () => { this.guildAchievementsListeners.delete(listener); };
   }
 
+  sendRequestGuildWar(): boolean {
+    return this.sendRaw({ type: 'request_guild_war' });
+  }
+
+  sendSetGuildWarReady(ready: boolean): boolean {
+    return this.sendRaw({ type: 'set_guild_war_ready', ready });
+  }
+
+  /** The whole team; nobody clears it. */
+  sendSetGuildWarTeam(roomId: string, fighters: WarFighterSlot[]): boolean {
+    return this.sendRaw({ type: 'set_guild_war_team', roomId, fighters });
+  }
+
+  /** Without a room, the player's own guild's battles. */
+  sendRequestGuildWarHistory(roomId?: string, before?: number): boolean {
+    return this.sendRaw({ type: 'request_guild_war_history', ...(roomId ? { roomId } : {}), ...(before !== undefined ? { before } : {}) });
+  }
+
+  onGuildWar(listener: GuildWarListener): () => void {
+    this.guildWarListeners.add(listener);
+    return () => { this.guildWarListeners.delete(listener); };
+  }
+
+  onGuildWarHistory(listener: GuildWarHistoryListener): () => void {
+    this.guildWarHistoryListeners.add(listener);
+    return () => { this.guildWarHistoryListeners.delete(listener); };
+  }
+
   sendCreateGuildEvent(title: string, startsAt: number, dungeonId?: string): boolean {
     return this.sendRaw({ type: 'create_guild_event', title, startsAt, ...(dungeonId ? { dungeonId } : {}) });
   }
@@ -1539,6 +1587,8 @@ export class GameClient {
     this.guildLogListeners.clear();
     this.guildBankListeners.clear();
     this.guildAchievementsListeners.clear();
+    this.guildWarListeners.clear();
+    this.guildWarHistoryListeners.clear();
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
     this.dungeonRecordsListeners.clear();
