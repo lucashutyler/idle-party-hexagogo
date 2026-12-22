@@ -23,7 +23,7 @@ function findEntrance(w: RouteWorld, name: string): void {
   w.sessions[name]['unlockSystem']['unlockedKeys'].add(ROOM.camp);
 }
 
-const stateOf = (w: RouteWorld, name: string) => w.pm.buildWholeState(name)!.dungeonFinder;
+const stateOf = (w: RouteWorld, name: string) => w.pm.dungeonFinder.viewFor(name);
 const groupIdOf = (w: RouteWorld, name: string): string => (stateOf(w, name) as { groupId: string }).groupId;
 
 function look(w: RouteWorld, ...names: string[]): void {
