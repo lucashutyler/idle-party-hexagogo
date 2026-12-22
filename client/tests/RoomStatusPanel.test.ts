@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { accessibleName } from './accessibleNames';
 import { RoomStatusPanel } from '../src/ui/RoomStatusPanel';
 import type { RoomStatus } from '../src/ui/RoomStatusPanel';
 import type { RoomAction } from '../src/ui/RoomActions';
@@ -48,7 +49,7 @@ describe('RoomStatusPanel', () => {
     expect(panel.style.display).toBe('');
     expect(panel.dataset.empty).toBe('0');
     expect(panel.querySelector('.room-status-header')?.textContent).toBe('Hatchetmill · Town Square');
-    expect(chips().map(c => c.getAttribute('aria-label'))).toEqual(['Talk to Mira', 'General Store']);
+    expect(chips().map(c => accessibleName(c))).toEqual(['Talk to Mira', 'General Store']);
     expect(chips().map(c => c.querySelector('.room-status-chip-icon')?.textContent)).toEqual(['🧙', '🪙']);
     expect(chips().map(c => c.querySelector('.room-status-chip-short')?.textContent)).toEqual(['Talk', 'Shop']);
   });
@@ -61,7 +62,7 @@ describe('RoomStatusPanel', () => {
       dungeonRun: { name: 'Crystal Caves', floor: 2, totalFloors: 3 },
     }));
 
-    expect(chips().map(c => c.getAttribute('aria-label'))).toEqual(['3 players here', 'Crystal Caves · Floor 2/3']);
+    expect(chips().map(c => accessibleName(c))).toEqual(['3 players here', 'Crystal Caves · Floor 2/3']);
     expect(chips().map(c => c.querySelector('.room-status-chip-badge')?.textContent)).toEqual(['3', '2/3']);
     expect(chips()[1].tagName).toBe('DIV');
   });
@@ -70,7 +71,7 @@ describe('RoomStatusPanel', () => {
     const status = mount();
     status.update(makeStatus({ actions: [{ ...TALK, detail: 'Quest ready to turn in', questReady: true }] }));
 
-    expect(chips()[0].getAttribute('aria-label')).toBe('Talk to Mira · Quest ready to turn in');
+    expect(accessibleName(chips()[0])).toBe('Talk to Mira · Quest ready to turn in');
     expect(chips()[0].querySelector('.quest-ready-pip')).toBeTruthy();
   });
 
@@ -78,7 +79,7 @@ describe('RoomStatusPanel', () => {
     const status = mount();
     status.update(makeStatus({ actions: [{ ...TALK, detail: 'New quest available', questAvailable: true }] }));
 
-    expect(chips()[0].getAttribute('aria-label')).toBe('Talk to Mira · New quest available');
+    expect(accessibleName(chips()[0])).toBe('Talk to Mira · New quest available');
     expect(chips()[0].querySelector('.quest-available-pip')).toBeTruthy();
     expect(chips()[0].querySelector('.quest-ready-pip')).toBeNull();
   });
@@ -93,7 +94,7 @@ describe('RoomStatusPanel', () => {
     const [locked, unlocked] = chips();
     expect(locked.classList.contains('room-status-chip-locked')).toBe(true);
     expect(locked.querySelector('.room-status-chip-badge')?.textContent).toBe('🔒');
-    expect(locked.getAttribute('aria-label')).toBe('Travel to Cellar · Locked');
+    expect(accessibleName(locked)).toBe('Travel to Cellar · Locked');
     expect(unlocked.classList.contains('room-status-chip-locked')).toBe(false);
     expect(unlocked.querySelector('.room-status-chip-badge')).toBeNull();
 
@@ -121,7 +122,7 @@ describe('RoomStatusPanel', () => {
       expect(onAction).toHaveBeenCalledWith(SHOP);
       vi.advanceTimersByTime(0);
       expect(chips()[1]).not.toBe(pressed);
-      expect(chips().map(c => c.getAttribute('aria-label'))).toContain('2 players here');
+      expect(chips().map(c => accessibleName(c))).toContain('2 players here');
     } finally {
       document.dispatchEvent(new PointerEvent('pointercancel'));
       vi.useRealTimers();

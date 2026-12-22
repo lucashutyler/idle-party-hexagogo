@@ -34,7 +34,7 @@ export class SuspensionScreen implements Screen {
     this.container.innerHTML = `
       <div class="offline-content">
         <div class="offline-icon suspension-icon" aria-hidden="true">X</div>
-        <h2 class="offline-title">Account Suspended</h2>
+        <h1 class="offline-title">Account Suspended</h1>
         <p class="offline-status">Your account has been suspended. If you believe this is an error, you may submit a case for review below.</p>
         <textarea class="suspension-textarea" aria-label="Your case for review" placeholder="Explain why your account should be reactivated..." maxlength="500" rows="4"></textarea>
         <button class="suspension-submit">Submit</button>

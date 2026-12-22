@@ -10,7 +10,11 @@ function spokenText(el: Element): string {
 }
 
 /** What a screen reader calls it. A placeholder does not count, and nor does a lone symbol such as × or +. */
-function accessibleName(el: Element): string {
+export function accessibleName(el: Element): string {
+  return rawName(el).replace(/\s+/g, ' ').trim();
+}
+
+function rawName(el: Element): string {
   const label = el.getAttribute('aria-label')?.trim();
   if (label) return label;
   const labelledBy = el.getAttribute('aria-labelledby')?.split(/\s+/)

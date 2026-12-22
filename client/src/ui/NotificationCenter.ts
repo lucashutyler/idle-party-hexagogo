@@ -135,6 +135,8 @@ export class NotificationCenter {
 
     const panel = document.createElement('div');
     panel.className = 'notif-dropdown';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Notifications');
     panel.addEventListener('click', (e) => e.stopPropagation());
     panel.innerHTML = `
       <div class="notif-dropdown-header">

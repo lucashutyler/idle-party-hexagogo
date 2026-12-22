@@ -211,7 +211,7 @@ export class CraftingScreen implements Screen {
   private render(): void {
     const c = this.lastState;
     if (!c) {
-      setHtml(this.headEl, `<div class="craft-locked"><h3>No character</h3><p>Pick a class first.</p></div>`);
+      setHtml(this.headEl, `<div class="craft-locked"><h2>No character</h2><p>Pick a class first.</p></div>`);
       setHtml(this.queueEl, '');
       setHtml(this.segmentsEl, '');
       setHtml(this.recipesEl, '');
@@ -366,7 +366,7 @@ export class CraftingScreen implements Screen {
   }
 
   private renderQueue(c: ClientCraftingState): string {
-    const title = `<h3>Queue (${c.queue.jobs.length} / ${MAX_CRAFT_QUEUE})</h3>`;
+    const title = `<h2>Queue (${c.queue.jobs.length} / ${MAX_CRAFT_QUEUE})</h2>`;
     if (c.queue.jobs.length === 0) {
       return `${title}<div class="craft-queue-empty">Queue is empty. Pick a recipe below.</div>`;
     }
@@ -498,7 +498,7 @@ export class CraftingScreen implements Screen {
 
     return `
       <div class="craft-recipe-card${ownBlock ? ' blocked' : ''}"${detailAttr}>
-        <div class="craft-recipe-media" role="button" tabindex="0" aria-label="${escapeHtml(mediaLabel)}">${media}</div>
+        <div class="craft-recipe-media" role="button" tabindex="0"><span class="visually-hidden">${escapeHtml(mediaLabel)}</span><span class="craft-recipe-art" aria-hidden="true">${media}</span></div>
         <div class="craft-recipe-info">
           <div class="craft-recipe-name">${escapeHtml(recipe.name)}${this.classTag(recipe)}</div>
           <div class="craft-recipe-meta">${meta}</div>
@@ -543,7 +543,7 @@ export class CraftingScreen implements Screen {
   private commissionGroup(title: string, list: ClientCommission[], side: 'in' | 'out', empty: string): string {
     const rows = list.map(cm => this.commissionRow(cm, side)).join('');
     return `<div class="craft-commission-group">
-      <h3>${escapeHtml(title)}${list.length > 0 ? ` (${list.length})` : ''}</h3>
+      <h2>${escapeHtml(title)}${list.length > 0 ? ` (${list.length})` : ''}</h2>
       ${rows ? `<div class="craft-commission-list">${rows}</div>` : `<div class="craft-queue-empty">${escapeHtml(empty)}</div>`}
     </div>`;
   }
@@ -598,7 +598,7 @@ export class CraftingScreen implements Screen {
       </div>`;
     }).join('');
     return `<div class="craft-commission-group">
-      <h3>Ask for work</h3>
+      <h2>Ask for work</h2>
       ${rows ? `<div class="craft-commission-list">${rows}</div>` : '<div class="craft-queue-empty">No work to ask for.</div>'}
     </div>`;
   }

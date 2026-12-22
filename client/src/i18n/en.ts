@@ -1,6 +1,7 @@
 /** The English table, and the list of keys every other language fills in. See docs/architecture/client.md → Languages. */
 export const EN = {
   'nav.main': 'Main',
+  'nav.shortcuts': 'Shortcuts',
   'nav.map': 'Map',
   'nav.items': 'Hero',
   'nav.combat': 'Battle',

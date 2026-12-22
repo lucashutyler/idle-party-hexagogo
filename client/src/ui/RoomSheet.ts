@@ -127,7 +127,7 @@ export class RoomSheet {
 
     this.el = document.createElement('section');
     this.el.className = 'room-sheet';
-    this.el.setAttribute('aria-label', 'Selected room');
+    this.el.tabIndex = -1;
     this.el.hidden = true;
     this.el.innerHTML = `
       <div class="room-sheet-art" aria-hidden="true"></div>
@@ -198,6 +198,14 @@ export class RoomSheet {
     return this.el;
   }
 
+  get hasFocus(): boolean {
+    return this.el.contains(document.activeElement);
+  }
+
+  focus(): void {
+    this.el.focus({ preventScroll: true });
+  }
+
   get shownLock(): RoomLockInfo | null {
     return this.lock;
   }
@@ -228,6 +236,8 @@ export class RoomSheet {
     if (!this.model || this.pending === pending) return;
     this.pending = pending;
     if (pending) this.notice = null;
+    // Go is about to be disabled, which would drop focus to the page.
+    if (pending && document.activeElement === this.goEl) this.focus();
     this.repaint();
   }
 
@@ -310,6 +320,7 @@ export class RoomSheet {
   private paint(model: RoomSheetModel): void {
     const { info } = model;
     const explored = isExplored(info);
+    this.el.setAttribute('aria-label', `Selected room: ${info.roomName || 'Unnamed Room'}`);
     setHtml(this.headEl, explored ? this.exploredHead(model) : this.unexploredHead(model));
     setHtml(this.playersEl, explored ? this.playerList(info) : '');
     this.paintArt(model, explored);
