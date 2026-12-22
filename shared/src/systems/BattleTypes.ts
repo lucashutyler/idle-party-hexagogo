@@ -591,6 +591,8 @@ export interface PlayerProfileMessage {
   goTo?: { blocked?: string; heading?: true };
   /** Where they are, for a friend or guildmate who shares it. */
   place?: PlayerPlace;
+  /** They offer to help new players. */
+  mentor?: true;
 }
 
 /**

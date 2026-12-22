@@ -179,6 +179,7 @@ const SCHEMAS = {
   accept_party_join_request: message({ username: playerName, pickUp: z.boolean().optional() }),
   decline_party_join_request: withPlayer,
   set_party_auto_accept: message({ autoAccept: z.looseObject({}) }),
+  set_mentor: message({ enabled: z.boolean() }),
   leave_party: empty,
   kick_party_member: withPlayer,
   set_party_grid_position: message({ position: whole, henchmanInstanceId: id.nullish() }),

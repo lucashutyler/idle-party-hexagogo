@@ -8,6 +8,7 @@ import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
 import type { ChatLineReactions, ChatReaction, ClientReactChatMessage } from './ChatReactions.js';
 import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
 import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
+import type { ClientMentoring, ClientSetMentorMessage } from './Mentoring.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
 // --- Friend System ---
@@ -351,6 +352,8 @@ export interface PlayerListEntry {
   guildTag?: string;
   /** They join any party that invites them, and are free to go right now. */
   wantsParty?: true;
+  /** They offer to help new players. */
+  mentor?: true;
 }
 
 export interface ClientSocialState {
@@ -389,6 +392,7 @@ export interface ClientSocialState {
   /** The player the party is on its way to, if any. */
   partyHeadingTo?: PartyHeadingInfo | null;
   partyAutoAccept?: PartyAutoAccept;
+  mentoring?: ClientMentoring;
   /** Set while a player who came by an invite link still waits to join the inviter's party. */
   friendInviteWait?: FriendInviteWait;
   privacy?: PrivacySettings;
@@ -651,6 +655,7 @@ export type ClientSocialMessage =
   | ClientAcceptPartyJoinRequestMessage
   | ClientDeclinePartyJoinRequestMessage
   | ClientSetPartyAutoAcceptMessage
+  | ClientSetMentorMessage
   | ClientSendChatMessage
   | ClientSyncChatMessage
   | ClientBlockUserMessage

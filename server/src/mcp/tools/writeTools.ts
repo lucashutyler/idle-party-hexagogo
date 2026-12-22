@@ -4,6 +4,7 @@ import {
   ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES,
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
+  MENTORING_RULE_INFO, MENTORING_RULE_KEYS,
 } from '@idle-party-rpg/shared';
 import type { DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
@@ -90,6 +91,13 @@ function guildWarSettingSchema(key: keyof GuildWarSettings): z.ZodType {
   const value = number ? (info.kind === 'number' && info.whole ? number.int() : number) : info.kind === 'flag' ? z.boolean() : z.string();
   return value.nullish().describe(`${info.description} Default ${GUILD_WAR_DEFAULTS[key]}.`);
 }
+
+const GAME_RULES_PATCH_SCHEMA = z.strictObject({
+  mentoring: z.strictObject(Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
+    const { min, max, description } = MENTORING_RULE_INFO[key];
+    return [key, z.number().int().min(min).max(max).optional().describe(description)];
+  }))).nullish().describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
+});
 
 const GUILD_WAR_SETTINGS_SCHEMA = z.strictObject(Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => [key, guildWarSettingSchema(key)])));
 
@@ -281,6 +289,15 @@ export async function setGuildWarSettings(deps: McpToolDeps, versionId: string, 
     const result = await deps.draftEditor.setGuildWarSettings(versionId, change);
     if (!result.success) return { error: result.error };
     return { success: true, authored: result.world.guildWar ?? {}, inForce: resolveGuildWarSettings(result.world.guildWar) };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
+export async function setGameRules(deps: McpToolDeps, versionId: string, patch: Record<string, unknown>) {
+  try {
+    const result = await deps.draftEditor.setGameRules(versionId, patch);
+    return result.success ? { success: true, gameRules: result.gameRules } : { error: result.error };
   } catch (err) {
     return { error: errorMessage(err) };
   }
@@ -517,6 +534,18 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
     },
     async (args) => {
       const result = await setGuildWarSettings(deps, args.versionId, args.settings);
+      return toolResult(result);
+    },
+  );
+
+  server.registerTool(
+    'set_game_rules',
+    {
+      description: 'Change the game rules (world-wide numbers) in a draft version. Only the sections and fields given change; null turns a section off, and turning one on needs all its fields. Returns every section as it would be after a deploy. See get_content_schema type gameRules.',
+      inputSchema: { versionId: z.string(), patch: GAME_RULES_PATCH_SCHEMA },
+    },
+    async (args) => {
+      const result = await setGameRules(deps, args.versionId, args.patch);
       return toolResult(result);
     },
   );

@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { changeGuildWarSettings, changedMap, defendableProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
+import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -27,6 +27,7 @@ import type {
   CutsceneStep,
   LoreDefinition,
   ThemeDefinition,
+  GameRules,
   WorldTileDefinition,
   WorldMapChange,
   WorldEdit,
@@ -76,6 +77,8 @@ export type DraftSkillSlotsResult =
 type DraftLoadFailure = { success: false; status: 404 | 400; error: string };
 
 export type DraftSceneryResult = { success: true; scenery: MapSceneryDefinition } | DraftLoadFailure;
+
+export type DraftGameRulesResult = { success: true; gameRules: GameRules } | DraftLoadFailure;
 
 export type DraftBrokenLinksResult = { success: true; removed: number } | DraftLoadFailure;
 
@@ -902,6 +905,24 @@ export class DraftEditor {
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, scenery: this.mapSceneryOf(snapshot).find(e => e.id === mapId)! };
+    });
+  }
+
+  // --- Game rules ---
+
+  /** The rules that would be live after deploying the snapshot. */
+  gameRulesOf(snapshot: ContentSnapshot): GameRules {
+    return { ...this.liveContent().getGameRules(), ...snapshot.gameRules };
+  }
+
+  /** Changes the sections given; null turns one off. A section the draft doesn't hold still follows the live one. */
+  setGameRules(versionId: string, patch: unknown): Promise<DraftGameRulesResult> {
+    return this.editDraft<DraftGameRulesResult>(versionId, async snapshot => {
+      const change = changeGameRules(this.gameRulesOf(snapshot), patch);
+      if ('error' in change) return { success: false, status: 400, error: change.error };
+      snapshot.gameRules = { ...snapshot.gameRules, ...change.changed };
+      await this.persist(versionId, snapshot);
+      return { success: true, gameRules: this.gameRulesOf(snapshot) };
     });
   }
 

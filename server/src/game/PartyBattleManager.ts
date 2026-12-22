@@ -34,6 +34,8 @@ import {
   effectsOfRoom,
   partyDropFactor,
   rewardFactor,
+  activeMentoring,
+  mentorXpPercent,
   boostedCoins,
   NO_CONDITIONS,
   RUN_AVAILABLE_MS,
@@ -1845,7 +1847,7 @@ export class PartyBattleManager {
         floorXpFactor: floor?.xpFactor,
         xpBonus,
         rewardMultiplier: COMBAT_PACE.rewardMultiplier,
-        boost: rewardFactor('xpPercent', events, fighter.rewards),
+        boost: rewardFactor('xpPercent', events, fighter.rewards, this.mentorPercent(fighter, humans, combat.monsters)),
       });
       const gold = boostedCoins(goldShare, rewardFactor('goldPercent', events, fighter.rewards));
       const kept = session.handleVictory(
@@ -1882,6 +1884,11 @@ export class PartyBattleManager {
       if (entry.runGauge) entry.runGauge.floorsCleared++;
       this.handleDungeonFloorCleared(entry);
     }
+  }
+
+  private mentorPercent(member: PartyCombatantInit, players: readonly PartyCombatantInit[], monsters: readonly Pick<MonsterInstance, 'level'>[]): number {
+    const rules = activeMentoring(this.content.getGameRules());
+    return rules ? mentorXpPercent({ rules, players, monsters, member }) : 0;
   }
 
   private closeCall(entry: PartyBattleEntry, combat: PartyCombatState): { hpPct: number; vs: string; where: string } | null {
@@ -2072,9 +2079,9 @@ export class PartyBattleManager {
       starterZone: this.content.getAllZones()[entry.serverParty.tile.zone]?.starterZone === true,
       xpBonus: partyXpBonus(players),
       rewardMultiplier: COMBAT_PACE.rewardMultiplier,
-      boost: rewardFactor('xpPercent', conditions.events, member.rewards),
     };
-    const winPay = context.room.strata.map(stratum => meanWinPay(stratum, input));
+    const boostOf = (pack: readonly Pick<MonsterInstance, 'level'>[]) => rewardFactor('xpPercent', conditions.events, member.rewards, this.mentorPercent(member, players, pack));
+    const winPay = context.room.strata.map(stratum => meanWinPay(stratum, input, boostOf));
     context.winPay.set(member.username, winPay);
     return winPay;
   }

@@ -94,6 +94,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendRequestPartyJoin('Mira'), c => c.sendWithdrawPartyJoinRequest(),
   c => c.sendAnswerPartyJoinRequest('Mira', true, true), c => c.sendAnswerPartyJoinRequest('Mira', false),
   c => c.sendGoToPlayer('Mira'), c => c.sendGoToPlayer('Mira', { pickUp: true, accept: ['level'] }),
+  c => c.sendSetMentor(true),
   c => c.sendSetPartyAutoAccept({ invites: { mode: 'off', users: [] }, requests: { mode: 'off', users: [] } } as unknown as Parameters<GameClient['sendSetPartyAutoAccept']>[0]),
   c => c.sendHireHenchman('squire'), c => c.sendHireHenchman('squire', 'h1'), c => c.sendDismissHenchman('h1'),
   c => c.sendChat('dm', LONG_NAME, 'x'.repeat(500)), c => c.sendChat('server', '', 'hello'), c => c.sendSyncChat(), c => c.sendSyncChat('m1'),

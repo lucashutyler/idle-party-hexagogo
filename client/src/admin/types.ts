@@ -22,6 +22,7 @@ import type {
   CutsceneDefinition,
   LoreDefinition,
   ThemeDefinition,
+  GameRules,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -130,6 +131,7 @@ export interface ContentData {
   cutscenes: Record<string, CutsceneDefinition>;
   lore: Record<string, LoreDefinition>;
   themes: Record<string, ThemeDefinition>;
+  gameRules: GameRules;
   world: WorldData;
 }
 

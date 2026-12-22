@@ -37,6 +37,7 @@ function makeSnapshot(): ContentSnapshot {
     }],
     mapScenery: [{ id: DEFAULT_MAP_ID, styles: [{ ground: { type: 'plains' } }] }],
     themes: [testTheme()],
+    gameRules: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
     cutscenes: [{
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
       triggers: [{ kind: 'enter_room', roomId: 'b' }, { kind: 'npc_talk', npcId: 'bob' }],
@@ -73,7 +74,7 @@ describe('diffSnapshots', () => {
     const seen = new Set<string>();
     for (const type of CONTENT_SECTIONS) {
       const listOf = (s: ContentSnapshot): Record<string, unknown>[] =>
-        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' || type === 'guildWar' ? [s.world] : s[type]) as unknown as Record<string, unknown>[];
+        (type === 'rooms' ? s.world.tiles : type === 'maps' ? s.world.maps : type === 'world' || type === 'guildWar' ? [s.world] : type === 'gameRules' ? [s.gameRules!.mentoring] : s[type]) as unknown as Record<string, unknown>[];
 
       if (type === 'mapScenery') before.world.maps.push({ ...before.world.maps[0], id: 'extra' });
       const changed = structuredClone(before);
@@ -83,6 +84,12 @@ describe('diffSnapshots', () => {
       expect(diffSnapshots(before, changed), type).toMatchObject([{ type, added: 0, removed: 0, changed: 1 }]);
       seen.add(type);
       if (type === 'world' || type === 'guildWar') continue;
+      if (type === 'gameRules') {
+        const off = { ...before, gameRules: { mentoring: null } };
+        expect(diffSnapshots(off, before)).toMatchObject([{ type, added: 1, removed: 0, changed: 0, entries: [{ id: 'mentoring', name: 'Mentoring' }] }]);
+        expect(diffSnapshots(before, off)).toMatchObject([{ type, added: 0, removed: 1, changed: 0 }]);
+        continue;
+      }
 
       const added = structuredClone(before);
       listOf(added).push({ ...listOf(before)[0], id: 'extra', className: 'Extra', col: 90, itemIds: [], transitions: undefined });
@@ -125,7 +132,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes', 'lore', 'themes', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];

@@ -484,6 +484,19 @@ Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-autho
 - `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
 - A renamed player keeps their submissions, with their limits and the choice staff made. A credit already written into a draft or live stays as it was (`social.md` → Renames).
 
+## Game rules
+
+World-wide numbers that belong to no entry live in one object, `GameRules` (`shared/src/systems/GameRules.ts`, `data/game-rules.json`, never seeded), with one section per feature. A section that is `null` or absent is off, and a world that authors none plays as if the feature didn't exist.
+
+| Section | What it does |
+|---|---|
+| `mentoring` `{ mentorMinLevel, newcomerMaxLevel, xpPercent }` | Extra XP while mentors and new players fight together (`combat.md` → Mentoring). `newcomerMaxLevel` 1–200, `mentorMinLevel` at least 5 above it, `xpPercent` 1–25, all whole numbers. |
+
+- **Adding a section.** Give it a type and a check in its own file, then a line in `GAME_RULES_SECTIONS`. Storage, drafts, comparing, checks, REST and bundles follow from that. The MCP patch schema, `GAME_RULES_SCHEMA` and the OpenAPI entry need it too.
+- **Changing.** `changeGameRules` is behind `set_game_rules` and `PUT /api/admin/game-rules`: only the sections and fields given change, `null` turns a section off, and anything unknown or out of bounds refuses the whole patch.
+- **Deploys.** `toSnapshot` writes every section, `null` where unset. A section missing from a snapshot keeps the live one on deploy, and `null` turns it off. Editing an old draft writes only the sections touched, so the rest still follow the live ones.
+- **Reading.** Game code goes through a reader such as `activeMentoring`, which answers `null` for a section that is off or fails its check.
+
 ## Cutscenes
 
 A cutscene is a short story scene. The server decides when a player reaches one and queues it; the client decides when it plays (`client.md` → Cutscenes).
@@ -609,7 +622,7 @@ Existing files in `data/set-artwork/` and `data/shop-artwork/` are untouched and
 
 ## Content versioning
 
-Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes, lore, themes). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
+Admin content edits go through a draft→publish→deploy pipeline. `VersionStore` manages version metadata (`data/versions/manifest.json`) and snapshots (`data/versions/{id}.json`). Each snapshot freezes all game content (monsters, items, zones, world, sets, shops, henchmen, npcs, quests, dungeons, tile types, skills, skill slot schedules, design notes, world events, map scenery, cutscenes, lore, themes, game rules). On deploy, `GameLoop.deployVersion()` replaces live content, rebuilds the hex grid, relocates displaced parties (see [Room entry requirements](#room-entry-requirements) → When the world changes), and reconciles every session's skill loadout against the new content.
 
 **When adding new content types to the game, they must be included in `ContentSnapshot` (`VersionStore.ts`) and `ContentStore.toSnapshot()`/`replaceAll()`.**
 
@@ -646,7 +659,7 @@ A version travels as a **bundle**: gzipped JSON with every content section, the 
 
 - Size limits hold before anything is parsed: 16 MB packed, 64 MB unpacked, 2,000,000 values, 1,000 keys in one object. One entry holds at most 50,000 values. Reading gives the thread back every 15 ms, so fights go on.
 - `findContentIssues` runs on it before anyone has looked, so its checks must stay linear in the content. It lists at most 1,000 problems.
-- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, guild war settings and rewards keep the game's own bounds, addresses are https. Cutscenes, lore and map scenery are checked by their own rules (`cutsceneProblems`, `loreProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Those three refuse an unknown field where the other sections drop it, because a scene, a page or a map shown without it could be wrong.
+- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, guild war settings and rewards keep the game's own bounds, addresses are https. Cutscenes, lore and map scenery are checked by their own rules (`cutsceneProblems`, `loreProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Themes and game rules have their own rules too. All of these refuse an unknown field where the other sections drop it, because a scene, a page or a map shown without it could be wrong. A section of the game rules that is `null` arrives as `null` and turns it off; one that is missing keeps the live one, with a warning.
 - An unknown section refuses the import. Unknown fields are dropped with a warning, or refuse it when the bundle comes from a newer update or there are more than 100 kinds of them. Every refusal of a bundle from a newer update says to update the game first.
 - Requests follow no redirects, have time and size limits, and never repeat the other server's error text.
 

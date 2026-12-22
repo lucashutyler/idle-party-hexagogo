@@ -7,7 +7,7 @@ import {
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
-  THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
+  MENTORING_RULE_INFO, MENTORING_RULE_KEYS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 
@@ -16,6 +16,11 @@ const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => 
   const shape = info.kind === 'number' ? { type: info.whole ? 'integer' : 'number', minimum: info.min, maximum: info.max }
     : { type: info.kind === 'flag' ? 'boolean' : 'string' };
   return [key, { ...shape, nullable: true, default: GUILD_WAR_DEFAULTS[key], description: info.description }];
+}));
+
+const mentoringProperties = Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
+  const { min, max, description } = MENTORING_RULE_INFO[key];
+  return [key, { type: 'integer', minimum: min, maximum: max, description }];
 }));
 
 const elementResistProperties = Object.fromEntries(ELEMENT_RESIST_FIELDS.map(field => [field, {
@@ -779,6 +784,7 @@ export const adminSwaggerSpec = {
     { name: 'Map scenery', description: 'How each map is drawn: one entry per map, keyed by map ID' },
     { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
     { name: 'Lore', description: 'Lore page CRUD' },
+    { name: 'Game rules', description: 'World-wide numbers in one object, one section per feature' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
@@ -1247,6 +1253,35 @@ export const adminSwaggerSpec = {
         responses: {
           200: { description: 'Scenery removed, returns the scenery of all maps' },
           400: { description: 'The map has no scenery' },
+        },
+      },
+    },
+
+    // ── Game rules ──
+    '/api/admin/game-rules': {
+      get: {
+        tags: ['Game rules'],
+        summary: 'The live world-wide numbers, one section per feature',
+        responses: { 200: { description: '{ gameRules }, with null for a section that is off' } },
+      },
+      put: {
+        tags: ['Game rules'],
+        summary: 'Change sections of the game rules',
+        description: 'Only the sections sent change, and in them only the fields sent. null turns a section off; turning one on needs all its fields.',
+        parameters: [
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            properties: { mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: mentoringProperties } },
+            example: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
+          } } },
+        },
+        responses: {
+          200: { description: 'Saved, returns { gameRules }' },
+          400: { description: 'Unknown section or field, or a value out of bounds' },
         },
       },
     },

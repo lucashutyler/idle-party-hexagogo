@@ -2225,6 +2225,7 @@ export class PlayerManager {
       outgoingJoinRequest: this.ownJoinRequest(username, session),
       partyHeadingTo: partyData ? this.headingInfo(partyData.id) : null,
       partyAutoAccept: session?.getPartyAutoAccept(),
+      mentoring: session?.getMentoring(),
       friendInviteWait: this.friendInviteWaits.get(username),
       privacy: session?.contacts.getPrivacy(),
       recentPartyMembers: this.recentPartyMembers(session),
@@ -2491,6 +2492,7 @@ export class PlayerManager {
         level: this.sessions.get(u)?.getLevel(),
         guildTag: tags.get(u),
         ...(this.wantsParty(u) ? { wantsParty: true as const } : {}),
+        ...(this.sessions.get(u)?.isMentor() ? { mentor: true as const } : {}),
       }));
   }
 
@@ -2919,6 +2921,18 @@ export class PlayerManager {
       for (const request of this.parties.getJoinRequests(partyId)) this.autoAcceptRequest(request);
     }
     this.sendStateToPlayer(username);
+  }
+
+  /** The fight under way keeps the roster it began with, so the bonus starts or stops with the next one. */
+  setMentor(username: string, enabled: boolean): string | null {
+    const session = this.sessions.get(username);
+    if (!session) return null;
+    const refusal = session.setMentor(enabled);
+    if (refusal) return refusal;
+    const partyId = session.getPartyId();
+    if (partyId) this.sendStateToPartyMembers(partyId);
+    else this.sendStateToPlayer(username);
+    return null;
   }
 
   private readonly partyIdOf = (username: string): string | null => this.sessions.get(username)?.getPartyId() ?? null;

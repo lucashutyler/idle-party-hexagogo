@@ -1,0 +1,184 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import express from 'express';
+import type { RequestHandler } from 'express';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SCHEMA_TOPICS } from '../src/mcp/tools/readTools.js';
+import type { McpToolDeps } from '../src/mcp/tools/McpToolDeps.js';
+
+// The stores resolve their folders when first imported, so each import follows the chdir.
+let modules: {
+  ContentStore: typeof import('../src/game/ContentStore.js').ContentStore;
+  VersionStore: typeof import('../src/game/VersionStore.js').VersionStore;
+  DraftEditor: typeof import('../src/game/DraftEditor.js').DraftEditor;
+  createAdminRoutes: typeof import('../src/admin/adminRoutes.js').createAdminRoutes;
+  callTool: typeof import('./mcpToolList.js').callTool;
+  connectMcp: typeof import('./mcpToolList.js').connectMcp;
+  findContentIssues: typeof import('../src/game/ContentValidation.js').findContentIssues;
+};
+let originalCwd: string;
+let tmpDir: string;
+let deps: McpToolDeps;
+let versionId: string;
+let server: Server;
+let base: string;
+
+const RULES = { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
+
+beforeAll(async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  originalCwd = process.cwd();
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'game-rules-'));
+  process.chdir(tmpDir);
+  modules = {
+    ...(await import('../src/game/ContentStore.js')),
+    ...(await import('../src/game/VersionStore.js')),
+    ...(await import('../src/game/DraftEditor.js')),
+    ...(await import('../src/admin/adminRoutes.js')),
+    ...(await import('./mcpToolList.js')),
+    ...(await import('../src/game/ContentValidation.js')),
+  };
+});
+
+afterAll(async () => {
+  process.chdir(originalCwd);
+  await fs.rm(tmpDir, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+beforeEach(async () => {
+  await fs.rm(path.join(tmpDir, 'data'), { recursive: true, force: true });
+  const contentStore = new modules.ContentStore();
+  await contentStore.load();
+  const versionStore = new modules.VersionStore();
+  await versionStore.load();
+  const draftEditor = new modules.DraftEditor(versionStore, () => contentStore);
+  deps = { contentStore: () => contentStore, versionStore: () => versionStore, draftEditor, callerLabel: 'test' } as unknown as McpToolDeps;
+  versionId = (await versionStore.createDraft('Rules', null, contentStore.toSnapshot())).id;
+
+  const allow: RequestHandler = (_req, _res, next) => next();
+  const app = express();
+  app.use(express.json());
+  app.use(modules.createAdminRoutes({
+    playerManager: () => ({}), accountStore: {}, inviteListStore: {}, apiTokenStore: {}, mcpOAuthStore: {}, assetStore: {},
+    adminAuth: { requireAdmin: allow, requireSuperAdmin: allow, requireSession: allow },
+    contentStore: () => contentStore, versionStore: () => versionStore, rebuildGrid: () => 0, deployVersion: async () => ({ success: true }),
+  } as unknown as Parameters<typeof modules.createAdminRoutes>[0]));
+  await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  await new Promise(resolve => server.close(resolve));
+});
+
+async function call(name: string, args: Record<string, unknown>): Promise<Record<string, any>> {
+  const client = await modules.connectMcp(deps);
+  const { rejected, ...answer } = await modules.callTool(client, name, args);
+  await client.close();
+  return rejected === undefined ? answer : { error: rejected };
+}
+
+async function rest(method: string, route: string, body?: unknown): Promise<{ status: number; body: Record<string, any> }> {
+  const res = await fetch(`${base}${route}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, body: await res.json() as Record<string, any> };
+}
+
+const live = () => deps.contentStore();
+const draft = () => deps.versionStore().loadSnapshot(versionId);
+
+/** A version saved before game rules existed. */
+async function oldDraft(): Promise<string> {
+  const { gameRules: _gameRules, ...snapshot } = live().toSnapshot();
+  return (await deps.versionStore().createDraft('Old', null, snapshot)).id;
+}
+
+describe('a new world', () => {
+  it('has every section off and says so in each version', async () => {
+    expect(live().toSnapshot().gameRules).toEqual({ mentoring: null });
+    expect(await call('get_game_rules', {})).toEqual({ versionId: null, gameRules: { mentoring: null } });
+    expect(modules.findContentIssues(await draft()).filter(issue => issue.type === 'gameRules')).toEqual([]);
+  });
+});
+
+describe('over MCP', () => {
+  it('are turned on, changed field by field and turned off in the draft alone', async () => {
+    expect(await call('set_game_rules', { versionId, patch: { mentoring: RULES } })).toEqual({ success: true, gameRules: { mentoring: RULES } });
+    expect(await call('set_game_rules', { versionId, patch: { mentoring: { xpPercent: 15 } } })).toMatchObject({ gameRules: { mentoring: { ...RULES, xpPercent: 15 } } });
+    expect(await call('get_game_rules', { versionId })).toEqual({ versionId, gameRules: { mentoring: { ...RULES, xpPercent: 15 } } });
+    expect(await call('validate_draft', { versionId })).not.toHaveProperty('error');
+    expect(live().getGameRules()).toEqual({ mentoring: null });
+    await call('set_game_rules', { versionId, patch: { mentoring: null } });
+    expect((await draft()).gameRules).toEqual({ mentoring: null });
+  });
+
+  it.each([
+    { taxes: {} }, { mentoring: { ...RULES, bonus: 1 } }, { mentoring: { ...RULES, xpPercent: 26 } }, { mentoring: { xpPercent: 5 } }, { mentoring: { ...RULES, mentorMinLevel: 12 } },
+  ])('refuses %j and changes nothing', async patch => {
+    expect(await call('set_game_rules', { versionId, patch })).toHaveProperty('error');
+    expect((await draft()).gameRules).toEqual({ mentoring: null });
+  });
+
+  it('describes every section, and its examples work', async () => {
+    expect(SCHEMA_TOPICS).toContain('gameRules');
+    const schema = await call('get_content_schema', { type: 'gameRules' });
+    expect(Object.keys(schema.sections)).toEqual(Object.keys(live().getGameRules()));
+    expect(Object.keys(schema.sections.mentoring.fields)).toEqual(Object.keys(RULES));
+    for (const example of ['set_game_rules', 'changeOneNumber', 'turnOff']) {
+      expect(await call('set_game_rules', { ...schema.examples[example], versionId }), example).toMatchObject({ success: true });
+    }
+  });
+
+  it('answers for a version that isn\'t there', async () => {
+    expect(await call('get_game_rules', { versionId: 'nope' })).toHaveProperty('error');
+    expect(await call('set_game_rules', { versionId: 'nope', patch: {} })).toHaveProperty('error');
+  });
+});
+
+describe('over REST', () => {
+  it('are read and changed, live and in a draft, and come with both exports', async () => {
+    expect(await rest('PUT', `/game-rules?versionId=${versionId}`, { mentoring: RULES })).toMatchObject({ status: 200, body: { gameRules: { mentoring: RULES } } });
+    expect((await rest('GET', '/game-rules')).body).toEqual({ gameRules: { mentoring: null } });
+    expect((await rest('GET', `/versions/${versionId}/content`)).body.gameRules).toEqual({ mentoring: RULES });
+    expect(await rest('PUT', '/game-rules', { mentoring: { ...RULES, xpPercent: 5 } })).toMatchObject({ status: 200 });
+    expect((await rest('GET', '/content')).body.gameRules).toEqual({ mentoring: { ...RULES, xpPercent: 5 } });
+    expect(await rest('PUT', '/game-rules', { mentoring: { xpPercent: 0 } })).toMatchObject({ status: 400, body: { error: expect.stringContaining('xpPercent') } });
+    expect(await rest('PUT', '/game-rules', [])).toMatchObject({ status: 400 });
+  });
+});
+
+describe('saving and deploying', () => {
+  it('survive a restart', async () => {
+    await live().setGameRules({ mentoring: RULES });
+    const again = new modules.ContentStore();
+    await again.load();
+    expect(again.getGameRules()).toEqual({ mentoring: RULES });
+  });
+
+  it('keep the live ones when an old version is deployed, and clear them for null', async () => {
+    await live().setGameRules({ mentoring: RULES });
+    const old = await deps.versionStore().loadSnapshot(await oldDraft());
+    await live().replaceAll(old);
+    expect(live().getGameRules()).toEqual({ mentoring: RULES });
+    await live().replaceAll({ ...old, gameRules: { mentoring: null } });
+    expect(live().getGameRules()).toEqual({ mentoring: null });
+  });
+
+  it('read and edit an old draft on top of the live ones', async () => {
+    await live().setGameRules({ mentoring: RULES });
+    const id = await oldDraft();
+    expect(await call('get_game_rules', { versionId: id })).toMatchObject({ gameRules: { mentoring: RULES } });
+    await call('set_game_rules', { versionId: id, patch: {} });
+    expect((await deps.versionStore().loadSnapshot(id)).gameRules).toEqual({});
+    await call('set_game_rules', { versionId: id, patch: { mentoring: { xpPercent: 20 } } });
+    expect((await deps.versionStore().loadSnapshot(id)).gameRules).toEqual({ mentoring: { ...RULES, xpPercent: 20 } });
+  });
+
+  it('are checked wherever they came from', async () => {
+    const snapshot = { ...(await draft()), gameRules: { mentoring: { ...RULES, xpPercent: 90 }, taxes: {} } as never };
+    expect(modules.findContentIssues(snapshot).filter(issue => issue.type === 'gameRules')).toMatchObject([{ id: 'mentoring' }, { id: 'taxes' }]);
+  });
+});

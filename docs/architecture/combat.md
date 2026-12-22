@@ -392,7 +392,7 @@ A run is floors in order and nothing else. `DungeonRunState` is `{ dungeonId, cu
 
 `XP = ceil(Σ monster XP × level gap × XP bonus × rewardMultiplier × share × boost)`
 
-**Boost** is 1 unless a world event or the member's own booster raises XP. See [Fight modifiers](#fight-modifiers).
+**Boost** is 1 unless a world event, the member's own booster or [mentoring](#mentoring) raises XP. See [Fight modifiers](#fight-modifiers).
 
 **Share** (`partyXpShare`). What each member keeps of the fight's pot, by bodies in the fight. A fighting hire is a full body. A hire earns nothing and its share isn't paid to anyone. Coin and drops still split evenly per body.
 
@@ -445,14 +445,28 @@ World events, room effects and personal boosters all go through one module, `sha
 | World event (`content.md` → World events) | XP, coins, drops, monster HP, monster damage | rooms and dungeon floors | all running events together: +50 % XP, +50 % coins, +100 % drops, +100 % monster HP and damage |
 | Room effect (tile type, or the room's own; `content.md` → Room effects) | damage, damage taken, HP, speed | rooms only | ±15 % per change, ±20 % per fighter and stat, 30 points in the party's favor over all effects, 10 points against one class |
 | Booster (an elixir's `xpPercent`, `goldPercent`, `dropPercent`) | XP and coins of the drinker, the party's drops | rooms and dungeon floors | +25 % each |
+| [Mentoring](#mentoring) (`gameRules.mentoring`) | XP of the mentors and new players in the fight | rooms and dungeon floors | +25 % |
 
-**Caps** are checked in validation and applied again on every read (`combineEventModifiers`, `boosterRewards`, `rewardFactor`, `boundRoomEffects`, `combatFactors`), so a value that slipped past validation can't exceed them. Events and a booster add up rather than multiply, so a fight pays at most 1.75 times its XP and coins and rolls drops at most at 2.25 times their chance, never over 100 %. Events can't weaken monsters, so better pay never comes with an easier fight.
+**Caps** are checked in validation and applied again on every read (`combineEventModifiers`, `boosterRewards`, `rewardFactor`, `boundRoomEffects`, `combatFactors`), so a value that slipped past validation can't exceed them. Events, a booster and mentoring add up rather than multiply, so a fight pays at most twice its XP and 1.75 times its coins and rolls drops at most at 2.25 times their chance, never over 100 %. Events can't weaken monsters, so better pay never comes with an easier fight.
+
+### Mentoring
+
+Experienced players can offer to help new ones. The numbers are content, `gameRules.mentoring` (`content.md` → Game rules), and without them nothing here happens.
+
+`mentorXpPercent` (`shared/src/systems/Mentoring.ts`) is the whole rule. A won fight pays `xpPercent` more XP to each mentor and each new player in it while there is at least one of both:
+
+- A **mentor** is a player who offered (`social.md` → Mentors) and is at `mentorMinLevel` or above. A **new player** is at `newcomerMaxLevel` or below. Hires are neither.
+- No monster in the fight may be more than 5 levels above the highest new player in it, so a new player can't be carried through rooms far above them. A monster without an authored level counts at the level worked out from its damage.
+- It is one bonus, however many mentors there are. Others in the party get nothing extra. Coins and drops never change.
+- A fight that pays no XP, such as one in a guild room, pays no bonus.
+
+`PartyCombatant.mentor` is set only for a qualifying mentor and taken when the fight begins, so an offer made mid-fight counts from the next one. The fight itself never reads it.
 
 **One moment per fight.** `WorldEvents.conditions()` gives the capped event changes, the UTC hour and a `key`. A fight takes them when it is created and keeps them to the end, pay included, so an event that starts or ends mid-fight changes the next one. `fightModifiers(conditions, effects)` is the same call for the live fight and for room, dungeon and auto-retreat forecasts. `combatFactors` turns it into one `CombatFactors` per fighter: HP is scaled at the start, damage and damage taken in every hit and damage pulse, speed in the action interval, which snaps to 0.1 s, so a small speed change can round away.
 
-**Pay.** `payVictory` and the XP gauge both pass `rewardFactor('xpPercent', …)` to `fightXp` as `boost`. Coins are multiplied per member after the split. Drops are rolled once for the party, so the best drop booster among its players counts (`partyDropFactor`). A dungeon's floor and first-clear rewards are never multiplied.
+**Pay.** `payVictory` and the XP gauge both pass `rewardFactor('xpPercent', …)` to `fightXp` as `boost`. The gauge works it out for each pack (`meanWinPay`'s `boostOf`), since mentoring depends on the monsters' levels. Coins are multiplied per member after the split. Drops are rolled once for the party, so the best drop booster among its players counts (`partyDropFactor`). A dungeon's floor and first-clear rewards are never multiplied.
 
-**Keys.** `fightKey(players, conditions)` is `partyKey` plus the conditions' key. Room, dungeon and live forecasts, `GamePartyInfo.forecastKey`, the gauge's tally and its context all use it, so a start, an end, or the turn of an hour while any room effect has hours never reuses an old answer. The key is empty and `fightModifiers` returns nothing while no event runs, and a booster is in `partyKey` only when there is one, so a world that authors none of this has the keys, fights and pay it had before.
+**Keys.** `fightKey(players, conditions)` is `partyKey` plus the conditions' key. Room, dungeon and live forecasts, `GamePartyInfo.forecastKey`, the gauge's tally and its context all use it, so a start, an end, or the turn of an hour while any room effect has hours never reuses an old answer. The key is empty and `fightModifiers` returns nothing while no event runs, and a booster or a mentor is in `partyKey` only when there is one, so a world that authors none of this has the keys, fights and pay it had before.
 
 ## Duels
 

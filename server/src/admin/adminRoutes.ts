@@ -552,6 +552,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       cutscenes: content.getAllCutscenes(),
       lore: content.getAllLore(),
       themes: content.getAllThemes(),
+      gameRules: content.getGameRules(),
       world: content.getWorld(),
     });
   });
@@ -1454,6 +1455,27 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── Game rules ──────────────────────────────────────────
+
+  router.get('/game-rules', (_req, res) => {
+    res.json({ gameRules: getContentStore().getGameRules() });
+  });
+
+  /** Change the sections given: null turns one off. Supports ?versionId= for draft editing. */
+  router.put('/game-rules', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.setGameRules(versionId, req.body);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, gameRules: result.gameRules });
+    } else {
+      const content = getContentStore();
+      const result = await content.setGameRules(req.body);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, gameRules: content.getGameRules() });
+    }
+  });
+
   // ── Theme endpoints ──────────────────────────────────────
 
   router.get('/themes', (_req, res) => {
@@ -2041,7 +2063,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */

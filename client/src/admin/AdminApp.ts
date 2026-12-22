@@ -46,6 +46,7 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   cutscenes: 'cutscenes',
   lore: 'lore',
   themes: 'themes',
+  gameRules: 'versions',
   designNotes: 'versions',
 };
 
