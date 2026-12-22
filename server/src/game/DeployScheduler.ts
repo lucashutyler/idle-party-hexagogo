@@ -10,7 +10,7 @@ const FINISHED_KEPT = 20;
 const WITH_TIME_ZONE = /T.*(Z|[+-]\d{2}:?\d{2})$/;
 
 /** `success: false` means it was refused before anything changed; a deploy that breaks part-way throws. */
-export type DeployResult = { success: boolean; error?: string; relocated?: number };
+export type DeployResult = { success: boolean; error?: string; relocated?: number; warnings?: string[] };
 
 export interface DeploySchedulerDeps {
   store: DeployScheduleStore;

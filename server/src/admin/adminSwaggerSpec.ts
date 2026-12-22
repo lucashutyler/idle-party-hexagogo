@@ -1,6 +1,8 @@
 import {
   MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT, MAX_WAYPOINT_COST, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+  CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
+  MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 
 const sharedComponents = {
@@ -285,6 +287,54 @@ const sharedComponents = {
         damageTakenPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
         hpPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
         speedPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
+      },
+    },
+    CutsceneDefinition: {
+      type: 'object',
+      description: 'A scene players can always skip. The fields of every trigger and step kind come with the MCP tool get_content_schema (cutscenes). Unknown fields are refused.',
+      required: ['id', 'name', 'triggers', 'cast', 'steps'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_CUTSCENE_ID, example: 'harbor_arrival' },
+        name: { type: 'string', maxLength: MAX_CUTSCENE_NAME, example: 'Arrival' },
+        triggers: {
+          type: 'array',
+          maxItems: MAX_CUTSCENE_TRIGGERS,
+          description: 'Any of them plays the scene',
+          items: { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: Object.keys(CUTSCENE_TRIGGER_INFO) } } },
+        },
+        repeat: {
+          type: 'object',
+          description: 'Absent = once per player',
+          required: ['everyMinutes'],
+          properties: { everyMinutes: { type: 'integer', minimum: MIN_CUTSCENE_REPEAT_MINUTES, maximum: MAX_CUTSCENE_REPEAT_MINUTES } },
+        },
+        cast: {
+          type: 'array',
+          maxItems: MAX_CUTSCENE_CAST,
+          items: {
+            type: 'object',
+            required: ['id', 'name', 'portrait'],
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string', maxLength: MAX_CUTSCENE_ACTOR_NAME },
+              portrait: { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: [...CUTSCENE_ART_KINDS, 'player'] }, id: { type: 'string' } } },
+            },
+          },
+        },
+        steps: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_CUTSCENE_STEPS,
+          items: {
+            type: 'object',
+            required: ['kind'],
+            properties: {
+              id: { type: 'string', description: 'Left out, it gets the lowest free s1, s2, …' },
+              kind: { type: 'string', enum: Object.keys(CUTSCENE_STEP_INFO) },
+              together: { type: 'boolean', enum: [true], description: 'The next step starts at once' },
+            },
+          },
+        },
       },
     },
     WorldEventDefinition: {
@@ -600,6 +650,7 @@ export const adminSwaggerSpec = {
     { name: 'Items', description: 'Item definition CRUD' },
     { name: 'Monsters', description: 'Monster definition CRUD' },
     { name: 'World events', description: 'World event definition CRUD' },
+    { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
     { name: 'Skills', description: 'Skill definition CRUD and per-class slot schedules' },
@@ -1020,6 +1071,45 @@ export const adminSwaggerSpec = {
       },
     },
 
+    // ── Cutscenes ──
+    '/api/admin/cutscenes': {
+      get: {
+        tags: ['Cutscenes'],
+        summary: 'List all cutscenes',
+        responses: { 200: { description: 'All cutscene definitions keyed by ID' } },
+      },
+    },
+    '/api/admin/cutscenes/{id}': {
+      put: {
+        tags: ['Cutscenes'],
+        summary: 'Add or update a cutscene',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/CutsceneDefinition' } } },
+        },
+        responses: {
+          200: { description: 'Cutscene saved, returns all cutscenes' },
+          400: { description: 'The problems found, as one error and as a list' },
+        },
+      },
+      delete: {
+        tags: ['Cutscenes'],
+        summary: 'Delete a cutscene',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: { description: 'Cutscene deleted, returns all cutscenes' },
+          400: { description: 'Cutscene not found' },
+        },
+      },
+    },
+
     // ── Dungeons ──
     '/api/admin/dungeons': {
       get: {
@@ -1346,10 +1436,11 @@ export const adminSwaggerSpec = {
         summary: 'Audit which content is missing artwork',
         description: 'Joins every asset folder against the content expected to have art in it. Accounts for the fallback chains the client actually walks, so an id with no art of its own can still report that it renders real art via another kind.',
         parameters: [
-          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
+          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
           { name: 'includeEntries', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "Set to 'true' to include the per-id entries array on each kind" },
           { name: 'missingOnly', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "With includeEntries, set to 'true' to list only ids that have no art of their own" },
           { name: 'limit', in: 'query', required: false, schema: { type: 'number' }, description: 'Cap on entries per kind. Defaults to 500.' },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Report on this version instead of live content. Art live content uses is never an orphan.' },
         ],
         responses: {
           200: {
@@ -1357,6 +1448,7 @@ export const adminSwaggerSpec = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/AssetCoverageReport' } } },
           },
           400: { description: 'Unknown kind — the message lists the valid kinds' },
+          404: { description: 'Version not found' },
           500: { description: 'Failed to compute coverage' },
         },
       },
@@ -1367,7 +1459,7 @@ export const adminSwaggerSpec = {
         summary: 'List every stored asset of one kind',
         description: 'Reads the kind\'s folder and returns full metadata per file, sorted by id. A kind with no folder yet simply returns an empty list.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
         ],
         responses: {
           200: {
@@ -1392,7 +1484,7 @@ export const adminSwaggerSpec = {
         tags: ['Assets'],
         summary: 'Metadata for one asset',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Format varies by kind — see idFormat on GET /api/admin/assets' },
         ],
         responses: {
@@ -1414,7 +1506,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload or replace a PNG',
         description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG — the signature and IHDR chunk are verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Letters, numbers, spaces, dots, dashes, and underscores only; no `..` runs' },
         ],
         requestBody: {
@@ -1443,7 +1535,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete an asset',
         description: 'Idempotent — deleting art that is not there still succeeds, with `removed: false`.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {
@@ -1470,7 +1562,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload artwork (deprecated)',
         description: 'Deprecated alias kept so an older client build does not break mid-deploy. Use POST /api/admin/assets/{kind}/{id}, which returns the stored asset metadata and reports oversized uploads as a JSON 400.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         requestBody: {
@@ -1493,7 +1585,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete artwork (deprecated)',
         description: 'Deprecated alias. Use DELETE /api/admin/assets/{kind}/{id}, which also reports whether a file was actually removed.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {
@@ -1606,7 +1698,7 @@ export const adminSwaggerSpec = {
         tags: ['Versions'],
         summary: 'Deploy a published version to the live game',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Version deployed, returns relocated player count' } },
+        responses: { 200: { description: 'Version deployed, returns relocated player count, and warnings when a live cutscene now names something that is gone' } },
       },
     },
 

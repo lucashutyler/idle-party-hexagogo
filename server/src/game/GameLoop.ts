@@ -25,6 +25,7 @@ import type { AccountStore } from '../auth/AccountStore.js';
 import { DeployScheduler } from './DeployScheduler.js';
 import type { DeployResult } from './DeployScheduler.js';
 import { createDeployScheduleStore } from './DeployScheduleStore.js';
+import { findCutsceneIssues } from './CutsceneContent.js';
 import { preserveTileGuids } from './TileGuids.js';
 import { seedDevContent, seedDevPlayers } from './DevSeed.js';
 
@@ -309,8 +310,10 @@ export class GameLoop {
     //    This keeps player unlock data valid after deploying an old snapshot.
     const snapshot = await this.versionStore.loadSnapshot(versionId);
     const liveWorld = this.contentStore.getWorld();
-    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests ?? []);
+    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes);
     await this.contentStore.replaceAll(snapshot);
+    const warnings = findCutsceneIssues(this.contentStore.toSnapshot()).map(issue => issue.message);
+    for (const warning of warnings) console.warn(`[GameLoop] Deployed with a problem: ${warning}`);
 
     // 2. Rebuild grid, refresh party tiles, relocate displaced parties
     const relocated = this.rebuildGridAndRelocate();
@@ -336,7 +339,7 @@ export class GameLoop {
     }
 
     console.log(`[GameLoop] Deployed version "${version.name}" (${versionId}), relocated ${relocated} parties`);
-    return { success: true, relocated };
+    return { success: true, relocated, ...(warnings.length > 0 ? { warnings } : {}) };
   }
 
   /**

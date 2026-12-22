@@ -42,6 +42,7 @@ import {
   zoneProblems,
 } from '../admin/contentChecks.js';
 import type { ContentSection } from './ContentSections.js';
+import { findCutsceneIssues } from './CutsceneContent.js';
 import { unfixableTables } from './BrokenLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -247,6 +248,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   for (const event of snapshot.worldEvents ?? []) {
     problems.about('worldEvents', event.id);
     problems.push(...worldEventProblems(event).map(problem => `World event '${event.id}' ${problem}`));
+  }
+
+  // --- Cutscenes ---
+  for (const { id, message } of findCutsceneIssues(snapshot)) {
+    problems.about('cutscenes', id);
+    problems.push(message);
   }
 
   // --- Zones ---

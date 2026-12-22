@@ -19,14 +19,17 @@ import type {
   SkillSlot,
   DesignNote,
   WorldEventDefinition,
+  CutsceneDefinition,
+  CutsceneStep,
   WorldTileDefinition,
   WorldMapChange,
   WorldEdit,
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
-import { roomEffectProblems, worldEventProblems, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { cutsceneCountProblem, cutsceneProblems, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, worldEventProblems, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
+import { cutscenesOf, liveScenes } from './CutsceneContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
 import type { MergeZonesInput, MergeZonesSummary } from './ZoneMerge.js';
@@ -37,7 +40,7 @@ import type { ReplaceTextType, TextChange } from './TextReplace.js';
 export const DRAFT_CONTENT_TYPES = [
   'monsters', 'items', 'sets', 'shops', 'henchmen', 'recipes', 'npcs',
   'quests', 'dungeons', 'zones', 'encounters', 'tileTypes',
-  'skills', 'designNotes', 'worldEvents',
+  'skills', 'designNotes', 'worldEvents', 'cutscenes',
 ] as const;
 
 export type DraftContentType = (typeof DRAFT_CONTENT_TYPES)[number];
@@ -64,6 +67,16 @@ type DraftLoadFailure = { success: false; status: 404 | 400; error: string };
 export type DraftBrokenLinksResult = { success: true; removed: number } | DraftLoadFailure;
 
 export type DraftMergeZonesResult = ({ success: true } & MergeZonesSummary) | DraftLoadFailure;
+
+export type DraftCutsceneResult = { success: true; scene: CutsceneDefinition } | DraftLoadFailure;
+
+/** Fields to change on a scene; one left out stays. A null `repeat` makes it play once. */
+export interface CutsceneChange {
+  name?: unknown;
+  triggers?: unknown;
+  repeat?: unknown;
+  cast?: unknown;
+}
 
 export interface ReplaceTextInput {
   find: string;
@@ -108,6 +121,18 @@ export function toRecord<T extends { id: string }>(arr: T[]): Record<string, T> 
   const record: Record<string, T> = Object.create(null);
   for (const entry of arr) record[entry.id] = entry;
   return record;
+}
+
+function noSuchStep(scene: CutsceneDefinition, stepId: string): string {
+  return `Cutscene '${scene.id}' has no step '${stepId}'. Its steps: ${scene.steps.map(s => s.id).join(', ')}.`;
+}
+
+function withStepAt(scene: CutsceneDefinition, step: CutsceneStep, afterStepId: string | undefined): string | CutsceneDefinition {
+  const steps = [...scene.steps];
+  const after = afterStepId ? steps.findIndex(s => s.id === afterStepId) : -1;
+  if (afterStepId && after < 0) return noSuchStep(scene, afterStepId);
+  steps.splice(afterStepId === undefined ? steps.length : after + 1, 0, step);
+  return { ...scene, steps };
 }
 
 /**
@@ -780,6 +805,103 @@ export class DraftEditor {
     });
   }
 
+  // --- Cutscene CRUD ---
+
+  /** Like `worldEventsOf`, with room triggers pointed at the draft's own rooms. */
+  private cutscenesOf(snapshot: ContentSnapshot): CutsceneDefinition[] {
+    snapshot.cutscenes ??= cutscenesOf(snapshot, liveScenes(this.liveContent())) ?? [];
+    return snapshot.cutscenes;
+  }
+
+  private upsertCutsceneCore(snapshot: ContentSnapshot, raw: CutsceneDefinition): string | null {
+    const scene = withCutsceneStepIds(raw);
+    const problems = cutsceneProblems(scene);
+    if (problems.length > 0) return `Cutscene '${scene.id}': ${problems.join(' ')}`;
+    const scenes = this.cutscenesOf(snapshot);
+    const idx = scenes.findIndex(c => c.id === scene.id);
+    const tooMany = idx < 0 ? cutsceneCountProblem(scenes.length + 1) : null;
+    if (tooMany) return tooMany;
+    if (idx >= 0) scenes[idx] = scene; else scenes.push(scene);
+    return null;
+  }
+
+  upsertCutscene(versionId: string, scene: CutsceneDefinition): Promise<DraftResult<CutsceneDefinition>> {
+    return this.editDraft<DraftResult<CutsceneDefinition>>(versionId, async snapshot => {
+      const err = this.upsertCutsceneCore(snapshot, scene);
+      if (err) return { success: false, status: 400, error: err };
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: snapshot.cutscenes ?? [] };
+    });
+  }
+
+  deleteCutscene(versionId: string, id: string): Promise<DraftResult<CutsceneDefinition>> {
+    return this.editDraft<DraftResult<CutsceneDefinition>>(versionId, async snapshot => {
+      const scenes = this.cutscenesOf(snapshot);
+      const idx = scenes.findIndex(c => c.id === id);
+      if (idx < 0) return { success: false, status: 400, error: 'Cutscene not found.' };
+      scenes.splice(idx, 1);
+      await this.persist(versionId, snapshot);
+      return { success: true, snapshot, entries: scenes };
+    });
+  }
+
+  /** Runs one change to a scene and saves the result if it is still sound. `change` returns an error or the new scene. */
+  private editCutscene(versionId: string, id: string, change: (scene: CutsceneDefinition) => string | object): Promise<DraftCutsceneResult> {
+    return this.editDraft<DraftCutsceneResult>(versionId, async snapshot => {
+      const refuse = (error: string): DraftCutsceneResult => ({ success: false, status: 400, error });
+      const scene = this.cutscenesOf(snapshot).find(c => c.id === id);
+      if (!scene) return refuse(`Cutscene '${id}' not found in this draft.`);
+      const changed = change(scene);
+      if (typeof changed === 'string') return refuse(changed);
+      const err = this.upsertCutsceneCore(snapshot, changed as CutsceneDefinition);
+      if (err) return refuse(err);
+      await this.persist(versionId, snapshot);
+      return { success: true, scene: changed as CutsceneDefinition };
+    });
+  }
+
+  updateCutscene(versionId: string, id: string, set: CutsceneChange): Promise<DraftCutsceneResult> {
+    return this.editCutscene(versionId, id, scene => {
+      const given = Object.entries(set).filter(([, value]) => value !== undefined);
+      if (given.length === 0) return 'Nothing to change: give name, triggers, repeat or cast.';
+      const { repeat, ...changed } = { ...scene, ...Object.fromEntries(given) } as CutsceneDefinition;
+      return repeat === null || repeat === undefined ? changed : { ...changed, repeat };
+    });
+  }
+
+  /** Replaces the step with the same id where it stands, or adds a new one after `afterStepId` ('' = first, absent = last). */
+  async upsertCutsceneStep(
+    versionId: string, id: string, input: Record<string, unknown>, afterStepId?: string,
+  ): Promise<DraftCutsceneResult & { stepId?: string }> {
+    let stepId = '';
+    const result = await this.editCutscene(versionId, id, scene => {
+      const step = { ...input, id: input.id ?? nextCutsceneStepId(scene.steps) } as unknown as CutsceneStep;
+      stepId = step.id;
+      if (!scene.steps.some(s => s.id === step.id)) return withStepAt(scene, step, afterStepId);
+      if (afterStepId !== undefined) {
+        return `Step '${step.id}' already exists, so it is replaced where it stands. Leave out afterStepId, or use move_cutscene_step to move it.`;
+      }
+      return { ...scene, steps: scene.steps.map(s => (s.id === step.id ? step : s)) };
+    });
+    return result.success ? { ...result, stepId } : result;
+  }
+
+  moveCutsceneStep(versionId: string, id: string, stepId: string, afterStepId: string): Promise<DraftCutsceneResult> {
+    return this.editCutscene(versionId, id, scene => {
+      const step = scene.steps.find(s => s.id === stepId);
+      if (!step) return noSuchStep(scene, stepId);
+      if (stepId === afterStepId) return 'A step can\'t go after itself.';
+      return withStepAt({ ...scene, steps: scene.steps.filter(s => s !== step) }, step, afterStepId);
+    });
+  }
+
+  deleteCutsceneStep(versionId: string, id: string, stepId: string): Promise<DraftCutsceneResult> {
+    return this.editCutscene(versionId, id, scene => {
+      const steps = scene.steps.filter(s => s.id !== stepId);
+      return steps.length === scene.steps.length ? noSuchStep(scene, stepId) : { ...scene, steps };
+    });
+  }
+
   // --- Design Note CRUD ---
 
   private upsertDesignNoteCore(snapshot: ContentSnapshot, note: DesignNote): string | null {
@@ -951,6 +1073,8 @@ export class DraftEditor {
   mergeZones(versionId: string, input: MergeZonesInput): Promise<DraftMergeZonesResult> {
     return this.editDraft<DraftMergeZonesResult>(versionId, async snapshot => {
       const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : Object.values(this.liveContent().getAllTileTypes());
+      const kept = cutscenesOf(snapshot, liveScenes(this.liveContent()));
+      if (kept?.some(scene => scene.triggers.some(t => t.kind === 'enter_zone' && input.from.includes(t.zoneId)))) snapshot.cutscenes = kept;
       const outcome = mergeZonesInSnapshot(snapshot, input, tileTypes);
       if (typeof outcome === 'string') return { success: false, status: 400, error: outcome };
       await this.persist(versionId, snapshot);
@@ -966,13 +1090,16 @@ export class DraftEditor {
         return { success: false, status: 400, error: `find must be at least ${REPLACE_TEXT_MIN_FIND_LENGTH} characters.` };
       }
       if (find === replace) return { success: false, status: 400, error: 'find and replace are the same.' };
+      const borrowed = snapshot.cutscenes === undefined && types.includes('cutscenes');
+      if (borrowed) this.cutscenesOf(snapshot);
       const plan = planTextReplace(snapshot, find, replace, types);
+      if (borrowed && !plan.changes.some(c => c.type === 'cutscenes')) delete snapshot.cutscenes;
       if (dryRun || plan.changes.length === 0) {
         return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
       }
       plan.apply();
-      const skillErr = this.changedSkillProblems(snapshot, plan.changes);
-      if (skillErr) return { success: false, status: 400, error: skillErr };
+      const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes);
+      if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
     });
@@ -987,6 +1114,15 @@ export class DraftEditor {
       if (!changedIds.has(skill.id)) continue;
       const errors = validateSkillDefinition(migrateLegacySkill(skill), content);
       if (errors.length > 0) return `Skill "${skill.id}" would fail validation: ${errors.join(' ')}`;
+    }
+    return null;
+  }
+
+  private changedCutsceneProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'cutscenes').map(c => c.id));
+    for (const scene of snapshot.cutscenes ?? []) {
+      const problems = changedIds.has(scene.id) ? cutsceneProblems(scene) : [];
+      if (problems.length > 0) return `Cutscene '${scene.id}' would fail validation: ${problems.join(' ')}`;
     }
     return null;
   }
@@ -1011,6 +1147,7 @@ export class DraftEditor {
       case 'skills': return snapshot.skills ?? [];
       case 'designNotes': return snapshot.designNotes ?? [];
       case 'worldEvents': return snapshot.worldEvents ?? [];
+      case 'cutscenes': return cutscenesOf(snapshot, liveScenes(this.liveContent())) ?? [];
     }
   }
 
@@ -1036,6 +1173,7 @@ export class DraftEditor {
       case 'skills': return this.upsertSkillCore(snapshot, entry as SkillDefinition);
       case 'designNotes': return this.upsertDesignNoteCore(snapshot, entry as DesignNote);
       case 'worldEvents': return this.upsertWorldEventCore(snapshot, entry as WorldEventDefinition);
+      case 'cutscenes': return this.upsertCutsceneCore(snapshot, entry as CutsceneDefinition);
     }
   }
 
@@ -1084,6 +1222,7 @@ export class DraftEditor {
       case 'skills': return this.deleteSkill(versionId, id);
       case 'designNotes': return this.deleteDesignNote(versionId, id);
       case 'worldEvents': return this.deleteWorldEvent(versionId, id);
+      case 'cutscenes': return this.deleteCutscene(versionId, id);
     }
   }
 }

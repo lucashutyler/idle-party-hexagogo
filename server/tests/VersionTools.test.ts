@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameLoop as GameLoopType } from '../src/game/GameLoop.js';
+import type { CutsceneDefinition } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 
 let GameLoop: typeof GameLoopType;
@@ -120,6 +121,50 @@ describe('version tools', () => {
     expect(JSON.stringify((await call('GET', `/versions/${draft}/problems`)).body.advice)).toContain('lonely');
     expect((await call('POST', `/versions/${draft}/publish`)).status).toBe(200);
     expect((await call('POST', `/versions/${draft}/deploy`)).status).toBe(200);
+  });
+
+  it('checks the live cutscenes a version without any keeps, and warns when a deploy leaves one pointing at nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const npc = { id: 'keeper', name: 'Keeper', emoji: 'K', greeting: 'Hi.' };
+    await loop.contentStore.addOrUpdateNpc(npc);
+    const [room] = loop.contentStore.getWorld().tiles;
+    const scene: CutsceneDefinition = {
+      id: 'meeting', name: 'Meeting', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
+      triggers: [{ kind: 'npc_talk', npcId: 'keeper' }, { kind: 'enter_room', roomId: room.id }],
+    };
+    await loop.contentStore.addOrUpdateCutscene(scene);
+    const old = (edit: (s: ContentSnapshot) => void) => (s: ContentSnapshot) => {
+      delete s.cutscenes;
+      s.world.tiles.find(t => t.id === room.id)!.id = 'renamed-room';
+      edit(s);
+    };
+
+    const sound = await version('Old', old(() => {}), false);
+    expect((await call('GET', `/versions/${sound}/problems`)).body.problems).toEqual([]);
+    expect((await call('GET', `/versions/${sound}/diff`)).body.sections).toEqual([]);
+
+    const removeNpc = old(s => { s.npcs = []; });
+    const broken = await version('Old without the NPC', removeNpc, false);
+    const message = "Cutscene 'meeting' trigger npc_talk names unknown npc 'keeper'.";
+    expect((await call('GET', `/versions/${broken}/problems`)).body.problems).toEqual([{ type: 'cutscenes', id: 'meeting', message, fixable: false }]);
+    expect((await call('POST', `/versions/${broken}/publish`)).body).toMatchObject({ problems: [message] });
+
+    const publishedLongAgo = await version('Published long ago', removeNpc);
+    expect((await call('POST', `/versions/${publishedLongAgo}/deploy`)).body).toMatchObject({ success: true, warnings: [message] });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(message));
+    expect(loop.contentStore.getAllCutscenes()).toEqual({ meeting: scene });
+  });
+
+  it('points a room trigger at the live room when a deploy swaps the ids', async () => {
+    const [room] = loop.contentStore.getWorld().tiles;
+    const id = await version('New ids', s => {
+      s.world.tiles.find(t => t.id === room.id)!.id = 'draft-room';
+      s.cutscenes = [{ id: 'a', name: 'A', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }], triggers: [{ kind: 'enter_room', roomId: 'draft-room' }] }];
+    });
+    const { body } = await call('POST', `/versions/${id}/deploy`);
+    expect(body).toMatchObject({ success: true });
+    expect(body.warnings).toBeUndefined();
+    expect(loop.contentStore.getCutscene('a')?.triggers).toEqual([{ kind: 'enter_room', roomId: room.id }]);
   });
 
   it('schedules and cancels for a signed-in admin only, and keeps a scheduled version from being deleted', async () => {

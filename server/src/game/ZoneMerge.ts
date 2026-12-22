@@ -1,4 +1,4 @@
-import type { EncounterTableEntry, TileTypeDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, TileTypeDefinition, ZoneDefinition } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from './VersionStore.js';
 
 export interface MergeZonesInput {
@@ -22,6 +22,8 @@ export interface MergeZonesSummary {
   dungeonFloorsPinned: number;
   /** Hunt objectives that named an absorbed zone and now cover the whole merged zone. */
   huntsRepointed: number;
+  /** Cutscenes that played on entering an absorbed zone and now play on entering the merged zone. */
+  cutscenesRepointed: number;
 }
 
 function sameTable(a: readonly EncounterTableEntry[], b: readonly EncounterTableEntry[]): boolean {
@@ -76,6 +78,17 @@ function starterProblem(involved: readonly ZoneDefinition[], requested: boolean 
     return `into.starterZone ${requested} would change the starter status of every room in ${involved.map(z => z.id).join(', ')}.`;
   }
   return null;
+}
+
+function repointCutscenes(scenes: readonly CutsceneDefinition[], removed: ReadonlySet<string>, zoneId: string): number {
+  let repointed = 0;
+  for (const scene of scenes) {
+    if (!scene.triggers.some(t => t.kind === 'enter_zone' && removed.has(t.zoneId))) continue;
+    const others = scene.triggers.filter(t => t.kind !== 'enter_zone' || (t.zoneId !== zoneId && !removed.has(t.zoneId)));
+    scene.triggers = [...others, { kind: 'enter_zone', zoneId }];
+    repointed++;
+  }
+  return repointed;
 }
 
 function unionRange(zones: readonly ZoneDefinition[]): [number, number] {
@@ -169,9 +182,10 @@ export function mergeZonesInSnapshot(
       huntsRepointed++;
     }
   }
+  const cutscenesRepointed = repointCutscenes(snapshot.cutscenes ?? [], removed, zone.id);
   const targetIndex = snapshot.zones.findIndex(z => z.id === zone.id);
   if (targetIndex >= 0) snapshot.zones[targetIndex] = zone; else snapshot.zones.push(zone);
   snapshot.zones = snapshot.zones.filter(z => !removed.has(z.id));
 
-  return { zone, removedZoneIds, roomsRepointed, roomsPinned: roomsToPin.length, dungeonFloorsPinned, huntsRepointed };
+  return { zone, removedZoneIds, roomsRepointed, roomsPinned: roomsToPin.length, dungeonFloorsPinned, huntsRepointed, cutscenesRepointed };
 }

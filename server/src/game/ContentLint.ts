@@ -1,13 +1,14 @@
 import {
   areasReachedFrom,
   buildRouteIndex,
+  cutsceneProblems,
   indexItemSources,
   isAuthoredMonsterLevel,
   isGridShape,
   isTileTraversable,
   suggestTierFromHp,
 } from '@idle-party-rpg/shared';
-import type { EncounterTableEntry } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import type { ContentSnapshot } from './VersionStore.js';
@@ -21,11 +22,13 @@ export interface ContentAdvice {
 }
 
 const LISTED_IDS = 20;
+const MAX_SCENES_PER_MOMENT = 2;
 
 /** Entries nothing uses, gear with no price, monsters that drop nothing and rooms nobody can reach. */
 export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
   const { monsters, items, zones, world } = snapshot;
   const { encounters = [], shops = [], npcs = [], quests = [], dungeons = [], recipes = [], henchmen = [] } = snapshot;
+  const cutscenes = (snapshot.cutscenes ?? []).filter(c => cutsceneProblems(c).length === 0);
   const advice: ContentAdvice[] = [];
   const add = (rule: string, type: ContentSection, title: string, entries: readonly { id: string }[]): void => {
     if (entries.length > 0) advice.push({ rule, type, title, ids: entries.map(entry => entry.id) });
@@ -64,6 +67,13 @@ export function findContentAdvice(snapshot: ContentSnapshot): ContentAdvice[] {
   add('recipe-untaught', 'recipes', 'Recipes that must be learned but nothing teaches',
     recipes.filter(r => r.mustLearn && !findRecipeTeacher(r.id, items, quests)));
 
+  const placedDungeons = placed('dungeonId');
+  add('cutscene-no-trigger', 'cutscenes', 'Cutscenes with no trigger, so they never play', cutscenes.filter(c => c.triggers.length === 0));
+  add('cutscene-unreachable', 'cutscenes', 'Cutscenes whose NPC or dungeon is in no room', cutscenes.filter(c => c.triggers.some(t =>
+    (t.kind === 'npc_talk' && !placedNpcs.has(t.npcId))
+    || ((t.kind === 'dungeon_floor' || t.kind === 'dungeon_cleared') && !placedDungeons.has(t.dungeonId)))));
+  add('cutscene-crowded', 'cutscenes', `More than ${MAX_SCENES_PER_MOMENT} cutscenes on one moment, so they play one after another`, crowdedCutscenes(cutscenes));
+
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', roomsCutOff(snapshot));
   return advice;
 }
@@ -89,6 +99,18 @@ export function findMonsterAdvice({ monsters }: ContentSnapshot): ContentAdvice[
 export function formatContentAdvice({ title, ids }: ContentAdvice): string {
   const more = ids.length > LISTED_IDS ? `, … (+${ids.length - LISTED_IDS} more)` : '';
   return `${title} (${ids.length}): ${ids.slice(0, LISTED_IDS).join(', ')}${more}.`;
+}
+
+function crowdedCutscenes(cutscenes: readonly CutsceneDefinition[]): CutsceneDefinition[] {
+  const byMoment = new Map<string, Set<CutsceneDefinition>>();
+  for (const scene of cutscenes) {
+    for (const trigger of scene.triggers) {
+      const moment = Object.entries(trigger).sort(([a], [b]) => a.localeCompare(b)).join('|');
+      byMoment.set(moment, (byMoment.get(moment) ?? new Set()).add(scene));
+    }
+  }
+  const crowded = new Set([...byMoment.values()].filter(scenes => scenes.size > MAX_SCENES_PER_MOMENT).flatMap(scenes => [...scenes]));
+  return cutscenes.filter(scene => crowded.has(scene));
 }
 
 function roomsCutOff({ world, tileTypes = [] }: ContentSnapshot): { id: string }[] {
