@@ -185,7 +185,7 @@
 ) {
   --mt-btn-bg: var(--grad-success);
   --mt-btn-edge: var(--edge-success);
-  --mt-btn-fg: var(--text-1);
+  --mt-btn-fg: #fff;
 }
 
 :is(
@@ -205,13 +205,13 @@
 ) {
   --mt-btn-bg: var(--grad-danger);
   --mt-btn-edge: var(--edge-danger);
-  --mt-btn-fg: var(--text-1);
+  --mt-btn-fg: #fff;
 }
 
 .room-view-action-dungeon {
   --mt-btn-bg: linear-gradient(180deg, #c08bff 0%, #7b3fe0 100%);
   --mt-btn-edge: #43207f;
-  --mt-btn-fg: var(--text-1);
+  --mt-btn-fg: #fff;
 }
 
 .room-view-action-travel {
@@ -301,7 +301,7 @@
   font-size: var(--fs-xl);
   line-height: 1;
   text-align: center;
-  color: var(--text-1);
+  color: #fff;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
   background: var(--grad-danger);
   border: 2px solid var(--outline);
@@ -313,7 +313,7 @@
 }
 
 :is(.player-options-close, .room-view-close, .chat-popout-header-actions button):is(:hover, :active) {
-  color: var(--text-1);
+  color: #fff;
   background: var(--grad-danger);
   border-color: var(--outline);
 }
@@ -499,12 +499,12 @@
 }
 
 .social-badge.friend {
-  color: var(--text-1);
+  color: #fff;
   background: var(--grad-success);
 }
 
 :is(.social-badge.blocked) {
-  color: var(--text-1);
+  color: #fff;
   background: var(--grad-danger);
 }
 

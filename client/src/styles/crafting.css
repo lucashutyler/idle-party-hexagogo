@@ -70,7 +70,7 @@
   font-size: var(--fs-xs); padding: 4px 10px;
   background: var(--grad-danger); border: 2px solid var(--outline);
   box-shadow: 0 3px 0 var(--edge-danger), inset 0 1px 0 var(--stroke-hi);
-  color: var(--text-1); border-radius: var(--radius-sm); cursor: pointer;
+  color: #fff; border-radius: var(--radius-sm); cursor: pointer;
 }
 .craft-cancel-btn:hover { filter: brightness(1.08); }
 .craft-cancel-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--edge-danger), inset 0 1px 0 var(--stroke-hi); }
