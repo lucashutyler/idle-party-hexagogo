@@ -2,18 +2,23 @@ import {
   ALL_CLASS_NAMES, ANALYTICS_ACTIONS, ANALYTICS_FUNNEL, ANALYTICS_MILESTONES, ANALYTICS_VIEWS, CLASS_DEFINITIONS, isAnalyticsAction, isAnalyticsView,
 } from '@idle-party-rpg/shared';
 import type {
-  AnalyticsActionRow, AnalyticsCohort, AnalyticsCount, AnalyticsDay, AnalyticsFunnelStep, AnalyticsMilestone, AnalyticsRange, AnalyticsReport,
-  AnalyticsReturnRate, AnalyticsView, AnalyticsViewRow,
+  AnalyticsActionRow, AnalyticsBreaks, AnalyticsCohort, AnalyticsCount, AnalyticsDay, AnalyticsFunnelStep, AnalyticsMilestone, AnalyticsPlayerFilter,
+  AnalyticsRange, AnalyticsReport, AnalyticsReturnRate, AnalyticsSplit, AnalyticsSplitRow, AnalyticsStep, AnalyticsStepCount, AnalyticsView, AnalyticsViewRow,
 } from '@idle-party-rpg/shared';
 import type { AnalyticsAccount, AnalyticsCharacter } from './AnalyticsService.js';
 import type { AnalyticsPerson, AnalyticsVisit } from './AnalyticsStore.js';
 import { DAY_MS, dayKey, dayNumber, mondayOf } from './days.js';
+import { LEVEL_BAND_LABELS, levelBand } from './levelBands.js';
 
 export const QUIET_DAYS = 3;
 const RETURN_DAYS = [1, 3, 7, 14, 30];
 const COHORT_DAYS = [1, 7, 30];
 const COHORT_WEEKS = 8;
-const LEVEL_BANDS: readonly (readonly [number, number])[] = [[1, 1], [2, 4], [5, 9], [10, 14], [15, 19], [20, 29], [30, 39], [40, 49], [50, Infinity]];
+const COMEBACK_DAYS = [3, 7, 14, 30];
+const BREAK_LENGTHS: readonly (readonly [string, number])[] = [['1 to 2 days', 2], ['3 to 6 days', 6], ['7 to 13 days', 13], ['14 to 29 days', 29], ['30 days or more', Infinity]];
+const DAYS_PER_WEEK: readonly (readonly [string, number])[] = [['Under 1', 1], ['1 to 2', 3], ['3 to 4', 5], ['5 to 6', 6.5], ['Every day', Infinity]];
+/** The funnel steps that are a level, and the level. */
+export const LEVEL_STEPS: readonly (readonly [AnalyticsFunnelStep, number])[] = [['level_2', 2], ['level_3', 3], ['level_5', 5], ['level_10', 10]];
 const FUNNEL_STEPS = Object.keys(ANALYTICS_FUNNEL) as AnalyticsFunnelStep[];
 const DIRECT_SOURCE = 'direct';
 
@@ -21,6 +26,8 @@ export interface AnalyticsReportInput {
   now: number;
   rangeDays: AnalyticsRange;
   includeStaff: boolean;
+  filter: AnalyticsPlayerFilter;
+  tutorialQuestId: string | null;
   trackingSince: number;
   people: Readonly<Record<string, AnalyticsPerson>>;
   aliases: Readonly<Record<string, string>>;
@@ -30,7 +37,7 @@ export interface AnalyticsReportInput {
 }
 
 export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsReport {
-  const { now, rangeDays, includeStaff, trackingSince } = input;
+  const { now, rangeDays, includeStaff, trackingSince, filter, tutorialQuestId } = input;
   const today = dayNumber(now);
   const firstDay = today - rangeDays + 1;
   const from = firstDay * DAY_MS;
@@ -51,6 +58,8 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
   const quiet = newPeople.filter(person => person.lastSeen < now - QUIET_DAYS * DAY_MS);
   const quietPlayers = quiet.filter(isPlayer);
   const everNewPlayers = everNew.filter(isPlayer);
+  const everNewMatching = everNewPlayers.filter(person => matchesFilter(person, filter));
+  const allPlayers = [...people.values()].filter(isPlayer);
   const characters = input.characters.filter(character => !staff.has(character.username));
   const { rows: views, unopened } = viewRows(visits);
 
@@ -69,9 +78,10 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
       medianVisitMs: median(visits.map(visit => visit.activeMs)),
     },
     daily: dailyRows(firstDay, today, active, visits, accounts),
-    funnel: FUNNEL_STEPS.map((step, i) => ({ id: step, label: ANALYTICS_FUNNEL[step], count: newPeople.filter(person => furthestStep(person) >= i).length })),
+    funnel: FUNNEL_STEPS.map((step, i) => ({ id: step, label: ANALYTICS_FUNNEL[step], count: newPeople.filter(person => furthestStep(person) >= i).length, ...timeToStep(newPeople, step) })),
     milestones: (Object.entries(ANALYTICS_MILESTONES) as [AnalyticsMilestone, string][])
-      .map(([id, label]) => ({ id, label, count: newPlayers.filter(person => person.steps[id] !== undefined).length }))
+      .filter(([id]) => id !== 'tutorial_done' || tutorialQuestId !== null)
+      .map(([id, label]): AnalyticsStepCount => ({ id, label, count: newPlayers.filter(person => person.steps[id] !== undefined).length, ...timeToStep(newPlayers, id) }))
       .sort((a, b) => b.count - a.count),
     milestoneBase: newPlayers.length,
     quiet: {
@@ -84,10 +94,20 @@ export function buildAnalyticsReport(input: AnalyticsReportInput): AnalyticsRepo
     views,
     unopenedViews: unopened,
     actions: actionRows(visits),
-    devices: tally(active.map(person => person.device), device => device[0].toUpperCase() + device.slice(1)),
-    sources: tally(newPeople.map(person => person.source ?? DIRECT_SOURCE), source => source === DIRECT_SOURCE ? 'Direct or unknown' : source),
-    returnRates: RETURN_DAYS.map(days => returnRate(everNewPlayers, days, today)),
-    cohorts: cohortRows(everNewPlayers, today),
+    devices: tally(active.map(person => person.device), deviceLabel),
+    sources: tally(newPeople.map(person => person.source ?? DIRECT_SOURCE), sourceLabel),
+    filter,
+    filterOptions: {
+      classes: tally(allPlayers.map(person => person.className), classLabel),
+      devices: tally(allPlayers.map(person => person.device), deviceLabel),
+      sources: tally(allPlayers.map(person => person.source ?? DIRECT_SOURCE), sourceLabel),
+      levels: levelBands(allPlayers.map(person => person.level ?? 1)),
+    },
+    splits: splitRows(everNewMatching, today),
+    breaks: breakRows(allPlayers.filter(person => matchesFilter(person, filter)), firstDay, today),
+    tutorialQuestId,
+    returnRates: RETURN_DAYS.map(days => returnRate(everNewMatching, days, today)),
+    cohorts: cohortRows(everNewMatching, today),
     levels: levelBands(characters.map(character => character.level)),
     classes: ALL_CLASS_NAMES
       .map(id => ({ id, label: CLASS_DEFINITIONS[id].displayName, count: characters.filter(character => character.className === id).length }))
@@ -110,7 +130,106 @@ function furthestStep(person: AnalyticsPerson): number {
   FUNNEL_STEPS.forEach((step, i) => {
     if (person.steps[step] !== undefined) furthest = i;
   });
+  for (const [step, level] of LEVEL_STEPS) {
+    if ((person.level ?? 0) >= level) furthest = Math.max(furthest, FUNNEL_STEPS.indexOf(step));
+  }
   return furthest;
+}
+
+/** From being first seen. Steps with no recorded time are left out. */
+function timeToStep(people: readonly AnalyticsPerson[], step: AnalyticsStep): { medianMs: number | null; timed: number } {
+  const times = people.flatMap(person => {
+    const at = person.steps[step];
+    return at === undefined ? [] : [Math.max(0, at - person.firstSeen)];
+  });
+  return { medianMs: median(times), timed: times.length };
+}
+
+function classLabel(id: string): string {
+  return ALL_CLASS_NAMES.find(name => name === id) ? CLASS_DEFINITIONS[id as keyof typeof CLASS_DEFINITIONS].displayName : id;
+}
+
+function deviceLabel(device: string): string {
+  return device[0].toUpperCase() + device.slice(1);
+}
+
+function sourceLabel(source: string): string {
+  return source === DIRECT_SOURCE ? 'Direct or unknown' : source;
+}
+
+function matchesFilter(person: AnalyticsPerson, filter: AnalyticsPlayerFilter): boolean {
+  return (filter.className === undefined || person.className === filter.className)
+    && (filter.device === undefined || person.device === filter.device)
+    && (filter.source === undefined || (person.source ?? DIRECT_SOURCE) === filter.source)
+    && (filter.levels === undefined || levelBand(person.level ?? 1) === filter.levels)
+    && (filter.partied === undefined || (person.steps.partied !== undefined) === filter.partied)
+    && (filter.guilded === undefined || (person.steps.guilded !== undefined) === filter.guilded);
+}
+
+/** Return rates side by side for groups of new players. */
+function splitRows(players: readonly AnalyticsPerson[], today: number): AnalyticsSplit[] {
+  const split = (id: string, label: string, groupOf: (person: AnalyticsPerson) => string, labelOf: (group: string) => string, order?: readonly string[]): AnalyticsSplit => {
+    const groups = new Map<string, AnalyticsPerson[]>();
+    for (const person of players) {
+      const group = groupOf(person);
+      const members = groups.get(group);
+      if (members) members.push(person);
+      else groups.set(group, [person]);
+    }
+    const rows = [...groups].map(([group, members]): AnalyticsSplitRow => ({
+      id: group, label: labelOf(group), players: members.length, returns: COHORT_DAYS.map(days => returnRate(members, days, today)),
+    }));
+    return { id, label, rows: rows.sort((a, b) => (order ? order.indexOf(a.id) - order.indexOf(b.id) : b.players - a.players)) };
+  };
+  const when = (step: AnalyticsMilestone) => (person: AnalyticsPerson): string => {
+    const at = person.steps[step];
+    if (at === undefined) return 'never';
+    return at - person.firstSeen < DAY_MS ? 'first_day' : 'later';
+  };
+  const whenLabels: Record<string, string> = { first_day: 'In their first day', later: 'Later', never: 'Not yet' };
+  const whenOrder = Object.keys(whenLabels);
+  return [
+    split('class', 'Class', person => person.className ?? 'unknown', id => (id === 'unknown' ? 'Not recorded' : classLabel(id))),
+    split('partied', ANALYTICS_MILESTONES.partied, when('partied'), id => whenLabels[id], whenOrder),
+    split('guilded', ANALYTICS_MILESTONES.guilded, when('guilded'), id => whenLabels[id], whenOrder),
+    split('level', 'Level reached', person => levelBand(person.level ?? 1), id => id, LEVEL_BAND_LABELS),
+    split('device', 'Device', person => person.device, deviceLabel),
+    split('source', 'Where they came from', person => person.source ?? DIRECT_SOURCE, sourceLabel),
+  ];
+}
+
+function breakRows(players: readonly AnalyticsPerson[], firstDay: number, today: number): AnalyticsBreaks {
+  const perWeek: number[] = [];
+  const ended: number[] = [];
+  const away: { days: number; back: boolean }[] = [];
+  for (const { days } of players) {
+    if (days.length === 0) continue;
+    const played = days.filter(day => day >= firstDay).length;
+    if (played > 0) perWeek.push((played * 7) / Math.max(7, today - Math.max(firstDay, days[0]) + 1));
+    for (let i = 1; i < days.length; i++) {
+      const off = days[i] - days[i - 1] - 1;
+      if (off < 1) continue;
+      ended.push(off);
+      away.push({ days: off, back: true });
+    }
+    // Today isn't over, so it is not a day off yet.
+    away.push({ days: today - days[days.length - 1] - 1, back: false });
+  }
+  return {
+    daysPerWeek: buckets(perWeek, DAYS_PER_WEEK, (value, max) => value < max),
+    lengths: buckets(ended, BREAK_LENGTHS, (value, max) => value <= max),
+    typicalDays: median(ended),
+    comebacks: COMEBACK_DAYS.map(days => {
+      const reached = away.filter(stretch => stretch.days >= days);
+      return { days, away: reached.length, returned: reached.filter(stretch => stretch.back).length };
+    }),
+  };
+}
+
+function buckets(values: readonly number[], bounds: readonly (readonly [string, number])[], fits: (value: number, max: number) => boolean): AnalyticsCount[] {
+  const counts = bounds.map(() => 0);
+  for (const value of values) counts[bounds.findIndex(([, max]) => fits(value, max))]++;
+  return bounds.map(([label], i) => ({ id: label, label, count: counts[i] }));
 }
 
 function dailyRows(
@@ -189,10 +308,7 @@ function cohortRows(players: readonly AnalyticsPerson[], today: number): Analyti
 }
 
 function levelBands(levels: readonly number[]): AnalyticsCount[] {
-  return LEVEL_BANDS.map(([min, max]) => {
-    const label = max === Infinity ? `${min}+` : min === max ? `${min}` : `${min}-${max}`;
-    return { id: label, label, count: levels.filter(level => level >= min && level <= max).length };
-  });
+  return LEVEL_BAND_LABELS.map(label => ({ id: label, label, count: levels.filter(level => levelBand(level) === label).length }));
 }
 
 function tally(ids: readonly (string | undefined)[], labelOf: (id: string) => string): AnalyticsCount[] {

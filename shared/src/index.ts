@@ -1214,7 +1214,38 @@ export type {
   AnalyticsReturnRate,
   AnalyticsCohort,
   AnalyticsReport,
+  AnalyticsStepCount,
+  AnalyticsPlayerFilter,
+  AnalyticsSplit,
+  AnalyticsSplitRow,
+  AnalyticsBreaks,
 } from './systems/AnalyticsTypes.js';
+export {
+  FIGHT_RESULTS,
+  PARTY_KINDS,
+  ITEM_OUTCOMES,
+  GAME_EVENTS,
+  OUTCOME_ALL,
+  OUTCOME_MIN_PLAYERS,
+  OUTCOME_MIN_FIGHTS,
+  IGNORED_ITEM,
+  wipeRate,
+} from './systems/OutcomeTypes.js';
+export type {
+  FightResult,
+  PartyKind,
+  ItemOutcome,
+  GameEvent,
+  OutcomeXpSample,
+  OutcomeXpCell,
+  OutcomeXpSources,
+  OutcomeFightRow,
+  OutcomePartyRow,
+  OutcomeItemRow,
+  OutcomeTotal,
+  OutcomeDayRow,
+  OutcomeReport,
+} from './systems/OutcomeTypes.js';
 export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } from './systems/ReportTypes.js';
 export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';

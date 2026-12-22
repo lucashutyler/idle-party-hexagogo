@@ -3,10 +3,10 @@ import {
   ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, isAnalyticsAction, isAnalyticsView,
 } from '@idle-party-rpg/shared';
 import type {
-  AnalyticsAction, AnalyticsBatch, AnalyticsDevice, AnalyticsEvent, AnalyticsMilestone, AnalyticsRange, AnalyticsReport, AnalyticsStep, ClassName,
+  AnalyticsAction, AnalyticsBatch, AnalyticsDevice, AnalyticsEvent, AnalyticsMilestone, AnalyticsPlayerFilter, AnalyticsRange, AnalyticsReport, AnalyticsStep, ClassName,
 } from '@idle-party-rpg/shared';
 import type { AnalyticsPerson, AnalyticsState, AnalyticsStore, AnalyticsVisit } from './AnalyticsStore.js';
-import { buildAnalyticsReport } from './AnalyticsReport.js';
+import { LEVEL_STEPS, buildAnalyticsReport } from './AnalyticsReport.js';
 import { DAY_MS, dayNumber } from './days.js';
 
 const TICK_MS = 60_000;
@@ -39,6 +39,8 @@ export interface PlayerFacts {
   hasKill: boolean;
   hasFinishedQuest: boolean;
   isPartied: boolean;
+  className: string | null;
+  guildJoinedAt: number | null;
 }
 
 export interface AnalyticsAccount {
@@ -55,6 +57,8 @@ export interface AnalyticsCharacter {
 
 export interface AnalyticsSources {
   playerFacts(username: string): PlayerFacts | null;
+  /** When this player first turned the quest in. */
+  questFinishedAt(username: string, questId: string): number | null;
   accounts(): AnalyticsAccount[];
   characters(): AnalyticsCharacter[];
 }
@@ -150,7 +154,20 @@ export class AnalyticsService {
     this.sample(accountId(username));
   }
 
-  async report(rangeDays: AnalyticsRange, includeStaff: boolean): Promise<AnalyticsReport> {
+  /** Which quest finishes the tutorial, null for none. Everyone's step is worked out again. False when recording is off. */
+  setTutorialQuest(questId: string | null): boolean {
+    if (!this.enabled) return false;
+    if (questId) this.state.tutorialQuestId = questId;
+    else delete this.state.tutorialQuestId;
+    for (const person of Object.values(this.state.people)) {
+      delete person.steps.tutorial_done;
+      this.sampleTutorial(person);
+    }
+    this.dirty = true;
+    return true;
+  }
+
+  async report(rangeDays: AnalyticsRange, includeStaff: boolean, filter: AnalyticsPlayerFilter = {}): Promise<AnalyticsReport> {
     const now = this.now();
     const since = (dayNumber(now) - rangeDays + 1) * DAY_MS;
     // Before the read, by id: a visit saved while the files are read is in both.
@@ -162,6 +179,8 @@ export class AnalyticsService {
       now,
       rangeDays,
       includeStaff,
+      filter,
+      tutorialQuestId: this.state.tutorialQuestId ?? null,
       trackingSince: this.state.trackingSince,
       people: this.state.people,
       aliases: this.state.aliases,
@@ -277,22 +296,34 @@ export class AnalyticsService {
     const person = this.personOf(personId);
     const facts = person?.username ? this.sources.playerFacts(person.username) : null;
     if (!person || !facts?.hasCharacter) return;
-    if (person.level !== facts.level) {
+    const className = facts.className ?? undefined;
+    for (const [step, level] of LEVEL_STEPS) {
+      // Someone already past the level when the step was added would get today's date for it.
+      if (facts.level >= level && (person.level ?? 0) < level) this.reach(person, step);
+    }
+    if (person.level !== facts.level || person.className !== className) {
       person.level = facts.level;
+      person.className = className;
       this.dirty = true;
     }
     this.reach(person, 'class_chosen');
     if (facts.hasKill) this.reach(person, 'first_kill');
-    if (facts.level >= 2) this.reach(person, 'level_2');
-    if (facts.level >= 5) this.reach(person, 'level_5');
-    if (facts.level >= 10) this.reach(person, 'level_10');
     if (facts.hasFinishedQuest) this.reach(person, 'quest_done');
     if (facts.isPartied) this.reach(person, 'partied');
+    if (facts.guildJoinedAt !== null) this.reach(person, 'guilded', facts.guildJoinedAt);
+    this.sampleTutorial(person);
   }
 
-  private reach(person: AnalyticsPerson, step: AnalyticsStep): void {
+  private sampleTutorial(person: AnalyticsPerson): void {
+    const questId = this.state.tutorialQuestId;
+    if (!questId || !person.username || person.steps.tutorial_done !== undefined) return;
+    const at = this.sources.questFinishedAt(person.username, questId);
+    if (at !== null) this.reach(person, 'tutorial_done', at);
+  }
+
+  private reach(person: AnalyticsPerson, step: AnalyticsStep, at: number = this.now()): void {
     if (person.steps[step] !== undefined) return;
-    person.steps[step] = this.now();
+    person.steps[step] = at;
     this.dirty = true;
   }
 
@@ -331,6 +362,7 @@ function mergePeople(account: AnalyticsPerson, browser: AnalyticsPerson): Analyt
     ...newer,
     ...older,
     ...(account.level !== undefined ? { level: account.level } : {}),
+    ...(account.className !== undefined ? { className: account.className } : {}),
     lastSeen: Math.max(account.lastSeen, browser.lastSeen),
     lastView: (account.lastSeen >= browser.lastSeen ? account : browser).lastView,
     days: [...new Set([...account.days, ...browser.days])].sort((a, b) => a - b),

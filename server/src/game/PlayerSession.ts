@@ -197,12 +197,13 @@ import { questOnlyCollectItems } from './QuestKeptItems.js';
 import { TOWN_ROOM_TYPE, hasPortalItems, portalDestination } from './TownPortal.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
 import { gateIndex, gatesOpenedByLevel } from './GateIndexCache.js';
+import type { GameOutcomeSink } from './GameOutcomes.js';
 import { roomLevelBands } from './RoomLevels.js';
 import type { LevelBand } from './RoomLevels.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
-import type { ChatRemover, RemovedChatLine } from '@idle-party-rpg/shared';
+import type { ChatRemover, CompletedJobEvent, GameEvent, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
 import type { LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
@@ -278,6 +279,7 @@ export class PlayerSession {
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
   private boundRoomId: string | null = null;
+  outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number) => void;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
@@ -446,8 +448,16 @@ export class PlayerSession {
   consumePotions(used: Record<string, number>): void {
     if (!this.character) return;
     for (const [itemId, count] of Object.entries(used)) {
-      if (count > 0) destroyItems(this.character.inventory, itemId, count);
+      if (count > 0) this.noteItem(itemId, 'used', destroyItems(this.character.inventory, itemId, count).removed);
     }
+  }
+
+  private noteItem(itemId: string, outcome: ItemOutcome, count = 1): void {
+    this.outcomes?.item(this.username, itemId, outcome, count);
+  }
+
+  private noteEvent(event: GameEvent, count = 1): void {
+    this.outcomes?.event([this.username], event, count);
   }
 
   handleSetPotionBelt(slot: number, itemId: string | null): string | null {
@@ -470,6 +480,7 @@ export class PlayerSession {
     if (!canClassEquipItem(def, this.character.className)) return `Only ${(def.classRestriction ?? []).join(', ')} can drink ${def.name}.`;
     if ((this.character.inventory[itemId] ?? 0) < 1) return `You don't have a ${def.name}.`;
     destroyItems(this.character.inventory, itemId, 1);
+    this.noteItem(itemId, 'used');
     const minutes = Math.min(MAX_ELIXIR_MINUTES, Math.max(1, def.elixir.durationMinutes));
     this.activeElixir = { itemId, expiresAtMs: now + minutes * 60_000 };
     this.addLogEntry(`You drink ${withArticle(def.name)}: ${describeElixirBonuses(def.elixir.bonuses)} for ${minutes} minutes.`, 'unlock');
@@ -494,6 +505,7 @@ export class PlayerSession {
     }
 
     this.removeFromInventory(itemId, quantity);
+    this.noteItem(itemId, 'salvaged', quantity);
     const given = rollSalvage(plan.table, plan.returned, quantity, rng);
     for (const stack of given) this.addToInventory(stack.itemId, stack.quantity);
     const names = given.map(s => `${s.quantity} ${lookup(s.itemId)?.name ?? s.itemId}`).join(', ');
@@ -515,6 +527,7 @@ export class PlayerSession {
     const kept = this.protectedItemRefusal(itemId);
     if (kept) return kept;
     this.removeFromInventory(itemId, 1);
+    this.noteItem(itemId, 'used');
     this.learnRecipe(recipe);
     this.refreshCollectQuests();
     return null;
@@ -582,6 +595,7 @@ export class PlayerSession {
     let goldAdded = 0;
     if (rewards.gold > 0) {
       goldAdded = addGold(this.character, rewards.gold);
+      this.noteEvent('gold_fights', goldAdded);
       this.addLogEntry(`+${rewards.gold} Gold`, 'loot');
     }
 
@@ -590,6 +604,7 @@ export class PlayerSession {
     for (const [i, itemId] of rewards.items.entries()) {
       const reward = this.storeRewardItem(itemId);
       if (!reward) continue;
+      this.noteItem(itemId, reward.stored ? 'dropped' : 'left');
       if (reward.stored) {
         stored.push(itemId);
         const source = rewards.itemSources?.[i];
@@ -634,6 +649,7 @@ export class PlayerSession {
   /** Journal lines, recap moment and skill unlocks for levels just gained. */
   private logLevelUps(levelsGained: number): void {
     if (!this.character || levelsGained <= 0) return;
+    this.noteEvent('level_up', levelsGained);
     for (let i = 0; i < levelsGained; i++) {
       this.addLogEntry(`Level up! Now level ${this.character.level - levelsGained + i + 1}!`, 'levelup');
     }
@@ -1179,10 +1195,16 @@ export class PlayerSession {
     const result = this.quests.turnIn(
       questId,
       this.content.getAllQuests(),
-      (itemId, count) => this.removeFromInventory(itemId, count),
+      (itemId, count) => {
+        const removed = this.removeFromInventory(itemId, count);
+        if (removed) this.noteItem(itemId, 'used', count);
+        return removed;
+      },
       (itemId) => this.getInventoryCount(itemId),
     );
     if (!result.success) return { success: false, error: result.error };
+
+    this.noteEvent('quest_done');
 
     // Grant rewards
     let totalXp = 0;
@@ -1194,8 +1216,10 @@ export class PlayerSession {
       else if (reward.kind === 'gold') totalGold += reward.amount;
       else if (reward.kind === 'item') {
         for (let i = 0; i < reward.quantity; i++) {
-          if (this.addOneToInventory(reward.itemId)) grantedItems.push(reward.itemId);
+          const stored = this.addOneToInventory(reward.itemId);
+          if (stored) grantedItems.push(reward.itemId);
           else leftBehind++;
+          this.noteItem(reward.itemId, stored ? 'reward' : 'left');
         }
       } else if (reward.kind === 'recipe') {
         const recipe = this.content.getRecipe(reward.recipeId);
@@ -1203,7 +1227,7 @@ export class PlayerSession {
       }
     }
     if (totalGold > 0) {
-      addGold(this.character, totalGold);
+      this.noteEvent('gold_quests', addGold(this.character, totalGold));
       this.addLogEntry(`+${totalGold} Gold (quest reward)`, 'loot');
     }
     for (const itemId of grantedItems) {
@@ -1213,6 +1237,7 @@ export class PlayerSession {
     this.noteItemsLeftBehind(leftBehind, leftBehind === 1 ? '1 quest reward' : `${leftBehind} quest rewards`);
     if (totalXp > 0) {
       const { gained, levelsGained } = this.gainXp(totalXp);
+      this.outcomes?.rewardXp(this.username, this.character.className, 'quest', gained);
       this.addLogEntry(gained > 0 ? `+${gained} XP (quest reward)` : 'Quest reward XP lost: XP is paused', 'victory');
       this.logLevelUps(levelsGained);
     }
@@ -1372,6 +1397,7 @@ export class PlayerSession {
     let produced = false;
     for (const ev of events) {
       const recipe = recipes[ev.recipeId];
+      if (recipe) this.noteCraftOutcome(recipe, ev);
       if (ev.job.commission) {
         this.onCommissionEnded?.(ev.job, ev.outputs, ev.success ? 'success' : 'failure');
         const verb = ev.success ? 'Finished' : 'Failed at';
@@ -1399,6 +1425,18 @@ export class PlayerSession {
       }
     }
     return true;
+  }
+
+  /** Counted when the job ends: a cancelled one gives everything back. An enhanced item is the same item, so it isn't used or made. */
+  private noteCraftOutcome(recipe: RecipeDefinition, ev: CompletedJobEvent): void {
+    for (const used of jobHeldItems(recipe, { ...ev.job, targetKey: undefined })) this.noteItem(used.itemId, 'used', used.quantity);
+    if (ev.job.artisan) this.noteEvent('gold_spent', ev.job.artisan.gold);
+    if (recipe.enhance || !ev.success) return;
+    for (const out of ev.outputs) {
+      const kept = ev.job.commission ? out.quantity : ev.delivered.find(d => d.itemId === out.itemId)?.quantity ?? 0;
+      this.noteItem(out.itemId, 'made', kept);
+      this.noteItem(out.itemId, 'left', out.quantity - kept);
+    }
   }
 
   private logCraftResult(recipe: RecipeDefinition | undefined, job: CraftJob, success: boolean, delivered: ItemStack[]): void {
@@ -1747,6 +1785,7 @@ export class PlayerSession {
   grantRewardXp(amount: number, label?: string): number {
     if (!this.character || amount <= 0) return 0;
     const { gained, levelsGained } = this.gainXp(amount);
+    this.outcomes?.rewardXp(this.username, this.character.className, 'dungeon', gained);
     if (label) this.addLogEntry(gained > 0 ? `${label}: +${gained} XP!` : `${label}: no XP while XP is paused`, 'victory');
     this.announceLevelUps(levelsGained);
     this.updateAway(l => ({ ...l, xp: l.xp + gained }));
@@ -1757,6 +1796,7 @@ export class PlayerSession {
   grantRewardGold(amount: number): void {
     if (!this.character || amount <= 0) return;
     const added = addGold(this.character, amount);
+    this.noteEvent('gold_dungeons', added);
     this.updateAway(l => ({ ...l, gold: l.gold + added }));
   }
 
@@ -1764,6 +1804,7 @@ export class PlayerSession {
   grantRewardItem(itemId: string): boolean {
     const reward = this.storeRewardItem(itemId);
     if (!reward) return false;
+    this.noteItem(itemId, reward.stored ? 'reward' : 'left');
     if (!reward.stored) {
       this.noteItemsLeftBehind(1, reward.def.name);
       return false;
@@ -2453,7 +2494,10 @@ export class PlayerSession {
     if (!def || !def.equipSlot) return false;
 
     const result = equipItem(this.character.inventory, this.character.equipment, itemId, this.content.itemTable(), this.character.className);
-    if (result.success) this.reconcileLoadoutAfterEquipmentChange();
+    if (result.success) {
+      this.noteItem(itemId, 'equipped');
+      this.reconcileLoadoutAfterEquipmentChange();
+    }
     return result.success;
   }
 
@@ -2565,6 +2609,8 @@ export class PlayerSession {
       grantedSkillIds: computeGrantedSkillIds(gear.equipment, this.content.itemTable(), this.content.getAllSets(), className),
       content: this.skillContent(),
     });
+    const worn = this.getEquippedItemIds();
+    for (const itemId of getEquippedItemIds(gear.equipment)) if (!worn.has(itemId)) this.noteItem(itemId, 'equipped');
     this.character.inventory = gear.inventory;
     this.character.equipment = gear.equipment;
     this.character.skillLoadout = skills.skillLoadout;
@@ -2630,7 +2676,8 @@ export class PlayerSession {
     const def = this.content.getItem(itemId);
     if (!def || !def.equipSlot) return plainError('Cannot equip item');
 
-    for (const destroyedId of getItemsDisplacedByEquip(def, this.character.equipment)) {
+    const displaced = getItemsDisplacedByEquip(def, this.character.equipment);
+    for (const destroyedId of displaced) {
       const kept = this.protectedItemRefusal(destroyedId);
       if (kept) return kept;
     }
@@ -2638,6 +2685,8 @@ export class PlayerSession {
       this.character.inventory, this.character.equipment, itemId, this.content.itemTable(), this.character.className
     );
     if (!result.success) return plainError('Cannot equip item');
+    for (const destroyedId of displaced) this.noteItem(destroyedId, 'destroyed');
+    this.noteItem(itemId, 'equipped');
     this.reconcileLoadoutAfterEquipmentChange();
     return null;
   }
@@ -2648,7 +2697,9 @@ export class PlayerSession {
     const kept = this.protectedItemRefusal(itemId);
     if (kept) return kept;
     const result = destroyItems(this.character.inventory, itemId, count);
-    return result.success ? null : plainError('Cannot destroy item');
+    if (!result.success) return plainError('Cannot destroy item');
+    this.noteItem(itemId, 'destroyed', result.removed);
+    return null;
   }
 
   handleShopBuy(itemId: string): ServerErrorMessage | null {
@@ -2660,6 +2711,8 @@ export class PlayerSession {
     if (!this.addOneToInventory(itemId)) return plainError('Inventory full');
 
     this.deductGold(shopItem.price);
+    this.noteEvent('gold_spent', shopItem.price);
+    this.noteItem(itemId, 'bought');
     this.noteCodexShop(shop.id);
     this.addLogEntry(`Bought ${this.content.getItem(itemId)?.name ?? itemId} for ${shopItem.price} gold`, 'victory');
     return null;
@@ -2677,6 +2730,8 @@ export class PlayerSession {
 
     const gold = itemSellValue(def) * quantity;
     this.grantGold(gold);
+    this.noteItem(itemId, 'sold', quantity);
+    this.noteEvent('gold_sold', gold);
     const sold = quantity > 1 ? `${def.name} x${quantity}` : def.name;
     this.addLogEntry(`Sold ${sold} for ${gold} gold`, 'victory');
     return null;
@@ -2706,9 +2761,11 @@ export class PlayerSession {
     let gold = 0;
     for (const { itemId, quantity, def } of lines) {
       this.removeFromInventory(itemId, quantity);
+      this.noteItem(itemId, 'sold', quantity);
       gold += itemSellValue(def) * quantity;
     }
     this.grantGold(gold);
+    this.noteEvent('gold_sold', gold);
     const names = lines.slice(0, SOLD_NAMES_IN_LOG).map(l => (l.quantity > 1 ? `${l.def.name} x${l.quantity}` : l.def.name));
     const rest = lines.length - names.length;
     this.addLogEntry(`Sold ${names.join(', ')}${rest > 0 ? ` and ${rest} more` : ''} for ${gold} gold`, 'victory');
