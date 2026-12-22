@@ -259,6 +259,7 @@ export {
   buildItemKey,
   parseItemKey,
   resolveItemVariant,
+  itemTableOf,
   describeVariant,
 } from './systems/ItemVariants.js';
 export type { ItemMaterial, ItemVariantParts } from './systems/ItemVariants.js';
@@ -380,10 +381,12 @@ export {
   SEED_ENCOUNTERS,
   resolveEncounter,
   createEncounter,
+  createPack,
   pickWeightedEncounter,
 } from './systems/EncounterTypes.js';
 export type {
   RandomMonsterEntry,
+  RolledPack,
   ExplicitPlacement,
   EncounterDefinition,
 } from './systems/EncounterTypes.js';
@@ -808,6 +811,23 @@ export type {
   DungeonLootItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
+
+export { MAX_GRID_SIDE, PARTY_GRID, facingRow, gridCells, gridShapeText, isGridShape, monsterGridOf } from './systems/GridShape.js';
+export type { GridShape } from './systems/GridShape.js';
+export {
+  DUNGEON_RECORD_LABELS, DUNGEON_RECORD_METRICS, DUNGEON_RECORD_ROWS, compareRecordValues, dungeonRecordMetrics, isDungeonRecordMetric,
+} from './systems/DungeonRecordTypes.js';
+export type {
+  ClientRequestDungeonRecordsMessage, DungeonRecordBoard, DungeonRecordHolder, DungeonRecordMetric, DungeonRecordRow, ServerDungeonRecordsMessage,
+} from './systems/DungeonRecordTypes.js';
+export { emptyDamageTally, noteDamage } from './systems/DamageTally.js';
+export type { DamageTally } from './systems/DamageTally.js';
+export { buildPlayerCombatant, playerBaseStats, withHires } from './systems/PlayerCombatant.js';
+export type { PlayerBaseStats, PlayerCombatContent, PlayerCombatSource } from './systems/PlayerCombatant.js';
+export {
+  DEFAULT_SIM_RUNS, MAX_SIM_RUNS, SIM_FIELDS, SIM_FIELD_LABELS, applySimChanges, createSimBatch, openSimFight, prepareSim, simChangeProblem, simChangeValue, simNameOf, stepSimFight,
+} from './systems/FightSim.js';
+export type { SimBatch, SimChange, SimContent, SimFight, SimFighterReport, SimPlace, SimReport, SimSetup, SimTargetKind } from './systems/FightSim.js';
 
 // Guild finder, applications, chat moderation and scores
 export {

@@ -96,6 +96,19 @@ function upgradeStep(stat: number): number {
 type StatField = 'bonusAttackMin' | 'bonusAttackMax' | 'damageReductionMin' | 'damageReductionMax' | 'magicReductionMin' | 'magicReductionMax';
 const STAT_FIELDS: StatField[] = ['bonusAttackMin', 'bonusAttackMax', 'damageReductionMin', 'damageReductionMax', 'magicReductionMin', 'magicReductionMax'];
 
+/** An item table for helpers that index by id, resolving variant keys on read. */
+export function itemTableOf(find: (id: string) => ItemDefinition | undefined): Record<string, ItemDefinition> {
+  const read = (key: string | symbol): ItemDefinition | undefined => (typeof key === 'string' ? find(key) : undefined);
+  return new Proxy({} as Record<string, ItemDefinition>, {
+    get: (_target, key) => read(key),
+    has: (_target, key) => read(key) !== undefined,
+    getOwnPropertyDescriptor: (_target, key) => {
+      const value = read(key);
+      return value ? { value, writable: false, enumerable: false, configurable: true } : undefined;
+    },
+  });
+}
+
 /**
  * The effective definition of one copy: base stats raised by its upgrade, plus its gems and enchant.
  * A gem or enchant missing from content is skipped, never fatal. Undefined for an unknown base,

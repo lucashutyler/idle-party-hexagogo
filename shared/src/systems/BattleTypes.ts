@@ -2,6 +2,7 @@ import type { ServerReportResultMessage } from './ReportTypes.js';
 import type { ServerGuildLogMessage } from './GuildTypes.js';
 import type { ServerGuildListMessage } from './GuildFinderTypes.js';
 import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
+import type { ClientRequestDungeonRecordsMessage, ServerDungeonRecordsMessage } from './DungeonRecordTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
 import type { SetDefinition } from './SetTypes.js';
 import type { ShopDefinition } from './ShopTypes.js';
@@ -486,7 +487,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused';
+  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -524,6 +525,7 @@ export type ServerMessage =
   | ServerGuildLogMessage
   | ServerGuildListMessage
   | ServerGuildLeaderboardMessage
+  | ServerDungeonRecordsMessage
   | ServerChatRemovedMessage
   | ServerChatReactionMessage
   | ServerMessageRequestsMessage
@@ -834,4 +836,5 @@ export type ClientMessage =
   | ClientAckDungeonResultMessage
   | ClientPresenceMessage
   | ClientSocialMessage
+  | ClientRequestDungeonRecordsMessage
   | ClientNotificationMessage;

@@ -184,6 +184,12 @@ describe('content advice', () => {
     expect(findMonsterAdvice(makeSnapshot())).toEqual([]);
   });
 
+  it('points out a dungeon whose floor grid can\'t be used', () => {
+    const snapshot = makeSnapshot();
+    snapshot.dungeons![0].floors[0].gridShape = { cols: 9, rows: 3 };
+    expect(rules(snapshot)).toEqual({ 'dungeon-grid-unusable': [snapshot.dungeons![0].id] });
+  });
+
   it('names what nothing uses, what has no price and what drops nothing', () => {
     const snapshot = makeSnapshot();
     delete snapshot.items[0].value;

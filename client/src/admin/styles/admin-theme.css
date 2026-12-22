@@ -1455,7 +1455,7 @@ body.admin-modal-open { overflow: hidden; }
 /* Encounter grid */
 .enc-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  overflow-x: auto;
   gap: 6px;
 }
 .enc-grid-cell {
@@ -1466,6 +1466,71 @@ body.admin-modal-open { overflow: hidden; }
 }
 .enc-grid-cell select { width: 100%; margin-top: 4px; }
 .enc-grid-pos { font-size: 0.8em; color: var(--admin-text-muted); }
+
+/* ---- Simulator ---- */
+.sim-section { margin-bottom: 24px; }
+.sim-section h3 { margin: 0 0 var(--admin-gap); }
+.sim-page .admin-error { color: var(--admin-danger); }
+.sim-row,
+.sim-member-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--admin-gap);
+  margin-bottom: var(--admin-gap);
+}
+.sim-row label,
+.sim-member-row label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--admin-gap-tight);
+  font-size: 0.9em;
+  color: var(--admin-text-muted);
+  max-width: 100%;
+}
+.sim-row select,
+.sim-member-row select { max-width: min(320px, 100%); }
+.sim-row input[type="number"],
+.sim-member-row input[type="number"] { width: 110px; }
+.sim-member {
+  padding: var(--admin-pad-section);
+  margin-bottom: var(--admin-gap);
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+}
+.sim-member-name { font-weight: 600; min-width: 90px; overflow-wrap: anywhere; }
+.sim-clock { font-variant-numeric: tabular-nums; }
+.sim-field { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: var(--admin-gap-loose); }
+.sim-grid { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.sim-unit {
+  min-width: 0;
+  padding: 6px;
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  font-size: 0.85em;
+}
+.sim-unit.down { opacity: 0.45; }
+.sim-unit-name { font-weight: 600; overflow-wrap: anywhere; }
+.sim-unit-hp { font-variant-numeric: tabular-nums; }
+.sim-unit-notes { color: var(--admin-text-muted); overflow-wrap: anywhere; }
+.sim-bar { height: 6px; margin: 4px 0; background: var(--admin-bg-2); border-radius: 3px; overflow: hidden; }
+.sim-bar span { display: block; height: 100%; background: var(--admin-success); }
+.sim-log {
+  height: 260px;
+  overflow-y: auto;
+  padding: var(--admin-pad-section);
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  font-size: 0.9em;
+}
+.sim-scroll { overflow-x: auto; }
+.sim-report th[scope="row"] { font-weight: 400; text-align: left; }
+@media (max-width: 700px) {
+  .sim-field { grid-template-columns: 1fr; }
+}
 
 /* ---- Centered messages ---- */
 .admin-center-message {

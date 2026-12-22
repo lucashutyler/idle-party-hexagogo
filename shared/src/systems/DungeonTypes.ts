@@ -1,13 +1,12 @@
 import type { EncounterTableEntry } from './ZoneTypes.js';
 import type { ClassName } from './CharacterStats.js';
 import type { ItemRarity } from './ItemTypes.js';
+import type { GridShape } from './GridShape.js';
+import type { DungeonRecordMetric } from './DungeonRecordTypes.js';
 
 // --- Types ---
 
-export interface DungeonGridShape {
-  cols: number;
-  rows: number;
-}
+export type DungeonGridShape = GridShape;
 
 export interface DungeonReward {
   itemId: string;
@@ -28,7 +27,7 @@ export interface DungeonReward {
 export interface DungeonFloor {
   /** 1-indexed floor number; floors are completed in order. */
   floorNumber: number;
-  /** Combat formation grid for this floor. */
+  /** The grid random packs take on this floor. A placed encounter brings its own. The party's is always 3x3. */
   gridShape: DungeonGridShape;
   /** Weighted encounter table for combats on this floor. */
   encounterTable: EncounterTableEntry[];
@@ -125,6 +124,8 @@ export interface DungeonDefinition {
   firstClearXp?: number;
   /** Flat gold granted once per player on the first ever clear. */
   firstClearGold?: number;
+  /** Which records are kept and shown. Absent keeps them all; empty keeps none. */
+  records?: DungeonRecordMetric[];
 }
 
 // --- Seed data (used as defaults when data files don't exist) ---
@@ -208,6 +209,8 @@ export interface DungeonRunResult {
   loot: DungeonLoot;
   /** Present only on this player's first clear of the dungeon. */
   firstClear?: DungeonLoot;
+  /** The dungeon keeps records worth a look. */
+  records?: true;
 }
 
 /** A party's run through a dungeon; mirrored onto every member's save. */

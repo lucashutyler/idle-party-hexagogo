@@ -152,7 +152,15 @@ A player's action walks equipped skills in slot order and uses the first usable 
 
 Player damage = `baseDamage + variance(-2..+2) + equipBonus` (min 1), then Intensify, Rally, War Song and set `damagePercent`, then conditional bonuses (Marksman/Brave/Exploit Weakness/War Cry), Focus stacks (≤ 5), Sunder marks (≤ 3) and Scorch; crit (Archer Pierce, chance capped at 1) last; the result is then multiplied by the action's [kit](#combat-pace), rounded, and goes through the monster's resistance, the level gap and mastery (see [Level-relative scaling](#level-relative-scaling)). At combat start Mage Burn (`bonus_damage`) adds per-level damage and `max_hp_percent` scales max HP; the Rally multiplier is precomputed (see [Party buffs across copies](#party-buffs-across-copies)). Damage to players is mitigated by rating (gear DR + Knight Guard for physical, gear MR + Priest Bless for magical, Bless alone for holy). Unnerve, Lullaby and Crippling Shot reduce monster auto-attacks only (combined, capped); monster skill values ignore them.
 
-`findTarget()` implements grid-based targeting on the 3x3 grid (positions 0-8): row = floor(pos/3), col = pos%3. Same row first; players prefer low-column monsters (front), monsters prefer high-column players (front); if no same-row target, scan up then down. `stun_single` (Bash) prefers the first living monster that is mid-cast (so Bash interrupts spellcasters), else `findTarget`.
+`findTarget()` implements grid-based targeting. On the usual 3x3 grid (positions 0-8): row = floor(pos/3), col = pos%3 (see [Grid shapes](#grid-shapes) for others). Same row first; players prefer low-column monsters (front), monsters prefer high-column players (front); if no same-row target, scan up then down. `stun_single` (Bash) prefers the first living monster that is mid-cast (so Bash interrupts spellcasters), else `findTarget`.
+
+### Grid shapes
+
+The party's grid is always 3x3 (`PARTY_GRID`). The monsters' may be any rectangle from 1x1 to 5x5 (`GridShape`, `shared/src/systems/GridShape.ts`), given to `createPartyCombatState` as `monsterGrid`. A cell is `row × cols + col`, column 0 stands nearest the party, and turn order still goes by column. `PartyCombatState.monsterGrid` and a full snapshot's `monsterGrid` are set only when it isn't 3x3.
+
+When the two sides have different row counts, `facingRow` maps a row by its share of the height: the top, middle and bottom rows of a 5-row pack face the party's three rows, and a single row faces the middle one. From there the rules are the ones above. On two 3-row grids it is the same row.
+
+`monsterGridOf` is the one reader of a stored shape: 3x3, missing or anything that isn't two whole numbers from 1 to 5 plays as 3x3. `shared/tests/GridShape.test.ts` holds digests of seeded fights recorded before shapes existed, so a change to a 3x3 fight fails it.
 
 ### Stuns
 

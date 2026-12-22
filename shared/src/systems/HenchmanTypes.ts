@@ -84,7 +84,7 @@ export function henchmanDisplayNames(names: string[], reserved: readonly string[
 /** Build the combatant a henchman fights as. Must never throw — it runs inside battle creation. */
 export function buildHenchmanCombatant(
   def: HenchmanDefinition,
-  hired: HiredHenchman,
+  hired: Pick<HiredHenchman, 'gridPosition'>,
   resolveSkill: (id: string) => SkillDefinition | undefined,
   displayName: string,
   attack?: SkillDefinition,

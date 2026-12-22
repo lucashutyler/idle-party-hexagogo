@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { COMBAT_PACE, GAUGE_TIMING, KILL_BEAT_MS, combatRealStepMs, createPartyCombatState, partyKey, rewardFactor } from '@idle-party-rpg/shared';
+import { COMBAT_PACE, GAUGE_TIMING, KILL_BEAT_MS, combatRealStepMs, createPartyCombatState, itemTableOf, partyKey, rewardFactor } from '@idle-party-rpg/shared';
 import type { DungeonDefinition, ElixirBonuses, ForecastInput, MonsterDefinition, PartyCombatState, RoomEffect, RoomForecastInput, WorldEventDefinition } from '@idle-party-rpg/shared';
 import { MONSTERS, START, forecastWorld, joinAlice, tileId } from './forecastFixture.js';
 import type { ForecastWorld, WorldOptions } from './forecastFixture.js';
@@ -22,9 +22,8 @@ function author(w: ForecastWorld, change: { events?: WorldEventDefinition[]; eff
 
 function drink(w: ForecastWorld, username: string, bonuses: ElixirBonuses): void {
   const before = w.content.getItem;
-  Object.assign(w.content, {
-    getItem: (id: string) => (id === `elixir_${username}` ? { id, name: id, rarity: 'common', elixir: { durationMinutes: 30, bonuses } } : before(id)),
-  });
+  const getItem = ((id: string) => (id === `elixir_${username}` ? { id, name: id, rarity: 'common', elixir: { durationMinutes: 30, bonuses } } : before(id))) as typeof before;
+  Object.assign(w.content, { getItem, itemTable: () => itemTableOf(getItem) });
   (w.pm.getSessionByUsername(username) as unknown as { activeElixir: object }).activeElixir = { itemId: `elixir_${username}`, expiresAtMs: Date.now() + HOUR };
 }
 

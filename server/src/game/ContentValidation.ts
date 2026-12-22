@@ -35,6 +35,8 @@ import type { RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjecti
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
+  dungeonRecordProblems,
+  encounterGridProblems,
   monsterScalingProblems,
   zoneProblems,
 } from '../admin/contentChecks.js';
@@ -308,6 +310,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Encounters ---
   for (const encounter of snapshot.encounters ?? []) {
     problems.about('encounters', encounter.id);
+    problems.push(...encounterGridProblems(encounter));
     (encounter.monsterPool ?? []).forEach((entry, index) => {
       if (!monsterIds.has(entry.monsterId)) {
         problems.push(`Encounter '${encounter.id}' monster pool references unknown monster '${entry.monsterId}' (index ${index}).`);
@@ -369,7 +372,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Dungeons ---
   for (const dungeon of snapshot.dungeons ?? []) {
     problems.about('dungeons', dungeon.id);
-    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon));
+    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonRecordProblems(dungeon));
     dungeon.floors.forEach((floor, floorIndex) => {
       floor.encounterTable.forEach((entry, entryIndex) => {
         if (!encounterIds.has(entry.encounterId)) {

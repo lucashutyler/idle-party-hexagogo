@@ -7,6 +7,10 @@ import {
   combatRealElapsedMs,
   createPartyCombatState,
   createEncounter,
+  createPack,
+  dungeonRecordMetrics,
+  emptyDamageTally,
+  noteDamage,
   paceDropChance,
   getZone,
   rollDrops,
@@ -14,14 +18,12 @@ import {
   rollDungeonRewards,
   rewardAppliesToClass,
   validateRoomEntry,
-  buildHenchmanCombatant,
-  findAttackSkill,
-  henchmanDisplayNames,
   buildClientCombatSnapshot,
   fightXp,
   floorPayFactor,
   hireLevelLimitText,
   isHireWithinLevelLimit,
+  withHires,
   partyXpBonus,
   recordAwayBattle,
   recordAwayDungeon,
@@ -81,11 +83,12 @@ import type {
   RoomEntryFailure,
   RoomEntryRequirements,
   HiredHenchman,
-  HenchmanDefinition,
   EncounterDefinition,
   EncounterTableEntry,
   MonsterDefinition,
+  DamageTally,
   MonsterInstance,
+  RolledPack,
   MonsterTier,
   ZoneDefinition,
   ForecastRequestTarget,
@@ -120,6 +123,7 @@ import { AUTO_RETREAT_SKIP_WINDOW, decideAutoRetreat, doorRetreatDelayMs, isKnow
 import type { RelocateCause, RetreatCandidate } from './AutoRetreat.js';
 import type { PlayerSession } from './PlayerSession.js';
 import type { GameOutcomeSink } from './GameOutcomes.js';
+import type { FullClear } from './DungeonRecords.js';
 import type { CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -244,6 +248,7 @@ interface RunGauge {
   /** The server restarted during the run, so the tally only covers what came after. */
   restored?: true;
   floorsCleared: number;
+  damage: DamageTally;
   xp: Map<string, number>;
   loot: Map<string, MemberRunLoot>;
 }
@@ -354,6 +359,7 @@ export class PartyBattleManager {
   private autoRunPolicy: (partyId: string) => boolean = () => false;
   private notify: Notifier = () => {};
   private onDungeonCleared: (members: readonly string[], dungeonId: string) => void = () => {};
+  private onFullClear: (dungeon: DungeonDefinition, clear: FullClear) => void = () => {};
   private onMonstersKilled: (members: readonly string[], tiers: readonly MonsterTier[]) => void = () => {};
   private outcomes?: GameOutcomeSink;
   private conditions: () => FightConditions = () => NO_CONDITIONS;
@@ -391,6 +397,11 @@ export class PartyBattleManager {
 
   setDungeonClearListener(listener: (members: readonly string[], dungeonId: string) => void): void {
     this.onDungeonCleared = listener;
+  }
+
+  /** Called for a clear that counts for the dungeon's records: every floor, without a server restart in between. */
+  setFullClearListener(listener: (dungeon: DungeonDefinition, clear: FullClear) => void): void {
+    this.onFullClear = listener;
   }
 
   /** Called once for each fight won, with the tier of every monster killed in it. */
@@ -493,6 +504,7 @@ export class PartyBattleManager {
         },
         onCombatFlush: (flush) => {
           this.deliverCombat(members, flush);
+          this.noteRunDamage(partyId, flush);
           this.watchLiveForecastTriggers(partyId, flush);
         },
         onBattleEnd: (result: BattleResult) => {
@@ -1533,16 +1545,7 @@ export class PartyBattleManager {
       players.push(session.getCombatInfo(this.getGridPosition(partyId, username)));
     }
 
-    const topLevel = highestLevel(players);
-    const hires = this.getPartyHenchmen(partyId)
-      .map(hired => ({ hired, def: this.content.getHenchman(hired.henchmanId) }))
-      .filter((h): h is { hired: HiredHenchman; def: HenchmanDefinition } => !!h.def && isHireWithinLevelLimit(h.def.level, topLevel));
-    const names = henchmanDisplayNames(hires.map(h => h.def.name), players.map(p => p.username));
-    hires.forEach(({ hired, def }, i) => {
-      const attack = findAttackSkill(def.className, this.content.getAllSkills());
-      players.push(buildHenchmanCombatant(def, hired, id => this.content.getSkill(id), names[i], attack));
-    });
-    return players;
+    return withHires(players, this.getPartyHenchmen(partyId), id => this.content.getHenchman(id), this.content.getAllSkills());
   }
 
   /** The weighted table a fight in this room rolls from: its own, else its zone's (empty → the fallback pack). */
@@ -1622,10 +1625,10 @@ export class PartyBattleManager {
     entry.fightConditions = conditions;
 
     if (entry.dungeonRun && floor) {
-      const monsters = createEncounter(zone, allMonsters, allZones, allEncounters, floor.encounterTable);
+      const { monsters, monsterGrid } = createPack(zone, allMonsters, allZones, allEncounters, floor.encounterTable, Math.random, floor.gridShape);
       // The party's tile is the entrance room during a run: credit no shop or encounter from it.
       this.noteCodexFight(players, monsters, { kind: 'dungeon', dungeonId: entry.dungeonRun.dungeonId });
-      return createPartyCombatState(players, monsters, { pace: COMBAT_PACE, modifiers: fightModifiers(conditions) });
+      return createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers: fightModifiers(conditions) });
     }
 
     const tileId = entry.serverParty.tile.id;
@@ -1637,7 +1640,7 @@ export class PartyBattleManager {
     entry.battle = { battleId: entry.battleTimer.battleId, tileId, entryId: rolled.entryId, players, conditions };
     entry.recentSkips = [...entry.recentSkips, false].slice(-AUTO_RETREAT_SKIP_WINDOW);
 
-    return createPartyCombatState(players, rolled.monsters, { pace: COMBAT_PACE, modifiers: this.roomModifiers(tileId, conditions) });
+    return createPartyCombatState(players, rolled.monsters, { pace: COMBAT_PACE, monsterGrid: rolled.monsterGrid, modifiers: this.roomModifiers(tileId, conditions) });
   }
 
   private roomModifiers(tileId: string, conditions: FightConditions): FightModifiers | undefined {
@@ -1872,6 +1875,13 @@ export class PartyBattleManager {
     return getZone(tile.zone, this.content.getAllZones())?.displayName ?? tile.zone;
   }
 
+  private noteRunDamage(partyId: string, { combat, events }: CombatFlush): void {
+    const run = this.entries.get(partyId)?.runGauge;
+    if (!run) return;
+    const seats = new Map<number, string>(combat.players.map(p => [p.gridPosition, p.username]));
+    noteDamage(run.damage, events, ref => (ref.side === 'player' ? seats.get(ref.pos) : undefined));
+  }
+
   private deliverCombat(members: ReadonlySet<string>, flush: CombatFlush): void {
     const recipients: string[] = [];
     for (const m of members) {
@@ -2053,6 +2063,12 @@ export class PartyBattleManager {
     const conditions = this.conditions();
     const pk = fightKey(players, conditions);
     return { key: roomForecastKey(this.content.contentEpoch, pk, tileId), build: () => this.roomWork(players, conditions, pk, tileId) };
+  }
+
+  /** The dungeons with an entrance in a room this player has found. */
+  foundDungeons(session: PlayerSession): DungeonDefinition[] {
+    const ids = new Set(this.content.getWorld().tiles.flatMap(t => (t.dungeonId && session.isTileIdUnlocked(t.id) ? [t.dungeonId] : [])));
+    return [...ids].flatMap(id => this.content.getDungeon(id) ?? []);
   }
 
   private dungeonRequest(entry: PartyBattleEntry, session: PlayerSession, dungeonId: string): ForecastPlan | 'denied' | 'unavailable' {
@@ -2763,6 +2779,7 @@ export class PartyBattleManager {
         }
       }
       this.onDungeonCleared([...entry.members], dungeon.id);
+      this.noteFullClear(entry, dungeon);
       this.recordDungeonOutcome(entry, dungeon, 'cleared');
       this.publishRunResults(entry, dungeon, 'cleared', run.currentFloorIndex);
       this.exitDungeon(entry, this.resolveEntranceTile(entry));
@@ -2772,6 +2789,17 @@ export class PartyBattleManager {
         this.getSession(username)?.addLogEntry(`Descending to floor ${nextFloor} of ${dungeon.floors.length}...`, 'battle');
       }
     }
+  }
+
+  private noteFullClear(entry: PartyBattleEntry, dungeon: DungeonDefinition): void {
+    const run = entry.runGauge;
+    // A deploy can change the floor count mid-run, so the floors won have to add up too.
+    if (!run || run.restored || run.floorsCleared !== dungeon.floors.length) return;
+    const party = [...entry.members].flatMap((username) => {
+      const session = this.getSession(username);
+      return session?.hasCharacter() ? [{ username, className: session.getClassName() ?? undefined, level: session.getLevel() }] : [];
+    });
+    this.onFullClear(dungeon, { durationMs: Date.now() - run.startedAt, damage: run.damage, party });
   }
 
   /** A wipe on any floor ends the run: the party is driven back to the entrance room. */
@@ -2850,6 +2878,7 @@ export class PartyBattleManager {
         ...(run && !run.restored ? { durationMs: Date.now() - run.startedAt } : {}),
         loot: this.lootOf({ xp: run?.xp.get(username) ?? 0, gold: loot?.gold ?? 0, items: loot?.items ?? new Map() }),
         ...(loot?.firstClear ? { firstClear: this.lootOf(loot.firstClear) } : {}),
+        ...(outcome === 'cleared' && dungeonRecordMetrics(dungeon).length > 0 ? { records: true as const } : {}),
       };
       session.setDungeonResult(result);
     }
@@ -2887,7 +2916,7 @@ export class PartyBattleManager {
 }
 
 function newRunGauge(): RunGauge {
-  return { startedAt: Date.now(), floorsCleared: 0, xp: new Map(), loot: new Map() };
+  return { startedAt: Date.now(), floorsCleared: 0, damage: emptyDamageTally(), xp: new Map(), loot: new Map() };
 }
 
 function addItem(items: Map<string, number>, itemId: string): void {
@@ -2947,16 +2976,16 @@ function rollEncounter(
   zones: Record<string, ZoneDefinition>,
   encounters: Record<string, EncounterDefinition>,
   table: EncounterTableEntry[],
-): { monsters: MonsterInstance[]; entryId: string } {
+): RolledPack & { entryId: string } {
   const first: { roll: number | null } = { roll: null };
   const rng = (): number => {
     const r = Math.random();
-    // createEncounter's first draw is its table pick; replaying it names the entry without an extra draw.
+    // createPack's first draw is its table pick; replaying it names the entry without an extra draw.
     if (first.roll === null) first.roll = r;
     return r;
   };
-  const rolled = createEncounter(zoneId, monsters, zones, encounters, table, rng);
+  const rolled = createPack(zoneId, monsters, zones, encounters, table, rng);
   const roll = first.roll;
   const entryId = table.length > 0 && roll !== null ? pickWeightedEncounter(table, () => roll).encounterId : '';
-  return { monsters: rolled, entryId };
+  return { ...rolled, entryId };
 }

@@ -9,6 +9,7 @@ import type { GuildStore } from '../src/game/social/GuildStore.js';
 import type { TradeStore } from '../src/game/social/TradeStore.js';
 import type { CommissionStore } from '../src/game/social/CommissionStore.js';
 import type { GuildScoreStore } from '../src/game/social/GuildScoreStore.js';
+import type { DungeonRecordStore } from '../src/game/DungeonRecordStore.js';
 
 function playerSave(username: string): PlayerSaveData {
   return {
@@ -104,6 +105,7 @@ describe('GameLoop.saveAll', () => {
       trades: { getAllTrades: () => [] },
       commissions: { snapshot: () => [] },
       guildScores: { snapshot: () => ({ weekStart: 0, scores: [] }) },
+      dungeonRecords: { snapshot: () => [] },
       tickAllCrafting: () => {},
       notify: { stopDigests: async () => {} },
       addShutdownLog: () => events.push('shutdown log'),
@@ -115,9 +117,10 @@ describe('GameLoop.saveAll', () => {
       },
     };
     (loop as unknown as { playerManager: unknown }).playerManager = playerManager;
-    const stores = loop as unknown as { guildStore: GuildStore; tradeStore: TradeStore; commissionStore: CommissionStore; guildScoreStore: GuildScoreStore };
+    const stores = loop as unknown as { guildStore: GuildStore; tradeStore: TradeStore; commissionStore: CommissionStore; guildScoreStore: GuildScoreStore; dungeonRecordStore: DungeonRecordStore };
     vi.spyOn(stores.guildStore, 'save').mockResolvedValue();
     vi.spyOn(stores.guildScoreStore, 'save').mockResolvedValue();
+    vi.spyOn(stores.dungeonRecordStore, 'save').mockResolvedValue();
     vi.spyOn(stores.tradeStore, 'save').mockResolvedValue();
     vi.spyOn(stores.commissionStore, 'save').mockResolvedValue();
     vi.spyOn(loop.contentStore, 'persistIfDirty').mockResolvedValue();

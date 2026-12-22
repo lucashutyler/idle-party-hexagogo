@@ -52,7 +52,7 @@ export const ADMIN_BODIES: Readonly<Record<string, z.ZodType>> = {
   'PUT /quests/:id': content({ scope: text.nullish(), objectives: parts, rewards: parts }),
   'PUT /dungeons/:id': content({ floors: parts }),
   'PUT /zones/:id': content({ displayName: text.nullish(), levelRange: z.array(number).nullish(), encounterTable: parts }),
-  'PUT /encounters/:id': content({ type: text.nullish() }),
+  'PUT /encounters/:id': content({ type: text.nullish(), placements: parts }),
   'PUT /tile-types/:id': content({
     icon: text.nullish(), color: text.nullish(), traversable: z.boolean().nullish(), requiredItemId: id.nullish(),
   }),

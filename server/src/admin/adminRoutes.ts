@@ -31,7 +31,7 @@ import type { StaffTools } from './staffRoutes.js';
 import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import type { DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
-import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
+import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
 import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
@@ -1301,7 +1301,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         return;
       }
     }
-    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon)];
+    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonGridProblems(dungeon), ...dungeonRecordProblems(dungeon)];
     if (factorProblems.length > 0) {
       res.status(400).json({ error: factorProblems.join(' ') });
       return;
@@ -1407,6 +1407,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const encounter = req.body;
     if (!encounter.id || !encounter.name || !encounter.type) {
       res.status(400).json({ error: 'Missing required fields: id, name, type' });
+      return;
+    }
+    const gridProblems = encounterGridProblems(encounter);
+    if (gridProblems.length > 0) {
+      res.status(400).json({ error: gridProblems.join(' ') });
       return;
     }
 

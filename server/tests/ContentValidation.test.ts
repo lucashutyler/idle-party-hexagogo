@@ -165,3 +165,26 @@ describe('crafting content', () => {
     expect(found).toMatch(/unknown recipe 'gone'/);
   });
 });
+
+describe('grids and records', () => {
+  const problems = (encounters: object[], dungeons: object[]) => findContentProblems({
+    monsters: [{ id: 'm', name: 'M' }], items: [], zones: [], skills: [], encounters, dungeons,
+    world: { tiles: [], startTile: { col: 0, row: 0 }, ...fakeWorldMeta() },
+  } as unknown as ContentSnapshot).filter(p => /grid|records/i.test(p));
+  const placed = (extra: object) => ({ id: 'e', name: 'E', type: 'explicit', placements: [{ monsterId: 'm', gridPosition: 9 }], ...extra });
+
+  it('hold a placed encounter to its own grid', () => {
+    expect(problems([placed({ gridShape: { cols: 5, rows: 2 } })], [])).toEqual([]);
+    expect(problems([placed({ gridShape: { cols: 3, rows: 2 } })], []).join()).toContain('from 0 to 5');
+    expect(problems([placed({ gridShape: { cols: 0, rows: 2 } })], []).join()).toContain('from 1 to 5');
+    const twice = [0, 0].map(gridPosition => ({ monsterId: 'm', gridPosition }));
+    expect(problems([placed({ gridShape: { cols: 1, rows: 1 }, placements: twice })], []).join()).toContain('shares');
+    expect(problems([placed({ type: 'random', gridShape: { cols: 1, rows: 1 } })], []).join()).toContain('random');
+  });
+
+  it('do not stop a publish over a floor shape stored before shapes did anything', () => {
+    const den = { id: 'den', name: 'Den', floors: [{ floorNumber: 1, gridShape: { cols: 9, rows: 9 }, encounterTable: [] }] };
+    expect(problems([], [den])).toEqual([]);
+    expect(problems([], [{ ...den, records: ['jumps'] }]).join()).toContain('records must be');
+  });
+});
