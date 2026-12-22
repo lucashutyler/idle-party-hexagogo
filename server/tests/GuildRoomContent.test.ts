@@ -242,11 +242,11 @@ describe('guild rooms in versions', () => {
 
 describe('guild room rewards and items', () => {
   it('keep an item from being deleted, and count as a way to get it', async () => {
-    const unsourced = (snapshot: Parameters<typeof modules.findContentAdvice>[0]) =>
-      modules.findContentAdvice(snapshot).find(a => a.rule === 'item-no-source')?.ids ?? [];
-    expect(unsourced(await draft())).toContain('test_gem');
+    const unsourced = async (snapshot: Parameters<typeof modules.findContentAdvice>[0]) =>
+      (await modules.findContentAdvice(snapshot)).find(a => a.rule === 'item-no-source')?.ids ?? [];
+    expect(await unsourced(await draft())).toContain('test_gem');
     await mark();
-    expect(unsourced(await draft())).not.toContain('test_gem');
+    expect(await unsourced(await draft())).not.toContain('test_gem');
     expect((await call('delete_content', { type: 'items', versionId, id: 'test_gem' })).error).toMatch(/guild reward of room/);
     await live().replaceAll(await draft());
     expect((await live().deleteItem('test_gem')).error).toMatch(/guild reward of room/);

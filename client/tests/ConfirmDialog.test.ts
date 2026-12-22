@@ -54,6 +54,13 @@ describe('confirmDialog', () => {
     expect(closer).not.toHaveBeenCalled();
   });
 
+  it('says the rarity of a listed item once', () => {
+    void confirmDialog({ title: 'Sell?', list: [{ text: '<b>Cap</b>', rarity: 'uncommon' }, { text: 'Gem', rarity: 'rare', warning: 'Rare · In a loadout' }, { text: 'Other' }] });
+    expect([...document.querySelectorAll('.confirm-list-text')].map(el => el.textContent)).toEqual(['<b>Cap</b> (Uncommon)', 'Gem', 'Other']);
+    expect(document.querySelectorAll('.confirm-list-text [style*="--rarity-"]')).toHaveLength(2);
+    dismissTop();
+  });
+
   it('escapes its text and marks danger', () => {
     void confirmDialog({ title: '<b>x</b>', body: '<i>y</i>', danger: true });
     expect(document.querySelector('.confirm-title')?.textContent).toBe('<b>x</b>');

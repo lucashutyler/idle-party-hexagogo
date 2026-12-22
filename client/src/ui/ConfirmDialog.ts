@@ -1,10 +1,11 @@
-import { escapeHtml } from './ItemIcon';
+import { RARITY_COLORS, escapeHtml, rarityKey, rarityLabel, rarityNameHtml } from './ItemIcon';
 import { bringToFront, release } from './ModalStack';
 
 export interface ConfirmListItem {
   text: string;
   detail?: string;
-  color?: string;
+  /** Tints the text and says the rarity, unless `warning` already does. */
+  rarity?: string;
   /** Marks the row, e.g. "Rare". */
   warning?: string;
 }
@@ -27,10 +28,16 @@ export function confirmNoteHtml(note: { text: string; danger?: boolean } | null 
   return `<div class="confirm-note" data-danger="${note.danger ? '1' : '0'}">${escapeHtml(note.text)}</div>`;
 }
 
+function confirmTextHtml({ text, rarity, warning }: ConfirmListItem): string {
+  if (!rarity) return escapeHtml(text);
+  if (warning?.includes(rarityLabel(rarity))) return `<span style="color:${RARITY_COLORS[rarityKey(rarity)]}">${escapeHtml(text)}</span>`;
+  return rarityNameHtml(text, rarity);
+}
+
 function confirmListHtml(list: readonly ConfirmListItem[] | undefined): string {
   if (!list?.length) return '';
   const rows = list.map(item => `<li class="confirm-list-row"${item.warning ? ' data-warning="1"' : ''}>
-      <span class="confirm-list-text"${item.color ? ` style="color:${escapeHtml(item.color)}"` : ''}>${escapeHtml(item.text)}</span>
+      <span class="confirm-list-text">${confirmTextHtml(item)}</span>
       ${item.warning ? `<span class="confirm-list-warning">${escapeHtml(item.warning)}</span>` : ''}
       ${item.detail ? `<span class="confirm-list-detail">${escapeHtml(item.detail)}</span>` : ''}
     </li>`).join('');

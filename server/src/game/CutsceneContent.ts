@@ -29,11 +29,6 @@ export function cutscenesOf(snapshot: ContentSnapshot, live: LiveScenes): Cutsce
   return scenes;
 }
 
-/** The snapshot as checks should see it, so a version saved without cutscenes still answers for the live ones it keeps. */
-export function withLiveCutscenes(snapshot: ContentSnapshot, live: LiveScenes): ContentSnapshot {
-  return snapshot.cutscenes ? snapshot : { ...snapshot, cutscenes: cutscenesOf(snapshot, live) };
-}
-
 /** What is wrong with a version's cutscenes, targets and portraits included. None of it can be fixed for the author. */
 export function findCutsceneIssues(snapshot: ContentSnapshot): { id: string; message: string }[] {
   const scenes = snapshot.cutscenes ?? [];

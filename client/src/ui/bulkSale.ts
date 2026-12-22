@@ -1,7 +1,7 @@
 import { getEquippedItemIds, getUnequippedCount, itemSellValue } from '@idle-party-rpg/shared';
 import type { ItemDefinition, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { ConfirmDialogOptions } from './ConfirmDialog';
-import { RARITY_COLORS, RARITY_ORDER } from './ItemIcon';
+import { RARITY_ORDER } from './ItemIcon';
 
 export interface SaleLine {
   itemId: string;
@@ -53,7 +53,7 @@ export function saleConfirm(lines: readonly SaleLine[]): ConfirmDialogOptions {
     list: lines.map(line => ({
       text: `${line.def.name} ×${line.quantity}`,
       detail: `${line.gold.toLocaleString()}g`,
-      color: RARITY_COLORS[line.def.rarity] ?? RARITY_COLORS.common,
+      rarity: line.def.rarity,
       warning: line.warning ?? undefined,
     })),
     note: warned > 0

@@ -1,4 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
+import { DEFAULT_MAP_ID } from '../../shared/src/hex/MapSchema';
+import { FOUND_COLOR, UNFOUND_COLOR, UNFOUND_ROOM } from '../world';
 import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, test } from './fixtures';
 
 const spoken = (page: Page): Locator => page.locator('.map-spoken');
@@ -39,6 +41,37 @@ test('nothing on the page names an unexplored room', async ({ page }) => {
   await expect(sheet).toBeFocused();
   await expect(page.locator('body')).not.toContainText('Mossy Clearing');
   expect(await page.locator('#app').innerHTML()).not.toContain('Mossy Clearing');
+});
+
+/** Pixels of the map close to a color, taken from a picture of the page. */
+async function pixelsLike(page: Page, color: string): Promise<number> {
+  const picture = (await page.locator('.three-world-map').screenshot()).toString('base64');
+  return page.evaluate(async ([data, wanted]) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const { data: pixels } = ctx.getImageData(0, 0, image.width, image.height);
+    const rgb = [1, 3, 5].map(at => parseInt(wanted.slice(at, at + 2), 16));
+    let found = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (rgb.every((value, c) => Math.abs(pixels[i + c] - value) < 24)) found++;
+    return found;
+  }, [picture, color] as const);
+}
+
+test('scenery is drawn on found rooms, and nothing sent gives an unfound one away', async ({ page }) => {
+  await enterGame(page, 'cursor');
+  await focusMap(page);
+  await expect.poll(() => pixelsLike(page, FOUND_COLOR)).toBeGreaterThan(300);
+  await page.screenshot({ path: test.info().outputPath('scenery.png') });
+
+  const res = await page.request.get(`/api/maps/${DEFAULT_MAP_ID}/scenery`);
+  const { scenery } = await res.json() as { scenery: { rooms: [number, number, number][] } };
+  expect(scenery.rooms.length).toBeGreaterThan(0);
+  expect(scenery.rooms.some(([col, row]) => col === UNFOUND_ROOM.col && row === UNFOUND_ROOM.row)).toBe(false);
+  expect(JSON.stringify(scenery)).not.toContain(UNFOUND_COLOR);
 });
 
 test('Enter opens the sheet, Tab reaches Go, Escape returns to the map', async ({ page }) => {

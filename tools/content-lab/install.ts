@@ -28,6 +28,7 @@ export function contentFiles(content: ContentSnapshot): Record<string, unknown> 
     'design-notes.json': Object.values(content.designNotes),
     'world-events.json': Object.values(content.worldEvents ?? {}),
     'cutscenes.json': Object.values(content.cutscenes ?? {}),
+    'map-scenery.json': Object.values(content.mapScenery ?? {}),
   };
 }
 

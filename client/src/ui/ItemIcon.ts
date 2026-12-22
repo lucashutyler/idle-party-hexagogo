@@ -48,6 +48,25 @@ export const RARITY_ORDER: Record<string, number> = {
   heirloom: 0, legendary: 1, epic: 2, rare: 3, uncommon: 4, common: 5, janky: 6,
 };
 
+/** `data-rarity` value for an item's art; an unknown rarity counts as common, as its colour does. */
+export function rarityKey(rarity: string | undefined): string {
+  return rarity && rarity in RARITY_COLORS ? rarity : 'common';
+}
+
+export function rarityLabel(rarity: string | undefined): string {
+  const key = rarityKey(rarity);
+  return key[0].toUpperCase() + key.slice(1);
+}
+
+/** Shown in a colour mode and only spoken otherwise. Goes inside a `.rarity-name`, for names with no item square beside them. */
+export function rarityWordHtml(rarity: string | undefined): string {
+  return `<span class="rarity-word"> (${rarityLabel(rarity)})</span>`;
+}
+
+export function rarityNameHtml(text: string, rarity: string | undefined): string {
+  return `<span class="rarity-name" style="color:${RARITY_COLORS[rarityKey(rarity)]}">${escapeHtml(text)}${rarityWordHtml(rarity)}</span>`;
+}
+
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
@@ -95,6 +114,8 @@ export interface ItemIconOptions {
   tooltip?: string;
   /** Focusable with a button role; pair with `wireRoleButtons` on a parent. */
   interactive?: boolean;
+  /** Says the name to screen readers, for a square with no name beside it. */
+  named?: boolean;
 }
 
 /**
@@ -102,8 +123,8 @@ export interface ItemIconOptions {
  * Options control what overlays appear (qty badge, set indicator, slot icon dogear).
  */
 export function renderItemIcon(itemId: string, def: ItemDefinition, options?: ItemIconOptions): string {
-  const rarity = def.rarity ?? 'common';
-  const rarityColor = RARITY_COLORS[rarity] ?? RARITY_COLORS.common;
+  const rarity = rarityKey(def.rarity);
+  const rarityColor = RARITY_COLORS[rarity];
   const itemBg = def.iconColor ? `;--item-bg:${escapeHtml(def.iconColor)}` : '';
   const shinyClass = SHINY_RARITIES.has(rarity) ? ` item-rarity-${rarity}` : '';
   const initials = getItemInitials(def.name);
@@ -139,12 +160,13 @@ export function renderItemIcon(itemId: string, def: ItemDefinition, options?: It
     }
   }
 
-  if (options?.interactive) inner += `<span class="visually-hidden">${escapeHtml(def.name)}</span>`;
+  const spoken = options?.interactive || options?.named ? `${def.name}, ${rarity}` : rarityLabel(rarity);
+  inner += `<span class="visually-hidden">${escapeHtml(spoken)}</span>`;
 
   const tooltip = escapeHtml(options?.tooltip ?? def.name);
   const title = options?.tooltip || options?.interactive ? ` title="${tooltip}"` : '';
   const role = options?.interactive ? ' role="button" tabindex="0"' : '';
-  return `<div class="item-square${shinyClass}${extraClass}" data-tooltip="${tooltip}"${title}${role} style="--rarity:${rarityColor}${itemBg}"${dataStr}>${inner}</div>`;
+  return `<div class="item-square${shinyClass}${extraClass}" data-rarity="${rarity}" data-tooltip="${tooltip}"${title}${role} style="--rarity:${rarityColor}${itemBg}"${dataStr}>${inner}</div>`;
 }
 
 export interface ItemCellOptions extends Omit<ItemIconOptions, 'interactive'> {

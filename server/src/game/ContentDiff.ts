@@ -3,6 +3,7 @@ import type { WorldTileDefinition } from '@idle-party-rpg/shared';
 import { cutscenesOf } from './CutsceneContent.js';
 import { CONTENT_SECTIONS, CONTENT_SECTION_LABELS } from './ContentSections.js';
 import type { ContentSection } from './ContentSections.js';
+import { sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -36,7 +37,8 @@ type Entry = { id: string; name: string; value: Record<string, unknown> };
 
 /** What deploying `snapshot` would really leave live: keys it lacks keep what is live. Mirrors `ContentStore.replaceAll`. */
 export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): ContentSnapshot {
-  const { henchmen, skills, skillSlotSchedules, designNotes, worldEvents, tileTypes } = live;
+  const { henchmen, skills, skillSlotSchedules, designNotes, worldEvents, mapScenery = [] } = live;
+  const tileTypes = snapshot.tileTypes?.length ? snapshot.tileTypes : live.tileTypes;
   return {
     ...snapshot,
     henchmen: snapshot.henchmen ?? henchmen,
@@ -45,7 +47,8 @@ export function asDeployed(snapshot: ContentSnapshot, live: ContentSnapshot): Co
     designNotes: snapshot.designNotes ?? designNotes,
     worldEvents: snapshot.worldEvents ?? worldEvents,
     cutscenes: cutscenesOf(snapshot, live),
-    tileTypes: snapshot.tileTypes?.length ? snapshot.tileTypes : tileTypes,
+    mapScenery: snapshot.mapScenery ? sceneryOfMaps(snapshot.mapScenery, snapshot.world) : sceneryToKeep(mapScenery, snapshot.world, tileTypes ?? []),
+    tileTypes,
   };
 }
 
@@ -77,6 +80,8 @@ function sectionEntries(snapshot: ContentSnapshot, type: ContentSection): Entry[
       return snapshot.world.maps.map(map => toEntry(map.id, map));
     case 'rooms':
       return roomEntries(snapshot.world.tiles);
+    case 'mapScenery':
+      return (snapshot.mapScenery ?? []).map(entry => ({ ...toEntry(entry.id, entry), name: snapshot.world.maps.find(m => m.id === entry.id)?.name ?? entry.id }));
     case 'skillSlotSchedules':
       return (snapshot.skillSlotSchedules ?? []).map(s => ({ id: s.className, name: s.className, value: { ...s } }));
     case 'sets':

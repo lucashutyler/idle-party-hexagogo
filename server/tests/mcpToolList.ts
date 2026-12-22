@@ -4,18 +4,20 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { registerReadTools } from '../src/mcp/tools/readTools.js';
 import { registerNotesTools } from '../src/mcp/tools/notesTools.js';
 import { registerWriteTools } from '../src/mcp/tools/writeTools.js';
+import { registerSceneryTools } from '../src/mcp/tools/sceneryTools.js';
 import { registerValidateTools } from '../src/mcp/tools/validateTools.js';
 import { registerAssetTools } from '../src/mcp/tools/assetTools.js';
 import { registerBalanceTools } from '../src/mcp/tools/balanceTools.js';
 import { registerSimulateTools } from '../src/mcp/tools/simulateTools.js';
 import type { McpToolDeps } from '../src/mcp/tools/McpToolDeps.js';
 
-/** A real MCP client connected to a server with every tool registered. */
+/** A real MCP client connected to a server with every tool registered. Close it when done. */
 export async function connectMcp(deps: McpToolDeps): Promise<Client> {
   const server = new McpServer({ name: 'schema-test', version: '1' });
   registerReadTools(server, deps);
   registerNotesTools(server, deps);
   registerWriteTools(server, deps);
+  registerSceneryTools(server, deps);
   registerValidateTools(server, deps);
   registerAssetTools(server, deps);
   registerBalanceTools(server, deps);

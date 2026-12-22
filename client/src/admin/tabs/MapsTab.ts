@@ -1,9 +1,11 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
+import type { ContentSection } from '../versions/versionApi';
 import type { WorldData, WorldMapMeta } from '@idle-party-rpg/shared';
 import { WORLD_VIEW_CELLS } from '@idle-party-rpg/shared';
 import { escapeHtml, postAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+import { openSceneryEditor } from '../map/SceneryEditor';
 import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
 
 /** Maps this one can be inside: not itself, and only one level deep. */
@@ -45,8 +47,10 @@ export class MapsTab implements Tab {
           <td>${escapeHtml(m.name)}${isDefault ? ' <span class="admin-pill admin-pill-gold">Default</span>' : ''}</td>
           <td>${escapeHtml(m.id)}</td>
           <td>${count}</td>
+          <td>${content.mapScenery?.[m.id] ? 'Yes' : ''}</td>
           <td class="admin-actions-cell">
             <button class="admin-btn admin-btn-sm maps-edit-btn" data-id="${escapeHtml(m.id)}">Edit</button>
+            <button class="admin-btn admin-btn-sm maps-scenery-btn" data-id="${escapeHtml(m.id)}" aria-label="Scenery of ${escapeHtml(m.name)}">Scenery</button>
             <button class="admin-btn admin-btn-sm admin-btn-danger maps-delete-btn" data-id="${escapeHtml(m.id)}"${delDisabled}>Del</button>
           </td>
         </tr>`;
@@ -58,11 +62,11 @@ export class MapsTab implements Tab {
           <h2>Maps <span class="admin-count-badge">${maps.length}</span></h2>
           ${addBtn}
         </div>
-        <p class="admin-form-hint">Each map is its own hex grid. Edit a map's rooms in the <strong>Map Editor</strong> tab; link rooms between maps with transitions in the room editor there.</p>
+        <p class="admin-form-hint">Each map is its own hex grid. Edit a map's rooms in the <strong>Map Editor</strong> tab; link rooms between maps with transitions in the room editor there. <strong>Scenery</strong> is how a map is drawn: its ground, paths and pictures.</p>
         <div class="admin-table-wrap">
           <table class="admin-table">
             <thead>
-              <tr><th>Name</th><th>ID</th><th>Rooms</th><th>Actions</th></tr>
+              <tr><th>Name</th><th>ID</th><th>Rooms</th><th>Scenery</th><th>Actions</th></tr>
             </thead>
             <tbody>${rows}</tbody>
           </table>
@@ -77,6 +81,9 @@ export class MapsTab implements Tab {
         if (map) this.promptEditMap(ctx, map);
       });
     });
+    container.querySelectorAll<HTMLButtonElement>('.maps-scenery-btn').forEach(btn => {
+      btn.addEventListener('click', () => this.openScenery(ctx, btn.dataset.id!));
+    });
     container.querySelectorAll<HTMLButtonElement>('.maps-delete-btn').forEach(btn => {
       btn.addEventListener('click', () => this.deleteMap(ctx, btn.dataset.id!));
     });
@@ -87,9 +94,15 @@ export class MapsTab implements Tab {
     ctx.rerenderTab();
   }
 
-  openEntry(id: string, ctx: AdminContext): void {
+  openEntry(id: string, ctx: AdminContext, type?: ContentSection): void {
+    if (type === 'mapScenery') { this.openScenery(ctx, id); return; }
     const map = ctx.getDisplayContent()?.world.maps.find(m => m.id === id);
     if (map) this.promptEditMap(ctx, map);
+  }
+
+  private openScenery(ctx: AdminContext, id: string): void {
+    const map = ctx.getDisplayContent()?.world.maps.find(m => m.id === id);
+    if (map) openSceneryEditor(ctx, map);
   }
 
   private promptCreate(ctx: AdminContext): void {

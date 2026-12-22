@@ -1,15 +1,26 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { offsetToCube } from '../shared/src/hex/HexUtils';
+import { DEFAULT_MAP_ID } from '../shared/src/hex/MapSchema';
 import { GAME_PORT } from './ports';
 
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'warden', 'veteran'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'warden', 'veteran', 'colours'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'warden'];
+
+/** One item of each rarity, the first five from the seed content. */
+export const RARITY_SAMPLES = {
+  janky: 'rusty_dagger', common: 'leather_vest', uncommon: 'iron_battleaxe', rare: 'magma_boots', heirloom: 'ancestral_blade', epic: 'e2e_epic', legendary: 'e2e_legendary',
+};
+
+/** Scenery colors: of two rooms every hero has found, and of one nobody has. */
+export const FOUND_COLOR = '#7a4fb0';
+export const UNFOUND_COLOR = '#b04f7a';
+export const UNFOUND_ROOM = { col: 4, row: 1 };
 
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
@@ -51,7 +62,9 @@ export function writePlayers(dataDir: string): void {
         partyAutoRun: false,
         character: {
           className: 'Knight', level: 12, xp: 0, gold: 500, equipment: { head: 'janky_helmet' },
-          inventory: { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1 },
+          inventory: role === 'colours'
+            ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
+            : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1 },
         },
         ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : {}),
         ...(partner ? { partyId: `party_${project}`, partyRole: role === 'people' ? 'owner' : 'member', partyGridPosition: role === 'people' ? 4 : 1 } : {}),
@@ -101,7 +114,7 @@ const ROOMS = [
   { col: 2, row: 1, type: 'town', zone: 'hatchetmill', name: "Healer's Hut", entryRequirements: { minLevel: 90 } },
   { col: 3, row: 1, type: 'plains', zone: 'hatchetmill', name: 'Old Watchtower', defendable: { gold: 250, items: [{ itemId: 'leather_vest', quantity: 1, chance: 0.5 }], to: 'bank' } },
   // Nobody has found this one, so nothing may give its name or that guilds fight over it.
-  { col: 4, row: 1, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 }, defendable: { gold: 999, to: 'bank' } },
+  { ...UNFOUND_ROOM, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 }, defendable: { gold: 999, to: 'bank' } },
 ];
 
 export async function writeContent(): Promise<void> {
@@ -115,7 +128,11 @@ export async function writeContent(): Promise<void> {
     const res = await fetch(`${base}/api/admin/${route}`, { method: 'PUT', headers: { ...headers, cookie }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`Test content ${route}: ${res.status} ${await res.text()}`);
   };
-  await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin', price: 20 }] });
+  for (const rarity of ['epic', 'legendary'] as const) {
+    const id = RARITY_SAMPLES[rarity];
+    await put(`items/${id}`, { id, name: `Test ${rarity} ring`, rarity, equipSlot: 'ring', value: 5 });
+  }
+  await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin', price: 20 }, { itemId: 'iron_battleaxe', price: 99999 }] });
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
   await put('quests/e2e_pelts', { ...quest, id: 'e2e_pelts', name: 'Pelts for the Tanner', description: 'Bring pelts.', objectives: [{ kind: 'collect', itemId: 'mangy_pelt', count: 99 }] });
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
@@ -123,6 +140,13 @@ export async function writeContent(): Promise<void> {
   for (const room of ROOMS) await put('world/tile', room);
   const halfADayAway = new Date(Date.now() + 12 * 60 * 60_000).toISOString().slice(11, 16);
   await put('world/guild-war', { battleTime: halfADayAway, minMemberHours: 0, minGuildMembers: 1, minFighterLevel: 1 });
+  const foundRooms = [START, STORY_ROOM].map(({ col, row }) => [col, row]);
+  await put(`map-scenery/${DEFAULT_MAP_ID}`, {
+    styles: [
+      { where: { rooms: foundRooms }, over: [{ kind: 'fill', color: FOUND_COLOR }] },
+      { where: { rooms: [[UNFOUND_ROOM.col, UNFOUND_ROOM.row]] }, over: [{ kind: 'fill', color: UNFOUND_COLOR }] },
+    ],
+  });
   await put('cutscenes/e2e_tale', {
     id: 'e2e_tale', name: 'The Old Tale', triggers: [{ kind: 'npc_talk', npcId: 'e2e_teller' }],
     cast: [{ id: 'teller', name: 'Test Teller', portrait: { kind: 'npc', id: 'e2e_teller' } }, { id: 'you', name: 'You', portrait: { kind: 'player' } }],

@@ -409,7 +409,7 @@ export class RecapModal {
       : '';
     const lootHtml = loot.length > 0 || commons > 0
       ? '<section class="recap-loot"><div class="recap-section-title">Loot</div>'
-        + (loot.length > 0 ? `<div class="recap-loot-icons">${loot.map(({ n, def }) => renderItemIcon(n.itemId, def, { qty: n.count })).join('')}</div>` : '')
+        + (loot.length > 0 ? `<div class="recap-loot-icons">${loot.map(({ n, def }) => renderItemIcon(n.itemId, def, { qty: n.count, named: true })).join('')}</div>` : '')
         + (commons > 0 ? `<div class="recap-loot-common">${loot.length > 0 ? '+ ' : ''}${fmt(commons)} common ${commons === 1 ? 'item' : 'items'}</div>` : '')
         + '</section>'
       : '';

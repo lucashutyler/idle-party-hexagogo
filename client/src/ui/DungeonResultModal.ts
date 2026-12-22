@@ -63,7 +63,7 @@ function lootHtml(title: string, loot: DungeonLoot, itemDef: (id: string) => Ite
   ].join('');
   const items = loot.items.map(item => {
     const def = itemDef(item.itemId) ?? { id: item.itemId, name: item.name, rarity: item.rarity };
-    return renderItemIcon(item.itemId, def, { qty: item.quantity > 1 ? item.quantity : undefined, tooltip: item.name });
+    return renderItemIcon(item.itemId, def, { qty: item.quantity > 1 ? item.quantity : undefined, tooltip: item.name, named: true });
   }).join('');
   return `<section class="dungeon-result-loot" data-kind="${kind}"><div class="dungeon-result-section-title">${escapeHtml(title)}</div>`
     + (amounts ? `<div class="dungeon-result-amounts">${amounts}</div>` : '')

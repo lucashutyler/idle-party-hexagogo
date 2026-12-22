@@ -1,5 +1,5 @@
 /**
- * Reusable "Artwork" section for any CRM admin edit modal — PNG upload +
+ * Reusable "Artwork" section for any CRM admin edit modal — image upload +
  * delete + live preview, all driven by the generic
  * `/api/admin/assets/:kind/:id` server endpoint.
  *
@@ -15,7 +15,7 @@
  * excluded by the type.
  */
 
-import { assetPublicPath } from '@idle-party-rpg/shared';
+import { assetFormat, assetPublicPath } from '@idle-party-rpg/shared';
 import type { ManagedAssetKind } from '@idle-party-rpg/shared';
 
 export interface ArtworkSectionOpts {
@@ -29,8 +29,8 @@ export interface ArtworkSectionOpts {
   id: string;
   /** DOM id prefix so multiple sections can coexist; defaults to `if-art-${kind}`. */
   idPrefix?: string;
-  /** The file was uploaded or removed. */
-  onChange?: () => void;
+  /** Called with the stored file's URL after an upload, and with null after a removal. */
+  onChange?: (url: string | null) => void;
 }
 
 function escapeAttr(s: string): string {
@@ -52,7 +52,7 @@ export function renderArtworkSection(opts: ArtworkSectionOpts): string {
     <input type="hidden" data-artwork-id value="${escapeAttr(opts.id)}">
     <input type="hidden" data-artwork-kind value="${opts.kind}">
     ${preview}
-    <input type="file" id="${prefix}-file" accept="image/png">
+    <input type="file" id="${prefix}-file" accept="image/${assetFormat(opts.kind)}">
     <div class="admin-modal-actions">
       <button class="admin-btn admin-btn-sm" id="${prefix}-upload" type="button">Upload</button>
       <button class="admin-btn admin-btn-sm admin-btn-danger" id="${prefix}-remove" type="button">Remove Artwork</button>
@@ -72,7 +72,7 @@ async function uploadArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
   if (!id) { alert(`Save the ${opts.kind} first before uploading artwork.`); return; }
   const prefix = opts.idPrefix ?? `if-art-${opts.kind}`;
   const fileInput = root.querySelector(`#${prefix}-file`) as HTMLInputElement | null;
-  if (!fileInput?.files?.length) { alert('Select a PNG file first.'); return; }
+  if (!fileInput?.files?.length) { alert(`Select a ${assetFormat(opts.kind) === 'webp' ? 'WebP' : 'PNG'} file first.`); return; }
   const formData = new FormData();
   formData.append('artwork', fileInput.files[0]);
   try {
@@ -89,11 +89,12 @@ async function uploadArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
     // write time, so the preview refreshes without a cache-busting guess.
     const data = await res.json().catch(() => ({}));
     const preview = root.querySelector('[data-artwork-preview]') as HTMLImageElement | null;
+    const url: string = data?.asset?.url ?? `${publicArtworkUrl(opts.kind, id)}?t=${Date.now()}`;
     if (preview) {
-      preview.src = data?.asset?.url ?? `${publicArtworkUrl(opts.kind, id)}?t=${Date.now()}`;
+      preview.src = url;
       preview.style.display = '';
     }
-    opts.onChange?.();
+    opts.onChange?.(url);
   } catch {
     alert('Network error uploading artwork.');
   }
@@ -115,7 +116,7 @@ async function removeArtwork(root: HTMLElement, opts: ArtworkSectionOpts): Promi
     alert('Artwork removed.');
     const preview = root.querySelector('[data-artwork-preview]') as HTMLImageElement | null;
     if (preview) preview.style.display = 'none';
-    opts.onChange?.();
+    opts.onChange?.(null);
   } catch {
     alert('Network error removing artwork.');
   }

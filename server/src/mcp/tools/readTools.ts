@@ -3,10 +3,10 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CUTSCENE_EXAMPLE } from '../cutsceneExample.js';
 import {
-  ALL_CLASS_NAMES, COMBAT_PACE, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAIN_QUEST_PREFIX,
-  MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, paceActionSeconds, resolveGuildWarSettings,
+  ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, describeMapScenery, paceActionSeconds, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS,
+  MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, resolveGuildWarSettings,
 } from '@idle-party-rpg/shared';
-import type { SkillSlot, WorldData, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { MapSceneryDefinition, SkillSlot, WorldData, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   CUTSCENE_ART_KINDS,
   CUTSCENE_STEP_INFO,
@@ -88,11 +88,54 @@ const CONTENT_TYPE_DESCRIPTIONS: Record<DraftContentType, string> = {
   dungeons: "DungeonDefinition — id, name, optional description, floors (DungeonFloor[]: {floorNumber, gridShape:{cols,rows} (whole numbers 1-5: the grid the monsters of a RANDOM encounter take on this floor, no more of them than it has cells; col 0 is nearest the party; {cols:3,rows:3} is the usual one, and a shape that can't be used plays as 3x3; an explicit encounter fights on its own gridShape instead; the party's grid is always 3x3), encounterTable ({encounterId, weight}[]), optional isBoss (HUD badge only — boss behaviour comes from the monster's tier), optional rewards, optional xpFactor and coinFactor (0-1, absent = pays in full: what this floor's monsters pay; a monster that pays XP pays max(1, round(xp x xpFactor)) before the level gap; first-clear rewards are untouched)}), optional entryRequirements ({minLevel?,maxLevel?,requiredItemId?,consumeRequiredItem?,requiredClasses? (class names),minPartySize?,maxPartySize?,minDistinctClasses?,maxDistinctClasses? (whole numbers 1-5, min <= max, min never above maxPartySize or the number of requiredClasses, counted over the players entering: maxDistinctClasses 1 = everyone the same class, minDistinctClasses 5 = one of each)}), optional records (which clear records players see: any of 'fastest', 'damage', 'least_taken'; absent = all three, [] = none), optional firstClearRewards + flat firstClearXp/firstClearGold. Floor rewards and firstClearRewards are DungeonReward[]: {itemId, chance (0-1), minQty? (default 1), maxQty? (default 1), classRestriction? (class names)}. A RUN is floors in order: every entry starts at floor 1 (the entry requirements and entry item apply each time), a win moves to the next floor, and clearing the last floor completes the run. A wipe on any floor ends the run, and a boss pays only on the kill. Leaving the dungeon, or any member leaving or being removed from the party, ends the run for everyone. Older floors may still carry checkpoints, maxWipes or checkpointRewardFraction: nothing reads them, so don't add them.",
   zones: 'ZoneDefinition — id, displayName (NOTE: zones use displayName, NOT name), levelRange ([min, max] tuple), encounterTable (EncounterTableEntry[]: {encounterId, weight}), optional starterZone (boolean, absent = false: rooms here take no XP share cut and a player with no party and no hire keeps 80 %; dungeon floors are unaffected). To fold zones together use the merge_zones tool, which repoints rooms and keeps their fights; to rename a place in texts use replace_text.',
   encounters: "EncounterDefinition — id, name, type ('random'|'explicit'), optional monsterPool (random type: {monsterId,min,max}[], min and max whole numbers 0-99), optional placements (explicit type: {monsterId, gridPosition}[], where gridPosition = row x cols + col, 0-8 on the usual 3x3 grid, col 0 nearest the party), optional gridShape (explicit only: {cols, rows}, whole numbers 1-5, the grid those placements are numbered on and fight on, in rooms and dungeons alike; absent = 3x3), optional roomMax (random type, a whole number 1-9; absent = 9).",
+  mapScenery: "MapSceneryDefinition — how one map is drawn: a ground and patterns per kind of room, patterns at map positions, and pictures cut from one uploaded sheet. One entry per map, and its id is the map's id. Rooms no style fits keep their usual look. Players get only what lies in rooms they have found, plus blocked rooms beside those. fields lists every field with its limits; example is a complete entry that can be saved once its map, tile types and sheet exist (every sprite, type and position in it is made up). Lengths are world units: a room is 80 wide and 69 high, and two rooms in a column are 69 apart. Unknown fields are refused. To change one thing, use add_scenery_feature, update_scenery_feature, remove_scenery_feature or set_scenery_type_style in place of resending the entry. Sheets are artwork, so they are live at once: upload under a new id, point the draft at it, and delete the old one after the deploy.",
   worldEvents: "WorldEventDefinition — id, name (max 60 characters), description (max 280, shown to players and sent as the start notice), optional icon (one emoji), schedule ({kind:'once', startsAt, endsAt} — ISO times, at most 31 days | {kind:'weekly', days (0 = Sunday to 6), time 'HH:MM', durationMinutes} — all UTC; a run must end before the next starts), modifiers (whole percents, all optional: xpPercent 0-50, goldPercent 0-50, dropPercent 0-100, monsterHpPercent 0-100, monsterDamagePercent 0-100; events running together add up within the same caps), optional announce (false = no notice when it starts, and no message on screen when it starts or ends; notices share the limit of 3 world event news in 24 hours). Events change every fight in the world while they run, dungeon floors included; a fight keeps what it began with, and first-clear rewards never change.",
   cutscenes: `CutsceneDefinition — a short story scene players can always skip. Fields: id, name (max ${MAX_CUTSCENE_NAME} characters, shown to players who reached it), triggers (0 to ${MAX_CUTSCENE_TRIGGERS} of cutsceneTriggers, returned alongside; any of them plays it), optional repeat ({everyMinutes}, ${MIN_CUTSCENE_REPEAT_MINUTES} to ${MAX_CUTSCENE_REPEAT_MINUTES}: may play again once that long has passed, for a player who isn't away; absent = once per player; a trigger marked once in cutsceneTriggers never brings it back, so a scene with only such triggers can't have it), cast (0 to ${MAX_CUTSCENE_CAST} of {id, name (max ${MAX_CUTSCENE_ACTOR_NAME}), portrait}), steps (1 to ${MAX_CUTSCENE_STEPS} of cutsceneSteps, in order, at least one backdrop or say). Art is {kind, id}: kind 'cutscene' is a picture drawn for scenes, filed with upsert_asset under kind 'cutscene'; ${CUTSCENE_ART_KINDS.filter(kind => kind !== 'cutscene').join(', ')} reuse the art of that entry (a class id is the class name). A portrait can also be {kind: 'player'}: the viewer's own class portrait and name. A missing picture falls back to a placeholder and never stops a scene. Every step has an id (left out, it gets the lowest free s1, s2, …) and may carry together: true, so the next step starts at once; not on say or the last step. A backdrop holds 1 to ${MAX_CUTSCENE_LAYERS} layers. Unknown fields are refused. At most ${MAX_CUTSCENE_JSON} characters of JSON per scene and ${MAX_CUTSCENES} scenes. To change part of a scene use update_cutscene, upsert_cutscene_step, move_cutscene_step and delete_cutscene_step instead of sending all of it. Artwork is live at once, before the draft ships: give a new picture a new id rather than replacing one a live scene shows, and keep the story out of ids, since anyone who guesses one can open the picture. Publishing a scene never plays it for things a player has already done, except where a trigger says so. One with repeat does reach long-time players, the next time they arrive in the place, talk to the NPC or do the quest or dungeon again.`,
   tileTypes: 'TileTypeDefinition — id, name, icon (emoji), color (hex like #ff0000), traversable (boolean), optional entryRequirements ({minLevel?,requiredItemId?,requiredQuestIds?}) — the default entry gate for every room of this type, which rooms override field by field; legacy top-level requiredItemId is still honoured and folded into the gate; optional effects, small changes to fights in every room of this type (RoomEffect[]: {target ({kind:\'party\'} | {kind:\'class\', className} | {kind:\'monsters\'} | {kind:\'monster_ids\', monsterIds, groupName?: what players read, such as \'Undead\'}), at least one of damagePercent, damageTakenPercent, hpPercent, speedPercent (whole percent, -15 to 15), optional name, optional window {fromHour, toHour} (whole UTC hours, may pass midnight)}; at most 6. Caps over the whole list: 20 % either way per stat on any one fighter, 30 points in the party\'s favor (stronger players and weaker monsters count alike), 10 points against any one class. Overworld fights only, never dungeon floors); a room can replace them with its own effects or drop them with effects \'none\' (upsert_tiles). Fast travel is not a tile type: set waypoint {cost} (gold per trip there, 0 = free) on a single room with upsert_tiles, so a town keeps its look.',
   skills: "SkillDefinition — id, name, description, className, type ('passive'|'active'|'attack'), unlockLevel (number, or null = grant-only via item/set, never level-learned), sortOrder, optional passiveEffects[] (passive or active skills) and/or optional activeEffects[] (active skills only) — each effect's \"kind\" must be one from skillOptionCatalog (returned alongside this description; also import { SKILL_OPTION_CATALOG } from '@idle-party-rpg/shared' — Record<string,SkillOptionDefinition> with {kind,slotType,label,description,targeting,params}). Percent params are stored as 0-1 fractions, not 0-100. Party passives can count different classes instead of heads (perDistinctClass) and limit copies across the party (stackGroup, stackFactor: strongest first, each further copy counts the factor of the one before, 0 = strongest only); same_class_damage and sameClassBonus count other living humans of the owner's class, never hires. Combat is real-time (times here are authored seconds unless stated: see combatPace, returned alongside this description). ATTACK SKILLS: type 'attack' is a class's basic attack, at most one per class, unlockLevel 1, no effects, never takes a slot and can't be equipped; it needs charge and/or recovery. CHARGE AND RECOVERY (attack and active skills, passives must omit them): optional charge and recovery, in REAL seconds, 0-120, not both 0, a missing one reads as 0 when the other is set. A use runs cast (if any), then recovery, then charge. During recovery the owner uses no skill on their turn, but instants (skills with a trigger) still fire. Other skills' timers keep ticking. A skill with a trigger, explicit or inferred, has charge only: charge must be above 0, recovery above 0 is rejected, and a firing leaves the owner's recovery and action timers alone. Once either field is set, cooldown is ignored and warmup means initial charge in real seconds (omitted = full charge, 0 = ready immediately). A skill with neither keeps the cooldown rules below. Active-only timing fields (passives must omit all four): cooldown (REQUIRED for actives without charge or recovery, SECONDS after use, fractions allowed, at least 1), optional castTime (seconds of telegraphed wind-up, 0-10, default 0; triggered skills cannot have one), optional warmup (seconds before first use each battle, 0-60; omitted = ready on its (cooldown - 1)th action for action skills, cooldown minus 1 s for the Enemy casts trigger, 0 for other triggers), optional trigger (one of the keys of skillTriggerInfo: 'ally_targeted'|'self_hit'|'enemy_cast'|'ally_afflicted'|'ally_low_hp' — makes the skill an off-action reaction instead of using the owner's action). Trigger inference: a skill with a redirect_hit option and no trigger is treated as 'ally_targeted', one with brace_reflect as 'self_hit' (redirect_hit REQUIRES ally_targeted, brace_reflect REQUIRES self_hit; never both in one skill). Each skill is shown to players as a card type derived from its fields (see skillCardTypeInfo): passive → 'instant' if any passive kind is stun_on_phys_hit/martyr/resurrection/dot_on_auto/overflow/scorch/stacking_same_target/arcane_surge, else 'passive' (the skill stays passive, with no charge); any trigger (explicit or inferred) → 'instant'; type 'attack' → 'basic'; every other active → 'action'.",
   designNotes: 'DesignNote — id, title, body (markdown), optional tags (string[]), author (server fills this from the token label, do not accept from caller input), createdAt/updatedAt (server fills, ISO timestamps via new Date().toISOString()).',
+};
+
+const MAP_SCENERY_EXAMPLE: MapSceneryDefinition = {
+  id: 'my_map',
+  sheet: {
+    art: 'my_map_sheet_1',
+    columns: 2,
+    rows: 2,
+    sprites: [
+      { name: 'mill' },
+      { name: 'lantern', glow: { color: '#ffd98a80', fadeTo: '#ffd98a00', radius: 0.7 } },
+      { name: 'reeds', shadowDy: 0.2 },
+    ],
+  },
+  shadow: { color: '#00000040', dx: 4, dy: 0.32, rx: 0.36, ry: 0.12, tilt: -0.1 },
+  softWaterEdges: true,
+  keepArt: { types: ['my_shrine'], layer: 'over' },
+  styles: [
+    { where: { rooms: [[3, 4]] }, ground: { type: 'my_grass' }, paint: [{ kind: 'fill', color: '#ffe0a030' }] },
+    {
+      where: { types: ['my_road'] },
+      ground: { type: 'my_grass', wash: '#e6d9bc40' },
+      paint: [{
+        kind: 'path', look: 'trail', bands: [[22, '#8a6a45'], [17, '#b08a5c']],
+        specks: { shape: 'pebble', count: 14, reach: 30, width: [1, 3], aspect: 0.6, colors: ['#6f5538', '#d0b080'] },
+      }],
+    },
+    {
+      where: { types: ['my_marsh'], walkable: false },
+      paint: [{ kind: 'edge', toward: 'walkable', bands: [[0, 6, '#5d7f8a']], length: 40, fade: true }],
+      over: [{ kind: 'sprite', names: ['reeds'], x: 8, y: 10, size: 34, jitter: 5, chance: 0.6 }],
+    },
+    { ground: { type: 'my_grass' } },
+  ],
+  placed: [
+    { kind: 'river', lines: [[[0, 2], [3, 2.5], [8, 5]]], bands: [[46, '#3f6f7d'], [34, '#5b97a6']], on: { walkable: false } },
+    { kind: 'glow', at: [[3, 4.5]], radius: 90, stops: [[0, '#ffd98a60'], [1, '#ffd98a00']], over: true },
+  ],
+  features: [
+    { id: 'old_mill', sprite: 'mill', at: [3, 4.5], size: 120 },
+    { id: 'hidden_lantern', sprite: 'lantern', at: [6, 2], size: 40, revealAt: [6, 2] },
+  ],
 };
 
 const TEMPLATE_EXAMPLE_LEVELS = [1, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100];
@@ -195,6 +238,7 @@ function getLiveContentArray(deps: McpToolDeps, type: DraftContentType): unknown
     case 'skills': return Object.values(store.getAllSkills());
     case 'designNotes': return Object.values(store.getAllDesignNotes());
     case 'worldEvents': return Object.values(store.getAllWorldEvents());
+    case 'mapScenery': return Object.values(store.getAllMapScenery());
     case 'cutscenes': return Object.values(store.getAllCutscenes());
   }
 }
@@ -208,12 +252,12 @@ async function resolveContentArray(
   deps: McpToolDeps,
   type: DraftContentType,
   versionId: string | undefined
-): Promise<{ array: unknown[] } | { error: string }> {
-  if (!versionId) return { array: getLiveContentArray(deps, type) };
+): Promise<{ array: unknown[]; maps: WorldMapMeta[] } | { error: string }> {
+  if (!versionId) return { array: getLiveContentArray(deps, type), maps: deps.contentStore().getMaps() };
   const version = deps.versionStore().get(versionId);
   if (!version) return { error: versionNotFoundError(versionId) };
   const snapshot = await deps.versionStore().loadSnapshot(versionId);
-  return { array: deps.draftEditor.getContentArray(type, snapshot) };
+  return { array: deps.draftEditor.getContentArray(type, snapshot), maps: snapshot.world.maps };
 }
 
 /** Stored room fields in the column order `format: 'table'` uses; any unlisted field is appended after these. */
@@ -282,6 +326,7 @@ export async function getOverview(deps: McpToolDeps) {
       skills: Object.keys(store.getAllSkills()).length,
       designNotes: Object.keys(store.getAllDesignNotes()).length,
       worldEvents: Object.keys(store.getAllWorldEvents()).length,
+      mapScenery: Object.keys(store.getAllMapScenery()).length,
       cutscenes: Object.keys(store.getAllCutscenes()).length,
     };
     const versionStore = deps.versionStore();
@@ -306,9 +351,10 @@ export async function listContent(deps: McpToolDeps, args: { type: DraftContentT
   try {
     const resolved = await resolveContentArray(deps, args.type, args.versionId);
     if ('error' in resolved) return { error: resolved.error };
+    const mapName = (id: unknown) => (args.type === 'mapScenery' ? resolved.maps.find(map => map.id === id)?.name : undefined);
     const entries = (resolved.array as Array<Record<string, unknown>>).map(entry => ({
       id: entry.id as string,
-      label: (entry.name ?? entry.displayName ?? entry.title ?? entry.id) as string,
+      label: (mapName(entry.id) ?? entry.name ?? entry.displayName ?? entry.title ?? entry.id) as string,
     }));
     return { type: args.type, versionId: args.versionId ?? null, count: entries.length, entries };
   } catch (err) {
@@ -421,6 +467,7 @@ export async function getContentSchema(args: { type: SchemaTopic }) {
     if (args.type === 'dungeons' || args.type === 'sets' || args.type === 'henchmen') {
       return { ...SCHEMA_MARKER, type: args.type, description, combatPace: COMBAT_PACE_REFERENCE };
     }
+    if (args.type === 'mapScenery') return { ...SCHEMA_MARKER, type: args.type, description, fields: describeMapScenery(), example: MAP_SCENERY_EXAMPLE };
     if (args.type === 'cutscenes') {
       return { ...SCHEMA_MARKER, type: args.type, description, cutsceneTriggers: CUTSCENE_TRIGGER_INFO, cutsceneSteps: CUTSCENE_STEP_INFO, example: CUTSCENE_EXAMPLE };
     }

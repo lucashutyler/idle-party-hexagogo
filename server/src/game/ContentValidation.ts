@@ -47,6 +47,8 @@ import {
 import type { ContentSection } from './ContentSections.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
+import { sceneryProblems } from './SceneryChecks.js';
+import { withoutUnknownTypes } from './SceneryLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 const PUBLISH_PROBLEMS_SHOWN = 5;
@@ -304,6 +306,19 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   };
 
   // --- World events ---
+  for (const scenery of snapshot.mapScenery ?? []) {
+    problems.about('mapScenery', scenery.id);
+    const label = `Scenery of map '${scenery.id}'`;
+    if (!mapIds.has(scenery.id)) problems.brokenLink(`${label} is for a map that doesn't exist.`);
+    const wrong = sceneryProblems(scenery);
+    problems.push(...wrong.map(problem => `${label}: ${problem}`));
+    // Deploying a version without tile types keeps the live ones.
+    if (wrong.length > 0 || tileTypes.size === 0) continue;
+    for (const { path, type } of withoutUnknownTypes(scenery, tileTypeIds).unknown) {
+      problems.brokenLink(`${label}: ${path} references unknown tile type '${type}'.`);
+    }
+  }
+
   for (const event of snapshot.worldEvents ?? []) {
     problems.about('worldEvents', event.id);
     problems.push(...worldEventProblems(event).map(problem => `World event '${event.id}' ${problem}`));

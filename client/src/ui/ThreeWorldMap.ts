@@ -3,7 +3,6 @@ import {
   HexGrid,
   HexTile,
   HEX_SIZE,
-  getNeighbors,
   pixelToCube,
   offsetToCube,
   cubeDistance,
@@ -22,11 +21,12 @@ import type {
   PixelCoord,
 } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
+import { SceneryCache } from '../network/SceneryCache';
 import type { WorldCache } from '../network/WorldCache';
 import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
 import { COAST_OFFSET_Y, COAST_PAD, MapBaker, SEA_COLOR, createSeaFallbackCanvas } from './MapBaker';
-import type { BakeRoom } from './MapBaker';
-import { hexVariant, isLandmarkType, lodForZoom, outsideFollowFrame, pickZoneLabels, terrainMaterial, zoneLabelAnchors } from './mapTerrain';
+import { bakeRoomsOf } from './bakeRooms';
+import { lodForZoom, outsideFollowFrame, pickZoneLabels, zoneLabelAnchors } from './mapTerrain';
 import type { LabelObstacle, ZoneLabelAnchor } from './mapTerrain';
 import { textScale } from './textSize';
 import { reducedMotion } from './motion';
@@ -245,6 +245,7 @@ export class ThreeWorldMap {
   private meshBoundsKey = '';
 
   private baker: MapBaker;
+  private scenery: SceneryCache;
   private terrainDirty = true;
   private coastDirty = true;
   private fogDirty = true;
@@ -464,6 +465,7 @@ export class ThreeWorldMap {
     this.fogMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false });
 
     this.baker = new MapBaker(() => this.scheduleArtPatch());
+    this.scenery = new SceneryCache(view => this.baker.setScenery(view));
     this.grid = this.buildGridFromCache(true);
     this.loadParchment(this.worldCache.getCurrentMapId());
 
@@ -721,6 +723,8 @@ export class ThreeWorldMap {
       this.locksDirty = true;
       if (this.terrainReady) this.requestViewArt();
     }
+    if (unlockedChanged && !mapChanged && !firstState) this.scenery.roomsFound();
+    this.scenery.show(this.gridMapId);
 
     // Off the party's map there is no token; coming back, the first-render branch snaps it in.
     let partyMoved = false;
@@ -789,8 +793,15 @@ export class ThreeWorldMap {
   rebuildFromCache(): void {
     this.baker.forgetFailedArt();
     this.grid = this.buildGridFromCache(false);
+    this.scenery.worldChanged();
     this.refreshZoneLabels();
     this.requestRender();
+  }
+
+  /** Asks again for scenery that couldn't be fetched, now that there is a connection. */
+  retryScenery(): void {
+    this.scenery.retry();
+    this.baker.retrySheet();
   }
 
   /** What a click on this room would report; null for rooms that can't be entered. */
@@ -837,6 +848,8 @@ export class ThreeWorldMap {
 
   destroy(): void {
     this.destroyed = true;
+    this.scenery.destroy();
+    this.baker.stop();
     this.cancelFrames();
     if (this.artPatchTimer !== null) clearTimeout(this.artPatchTimer);
     if (this.artUploadTimer !== null) clearTimeout(this.artUploadTimer);
@@ -873,6 +886,7 @@ export class ThreeWorldMap {
     if (this.destroyed) return;
     this.paused = false;
     this.handleResize();
+    this.retryScenery();
     if (this.baker.isBaking) this.scheduleBakeSlice();
     if (this.baker.hasPendingArt) this.scheduleArtPatch();
     if (this.artUploadPending) this.queueTerrainUpload();
@@ -945,7 +959,10 @@ export class ThreeWorldMap {
       this.worldTileDefs.set(`${tileDef.col},${tileDef.row}`, tileDef);
     }
 
-    const { rooms, landmarks } = this.buildBakeRooms(grid);
+    const { rooms, landmarks } = bakeRoomsOf(grid, this.gridMapId, {
+      icon: type => this.worldCache.getTileTypeDef(type)?.icon,
+      roomId: (col, row) => this.worldTileDefs.get(`${col},${row}`)?.id,
+    });
     this.baker.setRooms(rooms, landmarks, room => this.worldCache.isUnlocked(room.col, room.row), mapChanged);
     if (mapChanged) this.terrainReady = false;
     this.terrainDirty = true;
@@ -956,44 +973,6 @@ export class ThreeWorldMap {
 
     return grid;
   }
-
-  private buildBakeRooms(grid: HexGrid): { rooms: BakeRoom[]; landmarks: Set<string> } {
-    const byTile = new Map<HexTile, BakeRoom>();
-    const typeCounts = new Map<string, number>();
-    for (const tile of grid.getAllTiles()) {
-      if (tile.type === 'void') continue;
-      const { col, row } = cubeToOffset(tile.coord);
-      const { x, y } = tile.pixelPosition;
-      const color = tile.color;
-      byTile.set(tile, {
-        index: byTile.size,
-        mapId: this.gridMapId,
-        col, row, x, y,
-        type: tile.type,
-        zone: tile.zone,
-        guid: this.worldTileDefs.get(`${col},${row}`)?.id ?? '',
-        color,
-        traversable: tile.isTraversable,
-        material: terrainMaterial(color, tile.isTraversable),
-        icon: this.worldCache.getTileTypeDef(tile.type)?.icon ?? '',
-        variant: hexVariant(col, row),
-        neighbors: [],
-      });
-      typeCounts.set(tile.type, (typeCounts.get(tile.type) ?? 0) + 1);
-    }
-    for (const [tile, room] of byTile) {
-      room.neighbors = getNeighbors(tile.coord).map(coord => {
-        const nb = grid.getTile(coord);
-        return nb ? byTile.get(nb) ?? null : null;
-      });
-    }
-    const landmarks = new Set<string>();
-    for (const [type, count] of typeCounts) {
-      if (isLandmarkType(count, byTile.size)) landmarks.add(type);
-    }
-    return { rooms: [...byTile.values()], landmarks };
-  }
-
 
   /** A door to another part of the same map moves the party further than a step. */
   private partyJumped(party: { col: number; row: number }): boolean {

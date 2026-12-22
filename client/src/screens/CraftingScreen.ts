@@ -25,7 +25,7 @@ import {
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { deferWhilePressed, setHtml } from '../ui/render';
-import { RARITY_COLORS, escapeHtml, renderItemIcon, wireRoleButtons } from '../ui/ItemIcon';
+import { RARITY_COLORS, escapeHtml, rarityKey, rarityWordHtml, renderItemIcon, wireRoleButtons } from '../ui/ItemIcon';
 import { closeItemPopup, showItemPopup } from '../ui/ItemPopup';
 import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, renderTrackedImg, withoutArtLoadState } from '../ui/assets';
@@ -448,7 +448,7 @@ export class CraftingScreen implements Screen {
       const cls = have >= ing.quantity ? 'craft-ing' : 'craft-ing craft-recipe-ing-missing';
       const color = RARITY_COLORS[def?.rarity ?? 'common'] ?? RARITY_COLORS.common;
       const art = renderTrackedImg(artworkUrl('item', ing.itemId), { className: 'craft-ing-img', lazy: true });
-      return `<span class="${cls}"><span class="craft-ing-icon" style="--rarity:${color}">${art}</span>${escapeHtml(name)} ${have}/${ing.quantity}</span>`;
+      return `<span class="${cls}"><span class="craft-ing-icon" style="--rarity:${color}">${art}</span><span class="rarity-name">${escapeHtml(name)}${def ? rarityWordHtml(def.rarity) : ''} ${have}/${ing.quantity}</span></span>`;
     }).join('');
   }
 
@@ -478,7 +478,7 @@ export class CraftingScreen implements Screen {
     if (recipe.result) {
       const resultDef = this.lookupItem(recipe.result.itemId);
       const resultName = resultDef?.name ?? recipe.result.itemId;
-      mediaLabel = `${resultName} details`;
+      mediaLabel = `${resultName}, ${rarityKey(resultDef?.rarity)}, details`;
       detailAttr = ` data-result-item="${escapeHtml(recipe.result.itemId)}"`;
       media = this.itemIcon(recipe.result.itemId, 'craft-recipe-icon', recipe.result.quantity);
       if (resultName !== recipe.name) {

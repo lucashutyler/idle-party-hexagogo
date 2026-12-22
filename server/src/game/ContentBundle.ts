@@ -3,6 +3,7 @@ import { promisify } from 'util';
 import { ASSET_KINDS, MAX_GUILD_ROOMS, canonicalAssetId, isAssetKind, isValidAssetId, migrateLegacySet } from '@idle-party-rpg/shared';
 import type { AssetKind, ContentNeeds } from '@idle-party-rpg/shared';
 import { z } from 'zod';
+import { Breather } from './Breather.js';
 import { MAP_LIST, ROOM_LIST, SECTION_SHAPES, WORLD_FIELDS, plainText } from './BundleShapes.js';
 import type { SectionShape } from './BundleShapes.js';
 import { compareVersions, currentNeeds, isVersionText, laterNeeds } from './ContentNeeds.js';
@@ -30,8 +31,6 @@ const PROBLEMS_SHOWN = 5;
 const MAX_FIELD_DEPTH = 20;
 const MAX_ENTRY_VALUES = 50_000;
 const MAX_UNKNOWN_FIELDS = 100;
-/** Fights and sockets share the thread, so reading a version hands it back this often. */
-const READ_SLICE_MS = 15;
 
 export interface BundledArtwork {
   kind: AssetKind;
@@ -218,7 +217,9 @@ function readArtwork(entries: readonly unknown[]): { artwork: BundledArtwork[]; 
 class ContentReader {
   readonly unknownFields = new Map<string, number>();
   private readonly problems: string[] = [];
-  private sliceStart = performance.now();
+  private readonly breather = new Breather();
+
+  constructor(private readonly newer: boolean) {}
 
   problem(message: string): void {
     this.problems.push(message);
@@ -226,7 +227,8 @@ class ContentReader {
   }
 
   finish(): void {
-    if (this.problems.length > 0) throw new ContentRefusal(this.problems.join(' '));
+    if (this.problems.length === 0) return;
+    throw new ContentRefusal([...this.problems, ...(this.newer ? ['It was made with a newer game update. Update the game first.'] : [])].join(' '));
   }
 
   async list(section: ContentSection, value: unknown, shape: SectionShape): Promise<unknown[]> {
@@ -241,7 +243,7 @@ class ContentReader {
     }
     const seen = new Set<string>();
     for (const [index, entry] of value.entries()) {
-      await this.breathe();
+      await this.breather.breathe();
       if (!this.entry(section, `${label}, ${nameOf(entry) || `entry ${index + 1}`}`, entry, shape.entry)) continue;
       const { id = '', className } = entry as { id?: string; className?: string };
       const key = section === 'skillSlotSchedules' ? className! : id;
@@ -261,7 +263,7 @@ class ContentReader {
     if (parsed.success) return true;
     const wrong = parsed.error.issues.find(issue => issue.code !== 'unrecognized_keys');
     if (wrong) {
-      this.problem(`${place}: ${wrong.path.length > 0 ? wrong.path.join('.') : 'it'} ${wrong.code === 'custom' || wrong.code === 'invalid_format' ? wrong.message : `is wrong (${wrong.message})`}.`);
+      this.problem(`${place}: ${problemText(wrong)}`);
       return false;
     }
     for (const issue of parsed.error.issues) {
@@ -276,12 +278,12 @@ class ContentReader {
     }
     return true;
   }
+}
 
-  private async breathe(): Promise<void> {
-    if (performance.now() - this.sliceStart < READ_SLICE_MS) return;
-    await new Promise(resolve => setImmediate(resolve));
-    this.sliceStart = performance.now();
-  }
+function problemText({ code, path, message }: z.core.$ZodIssue): string {
+  const isOwnMessage = code === 'custom' || code === 'invalid_format';
+  const where = path.length > 0 ? path.join('.') : isOwnMessage ? '' : 'it';
+  return `${where} ${isOwnMessage ? message : `is wrong (${message})`}`.trimStart().replace(/\.?$/, '.');
 }
 
 function nameOf(entry: unknown): string {
@@ -325,7 +327,7 @@ function dropBlankTexts(entry: unknown, { issues }: z.ZodError): boolean {
 }
 
 async function readContent(raw: Record<string, unknown>, newer: boolean): Promise<{ content: ContentSnapshot; warnings: string[] }> {
-  const reader = new ContentReader();
+  const reader = new ContentReader(newer);
   const warnings: string[] = [];
   const unknownSections = Object.keys(raw).filter(key => key !== 'world' && !Object.prototype.hasOwnProperty.call(SECTION_SHAPES, key));
   if (unknownSections.length > 0) {

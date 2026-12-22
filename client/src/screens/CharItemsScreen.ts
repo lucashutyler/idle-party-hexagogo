@@ -37,6 +37,7 @@ import {
   renderItemCell,
   renderEmptySlotIcon,
   RARITY_COLORS,
+  rarityNameHtml,
   escapeHtml,
   wireRoleButtons,
   writeItemSquareQty,
@@ -1426,8 +1427,8 @@ export class CharItemsScreen implements Screen {
       const summarize = (offer: TradeOffer | null) => {
         const parts = (offer?.items ?? []).map(({ itemId, quantity }) => {
           const def = this.itemDefs[itemId];
-          const color = def ? (RARITY_COLORS[def.rarity] ?? 'var(--text-1)') : 'var(--text-1)';
-          return `<span class="trade-row-item" style="color:${color}">${escapeHtml(def?.name ?? itemId)} ×${quantity}</span>`;
+          const text = `${def?.name ?? itemId} ×${quantity}`;
+          return `<span class="trade-row-item">${def ? rarityNameHtml(text, def.rarity) : escapeHtml(text)}</span>`;
         });
         if (offer?.gold) parts.push(`<span class="trade-row-item trade-gold">${offer.gold.toLocaleString()} gold</span>`);
         return parts.join(', ') || '<span class="trade-row-empty">nothing</span>';

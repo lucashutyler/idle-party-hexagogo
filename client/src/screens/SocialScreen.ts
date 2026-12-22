@@ -2907,6 +2907,7 @@ export class SocialScreen implements Screen {
           slotOverride: slot,
           extraClass: 'profile-slot-square',
           dataAttrs,
+          named: true,
         });
       }
       return renderEmptySlotIcon(slot, {
