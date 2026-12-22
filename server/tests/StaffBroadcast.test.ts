@@ -1,0 +1,141 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NotificationPreferences } from '@idle-party-rpg/shared';
+import { BROADCASTS_PER_HOUR, BroadcastService, OUTBOUND_PER_SECOND } from '../src/staff/BroadcastService.js';
+import type { BroadcastRecord } from '../src/staff/BroadcastService.js';
+import { parseStaffAudience } from '../src/staff/StaffAudience.js';
+import { StaffWorld, memoryLog } from './staffFixture.js';
+
+const BOSS = { email: 'boss@x.test', label: 'Boss' };
+const EVERYONE = { kind: 'everyone' };
+
+describe('staff broadcasts', () => {
+  let world: StaffWorld;
+  let log: ReturnType<typeof memoryLog<BroadcastRecord>>;
+  let broadcasts: BroadcastService;
+  let now: number;
+
+  const send = (raw: object) => broadcasts.send(BOSS, broadcasts.preview(BOSS, { audience: EVERYONE, ...raw }).previewId);
+  const serverLines = (username: string) => world.pm.getSessionByUsername(username)!.getChatHistory().filter(m => m.channelType === 'server').map(m => m.text);
+  const inbox = (username: string) => world.pm.notifications.getInbox(username).map(n => [n.eventKey, n.body]);
+  const prefer = (username: string, prefs: Partial<NotificationPreferences>) =>
+    vi.spyOn(world.pm.getSessionByUsername(username)!, 'getNotificationPreferences').mockReturnValue({ events: {}, channelDisabled: {}, ...prefs });
+  const newService = async () => {
+    broadcasts = new BroadcastService({ playerManager: () => world.pm, audiences: world.audiences, store: log, now: () => now });
+    await broadcasts.load();
+  };
+
+  beforeEach(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    now = Date.now();
+    world = new StaffWorld();
+    log = memoryLog<BroadcastRecord>();
+    await world.boot();
+    await world.join('Anna');
+    await world.join('Bert', { className: 'Mage' });
+    await newService();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('posts in Server chat, notifies, and records it', async () => {
+    const preview = broadcasts.preview(BOSS, { audience: EVERYONE, text: '  Down at\n10\u202e  ' });
+    expect(preview).toMatchObject({ text: 'Down at 10', count: 2, critical: false });
+    expect(serverLines('Anna')).toEqual([]);
+
+    expect(await broadcasts.send(BOSS, preview.previewId)).toMatchObject({ by: 'Boss', recipientCount: 2 });
+    await broadcasts.send(BOSS, preview.previewId);
+    expect(serverLines('Anna')).toEqual(['Down at 10']);
+    expect(inbox('Bert')).toEqual([['server_announcement', 'Down at 10']]);
+    expect(log.saved).toMatchObject([{ by: 'Boss', text: 'Down at 10', audience: EVERYONE }]);
+  });
+
+  it('reaches only the audience', async () => {
+    await send({ audience: { kind: 'filter', classNames: ['Mage'] }, text: 'Mages!' });
+    expect(serverLines('Anna')).toEqual([]);
+    expect(inbox('Anna')).toEqual([]);
+    expect(serverLines('Bert')).toEqual(['Mages!']);
+  });
+
+  it('respects a player who turned announcements off, unless it is critical', async () => {
+    prefer('Anna', { events: { server_announcement: [] }, channelDisabled: { in_app: true } });
+    await send({ text: 'Party time' });
+    expect(inbox('Anna')).toEqual([]);
+    await send({ text: 'Down now', critical: true });
+    expect(inbox('Anna')).toEqual([['server_notice', 'Down now']]);
+  });
+
+  it('uses push and email only when chosen, for players who turned them on, a few at a time', async () => {
+    vi.useFakeTimers();
+    for (let i = 0; i < OUTBOUND_PER_SECOND; i++) await world.join(`Fan${i}`);
+    for (const name of Object.keys(world.accounts)) if (name !== 'Anna') prefer(name, { events: { server_announcement: ['email'] } });
+    const outside: string[] = [];
+    const notify = world.pm.notify.notify.bind(world.pm.notify);
+    vi.spyOn(world.pm.notify, 'notify').mockImplementation((name, key, vars) => {
+      if (vars.onlyChannels?.includes('email')) outside.push(name);
+      else notify(name, key, vars);
+    });
+
+    await send({ text: 'Chat only' });
+    expect(outside).toEqual([]);
+    expect(broadcasts.preview(BOSS, { audience: EVERYONE, text: 'Mail', channels: ['email'] }).optedIn).toEqual({ email: OUTBOUND_PER_SECOND + 1 });
+    await send({ text: 'Mail', channels: ['email'] });
+    expect(outside).toHaveLength(OUTBOUND_PER_SECOND);
+    vi.advanceTimersByTime(1000);
+    expect(outside).toHaveLength(OUTBOUND_PER_SECOND + 1);
+    expect(outside).not.toContain('Anna');
+  });
+
+  it('stops after a few an hour, also across a restart', async () => {
+    for (let i = 0; i < BROADCASTS_PER_HOUR; i++) await send({ text: `News ${i}` });
+    await expect(send({ text: 'More' })).rejects.toMatchObject({ status: 429 });
+    await newService();
+    await expect(send({ text: 'More' })).rejects.toMatchObject({ status: 429 });
+    expect(serverLines('Anna')).toHaveLength(BROADCASTS_PER_HOUR);
+    now += 60 * 60_000 + 1;
+    await send({ text: 'More' });
+  });
+
+  it('counts sends that are still being recorded towards the limit', async () => {
+    const ids = Array.from({ length: BROADCASTS_PER_HOUR + 1 }, (_, i) => broadcasts.preview(BOSS, { audience: EVERYONE, text: `News ${i}` }).previewId);
+    const results = await Promise.allSettled(ids.map(id => broadcasts.send(BOSS, id)));
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(BROADCASTS_PER_HOUR);
+  });
+
+  it('sends nothing when it can\'t be recorded', async () => {
+    vi.spyOn(log, 'save').mockRejectedValueOnce(new Error('disk full'));
+    await expect(send({ text: 'Hi' })).rejects.toThrow('disk full');
+    expect(serverLines('Anna')).toEqual([]);
+  });
+
+  it.each([
+    [{ text: ' \n ' }, 'Write the announcement'],
+    [{ text: 'x'.repeat(501) }, '500'],
+    [{ text: 'x', channels: ['sms'] }, 'channels'],
+    [{ text: 'x', critical: 'yes' }, 'critical'],
+    [{ text: 'x', audience: undefined }, 'who this goes to'],
+  ])('refuses %j', (raw, reason) => {
+    expect(() => broadcasts.preview(BOSS, { audience: EVERYONE, ...raw })).toThrow(reason);
+  });
+});
+
+describe('parseStaffAudience', () => {
+  it.each([
+    [undefined], [{}], [{ kind: 'all' }],
+    [{ kind: 'everyone', minLevel: 5 }],
+    [{ kind: 'filter' }],
+    [{ kind: 'filter', guild: 'g1' }],
+    [{ kind: 'filter', classNames: [] }],
+    [{ kind: 'filter', classNames: ['Wizard'] }],
+    [{ kind: 'filter', minLevel: 0 }],
+    [{ kind: 'filter', minLevel: '5' }],
+    [{ kind: 'filter', minLevel: 9, maxLevel: 5 }],
+    [{ kind: 'filter', guildId: '' }],
+    [{ kind: 'players', usernames: [' '] }],
+    [{ kind: 'players', usernames: 'Anna' }],
+    [{ kind: 'players', usernames: Array.from({ length: 201 }, (_, i) => `p${i}`) }],
+  ])('refuses %j rather than widening it', raw => {
+    expect(() => parseStaffAudience(raw)).toThrow();
+  });
+});

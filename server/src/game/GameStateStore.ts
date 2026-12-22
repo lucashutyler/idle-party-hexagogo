@@ -72,6 +72,8 @@ export interface PlayerSaveData {
   chatSeenAt?: number;
   /** Only in saves from before MailboxStore. Read on load, never written. */
   mailbox?: MailboxEntry[];
+  /** Gifts already in this save's bags that the mailbox file may still hold, so a crash can't hand them over twice. Absent → none. */
+  claimedGiftIds?: string[];
   /** Per-player FIFO craft queue. Materials are reserved (already deducted from inventory). */
   craftQueue?: CraftQueueState;
   /** Potion item ids on the belt, one per slot; absent when empty. */

@@ -19,6 +19,8 @@ import { findContentProblems, formatPublishRefusal } from '../game/ContentValida
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import type { AnalyticsService } from '../analytics/AnalyticsService.js';
+import { registerStaffRoutes } from './staffRoutes.js';
+import type { StaffTools } from './staffRoutes.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
 import { normalizeRoomRequirements, normalizeTransitions, parseWorldEdit } from './worldEditInput.js';
@@ -37,6 +39,7 @@ interface AdminRouteOptions {
   assetStore: AssetStore;
   analytics?: AnalyticsService;
   reports?: ReportService;
+  staff?: StaffTools;
   rebuildGrid: () => number;
   deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number }>;
 }
@@ -80,7 +83,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, reports, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, reports, staff, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
   const router = Router();
   router.use(adminAuth.requireAdmin);
   const draftEditor = new DraftEditor(getVersionStore(), getContentStore);
@@ -396,6 +399,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     console.log(`[Admin] Reactivated "${username}"`);
     res.json({ success: true });
   });
+
+  if (staff) registerStaffRoutes(router, { adminAuth, accountStore, playerManager: getPlayerManager, contentStore: getContentStore, staff });
 
   /** Full unfiltered game content — admin only. */
   router.get('/content', (_req, res) => {

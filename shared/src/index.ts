@@ -838,8 +838,17 @@ export type {
   ServerTradeProposedMessage,
   ServerTradeCancelledMessage,
   ServerTradeCompletedMessage,
+  MailboxContents,
   MailboxEntry,
 } from './systems/SocialTypes.js';
+
+// Staff tools
+export {
+  EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, cleanStaffText,
+} from './systems/StaffTypes.js';
+export type {
+  AudiencePreview, BroadcastPreview, BroadcastView, GiftBatchView, GiftPreview, NamedRef, OutboundChannel, PlayerInspection, StaffAudience, StaffAudienceFilter, StaffToolOptions,
+} from './systems/StaffTypes.js';
 
 // Notification framework
 export {

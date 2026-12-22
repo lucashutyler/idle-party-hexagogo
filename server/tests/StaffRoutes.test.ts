@@ -1,0 +1,158 @@
+import express from 'express';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EVERYONE_CONFIRMATION } from '@idle-party-rpg/shared';
+import { createAdminAuth } from '../src/admin/adminMiddleware.js';
+import { createAdminRoutes } from '../src/admin/adminRoutes.js';
+import type { ApiTokenStore } from '../src/auth/ApiTokenStore.js';
+import type { PlayerSaveData } from '../src/game/GameStateStore.js';
+import { BroadcastService } from '../src/staff/BroadcastService.js';
+import { GiftService } from '../src/staff/GiftService.js';
+import { JsonStaffLogStore } from '../src/staff/StaffLogStore.js';
+import { buildPlayerInspection } from '../src/staff/playerInspection.js';
+import { StaffWorld, memoryLog, staffContent } from './staffFixture.js';
+
+type Caller = 'super' | 'admin' | 'token' | 'nobody';
+
+describe('staff routes', () => {
+  let world: StaffWorld;
+  let server: Server;
+  let base: string;
+
+  beforeEach(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    world = new StaffWorld();
+    await world.boot();
+    await world.join('Super');
+    await world.join('Admin');
+    world.accounts.Super.role = 'superadmin';
+    world.accounts.Admin.role = 'admin';
+    const deps = { playerManager: () => world.pm, contentStore: () => world.content, audiences: world.audiences };
+    const staff = {
+      audiences: world.audiences,
+      gifts: new GiftService({ ...deps, store: memoryLog() }),
+      broadcasts: new BroadcastService({ ...deps, store: memoryLog() }),
+    };
+    const apiTokenStore = {
+      findByToken: (token: string) => (token === 'ipr_super' ? { id: 't', email: 'super@x.test', expiresAt: null } : undefined),
+      markUsed: () => {},
+    } as unknown as ApiTokenStore;
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      Object.assign(req, { session: { email: req.header('x-session') } });
+      next();
+    });
+    app.use(createAdminRoutes({
+      ...deps, accountStore: world.accountStore, versionStore: () => ({}), assetStore: {}, staff,
+      adminAuth: createAdminAuth({ accountStore: world.accountStore, apiTokenStore }),
+    } as unknown as Parameters<typeof createAdminRoutes>[0]));
+    await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    await new Promise(resolve => server.close(resolve));
+    vi.restoreAllMocks();
+  });
+
+  const HEADERS: Record<Caller, Record<string, string>> = {
+    super: { 'x-session': 'super@x.test' },
+    admin: { 'x-session': 'admin@x.test' },
+    token: { authorization: 'Bearer ipr_super', 'x-session': 'super@x.test' },
+    nobody: {},
+  };
+  const call = async (who: Caller, method: string, path: string, body?: object) => {
+    const res = await fetch(`${base}${path}`, {
+      method, headers: { ...HEADERS[who], 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+
+  const GIFT_ROUTES = [['GET', '/gifts'], ['POST', '/gifts/preview'], ['POST', '/gifts'], ['POST', '/gifts/x/continue']] as const;
+  const SESSION_ROUTES = [['GET', '/staff-options'], ['GET', '/broadcasts'], ['POST', '/broadcasts/preview'], ['POST', '/broadcasts'], ['GET', '/players/Admin/state']] as const;
+
+  it.each([...GIFT_ROUTES, ...SESSION_ROUTES])('%s %s refuses an API token, even a super admin\'s', async (method, path) => {
+    expect((await call('token', method, path, method === 'POST' ? {} : undefined)).status).toBe(403);
+    expect((await call('nobody', method, path, method === 'POST' ? {} : undefined)).status).toBe(401);
+  });
+
+  it.each(GIFT_ROUTES)('%s %s refuses a plain admin', async (method, path) => {
+    expect((await call('admin', method, path, method === 'POST' ? {} : undefined)).status).toBe(403);
+  });
+
+  it('previews and sends a gift for a super admin', async () => {
+    const preview = await call('super', 'POST', '/gifts/preview', { audience: { kind: 'everyone' }, contents: { gold: 5 } });
+    expect(preview).toMatchObject({ status: 200, body: { count: 2 } });
+    const { previewId } = preview.body;
+    expect((await call('super', 'POST', '/gifts', { previewId })).status).toBe(400);
+    expect(await call('super', 'POST', '/gifts', { previewId, confirmation: EVERYONE_CONFIRMATION })).toMatchObject({ status: 200, body: { gift: { sentCount: 2, by: 'Super' } } });
+    expect((await call('super', 'GET', '/gifts')).body.gifts).toHaveLength(1);
+    expect((await call('super', 'POST', '/gifts/nope/continue', {})).status).toBe(404);
+    expect((await call('super', 'POST', '/gifts/preview')).status).toBe(400);
+    expect((await call('super', 'POST', '/gifts', {})).status).toBe(400);
+  });
+
+  it('lets a plain admin broadcast and inspect', async () => {
+    const { body: { previewId } } = await call('admin', 'POST', '/broadcasts/preview', { audience: { kind: 'players', usernames: ['Super'] }, text: 'Hi' });
+    expect(await call('admin', 'POST', '/broadcasts', { previewId })).toMatchObject({ status: 200, body: { broadcast: { recipientCount: 1 } } });
+    expect(await call('admin', 'GET', '/players/super/state')).toMatchObject({
+      status: 200, body: { username: 'Super', source: 'live', character: { className: 'Knight' }, position: { roomName: 'Market Square', zoneName: 'Start Vale' }, party: { members: ['Super'] } },
+    });
+    expect((await call('admin', 'GET', '/players/Nobody/state')).status).toBe(404);
+  });
+
+  it('shows a suspended player from their saved file', async () => {
+    await world.pm.banPlayer('Super');
+    expect(await call('admin', 'GET', '/players/Super/state')).toMatchObject({ status: 200, body: { source: 'saved', isOnline: false } });
+  });
+});
+
+describe('player inspection', () => {
+  it('leaves out chat, contacts, notifications, push keys and anything not on the list', () => {
+    const save = {
+      username: 'Anna', battleCount: 3, unlockedKeys: ['tile-start'], position: { col: 0, row: 0 }, target: null, movementQueue: [],
+      character: { className: 'Knight', level: 4, xp: 1, gold: 9, inventory: { gem: 2 }, equipment: { ring: 'gem', head: null }, password: 'SECRET' },
+      combatLog: [{ id: 1, text: 'SECRET' }],
+      chatHistory: [{ text: 'SECRET' }], chatDmTarget: 'SECRET', chatSendChannel: 'SECRET',
+      friends: ['SECRET'], outgoingFriendRequests: [{ toUsername: 'SECRET' }], blockedUsers: { SECRET: 'all' },
+      notifications: [{ body: 'SECRET' }], notificationPreferences: { events: { SECRET: [] }, channelDisabled: {} },
+      pushSubscriptions: [{ endpoint: 'SECRET', keys: { p256dh: 'SECRET', auth: 'SECRET' } }],
+      partyInvites: [{ inviterUsername: 'SECRET' }], partyJoinRequest: { targetUsername: 'SECRET' }, partyHeading: { target: 'SECRET' },
+      partyAutoAccept: 'SECRET', claimedGiftIds: ['SECRET'], guildMotdSeen: 'SECRET', email: 'SECRET', somethingNew: 'SECRET',
+      craftQueue: { activeStartedAtMs: null, jobs: [{ recipeId: 'r1', commission: { id: 'SECRET', owner: 'SECRET' } }] },
+      codex: { monsters: ['goblin'] },
+    } as unknown as PlayerSaveData;
+    const inspection = buildPlayerInspection(save, {
+      content: staffContent(), live: true, isOnline: false, partyMembers: [], guild: null, now: 1,
+      mailbox: [{ id: 'SECRET', fromUsername: 'Bert', gold: 5, message: 'SECRET', sentAt: 1 }],
+    });
+    expect(JSON.stringify(inspection)).not.toContain('SECRET');
+    expect(inspection).toMatchObject({
+      character: { level: 4, gold: 9 }, inventory: [{ id: 'gem', name: 'Gem', quantity: 2 }], equipment: [{ slot: 'ring', name: 'Gem' }],
+      mailbox: [{ from: 'Bert', item: null, gold: 5, staff: false }], codex: { monsters: 1, items: 0 }, crafting: [{ id: 'r1' }],
+    });
+  });
+});
+
+describe('JsonStaffLogStore', () => {
+  it('reads back what it wrote, and moves a damaged file aside', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'staff-log-'));
+    try {
+      const store = new JsonStaffLogStore<{ id: string }>(join(dir, 'staff', 'log.json'));
+      expect(await store.load()).toEqual([]);
+      await store.save([{ id: 'a' }]);
+      expect(await store.load()).toEqual([{ id: 'a' }]);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await writeFile(join(dir, 'staff', 'log.json'), '{"not":"a list"}');
+      expect(await store.load()).toEqual([]);
+      expect(await readdir(join(dir, 'staff'))).toEqual([expect.stringContaining('.unreadable-')]);
+    } finally {
+      vi.restoreAllMocks();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

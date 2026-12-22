@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import type { MailboxEntry } from '@idle-party-rpg/shared';
+import type { MailboxContents, MailboxEntry } from '@idle-party-rpg/shared';
 
 /** `boxes`, plus any entry of `earlier` it no longer holds. */
 export function mailboxesWithEntriesFrom(
@@ -19,7 +19,7 @@ export function mailboxesWithEntriesFrom(
 /**
  * MailboxSystem manages per-player gift mailboxes.
  *
- * Each entry is a single (item, quantity) pair from a sender. Entries are NOT
+ * Each entry is an item stack, gold, or both from a sender. Entries are NOT
  * grouped or merged — multiple gifts of the same item produce multiple entries.
  * This intentionally allows a player to "hold" more than MAX_STACK of an item
  * by leaving copies in their mailbox; accepting a gift still has to fit in the
@@ -75,11 +75,20 @@ export class MailboxSystem {
     quantity: number,
     options?: { returned?: boolean; commission?: boolean },
   ): MailboxEntry {
+    return this.addContents(toUsername, fromUsername, { itemId, quantity }, options);
+  }
+
+  /** Append an entry holding an item, gold or both. */
+  addContents(
+    toUsername: string,
+    fromUsername: string,
+    contents: MailboxContents,
+    options?: { returned?: boolean; commission?: boolean },
+  ): MailboxEntry {
     const entry: MailboxEntry = {
       id: `gift_${randomUUID()}`,
       fromUsername,
-      itemId,
-      quantity,
+      ...contents,
       sentAt: Date.now(),
       ...(options?.returned ? { returned: true } : {}),
       ...(options?.commission ? { commission: true } : {}),
@@ -110,6 +119,22 @@ export class MailboxSystem {
     if (list.length === 0) this.boxes.delete(toUsername);
     this.removed.set(toUsername, [...(this.removed.get(toUsername) ?? []), entry]);
     return entry;
+  }
+
+  /** Drops entries whose contents the player's own save already holds. */
+  dropClaimed(username: string, entryIds: readonly string[]): void {
+    const list = this.boxes.get(username);
+    if (!list || entryIds.length === 0) return;
+    const left = list.filter(entry => !entryIds.includes(entry.id));
+    if (left.length > 0) this.boxes.set(username, left);
+    else this.boxes.delete(username);
+  }
+
+  holdsStaffGift(staffGiftId: string): boolean {
+    for (const entries of this.boxes.values()) {
+      if (entries.some(entry => entry.staffGiftId === staffGiftId)) return true;
+    }
+    return false;
   }
 
   /** Entries removed since the last call. A save keeps these until the players' files have caught up. */

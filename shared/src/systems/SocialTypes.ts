@@ -205,12 +205,21 @@ export interface TradeState {
 }
 
 // --- Mailbox / Gift System ---
-export interface MailboxEntry {
+/** What one mailbox entry holds: an item stack, gold, or both. The same shape for gifts from staff and from players. */
+export interface MailboxContents {
+  itemId?: string;
+  /** Set whenever `itemId` is. */
+  quantity?: number;
+  gold?: number;
+  message?: string;
+}
+
+export interface MailboxEntry extends MailboxContents {
   id: string;
   fromUsername: string;
-  itemId: string;
-  quantity: number;
   sentAt: number;
+  /** From the game's staff, with the send it belongs to: it can be taken or thrown away, never sent back. */
+  staffGiftId?: string;
   /** True if this entry is a returned (denied) gift back to the original sender. */
   returned?: boolean;
   /** An item coming back from a commission: it can only be taken, never sent back. */

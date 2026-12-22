@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
+import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { offsetToCube, cubeDistance, cubeToKey, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, planRouteDoors, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
@@ -334,6 +335,7 @@ export class PlayerManager {
       this.sessions.set(username, session);
       this.friends.initPlayer(username, session.getFriends(), session.getOutgoingFriendRequests());
       this.mailboxes.mergeEntries(username, session.consumeInitialMailbox());
+      this.mailboxes.dropClaimed(username, saveData?.claimedGiftIds ?? []);
       const initialNotifications = session.consumeInitialNotifications();
       if (initialNotifications.length > 0) this.notifications.setInbox(username, initialNotifications);
       this.wireCallbacks(session);
@@ -2690,6 +2692,7 @@ export class PlayerManager {
         this.sessions.set(data.username, session);
         this.friends.initPlayer(data.username, session.getFriends(), session.getOutgoingFriendRequests());
         this.mailboxes.mergeEntries(data.username, session.consumeInitialMailbox());
+        this.mailboxes.dropClaimed(data.username, data.claimedGiftIds ?? []);
         const initialNotifications = session.consumeInitialNotifications();
         if (initialNotifications.length > 0) this.notifications.setInbox(data.username, initialNotifications);
         this.wireCallbacks(session);
@@ -3352,10 +3355,13 @@ export class PlayerManager {
     if (!session) return 'No session';
     const entry = this.mailboxes.findEntry(username, entryId);
     if (!entry) return GIFT_NOT_FOUND;
-    if (!session.addToInventory(entry.itemId, entry.quantity)) return 'Inventory full for that item (max 99)';
+    if (!session.hasCharacter()) return 'Choose a class before you take a gift';
+    if (entry.itemId && !session.addToInventory(entry.itemId, entry.quantity ?? 1)) return 'Inventory full for that item (max 99)';
+    if (entry.gold) session.grantGold(entry.gold);
 
     this.mailboxes.removeEntry(username, entryId);
-    session.addLogEntry(`Accepted ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'loot');
+    session.noteGiftClaimed(entryId);
+    session.addLogEntry(`Accepted ${this.contentsLabel(entry)} from ${entry.fromUsername}`, 'loot');
 
     this.sendStateToPlayer(username);
     return null;
@@ -3367,16 +3373,18 @@ export class PlayerManager {
     if (!entry) return GIFT_NOT_FOUND;
     const returnTo = this.accountStore.findByUsername(entry.fromUsername)?.username;
     if (entry.commission) return 'Items back from a commission can\'t be sent back. Take it once you have room.';
-    if (!entry.returned && !returnTo) return 'That gift can\'t be sent back';
+    const discard = entry.returned || entry.staffGiftId !== undefined;
+    if (!discard && !returnTo) return 'That gift can\'t be sent back';
 
     this.mailboxes.removeEntry(username, entryId);
     // A returned gift that is declined again is dropped, so it can't ping-pong forever.
-    if (!entry.returned && returnTo) {
-      this.mailboxes.addEntry(returnTo, username, entry.itemId, entry.quantity, { returned: true });
+    if (!discard && returnTo) {
+      const { itemId, quantity, gold } = entry;
+      this.mailboxes.addContents(returnTo, username, { ...(itemId ? { itemId, quantity } : {}), ...(gold ? { gold } : {}) }, { returned: true });
       this.sendStateToPlayer(returnTo);
     }
     const session = this.sessions.get(username);
-    session?.addLogEntry(`Declined ${this.giftLabel(entry.itemId, entry.quantity)} from ${entry.fromUsername}`, 'notice');
+    session?.addLogEntry(`${entry.staffGiftId ? 'Discarded' : 'Declined'} ${this.contentsLabel(entry)} from ${entry.fromUsername}`, 'notice');
 
     this.sendStateToPlayer(username);
     return null;
@@ -3389,6 +3397,38 @@ export class PlayerManager {
       await this.mailboxStore?.save(boxes);
       this.savedMailboxes = boxes;
     });
+  }
+
+  /**
+   * Puts staff gifts in mailboxes, all or none. They are in the mailbox file, and `record` has settled, before any
+   * player can take one. See docs/architecture/social.md → Gifts from staff.
+   */
+  deliverStaffGifts(gifts: Mailboxes, record: () => Promise<void>): Promise<void> {
+    return this.inSaveOrder(async () => {
+      const boxes = mailboxesWithEntriesFrom(gifts, this.savedMailboxes);
+      await this.mailboxStore?.save(boxes);
+      this.savedMailboxes = boxes;
+      await record();
+      for (const [username, entries] of gifts) this.mailboxes.mergeEntries(username, entries);
+      for (const username of gifts.keys()) {
+        if (this.playerConnections.has(username)) this.sendStateToPlayer(username);
+      }
+    });
+  }
+
+  /** A player's state as it would be saved now, or a suspended player's saved file. */
+  async readSaveData(username: string): Promise<{ data: PlayerSaveData; live: boolean } | null> {
+    const session = this.sessions.get(username);
+    if (session) return { data: this.saveDataFor(session), live: true };
+    const data = await this.store.load(username);
+    return data ? { data, live: false } : null;
+  }
+
+  private contentsLabel({ itemId, quantity, gold }: MailboxContents): string {
+    return [
+      ...(itemId ? [this.giftLabel(itemId, quantity ?? 1)] : []),
+      ...(gold ? [`${gold.toLocaleString('en-US')} gold`] : []),
+    ].join(' and ');
   }
 
   private giftLabel(itemId: string, quantity: number): string {
@@ -3404,12 +3444,14 @@ export class PlayerManager {
   }
 
   /** A mailbox fault mustn't cost every player's progress too, so it is logged and tried again next pass. */
-  private async writeMailboxes(boxes: Mailboxes): Promise<void> {
+  private async writeMailboxes(boxes: Mailboxes): Promise<boolean> {
     try {
       await this.mailboxStore?.save(boxes);
       this.savedMailboxes = boxes;
+      return true;
     } catch (err) {
       console.error('[PlayerManager] Failed to save mailboxes:', err);
+      return false;
     }
   }
 
@@ -3444,7 +3486,10 @@ export class PlayerManager {
       const onDiskOrRemoved = mailboxesWithEntriesFrom(this.savedMailboxes, this.mailboxes.takeRemoved());
       await this.writeMailboxes(mailboxesWithEntriesFrom(onDiskOrRemoved, boxes));
       if (data.length > 0) await store.saveAll(data);
-      await this.writeMailboxes(boxes);
+      if (!await this.writeMailboxes(boxes)) return;
+      for (const { username, claimedGiftIds } of data) {
+        if (claimedGiftIds) this.sessions.get(username)?.forgetClaimedGifts(claimedGiftIds);
+      }
     });
   }
 
@@ -3500,11 +3545,11 @@ export class PlayerManager {
   }
 
   /**
-   * Broadcast a server chat message to all existing sessions.
+   * Broadcast a server chat message to all existing sessions, or only to `only`.
    */
-  broadcastServerMessage(text: string): void {
+  broadcastServerMessage(text: string, only?: ReadonlySet<string>): void {
     const recipients = Array.from(this.sessions.entries())
-      .filter(([, s]) => s.hasCharacter())
+      .filter(([u, s]) => s.hasCharacter() && (!only || only.has(u)))
       .map(([u]) => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
     this.chat.sendMessage('Server', 'server', 'server', text, recipients);
   }

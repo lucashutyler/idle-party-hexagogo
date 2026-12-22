@@ -279,6 +279,7 @@ export class PlayerSession {
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
   /** Mailbox entries from a save written before MailboxStore existed. */
   private initialMailbox: MailboxEntry[] = [];
+  private claimedGiftIds: string[] = [];
   /** Initial notification inbox snapshot from save data; live state lives in NotificationSystem. */
   private initialNotifications: NotificationEntry[] = [];
   /** Callback to fetch the player's live notification inbox from NotificationSystem. */
@@ -789,7 +790,7 @@ export class PlayerSession {
     for (const loadout of this.loadouts) Object.values(loadout.equipment).forEach(addDef);
 
     const socialItemIds = [
-      ...(social?.mailbox ?? []).map(entry => entry.itemId),
+      ...(social?.mailbox ?? []).flatMap(entry => entry.itemId ?? []),
       ...(social?.commissions ?? []).flatMap(c => [c.targetKey, ...(c.insertItemId ? [c.insertItemId] : [])]),
       ...(social?.proposedTrades ?? []).flatMap(trade => [...trade.initiator.items, ...(trade.target?.items ?? [])].map(line => line.itemId)),
     ];
@@ -1481,6 +1482,15 @@ export class PlayerSession {
     if (!Number.isFinite(at) || at <= this.chatSeenAt) return false;
     this.chatSeenAt = at;
     return true;
+  }
+
+  /** Remembered in this player's save until the mailbox file has dropped the gift. */
+  noteGiftClaimed(entryId: string): void {
+    this.claimedGiftIds.push(entryId);
+  }
+
+  forgetClaimedGifts(entryIds: readonly string[]): void {
+    this.claimedGiftIds = this.claimedGiftIds.filter(id => !entryIds.includes(id));
   }
 
   /** Mailbox entries from an old save file, to be taken into MailboxSystem once. */
@@ -2180,6 +2190,7 @@ export class PlayerSession {
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
+      claimedGiftIds: this.claimedGiftIds.length > 0 ? [...this.claimedGiftIds] : undefined,
       notifications: this.getNotifications ? this.getNotifications() : this.initialNotifications,
       notificationPreferences: this.notificationPreferences,
       pushSubscriptions: [...this.pushSubscriptions],
@@ -2303,6 +2314,7 @@ export class PlayerSession {
     session['chatSeenAt'] = 0;
     if (typeof data.chatSeenAt === 'number') session.markChatSeen(data.chatSeenAt);
     session['initialMailbox'] = data.mailbox ? [...data.mailbox] : [];
+    session['claimedGiftIds'] = Array.isArray(data.claimedGiftIds) ? data.claimedGiftIds.filter(id => typeof id === 'string') : [];
     session['initialNotifications'] = data.notifications ? [...data.notifications] : [];
     session['notificationPreferences'] = data.notificationPreferences ?? emptyNotificationPreferences();
     session['pushSubscriptions'] = data.pushSubscriptions ? [...data.pushSubscriptions] : [];

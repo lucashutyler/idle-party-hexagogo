@@ -407,6 +407,7 @@ export class CharItemsScreen implements Screen {
       if (!id) return;
       if (action === 'accept') this.gameClient.sendAcceptGift(id);
       if (action === 'deny') this.gameClient.sendDenyGift(id);
+      if (action === 'discard') void this.discardGift(id);
     });
     this.tradesContainer.addEventListener('click', (e) => this.onTradeClick(e));
     this.sentTradesContainer.addEventListener('click', (e) => this.onTradeClick(e));
@@ -608,7 +609,7 @@ export class CharItemsScreen implements Screen {
     this.bestiaryCard.update(char.mastery, this.gameClient.lastBestiary?.entries ?? [], char.level);
     this.renderExploration(state.unlocked ?? []);
 
-    const mailboxKey = this.itemDefsVersion + '|' + JSON.stringify(this.lastMailbox.map(e => [e.id, e.itemId, e.quantity, e.fromUsername, e.returned ?? false, e.commission ?? false, this.lastInventory[e.itemId] ?? 0]));
+    const mailboxKey = this.itemDefsVersion + '|' + JSON.stringify(this.lastMailbox.map(e => [e, this.mailboxHeld(e)]));
     if (mailboxKey !== this.lastMailboxKey) {
       this.lastMailboxKey = mailboxKey;
       this.renderMailbox();
@@ -1227,38 +1228,52 @@ export class CharItemsScreen implements Screen {
     setHtml(this.consumablesEl, `${slots}${elixirHtml}`);
   }
 
+  private mailboxHeld({ itemId }: MailboxEntry): number {
+    return itemId ? this.lastInventory[itemId] ?? 0 : 0;
+  }
+
+  private async discardGift(id: string): Promise<void> {
+    const confirmed = await confirmDialog({ title: 'Discard this gift?', body: 'You won\'t get it back.', confirmLabel: 'Discard', danger: true });
+    if (confirmed) this.gameClient.sendDenyGift(id);
+  }
+
   private renderMailbox(): void {
     if (this.lastMailbox.length === 0) {
       setHtml(this.mailboxContainer, '');
       return;
     }
     const rows = this.lastMailbox.map(entry => {
-      const def = this.itemDefs[entry.itemId];
+      const { itemId, gold, message, quantity = 1 } = entry;
+      const def = itemId ? this.itemDefs[itemId] : undefined;
       const color = def ? (RARITY_COLORS[def.rarity] ?? 'var(--text-1)') : 'var(--text-1)';
-      const name = def?.name ?? entry.itemId;
-      const fullCount = (this.lastInventory[entry.itemId] ?? 0) + entry.quantity;
-      const willOverflow = fullCount > MAX_STACK;
+      const held = this.mailboxHeld(entry);
+      const willOverflow = !!itemId && held + quantity > MAX_STACK;
       const note = entry.commission
         ? '<span class="mailbox-note">(back from a commission)</span>'
         : entry.returned ? '<span class="mailbox-note">(returned)</span>' : '';
       const overflow = willOverflow
-        ? `<div class="mailbox-warn">Inventory full: would exceed ${MAX_STACK} (${this.lastInventory[entry.itemId] ?? 0} + ${entry.quantity})</div>`
+        ? `<div class="mailbox-warn">Inventory full: would exceed ${MAX_STACK} (${held} + ${quantity})</div>`
         : '';
-      const icon = def ? renderItemIcon(entry.itemId, def, { extraClass: 'hero-row-icon' }) : '';
-      return `<div class="mailbox-row">
+      const icon = itemId && def ? renderItemIcon(itemId, def, { extraClass: 'hero-row-icon' }) : '';
+      const refuse = entry.staffGiftId
+        ? `<button class="social-action-btn remove-friend" data-mb-action="discard" data-entry-id="${escapeHtml(entry.id)}">Discard</button>`
+        : `<button class="social-action-btn remove-friend" data-mb-action="deny" data-entry-id="${escapeHtml(entry.id)}">Decline</button>`;
+      return `<div class="mailbox-row${message ? ' mailbox-row-noted' : ''}">
         ${icon}
         <div class="mailbox-info">
           <div class="mailbox-from">From <strong>${escapeHtml(entry.fromUsername)}</strong> ${note}</div>
-          <div class="mailbox-item">
-            <span class="mailbox-item-name" style="color:${color}">${escapeHtml(name)}</span>
-            <span class="mailbox-item-qty">×${entry.quantity}</span>
-          </div>
+          ${itemId ? `<div class="mailbox-item">
+            <span class="mailbox-item-name" style="color:${color}">${escapeHtml(def?.name ?? itemId)}</span>
+            <span class="mailbox-item-qty">×${quantity}</span>
+          </div>` : ''}
+          ${gold ? `<div class="mailbox-item mailbox-gold">${gold.toLocaleString()} gold</div>` : ''}
           ${overflow}
         </div>
         <div class="mailbox-actions">
           <button class="social-action-btn add-friend" data-mb-action="accept" data-entry-id="${escapeHtml(entry.id)}"${willOverflow ? ' disabled' : ''}>Accept</button>
-          ${entry.commission ? '' : `<button class="social-action-btn remove-friend" data-mb-action="deny" data-entry-id="${escapeHtml(entry.id)}">Decline</button>`}
+          ${entry.commission ? '' : refuse}
         </div>
+        ${message ? `<div class="mailbox-message">${escapeHtml(message)}</div>` : ''}
       </div>`;
     }).join('');
     setHtml(this.mailboxContainer, `

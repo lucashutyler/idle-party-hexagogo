@@ -35,6 +35,10 @@ import { TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, swapTradeItems } from './g
 import { AssetStore } from './game/AssetStore.js';
 import { ReportService, REPORT_UNKNOWN_PLAYER } from './moderation/ReportService.js';
 import { JsonReportStore } from './moderation/ReportStore.js';
+import { StaffAudiences } from './staff/StaffAudience.js';
+import { GiftService } from './staff/GiftService.js';
+import { BroadcastService } from './staff/BroadcastService.js';
+import { BROADCAST_LOG_FILE, GIFT_LOG_FILE, JsonStaffLogStore } from './staff/StaffLogStore.js';
 import { AnalyticsService } from './analytics/AnalyticsService.js';
 import { JsonAnalyticsStore } from './analytics/AnalyticsStore.js';
 import { createAnalyticsSources } from './analytics/analyticsSources.js';
@@ -137,6 +141,11 @@ const reports = new ReportService(new JsonReportStore());
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
 // playerManager is set during init(), use gameLoop.playerManager after init
 let playerManager: typeof gameLoop.playerManager;
+
+const staffDeps = { playerManager: () => playerManager, contentStore: () => gameLoop.contentStore };
+const audiences = new StaffAudiences({ ...staffDeps, accountStore });
+const gifts = new GiftService({ ...staffDeps, audiences, store: new JsonStaffLogStore(GIFT_LOG_FILE) });
+const broadcasts = new BroadcastService({ ...staffDeps, audiences, store: new JsonStaffLogStore(BROADCAST_LOG_FILE) });
 
 // Trust first proxy (nginx/Cloudflare) so secure cookies work behind reverse proxy
 app.set('trust proxy', 1);
@@ -273,6 +282,7 @@ app.use('/api/admin', createAdminRoutes({
   assetStore,
   analytics,
   reports,
+  staff: { audiences, gifts, broadcasts },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
 }));
@@ -1966,6 +1976,8 @@ async function start() {
   console.log(`[Startup] GameLoop.init completed in ${(performance.now() - t1).toFixed(1)}ms`);
 
   playerManager = gameLoop.playerManager;
+  await gifts.load();
+  await broadcasts.load();
   analytics.start();
 
   server.listen(PORT, () => {
