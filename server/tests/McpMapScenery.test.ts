@@ -237,6 +237,13 @@ describe('sheets, checks and the cheat sheet', () => {
     expect(advice.join('\n')).toContain('Walkable rooms no scenery style fits');
   });
 
+  it('checks a draft from before there was scenery against the live scenery it keeps', async () => {
+    const { mapScenery: _none, ...old } = content.toSnapshot() as ContentSnapshot;
+    const { id } = await versions.createDraft('Old', null, old);
+    await content.addOrUpdateMapScenery(testScenery());
+    expect((await use('validate_draft', { versionId: id })).advice.join('\n')).toContain('sheet isn\'t uploaded');
+  });
+
   it('documents every field, with an example that works', async () => {
     const { fields, example } = await use('get_content_schema', { type: 'mapScenery' });
     expect(mapSceneryProblems(example)).toEqual([]);

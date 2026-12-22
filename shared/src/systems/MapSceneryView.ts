@@ -3,9 +3,9 @@ import { computeFogLevels } from '../hex/FogLevels.js';
 import type { FogRoom } from '../hex/FogLevels.js';
 import { cellIndex, nearestRoom, neighborsOf, roomAt } from '../hex/RoomCells.js';
 import { riverSteps } from './MapSceneryReach.js';
-import { sceneryRoomMatches, sceneryStyleIndex } from './MapSceneryTypes.js';
+import { sceneryRoomTest, sceneryStyleIndexes } from './MapSceneryTypes.js';
 import type {
-  MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, SceneryFeature, SceneryRoom, SceneryStyle,
+  MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, RoomSelector, SceneryFeature, SceneryRoom, SceneryStyle,
 } from './MapSceneryTypes.js';
 
 /** Blocked rooms with fog up to this thick are drawn. */
@@ -39,18 +39,23 @@ export function prepareScenery(def: MapSceneryDefinition, rooms: readonly Scener
     rooms,
     neighbors: rooms.map(room => neighborsOf(cells, room)),
     def,
-    styleOfRoom: rooms.map(room => sceneryStyleIndex(def.styles, room)),
+    styleOfRoom: sceneryStyleIndexes(def.styles, rooms),
     features: (def.features ?? []).map(feature => ({
       ...placedAt(feature, feature.at),
       ...(feature.revealAt ? { waitsFor: roomAt(cells, ...feature.revealAt) ?? null } : {}),
     })),
     placed: (def.placed ?? []).map(painter => ({
       painter,
-      ...(painter.on ? { on: rooms.flatMap((room, i) => (sceneryRoomMatches(painter.on, room) ? [i] : [])) } : {}),
+      ...(painter.on ? { on: roomsFitting(painter.on, rooms) } : {}),
       at: painter.kind === 'river' ? [] : painter.at.map(point => placedAt(point, point)),
       lines: painter.kind === 'river' ? painter.lines.map(line => riverSteps(line).map(({ from, point }) => ({ from, ...placedAt(point, point) }))) : [],
     })),
   };
+}
+
+function roomsFitting(where: RoomSelector, rooms: readonly SceneryRoom[]): number[] {
+  const fits = sceneryRoomTest(where);
+  return rooms.flatMap((room, i) => (fits(room) ? [i] : []));
 }
 
 /**

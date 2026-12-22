@@ -190,19 +190,24 @@ export interface RiverPiece { from: number; points: MapPoint[] }
 
 export interface SceneryRoom { col: number; row: number; type: string; walkable: boolean }
 
-export function sceneryRoomMatches(where: RoomSelector | undefined, room: SceneryRoom): boolean {
-  if (!where) return true;
-  const { types, walkable, area, rooms } = where;
+/** A test for many rooms: a map can have 100,000 of them, and a selector 60 types. */
+export function sceneryRoomTest(where: RoomSelector | undefined): (room: SceneryRoom) => boolean {
+  if (!where) return () => true;
+  const { walkable, area } = where;
+  const types = where.types && new Set(where.types);
+  const rowsOf = where.rooms && new Map<number, Set<number>>();
+  for (const [col, row] of where.rooms ?? []) rowsOf!.set(col, (rowsOf!.get(col) ?? new Set()).add(row));
   const within = (range: SceneryRange | undefined, value: number) => !range || (value >= range[0] && value <= range[1]);
-  return (!types || types.includes(room.type))
+  return room => (!types || types.has(room.type))
     && (walkable === undefined || walkable === room.walkable)
     && within(area?.cols, room.col) && within(area?.rows, room.row)
-    && (!rooms || rooms.some(([col, row]) => col === room.col && row === room.row));
+    && (!rowsOf || !!rowsOf.get(room.col)?.has(room.row));
 }
 
-/** Index of the style a room gets, or -1. */
-export function sceneryStyleIndex(styles: readonly SceneryStyle[], room: SceneryRoom): number {
-  return styles.findIndex(style => sceneryRoomMatches(style.where, room));
+/** Index of the style each room gets, or -1. */
+export function sceneryStyleIndexes(styles: readonly SceneryStyle[], rooms: readonly SceneryRoom[]): number[] {
+  const tests = styles.map(style => sceneryRoomTest(style.where));
+  return rooms.map(room => tests.findIndex(fits => fits(room)));
 }
 
 function numberedId(sprite: string, n: number): string {

@@ -426,7 +426,9 @@ Timed bosses don't exist yet.
 
 **Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, walkable rooms no style fits, and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it.
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery and cutscenes it would keep (`loadForChecks`).
+
+**Checking many entries.** An entry at every limit takes a few milliseconds to check and a version can hold 500, so `checkSceneryAhead` (`SceneryChecks.ts`) checks them with pauses and remembers each result, and `sceneryProblems` answers from that. It is remembered per object: replace an entry, never edit one in place. Call `checkSceneryAhead` before anything that goes through a whole version's scenery at once.
 
 ### What players get
 
@@ -588,8 +590,8 @@ A version travels as a **bundle**: gzipped JSON with every content section, the 
 
 - Size limits hold before anything is parsed: 16 MB packed, 64 MB unpacked, 2,000,000 values, 1,000 keys in one object. One entry holds at most 50,000 values. Reading gives the thread back every 15 ms, so fights go on.
 - `findContentIssues` runs on it before anyone has looked, so its checks must stay linear in the content. It lists at most 1,000 problems.
-- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, addresses are https. Cutscenes and map scenery are checked by their own rules (`cutsceneProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included.
-- An unknown section refuses the import. Unknown fields are dropped with a warning, or refuse it when the bundle comes from a newer update or there are more than 100 kinds of them.
+- `BundleShapes.ts` lists every field of every content type, because the World Manager prints ids, numbers and choices unescaped. **A new content field fails to compile until it is listed there.** Ids have a safe alphabet and no reserved words, texts hold no HTML tags, numbers that drive loops are small, addresses are https. Cutscenes and map scenery are checked by their own rules (`cutsceneProblems`, `mapSceneryProblems`), and then every text in them for tags and safe ids, tile types included. Those two refuse an unknown field where the other sections drop it, because a scene or a map drawn without it could look wrong.
+- An unknown section refuses the import. Unknown fields are dropped with a warning, or refuse it when the bundle comes from a newer update or there are more than 100 kinds of them. Every refusal of a bundle from a newer update says to update the game first.
 - Requests follow no redirects, have time and size limits, and never repeat the other server's error text.
 
 **Rooms take this server's ids at import.** The same room has another id on each server, and a deploy keeps the live one, so `preserveTileGuids` runs before the draft is saved. Pictures filed under a room id are fetched by the other server's id and stored, compared and held by this one's.

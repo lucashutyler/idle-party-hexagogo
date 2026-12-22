@@ -10,6 +10,7 @@ import { needsProblem } from './ContentNeeds.js';
 import type { ContentStore } from './ContentStore.js';
 import { findContentIssues } from './ContentValidation.js';
 import type { LinkedServer } from './LinkedServer.js';
+import { checkSceneryAhead } from './SceneryChecks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import type { VersionStore } from './VersionStore.js';
 
@@ -156,6 +157,7 @@ export class ContentTransfer {
       const live = this.deps.contentStore();
       const artwork = usedPictures(bundle, live);
       const newRoomIds = preserveTileGuids(live.getWorld().tiles, content.world.tiles, content.quests ?? [], content.cutscenes);
+      await checkSceneryAhead(content.mapScenery);
       problems = findContentIssues(content).length;
       plan = await this.planArtwork(artwork, newRoomIds, live);
     } catch (err) {

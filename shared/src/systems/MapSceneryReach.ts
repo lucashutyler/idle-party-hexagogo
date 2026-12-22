@@ -24,18 +24,25 @@ export function spriteReach({ glow, pad, shadowDy }: Omit<ScenerySprite, 'name'>
   return size * Math.max(...shares) + Math.abs(shadow?.dx ?? 0);
 }
 
-/** Every place for a room that touches the box around two spots, grown by `reach`. */
-export function placesNear(a: PixelCoord, b: PixelCoord, reach: PixelCoord): OffsetCoord[] {
+export interface ColumnSpan { col: number; top: number; bottom: number }
+
+/** Per column, the rows where a room would touch the box around two spots, grown by `reach`. */
+export function columnsNear(a: PixelCoord, b: PixelCoord, reach: PixelCoord): ColumnSpan[] {
   const padX = reach.x + HEX_SIZE;
   const padY = reach.y + HEX_HEIGHT / 2;
-  const places: OffsetCoord[] = [];
+  const columns: ColumnSpan[] = [];
   for (let col = Math.ceil((Math.min(a.x, b.x) - padX) / COLUMN_WIDTH); col * COLUMN_WIDTH <= Math.max(a.x, b.x) + padX; col++) {
     const shift = Math.abs(col % 2) / 2;
     const top = Math.ceil((Math.min(a.y, b.y) - padY) / HEX_HEIGHT - shift);
     const bottom = Math.floor((Math.max(a.y, b.y) + padY) / HEX_HEIGHT - shift);
-    for (let row = top; row <= bottom; row++) places.push({ col, row });
+    columns.push({ col, top, bottom });
   }
-  return places;
+  return columns;
+}
+
+/** Every place for a room that touches the box around two spots, grown by `reach`. */
+export function placesNear(a: PixelCoord, b: PixelCoord, reach: PixelCoord): OffsetCoord[] {
+  return columnsNear(a, b, reach).flatMap(({ col, top, bottom }) => Array.from({ length: bottom - top + 1 }, (_, i) => ({ col, row: top + i })));
 }
 
 /** The line in steps of half a room or less, with how far along each one is. */

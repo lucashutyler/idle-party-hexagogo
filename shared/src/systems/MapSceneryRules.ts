@@ -1,7 +1,7 @@
 import { isValidAssetId } from '../assets/AssetKinds.js';
 import { HEX_HEIGHT, HEX_SIZE } from '../hex/HexUtils.js';
 import { pixelOf } from '../hex/RoomCells.js';
-import { RIVER_DETAIL_STEP, placesNear, riverReach, riverSteps, spriteReach } from './MapSceneryReach.js';
+import { RIVER_DETAIL_STEP, columnsNear, riverReach, riverSteps, spriteReach } from './MapSceneryReach.js';
 import { SCENERY_NAME_LENGTH } from './MapSceneryTypes.js';
 import type {
   MapPoint, MapSceneryDefinition, PlacedPainter, RoomPainter, SceneryFeature, SceneryScatter, SceneryStyle,
@@ -498,43 +498,73 @@ function sheetProblems(def: MapSceneryDefinition): string[] {
   ];
 }
 
-/** Adds to the count of every place a room could be. */
-function addToRooms(counts: Map<number, number>, from: MapPoint, to: MapPoint, reach: number, amount: number): number {
-  let most = 0;
-  for (const { col, row } of placesNear(pixelOf(from), pixelOf(to), { x: reach, y: reach })) {
-    const key = col * 65536 + row;
-    const count = (counts.get(key) ?? 0) + amount;
-    counts.set(key, count);
-    most = Math.max(most, count);
+interface Drawn { from: MapPoint; to: MapPoint; reach: number; amount: number }
+
+/** The largest sum of amounts that reach one place a room could be, or 0 when none is over the limit. */
+function mostInOneRoom(drawn: readonly Drawn[], limit: number): number {
+  const columns = new Map<number, { top: number; bottom: number; amount: number }[]>();
+  for (const { from, to, reach, amount } of drawn) {
+    for (const { col, top, bottom } of columnsNear(pixelOf(from), pixelOf(to), { x: reach, y: reach })) {
+      const spans = columns.get(col);
+      if (spans) spans.push({ top, bottom, amount });
+      else columns.set(col, [{ top, bottom, amount }]);
+    }
   }
-  return most;
+  let most = 0;
+  for (const spans of columns.values()) {
+    if (spans.reduce((sum, { amount }) => sum + amount, 0) <= limit) continue;
+    let first = Infinity;
+    let last = -Infinity;
+    for (const { top, bottom } of spans) {
+      first = Math.min(first, top);
+      last = Math.max(last, bottom);
+    }
+    const changes = new Float64Array(last - first + 2);
+    for (const { top, bottom, amount } of spans) {
+      changes[top - first] += amount;
+      changes[bottom - first + 1] -= amount;
+    }
+    let sum = 0;
+    for (let row = 0; row < changes.length; row++) {
+      sum += changes[row];
+      if (sum > most) most = sum;
+    }
+  }
+  return most > limit ? most : 0;
 }
 
-/** The most shapes that glints and reeds add to one room. */
+/** The most shapes that glints and reeds add to one room, or 0 when that is within the limit. */
 function riverDetail(placed: readonly PlacedPainter[]): number {
-  const counts = new Map<number, number>();
-  let most = 0;
+  const details: Drawn[] = [];
   for (const painter of placed) {
     if (painter.kind !== 'river' || !painter.banks) continue;
     const reach = riverReach(painter);
     for (const line of painter.lines) {
       const steps = riverSteps(line);
       for (let i = 1; i < steps.length; i++) {
-        const shapes = (steps[i].from - steps[i - 1].from) / RIVER_DETAIL_STEP * SHAPES_PER_RIVER_DETAIL;
-        most = Math.max(most, addToRooms(counts, steps[i - 1].point, steps[i].point, reach, shapes));
+        const amount = (steps[i].from - steps[i - 1].from) / RIVER_DETAIL_STEP * SHAPES_PER_RIVER_DETAIL;
+        details.push({ from: steps[i - 1].point, to: steps[i].point, reach, amount });
       }
     }
   }
-  return Math.round(most);
+  return Math.round(mostInOneRoom(details, SCENERY_LIMITS.riverDetailPerRoom));
 }
 
 /** The first picture that is one too many in some room. */
 function crowdingFeature({ features = [], sheet, shadow }: MapSceneryDefinition): SceneryFeature | undefined {
-  if (features.length <= SCENERY_LIMITS.featuresPerRoom) return undefined;
   const sprites = new Map(sheet?.sprites.map(sprite => [sprite.name, sprite]));
-  const counts = new Map<number, number>();
-  return features.find(({ sprite, at: spot, size }) =>
-    addToRooms(counts, spot, spot, spriteReach(sprites.get(sprite) ?? {}, shadow, size), 1) > SCENERY_LIMITS.featuresPerRoom);
+  const drawn = features.map(({ sprite, at: spot, size }): Drawn =>
+    ({ from: spot, to: spot, reach: spriteReach(sprites.get(sprite) ?? {}, shadow, size), amount: 1 }));
+  const isCrowded = (count: number) => mostInOneRoom(drawn.slice(0, count), SCENERY_LIMITS.featuresPerRoom) > 0;
+  if (!isCrowded(features.length)) return undefined;
+  let fits: number = SCENERY_LIMITS.featuresPerRoom;
+  let crowded = features.length;
+  while (crowded - fits > 1) {
+    const middle = Math.floor((fits + crowded) / 2);
+    if (isCrowded(middle)) crowded = middle;
+    else fits = middle;
+  }
+  return features[crowded - 1];
 }
 
 function placementProblems(def: MapSceneryDefinition): string[] {

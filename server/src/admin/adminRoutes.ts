@@ -20,7 +20,8 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { findContentProblems, formatPublishRefusal } from '../game/ContentValidation.js';
-import { cutscenesOf, liveScenes, withLiveCutscenes } from '../game/CutsceneContent.js';
+import { cutscenesOf, liveScenes } from '../game/CutsceneContent.js';
+import { loadForChecks } from '../game/VersionChecks.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import type { AnalyticsService } from '../analytics/AnalyticsService.js';
@@ -1922,7 +1923,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     if (versions.get(req.params.id)?.status === 'draft') {
-      const problems = findContentProblems(withLiveCutscenes(await versions.loadSnapshot(req.params.id), liveScenes(getContentStore())));
+      const problems = findContentProblems(await loadForChecks(versions, req.params.id, getContentStore()));
       if (problems.length > 0) {
         res.status(400).json({ error: formatPublishRefusal(problems), problems });
         return;

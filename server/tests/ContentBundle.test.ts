@@ -181,6 +181,17 @@ describe('what an import refuses', () => {
     await refusal((b, c) => { b.gameVersion = '2999.1.1.1'; Object.assign(c.items[0], { sparkle: 1 }); }).toThrow('items.sparkle (1)');
   });
 
+  it.each([
+    ['map scenery', (c: ContentSnapshot) => c.mapScenery![0], /Map scenery, "test_map": sparkle is not a field here\./],
+    ['a cutscene', (c: ContentSnapshot) => c.cutscenes![0], /Cutscenes, "arrival": the scene has unknown field\(s\): sparkle\.(?!\.)/],
+  ])('a new field in %s, blaming the content only when the update is no newer', async (_what, entryOf, message) => {
+    const from = (gameVersion: string) => unpack((b, c) => { b.gameVersion = gameVersion; Object.assign(entryOf(c), { sparkle: 1 }); }).catch((err: Error) => err.message);
+    expect(await from(GAME_VERSION)).toMatch(message);
+    expect(await from(GAME_VERSION)).not.toContain('Update the game');
+    expect(await from('2999.1.1.1')).toMatch(message);
+    expect(await from('2999.1.1.1')).toMatch(/It was made with a newer game update\. Update the game first\.$/);
+  });
+
   it('missing or wrongly shaped sections', async () => {
     await refusal((_b, c) => { delete (c as Partial<ContentSnapshot>).items; }).toThrow('Items are missing');
     await refusal((_b, c) => { Object.assign(c, { items: {} }); }).toThrow('Items: not a list');

@@ -18,6 +18,7 @@ import { backUpDataFiles } from './BootBackup.js';
 import { migrateItem } from './migrateItem.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, pathExists, readJsonFile, writeFileAtomic } from './JsonFiles.js';
+import { checkSceneryAhead } from './SceneryChecks.js';
 import { sceneryNeedsType, sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
 import { MANIFEST_FILE } from './VersionStore.js';
 
@@ -119,6 +120,7 @@ export class ContentStore {
       await this.save();
     }
     this.questContentChanged();
+    await checkSceneryAhead(this.mapScenery.values());
   }
 
   async save(): Promise<void> {

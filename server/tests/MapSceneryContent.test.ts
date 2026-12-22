@@ -221,9 +221,9 @@ describe('checks on a version', () => {
   const sceneryIssues = (snapshot: ContentSnapshot) => m.findContentIssues(snapshot).filter(issue => issue.type === 'mapScenery');
   const withScenery = (scenery: MapSceneryDefinition): ContentSnapshot => ({ ...structuredClone(live()), mapScenery: [scenery] });
 
-  it('finds nothing wrong with sound scenery', () => {
+  it('finds nothing wrong with sound scenery', async () => {
     expect(sceneryIssues(withScenery(testScenery()))).toEqual([]);
-    expect(m.findContentAdvice(withScenery(testScenery())).filter(a => a.type === 'mapScenery')).toEqual([]);
+    expect((await m.findContentAdvice(withScenery(testScenery()))).filter(a => a.type === 'mapScenery')).toEqual([]);
   });
 
   it('names a missing map and removes the entry', () => {
@@ -268,14 +268,14 @@ describe('checks on a version', () => {
     expect(fixed.placed).toEqual([{ kind: 'river', lines: [[[0, 0], [2, 2]]], bands: [[9, '#fff']] }]);
   });
 
-  it('reports a malformed entry without failing on it', () => {
+  it('reports a malformed entry without failing on it', async () => {
     const snapshot = withScenery({ id: TEST_MAP, styles: 5 } as never);
     expect(sceneryIssues(snapshot)).toEqual([expect.objectContaining({ fixable: false })]);
     expect(() => m.removeBrokenLinks(snapshot)).not.toThrow();
-    expect(() => m.findContentAdvice(snapshot)).not.toThrow();
+    expect((await m.findContentAdvice(snapshot)).filter(a => a.type === 'mapScenery')).toEqual([]);
   });
 
-  it('advises on what lies too deep in blocked rooms for anyone to see', () => {
+  it('advises on what lies too deep in blocked rooms for anyone to see', async () => {
     const snapshot = withScenery(testScenery({
       styles: [...testScenery().styles, { where: { types: ['test_deep'] } }],
       features: [
@@ -293,7 +293,7 @@ describe('checks on a version', () => {
     })));
     snapshot.world.tiles.push(...deep);
     snapshot.tileTypes!.push({ id: 'test_deep', name: 'Deep', icon: '~', color: '#224433', traversable: false });
-    const titles = Object.fromEntries(m.findContentAdvice(snapshot).filter(a => a.type === 'mapScenery').map(a => [a.rule, a.title]));
+    const titles = Object.fromEntries((await m.findContentAdvice(snapshot)).filter(a => a.type === 'mapScenery').map(a => [a.rule, a.title]));
     expect(titles).toEqual({
       'scenery-feature-lost': expect.stringMatching(/\(deep_tower\)$/),
       'scenery-pattern-lost': expect.stringMatching(/\(placed\[0\]\.at\[1\], placed\[1\], placed\[2\]\.lines\[1\]\)$/),
@@ -310,7 +310,7 @@ describe('checks on a version', () => {
         { id: 'shut_tower', sprite: 'tower', at: [2, 2], size: 40, revealAt: [2, 0] },
       ],
     }));
-    const advice = m.findContentAdvice(snapshot).filter(a => a.type === 'mapScenery');
+    const advice = (await m.findContentAdvice(snapshot)).filter(a => a.type === 'mapScenery');
     expect(Object.fromEntries(advice.map(a => [a.rule, a.title]))).toMatchObject({
       'scenery-feature-lost': expect.stringContaining('far_tower'),
       'scenery-reveal-never': expect.stringContaining('shut_tower'),
@@ -323,5 +323,20 @@ describe('checks on a version', () => {
 
     const draft = await draftOf(snapshot);
     expect((await call('GET', `/versions/${draft.id}/problems`)).body.advice.map((a: { rule: string }) => a.rule)).toContain('scenery-feature-lost');
+  });
+
+  it('gives an old draft the advice on the live scenery it keeps', async () => {
+    const snapshot = withScenery(testScenery({ features: [{ id: 'far_tower', sprite: 'tower', at: [40, 40], size: 40 }] }));
+    await content.addOrUpdateMapScenery(snapshot.mapScenery![0]);
+    const { mapScenery: _none, ...old } = snapshot;
+    const sceneryAdvice = async (id: string) => (await call('GET', `/versions/${id}/problems`)).body.advice.filter((a: { type: string }) => a.type === 'mapScenery');
+    const kept = await sceneryAdvice((await draftOf(old)).id);
+    expect(kept.map((a: { rule: string }) => a.rule)).toEqual(['scenery-feature-lost', 'scenery-sheet-missing']);
+    expect(kept).toEqual(await sceneryAdvice((await draftOf(snapshot)).id));
+
+    const withoutMap = { ...old, world: { ...old.world, maps: old.world.maps.filter(map => map.id !== TEST_MAP), tiles: old.world.tiles.filter(t => t.mapId !== TEST_MAP) } };
+    const { id } = await draftOf(withoutMap);
+    expect(await sceneryAdvice(id)).toEqual([]);
+    expect((await call('GET', `/versions/${id}/problems`)).body.problems.filter((p: { type: string }) => p.type === 'mapScenery')).toEqual([]);
   });
 });

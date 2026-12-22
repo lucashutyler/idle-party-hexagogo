@@ -1,6 +1,6 @@
-import { mapSceneryProblems } from '@idle-party-rpg/shared';
 import type { EncounterTableEntry } from '@idle-party-rpg/shared';
 import type { ContentSection } from './ContentSections.js';
+import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -95,7 +95,7 @@ export function removeBrokenLinks(snapshot: ContentSnapshot, only?: { type: Cont
   if (snapshot.tileTypes?.length) {
     const tileTypes = ids(snapshot.tileTypes);
     snapshot.mapScenery = snapshot.mapScenery?.map(entry => {
-      if (!wanted('mapScenery', entry.id) || mapSceneryProblems(entry).length > 0) return entry;
+      if (!wanted('mapScenery', entry.id) || sceneryProblems(entry).length > 0) return entry;
       const { def, unknown } = withoutUnknownTypes(entry, tileTypes);
       removed += unknown.length;
       return unknown.length > 0 ? def : entry;

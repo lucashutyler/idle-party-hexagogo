@@ -1,5 +1,5 @@
-import { mapSceneryProblems } from '@idle-party-rpg/shared';
 import type { MapSceneryDefinition, PlacedPainter, RoomPainter, RoomSelector, SceneryStyle, WorldData } from '@idle-party-rpg/shared';
+import { sceneryProblems } from './SceneryChecks.js';
 
 type TypeSet = Pick<ReadonlySet<string>, 'has'>;
 
@@ -17,7 +17,7 @@ export function sceneryToKeep(
 ): MapSceneryDefinition[] {
   const known = new Set(Array.from(tileTypes, type => type.id));
   return sceneryOfMaps(live, world).map(entry => {
-    if (mapSceneryProblems(entry).length > 0) return entry;
+    if (sceneryProblems(entry).length > 0) return entry;
     const { def, unknown } = withoutUnknownTypes(entry, known);
     return unknown.length > 0 ? def : entry;
   });
@@ -26,7 +26,7 @@ export function sceneryToKeep(
 /** Why a tile type can't be deleted, or null when no scenery names it. */
 export function sceneryNeedsType(scenery: readonly MapSceneryDefinition[], type: string, { maps }: Pick<WorldData, 'maps'>): string | null {
   for (const entry of scenery) {
-    if (mapSceneryProblems(entry).length > 0) continue;
+    if (sceneryProblems(entry).length > 0) continue;
     const [use] = withoutUnknownTypes(entry, { has: id => id !== type }).unknown;
     if (use) return `Cannot delete: tile type is used by the scenery of map "${maps.find(map => map.id === entry.id)?.name ?? entry.id}" at ${use.path}.`;
   }

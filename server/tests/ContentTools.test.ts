@@ -196,27 +196,27 @@ describe('content problems and broken links', () => {
 });
 
 describe('content advice', () => {
-  const rules = (snapshot: ContentSnapshot) => Object.fromEntries(findContentAdvice(snapshot).map(a => [a.rule, a.ids]));
+  const rules = async (snapshot: ContentSnapshot) => Object.fromEntries((await findContentAdvice(snapshot)).map(a => [a.rule, a.ids]));
 
-  it('is empty when everything is used', () => {
-    expect(findContentAdvice(makeSnapshot())).toEqual([]);
+  it('is empty when everything is used', async () => {
+    expect(await findContentAdvice(makeSnapshot())).toEqual([]);
     expect(findMonsterAdvice(makeSnapshot())).toEqual([]);
   });
 
-  it('points out a dungeon whose floor grid can\'t be used', () => {
+  it('points out a dungeon whose floor grid can\'t be used', async () => {
     const snapshot = makeSnapshot();
     snapshot.dungeons![0].floors[0].gridShape = { cols: 9, rows: 3 };
-    expect(rules(snapshot)).toEqual({ 'dungeon-grid-unusable': [snapshot.dungeons![0].id] });
+    expect(await rules(snapshot)).toEqual({ 'dungeon-grid-unusable': [snapshot.dungeons![0].id] });
   });
 
-  it('points out an encounter with monster counts no fight can use', () => {
+  it('points out an encounter with monster counts no fight can use', async () => {
     const snapshot = makeSnapshot();
     const [encounter] = snapshot.encounters!;
     Object.assign(encounter, { type: 'random', monsterPool: [{ monsterId: snapshot.monsters[0].id, min: 1, max: 1e17 }] });
-    expect(rules(snapshot)).toEqual({ 'encounter-count-unusable': [encounter.id] });
+    expect(await rules(snapshot)).toEqual({ 'encounter-count-unusable': [encounter.id] });
   });
 
-  it('names what nothing uses, what has no price and what drops nothing', () => {
+  it('names what nothing uses, what has no price and what drops nothing', async () => {
     const snapshot = makeSnapshot();
     delete snapshot.items[0].value;
     snapshot.monsters[0].drops = [];
@@ -228,7 +228,7 @@ describe('content advice', () => {
     snapshot.shops![0].henchmanIds = [];
     for (const field of ['shopId', 'npcId', 'dungeonId'] as const) delete snapshot.world.tiles[0][field];
     delete snapshot.world.tiles[0].transitions;
-    expect(rules(snapshot)).toEqual({
+    expect(await rules(snapshot)).toEqual({
       'gear-no-value': ['blade'],
       'monster-no-drops': ['rat'],
       'item-no-source': ['relic'],
@@ -247,7 +247,7 @@ describe('content advice', () => {
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
   });
 
-  it('points out cutscenes with no trigger, and more than two on one moment', () => {
+  it('points out cutscenes with no trigger, and more than two on one moment', async () => {
     const snapshot = makeSnapshot();
     const [scene] = snapshot.cutscenes!;
     const moment = { kind: 'dungeon_floor' as const, dungeonId: 'den', floor: 1 };
@@ -256,9 +256,9 @@ describe('content advice', () => {
       { ...scene, id: 'one', triggers: [moment, moment, moment] },
       { ...scene, id: 'two', triggers: [{ floor: 1, dungeonId: 'den', kind: 'dungeon_floor' }] },
     ];
-    expect(rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'] });
+    expect(await rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'] });
     snapshot.cutscenes.push({ ...scene, id: 'three', triggers: [moment] });
-    expect(rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'], 'cutscene-crowded': ['one', 'two', 'three'] });
+    expect(await rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'], 'cutscene-crowded': ['one', 'two', 'three'] });
   });
 
   it('groups monsters with no level or tier, and caps the ids it lists', () => {

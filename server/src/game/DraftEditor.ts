@@ -35,6 +35,7 @@ import { findRecipeTeacher } from './RecipeTeachers.js';
 import { cutscenesOf, liveScenes } from './CutsceneContent.js';
 import { removeBrokenLinks } from './BrokenLinks.js';
 import type { ContentSection } from './ContentSections.js';
+import { checkSceneryAhead } from './SceneryChecks.js';
 import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
 import type { FeatureChange } from './SceneryEdits.js';
 import { sceneryNeedsType, sceneryOfMaps, sceneryToKeep } from './SceneryLinks.js';
@@ -189,6 +190,7 @@ export class DraftEditor {
   /** Drops links that point at nothing, across the draft or from one entry. */
   removeBrokenLinks(versionId: string, only?: { type: ContentSection; id: string }): Promise<DraftBrokenLinksResult> {
     return this.editDraft<DraftBrokenLinksResult>(versionId, async snapshot => {
+      await checkSceneryAhead(snapshot.mapScenery);
       const removed = removeBrokenLinks(snapshot, only);
       if (removed > 0) await this.persist(versionId, snapshot);
       return { success: true, removed };
@@ -674,6 +676,7 @@ export class DraftEditor {
 
   deleteTileType(versionId: string, id: string): Promise<DraftResult<TileTypeDefinition>> {
     return this.editDraft<DraftResult<TileTypeDefinition>>(versionId, async snapshot => {
+      await checkSceneryAhead(snapshot.mapScenery);
       const err = this.deleteTileTypeCore(snapshot, id);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);

@@ -341,7 +341,7 @@ export {
   describeEventModifiers,
 } from './systems/WorldEventTypes.js';
 export type { WorldEventDefinition, WorldEventSchedule, EventOccurrence, ActiveWorldEvent } from './systems/WorldEventTypes.js';
-export { sceneryRoomMatches, sceneryStyleIndex, withFeatureIds } from './systems/MapSceneryTypes.js';
+export { sceneryStyleIndexes, withFeatureIds } from './systems/MapSceneryTypes.js';
 export type {
   MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, RoomPainter, RoomSelector,
   SceneryBand, SceneryBars, SceneryBlot, SceneryColor, SceneryFeature, SceneryGround, SceneryMark, SceneryOffset, SceneryPath,

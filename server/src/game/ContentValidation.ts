@@ -2,7 +2,6 @@ import {
   MAX_BOOSTER_REWARD_PERCENT,
   rewardPercentProblems,
   roomEffectProblems,
-  mapSceneryProblems,
   worldEventProblems,
   ENHANCE_ACTIONS,
   ITEM_MATERIALS,
@@ -45,6 +44,7 @@ import {
 import type { ContentSection } from './ContentSections.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { unfixableTables } from './BrokenLinks.js';
+import { sceneryProblems } from './SceneryChecks.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -295,7 +295,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     problems.about('mapScenery', scenery.id);
     const label = `Scenery of map '${scenery.id}'`;
     if (!mapIds.has(scenery.id)) problems.brokenLink(`${label} is for a map that doesn't exist.`);
-    const wrong = mapSceneryProblems(scenery);
+    const wrong = sceneryProblems(scenery);
     problems.push(...wrong.map(problem => `${label}: ${problem}`));
     // Deploying a version without tile types keeps the live ones.
     if (wrong.length > 0 || tileTypes.size === 0) continue;

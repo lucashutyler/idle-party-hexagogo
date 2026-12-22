@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SCENERY_LIMITS, describeMapScenery, mapSceneryProblems, sceneryRoomMatches, sceneryStyleIndex, withFeatureIds,
-  type MapSceneryDefinition, type PlacedPainter, type RoomPainter,
+  SCENERY_LIMITS, describeMapScenery, mapSceneryProblems, sceneryStyleIndexes, withFeatureIds,
+  type MapSceneryDefinition, type PlacedPainter, type RoomPainter, type RoomSelector,
 } from '../src/index.js';
 
 const GREY = '#808080';
@@ -157,6 +157,9 @@ describe('mapSceneryProblems', () => {
     expect(mapSceneryProblems(withPlaced({ ...PLACED.bars, at, count: 60 }))[0]).toContain('shapes in all');
     const pile = Array.from({ length: 41 }, (_, i) => ({ id: `t${i}`, sprite: 'tower', at: [5, 5] as [number, number], size: 80 }));
     expect(mapSceneryProblems(scenery({ features: pile }))[0]).toContain('on top of each other');
+    const elsewhere = Array.from({ length: 60 }, (_, i) => ({ id: `e${i}`, sprite: 'tower', at: [60 + i * 2, 5] as [number, number], size: 80 }));
+    expect(mapSceneryProblems(scenery({ features: [...elsewhere, ...pile, ...pile.map(({ id, ...f }) => ({ ...f, id: `${id}_more` }))] }))[0]).toContain("near 't40'");
+    expect(mapSceneryProblems(scenery({ features: [...elsewhere, ...pile.slice(1)] }))).toEqual([]);
     const long = Array.from({ length: SCENERY_LIMITS.features + 1 }, (_, i) => ({ id: `t${i}`, sprite: 'tower', at: [i, 5] as [number, number], size: 80 }));
     expect(mapSceneryProblems(scenery({ features: long }))[0]).toContain('features must be a list of 0 to 200');
   });
@@ -195,17 +198,25 @@ describe('style matching', () => {
   const room = { col: 4, row: 2, type: 'test_road', walkable: true };
 
   it('needs every part of a selector to fit', () => {
-    expect(sceneryRoomMatches({ types: ['test_road'], walkable: true, area: { cols: [4, 5], rows: [0, 2] }, rooms: [[4, 2]] }, room)).toBe(true);
-    expect(sceneryRoomMatches({ types: ['test_road'], walkable: false }, room)).toBe(false);
-    expect(sceneryRoomMatches({ area: { rows: [3, 9] } }, room)).toBe(false);
-    expect(sceneryRoomMatches({ rooms: [[2, 4]] }, room)).toBe(false);
+    const fits = (where: RoomSelector) => sceneryStyleIndexes([{ where }], [room])[0] === 0;
+    expect(fits({ types: ['test_road'], walkable: true, area: { cols: [4, 5], rows: [0, 2] }, rooms: [[4, 2]] })).toBe(true);
+    expect(fits({ types: ['test_road'], walkable: false })).toBe(false);
+    expect(fits({ area: { rows: [3, 9] } })).toBe(false);
+    expect(fits({ rooms: [[2, 4], [4, 3]] })).toBe(false);
+  });
+
+  it('styles the largest map there can be quickly', () => {
+    const types = Array.from({ length: 60 }, (_, i) => `t${i}`);
+    const rooms = Array.from({ length: 100_000 }, (_, i) => ({ ...room, col: i % 400, row: Math.floor(i / 400) }));
+    const started = performance.now();
+    expect(sceneryStyleIndexes(Array.from({ length: SCENERY_LIMITS.styles }, () => ({ where: { types } })), rooms).every(index => index === -1)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('takes the first style that fits, or none', () => {
     const styles = [{ where: { types: ['other'] } }, { where: { walkable: true } }, {}];
-    expect(sceneryStyleIndex(styles, room)).toBe(1);
-    expect(sceneryStyleIndex(styles, { ...room, walkable: false })).toBe(2);
-    expect(sceneryStyleIndex(styles.slice(0, 1), room)).toBe(-1);
+    expect(sceneryStyleIndexes(styles, [room, { ...room, walkable: false }])).toEqual([1, 2]);
+    expect(sceneryStyleIndexes(styles.slice(0, 1), [room])).toEqual([-1]);
   });
 });
 
