@@ -36,7 +36,7 @@ export class OfflineScreen implements Screen {
     this.container.innerHTML = `
       <div class="offline-content">
         <div class="offline-icon" aria-hidden="true">!</div>
-        <h2 class="offline-title">Server Unavailable</h2>
+        <h1 class="offline-title">Server Unavailable</h1>
         <p class="offline-status" role="status">The server is currently unavailable. This could be due to maintenance, updates, or connectivity issues.</p>
         <button class="offline-retry">Retry</button>
       </div>

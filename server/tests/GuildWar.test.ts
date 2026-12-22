@@ -3,7 +3,9 @@ import { GUILD_WAR_SENDER, MAX_GOLD, MAX_STACK } from '@idle-party-rpg/shared';
 import { nextBattleAt } from '../src/game/GuildWarClock.js';
 import { NOT_A_GUILD_ROOM, TEAMS_LOCKED } from '../src/game/GuildWar.js';
 import { GUILD_BANK_NOT_EMPTY, RANK_REFUSALS } from '../src/game/social/GuildSystem.js';
+import type { CutsceneTrigger, QuestDefinition } from '@idle-party-rpg/shared';
 import type WebSocket from 'ws';
+import { scene } from './cutsceneFixture.js';
 import { fakeWs } from './itemRulesFixture.js';
 import { BATTLE, DAY, HOUR, NOON, WarWorld } from './guildWarFixture.js';
 
@@ -196,6 +198,35 @@ describe('the daily battle', () => {
     await w.war.tick();
     expect(w.war.data.lastDay).toBe('2026-06-10');
     expect(JSON.stringify(['Ada', 'Dee'].map(name => w.session(name).toSaveData()))).toBe(before);
+  });
+
+  it('is no fight with monsters: no cutscene, quest progress or kill, even for a monster called like a fighter', async () => {
+    const moments: CutsceneTrigger[] = [
+      ...['Ada', 'Dee'].flatMap((monsterId): CutsceneTrigger[] => [{ kind: 'meet_monster', monsterId }, { kind: 'kill_monster', monsterId }]),
+      { kind: 'enter_room', roomId: 'keep' }, { kind: 'enter_map', mapId: 'overworld' }, { kind: 'quest_ready', questId: 'hunt' },
+    ];
+    const hunt: QuestDefinition = {
+      id: 'hunt', name: 'Hunt', description: '', scope: 'party_shared', rewards: [],
+      objectives: ['Ada', 'Dee'].map(monsterId => ({ kind: 'kill' as const, monsterId, count: 1 })),
+    };
+    w.quests[hunt.id] = hunt;
+    const sessions = ['Ada', 'Dee'].map(name => w.session(name));
+    for (const session of sessions) expect(session.quests.accept(hunt, { playerLevel: 99, partySize: 1 })).toBeNull();
+    w.assign('Ada', 'keep', 'Ada');
+    w.assign('Dee', 'keep', 'Dee');
+    w.setScenes(...moments.map((trigger, i) => scene(`s${i}`, [trigger])));
+    const moment = sessions.map(session => vi.spyOn(session, 'cutsceneMoment'));
+    const before = JSON.stringify(sessions.map(session => session.toSaveData()));
+    vi.setSystemTime(BATTLE);
+    await w.war.tick();
+    expect(w.owner('keep')).toBeDefined();
+    expect([...w.disk.battles.values()]).toHaveLength(1);
+    for (const spy of moment) expect(spy).not.toHaveBeenCalled();
+    expect(JSON.stringify(sessions.map(session => session.toSaveData()))).toBe(before);
+    for (const session of sessions) {
+      expect(session.quests.isStatus('hunt', 'ready')).toBe(false);
+      expect(Object.keys(session.toSaveData().monsterKills ?? {})).toEqual([]);
+    }
   });
 
   describe('when something changes while it is fought', () => {

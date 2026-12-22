@@ -9,6 +9,7 @@ import {
   tableShares,
 } from '@idle-party-rpg/shared';
 import type {
+  CodexCutscene,
   CodexDungeon,
   CodexItem,
   CodexMonster,
@@ -46,6 +47,7 @@ export interface CodexBuildInput {
   unlocked: readonly string[];
   kills: Readonly<Record<string, number>>;
   version: string;
+  cutscenes: CodexCutscene[];
 }
 
 const indexes = new WeakMap<CodexContent, { epoch: number; index: CodexContentIndex }>();
@@ -109,7 +111,8 @@ export function buildCodexMessage(input: CodexBuildInput, content: CodexContent)
     return ref.kind === 'shop' && shopIds.has(ref.id);
   });
 
-  return { type: 'codex', version: input.version, monsters, items, shops, fights, tables, dungeons, recent };
+  const { cutscenes } = input;
+  return { type: 'codex', version: input.version, monsters, items, shops, fights, tables, dungeons, recent, ...(cutscenes.length > 0 ? { cutscenes } : {}) };
 }
 
 function buildContentIndex(content: CodexContent): CodexContentIndex {

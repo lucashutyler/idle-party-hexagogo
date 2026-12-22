@@ -37,12 +37,22 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     setOnFollowChange = vi.fn();
     setSelectedRoom = vi.fn();
     revealRoom = vi.fn();
-    focusOn = vi.fn(() => { this.isFollowing = false; });
+    centre = { col: 0, row: 0 };
+    focusOn = vi.fn((col: number, row: number) => { this.isFollowing = false; this.centre = { col, row }; });
     countOthersAt = vi.fn(() => 0);
     pause = vi.fn();
     resume = vi.fn();
     recenterOnPlayer = vi.fn(() => { this.isFollowing = true; });
     panBy = vi.fn();
+    setCursor = vi.fn();
+    getRooms = vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]);
+    getPartyRoom = vi.fn(() => {
+      const state = this.lastState as { currentMapId: string; party: { col: number; row: number } } | null;
+      return state?.currentMapId === this.drawnMapId ? { col: state.party.col, row: state.party.row } : null;
+    });
+    getCentreRoom = vi.fn(() => this.centre);
+    keepRoomInView = vi.fn();
+    describeRoom = vi.fn((room: { col: number; row: number }) => `${this.drawnMapId} ${room.col}${this.getTileInfo(room.col, room.row)?.isCurrentTile ? ', you are here' : ''}`);
     adjustZoom = vi.fn();
     zoomPastEnd?: () => void;
     setOnZoomPastEnd = vi.fn((fn: () => void) => { this.zoomPastEnd = fn; });
@@ -206,6 +216,125 @@ async function viewGrotto(_m: Mounted): Promise<void> {
   (await openMaps()).find(item => item.dataset.mapId === 'grotto')!.click();
   await tick();
 }
+
+describe('The room cursor while the map or the party changes', () => {
+  beforeEach(() => { mapStub.instances.length = 0; });
+  afterEach(() => {
+    dismissMapToast();
+    while (dismissTop()) { /* drain */ }
+    vi.unstubAllGlobals();
+  });
+
+  type CursorMap = StubMap & Record<'setCursor' | 'keepRoomInView' | 'getTileInfo', ReturnType<typeof vi.fn>>;
+  const container = () => document.getElementById('game-container')!;
+  const spoken = () => document.querySelector('.map-spoken')!.textContent;
+  const press = (key: string) => container().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  const outlined = (m: Mounted) => (m.map as CursorMap).setCursor.mock.lastCall![0] as { col: number } | null;
+  const at = (col: number, extra: Partial<ServerStateMessage> = {}) => partyState({ party: { col, row: 0, state: 'idle', path: [] } as never, ...extra });
+
+  it('starts again on the new map when the party goes through a door', async () => {
+    const m = await mount();
+    container().focus();
+    press('ArrowRight');
+    expect(spoken()).toBe('vale 1');
+    m.push(at(1, { currentMapId: 'grotto' }));
+    expect(outlined(m)!.col).toBe(1);
+    expect(spoken()).toBe('grotto 1, you are here');
+  });
+
+  it('is on the room a viewed map opens at, and back on the party after Escape', async () => {
+    const m = await mount(at(1));
+    container().focus();
+    press('ArrowRight');
+    m.screen.focusRoom('g1');
+    container().focus();
+    expect(spoken()).toBe('grotto 1');
+    dismissTop();
+    container().focus();
+    dismissTop();
+    expect(m.map.drawnMapId).toBe('vale');
+    expect(outlined(m)!.col).toBe(1);
+    expect(spoken()).toBe('vale 1, you are here');
+  });
+
+  it('goes back to the party when its room is taken out of the world', async () => {
+    const m = await mount();
+    container().focus();
+    press('ArrowRight');
+    const real = mapStub.tileInfo!;
+    mapStub.tileInfo = (mapId, col, row, state) => (col === 1 ? null : real(mapId, col, row, state));
+    m.screen.refreshWorld();
+    expect(outlined(m)!.col).toBe(0);
+    expect(spoken()).toBe('vale 0, you are here');
+  });
+
+  it('follows the party until the player moves it, and never moves the view on focus alone', async () => {
+    const m = await mount();
+    container().focus();
+    press('Home');
+    container().blur();
+    m.push(at(2));
+    container().focus();
+    expect(spoken()).toBe('vale 2, you are here');
+    m.push(at(1));
+    expect(spoken()).toBe('vale 1, you are here');
+    expect((m.map as CursorMap).keepRoomInView).not.toHaveBeenCalled();
+    press('ArrowRight');
+    expect((m.map as CursorMap).keepRoomInView).toHaveBeenCalledOnce();
+  });
+
+  it('speaks again when the party leaves or finds its room, and not for anything else', async () => {
+    const m = await mount(at(0, { unlocked: ['v0'] }));
+    container().focus();
+    press('ArrowRight');
+    const status = document.querySelector('.map-spoken')!;
+    status.textContent = '';
+    m.push(at(0, { unlocked: ['v0'], otherPlayers: [{ username: 'x', col: 1, row: 0 }] as never }));
+    expect(spoken()).toBe('');
+    m.push(at(0, { unlocked: ['v0', 'v1'] }));
+    expect(spoken()).toBe('vale 1');
+    m.push(at(1));
+    expect(spoken()).toBe('vale 1, you are here');
+  });
+
+  it('speaks again when a guild room it has found changes hands or is attacked', async () => {
+    const held = (name: string, contested?: true) => at(0, { unlocked: ['v0', 'v1'], guildWarRooms: [{ roomId: 'v1', owner: { guildId: name, name }, contested }] });
+    const m = await mount(held('Owls'));
+    container().focus();
+    press('ArrowRight');
+    const status = document.querySelector('.map-spoken')!;
+    for (const [push, says] of [[held('Owls'), ''], [held('Owls', true), 'vale 1'], [held('Lanterns'), 'vale 1']] as const) {
+      status.textContent = '';
+      m.push(push);
+      expect(spoken()).toBe(says);
+    }
+  });
+
+  it('is on the room last picked by search, tracker or tap', async () => {
+    const m = await mount();
+    m.screen.focusRoom('v2');
+    container().focus();
+    expect(spoken()).toBe('vale 2');
+    press('Enter');
+    expect(document.activeElement).toBe(document.querySelector('.room-sheet'));
+    container().blur();
+    tapRoom(m, 1);
+    container().focus();
+    expect(spoken()).toBe('vale 1');
+    container().blur();
+    tapRoom(m, 0);
+    container().focus();
+    expect(spoken()).toBe('vale 0, you are here');
+  });
+
+  it('shows once the map has loaded if the map already has focus, and not after a press', async () => {
+    const m = await mount(partyState(), () => { container().focus(); expect(spoken()).toBe(''); });
+    expect(spoken()).toBe('vale 0, you are here');
+    container().dispatchEvent(new Event('pointerdown'));
+    m.push(at(2));
+    expect(outlined(m)).toBeNull();
+  });
+});
 
 describe('Looking at another map', () => {
   beforeEach(() => { mapStub.instances.length = 0; });

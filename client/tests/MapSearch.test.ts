@@ -59,7 +59,9 @@ describe('MapSearch', () => {
     const m = mount();
     m.type('pond');
     expect(document.querySelector('.map-search-results')!.textContent).toBe('No room you have found matches.');
-    m.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+    m.input.dispatchEvent(enter);
+    expect(enter.defaultPrevented, 'the opener, focused again, is not pressed').toBe(true);
     expect(m.onPick).not.toHaveBeenCalled();
     dismissTop();
     expect(document.querySelector('.map-search-modal')).toBeNull();

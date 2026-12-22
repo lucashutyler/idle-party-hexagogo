@@ -8,6 +8,13 @@ const API_TOKENS_FILE = path.join(DATA_DIR, 'api-tokens.json');
 
 /** Every generated secret starts with this, so a leaked string is recognisable as one of ours. */
 export const API_TOKEN_PREFIX = 'ipr_';
+/**
+ * What a limited token may do; one without a scope has its owner's full role.
+ * `content-read` reads published versions, and nothing else. See docs/architecture/auth.md.
+ */
+export const API_TOKEN_SCOPES = ['content-read'] as const;
+export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
+
 /** How much of the secret is kept in the clear, purely so a row is identifiable in the UI. */
 const DISPLAY_CHARS = 8;
 /** lastUsedAt is tracked in memory and flushed on a timer — a disk write per request would be silly. */
@@ -18,7 +25,7 @@ export interface ApiTokenRecord {
   /** Owner's account email, lowercase. Authorization is re-derived from this on every use. */
   email: string;
   label: string;
-  /** sha256 of the secret. The secret is shown once at creation and never stored. */
+  /** sha256 of the secret, prefixed with the scope when there is one. The secret is shown once at creation and never stored. */
   tokenHash: string;
   /** Leading characters of the secret ("ipr_a1b2c3d4"), for identifying a row in the UI. */
   prefix: string;
@@ -26,10 +33,17 @@ export interface ApiTokenRecord {
   /** ISO timestamp, or null for a token that never expires. */
   expiresAt: string | null;
   lastUsedAt: string | null;
+  /** Absent on a full token. */
+  scope?: ApiTokenScope;
 }
 
 export function hashApiToken(token: string): string {
   return createHash('sha256').update(token, 'utf-8').digest('hex');
+}
+
+/** The prefix keeps an older game version, which knows no scopes, from accepting a limited token as a full one. */
+function storedHash(hash: string, scope: ApiTokenScope): string {
+  return `${scope}:${hash}`;
 }
 
 /** Unparseable expiry counts as expired — a corrupt record must never grant access. */
@@ -106,8 +120,14 @@ export class ApiTokenStore {
 
   /** Resolves a presented secret to its record. Expiry and owner role are the caller's job. */
   findByToken(token: string): ApiTokenRecord | null {
-    const id = this.byHash.get(hashApiToken(token.trim()));
-    return id ? this.tokens.get(id) ?? null : null;
+    const hash = hashApiToken(token.trim());
+    const full = this.tokens.get(this.byHash.get(hash) ?? '');
+    if (full) return full;
+    for (const scope of API_TOKEN_SCOPES) {
+      const limited = this.tokens.get(this.byHash.get(storedHash(hash, scope)) ?? '');
+      if (limited) return { ...limited, scope };
+    }
+    return null;
   }
 
   findById(id: string): ApiTokenRecord | null {
@@ -115,17 +135,18 @@ export class ApiTokenStore {
   }
 
   /** Mints a token. The plaintext secret is returned once here and is unrecoverable afterwards. */
-  async create(email: string, label: string, expiresAt: string | null): Promise<{ record: ApiTokenRecord; token: string }> {
+  async create(email: string, label: string, expiresAt: string | null, scope?: ApiTokenScope): Promise<{ record: ApiTokenRecord; token: string }> {
     const token = API_TOKEN_PREFIX + randomBytes(32).toString('hex');
     const record: ApiTokenRecord = {
       id: randomUUID(),
       email: email.toLowerCase(),
       label,
-      tokenHash: hashApiToken(token),
+      tokenHash: scope ? storedHash(hashApiToken(token), scope) : hashApiToken(token),
       prefix: token.slice(0, API_TOKEN_PREFIX.length + DISPLAY_CHARS),
       createdAt: new Date().toISOString(),
       expiresAt,
       lastUsedAt: null,
+      ...(scope ? { scope } : {}),
     };
     this.tokens.set(record.id, record);
     this.byHash.set(record.tokenHash, record.id);

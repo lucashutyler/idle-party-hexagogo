@@ -42,6 +42,17 @@ function finished(fight: SimFight, runs: number, seed = 1, slice = 1000) {
   return batch.report();
 }
 
+describe('createSimBatch', () => {
+  it('reports finished fights only, or the first few of them', () => {
+    const batch = createSimBatch(ready(), 6, 1);
+    while (batch.runs < 4) batch.advance(1);
+    batch.advance(3);
+    expect(batch.runs).toBe(4);
+    expect(batch.report()).toEqual(finished(ready(), 4));
+    expect(batch.report(2)).toEqual(finished(ready(), 2));
+  });
+});
+
 describe('prepareSim', () => {
   it('says why a party cannot fight', () => {
     const problem = (extra: Partial<SimSetup>) => prepareSim(setup(extra), CONTENT);

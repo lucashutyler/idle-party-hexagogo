@@ -189,6 +189,13 @@ export class MailboxSystem {
     return false;
   }
 
+  holdsEntry(entryId: string): boolean {
+    for (const entries of this.boxes.values()) {
+      if (entries.some(entry => entry.id === entryId)) return true;
+    }
+    return false;
+  }
+
   /** Entries removed since the last call. A save keeps these until the players' files have caught up. */
   takeRemoved(): Map<string, MailboxEntry[]> {
     const removed = this.removed;

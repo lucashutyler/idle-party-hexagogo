@@ -11,7 +11,7 @@ Every player is always in a party (solo party auto-created, max 5 members). Thre
 **Invites.** An owner or leader invites anyone, from anywhere; the target gets a pending `PartyInvite` and answers it from the invite card, Party › Party or the bell. The routes live in `PlayerManager` (`inviteToParty`, `acceptPartyInvite`, `declinePartyInvite`, `revokePartyInvite`, `stopPartyTrip`, `leaveParty`, `kickPartyMember`), and every refusal carries `code: 'party_refused'`, shown as a toast. A refused Accept, Decline, revoke or request answer also re-sends state, so a dead entry leaves the list. The Party segment counts invites waiting on the player and requests to join their party.
 
 - **Who can be invited.** `PartySystem.inviteToParty` takes an `InvitePolicy`, which `PlayerManager.invitePolicy` supplies: anyone with a character who hasn't blocked the inviter or been blocked by them, at either level, wherever they are. A block and a missing character get one refusal ("That player can't be invited."), so a refusal doesn't reveal a block. An invite already sent when either player blocks the other drops out of the target's `pendingInvites` (`getSocialState` filters it), so its card goes and its bell entry reads as ended. The target can be in a party of their own.
-- **One invite out per member.** A party may have `PARTY_INVITES_PER_MEMBER` (1) live invites out for each player in it, whoever sent them; henchmen don't count, and an invite being travelled to still counts. This keeps invite spam down: a solo player has one invite out at a time. The refusal (`inviteCapRefusal`) says how many and to take one back or wait. Seats are checked separately (`MAX_PARTY_SIZE`, henchmen included).
+- **One invite out per member.** A party may have `PARTY_INVITES_PER_MEMBER` (1) live invites out for each player in it, whoever sent them; henchmen don't count, and an invite being travelled to still counts. An invite sent for an invite link (`PartyInvite.byLink`) doesn't: the link slots already limit those (`cappedInvites`). This keeps invite spam down: a solo player has one invite out at a time. The refusal (`inviteCapRefusal`) says how many and to take one back or wait. Seats are checked separately (`MAX_PARTY_SIZE`, henchmen included).
 - **Taking an invite back.** Any owner or leader can revoke any invite of their party (`PartySystem.revokeInvite`). It disappears from the target's notifications too (`PlayerManager.removeNotices` drops the matching `party_invite_received` entries), rather than reading as ended, and a trip to answer it stops where it is.
 - **Lifetime.** An invite lasts `PARTY_INVITE_TTL_MS` (24 hours, `expiresAt`); `partyInviteExpiresAt` reads an invite without one as `timestamp` + TTL, and accepting it starts the clock again. `getPendingInvites`, `getOutgoingInvites` and `getPartyInvites` only list invites that are unexpired and whose inviter is still in that party in an inviting role, so a demoted inviter's invites drop out of view and come back if they are promoted again. `pruneExpired` runs at the start of every `PlayerManager.saveAll` (the periodic save), drops expired invites and requests, and pushes state to everyone whose lists changed.
 - **An invite must not outlive its sender's membership.** `leaveParty` and `kickMember` cancel the invites the departing player sent (`cancelInvitesFrom`). Invites to them stay: they can still answer from wherever they go. A ban cancels every invite involving the player, either way. `acceptInvite` also checks that the inviter is still a member who may invite ("That invite is no longer valid", and the invite goes), and `acceptPartyInvite` refuses the same way once either player has blocked the other.
@@ -279,6 +279,35 @@ A suspended player stays in their friends' lists; only their own list and reques
 
 With Show where I am off, Go to is refused for that player with `GO_TO_REFUSED`, and a party already following them stops, because following would show where they are. A pick-up still works, and so does Go to for a player who asked to join. The player's own request to join someone's party says where that player is only while they show it and neither has blocked the other. An invite, and a request a party receives, still say where the sender is, and players in the same zone still see each other on the map.
 
+## Invite a friend
+
+A personal link, `<APP_URL>/?invite=<code>`, brings one new player in, makes them friends with the inviter and brings them into the inviter's party after the tutorial. Sign-in is in `auth.md` → Invite links.
+
+**Links** (`FriendInvites`, `server/src/game/social/FriendInvites.ts`): 16 random bytes each. A player has `FRIEND_INVITE_SLOTS` (5). A used link keeps its slot for good; an open one gives it back when it is taken back or runs out after 14 days. At most 10 links are made per 10 minutes. The inviter must have finished the tutorial (`PlayerManager.hasFinishedTutorial`: has a character and has turned in the quest marked `endsTutorial`, see `content.md`; with none marked, a character is enough).
+
+**Messages:** `request_friend_invites`, `create_friend_invite` and `revoke_friend_invite { id }` are each answered with `friend_invites { links, used, left, blocked? }`, to that socket only. A refusal comes first, as an `error` with `code: 'friend_refused'`. An open link lets anyone in, so codes are never in the state push, a super admin's view of a player or an admin route.
+
+**Coming together:** `PlayerManager.tickFriendInvites` runs every 5 seconds over used links that aren't settled, and works from the world as it stands, so a restart changes nothing. In order:
+
+| What it finds | What it does |
+|---|---|
+| 14 days since the link was used, or the inviter is suspended or gone | settles it |
+| The friend has no character yet | waits |
+| Either blocks the other | settles it |
+| Not friends yet | makes them friends, without a request; the inviter gets `friend_invite_joined` once |
+| Friend in the tutorial | waits (`tutorial`) |
+| Same party, or the friend plays with others | settles it |
+| Friend in a dungeon | waits (`free`) |
+| Inviter offline | waits (`inviter_online`) |
+| Party full, hired helpers included | waits (`seat`) and tells the inviter once (`friend_invite_waiting`) |
+| Inviter is owner or leader | sends a party invite (`byLink`) the friend has already said yes to, so they set off; again when it runs out |
+| Inviter is a plain member | the friend asks to join, once per party (`askedPartyId`); waits (`answer`) while that request is open, and settles it when the request ends without an invite. A request the friend made to another party is left alone |
+| Invite out, but the friend has no way there | tells the inviter once to pick them up |
+
+Turning the party invite down, taking it back, joining a party or ending the friendship (`PlayerManager.removeFriend`) settles it. A friend who calls off the trip themselves (Stop, or an order of their own) is marked `friendStopped`: from then on they get ordinary invites and are never set off or made to ask again. Making the link counts as the inviter's yes and opening it as the friend's, so neither is asked again. The wait goes to the friend as `social.friendInviteWait { username, waitingFor, quest? }`, where `quest` names the quest that ends the tutorial.
+
+The friends lists are in player saves and the links in their own file, so the first tick after a crash makes the two friends again if only the player saves were lost.
+
 ## Renames
 
 Renames are turned off: `POST /auth/username` refuses a different name on an account that already has one, because most state doesn't follow a rename yet. So nothing calls `PlayerManager.renamePlayer` outside tests. It stays, with its block handling, because that part is finished and tested and real renames will need it. The rest of this section describes what `renamePlayer` does when called.
@@ -356,6 +385,24 @@ A gift must arrive exactly once, also if the server stops half way:
 3. `PlayerManager.deliverStaffGifts` writes every gift to the mailbox file in one atomic write, then marks the log `sent`, and only then can players see or take them.
 
 So all recipients get it or none do. At startup, a `sending` gift that is in the mailbox file had arrived and is marked `sent`. One that isn't reached nobody, and a super admin can finish it from the Gifts tab, for the recipients who can still receive, as long as the item is still in the game.
+
+### Gift codes
+
+A code is a second way to get a gift from staff. `GiftCodeService` (`server/src/staff/GiftCodeService.ts`) keeps sets of codes in `data/staff/gift-codes.json`, and who used them apart from that in `data/staff/gift-code-uses.jsonl` (`GiftCodeUses`), one line added per save. A set is one shared code with a number of uses, or a batch of up to `MAX_GIFT_CODES_PER_SET` random codes that each work once. A set gives an item stack (1 to 99), gold or both, with a message, and always has an end (at most a year ahead). It can't be edited, only turned off. The sets are records of one server, not content: they are in no draft or export.
+
+`POST /api/gift-codes/redeem { code }` needs a signed-in player who isn't suspended. Every try counts, 10 in 10 minutes for an account and 30 for an IP address. `normalizeGiftCode` ignores capitals, spaces and dashes. Each account, known by its email, gets one gift from a set, whichever of its codes it uses. A word can be used again once its older set is off or over; it then belongs to the newest set.
+
+A gift must arrive exactly once here too. Unknown, off, expired and used-up codes are refused at once. Everything else runs one at a time (`inOrder`) and is checked again there, so two requests can't take the last use. Players who ask while another write is running are handled together, up to 100 in one mailbox write, so a crowd after an announcement doesn't wait for one write each:
+
+1. The use is saved as `pending`, which counts it.
+2. `PlayerManager.deliverStaffGifts` writes the gift to the mailbox file, then the use is saved without `pending`, and only then can the player see the gift. The entry's id comes from the use, so the same one can't be added twice.
+3. If either write fails, the use stays `pending` for that player, since the gift may be on disk already. Asking again, with any code of the set, sends that same gift, even if the set has been turned off or has expired since.
+
+At startup a `pending` use whose gift is in the mailbox file is settled, and one without a gift is dropped, which frees the code.
+
+The World Manager gets the number of uses, plus every use of a batch (to show which codes are left) or the newest `GIFT_CODE_USES_SHOWN` of a shared code.
+
+The player's window is `client/src/ui/RedeemCodeWindow.ts`, opened from Settings.
 
 ## Commissions
 

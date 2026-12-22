@@ -27,6 +27,7 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_state: SNAPSHOT_REQUEST,
   request_bestiary: SNAPSHOT_REQUEST,
   request_codex: SNAPSHOT_REQUEST,
+  request_cutscene: SNAPSHOT_REQUEST,
   sync_chat: SNAPSHOT_REQUEST,
   view_player: SNAPSHOT_REQUEST,
   request_guild_war: SNAPSHOT_REQUEST,

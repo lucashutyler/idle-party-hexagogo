@@ -55,7 +55,7 @@ describe('TokenStore sign-in', () => {
 
       expect(store.approveFromLink(token, ASKING_DEVICE)).toEqual({ status: 'approved', email: EMAIL });
       expect(store.checkLogin(loginId)).toEqual({ status: 'approved', email: EMAIL });
-      expect(store.consumeLogin(loginId)).toBe(EMAIL);
+      expect(store.consumeLogin(loginId)).toEqual({ email: EMAIL });
       expect(store.approveFromLink(token, ASKING_DEVICE)).toEqual({ status: 'invalid' });
     });
 
@@ -80,6 +80,17 @@ describe('TokenStore sign-in', () => {
     it('refuses an unknown token', () => {
       expect(store.approveFromLink('nope', ASKING_DEVICE)).toEqual({ status: 'invalid' });
     });
+  });
+
+  it('carries an invite code to the end of the sign-in, and a resend without one keeps it', () => {
+    store.createLogin(EMAIL, ASKING_DEVICE, 'invite-1');
+    const { loginId, code } = store.createLogin(EMAIL, ASKING_DEVICE);
+    expect(store.submitCode(loginId, code)).toEqual({ email: EMAIL, inviteCode: 'invite-1' });
+    store.createLogin(EMAIL, ASKING_DEVICE, 'invite-1');
+    const { loginId: next, token } = store.createLogin(EMAIL, ASKING_DEVICE, 'invite-2');
+    store.approveFromLink(token, ASKING_DEVICE);
+    expect(store.consumeLogin(next)).toEqual({ email: EMAIL, inviteCode: 'invite-2' });
+    expect(store.verify(store.create(EMAIL, 'invite-3'))).toEqual({ email: EMAIL, inviteCode: 'invite-3' });
   });
 
   describe('submitCode', () => {
@@ -184,7 +195,7 @@ describe('TokenStore sign-in', () => {
       const { token } = store.createLogin(EMAIL, ASKING_DEVICE);
 
       expect(store.verify(token)).toBeNull();
-      expect(store.verify(devToken)).toBe(EMAIL);
+      expect(store.verify(devToken)).toEqual({ email: EMAIL });
       expect(store.verify(devToken)).toBeNull();
       expect(store.approveFromLink(token, ASKING_DEVICE)).toEqual({ status: 'approved', email: EMAIL });
     });

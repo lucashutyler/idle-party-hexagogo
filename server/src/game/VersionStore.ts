@@ -1,8 +1,9 @@
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
-import type { MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, EncounterDefinition, EncounterTableEntry, SetDefinition, ShopDefinition, HenchmanDefinition, TileTypeDefinition, RecipeDefinition, NpcDefinition, QuestDefinition, DungeonDefinition, SkillDefinition, SkillSlot, DesignNote, WorldEventDefinition } from '@idle-party-rpg/shared';
+import type { ContentNeeds, MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, EncounterDefinition, EncounterTableEntry, SetDefinition, ShopDefinition, HenchmanDefinition, TileTypeDefinition, RecipeDefinition, NpcDefinition, QuestDefinition, DungeonDefinition, SkillDefinition, SkillSlot, DesignNote, WorldEventDefinition, CutsceneDefinition } from '@idle-party-rpg/shared';
 import { migrateWorldData, migrateLegacySkill } from '@idle-party-rpg/shared';
+import { needsProblem } from './ContentNeeds.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, readJsonFile, writeFileAtomic } from './JsonFiles.js';
 
 export type VersionStatus = 'draft' | 'published';
@@ -24,6 +25,7 @@ export interface ContentSnapshot {
   skillSlotSchedules?: { className: string; slots: SkillSlot[] }[];
   designNotes?: DesignNote[];
   worldEvents?: WorldEventDefinition[];
+  cutscenes?: CutsceneDefinition[];
   world: WorldData;
 }
 
@@ -35,6 +37,10 @@ export interface ContentVersion {
   createdAt: string;
   createdFrom: string | null;
   publishedAt: string | null;
+  /** Set on a version brought from elsewhere, and on every draft made from one. See ContentNeeds.ts. */
+  needs?: ContentNeeds;
+  /** Where it was brought from: the linked server's name, or 'a file'. */
+  importedFrom?: string;
 }
 
 interface VersionManifest {
@@ -94,7 +100,8 @@ export class VersionStore {
     return this.manifest.activeVersionId;
   }
 
-  async createDraft(name: string, fromVersionId: string | null, snapshot: ContentSnapshot): Promise<ContentVersion> {
+  async createDraft(name: string, fromVersionId: string | null, snapshot: ContentSnapshot, brought?: Required<Pick<ContentVersion, 'needs' | 'importedFrom'>>): Promise<ContentVersion> {
+    const needs = brought?.needs ?? (fromVersionId ? this.get(fromVersionId)?.needs : undefined);
     const id = crypto.randomUUID();
     const version: ContentVersion = {
       id,
@@ -104,6 +111,8 @@ export class VersionStore {
       createdAt: new Date().toISOString(),
       createdFrom: fromVersionId,
       publishedAt: null,
+      ...(needs ? { needs } : {}),
+      ...(brought ? { importedFrom: brought.importedFrom } : {}),
     };
 
     await this.saveSnapshot(id, snapshot);
@@ -118,6 +127,8 @@ export class VersionStore {
     const version = this.get(id);
     if (!version) return { success: false, error: 'Version not found.' };
     if (version.status !== 'draft') return { success: false, error: 'Only drafts can be published.' };
+    const tooNew = needsProblem(version.needs);
+    if (tooNew) return { success: false, error: tooNew };
 
     version.status = 'published';
     version.publishedAt = new Date().toISOString();

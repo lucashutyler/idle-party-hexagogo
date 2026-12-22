@@ -17,6 +17,7 @@ let modules: {
   DraftEditor: typeof import('../src/game/DraftEditor.js').DraftEditor;
   createAdminRoutes: typeof import('../src/admin/adminRoutes.js').createAdminRoutes;
   callTool: typeof import('./mcpToolList.js').callTool;
+  connectMcp: typeof import('./mcpToolList.js').connectMcp;
   diffSnapshots: typeof import('../src/game/ContentDiff.js').diffSnapshots;
   findContentIssues: typeof import('../src/game/ContentValidation.js').findContentIssues;
   findContentAdvice: typeof import('../src/game/ContentLint.js').findContentAdvice;
@@ -80,7 +81,12 @@ afterEach(async () => {
   await new Promise(resolve => server.close(resolve));
 });
 
-const call = (name: string, args: Record<string, unknown>) => modules.callTool(deps, name, args);
+async function call(name: string, args: Record<string, unknown>): Promise<Record<string, any>> {
+  const client = await modules.connectMcp(deps);
+  const { rejected, ...answer } = await modules.callTool(client, name, args);
+  await client.close();
+  return rejected === undefined ? answer : { error: rejected };
+}
 const draft = () => deps.versionStore().loadSnapshot(versionId);
 const live = () => deps.contentStore();
 
@@ -162,6 +168,17 @@ describe('guild rooms over MCP', () => {
       expect.stringMatching(/guild reward references unknown item 'gone'/),
       expect.stringMatching(/Guild war settings: healthScale must be/),
     ]);
+  });
+
+  it('reports more guild rooms than a world can have', async () => {
+    const snapshot = await draft();
+    const [tile] = snapshot.world.tiles;
+    const add = (count: number) => snapshot.world.tiles.push(...Array.from({ length: count }, () => ({ ...tile, id: `g${snapshot.world.tiles.length}`, defendable: REWARD })));
+    const reported = () => modules.findContentIssues(snapshot).map(issue => issue.message).filter(problem => problem.includes('guild rooms, and the most is'));
+    add(200);
+    expect(reported()).toEqual([]);
+    add(1);
+    expect(reported()).toEqual([expect.stringContaining('201 guild rooms')]);
   });
 });
 

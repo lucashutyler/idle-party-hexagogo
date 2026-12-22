@@ -1,0 +1,13 @@
+- heading "Idle Party RPG" [level=1]
+- paragraph: Your party keeps adventuring, even while you are away.
+- text: Email
+- textbox "Email":
+  - /placeholder: you@example.com
+- button "Email me a sign-in code"
+- paragraph: No password needed. We email you a code to sign in with.
+- paragraph: By signing in, you agree to the Terms of Service and Privacy Notice. Not available in the EU, EEA or UK.
+- navigation "Legal":
+  - link "Terms of Service":
+    - /url: /terms.html
+  - link "Privacy Notice":
+    - /url: /privacy.html

@@ -5,6 +5,7 @@ import {
   offsetToCube,
   createCharacter,
   ALL_CLASS_NAMES,
+  CUTSCENE_TRIGGER_INFO,
   addXp,
   addGold,
   playerBaseStats,
@@ -199,7 +200,12 @@ import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shar
 import { ContactBook } from './social/ContactBook.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
+import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/CutsceneIndex.js';
+import { hasEnteredElsewhere, roomsNeverWonIn } from './cutscenes/CutscenePlaces.js';
+import type { PlayerPlace } from './cutscenes/CutscenePlaces.js';
+import { CutsceneProgress } from './cutscenes/CutsceneProgress.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
+import type { ClientCutscenes, CutsceneScript, CutsceneTriggerKind } from '@idle-party-rpg/shared';
 import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
 import type { ActiveWorldEvent, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
@@ -272,6 +278,9 @@ export class PlayerSession {
   /** Monster ids by most recent kill, newest first. In memory only. */
   private recentKills: string[] = [];
   private codex = new CodexKnowledge();
+  private cutscenes = new CutsceneProgress();
+  /** Where the last overworld fight began. In memory only. */
+  private lastPlace: PlayerPlace | null = null;
   private combatPrefs: CombatPrefs = { ...DEFAULT_COMBAT_PREFS };
   private partyAutoAccept: PartyAutoAccept = sanitizePartyAutoAccept(undefined);
   private autoRetreatNotified = false;
@@ -398,7 +407,7 @@ export class PlayerSession {
    * grid is resolved from the party's current mapId).
    */
   switchMapGrid(arrivalTile: HexTile): void {
-    this.unlockSystem = UnlockSystem.fromKeys(this.currentGrid(), this.getUnlockedKeys());
+    this.unlockSystem.useGrid(this.currentGrid());
     this.forceUnlockTileArea(arrivalTile);
   }
 
@@ -676,7 +685,9 @@ export class PlayerSession {
     if (!this.character || levelsGained <= 0) return;
     this.noteEvent('level_up', levelsGained);
     for (let i = 0; i < levelsGained; i++) {
-      this.addLogEntry(`Level up! Now level ${this.character.level - levelsGained + i + 1}!`, 'levelup');
+      const level = this.character.level - levelsGained + i + 1;
+      this.addLogEntry(`Level up! Now level ${level}!`, 'levelup');
+      this.cutsceneMoment('reach_level', String(level));
     }
     this.addAwayMoment('level_up', `Reached level ${this.character.level}`);
     this.autoUnlockSkills();
@@ -694,7 +705,7 @@ export class PlayerSession {
     const def = this.content.getItem(itemId);
     if (!def) return null;
     if (!addItemToInventory(this.character.inventory, itemId)) return { def, stored: false };
-    this.codex.noteItem(itemId);
+    this.noteItemHeld(itemId);
     const rarity = def.rarity ?? 'common';
     this.updateAway(l => recordAwayItem(l, itemId, rarity));
     if (awayRarityRank(rarity) >= awayRarityRank(AWAY_NOTABLE_MIN_RARITY)) {
@@ -740,6 +751,7 @@ export class PlayerSession {
     this.addLogEntry(text, 'unlock');
     this.addAwayMoment('quest_ready', text);
     this.onQuestNotice?.('quest_ready', def, `${def.name} is ready to turn in.`);
+    this.cutsceneMoment('quest_ready', questId, () => !this.quests.getCompletedQuestIds().has(questId));
   }
 
   /** Weekly quests whose wait ended after `sinceMs`, up to `nowMs`. */
@@ -1214,6 +1226,7 @@ export class PlayerSession {
     }
     if (reason) return { success: false, error: reason };
     this.addLogEntry(`Accepted quest: ${def.name}`, 'battle');
+    this.cutsceneMoment('quest_accepted', questId, () => !this.quests.getCompletedQuestIds().has(questId));
     if (this.quests.isStatus(questId, 'ready')) this.announceQuestReady(questId);
     return { success: true };
   }
@@ -1290,6 +1303,7 @@ export class PlayerSession {
       this.addLogEntry(`Next quest: ${questTitle({ name: next.name })}. Talk to ${next.npcName}.`, 'unlock', { roomId: next.roomId });
     }
     this.announceOpenings(before);
+    this.cutsceneMoment('quest_turned_in', questId, () => !before.completed.has(questId));
     return { success: true };
   }
 
@@ -1298,6 +1312,9 @@ export class PlayerSession {
     const partyState = this.getPartyPositionState?.();
     const partyZone = this.getPartyZone?.();
     const unlocked = this.unlockSystem.getUnlockedKeys();
+    // First: it can finish a quest, which moves the journal, the Codex marker and the scenes below.
+    const questBlock = this.buildQuestState();
+    const cutscenes = this.cutsceneState();
 
     let charState: ClientCharacterState | null = null;
     if (this.character) {
@@ -1345,7 +1362,6 @@ export class PlayerSession {
     const zoneName = zone ? zone.displayName : (partyZone ?? 'Unknown');
 
     const setDefs = this.getOwnedSetDefinitions();
-    const questBlock = this.buildQuestState();
     const recap = this.pendingRecap ? this.recapBlock(this.pendingRecap) : {};
     const social = this.getSocialState?.();
 
@@ -1384,6 +1400,7 @@ export class PlayerSession {
       partyFog: this.getPartyFog?.() ?? undefined,
       waypoints: this.character ? this.getWaypoints?.() ?? undefined : undefined,
       dungeonResult: this.dungeonResult ?? undefined,
+      cutscenes,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
       chatSeenAt: this.chatSeenAt,
       worldEvents: this.worldEventsNow(),
@@ -1457,7 +1474,7 @@ export class PlayerSession {
         this.logCraftResult(recipe, ev.job, ev.success, ev.delivered);
       }
       for (const out of ev.delivered) {
-        this.codex.noteItem(baseItemId(out.itemId));
+        this.noteItemHeld(baseItemId(out.itemId));
         produced = true;
       }
       if (ev.quantityLost > 0) {
@@ -1827,7 +1844,7 @@ export class PlayerSession {
   addOneToInventory(itemId: string): boolean {
     if (!this.character) return false;
     if (!addItemToInventory(this.character.inventory, itemId)) return false;
-    this.codex.noteItem(baseItemId(itemId));
+    this.noteItemHeld(baseItemId(itemId));
     return true;
   }
 
@@ -1851,7 +1868,7 @@ export class PlayerSession {
     const current = this.character.inventory[itemId] ?? 0;
     if (current + quantity > MAX_STACK) return false;
     this.character.inventory[itemId] = current + quantity;
-    if (quantity > 0) this.codex.noteItem(baseItemId(itemId));
+    if (quantity > 0) this.noteItemHeld(baseItemId(itemId));
     return true;
   }
 
@@ -1959,6 +1976,7 @@ export class PlayerSession {
       const after = before + count;
       this.monsterKills[monster.id] = after;
       this.recentKills = [monster.id, ...this.recentKills.filter(id => id !== monster.id)].slice(0, MASTERY_RECENT_COUNT);
+      this.cutsceneMoment('kill_monster', monster.id, () => before === 0);
       const rankFrom = masteryRank(before, monster.tier);
       const rankTo = masteryRank(after, monster.tier);
       if (rankTo <= rankFrom) continue;
@@ -2019,10 +2037,17 @@ export class PlayerSession {
 
   /** Credit a fight this player is in; each first meeting with a monster gets its own journal line. */
   noteCodexFight(monsters: readonly Pick<MonsterInstance, 'id' | 'name'>[], place: CodexFightPlace): void {
-    for (const id of this.codex.noteFight(monsters.map(m => m.id), place)) {
+    const met = this.codex.noteFight(monsters.map(m => m.id), place);
+    for (const id of met) {
       const name = monsters.find(m => m.id === id)?.name ?? id;
       this.addLogEntry(`New in your Codex: ${name}.`, 'codex', { codex: { kind: 'monster', id } });
     }
+    for (const id of new Set(monsters.map(m => m.id))) this.cutsceneMoment('meet_monster', id, () => met.includes(id));
+  }
+
+  /** An item reached the bags, by any route. */
+  private noteItemHeld(itemId: string): void {
+    if (this.codex.noteItem(itemId)) this.cutsceneMoment('get_item', itemId);
   }
 
   /** Credit a shop the player bought or hired from, as a fight in its room would. */
@@ -2034,7 +2059,13 @@ export class PlayerSession {
   buildCodex(): ServerCodexMessage {
     const unlocked = this.unlockSystem.getUnlockedKeys();
     return buildCodexMessage(
-      { knowledge: this.codex, unlocked, kills: this.monsterKills, version: this.codexVersion(unlocked.length) },
+      {
+        knowledge: this.codex,
+        unlocked,
+        kills: this.monsterKills,
+        version: this.codexVersion(unlocked.length),
+        cutscenes: this.cutscenes.list(cutsceneIndexOf(this.content).scenes),
+      },
       this.content,
     );
   }
@@ -2054,7 +2085,100 @@ export class PlayerSession {
   }
 
   private codexVersion(unlockedCount: number): string {
-    return `${this.content.contentEpoch}.${this.codex.serial}.${this.codex.revision}.${unlockedCount}`;
+    return `${this.content.contentEpoch}.${this.codex.serial}.${this.codex.revision + this.cutscenes.revision}.${unlockedCount}`;
+  }
+
+  // ── Cutscenes ──────────────────────────────────────
+
+  /**
+   * Something happened that a scene may hang on. `first` is only asked when one does; `again` is false when a repeating
+   * scene has no reason to play, and never counts for moments where only the first time does. Returns whether the player reached a scene. See docs/architecture/content.md → Cutscenes.
+   */
+  cutsceneMoment(kind: CutsceneTriggerKind, target: string, first: () => boolean = () => true, again = true): boolean {
+    const { scenes, moments } = cutsceneIndexOf(this.content);
+    const matching = moments.get(kind)?.get(target);
+    if (!matching) return false;
+    const now = Date.now();
+    this.expireCutscenes(now);
+    const plays = !this.isAway() && (CUTSCENE_TRIGGER_INFO[kind].once ? first() : again);
+    let reached = false;
+    for (const scene of matching) {
+      const result = this.cutscenes.reach(scene, { first, again: plays }, scenes, now);
+      if (!result) continue;
+      reached = true;
+      if (result === 'unplayed') this.announceCutscenes([scene.id]);
+    }
+    return reached;
+  }
+
+  /** The party's fight starts here. Staying put is not an arrival, nor is a deploy that renames the zone underfoot. */
+  enterPlace(place: PlayerPlace): void {
+    const last = this.lastPlace;
+    this.lastPlace = place;
+    const isNew = this.unlockSystem.enterRoom(place.roomId);
+    const moved = last?.roomId !== place.roomId;
+    if (!isNew && !moved) return;
+    const firstOf = (area: 'map' | 'zone') => () => isNew && !hasEnteredElsewhere(this.grids, this.unlockSystem.enteredIds(), place, area);
+    this.cutsceneMoment('enter_map', place.mapId, firstOf('map'), moved && last?.mapId !== place.mapId);
+    this.cutsceneMoment('enter_zone', place.zoneId, firstOf('zone'), moved && last?.zoneId !== place.zoneId);
+    this.cutsceneMoment('enter_room', place.roomId, () => isNew, moved);
+  }
+
+  /** Floor 1 is entering the dungeon. */
+  noteDungeonFloor(dungeonId: string, floor: number): void {
+    this.cutsceneMoment('dungeon_floor', dungeonFloorTarget(dungeonId, floor),
+      () => (floor === 1 ? !this.knowsDungeon(dungeonId) : !this.hasDungeonCleared(dungeonId)));
+  }
+
+  /** Ignored unless the NPC is in the player's room. */
+  noteNpcTalk(npcId: string): boolean {
+    return this.getCurrentNpc()?.id === npcId && this.cutsceneMoment('npc_talk', npcId);
+  }
+
+  /** What the player's client needs to play a scene they have reached, or null. */
+  cutsceneScript(id: string): CutsceneScript | null {
+    const scene = this.cutscenes.hasReached(id) ? cutsceneIndexOf(this.content).scenes.get(id) : undefined;
+    return scene ? { id: scene.id, name: scene.name, cast: scene.cast, steps: scene.steps } : null;
+  }
+
+  /** Returns whether anything changed. */
+  ackCutscene(id: string, at: number): boolean {
+    return this.cutscenes.ack(id, at);
+  }
+
+  /** The scene ran with nobody there. Returns whether anything changed. */
+  leaveCutscene(id: string, at: number): boolean {
+    if (!this.cutscenes.leave(id, at)) return false;
+    if (!this.cutscenes.isWatched(id)) this.announceCutscenes([id]);
+    return true;
+  }
+
+  setCutsceneAutoplay(enabled: boolean): void {
+    this.announceCutscenes(this.cutscenes.setAutoPlay(enabled));
+  }
+
+  private cutsceneState(): ClientCutscenes | undefined {
+    this.expireCutscenes(Date.now());
+    const next = this.cutscenes.next(cutsceneIndexOf(this.content).scenes);
+    if (!next && this.cutscenes.autoPlays) return undefined;
+    return { ...(next ? { next } : {}), ...(this.cutscenes.autoPlays ? {} : { autoPlay: false }) };
+  }
+
+  private expireCutscenes(now: number): void {
+    this.announceCutscenes(this.cutscenes.expire(now));
+  }
+
+  /** For scenes that won't play on their own. */
+  private announceCutscenes(ids: readonly string[]): void {
+    for (const id of ids) {
+      const name = cutsceneIndexOf(this.content).scenes.get(id)?.name;
+      if (name) this.addLogEntry(`New cutscene in your Codex: ${name}.`, 'codex', { codex: { kind: 'cutscene', id } });
+    }
+  }
+
+  private noteClassChosen(className: ClassName): void {
+    this.cutsceneMoment('class_chosen', ANY_CLASS);
+    this.cutsceneMoment('class_chosen', className);
   }
 
   // ── Combat preferences ──────────────────────────────────────
@@ -2195,6 +2319,7 @@ export class PlayerSession {
   setClass(className: ClassName): boolean {
     if (this.character !== null) return false;
     this.character = createCharacter(className, this.skillContent());
+    this.noteClassChosen(className);
     return true;
   }
 
@@ -2205,6 +2330,7 @@ export class PlayerSession {
       this.character = createCharacter(className, this.skillContent());
       this.autoUnlockSkills();
       this.addLogEntry(`Class set to ${className}!`, 'battle');
+      this.noteClassChosen(className);
       return;
     }
     // Unequip all gear back to inventory (skip offhand if same as mainhand — 2H weapon)
@@ -2366,6 +2492,8 @@ export class PlayerSession {
     this.monsterKills = emptyKillCounts();
     this.recentKills = [];
     this.codex = new CodexKnowledge();
+    this.cutscenes.reset(cutsceneIndexOf(this.content).scenes);
+    this.lastPlace = null;
     this.awayLedger = null;
     this.pendingRecap = null;
 
@@ -2405,6 +2533,7 @@ export class PlayerSession {
       battleCount: this.battleCount,
       combatLog: this.combatLog.slice(-MAX_SAVE_LOG_ENTRIES),
       unlockedKeys: this.unlockSystem.getUnlockedKeys(),
+      unenteredRoomIds: this.unlockSystem.getUnenteredKeys(),
       position: { col: pos.col, row: pos.row },
       mapId: movementData?.mapId ?? this.getMapId(),
       target: movementData?.target ?? null,
@@ -2451,6 +2580,7 @@ export class PlayerSession {
       clearedDungeons: [...this.clearedDungeons],
       monsterKills: { ...this.monsterKills },
       codex: this.codex.toSave(),
+      cutscenes: this.cutscenes.toSave(),
       combatPrefs: { ...this.combatPrefs },
       partyAutoAccept: isAutoAcceptOn(this.partyAutoAccept.invites) || isAutoAcceptOn(this.partyAutoAccept.requests)
         ? this.getPartyAutoAccept()
@@ -2514,7 +2644,13 @@ export class PlayerSession {
       }
       unlockedKeys = migrated;
     }
-    session['unlockSystem'] = UnlockSystem.fromKeys(grid, unlockedKeys);
+    const mapId = data.mapId && grids.has(data.mapId) ? data.mapId : content.getWorld().defaultMapId;
+    const here = grid.getTile(offsetToCube(data.position));
+    session['lastPlace'] = here ? { roomId: here.id, zoneId: here.zone, mapId } : null;
+    session['unlockSystem'] = UnlockSystem.fromKeys(grid, unlockedKeys, Array.isArray(data.unenteredRoomIds)
+      ? data.unenteredRoomIds
+      : roomsNeverWonIn(grids, unlockedKeys, here?.id));
+    session['cutscenes'] = CutsceneProgress.fromSave(data.cutscenes, Date.now());
 
     // Restore character — null if class is invalid/legacy (forces class selection)
     const savedClassName = data.character?.className;

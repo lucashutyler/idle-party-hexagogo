@@ -7,6 +7,7 @@ import type { HiredHenchman } from './HenchmanTypes.js';
 import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
 import type { ChatLineReactions, ChatReaction, ClientReactChatMessage } from './ChatReactions.js';
 import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
+import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
 // --- Friend System ---
@@ -65,6 +66,8 @@ export interface PartyInvite {
   expiresAt?: number;
   /** It answers the target's own request to join, so they set off as soon as nothing would be lost. */
   requested?: boolean;
+  /** Sent for a friend who came by an invite link; doesn't count toward `PARTY_INVITES_PER_MEMBER`. */
+  byLink?: boolean;
   /** The target accepted and is travelling to the party; they join when they reach its room. */
   accepted?: boolean;
   /** Where the inviting party is, filled per viewer at send time and never stored. Absent when unknown. */
@@ -80,6 +83,11 @@ export interface PartyInvite {
   pickUpBlocked?: string;
   /** For the target: the inviting party is on its way to pick them up. Never stored. */
   comingForYou?: true;
+}
+
+/** The invites that count toward how many a party may have out. */
+export function cappedInvites<T extends Pick<PartyInvite, 'byLink'>>(invites: readonly T[]): T[] {
+  return invites.filter(invite => !invite.byLink);
 }
 
 /** Where a party is heading: another player's room, following them until it gets there. */
@@ -381,6 +389,8 @@ export interface ClientSocialState {
   /** The player the party is on its way to, if any. */
   partyHeadingTo?: PartyHeadingInfo | null;
   partyAutoAccept?: PartyAutoAccept;
+  /** Set while a player who came by an invite link still waits to join the inviter's party. */
+  friendInviteWait?: FriendInviteWait;
   privacy?: PrivacySettings;
   /** Players this one was in a party with, latest first. */
   recentPartyMembers?: string[];
@@ -650,6 +660,7 @@ export type ClientSocialMessage =
   | ClientSetChatSeenMessage
   | ClientReactChatMessage
   | ClientPrivacyMessage
+  | ClientFriendInviteMessage
   | ClientProposeTradeMessage
   | ClientCounterTradeMessage
   | ClientConfirmTradeMessage

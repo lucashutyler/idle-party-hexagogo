@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import type { AccountStore } from '../auth/AccountStore.js';
-import type { ApiTokenStore } from '../auth/ApiTokenStore.js';
+import type { ApiTokenScope, ApiTokenStore } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
 import type { McpOAuthStore } from '../auth/McpOAuthStore.js';
 import { isExpiredAt } from '../auth/McpOAuthStore.js';
@@ -17,6 +17,8 @@ export interface AdminPrincipal {
   label: string;
   /** Id of the API token used, when `via === 'token'`. */
   tokenId?: string;
+  /** Set when the token may do only this. */
+  scope?: ApiTokenScope;
 }
 
 declare global {
@@ -59,6 +61,15 @@ export function readBearerToken(req: Request): string | null {
   return presented ? presented : null;
 }
 
+/** Everything a limited token may ask for. Anything not listed is refused, so a new route is closed to it. */
+const SCOPE_ROUTES: ReadonlyMap<string, RegExp> = new Map([
+  ['content-read', /^\/api\/admin\/versions(\/[^/]+\/bundle)?$/],
+]);
+
+function scopeAllows(scope: ApiTokenScope, req: Request): boolean {
+  return req.method === 'GET' && SCOPE_ROUTES.get(scope)?.test(`${req.baseUrl}${req.path}`) === true;
+}
+
 export function createAdminAuth({ accountStore, apiTokenStore, oauthStore }: AdminAuthOptions): AdminAuth {
   const labelFor = (email: string): string => accountStore.findByEmail(email)?.username ?? email;
 
@@ -68,11 +79,14 @@ export function createAdminAuth({ accountStore, apiTokenStore, oauthStore }: Adm
       const record = apiTokenStore.findByToken(bearer);
       if (!record) return resolveOAuthBearer(bearer);
       if (isApiTokenExpired(record)) return { ok: false, status: 401, error: 'API token has expired.' };
+      if (record.scope !== undefined && !scopeAllows(record.scope, req)) {
+        return { ok: false, status: 403, error: 'This token can only read published versions.' };
+      }
       // Roles are checked at time of use, so a revoked admin's token stops working on its own.
       const role = resolveAdminRole(record.email, accountStore);
       if (!role) return { ok: false, status: 403, error: 'API token owner is not an admin.' };
       apiTokenStore.markUsed(record.id);
-      return { ok: true, principal: { email: record.email, role, via: 'token', label: labelFor(record.email), tokenId: record.id } };
+      return { ok: true, principal: { email: record.email, role, via: 'token', label: labelFor(record.email), tokenId: record.id, ...(record.scope !== undefined ? { scope: record.scope } : {}) } };
     }
 
     const email = req.session?.email;

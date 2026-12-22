@@ -19,11 +19,11 @@
   --outline: #060918;
   --text-1: #fff;
   --text-2: #bcc6ee;
-  --text-3: #7a86b8;
+  --text-3: #95a0d0;
 
   --gold: #ffcb3d;
   --gold-deep: #e0950f;
-  --red: #ff4d6d;
+  --red: #ff5c79;
   --green: #3ee07a;
   --blue: #3db2ff;
   --purple: #a86bff;
@@ -87,7 +87,7 @@
   --dmg-holy: #ffe066;
   --heal: #5dff9a;
 
-  --rarity-janky: #8c8c8c;
+  --rarity-janky: #a6a6a6;
   --rarity-common: #d7dcef;
   --rarity-uncommon: #4fd67a;
   --rarity-rare: #3db2ff;
@@ -98,7 +98,7 @@
   --card-basic: #d6dbf0;
   --card-action: #ff7a45;
   --card-instant: #37e3ff;
-  --card-passive: #8d99c9;
+  --card-passive: #c3cbee;
 
   --art-rendering: auto;
 
@@ -156,6 +156,21 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* iOS zooms the page into a focused field whose text is under 16px. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], .login-code-input), select, textarea { font-size: calc(16px * var(--text-scale, 1)) !important; }
 }
 
 html, body {
@@ -842,7 +857,7 @@ button.room-status-chip:active {
   padding: 0 3px;
   border-radius: var(--radius-pill);
   background: var(--accent-blue);
-  color: var(--text-1);
+  color: var(--outline);
   font-size: var(--fs-2xs);
   line-height: 16px;
   text-align: center;
@@ -3779,7 +3794,7 @@ button.room-status-chip:active {
   padding: 0 3px;
   border-radius: 8px;
   background: var(--red);
-  color: var(--text-1);
+  color: var(--outline);
   box-shadow: 0 0 0 2px var(--text-1);
   font-family: var(--font-body);
   font-weight: 900;

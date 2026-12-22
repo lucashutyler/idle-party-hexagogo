@@ -3,7 +3,7 @@ import { deleteAdmin, fetchAdmin, postAdmin } from '../api';
 /** Mirrors `ContentSection` in server/src/game/ContentSections.ts. */
 export type ContentSection =
   | 'rooms' | 'maps' | 'world' | 'guildWar' | 'zones' | 'tileTypes' | 'encounters' | 'monsters' | 'items' | 'sets' | 'recipes'
-  | 'shops' | 'henchmen' | 'npcs' | 'quests' | 'dungeons' | 'skills' | 'skillSlotSchedules' | 'worldEvents' | 'designNotes';
+  | 'shops' | 'henchmen' | 'npcs' | 'quests' | 'dungeons' | 'skills' | 'skillSlotSchedules' | 'worldEvents' | 'cutscenes' | 'designNotes';
 
 export interface FieldChange { field: string; before?: string; after?: string }
 
@@ -59,8 +59,16 @@ export const removeBrokenLinks = async (id: string, only: { type: ContentSection
 
 export const publishVersion = (id: string): Promise<unknown> => postAdmin(`${versionUrl(id)}/publish`, {});
 
-export const deployVersion = async (id: string): Promise<number> =>
-  (await postAdmin<{ relocated?: number }>(`${versionUrl(id)}/deploy`, {})).relocated ?? 0;
+export interface DeployOutcome {
+  relocated: number;
+  /** What the deploy left broken in the live game. */
+  warnings: string[];
+}
+
+export const deployVersion = async (id: string): Promise<DeployOutcome> => {
+  const { relocated = 0, warnings = [] } = await postAdmin<Partial<DeployOutcome>>(`${versionUrl(id)}/deploy`, {});
+  return { relocated, warnings };
+};
 
 export const fetchSchedule = async (): Promise<ScheduledDeploy[]> =>
   (await fetchAdmin<{ deploys: ScheduledDeploy[] }>('/api/admin/deploy-schedule')).deploys;

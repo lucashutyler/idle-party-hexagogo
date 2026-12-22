@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { needsProblem } from './ContentNeeds.js';
 import type { DeployScheduleStore, ScheduledDeploy } from './DeployScheduleStore.js';
 import type { ContentVersion } from './VersionStore.js';
 
@@ -7,10 +8,18 @@ export const DEPLOY_GRACE_MS = 60 * 60_000;
 export const MAX_SCHEDULE_AHEAD_MS = 90 * 24 * 60 * 60_000;
 const RETRY_SAVE_MS = 60_000;
 const FINISHED_KEPT = 20;
+const WARNINGS_NOTED = 5;
 const WITH_TIME_ZONE = /T.*(Z|[+-]\d{2}:?\d{2})$/;
 
 /** `success: false` means it was refused before anything changed; a deploy that breaks part-way throws. */
-export type DeployResult = { success: boolean; error?: string; relocated?: number };
+export type DeployResult = { success: boolean; error?: string; relocated?: number; warnings?: string[] };
+
+/** What a finished deploy left broken, short enough for the history. */
+function warningNote(warnings: readonly string[] = []): { note?: string } {
+  if (warnings.length === 0) return {};
+  const more = warnings.length - WARNINGS_NOTED;
+  return { note: `Now broken in the live game: ${warnings.slice(0, WARNINGS_NOTED).join(' ')}${more > 0 ? ` And ${more} more.` : ''}` };
+}
 
 export interface DeploySchedulerDeps {
   store: DeployScheduleStore;
@@ -66,6 +75,8 @@ export class DeployScheduler {
       const version = this.deps.versions.get(versionId);
       if (!version) return refuse(404, 'Version not found.');
       if (version.status !== 'published') return refuse(400, 'Only published versions can be scheduled.');
+      const tooNew = needsProblem(version.needs);
+      if (tooNew) return refuse(409, tooNew);
       const time = typeof runAt === 'string' && WITH_TIME_ZONE.test(runAt) ? Date.parse(runAt) : NaN;
       if (!Number.isFinite(time)) return refuse(400, 'runAt must be a date and time with a time zone, like 2026-01-31T18:00:00Z.');
       if (time <= this.now()) return refuse(400, 'Pick a time in the future.');
@@ -131,7 +142,7 @@ export class DeployScheduler {
     let outcome: Partial<ScheduledDeploy>;
     try {
       const result = await this.deps.deploy(deploy.versionId, { onlyIfLive: deploy.liveVersionId });
-      outcome = result.success ? { status: 'done', relocated: result.relocated } : { status: 'refused', note: result.error };
+      outcome = result.success ? { status: 'done', relocated: result.relocated, ...warningNote(result.warnings) } : { status: 'refused', note: result.error };
     } catch (err) {
       console.error(`[DeployScheduler] Deploy of "${deploy.versionName}" failed:`, err);
       outcome = { status: 'failed', note: 'The deploy broke part-way, so the live world may be half updated. Check the server log and deploy a version by hand.' };

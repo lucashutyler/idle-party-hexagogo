@@ -1,7 +1,7 @@
 import { expect, vi } from 'vitest';
 import type WebSocket from 'ws';
 import { HexGrid, HexTile, MIN_GUILD_LEVEL, offsetToCube } from '@idle-party-rpg/shared';
-import type { DefendableRoom, GuildWarBattleLog, GuildWarSettings, ItemDefinition, WarFighterSlot, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, DefendableRoom, QuestDefinition, GuildWarBattleLog, GuildWarSettings, ItemDefinition, WarFighterSlot, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { AccountStore } from '../src/auth/AccountStore.js';
 import type { ContentStore } from '../src/game/ContentStore.js';
 import type { GameStateStore, PlayerSaveData } from '../src/game/GameStateStore.js';
@@ -12,6 +12,7 @@ import type { SaveJournalEntry, SaveJournalStore } from '../src/game/SaveJournal
 import { GuildStore } from '../src/game/social/GuildStore.js';
 import type { GuildData } from '../src/game/social/GuildStore.js';
 import type { Mailboxes } from '../src/game/social/MailboxStore.js';
+import { deployScenes } from './cutsceneFixture.js';
 import { fakeWs, itemRulesContent } from './itemRulesFixture.js';
 import { wrapGrids } from './testGrids.js';
 
@@ -90,7 +91,8 @@ export class WarWorld {
   readonly tiles: WorldTileDefinition[] = [room('tile-start', 0), room('keep', 5, { gold: 100, to: 'bank' }), room('mill', 9, { gold: 10, to: 'bank' })];
   readonly settings: Partial<GuildWarSettings> = { minFighterLevel: 1, minGuildMembers: 1, minMemberHours: 0 };
   readonly items = { ...ITEMS };
-  private readonly content = Object.assign(itemRulesContent({ items: this.items }), {
+  readonly quests: Record<string, QuestDefinition> = {};
+  private readonly content = Object.assign(itemRulesContent({ items: this.items, quests: this.quests }), {
     getWorld: () => ({ tiles: this.tiles, startTile: { col: 0, row: 0 }, defaultMapId: 'overworld', maps: [{ id: 'overworld', name: 'Overworld', startTile: { col: 0, row: 0 } }], guildWar: this.settings }),
     getTileById: (id: string) => this.tiles.find(t => t.id === id),
   }) as ContentStore & { contentEpoch: number };
@@ -103,6 +105,8 @@ export class WarWorld {
   save() { return this.pm.saveAll(this.disk.playerStore); }
 
   contentChanged(): void { this.content.contentEpoch++; }
+
+  setScenes(...scenes: CutsceneDefinition[]): void { deployScenes(this.content, () => this.contentChanged(), ...scenes); }
 
   setReward(id: string, defendable: DefendableRoom | undefined): void {
     const tile = this.tiles.find(t => t.id === id)!;

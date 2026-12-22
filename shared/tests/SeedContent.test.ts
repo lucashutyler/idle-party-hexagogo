@@ -8,7 +8,8 @@ import { MONSTER_SKILL_CATALOG } from '../src/systems/MonsterSkills';
 import { effectiveMonsterLevel, effectiveMonsterTier } from '../src/systems/MonsterLevels';
 import { suggestMonsterStats } from '../src/systems/MonsterTemplates';
 import { defendableProblems } from '../src/hex/DefendableRoom';
-import { DEV_MIXED_ENCOUNTER_ID, DEV_RAID_DUNGEON_ID, DEV_SEED_VERSION, generateDevWorld } from '../src/seed/SeedDevWorld';
+import { cutsceneProblems } from '../src/systems/CutsceneTypes';
+import { DEV_MIXED_ENCOUNTER_ID, DEV_RAID_DUNGEON_ID, DEV_SEED_MARKER_ZONE_ID, DEV_SEED_VERSION, generateDevWorld } from '../src/seed/SeedDevWorld';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -144,5 +145,14 @@ describe('dev world seed', () => {
     expect(again.zones).toEqual(world.zones);
     expect(again.monsters).toEqual(world.monsters);
     expect(again.dungeons).toEqual(world.dungeons);
+    expect(again.cutscenes).toEqual(world.cutscenes);
+  });
+
+  it('has one sound scene, on entering a dev zone', () => {
+    expect(world.cutscenes).toHaveLength(1);
+    const [scene] = world.cutscenes;
+    expect(cutsceneProblems(scene)).toEqual([]);
+    expect(scene.triggers).toEqual([{ kind: 'enter_zone', zoneId: DEV_SEED_MARKER_ZONE_ID }]);
+    expect(world.zones.some(zone => zone.id === DEV_SEED_MARKER_ZONE_ID)).toBe(true);
   });
 });

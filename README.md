@@ -104,7 +104,8 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `SES_SNS_TOPIC_ARN` | SNS topic that SES reports bounces and spam complaints to | No |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Keys for push notifications (`npx web-push generate-vapid-keys`) and a `mailto:` address for push services to reach you. Without them push shows as not set up | No |
 | `ADMIN_EMAILS` | Comma-separated emails that are automatically **super admins** — the bootstrap set for the World Manager. Super admins grant `admin`/`superadmin` to everyone else from the dashboard. | Yes |
-| `INVITE_ONLY` | `true` restricts sign-in to admins plus the admin-managed invite list | No |
+| `CONTENT_LINK_NAME`, `CONTENT_LINK_URL`, `CONTENT_LINK_TOKEN` | Another server to bring content versions from (see [Move content between servers](#move-content-between-servers)) | No |
+| `INVITE_ONLY` | `true` restricts sign-in to admins, the admin-managed invite list and new players with a player's invite link | No |
 
 ### Notification emails and push
 
@@ -152,6 +153,26 @@ connection). nginx serves plain HTTP on `:80` behind the proxy.
 
 Pushes to `main` automatically deploy via GitHub Actions. The workflow SSHs into the server, then for **every** instance it finds under `/opt/idle-party-rpg*` it pulls the latest code, builds, syncs nginx, and restarts that instance's service. A new instance is picked up automatically — no workflow change needed. If one instance fails, the rest still deploy and the job reports the failure at the end.
 
+### Test server
+
+`sudo ./setup-prod.sh --staging` installs a test server beside or instead of a live one, on the `staging` branch. Add `--no-nginx` when a tunnel connects straight to the game's port. It sets `SERVER_ROLE=staging`, which shows a "Test server" bar, tells search engines to stay away, turns notification emails off, and lets any email address sign in at once with no email sent, as on localhost. Never put real player data on it: the script refuses a folder that already holds a game that isn't a test server.
+
+The super admin is the made-up `ADMIN_EMAILS` address in its `.env`. Treat it like a password: anyone who types it is an admin there.
+
+Pushes to `staging` don't run the deploy workflow. Update the server from a timer that fetches the branch, runs `npm ci`, `deploy/client-release.sh build` and `activate`, and restarts the service.
+
+### Move content between servers
+
+In the World Manager, **Versions** can export a version to a file and import one as a draft. To bring versions straight from another server, such as a test server:
+
+1. On the other server, open **API Tokens** and make a token that allows **Only reading published versions**.
+2. In this server's `.env`, set `CONTENT_LINK_NAME`, `CONTENT_LINK_URL` (https) and `CONTENT_LINK_TOKEN`, then restart it.
+3. **Bring from &lt;name&gt;** appears on the Versions page. The version arrives as a draft; publish and deploy it as usual.
+
+Never put a full token, or any token of the live server, on a test server.
+
+Behind nginx, files over 1 MB need `client_max_body_size 20m;` in the `server` block. New sites have it. Sites that certbot changed are not updated by the deploy, so add it there once by hand and reload nginx. Bringing a version from a linked server doesn't need it.
+
 ### Client releases and rollback
 
 On servers, `client/dist` is a symlink into `client/releases/`. `deploy/client-release.sh build` makes a new release beside the live one, and `activate` switches the link in one step just before the restart, so a failed build leaves the running client untouched. A new release also carries the previous build's hashed files for pages that are already open. The newest five are kept.
@@ -184,6 +205,7 @@ This changes the client only; the server keeps running the deployed commit. Don'
 | `npm run build` | Build all packages: shared → client → server |
 | `npm start` | Run production server (must `npm run build` first) |
 | `npm run test` | Run all tests (vitest) |
+| `npm run test:e2e` | Browser and accessibility tests at phone, 320px and desktop sizes (run `npx playwright install chromium` once first) |
 | `npm run typecheck` | Type-check all packages (`tsc --build`) |
 
 > **Note:** `npm run build` must be run at least once before `npm run dev` on a fresh clone.
@@ -286,6 +308,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] People: one directory with search and Here / Online / Friends / Guild / Recent / Wants a party / All, one-tap Invite or Ask to join
 - [x] Leaderboard (Settings, or the trophy in People): all players with rank numbers, search, sort, filter
 - [x] Friends system (request-based two-way: send/accept/decline/revoke, auto-accept cross-requests)
+- [x] Invite links: a personal link that signs a new player up, also on an invite-only server, makes them the inviter's friend and brings them into the party after the tutorial; Invite a friend on the Party tab to make, share, copy and take back links
 - [x] Guild system (create at level 5+, leave, invites the target accepts or declines and that last 7 days, leaders can remove members)
 - [x] Guild ranks (Leader, Officer, Member, Recruit) with permissions the leader sets, and leadership handover
 - [x] Guild message of the day and description
@@ -424,12 +447,14 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Back steps through overlays, then chat, then Battle, before leaving the app; Escape closes the top overlay
 - [x] Mobile-first responsive design
 - [x] Names on every control of the main screens for screen readers, checked by tests
+- [x] Rooms on the map can be reached, heard and opened from the keyboard, and the page can be pinched larger
+- [x] Browser tests of every main screen and most windows for accessibility rules, focus and Escape
 - [x] Text table for other languages (navigation, settings list, sign-in, name and class pick so far; English only for players)
 - [x] Modern mobile-game visual style (Lilita One + Nunito, glossy panels, chunky buttons, design tokens)
 - [x] Real-time combat screen (action rings, cast bars with telegraphs, status pips, floating numbers, reaction cards, skill bar with charge sweeps, live log ticker, between-fights status chip, art that fills small boards; adapts to portrait/landscape; honours reduced motion)
 - [x] One toast system for refusals, notifications, recaps and unlocks, with a notice when players walk into your room (can be turned off)
 - [x] Combat display options (battle log filters for damage, healing, skills, loot, deaths and rooms; damage numbers on or off; motion follows the device, reduced or full; saved per device)
-- [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 17 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, the splash logo, and the class/slot/nav icon sets — all declared once in a shared registry
+- [x] Image-everywhere convention (`<mount>/{id}.png` with placeholder fallback) across all 18 asset kinds — items, monsters, classes, rooms, room types, sets, shops, zones, NPCs, henchmen, map parchment, combat/room backdrops, cutscenes, the splash logo, and the class/slot/nav icon sets — all declared once in a shared registry
 - [x] Nav battle status indicators (ring while fighting, flash on victory/defeat)
 - [x] Server unavailable / offline screen with retry
 - [x] Desktop font scaling (token font scale, larger on desktop via media query)
@@ -461,6 +486,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Separate admin client (World Manager dashboard at /admin)
 - [x] Fight simulator in the World Manager (watch one seeded fight, or test hundreds with what-if numbers)
 - [x] Player analytics (new-player funnel, screens, actions, drop-off and return rates)
+- [x] New-player path on Overview: how far players got in their first days, those who came by a friend's invite beside the others
 - [x] Game totals (XP per hour by class, lost fights by place and party with a map layer, what becomes of each item; daily counters that name nobody)
 - [x] Economy, skill and party reports (gold made and spent by reason, how gold is spread, which skills are equipped or ignored, how players group up)
 - [x] When people play, by hour of the week, in your own time or UTC
@@ -468,6 +494,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Shared-device review (staff mark accounts on one browser as allowed or watched; nothing happens by itself)
 - [x] Balance stats for AI clients (read-only totals over MCP, with minimum samples and a call limit)
 - [x] Staff gifts (an item or gold to chosen players or everyone, with a preview, typed confirmation and a log)
+- [x] Gift codes (one shared code or a batch of single-use ones, redeemed in Settings into the mailbox)
 - [x] Broadcasts to Server chat and notifications (preview, hourly limit and a log)
 - [x] Guild rooms and guild war settings (a daily reward per room, when battles are fought and under which rules)
 - [x] Guild room battles on the server (teams, the daily battle, rewards, history and logs)
@@ -483,11 +510,13 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Compare any two content versions, see what a deploy changes, and open the entry behind each problem
 - [x] Draft checks for forgotten content, and removal of broken links
 - [x] Scheduled deploys
+- [x] Move versions between servers: export, import, and pull from a linked server
 - [x] Item preview with upgrades, sources and real drop odds
+- [x] Cutscene editor (Cutscenes tab: moments, cast and steps, with a live preview at phone and computer sizes)
 - [x] Quest editor (Quests tab; NPCs tab links quests to NPCs)
 - [x] Recipe editor (Recipes tab — author/edit crafting recipes without touching JSON)
 - [x] Skill tree editor (skills as versioned content — composable effect options, editable unlock levels, per-class slot schedules, item/set skill grants)
-- [x] CRM artwork upload pipeline (15 of the 17 asset kinds share one upload API; items / monsters / zones / tile types / map parchment also have an in-modal uploader)
+- [x] CRM artwork upload pipeline (16 of the 18 asset kinds share one upload API; items / monsters / zones / tile types / map parchment / cutscene pictures also have an in-modal uploader)
 - [ ] Set and shop artwork management (deferred — set art has no render site, and shop art is fetched by zone id rather than shop id)
 - [x] Asset coverage report (which content is still missing artwork, accounting for fallback chains, plus orphaned files)
 - [x] Game designer access only
@@ -499,6 +528,10 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] validate_draft — referential-integrity sweep before publish
 - [x] merge_zones and replace_text — fold zones together without changing any fight, and rename a place everywhere players read it
 - [x] Imagery tools — list asset kinds, upload/delete PNGs, and a coverage report showing which content is still missing art (artwork is live and unversioned, so these write directly rather than into a draft)
+- [x] simulate_battle — test fights over MCP: a made-up party against an encounter, zone, room or dungeon floor, live or draft, with the win rate, a fight log and what-if numbers (#299)
+- [x] Cutscene authoring over MCP: whole scenes, single steps, pictures and checks
+- [x] Cutscene triggers on the server: who reaches which scene and when, a short queue, saving and secrecy
+- [x] Cutscene playback: full-screen scenes that wait for a quiet moment, can always be skipped and can be watched again from the Codex
 - [x] OAuth sign-in for MCP clients — connect with just the server URL and approve on a consent page while signed in as an admin
 
 ### Infrastructure

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dismissToast, MAX_TOASTS, showToast, TOAST_MS } from '../src/ui/Toast';
+import { dismissToast, holdToasts, MAX_TOASTS, showToast, TOAST_MS } from '../src/ui/Toast';
 
 const texts = () => [...document.querySelectorAll('.toast')].map(el => el.textContent);
 
@@ -108,5 +108,40 @@ describe('showToast', () => {
     vi.advanceTimersByTime(500);
     expect(onTimeout).toHaveBeenCalledTimes(1);
     expect(texts()).toEqual(['n0', 'n1', 'n2']);
+  });
+});
+
+describe('toasts held back', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.innerHTML = '';
+  });
+  afterEach(() => {
+    vi.runAllTimers();
+    vi.useRealTimers();
+  });
+
+  it('come up with their full time once released, except one dismissed meanwhile', () => {
+    const release = holdToasts();
+    const onTimeout = vi.fn();
+    showToast({ kind: 'notif', text: 'a', onTimeout });
+    const gone = showToast({ kind: 'notif', text: 'b' });
+    vi.advanceTimersByTime(TOAST_MS * 3);
+    expect(texts()).toEqual([]);
+    gone.dismiss();
+    release();
+    release();
+    expect(texts()).toEqual(['a']);
+    vi.advanceTimersByTime(TOAST_MS - 1);
+    expect(onTimeout).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+  });
+
+  it('keep to the cap', () => {
+    const release = holdToasts();
+    for (let i = 0; i < MAX_TOASTS + 2; i++) showToast({ kind: 'notif', text: `n${i}` });
+    release();
+    expect(texts()).toEqual(['n2', 'n3', 'n4']);
   });
 });

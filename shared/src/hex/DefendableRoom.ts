@@ -18,6 +18,8 @@ export interface DefendableRoom {
   to: RoomRewardTarget;
 }
 
+/** Of a whole world: every one is looked at for every guild when the daily battles start. */
+export const MAX_GUILD_ROOMS = 200;
 export const MAX_ROOM_REWARD_GOLD = 1_000_000;
 export const MAX_ROOM_REWARD_ITEMS = 5;
 /** One defender can get it all, in mails of at most MAX_STACK each. */

@@ -4,13 +4,16 @@ import { escapeHtml, postAdmin, deleteAdmin } from '../api';
 import { openChanges } from '../versions/changes';
 import { openChecks } from '../versions/checks';
 import { openReview } from '../versions/review';
+import { TransferPanel, exportVersion } from '../versions/transfer';
 import { SchedulePanel, openSchedule } from '../versions/schedule';
 
 export class VersionsTab implements Tab {
   private readonly schedule = new SchedulePanel();
+  private readonly transfer = new TransferPanel();
 
   cleanup(): void {
     this.schedule.stop();
+    this.transfer.stop();
   }
 
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -24,7 +27,7 @@ export class VersionsTab implements Tab {
       const date = new Date(v.createdAt).toLocaleDateString();
 
       const button = (action: string, label: string) => `<button class="admin-btn admin-btn-sm version-action" data-action="${action}" data-id="${v.id}">${label}</button>`;
-      const inspect = button('changes', 'Changes') + button('check', 'Check');
+      const inspect = button('changes', 'Changes') + button('check', 'Check') + button('export', 'Export');
       let actions = '';
       if (v.status === 'draft') {
         actions = `
@@ -53,7 +56,7 @@ export class VersionsTab implements Tab {
       const selected = v.id === ctx.selectedVersionId ? ' admin-row-selected' : '';
       return `
         <tr class="${selected}">
-          <td>${escapeHtml(v.name)}</td>
+          <td>${escapeHtml(v.name)}${v.importedFrom ? `<div class="admin-muted">From ${escapeHtml(v.importedFrom)}, made for update ${escapeHtml(v.needs?.gameVersion ?? '')}</div>` : ''}</td>
           <td>${statusBadge}</td>
           <td>${date}</td>
           <td class="version-actions-cell">${actions}</td>
@@ -65,12 +68,18 @@ export class VersionsTab implements Tab {
       <div class="admin-page">
         <div class="admin-page-header">
           <h2>Versions</h2>
-          <button class="admin-btn" id="version-create-new">+ New Draft</button>
+          <div class="version-header-actions">
+            <button type="button" class="admin-btn" id="version-bring" hidden></button>
+            <button type="button" class="admin-btn" id="version-import">Import file</button>
+            <input type="file" id="version-import-input" accept=".gz,application/gzip" hidden>
+            <button class="admin-btn" id="version-create-new">+ New Draft</button>
+          </div>
         </div>
         <p class="admin-page-subtitle">
           Edits go into a draft. Publishing freezes a draft. Deploying makes a published
           version the live game content.
         </p>
+        <div id="version-transfer"></div>
         <div class="admin-table-wrap">
           <table class="admin-table">
             <thead>
@@ -86,6 +95,8 @@ export class VersionsTab implements Tab {
     `;
 
     this.schedule.mount(container.querySelector<HTMLElement>('#version-schedule')!, ctx);
+
+    this.transfer.mount(container.querySelector<HTMLElement>('#version-transfer')!, container.querySelector<HTMLElement>('.version-header-actions')!, ctx);
 
     container.querySelector('#version-create-new')?.addEventListener('click', () => {
       this.createDraftFrom(ctx, ctx.activeVersionId);
@@ -113,6 +124,12 @@ export class VersionsTab implements Tab {
             break;
           case 'check':
             openChecks(ctx, id);
+            break;
+          case 'export':
+            btn.disabled = true;
+            exportVersion(id)
+              .catch((err: unknown) => alert(err instanceof Error ? err.message : 'Couldn\'t export this version.'))
+              .finally(() => { btn.disabled = false; });
             break;
           case 'delete':
             this.deleteVersion(ctx, id);

@@ -116,6 +116,15 @@ describe('DeployScheduler', () => {
     expect(disk.deploys[1]).toMatchObject({ status: 'failed', note: expect.stringContaining('half updated') });
   });
 
+  it('keeps what a deploy left broken, and says how much more there is', async () => {
+    const { scheduler, clock, deploy, disk } = setup();
+    await scheduler.schedule('v2', at(HOUR), 'boss');
+    deploy.mockResolvedValueOnce({ success: true, relocated: 0, warnings: Array.from({ length: 7 }, (_, i) => `Problem ${i}.`) });
+    clock.now = START + HOUR;
+    await scheduler.tick();
+    expect(disk.deploys[0]).toMatchObject({ status: 'done', note: 'Now broken in the live game: Problem 0. Problem 1. Problem 2. Problem 3. Problem 4. And 2 more.' });
+  });
+
   it('does not deploy while it can\'t write the mark, and tries again a minute later', async () => {
     const { scheduler, clock, deploy, disk } = setup();
     await scheduler.schedule('v2', at(HOUR), 'boss');

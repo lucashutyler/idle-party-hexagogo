@@ -34,6 +34,10 @@ function makeSnapshot(): ContentSnapshot {
       id: 'moon', name: 'Moon', description: 'Red.', modifiers: { xpPercent: 10 },
       schedule: { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 },
     }],
+    cutscenes: [{
+      id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
+      triggers: [{ kind: 'enter_room', roomId: 'b' }, { kind: 'npc_talk', npcId: 'bob' }],
+    }],
     world: {
       startTile: { col: 0, row: 0 },
       tiles: [
@@ -53,6 +57,7 @@ describe('diffSnapshots', () => {
     [a.id, b.id, c.id] = ['a2', 'b2', 'c2'];
     a.transitions![0].tileId = 'c2';
     (after.quests![0].objectives[0] as { tileId: string }).tileId = 'b2';
+    after.cutscenes![0].triggers[0] = { kind: 'enter_room', roomId: 'b2' };
     expect(diffSnapshots(makeSnapshot(), after)).toEqual([]);
     expect(after.world.tiles[0].id).toBe('a2');
   });
@@ -102,7 +107,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'cutscenes'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];
@@ -191,6 +196,13 @@ describe('content advice', () => {
     expect(rules(snapshot)).toEqual({ 'dungeon-grid-unusable': [snapshot.dungeons![0].id] });
   });
 
+  it('points out an encounter with monster counts no fight can use', () => {
+    const snapshot = makeSnapshot();
+    const [encounter] = snapshot.encounters!;
+    Object.assign(encounter, { type: 'random', monsterPool: [{ monsterId: snapshot.monsters[0].id, min: 1, max: 1e17 }] });
+    expect(rules(snapshot)).toEqual({ 'encounter-count-unusable': [encounter.id] });
+  });
+
   it('names what nothing uses, what has no price and what drops nothing', () => {
     const snapshot = makeSnapshot();
     delete snapshot.items[0].value;
@@ -217,8 +229,23 @@ describe('content advice', () => {
       'henchman-unhired': ['sam'],
       'recipe-untaught': ['secret'],
       'room-cut-off': ['c'],
+      'cutscene-unreachable': ['arrival'],
     });
     expect(findContentProblems(snapshot).filter(p => !p.includes('relic') && !p.includes('secret'))).toEqual([]);
+  });
+
+  it('points out cutscenes with no trigger, and more than two on one moment', () => {
+    const snapshot = makeSnapshot();
+    const [scene] = snapshot.cutscenes!;
+    const moment = { kind: 'dungeon_floor' as const, dungeonId: 'den', floor: 1 };
+    snapshot.cutscenes = [
+      { ...scene, id: 'idle', triggers: [] },
+      { ...scene, id: 'one', triggers: [moment, moment, moment] },
+      { ...scene, id: 'two', triggers: [{ floor: 1, dungeonId: 'den', kind: 'dungeon_floor' }] },
+    ];
+    expect(rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'] });
+    snapshot.cutscenes.push({ ...scene, id: 'three', triggers: [moment] });
+    expect(rules(snapshot)).toEqual({ 'cutscene-no-trigger': ['idle'], 'cutscene-crowded': ['one', 'two', 'three'] });
   });
 
   it('groups monsters with no level or tier, and caps the ids it lists', () => {

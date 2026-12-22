@@ -2,6 +2,8 @@ import {
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+  CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
+  MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 
 const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => {
@@ -295,6 +297,54 @@ const sharedComponents = {
         speedPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
       },
     },
+    CutsceneDefinition: {
+      type: 'object',
+      description: 'A scene players can always skip. The fields of every trigger and step kind come with the MCP tool get_content_schema (cutscenes). Unknown fields are refused.',
+      required: ['id', 'name', 'triggers', 'cast', 'steps'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_CUTSCENE_ID, example: 'harbor_arrival' },
+        name: { type: 'string', maxLength: MAX_CUTSCENE_NAME, example: 'Arrival' },
+        triggers: {
+          type: 'array',
+          maxItems: MAX_CUTSCENE_TRIGGERS,
+          description: 'Any of them plays the scene',
+          items: { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: Object.keys(CUTSCENE_TRIGGER_INFO) } } },
+        },
+        repeat: {
+          type: 'object',
+          description: 'Absent = once per player',
+          required: ['everyMinutes'],
+          properties: { everyMinutes: { type: 'integer', minimum: MIN_CUTSCENE_REPEAT_MINUTES, maximum: MAX_CUTSCENE_REPEAT_MINUTES } },
+        },
+        cast: {
+          type: 'array',
+          maxItems: MAX_CUTSCENE_CAST,
+          items: {
+            type: 'object',
+            required: ['id', 'name', 'portrait'],
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string', maxLength: MAX_CUTSCENE_ACTOR_NAME },
+              portrait: { type: 'object', required: ['kind'], properties: { kind: { type: 'string', enum: [...CUTSCENE_ART_KINDS, 'player'] }, id: { type: 'string' } } },
+            },
+          },
+        },
+        steps: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_CUTSCENE_STEPS,
+          items: {
+            type: 'object',
+            required: ['kind'],
+            properties: {
+              id: { type: 'string', description: 'Left out, it gets the lowest free s1, s2, …' },
+              kind: { type: 'string', enum: Object.keys(CUTSCENE_STEP_INFO) },
+              together: { type: 'boolean', enum: [true], description: 'The next step starts at once' },
+            },
+          },
+        },
+      },
+    },
     WorldEventDefinition: {
       type: 'object',
       required: ['id', 'name', 'description', 'schedule', 'modifiers'],
@@ -524,6 +574,7 @@ const sharedComponents = {
         expiresAt: { type: 'string', nullable: true, description: 'ISO timestamp, or null for a token that never expires' },
         lastUsedAt: { type: 'string', nullable: true, description: 'ISO timestamp of the last authenticated request, flushed to disk about once a minute' },
         expired: { type: 'boolean' },
+        scope: { type: 'string', enum: ['content-read'], description: 'Set on a token that can only read published versions' },
       },
     },
     AssetInfo: {
@@ -630,6 +681,7 @@ export const adminSwaggerSpec = {
     { name: 'Items', description: 'Item definition CRUD' },
     { name: 'Monsters', description: 'Monster definition CRUD' },
     { name: 'World events', description: 'World event definition CRUD' },
+    { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
     { name: 'Skills', description: 'Skill definition CRUD and per-class slot schedules' },
@@ -702,7 +754,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'Player analytics report',
-        description: 'Visitors, the new-player funnel, screens, actions, return rates and where new people stop. Days are UTC. See docs/architecture/analytics.md.',
+        description: 'Visitors, the new-player funnel, new players who came by a friend\'s invite beside the others, screens, actions, return rates and where new people stop. Days are UTC. See docs/architecture/analytics.md.',
         parameters: [
           { name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } },
           { name: 'staff', in: 'query', description: '1 counts admin accounts too.', schema: { type: 'string', enum: ['1'] } },
@@ -712,6 +764,7 @@ export const adminSwaggerSpec = {
           { name: 'levels', in: 'query', description: 'A level band as the report labels it, such as 5-9.', schema: { type: 'string' } },
           { name: 'partied', in: 'query', schema: { type: 'string', enum: ['yes', 'no'] } },
           { name: 'guild', in: 'query', schema: { type: 'string', enum: ['yes', 'no'] } },
+          { name: 'invited', in: 'query', description: 'Whether they signed up through another player\'s invite link.', schema: { type: 'string', enum: ['yes', 'no'] } },
         ],
         responses: {
           200: { description: 'The report (AnalyticsReport in shared/src/systems/AnalyticsTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
@@ -735,7 +788,7 @@ export const adminSwaggerSpec = {
       put: {
         tags: ['Overview'],
         summary: 'Choose the quest that finishes the tutorial',
-        description: 'Turning it in becomes a step in the player analytics report. Null removes the step.',
+        description: 'Turning it in becomes a step in the player analytics report. Null follows the live quest marked endsTutorial, and leaves the step out when none is marked.',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { questId: { type: 'string', nullable: true } } } } } },
         responses: {
           200: { description: 'Saved' },
@@ -812,6 +865,7 @@ export const adminSwaggerSpec = {
             properties: {
               label: { type: 'string', example: 'laptop MCP', description: 'Truncated to 60 characters' },
               expiresAt: { type: 'string', nullable: true, example: '2026-12-01', description: 'YYYY-MM-DD (through the end of that day) or a full ISO timestamp. Omit or null for a token that never expires.' },
+              scope: { type: 'string', enum: ['content-read'], nullable: true, description: 'content-read: only list and download published versions. Omit for a full token.' },
             },
           } } },
         },
@@ -876,7 +930,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'All accounts with online status',
-        description: 'Each account carries its granted `role` (null for non-admins) and `roleLocked` (true when the role comes from ADMIN_EMAILS).',
+        description: 'Each account carries its granted `role` (null for non-admins) and `roleLocked` (true when the role comes from ADMIN_EMAILS). `invitedBy` is the player whose invite link they came by, or null.',
         responses: { 200: { description: 'Account list' } },
       },
     },
@@ -1046,6 +1100,45 @@ export const adminSwaggerSpec = {
         responses: {
           200: { description: 'World event deleted, returns all world events' },
           400: { description: 'World event not found' },
+        },
+      },
+    },
+
+    // ── Cutscenes ──
+    '/api/admin/cutscenes': {
+      get: {
+        tags: ['Cutscenes'],
+        summary: 'List all cutscenes',
+        responses: { 200: { description: 'All cutscene definitions keyed by ID' } },
+      },
+    },
+    '/api/admin/cutscenes/{id}': {
+      put: {
+        tags: ['Cutscenes'],
+        summary: 'Add or update a cutscene',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/CutsceneDefinition' } } },
+        },
+        responses: {
+          200: { description: 'Cutscene saved, returns all cutscenes' },
+          400: { description: 'The problems found, as one error and as a list' },
+        },
+      },
+      delete: {
+        tags: ['Cutscenes'],
+        summary: 'Delete a cutscene',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: { description: 'Cutscene deleted, returns all cutscenes' },
+          400: { description: 'Cutscene not found' },
         },
       },
     },
@@ -1400,10 +1493,11 @@ export const adminSwaggerSpec = {
         summary: 'Audit which content is missing artwork',
         description: 'Joins every asset folder against the content expected to have art in it. Accounts for the fallback chains the client actually walks, so an id with no art of its own can still report that it renders real art via another kind.',
         parameters: [
-          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
+          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
           { name: 'includeEntries', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "Set to 'true' to include the per-id entries array on each kind" },
           { name: 'missingOnly', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "With includeEntries, set to 'true' to list only ids that have no art of their own" },
           { name: 'limit', in: 'query', required: false, schema: { type: 'number' }, description: 'Cap on entries per kind. Defaults to 500.' },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Report on this version instead of live content. Art live content uses is never an orphan.' },
         ],
         responses: {
           200: {
@@ -1411,6 +1505,7 @@ export const adminSwaggerSpec = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/AssetCoverageReport' } } },
           },
           400: { description: 'Unknown kind — the message lists the valid kinds' },
+          404: { description: 'Version not found' },
           500: { description: 'Failed to compute coverage' },
         },
       },
@@ -1421,7 +1516,7 @@ export const adminSwaggerSpec = {
         summary: 'List every stored asset of one kind',
         description: 'Reads the kind\'s folder and returns full metadata per file, sorted by id. A kind with no folder yet simply returns an empty list.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
         ],
         responses: {
           200: {
@@ -1446,7 +1541,7 @@ export const adminSwaggerSpec = {
         tags: ['Assets'],
         summary: 'Metadata for one asset',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Format varies by kind — see idFormat on GET /api/admin/assets' },
         ],
         responses: {
@@ -1468,7 +1563,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload or replace a PNG',
         description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG — the signature and IHDR chunk are verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Letters, numbers, spaces, dots, dashes, and underscores only; no `..` runs' },
         ],
         requestBody: {
@@ -1497,7 +1592,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete an asset',
         description: 'Idempotent — deleting art that is not there still succeeds, with `removed: false`.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {
@@ -1524,7 +1619,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload artwork (deprecated)',
         description: 'Deprecated alias kept so an older client build does not break mid-deploy. Use POST /api/admin/assets/{kind}/{id}, which returns the stored asset metadata and reports oversized uploads as a JSON 400.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         requestBody: {
@@ -1547,7 +1642,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete artwork (deprecated)',
         description: 'Deprecated alias. Use DELETE /api/admin/assets/{kind}/{id}, which also reports whether a file was actually removed.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'class-icon', 'slot-icon', 'nav-icon'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {
@@ -1599,7 +1694,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Versions'],
         summary: 'List all content versions',
-        responses: { 200: { description: 'Version list with active version ID' } },
+        responses: { 200: { description: '{ versions, activeVersionId, serverName, gameVersion }. A content-read token sees only published versions.' } },
       },
       post: {
         tags: ['Versions'],
@@ -1660,7 +1755,7 @@ export const adminSwaggerSpec = {
         tags: ['Versions'],
         summary: 'Deploy a published version to the live game',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Version deployed, returns relocated player count' } },
+        responses: { 200: { description: 'Version deployed, returns relocated player count, and warnings when a live cutscene now names something that is gone' } },
       },
     },
 
@@ -1687,6 +1782,67 @@ export const adminSwaggerSpec = {
           200: { description: '{ labels, problems, advice }: problems ({ type, id, message, fixable }) stop a publish; advice ({ rule, type, title, ids }) never does' },
           404: { description: 'Version not found' },
         },
+      },
+    },
+    '/api/admin/versions/{id}/bundle': {
+      get: {
+        tags: ['Versions'],
+        summary: 'Download a version as a file another server can import',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'Gzipped JSON: the content, the game update it was made for and a list of artwork', content: { 'application/gzip': { schema: { type: 'string', format: 'binary' } } } },
+          404: { description: 'Version not found, or a draft asked for with a content-read token' },
+          409: { description: 'An import would refuse this version; the error says what to fix' },
+          429: { description: 'Too many downloads with a content-read token' },
+        },
+      },
+    },
+    '/api/admin/versions/import': {
+      post: {
+        tags: ['Versions'],
+        summary: 'Import a downloaded version as a new draft',
+        requestBody: { required: true, content: { 'application/gzip': { schema: { type: 'string', format: 'binary' } } } },
+        responses: {
+          200: { description: '{ draft: { id, name, problems, blocked?, warnings }, missing, different }: artwork to upload by hand' },
+          400: { description: 'Not a version, or content that is refused; the error says which entry' },
+          409: { description: 'Another import is running' },
+          413: { description: 'Larger than 16 MB' },
+        },
+      },
+    },
+    '/api/admin/linked-server': {
+      get: {
+        tags: ['Versions'],
+        summary: 'The server versions can be brought from, as set in .env',
+        responses: { 200: { description: '{ configured, name, reachable?, gameVersion?, problem? }' } },
+      },
+    },
+    '/api/admin/linked-server/versions': {
+      get: {
+        tags: ['Versions'],
+        summary: 'Published versions on the linked server, newest first',
+        responses: { 200: { description: '{ versions: [{ id, name, isActive, publishedAt }] }' }, 400: { description: 'It refused or could not be reached' }, 409: { description: 'No linked server' } },
+      },
+    },
+    '/api/admin/linked-server/import': {
+      get: {
+        tags: ['Versions'],
+        summary: 'Progress or result of the last import from the linked server',
+        responses: { 200: { description: '{ import }: null when none ran since the server started' } },
+      },
+      post: {
+        tags: ['Versions'],
+        summary: 'Bring a version from the linked server as a draft, with artwork nothing live uses',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['versionId'], properties: { versionId: { type: 'string' } } } } } },
+        responses: { 202: { description: 'Started; follow it with GET' }, 409: { description: 'No linked server, or another import is running' } },
+      },
+    },
+    '/api/admin/linked-server/artwork': {
+      post: {
+        tags: ['Versions'],
+        summary: 'Try failed pictures of the last import again, and with held also copy the ones players see at once',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['held'], properties: { held: { type: 'boolean' } } } } } },
+        responses: { 202: { description: 'Started; follow it with GET /linked-server/import' }, 409: { description: 'Nothing left to copy, or an import is running' } },
       },
     },
     '/api/admin/versions/{id}/remove-broken-links': {
@@ -1832,6 +1988,39 @@ export const adminSwaggerSpec = {
         responses: { 200: { description: 'The gift as logged' }, 404: { description: 'Not in the log' } },
       },
     },
+    '/api/admin/gift-codes': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Gift codes, newest first, with how many uses and who used them: everyone for a batch, the last 200 for a shared code (super admin)',
+        responses: { 200: { description: 'The code sets' } },
+      },
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Make gift codes (super admin): one shared code with a number of uses, or up to 500 that each work once',
+        requestBody: { required: true, content: { 'application/json': { schema: {
+          type: 'object', required: ['label', 'kind', 'contents', 'expiresAt'],
+          properties: {
+            label: { type: 'string', description: 'For staff only' },
+            kind: { type: 'string', enum: ['shared', 'batch'] },
+            code: { type: 'string', description: 'The word for a shared code. Left out, one is made up' },
+            uses: { type: 'integer', description: 'For a shared code, 1 to 100,000. One use per account either way' },
+            count: { type: 'integer', description: 'How many codes, for a batch' },
+            contents: { type: 'object', properties: { itemId: { type: 'string' }, quantity: { type: 'integer', maximum: 99 }, gold: { type: 'integer' }, message: { type: 'string' } } },
+            startsAt: { type: 'integer', description: 'Milliseconds since 1970' },
+            expiresAt: { type: 'integer', description: 'Milliseconds since 1970, at most a year ahead' },
+          },
+        } } } },
+        responses: { 200: { description: 'The new set, with its codes' }, 400: { description: 'Refused, with the reason' }, 409: { description: 'That word is in use' } },
+      },
+    },
+    '/api/admin/gift-codes/{id}/off': {
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Turn off a set of gift codes for good (super admin). Gifts already sent stay',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'The set' }, 404: { description: 'No such set' } },
+      },
+    },
     '/api/admin/broadcasts': {
       get: {
         tags: ['Staff tools'], security: [{ sessionCookie: [] }],
@@ -1913,11 +2102,31 @@ export const gameSwaggerSpec = {
           content: { 'application/json': { schema: {
             type: 'object',
             required: ['email'],
-            properties: { email: { type: 'string', example: 'player@example.com' } },
+            properties: { email: { type: 'string', example: 'player@example.com' }, inviteCode: { type: 'string', description: 'The code of an invite link. Lets a new player past an invite-only gate; ignored when it no longer works and the gate is open' } },
           } } },
         },
         responses: {
           200: { description: 'Login initiated. Dev: returns token directly. Prod: emails a 6-digit code and a link, returns { mode, loginId, sent }; or { error } when the sign-in email limit is reached.' },
+        },
+      },
+    },
+    '/auth/invite': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Who an invite link is from',
+        description: 'Uses nothing up. Unknown, used, expired and withdrawn codes all get the same answer.',
+        security: [],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            required: ['code'],
+            properties: { code: { type: 'string' } },
+          } } },
+        },
+        responses: {
+          200: { description: '{ valid: true, inviter, inviteOnly } or { valid: false, inviteOnly }' },
+          429: { description: 'Too many lookups from this address' },
         },
       },
     },
@@ -2038,6 +2247,39 @@ export const gameSwaggerSpec = {
         tags: ['Game'],
         summary: 'Get skill definitions and per-class slot schedules',
         responses: { 200: { description: 'Returns { skills, slotSchedules } keyed by skill ID / class name' } },
+      },
+    },
+    '/api/gift-codes/redeem': {
+      post: {
+        tags: ['Game'],
+        summary: 'Redeem a gift code. The gift goes to the mailbox',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['code'], properties: { code: { type: 'string' } } } } } },
+        responses: {
+          200: { description: 'Returns { contents, itemName? }' }, 404: { description: 'No such code' },
+          409: { description: 'Expired, used up, already used by this account, or no character yet' }, 429: { description: 'Too many tries' },
+        },
+      },
+    },
+
+    // ── Server ──
+    '/api/server-info': {
+      get: {
+        tags: ['Health'],
+        summary: 'Whether this is the live game or a test server',
+        security: [],
+        responses: {
+          200: {
+            description: 'Server role, name and game version',
+            content: { 'application/json': { schema: {
+              type: 'object',
+              properties: {
+                role: { type: 'string', enum: ['live', 'staging'] },
+                name: { type: 'string', description: 'Set by the operator; empty when unset' },
+                gameVersion: { type: 'string' },
+              },
+            } } },
+          },
+        },
       },
     },
 

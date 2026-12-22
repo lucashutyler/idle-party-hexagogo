@@ -34,6 +34,7 @@ npm run build        # Build shared → client → server
 npm start            # Production: NODE_ENV=production, serves client + WS from one port
 npm run test         # Run all tests (vitest)
 npm run test:shared  # Shared package tests only
+npm run test:e2e     # Browser and accessibility tests (Playwright; once first: npx playwright install chromium)
 npm run typecheck    # tsc --build (all packages)
 ```
 
@@ -46,7 +47,7 @@ npm run typecheck    # tsc --build (all packages)
 
 - **Missing deps in a fresh worktree**: if `npm run typecheck` reports `Cannot find module 'X'` (TS2307) for a real dependency (e.g. `three`, `happy-dom`), the worktree's `node_modules` is incomplete — run `npm install` in the worktree once to populate it, then re-run. Don't treat such an error as a code problem until you've confirmed the package actually resolves.
 
-**Dev seed**: when `NODE_ENV !== 'production'`, `GameLoop.init` calls into `server/src/game/DevSeed.ts`, which procedurally injects 20 extra zones / ~1000 rooms with zone-scaled monsters and the dev raid "The Sunken Throne" (`shared/src/seed/SeedDevWorld.ts`), plus 100 bot players grouped into ~30 parties. Both passes are idempotent — the content pass skips once the raid dungeon (`DEV_RAID_DUNGEON_ID`) exists; a world with the marker zone (`dev_sunscar_plains`) but no raid is an older dev world and is upgraded once without clobbering edits (see `docs/architecture/content.md` → Monster system). The player pass probes `bot_001`'s save file. To re-seed from scratch, delete all 17 content files (`rm data/{monsters,items,zones,world,encounters,sets,shops,henchmen,tile-types,recipes,npcs,quests,dungeons,skills,skill-slots,design-notes,world-events}.json`; deleting only some of them stops the boot) or `data/bot_*.json` (for bots). Bots live in dev zones (col 30+, far from the production starting island) so they don't crowd the real player.
+**Dev seed**: when `NODE_ENV !== 'production'`, `GameLoop.init` calls into `server/src/game/DevSeed.ts`, which procedurally injects 20 extra zones / ~1000 rooms with zone-scaled monsters and the dev raid "The Sunken Throne" and one test cutscene (`shared/src/seed/SeedDevWorld.ts`), plus 100 bot players grouped into ~30 parties. Both passes are idempotent — the content pass skips once the raid dungeon (`DEV_RAID_DUNGEON_ID`) exists; a world with the marker zone (`dev_sunscar_plains`) but no raid is an older dev world and is upgraded once without clobbering edits (see `docs/architecture/content.md` → Monster system). The player pass probes `bot_001`'s save file. To re-seed from scratch, delete all 18 content files (`rm data/{monsters,items,zones,world,encounters,sets,shops,henchmen,tile-types,recipes,npcs,quests,dungeons,skills,skill-slots,design-notes,world-events,cutscenes}.json`; deleting only some of them stops the boot) or `data/bot_*.json` (for bots). Bots live in dev zones (col 30+, far from the production starting island) so they don't crowd the real player.
 
 ## Architecture
 
@@ -59,7 +60,7 @@ Use `Glob`/`Grep`/`ls` to navigate the source tree — no point duplicating it h
 - [`docs/architecture/notifications.md`](docs/architecture/notifications.md) — pluggable notification framework: event registry, `NotificationService` dispatcher, channel drivers (in-app/browser push/email), preferences, inbox persistence, PWA/service worker/Web Push.
 - [`docs/architecture/auth.md`](docs/architecture/auth.md) — email sign-in flow (code or same-browser link, sign-in limits), WS session-cookie auth, `_dt` device fingerprinting, account deactivation/appeals.
 - [`docs/architecture/input-limits.md`](docs/architecture/input-limits.md) — checks and limits on what clients send: WebSocket message schemas and rate limits, REST body checks, what a new message type or admin route has to add.
-- [`docs/architecture/client.md`](docs/architecture/client.md) — multi-screen DOM shell (phone column, desktop grid and rail, top HUD, utility strip), navigation (`navigate`, Back, Escape), `GameClient` subscriber pattern (state replay), combat screen (playback, log buffer, layouts, status chip, FX, skill bar, reduced motion), three.js world map (baked layers, fog, DOM overlay), room sheet, RoomView, docked chat, Hero and Craft screens, ModalStack, performance budgets, image-everywhere convention, browser tab resume, hex coordinates, A* pathfinding, visual style (fonts, tokens, stylesheet cascade), UI state persistence.
+- [`docs/architecture/client.md`](docs/architecture/client.md) — multi-screen DOM shell (phone column, desktop grid and rail, top HUD, utility strip), navigation (`navigate`, Back, Escape), `GameClient` subscriber pattern (state replay), combat screen (playback, log buffer, layouts, status chip, FX, skill bar, reduced motion), three.js world map (baked layers, fog, DOM overlay), room sheet, RoomView, docked chat, Hero and Craft screens, cutscenes (player, when they start, screen readers), ModalStack, performance budgets, image-everywhere convention, browser tab resume, hex coordinates, A* pathfinding, visual style (fonts, tokens, stylesheet cascade), UI state persistence.
 - [`docs/architecture/admin-dashboard.md`](docs/architecture/admin-dashboard.md) — World Manager layout, density tokens, modal forms, per-tab notes.
 - [`docs/architecture/analytics.md`](docs/architecture/analytics.md) — player analytics: what is recorded and what is not, the client tracker, naming a new screen or window, storage and retention, how each number in the report is counted.
 - [`docs/architecture/mcp.md`](docs/architecture/mcp.md) — MCP content-authoring server: transport, bearer-token auth, `DraftEditor`, tool catalog (read/notes/write/assets/validate), design notes, guardrails.
@@ -99,7 +100,7 @@ Everything in `data/` must be persisted behind a swappable store interface — n
 
 ### Content versioning
 
-When adding a new content type to the game, include it in `ContentSnapshot` (`server/src/game/VersionStore.ts`) and in `ContentStore.toSnapshot()` / `replaceAll()` so it ships in draft/publish/deploy snapshots. It must also be readable with an API token — in the REST export routes and, where MCP can write it, an MCP read tool. When a content interface changes, update the MCP `get_content_schema` cheat sheet and bump `MCP_SCHEMA_VERSION` too. See `docs/architecture/mcp.md` → Data coverage.
+When adding a new content type to the game, include it in `ContentSnapshot` (`server/src/game/VersionStore.ts`) and in `ContentStore.toSnapshot()` / `replaceAll()` so it ships in draft/publish/deploy snapshots. It must also be readable with an API token — in the REST export routes and, where MCP can write it, an MCP read tool. When a content interface changes, list the field in `server/src/game/BundleShapes.ts` (it won't compile otherwise), update the MCP `get_content_schema` cheat sheet and bump `MCP_SCHEMA_VERSION` too. See `docs/architecture/mcp.md` → Data coverage.
 
 ### Privacy Notice
 

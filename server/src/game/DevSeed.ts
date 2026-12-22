@@ -72,7 +72,7 @@ export async function seedDevContent(content: ContentStore): Promise<boolean> {
     return false;
   }
   const generated = generateDevWorld({ seed: 1 });
-  const { zones, tiles, encounters, monsters, dungeons } = generated;
+  const { zones, tiles, encounters, monsters, dungeons, cutscenes } = generated;
   if (content.getZone(DEV_SEED_MARKER_ZONE_ID)) {
     if (!isUntouchedV2World(content, generated)) {
       console.log('[DevSeed] Dev world already seeded — skipping.');
@@ -86,6 +86,7 @@ export async function seedDevContent(content: ContentStore): Promise<boolean> {
       encounters,
       monsters,
       dungeons,
+      cutscenes,
       zoneTables,
       tiles: entrance ? [entrance] : [],
     });
@@ -94,7 +95,7 @@ export async function seedDevContent(content: ContentStore): Promise<boolean> {
       : '[DevSeed] Dev world already seeded — skipping.');
     return changes > 0;
   }
-  await content.mergeSeedContent(zones, tiles, { encounters, monsters, dungeons });
+  await content.mergeSeedContent(zones, tiles, { encounters, monsters, dungeons, cutscenes });
   console.log(
     `[DevSeed] Merged ${zones.length} dev zones + ${tiles.length} dev tiles in ` +
     `${(performance.now() - t0).toFixed(1)}ms.`,

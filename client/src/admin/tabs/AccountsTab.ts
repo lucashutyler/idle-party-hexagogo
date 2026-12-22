@@ -17,6 +17,12 @@ const ROLE_LABELS: Record<AdminRole, string> = { admin: 'Admin', superadmin: 'Su
 
 const MASTER_RESET_PROMPT = 'This sends every player back to level 1 and empties all purses, bags, craft queues, trades, commissions, running elixirs, guild banks and gifts from players, but keeps unopened staff gifts.\n\nType "IT ALL MUST END" to confirm:';
 
+function invitesHtml(account: AccountData, accounts: readonly AccountData[]): string {
+  const invited = account.username ? accounts.filter(a => a.invitedBy === account.username).map(a => a.username ?? a.email) : [];
+  return (account.invitedBy ? `<div><dt>Invited by</dt><dd>${escapeHtml(account.invitedBy)}</dd></div>` : '')
+    + (invited.length > 0 ? `<div><dt>Invited</dt><dd>${escapeHtml(invited.join(', '))}</dd></div>` : '');
+}
+
 export class AccountsTab implements Tab {
   // Filters & sort persist across tab switches.
   private sortColumn: AccountSortColumn = 'created';
@@ -362,6 +368,7 @@ export class AccountsTab implements Tab {
         <div><dt>Status</dt><dd>${account.isOnline ? '<span class="status-online">Online</span>' : '<span class="status-offline">Offline</span>'}${account.deactivated ? ' <span class="status-banned">SUSPENDED</span>' : ''}</dd></div>
         <div><dt>Class / Level</dt><dd>${account.className ?? '—'} Lv${account.level ?? '—'}</dd></div>
         <div><dt>Chat refused</dt><dd>${chatRefusalsText(account.chatRefusals)}</dd></div>
+        ${invitesHtml(account, ctx.accounts)}
         <div><dt>Admin Role</dt><dd>${roleControl}</dd></div>
       </dl>
       <div class="admin-modal-actions">${inspectBtn}${viewBtn}${actionBtn}</div>

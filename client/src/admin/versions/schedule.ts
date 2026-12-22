@@ -60,7 +60,7 @@ export function scheduleHtml(deploys: readonly ScheduledDeploy[], now: number): 
   }).join('');
   const history = past.length > 0 ? `
     <details class="version-schedule-history">
-      <summary>Earlier scheduled deploys (${past.length})${past[0].status === 'done' || past[0].status === 'cancelled' ? '' : `: the last one ${STATUS_TEXT[past[0].status].toLowerCase()}`}</summary>
+      <summary>Earlier scheduled deploys (${past.length})${past[0].status === 'done' && past[0].note ? ': the last one needs a look' : past[0].status === 'done' || past[0].status === 'cancelled' ? '' : `: the last one ${STATUS_TEXT[past[0].status].toLowerCase()}`}</summary>
       <div class="admin-table-wrap"><table class="admin-table">
         <thead><tr><th>Version</th><th>Set for</th><th>Result</th><th>By</th><th>Details</th></tr></thead>
         <tbody>${rows}</tbody>

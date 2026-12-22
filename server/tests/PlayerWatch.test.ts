@@ -124,6 +124,7 @@ describe('viewing a player', () => {
     { type: 'send_chat', channelType: 'global', channelId: 'global', text: 'hi' },
     { type: 'send_gift', targetUsername: 'Super', itemId: 'gem', quantity: 1 },
     { type: 'block_user', username: 'Super', level: 'all' },
+    { type: 'set_cutscene_autoplay', enabled: false },
   ])('refuses $type on the server', async message => {
     const session = world.pm.getSessionByUsername('Anna')!;
     const { ws } = await open();
@@ -167,6 +168,22 @@ describe('viewing a player', () => {
     vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, social: { ...real.social!, guildWarRev: '7' } });
     const { ws } = await open();
     expect(ws.of('state')[0].social.guildWarRev).toBe('7');
+  });
+
+  it('answers nothing about cutscenes, and acks none for the player', async () => {
+    const intro = { id: 'intro', name: 'Intro', triggers: [], cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }] };
+    Object.assign(world.content, { contentEpoch: 99, getAllCutscenes: () => ({ intro }) });
+    const session = world.pm.getSessionByUsername('Anna')!;
+    const at = Date.now();
+    session['cutscenes'].reach(intro as never, { first: () => true, again: true }, new Map([['intro', intro as never]]), at);
+    expect(session.getState([]).cutscenes).toEqual({ next: { id: 'intro', at } });
+    const { ws } = await open();
+    ws.say({ type: 'request_cutscene', cutsceneId: 'intro' });
+    ws.say({ type: 'ack_cutscene', cutsceneId: 'intro', at });
+    ws.say({ type: 'npc_talked', npcId: 'x' });
+    expect(ws.of('state')[0]).not.toHaveProperty('cutscenes');
+    expect(new Set(ws.sent.map(msg => msg.type))).toEqual(new Set(['state', 'combat']));
+    expect(session.getState([]).cutscenes).toBeDefined();
   });
 
   it('leaves out chat, blocks, notifications, recaps, emails and any field nobody listed', async () => {

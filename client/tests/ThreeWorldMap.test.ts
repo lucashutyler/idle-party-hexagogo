@@ -315,6 +315,39 @@ describe('ThreeWorldMap overlays', () => {
     });
   });
 
+  describe('the camera under the keyboard', () => {
+    type Camera = { zoom: number; camAnim: { targetX: number; targetZoom: number } | null };
+
+    async function sizedMap() {
+      localStorage.setItem('mapZoom2', '1');
+      Object.defineProperty(container, 'clientWidth', { get: () => 400 });
+      Object.defineProperty(container, 'clientHeight', { get: () => 300 });
+      const far = { id: 't-far', mapId: 'overworld', col: 40, row: 0, type: 'plains', zone: 'z', zoneName: 'Zone', name: 'Test Far Room' };
+      const map = new ThreeWorldMap(container, await makeCache([...TILES, far]));
+      map.applyServerState(makeState());
+      return { map, camera: map as unknown as Camera };
+    }
+    afterEach(() => localStorage.removeItem('mapZoom2'));
+
+    it('finishes a zoom that a cursor key, a pan or Home comes in the middle of', async () => {
+      const { map, camera } = await sizedMap();
+      map.adjustZoom(1);
+      map.keepRoomInView({ col: 40, row: 0 }, { right: 0, bottom: 0 });
+      expect(camera.camAnim!.targetZoom).toBe(1.5);
+      map.recenterOnPlayer();
+      expect(camera.camAnim!.targetZoom).toBe(1.5);
+      map.adjustZoom(1);
+      map.panBy(10, 0);
+      expect(camera.camAnim?.targetZoom ?? camera.zoom).toBe(2.5);
+    });
+
+    it('takes the room the view is on its way to as the centre', async () => {
+      const { map } = await sizedMap();
+      map.focusOn(40, 0);
+      expect(map.getCentreRoom()).toEqual({ col: 40, row: 0 });
+    });
+  });
+
   it('tooltip names the quests sending you to an explored room', async () => {
     const map = new ThreeWorldMap(container, await makeCache());
     map.applyServerState(makeState({
@@ -588,6 +621,8 @@ describe('ThreeWorldMap overlays', () => {
     const marks = () => [...container.querySelectorAll<HTMLElement>('.three-map-guild-room')];
     expect(marks().map(el => [el.dataset.holder, el.dataset.contested, el.textContent!.trim()])).toEqual([['own', '0', 'LAN'], ['other', '1', '⚔ OWL']]);
     expect(hoverRoom(container, 1, 0)).toContain('⚑ Held by Owls [OWL] · ⚔ Under attack');
+    expect(map.describeRoom({ col: 0, row: 0 })).toContain('Guild room. Held by your guild.');
+    expect(map.describeRoom({ col: 1, row: 0 })).toContain('Guild room. Held by Owls [OWL]. Under attack.');
     const [first] = marks();
     map.applyServerState(makeState({ social, guildWarRooms: structuredClone(guildWarRooms) }));
     expect(marks()[0]).toBe(first);
@@ -597,6 +632,7 @@ describe('ThreeWorldMap overlays', () => {
     expect(marks().map(el => [el.dataset.holder, el.textContent])).toEqual([['none', '⚑']]);
     map.applyServerState(makeState());
     expect(marks()).toEqual([]);
+    expect(map.describeRoom({ col: 1, row: 0 })).not.toContain('Guild room');
   });
 
   it('tooltip lists actions and a player count, never names', async () => {

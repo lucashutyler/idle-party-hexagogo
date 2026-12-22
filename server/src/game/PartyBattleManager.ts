@@ -1626,13 +1626,20 @@ export class PartyBattleManager {
 
     if (entry.dungeonRun && floor) {
       const { monsters, monsterGrid } = createPack(zone, allMonsters, allZones, allEncounters, floor.encounterTable, Math.random, floor.gridShape);
+      // Before the Codex learns of the dungeon, which is how a first visit is told.
+      for (const username of entry.members) this.getSession(username)?.noteDungeonFloor(entry.dungeonRun.dungeonId, entry.dungeonRun.currentFloorIndex + 1);
       // The party's tile is the entrance room during a run: credit no shop or encounter from it.
       this.noteCodexFight(players, monsters, { kind: 'dungeon', dungeonId: entry.dungeonRun.dungeonId });
       return createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers: fightModifiers(conditions) });
     }
 
     const tileId = entry.serverParty.tile.id;
-    for (const username of entry.members) this.getSession(username)?.noteWaypoint(tileId);
+    const place = { roomId: tileId, zoneId: zone, mapId: entry.serverParty.currentMapId };
+    for (const username of entry.members) {
+      const session = this.getSession(username);
+      session?.noteWaypoint(tileId);
+      session?.enterPlace(place);
+    }
     this.logSidelinedHires(entry, highestLevel(roster.filter(p => !p.isHenchman)));
     const { table, tile } = this.encounterSource(tileId, zone);
     const rolled = rollEncounter(zone, allMonsters, allZones, allEncounters, table);
@@ -2750,7 +2757,8 @@ export class PartyBattleManager {
         session.addLogEntry(`Cleared ${dungeon.name}!`, 'victory');
         session.quests.applyClear(dungeon.id, this.content.getQuestCatalog());
         // One-time first-clear rewards, per player.
-        if (!session.hasDungeonCleared(dungeon.id)) {
+        const isFirstClear = !session.hasDungeonCleared(dungeon.id);
+        if (isFirstClear) {
           session.markDungeonCleared(dungeon.id);
           session.addAwayMoment('first_clear', `First clear of ${dungeon.name}`);
           const firstClear: LootTally = { xp: 0, gold: 0, items: new Map() };
@@ -2777,6 +2785,7 @@ export class PartyBattleManager {
             }
           }
         }
+        session.cutsceneMoment('dungeon_cleared', dungeon.id, () => isFirstClear);
       }
       this.onDungeonCleared([...entry.members], dungeon.id);
       this.noteFullClear(entry, dungeon);

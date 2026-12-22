@@ -124,6 +124,7 @@ function fakeContent(world: WorldData): ContentStore {
     getQuestCatalog: () => quests,
     getNpc: () => undefined,
     getAllQuests: () => quests,
+    getTutorialQuestId: () => null,
     getQuest: (id: string) => quests[id as keyof typeof quests],
     getDungeon: () => undefined,
     getAllDungeons: () => ({}),
@@ -137,6 +138,7 @@ function fakeAccounts(usernames: string[]): AccountStore {
   for (const u of usernames) accounts[u] = { username: u, email: `${u}@example.test`, deactivated: false } as unknown as Account;
   return {
     findByUsername: (u: string) => accounts[u] ?? null,
+    findByEmail: (email: string) => Object.values(accounts).find(a => a.email.toLowerCase() === email.toLowerCase()) ?? null,
     getAllUsernames: () => usernames,
     updateLastActive: vi.fn().mockResolvedValue(undefined),
     setDeactivated: vi.fn().mockResolvedValue(undefined),

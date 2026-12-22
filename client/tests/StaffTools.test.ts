@@ -64,7 +64,7 @@ describe('a preview that comes back after the form changed', () => {
     vi.stubGlobal('fetch', vi.fn((url: string) => {
       const ok = (body: object) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
       if (String(url).endsWith('/preview')) return new Promise<Response>(resolve => { answerPreview = () => resolve(ok(reply)); });
-      return Promise.resolve(ok({ guilds: [], zones: [], items: [], gifts: [], broadcasts: [] }));
+      return Promise.resolve(ok({ guilds: [], zones: [], items: [], gifts: [], sets: [], broadcasts: [] }));
     }));
     document.body.innerHTML = '<div id="admin-content"></div>';
     const root = document.querySelector<HTMLElement>('#admin-content')!;

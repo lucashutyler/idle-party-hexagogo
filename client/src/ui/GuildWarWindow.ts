@@ -132,7 +132,7 @@ function matchHtml(match: GuildWarMatchSummary): string {
   const { a, b, winnerId, battleId } = match;
   const [winner, loser] = winnerId === a.guildId ? [a, b] : [b, a];
   return `<div class="war-match"><span class="war-match-text">${warGuildHtml(winner)} beat ${warGuildHtml(loser)}</span>`
-    + (battleId ? `<button type="button" class="social-action-btn war-read" data-battle-id="${escapeHtml(battleId)}" aria-label="${escapeHtml(`Read the log: ${winner.name} beat ${loser.name}`)}">Read log</button>` : '')
+    + (battleId ? `<button type="button" class="social-action-btn war-read" data-battle-id="${escapeHtml(battleId)}" aria-label="${escapeHtml(`Read log: ${winner.name} beat ${loser.name}`)}">Read log</button>` : '')
     + '</div>';
 }
 

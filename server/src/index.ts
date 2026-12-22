@@ -26,6 +26,8 @@ import { AccountStore } from './auth/AccountStore.js';
 import { isStoreFileName } from './auth/reservedUsernames.js';
 import { TokenStore } from './auth/TokenStore.js';
 import { InviteListStore } from './auth/InviteListStore.js';
+import { FriendInvites } from './game/social/FriendInvites.js';
+import { JsonFriendInviteStore } from './game/social/FriendInviteStore.js';
 import { ApiTokenStore } from './auth/ApiTokenStore.js';
 import { McpOAuthStore } from './auth/McpOAuthStore.js';
 import { createAuthRoutes } from './auth/authRoutes.js';
@@ -39,9 +41,12 @@ import { DeviceReviewService } from './moderation/DeviceReviewService.js';
 import { JsonDeviceReviewStore } from './moderation/DeviceReviewStore.js';
 import { StaffAudiences } from './staff/StaffAudience.js';
 import { GiftService } from './staff/GiftService.js';
+import { GiftCodeService } from './staff/GiftCodeService.js';
+import { JsonlGiftCodeUseStore } from './staff/GiftCodeUseStore.js';
+import { createGiftCodeRoutes } from './staff/giftCodeRoutes.js';
 import { BroadcastService } from './staff/BroadcastService.js';
 import { PlayerWatch, viewIdOf } from './staff/PlayerWatch.js';
-import { BROADCAST_LOG_FILE, GIFT_LOG_FILE, JsonStaffLogStore, VIEW_LOG_FILE } from './staff/StaffLogStore.js';
+import { BROADCAST_LOG_FILE, GIFT_CODE_FILE, GIFT_LOG_FILE, JsonStaffLogStore, VIEW_LOG_FILE } from './staff/StaffLogStore.js';
 import { AnalyticsService } from './analytics/AnalyticsService.js';
 import { JsonAnalyticsStore } from './analytics/AnalyticsStore.js';
 import { createAnalyticsSources, createOutcomeSources } from './analytics/analyticsSources.js';
@@ -49,6 +54,8 @@ import { GameOutcomeRecorder } from './analytics/GameOutcomeRecorder.js';
 import { JsonOutcomeStore } from './analytics/OutcomeStore.js';
 import { createAnalyticsRoutes } from './analytics/analyticsRoutes.js';
 import { mountAssetDirs } from './assetMounts.js';
+import { logServerRole, mountServerInfo } from './serverInfo.js';
+import { mountClient } from './clientPages.js';
 import swaggerUi from 'swagger-ui-express';
 import { adminSwaggerSpec, gameSwaggerSpec } from './admin/adminSwaggerSpec.js';
 import { JsonSessionStore } from './auth/JsonSessionStore.js';
@@ -147,6 +154,11 @@ const sessionWatch = new SessionWatch(sessionStore, username => accountStore.fin
 const messageIntake = new MessageIntake();
 const tokenStore = new TokenStore();
 const inviteListStore = new InviteListStore();
+const friendInvites = new FriendInvites({
+  store: new JsonFriendInviteStore(),
+  accounts: accountStore,
+  appUrl: process.env.APP_URL ?? 'http://localhost:3000',
+});
 const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
@@ -155,7 +167,7 @@ const EMAIL_RESUMES_PER_DAY = 3;
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
 const deviceReviews = new DeviceReviewService(new JsonDeviceReviewStore(), accountStore);
-const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager));
+const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager, () => gameLoop.contentStore, friendInvites));
 const outcomes = new GameOutcomeRecorder(new JsonOutcomeStore(), createOutcomeSources(accountStore, () => playerManager, () => gameLoop.contentStore));
 // playerManager is set during init(), use gameLoop.playerManager after init
 let playerManager: typeof gameLoop.playerManager;
@@ -163,11 +175,14 @@ let playerManager: typeof gameLoop.playerManager;
 const staffDeps = { playerManager: () => playerManager, contentStore: () => gameLoop.contentStore };
 const audiences = new StaffAudiences({ ...staffDeps, accountStore });
 const gifts = new GiftService({ ...staffDeps, audiences, store: new JsonStaffLogStore(GIFT_LOG_FILE) });
+const giftCodes = new GiftCodeService({ ...staffDeps, audiences, accountStore, store: new JsonStaffLogStore(GIFT_CODE_FILE), useStore: new JsonlGiftCodeUseStore() });
 const broadcasts = new BroadcastService({ ...staffDeps, audiences, store: new JsonStaffLogStore(BROADCAST_LOG_FILE) });
 const playerWatch = new PlayerWatch({ playerManager: staffDeps.playerManager, accountStore, store: new JsonStaffLogStore(VIEW_LOG_FILE) });
 
 // Trust first proxy (nginx/Cloudflare) so secure cookies work behind reverse proxy
 app.set('trust proxy', 1);
+
+mountServerInfo(app);
 
 // --- Session middleware ---
 const sessionMiddleware = session({
@@ -235,6 +250,7 @@ app.use('/auth', createAuthRoutes({
   accountStore,
   tokenStore,
   inviteListStore,
+  friendInvites,
 }));
 
 // Auth middleware for game API endpoints
@@ -324,10 +340,13 @@ app.use('/api/email', createEmailRoutes({
   topicArn: () => process.env.SES_SNS_TOPIC_ARN?.trim() || undefined,
 }));
 
+app.use('/api/gift-codes', createGiftCodeRoutes(giftCodes, accountStore));
+
 app.use('/api/admin', createAdminRoutes({
   playerManager: () => playerManager,
   accountStore,
   inviteListStore,
+  friendInvites,
   apiTokenStore,
   mcpOAuthStore,
   adminAuth,
@@ -338,7 +357,7 @@ app.use('/api/admin', createAdminRoutes({
   outcomes,
   reports,
   deviceReviews,
-  staff: { audiences, gifts, broadcasts, watch: playerWatch },
+  staff: { audiences, gifts, giftCodes, broadcasts, watch: playerWatch },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
   deploySchedule: gameLoop.deploySchedule,
@@ -374,15 +393,7 @@ mountAssetDirs(app);
 
 if (process.env.NODE_ENV === 'production') {
   const clientDist = path.resolve(__dirname, '../../client/dist');
-  app.use(express.static(clientDist));
-  // SPA fallback — serve the correct HTML for admin vs game routes
-  app.get('*', (req, res) => {
-    if (req.path.startsWith('/admin')) {
-      res.sendFile(path.join(clientDist, 'admin.html'));
-    } else {
-      res.sendFile(path.join(clientDist, 'index.html'));
-    }
-  });
+  mountClient(app, clientDist, process.env.APP_URL);
 }
 
 // --- WebSocket with session auth ---
@@ -452,23 +463,6 @@ function connectView(ws: WebSocket, viewId: string, { username, email }: Upgrade
   ws.on('close', () => sessionWatch.forget(ws));
   ws.on('error', err => console.warn(`WebSocket error in a view by "${username}": ${err.message}`));
   playerWatch.connect(ws, viewId, email, messageIntake.connect(`view by ${username}`));
-}
-
-/** Sync friend lists and outgoing requests for both players, then broadcast state. */
-function syncFriendState(a: string, b: string): void {
-  const sessionA = playerManager.getSessionByUsername(a);
-  if (sessionA) {
-    sessionA.setFriends(playerManager.friends.getFriends(a));
-    sessionA.setOutgoingFriendRequests(playerManager.friends.getOutgoingRequests(a));
-  }
-  playerManager.sendStateToPlayer(a);
-
-  const sessionB = playerManager.getSessionByUsername(b);
-  if (sessionB) {
-    sessionB.setFriends(playerManager.friends.getFriends(b));
-    sessionB.setOutgoingFriendRequests(playerManager.friends.getOutgoingRequests(b));
-  }
-  playerManager.sendStateToPlayer(b);
 }
 
 wss.on('connection', (ws, req) => {
@@ -1199,7 +1193,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
         friendRequestLimits.take(username);
-        syncFriendState(username, target);
+        playerManager.syncFriendState(username, target);
         if (result === 'created') {
           playerManager.notify.notify(target, 'friend_request_received', {
             title: 'Friend request',
@@ -1225,7 +1219,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: result }));
           return;
         }
-        syncFriendState(username, msg.username);
+        playerManager.syncFriendState(username, msg.username);
         playerManager.notify.notify(msg.username, 'friend_request_accepted', {
           title: 'Friend request accepted',
           body: `${username} accepted your friend request.`,
@@ -1242,7 +1236,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: result }));
           return;
         }
-        syncFriendState(username, msg.username);
+        playerManager.syncFriendState(username, msg.username);
         return;
       }
 
@@ -1254,15 +1248,30 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: result }));
           return;
         }
-        syncFriendState(username, msg.username);
+        playerManager.syncFriendState(username, msg.username);
         return;
       }
 
       if (msg.type === 'remove_friend' && typeof msg.username === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) return;
-        playerManager.friends.removeFriend(username, msg.username);
-        syncFriendState(username, msg.username);
+        playerManager.removeFriend(username, msg.username);
+        return;
+      }
+
+      if (msg.type === 'request_friend_invites' || msg.type === 'create_friend_invite' || msg.type === 'revoke_friend_invite') {
+        const change = msg.type === 'create_friend_invite' ? playerManager.createFriendInvite(username)
+          : msg.type === 'revoke_friend_invite' ? playerManager.revokeFriendInvite(username, msg.id)
+            : Promise.resolve(null);
+        change.catch(err => {
+          console.error(`[WS] "${msg.type}" from "${username}" failed:`, err);
+          return 'That didn\'t work. Try again in a moment.';
+        }).then(refusal => {
+          if (ws.readyState !== ws.OPEN) return;
+          if (refusal) ws.send(JSON.stringify(friendRefusal(refusal)));
+          const reply = playerManager.buildFriendInvites(username);
+          if (reply) ws.send(JSON.stringify(reply));
+        }).catch(err => console.error(`[WS] Could not answer "${msg.type}" from "${username}":`, err));
         return;
       }
 
@@ -1349,6 +1358,29 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'ack_dungeon_result' && typeof msg.id === 'string') {
         playerManager.handleAckDungeonResult(username, msg.id);
+        return;
+      }
+
+      if (msg.type === 'request_cutscene') {
+        if (ws.bufferedAmount > COMBAT_BACKPRESSURE_BYTES) return;
+        const scene = playerManager.buildCutscene(username, msg.cutsceneId);
+        if (scene) ws.send(JSON.stringify(scene));
+        return;
+      }
+
+      if (msg.type === 'ack_cutscene') {
+        if (msg.left) playerManager.handleLeaveCutscene(username, msg.cutsceneId, msg.at);
+        else playerManager.handleAckCutscene(username, msg.cutsceneId, msg.at, ws);
+        return;
+      }
+
+      if (msg.type === 'npc_talked') {
+        playerManager.handleNpcTalked(username, msg.npcId);
+        return;
+      }
+
+      if (msg.type === 'set_cutscene_autoplay') {
+        playerManager.handleSetCutsceneAutoplay(username, msg.enabled);
         return;
       }
 
@@ -2062,12 +2094,14 @@ const PORT = process.env.PORT ?? 3001;
 
 async function start() {
   const startupStart = performance.now();
+  logServerRole();
 
   const t0 = performance.now();
   await accountStore.load();
   console.log(`[Startup] AccountStore loaded in ${(performance.now() - t0).toFixed(1)}ms`);
 
   await inviteListStore.load();
+  await friendInvites.load();
   await apiTokenStore.load();
   await mcpOAuthStore.load();
   await analytics.load();
@@ -2090,7 +2124,9 @@ async function start() {
 
   playerManager = gameLoop.playerManager;
   playerManager.setOutcomeSink(outcomes);
+  playerManager.setFriendInvites(friendInvites);
   await gifts.load();
+  await giftCodes.load();
   await broadcasts.load();
   playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
   await playerWatch.load();
@@ -2112,6 +2148,7 @@ async function shutdown(signal: string) {
   await analytics.stop();
   await outcomes.stop();
   await gameLoop.shutdown();
+  await friendInvites.flush();
   process.exit(0);
 }
 

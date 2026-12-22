@@ -1,5 +1,5 @@
 import type { GamePartyInfo, HiredHenchman, PartyGridPosition, PartyInvite, PartyJoinRequest, PartyRole } from '@idle-party-rpg/shared';
-import { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, PARTY_INVITES_PER_MEMBER, PARTY_JOIN_REQUEST_TTL_MS, partyInviteExpiresAt } from '@idle-party-rpg/shared';
+import { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, PARTY_INVITES_PER_MEMBER, PARTY_JOIN_REQUEST_TTL_MS, cappedInvites, partyInviteExpiresAt } from '@idle-party-rpg/shared';
 
 export const INVITE_NO_LONGER_VALID = 'That invite is no longer valid';
 export const INVITE_NOT_FOUND = 'Invite not found or expired';
@@ -123,6 +123,7 @@ export class PartySystem {
     mayInvite: InvitePolicy,
     now: number = Date.now(),
     requested = false,
+    byLink = false,
   ): true | string {
     const partyId = getPlayerPartyId(inviterUsername);
     if (!partyId) return 'You are not in a party';
@@ -152,7 +153,7 @@ export class PartySystem {
     }
 
     const cap = inviteCap(party);
-    if (this.getPartyInvites(partyId, now).length >= cap) return inviteCapRefusal(cap);
+    if (!byLink && cappedInvites(this.getPartyInvites(partyId, now)).length >= cap) return inviteCapRefusal(cap);
 
     existing.push({
       partyId,
@@ -161,6 +162,7 @@ export class PartySystem {
       timestamp: now,
       expiresAt: now + PARTY_INVITE_TTL_MS,
       ...(requested ? { requested: true } : {}),
+      ...(byLink ? { byLink: true } : {}),
     });
     this.pendingInvites.set(targetUsername, existing);
     return true;
@@ -413,6 +415,7 @@ export class PartySystem {
       timestamp: invite.timestamp,
       expiresAt: partyInviteExpiresAt(invite),
       ...(invite.requested ? { requested: true } : {}),
+      ...(invite.byLink ? { byLink: true } : {}),
       ...(invite.accepted && !existing.some(inv => inv.accepted) ? { accepted: true } : {}),
     });
     this.pendingInvites.set(invite.targetUsername, existing);
