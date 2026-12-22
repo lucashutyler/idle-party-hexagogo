@@ -1,4 +1,4 @@
-import type { AccountStore } from './AccountStore.js';
+import type { Account, AccountStore } from './AccountStore.js';
 import { parseEmailListEnv } from './EmailListParser.js';
 
 /**
@@ -20,6 +20,11 @@ export function isAdminRole(value: unknown): value is AdminRole {
 export function isEnvSuperAdmin(email: string | undefined | null): boolean {
   if (!email) return false;
   return parseEmailListEnv(process.env.ADMIN_EMAILS).has(email.trim().toLowerCase());
+}
+
+/** Whether an account belongs to the game's staff right now. */
+export function isStaffAccount(account: Pick<Account, 'email' | 'role' | 'deactivated'> | null): boolean {
+  return !!account && (isEnvSuperAdmin(account.email) || (!account.deactivated && isAdminRole(account.role)));
 }
 
 /**

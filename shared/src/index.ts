@@ -770,6 +770,15 @@ export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/
 export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
 export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
 export type { ChatRemover, RemovedChatLine, ServerChatRemovedMessage } from './systems/SocialTypes.js';
+export {
+  CHAT_REACTIONS, CHAT_REACTION_LABELS, MAX_CHAT_REACTIONS, applyChatReaction, canReactTo, countChatReactions, hasChatReaction, isChatReaction,
+} from './systems/ChatReactions.js';
+export type { ChatLineReactions, ChatReaction, ChatReactionChange, ChatReactionEmoji, ClientReactChatMessage, ServerChatReactionMessage } from './systems/ChatReactions.js';
+export { DEFAULT_PRIVACY, DIRECT_MESSAGE_POLICIES, FRIEND_REQUEST_POLICIES, sanitizePrivacy } from './systems/PrivacyTypes.js';
+export type {
+  ClientAnswerMessageRequestMessage, ClientPrivacyMessage, ClientRequestPlayerLocationsMessage, ClientSetPrivacyMessage, DirectMessagePolicy,
+  FriendRequestPolicy, MessageRequest, PlayerPlace, PrivacySettings, ServerMessageRequestsMessage, ServerPlayerLocationsMessage,
+} from './systems/PrivacyTypes.js';
 export type { ChatRefusalCount, CurrentGuildText } from './systems/ReportTypes.js';
 
 // Guild bank, events and achievements

@@ -59,6 +59,7 @@ function setup() {
     onResume: () => () => {},
     onServerError: (l: ErrorListener) => { errorListeners.add(l); return () => { errorListeners.delete(l); }; },
     onReportResult: () => {},
+    onPlayerLocations: () => () => {},
     sendConfirmTrade,
     sendCounterTrade: vi.fn(),
     sendProposeTrade: vi.fn(),

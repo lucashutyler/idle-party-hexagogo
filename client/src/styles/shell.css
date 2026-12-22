@@ -697,6 +697,75 @@ body[data-active-screen="social"] .party-invite-list {
   to { opacity: 1; transform: none; }
 }
 :where(:root[data-motion="reduced"]) .party-invite-card-enter { animation: none; }
+/* An offer to form a party waits until nothing else is asking. */
+:is(.party-invite-list, .party-prompts):not(:empty) ~ .party-suggestion,
+body[data-active-screen="social"] .party-suggestion {
+  display: none;
+}
+.party-suggestion-head,
+.party-suggestion-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.party-suggestion-head {
+  justify-content: space-between;
+}
+.party-suggestion-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -8px -10px -8px 0;
+  background: none;
+  border: none;
+  color: var(--text-2);
+  font-size: var(--fs-lg);
+  cursor: pointer;
+}
+.party-suggestion-icon,
+.party-suggestion-icon img {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.party-suggestion-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.party-suggestion-btn {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--gold);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.party-suggestion-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+:is(.party-suggestion-btn, .party-suggestion-close):focus-visible {
+  outline: 2px solid var(--text-1);
+  outline-offset: 2px;
+}
+.wants-party-tag {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--ch-party, #6fec9b);
+  border-radius: var(--radius-pill);
+  color: var(--ch-party, #6fec9b);
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+}
 /* A short screen or an open chat sheet has no room for a prompt under two invites. */
 body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
   display: none;

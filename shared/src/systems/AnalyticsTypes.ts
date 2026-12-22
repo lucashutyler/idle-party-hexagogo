@@ -45,6 +45,7 @@ export const ANALYTICS_VIEWS = {
   patch_notes: 'Patch notes',
   player_menu: 'Player menu',
   player_profile: 'Player profile',
+  privacy: 'Privacy settings',
   quest_log: 'Quest log',
   recap: 'Welcome-back recap',
   room: 'Room view',
@@ -119,6 +120,8 @@ export const ANALYTICS_ACTIONS = {
   hire_henchman: 'Hire a henchman',
   dismiss_henchman: 'Dismiss a henchman',
   send_chat: 'Send a chat message',
+  react_chat: 'React to a chat message',
+  answer_message_request: 'Answer a message request',
   report_player: 'Report a player',
 } as const;
 

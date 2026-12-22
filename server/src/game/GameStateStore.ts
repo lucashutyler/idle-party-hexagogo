@@ -1,4 +1,5 @@
 import type { PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, ActiveElixir, GearLoadout } from '@idle-party-rpg/shared';
+import type { SavedContacts } from './social/ContactBook.js';
 
 /** A party invite this player received. Restored onto the inviter's party as it is after the restart. */
 export interface SavedPartyInvite {
@@ -62,6 +63,8 @@ export interface PlayerSaveData {
   guildId?: string | null;
   /** The newest guild message of the day the player was sent, as `guildId:motdAt`. */
   guildMotdSeen?: string;
+  /** Privacy settings, message requests and who the player knows. */
+  contacts?: SavedContacts;
   partyId?: string | null;
   partyRole?: 'owner' | 'leader' | 'member';
   partyGridPosition?: number;

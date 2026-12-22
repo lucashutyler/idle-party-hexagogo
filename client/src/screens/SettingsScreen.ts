@@ -5,13 +5,17 @@ import type { GameClient } from '../network/GameClient';
 import { renderNotificationPreferences } from '../ui/NotificationPreferences';
 import { escapeHtml } from '../ui/ItemIcon';
 import { deferWhilePressed, setHtml } from '../ui/render';
-import type { AnalyticsView, AutoRetreatPct } from '@idle-party-rpg/shared';
-import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, GAME_VERSION } from '@idle-party-rpg/shared';
+import type { AnalyticsView, AutoRetreatPct, PrivacySettings } from '@idle-party-rpg/shared';
+import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, DEFAULT_PRIVACY, GAME_VERSION } from '@idle-party-rpg/shared';
 import { autoRetreatLine, formatPct } from '../combat/ForecastFormat';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { helpHtml } from '../ui/HelpTopics';
 import { ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices, setArrivalNotices } from '../ui/arrivalNotices';
 import type { ArrivalNoticesId } from '../ui/arrivalNotices';
+import { PARTY_SUGGESTION_OPTIONS, savedPartySuggestions, setPartySuggestions } from '../ui/partySuggestions';
+import type { PartySuggestionsId } from '../ui/partySuggestions';
+import { PRIVACY_ROWS, privacyChange, privacyChoice } from '../ui/privacySettings';
+import { showMapToast } from '../ui/MapToast';
 import { DAMAGE_NUMBER_OPTIONS, savedDamageNumbers, setDamageNumbers } from '../ui/damageNumbers';
 import type { DamageNumbersId } from '../ui/damageNumbers';
 import { MOTION_OPTIONS, savedMotion, setMotion } from '../ui/motion';
@@ -65,6 +69,8 @@ export class SettingsScreen implements Screen {
   private optionsOverlay: HTMLElement | null = null;
   private optionsUnsubscribe?: () => void;
   private notifPrefsOverlay: HTMLElement | null = null;
+  private privacyOverlay: HTMLElement | null = null;
+  private privacyUnsubscribe?: () => void;
   private patchNotesOverlay: HTMLElement | null = null;
   private patchNotesLoading = false;
   private helpOverlay: HTMLElement | null = null;
@@ -88,6 +94,7 @@ export class SettingsScreen implements Screen {
             ${settingsRow('btn-leaderboard', '🏆', 'Leaderboard', 'Every player, ranked by level')}
             ${settingsRow('btn-player-options', '⚔️', 'Player Options', '')}
             ${settingsRow('btn-notifications', '🔔', 'Notifications', 'Choose what reaches you, and how')}
+            ${settingsRow('btn-privacy', '🛡️', 'Privacy', 'Who can message you and see where you are')}
           </div>
           <div class="ui-section-label">About</div>
           <div class="settings-group">
@@ -107,6 +114,7 @@ export class SettingsScreen implements Screen {
     this.container.querySelector('#btn-leaderboard')!.addEventListener('click', () => this.onOpenLeaderboard?.());
     this.container.querySelector('#btn-player-options')!.addEventListener('click', () => this.openPlayerOptions());
     this.container.querySelector('#btn-notifications')!.addEventListener('click', () => this.openNotificationPreferences());
+    this.container.querySelector('#btn-privacy')!.addEventListener('click', () => this.openPrivacy());
     this.container.querySelector('#btn-patch-notes')!.addEventListener('click', () => void this.openPatchNotes());
 
     const btnSignOut = this.container.querySelector('#btn-sign-out') as HTMLButtonElement;
@@ -159,6 +167,7 @@ export class SettingsScreen implements Screen {
           ${deviceOptionRow('numbers', 'Damage numbers', DAMAGE_NUMBER_OPTIONS, savedDamageNumbers(), 'Show damage, healing and shield amounts over fighters. Words like DODGE always show. Saved on this device.')}
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
           ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
+          ${deviceOptionRow('suggestions', 'Party suggestions', PARTY_SUGGESTION_OPTIONS, savedPartySuggestions(), "On the map, offer to invite players in your room when neither of you is in a party. Saved on this device.")}
         </ul>
       </div>
     `;
@@ -179,6 +188,7 @@ export class SettingsScreen implements Screen {
     this.wireSegments(overlay.querySelector('.settings-option-row-numbers'), btn => setDamageNumbers(btn.dataset.choice as DamageNumbersId));
     this.wireSegments(overlay.querySelector('.settings-option-row-motion'), btn => setMotion(btn.dataset.choice as MotionId));
     this.wireSegments(overlay.querySelector('.settings-option-row-arrivals'), btn => setArrivalNotices(btn.dataset.choice as ArrivalNoticesId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-suggestions'), btn => setPartySuggestions(btn.dataset.choice as PartySuggestionsId));
 
     bringToFront(overlay, close, { view: 'options' });
     wireFocusOnInteract(overlay);
@@ -238,12 +248,7 @@ export class SettingsScreen implements Screen {
     const buttons = [...group.querySelectorAll<HTMLButtonElement>('.settings-seg-btn')];
     const select = (btn: HTMLButtonElement): void => {
       if (btn.getAttribute('aria-checked') === 'true') return;
-      for (const b of buttons) {
-        const on = b === btn;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-checked', String(on));
-        b.tabIndex = on ? 0 : -1;
-      }
+      for (const b of buttons) this.markSegment(b, b === btn);
       onSelect(btn);
     };
     group.addEventListener('click', (e) => {
@@ -259,6 +264,12 @@ export class SettingsScreen implements Screen {
       select(next);
       next.focus();
     });
+  }
+
+  private markSegment(btn: HTMLButtonElement, on: boolean): void {
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-checked', String(on));
+    btn.tabIndex = on ? 0 : -1;
   }
 
   private openNotificationPreferences(): void {
@@ -277,6 +288,49 @@ export class SettingsScreen implements Screen {
     release(this.notifPrefsOverlay);
     this.notifPrefsOverlay.remove();
     this.notifPrefsOverlay = null;
+  }
+
+  openPrivacy(): void {
+    if (this.privacyOverlay) {
+      bringToFront(this.privacyOverlay);
+      return;
+    }
+    const current = (): PrivacySettings => this.gameClient.lastState?.social?.privacy ?? DEFAULT_PRIVACY;
+    const rows = PRIVACY_ROWS.map(row => deviceOptionRow(row.key, row.label, row.options, privacyChoice(current(), row.key), row.desc)).join('');
+    const overlay = this.mountSheet('Privacy', 'privacy-modal', `<ul class="settings-options-list">${rows}</ul>`, () => this.closePrivacy(), 'privacy');
+    this.privacyOverlay = overlay;
+
+    let known = JSON.stringify(current());
+    const paint = (): void => {
+      for (const { key } of PRIVACY_ROWS) {
+        const choice = privacyChoice(current(), key);
+        for (const btn of overlay.querySelectorAll<HTMLButtonElement>(`.settings-option-row-${key} .settings-seg-btn`)) {
+          this.markSegment(btn, btn.dataset.choice === choice);
+        }
+      }
+    };
+    for (const { key } of PRIVACY_ROWS) {
+      this.wireSegments(overlay.querySelector(`.settings-option-row-${key}`), (btn) => {
+        if (this.gameClient.sendSetPrivacy(privacyChange(key, btn.dataset.choice!))) return;
+        paint();
+        showMapToast(document.body, 'Not connected. Your privacy setting wasn\'t changed.');
+      });
+    }
+    this.privacyUnsubscribe = this.gameClient.subscribe(() => {
+      const next = JSON.stringify(current());
+      if (next === known) return;
+      known = next;
+      deferWhilePressed(overlay, paint);
+    });
+  }
+
+  private closePrivacy(): void {
+    this.privacyUnsubscribe?.();
+    this.privacyUnsubscribe = undefined;
+    if (!this.privacyOverlay) return;
+    release(this.privacyOverlay);
+    this.privacyOverlay.remove();
+    this.privacyOverlay = null;
   }
 
   private async openPatchNotes(): Promise<void> {
@@ -365,6 +419,7 @@ export class SettingsScreen implements Screen {
     this.patchNotesLoading = false;
     this.closePatchNotes();
     this.closePlayerOptions();
+    this.closePrivacy();
     this.closeHelp();
   }
 }

@@ -282,7 +282,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 
 ### Social
 - [x] Party tab with segments (Party / People / Guild): a party hub with seats, location and everything waiting on you; chat is docked in the shell, not part of it
-- [x] People: one directory with search and Here / Online / Friends / Guild / All, one-tap Invite or Ask to join
+- [x] People: one directory with search and Here / Online / Friends / Guild / Recent / Wants a party / All, one-tap Invite or Ask to join
 - [x] Leaderboard (Settings, or the trophy in People): all players with rank numbers, search, sort, filter
 - [x] Friends system (request-based two-way: send/accept/decline/revoke, auto-accept cross-requests)
 - [x] Guild system (create at level 5+, leave, invites the target accepts or declines and that last 7 days, leaders can remove members)
@@ -302,6 +302,10 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Chat send limits per player (and a slower pace for global chat), friend request limits, and text direction controls removed from chat
 - [x] Names that look like game staff are reserved
 - [x] User blocking (hidden on the client)
+- [x] Privacy settings: who can message you or send friend requests, and whether friends and guildmates see where you are; messages from strangers wait as quiet requests to accept, decline or block
+- [x] Emoji reactions on chat messages
+- [x] Where friends and guildmates are, naming only places you have found
+- [x] Players you partied with lately, players who want a party, and a "Form a party?" offer for lone players in the same room
 - [x] Unread message indicators
 - [x] Chat strip keeps an unread line from another player over server notices, shows your own message after you send one, and marks mentions of your name in gold
 - [x] Social badge notifications (nav dot + segment counts for friend requests, party invites and guild invites; unread count on the chat strip and rail)

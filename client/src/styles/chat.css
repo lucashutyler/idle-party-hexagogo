@@ -918,3 +918,213 @@ body[data-chat-layout="column"] .chat-popout-composer .chat-popout-dm-target {
   font-weight: 800;
   line-height: 1.35;
 }
+
+/* ── Reactions ───────────────────────────────────────────── */
+.chat-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+.chat-reaction {
+  position: relative;
+  min-height: 24px;
+  padding: 0 8px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-pill);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.chat-reaction.mine,
+.chat-react-choice.mine {
+  background: rgba(255, 203, 61, 0.18);
+  border-color: var(--gold);
+}
+.chat-msg-react {
+  padding: 0 6px;
+  background: none;
+  border: none;
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+.chat-msg:hover .chat-msg-react,
+.chat-msg-react:focus-visible {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .chat-reactions {
+    gap: 8px;
+  }
+  .chat-reaction {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Tapping the line opens the choices; the button stays for screen readers. */
+  .chat-msg-react {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+.chat-react-bar {
+  flex: none;
+  padding: 4px 10px 6px;
+  border-top: 1px solid var(--stroke);
+  background: var(--surface-1);
+}
+.chat-react-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-react-quote {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.chat-react-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -4px -10px -4px 0;
+  background: none;
+  border: none;
+  color: var(--text-2);
+  font-size: var(--fs-lg);
+  cursor: pointer;
+}
+.chat-react-who {
+  max-height: 60px;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.chat-react-choices {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  max-width: 340px;
+}
+.chat-react-choice {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: none;
+  border: 2px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ── Message requests ────────────────────────────────────── */
+.chat-requests-row {
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+.chat-requests-note {
+  padding: 8px 10px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.chat-request {
+  flex: none;
+  padding: 6px 10px 10px;
+  border-bottom: 1px solid var(--stroke);
+}
+.chat-request-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-request-name {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: none;
+  border: none;
+  color: var(--ch-dm);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 900;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-request-about {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+.chat-request-line {
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+.chat-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.chat-request-btn {
+  flex: 1 1 64px;
+  min-height: 44px;
+  padding: 0 8px;
+  background: transparent;
+  border: 2px solid var(--stroke-hi);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  cursor: pointer;
+}
+.chat-request-accept {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #3a2200;
+}
+.chat-request-danger {
+  color: #ff8fa3;
+}
+:is(.chat-reaction, .chat-react-choice, .chat-react-close, .chat-request-btn, .chat-request-name, .chat-msg-react):focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 1px;
+}
+/* A request only ever shows a small dot, never a count or a preview. */
+#chat-strip-slot.has-request .chat-strip-open::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ch-dm);
+}

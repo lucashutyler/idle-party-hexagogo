@@ -532,6 +532,9 @@ export class App {
         case 'quests':
           questLog.open();
           break;
+        case 'people_here':
+          navigate('social', 'people_here');
+          break;
         case 'friend_requests':
           navigate('social', 'friends');
           break;

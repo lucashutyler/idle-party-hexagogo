@@ -15,7 +15,7 @@ const ABUSE_REFUSALS = 1_000;
 
 /** Sent by the page on its own; it asks again later, so a refusal isn't worth a notice. */
 const BACKGROUND_TYPES: ReadonlySet<string> = new Set([
-  'request_state', 'request_forecast', 'request_bestiary', 'request_codex', 'sync_chat', 'combat_view', 'presence',
+  'request_state', 'request_forecast', 'request_bestiary', 'request_codex', 'sync_chat', 'request_player_locations', 'combat_view', 'presence',
   'set_chat_focus', 'set_chat_seen', 'set_chat_preferences', 'inspect_lock', 'quest_screen_opened', 'ack_recap', 'ack_dungeon_result',
 ]);
 

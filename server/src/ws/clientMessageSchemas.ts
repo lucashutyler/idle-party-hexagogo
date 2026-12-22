@@ -142,6 +142,10 @@ const SCHEMAS = {
 
   send_chat: message({ channelType: shortText, channelId: playerName, text: longText }),
   sync_chat: message({ sinceId: id.nullish() }),
+  react_chat: message({ messageId: id, emoji: shortText, on: z.boolean() }),
+  set_privacy: message({ privacy: z.looseObject({}) }),
+  answer_message_request: message({ username: playerName, accept: z.boolean() }),
+  request_player_locations: empty,
   set_chat_preferences: message({ sendChannel: shortText, dmTarget: playerName.nullish() }),
   set_chat_seen: message({ seenAt: z.number() }),
   set_chat_focus: message({ channelType: shortText.nullish(), channelId: playerName.nullish() }),
