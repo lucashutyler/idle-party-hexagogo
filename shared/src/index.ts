@@ -706,6 +706,7 @@ export type {
   GamePartyMember,
   GamePartyInfo,
   ChatChannelType,
+  ChatMessageKind,
   ChatMessage,
   ChatChannel,
   BlockLevel,

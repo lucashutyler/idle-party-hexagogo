@@ -3596,7 +3596,8 @@ button:is(.notif-mark-all-btn, .notif-clear-all-btn) {
   color: var(--cyan);
 }
 
-.settings-option-row-retreat .settings-option-desc { padding-left: 0; }
+.settings-option-row-retreat .settings-option-desc,
+.settings-option-row-text .settings-option-desc { padding-left: 0; }
 
 .settings-segmented {
   display: flex;

@@ -12,8 +12,10 @@ import './styles/social.css';
 import './styles/codex.css';
 import './styles/popups.css';
 import { App } from './App';
+import { applyTextSize } from './ui/textSize';
 import { registerServiceWorker } from './network/PushNotifications';
 
+applyTextSize();
 new App();
 registerServiceWorker();
 

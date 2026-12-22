@@ -504,6 +504,10 @@ body[data-chat-layout="column"] .chat-filter-pop {
 .chat-msg-text {
   color: var(--text-1);
 }
+.chat-msg-command .chat-msg-text {
+  font-style: italic;
+  color: var(--cyan);
+}
 .chat-msg-tag-btn,
 .chat-msg-sender-btn {
   position: relative;
@@ -781,7 +785,7 @@ body[data-chat-layout="column"] .chat-filter-pop {
   height: 44px;
   min-height: 44px;
   padding: 0 10px;
-  font-size: 16px;
+  font-size: calc(16px * var(--text-scale, 1));
   font-weight: 700;
   border: 4px solid transparent;
   border-radius: calc(var(--radius-sm) + 4px);

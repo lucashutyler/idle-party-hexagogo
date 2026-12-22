@@ -10,6 +10,8 @@ import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, GAME_VERSION } from '@idle-
 import { autoRetreatLine, formatPct } from '../combat/ForecastFormat';
 import { confirmDialog } from '../ui/ConfirmDialog';
 import { helpHtml } from '../ui/HelpTopics';
+import { TEXT_SIZES, savedTextSize, setTextSize } from '../ui/textSize';
+import type { TextSizeId } from '../ui/textSize';
 import { noteScreenOpened } from '../ui/screenOpened';
 
 function settingsRow(id: string, glyph: string, title: string, sub: string, extraClass = '', attrs = ''): string {
@@ -133,6 +135,7 @@ export class SettingsScreen implements Screen {
         </div>
         <ul class="settings-options-list">
           ${this.renderAutoRetreatRow()}
+          ${this.renderTextSizeRow()}
         </ul>
       </div>
     `;
@@ -147,7 +150,9 @@ export class SettingsScreen implements Screen {
     overlay.querySelector('.player-options-close')!.addEventListener('click', close);
     this.optionsUnsubscribe = this.gameClient.subscribe(() => this.refreshAutoRetreatNote(overlay));
 
-    this.wireAutoRetreat(overlay);
+    this.wireSegments(overlay.querySelector('.settings-option-row-retreat'), btn =>
+      this.gameClient.sendSetCombatPrefs(Number(btn.dataset.retreat) as AutoRetreatPct));
+    this.wireSegments(overlay.querySelector('.settings-option-row-text'), btn => setTextSize(btn.dataset.textSize as TextSizeId));
 
     bringToFront(overlay, close, { view: 'options' });
     wireFocusOnInteract(overlay);
@@ -191,6 +196,21 @@ export class SettingsScreen implements Screen {
     `;
   }
 
+  private renderTextSizeRow(): string {
+    const current = savedTextSize();
+    const buttons = TEXT_SIZES.map(size => {
+      const on = size.id === current;
+      return `<button type="button" class="settings-seg-btn${on ? ' active' : ''}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-text-size="${size.id}">${size.label}</button>`;
+    }).join('');
+    return `
+      <li class="settings-option-row settings-option-row-text">
+        <div class="settings-option-label" id="po-text-label">Text size</div>
+        <div class="settings-segmented" role="radiogroup" aria-labelledby="po-text-label">${buttons}</div>
+        <div class="settings-option-desc">Saved on this device.</div>
+      </li>
+    `;
+  }
+
   /** Non-owners follow their party owner's setting. */
   private autoRetreatNote(): string {
     const state = this.gameClient.lastState;
@@ -201,10 +221,10 @@ export class SettingsScreen implements Screen {
     return `<div class="settings-option-note">Your party owner's setting is used${policy}.</div>`;
   }
 
-  private wireAutoRetreat(overlay: HTMLElement): void {
-    const group = overlay.querySelector<HTMLElement>('.settings-segmented');
+  private wireSegments(row: Element | null, onSelect: (btn: HTMLButtonElement) => void): void {
+    const group = row?.querySelector<HTMLElement>('.settings-segmented');
     if (!group) return;
-    const buttons = [...group.querySelectorAll<HTMLButtonElement>('.settings-seg-btn[data-retreat]')];
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>('.settings-seg-btn')];
     const select = (btn: HTMLButtonElement): void => {
       if (btn.getAttribute('aria-checked') === 'true') return;
       for (const b of buttons) {
@@ -213,10 +233,10 @@ export class SettingsScreen implements Screen {
         b.setAttribute('aria-checked', String(on));
         b.tabIndex = on ? 0 : -1;
       }
-      this.gameClient.sendSetCombatPrefs(Number(btn.dataset.retreat) as AutoRetreatPct);
+      onSelect(btn);
     };
     group.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.settings-seg-btn[data-retreat]');
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.settings-seg-btn');
       if (btn) select(btn);
     });
     group.addEventListener('keydown', (e) => {

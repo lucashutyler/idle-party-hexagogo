@@ -12,6 +12,7 @@ import { FriendsSystem } from './social/FriendsSystem.js';
 import { GuildSystem, GUILD_INVITE_NOT_FOUND, GUILD_INVITE_REFUSED } from './social/GuildSystem.js';
 import type { GuildStore } from './social/GuildStore.js';
 import { ChatSystem } from './social/ChatSystem.js';
+import { parseChatLine } from './social/chatCommands.js';
 import { PartySystem, INVITE_NO_LONGER_VALID, INVITE_NOT_FOUND, JOIN_REQUEST_NOT_FOUND, canMove } from './social/PartySystem.js';
 import { TradeSystem, INVALID_TRADE_ITEMS, parseOfferItems } from './social/TradeSystem.js';
 import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
@@ -489,10 +490,12 @@ export class PlayerManager {
 
     const route = this.routeChat(session, channelType, channelId);
     if (typeof route === 'string') return route;
+    const line = parseChatLine(text);
+    if (typeof line === 'string') return line;
     if (!this.chatLimits.tryTake(username, channelType)) return CHAT_SEND_LIMIT_REFUSAL;
 
     const recipients = route.recipients.filter(u => !this.isChatBlocked(u, username, channelType)).map(u => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
-    const message = this.chat.sendMessage(username, channelType, route.channelId, text, recipients);
+    const message = this.chat.sendMessage(username, channelType, route.channelId, line.text, recipients, line.kind);
     if (!message) return null;
 
     this.sendChatToPlayer(username, message);

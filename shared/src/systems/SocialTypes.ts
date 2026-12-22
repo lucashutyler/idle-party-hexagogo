@@ -246,6 +246,9 @@ export interface MailboxEntry {
 // --- Chat System ---
 export type ChatChannelType = 'tile' | 'zone' | 'party' | 'guild' | 'dm' | 'global' | 'server';
 
+/** Set by the server for a chat command, so a typed line can't pass for one. */
+export type ChatMessageKind = 'roll' | 'action';
+
 export interface ChatMessage {
   id: string;
   channelType: ChatChannelType;
@@ -253,6 +256,7 @@ export interface ChatMessage {
   senderUsername: string;
   text: string;
   timestamp: number;
+  kind?: ChatMessageKind;
 }
 
 export interface ChatChannel {

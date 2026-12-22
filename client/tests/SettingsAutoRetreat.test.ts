@@ -35,7 +35,7 @@ function open(client: ReturnType<typeof fakeClient>): HTMLElement {
 }
 
 function pressed(overlay: HTMLElement): string[] {
-  return [...overlay.querySelectorAll<HTMLButtonElement>('.settings-seg-btn[aria-checked="true"]')].map(b => b.dataset.retreat!);
+  return [...overlay.querySelectorAll<HTMLButtonElement>('.settings-option-row-retreat .settings-seg-btn[aria-checked="true"]')].map(b => b.dataset.retreat!);
 }
 
 describe('Player Options auto-retreat', () => {
@@ -45,7 +45,7 @@ describe('Player Options auto-retreat', () => {
 
   it('offers Off / 25 / 40 / 60 and defaults to 25', () => {
     const overlay = open(fakeClient());
-    const buttons = [...overlay.querySelectorAll<HTMLButtonElement>('.settings-seg-btn')];
+    const buttons = [...overlay.querySelectorAll<HTMLButtonElement>('.settings-option-row-retreat .settings-seg-btn')];
     expect(buttons.map(b => b.textContent)).toEqual(['Off', '25 %', '40 %', '60 %']);
     expect(pressed(overlay)).toEqual(['25']);
   });
@@ -54,7 +54,7 @@ describe('Player Options auto-retreat', () => {
     const client = fakeClient({ pct: 60 });
     const overlay = open(client);
     expect(pressed(overlay)).toEqual(['60']);
-    (overlay.querySelector('.settings-seg-btn[data-retreat="0"]') as HTMLButtonElement).click();
+    (overlay.querySelector('.settings-option-row-retreat .settings-seg-btn[data-retreat="0"]') as HTMLButtonElement).click();
     expect(client.sendSetCombatPrefs).toHaveBeenCalledWith(0);
     expect(pressed(overlay)).toEqual(['0']);
   });
@@ -63,7 +63,7 @@ describe('Player Options auto-retreat', () => {
     const client = fakeClient({ pct: 25 });
     const overlay = open(client);
     const group = overlay.querySelector('.settings-segmented') as HTMLElement;
-    (overlay.querySelector('.settings-seg-btn[data-retreat="25"]') as HTMLButtonElement).click();
+    (overlay.querySelector('.settings-option-row-retreat .settings-seg-btn[data-retreat="25"]') as HTMLButtonElement).click();
     expect(client.sendSetCombatPrefs).not.toHaveBeenCalled();
     group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(pressed(overlay)).toEqual(['40']);
@@ -71,7 +71,7 @@ describe('Player Options auto-retreat', () => {
     group.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(pressed(overlay)).toEqual(['0']);
     expect(client.sendSetCombatPrefs.mock.calls.map(c => c[0])).toEqual([40, 25, 0]);
-    const tabbable = [...overlay.querySelectorAll<HTMLButtonElement>('.settings-seg-btn')].filter(b => b.tabIndex === 0);
+    const tabbable = [...overlay.querySelectorAll<HTMLButtonElement>('.settings-option-row-retreat .settings-seg-btn')].filter(b => b.tabIndex === 0);
     expect(tabbable.map(b => b.dataset.retreat)).toEqual(['0']);
   });
 

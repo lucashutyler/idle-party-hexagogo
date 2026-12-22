@@ -1,5 +1,13 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.21.5',
+    notes: [
+      'New Text size setting: Normal, Large or Largest. Find it in Settings > Player Options. It is saved on each device.',
+      'New chat commands: /roll (1 to 100), /roll 20, /roll 2d6 and /me, as in "/me waves".',
+      'A mistyped chat command is no longer sent to everyone. You get your text back with a hint.',
+    ],
+  },
+  {
     version: '2026.12.21.4',
     notes: [
       'New player and guild names can no longer contain slurs.',
