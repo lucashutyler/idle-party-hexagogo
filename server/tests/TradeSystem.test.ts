@@ -428,7 +428,7 @@ describe('TradeSystem (async)', () => {
 
       const result = system.confirmTrade(proposed.id, 'alice', proposed.nonce,
         state.hasItemInInventory, state.getInventoryCount);
-      expect(result).toBe('Both players must offer items before confirming');
+      expect(result).toBe('Both players must offer something before confirming');
     });
 
     it('rejects when actor is not a participant', () => {

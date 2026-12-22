@@ -166,6 +166,34 @@ export interface QuestGuide {
   steps: MainStoryStep[];
   /** The main quests among the player's active quests and the quests they can take now. */
   mainQuestIds: string[];
+  /** Where each active quest that belongs to a chain stands in it. */
+  chains?: QuestChainView[];
+  /** What the quests turned in so far opened, latest turn-in first. */
+  next?: QuestChainNext[];
+}
+
+export interface QuestChainView {
+  questId: string;
+  /** The last few finished steps before this one, oldest first. */
+  finished: { questId: string; name: string }[];
+  /** Finished steps before those. */
+  earlier?: number;
+  /** Some quest waits on this one. */
+  more?: true;
+}
+
+/** Named only when the player has found a room where someone hands it out. */
+export interface QuestChainNext {
+  /** A stand-in id while the quest is unnamed. */
+  questId: string;
+  /** The finished quest it follows. */
+  afterId: string;
+  main?: true;
+  /** Set while the player's level is too low; the quest is then unnamed. */
+  requiredLevel?: number;
+  name?: string;
+  npcName?: string;
+  roomId?: string;
 }
 
 // --- Helpers ---

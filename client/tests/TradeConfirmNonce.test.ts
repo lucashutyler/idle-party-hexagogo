@@ -103,7 +103,7 @@ describe('trade confirm nonce (client)', () => {
     t.screen.openExistingTrade('trade_1');
 
     t.confirmBtn()!.click();
-    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-1');
+    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-1', { give: 0, get: 0 });
   });
 
   it('does not gate the normal flow when the partner first counters', () => {
@@ -117,7 +117,7 @@ describe('trade confirm nonce (client)', () => {
     t.push(makeTrade({ nonce: 'nonce-2' }));
     expect(t.reviewBtn()).toBeNull();
     t.confirmBtn()!.click();
-    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-2');
+    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-2', { give: 0, get: 0 });
   });
 
   it('withholds confirm when the offer changes while the button is on screen', () => {
@@ -151,7 +151,7 @@ describe('trade confirm nonce (client)', () => {
     t.reviewBtn()!.click();
     expect(t.reviewBtn()).toBeNull();
     t.confirmBtn()!.click();
-    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-2');
+    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-2', { give: 0, get: 0 });
   });
 
   it('gates again if the offer moves a second time', () => {
@@ -227,7 +227,7 @@ describe('trade confirm nonce (client)', () => {
     t.push(makeTrade({ nonce: 'nonce-4' }));
     expect(t.reviewBtn()).toBeNull();
     t.confirmBtn()!.click();
-    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-4');
+    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-4', { give: 0, get: 0 });
   });
 
   it('keeps the modal live when opened while the screen is deactivated', () => {
@@ -257,7 +257,7 @@ describe('trade confirm nonce (client)', () => {
     t.screen.openExistingTrade('trade_1');
     t.confirmBtn()!.click();
     // The frozen snapshot held nonce-1; the modal must use the live nonce-2.
-    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-2');
+    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-2', { give: 0, get: 0 });
   });
 });
 
@@ -381,7 +381,7 @@ describe('trade modal during a press', () => {
     expect(t.modal()!.textContent).toContain('Legendary Blade');
 
     btn.click();
-    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-1');
+    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-1', { give: 0, get: 0 });
 
     vi.advanceTimersByTime(0);
     expect(t.confirmBtn()).toBeNull();
@@ -402,7 +402,7 @@ describe('trade modal during a press', () => {
     expect(t.confirmBtn()).toBe(btn);
 
     btn.click();
-    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-1');
+    expect(t.sendConfirmTrade).toHaveBeenCalledWith('trade_1', 'nonce-1', { give: 0, get: 0 });
     t.screen.onDeactivate();
   });
 

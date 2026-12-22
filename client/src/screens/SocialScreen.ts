@@ -1,7 +1,7 @@
 import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, GuildMemberEntry, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
 import type { GuildEventAnswer, GuildInfo, GuildRank } from '@idle-party-rpg/shared';
-import { MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
+import { GIFT_EXPIRY_MS, MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
 import type { PlayerPlace } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
@@ -89,6 +89,20 @@ interface PopupItemOptions {
   danger?: boolean;
 }
 
+/** `typed` is what gets sent; `shown` follows once the field is left, so typing never repaints the window. */
+interface GoldEntry {
+  typed: number;
+  shown: number;
+}
+
+const NO_GOLD: GoldEntry = { typed: 0, shown: 0 };
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function goldFrom(text: string, available: number): number {
+  const digits = text.replace(/\D/g, '');
+  return digits === '' ? 0 : Math.min(Number(digits), available);
+}
+
 export class SocialScreen implements Screen {
   private container: HTMLElement;
   private gameClient: GameClient;
@@ -149,6 +163,9 @@ export class SocialScreen implements Screen {
    * window. The server rejects any confirm that does not carry the live nonce.
    */
   private tradeConfirmNonce: string | null = null;
+  private tradeConfirmGold = { give: 0, get: 0 };
+  private tradeGold: GoldEntry = NO_GOLD;
+  private giftGold: GoldEntry = NO_GOLD;
   /** One-off warning shown in the trade modal, e.g. after a stale-nonce rejection. */
   private tradeNotice: string | null = null;
   /** True when the last paint actually put a live Confirm button on screen. */
@@ -211,7 +228,7 @@ export class SocialScreen implements Screen {
     // A confirm rejected on a stale nonce means the partner's offer moved. The
     // re-synced state repaints the new offer; this explains why nothing happened.
     this.gameClient.onServerError((message, code) => {
-      if (code === 'gift_refused' || code === 'party_refused' || code === 'item_protected' || code === 'guild_refused' || code === 'friend_refused' || code === 'rate_limited') {
+      if (code === 'gift_refused' || code === 'trade_refused' || code === 'party_refused' || code === 'item_protected' || code === 'guild_refused' || code === 'friend_refused' || code === 'rate_limited') {
         showMapToast(document.body, message);
       }
       if (code !== 'trade_nonce_mismatch' || !this.tradeModalEl) return;
@@ -1889,6 +1906,7 @@ export class SocialScreen implements Screen {
     this.tradeActiveId = null;
     this.tradeTargetUsername = targetUsername;
     this.tradeSelectedItems = new Map();
+    this.tradeGold = NO_GOLD;
     this.snapshotInventoryForTrade();
     this.renderTradeModal();
   }
@@ -1899,6 +1917,7 @@ export class SocialScreen implements Screen {
     this.tradeActiveId = tradeId;
     this.tradeTargetUsername = null;
     this.tradeSelectedItems = new Map();
+    this.tradeGold = NO_GOLD;
     this.snapshotInventoryForTrade();
     this.renderTradeModal();
   }
@@ -1939,6 +1958,40 @@ export class SocialScreen implements Screen {
   private getActiveTrade() {
     if (!this.tradeActiveId) return null;
     return this.lastSocial?.proposedTrades?.find(t => t.id === this.tradeActiveId) ?? null;
+  }
+
+  /** The purse plus what this trade already holds for the player, which a new offer replaces. */
+  private tradeGoldAvailable(): number {
+    const trade = this.getActiveTrade();
+    const mine = trade && (trade.initiator.username === this.lastState?.username ? trade.initiator : trade.target);
+    return (this.lastState?.character?.gold ?? 0) + (mine?.gold ?? 0);
+  }
+
+  /** Typing only touches the Send button: a repaint would close the phone's keyboard. */
+  private wireGoldInput(overlay: HTMLElement, opts: {
+    available: () => number; set: (gold: GoldEntry) => void; get: () => GoldEntry; hasItems: () => boolean; send: string; repaint: () => void;
+  }): void {
+    overlay.addEventListener('input', (e) => {
+      if (!(e.target instanceof HTMLInputElement) || !e.target.matches('.trade-gold-input')) return;
+      const typed = goldFrom(e.target.value, opts.available());
+      opts.set({ typed, shown: opts.get().shown });
+      const send = overlay.querySelector<HTMLButtonElement>(opts.send);
+      if (send) send.disabled = typed === 0 && !opts.hasItems();
+    });
+    overlay.addEventListener('change', (e) => {
+      if (!(e.target instanceof HTMLInputElement) || !e.target.matches('.trade-gold-input')) return;
+      const { typed } = opts.get();
+      e.target.value = typed > 0 ? String(typed) : '';
+      opts.set({ typed, shown: typed });
+      deferWhilePressed(overlay, opts.repaint);
+    });
+  }
+
+  private goldInputHtml(available: number, value: number): string {
+    return `<label class="trade-gold-row">
+      <span class="trade-gold-label">Gold <span class="trade-item-count">You have ${available.toLocaleString()}</span></span>
+      <input type="text" class="trade-gold-input" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="off" placeholder="0" value="${value > 0 ? value : ''}"${available > 0 ? '' : ' disabled'} />
+    </label>`;
   }
 
   private renderTradeModal(): void {
@@ -2008,7 +2061,7 @@ export class SocialScreen implements Screen {
         const trade = this.getActiveTrade();
         if (!trade) return;
         this.tradeNotice = null;
-        this.gameClient.sendConfirmTrade(trade.id, this.tradeConfirmNonce ?? trade.nonce);
+        this.gameClient.sendConfirmTrade(trade.id, this.tradeConfirmNonce ?? trade.nonce, this.tradeConfirmGold);
         return;
       }
 
@@ -2023,12 +2076,13 @@ export class SocialScreen implements Screen {
       if (btn.matches('.trade-send-btn')) {
         const items: TradeOfferItem[] = Array.from(this.tradeSelectedItems.entries())
           .map(([itemId, quantity]) => ({ itemId, quantity }));
-        if (items.length === 0) return;
+        const gold = this.tradeGold.typed;
+        if (items.length === 0 && gold === 0) return;
         const trade = this.getActiveTrade();
         if (trade) {
-          this.gameClient.sendCounterTrade(trade.id, items);
+          this.gameClient.sendCounterTrade(trade.id, items, gold);
         } else if (this.tradeTargetUsername) {
-          this.gameClient.sendProposeTrade(this.tradeTargetUsername, items);
+          this.gameClient.sendProposeTrade(this.tradeTargetUsername, items, gold);
         }
         // Clear local selection — server response will repaint with the new state.
         // The review gate is deliberately NOT cleared here: a counter can be
@@ -2038,8 +2092,19 @@ export class SocialScreen implements Screen {
         // button that the next routine tick silently turns into a live Confirm.
         // It clears in updateTradeModal once Confirm is genuinely off screen.
         this.tradeSelectedItems = new Map();
+        this.tradeGold = NO_GOLD;
+        const goldInput = overlay.querySelector<HTMLInputElement>('.trade-gold-input');
+        if (goldInput) goldInput.value = '';
         return;
       }
+    });
+    this.wireGoldInput(overlay, {
+      available: () => this.tradeGoldAvailable(),
+      get: () => this.tradeGold,
+      set: (gold) => { this.tradeGold = gold; },
+      hasItems: () => this.tradeSelectedItems.size > 0,
+      send: '.trade-send-btn',
+      repaint: () => this.updateTradeModal(),
     });
 
     document.body.appendChild(overlay);
@@ -2119,23 +2184,24 @@ export class SocialScreen implements Screen {
       : (this.tradeTargetUsername ?? '');
 
     const isSelfInitiator = trade ? trade.initiator.username === selfUsername : true;
-    const myOffer = trade
-      ? (isSelfInitiator ? trade.initiator.items : (trade.target?.items ?? []))
-      : [];
-    const theirOffer = trade
-      ? (isSelfInitiator ? (trade.target?.items ?? []) : trade.initiator.items)
-      : [];
+    const [mine, theirs] = trade ? (isSelfInitiator ? [trade.initiator, trade.target] : [trade.target, trade.initiator]) : [null, null];
+    const myOffer = mine?.items ?? [];
+    const theirOffer = theirs?.items ?? [];
+    this.tradeConfirmGold = { give: mine?.gold ?? 0, get: theirs?.gold ?? 0 };
     const waitingOnMe = trade ? trade.lastUpdatedBy !== selfUsername : false;
 
     const name = this.escapeHtml(targetUsername);
     const theirLabel = `${name}'s offer`;
-    const picker = this.itemPickerHtml('trade', inventory, this.tradeSelectedItems, 'No tradeable items in your inventory');
+    const goldPicked = Math.min(this.tradeGold.typed, this.tradeGoldAvailable());
+    const picker = this.goldInputHtml(this.tradeGoldAvailable(), goldPicked)
+      + this.itemPickerHtml('trade', inventory, this.tradeSelectedItems, 'No tradeable items in your inventory');
+    const myCard = this.offerCardHtml(myOffer, 'Your offer', mine?.gold);
     const selItems: TradeOfferItem[] = Array.from(this.tradeSelectedItems.entries())
       .map(([itemId, quantity]) => ({ itemId, quantity }));
     const offers = (first: string, second: string, vs = true): string =>
       `<div class="trade-offers">${first}${vs ? '<div class="trade-vs">⇄</div>' : ''}${second}</div>`;
     const sendBtn = (label: string): string =>
-      `<button type="button" class="social-action-btn add-friend trade-send-btn"${selItems.length > 0 ? '' : ' disabled'}>${label}${this.selectionSuffix(this.tradeSelectedItems)}</button>`;
+      `<button type="button" class="social-action-btn add-friend trade-send-btn"${selItems.length > 0 || goldPicked > 0 ? '' : ' disabled'}>${label}${this.selectionSuffix(this.tradeSelectedItems)}</button>`;
     const cancelBtn = (label: string): string =>
       `<button type="button" class="social-action-btn trade-modal-cancel-btn">${label}</button>`;
 
@@ -2143,14 +2209,14 @@ export class SocialScreen implements Screen {
     let actions: string;
     if (!trade) {
       body = `
-        ${this.offerCardHtml(selItems, 'Your offer')}
-        <div class="trade-picker-label">Select items to offer</div>
+        ${this.offerCardHtml(selItems, 'Your offer', goldPicked)}
+        <div class="trade-picker-label">Select gold and items to offer</div>
         ${picker}`;
       actions = sendBtn('Send Trade');
     } else if (trade.status === 'countered' && waitingOnMe) {
       body = `
-        ${offers(this.offerCardHtml(myOffer, 'Your offer'), this.offerCardHtml(theirOffer, theirLabel))}
-        <div class="trade-status">${name} updated their offer. Confirm to accept, or counter with new items.</div>
+        ${offers(myCard, this.offerCardHtml(theirOffer, theirLabel, theirs?.gold))}
+        <div class="trade-status">${name} updated their offer. Confirm to accept, or counter with a new offer.</div>
         <div class="trade-picker-label">Counter with</div>
         ${picker}`;
       actions = `
@@ -2161,20 +2227,20 @@ export class SocialScreen implements Screen {
         ${cancelBtn('Cancel Trade')}`;
     } else if (trade.status === 'countered') {
       body = `
-        ${offers(this.offerCardHtml(myOffer, 'Your offer'), this.offerCardHtml(theirOffer, theirLabel))}
+        ${offers(myCard, this.offerCardHtml(theirOffer, theirLabel, theirs?.gold))}
         <div class="trade-status">Waiting for ${name} to confirm or counter...</div>
         <div class="trade-picker-label">Update your offer</div>
         ${picker}`;
       actions = `${sendBtn('Update Offer')}${cancelBtn('Cancel Trade')}`;
     } else if (waitingOnMe) {
       body = `
-        ${offers(this.offerCardHtml(theirOffer, `${name} offers`), this.offerCardHtml(selItems, 'Your counter'), false)}
-        <div class="trade-picker-label">Select items to counter with</div>
+        ${offers(this.offerCardHtml(theirOffer, `${name} offers`, theirs?.gold), this.offerCardHtml(selItems, 'Your counter', goldPicked), false)}
+        <div class="trade-picker-label">Select gold and items to counter with</div>
         ${picker}`;
       actions = `${sendBtn('Send Back')}${cancelBtn('Decline')}`;
     } else {
       body = `
-        ${offers(this.offerCardHtml(myOffer, 'Your offer'), this.offerCardHtml([], theirLabel), false)}
+        ${offers(myCard, this.offerCardHtml([], theirLabel), false)}
         <div class="trade-status">Waiting for ${name} to respond...</div>
         <div class="trade-picker-label">Update your offer</div>
         ${picker}`;
@@ -2188,6 +2254,8 @@ export class SocialScreen implements Screen {
   /** Header, scrolling body, sticky actions. A repaint keeps the body's scroll, so a quantity tap doesn't jump the list. */
   private paintSheetModal(modal: Element, titleHtml: string, closeClass: string, bodyHtml: string, actionsHtml: string, scrollToTop = false): void {
     const scrollTop = modal.querySelector('.trade-modal-body')?.scrollTop ?? 0;
+    const typingIn = modal.querySelector<HTMLInputElement>('.trade-gold-input');
+    const caret = typingIn && document.activeElement === typingIn ? typingIn.selectionStart ?? typingIn.value.length : null;
     setHtml(modal, `
       <div class="trade-modal-header">
         <span class="trade-modal-title">${titleHtml}</span>
@@ -2197,6 +2265,11 @@ export class SocialScreen implements Screen {
       <div class="trade-actions">${actionsHtml}</div>
     `);
     const body = modal.querySelector('.trade-modal-body');
+    if (caret !== null) {
+      const input = modal.querySelector<HTMLInputElement>('.trade-gold-input');
+      input?.focus({ preventScroll: true });
+      input?.setSelectionRange(caret, caret);
+    }
     if (body) body.scrollTop = scrollToTop ? 0 : scrollTop;
   }
 
@@ -2210,8 +2283,8 @@ export class SocialScreen implements Screen {
     return def ? renderItemIcon(itemId, def, { extraClass: 'trade-item-icon' }) : '';
   }
 
-  private offerCardHtml(items: TradeOfferItem[], labelHtml: string): string {
-    if (items.length === 0) {
+  private offerCardHtml(items: TradeOfferItem[], labelHtml: string, gold = 0): string {
+    if (items.length === 0 && gold === 0) {
       return `<div class="trade-item-card trade-item-empty">
         <div class="trade-item-label">${labelHtml}</div>
         <div class="trade-item-none">Nothing yet</div>
@@ -2232,7 +2305,10 @@ export class SocialScreen implements Screen {
         </div>
       </div>`;
     }).join('');
-    return `<div class="trade-item-card"><div class="trade-item-label">${labelHtml}</div>${rows}</div>`;
+    const goldRow = gold > 0
+      ? `<div class="trade-offer-row trade-offer-gold"><div class="trade-offer-text"><span class="trade-offer-name trade-gold">${gold.toLocaleString()} gold</span></div></div>`
+      : '';
+    return `<div class="trade-item-card"><div class="trade-item-label">${labelHtml}</div>${goldRow}${rows}</div>`;
   }
 
   private itemPickerHtml(kind: 'trade' | 'gift', inventory: Record<string, number>, selection: Map<string, number>, emptyText: string): string {
@@ -2281,7 +2357,7 @@ export class SocialScreen implements Screen {
       .join(',');
     const noticeStr = `${this.tradeNotice ?? ''}|${this.tradeAwaitingReview ? 'review' : ''}`;
     if (!trade) {
-      return `new|${this.tradeTargetUsername ?? ''}|${selStr}|${noticeStr}`;
+      return `new|${this.tradeTargetUsername ?? ''}|${selStr}|${this.tradeGold.shown}|${noticeStr}`;
     }
     const offerStr = (items: TradeOfferItem[]): string =>
       items.map(i => `${i.itemId}:${i.quantity}`).sort().join(',');
@@ -2293,7 +2369,10 @@ export class SocialScreen implements Screen {
       trade.nonce,
       offerStr(trade.initiator.items),
       offerStr(trade.target?.items ?? []),
+      trade.initiator.gold ?? 0,
+      trade.target?.gold ?? 0,
       selStr,
+      this.tradeGold.shown,
       noticeStr,
     ].join('|');
   }
@@ -2307,6 +2386,7 @@ export class SocialScreen implements Screen {
       this.tradeModalEl = null;
     }
     this.tradeSelectedItems = new Map();
+    this.tradeGold = NO_GOLD;
     this.tradeActiveId = null;
     this.tradeTargetUsername = null;
     this.tradeInventorySnapshot = null;
@@ -2322,6 +2402,7 @@ export class SocialScreen implements Screen {
   openGiftModal(targetUsername: string): void {
     this.giftTargetUsername = targetUsername;
     this.giftSelectedItems = new Map();
+    this.giftGold = NO_GOLD;
     this.renderGiftModal();
   }
 
@@ -2360,9 +2441,18 @@ export class SocialScreen implements Screen {
         for (const [itemId, quantity] of this.giftSelectedItems) {
           this.gameClient.sendGift(target, itemId, quantity);
         }
+        if (this.giftGold.typed > 0) this.gameClient.sendGoldGift(target, this.giftGold.typed);
         this.dismissGiftModal();
         return;
       }
+    });
+    this.wireGoldInput(overlay, {
+      available: () => this.lastState?.character?.gold ?? 0,
+      get: () => this.giftGold,
+      set: (gold) => { this.giftGold = gold; },
+      hasItems: () => this.giftSelectedItems.size > 0,
+      send: '.gift-send-btn',
+      repaint: () => this.updateGiftModal(),
     });
 
     document.body.appendChild(overlay);
@@ -2383,16 +2473,19 @@ export class SocialScreen implements Screen {
     const selItems: TradeOfferItem[] = Array.from(this.giftSelectedItems.entries())
       .map(([itemId, quantity]) => ({ itemId, quantity }));
 
-    const summary = selItems.length === 0
-      ? '<div class="trade-item-card trade-item-empty"><div class="trade-item-none">No items selected</div></div>'
-      : this.offerCardHtml(selItems, 'You will gift');
+    const purse = this.lastState?.character?.gold ?? 0;
+    const gold = Math.min(this.giftGold.typed, purse);
+    const summary = selItems.length === 0 && gold === 0
+      ? '<div class="trade-item-card trade-item-empty"><div class="trade-item-none">Nothing selected</div></div>'
+      : this.offerCardHtml(selItems, 'You will gift', gold);
 
     this.paintSheetModal(modal, `Send gift to ${this.escapeHtml(target)}`, 'gift-close-btn', `
-      <div class="trade-status">Gifts arrive in their mailbox. They can accept or decline; declined gifts return to your mailbox.</div>
+      <div class="trade-status">Gifts arrive in their mailbox. They can accept or decline; declined gifts return to your mailbox, and so do gifts left there for ${GIFT_EXPIRY_MS / DAY_MS} days.</div>
       ${summary}
-      <div class="trade-picker-label">Select items to gift</div>
+      <div class="trade-picker-label">Select gold and items to gift</div>
+      ${this.goldInputHtml(purse, gold)}
       ${this.itemPickerHtml('gift', inventory, this.giftSelectedItems, 'No giftable items in your inventory')}
-    `, `<button type="button" class="social-action-btn add-friend gift-send-btn"${selItems.length > 0 ? '' : ' disabled'}>Send Gift${this.selectionSuffix(this.giftSelectedItems)}</button>`);
+    `, `<button type="button" class="social-action-btn add-friend gift-send-btn"${selItems.length > 0 || gold > 0 ? '' : ' disabled'}>Send Gift${this.selectionSuffix(this.giftSelectedItems)}</button>`);
   }
 
   dismissGiftModal(): void {
@@ -2403,6 +2496,7 @@ export class SocialScreen implements Screen {
     }
     this.giftTargetUsername = null;
     this.giftSelectedItems = new Map();
+    this.giftGold = NO_GOLD;
   }
 
   private escapeHtml(s: string): string {

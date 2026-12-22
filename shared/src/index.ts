@@ -728,6 +728,8 @@ export type {
   QuestDefinition,
   QuestProgressEntry,
   CompletedQuestEntry,
+  QuestChainView,
+  QuestChainNext,
 } from './systems/QuestTypes.js';
 
 // Dungeon types
@@ -769,6 +771,8 @@ export type { GuildActivityFilter, GuildFocus, GuildListQuery, GuildListing, Gui
 export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/GuildScoreTypes.js';
 export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
 export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
+export { GIFT_EXPIRY_MS, MAX_GOLD_GIFTS_WAITING } from './systems/SocialTypes.js';
+export { RECALL_COOLDOWN_MS } from './systems/BattleTypes.js';
 export type { ChatRemover, RemovedChatLine, ServerChatRemovedMessage } from './systems/SocialTypes.js';
 export {
   CHAT_REACTIONS, CHAT_REACTION_LABELS, MAX_CHAT_REACTIONS, applyChatReaction, canReactTo, countChatReactions, hasChatReaction, isChatReaction,

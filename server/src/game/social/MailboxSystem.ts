@@ -1,16 +1,17 @@
 import { randomUUID } from 'crypto';
 import type { MailboxContents, MailboxEntry } from '@idle-party-rpg/shared';
 
-/** `boxes`, plus any entry of `earlier` it no longer holds. */
+/** `boxes`, plus any entry of `earlier` it no longer holds, except the ids in `sentBack`: those live on under a new id. */
 export function mailboxesWithEntriesFrom(
   earlier: ReadonlyMap<string, MailboxEntry[]>,
   boxes: ReadonlyMap<string, MailboxEntry[]>,
+  sentBack: ReadonlySet<string> = new Set(),
 ): Map<string, MailboxEntry[]> {
   const union = new Map(boxes);
   for (const [username, entries] of earlier) {
     const current = union.get(username) ?? [];
     const known = new Set(current.map(entry => entry.id));
-    const missing = entries.filter(entry => !known.has(entry.id));
+    const missing = entries.filter(entry => !known.has(entry.id) && !sentBack.has(entry.id));
     if (missing.length > 0) union.set(username, [...current, ...missing]);
   }
   return union;
@@ -30,6 +31,7 @@ export function mailboxesWithEntriesFrom(
 export class MailboxSystem {
   private boxes = new Map<string, MailboxEntry[]>();
   private removed = new Map<string, MailboxEntry[]>();
+  private sentBack = new Set<string>();
 
   /** Restore every mailbox at startup. */
   restore(boxes: ReadonlyMap<string, MailboxEntry[]>): void {
@@ -59,6 +61,14 @@ export class MailboxSystem {
     return true;
   }
 
+  /** Gifts a renamed player sent go back to their new name. */
+  renameSender(oldUsername: string, newUsername: string): void {
+    for (const [username, entries] of this.boxes) {
+      if (!entries.some(entry => isFromPlayer(entry, oldUsername))) continue;
+      this.boxes.set(username, entries.map(entry => (isFromPlayer(entry, oldUsername) ? { ...entry, fromUsername: newUsername } : entry)));
+    }
+  }
+
   getMailbox(username: string): MailboxEntry[] {
     return this.boxes.get(username) ?? [];
   }
@@ -83,13 +93,14 @@ export class MailboxSystem {
     toUsername: string,
     fromUsername: string,
     contents: MailboxContents,
-    options?: { returned?: boolean; commission?: boolean },
+    options?: { returned?: boolean; commission?: boolean; expiresAt?: number },
   ): MailboxEntry {
     const entry: MailboxEntry = {
       id: `gift_${randomUUID()}`,
       fromUsername,
       ...contents,
       sentAt: Date.now(),
+      ...(options?.expiresAt !== undefined ? { expiresAt: options.expiresAt } : {}),
       ...(options?.returned ? { returned: true } : {}),
       ...(options?.commission ? { commission: true } : {}),
     };
@@ -111,14 +122,41 @@ export class MailboxSystem {
 
   /** Remove an entry. Returns the removed entry, or null if not found. */
   removeEntry(toUsername: string, entryId: string): MailboxEntry | null {
-    const list = this.boxes.get(toUsername);
-    if (!list) return null;
-    const idx = list.findIndex(e => e.id === entryId);
-    if (idx < 0) return null;
-    const [entry] = list.splice(idx, 1);
-    if (list.length === 0) this.boxes.delete(toUsername);
-    this.removed.set(toUsername, [...(this.removed.get(toUsername) ?? []), entry]);
+    const entry = this.takeOut(toUsername, entryId);
+    if (entry) this.removed.set(toUsername, [...(this.removed.get(toUsername) ?? []), entry]);
     return entry;
+  }
+
+  /** Moves a gift to `returnTo` as a new, returned entry. The two never exist together, on disk either. */
+  sendBack(fromBox: string, entryId: string, returnTo: string): MailboxEntry | null {
+    const entry = this.takeOut(fromBox, entryId);
+    if (!entry) return null;
+    this.sentBack.add(entry.id);
+    const { itemId, quantity, gold } = entry;
+    return this.addContents(returnTo, fromBox, { ...(itemId ? { itemId, quantity } : {}), ...(gold ? { gold } : {}) }, { returned: true });
+  }
+
+  /** Players' gifts whose time is up at `now`. One from before gifts expired gets `ttlMs` from now. */
+  expired(now: number, ttlMs: number): { username: string; entry: MailboxEntry }[] {
+    const due: { username: string; entry: MailboxEntry }[] = [];
+    for (const [username, entries] of this.boxes) {
+      entries.forEach((entry, i) => {
+        if (entry.returned || entry.commission || entry.staffGiftId !== undefined) return;
+        if (typeof entry.expiresAt !== 'number') entries[i] = { ...entry, expiresAt: now + ttlMs };
+        else if (entry.expiresAt <= now) due.push({ username, entry });
+      });
+    }
+    return due;
+  }
+
+  /** Ids sent back whose old entry may still be in the saved file. */
+  sentBackIds(): Set<string> {
+    return new Set(this.sentBack);
+  }
+
+  /** Call once a file without these entries is written. */
+  forgetSentBack(ids: Iterable<string>): void {
+    for (const id of ids) this.sentBack.delete(id);
   }
 
   /** Drops entries whose contents the player's own save already holds. */
@@ -148,4 +186,17 @@ export class MailboxSystem {
   getAllUsernames(): string[] {
     return Array.from(this.boxes.keys());
   }
+
+  private takeOut(username: string, entryId: string): MailboxEntry | null {
+    const list = this.boxes.get(username);
+    const idx = list?.findIndex(e => e.id === entryId) ?? -1;
+    if (!list || idx < 0) return null;
+    const [entry] = list.splice(idx, 1);
+    if (list.length === 0) this.boxes.delete(username);
+    return entry;
+  }
+}
+
+function isFromPlayer(entry: MailboxEntry, username: string): boolean {
+  return entry.fromUsername === username && entry.staffGiftId === undefined;
 }

@@ -180,6 +180,8 @@ export interface TradeOfferItem {
 export interface TradeOffer {
   username: string;
   items: TradeOfferItem[];
+  /** Already out of the player's purse: the trade holds it until it is done or called off. */
+  gold?: number;
 }
 
 /**
@@ -207,6 +209,11 @@ export interface TradeState {
 }
 
 // --- Mailbox / Gift System ---
+/** How long a player's gift waits before it goes back to its sender. */
+export const GIFT_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
+/** Gifts with gold one player can have waiting in another's mailbox. */
+export const MAX_GOLD_GIFTS_WAITING = 10;
+
 /** What one mailbox entry holds: an item stack, gold, or both. The same shape for gifts from staff and from players. */
 export interface MailboxContents {
   itemId?: string;
@@ -220,6 +227,8 @@ export interface MailboxEntry extends MailboxContents {
   id: string;
   fromUsername: string;
   sentAt: number;
+  /** When it goes back to its sender. Only player gifts on their way out have one. */
+  expiresAt?: number;
   /** From the game's staff, with the send it belongs to: it can be taken or thrown away, never sent back. */
   staffGiftId?: string;
   /** True if this entry is a returned (denied) gift back to the original sender. */
@@ -556,12 +565,15 @@ export interface ClientProposeTradeMessage {
   type: 'propose_trade';
   targetUsername: string;
   items: TradeOfferItem[];
+  gold?: number;
 }
 
 export interface ClientCounterTradeMessage {
   type: 'counter_trade';
   tradeId: string;
   items: TradeOfferItem[];
+  /** Required, 0 included, once either side of the trade holds gold: a page that can't show gold never sends it. */
+  gold?: number;
 }
 
 export interface ClientConfirmTradeMessage {
@@ -569,6 +581,8 @@ export interface ClientConfirmTradeMessage {
   tradeId: string;
   /** Must match the current `TradeState.nonce` — see TradeState.nonce. */
   nonce: string;
+  /** The gold on screen, going out and coming in. Required once either side of the trade holds gold. */
+  gold?: { give: number; get: number };
 }
 
 export interface ClientCancelTradeMessage {
@@ -579,8 +593,10 @@ export interface ClientCancelTradeMessage {
 export interface ClientSendGiftMessage {
   type: 'send_gift';
   targetUsername: string;
-  itemId: string;
-  quantity: number;
+  /** With `quantity`; a gift of gold alone has neither. */
+  itemId?: string;
+  quantity?: number;
+  gold?: number;
 }
 
 export interface ClientAcceptGiftMessage {
@@ -591,6 +607,8 @@ export interface ClientAcceptGiftMessage {
 export interface ClientDenyGiftMessage {
   type: 'deny_gift';
   entryId: string;
+  /** The player agreed to lose a gift that already came back to them. */
+  discard?: boolean;
 }
 
 export type ClientSocialMessage =

@@ -63,6 +63,7 @@ import {
   withArticle,
   POTION_BELT_SLOTS,
   MAX_ELIXIR_MINUTES,
+  RECALL_COOLDOWN_MS,
   addCraftXp,
   xpForCraftLevel,
   getCraftSkillName,
@@ -194,9 +195,11 @@ import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
-import { TOWN_ROOM_TYPE, hasPortalItems, portalDestination } from './TownPortal.js';
+import { TOWN_ROOM_TYPE, portalDestination } from './TownPortal.js';
 import { waypointsOf } from './Waypoints.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
+import { questChains, questGiverRooms, questsOpenedNext } from './QuestChains.js';
+import type { QuestChainInput } from './QuestChains.js';
 import { gateIndex, gatesOpenedByLevel } from './GateIndexCache.js';
 import type { GameOutcomeSink } from './GameOutcomes.js';
 import { roomLevelBands } from './RoomLevels.js';
@@ -286,6 +289,7 @@ export class PlayerSession {
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
   private boundRoomId: string | null = null;
+  private recallReadyAt = 0;
   private foundWaypoints = new Set<string>();
   outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number) => void;
@@ -554,12 +558,21 @@ export class PlayerSession {
     const room = roomId ? this.content.getTileById(roomId) : undefined;
     if (room?.type !== TOWN_ROOM_TYPE) return itemRefusal('You can only bind yourself in a town.');
     this.boundRoomId = room.id;
-    this.addLogEntry(`Town portals will now bring you to ${room.name}.`, 'unlock');
+    this.addLogEntry(`${room.name} is now your town. Returning to town and town portals bring you here.`, 'unlock');
     return null;
   }
 
   getPortalRoomId(): string | undefined {
-    return portalDestination(this.content, this.boundRoomId)?.id;
+    return portalDestination(this.content, this.grids, this.boundRoomId);
+  }
+
+  /** When this player can next return to town. A clock set back can't make the wait longer than a whole one. */
+  getRecallReadyAt(now: number): number {
+    return Math.min(this.recallReadyAt, now + RECALL_COOLDOWN_MS);
+  }
+
+  startRecallCooldown(readyAt: number): void {
+    this.recallReadyAt = readyAt;
   }
 
   /** Why the scroll can't be read, whoever leads the party; null when it can. */
@@ -1050,11 +1063,14 @@ export class PlayerSession {
   ): QuestGuide | undefined {
     if (!this.character) return undefined;
     const mapId = this.getMapId();
-    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${mapId}`;
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${mapId}:${this.unlockSystem.unlockedCount}`;
     const now = Date.now();
     const cached = this.questGuide;
     if (cached && cached.key === key && now >= cached.computedAt && now < cached.staleAt) return cached.guide;
 
+    const chainInput = this.questChainInput(now);
+    const chains = questChains(chainInput);
+    const next = questsOpenedNext(chainInput);
     const guide = buildQuestGuide({
       catalog: allQuests,
       completedIds: this.quests.getCompletedQuestIds(),
@@ -1066,8 +1082,23 @@ export class PlayerSession {
       currentMapId: mapId,
       limitQuestId: this.levelLimit()?.questId,
     }, availableQuestIds);
+    if (chains.length > 0) guide.chains = chains;
+    if (next.length > 0) guide.next = next;
     this.questGuide = { key, guide, computedAt: now, staleAt: nextWeeklyReopening(weeklyCompletions, now) };
     return guide;
+  }
+
+  private questChainInput(now: number): QuestChainInput {
+    return {
+      catalog: this.content.getQuestCatalog(),
+      completedIds: this.quests.getCompletedQuestIds(),
+      activeIds: this.quests.getActiveQuestIds(),
+      level: this.getLevel(),
+      weeklyCompletions: this.quests.getWeeklyCompletions(),
+      now: new Date(now),
+      givers: questGiverRooms(this.content),
+      isRoomFound: roomId => this.isTileIdUnlocked(roomId),
+    };
   }
 
   /** Quest data block for the state message: active progress, completed history, defs, offered IDs. */
@@ -1262,6 +1293,10 @@ export class PlayerSession {
       this.logLevelUps(levelsGained);
     }
     this.addLogEntry(`Completed quest: ${def.name}`, 'victory');
+    for (const next of questsOpenedNext(this.questChainInput(Date.now()))) {
+      if (next.afterId !== questId || !next.name) continue;
+      this.addLogEntry(`Next quest: ${questTitle({ name: next.name })}. Talk to ${next.npcName}.`, 'unlock', { roomId: next.roomId });
+    }
     this.announceOpenings(before);
     return { success: true };
   }
@@ -1305,10 +1340,9 @@ export class PlayerSession {
       if (isElixirActive(this.activeElixir, Date.now())) charState.activeElixir = { ...this.activeElixir };
       if (this.loadouts.length > 0) charState.loadouts = this.loadouts;
       if (this.knownRecipes.size > 0) charState.knownRecipeIds = [...this.knownRecipes];
-      if (hasPortalItems(this.content)) {
-        const boundRoomId = this.getPortalRoomId();
-        if (boundRoomId) charState.boundRoomId = boundRoomId;
-      }
+      const boundRoomId = this.getPortalRoomId();
+      if (boundRoomId) charState.boundRoomId = boundRoomId;
+      if (this.recallReadyAt > Date.now()) charState.recallReadyAt = this.recallReadyAt;
       const levelLimit = this.levelLimit();
       if (levelLimit) charState.levelLimit = levelLimit;
       const inventory = this.character.inventory;
@@ -2291,6 +2325,7 @@ export class PlayerSession {
     this.loadouts = [];
     this.knownRecipes.clear();
     this.boundRoomId = null;
+    this.recallReadyAt = 0;
     this.foundWaypoints.clear();
 
     this.battleCount = 0;
@@ -2377,6 +2412,7 @@ export class PlayerSession {
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
       boundRoomId: this.boundRoomId ?? undefined,
+      recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -2536,6 +2572,9 @@ export class PlayerSession {
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
     session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
+    session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
+      ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
+      : 0;
     session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time

@@ -2,6 +2,7 @@ import type {
   CompletedQuestEntry,
   LevelLimit,
   MainStoryStep,
+  QuestChainView,
   QuestDefinition,
   QuestGuide,
   QuestObjective,
@@ -17,6 +18,7 @@ import { levelLimitHtml, objectiveHtml, questStepHtml, rewardsLineHtml, scopeBad
 import {
   giverLocations,
   levelLimitText,
+  nextQuestText,
   nextStoryStep,
   pausedLimit,
   pausedLimitText,
@@ -34,6 +36,8 @@ import { noteScreenOpened } from './screenOpened';
 
 const UNKNOWN_QUEST = 'Unknown quest';
 const NO_ACTIVE_QUESTS = `<div class="quest-log-empty">No active quests. Talk to the people you meet to find work.</div>`;
+
+const MAX_NEXT_ROWS = 3;
 
 interface CardStyle {
   main?: boolean;
@@ -67,6 +71,7 @@ export class QuestLog {
   private currentMapId: string | undefined;
   private level: number | undefined;
   private paused: LevelLimit | null = null;
+  private chains: ReadonlyMap<string, QuestChainView> = new Map();
   /** Maps a row can open besides the party's: those with a found room. */
   private viewableMapIds: ReadonlySet<string> = new Set();
 
@@ -159,6 +164,7 @@ export class QuestLog {
     this.currentMapId = state?.currentMapId;
     this.level = state?.character?.level;
     this.paused = pausedLimit(state?.character);
+    this.chains = new Map((guide?.chains ?? []).map(chain => [chain.questId, chain]));
     this.viewableMapIds = this.worldCache.viewableMapIds(state?.unlocked ?? []);
 
     const otherHtml = other.map(entry => this.renderActive(entry, defs[entry.questId], resolutions, unlocked)).join('');
@@ -167,7 +173,7 @@ export class QuestLog {
     const completedHtml = this.renderCompleted(state?.completedQuests ?? [], defs, state?.weeklyCompletions ?? {});
 
     if (!guide) return this.renderPaused() + giversHtml + otherHtml + emptyHtml + completedHtml;
-    return this.renderPaused() + this.renderMainStory(main, guide, defs, resolutions, unlocked) + otherHtml + emptyHtml + giversHtml + completedHtml;
+    return this.renderPaused() + this.renderMainStory(main, guide, defs, resolutions, unlocked) + otherHtml + emptyHtml + this.renderNext(guide) + giversHtml + completedHtml;
   }
 
   private renderPaused(): string {
@@ -194,6 +200,24 @@ export class QuestLog {
         <div class="quest-log-main-title">Main Story</div>
         ${cards.join('')}
         ${stepHtml}
+      </div>
+    `;
+  }
+
+  /** Side quests that finished ones opened; the main story shows its own next step. */
+  private renderNext(guide: QuestGuide): string {
+    const rows = (guide.next ?? []).filter(next => !next.main).slice(0, MAX_NEXT_ROWS).map(next => {
+      const room = next.roomId ? this.worldCache.getTileByGuid(next.roomId) : undefined;
+      const text = escapeHtml(nextQuestText(next, room?.name));
+      return !this.onGoToRoom || !room || !this.canOpenMap(room.mapId)
+        ? `<li class="quest-log-next-row">${text}</li>`
+        : `<li class="quest-log-next-row"><button type="button" class="quest-log-go" data-room-id="${escapeHtml(room.id)}">${text}</button></li>`;
+    });
+    if (rows.length === 0) return '';
+    return `
+      <div class="quest-log-givers quest-log-next">
+        <div class="quest-log-givers-title">Next in your quest chains</div>
+        <ul class="quest-log-givers-list">${rows.join('')}</ul>
       </div>
     `;
   }
@@ -271,6 +295,7 @@ export class QuestLog {
           </span>
         </div>
         ${style.leadsTo ? `<div class="quest-card-leads">Needed for the main story (${escapeHtml(questTitle({ name: style.leadsTo }))})</div>` : ''}
+        ${def ? chainHtml(this.chains.get(entry.questId), def) : ''}
         ${def ? levelLimitHtml(def, this.level) : ''}
         ${def?.description ? `<div class="quest-card-desc">${escapeHtml(def.description)}</div>` : ''}
         ${def ? questStepHtml(def, entry.progress) : ''}
@@ -354,6 +379,21 @@ export class QuestLog {
       </div>
     `;
   }
+}
+
+/** The finished steps, this quest and a sign that more follows, without saying what. */
+function chainHtml(chain: QuestChainView | undefined, def: QuestDefinition): string {
+  if (!chain) return '';
+  const earlier = chain.earlier ? `<li class="quest-chain-step quest-chain-done">${chain.earlier} earlier</li>` : '';
+  const finished = chain.finished.map(step =>
+    `<li class="quest-chain-step quest-chain-done"><span aria-hidden="true">✓</span> ${escapeHtml(questTitle(step))}</li>`);
+  return `
+    <ol class="quest-chain" aria-label="Quest chain">
+      ${earlier}${finished.join('')}
+      <li class="quest-chain-step quest-chain-now" aria-current="step">${escapeHtml(questTitle(def))}</li>
+      ${chain.more ? '<li class="quest-chain-step quest-chain-more">More to come</li>' : ''}
+    </ol>
+  `;
 }
 
 function completedRowHtml(

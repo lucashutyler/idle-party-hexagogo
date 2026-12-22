@@ -137,7 +137,7 @@ export class GameLoop {
     this.grids = new WorldGrids(this.contentStore);
     console.log(`[Startup] World grids built (${this.grids.totalSize()} tiles across ${this.grids.mapIds().length} map(s)) in ${(performance.now() - t).toFixed(1)}ms`);
 
-    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore });
+    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore });
     if (replayed) console.log('[Startup] Finished a save that was cut short');
 
     // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
@@ -158,6 +158,7 @@ export class GameLoop {
       this.store,
       this.mailboxStore,
       this.saveJournal,
+      this.tradeStore,
     );
     this.playerManager.partyBattles.setForecaster(this.forecaster);
 
@@ -169,7 +170,7 @@ export class GameLoop {
 
     t = performance.now();
     const savedTrades = await this.tradeStore.load();
-    this.playerManager.trades.restoreFromSaveData(savedTrades);
+    const droppedTradeGold = this.playerManager.trades.restoreFromSaveData(savedTrades);
     console.log(`[Startup] TradeStore loaded (${savedTrades.length} trades) in ${(performance.now() - t).toFixed(1)}ms`);
 
     const savedCommissions = await this.commissionStore.load();
@@ -195,6 +196,8 @@ export class GameLoop {
     } else {
       console.log('[GameLoop] No save files found — fresh start');
     }
+
+    this.playerManager.returnDroppedTradeGold(droppedTradeGold);
 
     const orphaned = this.playerManager.reconcileCommissions();
     if (orphaned > 0) console.log(`[Startup] Returned ${orphaned} commission(s) whose job was lost`);
@@ -337,7 +340,6 @@ export class GameLoop {
     await this.playerManager.saveAll(this.store);
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
     await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
-    await this.tradeStore.save(this.playerManager.trades.getAllTrades());
     await this.commissionStore.save(this.playerManager.commissions.snapshot());
     await this.contentStore.persistIfDirty();
     await this.versionStore.save();

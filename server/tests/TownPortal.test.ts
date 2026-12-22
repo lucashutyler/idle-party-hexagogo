@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RECALL_COOLDOWN_MS } from '@idle-party-rpg/shared';
 import type { ItemDefinition } from '@idle-party-rpg/shared';
+import type { PlayerSaveData } from '../src/game/GameStateStore.js';
+import { PlayerSession } from '../src/game/PlayerSession.js';
 import { DUNGEON, ROOM, STURDY, setupTravel } from './routeTravelFixture.js';
 import type { RoomKey, TravelOptions, TravelWorld } from './routeTravelFixture.js';
 
@@ -40,9 +43,9 @@ describe('binding to a town', () => {
     expect(t.sessions.ann.getPortalRoomId()).toBe(ROOM.w0);
   });
 
-  it('tells the client nothing in a world without portals', async () => {
+  it('tells the client the town in a world without portals too, for returning to it', async () => {
     const t = await setupTravel(['ann']);
-    expect(t.sessions.ann.getState([]).character).not.toHaveProperty('boundRoomId');
+    expect(t.sessions.ann.getState([]).character?.boundRoomId).toBe(ROOM.w0);
   });
 });
 
@@ -142,5 +145,78 @@ describe('reading a town portal', () => {
     const restart = vi.spyOn(t.timerOf('ann'), 'restartBattle');
     t.pm.handleUsePortal('ann', 'scroll');
     expect(restart).toHaveBeenCalledOnce();
+  });
+});
+
+describe('returning to town', () => {
+  const START = Date.UTC(2026, 5, 10, 12);
+  const recall = (t: TravelWorld, username: string, now = START) => t.pm.handleRecall(username, now);
+
+  beforeEach(() => { vi.useFakeTimers({ now: START, toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('takes the whole party to the player\'s town for free, then makes that player wait', async () => {
+    const t = await portalWorld(['ann', 'bo']);
+    t.befriend('ann', 'bo');
+    t.join('ann', 'bo');
+    bindAt(t, 'ann', 'e1');
+    t.placeParty('ann', 'b0');
+    expect(recall(t, 'ann')).toEqual({ success: true });
+    expect([t.roomOf('ann'), t.roomOf('bo')]).toEqual([ROOM.e1, ROOM.e1]);
+    expect(t.logOf('bo')).toContain('Your party returned to Room e1.');
+    expect(t.sessions.ann.getState([]).character?.recallReadyAt).toBe(START + RECALL_COOLDOWN_MS);
+    expect(t.sessions.bo.getState([]).character).not.toHaveProperty('recallReadyAt');
+
+    t.placeParty('ann', 'b0');
+    expect(recall(t, 'ann', START + RECALL_COOLDOWN_MS - 1)).toEqual({ success: false, error: expect.stringMatching(/in 1 minute\./) });
+    expect(t.roomOf('ann')).toBe(ROOM.b0);
+    expect(recall(t, 'ann', START + RECALL_COOLDOWN_MS)).toEqual({ success: true });
+  });
+
+  it('goes to the start room for a player with no town', async () => {
+    const t = await portalWorld(['ann']);
+    t.placeParty('ann', 'b0');
+    expect(recall(t, 'ann')).toEqual({ success: true });
+    expect(t.roomOf('ann')).toBe(ROOM.w0);
+  });
+
+  it('starts no wait when it is refused', async () => {
+    const t = await portalWorld(['ann', 'bo']);
+    expect(recall(t, 'ann')).toEqual({ success: false, error: expect.stringMatching(/already there/) });
+    bindAt(t, 'ann', 'e1');
+    t.placeParty('ann', 'w0');
+    t.befriend('ann', 'bo');
+    t.join('ann', 'bo');
+    expect(recall(t, 'ann')).toEqual({ success: false, error: expect.stringMatching(/hasn't found/) });
+    expect(recall(t, 'bo')).toEqual({ success: false, error: expect.stringMatching(/owner or a leader/) });
+    expect(t.pm.partyBattles.enterDungeon(t.partyOf('ann'), DUNGEON.id)).toMatchObject({ success: true });
+    expect(recall(t, 'ann')).toEqual({ success: false, error: expect.stringMatching(/dungeon/i) });
+    for (const session of Object.values(t.sessions)) expect(session.getRecallReadyAt(START)).toBeLessThanOrEqual(START);
+  });
+
+  it('is refused into a gated town', async () => {
+    const t = await portalWorld(['ann', 'bo'], ['e1'], { gates: { e1: { minLevel: 5 } } });
+    t.levelTo('ann', 5);
+    bindAt(t, 'ann', 'e1');
+    t.placeParty('ann', 'w0');
+    t.befriend('ann', 'bo');
+    t.join('ann', 'bo');
+    t.reveal('bo', 'e1');
+    expect(recall(t, 'ann')).toEqual({ success: false, error: expect.stringMatching(/level 5/i) });
+  });
+
+  it('keeps the wait over a restart, never longer than a whole one', async () => {
+    const t = await portalWorld(['ann']);
+    t.placeParty('ann', 'w1');
+    recall(t, 'ann');
+    const save = t.sessions.ann.toSaveData();
+    expect(save.recallReadyAt).toBe(START + RECALL_COOLDOWN_MS);
+    const load = (recallReadyAt: unknown) => PlayerSession.fromSaveData({ ...save, recallReadyAt } as PlayerSaveData, t.grids, t.content).getRecallReadyAt(START);
+    expect(load(save.recallReadyAt)).toBe(START + RECALL_COOLDOWN_MS);
+    expect(load(START + 99 * RECALL_COOLDOWN_MS)).toBe(START + RECALL_COOLDOWN_MS);
+    expect(load(undefined)).toBe(0);
+    expect(load('soon')).toBe(0);
+    vi.setSystemTime(START + RECALL_COOLDOWN_MS);
+    expect(t.sessions.ann.toSaveData().recallReadyAt).toBeUndefined();
   });
 });

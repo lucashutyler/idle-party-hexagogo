@@ -175,7 +175,7 @@ describe('items a quest still needs', () => {
   it('refuses to offer a kept item in a trade', async () => {
     const { pm } = await knight({ moon_key: 2, wolf_fang: 1 });
     expect(pm.tradeOffer('hero', [{ itemId: 'wolf_fang', quantity: 1 }, { itemId: 'moon_key', quantity: 1 }])).toEqual(protectedRefusal);
-    expect(pm.tradeOffer('hero', [{ itemId: 'wolf_fang', quantity: 1 }])).toEqual([{ itemId: 'wolf_fang', quantity: 1 }]);
+    expect(pm.tradeOffer('hero', [{ itemId: 'wolf_fang', quantity: 1 }])).toEqual({ items: [{ itemId: 'wolf_fang', quantity: 1 }], gold: 0 });
   });
 
   it('refuses to destroy a kept item that is equipped to make room, but lets one be equipped', async () => {

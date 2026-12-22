@@ -346,8 +346,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [ ] Town interactions (shops, inns, etc.)
 - [ ] Currency system
 - [x] Item/equipment system (4 items, 4 equip slots, inventory with stacking)
-- [x] Trading between players (asynchronous multi-item trades, no same-room requirement, persists across server restarts, per-trade confirm nonce)
-- [x] Item gifting (mailbox-based, accept/deny, declined gifts return to sender)
+- [x] Trading between players (asynchronous trades of items and gold, the gold held by the trade until it is done or called off, no same-room requirement, persists across server restarts, per-trade confirm nonce)
+- [x] Gifts of items and gold (mailbox-based, accept/deny, declined gifts return to sender, and so do gifts not opened in 30 days)
 
 ### Crafting
 - [x] Crafting framework (per-player FIFO queue, materials reserved at queue time, offline progression, save/restore)
@@ -371,6 +371,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Quest rewards (XP, gold, item)
 - [x] Quest scope (solo party only OR party-shared), prerequisites, weekly-repeatable
 - [x] Quest log (utility strip or rail: who has new quests for you, active quests with ready-to-turn-in first and where to turn them in, rows that take you to the room, progress bars; completed quests behind a toggle)
+- [x] Quest chains (finished steps and "More to come" on each quest's card, and what a turn-in opened; a quest or giver not found yet is never named)
 - [x] Quest discovery (green `!` on NPCs with a quest you can take, quest destinations outlined on the map, objectives name rooms instead of coordinates)
 - [x] Quest popup feedback (Accept / Turn In show progress and the reason for any refusal)
 - [x] Main story guide (main-story quests pinned in gold in the Quest Log with the next step even before it can be taken, a goal line under the battle, a Quests dot when someone in your room has a quest; a visit counts when you accept a quest in its room)
@@ -440,6 +441,8 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Bulk sell (pick several stacks in a shop and sell them together; the prompt lists every item and marks rare, enhanced and loadout items)
 - [x] Salvage gear for materials (per-item material table with chances; quest items protected, set gems returned, refused when the bags might overflow)
 - [x] Town portal scrolls (bind to a town, then take the whole party there; room gates and dungeon runs respected)
+- [x] Return to town (the Maps sheet takes the whole party to your town for free, once every 30 minutes)
+- [x] Drag items on the Hero screen to wear them, take them off or sell them (long press on touch; every tap still works)
 - [x] Waypoints (optional per room; visit one, then the owner or a leader can take the party there from any other waypoint for a set price)
 - [x] Map search (find any room you have found by its name, zone or what stands in it; the map zooms out to show it and your party)
 - [x] Status resistance on gear, gems, elixirs and sets (shorter stuns and silences, weaker poisons and bleeds; capped at 40%)

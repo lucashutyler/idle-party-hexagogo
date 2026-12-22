@@ -5,7 +5,7 @@ import type { MailboxContents } from '@idle-party-rpg/shared';
 import type { ClientCommission, Commission, CommissionCrafter, CraftJob, EnhanceChoice, ItemStack } from '@idle-party-rpg/shared';
 import { parseNotificationPreferences, areasLeadInto, areasReachedFrom, offsetToCube, getZone, hireLevelLimitText, isBlockedUser, isChatMention, isHireWithinLevelLimit, isWholeItemCount, partyInviteExpiresAt, PARTY_INVITE_TTL_MS, ROUTE_WARNING_KINDS, autoAcceptMatches } from '@idle-party-rpg/shared';
 import type { AutoAcceptFacts, PartyHeadingInfo, PartyJoinRequest, RouteWarning } from '@idle-party-rpg/shared';
-import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOfferItem, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
+import type { HexGrid, HexTile, OtherPlayerState, PlayerListEntry, ClientSocialState, ChatChannelType, ChatRefusalCount, ChatMessage, PartyGridPosition, PartyRole, ClassName, HiredHenchman, NotificationEntry, RoomEntryFailure, GamePartyMember, AutoRetreatPct, ServerBestiaryMessage, ServerChatSeenMessage, ServerCodexMessage, PartyAutoRetreatInfo, ForecastRequestTarget, ServerForecastMessage, ServerErrorMessage, TradeOffer, TradeState, PartyInvite, RouteWarningKind, LockTarget, RoomLockInfo, ServerLockInfoMessage } from '@idle-party-rpg/shared';
 import { PlayerSession } from './PlayerSession.js';
 import type { WorldGrids } from './WorldGrids.js';
 import type { GameStateStore, PlayerSaveData, SavedPartyHeading, SavedPartyInvite, SavedPartyJoinRequest } from './GameStateStore.js';
@@ -19,7 +19,9 @@ import type { GuildData, GuildStore } from './social/GuildStore.js';
 import { ChatSystem } from './social/ChatSystem.js';
 import { parseChatLine } from './social/chatCommands.js';
 import { PartySystem, INVITE_NO_LONGER_VALID, INVITE_NOT_FOUND, JOIN_REQUEST_NOT_FOUND, canMove } from './social/PartySystem.js';
-import { TradeSystem, INVALID_TRADE_ITEMS, parseOfferItems } from './social/TradeSystem.js';
+import { TradeSystem, INVALID_TRADE_ITEMS, TRADE_NONCE_MISMATCH, TRADE_NO_LONGER_VALID, hasTradeGold, parseOffer, swapTradeItems } from './social/TradeSystem.js';
+import type { ParsedOffer } from './social/TradeSystem.js';
+import type { TradeStore } from './social/TradeStore.js';
 import { MailboxSystem, mailboxesWithEntriesFrom } from './social/MailboxSystem.js';
 import { CommissionSystem } from './social/CommissionSystem.js';
 import type { MailboxStore, Mailboxes } from './social/MailboxStore.js';
@@ -49,7 +51,7 @@ import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPL
 import {
   GUILD_BANK_LIMIT, GUILD_BANK_LIMIT_REFUSAL, GUILD_EVENT_ANSWER_LIMIT, GUILD_EVENT_ANSWER_LIMIT_REFUSAL, GUILD_EVENT_LIMIT, GUILD_EVENT_LIMIT_REFUSAL,
 } from './social/ChatRateLimiter.js';
-import { MAX_GOLD, MAX_STACK, outranks } from '@idle-party-rpg/shared';
+import { GIFT_EXPIRY_MS, MAX_GOLD, MAX_GOLD_GIFTS_WAITING, MAX_STACK, RECALL_COOLDOWN_MS, outranks } from '@idle-party-rpg/shared';
 import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage } from '@idle-party-rpg/shared';
 import { GuildAchievements } from './social/GuildAchievements.js';
 import { GuildBanks } from './social/GuildBank.js';
@@ -147,6 +149,14 @@ function isSavedPartyHeading(value: unknown): value is SavedPartyHeading {
 
 /** What a double tap gets once the first tap has gone through. */
 export const GIFT_NOT_FOUND = 'Gift not found';
+const GIFT_SWEEP_MS = 60_000;
+/** The code is one that pages from before trades had gold already show as a toast. */
+const UNSEEN_GOLD_REFUSAL: ServerErrorMessage = {
+  type: 'error',
+  message: 'This trade has gold in it that this page can\'t show. Reload the page, then decide.',
+  code: 'gift_refused',
+};
+const TRADE_PLAYER_AWAY = 'That player can\'t trade right now.';
 export const LONE_LEAVE_REFUSAL = 'You can\'t leave: you\'re the only player in your party.';
 /** One message for a block and a missing character, so a refusal doesn't reveal a block. */
 export const INVITE_REFUSED = 'That player can\'t be invited.';
@@ -260,6 +270,7 @@ export class PlayerManager {
   private journalOnDisk = false;
   /** Being suspended: their save is already being taken, so nothing may move between them and a guild bank. */
   private readonly suspending = new Set<string>();
+  private nextGiftSweepAt = 0;
   readonly friends: FriendsSystem;
   readonly guilds: GuildSystem;
   readonly guildScores: GuildScores;
@@ -279,7 +290,7 @@ export class PlayerManager {
   private outcomes?: GameOutcomeSink;
   private readonly serverVersion = Date.now().toString();
 
-  constructor(grids: WorldGrids, content: ContentStore, private readonly guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore, private readonly saveJournal?: SaveJournalStore) {
+  constructor(grids: WorldGrids, content: ContentStore, private readonly guildStore: GuildStore, accountStore: AccountStore, store: GameStateStore, mailboxStore?: MailboxStore, private readonly saveJournal?: SaveJournalStore, private readonly tradeStore?: Pick<TradeStore, 'save'>) {
     this.mailboxStore = mailboxStore;
     this.grids = grids;
     this.content = content;
@@ -457,6 +468,11 @@ export class PlayerManager {
    * Called by admin deactivation — fully vanishes the player from the game.
    */
   async banPlayer(username: string, store?: GameStateStore): Promise<void> {
+    for (const trade of this.trades.cancelAllForPlayer(username, 'Player suspended')) {
+      this.returnTradeGold(trade);
+      const partner = trade.initiator.username === username ? trade.target?.username : trade.initiator.username;
+      if (partner) this.sendStateToPlayer(partner);
+    }
     this.suspending.add(username);
     try {
       await this.removeFromGame(username, store);
@@ -468,15 +484,6 @@ export class PlayerManager {
   private async removeFromGame(username: string, store?: GameStateStore): Promise<void> {
     const saveStore = store ?? this.store;
     const session = this.sessions.get(username);
-
-    // Cancel all active trades involving this player
-    const cancelledTrades = this.trades.cancelAllForPlayer(username, 'Player suspended');
-    for (const t of cancelledTrades) {
-      const partner = t.initiator.username === username
-        ? t.target?.username
-        : t.initiator.username;
-      if (partner) this.sendStateToPlayer(partner);
-    }
 
     // Save current state before removal (freezes XP/inventory at ban time)
     if (session) {
@@ -545,6 +552,8 @@ export class PlayerManager {
    */
   renamePlayer(oldUsername: string, newUsername: string): boolean {
     this.mailboxes.rename(oldUsername, newUsername);
+    this.mailboxes.renameSender(oldUsername, newUsername);
+    this.trades.rename(oldUsername, newUsername);
     this.commissions.rename(oldUsername, newUsername);
     this.notifications.rename(oldUsername, newUsername);
     this.outbox.rename(oldUsername, newUsername);
@@ -560,8 +569,12 @@ export class PlayerManager {
     const blockers = this.getAllSessions().filter(session => session.moveBlockToNewName(oldUsername, newUsername));
     if (blockers.length === 0) return;
 
-    this.store.saveAll(blockers.map(blocker => this.saveDataFor(blocker)))
-      .catch(err => console.error(`[PlayerManager] Failed to save blocks moved to "${newUsername}":`, err));
+    // A player with a move that waits for the save journal can't be written on their own.
+    const alone = blockers.filter(blocker => !this.savedTogether.has(blocker.username));
+    if (alone.length > 0) {
+      this.store.saveAll(alone.map(blocker => this.saveDataFor(blocker)))
+        .catch(err => console.error(`[PlayerManager] Failed to save blocks moved to "${newUsername}":`, err));
+    }
     for (const blocker of blockers) this.sendStateToPlayer(blocker.username);
   }
 
@@ -3110,6 +3123,28 @@ export class PlayerManager {
     return result;
   }
 
+  /** Take the whole party back to this player's town for free. Refused, the wait doesn't start. */
+  handleRecall(username: string, now = Date.now()): PortalResult {
+    const session = this.sessions.get(username);
+    const partyId = session?.getPartyId();
+    if (!session?.hasCharacter() || !partyId) return { success: false, error: moveRefusalText('no_party') };
+    const member = this.parties.getParty(partyId)?.members.find(m => m.username === username);
+    if (!member || !canMove(member.role)) return { success: false, error: LEADERS_ONLY.travel };
+    const wait = session.getRecallReadyAt(now) - now;
+    if (wait > 0) {
+      const minutes = Math.ceil(wait / 60_000);
+      return { success: false, error: `You can return to town again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.` };
+    }
+    const roomId = session.getPortalRoomId();
+    if (!roomId) return { success: false, error: moveRefusalText('gone') };
+    const result = this.partyBattles.portalTo(partyId, roomId, () => session.startRecallCooldown(now + RECALL_COOLDOWN_MS), {
+      notFound: "Someone in your party hasn't found that town yet.",
+      arrived: name => `Your party returned to ${name}.`,
+    });
+    if (result.success) this.noteOwnTravelOrder(username);
+    return result;
+  }
+
   /** Check if two players are on the same tile (uses party positions). */
   areSameTile(a: string, b: string): boolean {
     const sa = this.sessions.get(a);
@@ -3156,6 +3191,7 @@ export class PlayerManager {
    */
   tickAllCrafting(now: number = Date.now()): void {
     this.expireCommissions(now);
+    this.returnExpiredGifts(now);
     for (const [username, session] of this.sessions) {
       if (session.processCraftCompletions(now)) {
         if (this.playerConnections.has(username)) {
@@ -3608,6 +3644,12 @@ export class PlayerManager {
       this.partyBattles.destroyEntry(partyId);
     }
 
+    // Gold a trade holds is part of the purse the reset empties.
+    for (const trade of this.trades.getAllTrades()) {
+      this.trades.cancelTrade(trade.id, trade.initiator.username);
+      this.saveTogether(trade.initiator.username, ...(trade.target ? [trade.target.username] : []));
+    }
+
     // Disband all parties
     this.parties.disbandAll();
 
@@ -3650,8 +3692,10 @@ export class PlayerManager {
   }
 
   /** Returns why the gift can't be sent, or null once it has gone. A quest item's refusal carries its own code. */
-  sendGift(fromUsername: string, targetUsername: string, itemId: string, quantity: number): string | ServerErrorMessage | null {
-    if (!isWholeItemCount(quantity)) return 'Invalid quantity';
+  sendGift(fromUsername: string, targetUsername: string, itemId: string | null, quantity: number, gold = 0): string | ServerErrorMessage | null {
+    if (itemId === null && gold === 0) return 'Pick something to send';
+    if (itemId !== null && !isWholeItemCount(quantity)) return 'Invalid quantity';
+    if (gold !== 0 && !isWholeItemCount(gold)) return 'Pick a whole amount of gold';
     const target = this.accountStore.findByUsername(targetUsername);
     if (!target?.username) return 'Player not found';
     // Accounts match a name in any case, but mailboxes are keyed by the exact one.
@@ -3660,13 +3704,23 @@ export class PlayerManager {
     // One message for both, so a refusal doesn't reveal that someone blocked you.
     if (target.deactivated || this.isTradeBlocked(fromUsername, toUsername)) return 'That player can\'t receive gifts';
     const sender = this.sessions.get(fromUsername);
-    if (!sender) return 'No session';
-    const kept = sender.protectedItemRefusal(itemId);
-    if (kept) return kept;
-    if (!sender.removeFromInventory(itemId, quantity)) return 'Not enough items in inventory';
+    if (!sender || this.suspending.has(fromUsername)) return 'No session';
+    if (sender.getGold() < gold) return 'You don\'t have that much gold';
+    if (gold > 0) {
+      const waiting = this.mailboxes.getMailbox(toUsername).filter(e => e.gold && !e.returned && e.fromUsername === fromUsername).length;
+      if (waiting >= MAX_GOLD_GIFTS_WAITING) return `${toUsername} still has ${waiting} gifts of gold from you to open`;
+    }
+    if (itemId !== null) {
+      const kept = sender.protectedItemRefusal(itemId);
+      if (kept) return kept;
+      if (!sender.removeFromInventory(itemId, quantity)) return 'Not enough items in inventory';
+    }
+    if (gold > 0) sender.deductGold(gold, 'gold_gifts_sent');
 
-    this.mailboxes.addEntry(toUsername, fromUsername, itemId, quantity);
-    sender.addLogEntry(`Sent ${this.giftLabel(itemId, quantity)} to ${toUsername}`, 'unlock');
+    const contents = { ...(itemId !== null ? { itemId, quantity } : {}), ...(gold > 0 ? { gold } : {}) };
+    this.mailboxes.addContents(toUsername, fromUsername, contents, { expiresAt: Date.now() + GIFT_EXPIRY_MS });
+    this.saveTogether(fromUsername);
+    sender.addLogEntry(`Sent ${this.contentsLabel(contents)} to ${toUsername}`, 'unlock');
 
     this.sendStateToPlayer(fromUsername);
     this.sendStateToPlayer(toUsername);
@@ -3821,7 +3875,7 @@ export class PlayerManager {
   private returnCommission(commission: Commission): void {
     this.commissions.remove(commission.id);
     this.deliverItems(commission.owner, commission.crafter, commission.escrow);
-    if (commission.tipGold > 0) this.sessions.get(commission.owner)?.grantGold(commission.tipGold, 'gold_tips_returned');
+    this.giveBackGold(commission.owner, commission.crafter, commission.tipGold, 'gold_tips_returned');
     this.sendStateToPlayer(commission.owner);
   }
 
@@ -3844,7 +3898,7 @@ export class PlayerManager {
     this.deliverItems(owner, crafter, items);
     let body: string;
     if (outcome === 'cancelled') {
-      if (tip > 0) this.sessions.get(owner)?.grantGold(tip, 'gold_tips_returned');
+      this.giveBackGold(owner, crafter, tip, 'gold_tips_returned');
       body = `${crafter} cancelled ${recipeName}. Your item and materials are back with you.`;
     } else {
       if (tip > 0) {
@@ -3889,12 +3943,13 @@ export class PlayerManager {
   /** Returns why the gift can't be accepted, or null once it has been. */
   acceptGift(username: string, entryId: string): string | null {
     const session = this.sessions.get(username);
-    if (!session) return 'No session';
+    if (!session || this.suspending.has(username)) return 'No session';
     const entry = this.mailboxes.findEntry(username, entryId);
     if (!entry) return GIFT_NOT_FOUND;
     if (!session.hasCharacter()) return 'Choose a class before you take a gift';
+    if (entry.gold && entry.gold > this.goldRoom(username)) return 'You can\'t carry that much gold. Spend some first.';
     if (entry.itemId && !session.addToInventory(entry.itemId, entry.quantity ?? 1)) return 'Inventory full for that item (max 99)';
-    if (entry.gold) session.grantGold(entry.gold, 'gold_gifts');
+    if (entry.gold) session.grantGold(entry.gold, entry.staffGiftId !== undefined ? 'gold_gifts' : entry.returned ? 'gold_gifts_returned' : 'gold_gifts_received');
 
     this.mailboxes.removeEntry(username, entryId);
     session.noteGiftClaimed(entryId);
@@ -3904,27 +3959,55 @@ export class PlayerManager {
     return null;
   }
 
-  /** Returns why the gift can't be declined, or null once it has been. */
-  denyGift(username: string, entryId: string): string | null {
+  /** Returns why the gift can't be declined, or null once it has been. One that already came back is only thrown away with `discard`. */
+  denyGift(username: string, entryId: string, discard = false): string | null {
     const entry = this.mailboxes.findEntry(username, entryId);
     if (!entry) return GIFT_NOT_FOUND;
     const returnTo = this.accountStore.findByUsername(entry.fromUsername)?.username;
     if (entry.commission) return 'Items back from a commission can\'t be sent back. Take it once you have room.';
-    const discard = entry.returned || entry.staffGiftId !== undefined;
-    if (!discard && !returnTo) return 'That gift can\'t be sent back';
+    const thrownAway = entry.returned || entry.staffGiftId !== undefined;
+    if (entry.returned && !discard) return 'That gift already came back to you. Take it, or reload the page to throw it away.';
+    if (!thrownAway && !returnTo) return 'That gift can\'t be sent back';
 
-    this.mailboxes.removeEntry(username, entryId);
-    // A returned gift that is declined again is dropped, so it can't ping-pong forever.
-    if (!discard && returnTo) {
-      const { itemId, quantity, gold } = entry;
-      this.mailboxes.addContents(returnTo, username, { ...(itemId ? { itemId, quantity } : {}), ...(gold ? { gold } : {}) }, { returned: true });
+    if (thrownAway) this.mailboxes.removeEntry(username, entryId);
+    else if (returnTo) {
+      this.mailboxes.sendBack(username, entryId, returnTo);
       this.sendStateToPlayer(returnTo);
     }
     const session = this.sessions.get(username);
-    session?.addLogEntry(`${entry.staffGiftId ? 'Discarded' : 'Declined'} ${this.contentsLabel(entry)} from ${entry.fromUsername}`, 'notice');
+    session?.addLogEntry(`${thrownAway ? 'Discarded' : 'Declined'} ${this.contentsLabel(entry)} from ${entry.fromUsername}`, 'notice');
 
     this.sendStateToPlayer(username);
     return null;
+  }
+
+  /** Each gift goes back to its sender once; one whose sender has no account stays where it is. */
+  private returnExpiredGifts(now: number): void {
+    if (now < this.nextGiftSweepAt) return;
+    this.nextGiftSweepAt = now + GIFT_SWEEP_MS;
+    for (const { username, entry } of this.mailboxes.expired(now, GIFT_EXPIRY_MS)) {
+      const returnTo = this.accountStore.findByUsername(entry.fromUsername)?.username;
+      if (!returnTo || !this.mailboxes.sendBack(username, entry.id, returnTo)) continue;
+      const what = this.contentsLabel(entry);
+      this.sessions.get(username)?.addLogEntry(`A gift from ${returnTo} waited too long and went back: ${what}.`, 'notice');
+      this.sessions.get(returnTo)?.addLogEntry(`${username} didn't open your gift in time. It is back in your mailbox: ${what}.`, 'notice');
+      this.sendStateToPlayer(username);
+      this.sendStateToPlayer(returnTo);
+    }
+  }
+
+  private goldRoom(username: string): number {
+    return MAX_GOLD - (this.sessions.get(username)?.getGold() ?? 0);
+  }
+
+  /** Into the purse as far as it fits; the rest waits in the mailbox. */
+  private giveBackGold(username: string, fromUsername: string, gold: number, reason: 'gold_trades_returned' | 'gold_tips_returned'): void {
+    if (gold <= 0) return;
+    const session = this.suspending.has(username) ? undefined : this.sessions.get(username);
+    const fits = session?.hasCharacter() ? Math.min(gold, this.goldRoom(username)) : 0;
+    if (fits > 0) session?.grantGold(fits, reason);
+    if (gold > fits) this.mailboxes.addContents(username, fromUsername, { gold: gold - fits }, { returned: true });
+    this.saveTogether(username);
   }
 
   /** At startup, so entries taken in from old saves are in the store before any player save drops them. */
@@ -4013,15 +4096,160 @@ export class PlayerManager {
   }
 
   /** What `username` may offer in a trade, one whole-number line per item, or why it's refused. */
-  tradeOffer(username: string, rawItems: unknown): TradeOfferItem[] | ServerErrorMessage {
-    const items = parseOfferItems(rawItems);
-    if (!items) return { type: 'error', message: INVALID_TRADE_ITEMS };
+  tradeOffer(username: string, rawItems: unknown, rawGold?: unknown): ParsedOffer | ServerErrorMessage {
+    const offer = parseOffer(rawItems, rawGold);
+    if (!offer) return tradeRefusal(INVALID_TRADE_ITEMS);
     const session = this.sessions.get(username);
-    for (const { itemId } of items) {
+    for (const { itemId } of offer.items) {
       const kept = session?.protectedItemRefusal(itemId);
       if (kept) return kept;
     }
-    return items;
+    return offer;
+  }
+
+  /** Null once the offer is out and its gold is set aside. */
+  proposeTrade(username: string, targetUsername: string, rawItems: unknown, rawGold?: unknown): ServerErrorMessage | null {
+    const target = this.accountStore.findByUsername(targetUsername);
+    if (!target?.username) return tradeRefusal('Player not found');
+    if (target.deactivated || !this.canTradeNow(username, target.username)) return tradeRefusal(TRADE_PLAYER_AWAY);
+    const offer = this.tradeOffer(username, rawItems, rawGold);
+    if ('type' in offer) return offer;
+    const session = this.sessions.get(username);
+    if (!session || session.getGold() < offer.gold) return tradeRefusal('You don\'t have that much gold');
+    const trade = this.trades.proposeTrade(
+      username, target.username, offer.items,
+      (u, itemId, qty) => this.hasItemInInventory(u, itemId, qty),
+      (a, b) => this.isTradeBlocked(a, b),
+      offer.gold,
+    );
+    if (typeof trade === 'string') return tradeRefusal(trade);
+    if (offer.gold > 0) {
+      session.deductGold(offer.gold, 'gold_trades_offered');
+      this.saveTogether(username);
+    }
+    this.notifyTrade(target.username, 'proposed', username, trade.id);
+    this.sendStateToPlayer(username);
+    this.sendStateToPlayer(target.username);
+    return null;
+  }
+
+  /** Replaces this player's side. Only the difference in gold moves. */
+  counterTrade(username: string, tradeId: string, rawItems: unknown, rawGold?: unknown): ServerErrorMessage | null {
+    const partner = this.trades.getTradePartner(tradeId, username);
+    const before = this.trades.getTrade(tradeId);
+    if (!partner || !before) return tradeRefusal('Trade not found');
+    if (!this.canTradeNow(username, partner)) return tradeRefusal(TRADE_PLAYER_AWAY);
+    if (hasTradeGold(before) && rawGold === undefined) return UNSEEN_GOLD_REFUSAL;
+    const offer = this.tradeOffer(username, rawItems, rawGold);
+    if ('type' in offer) return offer;
+    const session = this.sessions.get(username);
+    const held = (before.initiator.username === username ? before.initiator : before.target)?.gold ?? 0;
+    if (!session || session.getGold() < offer.gold - held) return tradeRefusal('You don\'t have that much gold');
+    const trade = this.trades.counterTrade(tradeId, username, offer.items, (u, itemId, qty) => this.hasItemInInventory(u, itemId, qty), offer.gold);
+    if (typeof trade === 'string') return tradeRefusal(trade);
+    if (offer.gold > held) session.deductGold(offer.gold - held, 'gold_trades_offered');
+    else this.giveBackGold(username, partner, held - offer.gold, 'gold_trades_returned');
+    if (offer.gold !== held) this.saveTogether(username);
+    this.notifyTrade(partner, 'countered', username, tradeId);
+    this.sendStateToPlayer(username);
+    this.sendStateToPlayer(partner);
+    return null;
+  }
+
+  /** `rawSeenGold` is the gold the player's page showed, going out and coming in. */
+  confirmTrade(username: string, tradeId: string, nonce: string, rawSeenGold?: unknown): ServerErrorMessage | null {
+    const partner = this.trades.getTradePartner(tradeId, username);
+    const trade = this.trades.getTrade(tradeId);
+    if (!partner || !trade?.target) return tradeRefusal('Trade not found');
+    if (!this.canTradeNow(username, partner)) return tradeRefusal(TRADE_PLAYER_AWAY);
+    const [mine, theirs] = trade.initiator.username === username ? [trade.initiator, trade.target] : [trade.target, trade.initiator];
+    const sides = [username, partner];
+    if (hasTradeGold(trade)) {
+      const seen = rawSeenGold as { give?: unknown; get?: unknown } | null | undefined;
+      if (seen?.give !== (mine.gold ?? 0) || seen?.get !== (theirs.gold ?? 0)) {
+        this.sendStateToPlayer(username);
+        return seen ? { type: 'error', message: TRADE_NONCE_MISMATCH, code: 'trade_nonce_mismatch' } : UNSEEN_GOLD_REFUSAL;
+      }
+    }
+
+    const result = this.trades.confirmTrade(
+      tradeId, username, nonce,
+      (u, itemId, qty) => this.hasItemInInventory(u, itemId, qty),
+      (u, itemId) => this.sessions.get(u)?.getInventoryCount(itemId) ?? 0,
+      u => this.goldRoom(u),
+    );
+    if (typeof result === 'string') {
+      if (result === TRADE_NO_LONGER_VALID) this.returnTradeGold(trade);
+      for (const side of sides) this.sendStateToPlayer(side);
+      return result === TRADE_NONCE_MISMATCH ? { type: 'error', message: result, code: 'trade_nonce_mismatch' } : tradeRefusal(result);
+    }
+    if ('success' in result) {
+      const full = result.affectedPlayer === 'initiator' ? trade.initiator.username : trade.target.username;
+      const [your, their] = result.reason === 'purse_full'
+        ? ['You can\'t carry that much gold', 'They can\'t carry that much gold']
+        : [`Your inventory is full for that item (max ${MAX_STACK})`, `Their inventory is full for that item (max ${MAX_STACK})`];
+      this.sendErrorToPlayer(partner, partner === full ? your : their);
+      for (const side of sides) this.sendStateToPlayer(side);
+      return tradeRefusal(username === full ? your : their);
+    }
+
+    const { initiatorOffer, targetOffer } = result;
+    const initiator = this.sessions.get(initiatorOffer.username);
+    const target = this.sessions.get(targetOffer.username);
+    const failure = initiator && target ? swapTradeItems(initiator, initiatorOffer.items, target, targetOffer.items) : 'item_missing';
+    if (!initiator || !target || failure) {
+      this.returnTradeGold(trade);
+      for (const side of sides) this.sendStateToPlayer(side);
+      return tradeRefusal(failure === 'inventory_full' ? 'Trade failed — inventory full' : 'Trade failed — item no longer available');
+    }
+    this.saveTogether(...sides);
+    if (targetOffer.gold) initiator.grantGold(targetOffer.gold, 'gold_trades_earned');
+    if (initiatorOffer.gold) target.grantGold(initiatorOffer.gold, 'gold_trades_earned');
+    initiator.addLogEntry(`Trade complete: received ${this.offerLabel(targetOffer)} from ${targetOffer.username}`, 'loot');
+    target.addLogEntry(`Trade complete: received ${this.offerLabel(initiatorOffer)} from ${initiatorOffer.username}`, 'loot');
+    this.notifyTrade(partner, 'completed', username, tradeId);
+    for (const side of sides) this.sendStateToPlayer(side);
+    return null;
+  }
+
+  cancelTrade(username: string, tradeId: string): void {
+    const partner = this.trades.getTradePartner(tradeId, username);
+    const cancelled = this.trades.cancelTrade(tradeId, username, 'Trade cancelled');
+    if (cancelled) this.returnTradeGold(cancelled);
+    if (cancelled && partner) {
+      this.notifyTrade(partner, 'cancelled', username, tradeId);
+      this.sendStateToPlayer(partner);
+    }
+    this.sendStateToPlayer(username);
+  }
+
+  /** Gold held by saved trades that could not be read back. Call once every session is restored. */
+  returnDroppedTradeGold(dropped: readonly { username: string; gold: number }[]): void {
+    for (const { username, gold } of dropped) {
+      this.giveBackGold(this.accountStore.findByUsername(username)?.username ?? username, 'a trade', gold, 'gold_trades_returned');
+    }
+  }
+
+  private canTradeNow(username: string, partner: string): boolean {
+    return !this.suspending.has(username) && !this.suspending.has(partner);
+  }
+
+  /** Both sides' gold goes back. The trade must be out of the trade system by now. */
+  private returnTradeGold(trade: TradeState): void {
+    const sides: [TradeOffer, string | undefined][] = [[trade.initiator, trade.target?.username]];
+    if (trade.target) sides.push([trade.target, trade.initiator.username]);
+    for (const [side, partner] of sides) {
+      if (!side.gold) continue;
+      this.giveBackGold(side.username, partner ?? 'a trade', side.gold, 'gold_trades_returned');
+      this.sessions.get(side.username)?.addLogEntry(`${side.gold.toLocaleString('en-US')} gold from your trade with ${partner ?? 'a player'} is back with you.`, 'notice');
+    }
+  }
+
+  private offerLabel({ items, gold }: TradeOffer): string {
+    return [
+      ...items.map(({ itemId, quantity }) => this.giftLabel(itemId, quantity)),
+      ...(gold ? [`${gold.toLocaleString('en-US')} gold`] : []),
+    ].join(', ');
   }
 
   /** Check if a player has an item in their unequipped inventory. */
@@ -4031,38 +4259,48 @@ export class PlayerManager {
     return session.getInventoryCount(itemId) >= quantity;
   }
 
-  /** Saves every session, the mailboxes and, with a journal, the guilds. See docs/architecture/persistence.md → Save journal. */
+  /** Saves every session, the mailboxes, the trades and, with a journal, the guilds. See docs/architecture/persistence.md → Save journal. */
   saveAll(store: GameStateStore): Promise<void> {
     return this.inSaveOrder(async () => {
       this.pruneExpiredInvites();
       const boxes = this.mailboxes.snapshot();
       const data = this.getAllSaveData();
       const guilds = this.saveJournal ? this.guildStore.snapshot() : null;
+      const trades = structuredClone(this.trades.getAllTrades());
+      const sentBack = this.mailboxes.sentBackIds();
       const together = this.savedTogether;
       this.savedTogether = new Set();
       // New entries land before player files change, and old ones go after, so a crash mid-pass can't lose a gift.
       const onDiskOrRemoved = mailboxesWithEntriesFrom(this.savedMailboxes, this.mailboxes.takeRemoved());
-      const withNewEntries = mailboxesWithEntriesFrom(onDiskOrRemoved, boxes);
+      const withNewEntries = mailboxesWithEntriesFrom(onDiskOrRemoved, boxes, sentBack);
       try {
         if (guilds && (together.size > 0 || this.journalOnDisk)) {
           await this.writeJournal({
             guilds,
             players: data.filter(({ username }) => together.has(username)),
             mailboxes: Array.from(withNewEntries, ([username, entries]) => ({ username, entries })),
+            sentBackIds: [...sentBack],
+            trades,
           });
         }
         const mailboxesSaved = await this.writeMailboxes(withNewEntries);
-        const guildFault = guilds ? await faultOf(this.guildStore.save(guilds)) : undefined;
-        const halfSaved = guildFault !== undefined && !this.journalOnDisk;
+        // Without a journal on disk, nothing that must be saved together follows a part that failed.
+        const canRepair = this.journalOnDisk || together.size === 0 || !this.saveJournal;
+        const tradeFault = this.tradeStore && (mailboxesSaved || canRepair) ? await faultOf(this.tradeStore.save(trades)) : undefined;
+        const guildsMayGo = canRepair || (mailboxesSaved && tradeFault === undefined);
+        const fault = (guilds && guildsMayGo ? await faultOf(this.guildStore.save(guilds)) : undefined) ?? tradeFault;
+        const halfSaved = (fault !== undefined || !mailboxesSaved) && !canRepair;
         const players = halfSaved ? data.filter(({ username }) => !together.has(username)) : data;
         if (players.length > 0) await store.saveAll(players);
-        if (guildFault !== undefined) throw guildFault;
+        if (fault !== undefined) throw fault;
+        if (halfSaved) this.saveTogether(...together);
         if (this.journalOnDisk && mailboxesSaved) await this.clearJournal();
       } catch (err) {
         this.saveTogether(...together);
         throw err;
       }
       if (!await this.writeMailboxes(boxes)) return;
+      this.mailboxes.forgetSentBack(sentBack);
       for (const { username, claimedGiftIds } of data) {
         if (claimedGiftIds) this.sessions.get(username)?.forgetClaimedGifts(claimedGiftIds);
       }
@@ -4129,6 +4367,10 @@ export class PlayerManager {
       .map(([u]) => ({ username: u, send: (m: ChatMessage) => this.sendChatToPlayer(u, m) }));
     this.chat.sendMessage('Server', 'server', 'server', text, recipients);
   }
+}
+
+function tradeRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'trade_refused' };
 }
 
 async function faultOf(work: Promise<void>): Promise<unknown> {

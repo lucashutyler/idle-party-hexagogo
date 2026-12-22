@@ -404,7 +404,7 @@ describe('gift durability', () => {
     expect(after.mailboxes.getMailbox('giver')).toMatchObject([{ fromUsername: 'Taker', itemId: 'gem', quantity: 2, returned: true }]);
   });
 
-  it('drops a returned gift that is declined again, durably', async () => {
+  it('drops a returned gift that is thrown away, durably', async () => {
     const pm = newManager();
     await enter(pm, 'giver', 3);
     await enter(pm, 'Taker');
@@ -412,7 +412,9 @@ describe('gift durability', () => {
     pm.denyGift('Taker', pm.mailboxes.getMailbox('Taker')[0].id);
     await pm.saveAll(playerStore);
 
-    expect(pm.denyGift('giver', pm.mailboxes.getMailbox('giver')[0].id)).toBeNull();
+    const back = pm.mailboxes.getMailbox('giver')[0].id;
+    expect(pm.denyGift('giver', back)).toMatch(/already came back/);
+    expect(pm.denyGift('giver', back, true)).toBeNull();
     await pm.saveAll(playerStore);
 
     const boxes = await mailboxStore.load();

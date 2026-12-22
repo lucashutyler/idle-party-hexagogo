@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { TradeState, TradeOffer, TradeOfferItem } from '@idle-party-rpg/shared';
-import { MAX_STACK, isWholeItemCount } from '@idle-party-rpg/shared';
+import { MAX_GOLD, MAX_STACK, isWholeItemCount } from '@idle-party-rpg/shared';
 
 /**
  * TradeSystem manages asynchronous peer-to-peer item trades.
@@ -12,7 +12,8 @@ import { MAX_STACK, isWholeItemCount } from '@idle-party-rpg/shared';
  *   cancelled — either player cancelled
  *
  * Rules:
- *   - Each player offers at least one unequipped inventory item (with quantities)
+ *   - Each player offers unequipped inventory items (with quantities), gold, or both
+ *   - Items stay with their owner until the swap; the gold is already out of the purse. PlayerManager moves it.
  *   - Players can have MULTIPLE active proposed trades (one per partner pair)
  *   - Blocked users cannot trade with each other
  *   - Trades persist across server restarts and movement (asynchronous)
@@ -63,6 +64,38 @@ export function parseOfferItems(raw: unknown): TradeOfferItem[] | null {
     items.push({ itemId, quantity });
   }
   return items;
+}
+
+/** Offered gold as a whole amount, 0 for none; null when it is not one. */
+export function parseOfferGold(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === 0) return 0;
+  return isWholeItemCount(raw) && raw <= MAX_GOLD ? raw : null;
+}
+
+export interface ParsedOffer {
+  items: TradeOfferItem[];
+  gold: number;
+}
+
+/** Items, gold or both. Null when it holds neither, or either is malformed. */
+export function parseOffer(rawItems: unknown, rawGold: unknown): ParsedOffer | null {
+  const gold = parseOfferGold(rawGold);
+  if (gold === null) return null;
+  if (gold > 0 && Array.isArray(rawItems) && rawItems.length === 0) return { items: [], gold };
+  const items = parseOfferItems(rawItems);
+  return items && { items, gold };
+}
+
+export function hasTradeGold(trade: TradeState): boolean {
+  return !!trade.initiator.gold || !!trade.target?.gold;
+}
+
+function toOffer(username: string, { items, gold }: ParsedOffer): TradeOffer {
+  return { username, items, ...(gold > 0 ? { gold } : {}) };
+}
+
+function isMade(offer: TradeOffer | null): boolean {
+  return !!offer && (offer.items.length > 0 || !!offer.gold);
 }
 
 export interface TradeInventory {
@@ -116,26 +149,44 @@ export class TradeSystem {
   /** Quick lookup: username → set of trade IDs the player participates in. */
   private playerTrades = new Map<string, Set<string>>();
 
-  /** Restore trades from persisted data (called at startup). */
-  restoreFromSaveData(saved: TradeState[]): void {
+  /** Restore trades from persisted data (called at startup). Returns the gold held by those it had to drop. */
+  restoreFromSaveData(saved: TradeState[]): { username: string; gold: number }[] {
+    const dropped: { username: string; gold: number }[] = [];
     this.trades.clear();
     this.playerTrades.clear();
     for (const trade of saved) {
       // Only restore unfinished trades
       if (trade.status === 'cancelled' || trade.status === 'confirmed') continue;
-      const initiatorItems = storedOfferItems(trade.initiator?.items);
-      const targetItems = trade.target ? storedOfferItems(trade.target.items) : [];
-      if (!initiatorItems || !targetItems) {
-        console.warn(`[TradeSystem] Dropped saved trade ${trade.id}: invalid items`);
+      const initiatorOffer = storedOffer(trade.initiator);
+      const targetOffer = trade.target ? storedOffer(trade.target) : null;
+      if (!initiatorOffer || (trade.target && !targetOffer)) {
+        console.warn(`[TradeSystem] Dropped saved trade ${trade.id}: invalid offer`);
+        for (const side of [trade.initiator, trade.target]) {
+          const gold = parseOfferGold(side?.gold);
+          if (gold && typeof side?.username === 'string') dropped.push({ username: side.username, gold });
+        }
         continue;
       }
-      trade.initiator.items = initiatorItems;
-      if (trade.target) trade.target.items = targetItems;
+      trade.initiator = initiatorOffer;
+      trade.target = targetOffer;
       // Trades persisted before nonces existed have none — mint one so they stay
       // confirmable. Clients pick it up from the next state push.
       if (!trade.nonce) trade.nonce = TradeSystem.generateNonce();
       this.trades.set(trade.id, trade);
       this.indexParticipants(trade);
+    }
+    return dropped;
+  }
+
+  /** Moves a player's trades to their new name. */
+  rename(oldUsername: string, newUsername: string): void {
+    for (const trade of this.getPlayerTrades(oldUsername)) {
+      for (const side of [trade.initiator, trade.target]) {
+        if (side?.username === oldUsername) side.username = newUsername;
+      }
+      if (trade.lastUpdatedBy === oldUsername) trade.lastUpdatedBy = newUsername;
+      this.deindexUser(oldUsername, trade.id);
+      this.indexUser(newUsername, trade.id);
     }
   }
 
@@ -224,8 +275,9 @@ export class TradeSystem {
     items: TradeOfferItem[],
     hasItemInInventory: (u: string, itemId: string, quantity: number) => boolean,
     isBlocked: (a: string, b: string) => boolean,
+    gold = 0,
   ): TradeState | string {
-    const offer = parseOfferItems(items);
+    const offer = parseOffer(items, gold);
     if (!offer) return INVALID_TRADE_ITEMS;
     if (initiatorUsername === targetUsername) return 'Cannot trade with yourself';
     if (isBlocked(initiatorUsername, targetUsername)) return 'Cannot trade with a blocked user';
@@ -233,7 +285,7 @@ export class TradeSystem {
       return 'You already have a pending trade with that player';
     }
 
-    for (const { itemId, quantity } of offer) {
+    for (const { itemId, quantity } of offer.items) {
       if (!hasItemInInventory(initiatorUsername, itemId, quantity)) {
         return 'Item not found in your inventory';
       }
@@ -243,7 +295,7 @@ export class TradeSystem {
     const trade: TradeState = {
       id,
       status: 'pending',
-      initiator: { username: initiatorUsername, items: offer },
+      initiator: toOffer(initiatorUsername, offer),
       // Target slot is created upfront with the intended counterparty so they can find it.
       target: { username: targetUsername, items: [] },
       timestamp: Date.now(),
@@ -268,8 +320,9 @@ export class TradeSystem {
     actingUsername: string,
     items: TradeOfferItem[],
     hasItemInInventory: (u: string, itemId: string, quantity: number) => boolean,
+    gold = 0,
   ): TradeState | string {
-    const offer = parseOfferItems(items);
+    const offer = parseOffer(items, gold);
     if (!offer) return INVALID_TRADE_ITEMS;
     const trade = this.trades.get(tradeId);
     if (!trade) return 'Trade not found';
@@ -279,22 +332,20 @@ export class TradeSystem {
     const isTarget = trade.target?.username === actingUsername;
     if (!isInitiator && !isTarget) return 'Not your trade';
 
-    for (const { itemId, quantity } of offer) {
+    for (const { itemId, quantity } of offer.items) {
       if (!hasItemInInventory(actingUsername, itemId, quantity)) {
         return 'Item not found in your inventory';
       }
     }
 
     if (isInitiator) {
-      trade.initiator = { username: actingUsername, items: offer };
+      trade.initiator = toOffer(actingUsername, offer);
     } else if (trade.target) {
-      trade.target = { username: actingUsername, items: offer };
+      trade.target = toOffer(actingUsername, offer);
     }
 
     // Status: 'countered' once both have offered; otherwise 'pending'
-    const initOk = trade.initiator.items.length > 0;
-    const targetOk = (trade.target?.items.length ?? 0) > 0;
-    trade.status = (initOk && targetOk) ? 'countered' : 'pending';
+    trade.status = isMade(trade.initiator) && isMade(trade.target) ? 'countered' : 'pending';
     trade.lastUpdatedBy = actingUsername;
     trade.timestamp = Date.now();
     // Rotate the nonce: any confirm the partner already sent for the previous
@@ -327,19 +378,20 @@ export class TradeSystem {
     nonce: string,
     hasItemInInventory: (u: string, itemId: string, quantity: number) => boolean,
     getInventoryCount: (u: string, itemId: string) => number,
+    getGoldRoom: (u: string) => number = () => Infinity,
   ): { trade: TradeState; initiatorOffer: TradeOffer; targetOffer: TradeOffer } | ConfirmTradeFailure | string {
     const trade = this.trades.get(tradeId);
     if (!trade) return 'Trade not found';
-    if (trade.status !== 'countered') return 'Both players must offer items before confirming';
+    if (trade.status !== 'countered') return 'Both players must offer something before confirming';
     if (!trade.target) return 'Trade has no target offer';
 
     const isInitiator = trade.initiator.username === actingUsername;
     const isTarget = trade.target.username === actingUsername;
     if (!isInitiator && !isTarget) return 'Not your trade';
 
-    const initiatorItems = parseOfferItems(trade.initiator.items);
-    const targetItems = parseOfferItems(trade.target.items);
-    if (!initiatorItems || !targetItems) {
+    const initiatorParsed = parseOffer(trade.initiator.items, trade.initiator.gold);
+    const targetParsed = parseOffer(trade.target.items, trade.target.gold);
+    if (!initiatorParsed || !targetParsed) {
       this.cancelTrade(tradeId, actingUsername, TRADE_NO_LONGER_VALID);
       return TRADE_NO_LONGER_VALID;
     }
@@ -353,19 +405,19 @@ export class TradeSystem {
       return 'Waiting for the other player to confirm';
     }
 
-    for (const { itemId, quantity } of initiatorItems) {
+    for (const { itemId, quantity } of initiatorParsed.items) {
       if (!hasItemInInventory(trade.initiator.username, itemId, quantity)) {
         return 'An offered item is no longer in inventory';
       }
     }
-    for (const { itemId, quantity } of targetItems) {
+    for (const { itemId, quantity } of targetParsed.items) {
       if (!hasItemInInventory(trade.target.username, itemId, quantity)) {
         return 'An offered item is no longer in inventory';
       }
     }
 
-    const initiatorOffer: TradeOffer = { username: trade.initiator.username, items: initiatorItems };
-    const targetOffer: TradeOffer = { username: trade.target.username, items: targetItems };
+    const initiatorOffer = toOffer(trade.initiator.username, initiatorParsed);
+    const targetOffer = toOffer(trade.target.username, targetParsed);
 
     const checkStackCapacity = (
       receiver: string,
@@ -397,6 +449,9 @@ export class TradeSystem {
       targetOffer.username, initiatorOffer.items, targetOffer.items, 'target',
     );
     if (targetFail) return targetFail;
+
+    if ((targetOffer.gold ?? 0) > getGoldRoom(initiatorOffer.username)) return { success: false, reason: 'purse_full', affectedPlayer: 'initiator' };
+    if ((initiatorOffer.gold ?? 0) > getGoldRoom(targetOffer.username)) return { success: false, reason: 'purse_full', affectedPlayer: 'target' };
 
     trade.status = 'confirmed';
     this.cleanupTrade(tradeId);
@@ -457,6 +512,9 @@ export class TradeSystem {
 }
 
 /** A saved side of a trade; the target's side stays empty until they counter. */
-function storedOfferItems(raw: unknown): TradeOfferItem[] | null {
-  return Array.isArray(raw) && raw.length === 0 ? [] : parseOfferItems(raw);
+function storedOffer(raw: TradeOffer | undefined): TradeOffer | null {
+  if (!raw) return null;
+  const empty = Array.isArray(raw.items) && raw.items.length === 0 && parseOfferGold(raw.gold) === 0;
+  const offer = empty ? { items: [], gold: 0 } : parseOffer(raw.items, raw.gold);
+  return offer && toOffer(raw.username, offer);
 }

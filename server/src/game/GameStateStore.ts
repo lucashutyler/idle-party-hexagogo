@@ -89,6 +89,8 @@ export interface PlayerSaveData {
   knownRecipeIds?: string[];
   /** Town room portal scrolls lead to. Absent → the world's start room. */
   boundRoomId?: string;
+  /** When the player can next return to town for free (epoch ms). Absent → now. */
+  recallReadyAt?: number;
   /** Waypoint rooms this player has stood in. Absent → none. */
   foundWaypointIds?: string[];
   /** Active quests the player has accepted (status: accepted/in_progress/ready). */
