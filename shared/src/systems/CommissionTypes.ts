@@ -48,6 +48,8 @@ export interface CommissionCrafter {
   className: ClassName;
   level: number;
   craftLevel: number;
+  /** The enhancement recipes they had to learn and did. Absent when none. */
+  knownRecipeIds?: string[];
 }
 
 export function commissionJob(commission: Commission): CraftJob {

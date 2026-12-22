@@ -38,6 +38,7 @@ export class QuestsTab implements Tab {
       const rewardSummary = q.rewards.map(r => {
         if (r.kind === 'xp') return `${r.amount} XP`;
         if (r.kind === 'gold') return `${r.amount}g`;
+        if (r.kind === 'recipe') return `Recipe: ${content.recipes?.[r.recipeId]?.name ?? r.recipeId}`;
         return `${r.quantity}× ${r.itemId}`;
       }).join(', ');
       return `<tr>
@@ -218,6 +219,12 @@ export class QuestsTab implements Tab {
         body = `<label>XP <input type="number" class="qf-rwd-amount" data-idx="${i}" min="0" value="${r.amount}"></label>`;
       } else if (r.kind === 'gold') {
         body = `<label>Gold <input type="number" class="qf-rwd-amount" data-idx="${i}" min="0" value="${r.amount}"></label>`;
+      } else if (r.kind === 'recipe') {
+        const options = Object.values(content.recipes ?? {})
+          .filter(recipe => recipe.mustLearn || recipe.id === r.recipeId)
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map(recipe => `<option value="${escapeHtml(recipe.id)}" ${recipe.id === r.recipeId ? 'selected' : ''}>${escapeHtml(recipe.name)}</option>`).join('');
+        body = `<select class="qf-rwd-recipe" data-idx="${i}"><option value="">(recipe that must be learned…)</option>${options}</select>`;
       } else {
         body = `
           <select class="qf-rwd-item" data-idx="${i}"><option value="">(item…)</option>${itemOpts.replace(`value="${r.itemId}"`, `value="${r.itemId}" selected`)}</select>
@@ -290,6 +297,7 @@ export class QuestsTab implements Tab {
             <button class="admin-btn admin-btn-sm qf-add-reward" data-kind="xp" type="button">+ XP</button>
             <button class="admin-btn admin-btn-sm qf-add-reward" data-kind="gold" type="button">+ Gold</button>
             <button class="admin-btn admin-btn-sm qf-add-reward" data-kind="item" type="button">+ Item</button>
+            <button class="admin-btn admin-btn-sm qf-add-reward" data-kind="recipe" type="button">+ Recipe</button>
           </div>
         </fieldset>
         <fieldset class="admin-form-fieldset">
@@ -319,6 +327,7 @@ export class QuestsTab implements Tab {
     if (!this.working) return;
     if (kind === 'xp') this.working.rewards.push({ kind: 'xp', amount: 100 });
     else if (kind === 'gold') this.working.rewards.push({ kind: 'gold', amount: 50 });
+    else if (kind === 'recipe') this.working.rewards.push({ kind: 'recipe', recipeId: '' });
     else this.working.rewards.push({ kind: 'item', itemId: '', quantity: 1 });
     this.renderForm(root, ctx);
   }
@@ -410,6 +419,9 @@ export class QuestsTab implements Tab {
       const idx = parseInt(target.dataset.idx ?? '-1', 10);
       const r = this.working.rewards[idx];
       if (r?.kind === 'item') r.itemId = target.value;
+    } else if (target.classList.contains('qf-rwd-recipe')) {
+      const r = this.working.rewards[parseInt(target.dataset.idx ?? '-1', 10)];
+      if (r?.kind === 'recipe') r.recipeId = target.value;
     } else if (target.classList.contains('qf-rwd-qty')) {
       const idx = parseInt(target.dataset.idx ?? '-1', 10);
       const r = this.working.rewards[idx];
@@ -437,6 +449,7 @@ export class QuestsTab implements Tab {
     w.stageTexts = stageTexts.some(Boolean) ? stageTexts : undefined;
     for (const r of w.rewards) {
       if (r.kind === 'item' && !r.itemId) { alert('Each item reward needs an item.'); return; }
+      if (r.kind === 'recipe' && !r.recipeId) { alert('Each recipe reward needs a recipe.'); return; }
     }
     const id = w.id || crypto.randomUUID();
     const payload: QuestDefinition = { ...w, id };

@@ -4,6 +4,7 @@ import type { MonsterInstance, MonsterSkillEntry, Resistance } from './MonsterTy
 import { MONSTER_BUFF_MAX_STACKS, MONSTER_DAMAGE_BUFF_TYPE, MONSTER_SKILL_CATALOG, getMonsterSkillCastTimeMs } from './MonsterSkills.js';
 import type { MonsterSkillDefinition } from './MonsterSkills.js';
 import type { SetBonuses } from './SetTypes.js';
+import { statusResistFactor } from './StatusResist.js';
 import type { PartyGridPosition } from './SocialTypes.js';
 import type { ActiveEffect, SkillDefinition, SkillTrigger } from './SkillTypes.js';
 import { getSkillCardType, getSkillTrigger, isTimedSkill, resolveActionOrder } from './SkillTypes.js';
@@ -762,12 +763,13 @@ function mitigateHitOnPlayer(
   raw: number,
   damageType: DamageType,
   attacker: CombatMonster | undefined,
+  factor = 1,
 ): number {
   const defender = playerLevel(target);
   const { gap, mitigationLevel } = pairScaling(attacker ? monsterLevel(attacker) : { ...defender, derived: true }, defender);
   const mastery = attacker ? masteryFactor(target.mastery?.[attacker.id], 'taken') : 1;
   const mitigation = ratingMitigation(incomingRating(target, damageType, state.players), mitigationLevel);
-  return scaleDamage(raw, gap * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent));
+  return scaleDamage(raw, gap * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent) * factor);
 }
 
 /** A player's damage to a monster: gap × mastery × the monster's resistance, floor 1. */
@@ -905,8 +907,9 @@ function stackSuffix(count: number): string {
 function pulsePlayer(step: Step, player: PartyCombatant): void {
   const { state } = step;
   if (player.dots.length > 0) {
+    const resist = statusResistFactor('dotResistPercent', player.equipBonuses, player.setBonuses);
     for (const group of pulseDotGroups(player.dots)) {
-      const damage = mitigateHitOnPlayer(state, player, group.total, group.damageType, monsterFromRef(state, group.source));
+      const damage = mitigateHitOnPlayer(state, player, group.total, group.damageType, monsterFromRef(state, group.source), resist);
       player.currentHp = Math.max(0, player.currentHp - damage);
       emit(step, 'damage', {
         src: group.source, dst: playerRef(player), amount: damage, dmgType: group.damageType, overTime: true, skill: group.label,
@@ -1846,12 +1849,13 @@ function applyStunToPlayer(step: Step, player: PartyCombatant, src: CombatRef | 
     logLine(step, 'skill', `${player.username}'s ${immuneSkill.name} resists the stun!`);
     return;
   }
-  if (STUN_MS > player.stunRemainingMs) {
-    player.stunRemainingMs = STUN_MS;
-    player.stunTotalMs = STUN_MS;
+  const stunMs = Math.round(STUN_MS * statusResistFactor('stunResistPercent', player.equipBonuses, player.setBonuses));
+  if (stunMs > player.stunRemainingMs) {
+    player.stunRemainingMs = stunMs;
+    player.stunTotalMs = stunMs;
   }
   if (src?.side === 'monster') player.stunSource = src;
-  emit(step, 'stun', { src, dst: playerRef(player), durationMs: STUN_MS });
+  emit(step, 'stun', { src, dst: playerRef(player), durationMs: stunMs });
 }
 
 /** One action's stun length, or 0. See docs/architecture/combat.md → Combat pace. */

@@ -657,6 +657,75 @@ describe('CharItemsScreen', () => {
       expect(t.gameClient.sendShopSell).not.toHaveBeenCalled();
     });
 
+    const USES: Record<string, ItemDefinition> = {
+      ...ITEMS,
+      blade: { id: 'blade', name: 'Blade', rarity: 'common', equipSlot: 'mainhand', salvage: [{ itemId: 'scrap', quantity: 2 }] },
+      scrap: { id: 'scrap', name: 'Scrap', rarity: 'common' },
+      scroll: { id: 'scroll', name: 'Page', rarity: 'common', teachesRecipeId: 'secret' },
+      portal: { id: 'portal', name: 'Portal', rarity: 'common', portal: true },
+    };
+    function openUse(itemId: string, inventory: Record<string, number>, extra: object = {}, kept: string[] = [], known: string[] = []) {
+      const t = setup('Knight', inventory, EMPTY);
+      const send = { sendSalvageItems: vi.fn(), sendLearnRecipe: vi.fn(), sendUsePortal: vi.fn() };
+      Object.assign(t.gameClient, send);
+      Object.assign(t.worldCache, { getTileByGuid: (id: string) => (id === 'inn' ? { id, name: 'Inn', mapId: 'm' } : undefined), getMaps: () => [] });
+      const state = makeState('Knight', inventory, EMPTY);
+      t.push({
+        ...state, itemDefinitions: USES, craftingCatalog: { recipes: [{ id: 'secret', name: 'Secret', mustLearn: true }], itemDefs: {} },
+        character: { ...state.character!, questKeptItemIds: kept, knownRecipeIds: known, boundRoomId: 'inn' }, ...extra,
+      } as unknown as ServerStateMessage);
+      t.openInventoryItem(itemId);
+      return { ...t, ...send };
+    }
+
+    it('salvages the picked count only after a second, listed confirm', async () => {
+      const t = openUse('blade', { blade: 3 });
+      q('.popup-action-salvage')!.click();
+      q('.items-modal-minus')!.click();
+      q('.items-modal-plus')!.click();
+      q('.items-modal-confirm')!.click();
+      expect(t.sendSalvageItems).not.toHaveBeenCalled();
+      expect(q('.confirm-overlay')!.textContent).toContain('Scrap ×4');
+      q('.confirm-ok')!.click();
+      await vi.waitFor(() => expect(t.sendSalvageItems).toHaveBeenCalledWith('blade', 2));
+    });
+
+    it('offers no salvage without a table, for a quest item, or without room', () => {
+      openUse('old_boot', { old_boot: 1 });
+      expect(q('.popup-action-salvage')).toBeNull();
+      openUse('blade', { blade: 1 }, {}, ['blade']);
+      expect(q('.popup-action-salvage')).toBeNull();
+      const t = openUse('blade', { blade: 1, scrap: 98 });
+      q('.popup-action-salvage')!.click();
+      expect(q('.item-popup')!.textContent).toContain('room for the materials');
+      expect(t.sendSalvageItems).not.toHaveBeenCalled();
+    });
+
+    it('learns from a scroll, once', () => {
+      const t = openUse('scroll', { scroll: 1 });
+      q('.popup-action-learn')!.click();
+      expect(t.sendLearnRecipe).toHaveBeenCalledWith('scroll');
+      openUse('scroll', { scroll: 1 }, {}, [], ['secret']);
+      expect(q('.popup-action-learn')).toBeNull();
+      expect(q('.item-popup')!.textContent).toContain('You know this recipe');
+    });
+
+    it('names the town before opening a portal, and refuses a plain member and a dungeon run', async () => {
+      const t = openUse('portal', { portal: 1 });
+      q('.popup-action-portal')!.click();
+      expect(q('.confirm-overlay')!.textContent).toContain('Open a portal to Inn?');
+      q('.confirm-ok')!.click();
+      await vi.waitFor(() => expect(t.sendUsePortal).toHaveBeenCalledWith('portal'));
+
+      for (const extra of [{ dungeon: {} }, { social: { mailbox: [], proposedTrades: [], party: { members: [{ username: 'me', role: 'member' }] } } }]) {
+        const refused = openUse('portal', { portal: 1 }, extra);
+        q('.popup-action-portal')!.click();
+        expect(q('.confirm-overlay')).toBeNull();
+        expect(q('.item-popup')!.textContent).toMatch(/dungeon|leader/);
+        expect(refused.sendUsePortal).not.toHaveBeenCalled();
+      }
+    });
+
     it('never offers Sell on an equipped item', () => {
       const t = setup('Knight', {}, { mainhand: 'rusty_sword', offhand: null });
       t.slot('mainhand').click();

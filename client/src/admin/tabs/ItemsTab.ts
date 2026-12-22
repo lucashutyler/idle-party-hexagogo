@@ -1,7 +1,7 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import { EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELIXIR_BONUS_FIELDS, MAX_ELIXIR_MINUTES, describeElixirBonuses, describePotion } from '@idle-party-rpg/shared';
-import type { ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses } from '@idle-party-rpg/shared';
+import { EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELIXIR_BONUS_FIELDS, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, describeElixirBonuses, describePotion, statusResistTexts } from '@idle-party-rpg/shared';
+import type { ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 
@@ -19,11 +19,20 @@ const ELIXIR_BONUS_LABELS: Record<keyof ElixirBonuses, string> = {
   magicReductionMax: 'MR max',
   flatHp: 'HP',
   percentHp: 'HP %',
+  stunResistPercent: 'Stun resist %',
+  dotResistPercent: 'Poison/bleed resist %',
+};
+
+const STATUS_RESIST_INPUT_LABELS: Record<StatusResistField, string> = {
+  stunResistPercent: 'Stun Resist %',
+  dotResistPercent: 'Poison/Bleed Resist %',
 };
 
 function itemUseSummary(i: ItemDefinition): string | null {
   if (i.potion) return `Potion: ${describePotion(i.potion)}`;
   if (i.elixir) return `Elixir ${i.elixir.durationMinutes}m: ${describeElixirBonuses(i.elixir.bonuses)}`;
+  if (i.portal) return 'Town portal';
+  if (i.teachesRecipeId) return 'Recipe scroll';
   if (i.socketable) return 'Gem';
   if (i.enchantment) return 'Enchant';
   return null;
@@ -85,8 +94,10 @@ export class ItemsTab implements Tab {
         const names = i.grantedSkillIds.map(sid => content.skills?.[sid]?.name ?? sid).join(', ');
         effects.push(`Grants: ${names}`);
       }
+      effects.push(...statusResistTexts(i));
       const use = itemUseSummary(i);
       if (use) effects.push(use);
+      if (i.salvage?.length) effects.push(`Salvage: ${i.salvage.map(e => `${e.quantity}× ${content.items[e.itemId]?.name ?? e.itemId}`).join(', ')}`);
       if (i.material) effects.push(i.material);
       const setName = itemSetMap.get(i.id) ?? '—';
 
@@ -196,7 +207,25 @@ export class ItemsTab implements Tab {
 
     const materialOptions = ['', ...ITEM_MATERIALS].map(m =>
       `<option value="${m}" ${(i.material ?? '') === m ? 'selected' : ''}>${m || '(none)'}</option>`).join('');
-    const useKind = i.potion ? 'potion' : i.elixir ? 'elixir' : '';
+    const useKind = i.potion ? 'potion' : i.elixir ? 'elixir' : i.teachesRecipeId ? 'recipe' : i.portal ? 'portal' : '';
+    const taughtRecipes = Object.values(ctx.getDisplayContent()?.recipes ?? {})
+      .filter(recipe => recipe.mustLearn || recipe.id === i.teachesRecipeId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const recipeOptions = taughtRecipes.map(recipe =>
+      `<option value="${escapeHtml(recipe.id)}" ${recipe.id === i.teachesRecipeId ? 'selected' : ''}>${escapeHtml(recipe.name)}</option>`).join('');
+    const salvageItems = Object.values(ctx.getDisplayContent()?.items ?? {})
+      .filter(other => other.id !== i.id)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    const salvageRowHtml = (entry: SalvageEntry) => `
+      <div class="admin-form-row if-salvage-row">
+        <select class="if-salvage-item" style="flex:1"><option value="">(item…)</option>${salvageItems.map(other =>
+          `<option value="${escapeHtml(other.id)}" ${other.id === entry.itemId ? 'selected' : ''}>${escapeHtml(other.name)}</option>`).join('')}</select>
+        <label>Qty <input type="number" class="if-salvage-qty" value="${entry.quantity}" min="1" max="${MAX_STACK}" style="width:70px"></label>
+        <label>Chance % <input type="number" class="if-salvage-chance" value="${Math.round((entry.chance ?? 1) * 10000) / 100}" min="0.01" max="100" step="any" style="width:80px"></label>
+        <button type="button" class="admin-btn admin-btn-sm admin-btn-danger if-salvage-remove">×</button>
+      </div>`;
+    const resistInputs = STATUS_RESIST_FIELDS.map(field =>
+      `<label>${STATUS_RESIST_INPUT_LABELS[field]}<input type="number" class="if-resist" data-field="${field}" value="${i[field] ?? 0}" min="0" max="${MAX_STATUS_RESIST_PERCENT}"></label>`).join('');
     const potion: PotionEffect = i.potion ?? { kind: 'heal', amount: 15 };
     const potionKindOptions = (['heal', 'cure', 'revive'] as const).map(k =>
       `<option value="${k}" ${potion.kind === k ? 'selected' : ''}>${k}</option>`).join('');
@@ -220,8 +249,10 @@ export class ItemsTab implements Tab {
         <label>DR Max<input type="number" id="if-drMax" value="${i.damageReductionMax ?? 0}" min="0"></label>
         <label>MR Min<input type="number" id="if-mrMin" value="${i.magicReductionMin ?? 0}" min="0"></label>
         <label>MR Max<input type="number" id="if-mrMax" value="${i.magicReductionMax ?? 0}" min="0"></label>
+        ${resistInputs}
         <label>Value<input type="number" id="if-value" value="${i.value ?? 1}" min="0"></label>
       </div>
+      <div class="admin-form-hint">Stun resist shortens stuns and silences; poison/bleed resist cuts damage over time. Gear, sets and elixirs together count for at most ${MAX_STATUS_RESIST_PERCENT}%.</div>
       <label>Description <span class="admin-form-hint">(optional flavor text, up to 200 characters)</span>
         <textarea id="if-description" rows="2" maxlength="200">${escapeHtml(i.description ?? '')}</textarea>
       </label>
@@ -249,6 +280,8 @@ export class ItemsTab implements Tab {
             <option value="" ${useKind === '' ? 'selected' : ''}>(none)</option>
             <option value="potion" ${useKind === 'potion' ? 'selected' : ''}>Combat potion (potion belt)</option>
             <option value="elixir" ${useKind === 'elixir' ? 'selected' : ''}>Elixir (timed buff)</option>
+            <option value="recipe" ${useKind === 'recipe' ? 'selected' : ''}>Recipe scroll (teaches a recipe)</option>
+            <option value="portal" ${useKind === 'portal' ? 'selected' : ''}>Town portal scroll</option>
           </select></label>
         </div>
         <div class="admin-form-grid if-use-potion">
@@ -264,6 +297,15 @@ export class ItemsTab implements Tab {
           </div>
           <div class="admin-form-hint">Use Class Restriction below to make the elixir one class only.</div>
         </div>
+        <div class="admin-form-grid if-use-recipe">
+          <label>Recipe <span class="admin-form-hint">(only recipes marked "Must be learned")</span><select id="if-teaches"><option value="">(recipe…)</option>${recipeOptions}</select></label>
+        </div>
+        <div class="admin-form-hint if-use-portal">Takes the reader's whole party to the town the reader is bound to. Only owners and leaders can use it, and not in a dungeon. Everyone must have found that room and pass its gate.</div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
+        <legend>Salvage <span class="admin-form-hint">(materials from breaking one down; empty = can't be salvaged)</span></legend>
+        <div id="if-salvage">${(i.salvage ?? []).map(salvageRowHtml).join('')}</div>
+        <button type="button" class="admin-btn admin-btn-sm" id="if-salvage-add">+ Add material</button>
       </fieldset>
       <fieldset class="admin-form-fieldset">
         <legend>Class Restriction</legend>
@@ -314,12 +356,22 @@ export class ItemsTab implements Tab {
     const syncUse = () => {
       root.querySelector<HTMLElement>('.if-use-potion')!.hidden = useKindSelect.value !== 'potion';
       root.querySelector<HTMLElement>('.if-use-elixir')!.hidden = useKindSelect.value !== 'elixir';
+      root.querySelector<HTMLElement>('.if-use-recipe')!.hidden = useKindSelect.value !== 'recipe';
+      root.querySelector<HTMLElement>('.if-use-portal')!.hidden = useKindSelect.value !== 'portal';
       root.querySelectorAll<HTMLElement>('.if-potion-heal').forEach(el => { el.hidden = potionKindSelect.value !== 'heal'; });
       root.querySelectorAll<HTMLElement>('.if-potion-revive').forEach(el => { el.hidden = potionKindSelect.value !== 'revive'; });
     };
     useKindSelect.addEventListener('change', syncUse);
     potionKindSelect.addEventListener('change', syncUse);
     syncUse();
+
+    const salvageList = root.querySelector<HTMLElement>('#if-salvage')!;
+    salvageList.addEventListener('click', e => {
+      (e.target as HTMLElement).closest('.if-salvage-remove')?.closest('.if-salvage-row')?.remove();
+    });
+    root.querySelector('#if-salvage-add')?.addEventListener('click', () => {
+      salvageList.insertAdjacentHTML('beforeend', salvageRowHtml({ itemId: '', quantity: 1 }));
+    });
 
     root.querySelector('#if-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#if-save')?.addEventListener('click', () => this.saveForm(root, ctx, modal.close));
@@ -462,6 +514,25 @@ export class ItemsTab implements Tab {
     if (damageReductionMin > 0 || damageReductionMax > 0) { item.damageReductionMin = damageReductionMin; item.damageReductionMax = damageReductionMax; }
     if (magicReductionMin > 0 || magicReductionMax > 0) { item.magicReductionMin = magicReductionMin; item.magicReductionMax = magicReductionMax; }
     if (value !== 1) item.value = value;
+    for (const input of root.querySelectorAll<HTMLInputElement>('.if-resist')) {
+      const resist = Number(input.value) || 0;
+      if (!Number.isInteger(resist) || resist < 0 || resist > MAX_STATUS_RESIST_PERCENT) {
+        alert(`Resistances must be whole numbers from 0 to ${MAX_STATUS_RESIST_PERCENT}.`);
+        return;
+      }
+      if (resist > 0) item[input.dataset.field as StatusResistField] = resist;
+    }
+    const salvage: SalvageEntry[] = [];
+    for (const row of root.querySelectorAll<HTMLElement>('.if-salvage-row')) {
+      const itemId = row.querySelector<HTMLSelectElement>('.if-salvage-item')!.value;
+      const quantity = Number(row.querySelector<HTMLInputElement>('.if-salvage-qty')!.value);
+      const chance = Number(row.querySelector<HTMLInputElement>('.if-salvage-chance')!.value);
+      if (!itemId) { alert('Each salvage line needs an item.'); return; }
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_STACK) { alert(`Salvage quantity must be 1 to ${MAX_STACK}.`); return; }
+      if (!(chance > 0 && chance <= 100)) { alert('Salvage chance must be above 0 and at most 100.'); return; }
+      salvage.push({ itemId, quantity, ...(chance < 100 ? { chance: chance / 100 } : {}) });
+    }
+    if (salvage.length > 0) item.salvage = salvage;
     const material = (root.querySelector('#if-material') as HTMLSelectElement).value;
     if (material) item.material = material as ItemMaterial;
     if ((root.querySelector('#if-socketable') as HTMLInputElement).checked) item.socketable = true;
@@ -495,6 +566,14 @@ export class ItemsTab implements Tab {
         if (Number.isFinite(n) && n !== 0) bonuses[input.dataset.field as keyof ElixirBonuses] = n;
       });
       item.elixir = { durationMinutes, bonuses };
+      item.consumable = true;
+    } else if (useKind === 'recipe') {
+      const teachesRecipeId = (root.querySelector('#if-teaches') as HTMLSelectElement).value;
+      if (!teachesRecipeId) { alert('Pick the recipe this scroll teaches.'); return; }
+      item.teachesRecipeId = teachesRecipeId;
+      item.consumable = true;
+    } else if (useKind === 'portal') {
+      item.portal = true;
       item.consumable = true;
     }
     if (consumable) item.consumable = true;

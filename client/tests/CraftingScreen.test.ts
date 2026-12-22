@@ -352,6 +352,13 @@ describe('CraftingScreen', () => {
       t.screen.onDeactivate();
     });
 
+    it('says when a recipe has to be learned first', () => {
+      const t = setup({ ore: 3, recipes: [{ ...BAR, mustLearn: true }] });
+      t.screen.onActivate();
+      expect(reason('r-bar')).toBe('Not learned yet: find its recipe first');
+      t.screen.onDeactivate();
+    });
+
     it('filters to craftable recipes, and still counts them with a full queue', () => {
       const jobs = Array.from({ length: MAX_CRAFT_QUEUE }, () => 'r-bar');
       const t = setup({ ore: 3, jobs, recipes: [BAR, PLATE] });

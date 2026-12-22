@@ -183,6 +183,7 @@ import type {
   WorldMapMeta,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
+import { knowsRecipe, planSalvage, rollSalvage } from '@idle-party-rpg/shared';
 import type { GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
@@ -192,6 +193,7 @@ import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
+import { TOWN_ROOM_TYPE, hasPortalItems, portalDestination } from './TownPortal.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
 import { gateIndex, gatesOpenedByLevel } from './GateIndexCache.js';
 import { roomLevelBands } from './RoomLevels.js';
@@ -271,6 +273,8 @@ export class PlayerSession {
   private potionBelt: (string | null)[] = emptyPotionBelt();
   private activeElixir: ActiveElixir | null = null;
   private loadouts: GearLoadout[] = [];
+  private knownRecipes = new Set<string>();
+  private boundRoomId: string | null = null;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
@@ -465,6 +469,84 @@ export class PlayerSession {
     this.activeElixir = { itemId, expiresAtMs: now + minutes * 60_000 };
     this.addLogEntry(`You drink ${withArticle(def.name)}: ${describeElixirBonuses(def.elixir.bonuses)} for ${minutes} minutes.`, 'unlock');
     return null;
+  }
+
+  /** Break copies down for their materials. Refused, nothing changes. */
+  handleSalvageItems(itemId: string, quantity: number, rng: () => number = Math.random): ServerErrorMessage | null {
+    if (!this.character) return itemRefusal('Pick a class first.');
+    if (!isWholeItemCount(quantity)) return itemRefusal('Invalid quantity');
+    const held = hasOwn(this.character.inventory, itemId) ? this.getInventoryCount(itemId) : 0;
+    const def = held > 0 ? this.content.getItem(itemId) : undefined;
+    if (!def || held < quantity) return itemRefusal(`You no longer have ${quantity} ${def?.name ?? 'of that item'}.`);
+    const kept = this.protectedItemRefusal(itemId);
+    if (kept) return kept;
+    const lookup = (id: string) => this.content.getItem(id);
+    const plan = planSalvage(itemId, quantity, this.character.inventory, lookup);
+    if (!plan.ok) {
+      return itemRefusal(plan.reason === 'not_salvageable'
+        ? `${def.name} can't be salvaged.`
+        : `Your bags might not have room for the ${lookup(plan.itemId)?.name ?? 'materials'}. Nothing was salvaged.`);
+    }
+
+    this.removeFromInventory(itemId, quantity);
+    const given = rollSalvage(plan.table, plan.returned, quantity, rng);
+    for (const stack of given) this.addToInventory(stack.itemId, stack.quantity);
+    const names = given.map(s => `${s.quantity} ${lookup(s.itemId)?.name ?? s.itemId}`).join(', ');
+    this.addLogEntry(`Salvaged ${def.name}${quantity > 1 ? ` x${quantity}` : ''}: ${names || 'nothing useful came out'}.`, 'loot');
+    this.refreshCollectQuests();
+    return null;
+  }
+
+  /** Read a recipe scroll; it is used up only when something was learned. */
+  handleLearnRecipe(itemId: string): ServerErrorMessage | null {
+    if (!this.character) return itemRefusal('Pick a class first.');
+    const def = hasOwn(this.character.inventory, itemId) ? this.content.getItem(itemId) : undefined;
+    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
+    const recipe = def.teachesRecipeId ? this.content.getRecipe(def.teachesRecipeId) : undefined;
+    if (!recipe) return itemRefusal(`${def.name} teaches nothing.`);
+    const classes = recipe.classRestriction ?? [];
+    if (classes.length > 0 && !classes.includes(this.character.className)) return itemRefusal(`Only ${classes.join(', ')} can learn ${recipe.name}.`);
+    if (knowsRecipe(recipe, [...this.knownRecipes])) return itemRefusal(`You already know ${recipe.name}.`);
+    const kept = this.protectedItemRefusal(itemId);
+    if (kept) return kept;
+    this.removeFromInventory(itemId, 1);
+    this.learnRecipe(recipe);
+    this.refreshCollectQuests();
+    return null;
+  }
+
+  getKnownRecipeIds(): string[] {
+    return [...this.knownRecipes];
+  }
+
+  /** Make the town room the party stands in this player's portal destination. */
+  handleBindTown(): ServerErrorMessage | null {
+    if (!this.character) return itemRefusal('Pick a class first.');
+    if (this.getDungeonState?.()) return itemRefusal('Leave the dungeon first.');
+    const roomId = this.getCurrentTile?.()?.id;
+    const room = roomId ? this.content.getTileById(roomId) : undefined;
+    if (room?.type !== TOWN_ROOM_TYPE) return itemRefusal('You can only bind yourself in a town.');
+    this.boundRoomId = room.id;
+    this.addLogEntry(`Town portals will now bring you to ${room.name}.`, 'unlock');
+    return null;
+  }
+
+  getPortalRoomId(): string | undefined {
+    return portalDestination(this.content, this.boundRoomId)?.id;
+  }
+
+  /** Why the scroll can't be read, whoever leads the party; null when it can. */
+  portalScrollRefusal(itemId: string): ServerErrorMessage | null {
+    if (!this.character) return itemRefusal('Pick a class first.');
+    const def = hasOwn(this.character.inventory, itemId) ? this.content.getItem(itemId) : undefined;
+    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
+    if (!def.portal) return itemRefusal(`${def.name} opens no portal.`);
+    return this.protectedItemRefusal(itemId);
+  }
+
+  private learnRecipe(recipe: RecipeDefinition): void {
+    this.knownRecipes.add(recipe.id);
+    this.addLogEntry(`You learned a recipe: ${recipe.name}!`, 'unlock');
   }
 
   private partyGridPosition(): PartyGridPosition {
@@ -775,6 +857,7 @@ export class PlayerSession {
       addDef(itemId);
       const parts = parseItemKey(itemId);
       if (parts) [parts.baseId, ...parts.sockets, parts.enchantId].forEach(addDef);
+      for (const entry of defs[itemId]?.salvage ?? []) addDef(entry.itemId);
     }
     for (const job of this.craftQueue.jobs) {
       addDef(job.targetKey);
@@ -961,6 +1044,7 @@ export class PlayerSession {
       tiles: Record<string, { name: string; zoneName: string }>;
       zones: Record<string, string>;
       dungeons: Record<string, string>;
+      recipes?: Record<string, string>;
     };
   } {
     const allQuests = this.content.getQuestCatalog();
@@ -991,6 +1075,7 @@ export class PlayerSession {
     const tileLookups: Record<string, { name: string; zoneName: string }> = {};
     const zoneNames: Record<string, string> = {};
     const dungeonNames: Record<string, string> = {};
+    const recipeNames: Record<string, string> = {};
     for (const def of Object.values(defs)) {
       for (const obj of def.objectives) {
         if (obj.kind === 'kill') {
@@ -1020,6 +1105,9 @@ export class PlayerSession {
         if (r.kind === 'item') {
           const it = this.content.getItem(r.itemId);
           if (it) itemNames[r.itemId] = it.name;
+        } else if (r.kind === 'recipe') {
+          const recipe = this.content.getRecipe(r.recipeId);
+          if (recipe) recipeNames[r.recipeId] = recipe.name;
         }
       }
     }
@@ -1033,7 +1121,7 @@ export class PlayerSession {
       questGiverNpcId: npc?.id,
       availableQuestIds,
       questGuide: this.getQuestGuide(allQuests, weeklyCompletions, availableQuestIds),
-      questResolutions: { monsters: monsterNames, items: itemNames, tiles: tileLookups, zones: zoneNames, dungeons: dungeonNames },
+      questResolutions: { monsters: monsterNames, items: itemNames, tiles: tileLookups, zones: zoneNames, dungeons: dungeonNames, recipes: recipeNames },
     };
   }
 
@@ -1103,6 +1191,9 @@ export class PlayerSession {
           if (this.addOneToInventory(reward.itemId)) grantedItems.push(reward.itemId);
           else leftBehind++;
         }
+      } else if (reward.kind === 'recipe') {
+        const recipe = this.content.getRecipe(reward.recipeId);
+        if (recipe && !knowsRecipe(recipe, [...this.knownRecipes])) this.learnRecipe(recipe);
       }
     }
     if (totalGold > 0) {
@@ -1162,6 +1253,11 @@ export class PlayerSession {
       };
       if (isElixirActive(this.activeElixir, Date.now())) charState.activeElixir = { ...this.activeElixir };
       if (this.loadouts.length > 0) charState.loadouts = this.loadouts;
+      if (this.knownRecipes.size > 0) charState.knownRecipeIds = [...this.knownRecipes];
+      if (hasPortalItems(this.content)) {
+        const boundRoomId = this.getPortalRoomId();
+        if (boundRoomId) charState.boundRoomId = boundRoomId;
+      }
       const levelLimit = this.levelLimit();
       if (levelLimit) charState.levelLimit = levelLimit;
       const inventory = this.character.inventory;
@@ -1385,7 +1481,7 @@ export class PlayerSession {
   }
 
   crafterContext(): CrafterContext {
-    return { craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id) };
+    return { craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id), knownRecipeIds: [...this.knownRecipes] };
   }
 
   /** Start a job whose items are already held elsewhere (a commission this player accepted). */
@@ -2061,6 +2157,8 @@ export class PlayerSession {
       this.character = createCharacter(this.character.className, this.skillContent());
     }
     this.loadouts = [];
+    this.knownRecipes.clear();
+    this.boundRoomId = null;
 
     this.battleCount = 0;
     this.combatLog = [];
@@ -2143,6 +2241,8 @@ export class PlayerSession {
       potionBelt: this.potionBelt.some(Boolean) ? [...this.potionBelt] : undefined,
       activeElixir: isElixirActive(this.activeElixir, Date.now()) ? { ...this.activeElixir } : undefined,
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
+      knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
+      boundRoomId: this.boundRoomId ?? undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
       weeklyCompletions: this.quests.toSaveData().weeklyCompletions,
@@ -2296,6 +2396,8 @@ export class PlayerSession {
     session['activeElixir'] = data.activeElixir && typeof data.activeElixir.itemId === 'string' ? { ...data.activeElixir } : null;
 
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
+    session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
+    session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
 
     // XP rate tracking — auto-start from session restore time
     session['xpRateStartTime'] = Date.now();
@@ -2603,6 +2705,10 @@ const LOADOUT_GONE = 'That loadout is gone.';
 
 function loadoutRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'loadout_refused' };
+}
+
+function itemRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'item_use_refused' };
 }
 
 function plainError(message: string): ServerErrorMessage {

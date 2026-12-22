@@ -1,8 +1,8 @@
-import type { ItemDefinition } from '@idle-party-rpg/shared';
+import type { ItemDefinition, StatusResistField } from '@idle-party-rpg/shared';
 import { getItemsDisplacedByEquip } from '@idle-party-rpg/shared';
 import { RARITY_COLORS, escapeHtml } from './ItemIcon';
 
-type StatKey = 'atk' | 'dr' | 'mr';
+type StatKey = 'atk' | 'dr' | 'mr' | StatusResistField;
 
 interface StatRange {
   lo: number;
@@ -13,6 +13,8 @@ const STATS: { key: StatKey; label: string }[] = [
   { key: 'atk', label: 'ATK' },
   { key: 'dr', label: 'DR' },
   { key: 'mr', label: 'MR' },
+  { key: 'stunResistPercent', label: 'Stun resist' },
+  { key: 'dotResistPercent', label: 'Poison resist' },
 ];
 
 const DASH = '<span class="compare-dash">—</span>';
@@ -78,9 +80,12 @@ function sumStat(defs: ItemDefinition[], key: StatKey): StatRange {
     } else if (key === 'dr') {
       range.lo += def.damageReductionMin ?? 0;
       range.hi += def.damageReductionMax ?? 0;
-    } else {
+    } else if (key === 'mr') {
       range.lo += def.magicReductionMin ?? 0;
       range.hi += def.magicReductionMax ?? 0;
+    } else {
+      range.lo += def[key] ?? 0;
+      range.hi += def[key] ?? 0;
     }
   }
   return range;
@@ -88,6 +93,7 @@ function sumStat(defs: ItemDefinition[], key: StatKey): StatRange {
 
 function formatStat({ lo, hi }: StatRange, key: StatKey): string | null {
   if (lo === 0 && hi === 0) return null;
+  if (key === 'stunResistPercent' || key === 'dotResistPercent') return `${hi}%`;
   const sign = key === 'atk' ? '+' : '';
   return lo === hi ? `${sign}${lo}` : `${sign}${lo}-${hi}`;
 }

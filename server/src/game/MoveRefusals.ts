@@ -14,6 +14,7 @@ const ROUTE_REFUSAL_TEXT: Record<RouteRefusal, string> = {
 export const LEADERS_ONLY = {
   move: 'Only the party owner or a leader can move',
   autoRun: 'Only the party owner or a leader can change Autorun',
+  portal: 'Only the party owner or a leader can open a portal',
   travel: 'Only the party owner or a leader can travel',
   leaveDungeon: 'Only the party owner or a leader can leave a dungeon',
 } as const;

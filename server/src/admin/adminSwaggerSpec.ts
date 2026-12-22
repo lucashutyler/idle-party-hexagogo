@@ -1,3 +1,5 @@
+import { MAX_STATUS_RESIST_PERCENT } from '@idle-party-rpg/shared';
+
 const sharedComponents = {
   securitySchemes: {
     sessionCookie: {
@@ -29,6 +31,23 @@ const sharedComponents = {
         magicReductionMin: { type: 'number' },
         magicReductionMax: { type: 'number' },
         value: { type: 'number' },
+        stunResistPercent: { type: 'integer', minimum: 0, maximum: MAX_STATUS_RESIST_PERCENT, description: `Percent off how long stuns and silences last. Gear, sets and elixirs add up to at most ${MAX_STATUS_RESIST_PERCENT}. Also valid on set bonuses, elixir bonuses, gems and enchants.` },
+        dotResistPercent: { type: 'integer', minimum: 0, maximum: MAX_STATUS_RESIST_PERCENT, description: 'Percent off damage over time (poisons, bleeds, curses). Same cap and places as stunResistPercent.' },
+        salvage: {
+          type: 'array',
+          description: 'What breaking one copy down can give. Without it players can\'t salvage the item.',
+          items: {
+            type: 'object',
+            required: ['itemId', 'quantity'],
+            properties: {
+              itemId: { type: 'string' },
+              quantity: { type: 'integer', minimum: 1, maximum: 99 },
+              chance: { type: 'number', description: 'Above 0, at most 1; rolled once per copy. Absent = always' },
+            },
+          },
+        },
+        teachesRecipeId: { type: 'string', description: 'A recipe scroll: used up to learn this recipe, which must have mustLearn' },
+        portal: { type: 'boolean', description: 'A town portal scroll: takes the whole party to the reader\'s bound town' },
       },
     },
     MonsterDefinition: {

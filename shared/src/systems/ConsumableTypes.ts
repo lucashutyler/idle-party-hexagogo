@@ -1,5 +1,6 @@
 import type { ItemDefinition } from './ItemTypes.js';
 import type { SetBonuses } from './SetTypes.js';
+import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
 
 /** A combat potion, worn on the potion belt and drunk on its own in a fight. See docs/architecture/combat.md → Potions. */
 export type PotionEffect =
@@ -48,6 +49,7 @@ export const ELIXIR_BONUS_FIELDS: (keyof ElixirBonuses)[] = [
   'damagePercent', 'damageResistancePercent', 'cooldownReduction',
   'bonusAttackMin', 'bonusAttackMax', 'damageReductionMin', 'damageReductionMax',
   'magicReductionMin', 'magicReductionMax', 'flatHp', 'percentHp',
+  ...STATUS_RESIST_FIELDS,
 ];
 
 export function emptyPotionBelt(): (string | null)[] {
@@ -90,6 +92,7 @@ export function describeElixirBonuses(bonuses: ElixirBonuses): string {
   if (bonuses.magicReductionMax) parts.push(`Blocks ${bonuses.magicReductionMin ?? 0}-${bonuses.magicReductionMax} more magic damage`);
   if (bonuses.flatHp) parts.push(`+${bonuses.flatHp} HP`);
   if (bonuses.percentHp) parts.push(`+${bonuses.percentHp}% HP`);
+  parts.push(...statusResistTexts(bonuses));
   return parts.join(', ') || 'No effect';
 }
 

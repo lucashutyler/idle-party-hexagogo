@@ -15,6 +15,7 @@ import { SEED_MONSTERS, SEED_ITEMS, SEED_ZONES, SEED_ENCOUNTERS, SEED_TILE_TYPES
 import { TileType } from '@idle-party-rpg/shared';
 import { ACCOUNTS_FILE } from '../auth/AccountStore.js';
 import { backUpDataFiles } from './BootBackup.js';
+import { findRecipeTeacher } from './RecipeTeachers.js';
 import { UnreadableDataFileError, displayPath, isJsonObject, pathExists, readJsonFile, writeFileAtomic } from './JsonFiles.js';
 import { MANIFEST_FILE } from './VersionStore.js';
 
@@ -465,6 +466,11 @@ export class ContentStore {
         return { success: false, error: `Cannot delete: item is referenced in ${monster.name}'s drop table.` };
       }
     }
+    for (const item of this.items.values()) {
+      if (item.id !== id && item.salvage?.some(e => e.itemId === id)) {
+        return { success: false, error: `Cannot delete: ${item.name} is salvaged into this item.` };
+      }
+    }
     this.items.delete(id);
     await this.save();
     return { success: true };
@@ -726,6 +732,8 @@ export class ContentStore {
         return { success: false, error: `Cannot delete: recipe is a service of shop "${shop.name}".` };
       }
     }
+    const taughtBy = findRecipeTeacher(id, this.items.values(), this.quests.values());
+    if (taughtBy) return { success: false, error: `Cannot delete: recipe is taught by ${taughtBy}.` };
     this.recipes.delete(id);
     await this.save();
     return { success: true };

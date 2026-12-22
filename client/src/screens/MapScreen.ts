@@ -21,7 +21,7 @@ import { AUTO_RUN_FILL_HTML, AutoRunFill } from '../ui/AutoRunFill';
 import type { RoomForecastState } from '../ui/RoomView';
 import { isForecastStale } from '../combat/ForecastFormat';
 import { RoomStatusPanel } from '../ui/RoomStatusPanel';
-import { actionLabel, getRoomActions, lockTravel, questMarks } from '../ui/RoomActions';
+import { actionLabel, bindAction, getRoomActions, lockTravel, questMarks } from '../ui/RoomActions';
 import type { RoomAction, RoomActionLookups, RoomContents } from '../ui/RoomActions';
 import { previewRoomLock, previewTravelLock, roomLockLines, roomRequirements } from '../ui/RoomEntryCheck';
 import { ShopPopup } from '../ui/ShopPopup';
@@ -118,6 +118,7 @@ export class MapScreen implements Screen {
   private pendingGo: { tileId: string; mapId: string; col: number; row: number; at: number } | null = null;
   private pendingGoTimer: ReturnType<typeof setTimeout> | undefined;
   /** A door was taken; a gate refusal opens the lock dialog. */
+  private pendingBindRoomId: string | null = null;
   private pendingTravel: { action: RoomAction; at: number } | null = null;
   /** The sheet's room the lock card was asked for, and the lock preview key it was asked under. */
   private lockRequest: { tileId: string; key: string } | null = null;
@@ -155,6 +156,10 @@ export class MapScreen implements Screen {
     this.gameClient.onServerError((message, code) => {
       if (code === 'dungeon_entry_refused' && !this.dungeonEntryPopup?.isOpen) this.showMoveToast(message);
       if (code === 'travel_refused') this.onTravelRefused(message);
+      if (code === 'item_use_refused' && this.pendingBindRoomId) {
+        this.pendingBindRoomId = null;
+        this.showMoveToast(message);
+      }
     });
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(() => this.onScreenResize()).observe(this.container);
@@ -886,7 +891,7 @@ export class MapScreen implements Screen {
     this.roomView.roomId = tileDef?.id ?? null;
     this.roomView.isTraveling = !!state && isTravelling(state.party);
     if (info.isCurrentTile) {
-      this.roomView.actions = state ? this.currentRoomActions(state) : [];
+      this.roomView.actions = state ? [...this.currentRoomActions(state), ...(tileDef ? bindAction(tileDef, state) : [])] : [];
       this.roomView.blockedLines = [];
       this.roomView.forecastTileId = tileDef?.id && info.isTraversable && !state?.dungeon ? tileDef.id : null;
     } else {
@@ -946,7 +951,19 @@ export class MapScreen implements Screen {
       case 'shop': this.openShop(); break;
       case 'dungeon': this.enterDungeon(action.targetId); break;
       case 'travel': void this.travelThrough(action, false); break;
+      case 'bind': this.bindHere(action.targetId); break;
     }
+  }
+
+  private bindHere(roomId: string): void {
+    this.pendingBindRoomId = this.gameClient.sendBindTown() ? roomId : null;
+    if (!this.pendingBindRoomId) this.showMoveToast(OFFLINE_NOTICE);
+  }
+
+  private confirmBind(state: ServerStateMessage): void {
+    if (!this.pendingBindRoomId || state.character?.boundRoomId !== this.pendingBindRoomId) return;
+    this.pendingBindRoomId = null;
+    this.showMoveToast('Town portals will now bring you here.');
   }
 
   private talkTo(npcId: string): void {
@@ -1354,6 +1371,7 @@ export class MapScreen implements Screen {
         this.drawState(state, this.gameClient.isInitialState);
       }
       this.refreshOpenRoomForecast();
+      this.confirmBind(state);
       this.updateRoomStatus(state);
       this.updateRouteChip(state);
       if (this.arrivedOrOnTheWay(state)) this.dismissSheet();

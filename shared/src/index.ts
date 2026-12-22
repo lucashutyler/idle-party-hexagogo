@@ -205,6 +205,25 @@ export type {
   SellLine,
 } from './systems/ItemTypes.js';
 
+export {
+  MAX_STATUS_RESIST_PERCENT,
+  STATUS_RESIST_FIELDS,
+  STATUS_RESIST_LABELS,
+  statusResistPercent,
+  statusResistFactor,
+  statusResistTexts,
+} from './systems/StatusResist.js';
+export type { StatusResistBonuses, StatusResistField } from './systems/StatusResist.js';
+
+export {
+  salvageTable,
+  planSalvage,
+  maxSalvageCount,
+  rollSalvage,
+  describeSalvage,
+} from './systems/SalvageTypes.js';
+export type { SalvageEntry, SalvagePlan } from './systems/SalvageTypes.js';
+
 // Loadouts (saved gear and skill sets)
 export {
   MAX_LOADOUTS,
@@ -591,6 +610,7 @@ export {
   isEnhanceRecipe,
   craftSuccessChance,
   craftXpFor,
+  knowsRecipe,
   crafterBlock,
   enhanceBlock,
   canQueueRecipe,

@@ -88,8 +88,10 @@ export interface QuestKill {
 export interface XpReward { kind: 'xp'; amount: number; }
 export interface GoldReward { kind: 'gold'; amount: number; }
 export interface ItemReward { kind: 'item'; itemId: string; quantity: number; }
+/** Teaches a recipe that has to be learned. */
+export interface RecipeReward { kind: 'recipe'; recipeId: string; }
 
-export type QuestReward = XpReward | GoldReward | ItemReward;
+export type QuestReward = XpReward | GoldReward | ItemReward | RecipeReward;
 
 export interface QuestDefinition {
   id: string;

@@ -24,7 +24,7 @@ import { InAppNotificationDriver } from './social/InAppNotificationDriver.js';
 import { BrowserPushNotificationDriver } from './social/BrowserPushNotificationDriver.js';
 import { EmailNotificationDriver } from './social/EmailNotificationDriver.js';
 import { PartyBattleManager } from './PartyBattleManager.js';
-import type { CombatSendOptions, RoomMoveResult } from './PartyBattleManager.js';
+import type { CombatSendOptions, PortalResult, RoomMoveResult } from './PartyBattleManager.js';
 import { LEADERS_ONLY, moveRefusalText } from './MoveRefusals.js';
 import { routeIndexOf } from './RouteIndexCache.js';
 import type { ContentStore } from './ContentStore.js';
@@ -2288,6 +2288,22 @@ export class PlayerManager {
     return this.partyBattles.enterTransition(partyId, targetTileId);
   }
 
+  /** Read a portal scroll: the whole party goes to this player's bound town. Refused, the scroll stays. */
+  handleUsePortal(username: string, itemId: string): PortalResult {
+    const session = this.sessions.get(username);
+    const partyId = session?.getPartyId();
+    if (!session || !partyId) return { success: false, error: moveRefusalText('no_party') };
+    const member = this.parties.getParty(partyId)?.members.find(m => m.username === username);
+    if (member && !canMove(member.role)) return { success: false, error: LEADERS_ONLY.portal };
+    const scroll = session.portalScrollRefusal(itemId);
+    if (scroll) return { success: false, error: scroll.message };
+    const roomId = session.getPortalRoomId();
+    if (!roomId) return { success: false, error: moveRefusalText('gone') };
+    const result = this.partyBattles.portalTo(partyId, roomId, () => session.removeFromInventory(itemId, 1));
+    if (result.success) this.noteOwnTravelOrder(username);
+    return result;
+  }
+
   /** Check if two players are on the same tile (uses party positions). */
   areSameTile(a: string, b: string): boolean {
     const sa = this.sessions.get(a);
@@ -2911,7 +2927,11 @@ export class PlayerManager {
       const className = session?.getClassName();
       if (!session || !className || this.isTradeBlocked(username, name)) continue;
       if (this.accountStore.findByUsername(name)?.deactivated) continue;
-      crafters.push({ username: name, className, level: session.getLevel(), craftLevel: session.getCraftLevel() });
+      const knownRecipeIds = session.getKnownRecipeIds().filter(id => this.content.getRecipe(id)?.enhance);
+      crafters.push({
+        username: name, className, level: session.getLevel(), craftLevel: session.getCraftLevel(),
+        ...(knownRecipeIds.length > 0 ? { knownRecipeIds } : {}),
+      });
     }
     return crafters.sort((a, b) => a.username.localeCompare(b.username));
   }
@@ -2952,11 +2972,12 @@ export class PlayerManager {
     if (this.commissions.waitingOn(crafter.username).length >= MAX_COMMISSIONS_IN) return `${crafter.username} has too many requests waiting.`;
     const check = canQueueRecipe(
       recipe, ownerSession.getInventory(), emptyCraftQueue(), crafter.className, crafter.level,
-      { craftLevel: crafter.craftLevel, lookup: id => this.content.getItem(id) }, choice,
+      { craftLevel: crafter.craftLevel, lookup: id => this.content.getItem(id), knownRecipeIds: crafter.knownRecipeIds }, choice,
     );
     if (!check.ok) {
       if (check.reason === 'class_restricted') return `${crafter.username} can't do that work.`;
       if (check.reason === 'craft_level_too_low') return `${crafter.username}'s craft level is too low for that work.`;
+      if (check.reason === 'not_learned') return `${crafter.username} hasn't learned that work yet.`;
       if (check.reason === 'level_too_low') return `${crafter.username} isn't high enough level for that work.`;
       return ENQUEUE_ERROR_TEXT[check.reason];
     }
@@ -3009,7 +3030,7 @@ export class PlayerManager {
     }
     const session = this.sessions.get(crafter);
     if (!session || !recipe) return ENQUEUE_ERROR_TEXT.unknown_recipe;
-    const block = crafterBlock(recipe, session.getClassName(), session.getLevel(), session.getCraftLevel());
+    const block = crafterBlock(recipe, session.getClassName(), session.getLevel(), session.getCraftLevel(), session.getKnownRecipeIds());
     if (block) return ENQUEUE_ERROR_TEXT[block];
     if (!session.pushCommissionJob(commissionJob(commission), now)) return ENQUEUE_ERROR_TEXT.queue_full;
     this.commissions.markAccepted(id, now);

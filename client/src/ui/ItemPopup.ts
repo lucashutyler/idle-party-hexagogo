@@ -1,5 +1,5 @@
 import type { ItemDefinition, SetDefinition, SkillDefinition } from '@idle-party-rpg/shared';
-import { getItemEffectText, getSetsForItem, getSetBonusText, getSetDisplayName, getActiveBreakpoint, canClassEquipItem, baseItemId, describeVariant } from '@idle-party-rpg/shared';
+import { getItemEffectText, getSetsForItem, getSetBonusText, getSetDisplayName, getActiveBreakpoint, canClassEquipItem, baseItemId, describeSalvage, describeVariant } from '@idle-party-rpg/shared';
 import { RARITY_COLORS, SLOT_LABELS, SHINY_RARITIES, getItemInitials, escapeHtml } from './ItemIcon';
 import { artworkUrl, renderTrackedImg } from './assets';
 import { bringToFront, release } from './ModalStack';
@@ -39,6 +39,8 @@ function capitalize(text: string): string {
 function itemTypeLabel(def: ItemDefinition): string {
   if (def.potion) return 'Combat potion';
   if (def.elixir) return 'Elixir';
+  if (def.teachesRecipeId) return 'Recipe scroll';
+  if (def.portal) return 'Town portal scroll';
   if (def.socketable) return 'Gem';
   if (def.enchantment) return 'Enchant';
   return def.consumable ? 'Consumable' : 'Material';
@@ -47,6 +49,8 @@ function itemTypeLabel(def: ItemDefinition): string {
 function itemUseText(def: ItemDefinition): string | null {
   if (def.potion) return 'Put it on your potion belt; you drink it in a fight when it is needed.';
   if (def.elixir) return 'Drink it from your bags for a timed buff.';
+  if (def.teachesRecipeId) return 'Read it from your bags to learn the recipe for good.';
+  if (def.portal) return 'The party owner or a leader reads it to take the whole party to their bound town. Bind yourself in the town\'s room details on the map.';
   if (def.socketable) return 'A crafter sets it into a socket on your gear.';
   if (def.enchantment) return 'A Priest puts it on your gear.';
   return def.consumable ? COMING_SOON : null;
@@ -90,6 +94,10 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
   statLines.push(`<div><span class="stat-label">Rarity</span><span style="color:${color}">${escapeHtml(def.rarity.charAt(0).toUpperCase() + def.rarity.slice(1))}</span></div>`);
   if (def.value != null && def.value > 0) {
     statLines.push(`<div><span class="stat-label">Value</span><span>${def.value}g</span></div>`);
+  }
+  const salvage = describeSalvage(def, id => options?.itemDefs?.[id]);
+  if (salvage.length > 0) {
+    statLines.push(`<div><span class="stat-label">Salvage</span><span>${escapeHtml(salvage.join(', '))}</span></div>`);
   }
   // Set info section — list every applicable set the item belongs to.
   const setDefs = options?.setDefs ?? {};

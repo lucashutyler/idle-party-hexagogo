@@ -51,6 +51,12 @@ describe('eligibleCrafters', () => {
     ]);
     expect(picked.map(c => c.username)).toEqual(['ok']);
   });
+
+  it('leaves out crafters who have not learned the work', () => {
+    const secret = { ...recipe, mustLearn: true };
+    const picked = eligibleCrafters(secret, [crafter('new', 'Archer', 12, 5), { ...crafter('taught', 'Archer', 12, 5), knownRecipeIds: ['r'] }]);
+    expect(picked.map(c => c.username)).toEqual(['taught']);
+  });
 });
 
 describe('formatting', () => {

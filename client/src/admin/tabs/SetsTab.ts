@@ -2,6 +2,7 @@ import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
 import {
   ALL_CLASS_NAMES,
+  MAX_STATUS_RESIST_PERCENT,
   getSetBonusText,
   getSetDisplayName,
   migrateLegacySet,
@@ -223,6 +224,8 @@ export class SetsTab implements Tab {
             <label>Atk Max<input type="number" class="sf-bp-atkMax" value="${b.bonusAttackMax ?? 0}" min="0"></label>
             <label>Flat HP<input type="number" class="sf-bp-flatHp" value="${b.flatHp ?? 0}" min="0"></label>
             <label>% HP<input type="number" class="sf-bp-pctHp" value="${b.percentHp ?? 0}" min="0"></label>
+            <label>Stun Resist %<input type="number" class="sf-bp-stunResist" value="${b.stunResistPercent ?? 0}" min="0" max="${MAX_STATUS_RESIST_PERCENT}"></label>
+            <label>Poison/Bleed Resist %<input type="number" class="sf-bp-dotResist" value="${b.dotResistPercent ?? 0}" min="0" max="${MAX_STATUS_RESIST_PERCENT}"></label>
           </div>
           <div class="sf-bp-grants">
             <div class="admin-checklist-toolbar">
@@ -278,6 +281,8 @@ export class SetsTab implements Tab {
       if (atkMin || atkMax) { bonuses.bonusAttackMin = atkMin; bonuses.bonusAttackMax = atkMax; }
       const flatHp = num('.sf-bp-flatHp'); if (flatHp) bonuses.flatHp = flatHp;
       const pctHp = num('.sf-bp-pctHp'); if (pctHp) bonuses.percentHp = pctHp;
+      const stunResist = num('.sf-bp-stunResist'); if (stunResist) bonuses.stunResistPercent = stunResist;
+      const dotResist = num('.sf-bp-dotResist'); if (dotResist) bonuses.dotResistPercent = dotResist;
       const grantedSkillIds: string[] = [];
       row.querySelectorAll<HTMLInputElement>('.sf-bp-skill-check').forEach(cb => {
         if (cb.checked) grantedSkillIds.push(cb.value);

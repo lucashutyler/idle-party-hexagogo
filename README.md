@@ -311,6 +311,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Admin Recipes tab (full CRUD without editing JSON)
 - [x] Mage alchemy starter recipe + consumable item type
 - [x] Consumables: a potion belt drunk automatically in combat (heal, cure, revive) and timed one-class elixirs
+- [x] Recipes learned from dropped scrolls or quest rewards
 - [x] Craft success chance by craft level; a failure uses up materials, never equipment
 - [x] Cross-class enhancements: upgrades (+1 to +3) by material, sockets and gems, enchants, all as enhanced item copies
 - [x] Commissions (ask a party member, friend or guildmate to work on your item; escrow, tips, auto return) and town artisans in shops
@@ -389,6 +390,9 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Shop usability (item names under squares, can't-use badge on gear your class can't equip, can't-afford prices, the inventory's equip comparison in the shop, sales confirmed by the server, gear your class can use listed first)
 - [x] Hero and Craft usability (equip from an empty slot, item names under squares, Craftable filter, visible blocked reasons, sell from the item popup)
 - [x] Bulk sell (pick several stacks in a shop and sell them together; the prompt lists every item and marks rare, enhanced and loadout items)
+- [x] Salvage gear for materials (per-item material table with chances; quest items protected, set gems returned, refused when the bags might overflow)
+- [x] Town portal scrolls (bind to a town, then take the whole party there; room gates and dungeon runs respected)
+- [x] Status resistance on gear, gems, elixirs and sets (shorter stuns and silences, weaker poisons and bleeds; capped at 40%)
 - [x] Item rules (whole-number amounts everywhere; items a quest still needs can't be destroyed, sold, gifted or traded; gifts and trades name every item)
 - [x] Confirm dialogs for lasting social actions (kick, transfer, leave, block, cancel trade)
 

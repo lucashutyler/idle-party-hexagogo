@@ -5,10 +5,13 @@ import {
   RESERVED_ITEM_ID_CHARS,
   MAIN_QUEST_PREFIX,
   MAX_PARTY_SIZE,
+  MAX_STACK,
+  MAX_STATUS_RESIST_PERCENT,
   MIN_MONSTER_ACTION_INTERVAL_MS,
   MONSTER_SKILL_CATALOG,
   MONSTER_TIERS,
   QUEST_SCREENS,
+  STATUS_RESIST_FIELDS,
   findZonesSpanningMaps,
   isAuthoredMonsterLevel,
   isMainQuest,
@@ -20,7 +23,7 @@ import {
   questStageCount,
   validateSkillDefinition,
 } from '@idle-party-rpg/shared';
-import type { QuestDefinition, QuestObjective, RoomEntryRequirements } from '@idle-party-rpg/shared';
+import type { ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
@@ -100,6 +103,42 @@ function questLevelCapProblems(
     }
   }
   return problems;
+}
+
+function statusResistProblems(bonuses: StatusResistBonuses | undefined): string[] {
+  const problems: string[] = [];
+  for (const field of STATUS_RESIST_FIELDS) {
+    const value = bonuses?.[field];
+    if (value === undefined) continue;
+    if (!Number.isInteger(value) || value < 0 || value > MAX_STATUS_RESIST_PERCENT) {
+      problems.push(`${field} must be a whole number from 0 to ${MAX_STATUS_RESIST_PERCENT}.`);
+    }
+  }
+  return problems;
+}
+
+function salvageProblems(item: ItemDefinition, itemIds: ReadonlySet<string>): string[] {
+  if (item.salvage === undefined) return [];
+  if (!Array.isArray(item.salvage)) return ['salvage must be a list.'];
+  const problems: string[] = [];
+  item.salvage.forEach((entry, index) => {
+    if (!itemIds.has(entry.itemId)) problems.push(`salvage references unknown item '${entry.itemId}' (index ${index}).`);
+    if (entry.itemId === item.id) problems.push(`salvage can't give the item itself (index ${index}).`);
+    if (!Number.isInteger(entry.quantity) || entry.quantity < 1 || entry.quantity > MAX_STACK) {
+      problems.push(`salvage quantity must be a whole number from 1 to ${MAX_STACK} (index ${index}).`);
+    }
+    if (entry.chance !== undefined && !(typeof entry.chance === 'number' && entry.chance > 0 && entry.chance <= 1)) {
+      problems.push(`salvage chance must be above 0 and at most 1 (index ${index}).`);
+    }
+  });
+  return problems;
+}
+
+/** Why a scroll or quest can't teach this recipe, or null. */
+function taughtRecipeProblem(recipeId: string, recipes: ReadonlyMap<string, RecipeDefinition>): string | null {
+  const recipe = recipes.get(recipeId);
+  if (!recipe) return `references unknown recipe '${recipeId}'.`;
+  return recipe.mustLearn ? null : `teaches recipe '${recipeId}', which nobody has to learn; set mustLearn on it.`;
 }
 
 /**
@@ -378,6 +417,10 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
       if (reward.kind === 'item' && !itemIds.has(reward.itemId)) {
         problems.push(`Quest '${quest.id}' reward ${index} (item) references unknown item '${reward.itemId}'.`);
       }
+      if (reward.kind === 'recipe') {
+        const problem = taughtRecipeProblem(reward.recipeId, recipeById);
+        if (problem) problems.push(`Quest '${quest.id}' reward ${index} (recipe) ${problem}`);
+      }
     });
   }
 
@@ -429,6 +472,7 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
       }
     });
     set.breakpoints.forEach((bp, bpIndex) => {
+      for (const problem of statusResistProblems(bp.bonuses)) problems.push(`Set '${set.id}' breakpoint ${bpIndex} ${problem}`);
       (bp.bonuses.grantedSkillIds ?? []).forEach((skillId, skillIndex) => {
         if (!skillIds.has(skillId)) {
           problems.push(`Set '${set.id}' breakpoint ${bpIndex} (piecesRequired ${bp.piecesRequired}) grantedSkillIds references unknown skill '${skillId}' (index ${skillIndex}).`);
@@ -450,6 +494,16 @@ export function findContentProblems(snapshot: ContentSnapshot): string[] {
       problems.push(`Item '${item.id}' has an unknown material '${item.material}'.`);
     }
     if (item.potion && item.elixir) problems.push(`Item '${item.id}' can't be both a combat potion and an elixir.`);
+    for (const problem of statusResistProblems(item)) problems.push(`Item '${item.id}' ${problem}`);
+    for (const problem of statusResistProblems(item.elixir?.bonuses)) problems.push(`Item '${item.id}' elixir ${problem}`);
+    for (const problem of salvageProblems(item, itemIds)) problems.push(`Item '${item.id}' ${problem}`);
+    if (item.teachesRecipeId !== undefined) {
+      const problem = taughtRecipeProblem(item.teachesRecipeId, recipeById);
+      if (problem) problems.push(`Item '${item.id}' teachesRecipeId ${problem}`);
+    }
+    const uses = [item.potion, item.elixir, item.teachesRecipeId, item.portal].filter(Boolean).length;
+    if (uses > 1 && !(item.potion && item.elixir && uses === 2)) problems.push(`Item '${item.id}' can have only one use: a potion, an elixir, a recipe scroll or a town portal.`);
+    if (item.equipSlot && (item.teachesRecipeId || item.portal)) problems.push(`Item '${item.id}' can't be both gear and a scroll.`);
   }
 
   // --- World start tiles ---

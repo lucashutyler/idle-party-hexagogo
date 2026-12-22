@@ -82,7 +82,7 @@ export function percentText(chance: number): string {
 }
 
 export function eligibleCrafters(recipe: RecipeDefinition, crafters: CommissionCrafter[]): CommissionCrafter[] {
-  return crafters.filter(c => crafterBlock(recipe, c.className, c.level, c.craftLevel) === null);
+  return crafters.filter(c => crafterBlock(recipe, c.className, c.level, c.craftLevel, c.knownRecipeIds) === null);
 }
 
 export function openEnhancePicker(options: EnhancePickerOptions): () => void {

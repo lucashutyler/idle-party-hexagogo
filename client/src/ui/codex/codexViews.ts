@@ -1,5 +1,5 @@
 import type { CodexKind, CodexMonster, CodexRef, CodexShop, ItemDefinition, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
-import { buildMasteryEntry, codexRefKey, getEquippedItemIds } from '@idle-party-rpg/shared';
+import { buildMasteryEntry, codexRefKey, getEquippedItemIds, knowsRecipe } from '@idle-party-rpg/shared';
 import { levelBadge, masteryStars, nextRankText, TIER_BADGES } from '../BestiaryModal';
 import { codexLinkHtml, codexTargetAttr } from '../codexLinks';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials } from '../ItemIcon';
@@ -487,7 +487,8 @@ export function codexItemHtml(itemId: string, ctx: CodexViewContext): string {
         return `${linkOrText({ kind: 'item', id: ing.itemId }, ingDef?.name ?? 'Unknown item', ctx)}${meta(`×${n(ing.quantity)}`)}`;
       });
       const level = recipe.requiredLevel ? `<p class="codex-meta">Requires level ${n(recipe.requiredLevel)}</p>` : '';
-      return `<div class="codex-recipe"><div class="codex-recipe-name">${escapeHtml(recipe.name)}</div>${lines(ingredients)}${level}</div>`;
+      const learn = knowsRecipe(recipe, state?.character?.knownRecipeIds) ? '' : '<p class="codex-meta">You have not learned this recipe yet</p>';
+      return `<div class="codex-recipe"><div class="codex-recipe-name">${escapeHtml(recipe.name)}</div>${lines(ingredients)}${level}${learn}</div>`;
     }).join('');
     sources.push(section('Crafted from', `${recipes}<div class="codex-actions"><button type="button" class="codex-btn" data-codex-craft="1">Open Craft</button></div>`));
   }
