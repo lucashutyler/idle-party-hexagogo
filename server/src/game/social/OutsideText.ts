@@ -12,6 +12,8 @@ const FIXED_BODY: Readonly<Record<string, string>> = {
 const PLURALS: Readonly<Record<string, string>> = {
   party_invite_received: 'new party invites',
   party_join_request: 'requests to join your party',
+  dungeon_group_found: 'dungeon groups found',
+  dungeon_group_ready: 'dungeon groups asking if you\'re ready',
   party_member_joined: 'players joined your party',
   party_member_left: 'players left your party',
   guild_invite_received: 'new guild invites',

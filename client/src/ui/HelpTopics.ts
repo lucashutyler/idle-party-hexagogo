@@ -87,6 +87,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'dungeon-groups',
+    title: 'Finding a dungeon group',
+    body: [
+      'No group for a dungeon? Choose Find a group at its entrance, or Find a dungeon group on the Party screen, and pick up to three you have found. You keep fighting while you wait, but keep the game open: you lose your place a minute after you leave it.',
+      'When there is a group, you have 45 seconds to accept. Then everyone walks to the entrance, and hired fighters leave to make room. Saying no, or leaving the group, means a wait before you can look again.',
+      'Everyone has to be there. The run starts once all of you have pressed Ready with the game on screen.',
+    ],
+  },
+  {
     id: 'craft',
     title: 'Crafting',
     body: [

@@ -909,14 +909,16 @@ body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
   #app {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
     grid-template-areas:
       "hud hud hud"
       "xp xp xp"
+      "finder finder finder"
       "rail main chat";
   }
   #top-hud { grid-area: hud; }
   #persistent-xp-bar { grid-area: xp; }
+  #dungeon-finder-line { grid-area: finder; }
   #screen-container { grid-area: main; }
   #bottom-nav { grid-area: rail; }
   #chat-popout-root { grid-area: chat; }
@@ -1018,6 +1020,7 @@ body[data-chat-open="1"] .party-invite-list:not(:empty) + .party-prompts {
     grid-template-areas:
       "hud hud hud"
       "xp xp xp"
+      "finder finder finder"
       "rail chat main";
   }
   :where(:root[data-chat-side="left"]) body[data-chat-open="1"]:not([data-chat-layout="full"]) #screen-container {

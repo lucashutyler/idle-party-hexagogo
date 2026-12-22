@@ -2183,7 +2183,8 @@ button.room-view-action {
   color: var(--text-1);
 }
 
-.dungeon-entry-records {
+.dungeon-entry-records,
+.dungeon-entry-find {
   align-self: flex-start;
   min-height: 44px;
   padding: 0 14px;

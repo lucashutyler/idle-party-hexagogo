@@ -8,6 +8,7 @@ import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
 import type { ChatLineReactions, ChatReaction, ClientReactChatMessage } from './ChatReactions.js';
 import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
 import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
+import type { ClientDungeonFinderMessage, DungeonFinderState } from './DungeonFinderTypes.js';
 import type { ClientMentoring, ClientSetMentorMessage } from './Mentoring.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
@@ -69,6 +70,8 @@ export interface PartyInvite {
   requested?: boolean;
   /** Sent for a friend who came by an invite link; doesn't count toward `PARTY_INVITES_PER_MEMBER`. */
   byLink?: boolean;
+  /** Sent by the dungeon finder; doesn't count toward `PARTY_INVITES_PER_MEMBER` either. */
+  finder?: boolean;
   /** The target accepted and is travelling to the party; they join when they reach its room. */
   accepted?: boolean;
   /** Where the inviting party is, filled per viewer at send time and never stored. Absent when unknown. */
@@ -87,8 +90,8 @@ export interface PartyInvite {
 }
 
 /** The invites that count toward how many a party may have out. */
-export function cappedInvites<T extends Pick<PartyInvite, 'byLink'>>(invites: readonly T[]): T[] {
-  return invites.filter(invite => !invite.byLink);
+export function cappedInvites<T extends Pick<PartyInvite, 'byLink' | 'finder'>>(invites: readonly T[]): T[] {
+  return invites.filter(invite => !invite.byLink && !invite.finder);
 }
 
 /** Where a party is heading: another player's room, following them until it gets there. */
@@ -395,6 +398,10 @@ export interface ClientSocialState {
   mentoring?: ClientMentoring;
   /** Set while a player who came by an invite link still waits to join the inviter's party. */
   friendInviteWait?: FriendInviteWait;
+  /** Set while the player looks for a dungeon group or has one. */
+  dungeonFinder?: DungeonFinderState;
+  /** What the finder last told the player, such as why a search ended. Sent once. */
+  dungeonFinderNote?: string;
   privacy?: PrivacySettings;
   /** Players this one was in a party with, latest first. */
   recentPartyMembers?: string[];
@@ -650,6 +657,7 @@ export type ClientSocialMessage =
   | ClientDeclinePartyInviteMessage
   | ClientRevokePartyInviteMessage
   | ClientStopPartyTripMessage
+  | ClientDungeonFinderMessage
   | ClientRequestPartyJoinMessage
   | ClientWithdrawPartyJoinRequestMessage
   | ClientAcceptPartyJoinRequestMessage

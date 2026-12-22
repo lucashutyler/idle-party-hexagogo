@@ -80,6 +80,8 @@ function setup() {
     getSkillContent: () => ({ skills: {} }),
     getTileOn: () => ({ zone: 'zone_key' }),
     getSlotSchedule: () => [],
+    foundDungeons: () => [{ id: 'vault', name: 'The <b>Vault', floors: [] }],
+    getDungeon: (id: string) => id === 'vault' ? { id, name: 'The <b>Vault', floors: [] } : undefined,
   } as unknown as WorldCache;
   const screen = new SocialScreen('social', gameClient, worldCache);
 
@@ -1798,6 +1800,45 @@ describe('SocialScreen invite a friend', () => {
     expect(text).toContain('Came by an invite link');
     expect(text).toContain('bob invited you');
     expect(text).not.toContain('said yes to your request');
+    t.screen.onDeactivate();
+  });
+
+  it('offers the dungeon finder to who leads a party with room', () => {
+    const t = setup();
+    t.push([]);
+    t.screen.onActivate();
+    expect(document.querySelector('.party-finder-look')).not.toBeNull();
+    const members = [{ username: 'alice', role: 'member', gridPosition: 4 }, { username: 'bob', role: 'owner', gridPosition: 1 }];
+    t.push([], { party: { id: 'p', members, henchmen: [] } });
+    expect(document.querySelector('.party-finder-look')).toBeNull();
+    t.screen.onDeactivate();
+  });
+
+  it('shows what the dungeon finder is doing, and leaves the group\'s invite to it', () => {
+    const t = setup();
+    t.push([], { dungeonFinder: { step: 'queued', dungeonIds: ['vault'], since: Date.now() } });
+    t.screen.onActivate();
+    expect(document.querySelector('.party-finder-look')).toBeNull();
+    const card = () => document.querySelector('.party-need')!;
+    expect(card().textContent).toContain('Looking for a group');
+    expect(card().textContent).toContain('The <b>Vault');
+    expect(card().querySelector('.party-finder-open')!.textContent).toBe('Show');
+
+    const invite = { partyId: 'p9', inviterUsername: 'bob', targetUsername: 'alice', timestamp: 1, finder: true, accepted: true };
+    const members = [{ username: 'alice', here: false, ready: false }, { username: 'bob', here: true, ready: false }];
+    t.push([], { pendingInvites: [invite], dungeonFinder: { step: 'gathering', groupId: 'g', dungeonId: 'vault', roomId: 'r', expiresAt: Date.now() + 60_000, members } });
+    expect(document.querySelectorAll('.party-need')).toHaveLength(1);
+    expect(card().textContent).toContain('1 of 2 at the entrance');
+
+    t.push([], { pendingInvites: [{ ...invite, accepted: false }], dungeonFinder: { step: 'gathering', groupId: 'g', dungeonId: 'vault', roomId: 'r', expiresAt: Date.now() + 60_000, members } });
+    expect(card().textContent).toContain('You stopped on the way');
+    expect(card().querySelector('.party-finder-open')!.textContent, 'nothing was asked').toBe('Show');
+    t.push([], { dungeonFinder: { step: 'ready', groupId: 'g', dungeonId: 'vault', roomId: 'r', expiresAt: Date.now() + 60_000, members } });
+    expect(card().querySelector('.party-finder-open')!.textContent).toBe('Answer');
+
+    t.push([], { pendingInvites: [invite] });
+    expect(document.querySelectorAll('.party-need'), 'the trip shows as usual once the group is gone').toHaveLength(1);
+    expect(card().textContent).not.toContain('at the entrance');
     t.screen.onDeactivate();
   });
 

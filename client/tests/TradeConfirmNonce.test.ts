@@ -66,7 +66,7 @@ function setup() {
     sendCancelTrade,
   } as unknown as GameClient;
 
-  const worldCache = { getSkillContent: () => ({ skills: {} }) } as unknown as WorldCache;
+  const worldCache = { getSkillContent: () => ({ skills: {} }), foundDungeons: () => [] } as unknown as WorldCache;
 
   const screen = new SocialScreen('social', gameClient, worldCache);
 

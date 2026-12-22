@@ -70,6 +70,8 @@ import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js
 import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
+import type { ClientDungeonFinderMessage } from '@idle-party-rpg/shared';
+import type { PlayerManager } from './game/PlayerManager.js';
 import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
 import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice, parseNotificationPreferences } from '@idle-party-rpg/shared';
 import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, isQuestScreen, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
@@ -111,6 +113,15 @@ function questRefusal(message: string, questId: string): ServerErrorMessage {
 
 function dungeonEntryRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'dungeon_entry_refused' };
+}
+
+function handleDungeonFinderMessage(playerManager: PlayerManager, username: string, msg: ClientDungeonFinderMessage): string | null {
+  switch (msg.type) {
+    case 'join_dungeon_finder': return playerManager.joinDungeonFinder(username, msg.dungeonIds, msg.minSize);
+    case 'leave_dungeon_finder': return playerManager.leaveDungeonFinder(username);
+    case 'answer_dungeon_offer': return playerManager.answerDungeonOffer(username, msg.groupId, msg.accept);
+    case 'ready_dungeon_group': return playerManager.readyDungeonGroup(username, msg.groupId, msg.ready);
+  }
 }
 
 function partyRefusal(message: string): ServerErrorMessage {
@@ -1824,6 +1835,15 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'stop_party_trip') {
         const error = playerManager.stopPartyTrip(username);
         if (error) ws.send(JSON.stringify(partyRefusal(error)));
+        return;
+      }
+
+      if (msg.type === 'join_dungeon_finder' || msg.type === 'leave_dungeon_finder' || msg.type === 'answer_dungeon_offer' || msg.type === 'ready_dungeon_group') {
+        const error = handleDungeonFinderMessage(playerManager, username, msg);
+        if (error) {
+          ws.send(JSON.stringify(partyRefusal(error)));
+          playerManager.sendStateToPlayer(username);
+        }
         return;
       }
 

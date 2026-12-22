@@ -27,6 +27,9 @@ import { showMapToast } from '../ui/MapToast';
 import { classAttackSkill, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { partyGridCell } from '../ui/partyGridLayout';
 import { deferWhilePressed, setHtml } from '../ui/render';
+import { showDungeonGroup } from '../ui/DungeonFinderCard';
+import { finderDungeons, openDungeonFinder } from '../ui/DungeonFinderWindow';
+import { finderLine, finderPromptKey, groupInvite } from '../ui/dungeonFinderText';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
 import { openFriendInvites } from '../ui/FriendInvitesWindow';
@@ -444,6 +447,8 @@ export class SocialScreen implements Screen {
         return;
       }
       if (btn.matches('.social-decline-invite') && partyId) { this.gameClient.sendDeclinePartyInvite(partyId); return; }
+      if (btn.matches('.party-finder-look')) { openDungeonFinder(this.gameClient, this.worldCache); return; }
+      if (btn.matches('.party-finder-open')) { showDungeonGroup(); return; }
       if (btn.matches('.social-trip-stop')) { this.gameClient.sendStopPartyTrip(); return; }
       if (btn.matches('.social-revoke-invite') && username) { this.gameClient.sendRevokePartyInvite(username); return; }
       if (btn.matches('.social-request-accept') && username) { this.gameClient.sendAnswerPartyJoinRequest(username, true); return; }
@@ -733,6 +738,7 @@ export class SocialScreen implements Screen {
       heading: social.partyHeadingTo ? `${social.partyHeadingTo.username}:${social.partyHeadingTo.pickUp ? 1 : 0}` : null,
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
       inviteWait: social.friendInviteWait ?? null,
+      finder: this.finderKey(social),
       rules: social.partyAutoAccept ?? null,
       mentoring: this.mentoringHtml(social),
       mentors: (party?.members ?? []).map(m => (mentorOf(social, m.username) ? 1 : 0)).join(''),
@@ -747,6 +753,17 @@ export class SocialScreen implements Screen {
       this.lastRenderedPartyKey = key;
       this.renderPartyPanel();
     }
+  }
+
+  /** Without the time left, which would repaint the panel on every push. */
+  private finderKey(social: ClientSocialState): unknown {
+    const finder = social.dungeonFinder;
+    if (finder && this.lastState) return finderLine(this.lastState, finder, id => this.dungeonName(id));
+    return finderDungeons(this.worldCache, this.lastState).length > 0;
+  }
+
+  private dungeonName(dungeonId: string): string {
+    return this.worldCache.getDungeon(dungeonId)?.name ?? 'a dungeon';
   }
 
   // ── Same-room helper ─────────────────────────────────────────
@@ -1783,6 +1800,8 @@ export class SocialScreen implements Screen {
         <div class="party-hero-actions">
           <button type="button" class="social-action-btn add-friend party-hero-find">${findLabel}</button>
           ${social.friends?.length ? '<button type="button" class="social-action-btn party-hero-friends">Friends</button>' : ''}
+          ${canInvite && !social.dungeonFinder && used - (party.henchmen?.length ?? 0) < MAX_PARTY_SIZE && finderDungeons(this.worldCache, state).length > 0
+            ? '<button type="button" class="social-action-btn party-finder-look" aria-haspopup="dialog">Find a dungeon group</button>' : ''}
           <button type="button" class="social-action-btn friend-invites-open">Invite a friend</button>
         </div>
       </section>
@@ -1808,7 +1827,8 @@ export class SocialScreen implements Screen {
   /** Everything that waits on the player: the trip under way, invites, requests to join, their own request. */
   private partyNeedsHtml(social: ClientSocialState, isLeaderOrOwner: boolean): string {
     const cards: string[] = [];
-    const invites = social.pendingInvites ?? [];
+    const toGroup = this.lastState ? groupInvite(this.lastState) : undefined;
+    const invites = (social.pendingInvites ?? []).filter(i => i !== toGroup);
     const trip = invites.find(i => i.accepted);
     const button = (cls: string, label: string, attrs: string, tone = ''): string =>
       `<button type="button" class="social-action-btn${tone ? ` ${tone}` : ''} ${cls}" ${attrs}>${label}</button>`;
@@ -1822,6 +1842,11 @@ export class SocialScreen implements Screen {
         <span class="party-need-actions">${actions}</span>
       </div>`;
 
+    if (social.dungeonFinder && this.lastState) {
+      const { title, sub, isUrgent } = finderLine(this.lastState, social.dungeonFinder, id => this.dungeonName(id));
+      cards.push(card(isUrgent ? 'party-need-invite' : 'party-need-asked', '🗝️', this.escapeHtml(title), this.escapeHtml(sub),
+        button('party-finder-open', finderPromptKey(this.lastState) ? 'Answer' : 'Show', 'aria-haspopup="dialog"', isUrgent ? 'add-friend' : '')));
+    }
     if (trip) {
       const who = this.escapeHtml(trip.inviterUsername);
       cards.push(card('party-need-trip', '🧭', `On your way to <strong>${who}</strong>'s party`,
