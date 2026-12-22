@@ -1,5 +1,11 @@
 export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
+    version: '2026.12.21.4',
+    notes: [
+      'New player and guild names can no longer contain slurs.',
+    ],
+  },
+  {
     version: '2026.12.21.3',
     notes: [
       'You can now queue up to 99 crafts, and several of the same item share one row with a count. Keep tapping Queue to add more. Cancel 1 takes one off and returns its materials.',

@@ -1,30 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { registerReadTools } from '../src/mcp/tools/readTools.js';
-import { registerNotesTools } from '../src/mcp/tools/notesTools.js';
-import { registerWriteTools } from '../src/mcp/tools/writeTools.js';
-import { registerValidateTools } from '../src/mcp/tools/validateTools.js';
-import { registerAssetTools } from '../src/mcp/tools/assetTools.js';
-import type { McpToolDeps } from '../src/mcp/tools/McpToolDeps.js';
-
-async function listTools() {
-  const server = new McpServer({ name: 'schema-test', version: '1' });
-  const deps = {} as McpToolDeps;
-  registerReadTools(server, deps);
-  registerNotesTools(server, deps);
-  registerWriteTools(server, deps);
-  registerValidateTools(server, deps);
-  registerAssetTools(server, deps);
-  const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-  await server.connect(serverSide);
-  const client = new Client({ name: 'schema-test', version: '1' });
-  await client.connect(clientSide);
-  const { tools } = await client.listTools();
-  await client.close();
-  return tools;
-}
+import { listTools } from './mcpToolList.js';
 
 /** Paths of schema constructs that JSON Schema 2020-12 rejects; ChatGPT then shows no tools at all. */
 function draft2020Problems(schema: unknown, path = ''): string[] {

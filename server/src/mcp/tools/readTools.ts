@@ -1,3 +1,4 @@
+import { MCP_SCHEMA_HASH, MCP_SCHEMA_VERSION } from '../schemaVersion.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, paceActionSeconds } from '@idle-party-rpg/shared';
@@ -51,6 +52,8 @@ import { toolResult, errorMessage } from './mcpResult.js';
 const CONTENT_TYPES = DRAFT_CONTENT_TYPES;
 
 /** Per-type field-shape cheat sheet, verbatim — used by `get_content_schema` so the calling AI doesn't have to guess field names. */
+const SCHEMA_MARKER = { schemaVersion: MCP_SCHEMA_VERSION, schemaHash: MCP_SCHEMA_HASH };
+
 const CONTENT_TYPE_DESCRIPTIONS: Record<DraftContentType, string> = {
   monsters: "MonsterDefinition — id, name, hp, damage, damageType ('physical'|'magical'|'holy'), xp, goldMin, goldMax, optional attackInterval (seconds between the monster's actions; default 1, minimum 0.3 — lower = faster attacks; combat is real-time and every unit acts on its own timer), optional description (combat-popup flavor text), optional drops (ItemDrop[]: {itemId, chance}), optional resistances (Resistance[]: {damageType, flatReduction, percentReduction} — reduce incoming player damage of that type), optional skills (MonsterSkillEntry[]: {skillId, value, cooldown, castTime?} — skillId must be a key of monsterSkillCatalog (returned alongside this description); value is the damage/heal/DoT amount per the catalog effect (for a `buff` effect it is the percent added to the monster's own damage per use, stacking to a cap; buff-stripping player skills remove it); cooldown is SECONDS after use (0 = usable on every action); castTime overrides the catalog's default wind-up in seconds (a cast is telegraphed to players and can be interrupted/countered). On each action a monster uses the first listed skill that is off cooldown and would have an effect, else it auto-attacks; unknown skillIds are skipped), optional passive:true (makes it a \"wall\": never acts, doesn't count toward victory — use for tactical obstacles, not real enemies), optional level (whole number 1-200), optional tier ('trash'|'elite'|'boss'|'raid', absent = 'trash'), optional enrage ({afterSeconds, stepSeconds?, stepPercent?, maxStacks?}). LEVEL: an authored level turns on level-relative scaling against players — damage between a player and the monster is multiplied by a level-gap factor (0.5-1.5, steeper at higher levels), armor/resistance ratings are judged against the attacker's level, players see a level badge with a difficulty colour, and XP follows the level gap (see levelScaling.xpPay): less for players far above it, more when it is over the highest human in the fight. NO LEVEL = NO LEVEL SCALING: the monster fights exactly on its raw stats against every player, with no gap factor and flat XP, and players see no level number. Nothing is inferred for an unset level; set one deliberately (suggestMonsterStats in levelScaling.statTemplates gives on-level stats). TIER: never inferred from HP or from a dungeon floor's isBoss flag. Elite/boss/raid fights get a live win forecast; boss/raid monsters get a boss bar, stall out only after 180 s without progress (30 s otherwise), and enrage by default. ENRAGE: outgoing damage (autos, skills, DoTs) x (1 + stacks x stepPercent); the first stack lands at afterSeconds, then one every stepSeconds (default 30) up to maxStacks (default 30); stepPercent is a FRACTION (default 0.10 = +10 % per stack). Absent = the tier default (boss 480 s, raid 3600 s, trash/elite never); an explicit enrage applies on any tier. See levelScaling (returned alongside this description) for templates, con bands, mastery thresholds and defaults.",
   items: "ItemDefinition — id, name, rarity ('janky'|'common'|'uncommon'|'rare'|'epic'|'legendary'|'heirloom'), optional description (flavor text shown in the item popup; keep it under 200 characters), optional equipSlot (NOT 'slot'; EquipSlot union: head/shoulders/chest/bracers/gloves/mainhand/offhand/twohanded/foot/ring/necklace/back/relic — omit entirely for non-equippable items), optional bonusAttackMin/Max, damageReductionMin/Max, magicReductionMin/Max, optional classRestriction (string[] of class names that can equip), optional value (gold sell price), optional consumable (boolean, marks a use item), optional material (equippable gear only: 'metal'|'leather'|'wood'|'cloth'|'jewelry' — decides which class can upgrade it: Knight works leather and wood, Archer metal, Bard cloth; seed defaults, the recipes decide), optional potion (combat potion, drunk automatically from the potion belt: {kind:'heal', amount, belowHpPercent? (default 40)} | {kind:'cure'} (clears poisons and debuffs) | {kind:'revive', hpPercent} (once per party per fight); a player drinks at most 2 potions per fight with a 60 s shared cooldown), optional elixir ({durationMinutes (1-240), bonuses: SetBonuses without grantedSkillIds} — a timed buff the drinker gets; pair with classRestriction to make it one class only; one elixir active at a time), optional socketable (true = a gem: its bonusAttack/damageReduction/magicReduction fields and grantedSkillIds apply to the item it is set in), optional enchantment (true = an enchant a Priest puts on an item, at most one per item; same fields apply), optional iconEmoji (overrides the slot-based icon), optional iconColor (CSS color for the icon tint), optional grantedSkillIds (skills equippable ONLY while this item is equipped). RULE: no item may remove the need for another class — a little armor or damage is fine, but no item (granted skills included) gives one class another class's role.",
@@ -257,7 +260,7 @@ export async function getOverview(deps: McpToolDeps) {
     const versionStore = deps.versionStore();
     const versions = versionStore.getAll().map(v => ({ id: v.id, name: v.name, status: v.status, isActive: v.isActive }));
     const activeVersionId = versionStore.getActiveVersionId();
-    return { counts, versions, activeVersionId, restApi: REST_API_FALLBACK };
+    return { ...SCHEMA_MARKER, counts, versions, activeVersionId, restApi: REST_API_FALLBACK };
   } catch (err) {
     return { error: errorMessage(err) };
   }
@@ -341,6 +344,7 @@ export async function getContentSchema(args: { type: DraftContentType }) {
     const description = CONTENT_TYPE_DESCRIPTIONS[args.type];
     if (args.type === 'skills') {
       return {
+        ...SCHEMA_MARKER,
         type: args.type,
         description,
         skillOptionCatalog: SKILL_OPTION_CATALOG,
@@ -350,12 +354,12 @@ export async function getContentSchema(args: { type: DraftContentType }) {
       };
     }
     if (args.type === 'monsters') {
-      return { type: args.type, description, monsterSkillCatalog: MONSTER_SKILL_CATALOG, levelScaling: LEVEL_SCALING_REFERENCE, combatPace: COMBAT_PACE_REFERENCE };
+      return { ...SCHEMA_MARKER, type: args.type, description, monsterSkillCatalog: MONSTER_SKILL_CATALOG, levelScaling: LEVEL_SCALING_REFERENCE, combatPace: COMBAT_PACE_REFERENCE };
     }
     if (args.type === 'dungeons' || args.type === 'sets' || args.type === 'henchmen') {
-      return { type: args.type, description, combatPace: COMBAT_PACE_REFERENCE };
+      return { ...SCHEMA_MARKER, type: args.type, description, combatPace: COMBAT_PACE_REFERENCE };
     }
-    return { type: args.type, description };
+    return { ...SCHEMA_MARKER, type: args.type, description };
   } catch (err) {
     return { error: errorMessage(err) };
   }
@@ -365,7 +369,7 @@ export function registerReadTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'get_overview',
     {
-      description: 'Content-catalog counts per type (monsters, items, zones, etc.) from live content, plus the list of content versions and which one is active.',
+      description: 'The schemaVersion of these tools and content fields (re-read get_content_schema when it changes), content-catalog counts per type (monsters, items, zones, etc.) from live content, plus the list of content versions and which one is active.',
       inputSchema: {},
     },
     async () => {

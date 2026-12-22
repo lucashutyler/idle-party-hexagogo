@@ -1,6 +1,7 @@
 import { writeFile, rename, mkdir } from 'fs/promises';
 import path from 'path';
 import type { AdminRole } from './AdminRoles.js';
+import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from './nameFilter.js';
 import { isReservedUsername, isStoreFileName, looksLikeStaffName } from './reservedUsernames.js';
 import { UnreadableDataFileError, displayPath, readJsonFile } from '../game/JsonFiles.js';
 
@@ -124,6 +125,7 @@ export class AccountStore {
 
     if (isReservedUsername(username)) return { success: false, error: RESERVED_NAME_REFUSAL };
     if (looksLikeStaffName(username) && account.username !== username) return { success: false, error: RESERVED_NAME_REFUSAL };
+    if (hasBlockedTerm(username) && account.username !== username) return { success: false, error: BLOCKED_NAME_REFUSAL };
 
     // Check uniqueness (case-insensitive)
     const existing = this.findByUsername(username);

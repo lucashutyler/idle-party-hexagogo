@@ -108,6 +108,12 @@ Referential-integrity guards mirror `ContentStore`'s live-delete guards (item re
 - `CONTENT_TYPE_DESCRIPTIONS` in `readTools.ts` is hand-written and drifts silently — `get_content` returns stored entries verbatim, so a field missing from the cheat sheet still reads back, but an AI won't know to author it. Update the description in the same PR as any shared content-interface change.
 - `upsert_tiles` validates rooms with a closed `z.object` (`TILE_INPUT_SHAPE` in `writeTools.ts`), and `DraftEditor` replaces the whole stored tile. A new `WorldTileDefinition` field that isn't added to `TILE_INPUT_SHAPE` is stripped on input **and erased from existing rooms** on their next MCP upsert. (`clearedFields` would at least report the loss.) Generic content upserts take `z.record(z.unknown())` and don't have this problem.
 
+## Schema version
+
+`MCP_SCHEMA_VERSION` (`server/src/mcp/schemaVersion.ts`, `YYYY.MM.DD.N`) is the `McpServer` version, and `get_overview` and `get_content_schema` return it as `schemaVersion` with a `schemaHash`. A client that keeps a copy of the schemas compares it at the start of a session and re-reads them when it moved.
+
+Bump it when a tool's name, parameters or result shape changes, when the `get_content_schema` cheat sheet changes, or when a content field the engine reads changes. `McpSchemaVersion.test.ts` hashes the tool list and every cheat sheet and fails, showing the new hash, when they no longer match `MCP_SCHEMA_HASH`. It can't see a tool's result shape, so bump for those by hand.
+
 ## Design notes
 
 `DesignNote` (`shared/src/systems/DesignNoteTypes.ts`) is a small new content type: `{ id, title, body, tags?, author, createdAt, updatedAt }` — a markdown note recording the agreed-upon design context for a draft (e.g. "starter island: 3 goblins, 1 shop, quest chain X->Y->Z"). Notes ride inside a version snapshot alongside the content they describe and are **never sent to players**.
