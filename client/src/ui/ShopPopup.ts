@@ -1,4 +1,4 @@
-import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
+import { OFFLINE_NOTICE, isUnreadRefusal, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import type { SellLine, ShopDefinition, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
@@ -140,7 +140,7 @@ export class ShopPopup {
         this.pendingBulkSale = null;
         return;
       }
-      if (code) return;
+      if (code && !isUnreadRefusal(code)) return;
       if (this.pendingHireId) {
         this.pendingHireId = null;
         this.setNotice(message);

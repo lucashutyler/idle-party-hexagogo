@@ -27,6 +27,11 @@ describe('report card', () => {
     expect(reportCardHtml(report({ guild: { name: 'Lanterns' } }), [])).toContain('no longer exists');
   });
 
+  it('says how much of their chat was refused, when any was', () => {
+    expect(reportCardHtml(report(), [], undefined, { spam: 4, tooFast: 1, lastAt: 9 })).toContain('4 as spam, 1 sent too fast');
+    expect(reportCardHtml(report(), [])).not.toContain('Chat refused');
+  });
+
   it('counts earlier reports about the same player', () => {
     const one = report();
     const past = report({ id: 'b', resolution: { outcome: 'warned', note: '', by: 'boss', at: 2 } });

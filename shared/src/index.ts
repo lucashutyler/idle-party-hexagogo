@@ -765,7 +765,7 @@ export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/
 export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
 export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
 export type { ChatRemover, RemovedChatLine, ServerChatRemovedMessage } from './systems/SocialTypes.js';
-export type { CurrentGuildText } from './systems/ReportTypes.js';
+export type { ChatRefusalCount, CurrentGuildText } from './systems/ReportTypes.js';
 
 // Guild types
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';

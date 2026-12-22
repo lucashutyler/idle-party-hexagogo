@@ -1,0 +1,203 @@
+import { z } from 'zod';
+import { MAX_ACTION_ORDER_LENGTH, MAX_SELL_LINES } from '@idle-party-rpg/shared';
+import type { ClientMessage } from '@idle-party-rpg/shared';
+
+type ClientMessageType = ClientMessage['type'];
+
+// Shape and size only: whether an action is allowed is each handler's own check, with its own wording.
+const id = z.string().max(500).refine(value => !(value in Object.prototype), 'reserved word');
+const playerName = z.string().max(500);
+const shortText = z.string().max(500);
+const longText = z.string().max(10_000);
+const whole = z.int();
+const routeWarnings = z.array(shortText).max(20).optional();
+const offerItems = z.array(z.looseObject({ itemId: id, quantity: whole })).max(500);
+const enhanceChoice = z.looseObject({
+  targetKey: id,
+  insertItemId: id.nullish(),
+  socketIndex: whole.nullish(),
+});
+
+const INTERNAL_HOST = /(^|\.)(localhost|local|internal)$/;
+
+function isPublicHttpsUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  const { protocol } = url;
+  const hostname = url.hostname.replace(/\.$/, '');
+  const isIpAddress = hostname.startsWith('[') || /^[\d.]+$/.test(hostname);
+  return protocol === 'https:' && hostname.includes('.') && !isIpAddress && !INTERNAL_HOST.test(hostname);
+}
+
+const message = z.looseObject;
+const empty = message({});
+const withId = message({ id });
+const withItem = message({ itemId: id });
+const withQuest = message({ questId: id });
+const withPlayer = message({ username: playerName });
+const withGuild = message({ guildId: id });
+const withParty = message({ partyId: id });
+
+const SCHEMAS = {
+  move: z.union([message({ tileId: id, accept: routeWarnings }), message({ col: whole, row: whole, accept: routeWarnings })]),
+  stop_travel: empty,
+  run: empty,
+  set_auto_run: message({ enabled: z.boolean() }),
+  inspect_lock: message({ target: z.looseObject({ kind: shortText, tileId: id, fromTileId: id.optional() }) }),
+  enter_transition: message({ tileId: id }),
+  enter_dungeon: message({ col: whole, row: whole, dungeonId: id }),
+  leave_dungeon: empty,
+  go_to_player: message({ username: playerName, pickUp: z.boolean().optional(), accept: routeWarnings }),
+  use_portal: withItem,
+  bind_town: empty,
+
+  request_state: empty,
+  combat_view: message({ visible: z.boolean() }),
+  presence: message({ visible: z.boolean() }),
+  request_forecast: message({ target: z.looseObject({ kind: shortText, tileId: id.optional(), dungeonId: id.optional() }) }),
+  request_bestiary: empty,
+  request_codex: empty,
+  set_combat_prefs: message({ autoRetreatBelowPct: whole }),
+  ack_recap: withId,
+  ack_dungeon_result: withId,
+  reset_xp_rate: empty,
+
+  set_class: message({ className: shortText }),
+  equip_skill: message({ skillId: id, slotIndex: whole }),
+  unequip_skill: message({ slotIndex: whole }),
+  set_action_order: message({ actionOrder: z.array(id).max(MAX_ACTION_ORDER_LENGTH) }),
+  equip_item: withItem,
+  equip_item_force_destroy: withItem,
+  unequip_item: message({ slot: shortText }),
+  destroy_items: message({ itemId: id, count: whole }),
+  save_loadout: message({ name: shortText }),
+  update_loadout: withId,
+  rename_loadout: message({ id, name: shortText }),
+  delete_loadout: withId,
+  apply_loadout: withId,
+
+  shop_buy: withItem,
+  shop_sell: message({ itemId: id, quantity: whole }),
+  shop_sell_many: message({ lines: z.array(z.looseObject({ itemId: id, quantity: whole })).max(MAX_SELL_LINES * 2) }),
+  salvage_items: message({ itemId: id, quantity: whole }),
+  learn_recipe: withItem,
+  craft_queue: message({ recipeId: id, choice: enhanceChoice.nullish() }),
+  craft_cancel: message({ index: whole }),
+  artisan_order: message({ recipeId: id, choice: enhanceChoice }),
+  set_potion_belt: message({ slot: whole, itemId: id.nullable() }),
+  drink_elixir: withItem,
+  commission_request: message({ crafter: playerName, recipeId: id, choice: enhanceChoice, tipGold: z.number().optional() }),
+  commission_respond: message({ id, accept: z.boolean() }),
+  commission_withdraw: withId,
+
+  accept_quest: withQuest,
+  turn_in_quest: withQuest,
+  abandon_quest: withQuest,
+  quest_screen_opened: message({ screen: shortText }),
+
+  view_player: withPlayer,
+  send_friend_request: withPlayer,
+  accept_friend_request: withPlayer,
+  decline_friend_request: withPlayer,
+  revoke_friend_request: withPlayer,
+  remove_friend: withPlayer,
+  block_user: message({ username: playerName, level: shortText }),
+  unblock_user: withPlayer,
+  report_player: message({ username: playerName, reason: shortText, details: longText }),
+
+  create_guild: message({ name: shortText, tag: shortText.optional() }),
+  leave_guild: empty,
+  invite_guild: withPlayer,
+  accept_guild_invite: withGuild,
+  decline_guild_invite: withGuild,
+  kick_guild_member: withPlayer,
+  set_guild_rank: message({ username: playerName, rank: shortText }),
+  transfer_guild_leadership: withPlayer,
+  set_guild_info: message({ motd: longText.optional(), description: longText.optional() }),
+  set_guild_tag: message({ tag: shortText }),
+  set_guild_permissions: message({ permissions: z.record(shortText, z.array(shortText).max(100)), joinRank: shortText }),
+  request_guild_log: empty,
+  request_guild_list: message({
+    query: z.looseObject({
+      search: shortText.optional(), size: shortText.optional(), activity: shortText.optional(), focus: shortText.optional(), page: whole.optional(),
+    }),
+  }),
+  request_guild_leaderboard: empty,
+  set_guild_listing: message({ listed: z.boolean(), focus: shortText.nullish() }),
+  apply_guild: withGuild,
+  withdraw_guild_application: withGuild,
+  answer_guild_application: message({ username: playerName, accept: z.boolean() }),
+  mute_guild_member: message({ username: playerName, minutes: whole.nullable() }),
+  unmute_guild_member: withPlayer,
+  delete_guild_message: message({ messageId: id }),
+
+  send_chat: message({ channelType: shortText, channelId: playerName, text: longText }),
+  sync_chat: message({ sinceId: id.nullish() }),
+  set_chat_preferences: message({ sendChannel: shortText, dmTarget: playerName.nullish() }),
+  set_chat_seen: message({ seenAt: z.number() }),
+  set_chat_focus: message({ channelType: shortText.nullish(), channelId: playerName.nullish() }),
+
+  create_party: empty,
+  invite_party: withPlayer,
+  accept_party_invite: withParty,
+  decline_party_invite: withParty,
+  revoke_party_invite: withPlayer,
+  stop_party_trip: empty,
+  request_party_join: withPlayer,
+  withdraw_party_join_request: empty,
+  accept_party_join_request: message({ username: playerName, pickUp: z.boolean().optional() }),
+  decline_party_join_request: withPlayer,
+  set_party_auto_accept: message({ autoAccept: z.looseObject({}) }),
+  leave_party: empty,
+  kick_party_member: withPlayer,
+  set_party_grid_position: message({ position: whole, henchmanInstanceId: id.nullish() }),
+  promote_party_leader: withPlayer,
+  demote_party_member: withPlayer,
+  transfer_party_ownership: withPlayer,
+  hire_henchman: message({ henchmanId: id, replaceInstanceId: id.nullish() }),
+  dismiss_henchman: message({ instanceId: id }),
+
+  propose_trade: message({ targetUsername: playerName, items: offerItems }),
+  counter_trade: message({ tradeId: id, items: offerItems }),
+  // A client without the nonce gets the handler's "review the updated offer" answer.
+  confirm_trade: message({ tradeId: id, nonce: shortText.nullish() }),
+  cancel_trade: message({ tradeId: id }),
+  send_gift: message({ targetUsername: playerName, itemId: id, quantity: whole }),
+  accept_gift: message({ entryId: id }),
+  deny_gift: message({ entryId: id }),
+
+  mark_notification_read: withId,
+  mark_all_notifications_read: empty,
+  dismiss_notification: withId,
+  clear_all_notifications: empty,
+  set_notification_preferences: message({ preferences: z.looseObject({}) }),
+  // The server posts to this address, so it must be a push service's and not something inside our network.
+  register_push_subscription: message({
+    subscription: z.looseObject({
+      endpoint: z.string().max(2_000).refine(isPublicHttpsUrl, 'not a push service address'),
+      keys: z.looseObject({ p256dh: shortText, auth: shortText }),
+    }),
+  }),
+  unregister_push_subscription: message({ endpoint: z.string().max(2_000) }),
+} satisfies Record<ClientMessageType, z.ZodType>;
+
+const BY_TYPE: ReadonlyMap<string, z.ZodType> = new Map(Object.entries(SCHEMAS));
+
+export const CLIENT_MESSAGE_TYPES: readonly string[] = [...BY_TYPE.keys()];
+
+/** What is wrong with a decoded message, or null when a handler may read it. */
+export function clientMessageProblem(msg: unknown): string | null {
+  if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) return 'not an object';
+  const { type } = msg as { type?: unknown };
+  if (typeof type !== 'string') return 'no type';
+  const schema = BY_TYPE.get(type);
+  if (!schema) return `unknown type ${type.slice(0, 60)}`;
+  const parsed = schema.safeParse(msg);
+  return parsed.success ? null : `${type}: ${describeIssue(parsed.error)}`;
+}
+
+export function describeIssue(error: z.ZodError): string {
+  const issue = error.issues[0];
+  const path = issue.path.join('.');
+  return path ? `${path}: ${issue.message}` : issue.message;
+}

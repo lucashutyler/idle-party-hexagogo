@@ -8,7 +8,7 @@ import type { InviteListStore } from '../auth/InviteListStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import { ALL_CLASS_NAMES, ANALYTICS_RANGES, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet, migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
-import type { ClassName, CurrentGuildText, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
+import type { ChatRefusalCount, ClassName, CurrentGuildText, SkillDefinition, SkillSlot, SkillSlotType } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
 import { isApiTokenExpired } from '../auth/ApiTokenStore.js';
@@ -22,6 +22,8 @@ import type { AnalyticsService } from '../analytics/AnalyticsService.js';
 import type { GameOutcomeRecorder } from '../analytics/GameOutcomeRecorder.js';
 import { parsePlayerFilter } from '../analytics/playerFilter.js';
 import { registerStaffRoutes } from './staffRoutes.js';
+import { catchRejections, createBodyChecks, unexpectedErrors } from '../validation/checkBody.js';
+import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
@@ -87,8 +89,9 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
 }
 
 export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, staff, rebuildGrid, deployVersion }: AdminRouteOptions): Router {
-  const router = Router();
+  const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
+  router.use(createBodyChecks(ADMIN_BODIES));
   const draftEditor = new DraftEditor(getVersionStore(), getContentStore);
 
   /** Shared body of the deprecated artwork upload aliases — validation lives in the store. */
@@ -276,6 +279,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         // here, since reactivating them restores it. Authorization uses resolveAdminRole().
         role: grantedAdminRole(a.email, accountStore),
         roleLocked: isEnvSuperAdmin(a.email),
+        chatRefusals: (a.username && pm.chatRefusalsOf(a.username)) || null,
       };
     });
     res.json({ accounts });
@@ -348,11 +352,14 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.get('/reports', (_req, res) => {
     const all = reports?.list() ?? [];
     const guildsNow: Record<string, CurrentGuildText> = {};
+    const chatRefusals: Record<string, ChatRefusalCount> = {};
     for (const report of all) {
       const guild = report.guild && getPlayerManager().guilds.guildOfReport(report.guild);
       if (guild) guildsNow[report.id] = getPlayerManager().guilds.currentText(guild);
+      const refused = report.resolution ? null : getPlayerManager().chatRefusalsOf(report.target);
+      if (refused) chatRefusals[report.id] = refused;
     }
-    res.json({ reports: all, guildsNow });
+    res.json({ reports: all, guildsNow, chatRefusals });
   });
 
   /** Clear the reported guild's `field` while it still reads `text`: `{ field: 'tag' | 'motd' | 'description', text }`. */
@@ -1738,6 +1745,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   // deprecated artwork aliases, which would otherwise return an HTML error page
   // for an oversized PNG instead of the `{ error }` envelope.
   router.use(['/assets', '/artwork', '/items'], assetUploadErrorHandler);
+  router.use(unexpectedErrors);
 
   return router;
 }

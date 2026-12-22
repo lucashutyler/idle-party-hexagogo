@@ -1,5 +1,5 @@
 import type { Screen } from './ScreenManager';
-import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
+import { OFFLINE_NOTICE, isUnreadRefusal, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import { ALL_CLASS_NAMES, CLASS_DEFINITIONS, COMBAT_PACE, classIconHtml, getSkillsForClass, paceActionSeconds, paceHitDamage, paceKit } from '@idle-party-rpg/shared';
 import type { ClassName } from '@idle-party-rpg/shared';
@@ -171,7 +171,7 @@ export class ClassSelectScreen implements Screen {
       queueMicrotask(() => this.onClassChosen());
     });
     this.unsubscribeError = this.gameClient.onServerError((message, code) => {
-      if (!code) this.failWaiting(message);
+      if (!code || isUnreadRefusal(code)) this.failWaiting(message);
     });
     this.replyTimer = setTimeout(() => this.failWaiting(CLASS_NO_REPLY_NOTICE), CLASS_CHOICE_TIMEOUT_MS);
   }

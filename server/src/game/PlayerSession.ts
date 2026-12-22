@@ -220,6 +220,7 @@ import {
 
 const MAX_LOG_ENTRIES = 1000;
 const MAX_SAVE_LOG_ENTRIES = 1000;
+const MAX_PUSH_SUBSCRIPTIONS = 20;
 const MASTERY_RECENT_COUNT = 5;
 /** A bulk sale's journal line names this many items, then counts the rest. */
 const SOLD_NAMES_IN_LOG = 3;
@@ -1652,7 +1653,9 @@ export class PlayerSession {
   getPushSubscriptions(): WebPushSubscription[] { return this.pushSubscriptions; }
   addPushSubscription(sub: WebPushSubscription): void {
     if (this.pushSubscriptions.some(s => s.endpoint === sub.endpoint)) return;
-    this.pushSubscriptions.push(sub);
+    const { endpoint, expirationTime, keys } = sub;
+    const kept: WebPushSubscription = { endpoint, expirationTime: expirationTime ?? null, keys: { p256dh: keys.p256dh, auth: keys.auth } };
+    this.pushSubscriptions = [...this.pushSubscriptions, kept].slice(-MAX_PUSH_SUBSCRIPTIONS);
   }
   removePushSubscription(endpoint: string): void {
     this.pushSubscriptions = this.pushSubscriptions.filter(s => s.endpoint !== endpoint);

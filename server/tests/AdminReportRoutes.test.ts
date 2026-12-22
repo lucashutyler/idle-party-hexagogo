@@ -9,6 +9,7 @@ import { ReportService } from '../src/moderation/ReportService.js';
 describe('report routes', () => {
   const lanterns = { info: { id: 'g1', name: 'Lanterns', motd: 'Mean words' } };
   const pm = {
+    chatRefusalsOf: (name: string) => (name === 'Oskar' ? { spam: 4, tooFast: 1, lastAt: 9 } : null),
     guilds: { guildOfReport: (g: { id?: string }) => (g.id === 'g1' ? lanterns : undefined), currentText: () => ({ name: 'Lanterns', motd: 'Mean words' }) },
     clearGuildText: vi.fn((_guild: unknown, _field: string, text: string) => text === 'Mean words'),
     banPlayer: vi.fn(async () => {}), sendStaffWarning: vi.fn(), getSessionByUsername: (name: string) => (name === 'Gone' ? undefined : {}) };
@@ -62,6 +63,15 @@ describe('report routes', () => {
     expect(pm.clearGuildText).not.toHaveBeenCalled();
     expect(await clear(id, { field: 'motd', text: 'Older words' })).toBe(409);
     expect(await clear(id, { field: 'motd', text: 'Mean words' })).toBe(200);
+  });
+
+  it('shows staff how much of an open report\'s target\'s chat was refused', async () => {
+    const id = await report();
+    await report('Mira');
+    const listed = async () => (await (await fetch(`${base}/reports`)).json() as { chatRefusals: Record<string, unknown> }).chatRefusals;
+    expect(await listed()).toEqual({ [id]: { spam: 4, tooFast: 1, lastAt: 9 } });
+    await resolve(id, { outcome: 'dismissed' });
+    expect(await listed()).toEqual({});
   });
 
   it('sends a warning, once', async () => {
