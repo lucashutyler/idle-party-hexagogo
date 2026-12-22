@@ -50,6 +50,7 @@ const SCHEMAS = {
   go_to_player: message({ username: playerName, pickUp: z.boolean().optional(), accept: routeWarnings }),
   use_portal: withItem,
   use_waypoint: message({ roomId: id }),
+  recall: empty,
   bind_town: empty,
 
   request_state: empty,
@@ -171,14 +172,14 @@ const SCHEMAS = {
   hire_henchman: message({ henchmanId: id, replaceInstanceId: id.nullish() }),
   dismiss_henchman: message({ instanceId: id }),
 
-  propose_trade: message({ targetUsername: playerName, items: offerItems }),
-  counter_trade: message({ tradeId: id, items: offerItems }),
+  propose_trade: message({ targetUsername: playerName, items: offerItems, gold: whole.optional() }),
+  counter_trade: message({ tradeId: id, items: offerItems, gold: whole.optional() }),
   // A client without the nonce gets the handler's "review the updated offer" answer.
-  confirm_trade: message({ tradeId: id, nonce: shortText.nullish() }),
+  confirm_trade: message({ tradeId: id, nonce: shortText.nullish(), gold: z.looseObject({ give: whole, get: whole }).optional() }),
   cancel_trade: message({ tradeId: id }),
-  send_gift: message({ targetUsername: playerName, itemId: id, quantity: whole }),
+  send_gift: message({ targetUsername: playerName, itemId: id.optional(), quantity: whole.optional(), gold: whole.optional() }),
   accept_gift: message({ entryId: id }),
-  deny_gift: message({ entryId: id }),
+  deny_gift: message({ entryId: id, discard: z.boolean().optional() }),
 
   mark_notification_read: withId,
   mark_all_notifications_read: empty,

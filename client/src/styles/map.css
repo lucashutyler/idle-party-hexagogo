@@ -1383,3 +1383,9 @@ button.room-sheet-player:hover { background: rgba(255, 255, 255, 0.06); }
 }
 
 :where(:root[data-motion="reduced"]) .three-map-party { transition: none; }
+
+/* ── Return to town, in the Maps sheet ───────────────────── */
+button.map-list-recall { margin-bottom: 8px; border-color: rgba(255, 203, 61, 0.6); }
+button.map-list-recall:disabled { opacity: 0.6; cursor: not-allowed; }
+.map-list-recall :is(.map-list-name, .map-list-recall-detail) { grid-column: 1 / -1; }
+.map-list-recall-detail { font-size: var(--fs-xs); color: var(--text-2); }

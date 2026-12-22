@@ -1526,3 +1526,26 @@ button.party-rule-user-remove {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+
+/* ── Gold in trades and gifts ────────────────────────────── */
+.trade-gold-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.trade-gold-label { display: flex; flex-direction: column; min-width: 0; font-weight: 800; color: var(--gold); }
+input.trade-gold-input {
+  flex: 0 1 150px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--bg-2);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-size: 16px;
+  text-align: right;
+}
+input.trade-gold-input:disabled { opacity: 0.5; }

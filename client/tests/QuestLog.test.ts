@@ -76,6 +76,7 @@ function setup(npcs: NpcDefinition[] = [], rooms: Record<string, WorldTileDefini
 
   const worldCache = {
     getAllNpcs: () => npcs,
+    getTileByGuid: (id: string) => Object.values(rooms).flat().find(room => room.id === id),
     getRoomsWithNpc: (id: string) => rooms[id] ?? [],
     viewableMapIds: () => new Set(viewableMaps),
   } as unknown as WorldCache;
@@ -723,5 +724,37 @@ describe('QuestLog while XP is limited', () => {
     const errand = t.body()!.querySelector('[data-quest-id="errand"]')!;
     expect(errand.querySelector('.quest-card-limit')).toBeNull();
     expect(errand.querySelector('.quest-card-rewards-lost')!.textContent).toBe('XP is paused: the XP would be lost.');
+  });
+});
+
+describe('quest chains in the log', () => {
+  const guide = (over: Partial<QuestGuide>): QuestGuide => ({ steps: [], mainQuestIds: [], ...over });
+
+  it('shows the finished steps, the current quest and that more follows', () => {
+    const t = setup();
+    t.push({
+      activeQuests: [active('c', 'in_progress', [0])],
+      questDefinitions: { c: quest('c') },
+      questGuide: guide({ chains: [{ questId: 'c', finished: [{ questId: 'a', name: 'First <b>' }], earlier: 2, more: true }] }),
+    });
+    new QuestLog(t.gameClient, t.worldCache).open();
+    const steps = [...document.querySelectorAll('.quest-card[data-quest-id="c"] .quest-chain-step')].map(el => el.textContent!.trim());
+    expect(steps).toEqual(['2 earlier', '✓ First <b>', 'Quest c', 'More to come']);
+  });
+
+  it('names a next quest only when the server did', () => {
+    const t = setup();
+    t.push({
+      questGuide: guide({ next: [
+        { questId: 'x', afterId: 'a', name: 'Known', npcName: 'Olma', roomId: 'r1' },
+        { questId: 'after:a:1', afterId: 'a' },
+        { questId: 'after:a:2', afterId: 'a', requiredLevel: 9 },
+        { questId: 'm', afterId: 'a', name: 'Main one', npcName: 'Olma', main: true },
+      ] }),
+    });
+    new QuestLog(t.gameClient, t.worldCache).open();
+    expect([...document.querySelectorAll('.quest-log-next-row')].map(el => el.textContent!.trim())).toEqual([
+      'Known: talk to Olma', 'A new quest is waiting somewhere you haven\'t found yet.', 'A new quest opens at level 9.',
+    ]);
   });
 });

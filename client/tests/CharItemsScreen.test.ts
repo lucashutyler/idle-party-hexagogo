@@ -101,6 +101,18 @@ const EMPTY = { mainhand: null, offhand: null };
 
 let roomsFound = new Map<string, MapRoomsFound>();
 
+it('asks before throwing away a returned gift, shows when a gift goes back, and blocks gold that does not fit', async () => {
+  const t = setup('Knight', {}, EMPTY, { mailbox: [
+    { id: 'g1', fromUsername: 'bo', gold: 5, sentAt: 1, returned: true },
+    { id: 'g2', fromUsername: 'bo', gold: 999_999_999, sentAt: 1, expiresAt: Date.now() + 3 * 86_400_000 - 5 },
+  ] });
+  expect(document.querySelector('[data-mb-action="discard"][data-entry-id="g1"]')).toBeTruthy();
+  expect(document.querySelector('[data-mb-action="deny"][data-entry-id="g2"]')).toBeTruthy();
+  expect([...document.querySelectorAll('.mailbox-expiry')].map(el => el.textContent)).toEqual(['Goes back to them in 3 days']);
+  expect(document.querySelector<HTMLButtonElement>('[data-mb-action="accept"][data-entry-id="g2"]')!.disabled).toBe(true);
+  t.screen.onDeactivate();
+});
+
 function makeTrade(id: string, lastUpdatedBy: string) {
   return { id, status: 'proposed', lastUpdatedBy, initiator: { username: 'me', items: [] }, target: { username: 'friend', items: [] } };
 }
@@ -838,5 +850,181 @@ describe('CharItemsScreen', () => {
       setup('Knight', {}, EMPTY);
       expect(card().innerHTML).toBe('');
     });
+  });
+});
+
+describe('dragging items', () => {
+  const cell = (id: string) => document.querySelector<HTMLElement>(`.items-inv-grid .item-square[data-item="${id}"]`)!;
+  const sellZone = () => document.querySelector<HTMLElement>('.items-sell-zone')!;
+  const ghost = () => document.querySelector('.item-drag-ghost');
+  const popup = () => document.querySelector('.item-popup');
+  let under: Element | null = null;
+
+  const fire = (target: EventTarget, type: string, x: number, y: number, over: PointerEventInit = {}) =>
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, ...over }));
+  /** Press and move onto `to`; the button is still down. */
+  const dragOnto = (from: HTMLElement, to: Element | null) => {
+    fire(from, 'pointerdown', 0, 0);
+    under = to;
+    fire(document, 'pointermove', 50, 50);
+  };
+  const drop = (from: HTMLElement) => {
+    fire(document, 'pointerup', 50, 50, { buttons: 0 });
+    from.click();
+  };
+  const touch: PointerEventInit = { pointerType: 'touch' };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.innerHTML = '';
+    sessionStorage.clear();
+    under = null;
+    document.elementFromPoint = () => under;
+  });
+  afterEach(() => {
+    fire(document, 'pointercancel', 0, 0);
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+  });
+
+  it('equips from the bag onto the matching slot only, without opening the item', () => {
+    const t = setup('Knight', { rusty_sword: 1 }, EMPTY);
+    dragOnto(cell('rusty_sword'), t.slot('mainhand'));
+    expect(ghost()).toBeTruthy();
+    expect(t.slot('mainhand').classList.contains('item-drop-ok')).toBe(true);
+    expect(t.slot('offhand').classList.contains('item-drop-ok')).toBe(false);
+    drop(cell('rusty_sword'));
+    expect(t.gameClient.sendEquipItem).toHaveBeenCalledExactlyOnceWith('rusty_sword');
+    expect(ghost()).toBeNull();
+    expect(popup()).toBeNull();
+    expect(document.querySelector('.item-drop-ok, .item-drag-over, .item-drag-source')).toBeNull();
+  });
+
+  it('does nothing when dropped anywhere else', () => {
+    const t = setup('Knight', { rusty_sword: 1 }, EMPTY);
+    dragOnto(cell('rusty_sword'), t.slot('offhand'));
+    drop(cell('rusty_sword'));
+    expect(t.gameClient.sendEquipItem).not.toHaveBeenCalled();
+    expect(popup()).toBeNull();
+  });
+
+  it('explains a class restriction instead of equipping', () => {
+    const t = setup('Mage', { iron_battleaxe: 1 }, EMPTY);
+    dragOnto(cell('iron_battleaxe'), t.slot('mainhand'));
+    drop(cell('iron_battleaxe'));
+    expect(t.gameClient.sendEquipItem).not.toHaveBeenCalled();
+    expect(popup()!.textContent).toContain('Iron Battleaxe');
+  });
+
+  it('takes a worn item off into the bag, and offers no sale', () => {
+    const t = setup('Knight', { old_boot: 1 }, { mainhand: 'rusty_sword', offhand: null });
+    dragOnto(t.slot('mainhand'), cell('old_boot'));
+    expect(sellZone().hidden).toBe(true);
+    drop(t.slot('mainhand'));
+    expect(t.gameClient.sendUnequipItem).toHaveBeenCalledExactlyOnceWith('mainhand');
+  });
+
+  it('asks how many before selling, and warns about a loadout', () => {
+    const t = setup('Knight', { old_boot: 3 }, EMPTY);
+    const state = makeState('Knight', { old_boot: 3 }, EMPTY);
+    (state.character as unknown as { loadouts: unknown[] }).loadouts = [{ id: 'l', name: 'L', equipment: { foot: 'old_boot' }, equippedSkills: [] }];
+    t.push(state);
+    dragOnto(cell('old_boot'), sellZone());
+    drop(cell('old_boot'));
+    expect(t.gameClient.sendShopSell).not.toHaveBeenCalled();
+    expect(document.querySelector('.items-modal-warning')!.textContent).toContain('In a loadout');
+    document.querySelector<HTMLElement>('.items-modal-plus')!.click();
+    document.querySelector<HTMLElement>('.items-modal-confirm')!.click();
+    expect(t.gameClient.sendShopSell).toHaveBeenCalledExactlyOnceWith('old_boot', 2);
+  });
+
+  it('takes no quest item for sale', () => {
+    const t = setup('Knight', { old_boot: 1 }, EMPTY);
+    const state = makeState('Knight', { old_boot: 1 }, EMPTY);
+    (state.character as unknown as { questKeptItemIds: string[] }).questKeptItemIds = ['old_boot'];
+    t.push(state);
+    dragOnto(cell('old_boot'), sellZone());
+    expect(sellZone().textContent).toBe('Needed for a quest');
+    drop(cell('old_boot'));
+    expect(popup()).toBeNull();
+  });
+
+  it('holds every repaint for as long as the drag lasts, then shows the latest', () => {
+    const t = setup('Knight', { rusty_sword: 1 }, EMPTY);
+    const source = cell('rusty_sword');
+    dragOnto(source, t.slot('mainhand'));
+    vi.advanceTimersByTime(20_000);
+    t.push(makeState('Knight', { old_boot: 1 }, EMPTY));
+    vi.advanceTimersByTime(20_000);
+    expect(source.isConnected).toBe(true);
+    expect(ghost()).toBeTruthy();
+    drop(source);
+    expect(cell('rusty_sword')).toBeNull();
+    expect(cell('old_boot')).toBeTruthy();
+    expect(t.gameClient.sendEquipItem).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Escape', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))],
+    ['a lost pointer', () => fire(document, 'pointercancel', 50, 50)],
+    ['a second finger', () => fire(document.body, 'pointerdown', 9, 9, { pointerId: 2, isPrimary: false })],
+    ['the window losing focus', () => window.dispatchEvent(new Event('blur'))],
+  ])('puts the item back on %s', (_what, act) => {
+    const t = setup('Knight', { rusty_sword: 1 }, EMPTY);
+    dragOnto(cell('rusty_sword'), t.slot('mainhand'));
+    act();
+    expect(ghost()).toBeNull();
+    drop(cell('rusty_sword'));
+    expect(t.gameClient.sendEquipItem).not.toHaveBeenCalled();
+  });
+
+  it('puts the item back when the screen is left', () => {
+    const t = setup('Knight', { rusty_sword: 1 }, EMPTY);
+    dragOnto(cell('rusty_sword'), t.slot('mainhand'));
+    t.screen.onDeactivate();
+    expect(ghost()).toBeNull();
+  });
+
+  it('leaves a swipe to the browser and starts only after a long press', () => {
+    const t = setup('Knight', { rusty_sword: 1 }, EMPTY);
+    const source = cell('rusty_sword');
+    const touchMove = () => {
+      const e = new Event('touchmove', { bubbles: true, cancelable: true });
+      source.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    fire(source, 'pointerdown', 0, 0, touch);
+    fire(document, 'pointermove', 0, 30, touch);
+    vi.advanceTimersByTime(1_000);
+    expect(ghost()).toBeNull();
+    expect(touchMove()).toBe(false);
+    fire(document, 'pointerup', 0, 30, touch);
+
+    fire(source, 'pointerdown', 0, 0, touch);
+    vi.advanceTimersByTime(400);
+    expect(ghost()).toBeTruthy();
+    expect(touchMove()).toBe(true);
+    under = t.slot('mainhand');
+    fire(document, 'pointermove', 50, 50, touch);
+    fire(document, 'pointerup', 50, 50, touch);
+    expect(t.gameClient.sendEquipItem).toHaveBeenCalledExactlyOnceWith('rusty_sword');
+  });
+
+  it('still opens the item on a tap, a shaky click and a long press let go in place', () => {
+    setup('Knight', { rusty_sword: 1 }, EMPTY);
+    const source = cell('rusty_sword');
+    fire(source, 'pointerdown', 0, 0);
+    fire(document, 'pointermove', 2, 2);
+    fire(document, 'pointerup', 2, 2, { buttons: 0 });
+    source.click();
+    expect(popup()).toBeTruthy();
+    document.querySelector<HTMLElement>('.item-popup-close')!.click();
+    vi.advanceTimersByTime(1_000);
+
+    fire(cell('rusty_sword'), 'pointerdown', 0, 0, touch);
+    vi.advanceTimersByTime(600);
+    fire(document, 'pointerup', 0, 0, touch);
+    cell('rusty_sword').click();
+    expect(popup()).toBeTruthy();
   });
 });

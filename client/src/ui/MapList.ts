@@ -1,3 +1,4 @@
+import { RECALL_COOLDOWN_MS } from '@idle-party-rpg/shared';
 import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
@@ -13,6 +14,9 @@ export interface MapListEntry {
   partyHere: boolean;
   viewing: boolean;
 }
+
+const RECALL_MINUTES = RECALL_COOLDOWN_MS / 60_000;
+const RECALL_REFRESH_MS = 10_000;
 
 type MapLookups = Pick<WorldCache, 'roomsFoundByMap'>;
 
@@ -30,17 +34,43 @@ export function mapListEntries(state: ServerStateMessage | null, worldCache: Map
   return entries;
 }
 
-/** The Maps sheet: pick a map to look at. Closes on Back, Escape, a pick or a tap outside. */
+export interface RecallRow {
+  roomName: string;
+  detail: string;
+  ready: boolean;
+}
+
+export interface RecallOption {
+  canMove: () => boolean;
+  onRecall: () => void;
+}
+
+/** "Return to town" for this player, or null when they have no town. */
+export function recallRow(state: ServerStateMessage | null, rooms: Pick<WorldCache, 'getTileByGuid'>, canMove: boolean, now: number): RecallRow | null {
+  const room = rooms.getTileByGuid(state?.character?.boundRoomId ?? '');
+  if (!state || !room) return null;
+  const refused = (detail: string): RecallRow => ({ roomName: room.name, detail, ready: false });
+  if (state.dungeon) return refused('Leave the dungeon first.');
+  if (state.currentMapId === room.mapId && state.party.col === room.col && state.party.row === room.row) return refused('Your party is here.');
+  if (!canMove) return refused('Only the party owner or a leader can do this.');
+  const wait = (state.character?.recallReadyAt ?? 0) - now;
+  if (wait > 0) return refused(`Ready again in ${Math.min(RECALL_MINUTES, Math.ceil(wait / 60_000))} min.`);
+  return { roomName: room.name, detail: `Takes your whole party. Free, once every ${RECALL_MINUTES} minutes.`, ready: true };
+}
+
+/** The Maps sheet: pick a map to look at, or go back to town. Closes on Back, Escape, a pick or a tap outside. */
 export class MapList {
   private overlay: HTMLElement | null = null;
   private body: HTMLElement | null = null;
   private unsubscribe: (() => void) | null = null;
+  private refreshTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private readonly gameClient: GameClient,
     private readonly worldCache: WorldCache,
     private readonly viewedMapId: () => string | null,
     private readonly onPick: (mapId: string) => void,
+    private readonly recall?: RecallOption,
   ) {}
 
   get isOpen(): boolean {
@@ -69,6 +99,11 @@ export class MapList {
         this.close();
         return;
       }
+      if (e.target instanceof Element && e.target.closest('.map-list-recall')) {
+        this.close();
+        this.recall?.onRecall();
+        return;
+      }
       const mapId = e.target instanceof Element ? e.target.closest<HTMLElement>('.map-list-item')?.dataset.mapId : undefined;
       if (!mapId) return;
       this.close();
@@ -77,14 +112,17 @@ export class MapList {
     bringToFront(overlay, () => this.close(), { view: 'map_list' });
 
     this.render();
-    this.unsubscribe = this.gameClient.subscribe(() => {
+    const refresh = () => {
       if (this.body) deferWhilePressed(this.body, () => this.render());
-    });
+    };
+    this.unsubscribe = this.gameClient.subscribe(refresh);
+    if (this.recall) this.refreshTimer = setInterval(refresh, RECALL_REFRESH_MS);
   }
 
   close(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    clearInterval(this.refreshTimer);
     if (!this.overlay) return;
     release(this.overlay);
     this.overlay.remove();
@@ -95,8 +133,15 @@ export class MapList {
   private render(): void {
     if (!this.body) return;
     const entries = mapListEntries(this.gameClient.lastState, this.worldCache, this.viewedMapId());
-    setHtml(this.body, `<ul class="map-list">${entries.map(entryHtml).join('')}</ul>`);
+    const recall = this.recall ? recallRow(this.gameClient.lastState, this.worldCache, this.recall.canMove(), Date.now()) : null;
+    setHtml(this.body, `${recall ? recallHtml(recall) : ''}<ul class="map-list">${entries.map(entryHtml).join('')}</ul>`);
   }
+}
+
+function recallHtml(row: RecallRow): string {
+  return `<button type="button" class="map-list-item map-list-recall"${row.ready ? '' : ' disabled'}>`
+    + `<span class="map-list-name">Return to ${escapeHtml(row.roomName)}</span>`
+    + `<span class="map-list-recall-detail">${escapeHtml(row.detail)}</span></button>`;
 }
 
 function entryHtml(entry: MapListEntry): string {

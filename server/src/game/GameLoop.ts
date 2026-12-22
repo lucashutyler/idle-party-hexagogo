@@ -51,6 +51,8 @@ export class GameLoop {
   private readonly saveJournal: SaveJournalStore = new JsonSaveJournalStore();
   private outboxStore: OutboxStore;
   private saveInterval?: ReturnType<typeof setInterval>;
+  /** Memory holds only part of the files, so nothing may be saved. Stays set when the start fails. */
+  private starting = false;
   private craftTickInterval?: ReturnType<typeof setInterval>;
   private saveChain: Promise<void> = Promise.resolve();
   private deployChain: Promise<unknown> = Promise.resolve();
@@ -79,6 +81,7 @@ export class GameLoop {
    * Call once after construction, before accepting connections.
    */
   async init(accountStore: AccountStore): Promise<void> {
+    this.starting = true;
     let t: number;
 
     // Load game content from data/*.json (seeds defaults if files missing)
@@ -140,7 +143,7 @@ export class GameLoop {
     this.grids = new WorldGrids(this.contentStore);
     console.log(`[Startup] World grids built (${this.grids.totalSize()} tiles across ${this.grids.mapIds().length} map(s)) in ${(performance.now() - t).toFixed(1)}ms`);
 
-    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore });
+    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore });
     if (replayed) console.log('[Startup] Finished a save that was cut short');
 
     // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
@@ -162,6 +165,7 @@ export class GameLoop {
       this.store,
       this.mailboxStore,
       this.saveJournal,
+      this.tradeStore,
     );
     this.playerManager.partyBattles.setForecaster(this.forecaster);
 
@@ -175,7 +179,7 @@ export class GameLoop {
 
     t = performance.now();
     const savedTrades = await this.tradeStore.load();
-    this.playerManager.trades.restoreFromSaveData(savedTrades);
+    const droppedTradeGold = this.playerManager.trades.restoreFromSaveData(savedTrades);
     console.log(`[Startup] TradeStore loaded (${savedTrades.length} trades) in ${(performance.now() - t).toFixed(1)}ms`);
 
     const savedCommissions = await this.commissionStore.load();
@@ -202,11 +206,15 @@ export class GameLoop {
       console.log('[GameLoop] No save files found — fresh start');
     }
 
+    this.playerManager.returnDroppedTradeGold(droppedTradeGold);
+
     const orphaned = this.playerManager.reconcileCommissions();
     if (orphaned > 0) console.log(`[Startup] Returned ${orphaned} commission(s) whose job was lost`);
 
     // Entries taken in from old saves must be in the store before any player save drops them.
     await this.playerManager.saveMailboxes();
+
+    this.starting = false;
 
     // Announce new version to all restored sessions if GAME_VERSION changed
     let lastVersion = '';
@@ -252,6 +260,10 @@ export class GameLoop {
    * Graceful shutdown: add log entries, save, stop timer.
    */
   async shutdown(): Promise<void> {
+    if (this.starting) {
+      console.log('[GameLoop] Stopped before the start was done; the files stay as they are');
+      return;
+    }
     if (this.saveInterval) {
       clearInterval(this.saveInterval);
       this.saveInterval = undefined;
@@ -346,7 +358,6 @@ export class GameLoop {
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
     await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
     await this.dungeonRecordStore.save(this.playerManager.dungeonRecords.snapshot());
-    await this.tradeStore.save(this.playerManager.trades.getAllTrades());
     await this.commissionStore.save(this.playerManager.commissions.snapshot());
     await this.contentStore.persistIfDirty();
     await this.versionStore.save();

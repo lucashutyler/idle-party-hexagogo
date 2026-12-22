@@ -8,11 +8,12 @@ import type {
   ServerStateMessage,
 } from '@idle-party-rpg/shared';
 import { SOLO_QUEST_IN_PARTY_REASON } from '@idle-party-rpg/shared';
+import type { WorldCache } from '../network/WorldCache';
 import { renderTrackedImg } from './assets';
 import { escapeHtml } from './ItemIcon';
 import { objectiveBarHtml } from './QuestLog';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
-import { pausedLimit, stepObjectives } from './QuestLogModel';
+import { nextQuestText, pausedLimit, stepObjectives } from './QuestLogModel';
 import { levelLimitHtml, objectiveText, questStepHtml, rewardsLineHtml, scopeBadgeHtml, statusLabel, type QuestResolutions } from './QuestText';
 import { deferWhilePressed, setHtml } from './render';
 
@@ -30,7 +31,9 @@ interface PendingRequest {
 interface CompletionMessage {
   questId: string;
   questName: string;
-  text: string;
+  text?: string;
+  /** What finishing it opened. */
+  next: string[];
 }
 
 interface Regions {
@@ -79,7 +82,7 @@ export class NpcTalkPopup {
   private level: number | undefined;
   private paused: LevelLimit | null = null;
 
-  constructor(gameClient: GameClient) {
+  constructor(gameClient: GameClient, private readonly rooms?: Pick<WorldCache, 'getTileByGuid'>) {
     this.gameClient = gameClient;
     this.overlay = document.createElement('div');
     this.overlay.className = 'npc-talk-overlay';
@@ -239,7 +242,11 @@ export class NpcTalkPopup {
         this.settle(questId);
         const def = state.questDefinitions?.[questId];
         const text = def?.completionText?.trim();
-        if (def && text) this.completionMessages.push({ questId, questName: def.name, text });
+        const next = (state.questGuide?.next ?? []).filter(n => n.afterId === questId).map(n => {
+          const room = n.roomId ? this.rooms?.getTileByGuid(n.roomId) : undefined;
+          return nextQuestText(n, room?.name);
+        });
+        if (def && (text || next.length > 0)) this.completionMessages.push({ questId, questName: def.name, text, next });
       }
     }
   }
@@ -362,7 +369,8 @@ export class NpcTalkPopup {
     return this.completionMessages.map(m => `
       <div class="npc-talk-completion" data-quest-id="${escapeHtml(m.questId)}">
         <div class="npc-talk-completion-label">Quest complete: ${escapeHtml(m.questName)}</div>
-        <div class="npc-talk-completion-text">"${escapeHtml(m.text)}"</div>
+        ${m.text ? `<div class="npc-talk-completion-text">"${escapeHtml(m.text)}"</div>` : ''}
+        ${m.next.map(text => `<div class="npc-talk-completion-next"><strong>Next:</strong> ${escapeHtml(text)}</div>`).join('')}
         <button class="npc-talk-completion-dismiss" type="button" data-action="dismiss-completion" data-quest-id="${escapeHtml(m.questId)}">OK</button>
       </div>
     `).join('');

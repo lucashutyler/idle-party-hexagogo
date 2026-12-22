@@ -141,8 +141,10 @@ export interface ClientCharacterState {
   loadouts?: import('./LoadoutTypes.js').GearLoadout[];
   /** Recipes this player learned. Absent when none. */
   knownRecipeIds?: string[];
-  /** The town room a portal scroll takes them to. Absent when they have nowhere to go. */
+  /** The town room a portal scroll or a return to town takes them to. Absent when they have nowhere to go. */
   boundRoomId?: string;
+  /** When this player can next return to town (epoch ms). Absent when they can now. */
+  recallReadyAt?: number;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -487,7 +489,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -640,6 +642,13 @@ export interface ClientUseWaypointMessage {
   type: 'use_waypoint';
   roomId: string;
 }
+
+/** Take the party back to this player's town, for free, once per RECALL_COOLDOWN_MS. */
+export interface ClientRecallMessage {
+  type: 'recall';
+}
+
+export const RECALL_COOLDOWN_MS = 30 * 60 * 1000;
 
 /** Save what is worn and equipped now as a new loadout. */
 export interface ClientSaveLoadoutMessage {
@@ -807,6 +816,7 @@ export type ClientMessage =
   | ClientBindTownMessage
   | ClientUsePortalMessage
   | ClientUseWaypointMessage
+  | ClientRecallMessage
   | ClientSaveLoadoutMessage
   | ClientUpdateLoadoutMessage
   | ClientRenameLoadoutMessage

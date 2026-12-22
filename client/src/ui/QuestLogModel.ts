@@ -5,6 +5,7 @@ import type {
   MainStoryStep,
   MonsterTier,
   NpcDefinition,
+  QuestChainNext,
   QuestDefinition,
   QuestGuide,
   QuestObjective,
@@ -17,6 +18,14 @@ import type {
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import { currentStage, levelCapBinds, objectiveStage, questStageCount, questTitle, xpPaused } from '@idle-party-rpg/shared';
+
+/** What a quest the player's finished ones opened is called; unnamed until they have found someone who hands it out. */
+export function nextQuestText(next: QuestChainNext, roomName?: string): string {
+  if (next.requiredLevel !== undefined) return `A new quest opens at level ${next.requiredLevel}.`;
+  if (!next.name) return 'A new quest is waiting somewhere you haven\'t found yet.';
+  const who = [next.npcName, roomName].filter(Boolean).join(', ');
+  return `${questTitle({ name: next.name })}: talk to ${who}`;
+}
 
 export interface CompletedQuestSummary {
   questId: string;

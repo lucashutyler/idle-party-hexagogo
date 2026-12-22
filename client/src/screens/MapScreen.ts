@@ -650,7 +650,7 @@ export class MapScreen implements Screen {
     map.setOnTrackedRoomClick((tileId) => { this.focusRoom(tileId); });
 
     this.shopPopup = new ShopPopup(this.gameClient, this.worldCache);
-    this.npcTalkPopup = new NpcTalkPopup(this.gameClient);
+    this.npcTalkPopup = new NpcTalkPopup(this.gameClient, this.worldCache);
     this.dungeonEntryPopup = new DungeonEntryPopup(this.gameClient, dungeonId => this.onOpenRecords?.(dungeonId));
     this.roomView = new RoomView(
       this.container,
@@ -1042,6 +1042,25 @@ export class MapScreen implements Screen {
     this.followCrossingUntil = performance.now() + OWN_TRAVEL_FOLLOW_MS;
   }
 
+  private async recall(): Promise<void> {
+    const state = this.gameClient.lastState;
+    const room = this.worldCache.getTileByGuid(state?.character?.boundRoomId ?? '');
+    if (!state || !room) return;
+    const hires = doorHiresText(state, this.worldCache.getMaps(), room.mapId);
+    const go = await confirmDialog({
+      title: `Return to ${room.name}?`,
+      body: 'Your whole party goes there right away. You can do this again in 30 minutes.',
+      note: hires ? { text: hires, danger: true } : undefined,
+      confirmLabel: 'Return',
+    });
+    if (!go) return;
+    if (!this.gameClient.sendRecall()) {
+      this.showMoveToast(OFFLINE_NOTICE);
+      return;
+    }
+    this.followCrossingUntil = performance.now() + OWN_TRAVEL_FOLLOW_MS;
+  }
+
   private bindHere(roomId: string): void {
     this.pendingBindRoomId = this.gameClient.sendBindTown() ? roomId : null;
     if (!this.pendingBindRoomId) this.showMoveToast(OFFLINE_NOTICE);
@@ -1050,7 +1069,7 @@ export class MapScreen implements Screen {
   private confirmBind(state: ServerStateMessage): void {
     if (!this.pendingBindRoomId || state.character?.boundRoomId !== this.pendingBindRoomId) return;
     this.pendingBindRoomId = null;
-    this.showMoveToast('Town portals will now bring you here.');
+    this.showMoveToast('This is now your town. Town portals and Return to town bring you here.');
   }
 
   private talkTo(npcId: string): void {
@@ -1265,7 +1284,7 @@ export class MapScreen implements Screen {
     this.zoomControls = document.createElement('div');
     this.zoomControls.className = 'map-zoom-controls';
     this.zoomControls.innerHTML = `
-      <button type="button" class="map-zoom-btn map-maps-btn" aria-label="Maps" title="Maps">${MAPS_ICON}</button>
+      <button type="button" class="map-zoom-btn map-maps-btn" aria-label="Maps and return to town" title="Maps and return to town">${MAPS_ICON}</button>
       <button type="button" class="map-zoom-btn map-search-btn" aria-label="Search the map" title="Search the map">${SEARCH_ICON}</button>
       <button type="button" class="map-zoom-btn map-recenter" aria-label="Recenter on your party" title="Recenter on your party" data-lit="0">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -1312,7 +1331,10 @@ export class MapScreen implements Screen {
         this.showMoveToast(OFFLINE_NOTICE);
         return;
       }
-      this.mapList ??= new loaded.MapList(this.gameClient, this.worldCache, () => this.viewedMapId, (mapId) => this.viewMap(mapId));
+      this.mapList ??= new loaded.MapList(
+        this.gameClient, this.worldCache, () => this.viewedMapId, (mapId) => this.viewMap(mapId),
+        { canMove: () => this.canMove(), onRecall: () => { void this.recall(); } },
+      );
     }
     if (this.active) this.mapList.open();
   }

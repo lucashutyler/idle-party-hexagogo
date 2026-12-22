@@ -58,10 +58,16 @@ export const GAME_EVENTS = {
   gold_tips_returned: 'Commission tips given back',
   gold_banked: 'Gold put in guild banks',
   gold_unbanked: 'Gold taken from guild banks',
+  gold_trades_offered: 'Gold set aside in trades',
+  gold_trades_earned: 'Gold received in trades',
+  gold_trades_returned: 'Gold back from trades',
+  gold_gifts_sent: 'Gold sent as gifts',
+  gold_gifts_received: 'Gold taken from players\' gifts',
+  gold_gifts_returned: 'Gold back from returned gifts',
 } as const;
 export type GameEvent = keyof typeof GAME_EVENTS;
 
-/** Why a player's gold changed: made by the game, taken out of it, given back, or passed between players. Tips and guild banks neither make nor lose gold. */
+/** Why a player's gold changed: made by the game, taken out of it, given back, or passed between players. Tips, guild banks, trades and players' gifts neither make nor lose gold. */
 export const GOLD_FLOWS = {
   gold_fights: 'in',
   gold_quests: 'in',
@@ -77,6 +83,12 @@ export const GOLD_FLOWS = {
   gold_tips_returned: 'passed_in',
   gold_banked: 'passed_out',
   gold_unbanked: 'passed_in',
+  gold_trades_offered: 'passed_out',
+  gold_trades_earned: 'passed_in',
+  gold_trades_returned: 'passed_in',
+  gold_gifts_sent: 'passed_out',
+  gold_gifts_received: 'passed_in',
+  gold_gifts_returned: 'passed_in',
 } as const satisfies Partial<Record<GameEvent, 'in' | 'out' | 'back' | 'passed_out' | 'passed_in'>>;
 export type GoldReason = keyof typeof GOLD_FLOWS;
 type ReasonsOf<Flow> = { [K in GoldReason]: typeof GOLD_FLOWS[K] extends Flow ? K : never }[GoldReason];

@@ -85,7 +85,7 @@ describe('ItemsTab readouts', () => {
     const kind = document.querySelector<HTMLSelectElement>('#if-use-kind')!;
     kind.value = 'portal';
     kind.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(preview.textContent).toContain('bound town');
+    expect(preview.textContent).toContain('to your town');
   });
 
   it('shows in a version that cannot be edited', () => {

@@ -4,6 +4,7 @@ import type {
   ServerStateMessage,
   ServerEquipBlockedMessage,
   MailboxEntry,
+  TradeOffer,
   TradeState,
   ClassName,
   EquipSlot,
@@ -13,7 +14,7 @@ import type {
   ActiveElixir,
 } from '@idle-party-rpg/shared';
 import { MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, computeActiveSetBonuses, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
-import { COMBAT_PACE, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
+import { COMBAT_PACE, MAX_GOLD, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
 import {
   computeEquipmentBonuses,
   classIconHtml,
@@ -45,6 +46,8 @@ import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, missingAssetRetryCount, renderTrackedImg } from '../ui/assets';
 import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
 import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
+import { ItemDrag } from '../ui/ItemDrag';
+import { itemWarning } from '../ui/bulkSale';
 import { canSalvage, salvageConfirm, salvageLimit } from '../ui/salvage';
 import { doorHiresText } from '../ui/travelWarnings';
 import { classAttackSkill, renderSkillCardChip, renderSkillCardMeta } from '../ui/SkillCardChip';
@@ -66,6 +69,14 @@ const SLOT_ACCEPTS: Partial<Record<EquipSlot, EquipSlot[]>> = {
   mainhand: ['mainhand', 'twohanded'],
 };
 
+/** An item on its way from the bag, or from the slot it is worn in. */
+interface DraggedItem {
+  itemId: string;
+  slot?: EquipSlot;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 type SortMode = 'rarity' | 'type' | 'newest';
 
 type HeroTab = 'gear' | 'skills' | 'stats';
@@ -76,6 +87,18 @@ const PRIORITY_PENDING_MS = 3000;
 
 function isHeroTab(value: string | null): value is HeroTab {
   return HERO_TABS.includes(value as HeroTab);
+}
+
+function slotAccepts(slot: EquipSlot, equipSlot: EquipSlot): boolean {
+  return (SLOT_ACCEPTS[slot] ?? [slot]).includes(equipSlot);
+}
+
+/** When a player's gift goes back to them, or '' for one that stays. */
+function expiryText(entry: MailboxEntry, now: number): string {
+  if (entry.expiresAt === undefined) return '';
+  const days = Math.ceil((entry.expiresAt - now) / DAY_MS);
+  if (days <= 1) return 'Goes back to them within a day';
+  return `Goes back to them in ${days} days`;
 }
 
 /** Display order within the inventory when sorting by type (and matching header buckets). */
@@ -186,6 +209,10 @@ export class CharItemsScreen implements Screen {
   private skillPopupOpen = false;
   private statTooltipTeardown?: () => void;
   private onOpenTrade?: (tradeId: string) => void;
+  private drag!: ItemDrag<DraggedItem>;
+  private sellZone!: HTMLElement;
+  /** A push arrived while an item was being dragged. */
+  private repaintAfterDrag = false;
 
   constructor(containerId: string, gameClient: GameClient, worldCache: WorldCache) {
     const el = document.getElementById(containerId);
@@ -214,12 +241,7 @@ export class CharItemsScreen implements Screen {
   onActivate(): void {
     this.isActive = true;
 
-    this.unsubscribe = this.gameClient.subscribe(() => {
-      deferWhilePressed(this.container, () => {
-        const state = this.gameClient.lastState;
-        if (this.isActive && state) this.updateFromState(state);
-      });
-    });
+    this.unsubscribe = this.gameClient.subscribe(() => deferWhilePressed(this.container, () => this.repaint()));
 
     this.unsubEquipBlocked = this.gameClient.onEquipBlocked((msg) => {
       if (this.isActive) this.showEquipBlockedModal(msg);
@@ -229,12 +251,7 @@ export class CharItemsScreen implements Screen {
       if (this.isActive && code === 'item_use_refused') this.showNotice("That didn't work", message);
     });
 
-    this.unsubBestiary = this.gameClient.onBestiary(() => {
-      deferWhilePressed(this.container, () => {
-        const current = this.gameClient.lastState;
-        if (this.isActive && current) this.updateFromState(current);
-      });
-    });
+    this.unsubBestiary = this.gameClient.onBestiary(() => deferWhilePressed(this.container, () => this.repaint()));
     if (this.gameClient.lastState?.character?.mastery) this.gameClient.requestBestiary();
 
     const state = this.gameClient.lastState;
@@ -243,6 +260,7 @@ export class CharItemsScreen implements Screen {
 
   onDeactivate(): void {
     this.isActive = false;
+    this.drag.cancel();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
     this.unsubEquipBlocked?.();
@@ -257,6 +275,16 @@ export class CharItemsScreen implements Screen {
     this.hideModal();
     this.closeSkillPopup();
     this.removeStatTooltip();
+  }
+
+  /** A repaint would replace the dragged cell and the places it can go, so it waits for the drag to end, however long. */
+  private repaint(): void {
+    if (this.drag.active) {
+      this.repaintAfterDrag = true;
+      return;
+    }
+    const state = this.gameClient.lastState;
+    if (this.isActive && state) this.updateFromState(state);
   }
 
   prebuild(): void {
@@ -351,6 +379,7 @@ export class CharItemsScreen implements Screen {
           </div>
         </div>
       </div>
+      <div class="items-sell-zone" hidden></div>
       <div class="items-modal-overlay" style="display:none"></div>
     `;
 
@@ -455,6 +484,16 @@ export class CharItemsScreen implements Screen {
       if (itemId) this.showItemPopup(itemId, 'inventory', undefined);
     });
 
+    this.sellZone = this.container.querySelector('.items-sell-zone')!;
+    this.drag = new ItemDrag<DraggedItem>(this.container.querySelector<HTMLElement>('.hero-pane-gear')!, {
+      sourceAt: (target) => this.dragSourceAt(target),
+      onStart: ({ item }) => this.markDropTargets(item),
+      targetAt: (under) => under.closest<HTMLElement>('.item-drop-ok, .item-drop-blocked'),
+      onEnd: () => this.endDrag(),
+      onDrop: (item, target) => this.dropItem(item, target),
+      scroller: this.contentEl,
+    });
+
     this.skillStripEl.addEventListener('click', (e) => {
       const slot = (e.target as HTMLElement).closest('.charitems-skill-slot[data-slot-index]') as HTMLElement | null;
       if (!slot) return;
@@ -476,6 +515,61 @@ export class CharItemsScreen implements Screen {
       e.stopPropagation();
       this.showStatTooltip(labelEl);
     });
+  }
+
+  private dragSourceAt(target: Element): { item: DraggedItem; el: HTMLElement } | null {
+    const worn = target.closest<HTMLElement>('.items-equip-slot-square[data-slot]');
+    if (worn) {
+      const itemId = worn.dataset.itemId;
+      return itemId ? { item: { itemId, slot: worn.dataset.slot as EquipSlot }, el: worn } : null;
+    }
+    const square = target.closest('.items-inv-grid .item-cell')?.querySelector<HTMLElement>('.item-square[data-item]');
+    const itemId = square?.dataset.item;
+    return square && itemId && this.itemDefs[itemId] ? { item: { itemId }, el: square } : null;
+  }
+
+  private markDropTargets({ itemId, slot }: DraggedItem): void {
+    const def = this.itemDefs[itemId];
+    if (slot) {
+      this.inventoryGrid.closest('.hero-inventory')!.classList.add('item-drop-ok');
+      return;
+    }
+    for (const el of this.container.querySelectorAll<HTMLElement>('.items-equip-slot-square[data-slot]')) {
+      if (!def?.equipSlot || !slotAccepts(el.dataset.slot as EquipSlot, def.equipSlot) || el.dataset.itemId === itemId) continue;
+      el.classList.add(this.canUse(def) ? 'item-drop-ok' : 'item-drop-blocked');
+    }
+    const kept = this.questKeptItemIds.has(itemId);
+    this.sellZone.textContent = kept ? 'Needed for a quest' : `Drop here to sell (${itemSellValue(def)}g each)`;
+    this.sellZone.classList.toggle('item-drop-ok', !kept);
+    this.sellZone.hidden = false;
+  }
+
+  private endDrag(): void {
+    for (const el of this.container.querySelectorAll('.item-drop-ok, .item-drop-blocked')) el.classList.remove('item-drop-ok', 'item-drop-blocked');
+    this.sellZone.hidden = true;
+    if (!this.repaintAfterDrag) return;
+    this.repaintAfterDrag = false;
+    this.repaint();
+  }
+
+  /** The bag may have changed during the drag, so everything is checked again against the latest state. */
+  private dropItem({ itemId, slot }: DraggedItem, target: HTMLElement): void {
+    const def = this.itemDefs[itemId];
+    if (!def) return;
+    if (slot) {
+      if (this.lastEquipment[slot] === itemId) this.gameClient.sendUnequipItem(slot);
+      return;
+    }
+    if ((this.lastInventory[itemId] ?? 0) < 1) return;
+    if (target === this.sellZone) {
+      if (this.questKeptItemIds.has(itemId)) this.showItemPopup(itemId, 'inventory', undefined);
+      else this.startSell(itemId, def, () => this.hideModal());
+    } else if (this.canUse(def)) {
+      this.gameClient.sendEquipItem(itemId);
+    } else {
+      this.showItemPopup(itemId, 'inventory', undefined);
+      this.pulseClassRestriction();
+    }
   }
 
   private selectTab(tab: HeroTab): void {
@@ -621,13 +715,13 @@ export class CharItemsScreen implements Screen {
     this.bestiaryCard.update(char.mastery, this.gameClient.lastBestiary?.entries ?? [], char.level);
     this.renderExploration(state.unlocked ?? []);
 
-    const mailboxKey = this.itemDefsVersion + '|' + JSON.stringify(this.lastMailbox.map(e => [e, this.mailboxHeld(e)]));
+    const mailboxKey = this.itemDefsVersion + '|' + JSON.stringify(this.lastMailbox.map(e => [e, this.mailboxHeld(e), this.purseTooFull(e), expiryText(e, Date.now())]));
     if (mailboxKey !== this.lastMailboxKey) {
       this.lastMailboxKey = mailboxKey;
       this.renderMailbox();
     }
 
-    const tradesKey = this.itemDefsVersion + '|' + JSON.stringify(this.lastProposedTrades.map(t => [t.id, t.status, t.lastUpdatedBy, t.initiator.items.length, t.target?.items.length ?? 0]));
+    const tradesKey = this.itemDefsVersion + '|' + JSON.stringify(this.lastProposedTrades.map(t => [t.id, t.status, t.lastUpdatedBy, t.initiator.items.length, t.target?.items.length ?? 0, t.initiator.gold ?? 0, t.target?.gold ?? 0]));
     if (tradesKey !== this.lastTradesKey) {
       this.lastTradesKey = tradesKey;
       this.renderProposedTrades();
@@ -1251,9 +1345,13 @@ export class CharItemsScreen implements Screen {
     return itemId ? this.lastInventory[itemId] ?? 0 : 0;
   }
 
+  private purseTooFull({ gold }: MailboxEntry): boolean {
+    return !!gold && gold + (this.gameClient.lastState?.character?.gold ?? 0) > MAX_GOLD;
+  }
+
   private async discardGift(id: string): Promise<void> {
     const confirmed = await confirmDialog({ title: 'Discard this gift?', body: 'You won\'t get it back.', confirmLabel: 'Discard', danger: true });
-    if (confirmed) this.gameClient.sendDenyGift(id);
+    if (confirmed) this.gameClient.sendDenyGift(id, true);
   }
 
   private renderMailbox(): void {
@@ -1270,11 +1368,13 @@ export class CharItemsScreen implements Screen {
       const note = entry.commission
         ? '<span class="mailbox-note">(back from a commission)</span>'
         : entry.returned ? '<span class="mailbox-note">(returned)</span>' : '';
+      const purseFull = this.purseTooFull(entry);
       const overflow = willOverflow
         ? `<div class="mailbox-warn">Inventory full: would exceed ${MAX_STACK} (${held} + ${quantity})</div>`
-        : '';
+        : purseFull ? '<div class="mailbox-warn">You can\'t carry that much gold. Spend some first.</div>' : '';
+      const expiry = expiryText(entry, Date.now());
       const icon = itemId && def ? renderItemIcon(itemId, def, { extraClass: 'hero-row-icon' }) : '';
-      const refuse = entry.staffGiftId
+      const refuse = entry.staffGiftId || entry.returned
         ? `<button class="social-action-btn remove-friend" data-mb-action="discard" data-entry-id="${escapeHtml(entry.id)}">Discard</button>`
         : `<button class="social-action-btn remove-friend" data-mb-action="deny" data-entry-id="${escapeHtml(entry.id)}">Decline</button>`;
       return `<div class="mailbox-row${message ? ' mailbox-row-noted' : ''}">
@@ -1286,10 +1386,11 @@ export class CharItemsScreen implements Screen {
             <span class="mailbox-item-qty">×${quantity}</span>
           </div>` : ''}
           ${gold ? `<div class="mailbox-item mailbox-gold">${gold.toLocaleString()} gold</div>` : ''}
+          ${expiry ? `<div class="mailbox-expiry">${escapeHtml(expiry)}</div>` : ''}
           ${overflow}
         </div>
         <div class="mailbox-actions">
-          <button class="social-action-btn add-friend" data-mb-action="accept" data-entry-id="${escapeHtml(entry.id)}"${willOverflow ? ' disabled' : ''}>Accept</button>
+          <button class="social-action-btn add-friend" data-mb-action="accept" data-entry-id="${escapeHtml(entry.id)}"${willOverflow || purseFull ? ' disabled' : ''}>Accept</button>
           ${entry.commission ? '' : refuse}
         </div>
         ${message ? `<div class="mailbox-message">${escapeHtml(message)}</div>` : ''}
@@ -1321,27 +1422,23 @@ export class CharItemsScreen implements Screen {
       const status = waitingOnMe
         ? (t.status === 'countered' ? 'Confirm or counter' : 'Awaiting your response')
         : (t.status === 'countered' ? 'Waiting for partner to confirm' : 'Waiting for partner');
-      const myItems = t.initiator.username === this.lastUsername
-        ? t.initiator.items
-        : (t.target?.items ?? []);
-      const theirItems = t.initiator.username === this.lastUsername
-        ? (t.target?.items ?? [])
-        : t.initiator.items;
-      const summarize = (items: { itemId: string; quantity: number }[]) =>
-        items.length === 0
-          ? '<span class="trade-row-empty">nothing</span>'
-          : items.map(({ itemId, quantity }) => {
-              const def = this.itemDefs[itemId];
-              const color = def ? (RARITY_COLORS[def.rarity] ?? 'var(--text-1)') : 'var(--text-1)';
-              return `<span class="trade-row-item" style="color:${color}">${escapeHtml(def?.name ?? itemId)} ×${quantity}</span>`;
-            }).join(', ');
+      const [mine, theirs] = t.initiator.username === this.lastUsername ? [t.initiator, t.target] : [t.target, t.initiator];
+      const summarize = (offer: TradeOffer | null) => {
+        const parts = (offer?.items ?? []).map(({ itemId, quantity }) => {
+          const def = this.itemDefs[itemId];
+          const color = def ? (RARITY_COLORS[def.rarity] ?? 'var(--text-1)') : 'var(--text-1)';
+          return `<span class="trade-row-item" style="color:${color}">${escapeHtml(def?.name ?? itemId)} ×${quantity}</span>`;
+        });
+        if (offer?.gold) parts.push(`<span class="trade-row-item trade-gold">${offer.gold.toLocaleString()} gold</span>`);
+        return parts.join(', ') || '<span class="trade-row-empty">nothing</span>';
+      };
       return `<div class="trade-row${waitingOnMe ? ' trade-row-attention' : ''}" data-trade-id="${escapeHtml(t.id)}">
         <div class="trade-row-main">
           <div class="trade-row-partner">${escapeHtml(partner)}</div>
           <div class="trade-row-status">${escapeHtml(status)}</div>
           <div class="trade-row-offers">
-            <div class="trade-row-side"><span class="trade-row-label">You:</span> ${summarize(myItems)}</div>
-            <div class="trade-row-side"><span class="trade-row-label">Them:</span> ${summarize(theirItems)}</div>
+            <div class="trade-row-side"><span class="trade-row-label">You:</span> ${summarize(mine)}</div>
+            <div class="trade-row-side"><span class="trade-row-label">Them:</span> ${summarize(theirs)}</div>
           </div>
         </div>
         <div class="trade-row-actions">
@@ -1357,6 +1454,7 @@ export class CharItemsScreen implements Screen {
   }
 
   private openModal(innerHtml: string, popupClass = ''): void {
+    this.drag.cancel();
     this.modalOverlay.innerHTML = `
       <div class="item-popup-overlay">
         <div class="item-popup${popupClass ? ` ${popupClass}` : ''}" role="dialog" aria-modal="true">${ITEM_POPUP_CLOSE_HTML}${innerHtml}</div>
@@ -1383,11 +1481,10 @@ export class CharItemsScreen implements Screen {
   }
 
   private bagItemsForSlot(slot: EquipSlot): string[] {
-    const accepts = SLOT_ACCEPTS[slot] ?? [slot];
     return Object.entries(this.lastInventory)
       .filter(([id, count]) => {
         const equipSlot = this.itemDefs[id]?.equipSlot;
-        return count > 0 && !!equipSlot && accepts.includes(equipSlot);
+        return count > 0 && !!equipSlot && slotAccepts(slot, equipSlot);
       })
       .map(([id]) => id)
       .sort((a, b) => {
@@ -1535,17 +1632,7 @@ export class CharItemsScreen implements Screen {
 
     this.modalOverlay.querySelector('.popup-action-salvage')?.addEventListener('click', () => this.startSalvage(itemId, def));
 
-    this.modalOverlay.querySelector('.popup-action-sell')?.addEventListener('click', () => {
-      this.showCountModal({
-        itemName: def.name,
-        max: this.lastInventory[itemId] ?? 0,
-        verb: 'Sell',
-        danger: false,
-        unitGold: itemSellValue(def),
-        onConfirm: (n) => this.whenNotQuestKept(itemId, () => this.gameClient.sendShopSell(itemId, n)),
-        onCancel: backToItem,
-      });
-    });
+    this.modalOverlay.querySelector('.popup-action-sell')?.addEventListener('click', () => this.startSell(itemId, def, backToItem));
 
     const destroyBtn = this.modalOverlay.querySelector('.popup-action-destroy') as HTMLElement | null;
     if (destroyBtn) {
@@ -1603,7 +1690,7 @@ export class CharItemsScreen implements Screen {
     const state = this.gameClient.lastState;
     const room = this.worldCache.getTileByGuid(state?.character?.boundRoomId ?? '');
     if (!state || !room) {
-      this.showNotice(def.name, 'You have no town to go to yet. Bind yourself in a town first.');
+      this.showNotice(def.name, 'You have no town to go to yet. Stand in a town and choose "Make this your town" first.');
       return;
     }
     if (state.dungeon) {
@@ -1624,6 +1711,21 @@ export class CharItemsScreen implements Screen {
       confirmLabel: 'Go',
     });
     if (go) this.gameClient.sendUsePortal(itemId);
+  }
+
+  private startSell(itemId: string, def: ItemDefinition, onCancel: () => void): void {
+    const loadoutItems = new Set((this.gameClient.lastState?.character?.loadouts ?? []).flatMap(l => Object.values(l.equipment)));
+    const warning = itemWarning(itemId, def, loadoutItems, getEquippedItemIds(this.lastEquipment));
+    this.showCountModal({
+      itemName: def.name,
+      max: this.lastInventory[itemId] ?? 0,
+      verb: 'Sell',
+      danger: warning !== null,
+      unitGold: itemSellValue(def),
+      warning: warning ? `${warning}. You can't get sold items back.` : undefined,
+      onConfirm: (n) => this.whenNotQuestKept(itemId, () => this.gameClient.sendShopSell(itemId, n)),
+      onCancel,
+    });
   }
 
   private startSalvage(itemId: string, def: ItemDefinition): void {
@@ -1691,10 +1793,11 @@ export class CharItemsScreen implements Screen {
     verb: string;
     danger: boolean;
     unitGold?: number;
+    warning?: string;
     onConfirm: (count: number) => void;
     onCancel: () => void;
   }): void {
-    const { itemName, verb, danger, unitGold, onConfirm, onCancel } = opts;
+    const { itemName, verb, danger, unitGold, warning, onConfirm, onCancel } = opts;
     const max = Math.max(1, opts.max);
     const totalText = (n: number) => (unitGold === undefined ? '' : `Total: ${(n * unitGold).toLocaleString()} gold`);
     const picker = max > 1
@@ -1710,6 +1813,7 @@ export class CharItemsScreen implements Screen {
       <div class="item-popup-name">${escapeHtml(verb)} ${escapeHtml(itemName)}</div>
       ${picker}
       ${unitGold === undefined ? '' : `<div class="items-modal-total">${totalText(1)}</div>`}
+      ${warning ? `<div class="items-modal-warning">${escapeHtml(warning)}</div>` : ''}
       <div class="item-popup-actions">
         <button class="items-modal-confirm${danger ? ' danger' : ''}">${escapeHtml(verb)}</button>
         <button class="items-modal-cancel">Cancel</button>

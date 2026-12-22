@@ -47,7 +47,7 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendEquipItem('sword'), c => c.sendUnequipItem('mainhand'), c => c.sendDestroyItems('sword', 2), c => c.sendEquipItemForceDestroy('sword'),
   c => c.resetXpRate(),
   c => c.sendShopBuy('herb'), c => c.sendShopSell('herb', 99), c => c.sendShopSellMany(offer), c => c.sendSalvageItems('sword', 1),
-  c => c.sendLearnRecipe('scroll'), c => c.sendBindTown(), c => c.sendUsePortal('portal'), c => c.sendUseWaypoint('room-1'),
+  c => c.sendLearnRecipe('scroll'), c => c.sendBindTown(), c => c.sendUsePortal('portal'), c => c.sendUseWaypoint('room-1'), c => c.sendRecall(),
   c => c.sendSaveLoadout('Tank'), c => c.sendUpdateLoadout('l1'), c => c.sendRenameLoadout('l1', LONG_NAME), c => c.sendDeleteLoadout('l1'),
   c => c.sendApplyLoadout('l1'),
   c => c.sendCraftQueue('potion'), c => c.sendCraftQueue('socket', choice), c => c.sendCraftQueue('sharpen', { targetKey: 'sword' }),
@@ -93,8 +93,9 @@ const CALLS: ((c: GameClient) => unknown)[] = [
   c => c.sendHireHenchman('squire'), c => c.sendHireHenchman('squire', 'h1'), c => c.sendDismissHenchman('h1'),
   c => c.sendChat('dm', LONG_NAME, 'x'.repeat(500)), c => c.sendChat('server', '', 'hello'), c => c.sendSyncChat(), c => c.sendSyncChat('m1'),
   c => c.sendSetChatPreferences('zone', ''), c => c.sendSetChatSeen(1_800_000_000_000.5),
-  c => c.sendProposeTrade('Mira', offer), c => c.sendCounterTrade('t1', offer), c => c.sendConfirmTrade('t1', 'nonce'), c => c.sendCancelTrade('t1'),
-  c => c.sendGift('Mira', 'herb', 3), c => c.sendAcceptGift('g1'), c => c.sendDenyGift('g1'),
+  c => c.sendProposeTrade('Mira', offer), c => c.sendProposeTrade('Mira', [], 5), c => c.sendCounterTrade('t1', offer), c => c.sendCounterTrade('t1', offer, 500),
+  c => c.sendConfirmTrade('t1', 'nonce'), c => c.sendConfirmTrade('t1', 'nonce', { give: 5, get: 0 }), c => c.sendCancelTrade('t1'),
+  c => c.sendGift('Mira', 'herb', 3), c => c.sendGoldGift('Mira', 500), c => c.sendDenyGift('g1', true), c => c.sendAcceptGift('g1'), c => c.sendDenyGift('g1'),
 ];
 
 let client: GameClient;
