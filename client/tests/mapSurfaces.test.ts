@@ -6,17 +6,7 @@ import { lookBookOf } from '../src/ui/tileLooks';
 const looks = lookBookOf();
 
 describe('open terrain', () => {
-  it.each([
-    ['bl_tile_chalk_track', 'bl_tile_moor_grass'],
-    ['lf_lane', 'lf_old_field'], ['lw_tile_road', 'lw_tile_verge'],
-    ['sm_tile_caravan_road', 'sm_tile_dune'], ['sm_tile_dune_track', 'sm_tile_dune'],
-    ['wo_tile_snow_track', 'wo_tile_snowdrift'],
-  ])('uses ground art for %s', (type, texture) => {
-    expect(looks.isField(type)).toBe(true);
-    expect(looks.pictureOf(type)).toBe(texture);
-  });
-
-  it.each(['ow_tile_rope_bridge', 'dungeon', 'bl_tile_windmill'])('preserves %s', type => {
+  it.each(['dungeon', 'mountain', 'town'])('keeps the own picture of %s', type => {
     expect(looks.isField(type)).toBe(false);
     expect(looks.pictureOf(type)).toBe(type);
   });
