@@ -3,6 +3,8 @@
  * See docs/architecture/client.md → State-driven re-rendering.
  */
 
+import { keepFocus } from './sameControl';
+
 const CLICK_GRACE_MS = 400;
 const MAX_HOLD_MS = 5000;
 
@@ -25,11 +27,11 @@ export function deferWhilePressed(root: Element, paint: () => void): void {
   paint();
 }
 
-/** Sets `el.innerHTML` unless it already holds exactly what this helper last wrote. Returns whether it wrote. */
+/** Sets `el.innerHTML` unless it already holds exactly what this helper last wrote. Focus stays on the same control. Returns whether it wrote. */
 export function setHtml(el: Element, html: string): boolean {
   if (written.get(el) === html) return false;
   written.set(el, html);
-  el.innerHTML = html;
+  keepFocus(el, () => { el.innerHTML = html; });
   return true;
 }
 

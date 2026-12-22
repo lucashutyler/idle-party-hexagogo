@@ -35,6 +35,7 @@ import { wireVerticalSwipe } from './ChatStrip';
 import { confirmDialog } from './ConfirmDialog';
 import { countText } from './countText';
 import { ownGuildRank } from './guildPanel';
+import { usableHeight } from './pageZoom';
 import { bringToFront, registerDismiss, release, setRaised, suspendDismiss } from './ModalStack';
 import { deferWhilePressed, setHtml } from './render';
 
@@ -1018,7 +1019,7 @@ export class ChatPopout {
     if (this.typing || !this.isOpen || !matches(COARSE_POINTER_QUERY)) return;
     this.typing = true;
     this.keyboardSeen = false;
-    this.typingBaseHeight = window.visualViewport?.height ?? 0;
+    this.typingBaseHeight = window.visualViewport ? usableHeight(window.visualViewport) : 0;
     const screen = document.getElementById('screen-container');
     if (screen) screen.style.height = `${screen.offsetHeight}px`;
     document.body.dataset.chatTyping = '1';
@@ -1036,8 +1037,9 @@ export class ChatPopout {
 
   /** Android can hide the keyboard and leave the input focused, which no focus event reports. */
   private watchKeyboard(): void {
-    const height = window.visualViewport?.height;
-    if (!this.typing || height === undefined) return;
+    const viewport = window.visualViewport;
+    if (!this.typing || !viewport) return;
+    const height = usableHeight(viewport);
     this.typingBaseHeight = Math.max(this.typingBaseHeight, height);
     const shrink = this.typingBaseHeight - height;
     if (shrink >= KEYBOARD_SHOWN_MIN_SHRINK_PX) this.keyboardSeen = true;

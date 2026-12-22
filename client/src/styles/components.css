@@ -160,7 +160,7 @@
   height: 16px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  color: var(--text-1);
+  color: var(--outline);
   font-family: var(--font-body);
   font-weight: 900;
   font-size: var(--fs-2xs);

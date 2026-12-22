@@ -24,3 +24,7 @@ data/
 
 # Misc
 plan.md
+
+# Playwright
+e2e/.run/
+e2e/.results/

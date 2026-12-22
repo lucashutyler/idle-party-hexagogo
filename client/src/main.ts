@@ -12,6 +12,7 @@ import './styles/hero.css';
 import './styles/social.css';
 import './styles/codex.css';
 import './styles/popups.css';
+import { fitAppToViewport } from './ui/pageZoom';
 import { App } from './App';
 import { initLocale } from './i18n';
 import { applyMotion } from './ui/motion';
@@ -25,15 +26,8 @@ pushTargets.start();
 void initLocale().then(() => new App());
 registerServiceWorker();
 
-// Keeps the chat composer above the phone keyboard.
-if (window.visualViewport) {
+const viewport = window.visualViewport;
+if (viewport) {
   const app = document.getElementById('app')!;
-  const onViewportResize = () => {
-    const vv = window.visualViewport!;
-    app.style.height = `${vv.height}px`;
-    // Offset top in case the viewport scrolled (iOS Safari)
-    app.style.transform = `translateY(${vv.offsetTop}px)`;
-  };
-  window.visualViewport.addEventListener('resize', onViewportResize);
-  window.visualViewport.addEventListener('scroll', onViewportResize);
+  for (const event of ['resize', 'scroll']) viewport.addEventListener(event, () => fitAppToViewport(app, viewport));
 }
