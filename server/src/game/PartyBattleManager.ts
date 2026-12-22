@@ -91,6 +91,8 @@ import type {
   RoomLockInfo,
   WorldTileDefinition,
   QuestKill,
+  FightResult,
+  GameEvent,
 } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { ServerParty } from './ServerParty.js';
@@ -108,6 +110,7 @@ import type { ForecastService, ForecastWork } from './ForecastService.js';
 import { AUTO_RETREAT_SKIP_WINDOW, decideAutoRetreat, doorRetreatDelayMs, isKnownSafe, pickRetreatTarget, stratumUpperPct } from './AutoRetreat.js';
 import type { RelocateCause, RetreatCandidate } from './AutoRetreat.js';
 import type { PlayerSession } from './PlayerSession.js';
+import type { GameOutcomeSink } from './GameOutcomes.js';
 import type { CodexFightPlace } from './codex/CodexKnowledge.js';
 import type { ContentStore } from './ContentStore.js';
 import type { WorldGrids } from './WorldGrids.js';
@@ -121,6 +124,12 @@ const RETREAT_REASON: Record<PendingRetreat['kind'], string> = {
   skip: 'Your party slips away from the fight.',
   relocate: 'Your party falls back to a safer room.',
   door: 'Your party falls back through the door.',
+};
+const DUNGEON_EVENTS: Record<AwayDungeonOutcome, GameEvent> = {
+  in_progress: 'dungeon_entered',
+  cleared: 'dungeon_cleared',
+  ejected: 'dungeon_wiped',
+  left: 'dungeon_left',
 };
 const ROUTE_CHANGED = 'the way on has changed.';
 
@@ -321,6 +330,7 @@ export class PartyBattleManager {
   private autoRunPolicy: (partyId: string) => boolean = () => false;
   private notify: Notifier = () => {};
   private onDungeonCleared: (members: readonly string[]) => void = () => {};
+  private outcomes?: GameOutcomeSink;
   private keyingParty = false;
   private gaugeRooms = new Map<string, GaugeRoom>();
   private gaugeRoomsEpoch = -1;
@@ -403,6 +413,10 @@ export class PartyBattleManager {
   /** Call when a party's auto run setting changes: arms or disarms the fight under way. */
   autoRunChanged(partyId: string): void {
     this.entries.get(partyId)?.battleTimer.syncAutoRun();
+  }
+
+  setOutcomeSink(outcomes: GameOutcomeSink): void {
+    this.outcomes = outcomes;
   }
 
   setNotifier(notify: Notifier): void {
@@ -650,6 +664,7 @@ export class PartyBattleManager {
 
     // Before leaving: a party that stays starts its next fight, and that fight's forecast, at once.
     this.cancelLiveForecast(entry);
+    this.noteFightOutcome(entry, 'run');
     entry.battleTimer.escapeBattle();
 
     for (const m of entry.members) {
@@ -1600,6 +1615,7 @@ export class PartyBattleManager {
     this.settlePotions(combat);
 
     if (!entry.dungeonRun) this.noteGaugeFight(entry, combat, result);
+    this.noteFightOutcome(entry, fightResult(combat, result));
     if (result === 'victory') {
       this.payVictory(entry, combat);
       return;
@@ -1611,6 +1627,24 @@ export class PartyBattleManager {
       session.recordAway(l => recordAwayBattle(l, { won: false }));
     }
     if (entry.dungeonRun) this.handleDungeonDefeat(entry);
+  }
+
+  /** Before the result is applied: a win can move the run to its next floor, and a loss ends it. */
+  private noteFightOutcome(entry: PartyBattleEntry, result: FightResult): void {
+    const combat = entry.battleTimer.currentCombat;
+    if (!this.outcomes || !combat) return;
+    const fighters = humansIn(combat);
+    const run = entry.dungeonRun;
+    const tile = entry.serverParty.tile;
+    this.outcomes.fight({
+      result,
+      ms: combatRealElapsedMs(combat),
+      fighters,
+      hires: combat.players.length - fighters.length,
+      place: run
+        ? { dungeonId: run.dungeonId, floor: run.currentFloorIndex + 1 }
+        : { tileId: tile.id, zoneId: tile.zone, encounterId: entry.battle?.entryId ?? '' },
+    });
   }
 
   /** Take each player's drunk potions out of their bags, once per fight. */
@@ -1722,6 +1756,7 @@ export class PartyBattleManager {
         // Dungeon floors aren't overworld tiles — don't unlock neighbours mid-run.
         { unlockTiles: !entry.dungeonRun, kills: killed.length },
       );
+      this.outcomes?.fightXp(fighter, humans.length, hires.length, kept.xp);
       const run = entry.runGauge;
       if (run) run.xp.set(fighter.username, (run.xp.get(fighter.username) ?? 0) + kept.xp);
       const loot = this.runLoot(entry, fighter.username);
@@ -2233,6 +2268,7 @@ export class PartyBattleManager {
     const entry = this.entries.get(partyId);
     const pending = entry?.pendingRetreat;
     if (!entry) return;
+    this.noteFightOutcome(entry, 'retreat');
     this.cancelLiveForecast(entry);
     if (!pending || pending.battleId !== battleId) return;
     entry.pendingRetreat = undefined;
@@ -2455,7 +2491,7 @@ export class PartyBattleManager {
     // Consume the entry item from every member (validation guarantees it's present).
     if (requiredItemId && consumes) {
       for (const username of entry.members) {
-        this.getSession(username)?.removeOneFromInventory(requiredItemId);
+        if (this.getSession(username)?.removeOneFromInventory(requiredItemId)) this.outcomes?.item(username, requiredItemId, 'used');
       }
     }
 
@@ -2716,6 +2752,7 @@ export class PartyBattleManager {
   }
 
   private recordDungeonOutcome(entry: PartyBattleEntry, dungeon: Pick<DungeonDefinition, 'id' | 'name'>, outcome: AwayDungeonOutcome): void {
+    this.outcomes?.event(entry.members, DUNGEON_EVENTS[outcome]);
     const record = { dungeonId: dungeon.id, name: dungeon.name, outcome };
     for (const username of entry.members) this.getSession(username)?.recordAway(l => recordAwayDungeon(l, record));
   }
@@ -2811,6 +2848,12 @@ function copyRun(run: DungeonRunState): DungeonRunState {
 
 function humansIn(combat: PartyCombatState): PartyCombatant[] {
   return combat.players.filter(p => !p.isHenchman);
+}
+
+/** The engine calls a stalled fight a defeat; someone still standing tells them apart. */
+function fightResult(combat: PartyCombatState, result: BattleResult): FightResult {
+  if (result === 'victory') return 'win';
+  return combat.players.some(p => p.currentHp > 0) ? 'stall' : 'wipe';
 }
 
 function highestLevel(humans: readonly { level: number }[]): number {

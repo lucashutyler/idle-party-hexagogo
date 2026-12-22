@@ -4,6 +4,7 @@ import { getSession, loginWithEmail, verifyToken, setUsername } from './network/
 import type { LoginStatusResult } from './network/AuthClient';
 import { startActivityTracking } from './network/ActivityTracker';
 import { EmailSignIn } from './network/EmailSignIn';
+import { startSessionRefresh } from './network/sessionRefresh';
 import { ScreenManager } from './screens/ScreenManager';
 import { LoginScreen } from './screens/LoginScreen';
 import { VerifyScreen } from './screens/VerifyScreen';
@@ -356,6 +357,8 @@ export class App {
       this.screenManager.switchTo('login');
       return;
     }
+
+    startSessionRefresh();
 
     // Load world data now that the player session exists server-side
     await this.worldCache.loadWorld().catch(async () => {

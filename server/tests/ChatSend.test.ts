@@ -5,6 +5,7 @@ import type { BlockLevel, ChatChannelType, ChatMessage } from '@idle-party-rpg/s
 import { PlayerManager } from '../src/game/PlayerManager.js';
 import { GuildStore } from '../src/game/social/GuildStore.js';
 import { CHAT_SEND_LIMIT_REFUSAL } from '../src/game/social/ChatRateLimiter.js';
+import { REPEATED_MESSAGE_REFUSAL } from '../src/game/social/ChatSpamGuard.js';
 import type { GameStateStore, PlayerSaveData } from '../src/game/GameStateStore.js';
 import type { AccountStore } from '../src/auth/AccountStore.js';
 import type { ContentStore } from '../src/game/ContentStore.js';
@@ -764,7 +765,7 @@ describe('chat text', () => {
   });
 
   it('measures the length after removing them', () => {
-    expect(t.pm.sendPlayerChat('alice', 'tile', '', `${'x'.repeat(500)}\u{202E}`)).toBeNull();
+    expect(t.pm.sendPlayerChat('alice', 'tile', '', `${'xy'.repeat(250)}\u{202E}`)).toBeNull();
     expect(t.historyOf('bob').map(m => m.text.length)).toEqual([500]);
   });
 
@@ -895,5 +896,23 @@ describe('trade notifications', () => {
     t.block('bob', 'alice', 'all');
     t.pm.notifyTrade('bob', 'countered', 'alice', 't1');
     expect(t.notify).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('repeated messages', () => {
+  const AD = 'Selling cheap swords, come and buy';
+
+  it('are refused in public chat, counted for staff, and don\'t touch private chat', async () => {
+    const t = await setup('alice', 'bob');
+    const say = (type: ChatChannelType, id: string) => t.pm.sendPlayerChat('alice', type, id, AD);
+    for (let i = 0; i < 3; i++) expect(say('zone', START_ZONE)).toBeNull();
+    const before = t.historyOf('bob').length;
+    expect(say('zone', START_ZONE)).toBe(REPEATED_MESSAGE_REFUSAL);
+    expect(t.historyOf('bob')).toHaveLength(before);
+    expect(say('dm', 'bob')).toBeNull();
+    expect(t.pm.chatRefusalsOf('alice')).toMatchObject({ spam: 1, tooFast: 0 });
+    expect(t.pm.chatRefusalsOf('bob')).toBeNull();
+    for (let i = 0; i < 10; i++) t.pm.sendPlayerChat('alice', 'dm', 'bob', `hi ${i}`);
+    expect(t.pm.chatRefusalsOf('alice')!.tooFast).toBeGreaterThan(0);
   });
 });

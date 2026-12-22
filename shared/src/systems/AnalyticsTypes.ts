@@ -131,6 +131,7 @@ export const ANALYTICS_FUNNEL = {
   class_chosen: 'Chose a class',
   first_kill: 'Beat a monster',
   level_2: 'Reached level 2',
+  level_3: 'Reached level 3',
   level_5: 'Reached level 5',
   level_10: 'Reached level 10',
 } as const;
@@ -148,6 +149,9 @@ export const ANALYTICS_MILESTONES = {
   dungeon: 'Entered a dungeon',
   chatted: 'Sent a chat message',
   partied: 'Partied with another player',
+  guilded: 'Joined a guild',
+  /** Reached by turning in the quest chosen in the Analytics tab; left out of the report until one is. */
+  tutorial_done: 'Finished the tutorial',
 } as const;
 
 export type AnalyticsFunnelStep = keyof typeof ANALYTICS_FUNNEL;
@@ -182,6 +186,47 @@ export interface AnalyticsCount {
   id: string;
   label: string;
   count: number;
+}
+
+export interface AnalyticsStepCount extends AnalyticsCount {
+  /** Median time from first being seen, among the `timed` people whose step has a recorded time. */
+  medianMs: number | null;
+  timed: number;
+}
+
+/** Narrows the return rates, splits and breaks to some players. */
+export interface AnalyticsPlayerFilter {
+  className?: string;
+  device?: AnalyticsDevice;
+  source?: string;
+  /** A level band's label. */
+  levels?: string;
+  partied?: boolean;
+  guilded?: boolean;
+}
+
+export interface AnalyticsSplitRow {
+  id: string;
+  label: string;
+  players: number;
+  returns: AnalyticsReturnRate[];
+}
+
+export interface AnalyticsSplit {
+  id: string;
+  label: string;
+  rows: AnalyticsSplitRow[];
+}
+
+/** How often players take days off. Every player, new or not. */
+export interface AnalyticsBreaks {
+  /** Players here in the range, by days played per week. */
+  daysPerWeek: AnalyticsCount[];
+  /** Days between one day played and the next, for every break of a day or more. */
+  lengths: AnalyticsCount[];
+  typicalDays: number | null;
+  /** Times a player stayed away this many days or more, and how many of those times they came back. */
+  comebacks: { days: number; away: number; returned: number }[];
 }
 
 export interface AnalyticsDay {
@@ -241,9 +286,9 @@ export interface AnalyticsReport {
   };
   daily: AnalyticsDay[];
   /** New people in the range. */
-  funnel: AnalyticsCount[];
+  funnel: AnalyticsStepCount[];
   /** Of the new people who chose a class. */
-  milestones: AnalyticsCount[];
+  milestones: AnalyticsStepCount[];
   milestoneBase: number;
   /** New people in the range who have not been back for `quietDays`. */
   quiet: {
@@ -258,6 +303,13 @@ export interface AnalyticsReport {
   actions: AnalyticsActionRow[];
   devices: AnalyticsCount[];
   sources: AnalyticsCount[];
+  /** What the return rates, cohorts, splits and breaks are narrowed to, and the choices there are. */
+  filter: AnalyticsPlayerFilter;
+  filterOptions: { classes: AnalyticsCount[]; devices: AnalyticsCount[]; sources: AnalyticsCount[]; levels: AnalyticsCount[] };
+  splits: AnalyticsSplit[];
+  breaks: AnalyticsBreaks;
+  /** The quest that finishes the tutorial; null until one is chosen. */
+  tutorialQuestId: string | null;
   /** Every new player since recording began, whatever the range. */
   returnRates: AnalyticsReturnRate[];
   cohorts: AnalyticsCohort[];

@@ -154,6 +154,18 @@ What the player has read is one timestamp per account, so a line read on one dev
 
 `ChatSystem.sendMessage` removes text direction controls (U+202A–U+202E, U+2066–U+2069) before the 500-character check, so a message made only of them is dropped. Zero-width joiners stay. The DM notification uses the cleaned text. `stripTextDirectionControls` and `hasTextDirectionControls` live in `shared/src/systems/TextControls.ts`; `ChatPopout` strips the same characters before sending, so the echo matches the send it answers and a message made only of them is never sent.
 
+### Repeated messages
+
+`ChatSpamGuard` (`server/src/game/social/ChatSpamGuard.ts`) runs before the send limits, on public channels only (global, zone, room). Party, guild and direct messages and `/roll` are never checked. It refuses:
+
+- the same line a fourth time within a minute, on any public channels. Case and punctuation don't make a new line. The same words with other numbers may be a countdown, so those are refused from the seventh. Only lines with at least 12 letters, 6 of them different, are compared, so "lol", laughter, numbers, emotes and short greetings can be repeated;
+- the same link a third time within 5 minutes, or the same page with another `?query` a sixth time (videos on one site differ only there);
+- one character 80 times in a row, digits aside.
+
+A refused line is a strike, at most one per 5 seconds. The third strike within 10 minutes closes public chat to the player for 15 seconds, the fourth for 30 and later ones for 60, never more; writing during the wait doesn't extend it. Refusals are `chat_refused` with `sendLimited`, like the send limits, so the text goes back in the box.
+
+It keeps everything in memory. Staff see how many lines were refused in about the last day, as spam or as sent too fast, in an account's details and on open reports (`ChatRefusalCount`). Nothing mutes or suspends a player by itself.
+
 **Commands.** `parseChatLine` (`server/src/game/social/chatCommands.ts`) reads `/roll`, `/roll N`, `/roll XdY` and `/me text` on the server and sets `ChatMessage.kind` (`roll` or `action`; `motd` is a guild's message of the day), which the client draws without a colon and in its own style. Only the server sets `kind`, so a typed line can't pass for a roll. A line shaped like a command but unknown or malformed is refused with a hint, and the refusal carries `sendLimited` so the client doesn't read it as a wrong recipient. To add a command, add it to `COMMANDS`.
 
 `send_chat` goes through `PlayerManager.sendPlayerChat`, which validates `channelId` against the channel type and refuses anything else with a `chat_refused` error:
