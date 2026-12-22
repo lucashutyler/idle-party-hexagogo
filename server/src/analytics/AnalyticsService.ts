@@ -47,6 +47,8 @@ export interface AnalyticsAccount {
   username: string | null;
   createdAt: number;
   isStaff: boolean;
+  /** Signed up through another player's invite link. */
+  invited: boolean;
 }
 
 export interface AnalyticsCharacter {
@@ -59,6 +61,8 @@ export interface AnalyticsSources {
   playerFacts(username: string): PlayerFacts | null;
   /** When this player first turned the quest in. */
   questFinishedAt(username: string, questId: string): number | null;
+  /** The live quest marked as the end of the tutorial. */
+  contentTutorialQuest(): { id: string; name: string } | null;
   accounts(): AnalyticsAccount[];
   characters(): AnalyticsCharacter[];
 }
@@ -172,20 +176,18 @@ export class AnalyticsService {
     this.sample(accountId(username));
   }
 
-  /** Which quest finishes the tutorial, null for none. Everyone's step is worked out again. False when recording is off. */
+  /** Which quest finishes the tutorial, null for the one marked in content. False when recording is off. */
   setTutorialQuest(questId: string | null): boolean {
     if (!this.enabled) return false;
     if (questId) this.state.tutorialQuestId = questId;
     else delete this.state.tutorialQuestId;
-    for (const person of Object.values(this.state.people)) {
-      delete person.steps.tutorial_done;
-      this.sampleTutorial(person);
-    }
+    this.followTutorialQuest();
     this.dirty = true;
     return true;
   }
 
   async report(rangeDays: AnalyticsRange, includeStaff: boolean, filter: AnalyticsPlayerFilter = {}): Promise<AnalyticsReport> {
+    if (this.enabled) this.followTutorialQuest();
     const now = this.now();
     const since = (dayNumber(now) - rangeDays + 1) * DAY_MS;
     // Before the read, by id: a visit saved while the files are read is in both.
@@ -198,7 +200,9 @@ export class AnalyticsService {
       rangeDays,
       includeStaff,
       filter,
-      tutorialQuestId: this.state.tutorialQuestId ?? null,
+      tutorialQuestId: this.state.tutorialStepQuestId ?? null,
+      chosenTutorialQuestId: this.state.tutorialQuestId ?? null,
+      contentTutorialQuest: this.sources.contentTutorialQuest(),
       trackingSince: this.state.trackingSince,
       people: this.state.people,
       aliases: this.state.aliases,
@@ -211,6 +215,7 @@ export class AnalyticsService {
   /** Ends stale visits, reads progress and saves. */
   tick(): Promise<void> {
     if (!this.enabled) return Promise.resolve();
+    this.followTutorialQuest();
     const now = this.now();
     for (const [key, visit] of Object.entries(this.state.openVisits)) {
       this.sample(visit.personId);
@@ -351,8 +356,21 @@ export class AnalyticsService {
     }
   }
 
+  /** Works everyone's step out again when another quest has come to end the tutorial. */
+  private followTutorialQuest(): void {
+    const questId = this.state.tutorialQuestId ?? this.sources.contentTutorialQuest()?.id;
+    if (questId === this.state.tutorialStepQuestId) return;
+    if (questId) this.state.tutorialStepQuestId = questId;
+    else delete this.state.tutorialStepQuestId;
+    for (const person of Object.values(this.state.people)) {
+      delete person.steps.tutorial_done;
+      this.sampleTutorial(person);
+    }
+    this.dirty = true;
+  }
+
   private sampleTutorial(person: AnalyticsPerson): void {
-    const questId = this.state.tutorialQuestId;
+    const questId = this.state.tutorialStepQuestId;
     if (!questId || !person.username || person.untracked || person.steps.tutorial_done !== undefined) return;
     const at = this.sources.questFinishedAt(person.username, questId);
     if (at !== null) this.reach(person, 'tutorial_done', at);

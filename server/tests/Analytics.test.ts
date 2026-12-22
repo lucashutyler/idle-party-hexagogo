@@ -19,11 +19,12 @@ let now: number;
 let facts: Record<string, PlayerFacts>;
 let accounts: AnalyticsAccount[];
 let questTimes: Record<string, number>;
+let marked: { id: string; name: string } | null;
 
 async function service(): Promise<AnalyticsService> {
   const analytics = new AnalyticsService(
     new JsonAnalyticsStore(dir),
-    { playerFacts: name => facts[name] ?? null, questFinishedAt: (name, questId) => questTimes[`${name}:${questId}`] ?? null, accounts: () => accounts, characters: () => [] },
+    { playerFacts: name => facts[name] ?? null, questFinishedAt: (name, questId) => questTimes[`${name}:${questId}`] ?? null, contentTutorialQuest: () => marked, accounts: () => accounts, characters: () => [] },
     () => now,
   );
   await analytics.load();
@@ -46,6 +47,7 @@ beforeEach(async () => {
   facts = {};
   accounts = [];
   questTimes = {};
+  marked = null;
 });
 
 afterEach(() => rm(dir, { recursive: true, force: true }));
@@ -98,7 +100,7 @@ describe('AnalyticsService', () => {
 
   it('leaves admins out unless asked', async () => {
     const analytics = await service();
-    accounts = [{ username: 'boss', createdAt: START, isStaff: true }];
+    accounts = [{ username: 'boss', createdAt: START, isStaff: true, invited: false }];
     send(analytics, 'a', [view('map')], 'boss');
     expect((await analytics.report(7, false)).totals).toMatchObject({ visitors: 0, visits: 0, newAccounts: 0 });
     expect((await analytics.report(7, true)).totals).toMatchObject({ visitors: 1, visits: 1, newAccounts: 1 });
@@ -279,7 +281,7 @@ describe('new-player steps', () => {
 
   it('counts each person once an hour, in UTC hours of the week', async () => {
     const analytics = await service();
-    accounts = [{ username: 'old', createdAt: START - 90 * DAY_MS, isStaff: false }];
+    accounts = [{ username: 'old', createdAt: START - 90 * DAY_MS, isStaff: false, invited: false }];
     send(analytics, 'a', [view('login')]);
     send(analytics, 'b', [view('login')]);
     now += 50 * MINUTE;
@@ -359,6 +361,108 @@ describe('new-player steps', () => {
   });
 });
 
+describe('the quest that ends the tutorial', () => {
+  const stepOf = async (analytics: AnalyticsService) => (await analytics.report(7, false)).milestones.find(row => row.id === 'tutorial_done');
+
+  it('is the one marked in content unless staff chose another, and follows a deploy', async () => {
+    const analytics = await service();
+    facts.ann = FRESH;
+    questTimes = { 'ann:q1': START + 5 * MINUTE, 'ann:q2': START + 9 * MINUTE, 'ann:q3': START + 7 * MINUTE };
+    marked = { id: 'q1', name: 'One' };
+    send(analytics, 'a', [view('map')], 'ann');
+    expect(await stepOf(analytics)).toMatchObject({ count: 1, medianMs: 5 * MINUTE });
+
+    marked = { id: 'q2', name: 'Two' };
+    await analytics.tick();
+    expect(analytics['state'].people['u:ann'].steps.tutorial_done).toBe(START + 9 * MINUTE);
+
+    analytics.setTutorialQuest('q3');
+    expect(await stepOf(analytics)).toMatchObject({ medianMs: 7 * MINUTE });
+    expect(await analytics.report(7, false)).toMatchObject({ tutorialQuestId: 'q3', chosenTutorialQuestId: 'q3', contentTutorialQuest: marked });
+    analytics.setTutorialQuest(null);
+    expect(await stepOf(analytics)).toMatchObject({ medianMs: 9 * MINUTE });
+    marked = null;
+    expect(await stepOf(analytics)).toBeUndefined();
+  });
+
+  it('keeps the dates of a state file from before the marked quest counted', async () => {
+    const person = { firstSeen: START, lastSeen: START, username: 'ann', days: [dayNumber(START)], steps: { class_chosen: START, tutorial_done: START + MINUTE }, level: 1, device: 'phone' };
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ trackingSince: START, people: { 'u:ann': person }, aliases: {}, openVisits: {}, tutorialQuestId: 'q1' }));
+    marked = { id: 'q2', name: 'Two' };
+    const analytics = await service();
+    expect(await stepOf(analytics)).toMatchObject({ count: 1, medianMs: MINUTE });
+  });
+});
+
+describe('new players by invite', () => {
+  const account = (username: string, over: Partial<AnalyticsAccount> = {}): AnalyticsAccount => ({ username, createdAt: START, isStaff: false, invited: false, ...over });
+
+  it('puts invited players beside the others, each step by the same rule as the funnel', async () => {
+    const analytics = await service();
+    accounts = [account('ann', { invited: true }), account('bob'), account('old', { invited: true, createdAt: START - 40 * DAY_MS }), account('boss', { invited: true, isStaff: true }), account('optedout', { invited: true })];
+    facts = { ann: { ...FRESH, level: 1 }, bob: FRESH, old: FRESH, boss: FRESH };
+    send(analytics, 'visitor', [view('login')]);
+    analytics.recordBatch({ visitId: 'visit-0001', device: 'phone', events: [view('username')] }, { deviceToken: 'unnamed', signedIn: true });
+    for (const name of ['ann', 'bob', 'boss']) send(analytics, name, [view('map')], name);
+    analytics.recordBatch({ visitId: 'visit-0001', device: 'phone', events: [view('map')] }, { deviceToken: 'old', signedIn: true, username: 'old', accountCreatedAt: START - 40 * DAY_MS });
+    now += 10 * MINUTE;
+    facts.ann = { ...FRESH, level: 3, isPartied: true };
+    analytics.samplePlayer('ann');
+
+    const { firstSessions, funnel } = await analytics.report(7, false);
+    const counts = (id: string) => {
+      const row = firstSessions.find(r => r.id === id)!;
+      return [row.everyone, row.invited, row.others].map(cell => `${cell.count}/${cell.of}`);
+    };
+    expect(firstSessions.map(row => row.id)).toEqual(['signed_in', 'class_chosen', 'first_kill', 'level_2', 'level_3', 'level_5', 'quest_done', 'partied', 'day_2', 'day_7']);
+    expect(counts('signed_in')).toEqual(['3/3', '1/1', '1/1']);
+    expect(counts('class_chosen')).toEqual(['2/3', '1/1', '1/1']);
+    expect(counts('first_kill')).toEqual(['1/3', '1/1', '0/1']);
+    expect(counts('partied')).toEqual(['1/3', '1/1', '0/1']);
+    expect(counts('day_2')).toEqual(['0/0', '0/0', '0/0']);
+    expect(firstSessions.find(row => row.id === 'level_3')!.invited.medianMs).toBe(10 * MINUTE);
+    for (const id of ['signed_in', 'first_kill', 'level_3']) expect(firstSessions.find(row => row.id === id)!.everyone.count, id).toBe(count(funnel, id));
+
+    marked = { id: 'q', name: 'Q' };
+    expect((await analytics.report(7, false)).firstSessions.map(row => row.id).slice(2, 5)).toEqual(['first_kill', 'tutorial_done', 'level_2']);
+  });
+
+  it('counts a return only once that day has passed', async () => {
+    const analytics = await service();
+    accounts = [account('ann', { invited: true }), account('bob')];
+    facts = { ann: FRESH, bob: FRESH };
+    for (const name of ['ann', 'bob']) send(analytics, name, [view('map')], name);
+    const returns = async () => (await analytics.report(30, false)).firstSessions.filter(row => row.id.startsWith('day_')).map(({ invited, others }) => [invited.count, invited.of, others.count, others.of]);
+    now = START + DAY_MS;
+    send(analytics, 'ann', [view('map')], 'ann');
+    expect(await returns()).toEqual([[0, 0, 0, 0], [0, 0, 0, 0]]);
+    now = START + 2 * DAY_MS;
+    expect(await returns()).toEqual([[1, 1, 0, 1], [0, 0, 0, 0]]);
+    now = START + 6 * DAY_MS;
+    send(analytics, 'bob', [view('map')], 'bob');
+    now = START + 7 * DAY_MS;
+    expect(await returns()).toEqual([[1, 1, 1, 1], [0, 1, 1, 1]]);
+  });
+
+  it('splits and filters who comes back by invite, for players here before the split existed', async () => {
+    const analytics = await service();
+    facts = { ann: FRESH, bob: FRESH };
+    for (const name of ['ann', 'bob']) send(analytics, name, [view('map')], name);
+    accounts = [account('ann', { invited: true }), account('bob')];
+    const { splits } = await analytics.report(7, false);
+    expect(splits.find(split => split.id === 'invited')!.rows.map(row => [row.label, row.players])).toEqual([['Yes', 1], ['No', 1]]);
+    for (const invited of [true, false]) {
+      expect((await analytics.report(7, false, { invited })).splits.find(split => split.id === 'invited')!.rows).toMatchObject([{ id: invited ? 'yes' : 'no', players: 1 }]);
+    }
+  });
+
+  it('names an invite link as where people came from, signed in or not', async () => {
+    const analytics = await service();
+    send(analytics, 'a', [view('login')], undefined, { source: 'friend-invite' });
+    expect((await analytics.report(7, false)).sources).toEqual([{ id: 'friend-invite', label: 'A friend\'s invite link', count: 1 }]);
+  });
+});
+
 describe('who comes back', () => {
   async function played(days: Record<string, number[]>): Promise<AnalyticsService> {
     const analytics = await service();
@@ -406,10 +510,10 @@ describe('who comes back', () => {
   });
 
   it('refuses a filter it does not know', () => {
-    expect(parsePlayerFilter({ class: 'Mage', levels: '5-9', device: 'phone', partied: 'yes', guild: 'no', source: 'direct', days: '7' }))
-      .toEqual({ className: 'Mage', levels: '5-9', device: 'phone', partied: true, guilded: false, source: 'direct' });
+    expect(parsePlayerFilter({ class: 'Mage', levels: '5-9', device: 'phone', partied: 'yes', guild: 'no', invited: 'yes', source: 'direct', days: '7' }))
+      .toEqual({ className: 'Mage', levels: '5-9', device: 'phone', partied: true, guilded: false, invited: true, source: 'direct' });
     expect(parsePlayerFilter({ class: '' })).toEqual({});
-    for (const bad of [{ class: 'Ninja' }, { levels: '3' }, { partied: 'constructor' }, { source: ['a'] }, { source: 'x'.repeat(61) }]) expect(parsePlayerFilter(bad)).toBeNull();
+    for (const bad of [{ class: 'Ninja' }, { levels: '3' }, { partied: 'constructor' }, { invited: 'maybe' }, { source: ['a'] }, { source: 'x'.repeat(61) }]) expect(parsePlayerFilter(bad)).toBeNull();
   });
 });
 

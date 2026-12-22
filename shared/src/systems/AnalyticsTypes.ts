@@ -164,7 +164,7 @@ export const ANALYTICS_MILESTONES = {
   chatted: 'Sent a chat message',
   partied: 'Partied with another player',
   guilded: 'Joined a guild',
-  /** Reached by turning in the quest chosen in the Analytics tab; left out of the report until one is. */
+  /** Reached by turning in the quest marked in content or chosen in the Analytics tab; left out of the report without one. */
   tutorial_done: 'Finished the tutorial',
 } as const;
 
@@ -179,10 +179,13 @@ export type AnalyticsEvent =
   | { kind: 'view'; view: AnalyticsView; back?: true }
   | { kind: 'time'; view: AnalyticsView; ms: number };
 
+/** The arrival source of a browser that opened a player's invite link. */
+export const FRIEND_INVITE_SOURCE = 'friend-invite';
+
 export interface AnalyticsBatch {
   visitId: string;
   device: AnalyticsDevice;
-  /** `utm_source`, or the host of the page that linked here. */
+  /** `FRIEND_INVITE_SOURCE`, `utm_source`, or the host of the page that linked here. */
   source?: string;
   events: AnalyticsEvent[];
 }
@@ -217,6 +220,8 @@ export interface AnalyticsPlayerFilter {
   levels?: string;
   partied?: boolean;
   guilded?: boolean;
+  /** Signed up through another player's invite link. */
+  invited?: boolean;
 }
 
 export interface AnalyticsSplitRow {
@@ -301,6 +306,25 @@ export interface AnalyticsLeftRow {
   left: number;
 }
 
+export interface AnalyticsPathCell {
+  count: number;
+  /** Everyone in the column; for a return, those whose day has passed. */
+  of: number;
+  /** Median time from first being seen. Null for returns, which are only known by the day. */
+  medianMs: number | null;
+}
+
+/** One step of the new-player path, side by side. */
+export interface AnalyticsPathRow {
+  id: string;
+  label: string;
+  everyone: AnalyticsPathCell;
+  /** Joined through a friend's invite. */
+  invited: AnalyticsPathCell;
+  /** Everyone else with a username; without one nobody can tell. */
+  others: AnalyticsPathCell;
+}
+
 export interface AnalyticsReport {
   rangeDays: AnalyticsRange;
   from: string;
@@ -319,6 +343,8 @@ export interface AnalyticsReport {
   daily: AnalyticsDay[];
   /** New people in the range. */
   funnel: AnalyticsStepCount[];
+  /** New people in the range who signed in. */
+  firstSessions: AnalyticsPathRow[];
   /** Of the new people who chose a class. */
   milestones: AnalyticsStepCount[];
   milestoneBase: number;
@@ -343,8 +369,12 @@ export interface AnalyticsReport {
   filterOptions: { classes: AnalyticsCount[]; devices: AnalyticsCount[]; sources: AnalyticsCount[]; levels: AnalyticsCount[] };
   splits: AnalyticsSplit[];
   breaks: AnalyticsBreaks;
-  /** The quest that finishes the tutorial; null until one is chosen. */
+  /** The quest that finishes the tutorial: the one staff chose, else the one marked in content. */
   tutorialQuestId: string | null;
+  /** The staff choice alone. */
+  chosenTutorialQuestId: string | null;
+  /** The live quest marked `endsTutorial`, which invites follow whatever staff chose. */
+  contentTutorialQuest: { id: string; name: string } | null;
   /** Every new player since recording began, whatever the range. */
   returnRates: AnalyticsReturnRate[];
   cohorts: AnalyticsCohort[];

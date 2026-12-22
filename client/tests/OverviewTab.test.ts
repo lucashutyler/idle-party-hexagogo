@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LiveOverview } from '@idle-party-rpg/shared';
+import type { AnalyticsReport, LiveOverview } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { OVERVIEW_REFRESH_MS, OverviewTab } from '../src/admin/tabs/OverviewTab';
 
@@ -9,6 +9,14 @@ const live: LiveOverview = {
   zones: [{ id: 'z', label: '<Zed>', online: 1, offline: 2 }], rooms: [], occupiedRooms: 0, memoryMb: 321, worstDelayMs: null,
 };
 
+const counted = { count: 3, of: 4, medianMs: null };
+const report = {
+  trackingSince: '2026-12-01T00:00:00Z',
+  firstSessions: [{ id: 'signed_in', label: 'Signed in', everyone: counted, invited: { ...counted, of: 0 }, others: counted }],
+} as unknown as AnalyticsReport;
+const isReport = (url: string): boolean => url.includes('/analytics');
+
+const openAnalytics = vi.fn();
 let tab: OverviewTab;
 let container: HTMLElement;
 let ok: boolean;
@@ -23,12 +31,12 @@ beforeEach(async () => {
   vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     asked.push(url);
-    return { ok, status: ok ? 200 : 500, json: async () => (ok ? (url.endsWith('/live') ? live : overview) : { error: 'no' }) };
+    return { ok, status: ok ? 200 : 500, json: async () => (ok ? isReport(url) ? report : (url.endsWith('/live') ? live : overview) : { error: 'no' }) };
   }));
   container = document.createElement('div');
   document.body.appendChild(container);
   tab = new OverviewTab();
-  tab.render(container, { overview: null } as unknown as AdminContext);
+  tab.render(container, { overview: null, openAnalytics } as unknown as AdminContext);
   await vi.advanceTimersByTimeAsync(0);
 });
 afterEach(() => {
@@ -46,7 +54,27 @@ describe('OverviewTab', () => {
     expect(container.innerHTML).toContain('&lt;Zed&gt;');
   });
 
+  it('shows new players once per opening or range, not on the timer', async () => {
+    const reports = () => asked.filter(isReport);
+    expect(reports()).toEqual(['/api/admin/analytics?days=7']);
+    expect(container.querySelector('[data-new-players]')!.textContent).toContain('75% (3 of 4)');
+    await vi.advanceTimersByTimeAsync(OVERVIEW_REFRESH_MS * 2);
+    expect(reports()).toHaveLength(1);
+    const month = container.querySelector<HTMLButtonElement>('[data-range="30"]')!;
+    month.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reports().at(-1)).toBe('/api/admin/analytics?days=30');
+    expect(month.getAttribute('aria-pressed')).toBe('true');
+    container.querySelector<HTMLButtonElement>('[data-open-analytics]')!.click();
+    expect(openAnalytics).toHaveBeenCalledTimes(1);
+    ok = false;
+    month.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(container.querySelector('[data-new-players]')!.textContent).toContain('could not be loaded');
+  });
+
   it('asks again on a timer, but not while hidden or closed', async () => {
+    asked = asked.filter(url => !isReport(url));
     expect(asked).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(OVERVIEW_REFRESH_MS);
     expect(asked).toHaveLength(4);

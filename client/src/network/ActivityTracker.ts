@@ -1,6 +1,7 @@
-import { ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, isAnalyticsView } from '@idle-party-rpg/shared';
+import { ANALYTICS_MAX_EVENTS, ANALYTICS_MAX_STRETCH_MS, ANALYTICS_VISIT_GAP_MS, FRIEND_INVITE_SOURCE, isAnalyticsView } from '@idle-party-rpg/shared';
 import type { AnalyticsBatch, AnalyticsDevice, AnalyticsEvent, AnalyticsView } from '@idle-party-rpg/shared';
 import { setStackListener, topView } from '../ui/ModalStack';
+import { pendingInviteCode } from './pendingInvite';
 import { asksNotToBeTracked } from './trackingSignal';
 
 /** Records which screens are looked at, and for how long. See docs/architecture/analytics.md. */
@@ -153,8 +154,9 @@ function deviceKind(): AnalyticsDevice {
   return Math.min(window.screen.width, window.screen.height) >= TABLET_MIN_PX ? 'tablet' : 'phone';
 }
 
-/** `utm_source`, or the linking page's host. The rest of its address stays here. */
+/** An invite link, `utm_source`, or the linking page's host. The code and the rest of the address stay here. */
 function arrivalSource(): string | undefined {
+  if (pendingInviteCode()) return FRIEND_INVITE_SOURCE;
   const campaign = new URLSearchParams(window.location.search).get('utm_source');
   if (campaign) return campaign;
   try {

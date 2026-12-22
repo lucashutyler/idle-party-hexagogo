@@ -15,6 +15,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.resetModules();
   sessionStorage.clear();
+  localStorage.clear();
   sent = [];
   vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => {
     sent.push(JSON.parse(String(init.body)) as AnalyticsBatch);
@@ -69,6 +70,15 @@ describe('ActivityTracker', () => {
     await vi.advanceTimersByTimeAsync(120_000);
     expect(sent).toEqual([]);
     delete (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl;
+  });
+
+  it('says a visitor came by an invite link, without the code', async () => {
+    localStorage.setItem('friendInvite', JSON.stringify({ code: 'secret-code', openedAt: Date.now() }));
+    tracker.startActivityTracking();
+    tracker.noteScreen('login');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(sent[0].source).toBe('friend-invite');
+    expect(JSON.stringify(sent)).not.toContain('secret-code');
   });
 
   it('keeps events a failed send could not deliver', async () => {

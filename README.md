@@ -462,6 +462,7 @@ Real-time auto-battle on a timeline: every combatant acts on its own timer (ever
 - [x] Separate admin client (World Manager dashboard at /admin)
 - [x] Fight simulator in the World Manager (watch one seeded fight, or test hundreds with what-if numbers)
 - [x] Player analytics (new-player funnel, screens, actions, drop-off and return rates)
+- [x] New-player path on Overview: how far players got in their first days, those who came by a friend's invite beside the others
 - [x] Game totals (XP per hour by class, lost fights by place and party with a map layer, what becomes of each item; daily counters that name nobody)
 - [x] Economy, skill and party reports (gold made and spent by reason, how gold is spread, which skills are equipped or ignored, how players group up)
 - [x] When people play, by hour of the week, in your own time or UTC

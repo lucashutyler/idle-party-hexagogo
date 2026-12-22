@@ -243,6 +243,10 @@ export class AdminApp implements AdminContext {
     tab.render(content, this);
   }
 
+  openAnalytics(): void {
+    this.switchTab('analytics');
+  }
+
   async openEntry(type: ContentSection, id: string, versionId?: string): Promise<void> {
     if (versionId && versionId !== this.selectedVersionId) await this.selectVersion(versionId);
     closeAllModals();

@@ -32,6 +32,7 @@ export interface AdminContext {
   selectVersion(id: string): Promise<void>;
   /** Re-render the active tab without re-fetching anything. */
   rerenderTab(): void;
+  openAnalytics(): void;
   /** Go to the tab that holds an entry and open it, first switching to `versionId` when given. */
   openEntry(type: ContentSection, id: string, versionId?: string): Promise<void>;
   /** Update the displayed content snapshot in-place (used after PUT/DELETE). */
