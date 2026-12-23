@@ -96,6 +96,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'alliances',
+    title: 'Guild alliances',
+    body: [
+      'Two guilds can form an alliance and share a chat channel. The leader offers one under Manage guild, and the other guild\'s leader answers. A guild has one alliance at a time, and either leader can end it at once.',
+      'In chat, pick Guild or Alliance beside the message box. Members of both guilds can read alliance chat; only your own guild reads guild chat.',
+      'Nothing else is shared. In worlds with guild rooms, an alliance has no effect on them: allies can still attack each other\'s.',
+    ],
+  },
+  {
     id: 'dungeons',
     title: 'Dungeons',
     body: [

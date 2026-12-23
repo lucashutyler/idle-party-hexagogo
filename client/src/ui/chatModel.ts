@@ -53,7 +53,10 @@ export const CHANNEL_LABELS: Readonly<Record<ChatChannelType, string>> = {
   server: 'Server',
 };
 
-export const FILTER_CHANNELS: readonly ChatChannelType[] = ['global', 'zone', 'tile', 'party', 'guild', 'dm', 'server'];
+export const FILTER_CHANNELS: readonly ChatChannelType[] = ['global', 'zone', 'tile', 'party', 'guild', 'alliance', 'dm', 'server'];
+
+/** Where a line sent from the Guild tab can go, for a guild in an alliance. */
+export const GUILD_TAB_CHANNELS: readonly ChatChannelType[] = ['guild', 'alliance'];
 
 export const DEFAULT_CHAT_FILTERS: Readonly<ChatFilters> = {
   global: true,
@@ -186,6 +189,12 @@ function passesFilter(message: ChatMessage, filters: ChatFilters): boolean {
   return filters[message.channelType] !== false;
 }
 
+/** The tab of its own a channel has besides All. Alliance lines share the Guild tab. */
+export function channelTab(channel: ChatChannelType): Exclude<ChatTab, 'all'> | null {
+  if (channel === 'party' || channel === 'dm') return channel;
+  return GUILD_TAB_CHANNELS.includes(channel) ? 'guild' : null;
+}
+
 /** Only the All tab honours the channel filters: Party, Guild and a DM thread are explicit choices. */
 export function isShownInView(message: ChatMessage, view: ChatView, audience: ChatAudience): boolean {
   if (isBlockedMessage(message, audience.blocked)) return false;
@@ -194,7 +203,7 @@ export function isShownInView(message: ChatMessage, view: ChatView, audience: Ch
       return passesFilter(message, audience.filters);
     case 'party':
     case 'guild':
-      return message.channelType === view.tab;
+      return channelTab(message.channelType) === view.tab;
     case 'dm':
       return message.channelType === 'dm'
         && view.thread !== null
@@ -268,6 +277,7 @@ export interface ChatMembership {
   /** The party that party chat reaches; null when solo. */
   partyId: string | null;
   guildId: string | null;
+  allianceId: string | null;
 }
 
 export function chatMembership(state: Pick<ServerStateMessage, 'social'> | null | undefined): ChatMembership {
@@ -277,6 +287,7 @@ export function chatMembership(state: Pick<ServerStateMessage, 'social'> | null 
     inParty,
     partyId: inParty ? social?.party?.id ?? null : null,
     guildId: social?.guild?.id ?? null,
+    allianceId: social?.guildAlliance?.id ?? null,
   };
 }
 
@@ -284,6 +295,7 @@ export function sendableChannels(membership: ChatMembership): ChatChannelType[] 
   const channels: ChatChannelType[] = ['global', 'zone', 'tile'];
   if (membership.inParty) channels.push('party');
   if (membership.guildId) channels.push('guild');
+  if (membership.allianceId) channels.push('alliance');
   channels.push('dm');
   return channels;
 }
@@ -310,6 +322,10 @@ export function resolveSendTarget(
     case 'guild': {
       const guildId = state?.social?.guild?.id;
       return guildId ? { ok: true, channelId: guildId } : { ok: false, reason: 'You aren\'t in a guild.' };
+    }
+    case 'alliance': {
+      const allianceId = state?.social?.guildAlliance?.id;
+      return allianceId ? { ok: true, channelId: allianceId } : { ok: false, reason: 'Your guild isn\'t in an alliance.' };
     }
     default:
       return { ok: true, channelId: '' };
@@ -351,7 +367,7 @@ export function senderTagHtml(message: ChatMessage): string {
 
 export interface ChatRowOptions {
   me: string | undefined;
-  /** Off when the view already says which channel this is. */
+  /** Off when the view already says which channel this is; an alliance line always says it. */
   showChannel: boolean;
   /** Set while the reader is moderating: which lines get a Remove button. */
   canRemove?: (message: ChatMessage) => boolean;
@@ -373,7 +389,7 @@ export function renderChatRow(message: ChatMessage, options: ChatRowOptions): st
   const isDm = message.channelType === 'dm';
   const mine = !!options.me && message.senderUsername === options.me;
   const channelIdAttr = isDm ? ` data-channel-id="${escapeChatHtml(message.channelId)}"` : '';
-  const tag = options.showChannel
+  const tag = options.showChannel || message.channelType === 'alliance'
     ? `<button type="button" class="chat-msg-tag chat-msg-tag-btn" data-channel="${channelType}"${channelIdAttr} data-sender="${sender}">${label}</button>`
     : '';
   const senderClass = `chat-msg-sender chat-msg-sender-btn${mine ? ' chat-msg-mine' : ''}`;

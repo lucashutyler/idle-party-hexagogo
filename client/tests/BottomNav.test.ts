@@ -69,6 +69,8 @@ describe('BottomNav', () => {
     expect(t.tab('social').getAttribute('aria-label')).toBe('Party, needs attention');
     t.push({ social: { incomingFriendRequests: [], pendingInvites: [] } });
     expect(t.tab('social').getAttribute('aria-label')).toBe('Party');
+    t.push({ social: { guildAllianceOffers: [{ guildId: 'g2' }] } });
+    expect(t.tab('social').getAttribute('aria-label')).toBe('Party, needs attention');
     t.push({ social: { incomingFriendRequests: [], pendingInvites: [], guildInvites: [{ guildId: 'g1', guildName: 'Lanterns', inviterUsername: 'Testy' }] } });
     expect(t.tab('social').getAttribute('aria-label')).toBe('Party, needs attention');
   });

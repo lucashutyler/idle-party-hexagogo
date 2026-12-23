@@ -7,6 +7,7 @@ import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
 import {
   buildDmThreads,
   CHANNEL_LABELS,
+  channelTab,
   chatMembership,
   chatPreview,
   ChatLog,
@@ -16,6 +17,7 @@ import {
   escapeChatHtml,
   FILTER_CHANNELS,
   formatChatTime,
+  GUILD_TAB_CHANNELS,
   isBlockedMessage,
   isReactable,
   isSameChatDay,
@@ -64,6 +66,9 @@ const KEYBOARD_SHOWN_MIN_SHRINK_PX = 120;
 const KEYBOARD_GONE_MAX_SHRINK_PX = 60;
 const PARTY_LOST_TEXT = 'You\'re no longer in that party. Your message wasn\'t sent.';
 const GUILD_LOST_TEXT = 'You\'re no longer in that guild. Your message wasn\'t sent.';
+const ALLIANCE_LOST_TEXT = 'You\'re no longer in that alliance. Your message wasn\'t sent.';
+
+const LOST_TEXT = { party: PARTY_LOST_TEXT, guild: GUILD_LOST_TEXT, alliance: ALLIANCE_LOST_TEXT };
 
 const ICON_FILTER = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M1.5 2.5h13a.5.5 0 0 1 .4.8L10 9.2v4.3a.5.5 0 0 1-.8.4l-3-2a.5.5 0 0 1-.2-.4V9.2L1.1 3.3a.5.5 0 0 1 .4-.8z"/></svg>';
 const ICON_EXPAND = '<svg class="chat-icon-expand" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 7.5 8 3l5 4.5M3 13l5-4.5 5 4.5"/></svg>';
@@ -133,7 +138,8 @@ export class ChatPopout {
   private tab: ChatTab = 'all';
   private thread: string | null = null;
   private allChannel: ChatChannelType = 'global';
-  private membership: ChatMembership = { inParty: false, partyId: null, guildId: null };
+  private guildChannel: ChatChannelType = 'guild';
+  private membership: ChatMembership = { inParty: false, partyId: null, guildId: null, allianceId: null };
   private blockedKey = '{}';
   private moderating = false;
   private moderationKey = '';
@@ -301,7 +307,7 @@ export class ChatPopout {
   /** Whether new lines of this channel show up in the open chat. */
   isShowingChannel(channelType: string): boolean {
     if (!this.isOpen || document.hidden) return false;
-    return this.tab === 'all' ? this.filters[channelType as ChatChannelType] !== false : this.tab === channelType;
+    return this.tab === 'all' ? this.filters[channelType as ChatChannelType] !== false : channelTab(channelType as ChatChannelType) === this.tab;
   }
 
   /** The column as a phone in landscape shows it. The sheet and full layouts are on ModalStack, and the desktop column stays. */
@@ -505,6 +511,7 @@ export class ChatPopout {
   }
 
   private enterView(): void {
+    this.syncChannelOptions();
     this.prepareView();
     this.rebuildView();
   }
@@ -563,8 +570,9 @@ export class ChatPopout {
     const state = this.gameClient.lastState;
     const guild = state?.social?.guild;
     const own = ownGuildRank(state?.social ?? null, state?.username ?? '');
-    if (!guild || !own || message.removed || message.kind === 'motd' || message.channelType !== 'guild' || message.channelId !== guild.id) return false;
+    if (!guild || !own || message.removed || message.kind === 'motd' || !GUILD_TAB_CHANNELS.includes(message.channelType) || message.channelId !== this.groupOf(message.channelType)) return false;
     const sender = (state.social?.guildMembers ?? []).find(m => m.username === message.senderUsername);
+    if (message.channelType === 'alliance' && !sender) return false;
     return canRemoveGuildMessage(guild, own, sender ? guildRankOf(guild, sender) : null, message.senderUsername === state.username);
   }
 
@@ -573,7 +581,7 @@ export class ChatPopout {
     if (!message || message.removed) return;
     const confirmed = await confirmDialog({
       title: `Remove ${message.senderUsername}'s message?`,
-      body: `"${message.text}"\nEveryone in the guild will see that an officer removed it. The guild log records who did.`,
+      body: `"${message.text}"\nEveryone in ${message.channelType === 'alliance' ? 'both guilds' : 'the guild'} will see that an officer removed it. The guild log records who did.`,
       confirmLabel: 'Remove',
       danger: true,
     });
@@ -594,7 +602,7 @@ export class ChatPopout {
 
   private syncMutedNote(): void {
     clearTimeout(this.muteTimer);
-    const mute = this.currentChannel() === 'guild' ? this.ownMute() : undefined;
+    const mute = GUILD_TAB_CHANNELS.includes(this.currentChannel()) ? this.ownMute() : undefined;
     this.mutedNote.hidden = !mute;
     if (!mute) return;
     const text = guildMuteText(mute, Date.now());
@@ -604,16 +612,22 @@ export class ChatPopout {
 
   private syncChannelOptions(): void {
     const channels = sendableChannels(this.membership);
-    this.channelSelect.innerHTML = channels
+    setHtml(this.channelSelect, (this.picksGuildChannel() ? GUILD_TAB_CHANNELS : channels)
       .map(ch => `<option value="${ch}">${CHANNEL_LABELS[ch]}</option>`)
-      .join('');
+      .join(''));
     if (!channels.includes(this.allChannel)) this.allChannel = 'global';
+    if (!channels.includes(this.guildChannel)) this.guildChannel = 'guild';
+  }
+
+  /** On the Guild tab of a guild in an alliance, the channel list offers the two. */
+  private picksGuildChannel(): boolean {
+    return this.tab === 'guild' && !!this.membership.allianceId;
   }
 
   private syncComposer(): void {
     const onAll = this.tab === 'all';
-    const locked = this.tab === 'party' || this.tab === 'guild';
-    const channel = locked ? this.tab as ChatChannelType : onAll ? this.allChannel : 'dm';
+    const locked = this.tab === 'party' || (this.tab === 'guild' && !this.picksGuildChannel());
+    const channel = this.currentChannel();
     this.channelSelect.style.display = this.tab === 'dm' ? 'none' : '';
     this.channelSelect.disabled = locked;
     this.channelSelect.value = channel;
@@ -626,7 +640,8 @@ export class ChatPopout {
   }
 
   private currentChannel(): ChatChannelType {
-    if (this.tab === 'party' || this.tab === 'guild') return this.tab;
+    if (this.tab === 'party') return 'party';
+    if (this.tab === 'guild') return this.guildChannel;
     return this.tab === 'dm' ? 'dm' : this.allChannel;
   }
 
@@ -895,9 +910,10 @@ export class ChatPopout {
       const partner = sender && me && sender === me ? channelId : sender;
       if (partner) this.showThread(partner);
     } else if (sendableChannels(this.membership).includes(channel)) {
-      this.allChannel = channel;
+      if (this.tab === 'guild') this.guildChannel = channel;
+      else this.allChannel = channel;
       this.syncComposer();
-      this.persistPreferences();
+      if (this.tab === 'all') this.persistPreferences();
     }
     this.inputEl.focus();
   }
@@ -916,6 +932,10 @@ export class ChatPopout {
     this.inputEl.addEventListener('input', () => this.clearStatus());
     this.unsentEl.querySelector('.chat-unsent-dismiss')!.addEventListener('click', () => this.dismissUnsent());
     this.channelSelect.addEventListener('change', () => {
+      if (this.picksGuildChannel()) {
+        this.guildChannel = this.channelSelect.value as ChatChannelType;
+        this.syncComposer();
+      }
       if (this.tab !== 'all') return;
       this.allChannel = this.channelSelect.value as ChatChannelType;
       this.syncComposer();
@@ -1080,8 +1100,8 @@ export class ChatPopout {
   /** Who can be moderated, and by whom, follows the guild's ranks. */
   private followRanks(state: ServerStateMessage): void {
     if (this.tab !== 'guild') return;
-    const { guild, guildMembers } = state.social ?? {};
-    const key = JSON.stringify([guild?.leaderUsername, guild?.permissions, (guildMembers ?? []).map(m => [m.username, m.role])]);
+    const { guild, guildAlliance, guildMembers } = state.social ?? {};
+    const key = JSON.stringify([guildAlliance?.id, guild?.leaderUsername, guild?.permissions, (guildMembers ?? []).map(m => [m.username, m.role])]);
     if (key === this.moderationKey) return;
     this.moderationKey = key;
     const wasModerating = this.moderating;
@@ -1092,7 +1112,7 @@ export class ChatPopout {
   private syncMembership(state: ServerStateMessage): void {
     const next = chatMembership(state);
     const previous = this.membership;
-    if (next.inParty === previous.inParty && next.partyId === previous.partyId && next.guildId === previous.guildId) return;
+    if (next.inParty === previous.inParty && next.partyId === previous.partyId && next.guildId === previous.guildId && next.allianceId === previous.allianceId) return;
     const lost = this.lostChannel(next);
     const held = lost !== null && this.holdComposerText();
     this.membership = next;
@@ -1106,21 +1126,23 @@ export class ChatPopout {
     } else {
       this.syncTabs();
     }
-    if (held) this.showStatus(lost === 'guild' ? GUILD_LOST_TEXT : PARTY_LOST_TEXT);
+    if (held) this.showStatus(LOST_TEXT[lost]);
   }
 
-  /** The party or guild the composer addresses, when this change takes it away or points it at other people. */
-  private lostChannel(next: ChatMembership): 'party' | 'guild' | null {
+  /** The party, guild or alliance the composer addresses, when this change takes it away or points it at other people. */
+  private lostChannel(next: ChatMembership): keyof typeof LOST_TEXT | null {
     const addressed = this.currentChannel();
     if (addressed === 'party' && (!next.inParty || next.partyId !== this.membership.partyId)) return 'party';
     if (addressed === 'guild' && next.guildId !== this.membership.guildId) return 'guild';
+    if (addressed === 'alliance' && next.allianceId !== this.membership.allianceId) return 'alliance';
     return null;
   }
 
-  /** The party or guild a send on `channel` reaches now; null for every other channel. */
+  /** The party, guild or alliance a send on `channel` reaches now; null for every other channel. */
   private groupOf(channel: ChatChannelType): string | null {
     if (channel === 'party') return this.membership.partyId;
     if (channel === 'guild') return this.membership.guildId;
+    if (channel === 'alliance') return this.membership.allianceId;
     return null;
   }
 
@@ -1286,7 +1308,8 @@ export class ChatPopout {
     for (const message of messages) {
       if (message.senderUsername === audience.me || isBlockedMessage(message, audience.blocked)) continue;
       if (message.channelType === 'server') continue;
-      if (message.channelType === 'party' || message.channelType === 'guild') this.unreadTabs.add(message.channelType);
+      const tab = channelTab(message.channelType);
+      if (tab && tab !== 'dm') this.unreadTabs.add(tab);
       if (this.filters[message.channelType] !== false) this.unreadTabs.add('all');
     }
   }
