@@ -16,6 +16,10 @@ describe('resolveNotificationNavigation', () => {
     }
   });
 
+  it('opens the Market for news from it', () => {
+    for (const eventKey of ['market_sold', 'market_unsold']) expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'market' });
+  });
+
   it('opens the quest log for quest events', () => {
     expect(resolveNotificationNavigation({ category: 'quest', eventKey: 'quest_ready' })).toEqual({ kind: 'quests' });
   });

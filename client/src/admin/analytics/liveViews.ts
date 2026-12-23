@@ -30,7 +30,7 @@ export function goldHtml(r: OutcomeReport): string {
   ])).join('');
   const days = [...r.gold.daily].reverse().map(day => row(day.day, [day.made, day.spent, day.refunded, signed(net(day))])).join('');
   return `
-    ${intro(r, 'Gold is counted when it changes hands, and only what fits in a full purse. Tips and guild bank moves pass between players, so they are neither made nor spent.')}
+    ${intro(r, 'Gold is counted when it changes hands, and only what fits in a full purse. Tips, guild bank moves, trades, gifts and Market sales pass between players, so they are neither made nor spent. The fee the Market keeps is spent.')}
     <div class="admin-stats">
       ${stat('Gold made', totalOf(day => day.made))}
       ${stat('Gold spent', totalOf(day => day.spent))}

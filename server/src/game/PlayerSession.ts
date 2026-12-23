@@ -3306,7 +3306,7 @@ export class PlayerSession {
     return this.protectedItemRefusal(itemId);
   }
 
-  /** Items from a guild bank. False, with nothing added, when the bags have no room for all of them. */
+  /** Items from a guild bank or the Market. False, with nothing added, when the bags have no room for all of them. */
   takeFromBank(itemId: string, quantity: number): boolean {
     if (!this.addToInventory(itemId, quantity)) return false;
     this.refreshCollectQuests();

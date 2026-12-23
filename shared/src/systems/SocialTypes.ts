@@ -249,6 +249,8 @@ export interface MailboxEntry extends MailboxContents {
   returned?: boolean;
   /** An item coming back from a commission: it can only be taken, never sent back. */
   commission?: boolean;
+  /** From the Market: gold for a sale, or a lot that didn't sell. It can only be taken, and is `returned` too. */
+  market?: 'sold' | 'unsold';
 }
 
 // --- Chat System ---

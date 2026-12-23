@@ -40,6 +40,7 @@ Pluggable framework for emitting notifications from game events, routing them to
 - **Broadcasts** — `server_announcement` (category `system`, default `in_app`) and `server_notice` (`required`), both opening chat. See Broadcasts below.
 - **Invited friends** (`PlayerManager.tickFriendInvites`): `friend_invite_joined` when a new player comes by the player's link, and `friend_invite_waiting` when that friend can't get into the party (full, or no way there), at most once for each reason.
 - **Trades** (`PlayerManager.notifyTrade`, all off by default) — `trade_proposed`, `trade_countered`, `trade_completed` and `trade_cancelled`, sent to the other player. A trade dropped because its items are gone sends nothing. Skipped when either player blocks the other, and, except for a completed trade, within two minutes of the same notice about the same player.
+- **Market** (`Market`, category `trade`, `in_app` by default): `market_sold`, one for all of a seller's sales within a minute, and `market_unsold` when lots ran out. See `social.md` → Market.
 - **Mentions** (`PlayerManager.notifyMentions`) — `chat_mention`, for anyone who can read a channel line that names them (`isChatMention`, the same test the chat uses to highlight it). Not sent for direct messages, for a blocked sender, for a `/roll` result or a guild's message of the day, or again for the same sender within two minutes. When the open chat is already showing that channel, the client skips the toast and marks the entry read. The payload's `messageId` lets a removed guild line's quote be replaced (`NotificationSystem.replaceQuotedMessage`).
 - **Quests** (category `quest`, all off by default) — `quest_ready` and `quest_step` come from `PlayerSession.onQuestNotice`, with the matching journal line. `quest_weekly_open` comes from `PlayerManager.tickWeeklyQuests`, checked once a minute against each player's `weeklyCompletions`; one that reopens while the server is down is not announced. Clicking any of them opens the quest log. There are no daily quests.
 
@@ -100,6 +101,7 @@ Clicking a notification (dropdown row or live toast) can navigate the player to 
 | `dm_received` | Chat, on the thread with `payload.fromUsername` | Reuses `SocialScreen.startDm()` (not `ChatPopout.openDm` directly) so the DM choice persists cross-device and the rail's Chat tab lights up, same as the existing "Chat" user-popup action. |
 | `chat_mention`, `server_announcement`, `server_notice`, `world_announcement` | Opens chat | The line is there. |
 | `trade_proposed`, `trade_countered` | Social → Party, plus the trade window if the trade is still open | That is where the offer is answered. |
+| `market_sold`, `market_unsold` | Hero, with the Market open on My listings | What is still for sale is there. |
 | Any `category: 'quest'` event | Quest log | The quest is listed there. |
 | `auto_retreat` | Settings → Player Options (`{ kind: 'options' }`) | The notification's only action is changing the auto-retreat threshold there. |
 | Everything else (e.g. `friend_request_accepted`) | No-op | Informational only — nothing left to act on. |

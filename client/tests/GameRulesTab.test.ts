@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changeGameRules, everyGameRule } from '@idle-party-rpg/shared';
-import type { GameRules, GuildLevelRules } from '@idle-party-rpg/shared';
+import type { EconomyRules, GameRules, GuildLevelRules } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { GameRulesTab } from '../src/admin/tabs/GameRulesTab';
 import type { ContentData } from '../src/admin/types';
@@ -23,7 +23,7 @@ describe('the Game Rules tab', () => {
   } as unknown as AdminContext;
   let section: 'mentoring' | 'economy';
   const field = (selector: string): HTMLInputElement => host.querySelector<HTMLInputElement>(`#gr-${section} ${selector}`)!;
-  const rule = (key: keyof typeof MENTORING | keyof typeof ECONOMY): HTMLInputElement => field(`[data-rule="${key}"]`);
+  const rule = (key: keyof typeof MENTORING | keyof EconomyRules): HTMLInputElement => field(`[data-rule="${key}"]`);
   const turn = (on: boolean): void => {
     field('.gr-on').checked = on;
     field('.gr-on').dispatchEvent(new Event('change', { bubbles: true }));
@@ -89,7 +89,9 @@ describe('the Game Rules tab', () => {
     expect(put).not.toHaveBeenCalled();
     rule('bagSalePercent').value = '25';
     await submit();
-    expect(put).toHaveBeenLastCalledWith('/api/admin/game-rules?versionId=draft', { economy: ECONOMY });
+    expect(put).toHaveBeenLastCalledWith('/api/admin/game-rules?versionId=draft', { economy: { ...ECONOMY, marketFeePercent: null, marketHours: null, marketMaxListings: null } });
+    expect(gameRules.economy).toEqual(ECONOMY);
+    expect(rule('marketFeePercent').placeholder).toBe('5');
     expect([field('.gr-error').textContent, field('.gr-saved').textContent]).toEqual(['', 'Saved.']);
     section = 'mentoring';
     expect(rule('mentorMinLevel').value).toBe('44');
