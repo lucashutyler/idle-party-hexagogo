@@ -146,7 +146,7 @@ export class InnWindow {
         this.say(notices.length === 0 ? this.emptyText() : `${notices.length} ${notices.length === 1 ? 'notice' : 'notices'}`);
       }),
       this.gameClient.onServerError((message, code) => {
-        if (code !== 'party_refused' && code !== 'rate_limited') return;
+        if (code !== 'party_refused' && code !== 'rate_limited' && code !== 'view_only') return;
         const isOther = this.sending.size > 0 || this.isPosting;
         this.sending.clear();
         this.isPosting = false;

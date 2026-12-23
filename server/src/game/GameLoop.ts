@@ -39,6 +39,8 @@ import { findCutsceneIssues } from './CutsceneContent.js';
 import { findBossIssues } from './BossContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { seasonWarnings } from './SeasonContent.js';
+import { arenaWarnings } from './ArenaContent.js';
+import { findFactionIssues } from './FactionContent.js';
 import { needsProblem } from './ContentNeeds.js';
 import { diffSnapshots } from './ContentDiff.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
@@ -371,8 +373,8 @@ export class GameLoop {
     preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore, snapshot.bossSchedules);
     await this.contentStore.replaceAll(snapshot);
     const deployed = this.contentStore.toSnapshot();
-    const warnings = [...findCutsceneIssues(deployed), ...findLoreIssues(deployed), ...findBossIssues(deployed)].map(issue => issue.message)
-      .concat(seasonWarnings(deployed, this.contentStore.prizesInPlay));
+    const warnings = [...findCutsceneIssues(deployed), ...findLoreIssues(deployed), ...findBossIssues(deployed), ...findFactionIssues(deployed)].map(issue => issue.message)
+      .concat(seasonWarnings(deployed, this.contentStore.prizesInPlay), arenaWarnings(deployed, this.contentStore.arenaPrizesInPlay));
     for (const warning of warnings) console.warn(`[GameLoop] Deployed with a problem: ${warning}`);
 
     // 2. Rebuild grid, refresh party tiles, relocate displaced parties

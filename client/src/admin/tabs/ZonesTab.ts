@@ -21,7 +21,7 @@ export class ZonesTab implements Tab {
     const readOnly = ctx.isReadOnly();
 
     const rows = zones.map(z => {
-      const encounterDescs = z.encounterTable
+      const encounterDescs = (z.encounterTable ?? [])
         .map(e => `${encounters[e.encounterId]?.name ?? e.encounterId} (w:${e.weight})`)
         .join(', ');
 
@@ -92,7 +92,7 @@ export class ZonesTab implements Tab {
     const readOnly = ctx.isReadOnly();
     const z: ZoneDefinition = zone ?? { id: '', displayName: '', levelRange: [1, 1], encounterTable: [] };
     const encounterDefs = Object.values(content.encounters);
-    const encRows = z.encounterTable.map((e, i) => this.encounterRowHtml(i, e, encounterDefs)).join('');
+    const encRows = (z.encounterTable ?? []).map((e, i) => this.encounterRowHtml(i, e, encounterDefs)).join('');
 
     const formHtml = `
       <input type="hidden" id="zf-id" value="${escapeHtml(z.id)}">

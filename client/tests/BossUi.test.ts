@@ -53,6 +53,7 @@ describe('what the card says', () => {
   it.each<[string, Partial<ClientBoss>, BossPlace, string, boolean]>([
     ['announced, there', { startsAt: NOW + MINUTE }, HERE, 'Stay in this room', false],
     ['announced, elsewhere', { startsAt: NOW + MINUTE }, AWAY, 'Be in this room when it rises', false],
+    ['announced, in a dungeon there', { startsAt: NOW + MINUTE }, { ...HERE, inDungeon: true }, 'once it is up and the dungeon is over', false],
     ['up, there', {}, HERE, 'Your party fights it next.', false],
     ['up, elsewhere', {}, AWAY, 'Come here to fight it', false],
     ['walking through', {}, { ...HERE, travelling: true }, 'only if it stops here', false],
