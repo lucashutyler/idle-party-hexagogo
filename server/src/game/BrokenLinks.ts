@@ -10,7 +10,9 @@ import { withoutUnknownLookTypes } from './TileLookLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 function* encounterTables(snapshot: ContentSnapshot): Iterable<{ type: ContentSection; id: string; table: EncounterTableEntry[] }> {
-  for (const zone of snapshot.zones) yield { type: 'zones', id: zone.id, table: zone.encounterTable };
+  for (const zone of snapshot.zones) {
+    if (zone.encounterTable) yield { type: 'zones', id: zone.id, table: zone.encounterTable };
+  }
   for (const tile of snapshot.world.tiles) {
     if (tile.encounterTable) yield { type: 'rooms', id: tile.id, table: tile.encounterTable };
   }

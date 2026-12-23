@@ -52,7 +52,7 @@ Every player is always in a party (solo party auto-created, max 5 members). Thre
 **Auto-accept.** Each player keeps `PartyAutoAccept` rules (`PlayerSession.getPartyAutoAccept`, `set_party_auto_accept`, saved as `partyAutoAccept`; `sanitizePartyAutoAccept` reads anything unreadable as "ask me"): whose invites they take, and whose requests to join they say yes to, each by `everyone`, `friends` (mutual), `guild` or a list of up to `MAX_AUTO_ACCEPT_USERS` names (`autoAcceptMatches`).
 
 - **Invites** are accepted for the player (`autoAcceptInvite`) only when they are free to go (`isFreeToGo`): no other player in their party, no dungeon run, and no dungeon group offered to them or gathering. Hires don't stop it; they leave on joining, and the rules say so. A player already on a trip isn't taken off it. An invite answering their own request is accepted on the same terms, without a rule.
-- **Requests** are answered yes by the first owner or leader of the party whose rules take the asker (`autoAcceptRequest`), within the invite cap.
+- **Requests** are answered yes by the first owner or leader of the party whose rules take the asker (`autoAcceptRequest`), within the invite cap. While someone in the party has a dungeon group to answer or to meet, requests wait for a person to answer.
 - **Changing the rules** applies them at once to the invites and requests already waiting.
 
 The notification an invite sends says what happened: an invite, a yes to the player's request, or that they set off or joined.
@@ -201,7 +201,7 @@ Every inn (`content.md` → Inns) shows the same board, where players say what t
 - **Hidden, not deleted**: a notice of someone who can't invite, whose party is full (hires and places kept for a dungeon group count) or in a dungeon, or who is alone and has a dungeon group to answer or to meet (`DungeonFinder.isCommitted`). It shows again once that ends. Taking someone's place in a party clears the notice of the one who joined.
 - **Left out for this viewer**: their own party's, and those of players they blocked or who blocked them. Nothing says so.
 - **One row per party**, by its newest poster the viewer may see. Rows never say where anyone is.
-- **Order**: those who would join or accept at once (their auto-accept rule for everyone; in a party, that of an owner or leader without a block between them and the viewer), then the closest level, then the newest; at most `MAX_INN_BOARD_ROWS`, with `more` counting the rest.
+- **Order**: those who would join or accept at once (their auto-accept rule for everyone; in a party, that of an owner or leader without a block between them and the viewer, unless someone in it has a dungeon group to answer or to meet), then the closest level, then the newest; at most `MAX_INN_BOARD_ROWS`, with `more` counting the rest.
 
 Inviting and asking to join are the ordinary messages with all their rules, so an offline poster who takes any invite sets off at once and everyone else finds the invite when they return. The player's own notice is `innNotice` in the state, outside `social`, and is absent while the world has no inn.
 
@@ -360,7 +360,7 @@ A personal link, `<APP_URL>/?invite=<code>`, brings one new player in, makes the
 | Not friends yet | makes them friends, without a request; the inviter gets `friend_invite_joined` once |
 | Friend in the tutorial | waits (`tutorial`) |
 | Same party, or the friend plays with others | settles it |
-| Friend in a dungeon | waits (`free`) |
+| Friend in a dungeon, or with a dungeon group to answer or to meet | waits (`free`) |
 | Inviter offline | waits (`inviter_online`) |
 | Party full, hired helpers included | waits (`seat`) and tells the inviter once (`friend_invite_waiting`) |
 | Inviter is owner or leader | sends a party invite (`byLink`) the friend has already said yes to, so they set off; again when it runs out |

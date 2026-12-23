@@ -557,7 +557,7 @@ const sharedComponents = {
     },
     SeasonDefinition: {
       type: 'object',
-      description: 'Ladders that start at zero, run for a while and give their top places titles and badges. Unknown fields are refused, and two seasons may never run at the same time.',
+      description: 'Ladders that start afresh, run for a while and give their top places titles and badges. Unknown fields are refused, and two seasons may never run at the same time.',
       additionalProperties: false,
       required: ['id', 'name', 'description', 'schedule', 'ladders'],
       properties: {
@@ -1126,7 +1126,7 @@ export const adminSwaggerSpec = {
     { name: 'Sets', description: 'Item sets, their bonuses and looks' },
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
     { name: 'Factions', description: 'Groups players gain and lose standing with' },
-    { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
+    { name: 'Seasons', description: 'Ladders that start afresh and give titles and badges' },
     { name: 'Arenas', description: 'Where teams of players fight each other' },
     { name: 'Emotes', description: 'Emotes and victory poses' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
@@ -2567,7 +2567,7 @@ export const adminSwaggerSpec = {
         tags: ['Versions'],
         summary: 'Deploy a published version to the live game',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Version deployed, returns relocated player count, warnings when a live cutscene or lore page now names something that is gone, and backup ({ id, name }): the version made to keep live edits that the replaced version did not hold' } },
+        responses: { 200: { description: 'Version deployed, returns relocated player count, warnings when a live cutscene, lore page, timed boss, season, arena or faction now names something that is gone, and backup ({ id, name }): the version made to keep live edits that the replaced version did not hold' } },
       },
     },
 

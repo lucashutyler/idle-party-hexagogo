@@ -672,6 +672,7 @@ export class DraftEditor {
   // --- Zone CRUD ---
 
   private upsertZoneCore(snapshot: ContentSnapshot, zone: ZoneDefinition): string | null {
+    if (!Array.isArray(zone.encounterTable)) return `Zone '${zone.id}' needs an encounterTable: a list of {encounterId, weight}.`;
     const idx = snapshot.zones.findIndex(z => z.id === zone.id);
     if (idx >= 0) snapshot.zones[idx] = zone; else snapshot.zones.push(zone);
     return null;
@@ -679,7 +680,8 @@ export class DraftEditor {
 
   upsertZone(versionId: string, zone: ZoneDefinition): Promise<DraftResult<ZoneDefinition>> {
     return this.editDraft<DraftResult<ZoneDefinition>>(versionId, async snapshot => {
-      this.upsertZoneCore(snapshot, zone);
+      const err = this.upsertZoneCore(snapshot, zone);
+      if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: snapshot.zones };
     });
@@ -723,7 +725,7 @@ export class DraftEditor {
   private deleteEncounterCore(snapshot: ContentSnapshot, id: string): string | null {
     if (!snapshot.encounters) snapshot.encounters = [];
     for (const zone of snapshot.zones) {
-      if (zone.encounterTable.some(e => e.encounterId === id)) {
+      if (zone.encounterTable?.some(e => e.encounterId === id)) {
         return `Cannot delete: encounter is referenced by zone "${zone.displayName}".`;
       }
     }

@@ -316,6 +316,27 @@ describe('groups the dungeon finder makes', () => {
     expect(wantsParty()).toBe(true);
   });
 
+  it('lets a request to join wait while the player has an offer or a gathering group, whatever requests they take', async () => {
+    const w = await finderWorld(['alice', 'bob', 'carol']);
+    w.placeParty('bob', 'summit');
+    w.sessions.alice.setPartyAutoAccept({ invites: {}, requests: { everyone: true } });
+    const letsJoinAtOnce = () => w.pm['innWorld']().letsJoinAtOnce(w.partyOf('alice'), 'carol');
+    const ask = () => {
+      expect(w.pm.requestPartyJoin('carol', 'alice')).toBeNull();
+      expect(w.pm.parties.getJoinRequests(w.partyOf('alice'))).toHaveLength(1);
+      expect(w.partyOf('carol')).not.toBe(w.partyOf('alice'));
+      expect(letsJoinAtOnce()).toBe(false);
+    };
+    expect(letsJoinAtOnce()).toBe(true);
+    look(w, 'alice', 'bob');
+    ask();
+    expect(stateOf(w, 'bob')?.step).toBe('offer');
+    expect(w.pm.withdrawJoinRequest('carol')).toBeNull();
+    sayYes(w, 'alice', 'bob');
+    ask();
+    expect(stateOf(w, 'bob')?.step).toBe('gathering');
+  });
+
   it('says until when an offer and a Ready question can be answered', async () => {
     const w = await finderWorld(['alice', 'bob']);
     for (const name of ['alice', 'bob']) w.placeParty(name, 'camp');

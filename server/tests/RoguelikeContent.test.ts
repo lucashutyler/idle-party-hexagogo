@@ -92,6 +92,26 @@ describe('a fixed floor without an encounterTable', () => {
   });
 });
 
+describe('a zone without an encounterTable', () => {
+  const bare = { id: 'moor', displayName: 'Moor', levelRange: [1, 2] };
+
+  it('is refused by name', async () => {
+    expect(JSON.stringify(await upsert('zones', bare))).toMatch(/'moor' needs an encounterTable/);
+    expect(await upsert('zones', { ...bare, encounterTable: [] })).toMatchObject({ success: true });
+  });
+
+  it('is named by the check of a draft that has one, and by a merge, and stops no encounter delete', async () => {
+    const snapshot = await versions.loadSnapshot(versionId);
+    snapshot.zones.push(bare as never);
+    versionId = (await versions.createDraft('Bare', null, snapshot)).id;
+    expect(await problems()).toContain("Zone 'moor' has no encounterTable");
+    expect(JSON.stringify(await call('merge_zones', { into: { id: 'fen', displayName: 'Fen' }, from: ['moor'] }))).toMatch(/moor.{1,3} has no encounterTable/);
+    await upsert('encounters', encounter('unused'));
+    expect(await call('delete_content', { type: 'encounters', id: 'unused' })).toMatchObject({ success: true });
+    expect(() => links.removeBrokenLinks(snapshot)).not.toThrow();
+  });
+});
+
 describe('authoring a roguelike dungeon through MCP', () => {
   it('takes the example in the cheat sheet as it stands, and only misses what it names', async () => {
     expect(roguelikeProblems(example)).toEqual([]);

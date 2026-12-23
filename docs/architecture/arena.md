@@ -14,7 +14,7 @@ Code: `shared/src/systems/ArenaTypes.ts` (types, limits, validation, ratings, pa
 - `tournaments` (at most 5): a schedule as for world events, which is how long teams can enter, `maxTeams` (4, 8, 16 or 32), `roundMinutes` (5 to 60), and `rewards` of titles and badges by `toPlace` (1, 2 or 4).
 - `closed` keeps teams and ratings, and stops rounds, sign-ups and new tournaments.
 
-**Checks.** `arenaProblems` checks an entry by itself, everywhere. `ArenaContent.ts` checks prizes against the cosmetics. An unknown prize is a broken link that can be removed; a dye or companion is refused. A cosmetic that a tournament gives can't be deleted or change into a dye or companion, and an arena with a season ladder can't be deleted. Advice, which blocks nothing: a tournament whose dates have passed, and prizes of tournaments under way that a version lacks. A version without the key keeps the live arenas; `[]` clears them.
+**Checks.** `arenaProblems` checks an entry by itself, everywhere. `ArenaContent.ts` checks prizes against the cosmetics. An unknown prize is a broken link that can be removed; a dye or companion is refused. A cosmetic that a tournament gives can't be deleted or change into a dye or companion, and an arena with a season ladder can't be deleted. Advice, which blocks nothing: a tournament whose dates have passed, and prizes of tournaments under way that a version lacks. A deploy that takes such a prize away says so in its `warnings`. A version without the key keeps the live arenas; `[]` clears them.
 
 **A deleted arena** disappears for players at once. Its teams and ratings stay saved and come back with an arena of the same id. A round that was under way is dropped.
 

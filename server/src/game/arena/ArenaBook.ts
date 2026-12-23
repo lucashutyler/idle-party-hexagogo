@@ -119,9 +119,10 @@ export class ArenaBook implements UsernameKeyed {
 
   /** Teams and ratings go; prizes that are still owed stay. */
   clear(): void {
-    const { tournaments, resets } = this.state;
+    const { teams, tournaments, resets } = this.state;
     this.state = { ...emptyState(), resets, tournaments: tournaments.filter(({ owed }) => owed) };
     this.changed();
+    for (const team of teams) if (team.status === 'proposed') this.tellProposalOver(team);
   }
 
   team(id: string): ArenaTeam | undefined {
@@ -271,7 +272,11 @@ export class ArenaBook implements UsernameKeyed {
       for (const run of this.state.tournaments) if (run.state === 'open') run.entrants = run.entrants.filter(id => id !== team.id);
     }
     this.changed();
-    if (isAnswered) this.world.proposalOver(team.id, team.members.map(({ username }) => username));
+    if (isAnswered) this.tellProposalOver(team);
+  }
+
+  private tellProposalOver({ id, members }: ArenaTeam): void {
+    this.world.proposalOver(id, members.map(({ username }) => username));
   }
 
   private isReferenced(team: ArenaTeam): boolean {

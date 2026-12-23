@@ -3478,7 +3478,7 @@ export class PlayerManager {
           members: party.members.map(m => m.username),
           seatsTaken: (party.henchmen?.length ?? 0) + this.dungeonFinder.seatsHeld(party.id),
           inDungeon: this.partyBattles.isInDungeonRun(party.id),
-          isCommitted: party.members.some(m => this.dungeonFinder.isCommitted(m.username)),
+          isCommitted: this.isPartyCommitted(party.id),
         } : null;
       },
       canInvite: name => {
@@ -3493,7 +3493,7 @@ export class PlayerManager {
       },
       isBlocked: (a, b) => this.isTradeBlocked(a, b),
       takesAnyInvite: name => this.wantsParty(name),
-      letsJoinAtOnce: (partyId, asker) => this.requestAnswerers(partyId)
+      letsJoinAtOnce: (partyId, asker) => !this.isPartyCommitted(partyId) && this.requestAnswerers(partyId)
         .some(name => !!this.sessions.get(name)?.getPartyAutoAccept().requests.everyone && !this.isTradeBlocked(name, asker)),
     };
   }
@@ -3804,6 +3804,7 @@ export class PlayerManager {
 
   /** The first owner or leader whose rules take this requester answers yes for the party. */
   private autoAcceptRequest(request: PartyJoinRequest): boolean {
+    if (this.isPartyCommitted(request.partyId)) return false;
     for (const answerer of this.requestAnswerers(request.partyId)) {
       const rule = this.sessions.get(answerer)?.getPartyAutoAccept().requests;
       if (!rule || !autoAcceptMatches(rule, request.requesterUsername, this.autoAcceptFacts(answerer, request.requesterUsername))) continue;
@@ -3827,6 +3828,11 @@ export class PlayerManager {
     if (!partyId) return true;
     if (this.partyBattles.isInDungeonRun(partyId)) return false;
     return (this.parties.getParty(partyId)?.members.length ?? 1) <= 1;
+  }
+
+  /** Someone in it has a dungeon group to answer or to meet. */
+  private isPartyCommitted(partyId: string): boolean {
+    return !!this.parties.getParty(partyId)?.members.some(m => this.dungeonFinder.isCommitted(m.username));
   }
 
   private requestAnswerers(partyId: string): string[] {
@@ -5001,7 +5007,7 @@ export class PlayerManager {
       return null;
     }
     if (this.trips.get(friend)?.partyId === partyId) return null;
-    if (this.partyBattles.isInDungeonRun(friendPartyId)) return 'free';
+    if (this.partyBattles.isInDungeonRun(friendPartyId) || this.dungeonFinder.isCommitted(friend)) return 'free';
     if (!this.playerConnections.has(inviter)) return 'inviter_online';
     if (this.isPartyFull(partyId)) {
       this.invitesWaitingForSeat.add(invite.id);

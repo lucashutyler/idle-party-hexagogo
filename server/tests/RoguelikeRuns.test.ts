@@ -365,7 +365,25 @@ describe('a roguelike run', () => {
     const counted = () => item.mock.calls.filter(([, , outcome]) => outcome === 'reward').reduce((sum, [, , , count]) => sum + count, 0);
     expect(counted()).toBe(150);
     expect(drops.mock.calls).toEqual([['rat', 'gem', 150]]);
+    w.session.removeFromInventory('gem', 99);
+    expect(w.pm.acceptGift('alice', mail[0].id)).toBeNull();
+    expect(w.session.getInventoryCount('gem')).toBe(MAX_STACK);
     expect(counted()).toBe(150);
+  });
+
+  it('counts and notes a pot of which nothing fits', async () => {
+    const w = await setup();
+    w.session.addToInventory('gem', MAX_STACK);
+    const item = vi.fn();
+    w.session.outcomes = { event: vi.fn(), item } as never;
+    const drops = vi.spyOn(w.session, 'noteDrops');
+    w.enter();
+    w.run()!.pot.alice = { gold: 0, items: { gem: 50 }, drops: { rat: { gem: 50 } } };
+    w.world.dungeon = undefined;
+    w.pm.partyBattles.endOrphanedRuns();
+    expect(w.pm.mailboxes.getMailbox('alice').map(({ itemId, quantity }) => [itemId, quantity])).toEqual([['gem', 50]]);
+    expect(drops.mock.calls).toEqual([['rat', 'gem', 50]]);
+    expect(item.mock.calls.filter(([, , outcome]) => outcome === 'reward').reduce((sum, [, , , count]) => sum + count, 0)).toBe(50);
   });
 });
 

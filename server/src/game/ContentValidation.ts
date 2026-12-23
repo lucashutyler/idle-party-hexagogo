@@ -439,7 +439,8 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   for (const zone of snapshot.zones) {
     problems.about('zones', zone.id);
     problems.push(...zoneProblems(zone));
-    zone.encounterTable.forEach((entry, index) => {
+    if (!Array.isArray(zone.encounterTable)) problems.push(`Zone '${zone.id}' has no encounterTable.`);
+    (zone.encounterTable ?? []).forEach((entry, index) => {
       if (!encounterIds.has(entry.encounterId)) {
         problems.brokenLink(`Zone '${zone.id}' encounter table references unknown encounter '${entry.encounterId}' (index ${index}).`, !stuckTables.has(zone.encounterTable));
       }

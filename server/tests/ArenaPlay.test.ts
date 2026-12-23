@@ -161,6 +161,14 @@ describe('arenas in the game', () => {
     }
   });
 
+  it('take an open request out of the inbox with a master reset', () => {
+    expect(pm().changeArenaTeam('Ada', { type: 'arena_propose', arenaId: 'pit' })).toBeNull();
+    expect(inbox('Bo', 'arena_team_invite')).toHaveLength(1);
+    pm().masterReset();
+    expect(view('Bo').proposals).toEqual([]);
+    expect(inbox('Bo', 'arena_team_invite')).toEqual([]);
+  });
+
   it('forget teams and ratings with a master reset', async () => {
     signUp('Ada', 'Bo');
     pm().arenas.clear();
