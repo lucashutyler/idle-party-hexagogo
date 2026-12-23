@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { ADMIN_EMAIL, GALLERY } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, test } from './fixtures';
 
 const SIZE = 64;
 
@@ -28,7 +28,7 @@ async function upload(page: Page, tab: 'shops' | 'sets', name: string, color: st
   expect((await stored).ok()).toBe(true);
   const preview = page.locator('[data-artwork-preview]');
   await expect(preview).toHaveJSProperty('naturalWidth', SIZE);
-  await preview.scrollIntoViewIfNeeded();
+  await scrollTo(preview);
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath(`form-${kind}.png`) });
   await page.locator(tab === 'shops' ? '#shf-cancel' : '#sf-cancel').click();
@@ -36,10 +36,10 @@ async function upload(page: Page, tab: 'shops' | 'sets', name: string, color: st
 
 async function expectSetPicture(where: Locator): Promise<void> {
   const head = where.locator('.item-popup-set-head').filter({ hasText: GALLERY.drawn.name });
-  await head.scrollIntoViewIfNeeded();
+  await scrollTo(head);
   await expect(head.locator('img')).toBeVisible();
   await expect(head.locator('img')).toHaveJSProperty('naturalWidth', SIZE);
-  const [picture, name] = [(await head.locator('img').boundingBox())!, (await head.locator('.item-popup-set-name').boundingBox())!];
+  const [picture, name] = [(await boxOf(head.locator('img'))), (await boxOf(head.locator('.item-popup-set-name')))];
   expect([picture.width, picture.height]).toEqual([40, 40]);
   expect(name.x).toBeGreaterThanOrEqual(picture.x + picture.width);
 }
@@ -77,7 +77,7 @@ test('pictures uploaded for a shop and a set show in the game', async ({ page, b
   await page.getByRole('button', { name: new RegExp(GALLERY.hat.name) }).first().click();
   expect((await missing).status()).toBe(404);
   const plain = popup.locator('.item-popup-set-head');
-  await plain.scrollIntoViewIfNeeded();
+  await scrollTo(plain);
   await expect(plain).toContainText(GALLERY.plain.name);
   await expect(plain.locator('img.asset-failed')).toBeHidden();
   await expect(plain, 'laid out as if there were no pictures').toHaveCSS('display', 'block');
