@@ -87,6 +87,15 @@ export function arenaPrizesLost({ cosmetics = [] }: ContentSnapshot, inPlay: Are
   return [...inPlay().keys()].filter(id => !wearable.has(id)).map(id => ({ id }));
 }
 
+/** What a deploy that has happened did to arenas, in plain words. */
+export function arenaWarnings(deployed: ContentSnapshot, inPlay: ArenaPrizesInPlay): string[] {
+  const unlisted = arenaPrizesLost(deployed, inPlay).filter(({ id }) => tournamentGiving(id, deployed.arenas ?? []) === undefined);
+  return [
+    ...findArenaIssues(deployed).map(({ message }) => message),
+    ...unlisted.map(({ id }) => `Arena tournament "${inPlay().get(id)}" gives cosmetic '${id}', which this version lacks or sells, so its winners get nothing they can wear.`),
+  ];
+}
+
 export function hasPastTournament({ tournaments = [] }: ArenaDefinition, now: number): boolean {
   return tournaments.some(({ schedule }) => currentOccurrence(schedule, now) === null && nextStart(schedule, now) === null);
 }

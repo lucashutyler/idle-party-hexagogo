@@ -186,6 +186,21 @@ describe('a friend who came by an invite link', () => {
     expect(waitOf()).toBeUndefined();
   });
 
+  it('waits while the friend has a dungeon group to answer or to meet', async () => {
+    await setup();
+    await comeByLink();
+    const group = vi.spyOn(w.pm.dungeonFinder, 'isCommitted').mockImplementation(name => name === 'fred');
+    tick();
+    tick();
+    expect(waitOf()).toBe('free');
+    expect(w.pm.parties.getPendingInvites('fred')).toEqual([]);
+    expect(inbox('alice', 'friend_invite_waiting')).toEqual([]);
+    group.mockRestore();
+    tick();
+    expect(waitOf()).toBeUndefined();
+    expect(heading()).toBe(w.partyOf('alice'));
+  });
+
   it('does nothing across a block, and stays apart after an unfriending', async () => {
     await setup(['bob']);
     w.sessions.alice.blockUser('fred', 'all');

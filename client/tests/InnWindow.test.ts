@@ -89,6 +89,9 @@ describe('the inn window', () => {
     action('refresh')!.click();
     t.refuse('Too fast', 'rate_limited');
     expect(board().textContent).toContain('Too fast');
+    action('refresh')!.click();
+    t.refuse('Look only', 'view_only');
+    expect(board().textContent).toContain('Look only');
   });
 
   it('lists players and parties, escaped, with how long and what for', () => {
@@ -283,6 +286,8 @@ describe('notice words', () => {
     expect(words(people('owner', 'member'), group('me', 'm1', 'x', 'y', 'z'))!.sub).toMatch(/free place/);
     expect(words(people('owner', 'member'), group('me', 'm1', 'x', 'y'))!.isHidden).toBe(false);
     expect(words({ ...people('owner', 'member'), pendingInvites: [{ finder: true }] }, group('me', 'm1', 'x', 'y', 'z'))!.isHidden).toBe(false);
+    expect(words({}, group('me', 'x'))!.sub).toMatch(/no dungeon group/);
+    expect(words({}, { dungeonFinder: { step: 'queued', dungeonIds: ['d'], since: NOW } })!.isHidden).toBe(false);
     expect(words({}, { innNotice: { ...innNotice, expiresAt: NOW } })).toBeNull();
     expect(words({}, { innNotice: undefined })).toBeNull();
   });

@@ -506,7 +506,7 @@ A version without the `bossSchedules` key keeps the live ones (`bossSchedulesOf`
 
 ## Seasons
 
-`SeasonDefinition` (`shared/src/systems/SeasonTypes.ts`, `data/seasons/seasons.json`, never seeded, at most 50) is a set of ladders that start at zero, run for a while and give their top places titles and badges to keep. **A season resets nothing but its own ladders**: levels, gear, gold, quests, guilds and the lifetime leaderboards are never touched. Without a season in content nothing is counted, saved or shown.
+`SeasonDefinition` (`shared/src/systems/SeasonTypes.ts`, `data/seasons/seasons.json`, never seeded, at most 50) is a set of ladders that start afresh, run for a while and give their top places titles and badges to keep. **A season resets nothing but its own ladders**: levels, gear, gold, quests, guilds and the lifetime leaderboards are never touched. Without a season in content nothing is counted, saved or shown.
 
 - **Schedule.** `quarterly` runs from each 1 January, April, July and October to the next, 00:00 UTC, over and over. `once` has a start and an end, 7 to 120 days apart. Two seasons may never run at the same time, and a quarterly one is always on, so it is the only one a version can have.
 - **Ladders**, 1 to 10, each with a `board`: `player_xp` with a level range, `guild_xp`, `guild_clears` or `arena` with an `arenaId` (`SEASON_BOARD_INFO`). Level ranges of one season never share a level, and each guild board and each arena comes at most once. An arena ladder ranks teams by rating: [`arena.md`](arena.md) → Season ladders.
@@ -541,7 +541,7 @@ A crash or a failed write anywhere repeats from step 2 with the same winners. A 
 
 **Staff** see the running season, the next and the past ones at `GET /api/admin/season-status`. `POST /api/admin/season-status/end { occurrence, award }` ends the running one now, with prizes or without. It is for super admins in a signed-in browser session, and that run never starts again. A master reset leaves the running season's scores alone.
 
-An arena ladder can be added as another `board` kind once there are arenas.
+The board `{ kind: 'arena', arenaId }` ranks an arena's teams: see `arena.md`.
 
 ## Factions
 
@@ -567,7 +567,7 @@ An arena ladder can be added as another `board` kind once there are arenas.
 
 **State.** `Reputation` (`server/src/game/Reputation.ts`) holds a player's standings, saved as `PlayerSaveData.reputation` and sent as `state.character.reputation`, only for factions that have moved. The definitions come from `GET /api/factions`. A class change and a new name keep standing. A master reset clears it and leaves the titles. Standing with a deleted faction stays in the save, unseen.
 
-**Checks.** `factionProblems` checks an entry by itself, everywhere. `FactionContent.ts` checks links: rivals, titles, the faction on every monster and reward, and the tier of every gate. A live save refuses these; a draft reports them in `validate_draft` and on publish. A faction that something names can't be deleted, nor can a title one gives. "Remove broken links" drops unknown rivals, titles, monster changes and rewards, never a gate. Advice names factions nothing changes, and gates that need more than the quests on offer and the monsters fought can give. Gates point at a tier's place, so adding or removing a tier below one changes what it asks for. The World Manager form lists the quests and shops concerned and asks first. Over REST and MCP only a tier that is gone is reported.
+**Checks.** `factionProblems` checks an entry by itself, everywhere. `FactionContent.ts` checks links: rivals, titles, the faction on every monster and reward, and the tier of every gate. A live save refuses these; a draft reports them in `validate_draft` and on publish. A faction that something names can't be deleted, nor can a title one gives. "Remove broken links" drops unknown rivals, titles, monster changes and rewards, never a gate. Advice names factions nothing changes, and gates that need more than the quests on offer and the monsters fought can give. Gates point at a tier's place, so adding or removing a tier below one changes what it asks for. The World Manager form lists the quests and shops concerned and asks first. Over REST and MCP only a tier that is gone is reported. After a deploy, whatever a live faction link names that is gone is among the `warnings`.
 
 **What the player sees.**
 - Hero › Factions lists the factions that know the player (see `client.md` → Hero screen). `state.factionUnlocks` says what each tier opens, by faction. `factionUnlocks` (`server/src/game/FactionUnlocks.ts`) names titles always, a shop and its goods only once the player has visited it, and a quest only when a room of its giver is found and the quests before it are done. The session keeps the answer until content, quests, found rooms, visited shops or the number of factions change.

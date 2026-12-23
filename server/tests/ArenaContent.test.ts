@@ -192,7 +192,24 @@ describe('arenas over REST', () => {
     expect((await contentStore.deleteCosmetic('champion')).error).toContain('Probe Cup');
     const lossy = await server.version('Lossy', (snapshot) => { snapshot.cosmetics = []; }, false);
     expect((await call('validate_draft', { versionId: lossy })).advice.join('\n')).toMatch(/arena tournaments under way.*champion/);
+    await server.loop.versionStore.publish(lossy);
+    expect((await server.loop.deployVersion(lossy) as Json).warnings).toEqual([expect.stringMatching(/"Probe Cup" gives cosmetic 'champion'/)]);
     playerManager.arenas.parts.book.state.tournaments.length = 0;
+  });
+
+  it('warns after a deploy that takes away what the live arenas and factions give', async () => {
+    const { contentStore } = server.loop;
+    await contentStore.addOrUpdateArena(arena({ tournaments: [cup()] }) as never);
+    const older = await server.version('No titles', (snapshot) => {
+      delete snapshot.arenas;
+      snapshot.cosmetics = [];
+      snapshot.factions = [{
+        id: 'owls', name: 'Owls', description: 'Wise.', min: 0, max: 100, killFloor: 0, killCap: 50, tiers: [{ name: 'Known', at: 0 }, { name: 'Friend', at: 10, cosmeticId: 'champion' }],
+      }];
+    });
+    const { warnings } = await server.loop.deployVersion(older) as Json;
+    expect(warnings).toEqual([expect.stringMatching(/owls.*champion/i), expect.stringMatching(/'pit'.*unknown cosmetic 'champion'/)]);
+    await contentStore.deleteFaction('owls');
   });
 });
 

@@ -97,6 +97,39 @@ describe('arenas in the game', () => {
     expect(pm().changeArenaTeam('Ada', { type: 'arena_propose', arenaId: 'pit' })).toContain('can\'t sign up together');
   });
 
+  it('refuse a yes once two of the players have blocked each other, and still take a no', () => {
+    pm().changeArenaTeam('Ada', { type: 'arena_propose', arenaId: 'pit' });
+    session('Bo').blockUser('Ada', 'all');
+    const { id } = view('Bo').proposals[0];
+    expect(pm().changeArenaTeam('Bo', { type: 'arena_answer', teamId: id, accept: true })).toContain('can\'t sign up together');
+    expect(view('Bo').myTeam).toBeUndefined();
+    expect(pm().changeArenaTeam('Bo', { type: 'arena_answer', teamId: id, accept: false })).toBeNull();
+  });
+
+  it('take the request out of the inbox once it is answered or over, and send a new one', () => {
+    const propose = () => expect(pm().changeArenaTeam('Ada', { type: 'arena_propose', arenaId: 'pit' })).toBeNull();
+    const answer = (name: string, accept: boolean) => expect(pm().changeArenaTeam(name, { type: 'arena_answer', teamId: view(name).proposals[0].id, accept })).toBeNull();
+    const settled = vi.spyOn(pm().notifications, 'onSettled');
+    const waiting = () => inbox('Bo', 'arena_team_invite').length;
+    for (const end of [() => answer('Ada', false), () => answer('Bo', false), () => answer('Bo', true)]) {
+      propose();
+      expect(waiting()).toBe(1);
+      const [{ id }] = inbox('Bo', 'arena_team_invite');
+      end();
+      expect(waiting()).toBe(0);
+      expect(settled).toHaveBeenCalledWith('Bo', new Set([id]));
+    }
+  });
+
+  it('take a lapsed request out of the inbox, and word a late summary as over', async () => {
+    const notify = vi.spyOn(pm().notify, 'notify');
+    pm().changeArenaTeam('Ada', { type: 'arena_propose', arenaId: 'pit' });
+    expect(notify.mock.calls.find(([, key]) => key === 'arena_team_invite')![2].summaryBody).toBe('Ada wanted to sign your party up for Pit.');
+    vi.setSystemTime(NOON + 25 * HOUR);
+    await pm().tickArenas();
+    expect(inbox('Bo', 'arena_team_invite')).toEqual([]);
+  });
+
   it('fight without touching where anyone is, what they fight or what they own', async () => {
     for (const pair of PAIRS) signUp(...pair);
     const before = PAIRS.flat().map(name => JSON.stringify(session(name).toSaveData()));
@@ -126,6 +159,14 @@ describe('arenas in the game', () => {
     for (const bad of [{ type: 'arena_answer', teamId: 't' }, { type: 'arena_propose' }, { type: 'arena_propose', arenaId: 'x'.repeat(501) }, { type: 'request_arena_match', matchId: 5 }]) {
       expect(clientMessageProblem(bad)).not.toBeNull();
     }
+  });
+
+  it('take an open request out of the inbox with a master reset', () => {
+    expect(pm().changeArenaTeam('Ada', { type: 'arena_propose', arenaId: 'pit' })).toBeNull();
+    expect(inbox('Bo', 'arena_team_invite')).toHaveLength(1);
+    pm().masterReset();
+    expect(view('Bo').proposals).toEqual([]);
+    expect(inbox('Bo', 'arena_team_invite')).toEqual([]);
   });
 
   it('forget teams and ratings with a master reset', async () => {

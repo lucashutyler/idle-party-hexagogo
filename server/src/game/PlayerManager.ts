@@ -449,6 +449,7 @@ export class PlayerManager {
       },
       lastSeenAt: username => (this.playerConnections.has(username) ? Date.now() : Date.parse(accountStore.findByUsername(username)?.lastActiveAt ?? '') || 0),
       tellTeam: news => this.tellArenaTeam(news),
+      proposalOver: (teamId, members) => { for (const name of members) this.clearArenaInvite(name, teamId); },
     }, duelQueue, matches => this.tellArenaMatches(matches));
     this.seasons = new Seasons({
       definitions: () => content.seasonList(),
@@ -1491,6 +1492,7 @@ export class PlayerManager {
             : arenas.enterTournament(username, msg.arenaId, msg.tournamentId, msg.teamId);
     if (typeof changed === 'string') return changed;
     this.arenaLimits.take(username);
+    this.clearArenaInvite(username, changed.id);
     if (msg.type !== 'arena_propose' || changed.status !== 'proposed' || changed.captain !== username) return null;
     const arena = this.content.getArena(msg.arenaId);
     for (const member of changed.members) {
@@ -1498,10 +1500,18 @@ export class PlayerManager {
       this.notify.notify(member.username, 'arena_team_invite', {
         title: 'Arena team',
         body: `${username} wants to sign your party up for ${arena?.name ?? 'an arena'}. Open Arena to answer.`,
+        summaryBody: `${username} wanted to sign your party up for ${arena?.name ?? 'an arena'}.`,
         payload: { arenaId: msg.arenaId, teamId: changed.id },
-      }, { dedupeKey: msg.arenaId, withinMs: PARTY_INVITE_NOTICE_WINDOW_MS });
+      }, { dedupeKey: `${changed.id}:${changed.since}`, withinMs: PARTY_INVITE_NOTICE_WINDOW_MS });
     }
     return null;
+  }
+
+  private clearArenaInvite(username: string, teamId: string): void {
+    const isInvite = (n: NotificationEntry): boolean => n.eventKey === 'arena_team_invite' && n.payload?.teamId === teamId;
+    if (!this.notifications.getInbox(username).some(isInvite)) return;
+    this.removeNotices(username, isInvite);
+    this.sendStateToPlayer(username);
   }
 
   private tellArenaTeam({ kind, arenaId, teamId, to, by }: ArenaTeamNews): void {
@@ -3416,9 +3426,9 @@ export class PlayerManager {
         return result.success ? null : result.error;
       },
       tell: (username, line) => this.sessions.get(username)?.addLogEntry(line, 'move'),
-      notify: (username, eventKey, body, groupId) => {
+      notify: (username, eventKey, body, groupId, expiresAt) => {
         const title = eventKey === 'dungeon_group_found' ? 'Dungeon group found' : 'Are you ready?';
-        this.notify.notify(username, eventKey, { title, body, payload: { groupId } });
+        this.notify.notify(username, eventKey, { title, body, payload: { groupId }, expiresAt });
       },
       clearNotices: (username, groupId) => this.removeNotices(username, n => n.payload?.groupId === groupId),
       changed: username => this.sendStateToPlayer(username),
@@ -3468,6 +3478,7 @@ export class PlayerManager {
           members: party.members.map(m => m.username),
           seatsTaken: (party.henchmen?.length ?? 0) + this.dungeonFinder.seatsHeld(party.id),
           inDungeon: this.partyBattles.isInDungeonRun(party.id),
+          isCommitted: this.isPartyCommitted(party.id),
         } : null;
       },
       canInvite: name => {
@@ -3482,7 +3493,7 @@ export class PlayerManager {
       },
       isBlocked: (a, b) => this.isTradeBlocked(a, b),
       takesAnyInvite: name => this.wantsParty(name),
-      letsJoinAtOnce: (partyId, asker) => this.requestAnswerers(partyId)
+      letsJoinAtOnce: (partyId, asker) => !this.isPartyCommitted(partyId) && this.requestAnswerers(partyId)
         .some(name => !!this.sessions.get(name)?.getPartyAutoAccept().requests.everyone && !this.isTradeBlocked(name, asker)),
     };
   }
@@ -3793,6 +3804,7 @@ export class PlayerManager {
 
   /** The first owner or leader whose rules take this requester answers yes for the party. */
   private autoAcceptRequest(request: PartyJoinRequest): boolean {
+    if (this.isPartyCommitted(request.partyId)) return false;
     for (const answerer of this.requestAnswerers(request.partyId)) {
       const rule = this.sessions.get(answerer)?.getPartyAutoAccept().requests;
       if (!rule || !autoAcceptMatches(rule, request.requesterUsername, this.autoAcceptFacts(answerer, request.requesterUsername))) continue;
@@ -3809,12 +3821,18 @@ export class PlayerManager {
     };
   }
 
-  /** No other player in their party and no dungeon run to end: leaving costs nothing but hires. */
+  /** No other player in their party, no dungeon group and no dungeon run to end: leaving costs nothing but hires. */
   private isFreeToGo(username: string): boolean {
+    if (this.dungeonFinder.isCommitted(username)) return false;
     const partyId = this.partyIdOf(username);
     if (!partyId) return true;
     if (this.partyBattles.isInDungeonRun(partyId)) return false;
     return (this.parties.getParty(partyId)?.members.length ?? 1) <= 1;
+  }
+
+  /** Someone in it has a dungeon group to answer or to meet. */
+  private isPartyCommitted(partyId: string): boolean {
+    return !!this.parties.getParty(partyId)?.members.some(m => this.dungeonFinder.isCommitted(m.username));
   }
 
   private requestAnswerers(partyId: string): string[] {
@@ -4989,7 +5007,7 @@ export class PlayerManager {
       return null;
     }
     if (this.trips.get(friend)?.partyId === partyId) return null;
-    if (this.partyBattles.isInDungeonRun(friendPartyId)) return 'free';
+    if (this.partyBattles.isInDungeonRun(friendPartyId) || this.dungeonFinder.isCommitted(friend)) return 'free';
     if (!this.playerConnections.has(inviter)) return 'inviter_online';
     if (this.isPartyFull(partyId)) {
       this.invitesWaitingForSeat.add(invite.id);
@@ -5414,8 +5432,8 @@ export class PlayerManager {
 
     if (thrownAway) {
       this.mailboxes.removeEntry(username, entryId);
-      // Other gold in the mail isn't counted as made until it is taken, and an artisan's is still counted as spent.
-      if (entry.returned && entry.gold && entry.goldReason !== 'gold_refunds') this.outcomes?.event([username], 'gold_discarded', entry.gold);
+      // Other gold in the mail, a dungeon pot's too, isn't counted as made until it is taken, and an artisan's is still counted as spent.
+      if (entry.returned && entry.gold && entry.goldReason !== 'gold_refunds' && entry.goldReason !== 'gold_dungeons') this.outcomes?.event([username], 'gold_discarded', entry.gold);
     } else if (returnTo) {
       this.mailboxes.sendBack(username, entryId, returnTo);
       this.sendStateToPlayer(returnTo);
@@ -5448,7 +5466,7 @@ export class PlayerManager {
 
   /** `returned`, so it never runs out and can't be sent back to a player with the dungeon's name. */
   private mailPot(username: string, from: string, { gold, items }: RunPot): void {
-    if (gold > 0) this.mailboxes.addContents(username, from, { gold }, { returned: true });
+    if (gold > 0) this.mailboxes.addContents(username, from, { gold }, { returned: true, goldReason: 'gold_dungeons' });
     for (const [itemId, quantity] of Object.entries(items)) {
       for (let left = quantity; left > 0; left -= MAX_STACK) {
         this.mailboxes.addEntry(username, from, itemId, Math.min(left, MAX_STACK), { returned: true });
