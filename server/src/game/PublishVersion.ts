@@ -2,6 +2,7 @@ import { needsProblem } from './ContentNeeds.js';
 import type { ContentStore } from './ContentStore.js';
 import { findContentProblems, formatPublishRefusal } from './ContentValidation.js';
 import { loadForChecks } from './VersionChecks.js';
+import { withDraftWriteLock } from './DraftEditor.js';
 import type { ContentVersion, VersionStore } from './VersionStore.js';
 
 export type PublishResult =
@@ -9,7 +10,11 @@ export type PublishResult =
   | { success: false; status: 400 | 409; error: string; problems?: string[] };
 
 /** Freezes a draft, or refuses one that has problems. The admin route and the MCP tool both go through here. */
-export async function publishChecked(versions: VersionStore, versionId: string, live: ContentStore): Promise<PublishResult> {
+export function publishChecked(versions: VersionStore, versionId: string, live: ContentStore): Promise<PublishResult> {
+  return withDraftWriteLock(versions, versionId, () => checkAndPublish(versions, versionId, live));
+}
+
+async function checkAndPublish(versions: VersionStore, versionId: string, live: ContentStore): Promise<PublishResult> {
   const version = versions.get(versionId);
   const tooNew = needsProblem(version?.needs);
   if (tooNew) return { success: false, status: 409, error: tooNew };

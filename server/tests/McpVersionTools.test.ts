@@ -4,9 +4,10 @@ import path from 'node:path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameLoop as GameLoopType } from '../src/game/GameLoop.js';
+import { DraftEditor } from '../src/game/DraftEditor.js';
 import type { ContentSnapshot } from '../src/game/VersionStore.js';
 import type { McpToolDeps } from '../src/mcp/tools/McpToolDeps.js';
-import { MAX_COMPARED_ENTRIES } from '../src/mcp/tools/versionTools.js';
+import { OVERVIEW_ENTRIES, SECTION_ENTRIES } from '../src/mcp/tools/versionTools.js';
 import { callTool, connectMcp } from './mcpToolList.js';
 
 let GameLoop: typeof GameLoopType;
@@ -44,6 +45,7 @@ describe('MCP version tools', () => {
       contentStore: () => loop.contentStore,
       versionStore: () => loop.versionStore,
       deploy: (id, options) => loop.deployVersion(id, options),
+      scheduledDeploy: () => loop.deploySchedule.pending(),
       callerLabel: 'boss',
     } as McpToolDeps;
     client = await connectMcp(deps);
@@ -77,8 +79,9 @@ describe('MCP version tools', () => {
     expect(firstItemName()).toBe(before);
 
     expect(await callTool(client, 'deploy_version', { versionId: id, liveVersionId: first })).toMatchObject({
-      success: true, previousVersionId: first, relocated: 0, changes: [{ type: 'items', changed: 1 }],
+      success: true, undoVersionId: first, relocated: 0, changes: [{ type: 'items', changed: 1 }],
     });
+    expect(loop.versionStore.getAll()).toHaveLength(2);
     expect(firstItemName()).toBe('Something else');
     expect(live()).toBe(id);
     expect(log.mock.calls.flat().join('\n')).toContain('boss');
@@ -126,14 +129,71 @@ describe('MCP version tools', () => {
     const { error } = await callTool(client, 'deploy_version', { versionId: id, liveVersionId: live() });
     expect(error).toContain('half updated');
     expect(error).toContain('disk full');
+    expect(error).toContain('compare_versions');
   });
 
-  it('counts the entries it leaves out of a long comparison', async () => {
+  it('shows removals first, counts what it leaves out, and pages through one section with values', async () => {
     const id = await draft('Many', s => {
-      for (let i = 0; i < MAX_COMPARED_ENTRIES + 3; i++) s.items.push({ ...s.items[0], id: `extra_${i}`, name: `Extra ${i}` });
+      s.items[0].name = 'New name';
+      for (let i = 0; i < SECTION_ENTRIES + 3; i++) s.items.push({ ...s.items[0], id: `extra_${i}`, name: `Extra ${i}` });
     });
-    const { sections: [items] } = await callTool(client, 'compare_versions', { versionId: id });
-    expect(items).toMatchObject({ added: MAX_COMPARED_ENTRIES + 3, notShown: 3 });
-    expect(items.entries).toHaveLength(MAX_COMPARED_ENTRIES);
+    const wiped = loop.contentStore.toSnapshot().items[1].id;
+    const smaller = await draft('Smaller', s => { s.items = s.items.filter(i => i.id !== wiped); });
+
+    const { sections: [items] } = await callTool(client, 'compare_versions', { versionId: id, against: smaller, section: 'items' });
+    expect(items).toMatchObject({ added: SECTION_ENTRIES + 4, changed: 1, notShown: 5 });
+    expect(items.entries[0]).toMatchObject({ change: 'changed', fields: [{ field: 'name', after: 'New name' }] });
+
+    const back = await callTool(client, 'compare_versions', { versionId: smaller, against: id });
+    const [overview] = back.sections.filter((s: { type: string }) => s.type === 'items');
+    expect(overview.entries).toHaveLength(OVERVIEW_ENTRIES);
+    expect(overview.entries.every((e: { change: string }) => e.change === 'removed')).toBe(true);
+    const last = await callTool(client, 'compare_versions', { versionId: smaller, against: id, section: 'items', offset: SECTION_ENTRIES });
+    expect(last.sections[0].entries).toHaveLength(5);
+    expect(last.sections[0].notShown).toBeUndefined();
+  });
+
+  it('keeps live edits that no version holds, so an undo brings them back', async () => {
+    const id = await draft('New', rename('New'));
+    await loop.versionStore.publish(id);
+    loop.contentStore.toSnapshot().items[0].name = 'Fixed live';
+    expect(firstItemName()).toBe('Fixed live');
+
+    const done = await callTool(client, 'deploy_version', { versionId: id, liveVersionId: live() });
+    expect(done).toMatchObject({ success: true, backup: { name: 'Live before "New"' }, undoVersionId: done.backup.id });
+    expect(firstItemName()).toBe('New');
+    const undone = await callTool(client, 'deploy_version', { versionId: done.undoVersionId, liveVersionId: id });
+    expect(undone.backup).toBeUndefined();
+    expect(firstItemName()).toBe('Fixed live');
+  });
+
+  it('checks a write that is still being saved before it publishes', async () => {
+    const id = await draft('Busy');
+    const editor = new DraftEditor(loop.versionStore, () => loop.contentStore);
+    const monster = structuredClone(loop.contentStore.toSnapshot().monsters[0]);
+    const writing = editor.upsertContent('monsters', id, { ...monster, drops: [{ itemId: 'gone', chance: 0.1 }] });
+    const published = await callTool(client, 'publish_version', { versionId: id });
+    expect((await writing).success).toBe(true);
+    expect(published.problems).toEqual([expect.stringContaining("'gone'")]);
+    expect((await editor.upsertContent('monsters', id, monster)).success).toBe(true);
+    expect((await callTool(client, 'publish_version', { versionId: id })).success).toBe(true);
+    expect((await editor.upsertContent('monsters', id, monster)).success).toBe(false);
+  });
+
+  it('names a scheduled deploy that will be refused', async () => {
+    const [winter, fix] = [await draft('Winter', rename('Winter')), await draft('Fix', rename('Fix'))];
+    for (const id of [winter, fix]) await loop.versionStore.publish(id);
+    await loop.deploySchedule.schedule(winter, new Date(Date.now() + 3_600_000).toISOString(), 'boss');
+    const waiting = { scheduledDeploy: { versionId: winter, versionName: 'Winter' } };
+    expect(await callTool(client, 'compare_versions', { versionId: fix })).toMatchObject(waiting);
+    expect(await callTool(client, 'deploy_version', { versionId: fix, liveVersionId: live() })).toMatchObject({ success: true, ...waiting });
+  });
+
+  it('deploys nothing once the server is stopping', async () => {
+    const id = await draft('Too late', rename('Too late'));
+    await loop.versionStore.publish(id);
+    await loop.shutdown();
+    expect((await callTool(client, 'deploy_version', { versionId: id, liveVersionId: live() })).error).toContain('shutting down');
+    expect(firstItemName()).not.toBe('Too late');
   });
 });

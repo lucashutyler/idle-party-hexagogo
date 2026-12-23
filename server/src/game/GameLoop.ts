@@ -30,6 +30,7 @@ import { createDeployScheduleStore } from './DeployScheduleStore.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
 import { findLoreIssues } from './LoreContent.js';
 import { needsProblem } from './ContentNeeds.js';
+import { diffSnapshots } from './ContentDiff.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import { seedDevContent, seedDevPlayers } from './DevSeed.js';
@@ -65,6 +66,7 @@ export class GameLoop {
   private friendInviteInterval?: ReturnType<typeof setInterval>;
   private saveChain: Promise<void> = Promise.resolve();
   private deployChain: Promise<unknown> = Promise.resolve();
+  private stopping = false;
   private grids!: WorldGrids;
 
   constructor(store: GameStateStore) {
@@ -295,6 +297,7 @@ export class GameLoop {
     await this.playerManager.guildWar.stop();
     clearInterval(this.friendInviteInterval);
     await this.deploySchedule.stop();
+    this.stopping = true;
     await this.deployChain;
     this.forecaster.stop();
     // Drain craft completions one last time so jobs that finished between ticks aren't lost.
@@ -311,6 +314,7 @@ export class GameLoop {
    * Deploys run one at a time. With `onlyIfLive` it is refused unless that version is still the live one.
    */
   deployVersion(versionId: string, options: { onlyIfLive?: string | null } = {}): Promise<DeployResult> {
+    if (this.stopping) return Promise.resolve({ success: false, error: 'The server is shutting down, so nothing was deployed. Try again in a minute.' });
     const deploy = this.deployChain.then(() => this.runDeploy(versionId, options.onlyIfLive));
     this.deployChain = deploy.catch(() => {});
     return deploy;
@@ -332,6 +336,7 @@ export class GameLoop {
     //    This keeps player unlock data valid after deploying an old snapshot.
     const snapshot = await this.versionStore.loadSnapshot(versionId);
     await checkSceneryAhead(snapshot.mapScenery);
+    const backup = await this.keepUnsavedLive(version.name);
     const liveWorld = this.contentStore.getWorld();
     preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore);
     await this.contentStore.replaceAll(snapshot);
@@ -364,7 +369,21 @@ export class GameLoop {
     }
 
     console.log(`[GameLoop] Deployed version "${version.name}" (${versionId}), relocated ${relocated} parties`);
-    return { success: true, relocated, ...(warnings.length > 0 ? { warnings } : {}) };
+    return { success: true, relocated, ...(warnings.length > 0 ? { warnings } : {}), ...(backup ? { backup } : {}) };
+  }
+
+  /** Saves the live content as a version when the active one doesn't hold all of it, such as after an edit made straight to the live game. */
+  private async keepUnsavedLive(replacedBy: string): Promise<DeployResult['backup']> {
+    const active = this.versionStore.getActive();
+    const live = this.contentStore.toSnapshot();
+    const saved = active && await this.versionStore.loadSnapshot(active.id).catch((err: unknown) => {
+      console.error('[GameLoop] Could not read the active version:', err);
+      return undefined;
+    });
+    if (saved && diffSnapshots(saved, live).length === 0) return undefined;
+    const { id, name } = await this.versionStore.createDraft(`Live before "${replacedBy}"`, active?.id ?? null, live);
+    await this.versionStore.publish(id);
+    return { id, name };
   }
 
   /**

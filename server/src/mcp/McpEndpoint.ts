@@ -32,6 +32,7 @@ export interface McpEndpointOptions {
   versionStore: () => VersionStore;
   assetStore: AssetStore;
   deploy?: McpToolDeps['deploy'];
+  scheduledDeploy?: McpToolDeps['scheduledDeploy'];
   /** Shared with the REST admin API — MCP tokens are ordinary admin API tokens. */
   adminAuth: AdminAuth;
   outcomes?: Pick<GameOutcomeRecorder, 'report'>;
@@ -61,6 +62,7 @@ export function createMcpRouter(opts: McpEndpointOptions): Router {
         draftEditor,
         assetStore: opts.assetStore,
         ...(opts.deploy ? { deploy: opts.deploy } : {}),
+        ...(opts.scheduledDeploy ? { scheduledDeploy: opts.scheduledDeploy } : {}),
         ...(balance ? { balance } : {}),
         simulations,
         callerLabel: req.mcpCallerLabel ?? 'mcp',

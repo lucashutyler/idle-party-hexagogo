@@ -113,9 +113,9 @@ Referential-integrity guards mirror `ContentStore`'s live-delete guards (item re
   - All of these checks live in `server/src/game/ContentValidation.ts` (`findContentProblems`, `findContentInfo`). The admin publish route runs `findContentProblems` too and refuses a draft that has any problems; `info` never blocks.
 
 **Versions** (`tools/versionTools.ts`):
-- `compare_versions` — what deploying a version would change in the live game, or how it differs from another version (`against`). Counts per section, and up to 50 entries each with the names of the fields that differ; `notShown` counts the rest. Returns `liveVersionId`.
+- `compare_versions` — what deploying a version would change in the live game, or how it differs from another version (`against`). Counts per section, and 20 entries each, removals first, with the names of the fields that differ; `notShown` counts the rest. With `section` it gives 50 at a time from `offset`, with values. Returns `liveVersionId`, and `scheduledDeploy` when one is waiting.
 - `publish_version` — freezes a draft. It goes through `publishChecked` (`server/src/game/PublishVersion.ts`), as the admin route does, so a draft with problems is refused.
-- `deploy_version` — puts a published version live through `GameLoop.deployVersion`, in the queue all deploys share. `liveVersionId` is required and is the version the caller believes is live: if it isn't, nothing is deployed. Returns `previousVersionId`, which undoes the deploy when deployed in turn.
+- `deploy_version` — puts a published version live through `GameLoop.deployVersion`, in the queue all deploys share. `liveVersionId` is required and is the version the caller believes is live: if it isn't, nothing is deployed. Returns `undoVersionId`, which undoes the deploy when deployed in turn: the version replaced, or the `backup` that the deploy made of live edits no version held (`content.md` → Content versioning). It also returns a `scheduledDeploy` that will now be refused.
 
 **Balance stats** (`tools/balanceTools.ts`, `BalanceStats.ts`) — read-only, and the one tool about how the game is played rather than its content:
 

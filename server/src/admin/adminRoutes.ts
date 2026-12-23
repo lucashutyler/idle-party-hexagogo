@@ -43,7 +43,7 @@ import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import { assertSheetNotLive } from '../game/MapSheets.js';
 import { canSeeVersion, registerTransferRoutes } from './transferRoutes.js';
 import { serverInfo } from '../serverInfo.js';
-import type { DeployScheduler } from '../game/DeployScheduler.js';
+import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
 import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
 import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
@@ -68,7 +68,7 @@ interface AdminRouteOptions {
   themeSubmissions?: ThemeSubmissionService;
   staff?: StaffTools;
   rebuildGrid: () => number;
-  deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number; warnings?: string[] }>;
+  deployVersion: (versionId: string) => Promise<DeployResult>;
   deploySchedule?: DeployScheduler;
 }
 
@@ -2177,7 +2177,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: result.error });
       return;
     }
-    res.json({ success: true, relocated: result.relocated, warnings: result.warnings });
+    res.json({ success: true, relocated: result.relocated, warnings: result.warnings, backup: result.backup });
   });
 
   // Last, so it sees errors thrown by every upload route above — including the

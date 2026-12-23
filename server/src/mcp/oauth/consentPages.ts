@@ -52,6 +52,7 @@ export function renderConsentPage(input: ConsentPageInput): string {
     <ul>
       <li>read all game content, drafts and versions</li>
       <li>write content into draft versions</li>
+      <li>publish versions and deploy them to the live game</li>
       <li>upload and delete live artwork</li>
     </ul>
     <p class="muted">You'll be sent back to <code>${escapeHtml(redirectHost)}</code>. Only approve a client you just started connecting yourself. You can disconnect it any time from API Tokens in the World Manager.</p>
