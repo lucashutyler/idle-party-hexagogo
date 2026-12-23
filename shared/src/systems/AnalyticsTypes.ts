@@ -35,6 +35,8 @@ export const ANALYTICS_VIEWS = {
   guild_bank: 'Guild bank',
   guild_finder: 'Guild finder',
   guild_log: 'Guild log',
+  guild_manage: 'Manage guild',
+  guild_progress: 'Guild level and perks',
   guild_war: 'Guild rooms',
   guild_war_battle: 'Guild rooms: battle log',
   guild_war_team: 'Guild rooms: pick a team',

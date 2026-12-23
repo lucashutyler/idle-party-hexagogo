@@ -96,22 +96,23 @@ test('the World Manager changes the mentoring numbers in a draft and turns them 
   await expect(version.locator('option:checked')).toContainText('mentoring');
   await expect(on).toBeEnabled();
   const save = page.getByRole('button', { name: 'Save mentoring' });
+  const problem = page.locator('#gr-error');
   await page.getByLabel('Mentor from level').fill('9');
   await save.click();
-  await expect(page.getByRole('alert')).toHaveText('Mentoring: "Mentor from level" must be at least 5 above "New player up to level".');
+  await expect(problem).toHaveText('Mentoring: "Mentor from level" must be at least 5 above "New player up to level".');
   await page.screenshot({ path: test.info().outputPath('game-rules.png') });
   await expectNoAxeProblems(page, 'game rules', ['.admin-page']);
   await expectNoSidewaysScroll(page);
   await page.getByLabel('Mentor from level').fill('40');
   await save.click();
-  await expect(page.getByRole('alert')).toHaveText('');
+  await expect(problem).toHaveText('');
   await page.reload();
   await expect(page.getByLabel('Mentor from level')).toHaveValue('40');
 
   await on.uncheck();
   await expect(page.getByLabel('Mentor from level')).toBeHidden();
   await save.click();
-  await expect(page.getByRole('alert')).toHaveText('');
+  await expect(problem).toHaveText('');
   await page.reload();
   await expect(on).not.toBeChecked();
 });

@@ -79,6 +79,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'guilds',
+    title: 'Guilds',
+    body: [
+      'A guild is a bigger group that lasts, with its own chat, shared bank and planned events. Find one or start one under Guild, on the Party screen.',
+      'Where guilds have levels, members earn XP for theirs when they win fights and clear dungeons, up to a limit each day. Your own XP stays yours.',
+      'New levels can bring points, which the leader spends on perks such as more room in the bank. Perks make nobody stronger in a fight.',
+    ],
+  },
+  {
     id: 'dungeons',
     title: 'Dungeons',
     body: [

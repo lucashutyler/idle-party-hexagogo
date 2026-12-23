@@ -5,7 +5,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerThemeSubmissionsMessage, ThemeDesign,
-  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage,
+  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage,
 } from '@idle-party-rpg/shared';
 import type {
   ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerLorePageMessage, ServerPlayerLocationsMessage,
@@ -76,6 +76,7 @@ type GuildBankListener = (message: ServerGuildBankMessage) => void;
 type GuildWarListener = (message: ServerGuildWarMessage) => void;
 type GuildWarHistoryListener = (message: ServerGuildWarHistoryMessage) => void;
 type GuildAchievementsListener = (message: ServerGuildAchievementsMessage) => void;
+type GuildProgressListener = (message: ServerGuildProgressMessage) => void;
 type GuildLogListener = (message: ServerGuildLogMessage) => void;
 type RecapListener = (recap: AwayLedger | null) => void;
 
@@ -150,6 +151,7 @@ export class GameClient {
   private guildWarListeners = new Set<GuildWarListener>();
   private guildWarHistoryListeners = new Set<GuildWarHistoryListener>();
   private guildAchievementsListeners = new Set<GuildAchievementsListener>();
+  private guildProgressListeners = new Set<GuildProgressListener>();
   private guildLogListeners = new Set<GuildLogListener>();
   private recapListeners = new Set<RecapListener>();
   private combatViewRequested = false;
@@ -482,6 +484,14 @@ export class GameClient {
             listener(msg as ServerGuildAchievementsMessage);
           } catch (err) {
             console.error('[GameClient] error in guild achievements listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_progress') {
+        for (const listener of this.guildProgressListeners) {
+          try {
+            listener(msg as ServerGuildProgressMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild progress listener:', err);
           }
         }
       } else if (msg.type === 'guild_war') {
@@ -1352,6 +1362,19 @@ export class GameClient {
     return () => { this.guildAchievementsListeners.delete(listener); };
   }
 
+  sendRequestGuildProgress(guildId: string): boolean {
+    return this.sendRaw({ type: 'request_guild_progress', guildId });
+  }
+
+  sendBuyGuildPerk(guildId: string, perkId: string): boolean {
+    return this.sendRaw({ type: 'buy_guild_perk', guildId, perkId });
+  }
+
+  onGuildProgress(listener: GuildProgressListener): () => void {
+    this.guildProgressListeners.add(listener);
+    return () => { this.guildProgressListeners.delete(listener); };
+  }
+
   sendRequestGuildWar(): boolean {
     return this.sendRaw({ type: 'request_guild_war' });
   }
@@ -1763,6 +1786,7 @@ export class GameClient {
     this.guildLogListeners.clear();
     this.guildBankListeners.clear();
     this.guildAchievementsListeners.clear();
+    this.guildProgressListeners.clear();
     this.guildWarListeners.clear();
     this.guildWarHistoryListeners.clear();
     this.guildListListeners.clear();

@@ -59,6 +59,14 @@ describe('guild finder', () => {
     expect(body().textContent).toContain('Full');
   });
 
+  it('shows a guild\'s level only when it has one', () => {
+    const t = open();
+    t.answer([listing('g1', { guildLevel: 4 }), listing('g2')]);
+    const [one, two] = [...document.querySelectorAll('.guild-finder-row')].map(row => row.textContent);
+    expect(one).toContain('Guild level 4 · Average member level 9');
+    expect(two).not.toContain('Guild level');
+  });
+
   it('waits out typing, and ignores the answer to an older search', () => {
     const t = open();
     const first = t.asked();

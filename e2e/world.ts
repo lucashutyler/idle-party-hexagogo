@@ -2,15 +2,16 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { offsetToCube } from '../shared/src/hex/HexUtils';
 import { DEFAULT_MAP_ID } from '../shared/src/hex/MapSchema';
+import { guildBankDay } from '../shared/src/systems/GuildBankTypes';
 import { GAME_PORT } from './ports';
 
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -37,6 +38,20 @@ export const ELEMENT_WOLF = 'e2e_frost_wolf';
 const HERO_LEVEL = 12;
 export const NOVICE_LEVEL = 4;
 export const MENTORING = { mentorMinLevel: HERO_LEVEL, newcomerMaxLevel: 5, xpPercent: 10 };
+
+/** Kills pay nothing, so what a guild has earned stays put while its heroes fight. */
+export const GUILD_LEVELS = {
+  killXp: {}, clearXp: 50, memberDailyCap: 2_000, levels: [{ xp: 1_000 }, { xp: 3_000, points: 2 }, { xp: 12_500 }],
+  perks: [
+    { id: 'shelves', name: 'Sturdier Shelves', description: 'The old shelves were about to give way.', icon: '📦', level: 2, cost: 2, effect: { kind: 'bank_slots', amount: 20 } },
+    { id: 'calendar', name: 'The Quartermaster\'s Long Reckoning', description: 'Plan further ahead, with everyone\'s name on the wall and a nail for every evening of the season.', level: 2, cost: 1, effect: { kind: 'event_slots', amount: 5 } },
+    { id: 'cellar', name: 'Deep Cellar', description: 'Dug under the shelves.', icon: '🕳️', level: 3, cost: 2, requires: ['shelves'], effect: { kind: 'bank_slots', amount: 100 } },
+    { id: 'vault', name: 'Iron Vault', description: 'Nobody remembers who has the key.', icon: '🗝️', level: 4, cost: 1, requires: ['cellar'], effect: { kind: 'bank_slots', amount: 50 } },
+  ],
+};
+/** Level 3, with 3 points. */
+const GUILD_XP = 4_250;
+export const GUILD_XP_TODAY = 1_120;
 
 const START = { col: 2, row: 2 };
 const STORY_ROOM = { col: 1, row: 1 };
@@ -110,13 +125,29 @@ export function writePlayers(dataDir: string): void {
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
             : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
-        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : {}),
+        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : {}),
         ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
       }));
     }
   }
   writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify(accounts));
   writeOldBattle(dataDir);
+}
+
+export function patronGuild(project: string, retry: number): { id: string; name: string } {
+  const place = PROJECTS.findIndex(name => name === project);
+  return { id: `e2e_patrons_${place}_${retry}`, name: `Patrons ${place} ${retry}` };
+}
+
+function patronGuilds(now: number): unknown[] {
+  return PROJECTS.flatMap(project => [0, 1].map((retry) => {
+    const [patron, pupil] = (['patron', 'pupil'] as const).map(role => heroName(role, project, retry));
+    return {
+      info: { ...patronGuild(project, retry), leaderUsername: patron, createdAt: now },
+      members: [{ username: patron, joinedAt: now, role: 'leader' }, { username: pupil, joinedAt: now, role: 'member' }],
+      level: { xp: GUILD_XP, today: { day: guildBankDay(now), members: [{ username: patron, xp: GUILD_XP_TODAY }] } },
+    };
+  }));
 }
 
 /** The veterans' guild won a battle for a guild room today, against a guild that is gone. */
@@ -132,7 +163,7 @@ function writeOldBattle(dataDir: string): void {
   mkdirSync(path.join(dataDir, 'guild-war', 'battles'), { recursive: true });
   writeFileSync(path.join(dataDir, 'guilds.json'), JSON.stringify([{
     info: { id: veterans.guildId, name: veterans.name, tag: veterans.tag, leaderUsername: hero, createdAt: now }, members,
-  }]));
+  }, ...patronGuilds(now)]));
   writeFileSync(path.join(dataDir, 'guild-war', 'state.json'), JSON.stringify({
     nextAt: null, lastDay: day, seed: 'e2e', owners: [], nextId: 2,
     standings: [{ guild: veterans, daysHeld: 3, mostRooms: 1 }, { guild: rivals, daysHeld: 2, mostRooms: 1 }],
@@ -205,7 +236,7 @@ export async function writeContent(): Promise<void> {
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   await put(`themes/${TEST_THEME.id}`, TEST_THEME);
-  await put('game-rules', { mentoring: MENTORING });
+  await put('game-rules', { mentoring: MENTORING, guildLevels: GUILD_LEVELS });
   await put('tile-types/e2e_forge', { id: 'e2e_forge', name: 'Old Dwarven Smelting Hall', icon: '🔥', color: '#883300', traversable: true });
   await put('recipes/e2e_vest', {
     id: 'e2e_vest', name: 'Vest from the Forge', durationSeconds: 600, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'leather_vest', quantity: 1 },

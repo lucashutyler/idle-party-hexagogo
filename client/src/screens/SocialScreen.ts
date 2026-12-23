@@ -8,13 +8,15 @@ import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
 import { openGuildAchievements } from '../ui/GuildAchievementsWindow';
-import { openGuildBank, openGuildBankLimits } from '../ui/GuildBankWindow';
+import { openGuildBank } from '../ui/GuildBankWindow';
+import { openGuildManage } from '../ui/GuildManageWindow';
+import { openGuildProgress } from '../ui/GuildProgressWindow';
 import { canCancelGuildEvent, guildEventHtml, openGuildEventForm, unansweredGuildEvents } from '../ui/guildEvents';
 import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, mentorOf, playerBadgesHtml, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
 import { placeText } from '../ui/playerPlace';
 import { openGuildFinder } from '../ui/GuildFinder';
 import { openGuildWar } from '../ui/GuildWarWindow';
-import { muteEndText, openGuildInfoForm, openGuildListingForm, openGuildLog, openGuildMemberRank, openGuildMuteForm, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
+import { muteEndText, openGuildInfoForm, openGuildLog, openGuildMemberRank, openGuildMuteForm } from '../ui/GuildWindows';
 import type { WorldCache } from '../network/WorldCache';
 import { RARITY_COLORS, RARITY_ORDER, escapeHtml, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
 import { renderItemPopupContent } from '../ui/ItemPopup';
@@ -516,12 +518,10 @@ export class SocialScreen implements Screen {
       if (btn.matches('.social-guild-tool')) {
         switch (btn.dataset.guildTool) {
           case 'info': openGuildInfoForm(this.gameClient); break;
-          case 'tag': openGuildTagForm(this.gameClient); break;
-          case 'finder': openGuildListingForm(this.gameClient); break;
-          case 'ranks': openGuildRankSettings(this.gameClient); break;
+          case 'manage': openGuildManage(this.gameClient); break;
+          case 'progress': openGuildProgress(this.gameClient); break;
           case 'log': openGuildLog(this.gameClient); break;
           case 'bank': openGuildBank(this.gameClient); break;
-          case 'bank_limits': openGuildBankLimits(this.gameClient); break;
           case 'achievements': openGuildAchievements(this.gameClient); break;
           case 'rooms': openGuildWar(this.gameClient, { showRoom: this.showRoom }); break;
         }
@@ -696,6 +696,7 @@ export class SocialScreen implements Screen {
     return JSON.stringify({
       guild: social.guild ?? null,
       rooms: social.guildWarRev !== undefined,
+      level: social.guildLevel,
       self: this.lastState?.username ?? null,
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
       applications: social.guildApplications ?? [],
@@ -1462,7 +1463,7 @@ export class SocialScreen implements Screen {
 
     const muted = new Set((social.guildMutes ?? []).map(m => m.username));
     setHtml(this.panelContainer, `
-      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined)}
+      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined, social.guildLevel)}
       ${this.guildApplicationsHtml(social)}
       ${this.guildEventsHtml(guild, own, social)}
       ${this.sectionLabel('Members', members.length)}
@@ -3079,7 +3080,7 @@ export class SocialScreen implements Screen {
       </div>
       <div class="player-profile-body">
         <div class="profile-class">${this.escapeHtml(profile.className)} ${playerBadgesHtml(profile)}</div>
-        <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}` : 'No Guild'}</div>
+        <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}${profile.guildLevel === undefined ? '' : ` · Guild level ${profile.guildLevel}`}` : 'No Guild'}</div>
         ${this.profileApplyHtml(profile)}
         ${this.profilePlaceHtml(profile)}
         ${this.profileGoToHtml(profile)}
