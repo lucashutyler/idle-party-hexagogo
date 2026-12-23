@@ -15,7 +15,7 @@ import type {
   PlayerLook,
   SetLook,
 } from '@idle-party-rpg/shared';
-import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, activeSetLook, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
+import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, STATUS_RESIST_FIELDS, activeSetLook, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
 import { COMBAT_PACE, MAX_GOLD, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
 import {
   computeEquipmentBonuses,
@@ -129,6 +129,10 @@ const STAT_TOOLTIPS: Record<string, { full: string; desc: string }> = {
   stunResistPercent: { full: 'Stun Resistance', desc: `Stuns and silences on you end sooner. Never above ${MAX_STATUS_RESIST_PERCENT}%.` },
   dotResistPercent: { full: 'Poison and Bleed Resistance', desc: `Poisons, bleeds and curses hurt you less. Never above ${MAX_STATUS_RESIST_PERCENT}%.` },
   ...ELEMENT_RESIST_TOOLTIPS,
+  SOLO: {
+    full: 'On your own',
+    desc: `In rooms, monsters above your level lose this much of their level advantage while you fight alone. It fades from ${SOLO_HELP_FULL_LEVELS + 1} levels above and ends at ${SOLO_HELP_LAST_LEVEL}. Hires count as company, and bosses lose nothing.`,
+  },
 };
 
 export class CharItemsScreen implements Screen {
@@ -732,6 +736,7 @@ export class CharItemsScreen implements Screen {
       xp: char.xp,
       xpNext: char.xpForNextLevel,
       paused: paused?.questId,
+      solo: state.soloHelp,
       defs: this.itemDefsVersion,
     });
     if (statKey !== this.lastStatKey) {
@@ -1122,7 +1127,9 @@ export class CharItemsScreen implements Screen {
       .filter(({ percent }) => percent > 0)
       .map(({ key, percent }) => ({ key, value: `${percent}%`, sub: '' }));
 
-    setHtml(this.statListEl, [...stats, ...resists].map(({ key, value, sub }) => `
+    const solo = state.soloHelp ? [{ key: 'SOLO', value: `${state.soloHelp}%`, sub: '' }] : [];
+
+    setHtml(this.statListEl, [...stats, ...resists, ...solo].map(({ key, value, sub }) => `
       <div class="hero-stat-row">
         <div class="hero-stat-row-head">
           <span class="hero-stat-row-name">${STAT_TOOLTIPS[key].full}${sub ? ` <span class="charitems-stat-sub">${escapeHtml(sub)}</span>` : ''}</span>

@@ -40,6 +40,7 @@ import {
   partyDropFactor,
   rewardFactor,
   activeMentoring,
+  activeSoloHelp,
   mentorXpPercent,
   boostedCoins,
   NO_CONDITIONS,
@@ -91,6 +92,7 @@ import type {
   RoomEntryMemberInfo,
   RoomEntryLabels,
   RoomEntryFailure,
+  SoloHelpRules,
   RoomEntryRequirements,
   HiredHenchman,
   EncounterDefinition,
@@ -1785,7 +1787,9 @@ export class PartyBattleManager {
       entry.recentSkips = [...entry.recentSkips, false].slice(-AUTO_RETREAT_SKIP_WINDOW);
     }
 
-    return createPartyCombatState(players, rolled.monsters, { pace: COMBAT_PACE, monsterGrid: rolled.monsterGrid, modifiers: this.roomModifiers(tileId, conditions) });
+    return createPartyCombatState(players, rolled.monsters, {
+      pace: COMBAT_PACE, monsterGrid: rolled.monsterGrid, modifiers: this.roomModifiers(tileId, conditions), soloHelp: entry.boss ? null : this.soloHelp(),
+    });
   }
 
   /** The boss a party staying in this room fights next. One only passing through, stood down or all paid gets the usual fight. */
@@ -2356,9 +2360,14 @@ export class PartyBattleManager {
         encounters: this.content.getAllEncounters(),
         pace: COMBAT_PACE,
         modifiers: this.roomModifiers(tileId, conditions),
+        soloHelp: this.soloHelp(),
       },
       opts: { partyKey: pk },
     };
+  }
+
+  private soloHelp(): SoloHelpRules | null {
+    return activeSoloHelp(this.content.getGameRules());
   }
 
   /** Forecasting must never break a fight: its failures are logged and dropped. */

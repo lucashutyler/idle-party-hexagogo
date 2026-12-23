@@ -1,3 +1,4 @@
+import { GAME_RULES_KEYS, GAME_RULES_SECTIONS } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../AdminContext';
 import { escapeHtml } from '../api';
 import { openModal } from '../components/Modal';
@@ -16,7 +17,10 @@ function entryName(content: ContentData | null, type: ContentSection, id: string
   }
   if (type === 'maps' || type === 'mapScenery') return content?.world.maps.find(m => m.id === id)?.name ?? id;
   if (type === 'world') return 'World settings';
-  if (type === 'gameRules') return content?.gameRules.guildLevels?.perks.find(p => p.id === id)?.name ?? 'Game rules';
+  if (type === 'gameRules') {
+    const section = GAME_RULES_KEYS.find(key => key === id);
+    return section ? GAME_RULES_SECTIONS[section].label : content?.gameRules.guildLevels?.perks.find(p => p.id === id)?.name ?? 'Game rules';
+  }
   if (type === 'guildWar') return 'Guild war settings';
   const list = content?.[type] as Record<string, { name?: string; displayName?: string }> | undefined;
   const entry = list?.[id];

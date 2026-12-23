@@ -6,7 +6,7 @@ import {
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
   GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME,
-  MAX_GUILD_PERK_REQUIRES, ECONOMY_RULE_INFO, MENTORING_RULE_INFO, MONSTER_TIERS,
+  MAX_GUILD_PERK_REQUIRES, ECONOMY_RULE_INFO, MENTORING_RULE_INFO, MONSTER_TIERS, SOLO_HELP_RULE_INFO,
 } from '@idle-party-rpg/shared';
 import type { WholeRuleInfo, DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
@@ -130,6 +130,7 @@ const GAME_RULES_PATCH_SCHEMA = z.object({
       .describe('The first entry is level 2. Replaced whole.'),
     perks: z.array(GUILD_PERK_SCHEMA).max(MAX_GUILD_PERKS).optional().describe('Replaced whole.'),
   }).nullish().describe('Guilds earn XP from their members\' kills and dungeon clears, and levels give points for perks. null turns it off.'),
+  soloHelp: rulesPatchSchema(SOLO_HELP_RULE_INFO).describe('How much of the level gap a lone fighter of each class is spared against monsters above their level. null turns it off.'),
 }).catchall(z.null());
 
 const GUILD_WAR_SETTINGS_SCHEMA = z.strictObject(Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => [key, guildWarSettingSchema(key)])));

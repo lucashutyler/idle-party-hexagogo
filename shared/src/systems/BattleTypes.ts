@@ -247,6 +247,8 @@ export interface ServerStateMessage {
   factionUnlocks?: Record<string, FactionUnlock[]>;
   /** Gold staked at dice today, over every table. Absent: none, or no dice table here. */
   diceStakedToday?: number;
+  /** The percent of the level gap this player's class is spared while fighting alone. Absent: none. */
+  soloHelp?: number;
   /** What selling pays right here, as a percent of an item's value. Absent: 100. */
   sellPercent?: number;
   /** What it pays away from this shop. Absent: the same as here. */
