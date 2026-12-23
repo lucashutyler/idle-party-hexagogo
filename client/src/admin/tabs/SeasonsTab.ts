@@ -28,18 +28,20 @@ function scheduleText(schedule: SeasonSchedule, now: number): string {
   return next ? `${kind}: from ${bothTimes(next)}` : `${kind}: over`;
 }
 
-function boardText(board: SeasonBoard): string {
+type ArenaNamesById = Readonly<Record<string, { name: string }>> | undefined;
+
+function boardText(board: SeasonBoard, arenas: ArenaNamesById): string {
   const { label } = SEASON_BOARD_INFO[board.kind];
-  if (board.kind === 'arena') return `${label}, ${board.arenaId}`;
+  if (board.kind === 'arena') return `${label}, ${arenas?.[board.arenaId]?.name ?? board.arenaId}`;
   return board.kind === 'player_xp' ? `${label}, levels ${board.minLevel} to ${board.maxLevel}` : label;
 }
 
-function rowHtml(season: SeasonDefinition, readOnly: boolean, now: number): string {
+function rowHtml(season: SeasonDefinition, readOnly: boolean, now: number, arenas: ArenaNamesById): string {
   const problems = seasonProblems(season);
   const id = escapeHtml(String(season.id));
   const cells = problems.length > 0 ? `<td colspan="2">${escapeHtml(problems.join(' '))}</td>` : `
         <td>${escapeHtml(scheduleText(season.schedule, now))}</td>
-        <td>${season.ladders.map(({ name, board }) => `<div>${escapeHtml(`${name} (${boardText(board)})`)}</div>`).join('')}</td>`;
+        <td>${season.ladders.map(({ name, board }) => `<div>${escapeHtml(`${name} (${boardText(board, arenas)})`)}</div>`).join('')}</td>`;
   return `
       <tr>
         <td>${escapeHtml(String(season.icon ?? ''))}</td>
@@ -72,7 +74,7 @@ export class SeasonsTab implements Tab {
         <div class="admin-table-wrap">
           <table class="admin-table">
             <thead><tr><th></th><th>Name</th><th>When</th><th>Ladders</th>${readOnly ? '' : '<th>Actions</th>'}</tr></thead>
-            <tbody>${seasons.map(season => rowHtml(season, readOnly, now)).join('')}</tbody>
+            <tbody>${seasons.map(season => rowHtml(season, readOnly, now, content.arenas)).join('')}</tbody>
           </table>
         </div>
         <div class="admin-page-header"><h2>On this server now</h2></div>
@@ -98,7 +100,7 @@ export class SeasonsTab implements Tab {
   }
 
   private showStatus(el: HTMLElement, status: SeasonAdminStatus, ctx: AdminContext): void {
-    el.innerHTML = seasonStatusHtml(status, ctx.me?.isSuperAdmin === true);
+    el.innerHTML = seasonStatusHtml(status, ctx.me?.isSuperAdmin === true, ctx.getDisplayContent()?.arenas);
     const { current } = status;
     if (!current) return;
     el.querySelectorAll<HTMLButtonElement>('.se-end').forEach(btn => btn.addEventListener('click', async () => {
@@ -281,31 +283,31 @@ export function readSeasonForm(root: ParentNode, id: string): SeasonDefinition {
   return { id, name: valueIn(root, '#sef-name'), description: valueIn(root, '#sef-description'), ...(icon ? { icon } : {}), schedule: readSchedule(root), ladders };
 }
 
-function standingsHtml(ladders: readonly { name: string; board: SeasonBoard; rows: readonly SeasonRow[] }[]): string {
+function standingsHtml(ladders: readonly { name: string; board: SeasonBoard; rows: readonly SeasonRow[] }[], arenas: ArenaNamesById): string {
   return ladders.map(({ name, board, rows }) => `
-          <h4>${escapeHtml(`${name} (${boardText(board)})`)}</h4>
+          <h4>${escapeHtml(`${name} (${boardText(board, arenas)})`)}</h4>
           ${rows.length === 0 ? '<p class="admin-form-hint">Nobody has a score.</p>' : `<ol class="se-standings">${rows.slice(0, SHOWN_PLACES).map(({ rank, name: who, score }) =>
             `<li value="${Number(rank)}">${escapeHtml(who ?? 'A former player')}: ${Number(score).toLocaleString()}</li>`).join('')}</ol>`}`).join('');
 }
 
-function pastHtml(season: PastSeasonView & { owed?: number }): string {
+function pastHtml(season: PastSeasonView & { owed?: number }, arenas: ArenaNamesById): string {
   return `
         <details>
           <summary>${escapeHtml(season.name)}, ended ${escapeHtml(bothTimes(season.endsAt))}${season.owed ? `. ${Number(season.owed)} player(s) still wait for their prizes` : ''}</summary>
-          ${standingsHtml(season.ladders)}
+          ${standingsHtml(season.ladders, arenas)}
         </details>`;
 }
 
-export function seasonStatusHtml({ current, next, past }: SeasonAdminStatus, canEnd: boolean): string {
+export function seasonStatusHtml({ current, next, past }: SeasonAdminStatus, canEnd: boolean, arenas?: ArenaNamesById): string {
   const now = current ? `
         <h3>${escapeHtml(current.name)}</h3>
         <p>${escapeHtml(`From ${bothTimes(current.startsAt)} to ${bothTimes(current.endsAt)}.`)}</p>
-        ${standingsHtml(current.ladders)}
+        ${standingsHtml(current.ladders, arenas)}
         ${canEnd ? `<div class="admin-modal-actions">
           <button type="button" class="admin-btn admin-btn-danger se-end" data-award="true">End now and give prizes</button>
           <button type="button" class="admin-btn admin-btn-danger se-end" data-award="false">End now without prizes</button>
         </div>` : ''}` : '<p class="admin-form-hint">No season is running.</p>';
   return `${now}
         ${next ? `<p>${escapeHtml(`Next: ${next.name}, ${bothTimes(next.startsAt)}.`)}</p>` : ''}
-        ${past.length > 0 ? `<h3>Past seasons</h3>${past.map(pastHtml).join('')}` : ''}`;
+        ${past.length > 0 ? `<h3>Past seasons</h3>${past.map(season => pastHtml(season, arenas)).join('')}` : ''}`;
 }

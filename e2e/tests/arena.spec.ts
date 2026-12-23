@@ -61,6 +61,8 @@ test('a party signs up once everyone agrees, enters a tournament and withdraws',
   await mate.locator('.notif-row-main').filter({ hasText: ARENA.name }).click();
   const invite = mate.getByRole('dialog', { name: 'Arena', exact: true });
   await expect(invite).toContainText(`${champion} asks you to sign up together`);
+  await expect(invite.getByText('Sign up', { exact: true })).toHaveCount(0);
+  await expect(invite.getByText('Everyone has 10 times their usual health.')).toBeVisible();
   await expectBigButtons(invite);
   await check(mate, 'arena invite');
   await invite.getByRole('button', { name: 'Join the team' }).click();
@@ -72,6 +74,7 @@ test('a party signs up once everyone agrees, enters a tournament and withdraws',
   await expect(arena).toBeHidden();
   await page.locator('#btn-arena').click();
   await expect(arena.locator('.arena-own')).toContainText('No matches yet');
+  await expect(arena.locator('.arena-cell-taken .arena-cell-level')).toHaveCount(2);
   await arena.getByRole('button', { name: 'Use our party places' }).click();
   await expect(arena.locator('[aria-disabled="true"]')).toHaveCount(0);
   await expect(arena.getByRole('alert')).toHaveCount(0);

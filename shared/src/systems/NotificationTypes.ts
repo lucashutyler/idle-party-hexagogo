@@ -90,6 +90,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'season_ended', category: 'world_event', label: 'You or your guild won something in a season', defaultChannels: ['in_app'] },
   { eventKey: 'season_started', category: 'world_event', label: 'A new season started', defaultChannels: [] },
   { eventKey: 'arena_team_invite', category: 'world_event', label: 'Your party wants to sign up for an arena with you', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_team_news', category: 'world_event', label: 'What became of your arena team or its sign-up', defaultChannels: ['in_app'] },
   { eventKey: 'arena_tournament_result', category: 'world_event', label: 'An arena tournament you were in is over', defaultChannels: ['in_app'] },
   { eventKey: 'arena_round_result', category: 'world_event', label: 'Your arena team fought a match', defaultChannels: [] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
@@ -316,6 +317,7 @@ export function resolveNotificationNavigation(
       return { kind: 'season', part: 'past', ...(typeof occurrence === 'string' ? { occurrence } : {}) };
     }
     case 'arena_team_invite':
+    case 'arena_team_news':
     case 'arena_tournament_result':
     case 'arena_round_result': {
       const arenaId = entry.payload?.arenaId;

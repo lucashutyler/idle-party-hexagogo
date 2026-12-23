@@ -30,6 +30,7 @@ export function openArenaMatch(gameClient: GameClient, matchId: string): void {
     </div>`;
   const body = overlay.querySelector('.guild-log-body')!;
   let match: ArenaMatchLog | null = null;
+  let ownSide: 'a' | 'b' = 'a';
   let log: DuelLog | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -37,8 +38,7 @@ export function openArenaMatch(gameClient: GameClient, matchId: string): void {
     if (!match || !log) return;
     const self = gameClient.lastState?.username ?? '';
     const { a, b, winner, at, cut } = match;
-    const isB = b.some(({ username }) => username === self);
-    const [own, foes, ownSide] = isB ? [b, a, 'b'] : [a, b, 'a'];
+    const [own, foes] = ownSide === 'b' ? [b, a] : [a, b];
     const result = (isOwn: boolean): string => (winner === null ? 'Draw' : (winner === ownSide) === isOwn ? 'Won' : 'Lost');
     setHtml(body, `
       <div class="guild-bank-note">${momentText(at)}. ${matchReasonText(match)}</div>
@@ -63,11 +63,11 @@ export function openArenaMatch(gameClient: GameClient, matchId: string): void {
       if (message.match.id !== matchId || match) return;
       clearTimeout(timer);
       match = message.match;
+      ownSide = message.own;
       const names = (team: readonly ArenaFighter[]): string[] => team.map(({ username }) => username);
-      const self = gameClient.lastState?.username ?? '';
-      const [own, foes] = names(match.b).includes(self) ? [match.b, match.a] : [match.a, match.b];
+      const [own, foes] = ownSide === 'b' ? [match.b, match.a] : [match.a, match.b];
       const formatter = new CombatLogFormatter();
-      formatter.setRoster(self, names(own), names(foes));
+      formatter.setRoster(gameClient.lastState?.username ?? '', names(own), names(foes));
       log = new DuelLog(match.log, formatter);
       paint();
     }),

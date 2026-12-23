@@ -20,6 +20,16 @@ export interface ArenaFighterInfo {
   fight(gridPosition: PartyGridPosition): PartyCombatantInit;
 }
 
+/** What became of a team, for its players who didn't do it themselves. */
+export interface ArenaTeamNews {
+  kind: 'started' | 'declined' | 'taken_back' | 'joined_another' | 'lapsed' | 'withdrawn' | 'ended';
+  arenaId: string;
+  teamId: string;
+  to: string[];
+  /** Whose doing it was. */
+  by?: string;
+}
+
 export interface ArenaWorld {
   definitions(): Iterable<ArenaDefinition>;
   prize(cosmeticId: string): ArenaPrize | undefined;
@@ -31,6 +41,7 @@ export interface ArenaWorld {
   /** Undefined without a live session or a character. */
   fighter(username: string): ArenaFighterInfo | undefined;
   lastSeenAt(username: string): number;
+  tellTeam(news: ArenaTeamNews): void;
 }
 
 /** What a team is held to: an arena as content has it, or as a tournament copied it. */
@@ -100,6 +111,8 @@ export class ArenaBook implements UsernameKeyed {
     }
     for (const { owed = [] } of this.state.tournaments) for (const result of owed) result.username = swap(result.username);
     this.changed();
+    // At once: a team with a name that has no account is ended after a restart.
+    this.flush().catch(err => console.error('[Arenas] Failed to save after a rename; trying again soon:', err));
   }
 
   /** Teams and ratings go; prizes that are still owed stay. */
@@ -121,9 +134,16 @@ export class ArenaBook implements UsernameKeyed {
     return this.state.teams.find(team => team.arenaId === arenaId && team.status === 'active' && isIn(team, username));
   }
 
+  proposalFor(arenaId: string, members: readonly ArenaMember[]): ArenaTeam | undefined {
+    return this.state.teams.find(team => team.arenaId === arenaId && team.status === 'proposed' && areSamePlayers(team, members));
+  }
+
   /** The same players get their old team back, with its rating. */
   propose(arenaId: string, captain: string, members: ArenaMember[]): ArenaTeam {
-    for (const team of this.state.teams.filter(other => other.arenaId === arenaId && other.status === 'proposed' && other.captain === captain)) this.withdraw(team);
+    for (const team of this.state.teams.filter(other => other.arenaId === arenaId && other.status === 'proposed' && other.captain === captain)) {
+      this.tell('taken_back', team, captain, members);
+      this.withdraw(team);
+    }
     let team = this.state.teams.find(other => other.arenaId === arenaId && areSamePlayers(other, members));
     if (!team) {
       team = {
@@ -137,11 +157,21 @@ export class ArenaBook implements UsernameKeyed {
     return team;
   }
 
-  activate(team: ArenaTeam): void {
+  activate(team: ArenaTeam, by: string): void {
     this.setStatus(team, 'active');
     team.satOutAt = this.now();
+    this.tell('started', team, by);
     const rivals = this.state.teams.filter(other => other.arenaId === team.arenaId && other.status === 'proposed' && other.members.some(({ username }) => isIn(team, username)));
-    for (const rival of rivals) this.withdraw(rival);
+    for (const rival of rivals) {
+      this.tell('joined_another', rival, rival.members.find(({ username }) => isIn(team, username))!.username, team.members);
+      this.withdraw(rival);
+    }
+  }
+
+  /** Tells the players of a team who are still here, besides `by` and `except`. */
+  tell(kind: ArenaTeamNews['kind'], { id, arenaId, members }: ArenaTeam, by?: string, except: readonly ArenaMember[] = []): void {
+    const to = members.map(({ username }) => username).filter(name => name !== by && !except.some(({ username }) => username === name) && this.world.hasAccount(name));
+    if (to.length > 0) this.world.tellTeam({ kind, arenaId, teamId: id, to, ...(by === undefined ? {} : { by }) });
   }
 
   withdraw(team: ArenaTeam): void {
@@ -218,8 +248,12 @@ export class ArenaBook implements UsernameKeyed {
   dropStale(): void {
     const now = this.now();
     for (const team of this.state.teams) {
+      if (team.status === 'withdrawn') continue;
+      const isEnded = team.members.some(({ username }) => !this.world.hasAccount(username));
       const isLapsed = team.status === 'proposed' && now - team.since >= ARENA_PROPOSAL_HOURS * HOUR_MS;
-      if (isLapsed || (team.status !== 'withdrawn' && team.members.some(({ username }) => !this.world.hasAccount(username)))) this.setStatus(team, 'withdrawn');
+      if (!isEnded && !isLapsed) continue;
+      this.tell(isEnded ? 'ended' : 'lapsed', team);
+      this.setStatus(team, 'withdrawn');
     }
     const kept = this.state.teams.filter(team => team.status !== 'withdrawn' || (hasPlayed(team) && now - team.since < FORMER_TEAM_DAYS * DAY_MS) || this.isReferenced(team));
     if (kept.length === this.state.teams.length) return;
@@ -230,12 +264,15 @@ export class ArenaBook implements UsernameKeyed {
   private setStatus(team: ArenaTeam, status: ArenaTeam['status']): void {
     team.status = status;
     team.since = this.now();
+    if (status === 'withdrawn') {
+      for (const run of this.state.tournaments) if (run.state === 'open') run.entrants = run.entrants.filter(id => id !== team.id);
+    }
     this.changed();
   }
 
   private isReferenced(team: ArenaTeam): boolean {
     const { matches, rounds, tournaments } = this.state;
-    const isOne = (match: { a: string; b: string | null }): boolean => match.a === team.id || match.b === team.id;
+    const isOne = (match: { a: string | null; b: string | null }): boolean => match.a === team.id || match.b === team.id;
     return matches.some(isOne) || Object.values(rounds).some(({ pending }) => pending.some(isOne)) || tournaments.some(({ entrants }) => entrants.includes(team.id));
   }
 }

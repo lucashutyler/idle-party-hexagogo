@@ -2,7 +2,7 @@ import type { ArenaView } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { ArenaFeed } from './ArenaFeed';
 import { openArenaMatch } from './ArenaMatchWindow';
-import { arenaHeadHtml, arenaMissingHtml, ladderHtml, matchesHtml, proposalHtml, signUpHtml, teamHtml, tournamentHtml } from './arenaText';
+import { arenaHeadHtml, arenaMissingHtml, isForParty, ladderHtml, matchesHtml, proposalHtml, rulesHtml, signUpHtml, teamHtml, tournamentHtml } from './arenaText';
 import { confirmDialog } from './ConfirmDialog';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
@@ -53,10 +53,11 @@ export function openArena(gameClient: GameClient, onUserClick: OpenPlayer, arena
     const busy = feed.isChanging;
     if (tab === 'ladder') return ladderHtml(arena);
     if (tab === 'tournaments') return arena.tournaments.map(cup => tournamentHtml(cup, arena, busy)).join('');
-    const hasAsked = arena.proposals.some(({ captain }) => captain === username);
+    const isAsking = arena.proposals.some(team => team.captain === username || isForParty(team, social?.party));
     return `
-      ${arena.proposals.map(team => proposalHtml(team, username, busy)).join('')}
-      ${arena.myTeam ? teamHtml(arena.myTeam, arena, username, busy) + matchesHtml(arena.myTeam) : hasAsked ? '' : signUpHtml(arena, social?.party, username, busy)}`;
+      ${arena.proposals.map(team => proposalHtml(team, arena, username, busy)).join('')}
+      ${arena.myTeam ? teamHtml(arena.myTeam, arena, username, busy) + matchesHtml(arena.myTeam) : isAsking ? '' : signUpHtml(arena, social?.party, username, busy)}
+      ${rulesHtml(arena)}`;
   };
   const bodyHtml = (arena: ArenaView | undefined): string => {
     if (!arena) return arenaMissingHtml(feed);

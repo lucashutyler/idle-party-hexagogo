@@ -76,6 +76,22 @@ describe('arenas in the game', () => {
     expect(view('Bo').proposals).toHaveLength(1);
   });
 
+  it('tell a team mate what became of the sign-up and the team', () => {
+    signUp('Ada', 'Bo');
+    pm().changeArenaTeam('Bo', { type: 'arena_withdraw', teamId: view('Bo').myTeam!.id });
+    expect(inbox('Ada', 'arena_team_news').map(({ body }) => body).sort()).toEqual(['Bo withdrew your team from Pit.', 'Everyone has agreed. Your team is signed up for Pit.']);
+    expect(inbox('Bo', 'arena_team_news')).toEqual([]);
+    expect(inbox('Ada', 'arena_team_news')[0].payload).toEqual({ arenaId: 'pit' });
+  });
+
+  it('count someone as here until they leave', async () => {
+    const calls = () => vi.mocked(world.accountStore.updateLastActive).mock.calls.filter(([name]) => name === 'Ada').length;
+    const before = calls();
+    const connections = (pm() as unknown as { playerConnections: Map<string, Set<never>> }).playerConnections.get('Ada')!;
+    for (const ws of [...connections]) pm().removeConnection(ws);
+    expect(calls()).toBe(before + 1);
+  });
+
   it('refuse players who have blocked each other', () => {
     session('Bo').blockUser('Ada', 'all');
     expect(pm().changeArenaTeam('Ada', { type: 'arena_propose', arenaId: 'pit' })).toContain('can\'t sign up together');

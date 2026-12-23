@@ -5,6 +5,8 @@ import type {
 import { isIn } from './ArenaBook.js';
 import type { ArenaBook } from './ArenaBook.js';
 import { outcomeFor } from './ArenaRounds.js';
+import { runIdOf, winnerOf } from './ArenaTournaments.js';
+import type { ArenaTournaments } from './ArenaTournaments.js';
 import type { ArenaTeam, ArenaTournamentRun, BracketMatch } from './ArenaStore.js';
 import type { Arenas } from './Arenas.js';
 
@@ -12,7 +14,7 @@ const PROPOSAL_MS = ARENA_PROPOSAL_HOURS * 60 * 60_000;
 
 export function arenaViews(arenas: readonly ArenaDefinition[], { parts: { book, rounds, tournaments } }: Arenas, username: string): ArenaView[] {
   return arenas.map((arena) => {
-    const { rules, tournaments: planned = [], ...shown } = arena;
+    const { rules, tournaments: _planned, ...shown } = arena;
     const active = book.activeTeams(arena.id);
     const mine = active.find(team => isIn(team, username));
     const ladder = ladderOf(book, active, mine);
@@ -27,7 +29,7 @@ export function arenaViews(arenas: readonly ArenaDefinition[], { parts: { book, 
       teams: active.length,
       ladder: ladder.slice(0, ARENA_LADDER_ROWS),
       ...(own ? { own } : {}),
-      tournaments: planned.map(tournament => tournamentView(book, arena, tournament, tournaments.latest(arena.id, tournament.id), mine)),
+      tournaments: tournamentViews(book, arena, tournaments, mine),
     };
   });
 }
@@ -77,7 +79,10 @@ function teamView(book: ArenaBook, team: ArenaTeam, arena: ArenaDefinition): Are
   const sitsOut = book.sitOutReasons(team, arena);
   return {
     id, captain, status: status === 'proposed' ? 'proposed' : 'active',
-    members: members.map(({ username, gridPosition }) => ({ username, gridPosition, accepted: accepted.includes(username) })),
+    members: members.map(({ username, gridPosition }) => {
+      const fighter = book.world.fighter(username);
+      return { username, gridPosition, accepted: accepted.includes(username), ...(fighter ? { className: fighter.className, level: fighter.level } : {}) };
+    }),
     ...(status === 'proposed' ? { lapsesAt: since + PROPOSAL_MS } : {}),
     rating, wins, losses, draws,
     ...(sitsOut.length > 0 ? { sitsOut } : {}),
@@ -92,34 +97,54 @@ function teamView(book: ArenaBook, team: ArenaTeam, arena: ArenaDefinition): Are
   };
 }
 
-function tournamentView(book: ArenaBook, arena: ArenaDefinition, planned: ArenaTournament, run: ArenaTournamentRun | undefined, mine: ArenaTeam | undefined): ArenaTournamentView {
+/** The planned ones, then those that go on although a deploy has moved or removed them. */
+function tournamentViews(book: ArenaBook, arena: ArenaDefinition, tournaments: ArenaTournaments, mine: ArenaTeam | undefined): ArenaTournamentView[] {
   const now = book.now();
-  const window = arena.closed ? null : currentOccurrence(planned.schedule, now);
-  const opensAt = arena.closed || window ? null : nextStart(planned.schedule, now);
-  const isOpen = window !== null && (!run || run.state === 'open' || run.closesAt !== window.endsAt);
-  const shown = isOpen && run?.state !== 'open' ? undefined : run;
+  const others = new Set(tournaments.underWay(arena.id));
+  const planned = (arena.tournaments ?? []).map((tournament) => {
+    const window = arena.closed ? null : currentOccurrence(tournament.schedule, now);
+    const opensAt = arena.closed || window ? null : nextStart(tournament.schedule, now);
+    const current = window ? tournaments.run(runIdOf(arena.id, tournament.id, window.startsAt)) : undefined;
+    const canEnter = window !== null && (!current || current.state === 'open');
+    const latest = tournaments.latest(arena.id, tournament.id);
+    const run = current ?? (canEnter && latest?.state === 'open' ? undefined : latest);
+    if (run) others.delete(run);
+    return tournamentView(book, tournament, run, mine, { opensAt, entriesUntil: canEnter ? window.endsAt : null });
+  });
+  return [...planned, ...[...others].map(run => tournamentView(book, run.tournament, run, mine, { opensAt: null, entriesUntil: null }))];
+}
+
+function tournamentView(
+  book: ArenaBook, planned: ArenaTournament, run: ArenaTournamentRun | undefined, mine: ArenaTeam | undefined,
+  { opensAt, entriesUntil }: { opensAt: number | null; entriesUntil: number | null },
+): ArenaTournamentView {
+  const shown = entriesUntil !== null && run?.state !== 'open' ? undefined : run;
+  const closesAt = shown?.state === 'open' ? shown.closesAt : entriesUntil;
   const { id, name, maxTeams, roundMinutes, rewards = [] } = shown?.state === 'open' || shown?.state === 'running' ? shown.tournament : planned;
-  const last = run?.rounds[run.rounds.length - 1]?.[0];
+  const last = run?.state === 'over' ? run.rounds[run.rounds.length - 1]?.[0] : undefined;
+  const champion = last && winnerOf(last);
   return {
     id, name, maxTeams, roundMinutes,
     rewards: rewards.map(({ toPlace, cosmeticIds }) => ({ toPlace, prizes: cosmeticIds.flatMap(cosmeticId => book.world.prize(cosmeticId) ?? []) })),
-    ...(isOpen ? { closesAt: shown?.closesAt ?? window.endsAt } : {}),
+    ...(closesAt !== null ? { closesAt } : {}),
+    ...(closesAt !== null && entriesUntil === null ? { entriesClosed: true as const } : {}),
     ...(opensAt !== null ? { opensAt } : {}),
     entrants: shown?.entrants.length ?? 0,
     ...(mine && shown?.entrants.includes(mine.id) ? { entered: true as const } : {}),
     ...(run?.state === 'running' ? { nextRoundAt: run.nextRoundAt } : {}),
     ...(run && run.rounds.length > 0 ? { rounds: bracketView(book, run.rounds, mine) } : {}),
-    ...(run?.state === 'over' && last ? { champion: namesOf(book, book.team(last.winner === 'b' ? last.b! : last.a)) } : {}),
+    ...(champion ? { champion: namesOf(book, book.team(champion)) } : {}),
+    ...(champion === null ? { noChampion: true as const } : {}),
     ...(run?.state === 'called_off' ? { calledOff: true as const } : {}),
   };
 }
 
 /** Rounds still to come are there without names. */
 function bracketView(book: ArenaBook, rounds: readonly BracketMatch[][], mine: ArenaTeam | undefined): ArenaBracketMatchView[][] {
-  const known = rounds.map(round => round.map(({ a, b, winner, score, walkover }): ArenaBracketMatchView => ({
-    a: namesOf(book, book.team(a)),
+  const known = rounds.map(round => round.map(({ a, b, winner, neither, score, walkover }): ArenaBracketMatchView => ({
+    a: a === null ? null : namesOf(book, book.team(a)),
     ...(b === null ? {} : { b: namesOf(book, book.team(b)) }),
-    ...(winner ? { winner } : {}), ...(score ? { score } : {}), ...(walkover ? { walkover } : {}),
+    ...(winner ? { winner } : {}), ...(neither || a === null ? { neither: true as const } : {}), ...(score ? { score } : {}), ...(walkover ? { walkover } : {}),
     ...(mine && (a === mine.id || b === mine.id) ? { own: true as const } : {}),
   })));
   for (let size = (rounds[rounds.length - 1]?.length ?? 1) / 2; size >= 1; size /= 2) known.push(Array.from({ length: size }, () => ({ a: null, b: null })));

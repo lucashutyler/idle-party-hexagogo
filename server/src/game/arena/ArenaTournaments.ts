@@ -20,6 +20,15 @@ export class ArenaTournaments {
 
   constructor(private readonly book: ArenaBook) {}
 
+  run(id: string): ArenaTournamentRun | undefined {
+    return this.runs.find(run => run.id === id);
+  }
+
+  /** Runs of an arena that take entries or are being played, also of tournaments that content has moved or dropped. */
+  underWay(arenaId: string): ArenaTournamentRun[] {
+    return this.runs.filter(({ arena, state }) => arena.id === arenaId && (state === 'open' || state === 'running'));
+  }
+
   /** The newest run of a tournament. */
   latest(arenaId: string, tournamentId: string): ArenaTournamentRun | undefined {
     return this.runs.filter(run => run.arena.id === arenaId && run.tournament.id === tournamentId).pop();
@@ -30,8 +39,8 @@ export class ArenaTournaments {
     const now = this.book.now();
     const window = arena.closed ? null : currentOccurrence(tournament.schedule, now);
     if (!window) return 'This tournament isn\'t taking entries right now.';
-    const id = JSON.stringify([arena.id, tournament.id, window.startsAt]);
-    let run = this.runs.find(other => other.id === id);
+    const id = runIdOf(arena.id, tournament.id, window.startsAt);
+    let run = this.run(id);
     if (run && run.state !== 'open') return 'This tournament has already started.';
     const [reason] = this.book.sitOutReasons(team, run?.arena ?? arena);
     if (reason) return reason;
@@ -113,14 +122,17 @@ export class ArenaTournaments {
     const round = run.rounds[run.rounds.length - 1];
     await book.flush();
     for (const match of round) {
-      if (!match.winner) await this.playMatch(run, match, run.rounds.length);
-      if (!match.winner) return;
+      if (!isOver(match)) await this.playMatch(run, match, run.rounds.length);
+      if (!isOver(match)) return;
     }
     if (!this.runs.includes(run)) return;
     if (round.length === 1) this.finish(run);
     else {
       const through = round.map(winnerOf);
-      run.rounds.push(Array.from({ length: through.length / 2 }, (_, i) => ({ a: through[2 * i], b: through[2 * i + 1], seed: newSeed() })));
+      run.rounds.push(Array.from({ length: through.length / 2 }, (_, i) => {
+        const [a, b] = [through[2 * i], through[2 * i + 1]];
+        return { a: a ?? b, b: a === null ? null : b, seed: newSeed() };
+      }));
       run.nextRoundAt = book.now() + run.tournament.roundMinutes * MINUTE_MS;
     }
     book.changed();
@@ -128,16 +140,17 @@ export class ArenaTournaments {
     await book.flush();
   }
 
-  /** `a` is the better seed, and goes through when nothing else decides it. Leaves no winner only when the server is stopping. */
+  /** The better seed goes through when nothing else decides it. The match is left as it was only when the server is stopping. */
   private async playMatch(run: ArenaTournamentRun, match: BracketMatch, round: number): Promise<void> {
     const { book } = this;
     const { arena, tournament } = run;
-    const [a, b] = [book.team(match.a), match.b === null ? undefined : book.team(match.b)];
+    const [a, b] = [match.a, match.b].map(id => (id === null ? undefined : book.team(id)));
     const games: { id: string; winner: 'a' | 'b' | null; hasLog: boolean }[] = [];
     const wins = (side: 'a' | 'b'): number => games.filter(({ winner }) => winner === side).length;
-    if (match.b !== null && book.canFight(a, arena) && book.canFight(b, arena)) {
+    const isPlayedOut = (): boolean => games.length >= TOURNAMENT_GAMES || wins('a') >= TOURNAMENT_WINS || wins('b') >= TOURNAMENT_WINS;
+    if (book.canFight(a, arena) && book.canFight(b, arena)) {
       try {
-        while (games.length < TOURNAMENT_GAMES && wins('a') < TOURNAMENT_WINS && wins('b') < TOURNAMENT_WINS && book.canFight(a, arena) && book.canFight(b, arena)) {
+        while (!isPlayedOut() && book.canFight(a, arena) && book.canFight(b, arena)) {
           const id = newId();
           const fought = await book.fight(a, b, arena, { id, arenaId: arena.id, seed: `${match.seed}:${games.length}` });
           if (!fought) return;
@@ -149,14 +162,18 @@ export class ArenaTournaments {
       // A master reset meanwhile takes the tournament and its teams away.
       if (!this.runs.includes(run)) return;
       match.score = [wins('a'), wins('b')];
-      match.winner = match.score[1] > match.score[0] ? 'b' : 'a';
       for (const { id, winner, hasLog } of games) {
         book.addMatch({ id, arenaId: arena.id, at: book.now(), a: a.id, b: b.id, winner, ratingChange: 0, tournament: { name: tournament.name, round }, ...(hasLog ? { hasLog: true as const } : {}) });
       }
-    } else {
-      match.winner = match.b !== null && !book.canFight(a, arena) && book.canFight(b, arena) ? 'b' : 'a';
-      if (match.b !== null) match.walkover = true;
     }
+    const [canA, canB] = [book.canFight(a, arena), book.canFight(b, arena)];
+    if (isPlayedOut() || (canA && canB)) {
+      const lead = wins('a') - wins('b') || seedOf(run, match.b) - seedOf(run, match.a);
+      match.winner = lead > 0 ? 'a' : 'b';
+    } else if (canA || canB) {
+      match.winner = canA ? 'a' : 'b';
+      if (match.b !== null) match.walkover = true;
+    } else match.neither = true;
     book.changed();
   }
 
@@ -164,9 +181,10 @@ export class ArenaTournaments {
     const places = new Map<string, number>();
     run.rounds.forEach((round, index) => {
       const place = 2 ** (run.rounds.length - index - 1) + 1;
-      for (const match of round) if (match.b !== null) places.set(match.winner === 'a' ? match.b : match.a, place);
+      for (const match of round) for (const id of [match.a, match.b]) if (id !== null && id !== winnerOf(match)) places.set(id, place);
     });
-    places.set(winnerOf(run.rounds[run.rounds.length - 1][0]), 1);
+    const champion = winnerOf(run.rounds[run.rounds.length - 1][0]);
+    if (champion !== null) places.set(champion, 1);
     run.state = 'over';
     run.owed = this.resultsOf(run, places);
   }
@@ -191,6 +209,21 @@ export class ArenaTournaments {
   }
 }
 
-function winnerOf({ a, b, winner }: BracketMatch): string {
-  return winner === 'b' && b !== null ? b : a;
+/** Names one run of a tournament by when its entries open. */
+export function runIdOf(arenaId: string, tournamentId: string, startsAt: number): string {
+  return JSON.stringify([arenaId, tournamentId, startsAt]);
+}
+
+export function winnerOf({ a, b, winner }: BracketMatch): string | null {
+  return winner === 'a' ? a : winner === 'b' ? b : null;
+}
+
+function isOver({ winner, neither }: BracketMatch): boolean {
+  return winner !== undefined || neither === true;
+}
+
+/** 0 for the best. The first round is drawn in a fixed order of seeds, which gives them back. */
+function seedOf({ rounds: [first] }: ArenaTournamentRun, teamId: string | null): number {
+  const drawn = first.flatMap(({ a, b }) => [a, b]);
+  return Number(seedBracket(drawn.map((_, seed) => String(seed))).flat()[drawn.indexOf(teamId)]);
 }

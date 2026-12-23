@@ -299,6 +299,9 @@ export interface ArenaMemberView {
   username: string;
   gridPosition: PartyGridPosition;
   accepted: boolean;
+  /** Absent for someone who isn't in the game right now. */
+  className?: ClassName;
+  level?: number;
 }
 
 /** A team as its members see it. */
@@ -325,6 +328,8 @@ export interface ArenaBracketMatchView {
   a: ArenaNames | null;
   b?: ArenaNames | null;
   winner?: 'a' | 'b';
+  /** Nobody goes through, because no team in it could fight. With `a` null, no team even came this far. */
+  neither?: true;
   /** Games won. */
   score?: [number, number];
   /** The loser couldn't field its team. */
@@ -339,8 +344,10 @@ export interface ArenaTournamentView {
   maxTeams: number;
   roundMinutes: number;
   rewards: { toPlace: number; prizes: ArenaPrize[] }[];
-  /** While teams can enter: when that ends. */
+  /** Until the first round is fought: when that is, and entries end. */
   closesAt?: number;
+  /** Teams that are in stay in, but no more can enter, because the arena or the tournament has changed. */
+  entriesClosed?: true;
   /** When teams can next enter, if they can't now. */
   opensAt?: number;
   entrants: number;
@@ -351,6 +358,8 @@ export interface ArenaTournamentView {
   /** The one under way, or the last one. */
   rounds?: ArenaBracketMatchView[][];
   champion?: ArenaNames;
+  /** It is over, and no team in the final could fight. */
+  noChampion?: true;
   /** Too few teams entered the last one. */
   calledOff?: true;
 }
@@ -418,6 +427,8 @@ export interface ServerArenasMessage {
 export interface ServerArenaMatchMessage {
   type: 'arena_match';
   match: ArenaMatchLog;
+  /** The reader's side. The log has the names of its day, so theirs may not be in it. */
+  own: 'a' | 'b';
 }
 
 /** The arenas on this server, for staff. */

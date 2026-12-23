@@ -32,6 +32,7 @@ import { Seasons } from './seasons/Seasons.js';
 import { DuelQueue } from './DuelQueue.js';
 import { Arenas, NO_ARENA_MATCH } from './arena/Arenas.js';
 import type { ArenaParty } from './arena/Arenas.js';
+import type { ArenaTeamNews } from './arena/ArenaBook.js';
 import type { ArenaMatchReport } from './arena/ArenaRounds.js';
 import type { ArenaResult, ArenaTournamentRun } from './arena/ArenaStore.js';
 import { ARENA_LIMIT, ARENA_LIMIT_REFUSAL } from './social/ChatRateLimiter.js';
@@ -432,6 +433,7 @@ export class PlayerManager {
         return session && profile ? { className: profile.className as ClassName, level: profile.level, fight: position => session.getDuelInfo(position) } : undefined;
       },
       lastSeenAt: username => (this.playerConnections.has(username) ? Date.now() : Date.parse(accountStore.findByUsername(username)?.lastActiveAt ?? '') || 0),
+      tellTeam: news => this.tellArenaTeam(news),
     }, duelQueue, matches => this.tellArenaMatches(matches));
     this.seasons = new Seasons({
       definitions: () => content.seasonList(),
@@ -652,6 +654,7 @@ export class PlayerManager {
       if (wsSet.size === 0) {
         this.playerConnections.delete(username);
         this.rosters.invalidate();
+        this.accountStore.updateLastActive(username).catch(() => {});
         // Trades are async — they persist across disconnect. Nothing to cancel here.
       }
     }
@@ -1439,8 +1442,8 @@ export class PlayerManager {
     const session = this.sessions.get(username);
     if (!session) return GUILD_LOOKUP_BUSY;
     if (!watching && !takeToken(this.arenaMatchBudget, session, now, GUILD_WAR_REQUEST_BURST, GUILD_WAR_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
-    const match = await this.arenas.readMatch(username, matchId);
-    return match ? { type: 'arena_match', match } : NO_ARENA_MATCH;
+    const read = await this.arenas.readMatch(username, matchId);
+    return read ? { type: 'arena_match', ...read } : NO_ARENA_MATCH;
   }
 
   /** Why the change can't be made, or null once it has been. */
@@ -1455,7 +1458,7 @@ export class PlayerManager {
             : arenas.enterTournament(username, msg.arenaId, msg.tournamentId, msg.teamId);
     if (typeof changed === 'string') return changed;
     this.arenaLimits.take(username);
-    if (msg.type !== 'arena_propose') return null;
+    if (msg.type !== 'arena_propose' || changed.status !== 'proposed' || changed.captain !== username) return null;
     const arena = this.content.getArena(msg.arenaId);
     for (const member of changed.members) {
       if (member.username === username) continue;
@@ -1466,6 +1469,23 @@ export class PlayerManager {
       }, { dedupeKey: msg.arenaId, withinMs: PARTY_INVITE_NOTICE_WINDOW_MS });
     }
     return null;
+  }
+
+  private tellArenaTeam({ kind, arenaId, teamId, to, by }: ArenaTeamNews): void {
+    const name = this.content.getArena(arenaId)?.name ?? 'an arena';
+    const isOff = `so your team isn't signed up for ${name}.`;
+    const body = {
+      started: `Everyone has agreed. Your team is signed up for ${name}.`,
+      declined: `${by} said no, ${isOff}`,
+      taken_back: `${by} took back the sign-up for ${name}.`,
+      joined_another: `${by} joined another team, ${isOff}`,
+      lapsed: `Not everyone answered in time, ${isOff}`,
+      withdrawn: `${by} withdrew your team from ${name}.`,
+      ended: `A player has left the game, so your team for ${name} has ended.`,
+    }[kind];
+    for (const username of to) {
+      this.notify.notify(username, 'arena_team_news', { title: 'Arena team', body, payload: { arenaId } }, { dedupeKey: `${teamId}:${kind}`, withinMs: PARTY_INVITE_NOTICE_WINDOW_MS });
+    }
   }
 
   private arenaPartyOf(username: string): ArenaParty | null {
@@ -1627,7 +1647,7 @@ export class PlayerManager {
 
   /** Fights the arena rounds and tournaments that are due, then hands out what the tournaments owe. */
   async tickArenas(): Promise<void> {
-    await this.arenas.tick(new Set([...this.arenas.awaitingReset(this.seasons.arenaRuns()), ...this.seasons.arenasToHold()]));
+    await this.arenas.tick(id => this.arenas.awaitingReset(this.seasons.arenaRuns()).includes(id) || this.seasons.arenasToHold().includes(id));
     await this.arenas.settle(winners => this.givePrizes(winners), (run, results) => this.tellArenaResults(run, results));
   }
 

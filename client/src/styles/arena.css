@@ -39,6 +39,8 @@
 .arena-body .arena-problem { color: var(--text-1); font-weight: 700; }
 .arena-problem { padding-left: 8px; border-left: 3px solid var(--red); font-size: var(--fs-sm); line-height: 1.4; }
 .arena-problem ul { margin: 2px 0; padding-left: 18px; font-weight: 400; }
+.arena-rules { margin: 4px 0; padding-left: 18px; color: var(--text-2); }
+.arena-rules li { padding: 2px 0; }
 .arena-notice {
   margin: 8px 0;
   padding: 8px 10px;

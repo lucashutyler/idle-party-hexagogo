@@ -24,12 +24,12 @@ const STATUS: SeasonAdminStatus = {
   past: [{ ...RUN, occurrence: 'p@1', name: 'Thaw', owed: 2, ladders: [{ id: 'low', name: 'Low', board: { kind: 'guild_xp' }, rows: [{ rank: 1, name: null, score: 5 }] }] }],
 };
 
-function context(seasons: SeasonDefinition[], { readOnly = false, isSuperAdmin = true } = {}): AdminContext {
+function context(seasons: SeasonDefinition[], { readOnly = false, isSuperAdmin = true, arenaName = '' } = {}): AdminContext {
   return {
     me: { isSuperAdmin },
     getDisplayContent: () => ({
       seasons: Object.fromEntries(seasons.map(s => [s.id, s])),
-      arenas: { cave: { id: 'cave', name: 'Cave' } },
+      arenas: { cave: { id: 'cave', name: 'Cave' }, ...(arenaName ? { pit: { id: 'pit', name: arenaName } } : {}) },
       cosmetics: { early: { id: 'early', kind: 'title', name: 'the Early' }, medal: { id: 'medal', kind: 'badge', name: 'Medal' }, moss: { id: 'moss', kind: 'dye', name: 'Moss' } },
     }),
     isReadOnly: () => readOnly, versionQueryParam: () => '?versionId=v1', patchVersionContent: vi.fn(), rerenderTab: vi.fn(),
@@ -74,6 +74,13 @@ describe('SeasonsTab', () => {
       expect(el.textContent).toContain(text);
     }
     expect(el.querySelector('b')).toBeNull();
+  });
+
+  it('names the arena of a ladder, or gives its id once it has gone', async () => {
+    status = { past: [{ ...RUN, occurrence: 'p@1', name: 'Thaw', ladders: [{ id: 't', name: 'Old teams', board: { kind: 'arena', arenaId: 'pit' }, rows: [] }] }] };
+    const named = await page(context([QUARTERLY], { arenaName: 'The Pit' }));
+    for (const text of ['Teams (Arena rating, The Pit)', 'Old teams (Arena rating, The Pit)']) expect(named.textContent).toContain(text);
+    expect((await page(context([QUARTERLY]))).textContent).toContain('Teams (Arena rating, pit)');
   });
 
   it('shows a damaged one instead of failing', async () => {

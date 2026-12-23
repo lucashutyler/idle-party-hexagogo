@@ -27,7 +27,7 @@ describe('resolveNotificationNavigation', () => {
   });
 
   it('opens the arena that the news is about', () => {
-    for (const eventKey of ['arena_team_invite', 'arena_round_result', 'arena_tournament_result']) {
+    for (const eventKey of ['arena_team_invite', 'arena_team_news', 'arena_round_result', 'arena_tournament_result']) {
       expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'arena' });
       expect(resolveNotificationNavigation(entryFor(eventKey, { arenaId: 'pit' }))).toEqual({ kind: 'arena', arenaId: 'pit' });
     }

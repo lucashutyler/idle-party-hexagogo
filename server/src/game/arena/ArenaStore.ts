@@ -63,11 +63,14 @@ export interface ArenaRound {
 }
 
 export interface BracketMatch {
-  a: string;
+  /** Null when nobody came through either match before it. */
+  a: string | null;
   /** Null when `a` has no opponent. */
   b: string | null;
   seed: string;
   winner?: 'a' | 'b';
+  /** Over without a winner, because no team in it could fight. */
+  neither?: true;
   score?: [number, number];
   walkover?: true;
 }
@@ -205,7 +208,7 @@ function isRound(value: unknown): boolean {
 }
 
 function isBracketMatch(value: unknown): boolean {
-  return isJsonObject(value) && isText(value.a) && (value.b === null || isText(value.b)) && isText(value.seed) && (value.winner === undefined || isWinner(value.winner));
+  return isJsonObject(value) && (value.a === null || isText(value.a)) && (value.b === null || isText(value.b)) && isText(value.seed) && (value.winner === undefined || isWinner(value.winner));
 }
 
 function isRun(value: unknown): boolean {

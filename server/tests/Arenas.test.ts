@@ -6,6 +6,7 @@ import { ARENA_LOGS_KEPT, ARENA_MATCHES_KEPT, ARENA_START_RATING } from '@idle-p
 import type { ArenaDefinition, ArenaMatchLog, ArenaTournament, ClassName, PartyGridPosition } from '@idle-party-rpg/shared';
 import { DuelQueue } from '../src/game/DuelQueue.js';
 import { Arenas } from '../src/game/arena/Arenas.js';
+import type { ArenaTeamNews } from '../src/game/arena/ArenaBook.js';
 import type { ArenaMatchReport } from '../src/game/arena/ArenaRounds.js';
 import { JsonArenaStore } from '../src/game/arena/ArenaStore.js';
 import type { ArenaResult, ArenaTeam, SavedArenas } from '../src/game/arena/ArenaStore.js';
@@ -32,6 +33,7 @@ let logs: Map<string, ArenaMatchLog>;
 let failSaves: boolean;
 let onLog: () => void;
 let reports: ArenaMatchReport[];
+let news: ArenaTeamNews[];
 let queue: DuelQueue;
 let arenas: Arenas;
 
@@ -44,6 +46,7 @@ async function boot(): Promise<void> {
     isStaff: name => !!players[name]?.staff,
     isBlocked: (a, b) => blocks.has([a, b].sort().join('-')),
     lastSeenAt: name => players[name]?.seenAt ?? 0,
+    tellTeam: item => { news.push(item); },
     fighter: (username) => {
       const player = players[username];
       if (!player || player.gone) return undefined;
@@ -100,6 +103,7 @@ beforeEach(async () => {
   failSaves = false;
   onLog = () => {};
   reports = [];
+  news = [];
   queue = new DuelQueue();
   await boot();
   await arenas.tick();
@@ -141,6 +145,51 @@ describe('signing up', () => {
     setSeen();
     await arenas.tick();
     expect(viewOf('Ada').proposals).toEqual([]);
+  });
+
+  it('counts a second leader\'s sign-up of the same players as a yes', () => {
+    live = [pit({ teamSize: 3 })];
+    const team = made(arenas.propose('Ada', 'pit', party(['Ada', 'Bo', 'Cy'])));
+    expect(made(arenas.propose('Bo', 'pit', party(['Bo', 'Ada', 'Cy'])))).toMatchObject({ id: team.id, status: 'proposed', captain: 'Ada', accepted: ['Ada', 'Bo'] });
+    expect(made(arenas.propose('Cy', 'pit', party(['Ada', 'Bo', 'Cy'])))).toMatchObject({ id: team.id, status: 'active', captain: 'Ada' });
+  });
+
+  it('tells the others what became of it, and never the one who did it', async () => {
+    const told = () => news.splice(0).map(({ kind, by, to }) => [kind, by, ...to]);
+    const ask = (a: string, b: string) => made(arenas.propose(a, 'pit', party([a, b])));
+    arenas.answer('Bo', ask('Ada', 'Bo').id, false);
+    expect(told()).toEqual([['declined', 'Bo', 'Ada']]);
+    arenas.answer('Ada', ask('Ada', 'Bo').id, false);
+    expect(told()).toEqual([['taken_back', 'Ada', 'Bo']]);
+    arenas.withdraw('Bo', ask('Ada', 'Bo').id);
+    expect(told()).toEqual([['declined', 'Bo', 'Ada']]);
+    ask('Ada', 'Bo');
+    ask('Ada', 'Cy');
+    expect(told()).toEqual([['taken_back', 'Ada', 'Bo']]);
+    const team = ask('Bo', 'Ada');
+    made(arenas.answer('Ada', team.id, true));
+    expect(told()).toEqual([['started', 'Ada', 'Bo'], ['joined_another', 'Ada', 'Cy']]);
+    arenas.withdraw('Ada', team.id);
+    expect(told()).toEqual([['withdrawn', 'Ada', 'Bo']]);
+    ask('Ada', 'Bo');
+    now += DAY;
+    await arenas.tick();
+    await arenas.tick();
+    expect(told()).toEqual([['lapsed', undefined, 'Ada', 'Bo']]);
+    sign('', 5, 'pit', ['Ada', 'Bo']);
+    news.length = 0;
+    delete players.Ada;
+    now += HOUR;
+    await arenas.tick();
+    expect(told()).toEqual([['ended', undefined, 'Bo']]);
+  });
+
+  it('shows the class and level of everyone who is in the game', () => {
+    players.Bo = { className: 'Mage', level: 12, strength: 5, seenAt: now };
+    sign('', 5, 'pit', ['Ada', 'Bo']);
+    expect(viewOf('Ada').myTeam!.members).toMatchObject([{ className: 'Knight', level: 10 }, { className: 'Mage', level: 12 }]);
+    players.Bo.gone = true;
+    expect(viewOf('Ada').myTeam!.members[1]).not.toHaveProperty('className');
   });
 
   it('is refused with a reason', () => {
@@ -317,10 +366,21 @@ describe('rounds', () => {
     sign('a');
     sign('b');
     now = NOON + HOUR;
-    await arenas.tick(new Set(['pit']));
+    await arenas.tick(() => true);
     expect(reports).toEqual([]);
     await arenas.tick();
     expect(reports).toHaveLength(2);
+  });
+
+  it('wait too when their season ends while another arena is fighting', async () => {
+    live = [pit(), pit({ id: 'cave', name: 'Cave' })];
+    await arenas.tick();
+    for (const id of ['pit', 'cave']) for (const tag of ['a', 'b']) sign(tag, 5, id);
+    let isOver = false;
+    onLog = () => { isOver = true; };
+    now = NOON + HOUR;
+    await arenas.tick(id => id === 'cave' && isOver);
+    expect(new Set(reports.map(({ arena }) => arena.id))).toEqual(new Set(['pit']));
   });
 
   it('keep the last matches and fewer logs, which only the two teams can read', async () => {
@@ -332,7 +392,11 @@ describe('rounds', () => {
     expect(matches).toHaveLength(ARENA_MATCHES_KEPT);
     expect(matches.filter(m => m.hasLog)).toHaveLength(ARENA_LOGS_KEPT);
     expect(logs.size).toBe(ARENA_LOGS_KEPT);
-    expect(await arenas.readMatch('b2', matches[0].id)).toMatchObject({ id: matches[0].id });
+    const { a } = file!.matches.find(({ id }) => id === matches[0].id)!;
+    const sideOfB = book().team(a)!.captain === 'b1' ? 'a' : 'b';
+    arenas.rename('b2', 'Zoe');
+    expect(await arenas.readMatch('Zoe', matches[0].id)).toMatchObject({ match: { id: matches[0].id }, own: sideOfB });
+    expect(await arenas.readMatch('a1', matches[0].id)).toMatchObject({ own: sideOfB === 'a' ? 'b' : 'a' });
     expect(await arenas.readMatch('Eve', matches[0].id)).toBeUndefined();
     expect(await arenas.readMatch('a1', matches[ARENA_LOGS_KEPT].id)).toBeUndefined();
   });
@@ -401,7 +465,7 @@ describe('tournaments', () => {
     let rounds = 0;
     for (; rounds < 9 && arenas.parts.tournaments.latest('pit', 'cup')!.state !== 'over'; rounds++) {
       setSeen();
-      await arenas.tick(new Set(['pit']));
+      await arenas.tick(() => true);
       now += 10 * MINUTE;
     }
     return rounds;
@@ -458,7 +522,7 @@ describe('tournaments', () => {
   it('is called off with too few teams, and says so to those who entered', async () => {
     for (const tag of ['a', 'b', 'c']) { sign(tag); enter(tag); }
     now = NOON + HOUR;
-    await arenas.tick(new Set(['pit']));
+    await arenas.tick(() => true);
     await settle();
     expect(given).toEqual([[]]);
     expect(told[0]).toHaveLength(6);
@@ -476,13 +540,106 @@ describe('tournaments', () => {
   it('puts the other team through when one can\'t come', async () => {
     field(4);
     now = NOON + HOUR;
-    await arenas.tick(new Set(['pit']));
+    await arenas.tick(() => true);
     players.t00x2.suspended = true;
     now += 10 * MINUTE;
-    await arenas.tick(new Set(['pit']));
+    await arenas.tick(() => true);
     expect(cupOf('t01x1').rounds![1][0]).toMatchObject({ winner: 'b', walkover: true });
     await settle();
     expect(given[0].map(({ username }) => username)).not.toContain('t00x2');
+  });
+
+  it('puts the better seed through when a match stays level, also from the other side', async () => {
+    const [first, second, , last] = field(4).map(tag => book().activeTeamOf('pit', `${tag}1`)!.id);
+    const fight = vi.spyOn(book(), 'fight').mockImplementation(async (a, b) => {
+      const winner = [a.id, b.id].includes(first) ? (a.id === last ? 'a' : 'b') : [a.id, b.id].includes(last) ? null : a.id === second ? 'a' : 'b';
+      return { result: { winner } as never, hasLog: false };
+    });
+    await playOut();
+    expect(fight).toHaveBeenCalled();
+    expect(file!.tournaments[0].rounds[1][0]).toMatchObject({ a: last, b: second, winner: 'b', score: [0, 0] });
+    expect(cupOf('t01x1').champion).toEqual(['t01x1', 't01x2']);
+  });
+
+  it('has no winner and no first prize when neither finalist can fight', async () => {
+    const tags = field(4);
+    now = NOON + HOUR;
+    await arenas.tick(() => true);
+    for (const tag of tags) made(arenas.withdraw(`${tag}1`, book().activeTeamOf('pit', `${tag}1`)!.id));
+    now += 10 * MINUTE;
+    await arenas.tick(() => true);
+    const view = cupOf('t00x1');
+    expect(view).toMatchObject({ noChampion: true });
+    expect(view).not.toHaveProperty('champion');
+    expect(view.rounds![1][0]).toMatchObject({ neither: true });
+    expect(view.rounds![1][0]).not.toHaveProperty('winner');
+    await settle();
+    expect(told[0].map(({ place }) => place).sort()).toEqual([2, 2, 2, 2, 3, 3, 3, 3]);
+    expect(JSON.stringify(given)).not.toContain('champion');
+  });
+
+  it('gives the next team no opponent when neither team of a match can fight', async () => {
+    field(8);
+    now = NOON + HOUR;
+    await arenas.tick(() => true);
+    const teams = ['t00x', 't03x'].map(tag => book().activeTeamOf('pit', `${tag}1`)!);
+    for (const team of teams) made(arenas.withdraw(team.captain, team.id));
+    now += 10 * MINUTE;
+    await arenas.tick(() => true);
+    expect(cupOf('t01x1').rounds![1].filter(match => match.neither)).toHaveLength(1);
+    const dir = await mkdtemp(join(tmpdir(), 'arena-bracket-'));
+    const store = new JsonArenaStore(dir);
+    await store.save(file!);
+    expect(await store.load()).toEqual(file);
+    await rm(dir, { recursive: true, force: true });
+    now += 10 * MINUTE;
+    await arenas.tick(() => true);
+    expect(cupOf('t01x1').rounds![2][0]).toEqual({ a: ['t01x1', 't01x2'], winner: 'a', own: true });
+    expect(cupOf('t01x1').champion).toEqual(['t01x1', 't01x2']);
+  });
+
+  it('puts a team through that leads by nothing when the other withdraws between two games', async () => {
+    const [first, , , last] = field(4).map(tag => book().activeTeamOf('pit', `${tag}1`)!);
+    onLog = () => { if (first.status === 'active') arenas.withdraw(first.captain, first.id); };
+    now = NOON + HOUR;
+    await arenas.tick(() => true);
+    expect(file!.tournaments[0].rounds[0][0]).toMatchObject({ a: first.id, b: last.id, winner: 'b', walkover: true });
+  });
+
+  it('tells a player once, for the team they came with in the end', async () => {
+    field(3);
+    sign('old');
+    enter('old');
+    made(arenas.withdraw('old1', book().activeTeamOf('pit', 'old1')!.id));
+    expect(cupOf('t00x1').entrants).toBe(3);
+    sign('', 500, 'pit', ['old1', 'new1']).rating = 3000;
+    players.old1.strength = players.new1.strength = 500;
+    enter('old');
+    await playOut();
+    await settle();
+    expect(told[0].filter(({ username }) => username === 'old1')).toMatchObject([{ place: 1 }]);
+    expect(told[0].map(({ username }) => username)).not.toContain('old2');
+  });
+
+  it('stays in sight when teams have entered and a deploy closes, moves or removes it', async () => {
+    field(4);
+    const goesOn = { name: 'Cup', closesAt: NOON + HOUR, entriesClosed: true, entrants: 4, entered: true };
+    expect(cupOf('t00x1')).not.toHaveProperty('entriesClosed');
+    live = [pit({ closed: true, tournaments: [CUP] })];
+    expect(viewOf('t00x1').tournaments).toMatchObject([goesOn]);
+    live = [pit({ tournaments: [{ ...CUP, schedule: { kind: 'weekly', days: [0], time: '12:00', durationMinutes: 60 } }] })];
+    expect(viewOf('t00x1').tournaments).toMatchObject([{ ...goesOn, opensAt: NOON + DAY }]);
+    live = [pit({ tournaments: [{ ...CUP, name: 'New cup', schedule: { kind: 'weekly', days: [6], time: '12:01', durationMinutes: 90 } }] })];
+    const [moved, old] = viewOf('t00x1').tournaments;
+    expect(moved).toMatchObject({ name: 'New cup', closesAt: NOON + 91 * MINUTE, entrants: 0 });
+    expect(moved).not.toHaveProperty('entriesClosed');
+    expect(old).toMatchObject(goesOn);
+    live = [pit()];
+    expect(viewOf('t00x1').tournaments).toMatchObject([goesOn]);
+    now = NOON + HOUR;
+    await arenas.tick(() => true);
+    expect(viewOf('t00x1').tournaments).toMatchObject([{ name: 'Cup', nextRoundAt: NOON + 70 * MINUTE }]);
+    expect(viewOf('t00x1').tournaments[0].rounds).toHaveLength(2);
   });
 
   it('runs on as it was when a deploy changes or deletes it, and its prizes count as in play', async () => {
@@ -499,7 +656,7 @@ describe('tournaments', () => {
     field(4);
     onLog = () => { if (logs.size === 1) void arenas.stop(); };
     now = NOON + HOUR;
-    await arenas.tick(new Set(['pit']));
+    await arenas.tick(() => true);
     expect(file!.tournaments[0]).toMatchObject({ state: 'running' });
     onLog = () => {};
     await boot();
@@ -558,6 +715,18 @@ describe('what others see', () => {
     expect(viewOf('b1').myTeam!.matches[0].foe).toEqual(['Zoe', 'a2']);
     await arenas.flush();
     expect(JSON.stringify(file)).not.toContain('a1"');
+  });
+
+  it('keeps a team through a rename and a crash right after it', async () => {
+    const { id } = sign('a');
+    await arenas.flush();
+    players.Zoe = players.a1;
+    delete players.a1;
+    arenas.rename('a1', 'Zoe');
+    await vi.waitFor(() => expect(JSON.stringify(file)).toContain('Zoe'));
+    await boot();
+    await arenas.tick();
+    expect(book().team(id)?.status).toBe('active');
   });
 
   it('ends the team of a player whose account is deleted', async () => {

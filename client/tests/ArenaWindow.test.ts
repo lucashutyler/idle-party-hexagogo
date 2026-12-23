@@ -5,7 +5,8 @@ import type { WorldCache } from '../src/network/WorldCache';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 import { isArenaNewsDue } from '../src/ui/ArenaFeed';
 import { openArenaMatch } from '../src/ui/ArenaMatchWindow';
-import { arenaFactsText, changeText, everyText, ladderHtml, matchReasonText, nextRoundText, roundName, signUpProblem, tournamentHtml, tournamentStatus } from '../src/ui/arenaText';
+import { DEFAULT_DUEL_RULES } from '@idle-party-rpg/shared';
+import { arenaFactsText, changeText, everyText, ladderHtml, matchReasonText, nextRoundText, roundName, ruleTexts, signUpProblem, tournamentHtml, tournamentStatus } from '../src/ui/arenaText';
 import { chooseArena, openArena } from '../src/ui/ArenaWindow';
 import { LeaderboardModal } from '../src/ui/LeaderboardModal';
 import { dismissTop } from '../src/ui/ModalStack';
@@ -26,13 +27,13 @@ const proposal = (accepted: boolean, captain = 'bob'): ArenaTeamView => team({
 });
 const cup = (over: Partial<ArenaTournamentView> = {}): ArenaTournamentView => ({ id: 'cup', name: 'Night Cup', maxTeams: 8, roundMinutes: 10, rewards: [], entrants: 0, ...over });
 const arena = (over: Partial<ArenaView> = {}): ArenaView => ({
-  id: 'ring', name: 'The Ring <b>', description: 'Two & two.', teamSize: 2, roundMinutes: 60, rules: {} as ArenaView['rules'],
+  id: 'ring', name: 'The Ring <b>', description: 'Two & two.', teamSize: 2, roundMinutes: 60, rules: DEFAULT_DUEL_RULES,
   nextRoundAt: NOW + 20 * MINUTE, proposals: [], teams: 0, ladder: [], tournaments: [], ...over,
 });
 const party = (...names: string[]): GamePartyInfo => ({ id: 'p', members: names.map((username, i) => ({ username, role: i === 0 ? 'owner' : 'member', gridPosition: i as 0 })) });
 
 function fakeClient(online = true) {
-  const sets = { state: new Set<(s: ServerStateMessage) => void>(), error: new Set<(m: string, c?: string) => void>(), arenas: new Set<(m: { type: 'arenas'; arenas: ArenaView[] }) => void>(), match: new Set<(m: { type: 'arena_match'; match: ArenaMatchLog }) => void>() };
+  const sets = { state: new Set<(s: ServerStateMessage) => void>(), error: new Set<(m: string, c?: string) => void>(), arenas: new Set<(m: { type: 'arenas'; arenas: ArenaView[] }) => void>(), match: new Set<(m: { type: 'arena_match'; match: ArenaMatchLog; own: 'a' | 'b' }) => void>() };
   const on = <T>(set: Set<T>) => (l: T) => { set.add(l); return () => { set.delete(l); }; };
   const sent = () => vi.fn((..._args: unknown[]) => online);
   const client = {
@@ -45,7 +46,7 @@ function fakeClient(online = true) {
     client, game: client as unknown as GameClient,
     listeners: () => Object.values(sets).reduce((sum, set) => sum + set.size, 0),
     reply: (...arenas: ArenaView[]) => { for (const l of [...sets.arenas]) l({ type: 'arenas', arenas }); },
-    match: (match: ArenaMatchLog) => { for (const l of [...sets.match]) l({ type: 'arena_match', match }); },
+    match: (match: ArenaMatchLog, own: 'a' | 'b' = 'b') => { for (const l of [...sets.match]) l({ type: 'arena_match', match, own }); },
     refuse: (message: string, code = 'arena_refused') => { for (const l of [...sets.error]) l(message, code); },
     push: () => { for (const l of [...sets.state]) l(client.lastState); },
   };
@@ -109,19 +110,34 @@ describe('the arena window', () => {
   });
 
   it('asks a team mate, and stays on that arena after the answer', () => {
-    const { client, game, reply } = fakeClient();
+    const { client, game, reply, push } = fakeClient();
     openArena(game, vi.fn());
     const other = arena({ id: 'pit', name: 'Pit', myTeam: team() });
     reply(other, arena({ proposals: [proposal(false)] }));
     expect(one<HTMLSelectElement>('.arena-pick').value).toBe('ring');
     expect(text()).toContain('bob asks you to sign up together');
     expect(text()).toContain('waiting for another 3 h');
+    expect(document.querySelector('[data-act="propose"]'), 'the reader leads the same party').toBeNull();
+    expect(text()).not.toContain('Sign up once');
+    client.lastState.social!.party = party('ann', 'cid');
+    push();
+    expect(document.querySelector('[data-act="propose"]'), 'another party').not.toBeNull();
+    client.lastState.social!.party = party('ann', 'bob');
+    push();
     one('[data-act="accept"]').click();
     expect(client.sendArenaAnswer).toHaveBeenCalledWith('p1', true);
     reply(other, arena({ myTeam: team({ captain: 'bob' }) }));
     expect(one<HTMLSelectElement>('.arena-pick').value).toBe('ring');
     expect(text()).toContain('No matches yet');
     expect(document.querySelector('[data-act="places"]'), 'only the captain').toBeNull();
+  });
+
+  it('offers only a no while the arena is closed', () => {
+    const { game, reply } = fakeClient();
+    openArena(game, vi.fn());
+    reply(arena({ closed: true, nextRoundAt: undefined, proposals: [proposal(false)] }));
+    expect(all('.arena-actions [data-act]').map(el => el.dataset.act)).toEqual(['decline']);
+    expect(text()).toContain('nobody can join the team until it opens again');
   });
 
   it('shows the team, why it sits out and its matches, and withdraws only after asking', async () => {
@@ -222,6 +238,14 @@ describe('a match', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('puts the team of a reader who had another name first', () => {
+    const { game, match } = fakeClient();
+    openArenaMatch(game, 'm1');
+    match({ ...fought, b: [{ ...fought.b[0], username: 'oldann' }] });
+    expect(all('.arena-lineup-head').map(el => el.textContent)).toEqual(['Your teamLost', 'Their teamWon']);
+    expect(all('.arena-lineup')[0].textContent).toContain('oldann');
+  });
+
   it('can be asked for again after a refusal', () => {
     const { client, game, refuse } = fakeClient();
     openArenaMatch(game, 'm1');
@@ -242,6 +266,16 @@ describe('arena texts', () => {
     expect(nextRoundText({})).toContain('closed');
     expect(nextRoundText({ nextRoundAt: NOW }, NOW)).toBe('Matches are being fought now.');
     expect([changeText(-3), changeText(0)]).toEqual(['−3', '+0']);
+  });
+
+  it('tell how a match goes, without what is as always', () => {
+    expect(ruleTexts(arena())).toEqual([
+      'Everyone has 10 times their usual health.', 'Heals, shields and revives are worth 50% of the usual.', expect.stringContaining('only the strongest counts.'),
+      'After a stun, nobody can be stunned again for 3.6 seconds.', 'From 45 seconds on, all damage keeps growing.', expect.stringMatching(/^After 180 seconds time is up/),
+    ]);
+    expect(ruleTexts({ rules: { healthScale: 1, damageScale: 1.5, healingScale: 0, buffCopyShare: 1, levelGap: true, stunGuardSeconds: 0, suddenDeathSeconds: 60, timeLimitSeconds: 90 } })).toEqual([
+      'All damage is 150% of the usual.', 'Heals, shields and revives do nothing.', expect.stringContaining('Higher levels'), expect.stringContaining('60'), expect.stringContaining('90'),
+    ]);
   });
 
   it('say what keeps a party from signing up', () => {
@@ -265,6 +299,11 @@ describe('arena texts', () => {
     expect(tournamentStatus(cup(), NOW)).toEqual(['No date is planned.']);
     expect(tournamentStatus(cup({ calledOff: true, opensAt: NOW + HOUR }), NOW)).toEqual([expect.stringContaining('called off'), expect.stringMatching(/^Teams can enter in 1 h/)]);
     expect(tournamentStatus(cup({ champion: ['ann', null] }), NOW)).toEqual(['Won by ann, A former player.']);
+    expect(tournamentStatus(cup({ closesAt: NOW + HOUR, entriesClosed: true, opensAt: NOW + 2 * HOUR, entrants: 4, entered: true }), NOW)).toEqual([
+      expect.stringMatching(/^No more teams can enter. The first round is fought in 1 h/), '4 teams have entered. Yours is in.', expect.stringMatching(/^Teams can enter the next one in 2 h/),
+    ]);
+    expect(tournamentHtml(cup({ closesAt: NOW + HOUR, entriesClosed: true }), { myTeam: team() }, false, NOW)).not.toContain('data-act="enter"');
+    expect(tournamentStatus(cup({ noChampion: true }), NOW)).toEqual(['Nobody won, because no team in the final could fight.']);
     expect([0, 1, 2].map(i => roundName(i, 3))).toEqual(['Round 1', 'Semi-finals', 'Final']);
   });
 
@@ -281,6 +320,15 @@ describe('arena texts', () => {
     expect(words).toContain('The other team couldn\'t fight.');
     expect(words).toContain('Not known yet');
     expect([...el.querySelectorAll('.season-places')].map(p => p.textContent)).toEqual(['Winner', 'Rest of the last 4']);
+  });
+
+  it('draw matches that nobody came through', () => {
+    const el = document.createElement('div');
+    el.innerHTML = tournamentHtml(cup({ rounds: [[{ a: ['ann'], b: ['bob'], neither: true }, { a: ['cid'], neither: true }], [{ a: null, neither: true }]] }), {}, false, NOW);
+    expect([...el.querySelectorAll('.arena-bracket-match')].map(match => match.textContent!.trim())).toEqual([
+      expect.stringMatching(/^ann\s*bob\s*Neither team could fight\.$/), expect.stringMatching(/^cid\s*The team couldn't fight\.$/), expect.stringMatching(/^Nobody\s*No team came this far\.$/),
+    ]);
+    expect(el.textContent).not.toContain('Won');
   });
 
   it('say how a match ended', () => {

@@ -73,11 +73,11 @@ export class Arenas implements UsernameKeyed {
     this.book.clear();
   }
 
-  /** `waiting` names arenas that must not start a round yet, because a season is about to read or reset their ratings. */
-  async tick(waiting: ReadonlySet<string> = new Set()): Promise<void> {
+  /** `mustWait` holds an arena's next round back while a season is about to read or reset its ratings. Asked just before each arena. */
+  async tick(mustWait: (arenaId: string) => boolean = () => false): Promise<void> {
     const now = this.book.now();
     if (this.running || this.book.stopped || now < this.retryAt) return;
-    this.running = this.work(waiting, now).catch((err) => {
+    this.running = this.work(mustWait, now).catch((err) => {
       this.retryAt = this.book.now() + RETRY_MS;
       console.error('[Arenas] Failed; trying again soon:', err);
     });
@@ -93,7 +93,7 @@ export class Arenas implements UsernameKeyed {
     return this.tournaments.prizesInPlay();
   }
 
-  /** The new team, or why the party can't sign up. */
+  /** The new team, or why the party can't sign up. When someone has already proposed the same players, this is the sender's yes. */
   propose(username: string, arenaId: string, party: ArenaParty | null): ArenaTeam | string {
     const arena = this.openArena(arenaId);
     if (typeof arena === 'string') return arena;
@@ -106,6 +106,8 @@ export class Arenas implements UsernameKeyed {
     if (taken) return taken.username === username ? 'You are already in a team here. Withdraw it first.' : `${taken.username} is already in a team here.`;
     const [reason] = this.book.sitOutReasons({ members }, arena);
     if (reason) return reason;
+    const waiting = this.book.proposalFor(arenaId, members);
+    if (waiting) return this.agree(username, waiting);
     if (this.book.activeTeams(arenaId).length >= MAX_TEAMS) return 'This arena is full.';
     return this.book.propose(arenaId, username, members);
   }
@@ -116,25 +118,22 @@ export class Arenas implements UsernameKeyed {
     if (typeof team === 'string') return team;
     if (team.status !== 'proposed') return 'This team has already signed up.';
     if (!accept) {
+      this.book.tell(username === team.captain ? 'taken_back' : 'declined', team, username);
       this.book.withdraw(team);
       return team;
     }
     const arena = this.openArena(team.arenaId);
     if (typeof arena === 'string') return arena;
     const taken = team.members.find(member => this.book.activeTeamOf(arena.id, member.username));
-    if (taken) return `${taken.username} is already in a team here.`;
-    if (!team.accepted.includes(username)) team.accepted.push(username);
-    this.book.changed();
-    if (team.members.every(member => team.accepted.includes(member.username))) {
-      if (this.book.activeTeams(arena.id).length >= MAX_TEAMS) return 'This arena is full.';
-      this.book.activate(team);
-    }
-    return team;
+    return taken ? `${taken.username} is already in a team here.` : this.agree(username, team);
   }
 
   withdraw(username: string, teamId: string): ArenaTeam | string {
     const team = this.ownTeam(username, teamId);
-    if (typeof team !== 'string') this.book.withdraw(team);
+    if (typeof team === 'string') return team;
+    if (team.status === 'proposed') return this.answer(username, teamId, false);
+    this.book.tell('withdrawn', team, username);
+    this.book.withdraw(team);
     return team;
   }
 
@@ -168,14 +167,15 @@ export class Arenas implements UsernameKeyed {
     return arenaStatus(this.definitions(), this);
   }
 
-  /** The log of a match, for the players of its two teams. */
-  async readMatch(username: string, matchId: string): Promise<ArenaMatchLog | undefined> {
+  /** The log of a match and the reader's side in it, for the players of its two teams. */
+  async readMatch(username: string, matchId: string): Promise<{ match: ArenaMatchLog; own: 'a' | 'b' } | undefined> {
     const match = this.book.state.matches.find(({ id, hasLog }) => id === matchId && hasLog);
-    const wasThere = match && [match.a, match.b].some((id) => {
-      const team = this.book.team(id);
+    const own = match && (['a', 'b'] as const).find((side) => {
+      const team = this.book.team(match[side]);
       return team && isIn(team, username);
     });
-    return wasThere ? this.book.loadLog(matchId) : undefined;
+    const log = own && await this.book.loadLog(matchId);
+    return log && { match: log, own };
   }
 
   /** The parts that views read. */
@@ -220,7 +220,17 @@ export class Arenas implements UsernameKeyed {
     this.book.changed();
   }
 
-  private async work(waiting: ReadonlySet<string>, now: number): Promise<void> {
+  private agree(username: string, team: ArenaTeam): ArenaTeam | string {
+    if (!team.accepted.includes(username)) team.accepted.push(username);
+    this.book.changed();
+    if (team.members.every(member => team.accepted.includes(member.username))) {
+      if (this.book.activeTeams(team.arenaId).length >= MAX_TEAMS) return 'This arena is full.';
+      this.book.activate(team, username);
+    }
+    return team;
+  }
+
+  private async work(mustWait: (arenaId: string) => boolean, now: number): Promise<void> {
     const arenas = this.definitions();
     if (arenas.length === 0 && this.book.state.teams.length === 0 && this.book.state.tournaments.length === 0) return;
     if (now - this.teamsCheckedAt >= CHECK_TEAMS_EVERY_MS) {
@@ -228,7 +238,7 @@ export class Arenas implements UsernameKeyed {
       this.book.dropStale();
     }
     this.dropRoundsOfGoneArenas(arenas);
-    for (const arena of arenas) await this.rounds.tick(arena, !waiting.has(arena.id));
+    for (const arena of arenas) await this.rounds.tick(arena, !mustWait(arena.id));
     await this.tournaments.tick();
     await this.book.flush();
   }

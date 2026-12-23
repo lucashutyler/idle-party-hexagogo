@@ -68,6 +68,37 @@ export function signUpProblem({ teamSize }: Pick<ArenaView, 'teamSize'>, party: 
   return role === 'owner' || role === 'leader' ? null : 'Your party\'s owner or a leader can sign it up.';
 }
 
+/** Whether a proposal is for exactly the players who are in the party now. */
+export function isForParty({ members }: Pick<ArenaTeamView, 'members'>, party: Pick<GamePartyInfo, 'members'> | null | undefined): boolean {
+  return party?.members.length === members.length && members.every(({ username }) => party.members.some(member => member.username === username));
+}
+
+/** How a fight here differs from any other, one line for each rule. */
+export function ruleTexts({ rules }: Pick<ArenaView, 'rules'>): string[] {
+  const { healthScale, damageScale, healingScale, buffCopyShare, levelGap, stunGuardSeconds, suddenDeathSeconds, timeLimitSeconds } = rules;
+  const percent = (share: number): string => `${Math.round(share * 100).toLocaleString()}%`;
+  const healing = healingScale === 0 ? 'Heals, shields and revives do nothing.' : `Heals, shields and revives are worth ${percent(healingScale)} of the usual.`;
+  const copies = buffCopyShare === 0 ? 'only the strongest counts' : `each further one counts for ${percent(buffCopyShare)} of the one before`;
+  return [
+    healthScale === 1 ? '' : `Everyone has ${healthScale.toLocaleString()} times their usual health.`,
+    damageScale === 1 ? '' : `All damage is ${percent(damageScale)} of the usual.`,
+    healingScale === 1 ? '' : healing,
+    buffCopyShare === 1 ? '' : `When several players bring the same party-wide passive, ${copies}.`,
+    levelGap ? 'Higher levels also hit harder, as they do against monsters.' : '',
+    stunGuardSeconds === 0 ? '' : `After a stun, nobody can be stunned again for ${plural(stunGuardSeconds, 'second', 'seconds')}.`,
+    `From ${plural(suddenDeathSeconds, 'second', 'seconds')} on, all damage keeps growing.`,
+    `After ${plural(timeLimitSeconds, 'second', 'seconds')} time is up, and the team with the larger share of its health left wins.`,
+  ].filter(Boolean);
+}
+
+export function rulesHtml(arena: Pick<ArenaView, 'rules'>): string {
+  return `
+    <div class="arena-card">
+      <div class="social-guild-label">How a match goes</div>
+      <ul class="arena-rules">${ruleTexts(arena).map(rule => `<li>${escapeHtml(rule)}</li>`).join('')}</ul>
+    </div>`;
+}
+
 /** Shown while there is no arena to show. */
 export function arenaMissingHtml({ arenas, problem }: { arenas: readonly ArenaView[] | null; problem: string }): string {
   if (arenas) return '<div class="ui-empty">There is no arena at the moment.</div>';
@@ -121,17 +152,18 @@ function busyAttr(busy: boolean): string {
   return busy ? ' aria-disabled="true"' : '';
 }
 
-export function proposalHtml(team: ArenaTeamView, username: string, busy: boolean, now = Date.now()): string {
+export function proposalHtml(team: ArenaTeamView, { closed }: Pick<ArenaView, 'closed'>, username: string, busy: boolean, now = Date.now()): string {
   const { id, captain, members, lapsesAt } = team;
   const isWaiting = members.some(member => member.username === username && member.accepted);
   const actions = isWaiting
     ? `<button type="button" class="social-action-btn remove-friend" data-act="decline" data-team="${escapeHtml(id)}"${busyAttr(busy)}>Take it back</button>`
-    : `<button type="button" class="social-action-btn add-friend" data-act="accept" data-team="${escapeHtml(id)}"${busyAttr(busy)}>Join the team</button>
+    : `${closed ? '' : `<button type="button" class="social-action-btn add-friend" data-act="accept" data-team="${escapeHtml(id)}"${busyAttr(busy)}>Join the team</button>`}
        <button type="button" class="social-action-btn remove-friend" data-act="decline" data-team="${escapeHtml(id)}"${busyAttr(busy)}>No thanks</button>`;
   return `
     <div class="arena-card arena-proposal">
       <div class="social-guild-label">${captain === username ? 'You asked your party to sign up' : `${escapeHtml(captain)} asks you to sign up together`}</div>
       <ul class="arena-members">${members.map(member => `<li><span class="arena-member-name">${escapeHtml(member.username)}</span><span class="arena-member-answer" data-yes="${member.accepted ? 1 : 0}">${member.accepted ? 'Agreed' : 'Not answered yet'}</span></li>`).join('')}</ul>
+      ${closed ? '<p class="arena-problem">This arena is closed for now, so nobody can join the team until it opens again.</p>' : ''}
       <p>The team starts once everyone has agreed. One no calls it off${lapsesAt === undefined ? '' : `, and so does waiting for another ${timeLeftText(lapsesAt - now)}`}.</p>
       <div class="arena-actions">${actions}</div>
     </div>`;
@@ -210,16 +242,18 @@ function rewardsHtml({ rewards }: Pick<ArenaTournamentView, 'rewards'>): string 
 
 /** What is going on with a tournament, most important first. */
 export function tournamentStatus(cup: ArenaTournamentView, now = Date.now()): string[] {
-  const { closesAt, opensAt, nextRoundAt, entrants, champion, calledOff, entered } = cup;
+  const { closesAt, entriesClosed, opensAt, nextRoundAt, entrants, champion, noChampion, calledOff, entered } = cup;
   const lines: string[] = [];
   if (closesAt !== undefined) {
-    lines.push(now < closesAt ? `Open for entries for another ${timeLeftText(closesAt - now)} (until ${momentText(closesAt)}). The first round is fought then.` : 'Entries are closing now.');
+    if (entriesClosed && now < closesAt) lines.push(`No more teams can enter. The first round is fought in ${timeLeftText(closesAt - now)} (${momentText(closesAt)}).`);
+    else lines.push(now < closesAt ? `Open for entries for another ${timeLeftText(closesAt - now)} (until ${momentText(closesAt)}). The first round is fought then.` : 'Entries are closing now.');
     lines.push(`${plural(entrants, 'team has', 'teams have')} entered.${entered ? ' Yours is in.' : ''}${entrants < MIN_TOURNAMENT_TEAMS ? ` It needs ${MIN_TOURNAMENT_TEAMS} to go ahead.` : ''}`);
   }
   if (nextRoundAt !== undefined) lines.push(now < nextRoundAt ? `Next round in ${timeLeftText(nextRoundAt - now)} (${momentText(nextRoundAt)}).` : 'A round is being fought now.');
   if (calledOff) lines.push('Too few teams entered the last one, so it was called off.');
   if (champion) lines.push(`${closesAt === undefined ? 'Won' : 'The last one was won'} by ${namesText(champion)}.`);
-  if (opensAt !== undefined) lines.push(now < opensAt ? `Teams can enter in ${timeLeftText(opensAt - now)} (${momentText(opensAt)}).` : 'Entries are opening now.');
+  if (noChampion) lines.push(`Nobody won${closesAt === undefined ? '' : ' the last one'}, because no team in the final could fight.`);
+  if (opensAt !== undefined) lines.push(now < opensAt ? `Teams can enter${closesAt === undefined ? '' : ' the next one'} in ${timeLeftText(opensAt - now)} (${momentText(opensAt)}).` : 'Entries are opening now.');
   return lines.length > 0 ? lines : ['No date is planned.'];
 }
 
@@ -228,13 +262,14 @@ export function roundName(index: number, rounds: number): string {
   return left === 1 ? 'Final' : left === 2 ? 'Semi-finals' : `Round ${index + 1}`;
 }
 
-function bracketMatchHtml({ a, b, winner, score, walkover, own }: ArenaBracketMatchView): string {
+function bracketMatchHtml({ a, b, winner, neither, score, walkover, own }: ArenaBracketMatchView): string {
   const side = (names: ArenaNames | null, key: 'a' | 'b', games: number | undefined): string => {
     const won = winner === key;
-    return `<div class="arena-side"${won ? ' data-won="1"' : ''}><span class="arena-side-names">${names ? escapeHtml(namesText(names)) : '<span class="arena-dim">Not known yet</span>'}</span>`
+    return `<div class="arena-side"${won ? ' data-won="1"' : ''}><span class="arena-side-names">${names ? escapeHtml(namesText(names)) : `<span class="arena-dim">${neither ? 'Nobody' : 'Not known yet'}</span>`}</span>`
       + `<span class="arena-side-score">${won ? '<span class="arena-through">Won</span>' : ''}${games === undefined ? '' : ` ${games}`}</span></div>`;
   };
-  const note = b === undefined ? 'No opponent in this round.' : walkover ? 'The other team couldn\'t fight.' : '';
+  const note = neither ? a === null ? 'No team came this far.' : b === undefined ? 'The team couldn\'t fight.' : 'Neither team could fight.'
+    : b === undefined ? 'No opponent in this round.' : walkover ? 'The other team couldn\'t fight.' : '';
   return `<li class="arena-bracket-match"${own ? ' data-own="1"' : ''}>${own ? '<div class="arena-you">Your team</div>' : ''}${side(a, 'a', score?.[0])}${b === undefined ? '' : side(b, 'b', score?.[1])}${note ? `<div class="arena-dim">${note}</div>` : ''}</li>`;
 }
 
@@ -247,8 +282,8 @@ function bracketHtml({ id, name, rounds = [], closesAt }: ArenaTournamentView): 
     </div>`;
 }
 
-function enterHtml({ id, closesAt, entered }: ArenaTournamentView, { myTeam }: Pick<ArenaView, 'myTeam'>, busy: boolean, now: number): string {
-  if (closesAt === undefined || now >= closesAt || entered) return '';
+function enterHtml({ id, closesAt, entriesClosed, entered }: ArenaTournamentView, { myTeam }: Pick<ArenaView, 'myTeam'>, busy: boolean, now: number): string {
+  if (closesAt === undefined || now >= closesAt || entered || entriesClosed) return '';
   if (!myTeam) return '<p class="arena-problem">Sign up a team for this arena first. Then anyone in it can enter it here.</p>';
   if (myTeam.sitsOut) return '<p class="arena-problem">Your team can\'t fight at the moment, so it can\'t enter. Team says why.</p>';
   return `<div class="arena-actions"><button type="button" class="social-action-btn add-friend" data-act="enter" data-cup="${escapeHtml(id)}"${busyAttr(busy)}>Enter my team</button></div>`;
