@@ -24,17 +24,21 @@ export interface GuildLevelStep {
   points?: number;
 }
 
-/** A closed list on purpose: content can't give a guild anything that counts in a fight. */
+/** The effects that make room for more. With `hall_style` a closed list on purpose: content can't give a guild anything that counts in a fight. */
 export const GUILD_PERK_EFFECTS = {
   bank_slots: { label: 'Places in the guild bank', max: 100, base: GUILD_BANK_SLOTS, most: 300 },
   event_slots: { label: 'Guild events planned at once', max: 10, base: MAX_GUILD_EVENTS, most: 30 },
 } as const;
-export type GuildPerkEffectKind = keyof typeof GUILD_PERK_EFFECTS;
+export type GuildPerkAmountKind = keyof typeof GUILD_PERK_EFFECTS;
+export const HALL_STYLE_LABEL = 'A look for the guild hall';
 
-export interface GuildPerkEffect {
-  kind: GuildPerkEffectKind;
-  amount: number;
-}
+export type GuildPerkEffect =
+  | { kind: GuildPerkAmountKind; amount: number }
+  /** Its name and its `guild-hall` picture are the perk's own. */
+  | { kind: 'hall_style' };
+export type GuildPerkEffectKind = GuildPerkEffect['kind'];
+export const GUILD_PERK_AMOUNT_KINDS = Object.keys(GUILD_PERK_EFFECTS) as GuildPerkAmountKind[];
+export const GUILD_PERK_EFFECT_KINDS: readonly GuildPerkEffectKind[] = [...GUILD_PERK_AMOUNT_KINDS, 'hall_style'];
 
 export interface GuildPerkDefinition {
   id: string;
@@ -143,8 +147,9 @@ function isPlainText(value: unknown, max: number): boolean {
 }
 
 function effectProblems(raw: unknown, label: string): string[] {
-  if (!isFields(raw) || !hasKey(GUILD_PERK_EFFECTS, raw.kind)) return [`${label} effect kind must be one of: ${Object.keys(GUILD_PERK_EFFECTS).join(', ')}.`];
-  const { max } = GUILD_PERK_EFFECTS[raw.kind as GuildPerkEffectKind];
+  if (isFields(raw) && raw.kind === 'hall_style') return unknownFields(raw, ['kind'], `${label} effect`);
+  if (!isFields(raw) || !hasKey(GUILD_PERK_EFFECTS, raw.kind)) return [`${label} effect kind must be one of: ${GUILD_PERK_EFFECT_KINDS.join(', ')}.`];
+  const { max } = GUILD_PERK_EFFECTS[raw.kind as GuildPerkAmountKind];
   return [
     ...unknownFields(raw, ['kind', 'amount'], `${label} effect`),
     ...(isWhole(raw.amount, 1, max) ? [] : [`${label} effect amount must be a whole number from 1 to ${max}.`]),
@@ -201,6 +206,19 @@ export function guildPerkNeeds(rules: GuildLevelRules, standing: GuildPerkStandi
   ];
 }
 
+/** What these perks add together of one kind. */
+export function guildPerkAmount(perks: readonly GuildPerkDefinition[], kind: GuildPerkAmountKind): number {
+  return perks.reduce((sum, { effect }) => (effect.kind === kind ? sum + effect.amount : sum), 0);
+}
+
+export function guildPerkEffectText(effect: GuildPerkEffect): string {
+  return effect.kind === 'hall_style' ? HALL_STYLE_LABEL : `${GUILD_PERK_EFFECTS[effect.kind].label}: +${effect.amount.toLocaleString()}`;
+}
+
+export function hallStylePerks(rules: Pick<GuildLevelRules, 'perks'> | null | undefined): GuildPerkDefinition[] {
+  return (rules?.perks ?? []).filter(perk => perk.effect.kind === 'hall_style');
+}
+
 export interface GuildLimits {
   bankSlots: number;
   eventSlots: number;
@@ -209,10 +227,10 @@ export interface GuildLimits {
 export const BASE_GUILD_LIMITS: Readonly<GuildLimits> = { bankSlots: GUILD_BANK_SLOTS, eventSlots: MAX_GUILD_EVENTS };
 
 export function guildLimits(rules: GuildLevelRules, owned: readonly string[]): GuildLimits {
-  const total = (kind: GuildPerkEffectKind): number => {
+  const bought = rules.perks.filter(perk => owned.includes(perk.id));
+  const total = (kind: GuildPerkAmountKind): number => {
     const { base, most } = GUILD_PERK_EFFECTS[kind];
-    const added = rules.perks.filter(perk => perk.effect.kind === kind && owned.includes(perk.id)).reduce((sum, perk) => sum + perk.effect.amount, 0);
-    return Math.min(most, base + added);
+    return Math.min(most, base + guildPerkAmount(bought, kind));
   };
   return { bankSlots: total('bank_slots'), eventSlots: total('event_slots') };
 }

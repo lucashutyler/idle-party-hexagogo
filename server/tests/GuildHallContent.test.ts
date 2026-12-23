@@ -127,6 +127,45 @@ describe('over REST', () => {
   });
 });
 
+describe('looks for the hall', () => {
+  const LOOK = { id: 'moon', name: 'Moonlit', description: 'Silver.', level: 1, cost: 0, effect: { kind: 'hall_style' } };
+  const rules = (perks: object[] = [LOOK]) => ({ killXp: { trash: 1 }, clearXp: 1, memberDailyCap: 100, levels: [{ xp: 100 }], perks });
+  const advice = async (): Promise<string[]> => (await use('validate_draft', { versionId })).advice;
+  const png = (): Buffer => {
+    const bytes = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
+    bytes.writeUInt32BE(13, 8);
+    bytes.write('IHDR', 12, 'ascii');
+    bytes.writeUInt32BE(640, 16);
+    bytes.writeUInt32BE(360, 20);
+    return bytes;
+  };
+
+  it('are written as perks without an amount, and pointed out while they change nothing', async () => {
+    expect(await use('set_game_rules', { versionId, patch: { guildLevels: rules() } })).toMatchObject({ success: true });
+    expect((await snapshot()).gameRules?.guildLevels?.perks[0].effect).toEqual({ kind: 'hall_style' });
+    expect((await advice()).join('\n')).toContain('no picture uploaded');
+    expect((await advice()).join('\n')).toContain('in a world without one');
+    const refused = await use('set_game_rules', { versionId, patch: { guildLevels: rules([{ ...LOOK, effect: { kind: 'hall_style', amount: 3 } }]) } });
+    expect(refused.success).not.toBe(true);
+  });
+
+  it('take their picture under the perk id, over MCP and REST', async () => {
+    await use('set_game_rules', { versionId, patch: { guildLevels: rules() } });
+    await upsertType();
+    await upsertRoom();
+    expect((await use('list_asset_kinds')).kinds['guild-hall']).toMatchObject({ shape: 'any', urlTemplate: '/guild-hall-artwork/{id}.png' });
+    const coverage = async () => (await use('get_asset_coverage', { kind: 'guild-hall', versionId })).kinds[0];
+    expect(await coverage()).toMatchObject({ required: 1, present: 0, missing: 1 });
+    expect(await use('upsert_asset', { kind: 'guild-hall', id: LOOK.id, pngBase64: png().toString('base64') })).toMatchObject({ success: true });
+    expect(await coverage()).toMatchObject({ required: 1, present: 1, missing: 0 });
+    expect((await advice()).filter(line => line.startsWith('Looks for the guild hall'))).toEqual([]);
+    expect(JSON.stringify((await server.call('GET', '/assets/guild-hall')).body)).toContain(LOOK.id);
+    expect((await server.call('DELETE', `/assets/guild-hall/${LOOK.id}`)).status).toBe(200);
+    expect(await coverage()).toMatchObject({ present: 0 });
+  });
+});
+
 describe('in versions', () => {
   it('shows in what a deploy changes, and travels between servers', async () => {
     await upsertType({ ...HALL, guildHall: undefined });

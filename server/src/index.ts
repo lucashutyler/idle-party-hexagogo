@@ -1843,6 +1843,12 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'set_guild_hall_style') {
+        const refusal = playerManager.setGuildHallStyle(username, msg.guildId, msg.perkId);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
       if (msg.type === 'offer_guild_alliance' || msg.type === 'answer_guild_alliance' || msg.type === 'withdraw_guild_alliance' || msg.type === 'end_guild_alliance') {
         if (!playerManager.getSessionByUsername(username)) return;
         const refusal = playerManager.handleGuildAlliance(username, msg);

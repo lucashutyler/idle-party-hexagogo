@@ -1178,7 +1178,7 @@ export class CharItemsScreen implements Screen {
         });
       }, longAt - Date.now());
     }
-    const lines = xpGaugeLines(gauge, char, longFight, pausedLimit(char));
+    const lines = xpGaugeLines(gauge, char, longFight, pausedLimit(char), !!state.guildHall);
     setHtml(this.xpGaugeEl, `<div class="charitems-xp-gauge-rate">${escapeHtml(lines.rate)}</div>`
       + (lines.level === null ? '' : `<div class="charitems-xp-gauge-level">${escapeHtml(lines.level)}</div>`));
     setHtml(this.xpSinceEl, escapeHtml(xpSinceLine(char.xpRate.startTime, char.xpRate.totalXp)));

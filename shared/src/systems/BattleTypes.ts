@@ -316,6 +316,8 @@ export interface ServerStateMessage {
   dungeonFinder?: import('./DungeonFinderTypes.js').DungeonFinderState;
   /** What the finder last told the player, such as why a search ended. */
   dungeonFinderNote?: string;
+  /** Present only while the party stands in a guild hall, where fights pay nothing. */
+  guildHall?: import('./GuildHallTypes.js').ClientGuildHall;
   /** The player's notice on the inn board. Absent without one, and in a world that has no inn. */
   innNotice?: InnNotice;
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */

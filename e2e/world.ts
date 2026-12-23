@@ -11,10 +11,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch', 'curator', 'diarist', 'penpal', 'hermit', 'lodger', 'drifter', 'tapster', 'wayfarer', 'courier'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch', 'curator', 'diarist', 'penpal', 'hermit', 'lodger', 'drifter', 'tapster', 'wayfarer', 'courier', 'castellan', 'steward', 'vagrant'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch', 'diarist', 'penpal', 'lodger', 'drifter', 'tapster', 'wayfarer', 'courier'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch', 'diarist', 'penpal', 'lodger', 'drifter', 'tapster', 'wayfarer', 'courier', 'castellan', 'steward'];
 
 /** What the diarist did last week. The summary goes out as soon as the server starts. */
 export const LAST_WEEK = { weekStart: guildWeekStart(guildWeekStart(Date.now()) - 1), monsters: 12_340, xp: 88_210, items: 312 };
@@ -156,6 +156,8 @@ export const GUILD_LEVELS = {
     { id: 'calendar', name: 'The Quartermaster\'s Long Reckoning', description: 'Plan further ahead, with everyone\'s name on the wall and a nail for every evening of the season.', level: 2, cost: 1, effect: { kind: 'event_slots', amount: 5 } },
     { id: 'cellar', name: 'Deep Cellar', description: 'Dug under the shelves.', icon: '🕳️', level: 3, cost: 2, requires: ['shelves'], effect: { kind: 'bank_slots', amount: 100 } },
     { id: 'vault', name: 'Iron Vault', description: 'Nobody remembers who has the key.', icon: '🗝️', level: 4, cost: 1, requires: ['cellar'], effect: { kind: 'bank_slots', amount: 50 } },
+    { id: 'e2e_moonlit', name: 'Moonlight on the Harbormasters\' Table', description: 'Silver light, and nobody knows from where.', icon: '🌙', level: 2, cost: 1, effect: { kind: 'hall_style' } },
+    { id: 'e2e_embers', name: 'Embers', description: 'A fire that never quite goes out.', level: 2, cost: 1, effect: { kind: 'hall_style' } },
   ],
 };
 /** Level 3, with 3 points. */
@@ -186,11 +188,15 @@ export const POSES = {
 /** An inn that is no town, away from every other hero. */
 const INN_ROOM = { col: 30, row: 4 };
 export const INN = { roomName: 'Harbour Square', name: 'The Lantern at the Drowned Harbour Steps' };
+/** A guild hall and the room before it, away from every other hero. */
+const HALL_ROOM = { col: 30, row: 7 };
+const HALL_GATE = { col: 31, row: 7 };
+export const HALL = { roomName: 'Hall of the Forgotten Harbormasters', gateName: 'Hall Steps' };
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { curator: GALLERY.room, scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM, lamplighter: FACTION_ROOM, delver: ROGUELIKES.long.room, caver: ROGUELIKES.short.room, torch: ROGUELIKES.short.room, lodger: INN_ROOM, drifter: INN_ROOM, tapster: INN_ROOM, wayfarer: INN_ROOM };
-const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { curator: [GALLERY.room], elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM], lamplighter: [FACTION_ROOM], delver: [ROGUELIKES.long.room], caver: [ROGUELIKES.short.room], torch: [ROGUELIKES.short.room], lodger: [INN_ROOM], drifter: [INN_ROOM], tapster: [INN_ROOM], wayfarer: [INN_ROOM] };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { curator: GALLERY.room, scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM, lamplighter: FACTION_ROOM, delver: ROGUELIKES.long.room, caver: ROGUELIKES.short.room, torch: ROGUELIKES.short.room, lodger: INN_ROOM, drifter: INN_ROOM, tapster: INN_ROOM, wayfarer: INN_ROOM, castellan: HALL_GATE, vagrant: HALL_GATE, steward: HALL_ROOM };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { curator: [GALLERY.room], elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM], lamplighter: [FACTION_ROOM], delver: [ROGUELIKES.long.room], caver: [ROGUELIKES.short.room], torch: [ROGUELIKES.short.room], lodger: [INN_ROOM], drifter: [INN_ROOM], tapster: [INN_ROOM], wayfarer: [INN_ROOM], castellan: [HALL_GATE, HALL_ROOM], vagrant: [HALL_GATE, HALL_ROOM], steward: [HALL_GATE, HALL_ROOM] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -262,7 +268,7 @@ export function writePlayers(dataDir: string): void {
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
             : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'vendor' ? { [MARKET_VEST]: 1 } : {}), ...(role === 'curator' ? { [GALLERY.ring.id]: 1, [GALLERY.hat.id]: 1 } : {}), ...(role === 'scribe' ? { [SCROLLS.haste.id]: 3, [SCROLLS.clean.id]: 2 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
-        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : role === 'envoy' || role === 'clerk' || role === 'herald' ? { guildId: allianceGuild(role === 'herald' ? 'Heralds' : 'Envoys', project, retry).id } : {}),
+        ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : role === 'castellan' || role === 'steward' ? { guildId: hallGuild(project, retry).id } : role === 'envoy' || role === 'clerk' || role === 'herald' ? { guildId: allianceGuild(role === 'herald' ? 'Heralds' : 'Envoys', project, retry).id } : {}),
         ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : role === 'patient' ? 'leader' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
       }));
     }
@@ -285,6 +291,23 @@ function patronGuilds(now: number): unknown[] {
       info: { ...patronGuild(project, retry), leaderUsername: patron, createdAt: now },
       members: [{ username: patron, joinedAt: now, role: 'leader' }, { username: pupil, joinedAt: now, role: 'member' }],
       level: { xp: GUILD_XP, today: { day: guildBankDay(now), members: [{ username: patron, xp: GUILD_XP_TODAY }] } },
+    };
+  }));
+}
+
+/** Level 3, with both looks for its hall bought. */
+export function hallGuild(project: string, retry: number): { id: string; name: string; tag: string } {
+  const place = PROJECTS.findIndex(name => name === project);
+  return { id: `e2e_keepers_${place}_${retry}`, name: `Keepers ${place} ${retry}`, tag: `K${place}${retry}` };
+}
+
+function hallGuilds(now: number): unknown[] {
+  return PROJECTS.flatMap(project => [0, 1].map((retry) => {
+    const [castellan, steward] = (['castellan', 'steward'] as const).map(role => heroName(role, project, retry));
+    return {
+      info: { ...hallGuild(project, retry), leaderUsername: castellan, createdAt: now },
+      members: [{ username: castellan, joinedAt: now, role: 'leader' }, { username: steward, joinedAt: now, role: 'member' }],
+      level: { xp: GUILD_XP }, perks: ['e2e_moonlit', 'e2e_embers'],
     };
   }));
 }
@@ -409,7 +432,7 @@ function writeOldBattle(dataDir: string): void {
   mkdirSync(path.join(dataDir, 'guild-war', 'battles'), { recursive: true });
   writeFileSync(path.join(dataDir, 'guilds.json'), JSON.stringify([{
     info: { id: veterans.guildId, name: veterans.name, tag: veterans.tag, leaderUsername: hero, createdAt: now }, members,
-  }, ...patronGuilds(now), ...allianceGuilds(now)]));
+  }, ...patronGuilds(now), ...allianceGuilds(now), ...hallGuilds(now)]));
   writeFileSync(path.join(dataDir, 'guild-war', 'state.json'), JSON.stringify({
     nextAt: null, lastDay: day, seed: 'e2e', owners: [], nextId: 2,
     standings: [{ guild: veterans, daysHeld: 3, mostRooms: 1 }, { guild: rivals, daysHeld: 2, mostRooms: 1 }],
@@ -554,6 +577,10 @@ export async function writeContent(): Promise<void> {
   });
   await put('items/e2e_rune', { id: 'e2e_rune', name: 'Teleport Rune', rarity: 'uncommon', value: 25, consumable: true, rune: true, iconEmoji: '🌀' });
   await put('recipes/e2e_carve', { id: 'e2e_carve', name: 'Carve a Teleport Rune', durationSeconds: 1, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'e2e_rune', quantity: 1 } });
+  await put('tile-types/e2e_hall', { id: 'e2e_hall', name: 'Guild hall', icon: '🏛️', color: '#556688', traversable: true, guildHall: true });
+  for (const [room, type, name] of [[HALL_ROOM, 'e2e_hall', HALL.roomName], [HALL_GATE, 'plains', HALL.gateName]] as const) {
+    await put('world/tile', { ...room, type, zone: 'hatchetmill', name, encounterTable: [{ encounterId: 'e2e_husk', weight: 1 }], ...(type === 'plains' ? {} : { entryRequirements: { minGuildLevel: 2 } }) });
+  }
   for (const room of ROOMS) await put('world/tile', room);
   await put('dungeons/e2e_vault', {
     id: 'e2e_vault', name: 'Test Vault', floors: [{ floorNumber: 1, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: ELEMENT_WOLF, weight: 1 }] }],

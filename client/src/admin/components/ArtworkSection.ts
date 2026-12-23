@@ -40,14 +40,14 @@ function publicArtworkUrl(kind: ManagedAssetKind, id: string): string {
 export function renderArtworkSection(opts: ArtworkSectionOpts): string {
   const prefix = opts.idPrefix ?? `if-art-${opts.kind}`;
   const preview = opts.id
-    ? `<img src="${publicArtworkUrl(opts.kind, opts.id)}" class="admin-art-preview"
+    ? `<img src="${publicArtworkUrl(opts.kind, opts.id)}" class="admin-art-preview" alt="Current artwork"
               onerror="this.style.display='none'" data-artwork-preview>`
     : `<div class="admin-art-preview-empty">No artwork yet — save first to enable upload.</div>`;
   return `
     <input type="hidden" data-artwork-id value="${escapeAttr(opts.id)}">
     <input type="hidden" data-artwork-kind value="${opts.kind}">
     ${preview}
-    <input type="file" id="${prefix}-file" accept="image/${assetFormat(opts.kind)}">
+    <input type="file" id="${prefix}-file" aria-label="Artwork file" accept="image/${assetFormat(opts.kind)}">
     <div class="admin-modal-actions">
       <button class="admin-btn admin-btn-sm" id="${prefix}-upload" type="button">Upload</button>
       <button class="admin-btn admin-btn-sm admin-btn-danger" id="${prefix}-remove" type="button">Remove Artwork</button>

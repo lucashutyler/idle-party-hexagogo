@@ -91,6 +91,8 @@ export interface GuildData {
   level?: GuildLevelProgress;
   /** Ids of the perks bought, also those the content no longer has. */
   perks?: string[];
+  /** The perk whose look the guild hall has, kept while the content doesn't have it. */
+  hallStyle?: string;
   /** Teams for guild rooms, by room id. A room without fighters has no entry. */
   warTeams?: Record<string, WarFighterSlot[]>;
   /** Room rewards the bank had no room for. They go in as it empties. */
@@ -360,7 +362,7 @@ function readableList<K extends string, T>(key: K, value: unknown, isReadable: (
 
 /** Anything unreadable outside `info`'s first fields and `members` is dropped on its own: it must never cost the guild. */
 function withReadableExtras(guild: GuildData): GuildData {
-  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, level, perks, warTeams, warRewards, knowsWarPermission, alliance, allianceOffers, ...rest } = guild;
+  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, level, perks, hallStyle, warTeams, warRewards, knowsWarPermission, alliance, allianceOffers, ...rest } = guild;
   const { events: readableEvents } = readableList('events', events, isGuildEvent);
   return withWarPermission({
     ...rest,
@@ -376,6 +378,7 @@ function withReadableExtras(guild: GuildData): GuildData {
     ...readableList('achievements', achievements, isEarnedAchievement),
     ...readableLevel(level),
     ...readablePerks(perks),
+    ...(typeof hallStyle === 'string' ? { hallStyle } : {}),
     ...readableWarTeams(warTeams, guild.members),
     ...readableList('warRewards', warRewards, isHeldWarReward),
     ...(knowsWarPermission === true ? { knowsWarPermission } : {}),

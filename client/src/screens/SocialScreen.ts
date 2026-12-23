@@ -9,6 +9,8 @@ import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
 import { allianceOffersCardHtml, allyHtml } from '../ui/guildAlliance';
 import { openGuildAlliance } from '../ui/GuildAllianceWindow';
+import { HALL_NOT_FOUND_TEXT } from '../ui/guildHall';
+import { showToast } from '../ui/Toast';
 import { openGuildAchievements } from '../ui/GuildAchievementsWindow';
 import { openGuildBank } from '../ui/GuildBankWindow';
 import { openGuildManage } from '../ui/GuildManageWindow';
@@ -230,6 +232,7 @@ export class SocialScreen implements Screen {
   private playerIndexSource: PlayerListEntry[] | undefined;
 
   private showRoom?: (roomId: string) => void;
+  private openRoom?: (roomId: string) => void;
 
   private readonly onDocumentDragMove = (e: MouseEvent | TouchEvent): void => this.onGridDragMove(e);
   private readonly onDocumentDragEnd = (e: MouseEvent | TouchEvent): void => this.onGridDragEnd(e);
@@ -268,8 +271,10 @@ export class SocialScreen implements Screen {
   }
 
   /** Brings the map to a room; set by the app. */
-  setShowRoom(showRoom: (roomId: string) => void): void {
+  /** `openRoom` also opens the card of the room the party is in. */
+  setShowRoom(showRoom: (roomId: string) => void, openRoom = showRoom): void {
     this.showRoom = showRoom;
+    this.openRoom = openRoom;
   }
 
   onActivate(): void {
@@ -541,6 +546,7 @@ export class SocialScreen implements Screen {
           case 'bank': openGuildBank(this.gameClient); break;
           case 'achievements': openGuildAchievements(this.gameClient); break;
           case 'rooms': openGuildWar(this.gameClient, { showRoom: this.showRoom }); break;
+          case 'hall': this.showGuildHall(); break;
         }
         return;
       }
@@ -707,12 +713,19 @@ export class SocialScreen implements Screen {
     }
   }
 
+  private showGuildHall(): void {
+    const hall = this.worldCache.foundGuildHall(this.lastState?.unlocked ?? [], this.lastState?.currentMapId);
+    if (hall) this.openRoom?.(hall.id);
+    else showToast({ kind: 'map', key: 'guild-hall', text: HALL_NOT_FOUND_TEXT });
+  }
+
   private guildPanelKey(social: ClientSocialState): string {
     const found = this.foundDungeonIds(social);
     const onlineSet = new Set(social.onlinePlayers ?? []);
     return JSON.stringify({
       guild: social.guild ?? null,
       rooms: social.guildWarRev !== undefined,
+      hall: this.worldCache.hasGuildHall(),
       level: social.guildLevel,
       self: this.lastState?.username ?? null,
       members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}:${JSON.stringify(rosterLookOf(social, m.username)) ?? ''}`),
@@ -1474,7 +1487,7 @@ export class SocialScreen implements Screen {
 
     const muted = new Set((social.guildMutes ?? []).map(m => m.username));
     setHtml(this.panelContainer, `
-      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined, social.guildLevel)}
+      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined, social.guildLevel, this.worldCache.hasGuildHall())}
       ${allianceOffersCardHtml(social)}
       ${this.guildApplicationsHtml(social)}
       ${this.guildEventsHtml(guild, own, social)}

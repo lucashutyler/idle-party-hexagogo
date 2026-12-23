@@ -726,7 +726,7 @@ World-wide numbers that belong to no entry live in one object, `GameRules` (`sha
 |---|---|
 | `mentoring` `{ mentorMinLevel, newcomerMaxLevel, xpPercent }` | Extra XP while mentors and new players fight together (`combat.md` → Mentoring). `newcomerMaxLevel` 1–200, `mentorMinLevel` at least 5 above it, `xpPercent` 1–25, all whole numbers. |
 | `economy` `{ bagSalePercent, marketFeePercent?, marketHours?, marketMaxListings? }` | What selling pays outside a better shop ([Sale prices](#sale-prices)), 1–100, and the player Market (`social.md` → Market): its fee 0–50 (5), the hours a lot stays up 1–168 (48) and the lots per player 0–50 (20), 0 closing it. All whole. The Market is on in every world, also while this section is off: a field left out counts as the number in brackets (`WholeRuleInfo.whenAbsent`). |
-| `guildLevels` `{ killXp, clearXp, memberDailyCap, levels, perks }` | What members earn their guild, the level curve and the perks its points buy (`social.md` → Guild levels). `killXp` is by monster tier. `levels` holds 1–100 totals that rise, the first for level 2, with optional `points` (0–20, else 1). `perks` holds up to 100 entries, each with a `level`, a `cost`, optional `requires` (known ids, no loops) and one of the effects in `GUILD_PERK_EFFECTS`. |
+| `guildLevels` `{ killXp, clearXp, memberDailyCap, levels, perks }` | What members earn their guild, the level curve and the perks its points buy (`social.md` → Guild levels). `killXp` is by monster tier. `levels` holds 1–100 totals that rise, the first for level 2, with optional `points` (0–20, else 1). `perks` holds up to 100 entries, each with a `level`, a `cost`, optional `requires` (known ids, no loops) and one effect: a kind in `GUILD_PERK_EFFECTS` with an amount, or `hall_style` without one. |
 | `soloHelp` `{ knightPercent?, archerPercent?, priestPercent?, magePercent?, bardPercent? }` | How much of the level gap a lone fighter of each class is spared in rooms (`combat.md` → Solo help). Whole, 0–75, 0 when left out, at least one above 0. |
 
 - **Adding a section.** Give it a type and a check in its own file, then a line in `GAME_RULES_SECTIONS`. Storage, drafts, comparing, checks, REST and bundles follow from that. The MCP patch schema, `GAME_RULES_SCHEMA`, the OpenAPI entry and a form in the World Manager's `GameRulesTab` need it too.
@@ -828,6 +828,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `lore` | Optional picture above a lore page; anyone who guesses the id can open it | lore page id | any |
 | `cosmetic` | Companions and badges, over their emoji | `CosmeticDefinition.id` | square |
 | `class-pose` | A class in a victory pose, in place of its portrait for a moment | `<class in lowercase>-<EmoteDefinition.id>` (`classPoseArtId`) | square |
+| `guild-hall` | A look for the guild hall, in place of the room's backdrop | id of a guild perk with effect `hall_style` | any |
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |

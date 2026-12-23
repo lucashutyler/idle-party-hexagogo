@@ -1208,6 +1208,24 @@ button.map-status-retry {
 .guild-room-link-detail { font-size: var(--fs-xs); font-weight: 700; color: var(--text-2); overflow-wrap: anywhere; }
 .guild-room-link-more { flex: none; font-size: 20px; }
 .room-view-guild { margin: 8px 0; }
+.room-view-hall {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  background: rgba(var(--shade-rgb), 0.72);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.room-view-hall-name { font-size: var(--fs-md); font-weight: 800; }
+.room-view-hall-training { color: var(--gold); }
 .room-view-boss { margin: 8px 0; }
 .room-view-boss[hidden] { display: none; }
 .boss-card {
@@ -1255,6 +1273,11 @@ button.map-status-retry {
   max-height: min(300px, 60%);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+@media (max-width: 359px) {
+  .room-sheet[data-blocked="1"] .room-sheet-forecast { display: none; }
+  .room-sheet[data-blocked="1"] { height: auto; min-height: 112px; }
+  .room-sheet[data-blocked="1"] .room-sheet-lock { max-height: none; }
 }
 .room-sheet[data-lock="1"] .room-sheet-forecast,
 #screen-map:not([data-sheet="side"]) .room-sheet[data-notice="1"] .room-sheet-forecast {

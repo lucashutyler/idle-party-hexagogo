@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMBAT_SCROLL_REFUSAL_TEXT, COMBAT_STEP_MS, HexTile, MIN_GUILD_LEVEL, offsetToCube } from '@idle-party-rpg/shared';
-import type { ItemDefinition, MonsterDefinition, TileTypeDefinition } from '@idle-party-rpg/shared';
+import type { ItemDefinition, MonsterDefinition, ServerStateMessage, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import { MONSTERS, START, forecastWorld, joinAlice, tileId } from './forecastFixture.js';
 import type { ForecastWorld } from './forecastFixture.js';
-import { GUILD_LEVELS } from './guildLevelsFixture.js';
+import { ANOTHER_GUILD } from '../src/game/social/GuildLevels.js';
+import { GUILD_LEADER_ONLY, NOT_IN_A_GUILD } from '../src/game/social/GuildSystem.js';
+import { GUILD_LEVELS, perk } from './guildLevelsFixture.js';
 import { MAIN_MAP, ROOM, setupRouteWorld, tileAt } from './partyRouteFixture.js';
 import type { RouteWorld, RouteWorldOptions } from './partyRouteFixture.js';
 
@@ -167,6 +169,73 @@ describe('two guilds in one hall', () => {
     party(w, 'ann', 'bea');
     expect(seenBy(w, 'bea')).toEqual(['abe', 'ann']);
     expect(seenBy(w, 'ben')).toEqual([]);
+  });
+});
+
+describe('the look of a hall', () => {
+  const LOOK = perk('moon', { name: 'Moonlit', effect: { kind: 'hall_style' } });
+  const OTHER = perk('ember', { name: 'Embers', effect: { kind: 'hall_style' } });
+
+  async function styledWorld() {
+    const w = await hallWorld();
+    const rules = { guildLevels: { ...GUILD_LEVELS, perks: [...GUILD_LEVELS.perks, LOOK, OTHER] } };
+    Object.assign(w.content, { getGameRules: () => rules });
+    Object.assign(w.pm.guilds.getGuild(w.ashes)!, { level: { xp: 1_000 }, perks: ['bank', 'moon'], achievements: ['a', 'b', 'c', 'd'].map(id => ({ id, at: 1 })) });
+    const set = (name: string, perkId: string | null, guildId = w.ashes) => w.pm.setGuildHallStyle(name, guildId, perkId);
+    const hallOf = (name: string) => (w.pm as unknown as { wholeStateOf: (s: unknown) => ServerStateMessage }).wholeStateOf(w.sessions[name]).guildHall;
+    const styles = (name: string) => w.pm.getSocialState(name).guildHallStyles;
+    return { ...w, rules, set, hallOf, styles };
+  }
+
+  it('is set by the leader alone, from what the guild bought', async () => {
+    const w = await styledWorld();
+    expect(w.styles('abe')).toEqual({ owned: [{ id: 'moon', name: 'Moonlit' }] });
+    expect(w.styles('bea')).toEqual({ owned: [] });
+    expect(w.styles('cal')).toBeUndefined();
+    expect(w.set('abe', 'moon')).toBe(GUILD_LEADER_ONLY);
+    expect(w.set('cal', 'moon')).toBe(NOT_IN_A_GUILD);
+    expect(w.set('bea', 'moon')).toBe(ANOTHER_GUILD);
+    for (const id of ['ember', 'bank', 'gone']) expect(w.set('ann', id)).toMatch(/doesn't have that look/);
+    expect(w.set('ann', 'moon')).toBeNull();
+    expect(w.set('ann', 'moon')).toBeNull();
+    expect(w.styles('abe')!.chosen).toBe('moon');
+    expect(w.set('ann', null)).toBeNull();
+    expect(w.styles('abe')).not.toHaveProperty('chosen');
+    expect(w.pm.guilds.getGuild(w.ashes)!.log!.filter(e => e.kind === 'hall_style').map(e => e.detail)).toEqual(['Moonlit', undefined]);
+  });
+
+  it('is told to everyone in that copy, an allied visitor included, and to nobody else', async () => {
+    const w = await styledWorld();
+    w.set('ann', 'moon');
+    expect(w.hallOf('ann')).toBeUndefined();
+    ally(w);
+    party(w, 'ann', 'bea');
+    w.placeParty('ann', 'camp');
+    w.pm.tickPartyTrips();
+    w.placeParty('ben', 'camp');
+    const ashes = { guildId: w.ashes, name: 'Ashes', level: 4, style: { id: 'moon', name: 'Moonlit' }, achievements: ['d', 'c', 'b'] };
+    expect(w.hallOf('ann')).toEqual(ashes);
+    expect(w.hallOf('bea')).toEqual(ashes);
+    expect(w.hallOf('ben')).toEqual({ guildId: w.birches, name: 'Birches', level: 1, achievements: [] });
+    expect(w.hallOf('cal')).toBeUndefined();
+    const sent = vi.spyOn(w.pm, 'sendStateToPlayer');
+    w.set('ann', null);
+    expect(sent.mock.calls.map(([name]) => name)).toContain('bea');
+    expect(w.hallOf('bea')).not.toHaveProperty('style');
+  });
+
+  it('is kept while the content lacks it, and ignored', async () => {
+    const w = await styledWorld();
+    w.set('ann', 'moon');
+    w.placeParty('ann', 'camp');
+    const { perks } = w.rules.guildLevels;
+    w.rules.guildLevels.perks = [OTHER];
+    expect(w.hallOf('ann')).not.toHaveProperty('style');
+    expect(w.styles('ann')).toEqual({ owned: [] });
+    w.rules.guildLevels.perks = perks;
+    expect(w.hallOf('ann')!.style!.id).toBe('moon');
+    w.rules.guildLevels.perks = GUILD_LEVELS.perks;
+    expect(w.styles('ann')).toBeUndefined();
   });
 });
 

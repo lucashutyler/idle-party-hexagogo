@@ -1484,6 +1484,10 @@ export class GameClient {
     return this.sendRaw({ type: 'buy_guild_perk', guildId, perkId, cost });
   }
 
+  sendSetGuildHallStyle(guildId: string, perkId: string | null): boolean {
+    return this.sendRaw({ type: 'set_guild_hall_style', guildId, perkId });
+  }
+
   onGuildProgress(listener: GuildProgressListener): () => void {
     this.guildProgressListeners.add(listener);
     return () => { this.guildProgressListeners.delete(listener); };

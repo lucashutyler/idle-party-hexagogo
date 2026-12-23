@@ -309,7 +309,7 @@ const LOG_FILTERS: readonly { id: string; label: string; kinds: readonly GuildLo
   { id: 'info', label: 'Message and tag', kinds: ['info', 'cleared'] },
   { id: 'alliances', label: 'Alliances', kinds: ['ally_joined', 'ally_ended'] },
   { id: 'chat', label: 'Chat', kinds: ['muted', 'unmuted', 'message_removed'] },
-  { id: 'events', label: 'Events', kinds: ['event_planned', 'event_cancelled', 'achievement', 'level', 'perk'] },
+  { id: 'events', label: 'Events', kinds: ['event_planned', 'event_cancelled', 'achievement', 'level', 'perk', 'hall_style'] },
   { id: 'rooms', label: 'Guild rooms', kinds: ['war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed'] },
 ];
 
@@ -346,6 +346,7 @@ export function guildLogText(entry: GuildLogEntry): string {
     case 'achievement': return `${actor} earned ${GUILD_ACHIEVEMENTS.find(a => a.id === entry.detail)?.name ?? 'an achievement'}.`;
     case 'level': return `${actor} reached level ${entry.detail ?? '?'}.`;
     case 'perk': return `${actor} chose a guild perk: ${entry.detail ?? 'no name'}.`;
+    case 'hall_style': return entry.detail === undefined ? `${actor} gave the guild hall its usual look again.` : `${actor} changed the look of the guild hall: ${entry.detail}.`;
     case 'ally_joined': return `${actor} made an alliance with ${entry.detail ?? 'another guild'}.`;
     case 'ally_ended': return `${actor} ended the alliance with ${entry.detail ?? 'another guild'}.`;
     case 'war_team': return `${actor} changed the team for ${entry.detail ?? UNFOUND_ROOM}.`;

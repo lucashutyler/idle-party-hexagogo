@@ -1166,8 +1166,11 @@ export {
   BASE_GUILD_LIMITS, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON,
   MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES, guildLevelAt, guildLevelsProblems, guildLimits, guildPerkNeeds, guildPointsAt, guildPointsLeft,
 } from './systems/GuildLevels.js';
+export { GUILD_PERK_AMOUNT_KINDS, GUILD_PERK_EFFECT_KINDS, HALL_STYLE_LABEL, guildPerkAmount, guildPerkEffectText, hallStylePerks } from './systems/GuildLevels.js';
+export { GUILD_HALL_ACHIEVEMENTS } from './systems/GuildHallTypes.js';
+export type { ClientGuildHall, ClientSetGuildHallStyleMessage, GuildHallStyle, GuildHallStyles } from './systems/GuildHallTypes.js';
 export type {
-  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkDefinition, GuildPerkEffect,
+  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkAmountKind, GuildPerkDefinition, GuildPerkEffect,
   GuildPerkEffectKind, GuildPerkStanding, GuildPerkView, ServerGuildProgressMessage,
 } from './systems/GuildLevels.js';
 

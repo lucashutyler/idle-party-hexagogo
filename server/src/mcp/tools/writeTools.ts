@@ -112,6 +112,7 @@ const GUILD_PERK_SCHEMA = z.strictObject({
   effect: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('bank_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.bank_slots.max) }),
     z.strictObject({ kind: z.literal('event_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.event_slots.max) }),
+    z.strictObject({ kind: z.literal('hall_style') }).describe("A look the leader can give the guild hall. Its picture is asset kind 'guild-hall' under the perk's id."),
   ]),
 });
 

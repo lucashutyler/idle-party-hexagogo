@@ -355,6 +355,16 @@ export class WorldCache {
     return [...this.foundRoomIds].some(id => innOf(this.tilesByGuid.get(id)));
   }
 
+  hasGuildHall(): boolean {
+    return [...this.tilesByGuid.values()].some(room => this.tileTypeDefs.get(room.type)?.guildHall);
+  }
+
+  /** A guild hall among the rooms the player has found, one on their own map if there is any. */
+  foundGuildHall(unlockedIds: readonly string[], ownMapId: string | undefined): WorldTileDefinition | undefined {
+    const halls = unlockedIds.flatMap(id => this.tilesByGuid.get(id) ?? []).filter(room => this.tileTypeDefs.get(room.type)?.guildHall);
+    return halls.find(room => room.mapId === ownMapId) ?? halls[0];
+  }
+
   hasDice(): boolean {
     return [...this.shops.values()].some(shop => shop.hasDice);
   }

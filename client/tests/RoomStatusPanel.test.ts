@@ -54,6 +54,14 @@ describe('RoomStatusPanel', () => {
     expect(chips().map(c => c.querySelector('.room-status-chip-short')?.textContent)).toEqual(['Talk', 'Shop']);
   });
 
+  it('says that fights in a guild hall are training, and opens the room card', () => {
+    const showRoom = vi.fn();
+    mount(vi.fn(), showRoom).update(makeStatus({ actions: [], training: true }));
+    expect(chips().map(c => accessibleName(c))).toEqual(['Training · Fights here pay nothing']);
+    chips()[0].click();
+    expect(showRoom).toHaveBeenCalled();
+  });
+
   it('adds a player-count chip and a dungeon floor status', () => {
     const status = mount();
     status.update(makeStatus({

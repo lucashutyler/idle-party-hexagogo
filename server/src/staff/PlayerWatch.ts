@@ -32,12 +32,12 @@ const VISIBLE_STATE = [
   'itemDefinitions', 'setDefinitions', 'shopDefinition', 'cosmetics', 'victoryPose', 'factionUnlocks', 'diceStakedToday', 'soloHelp', 'sellPercent', 'bagSellPercent', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
   'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'bosses', 'worldEvents', 'xpGauge', 'guildWarRooms',
-  'dungeonFinder', 'dungeonFinderNote', 'innNotice',
+  'dungeonFinder', 'dungeonFinderNote', 'innNotice', 'guildHall',
 ] as const satisfies readonly (keyof ServerStateMessage)[];
 
 const VISIBLE_SOCIAL = [
   'friends', 'incomingFriendRequests', 'outgoingFriendRequests', 'guild', 'guildMembers', 'guildInvites', 'guildWarRev', 'outgoingGuildInvites',
-  'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildLevel', 'guildEvents', 'guildAlliance', 'guildAllianceOffers', 'ownGuildAllianceOffers', 'party', 'pendingInvites', 'outgoingPartyInvites',
+  'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildLevel', 'guildHallStyles', 'guildEvents', 'guildAlliance', 'guildAllianceOffers', 'ownGuildAllianceOffers', 'party', 'pendingInvites', 'outgoingPartyInvites',
   'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'mentoring', 'recentPartyMembers',
   'onlinePlayers', 'allPlayers', 'proposedTrades', 'mailbox', 'commissions', 'commissionCrafters',
 ] as const satisfies readonly (keyof ClientSocialState)[];

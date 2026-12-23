@@ -17,7 +17,7 @@ import { THEME_EXAMPLE } from '../themeExample.js';
 import {
   ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, describeMapScenery, describeTileLook, paceActionSeconds, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS,
   MAX_GUILD_ROOMS, MAX_INN_NAME, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, resolveGuildWarSettings,
-  BUYBACK_PERCENT_RANGE, ECONOMY_RULE_INFO, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MARKUP_PERCENT_RANGE, MENTORING_RULE_INFO, MENTOR_FIGHT_REACH, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, partyXpShare,
+  BUYBACK_PERCENT_RANGE, ECONOMY_RULE_INFO, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, HALL_STYLE_LABEL, MARKUP_PERCENT_RANGE, MENTORING_RULE_INFO, MENTOR_FIGHT_REACH, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, partyXpShare,
 } from '@idle-party-rpg/shared';
 import type { MapSceneryDefinition, ShopDefinition, SkillSlot, TileTypeLook, WorldData, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
@@ -567,17 +567,20 @@ const GAME_RULES_SCHEMA = {
       fields: ECONOMY_RULE_INFO,
     },
     guildLevels: {
-      description: `Guilds level up. Each guild member paid for a won fight earns their guild killXp for every monster killed, by tier, and each member in the party earns clearXp for a dungeon clear, up to memberDailyCap a member in a UTC day. Fights for guild rooms earn nothing. A guild's level is worked out from its total, so changing the curve moves existing guilds. Levels give points, which the guild's leader spends on perks for good. A bought perk that is removed here does nothing until it is back, and points count at today's costs. Perks only make room for more: none can change fights, XP, gold or drops. While null, nothing is counted, players see nothing of it, and what guilds earned before is kept.`,
+      description: `Guilds level up. Each guild member paid for a won fight earns their guild killXp for every monster killed, by tier, and each member in the party earns clearXp for a dungeon clear, up to memberDailyCap a member in a UTC day. Fights for guild rooms earn nothing. A guild's level is worked out from its total, so changing the curve moves existing guilds. Levels give points, which the guild's leader spends on perks for good. A bought perk that is removed here does nothing until it is back, and points count at today's costs. Perks make room for more or give the guild hall a look: none can change fights, XP, gold or drops. While null, nothing is counted, players see nothing of it, and what guilds earned before is kept.`,
       fields: {
         killXp: { shape: '{ trash?, elite?, boss?, raid? }: a tier left out gives nothing', ...GUILD_LEVEL_NUMBERS.killXp },
         clearXp: GUILD_LEVEL_NUMBERS.clearXp,
         memberDailyCap: GUILD_LEVEL_NUMBERS.memberDailyCap,
         levels: { shape: '[{ xp, points? }], 1 to 100 entries. The first is level 2, and xp must rise. points default to 1', xp: GUILD_LEVEL_NUMBERS.levelXp, points: GUILD_LEVEL_NUMBERS.levelPoints },
         perks: {
-          shape: '[{ id, name, description, icon?, level, cost, requires?, effect: { kind, amount } }], up to 100 entries, [] for none',
+          shape: '[{ id, name, description, icon?, level, cost, requires?, effect: { kind, amount? } }], up to 100 entries, [] for none',
           description: 'id: letters, digits, - and _, and guilds save it, so keep it when the perk is edited. name up to 40 characters, description up to 200, icon one emoji. level: the guild level it can be bought from, no higher than the last one. requires: ids of other perks the guild needs first, with no loops.',
           cost: GUILD_LEVEL_NUMBERS.perkCost,
-          effects: Object.fromEntries(Object.entries(GUILD_PERK_EFFECTS).map(([kind, { label, max, base, most }]) => [kind, `${label}: amount 1 to ${max} on top of ${base}, and never more than ${most} in all.`])),
+          effects: {
+            ...Object.fromEntries(Object.entries(GUILD_PERK_EFFECTS).map(([kind, { label, max, base, most }]) => [kind, `${label}: amount 1 to ${max} on top of ${base}, and never more than ${most} in all.`])),
+            hall_style: `${HALL_STYLE_LABEL}: no amount. The leader picks one of the looks the guild has bought, and every member and visitor sees it behind the guild hall (a room whose tile type has guildHall). The perk's name is the look's name. Upload its picture with upsert_asset or upload_asset_file, kind 'guild-hall', under the perk's id; without one the hall keeps its room backdrop. Taking the perk out here puts such halls back to the room's own look.`,
+          },
         },
       },
       editing: 'killXp, levels and perks are each replaced whole when given. To change one perk, read the list with get_game_rules and send it back with that perk changed, or use replace_text with type guildPerks for its name and description.',
@@ -606,6 +609,7 @@ const GAME_RULES_SCHEMA = {
           perks: [
             { id: 'bigger-bank', name: 'Bigger bank', description: 'The guild bank holds 25 more kinds of item.', icon: '🏦', level: 2, cost: 1, effect: { kind: 'bank_slots', amount: 25 } },
             { id: 'fuller-calendar', name: 'Fuller calendar', description: 'Plan 5 more events at once.', level: 3, cost: 1, requires: ['bigger-bank'], effect: { kind: 'event_slots', amount: 5 } },
+            { id: 'moonlit-hall', name: 'Moonlit hall', description: 'Silver light through tall windows.', icon: '🌙', level: 4, cost: 1, effect: { kind: 'hall_style' } },
           ],
         },
       },

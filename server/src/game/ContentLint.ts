@@ -1,5 +1,6 @@
 import {
   ELEMENT_RESIST_FIELDS,
+  GUILD_PERK_AMOUNT_KINDS,
   GUILD_PERK_EFFECTS,
   HIGH_ITEM_ELEMENT_RESIST_PERCENT,
   areasReachedFrom,
@@ -21,7 +22,9 @@ import {
   SEED_TILE_TYPES,
   THEME_COLORS,
   activeGuildLevels,
+  guildPerkAmount,
   guildPointsAt,
+  hallStylePerks,
   isFaintSetLook,
   isSetLook,
   isSoldCosmetic,
@@ -35,7 +38,7 @@ import {
   salePercent,
   floorSources,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, GameRules, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -80,7 +83,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
     if (entries.length > 0) advice.push({ rule, type, title, ids: entries.map(entry => entry.id) });
   };
 
-  advice.push(...guildPerkAdvice(snapshot.gameRules));
+  advice.push(...guildPerkAdvice(snapshot.gameRules), ...hallStyleAdvice(snapshot));
   if (activeSoloHelp(snapshot.gameRules) && !monsters.some(m => isAuthoredMonsterLevel(m.level) && !isBossTier(m.tier))) {
     advice.push({ rule: 'solo-help-no-levels', type: 'gameRules', title: 'Solo help is on, but no monster below boss tier has a level set, so it does nothing', ids: ['soloHelp'] });
   }
@@ -315,10 +318,10 @@ function guildPerkAdvice(rules: GameRules | undefined): ContentAdvice[] {
   const { levels, perks } = guildLevels;
   const levelOf = new Map(perks.map(perk => [perk.id, perk.level]));
   const topPoints = guildPointsAt(guildLevels, levels.length + 1);
-  const overLimit = (Object.keys(GUILD_PERK_EFFECTS) as GuildPerkEffectKind[]).flatMap((kind) => {
+  const overLimit = GUILD_PERK_AMOUNT_KINDS.flatMap((kind) => {
     const ofKind = perks.filter(perk => perk.effect.kind === kind);
     const { base, most } = GUILD_PERK_EFFECTS[kind];
-    return base + ofKind.reduce((sum, perk) => sum + perk.effect.amount, 0) > most ? ofKind : [];
+    return base + guildPerkAmount(ofKind, kind) > most ? ofKind : [];
   });
   const found = [
     { rule: 'guild-perks-points', title: `Guild perks that cost more together than the ${topPoints} points all levels give`, perks: perks.reduce((sum, perk) => sum + perk.cost, 0) > topPoints ? perks : [] },
@@ -326,6 +329,23 @@ function guildPerkAdvice(rules: GameRules | undefined): ContentAdvice[] {
     { rule: 'guild-perks-limit', title: 'Guild perks that together pass the most a guild can have, so part of them does nothing', perks: overLimit },
   ];
   return found.filter(advice => advice.perks.length > 0).map(({ rule, title, perks: about }) => ({ rule, type: 'gameRules', title, ids: about.map(perk => perk.id) }));
+}
+
+function hallStyleAdvice({ gameRules, tileTypes, world }: ContentSnapshot): ContentAdvice[] {
+  const styles = hallStylePerks(activeGuildLevels(gameRules));
+  const hallTypes = new Set((tileTypes ?? []).filter(isGuildHallType).map(type => type.id));
+  if (styles.length === 0 || world.tiles.some(room => hallTypes.has(room.type))) return [];
+  return [{ rule: 'hall-style-no-hall', type: 'gameRules', title: 'Looks for the guild hall in a world without one', ids: styles.map(perk => perk.id) }];
+}
+
+/** What a draft names a picture for and does nothing without. */
+export async function findMissingArt(snapshot: ContentSnapshot, assets: AssetStore): Promise<ContentAdvice[]> {
+  const bare: string[] = [];
+  for (const { id } of hallStylePerks(activeGuildLevels(snapshot.gameRules))) if (!(await assets.has('guild-hall', id))) bare.push(id);
+  return [
+    ...await findMissingSheets(snapshot, assets),
+    ...(bare.length > 0 ? [{ rule: 'hall-style-no-art', type: 'gameRules', title: 'Looks for the guild hall with no picture uploaded, so they change nothing', ids: bare } as const] : []),
+  ];
 }
 
 /** Scenery whose sheet isn't uploaded, so its map keeps its usual look. */

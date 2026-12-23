@@ -120,6 +120,12 @@ describe('RoomSheet', () => {
     expect(codex().getAttribute('data-codex')).toBe('room:room-8');
   });
 
+  it('says that a guild hall is only training, with the look it would have', () => {
+    sheet.show(makeModel({ paysNoXp: true, hall: { styleId: 'moon' } }));
+    expect(q('.room-sheet-sub-noxp').textContent).toBe('🏛️ Training, pays nothing');
+    expect(q('.room-sheet-art').dataset.layers).toMatch(/^url\("\/guild-hall-artwork\/moon\.png/);
+  });
+
   it('says when a room pays no XP, before what may push it off the line, and only for an explored room', () => {
     sheet.show(makeModel());
     expect(parent.querySelector('.room-sheet-sub-noxp')).toBeNull();

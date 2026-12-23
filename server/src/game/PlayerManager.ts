@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'crypto';
 import { COMBAT_SCROLL_REFUSAL_TEXT, bossRisesText, canUseEmote, occurrenceId } from '@idle-party-rpg/shared';
-import type { ClientBoss } from '@idle-party-rpg/shared';
+import type { ClientBoss, ClientGuildHall } from '@idle-party-rpg/shared';
 import { WebSocket } from 'ws';
 import { COMMISSION_EXPIRY_MS, ENQUEUE_ERROR_TEXT, MAX_COMMISSIONS_IN, MAX_COMMISSIONS_OUT, MAX_COMMISSION_TIP, buildJob, canQueueRecipe, commissionJob, craftSuccessChance, crafterBlock, stationBlock, emptyCraftQueue } from '@idle-party-rpg/shared';
 import type { ClientSetCosmeticsMessage, MailboxContents, MailboxEntry } from '@idle-party-rpg/shared';
@@ -68,7 +68,7 @@ import { prepareStatePush, encodeStatePush } from './StatePush.js';
 import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
-import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, activeGuildLevels, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
+import { CHAT_REMOVED_TEXT, GUILD_HALL_ACHIEVEMENTS, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, activeGuildLevels, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
 import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ReportedGuildEvent, ServerChatRemovedMessage, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 import {
@@ -2241,6 +2241,16 @@ export class PlayerManager {
     return { refusal, progress: typeof progress === 'string' ? null : progress };
   }
 
+  setGuildHallStyle(username: string, guildId: string, perkId: string | null): string | null {
+    const refusal = this.editGuild(username, () => this.guildLevels.setHallStyle(username, guildId, perkId));
+    if (refusal === null) {
+      for (const visitor of this.playerConnections.keys()) {
+        if (this.roomInstanceOf(visitor) === guildId && this.guilds.getPlayerGuild(visitor)?.info.id !== guildId) this.sendStateToPlayer(visitor);
+      }
+    }
+    return refusal;
+  }
+
   /** `answering` skips the request limit. */
   buildGuildProgress(username: string, guildId: string, { answering = false } = {}, now = Date.now()): ServerGuildProgressMessage | string {
     const session = this.sessions.get(username);
@@ -2405,7 +2415,7 @@ export class PlayerManager {
 
     const partial = ready.filter(ws => !this.wholeStateSockets.has(ws));
     if (partial.length > 0) {
-      const fields = prepareStatePush({ type: 'state', ...session.getState([]), ...this.guildWarMarks(username), ...this.finderFields(username), serverVersion: this.serverVersion });
+      const fields = prepareStatePush({ type: 'state', ...session.getState([]), ...this.guildWarMarks(username), ...this.finderFields(username), guildHall: this.guildHallOf(username), serverVersion: this.serverVersion });
       const rosterKey = this.rosterKeyOf(session);
       for (const ws of partial) {
         ws.send(encodeStatePush(fields, this.sentStateFieldsOf(ws), this.rosters.encodeFor(ws, rosterKey)));
@@ -2431,6 +2441,7 @@ export class PlayerManager {
       social: this.getSocialState(session.username),
       ...this.guildWarMarks(session.username),
       ...this.finderFields(session.username),
+      guildHall: this.guildHallOf(session.username),
       serverVersion: this.serverVersion,
     };
   }
@@ -2438,6 +2449,17 @@ export class PlayerManager {
   private guildWarMarks(username: string): { guildWarRooms?: GuildWarRoomMark[] } {
     const guildWarRooms = this.guildWarViews.marksFor(username);
     return guildWarRooms ? { guildWarRooms } : {};
+  }
+
+  private guildHallOf(username: string): ClientGuildHall | undefined {
+    const guild = this.guilds.getGuild(this.roomInstanceOf(username));
+    if (!guild) return undefined;
+    const { id, name, tag } = guild.info;
+    const style = this.guildLevels.hallStyleOf(guild);
+    return {
+      guildId: id, name, ...(tag ? { tag } : {}), level: this.guildLevels.levelOf(guild), ...(style ? { style } : {}),
+      achievements: (guild.achievements ?? []).slice(-GUILD_HALL_ACHIEVEMENTS).reverse().map(earned => earned.id),
+    };
   }
 
   private finderFields(username: string): Pick<ServerStateMessage, 'dungeonFinder' | 'dungeonFinderNote'> {
@@ -2827,6 +2849,7 @@ export class PlayerManager {
       guildBankRev: guildData?.bank?.rev,
       guildWarRev: this.guildWar.enabled ? this.guildWar.revFor(guildData) : undefined,
       guildLevel: guildData ? this.guildLevels.levelOf(guildData) : undefined,
+      guildHallStyles: guildData ? this.guildLevels.hallStylesOf(guildData) : undefined,
       guildEvents: guildData ? this.guildEvents.view(guildData) : [],
       party: partyData && {
         ...partyData,
