@@ -39,6 +39,17 @@ describe('DungeonRecords', () => {
     expect(first).toMatchObject({ at: 99, holders: [{ username: 'cy', className: 'Knight', level: 12 }] });
   });
 
+  it('keeps guests out, so they push no player of this world off a board', () => {
+    const records = new DungeonRecords();
+    records.recordClear(CRYPT, clear(9000, { cy: [50, 10] }));
+    for (let i = 0; i <= DUNGEON_RECORDS_KEPT; i++) records.recordClear(CRYPT, clear(100 + i, { [`g${i}.east`]: [900, 1] }));
+    expect(records.snapshot().flatMap(({ holders }) => holders.map(({ username }) => username))).toEqual(['cy', 'cy', 'cy']);
+    records.recordClear(CRYPT, clear(4000, { bo: [60, 20], 'ann.east': [900, 30] }));
+    expect(shown(records, 'fastest')).toEqual(['1. bo 4000', '2. cy 9000']);
+    expect(shown(records, 'least_taken')).toEqual(['1. cy 10', '2. bo 50']);
+    expect(shown(records, 'damage')).toEqual(['1. bo 60', '2. cy 50']);
+  });
+
   it('keeps one place per party, whatever order its members are in, and only moves it for something better', () => {
     const records = new DungeonRecords();
     records.recordClear(CRYPT, clear(9000, { ann: [5, 1], bo: [5, 1] }, 5));

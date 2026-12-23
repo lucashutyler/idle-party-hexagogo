@@ -2954,7 +2954,7 @@ export const adminSwaggerSpec = {
         responses: { 200: { description: 'The links with their state, guests, refused guest names, players away and damaged files' } },
       },
     },
-    '/api/admin/worlds/guests/send-home': worldAction('Send a guest home with everything. With `refuse` they can\'t come back', { refuse: { type: 'boolean' } }),
+    '/api/admin/worlds/guests/send-home': worldAction('Send a guest home with everything. With `refuse` they can\'t come back, and are sent for until they are gone: `note` in the answer says what keeps them here for now', { refuse: { type: 'boolean' } }),
     '/api/admin/worlds/guests/allow': worldAction('Let a refused guest visit again'),
     '/api/admin/worlds/away/call-back': worldAction('Ask the other world to send a player home, until they are back'),
     '/api/admin/worlds/away/end': worldAction('End the visit of a player whose world has not answered for 10 minutes. They come back with the last copy home has'),

@@ -14,8 +14,8 @@ describe('report routes', () => {
     clearGuildText: vi.fn((_guild: unknown, _field: string, text: string) => text === 'Mean words'),
     guildEvents: { removable: (_guild: unknown, reported?: unknown[]) => reported ?? [] },
     removeGuildEvent: vi.fn((_guild: unknown, id: string) => id === 'e1'),
-    banPlayer: vi.fn(async () => {}), sendStaffWarning: vi.fn(), getSessionByUsername: (name: string) => (name === 'Gone' ? undefined : {}) };
-  const accountStore = { findByUsername: (name: string) => (name === 'Gone' ? undefined : { email: `${name}@x.test` }), setDeactivated: vi.fn(async () => {}) };
+    banPlayer: vi.fn(async () => {}), sendStaffWarning: vi.fn(), getSessionByUsername: (name: string) => (['Gone', 'Ann', 'Away', 'Banned'].includes(name.split('.')[0]) ? undefined : {}), away: { has: (name: string) => ['Away', 'Banned'].includes(name) } };
+  const accountStore = { findByUsername: (name: string) => (name === 'Gone' || name.includes('.') ? undefined : { email: `${name}@x.test`, deactivated: name === 'Banned' }), setDeactivated: vi.fn(async () => {}) };
   let reports: ReportService;
   let server: Server;
   let base: string;
@@ -103,6 +103,23 @@ describe('report routes', () => {
     expect(pm.sendStaffWarning.mock.calls).toEqual([['Oskar', 'Stop it']]);
     expect(reports.list()[0].resolution).toMatchObject({ outcome: 'warned', by: 'boss' });
     expect(pm.banPlayer).not.toHaveBeenCalled();
+  });
+
+  it('warns a player who is in another world, but not a suspended one', async () => {
+    expect(await resolve(await report('Away'), { outcome: 'warned', note: 'Stop it' })).toBe(200);
+    expect(pm.sendStaffWarning.mock.calls).toEqual([['Away', 'Stop it']]);
+    expect(await resolve(await report('Banned'), { outcome: 'warned', note: 'Stop it' })).toBe(409);
+  });
+
+  it('says what to do about a guest, who has no account to suspend', async () => {
+    const id = await report('Ann.east');
+    const decide = async (body: object) => {
+      const res = await fetch(`${base}/reports/${id}/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: res.status, error: (await res.json() as { error: string }).error };
+    };
+    expect(await decide({ outcome: 'suspended' })).toEqual({ status: 409, error: expect.stringMatching(/Send them home and refuse them/) });
+    expect(await decide({ outcome: 'warned', note: 'x' })).toEqual({ status: 409, error: expect.stringMatching(/aren't visiting any more/) });
+    expect(reports.openCount).toBe(1);
   });
 
   it('suspends the account, and only when asked to', async () => {

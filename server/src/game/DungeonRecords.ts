@@ -1,4 +1,4 @@
-import { DUNGEON_RECORD_ROWS, compareRecordValues, dungeonRecordMetrics } from '@idle-party-rpg/shared';
+import { DUNGEON_RECORD_ROWS, compareRecordValues, dungeonRecordMetrics, isGuestName } from '@idle-party-rpg/shared';
 import type { DamageTally, DungeonDefinition, DungeonRecordBoard, DungeonRecordHolder, DungeonRecordMetric, DungeonRecordRow } from '@idle-party-rpg/shared';
 import type { DungeonRecord } from './DungeonRecordStore.js';
 
@@ -30,14 +30,16 @@ export class DungeonRecords {
     return [...this.boards.values()].flat();
   }
 
+  /** Guests hold no records here, so a clear counts for the others who were there. */
   recordClear(dungeon: DungeonDefinition, { durationMs, damage, party }: FullClear): void {
-    if (party.length === 0) return;
+    const local = party.filter(({ username }) => !isGuestName(username));
+    if (local.length === 0) return;
     const at = this.now();
     for (const metric of dungeonRecordMetrics(dungeon)) {
       const add = (value: number, holders: DungeonRecordHolder[]): void => this.add({ dungeonId: dungeon.id, metric, value, at, holders });
-      if (metric === 'fastest') add(durationMs, party);
-      else if (metric === 'least_taken') add(party.reduce((sum, { username }) => sum + (damage.taken.get(username) ?? 0), 0), party);
-      else for (const holder of party) add(damage.dealt.get(holder.username) ?? 0, [holder]);
+      if (metric === 'fastest') add(durationMs, local);
+      else if (metric === 'least_taken') add(party.reduce((sum, { username }) => sum + (damage.taken.get(username) ?? 0), 0), local);
+      else for (const holder of local) add(damage.dealt.get(holder.username) ?? 0, [holder]);
     }
   }
 

@@ -8,8 +8,8 @@ The gate (`WorldTileDefinition.worldGate`) has no editor yet, and the client has
 
 ## What must always hold
 
-1. One lock per player name on each server (`NameLock`), held by every step that changes a visit. It isn't re-entrant. Home holds it during a call to the host only for the one `PUT`; everything else goes out without it, or the two servers could wait for each other.
-2. Disk first, live copy second. Nobody is brought into the game before the record that allows it is written. `VisitRecords` shows a change only once it is on disk.
+1. One lock per player name on each server (`NameLock`), held by every step that changes a visit. `PUT` and `DELETE` also hold one for the visit's id, always taken first: a `DELETE` for an unknown id has no name to go by. It isn't re-entrant. Home holds it during a call to the host only for the one `PUT`; everything else goes out without it, or the two servers could wait for each other.
+2. Disk first, live copy second. Nobody is brought into the game before the record that allows it is written. `VisitRecords` shows a change only once it is on disk, and never opens a visit again that is `home` or `ended`.
 3. Only a signed answer is an answer. Everything else, a proxy's 502 included, means "no answer".
 4. At most one open visit per name. One that home gave up stays `closing` until the host has confirmed that it dropped its copy, and until then home refuses a new visit to that world.
 5. A guest's bag, queue, hires and mail belong to one visit. They are emptied when it ends and again at the next arrival.
@@ -64,9 +64,9 @@ Up to 512 KB go out and 960 KB come back, because a character may grow abroad an
 
 **Coming home** (`GuestStays.sendHome`). Asks home for its status first, so a guest isn't frozen for a home that is down or older. Then the character with its untaken mail is written, then `returning`, then `POST return`, repeated every tick. A missing answer never brings the guest back into the game: home may already have them. `landed` is answered as soon as the character is on home's disk.
 
-**Coming home without the host.** Once a world hasn't answered for 10 minutes the player may give up on it (`abandon`). They land from the last check-in, or as they left. The same happens by itself when the host no longer knows the visit (`lost`), and for a suspended player.
+**Coming home without the host.** Once a world hasn't answered for 10 minutes the player may give up on it (`abandon`). They land from the last check-in, or as they left. The same happens by itself when the host no longer knows the visit (`lost`), and for a suspended player. A host that has neither the sent character nor a save left ends the visit, which home then takes for lost.
 
-**By itself** a guest goes home after 7 days without playing, and when the contents of the two worlds have differed for 24 hours. Both wait for a dungeon to end.
+**By itself** a guest goes home after 7 days without playing, and when the contents of the two worlds have differed for 24 hours. Both wait for a dungeon to end. A refused guest is sent home with every tick until home takes them, dungeon or not.
 
 **Tick**, every 30 seconds and first once the server listens: finishes open trips, repeats `DELETE`s and call backs, asks for statuses once a minute, asks about players not heard of for 15 minutes, sends check-ins.
 
@@ -87,10 +87,10 @@ Up to 512 KB go out and 960 KB come back, because a character may grow abroad an
 `AwayPlayers` holds the frozen saves. Before each save pass and before landing, inbox, friends and friend requests are copied into them. Notification choices, push addresses, blocks and privacy are read from there.
 
 - Gifts and rewards wait in the mailbox. A guild war fighter who is away gets their share by mail, and prizes wait as for anyone offline.
-- Trades, friend requests, commissions, home and party invites, and direct messages are refused: "Ann is away. Try again when they're back." Guild chat isn't kept for them.
+- Trades, friend requests, commissions, home and party invites, and direct messages are refused: "Ann is away. Try again when they're back." A blocked player reads the same words, because everyone may see who is away and other words would tell them of the block. Guild chat isn't kept for them.
 - Only friends and guildmates who may see where the player is read the world's name. Everyone else reads "Away".
 - An away player holds their place in a full world.
-- A rename of someone else is written into the frozen save. An away player and a guest can't be renamed.
+- A rename of someone else is written into the frozen save. An away player and a guest can't be renamed. What visits still lack is under Renames in [social.md](social.md).
 
 ## Guests
 
@@ -98,15 +98,15 @@ Up to 512 KB go out and 960 KB come back, because a character may grow abroad an
 
 Players of the host are refused in the other direction, by the systems themselves: no trades, gifts, commissions, friend requests or guild invites for a guest, and no arena team with one. `findPlayer` finds a guest for direct messages, the player list and reports.
 
-A guest's XP counts for no guild or season, and nothing of theirs is in analytics. Staff can tell guests things but not give them any (`StaffAudiences.canBeTold` and `canReceive`).
+A guest's XP counts for no guild or season, and nothing of theirs is in analytics. A dungeon clear with guests goes on the record boards for the others who were there: the guests aren't named, but the damage they took counts. Staff can tell guests things but not give them any (`StaffAudiences.canBeTold` and `canReceive`).
 
 ## Staff, reset, shutdown
 
-- `GET /api/admin/worlds` shows links and what is wrong with them, guests, players away and damaged files. Staff can send a guest home, also for good, call a player back, and end a visit to a world that has been silent for 10 minutes.
-- Suspending a player who is away sends for them until they are back, dungeon or not. They land in their save and stay out of the game.
-- A master reset first ends every visit in both directions, and stops with nothing reset when a record can't be written. Guests go home with everything, whether home answers or not.
-- On shutdown nothing new starts, calls get no answer, and steps under way have 10 seconds to finish before the last save.
+- `GET /api/admin/worlds` shows links and what is wrong with them, guests, players away and damaged files. Staff can send a guest home, also for good (then the answer's `note` says what still keeps them here), call a player back, and end a visit to a world that has been silent for 10 minutes.
+- Suspending a player who is away sends for them until they are back, dungeon or not. The tick goes by the suspension itself, so a call back that was never written loses nothing. A warning reaches them as a notice. A guest has no account to suspend. They land in their save and stay out of the game.
+- A master reset first ends every visit in both directions, and stops with nothing reset when a record can't be written. Guests go first, with everything, whether home answers or not. Then the players away come back with the last check-in, so a reset that fails costs them minutes at most.
+- On shutdown nothing new starts, calls get no answer, and steps under way, a master reset included, have 10 seconds to finish before the last save.
 
 ## Tests
 
-`Visits.test.ts` runs two worlds with files that outlive their process and stops one of them before and after every write and every call, once and twice in a row. `WorldServers.test.ts` runs two real server processes and kills both during a visit.
+`Visits.test.ts` runs two worlds with files that outlive their process and stops one of them before and after every write and every call, once and twice in a row. `worldRoutes.test.ts` drives the routes for staff and away players. `WorldServers.test.ts` runs two real server processes and kills both during a visit.

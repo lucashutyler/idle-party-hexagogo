@@ -8,9 +8,9 @@ import { differingSections } from './contentHashes.js';
 import { GuestStays } from './GuestStays.js';
 import { NameLock } from './NameLock.js';
 import { KNOWN_FIELDS } from './traveller.js';
-import { DAY_MS, HOUR_MS, MINUTE_MS } from './visitContext.js';
-import type { VisitContext } from './visitContext.js';
-import { VisitRecords } from './VisitRecords.js';
+import { DAY_MS, HOUR_MS, MINUTE_MS, SHUTTING_DOWN } from './visitContext.js';
+import type { StayReason, VisitContext } from './visitContext.js';
+import { VisitRecords, isSameName } from './VisitRecords.js';
 import { isVisitId } from './VisitStore.js';
 import { runsSameGame } from './WorldLinks.js';
 import type { LinkMethod, WorldLink, WorldStatus } from './WorldLinks.js';
@@ -42,6 +42,8 @@ export class Visits {
   private readonly ctx: VisitContext;
   private timer?: ReturnType<typeof setInterval>;
   private ticking?: Promise<void>;
+  private resetting?: Promise<unknown>;
+  private isStopping = false;
   private statusAt = -Infinity;
   private prunedAt = -Infinity;
 
@@ -109,12 +111,18 @@ export class Visits {
 
   /** Nothing new starts, and what is under way gets a moment to finish. Call before the last save. */
   async stop(): Promise<void> {
+    this.isStopping = true;
     this.ctx.paused = true;
     clearInterval(this.timer);
     this.timer = undefined;
     let giveUp: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([this.ctx.locks.idle(), new Promise<void>((resolve) => { giveUp = setTimeout(resolve, SHUTDOWN_WAIT_MS); })]);
+    await Promise.race([this.underWay(), new Promise<void>((resolve) => { giveUp = setTimeout(resolve, SHUTDOWN_WAIT_MS); })]);
     clearTimeout(giveUp);
+  }
+
+  private async underWay(): Promise<void> {
+    await this.resetting;
+    await this.ctx.locks.idle();
   }
 
   tick(): Promise<void> {
@@ -220,30 +228,46 @@ export class Visits {
   /** Ends every visit in both directions, then runs `reset`. Rejects before it when one can't be ended for certain. */
   async resetWith(reset: () => number): Promise<number> {
     const { ctx } = this;
-    if (ctx.paused) throw new Error('The server is stopping');
+    if (ctx.paused) throw new Error('The server is stopping, or being reset already');
     ctx.paused = true;
+    const run = this.endAll().then(reset);
+    this.resetting = run.catch(() => {});
     try {
-      await ctx.locks.idle();
-      await this.trips.endAllForReset();
-      await this.guests.sendAllHomeForReset();
-      await this.guests.deleteSaves();
-      return reset();
+      return await run;
     } finally {
-      ctx.paused = false;
+      this.resetting = undefined;
+      ctx.paused = this.isStopping;
     }
+  }
+
+  /** Guests first: sending them home costs nobody anything if the rest fails. */
+  private async endAll(): Promise<void> {
+    await this.ctx.locks.idle();
+    await this.guests.sendAllHomeForReset();
+    await this.trips.endAllForReset();
+    await this.guests.deleteSaves();
   }
 
   // --- For staff ---
 
-  /** Sends a guest home, and keeps them out from then on when `refuse` is set. */
-  async sendGuestHome(name: string, { refuse }: { refuse: boolean }): Promise<string | null> {
-    if (refuse && !this.records.refused.includes(name)) await this.records.change((visits) => { visits.refused.push(name); });
-    if (!this.records.openGuest(name)) return refuse ? null : `${name} isn't a guest here.`;
-    return this.guests.sendHome(name, { reason: 'staff', force: true });
+  /** Sends a guest home. With `refuse` they are kept out from then on, and sent for until they are gone; `note` says what is still open. */
+  async sendGuestHome(asked: string, { refuse }: { refuse: boolean }): Promise<{ note?: string } | { refusal: string }> {
+    const { records } = this;
+    const known = records.guests.filter(visit => isSameName(visit.name, asked));
+    const guest = known.find(visit => visit.state !== 'ended');
+    const name = (guest ?? known[0])?.name ?? asked;
+    if (!isGuestName(name) || (!guest && !refuse)) return { refusal: `${name} isn't a guest here.` };
+    if (refuse) await records.change((visits) => {
+      if (!visits.refused.some(refused => isSameName(refused, name))) visits.refused.push(name);
+    });
+    const why = guest ? await this.guests.send(name, { reason: 'staff', force: true }) : null;
+    if (!guest || why === null) return {};
+    const words = stillHere(why, name, this.ctx.links.nameOf(guest.worldId));
+    return refuse ? { note: `${words} They are refused from now on, and go home as soon as that works.` } : { refusal: words };
   }
 
   allowGuest(name: string): Promise<void> {
-    return this.records.change((visits) => { visits.refused = visits.refused.filter(refused => refused !== name); });
+    return this.records.change((visits) => { visits.refused = visits.refused.filter(refused => !isSameName(refused, name)); });
   }
 
   async overview() {
@@ -276,5 +300,16 @@ export class Visits {
       damagedFiles: await store.damagedTravellers(),
       at: now(),
     };
+  }
+}
+
+/** For staff. */
+function stillHere(why: StayReason, name: string, homeName: string): string {
+  switch (why) {
+    case 'paused': return SHUTTING_DOWN;
+    case 'under_way': return `${name}'s trip is already under way.`;
+    case 'silent': return `${homeName} isn't answering, so ${name} is still here.`;
+    case 'updating': return `${homeName} runs an older version of the game, so ${name} is still here.`;
+    default: return `${name} couldn't be sent home and is still here. The server's log says why.`;
   }
 }

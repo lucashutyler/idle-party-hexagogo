@@ -28,12 +28,19 @@ export class VisitRecords {
     return done;
   }
 
+  /** Rejects for a visit that is over: nothing opens it again. */
   putAway(visit: AwayVisit): Promise<void> {
-    return this.change(visits => put(visits.away, visit));
+    return this.change(visits => put(visits.away, visit, 'home'));
   }
 
+  /** Rejects for a visit that is over: nothing opens it again. */
   putGuest(visit: GuestVisit): Promise<void> {
-    return this.change(visits => put(visits.guests, visit));
+    return this.change(visits => put(visits.guests, visit, 'ended'));
+  }
+
+  /** Whether staff keep this guest out. Two names that differ only in case are one player. */
+  isRefused(name: string): boolean {
+    return this.refused.some(refused => isSameName(refused, name));
   }
 
   /** The visit this player of ours hasn't come back from. */
@@ -63,8 +70,13 @@ export class VisitRecords {
   }
 }
 
-function put<V extends { id: string }>(visits: V[], visit: V): void {
+export function isSameName(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+function put<V extends { id: string; state: string }>(visits: V[], visit: V, over: V['state']): void {
   const at = visits.findIndex(({ id }) => id === visit.id);
+  if (visits[at]?.state === over && visit.state !== over) throw new Error(`Visit ${visit.id} is over`);
   if (at < 0) visits.push(visit);
   else visits[at] = visit;
 }

@@ -79,7 +79,14 @@ export class AwayTrips {
     const contentHashes = hashes.current;
     if (staleRefusal || !gate || !contentHashes || this.ctx.paused) return staleRefusal ?? NOT_NOW;
     moving.add(username);
-    const out = game.takeOut(username, { now: now() });
+    let out: ReturnType<typeof game.takeOut>;
+    try {
+      out = game.takeOut(username, { now: now() });
+    } catch (err) {
+      moving.delete(username);
+      console.error(`[Worlds] "${username}" could not be taken out of the game:`, err);
+      return NOT_NOW;
+    }
     if ('refusal' in out) {
       moving.delete(username);
       return this.words(username, out.refusal);
@@ -212,15 +219,22 @@ export class AwayTrips {
     });
   }
 
-  /** The player is wanted at home, by a suspension or staff. Asked for until they are back. */
-  async callBack(username: string): Promise<void> {
+  /** The player is wanted at home, by a suspension or staff. Asked for until they are back. Returns why not, or null. */
+  async callBack(username: string): Promise<string | null> {
     const { locks, records } = this.ctx;
-    await locks.run(username, async () => {
-      const visit = records.openAway(username);
-      if (visit?.state === 'away') await records.putAway({ ...visit, callBack: true });
+    if (this.ctx.paused) return SHUTTING_DOWN;
+    const refusal = await locks.run(username, async () => {
+      if (this.ctx.paused) return SHUTTING_DOWN;
+      const id = records.openAway(username)?.id;
+      await records.change((visits) => {
+        const visit = visits.away.find(away => away.id === id);
+        if (visit?.state === 'away') visit.callBack = true;
+      });
+      return null;
     });
     const visit = records.openAway(username);
-    if (visit?.state === 'away') await this.tend(visit);
+    if (refusal === null && visit?.state === 'away') await this.fetchBack(visit);
+    return refusal;
   }
 
   // --- Calls from the other world. Null stands for no answer. ---
@@ -280,7 +294,7 @@ export class AwayTrips {
     if (visit.closing) await this.dropAbroad(visit);
     if (visit.state === 'home' || this.ctx.paused || locks.isHeld(visit.name)) return;
     if (visit.state === 'away') {
-      if (visit.callBack) await this.fetchBack(visit);
+      if (visit.callBack || this.ctx.isSuspended(visit.name)) await this.fetchBack(visit);
       else if (now() - (this.heardAt.get(visit.id) ?? visit.lastHeardAt) >= ASK_AFTER_MS) await this.ask(visit);
       return;
     }
@@ -344,9 +358,17 @@ export class AwayTrips {
 
   /** For a master reset. Rejects, leaving the rest away, as soon as one can't be written. */
   async endAllForReset(): Promise<void> {
-    const { records } = this.ctx;
-    for (const visit of records.away.filter(away => away.state === 'landing')) await this.finishLanding(visit);
-    for (const visit of records.away.filter(away => away.state !== 'home')) await this.comeBack(visit, 'reset');
+    const { records, locks } = this.ctx;
+    for (const { id, name } of records.away.filter(away => away.state !== 'home')) {
+      await locks.run(name, async () => {
+        const visit = records.awayById(id);
+        if (visit?.state === 'landing') await this.finishLanding(visit);
+        const left = records.awayById(id);
+        if (left?.state === 'leaving') await this.comeBack(left, 'reset');
+        // With the latest copy, or a reset that fails later would still cost them what they did abroad.
+        else if (left?.state === 'away') await this.giveUp(left, 'reset');
+      });
+    }
   }
 
   // --- Steps, each under the player's lock ---

@@ -317,6 +317,7 @@ export function guestTargetRefusal(guest: string, why: string): string {
   return `${guest} is a guest here, so ${why}`;
 }
 
+/** Everyone may read who is away, so a blocked player gets these words too: other ones would tell them of the block. */
 export function awayRefusal(username: string): string {
   return `${username} is away. Try again when they're back.`;
 }
@@ -795,6 +796,15 @@ export class PlayerManager {
   takeOut(username: string, { now = Date.now(), force = false }: { now?: number; force?: boolean } = {}): { save: PlayerSaveData } | { refusal: TakeOutRefusal } {
     const refusal = this.takeOutRefusal(username, force);
     if (refusal) return { refusal };
+    try {
+      return this.takeOutNow(username, now, force);
+    } catch (err) {
+      this.undoTakeOut(username);
+      throw err;
+    }
+  }
+
+  private takeOutNow(username: string, now: number, force: boolean): { save: PlayerSaveData } | { refusal: TakeOutRefusal } {
     const session = this.sessions.get(username)!;
     this.settleFightOf(username);
     const settledInto = this.takeOutRefusal(username, force);
@@ -818,6 +828,18 @@ export class PlayerManager {
     this.hallFloors.leave(username);
     this.rosters.invalidate();
     return { save: structuredClone(save) };
+  }
+
+  /** A step failed. Until their save was taken the player never left; after that they come back from it. */
+  private undoTakeOut(username: string): void {
+    const save = this.out.has(username) ? this.unsavedLeavers.get(username) : undefined;
+    if (!save) return;
+    try {
+      if (this.sessions.delete(username)) this.endedSessions++;
+      this.bringIn(save);
+    } catch (err) {
+      console.error(`[PlayerManager] "${username}" could not be brought back into the game:`, err);
+    }
   }
 
   whyNotTakeOut(username: string): TakeOutRefusal | null {
@@ -1256,7 +1278,7 @@ export class PlayerManager {
     if (typeof line === 'string') return line;
     const spam = this.chatSpam.refusalFor(username, channelType, line);
     if (spam) return spam;
-    if (channelType === 'dm' && this.away.has(route.channelId) && !this.isChatBlocked(route.channelId, username, 'dm')) return this.awayChatRefusal(username, route.channelId);
+    if (channelType === 'dm' && this.away.has(route.channelId)) return this.awayChatRefusal(username, route.channelId);
     const newContact = channelType === 'dm' && this.isNewContact(session, route.channelId);
     if (newContact && !this.newContactLimits.allows(username)) return NEW_CONTACT_LIMIT_REFUSAL;
     if (!this.chatLimits.tryTake(username, channelType)) {
@@ -1673,7 +1695,7 @@ export class PlayerManager {
   /** Invites `target` to the player's guild. Returns why it was refused, or null. See docs/architecture/social.md → Guild. */
   inviteToGuild(username: string, target: string): string | null {
     if (isGuestName(target)) return guestTargetRefusal(target, 'they can\'t join a guild.');
-    if (this.away.has(target) && !this.isTradeBlocked(username, target)) return awayRefusal(target);
+    if (this.away.has(target)) return awayRefusal(target);
     if (!this.sessions.get(target)?.hasCharacter()) return GUILD_INVITE_REFUSED;
     if (!this.guildInviteLimits.allows(username)) return GUILD_INVITE_LIMIT_REFUSAL;
     const guild = this.guilds.inviteToGuild(username, target, this.isTradeBlocked(username, target));
@@ -3707,8 +3729,8 @@ export class PlayerManager {
 
   /** Never across a block, nor before the target has a character. */
   invitePolicy(inviter: string, target: string): true | string {
-    if (this.isTradeBlocked(inviter, target)) return INVITE_REFUSED;
     if (this.away.has(target)) return awayRefusal(target);
+    if (this.isTradeBlocked(inviter, target)) return INVITE_REFUSED;
     return this.sessions.get(target)?.hasCharacter() ? true : INVITE_REFUSED;
   }
 
@@ -4088,7 +4110,7 @@ export class PlayerManager {
   /** Ask `target`'s party for an invite, replacing any request the player had open. Returns why it was refused, or null. */
   requestPartyJoin(username: string, target: string): string | null {
     if (username === target) return JOIN_REQUEST_REFUSED;
-    if (this.away.has(target) && !this.isTradeBlocked(username, target)) return awayRefusal(target);
+    if (this.away.has(target)) return awayRefusal(target);
     if (!this.sessions.get(target)?.hasCharacter() || this.isTradeBlocked(username, target)) return JOIN_REQUEST_REFUSED;
     if (!this.joinRequestLimits.allows(username)) return JOIN_REQUEST_LIMIT_REFUSAL;
     const result = this.parties.requestToJoin(username, target, this.partyIdOf);
@@ -5608,7 +5630,7 @@ export class PlayerManager {
     if (isGuestName(name) && this.sessions.has(name)) return { refusal: guestTargetRefusal(name, 'you can\'t add them as a friend.') };
     const target = this.accountStore.findByUsername(name)?.username;
     if (!target) return { refusal: 'Player not found' };
-    if (this.away.has(target) && !this.isTradeBlocked(username, target)) return { refusal: awayRefusal(target) };
+    if (this.away.has(target)) return { refusal: awayRefusal(target) };
     const targetSession = this.sessions.get(target);
     if (!targetSession?.hasCharacter() || this.isTradeBlocked(username, target)) return { refusal: FRIEND_REQUEST_REFUSED };
     const askedFirst = this.friends.getIncomingRequests(username).some(r => r.fromUsername === target);
@@ -5711,7 +5733,7 @@ export class PlayerManager {
     if (!ownerSession?.getClassName() || this.suspending.has(owner)) return ENQUEUE_ERROR_TEXT.no_character;
     const crafter = this.commissionCrafters(owner).find(c => c.username.toLowerCase() === crafterName.toLowerCase());
     if (isGuestName(crafterName) && this.sessions.has(crafterName)) return guestTargetRefusal(crafterName, 'they can\'t take crafting orders.');
-    if (this.away.has(crafterName) && !this.isTradeBlocked(owner, crafterName)) return awayRefusal(crafterName);
+    if (this.away.has(crafterName)) return awayRefusal(crafterName);
     if (!crafter || this.suspending.has(crafter.username)) return 'You can ask party members, friends and guildmates.';
     const recipe = this.content.getRecipe(recipeId);
     if (!recipe?.enhance) return ENQUEUE_ERROR_TEXT.unknown_recipe;
@@ -6106,7 +6128,7 @@ export class PlayerManager {
     if (isGuestName(targetUsername) && this.sessions.has(targetUsername)) return tradeRefusal(guestTargetRefusal(targetUsername, NO_GUEST_TRADE));
     const target = this.accountStore.findByUsername(targetUsername);
     if (!target?.username) return tradeRefusal('Player not found');
-    if (this.away.has(target.username) && !target.deactivated && !this.isTradeBlocked(username, target.username)) return tradeRefusal(awayRefusal(target.username));
+    if (this.away.has(target.username) && !target.deactivated) return tradeRefusal(awayRefusal(target.username));
     if (target.deactivated || !this.canTradeNow(username, target.username)) return tradeRefusal(TRADE_PLAYER_AWAY);
     const offer = this.tradeOffer(username, rawItems, rawGold);
     if ('type' in offer) return offer;

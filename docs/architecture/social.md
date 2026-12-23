@@ -263,7 +263,7 @@ All registered players sorted by level descending by default (proxy for XP), in 
 
 - **What counts.** Only a full clear: the party walked in, won every floor and was not interrupted by a restart, since a restored run has lost its clock and its damage. A wipe, a run left early, and a run whose floors were edited under it set nothing. The time is the result card's, wall clock from entry to the last kill. Damage is what the combat log shows (`DamageTally`), so overkill counts and an absorbed hit doesn't.
 - **Places.** One per party (the same people in any order) or player, moved only by a better value. An entry keeps the class and level each person had then, shown beside their name, so a high-level clear is easy to tell from an even one. Equal values share a rank. 50 are kept and 20 shown. Rebalancing a dungeon doesn't reset them.
-- **Who sees them.** `request_dungeon_records` lists only dungeons whose entrance the player has found, and a hidden one is never named. Entries with a suspended or deleted account are left out. A rename follows. Records of a deleted dungeon are hidden at once and dropped at the next start.
+- **Who sees them.** `request_dungeon_records` lists only dungeons whose entrance the player has found, and a hidden one is never named. Entries with a suspended or deleted account are left out. Guests from other worlds are never written down. A rename follows. Records of a deleted dungeon are hidden at once and dropped at the next start.
 - **Limits.** Ten requests at once, then one a second; more gets `dungeon_records_refused`.
 
 ## Chat
@@ -448,6 +448,7 @@ The file under the old name is the renamed player's until a save pass deletes it
 - An open client keeps old lines under the old name in its `ChatLog`, which only merges, until it reloads. It hides a blocked player's lines by the name on them, so once the block has moved to the new name, the old lines show again.
 - An open direct message in a client still sends to the old name. If someone else has taken it by then, a private reply goes to a stranger. This bears on how long the name stays reserved.
 - Staff can't look up who had a name before. Finished gifts, announcements, views and guild battle logs keep the old name, and a report's target changes while the text it quotes doesn't, so once someone else takes the name, those records seem to be about them. `PlayerManager.renames` is in memory only, and analytics notes only the people it tracks. A saved rename history on the account, shown in Accounts and Reports, would settle it.
+- Visits to other worlds (`worlds.md`) go by name. A visit that is still `closing` no longer holds back a renamed player, so the host could run two guests of theirs. A renamed guest gets past a host's refusal. Whoever takes the old name gets the guest save left under it, with its chat history, message requests and block list. A rename has to follow into the records and wait for `closing`, and a guest save needs a key that isn't the name.
 - Analytics keeps old names for as long as visits (`analytics.md` → Renames); the Privacy Notice has to say so.
 
 ## User popup menu

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { PlayerBarredError } from '../src/game/PlayerManager.js';
+import { departureBody } from '../src/worlds/GuestStays.js';
+import { RoomPlaces, packDeparture } from '../src/worlds/traveller.js';
 import { START, TwoWorlds } from './visitFixture.js';
 
 const MINUTE = 60_000;
@@ -272,7 +275,7 @@ describe('who may leave', () => {
   it('turns away a guest staff refused, until they are allowed again', async () => {
     await goAbroad(two);
     playAbroad(two);
-    expect(await two.west.visits.sendGuestHome('Ada.east', { refuse: true })).toBeNull();
+    expect(await two.west.visits.sendGuestHome('Ada.east', { refuse: true })).toEqual({});
     await two.settle();
     expect(two.adas()).toEqual(PLAYED);
     two.pass(2 * MINUTE);
@@ -356,11 +359,155 @@ describe('visits that end by themselves', () => {
     expect(two.adas()).toEqual(PLAYED);
   });
 
+  it('fetches a suspended player although the call back was never written', async () => {
+    two.east.suspended.add('Ada');
+    two.east.disk.failAt = name => name === 'visits';
+    await expect(two.east.visits.trips.callBack('Ada')).rejects.toThrow();
+    two.east.disk.failAt = () => false;
+    await two.east.reboot();
+    await two.runOn(3);
+    expect(two.copies()).toEqual([]);
+    expect(two.east.visits.records.hasOpen).toBe(false);
+    expect(two.east.disk.players.get('Ada')?.character).toMatchObject({ gold: PLAYED.gold });
+  });
+
+  it('keeps sending a refused guest home until home answers, dungeon or not', async () => {
+    two.west.losesCall = () => 'there';
+    expect(await two.west.visits.sendGuestHome('ada.EAST', { refuse: true })).toEqual({ note: expect.stringMatching(/^Eastwatch isn't answering, so Ada\.east is still here\. They are refused/) });
+    expect(two.west.visits.records.refused).toEqual(['Ada.east']);
+    await two.runOn(2);
+    expect(two.copies()).toEqual(['west']);
+    two.west.losesCall = () => undefined;
+    vi.spyOn(two.west.pm, 'isInDungeon').mockReturnValue(true);
+    await two.runOn(2);
+    expect(two.copies()).toEqual(['east']);
+    expect(two.adas()).toEqual(PLAYED);
+  });
+
+  it('leaves a guest here when staff allow them again before home answers', async () => {
+    two.west.losesCall = () => 'there';
+    await two.west.visits.sendGuestHome('Ada.east', { refuse: true });
+    await two.west.visits.allowGuest('ada.east');
+    two.west.losesCall = () => undefined;
+    await two.runOn(3);
+    expect(two.copies()).toEqual(['west']);
+  });
+
+  it('opens no visit again that a reset ends while staff call the player back', async () => {
+    const reset = two.east.visits.resetWith(() => two.east.pm.masterReset());
+    const early = two.east.visits.trips.callBack('Ada');
+    expect(await early).toMatch(/restarting/);
+    await reset;
+    expect(two.east.visits.isBarred('Ada')).toBe(false);
+    await two.runOn(3);
+    expect(two.east.visits.records.hasOpen).toBe(false);
+    expect(await two.copiesAfterRestart()).toEqual(['east']);
+    expect(two.adas().gold).toBe(0);
+  });
+
+  it('never opens a finished visit again, at either end', async () => {
+    const [away] = two.east.visits.records.away;
+    const [guest] = two.west.visits.records.guests;
+    await two.west.visits.guests.sendHome('Ada.east', { reason: 'player' });
+    await two.settle();
+    await expect(two.east.visits.records.putAway({ ...away, callBack: true })).rejects.toThrow(/is over/);
+    await expect(two.west.visits.records.putGuest({ ...guest })).rejects.toThrow(/is over/);
+    expect([two.east.visits.records.hasOpen, two.west.visits.records.hasOpen]).toEqual([false, false]);
+  });
+
+  it('costs an away player only the last minutes when a reset fails', async () => {
+    await two.runOn(12);
+    two.pass(MINUTE);
+    expect(await two.west.visits.trips.leave('Cy', 'east')).toBeNull();
+    await two.settle();
+    const reset = vi.fn(() => 1);
+    two.east.disk.failAt = name => name === 'traveller return';
+    await expect(two.east.visits.resetWith(reset)).rejects.toThrow(/could not be sent home/);
+    expect(two.copies()).toEqual(['west']);
+
+    two.east.disk.failAt = () => false;
+    vi.spyOn(two.east.visits.guests, 'deleteSaves').mockRejectedValue(new Error('disk'));
+    await expect(two.east.visits.resetWith(reset)).rejects.toThrow('disk');
+    expect(reset).not.toHaveBeenCalled();
+    await two.runOn(3);
+    expect(two.copies()).toEqual(['east']);
+    expect(two.adas()).toEqual(PLAYED);
+  });
+
+  it('leaves nothing from abroad after a master reset at home', async () => {
+    await two.runOn(12);
+    expect(two.east.visits.records.away[0].checkpointAt).toBeDefined();
+    await two.east.visits.resetWith(() => two.east.pm.masterReset());
+    await two.runOn(3);
+    expect(await two.copiesAfterRestart()).toEqual(['east']);
+    expect(two.adas()).toEqual({ gems: 0, gold: 0 });
+  });
+
+  it('goes on without a character that is lost at the host', async () => {
+    await two.runOn(12);
+    two.west.losesCall = call => (call.startsWith('POST') ? 'there' : undefined);
+    await two.west.visits.resetWith(() => two.west.pm.masterReset());
+    two.west.travellers.clear();
+    two.west.losesCall = () => undefined;
+    await two.runOn(20);
+    expect(two.copies()).toEqual(['east']);
+    expect(two.adas()).toEqual(PLAYED);
+    expect(two.west.visits.records.hasOpen).toBe(false);
+  });
+
+  it('stays shut when it stops during a reset, which finishes first', async () => {
+    const reset = vi.fn(() => 1);
+    const running = two.west.visits.resetWith(reset);
+    await two.west.visits.stop();
+    expect(reset).toHaveBeenCalledOnce();
+    await running;
+    expect(await two.west.visits.trips.leave('Cy', 'east')).toMatch(/restarting/);
+  });
+
   it('starts nothing new while it shuts down', async () => {
     await two.west.visits.stop();
     expect(await two.west.visits.guests.sendHome('Ada.east', { reason: 'player' })).toMatch(/restarting/);
     expect(await two.east.visits.trips.recall('Ada')).toMatch(/isn't answering/);
     await two.east.visits.stop();
     expect(await two.east.visits.trips.leave('Bo', 'west')).toMatch(/restarting/);
+  });
+});
+
+describe('calls that overlap', () => {
+  beforeEach(async () => { two = await new TwoWorlds().start(); });
+
+  it('let no guest in whose visit home has written off, whichever call comes first', async () => {
+    const { east, west } = two;
+    const save = (await east.pm.readSaveData('Ada'))!.data;
+    const gate = east.pm.placeInWorld('Ada')!;
+    for (const order of ['DELETE first', 'PUT first', 'PUT first, behind other calls']) {
+      const id = randomUUID();
+      const traveller = packDeparture(save, { visitId: id, places: new RoomPlaces(Object.values(east.rooms)), homeWorldId: 'east', hostWorldId: 'west' });
+      const put = () => west.visits.answer(east.link, 'PUT', `/visits/${id}`, departureBody({ name: 'Ada', room: gate, hashes: east.hashes as never, traveller }));
+      const drop = (which = id) => west.visits.answer(east.link, 'DELETE', `/visits/${which}`, undefined);
+      const calls = order === 'DELETE first' ? [drop(), put()] : order === 'PUT first' ? [put(), drop()] : [...Array.from({ length: 5 }, () => drop(randomUUID())), put(), drop()];
+      const answers = await Promise.all(calls);
+      await two.settle();
+      expect(answers, order).toContainEqual({ state: 'ended' });
+      expect(west.pm.getSessionByUsername('Ada.east'), order).toBeUndefined();
+      expect(west.visits.records.guestById(id), order).toMatchObject({ state: 'ended' });
+    }
+  });
+
+  it('keep a player in the game whom a broken step could not take out', async () => {
+    const { east } = two;
+    const ws = await east.connect('Ada');
+    for (const [system, step] of [[east.pm.dungeonFinder, 'leave'], [east.pm.homes, 'gone'], [east.pm.hallFloors, 'leave']] as const) {
+      const broken = vi.spyOn(system as Record<string, () => unknown>, step).mockImplementationOnce(() => { throw new Error('broken'); });
+      expect(await goAbroad(two), step).toMatch(/didn't work/);
+      expect(broken, step).toHaveBeenCalled();
+      broken.mockRestore();
+      expect(east.visits.isBarred('Ada'), step).toBe(false);
+      expect(two.copies(), step).toEqual(['east']);
+      expect(two.adas(), step).toEqual(START);
+    }
+    expect(ws.close).not.toHaveBeenCalled();
+    expect(await goAbroad(two)).toBeNull();
+    expect(two.adas()).toEqual(START);
   });
 });

@@ -436,7 +436,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     await getPlayerManager().banPlayer(username);
     // The frozen character stays out; the one in the other world is sent for until it is back.
     const trips = visits()?.trips;
-    if (trips && getPlayerManager().away.has(username)) await trips.callBack(username);
+    if (trips && getPlayerManager().away.has(username)) {
+      await trips.callBack(username).catch(err => console.error(`[Admin] "${username}" is sent for with the next tick:`, err));
+    }
     console.log(`[Admin] Deactivated "${username}"`);
   };
 
@@ -518,10 +520,16 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     if (!report) { res.status(404).json({ error: 'That report is already decided or doesn\'t exist.' }); return; }
     if (outcome === 'warned') {
       if (!text) { res.status(400).json({ error: 'A warning needs a message.' }); return; }
-      if (!getPlayerManager().getSessionByUsername(report.target)) {
-        res.status(409).json({ error: `${report.target} can't be warned: the account is suspended or gone.` });
+      const pm = getPlayerManager();
+      const isAway = pm.away.has(report.target) && accountStore.findByUsername(report.target)?.deactivated !== true;
+      if (!pm.getSessionByUsername(report.target) && !isAway) {
+        res.status(409).json({ error: isGuestName(report.target) ? `${report.target} can't be warned: they aren't visiting any more.` : `${report.target} can't be warned: the account is suspended or gone.` });
         return;
       }
+    }
+    if (outcome === 'suspended' && isGuestName(report.target)) {
+      res.status(409).json({ error: `${report.target} has no account here, so there is nothing to suspend. Send them home and refuse them instead.` });
+      return;
     }
     const account = outcome === 'suspended' ? accountStore.findByUsername(report.target) : null;
     if (outcome === 'suspended' && !account) {

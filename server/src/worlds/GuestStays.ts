@@ -7,7 +7,7 @@ import { differingSections } from './contentHashes.js';
 import { KNOWN_FIELDS, emptiedGuest, layOverGuest, packReturn, readTraveller } from './traveller.js';
 import type { RoomAddress, Traveller } from './traveller.js';
 import { DAY_MS, HOUR_MS, IN_DUNGEON, MINUTE_MS, NOT_NOW, SHUTTING_DOWN, UNDER_WAY, placesOf } from './visitContext.js';
-import type { VisitContext } from './visitContext.js';
+import type { StayReason, VisitContext } from './visitContext.js';
 import { VisitPasses } from './VisitPasses.js';
 import type { GuestVisit } from './VisitStore.js';
 import { runsSameGame } from './WorldLinks.js';
@@ -50,7 +50,7 @@ const HOME_VISIT = z.object({ state: z.enum(['leaving', 'away', 'landing', 'home
 export class GuestStays {
   readonly passes: VisitPasses;
   /** Visits on their way in, by id. Lost with the process, and then home has written them off. */
-  private readonly arriving = new Map<string, string>();
+  private readonly arriving = new Set<string>();
   private readonly sending = new Set<string>();
   private readonly checkInDueAt = new Map<string, number>();
   private readonly unreadableAt = new Map<string, number>();
@@ -82,9 +82,10 @@ export class GuestStays {
     if (!parsed.success) return { refused: 'unreadable' };
     const name = `${parsed.data.name}.${world.id}`;
     const isFull = !this.ctx.records.openGuest(name) && this.isFull;
-    this.arriving.set(id, name);
+    const { locks } = this.ctx;
+    this.arriving.add(id);
     try {
-      return await this.ctx.locks.run(name, () => this.arriveLocked(world, id, name, parsed.data, isFull));
+      return await locks.run(visitKey(id), () => locks.run(name, () => this.arriveLocked(world, id, name, parsed.data, isFull)));
     } finally {
       this.arriving.delete(id);
     }
@@ -113,39 +114,48 @@ export class GuestStays {
 
   /** Home has written the visit off. An id never seen is remembered, so that it can't arrive later. */
   async drop(world: WorldLink, id: string): Promise<{ state: 'ended' } | null> {
-    const known = this.ctx.records.guestById(id);
-    if (known && known.worldId !== world.id) return null;
-    const name = known?.name ?? this.arriving.get(id) ?? `unknown.${world.id}`;
-    return this.ctx.locks.run(name, async () => {
-      const { records, now } = this.ctx;
-      const visit = records.guestById(id);
-      if (visit?.state === 'ended') return { state: 'ended' };
-      if (visit) await this.end(visit, { over: true });
-      else await records.putGuest({ id, name, worldId: world.id, state: 'ended', over: true, lastConnectedAt: now(), startedAt: now(), endedAt: now() });
-      return { state: 'ended' };
+    const { records, locks, now } = this.ctx;
+    return locks.run(visitKey(id), async () => {
+      const known = records.guestById(id);
+      if (known && known.worldId !== world.id) return null;
+      if (!known) {
+        await records.putGuest({ id, name: `unknown.${world.id}`, worldId: world.id, state: 'ended', over: true, lastConnectedAt: now(), startedAt: now(), endedAt: now() });
+        return { state: 'ended' };
+      }
+      return locks.run(known.name, async () => {
+        const visit = records.guestById(id);
+        if (visit && visit.state !== 'ended') await this.end(visit, { over: true });
+        return { state: 'ended' };
+      });
     });
   }
 
   // --- Going home ---
 
   /** Freezes the guest and sends them home with everything. Returns why not, in words for them, or null. */
-  async sendHome(name: string, { reason, force = false }: { reason: ReturnReason; force?: boolean }): Promise<string | null> {
+  async sendHome(name: string, options: { reason: ReturnReason; force?: boolean }): Promise<string | null> {
+    const homeName = this.visitingState(name)?.homeName ?? 'Your world';
+    const why = await this.send(name, options);
+    return why && wordsForGuest(why, homeName);
+  }
+
+  /** As `sendHome`, with the bare reason. */
+  async send(name: string, { reason, force = false }: { reason: ReturnReason; force?: boolean }): Promise<StayReason | null> {
     const { records, locks, links } = this.ctx;
-    if (this.ctx.paused) return SHUTTING_DOWN;
-    if (locks.isHeld(name)) return UNDER_WAY;
-    const id = await locks.run(name, async (): Promise<string | { refusal: string }> => {
+    if (this.ctx.paused) return 'paused';
+    if (locks.isHeld(name)) return 'under_way';
+    const id = await locks.run(name, async (): Promise<string | { why: StayReason }> => {
       const asked = records.openGuest(name);
-      if (asked?.state !== 'here') return { refusal: UNDER_WAY };
-      const homeName = links.nameOf(asked.worldId);
+      if (asked?.state !== 'here') return { why: 'under_way' };
       const status = await links.askStatus(asked.worldId);
-      if (!status) return { refusal: `${homeName} isn't answering. You can keep playing here.` };
-      if (!KNOWN_FIELDS.every(field => status.fields.includes(field))) return { refusal: `${homeName} is being updated. You can keep playing here.` };
+      if (!status) return { why: 'silent' };
+      if (!KNOWN_FIELDS.every(field => status.fields.includes(field))) return { why: 'updating' };
       const visit = records.openGuest(name);
-      if (visit?.id !== asked.id || visit.state !== 'here') return { refusal: UNDER_WAY };
-      const refusal = await this.freeze(visit, reason, force);
-      return refusal === null ? visit.id : { refusal };
+      if (visit?.id !== asked.id || visit.state !== 'here') return { why: 'under_way' };
+      const why = await this.freeze(visit, reason, force);
+      return why === null ? visit.id : { why };
     });
-    if (typeof id !== 'string') return id.refusal;
+    if (typeof id !== 'string') return id.why;
     this.unreadableAt.delete(id);
     if (reason !== 'player') console.log(`[Worlds] "${name}" goes home (${reason})`);
     await this.deliver(id);
@@ -179,10 +189,12 @@ export class GuestStays {
 
   /** For a master reset: everyone leaves with what they have, whether home answers or not, and nothing of them stays here. */
   async sendAllHomeForReset(): Promise<void> {
-    const { records } = this.ctx;
-    for (const visit of records.guests.filter(guest => guest.state === 'here')) {
-      const refusal = await this.freeze(visit, 'reset', true);
-      if (refusal !== null) throw new Error(`"${visit.name}" could not be sent home`);
+    const { records, locks } = this.ctx;
+    for (const { id, name } of records.guests.filter(guest => guest.state === 'here')) {
+      await locks.run(name, async () => {
+        const visit = records.guestById(id);
+        if (visit?.state === 'here' && await this.freeze(visit, 'reset', true) !== null) throw new Error(`"${name}" could not be sent home`);
+      });
     }
   }
 
@@ -214,7 +226,8 @@ export class GuestStays {
     const online = game.isOnline(visit.name);
     if (online && now() - visit.lastConnectedAt >= NOTE_CONNECTED_EVERY_MS) await this.noteConnected(visit.name);
     const reason = this.reasonToLeave(visit, online);
-    if (reason && !game.isInDungeon(visit.name) && await this.sendHome(visit.name, { reason }) === null) return;
+    const force = reason === 'staff';
+    if (reason && (force || !game.isInDungeon(visit.name)) && await this.send(visit.name, { reason, force }) === null) return;
     if (records.guestById(visit.id)?.state === 'here' && now() >= this.nextCheckIn(visit.id)) await this.checkIn(visit);
   }
 
@@ -222,6 +235,7 @@ export class GuestStays {
     const { records, now } = this.ctx;
     const refusedAt = this.unreadableAt.get(visit.id);
     if (refusedAt !== undefined && now() - refusedAt < UNREADABLE_WAIT_MS) return undefined;
+    if (records.isRefused(visit.name)) return 'staff';
     const differsSince = records.differsSince[visit.worldId];
     if (differsSince !== undefined && now() - differsSince >= MAY_DIFFER_MS) return 'differs';
     return !online && now() - visit.lastConnectedAt >= IDLE_MS ? 'idle' : undefined;
@@ -267,7 +281,7 @@ export class GuestStays {
     const { records, content, hashes, game, now } = this.ctx;
     const known = records.guestById(id);
     if (known) return known.worldId === world.id && known.state === 'here' ? { state: 'here', pass: this.passes.issue({ visitId: id, username: name }) } : { refused: 'ended' };
-    if (records.refused.includes(name)) return { refused: 'not_welcome' };
+    if (records.isRefused(name)) return { refused: 'not_welcome' };
     if (isFull) return { refused: 'full' };
     const own = hashes.current;
     if (!runsSameGame({ ...departure, name: '', playersOnline: 0, full: false }, { schemaVersion: MCP_SCHEMA_VERSION, fields: [...KNOWN_FIELDS] }) || !own || differingSections(own, departure.hashes).length > 0) {
@@ -304,13 +318,13 @@ export class GuestStays {
     return { mapId: content.getWorld().defaultMapId, col: start.col, row: start.row };
   }
 
-  private async freeze(visit: Readonly<GuestVisit>, reason: ReturnReason, force: boolean): Promise<string | null> {
+  private async freeze(visit: Readonly<GuestVisit>, reason: ReturnReason, force: boolean): Promise<StayReason | null> {
     const { game, moving, records, store, now } = this.ctx;
     const { id, name } = visit;
     moving.add(name);
     try {
       const out = game.takeOut(name, { now: now(), force });
-      if ('refusal' in out && out.refusal !== 'not_in_game') return out.refusal === 'in_dungeon' ? IN_DUNGEON : NOT_NOW;
+      if ('refusal' in out && out.refusal !== 'not_in_game') return out.refusal === 'in_dungeon' ? 'in_dungeon' : 'failed';
       const save = 'save' in out ? out.save : (await game.readSaveData(name))?.data;
       if (!save) throw new Error(`There is no save of "${name}"`);
       try {
@@ -322,8 +336,11 @@ export class GuestStays {
       } catch (err) {
         console.error(`[Worlds] "${name}" could not leave for home:`, err);
         this.bringBack(name, save);
-        return NOT_NOW;
+        return 'failed';
       }
+    } catch (err) {
+      console.error(`[Worlds] "${name}" could not be taken out of the game:`, err);
+      return 'failed';
     } finally {
       moving.delete(name);
     }
@@ -351,7 +368,12 @@ export class GuestStays {
     let save = (await game.readSaveData(name))?.data;
     if (!save) {
       const traveller = readTraveller(await store.loadTraveller(id, 'return'));
-      if (!traveller) throw new Error(`Nothing is left to bring "${name}" back from`);
+      if (!traveller) {
+        // Home takes this as a lost visit and goes on with its own copy.
+        console.error(`[Worlds] Nothing is left here of "${name}"`);
+        await this.end(visit, { over: true });
+        return;
+      }
       const start = content.getStartTile();
       save = layOverGuest(null, traveller, { username: name, room: this.roomFor({ mapId: '', col: start.col, row: start.row }), content, places: placesOf(this.ctx), now: now() });
     }
@@ -401,6 +423,22 @@ export class GuestStays {
 
 export function departureBody(departure: Omit<Departure, 'gameVersion' | 'schemaVersion' | 'fields'> & { traveller: Traveller }): Departure {
   return { ...departure, gameVersion: GAME_VERSION, schemaVersion: MCP_SCHEMA_VERSION, fields: [...KNOWN_FIELDS] };
+}
+
+/** Not a name: those are shorter. */
+function visitKey(id: string): string {
+  return `visit:${id}`;
+}
+
+function wordsForGuest(why: StayReason, homeName: string): string {
+  switch (why) {
+    case 'paused': return SHUTTING_DOWN;
+    case 'under_way': return UNDER_WAY;
+    case 'silent': return `${homeName} isn't answering. You can keep playing here.`;
+    case 'updating': return `${homeName} is being updated. You can keep playing here.`;
+    case 'in_dungeon': return IN_DUNGEON;
+    case 'failed': return NOT_NOW;
+  }
 }
 
 export function byteLength(value: unknown): number {

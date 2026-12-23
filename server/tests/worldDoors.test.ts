@@ -87,6 +87,25 @@ describe('home while a player is away', () => {
     expect({ gems, gold }).toEqual({ gems: START.gems + 2, gold: START.gold + 5 });
   });
 
+  it('tells a blocked player nothing that others don\'t read', () => {
+    const { pm } = two.east;
+    const asks = (): unknown[] => [
+      pm.sendPlayerChat('Bo', 'dm', 'Ada', 'hello'),
+      pm.proposeTrade('Bo', 'Ada', [{ itemId: 'gem', quantity: 1 }], 0),
+      pm.inviteToGuild('Bo', 'Ada'),
+      pm.inviteToParty('Bo', 'Ada'),
+      pm.requestPartyJoin('Bo', 'Ada'),
+      pm.friendRequestTarget('Bo', 'Ada'),
+      pm.requestCommission('Bo', 'Ada', 'any', {} as never, 0),
+    ];
+    const others = asks();
+    pm.away.patch('Ada', { blockedUsers: { Bo: 'all' } });
+    expect(pm.isTradeBlocked('Bo', 'Ada')).toBe(true);
+    expect(asks()).toEqual(others);
+    expect(others[0]).toBe('Ada can\'t get messages right now.');
+    for (const other of others.slice(1)) expect(JSON.stringify(other)).toContain('Ada is away. Try again when they\'re back.');
+  });
+
   it('keeps notices for them, by the channels they chose', async () => {
     const { pm } = two.east;
     pm.notify.notify('Ada', 'server_announcement', { title: 't', body: 'b' });
@@ -123,6 +142,13 @@ describe('guests among the players here', () => {
     expect(pm.proposeTrade('Cy', GUEST, [{ itemId: 'gem', quantity: 1 }], 0)).toMatchObject({ message: why('they can\'t trade or get gifts.') });
     expect(pm.sendGift('Cy', GUEST, 'gem', 1, 0)).toBe(why('they can\'t trade or get gifts.'));
     expect(two.west.gems('Cy')).toBe(START.gems);
+    expect(pm.inviteToGuild('Cy', GUEST)).toBe(why('they can\'t join a guild.'));
+    expect(pm.friendRequestTarget('Cy', GUEST)).toEqual({ refusal: why('you can\'t add them as a friend.') });
+    expect(pm.requestCommission('Cy', GUEST, 'any', {} as never, 0)).toBe(why('they can\'t take crafting orders.'));
+    pm.ensureParty('Cy');
+    expect(pm.inviteToParty('Cy', GUEST)).toBeNull();
+    expect(pm.acceptPartyInvite(GUEST, pm.getSessionByUsername('Cy')!.getPartyId()!)).toBeNull();
+    expect(pm.changeArenaTeam('Cy', { type: 'arena_propose', arenaId: 'any' })).toBe(why('they can\'t enter arenas.'));
     expect(pm.renamePlayer(GUEST, 'Ada')).not.toBe('moved');
   });
 

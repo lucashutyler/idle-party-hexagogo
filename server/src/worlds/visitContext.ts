@@ -63,6 +63,9 @@ export const UNDER_WAY = 'Your trip is already under way.';
 export const NOT_NOW = 'That didn\'t work. You\'re still here.';
 export const IN_DUNGEON = 'Leave the dungeon first.';
 
+/** Why a guest is still here. */
+export type StayReason = 'paused' | 'under_way' | 'silent' | 'updating' | 'in_dungeon' | 'failed';
+
 export function placesOf({ content }: Pick<VisitContext, 'content'>): RoomPlaces {
   return new RoomPlaces(content.getWorld().tiles);
 }
