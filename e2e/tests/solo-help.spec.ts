@@ -1,5 +1,5 @@
 import { ADMIN_EMAIL, SOLO_HELP } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, test } from './fixtures';
 
 test('a lone Archer reads on Hero what fighting alone spares them', async ({ page }) => {
   await enterGame(page, 'hermit');
@@ -8,7 +8,7 @@ test('a lone Archer reads on Hero what fighting alone spares them', async ({ pag
   await hero.getByRole('tab', { name: 'Stats' }).click();
   const row = hero.locator('.hero-stat-row').filter({ hasText: 'On your own' });
   await expect(row.locator('.hero-stat-row-value')).toHaveText(`${SOLO_HELP.archerPercent}%`);
-  await row.scrollIntoViewIfNeeded();
+  await scrollTo(row);
   await expectNoSidewaysScroll(page);
   await expectNoAxeProblems(page, 'solo help');
   await page.screenshot({ path: test.info().outputPath('hero.png') });
@@ -58,7 +58,7 @@ test('advice about solo help in the Check list opens its form', async ({ page })
   await page.getByRole('button', { name: 'Solo help', exact: true }).click();
   const title = page.getByRole('heading', { name: 'Solo help' });
   await expect(title).toBeInViewport({ ratio: 1 });
-  const bar = (await page.locator('.admin-topbar').boundingBox())!;
-  expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  const bar = await boxOf(page.locator('.admin-topbar'));
+  expect((await boxOf(title)).y).toBeGreaterThanOrEqual(bar.y + bar.height);
   await page.screenshot({ path: test.info().outputPath('opened.png') });
 });
