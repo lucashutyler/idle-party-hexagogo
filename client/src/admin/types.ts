@@ -24,6 +24,7 @@ import type {
   LoreDefinition,
   ThemeDefinition,
   CosmeticDefinition,
+  EmoteDefinition,
   GameRules,
 } from '@idle-party-rpg/shared';
 
@@ -135,6 +136,7 @@ export interface ContentData {
   lore: Record<string, LoreDefinition>;
   themes: Record<string, ThemeDefinition>;
   cosmetics: Record<string, CosmeticDefinition>;
+  emotes: Record<string, EmoteDefinition>;
   gameRules: GameRules;
   world: WorldData;
 }
@@ -180,6 +182,7 @@ export type TabId =
   | 'lore'
   | 'themes'
   | 'cosmetics'
+  | 'emotes'
   | 'simulator'
   | 'maps'
   | 'map'
@@ -225,6 +228,7 @@ export const TABS: TabDef[] = [
   { id: 'lore',       label: 'Lore',       icon: '¶' },
   { id: 'themes',     label: 'Themes',     icon: '◐' },
   { id: 'cosmetics',  label: 'Cosmetics',  icon: '✿' },
+  { id: 'emotes',     label: 'Emotes',     icon: '☻' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },

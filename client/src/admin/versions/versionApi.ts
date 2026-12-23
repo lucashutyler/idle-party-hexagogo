@@ -3,7 +3,7 @@ import { deleteAdmin, fetchAdmin, postAdmin } from '../api';
 /** Mirrors `ContentSection` in server/src/game/ContentSections.ts. */
 export type ContentSection =
   | 'rooms' | 'maps' | 'world' | 'guildWar' | 'zones' | 'tileTypes' | 'encounters' | 'monsters' | 'items' | 'sets' | 'recipes'
-  | 'shops' | 'henchmen' | 'npcs' | 'quests' | 'dungeons' | 'skills' | 'skillSlotSchedules' | 'worldEvents' | 'bossSchedules' | 'mapScenery' | 'cutscenes' | 'lore' | 'themes' | 'cosmetics' | 'gameRules' | 'designNotes';
+  | 'shops' | 'henchmen' | 'npcs' | 'quests' | 'dungeons' | 'skills' | 'skillSlotSchedules' | 'worldEvents' | 'bossSchedules' | 'mapScenery' | 'cutscenes' | 'lore' | 'themes' | 'cosmetics' | 'emotes' | 'gameRules' | 'designNotes';
 
 export interface FieldChange { field: string; before?: string; after?: string }
 

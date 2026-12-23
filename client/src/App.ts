@@ -491,7 +491,7 @@ export class App {
     const charItemsScreen = new CharItemsScreen('screen-items', this.gameClient, this.worldCache);
     const socialScreen = new SocialScreen('screen-social', this.gameClient, this.worldCache);
     const craftingScreen = new CraftingScreen('screen-craft', this.gameClient, this.worldCache);
-    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient);
+    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice());
 
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
 
@@ -523,6 +523,7 @@ export class App {
       void this.updateTheme();
       await this.worldCache.loadWorld();
       mapScreen.refreshWorld();
+      this.chatPopout?.refreshEmotes();
     });
 
     this.screenManager.register('combat', document.getElementById('screen-combat')!, combatScreen);
@@ -557,7 +558,7 @@ export class App {
     });
     mapScreen.setOpenQuestLog(() => questLog.open());
 
-    const chatPopout = new ChatPopout(this.gameClient);
+    const chatPopout = new ChatPopout(this.gameClient, this.worldCache);
     this.chatPopout = chatPopout;
     chatPopout.setOnUserClick((username, anchor) => {
       socialScreen.showUserPopup(username, anchor);

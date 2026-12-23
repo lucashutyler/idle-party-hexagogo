@@ -71,6 +71,7 @@ describe('MapScreen dungeon refusals', () => {
       onRouteConfirm: () => () => {},
       onLockInfo: () => () => {},
       onConnection: () => () => {},
+      onChat: () => () => {},
       onServerError: (l: ErrorListener) => { errorListeners.push(l); return () => {}; },
     } as unknown as GameClient;
     const screen = new MapScreen('map-screen', gameClient, {} as WorldCache);

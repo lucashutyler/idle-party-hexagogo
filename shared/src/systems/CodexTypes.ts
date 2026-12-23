@@ -97,6 +97,7 @@ export interface CodexShop {
   hires: CodexShopHire[];
   /** Absent when it sells none. */
   cosmetics?: PricedShopCosmetic[];
+  dice?: true;
 }
 
 /** One encounter table that at least one found room uses. */

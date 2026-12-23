@@ -24,7 +24,7 @@ export class ChatSystem {
     channelId: string,
     text: string,
     recipients: ChatRecipient[],
-    { kind, senderTag, senderGuildId }: Pick<ChatMessage, 'kind' | 'senderTag' | 'senderGuildId'> = {},
+    { kind, emoteId, senderTag, senderGuildId }: Pick<ChatMessage, 'kind' | 'emoteId' | 'senderTag' | 'senderGuildId'> = {},
   ): ChatMessage | null {
     const cleanText = stripTextDirectionControls(text);
     if (!cleanText || cleanText.length > 500) return null;
@@ -37,6 +37,7 @@ export class ChatSystem {
       text: cleanText,
       timestamp: Date.now(),
       ...(kind ? { kind } : {}),
+      ...(emoteId ? { emoteId } : {}),
       ...(senderTag ? { senderTag } : {}),
       ...(senderGuildId ? { senderGuildId } : {}),
     };

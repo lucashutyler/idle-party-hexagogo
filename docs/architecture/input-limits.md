@@ -21,6 +21,7 @@ Analytics counts an action only after these.
 | All messages together | 600 | 30 |
 | Each type, unless below | 80 | 8 |
 | `shop_buy` (the client sends one per item, so one tap can be 99) | 500 | 20 |
+| `play_dice` | 10 | 1 |
 | `request_state`, `request_codex`, `request_cutscene`, `request_lore`, `request_bestiary`, `sync_chat`, `view_player`, `submit_theme`, `withdraw_theme`, `request_theme_submissions`, `request_guild_war`, `request_guild_war_history`, `request_market` | 60 | 2 |
 | `send_gift` (one per kind of item picked) | 300 | 5 |
 | Trades offered, commissions, listing, buying and taking down on the Market, party invites, asking to join, the dungeon finder and offering an alliance | 40 | 1 |

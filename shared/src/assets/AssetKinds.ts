@@ -32,6 +32,7 @@ export const ASSET_KINDS = [
   'cutscene',
   'lore',
   'cosmetic',
+  'class-pose',
   'class-icon',
   'slot-icon',
   'nav-icon',
@@ -57,6 +58,8 @@ export type AssetIdSource =
   | 'cutscenes'
   | 'lore'
   | 'cosmetics'
+  /** A class and a pose, for the classes that pose lists in `classArt`. */
+  | 'classPoses'
   | 'maps'
   /** Sheets that map scenery names. */
   | 'mapSheets'
@@ -302,6 +305,17 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
     idFormat: 'CosmeticDefinition.id',
     shape: 'square',
   },
+  'class-pose': {
+    label: 'Victory pose',
+    description:
+      'Optional picture of a class in a victory pose, shown in place of the class portrait for a moment after a win. '
+      + "Only classes in the emote's classArt are asked for; without a picture the portrait itself moves.",
+    dir: 'data/class-pose-artwork',
+    mount: '/class-pose-artwork',
+    idSource: 'classPoses',
+    idFormat: 'Class name in lowercase, a hyphen and EmoteDefinition.id (Knight and flex → knight-flex.png)',
+    shape: 'square',
+  },
   'class-icon': {
     label: 'Class icon',
     description: 'Small class glyphs used inline in party lists, chat, and leaderboards.',
@@ -372,6 +386,7 @@ export const MANAGED_ASSET_KINDS = [
   'cutscene',
   'lore',
   'cosmetic',
+  'class-pose',
   'class-icon',
   'slot-icon',
   'nav-icon',

@@ -3,6 +3,7 @@ import type { WorldCache } from '../network/WorldCache';
 import type {
   CombatEvent,
   DungeonRunInfo,
+  EmoteDefinition,
   ForecastResult,
   GridShape,
   MasteryEntry,
@@ -83,6 +84,8 @@ import { OPEN_OPTIONS_ATTR, renderForecastPopover, renderForecastRing } from '..
 import { QuestTracker, type QuestTrackerActions } from '../ui/QuestTracker';
 import { guildTagOf } from '../ui/guildTag';
 import { rosterLookOf } from '../ui/look';
+import { emotesOn } from '../ui/emoteSetting';
+import { onLiveEmote, playEmoteMotion, posePictureUrl } from '../ui/emoteMotion';
 import { cutsceneShowing } from '../ui/stageGate';
 
 type Axis = 'x' | 'y';
@@ -481,6 +484,7 @@ export class CombatScreen implements Screen {
       if (this.isActive && code === 'item_use_refused') showMapToast(document.body, message);
       this.refreshScroll();
     });
+    onLiveEmote(this.gameClient, this.worldCache, (username, emote) => this.showEmote(username, emote));
     document.addEventListener('visibilitychange', () => {
       if (!this.isActive) return;
       const visible = document.visibilityState !== 'hidden';
@@ -906,8 +910,29 @@ export class CombatScreen implements Screen {
       }
       card.setIdentity(identity);
       if (st) card.setLook(st.setLook, this.playback.battleId, identity.isSelf || this.cards.size <= FULL_FX_MAX_CARDS);
+      card.setPosePicture(posePictureUrl(this.poseOf(st), st?.className ?? ''));
     }
     this.toughFight = tough;
+  }
+
+  private poseOf(st: UnitStatics | undefined): EmoteDefinition | undefined {
+    return st?.pose === undefined ? undefined : this.worldCache.getEmote(st.pose);
+  }
+
+  /** Everyone still standing at once. A pose never delays or hides the next fight: the card's next move ends it. */
+  private strikePoses(): void {
+    if (!emotesOn() || cutsceneShowing()) return;
+    for (const unit of this.playback.units) {
+      if (unit.side === 'player' && unit.hp > 0) this.cards.get(unit.key)?.playPose(this.poseOf(this.playback.statics(unit.key))?.motion ?? 'hop');
+    }
+  }
+
+  private showEmote(username: string, emote: EmoteDefinition): void {
+    if (!this.isActive) return;
+    const card = [...this.cards.values()].find(({ player }) => player === username);
+    if (!card) return;
+    this.fx.emote(card.portraitEl, username, emote);
+    if (!card.el.classList.contains('dead')) playEmoteMotion(card.portraitEl, emote.motion);
   }
 
   private rememberMonsterNames(): void {
@@ -1016,6 +1041,7 @@ export class CombatScreen implements Screen {
         this.stage.classList.toggle('big-result', this.bigFight());
         if (ev.result === 'victory') {
           this.showBanner('VICTORY!', 'victory', 1400);
+          this.strikePoses();
           if (this.bigFight()) this.fx.sparkles(this.stageCentre());
         } else if (ev.result === 'retreat') {
           this.showBanner('RETREAT', 'retreat', 1400);
@@ -1031,6 +1057,7 @@ export class CombatScreen implements Screen {
         break;
       }
       case 'attack':
+        srcCard?.endPose();
         if (srcCard && ev.src && (fullFx || fromSelf)) {
           const dir = this.towardEnemy(ev.src.side);
           this.fx.lunge(srcCard.body, dir.dx, dir.dy, !!ev.skill);
@@ -1038,6 +1065,7 @@ export class CombatScreen implements Screen {
         if (fromSelf && ev.skillId) this.skillBar.flash(ev.skillId);
         break;
       case 'damage':
+        dstCard?.endPose();
         if (dstCard && dstAt && ev.dst) {
           if (!ev.amount && !ev.overTime) {
             this.fx.text(dstKey!, dstAt, 'BLOCK', 'text-info', now);

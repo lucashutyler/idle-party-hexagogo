@@ -36,6 +36,7 @@ beforeAll(async () => {
   seed.cutscenes = [scene()];
   seed.lore = [page()];
   seed.themes = [testTheme()];
+  seed.emotes = [{ id: 'flex', name: 'Flex', icon: '💪', motion: 'flex', uses: ['victory'], defaultFor: ['Knight'] }];
   seed.cosmetics = [{ id: 'moss_dye', kind: 'dye', name: 'Moss', colors: ['#446633'] }];
   seed.mapScenery = [testScenery()];
 });
@@ -119,6 +120,13 @@ describe('themes', () => {
     await refusal((_b, c) => { c.themes![0].colors.panel = 'url(https://x.test)'; }).toThrow('colors.panel must be a colour');
     await refusal((_b, c) => { c.themes![0].colors.panel = '#ffffff'; }).toThrow('too light');
     await refusal((_b, c) => { c.themes = Array.from({ length: 61 }, (_, i) => testTheme({ id: `t${i}` })); }).toThrow('Themes');
+  });
+});
+
+describe('emotes', () => {
+  it('come through whole, and are checked like any other content', async () => {
+    expect((await unpack()).content.emotes).toEqual(seed.emotes);
+    await refusal((_b, c) => { Object.assign(c.emotes![0], { motion: 'explode' }); }).toThrow('flex');
   });
 });
 
@@ -366,6 +374,7 @@ describe('what an import refuses', () => {
     ['map scenery', (c: ContentSnapshot) => c.mapScenery![0], /Map scenery, "test_map": sparkle is not a field here\./],
     ['a lore page', (c: ContentSnapshot) => c.lore![0], /Lore[^,]*, "[^"]+": the page has unknown field\(s\): sparkle\.(?!\.)/],
     ['a theme', (c: ContentSnapshot) => c.themes![0], /Themes, "moss": Unknown field 'sparkle'\.(?!\.)/],
+    ['an emote', (c: ContentSnapshot) => c.emotes![0], /Emotes, "flex":[^.]*sparkle[^.]*\.(?!\.)/],
     ['a cosmetic', (c: ContentSnapshot) => c.cosmetics![0], /Cosmetics, "moss_dye":[^.]*sparkle[^.]*\.(?!\.)/],
     ['a cutscene', (c: ContentSnapshot) => c.cutscenes![0], /Cutscenes, "arrival": the scene has unknown field\(s\): sparkle\.(?!\.)/],
   ])('a new field in %s, blaming the content only when the update is no newer', async (_what, entryOf, message) => {

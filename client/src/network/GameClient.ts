@@ -2,7 +2,7 @@ import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlock
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
-  SellLine, ServerLoadoutAppliedMessage, ClientSetCosmeticsMessage } from '@idle-party-rpg/shared';
+  SellLine, ServerLoadoutAppliedMessage, ClientSetCosmeticsMessage, DiceBet, ServerDiceResultMessage } from '@idle-party-rpg/shared';
 import type {
   AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerThemeSubmissionsMessage, ThemeDesign,
   ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage, MarketQuery, MarketRules, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
@@ -75,6 +75,7 @@ type CutsceneWatchedListener = (showing: CutsceneShowing) => void;
 type GuildBankListener = (message: ServerGuildBankMessage) => void;
 type MarketPageListener = (message: ServerMarketPageMessage) => void;
 type MarketResultListener = (message: ServerMarketResultMessage) => void;
+type DiceResultListener = (message: ServerDiceResultMessage) => void;
 type GuildWarListener = (message: ServerGuildWarMessage) => void;
 type GuildWarHistoryListener = (message: ServerGuildWarHistoryMessage) => void;
 type GuildAchievementsListener = (message: ServerGuildAchievementsMessage) => void;
@@ -152,6 +153,7 @@ export class GameClient {
   private guildBankListeners = new Set<GuildBankListener>();
   private marketPageListeners = new Set<MarketPageListener>();
   private marketResultListeners = new Set<MarketResultListener>();
+  private diceResultListeners = new Set<DiceResultListener>();
   private guildWarListeners = new Set<GuildWarListener>();
   private guildWarHistoryListeners = new Set<GuildWarHistoryListener>();
   private guildAchievementsListeners = new Set<GuildAchievementsListener>();
@@ -497,6 +499,14 @@ export class GameClient {
             listener(msg as ServerMarketResultMessage);
           } catch (err) {
             console.error('[GameClient] error in Market result listener:', err);
+          }
+        }
+      } else if (msg.type === 'dice_result') {
+        for (const listener of this.diceResultListeners) {
+          try {
+            listener(msg as ServerDiceResultMessage);
+          } catch (err) {
+            console.error('[GameClient] error in dice result listener:', err);
           }
         }
       } else if (msg.type === 'guild_achievements') {
@@ -1015,8 +1025,22 @@ export class GameClient {
     return this.sendRaw({ type: 'buy_cosmetic', cosmeticId, seenPrice });
   }
 
+  sendPlayDice(stake: number, bet: DiceBet, seenPays: number): boolean {
+    return this.sendRaw({ type: 'play_dice', stake, bet, seenPays });
+  }
+
+  onDiceResult(listener: DiceResultListener): () => void {
+    this.diceResultListeners.add(listener);
+    return () => { this.diceResultListeners.delete(listener); };
+  }
+
   sendSetCosmetics(change: Omit<ClientSetCosmeticsMessage, 'type'>): boolean {
     return this.sendRaw({ type: 'set_cosmetics', ...change });
+  }
+
+  /** Null goes back to the class's own. */
+  sendSetVictoryPose(emoteId: string | null): boolean {
+    return this.sendRaw({ type: 'set_victory_pose', emoteId });
   }
 
   /** `seenPercent` is the rate the player was shown: a sale that would now pay less is refused. */
@@ -1704,6 +1728,11 @@ export class GameClient {
   }
 
   /** False when the socket isn't open and nothing was sent. */
+  sendUseEmote(emoteId: string): boolean {
+    return this.sendRaw({ type: 'use_emote', emoteId });
+  }
+
+  /** False when the socket isn't open and nothing was sent. */
   sendAnswerMessageRequest(username: string, accept: boolean): boolean {
     return this.sendRaw({ type: 'answer_message_request', username, accept });
   }
@@ -1872,6 +1901,7 @@ export class GameClient {
     this.guildBankListeners.clear();
     this.marketPageListeners.clear();
     this.marketResultListeners.clear();
+    this.diceResultListeners.clear();
     this.guildAchievementsListeners.clear();
     this.guildProgressListeners.clear();
     this.guildWarListeners.clear();

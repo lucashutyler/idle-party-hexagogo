@@ -271,6 +271,8 @@ export interface ChatMessage {
   senderTag?: string;
   /** On alliance lines: the guild the sender was in when they sent it, whose officers may remove it. */
   senderGuildId?: string;
+  /** The emote this line came from. It plays only when the line arrives live, never from history. */
+  emoteId?: string;
   /** Who took the line down; `text` is then the notice in its place. */
   removed?: ChatRemover;
   reactions?: ChatReaction[];
@@ -292,7 +294,7 @@ export interface RemovedChatLine {
 
 /** The line with a notice where its text was. */
 export function removedChatMessage(message: ChatMessage, by: ChatRemover): ChatMessage {
-  const { kind: _kind, reactions: _reactions, reactedAt: _reactedAt, ...rest } = message;
+  const { kind: _kind, emoteId: _emoteId, reactions: _reactions, reactedAt: _reactedAt, ...rest } = message;
   return { ...rest, text: CHAT_REMOVED_TEXT[by], removed: by };
 }
 

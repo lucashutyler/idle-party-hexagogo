@@ -87,11 +87,29 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'dice',
+    title: 'Dice tables',
+    body: [
+      'Where a shop has a dice table, its window has a Dice tab. Pick a stake, then bet on whether two dice add up to under 7, exactly 7 or over 7. Of the 36 rolls, 15 are under 7, 6 are exactly 7 and 15 are over 7.',
+      'You will lose gold in the long run: every table keeps some of what is staked. The tab shows how much, what a win gives you and how much you can still stake that day.',
+      'It uses game gold and nothing else. There are no prizes, and gold can\'t be bought or turned into real money.',
+    ],
+  },
+  {
     id: 'set-looks',
     title: 'Item set looks',
     body: [
       'Where an item set has a look, wearing enough of its pieces puts an effect such as a glow or sparks around your portrait in battle. It makes nobody stronger. Tap a piece to see what its set gives.',
       'Settings, then Player Options, then Gear effects turns these effects off on your device.',
+    ],
+  },
+  {
+    id: 'emotes',
+    title: 'Emotes and victory poses',
+    body: [
+      'Where there are emotes, a waving hand opens them: in chat, while the message box is set to Room, and on the card of the room you are in. Everyone in the room gets a line in chat and sees a bubble by your name.',
+      'Everyone in the party still standing does a victory pose after a win. Where there are poses to pick from, Hero, then Stats, then Look has them. A change shows from your next fight.',
+      'Settings, then Player Options, then Emotes and poses turns the bubbles and moves off on your device. The lines in chat stay.',
     ],
   },
   {
@@ -182,6 +200,11 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
 ];
+
+/** Topics for this world: dice are only mentioned where a shop has a table. */
+export function helpTopics(hasDice: boolean): readonly HelpTopic[] {
+  return hasDice ? HELP_TOPICS : HELP_TOPICS.filter(({ id }) => id !== 'dice');
+}
 
 /** One closed-by-default section per topic; the first starts open. */
 export function helpHtml(topics: readonly HelpTopic[] = HELP_TOPICS): string {

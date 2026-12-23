@@ -40,6 +40,8 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_guild_war: SNAPSHOT_REQUEST,
   request_guild_war_history: SNAPSHOT_REQUEST,
 
+  play_dice: { burst: 10, perSecond: 1 },
+
   // The client sends one per kind of item picked.
   send_gift: { burst: 300, perSecond: 5 },
   propose_trade: REACHES_ANOTHER_PLAYER,

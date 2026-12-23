@@ -139,6 +139,8 @@ export interface ClientCombatUnit {
   enrage?: ClientCombatEnrage;
   /** Real players only, on full snapshots. The engine never sets it: the server adds it afterwards. */
   setLook?: SetLook;
+  /** Real players only, on full snapshots, and added by the server like `setLook`: the emote they do after a win. Absent: a plain hop. */
+  pose?: string;
 }
 
 /** Static unit fields (name, id, className, …, skill names/types) are present only when `full`. */

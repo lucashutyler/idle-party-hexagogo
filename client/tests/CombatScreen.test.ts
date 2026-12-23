@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
+  ChatMessage,
   ClientCombatSkill,
   ClientCombatSnapshot,
   ClientCombatUnit,
   CombatEvent,
   CombatLogEntry,
+  EmoteDefinition,
   ServerCombatMessage,
   ServerStateMessage,
   SkillDefinition,
@@ -14,6 +16,10 @@ import { CombatScreen, laneTracks, usedGridTracks } from '../src/screens/CombatS
 import { formatDuration } from '../src/combat/CombatFormat';
 import { CombatLogBuffer } from '../src/combat/CombatLogBuffer';
 import { dismissTop } from '../src/ui/ModalStack';
+import { EMOTE_BUBBLE_MS } from '../src/ui/emoteMotion';
+import { setEmotes } from '../src/ui/emoteSetting';
+import { setReducedMotionOverride } from '../src/ui/motion';
+import { setCutsceneShowing } from '../src/ui/stageGate';
 import type { GameClient } from '../src/network/GameClient';
 import type { WorldCache } from '../src/network/WorldCache';
 import { accessibleName, unnamedControls } from './accessibleNames';
@@ -57,6 +63,7 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
 
   const codexListeners = new Set<() => void>();
   const errorListeners = new Set<(message: string, code?: string) => void>();
+  const chatListeners = new Set<(message: ChatMessage) => void>();
   const gameClient = {
     get lastState() { return lastState; },
     get lastStateAt() { return lastStateAt; },
@@ -71,6 +78,7 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
     onForecast: () => () => {},
     onServerError: (l: (message: string, code?: string) => void) => { errorListeners.add(l); return () => { errorListeners.delete(l); }; },
     sendUseCombatScroll: vi.fn(() => true),
+    onChat: (l: (message: ChatMessage) => void) => { chatListeners.add(l); return () => { chatListeners.delete(l); }; },
     peekForecast: () => null,
     sendCombatView: vi.fn(),
     sendRun: vi.fn(),
@@ -81,6 +89,7 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
     getTileTypeDef: () => undefined,
     getSkill: (id: string) => skills[id],
     getSkillContent: () => ({ skills }),
+    getEmote: (id: string) => EMOTES.find(emote => emote.id === id),
     getSlotSchedule: () => [],
     getDungeon: (id: string) => (id === 'pit' ? PIT : undefined),
   } as unknown as WorldCache;
@@ -113,9 +122,15 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
     for (const l of [...codexListeners]) l();
   };
 
-  const refuse = (message: string, code = 'item_use_refused') => { for (const l of errorListeners) l(message, code); };
+  const refuse = (message: string, code = 'item_use_refused') => {
+    for (const l of errorListeners) l(message, code);
+  };
 
-  return { screen, gameClient, pushState, push, playEvents, playerCard, enemyCard, learnMonsters, refuse };
+  const emote = (senderUsername: string, emoteId: string) => {
+    for (const l of chatListeners) l({ id: 'm', channelType: 'tile', channelId: 'room-1', senderUsername, text: 'waves.', timestamp: 1, kind: 'action', emoteId } as ChatMessage);
+  };
+
+  return { screen, gameClient, pushState, push, playEvents, playerCard, enemyCard, learnMonsters, refuse, emote };
 }
 
 function press(target: Element): void {
@@ -129,6 +144,11 @@ function withBattle(base: ServerStateMessage, battle: object, extra: object = {}
 const statusText = () => document.querySelector('.combat-status')!.textContent;
 const statusShown = () => document.querySelector('.combat-status')!.classList.contains('show');
 const stage = () => document.querySelector('.combat-stage')!;
+
+const EMOTES: EmoteDefinition[] = [
+  { id: 'wave', name: 'Wave', icon: '👋', motion: 'wave', uses: ['emote'], line: 'waves.' },
+  { id: 'flex', name: 'Flex', icon: '💪', motion: 'flex', uses: ['victory'], classArt: ['Knight'] },
+];
 
 describe('CombatScreen', () => {
   let active: CombatScreen | null = null;
@@ -567,6 +587,89 @@ describe('CombatScreen', () => {
 
     t.push(withBattle(makeState(2, WOLF, []), {}, earned));
     expect(statusShown()).toBe(false);
+  });
+
+  describe('emotes and victory poses', () => {
+    const moved: { el: Element; frames: Keyframe[]; cancelled: boolean }[] = [];
+    const motions = (el: Element) => moved.filter(m => m.el === el && !m.cancelled && m.frames.some(f => f.scale || f.rotate || f.translate));
+    const won = [{ id: 1, t: 1100, kind: 'battle_end', result: 'victory' }] as CombatEvent[];
+    const withPlayer = (extra: Partial<ClientCombatUnit>) => {
+      const combat = snapshot(1, GOBLIN);
+      combat.units = combat.units.map(u => (u.side === 'player' ? { ...u, ...extra } : u));
+      return withBattle(makeState(1, GOBLIN, []), { combat });
+    };
+
+    beforeEach(() => {
+      moved.length = 0;
+      setEmotes('on');
+      setReducedMotionOverride(false);
+      Object.defineProperty(Element.prototype, 'animate', { configurable: true, value(this: Element, frames: Keyframe[]) {
+        const entry = { el: this, frames, cancelled: false };
+        moved.push(entry);
+        return { finished: Promise.resolve(), cancel: () => { entry.cancelled = true; } } as unknown as Animation;
+      } });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, 'animate');
+      setReducedMotionOverride(null);
+      setEmotes('on');
+    });
+
+    it('moves whoever still stands after a win, with the picture of their class, until they act again', () => {
+      const t = start(withPlayer({ pose: 'flex' }));
+      const portrait = t.playerCard().querySelector('.combat-card-portrait')!;
+      const art = portrait.querySelector('.combat-card-art')!;
+      expect(portrait.querySelector('.combat-card-pose')!.getAttribute('src')).toContain('/class-pose-artwork/knight-flex.png');
+      t.playEvents(won);
+      expect(motions(portrait)[0].frames.some(f => f.scale === '1.2')).toBe(true);
+      expect(art.classList.contains('posing')).toBe(true);
+      t.playEvents([{ id: 2, t: 1200, kind: 'attack', src: { side: 'player', pos: 4 }, dst: { side: 'monster', pos: 4 } } as CombatEvent]);
+      expect(motions(portrait)).toEqual([]);
+      expect(art.classList.contains('posing')).toBe(false);
+    });
+
+    it('hops without a pose', () => {
+      const t = start(withPlayer({}));
+      t.playEvents(won);
+      expect(motions(t.playerCard().querySelector('.combat-card-portrait')!)[0].frames.some(f => f.translate === '0 -22%')).toBe(true);
+    });
+
+    it.each<[string, Partial<ClientCombatUnit>, () => void]>([
+      ['for the fallen', { hp: 0, pose: 'flex' }, () => {}],
+      ['with reduced motion', { pose: 'flex' }, () => setReducedMotionOverride(true)],
+      ['when they are turned off', { pose: 'flex' }, () => setEmotes('off')],
+    ])('strikes no pose %s', (_, unit, change) => {
+      change();
+      const t = start(withPlayer(unit));
+      t.playEvents(won);
+      expect(motions(t.playerCard().querySelector('.combat-card-portrait')!)).toEqual([]);
+    });
+
+    it('shows an emote over the card of the player who does it, still when motion is reduced', () => {
+      const t = start(withPlayer({ name: 'alice' }));
+      const bubbles = () => [...document.querySelectorAll<HTMLElement>('.combat-fx-layer > .emote-bubble')];
+      t.emote('stranger', 'wave');
+      t.emote('alice', 'gone');
+      expect(bubbles()).toEqual([]);
+      t.emote('alice', 'wave');
+      t.emote('alice', 'wave');
+      expect(bubbles().map(el => [el.textContent, el.getAttribute('aria-hidden')])).toEqual([['👋', 'true']]);
+      const portrait = t.playerCard().querySelector('.combat-card-portrait')!;
+      expect(motions(portrait)).toHaveLength(2);
+      vi.advanceTimersByTime(EMOTE_BUBBLE_MS);
+      expect(bubbles()).toEqual([]);
+      setReducedMotionOverride(true);
+      t.emote('alice', 'wave');
+      expect([bubbles().length, motions(portrait).length]).toEqual([1, 2]);
+      vi.advanceTimersByTime(EMOTE_BUBBLE_MS);
+      setEmotes('off');
+      t.emote('alice', 'wave');
+      setEmotes('on');
+      setCutsceneShowing(true);
+      t.emote('alice', 'wave');
+      setCutsceneShowing(false);
+      expect(bubbles()).toEqual([]);
+    });
   });
 
   it('keeps the big banners and sparkles for tough fights but always announces', () => {

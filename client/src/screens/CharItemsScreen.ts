@@ -233,7 +233,7 @@ export class CharItemsScreen implements Screen {
     this.worldCache = worldCache;
     this.bestiaryModal = new BestiaryModal(gameClient);
     this.loadoutsModal = new LoadoutsModal(gameClient);
-    this.lookWindow = new LookWindow(gameClient);
+    this.lookWindow = new LookWindow(gameClient, worldCache);
 
     this.buildDOM();
   }
@@ -676,7 +676,7 @@ export class CharItemsScreen implements Screen {
     }
 
     const setLook = activeSetLook(char.equipment, this.setDefs, char.className);
-    const lookKey = JSON.stringify([char.className, state.cosmetics?.worn, state.cosmetics?.owned, setLook, missingAssetRetryCount()]);
+    const lookKey = JSON.stringify([char.className, state.cosmetics?.worn, state.cosmetics?.owned, state.victoryPose, this.worldCache.contentGeneration, setLook, missingAssetRetryCount()]);
     if (lookKey !== this.lastLookKey) {
       this.lastLookKey = lookKey;
       this.renderLook(state, char.className, setLook);
@@ -758,13 +758,14 @@ export class CharItemsScreen implements Screen {
     this.renderSegmentBar();
   }
 
-  private renderLook({ cosmetics }: ServerStateMessage, className: string, setLook: SetLook | null): void {
+  private renderLook({ cosmetics, victoryPose }: ServerStateMessage, className: string, setLook: SetLook | null): void {
     const look = ownLook(cosmetics);
     this.renderPortrait(className, look, setLook);
     paintDye(this.portraitEl, look);
     const button = this.container.querySelector<HTMLElement>('.hero-look-btn')!;
-    button.hidden = !cosmetics;
-    if (cosmetics) setHtml(button, lookButtonHtml(cosmetics));
+    const poses = this.worldCache.getEmotes('victory');
+    button.hidden = !cosmetics && poses.length === 0;
+    if (!button.hidden) setHtml(button, lookButtonHtml(cosmetics, poses, victoryPose));
   }
 
   private renderPortrait(className: string, look: PlayerLook | undefined, setLook: SetLook | null): void {
