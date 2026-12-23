@@ -839,7 +839,7 @@ export class MapScreen implements Screen {
     this.roomView.emotePanel = new EmotePanel({
       gameClient: this.gameClient,
       emotes: () => (viewIdFromAddress() ? [] : this.worldCache.getEmotes('emote')),
-      notify: text => this.showMoveToast(text),
+      notify: (text) => { if (!this.roomView?.showEmoteNotice(text)) this.showMoveToast(text); },
       buttonClass: 'room-view-emote',
     });
     this.roomView.onStop = () => this.stopTravel();

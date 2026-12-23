@@ -4,6 +4,7 @@ import type { ChatMessage, EmoteDefinition } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import { PlayerSession } from '../src/game/PlayerSession.js';
 import { CHAT_SEND_LIMIT_REFUSAL, EMOTE_LIMIT, EMOTE_LIMIT_REFUSAL } from '../src/game/social/ChatRateLimiter.js';
+import { REPEATED_CHARACTER_REFUSAL } from '../src/game/social/ChatSpamGuard.js';
 import { clientMessageProblem } from '../src/ws/clientMessageSchemas.js';
 import { fakeWs, itemRulesContent, itemRulesManager } from './itemRulesFixture.js';
 import { wrapGrids } from './testGrids.js';
@@ -74,6 +75,36 @@ describe('using an emote', () => {
     expect(pm.sendPlayerChat('ann', 'tile', '', 'three')).toBe(CHAT_SEND_LIMIT_REFUSAL);
     for (let i = 0; i < 5; i++) expect(pm.sendPlayerChat('bob', 'party', '', `line ${i}`)).toBeNull();
     expect(pm.useEmote('bob', 'wave')).toBe(CHAT_SEND_LIMIT_REFUSAL);
+  });
+
+  it('waits like any other line while a player has to stay out of public chat', () => {
+    vi.useFakeTimers();
+    try {
+      for (let strike = 0; strike < 3; strike++) {
+        expect(pm.sendPlayerChat('ann', 'tile', '', 'x'.repeat(100))).toBe(REPEATED_CHARACTER_REFUSAL);
+        vi.advanceTimersByTime(6_000);
+      }
+      expect(pm.useEmote('ann', 'wave')).toMatch(/^You can write in public chat again in 9 seconds/);
+      expect([...history('ann'), ...history('bob')]).toEqual([]);
+      expect(pm.useEmote('bob', 'wave')).toBeNull();
+      vi.advanceTimersByTime(9_000);
+      expect(pm.useEmote('ann', 'wave')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('can be repeated where a line of chat could not, and never brings a wait', () => {
+    vi.useFakeTimers();
+    try {
+      emotes.wave = { ...WAVE, line: 'waves hello to everyone here.' };
+      for (let i = 0; i < 6; i++) {
+        expect(pm.useEmote('ann', 'wave')).toBeNull();
+        vi.advanceTimersByTime(5_000);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('mentions nobody, whatever its line says', () => {

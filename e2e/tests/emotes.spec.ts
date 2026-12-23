@@ -103,6 +103,13 @@ test('an emote goes to the room as a line and a bubble, from chat and from the r
   }
   await roomMenu.getByRole('menuitem', { name: WAVE.name, exact: true }).click();
   await expect(roomButton.locator('.emote-bubble')).toBeVisible();
+  await expect(roomMenu, 'it closes by itself').toBeHidden();
+  await expect(roomButton).toHaveAttribute('aria-expanded', 'false');
+  await roomButton.click();
+  await expect(roomMenu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(roomMenu).toBeHidden();
+  await expect(room).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('emote-bubble-room.png') });
   await expect.poll(seen).toContainEqual(expect.stringMatching(new RegExp(`^combat-fx-layer\\|${waver}\\|${WAVE.icon}`)));
   await watcher.screenshot({ path: test.info().outputPath('emote-bubble-battle.png') });
@@ -124,6 +131,64 @@ test('an emote goes to the room as a line and a bubble, from chat and from the r
   await expect(lines, 'the line still comes').toHaveCount(before + 1);
   expect(await seenOff()).toEqual([]);
   await watcher.context().close();
+});
+
+test('a refused emote says why on the room card', async ({ page }) => {
+  await enterGame(page, 'hasty');
+  const room = await openOwnRoom(page);
+  const notice = room.getByRole('status');
+  for (let i = 0; i < 4; i++) {
+    await room.getByRole('button', { name: 'Emotes' }).click();
+    const menu = room.getByRole('menu', { name: 'Emotes' });
+    await menu.getByRole('menuitem').first().click();
+    if (i < 3) await expect(menu).toBeHidden();
+  }
+  await expect(notice).toHaveText(/lot of emotes/);
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  const onTop = await notice.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  });
+  expect(onTop, 'nothing covers it').toBe(true);
+  await check(page, 'emote refused on the room card', ['.room-view']);
+});
+
+test('the World Manager makes an emote and a pose in a draft', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await signInByApi(page, ADMIN_EMAIL);
+  await page.goto('/admin.html');
+  page.on('dialog', dialog => dialog.accept(`emotes ${test.info().project.name} ${test.info().retry}`));
+  const version = page.getByRole('combobox', { name: 'Version' });
+  await version.selectOption({ label: '⚡ Live (deployed)' });
+  await page.locator('#status-new-draft-btn').click();
+  await expect(version.locator('option:checked')).toContainText('emotes');
+  if (isPhone()) await page.locator('#admin-sidebar-toggle').click();
+  await page.locator('.admin-sidebar-btn[data-tab="emotes"]').click();
+  await expect(page.getByRole('row').filter({ hasText: POSES.own.name }).locator('.emote-missing'), 'its picture was never uploaded').toHaveText('Knight');
+  await expectNoSidewaysScroll(page);
+  await page.screenshot({ path: test.info().outputPath('emotes-tab.png') });
+  await page.locator('#emote-add').click();
+  await page.locator('#emf-name').fill('Tip the hat');
+  await page.locator('#emf-icon').fill('🎩');
+  await page.locator('#emf-line').fill('tips a hat.');
+  await page.locator('#emf-motion').selectOption('bow');
+  await expect.poll(() => page.locator('#emf-preview').evaluate(el => el.getAnimations().length)).toBeGreaterThan(0);
+  await expectNoSidewaysScroll(page);
+  await page.screenshot({ path: test.info().outputPath('emote-form.png') });
+  await page.locator('#emf-save').click();
+  await expect(page.locator('#emf-save')).toHaveCount(0);
+  const made = page.getByRole('row').filter({ hasText: 'Tip the hat' });
+  await expect(made).toContainText('tips a hat.');
+  await made.getByRole('button', { name: 'Edit' }).click();
+  await page.locator('#emf-victory').check();
+  await page.locator('[data-class-field="classArt"][value="Mage"]').check();
+  await expect(page.locator('#emf-art-Mage-upload')).toBeVisible();
+  await page.locator('#emf-art').scrollIntoViewIfNeeded();
+  await expectNoSidewaysScroll(page);
+  await page.screenshot({ path: test.info().outputPath('emote-form-pose.png') });
+  await page.locator('#emf-save').click();
+  await expect(made).toContainText('In a room, Victory pose');
+  await expect(made.locator('.emote-missing')).toHaveText('Mage');
 });
 
 test('a victory pose is picked in the Look window and struck after a win', async ({ page, browser }) => {

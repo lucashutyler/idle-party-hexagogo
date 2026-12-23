@@ -90,8 +90,8 @@ export class LookWindow {
     this.picked[kind] = id;
     this.notice = '';
     const isOwned = cosmetics.owned.some(cosmetic => cosmetic.id === id);
-    const isChange = (cosmetics.worn[kind] ?? '') !== id;
-    if ((isOwned || id === '') && isChange && !this.gameClient.sendSetCosmetics({ [kind]: id || null })) this.notice = OFFLINE_NOTICE;
+    // What the player wears may be about to change, so even a tap on what looks worn is sent.
+    if ((isOwned || id === '') && !this.gameClient.sendSetCosmetics({ [kind]: id || null })) this.notice = OFFLINE_NOTICE;
     this.render();
   }
 
@@ -99,7 +99,7 @@ export class LookWindow {
     const state = this.gameClient.lastState;
     if (!state) return;
     this.notice = '';
-    if ((state.victoryPose ?? null) !== id && !this.gameClient.sendSetVictoryPose(id)) this.notice = OFFLINE_NOTICE;
+    if (!this.gameClient.sendSetVictoryPose(id)) this.notice = OFFLINE_NOTICE;
     this.render();
     this.previewPose(id, state.character?.className ?? '');
   }

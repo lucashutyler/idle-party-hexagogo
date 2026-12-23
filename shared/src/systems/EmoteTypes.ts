@@ -110,7 +110,7 @@ export function emoteFitProblem(emote: EmoteDefinition, others: readonly EmoteDe
   }
   for (const className of ALL_CLASS_NAMES) {
     const taken = has(emote?.defaultFor, className) && others.find(other => has(other?.defaultFor, className));
-    if (taken) return `defaultFor: ${className} already has '${taken.id}'. Take it off that one first.`;
+    if (taken) return `defaultFor: ${className} already has '${taken.name}' (${taken.id}). Take it off that one first.`;
   }
   return null;
 }

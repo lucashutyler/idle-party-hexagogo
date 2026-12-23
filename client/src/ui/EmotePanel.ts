@@ -7,6 +7,8 @@ import { deferWhilePressed, setHtml } from './render';
 
 const EMOTE_ICON = '👋';
 export const EMOTE_COOLDOWN_MS = 1000;
+/** "Too fast" can be about anything the player does, so only one this soon after an emote is taken to be about it. */
+export const EMOTE_REFUSAL_MS = 3000;
 const RING_QUERY = '(min-width: 860px) and (min-height: 600px)';
 const RING_MIN = 4;
 const RING_MAX = 8;
@@ -23,6 +25,7 @@ export interface EmotePanelOptions {
 
 /** Refusals carry no name of who asked, so the panel used last takes them. */
 let lastUsed: EmotePanel | null = null;
+let lastUsedAt = 0;
 let panelCount = 0;
 
 /** The button and the menu of emotes it opens: a ring on a big screen, a grid on others. The owner puts both on the page. */
@@ -56,7 +59,8 @@ export class EmotePanel {
     });
     el.addEventListener('keydown', e => this.onKey(e));
     options.gameClient.onServerError((message, code) => {
-      if (lastUsed === this && (code === 'emote_refused' || code === 'rate_limited')) options.notify(message);
+      if (lastUsed !== this) return;
+      if (code === 'emote_refused' || (code === 'rate_limited' && Date.now() - lastUsedAt < EMOTE_REFUSAL_MS)) options.notify(message);
     });
     this.refresh();
   }
@@ -107,6 +111,7 @@ export class EmotePanel {
       return;
     }
     lastUsed = this;
+    lastUsedAt = Date.now();
     for (const item of this.items()) item.setAttribute('aria-disabled', 'true');
     this.cooldown = setTimeout(() => this.close(), EMOTE_COOLDOWN_MS);
   }

@@ -63,9 +63,15 @@ describe('LookWindow', () => {
     expect(document.querySelector('.look-preview .look-title')!.textContent).toBe('the Early');
     t.tile('dye', '').click();
     expect(t.sendSetCosmetics).toHaveBeenLastCalledWith({ dye: null });
-    t.tile('title', 'early').click();
-    expect(t.sendSetCosmetics).toHaveBeenCalledTimes(2);
+    t.push({ ...FULL, worn: { title: 'early' } });
     expect(t.section('title')!.querySelector('.look-about'), 'the heading names it already').toBeNull();
+  });
+
+  it('sends the last tap even when it is what the server last said is worn', () => {
+    const t = setup();
+    t.tile('dye', '').click();
+    t.tile('dye', 'moss').click();
+    expect(t.sendSetCosmetics.mock.calls).toEqual([[{ dye: null }], [{ dye: 'moss' }]]);
   });
 
   it('names a dye and a companion in words, safely', () => {
@@ -119,10 +125,15 @@ describe('victory poses in the Look window', () => {
     t.push(FULL, 'bow');
     expect(t.pose('bow').getAttribute('aria-pressed')).toBe('true');
     expect(document.activeElement).toBe(t.pose('bow'));
-    t.pose('bow').click();
-    expect(t.sendSetVictoryPose).toHaveBeenCalledTimes(1);
     t.pose('').click();
     expect(t.sendSetVictoryPose).toHaveBeenLastCalledWith(null);
+  });
+
+  it('sends the last tap even before the server answers the one before, and when the saved pose is one content lost', () => {
+    const t = setup(FULL, [BOW, FLEX]);
+    t.pose('bow').click();
+    t.pose('').click();
+    expect(t.sendSetVictoryPose.mock.calls).toEqual([['bow'], [null]]);
   });
 
   it('says when a pick could not be sent or was refused', () => {

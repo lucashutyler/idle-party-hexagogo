@@ -882,6 +882,8 @@ export class PlayerManager {
     if (!session.hasCharacter() || !canUseEmote(emote, 'emote') || !emote.line) return 'You can\'t do that emote.';
     const route = this.routeChat(session, 'tile', '');
     if (typeof route === 'string') return route;
+    const wait = this.chatSpam.waitRefusal(username);
+    if (wait) return wait;
     if (!this.emoteLimits.allows(username)) return EMOTE_LIMIT_REFUSAL;
     if (!this.chatLimits.tryTake(username, 'tile')) {
       this.chatSpam.noteTooFast(username);

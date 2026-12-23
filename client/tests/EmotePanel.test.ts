@@ -3,11 +3,11 @@ import type { ChatMessage, EmoteDefinition } from '@idle-party-rpg/shared';
 import type { GameClient } from '../src/network/GameClient';
 import { WorldCache } from '../src/network/WorldCache';
 import { normalizeChatMessage } from '../src/ui/chatModel';
-import { EMOTE_COOLDOWN_MS, EmotePanel } from '../src/ui/EmotePanel';
+import { EMOTE_COOLDOWN_MS, EMOTE_REFUSAL_MS, EmotePanel } from '../src/ui/EmotePanel';
 import { EMOTE_BUBBLE_MS, onLiveEmote, showEmoteBubble } from '../src/ui/emoteMotion';
 import { dismissTop } from '../src/ui/ModalStack';
 import { setReducedMotionOverride } from '../src/ui/motion';
-import { RoomView } from '../src/ui/RoomView';
+import { EMOTE_NOTICE_MS, RoomView } from '../src/ui/RoomView';
 import type { TileClickInfo } from '../src/ui/ThreeWorldMap';
 import { unnamedControls } from './accessibleNames';
 
@@ -89,6 +89,19 @@ describe('EmotePanel', () => {
   });
 });
 
+it('takes "too fast" for its own only right after an emote', () => {
+  const t = setup(emotes(2));
+  t.panel.open();
+  t.items()[0].click();
+  t.fail('rate_limited');
+  expect(t.notify).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(EMOTE_REFUSAL_MS);
+  t.fail('rate_limited');
+  expect(t.notify).toHaveBeenCalledTimes(1);
+  t.fail('emote_refused');
+  expect(t.notify, 'that one is always about an emote').toHaveBeenCalledTimes(2);
+});
+
 describe('emotes as they happen', () => {
   it('keeps one bubble a player and at most so many, the newest', () => {
     setReducedMotionOverride(true);
@@ -132,7 +145,19 @@ describe('emotes as they happen', () => {
     t.panel.open();
     view.hide();
     expect(t.panel.isOpen).toBe(false);
+    view.show(info);
+    const notice = () => document.querySelector('.room-view [role="status"]')?.textContent;
+    expect([notice(), view.showEmoteNotice('Wait <b>.'), notice()]).toEqual(['', true, 'Wait <b>.']);
+    vi.advanceTimersByTime(EMOTE_NOTICE_MS - 1);
+    expect(view.showEmoteNotice('Again.')).toBe(true);
+    vi.advanceTimersByTime(EMOTE_NOTICE_MS - 1);
+    expect(notice()).toBe('Again.');
+    vi.advanceTimersByTime(1);
+    expect(notice()).toBe('');
+    view.hide();
+    expect(view.showEmoteNotice('Late.'), 'the map says it once the card is gone').toBe(false);
     view.show({ ...info, isCurrentTile: false });
+    expect(view.showEmoteNotice('Elsewhere.')).toBe(false);
     expect(document.querySelector('.room-view')!.contains(t.panel.button)).toBe(false);
     view.showEmote('mira', emotes(1)[0]);
     expect(document.querySelector('.room-view .emote-bubble')).toBeNull();

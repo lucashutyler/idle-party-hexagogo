@@ -22,6 +22,7 @@ import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
 
 const ROOM_VIEW_MONSTERS = 8;
+export const EMOTE_NOTICE_MS = 6000;
 
 export type RoomForecastState =
   | {
@@ -77,6 +78,7 @@ export class RoomView {
   private shownForecastTileId: string | null = null;
   private forecastExpanded = false;
   private stopWatchingOverflow = (): void => {};
+  private emoteNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     parent: HTMLElement,
@@ -171,6 +173,21 @@ export class RoomView {
     if (!member) return;
     showEmoteBubble(member, username, emote);
     playEmoteMotion(member, emote.motion);
+  }
+
+  /** Why an emote didn't go out, on the card itself, which covers the map's toasts. False when the party's room isn't showing. */
+  showEmoteNotice(text: string): boolean {
+    const line = this.isOpen ? this.modal.querySelector<HTMLElement>('.room-view-emote-notice') : null;
+    if (!line) return false;
+    clearTimeout(this.emoteNoticeTimer);
+    this.fillEmoteNotice(line, text);
+    this.emoteNoticeTimer = setTimeout(() => this.fillEmoteNotice(line, ''), EMOTE_NOTICE_MS);
+    return true;
+  }
+
+  private fillEmoteNotice(line: HTMLElement, text: string): void {
+    // On the overlay: the line moves every button below it, and the modal may hold back a paint of its own.
+    deferWhilePressed(this.overlay, () => { line.textContent = text; });
   }
 
   private fillBoss(): void {
@@ -367,7 +384,10 @@ export class RoomView {
     const { el, button } = this.emotePanel;
     this.emotePanel.refresh();
     this.modal.querySelector('.room-view-close')!.after(button);
-    this.modal.querySelector('.room-view-header')!.after(el);
+    const notice = document.createElement('p');
+    notice.className = 'room-view-emote-notice';
+    notice.setAttribute('role', 'status');
+    this.modal.querySelector('.room-view-header')!.after(el, notice);
   }
 
   private renderRemoteRoom(info: TileClickInfo): void {
