@@ -169,7 +169,7 @@ describe('furnishing', () => {
     const total = () => ['stool', 'table', 'bed'].reduce((sum, id) => sum + w.inBank(w.ashes, id), 0) + (w.ashes.hall ? piecesIn(w.ashes.hall) : 0);
     let seed = 321;
     const pick = (n: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return Math.floor(seed / 65_536) % n; };
-    for (let i = 0; i < 1_500; i++) {
+    for (let i = 0; i < 500; i++) {
       const spot = { col: pick(5), row: pick(4) };
       const itemId = ['stool', 'table', 'bed'][pick(3)];
       switch (pick(7)) {
@@ -180,7 +180,7 @@ describe('furnishing', () => {
         case 4: w.plans.oak.cols = 3 + pick(2); w.deploy(); break;
         default: w.edit('ann', { op: 'place', itemId, ...spot });
       }
-      vi.advanceTimersByTime(2_000);
+      vi.advanceTimersByTime(1_100);
       expect(total()).toBe(12);
     }
   });

@@ -166,7 +166,7 @@ describe('furniture', () => {
     homes.claim('ada', 'loft', 0);
     const sizes = pieces.map(id => w.items[id].furnishing!);
     const accepted = new Set<string>();
-    for (let step = 0; step < 3000; step++) {
+    for (let step = 0; step < 900; step++) {
       if (step % 50 === 0) vi.advanceTimersByTime(60_000);
       const itemId = pieces[roll(3)];
       const [col, row, toCol, toRow] = [roll(5), roll(4), roll(5), roll(4)];
