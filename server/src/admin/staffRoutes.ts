@@ -63,6 +63,17 @@ export function registerStaffRoutes(router: Router, { adminAuth, accountStore, p
   });
   router.post('/views', ...superSession, answer(async req => ({ view: await watch.start(actorOf(req), req.body?.username) })));
 
+  router.get('/market', session, (req, res) => {
+    const { search, sort } = req.query;
+    res.json(playerManager().market.staffView(typeof search === 'string' ? search : '', sort === 'price' ? 'price' : 'newest'));
+  });
+  router.post('/market/:id/return', session, answer((req) => {
+    const listing = playerManager().market.takeDownByStaff(req.params.id);
+    if (!listing) throw new StaffRefusal('That was just sold or taken down.', 404);
+    console.log(`[Admin] ${actorOf(req).label} took Market lot ${listing.id} of ${listing.seller} down: ${listing.itemId} x${listing.quantity} for ${listing.price} gold`);
+    return { listing };
+  }));
+
   router.get('/players/:username/state', session, answer(async req => {
     const username = accountStore.findByUsername(req.params.username)?.username;
     const pm = playerManager();

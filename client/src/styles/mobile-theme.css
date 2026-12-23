@@ -1152,7 +1152,7 @@ button.notif-prefs-bulk-btn {
 
 .item-popup-stats .stat-label {
   font-weight: 800;
-  color: var(--text-3);
+  color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   font-size: var(--fs-xs);

@@ -83,7 +83,7 @@ export class MailboxSystem {
     fromUsername: string,
     itemId: string,
     quantity: number,
-    options?: { returned?: boolean; commission?: boolean },
+    options?: { returned?: boolean; commission?: boolean; market?: MailboxEntry['market'] },
   ): MailboxEntry {
     return this.addContents(toUsername, fromUsername, { itemId, quantity }, options);
   }
@@ -93,7 +93,7 @@ export class MailboxSystem {
     toUsername: string,
     fromUsername: string,
     contents: MailboxContents,
-    options?: { returned?: boolean; commission?: boolean; expiresAt?: number; war?: boolean },
+    options?: { returned?: boolean; commission?: boolean; expiresAt?: number; war?: boolean; market?: MailboxEntry['market'] },
     id = `gift_${randomUUID()}`,
   ): MailboxEntry {
     const known = this.findEntry(toUsername, id);
@@ -107,6 +107,7 @@ export class MailboxSystem {
       ...(options?.returned ? { returned: true } : {}),
       ...(options?.commission ? { commission: true } : {}),
       ...(options?.war ? { war: true as const } : {}),
+      ...(options?.market ? { market: options.market } : {}),
     };
     let list = this.boxes.get(toUsername);
     if (!list) {
@@ -224,5 +225,5 @@ export class MailboxSystem {
 }
 
 function isFromPlayer(entry: MailboxEntry, username: string): boolean {
-  return entry.fromUsername === username && entry.staffGiftId === undefined && !entry.war;
+  return entry.fromUsername === username && entry.staffGiftId === undefined && !entry.war && !entry.market;
 }

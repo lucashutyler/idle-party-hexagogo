@@ -137,8 +137,8 @@ describe('over MCP', () => {
     expect(Object.keys(schema.sections)).toEqual(Object.keys(live().getGameRules()));
     expect(Object.keys(schema.sections.mentoring.fields)).toEqual(Object.keys(RULES));
     expect(Object.keys(schema.sections.guildLevels.fields)).toEqual(Object.keys(GUILD_LEVELS));
-    expect(Object.keys(schema.sections.economy.fields)).toEqual(['bagSalePercent']);
-    for (const example of ['set_game_rules', 'changeOneNumber', 'turnOff', 'guildLevels', 'changeGuildDailyCap', 'salePrices']) {
+    expect(Object.keys(schema.sections.economy.fields)).toEqual(['bagSalePercent', 'marketFeePercent', 'marketHours', 'marketMaxListings']);
+    for (const example of ['set_game_rules', 'changeOneNumber', 'turnOff', 'guildLevels', 'changeGuildDailyCap', 'salePrices', 'market', 'marketFeeBackToUsual']) {
       expect(await call('set_game_rules', { ...schema.examples[example], versionId }), example).toMatchObject({ success: true });
     }
   });

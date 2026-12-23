@@ -86,6 +86,31 @@ describe('a server start after a cut-short save', () => {
     }
   }, 30_000);
 
+  it('replays a Market sale and sends back what ran out while the server was down', async () => {
+    const lot = { id: 'mkt_1', seller: 'Ada', itemId: 'vest', quantity: 2, price: 9, feePercent: 5, listedAt: 1, expiresAt: 2 };
+    const sold = { at: Date.now(), itemId: 'vest', quantity: 1, price: 9, fee: 0, seller: 'Ada', buyer: 'Bo' };
+    const onDisk = async (name: string) => JSON.parse(await readFile(join(dir, 'data', name), 'utf8').catch(() => 'null'));
+    await mkdir(join(dir, 'data', 'market'));
+    await writeFile(join(dir, 'data', 'market', 'state.json'), JSON.stringify({ listings: [lot, { ...lot, id: 'mkt_2' }], sales: [] }));
+    await writeFile(join(dir, 'data', 'save-journal', 'journal.json'), JSON.stringify({ guilds: [], players: [], mailboxes: [], market: { listings: [lot], sales: [sold] } }));
+    const { GameLoop } = await import('../src/game/GameLoop.js');
+    const { JsonFileStore } = await import('../src/game/JsonFileStore.js');
+    const { AccountStore } = await import('../src/auth/AccountStore.js');
+    const loop = new GameLoop(new JsonFileStore());
+    await loop.init(new AccountStore());
+    try {
+      expect(await onDisk('market/state.json')).toEqual({ listings: [lot], sales: [sold] });
+      loop.playerManager.tickAllCrafting();
+      expect(loop.playerManager.mailboxes.getMailbox('Ada')).toMatchObject([{ itemId: 'vest', quantity: 2, market: 'unsold' }]);
+      await loop.saveAll();
+      expect(await onDisk('market/state.json')).toEqual({ listings: [], sales: [sold] });
+      expect(JSON.stringify(await onDisk('mailboxes/entries.json'))).toContain('unsold');
+      expect(await onDisk('save-journal/journal.json')).toBeNull();
+    } finally {
+      await loop.shutdown();
+    }
+  }, 30_000);
+
   it('finishes it, and later passes save the guilds', async () => {
     const guild = {
       info: { id: 'g1', name: 'Lanterns', leaderUsername: 'Ada', createdAt: 1 },

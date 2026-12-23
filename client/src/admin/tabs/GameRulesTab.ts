@@ -21,8 +21,8 @@ const FORMS: readonly SectionForm[] = [
     hint: 'Experienced players can offer to help new ones. While they fight together, both earn extra XP. Off, players see nothing of it.',
   },
   {
-    key: 'economy', title: 'Economy', switchLabel: 'Items sell for less than their value', info: ECONOMY_RULE_INFO,
-    hint: 'What players get for selling their items. Off, everything sells for its full value. Each shop has its own prices and markup in the Shops tab.',
+    key: 'economy', title: 'Economy', switchLabel: 'Set sale prices and the Market', info: ECONOMY_RULE_INFO,
+    hint: 'What players get for selling their items, and how their Market works. Off, everything sells for its full value and the Market uses its usual numbers. Each shop has its own prices and markup in the Shops tab.',
   },
 ];
 
@@ -117,9 +117,9 @@ function inLabels(text: string): string {
 function formHtml({ key, title, hint, switchLabel, info }: SectionForm, rules: object | null, readOnly: boolean): string {
   const disabled = readOnly ? ' disabled' : '';
   const values = Object.entries(rules ?? {});
-  const fields = Object.entries(info).map(([rule, { label, description, min, max }]) => {
+  const fields = Object.entries(info).map(([rule, { label, description, min, max, whenAbsent }]) => {
     const value = values.find(([name]) => name === rule)?.[1] as number | undefined;
-    return `<label>${escapeHtml(label)}<input type="number" required min="${min}" max="${max}" step="1" data-rule="${rule}" value="${escapeValue(value)}"${disabled}><span class="admin-form-hint">${escapeHtml(inLabels(description))} From ${min} to ${max}.</span></label>`;
+    return `<label>${escapeHtml(label)}<input type="number"${whenAbsent === undefined ? ' required' : ` placeholder="${whenAbsent}"`} min="${min}" max="${max}" step="1" data-rule="${rule}" value="${escapeValue(value)}"${disabled}><span class="admin-form-hint">${escapeHtml(inLabels(description))} From ${min} to ${max}.${whenAbsent === undefined ? '' : ` Empty is ${whenAbsent}.`}</span></label>`;
   });
   return `
     <form id="gr-${key}" aria-labelledby="gr-${key}-title">
