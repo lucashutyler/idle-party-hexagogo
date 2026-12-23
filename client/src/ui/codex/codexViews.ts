@@ -10,7 +10,7 @@ import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
 import { ROOM_ICONS, UNKNOWN_DOOR_TEXT, shopIcon } from '../RoomActions';
 import { cosmeticKindLabel, cosmeticSwatchHtml } from '../look';
-import { reputationOf, shopLock } from '../factions';
+import { killStandingText, reputationOf, shopLock } from '../factions';
 import { isLevelDanger, levelBandText, partyBestLevel, travelLevelNote } from '../roomLevels';
 import type { LoreText } from './LorePages';
 import type { CodexIndex, CodexItemEntry, CodexLoreGroup, CodexSort, CodexTravelBlock, CodexWorld } from './codexModel';
@@ -504,9 +504,9 @@ export function codexMonsterHtml(monsterId: string, ctx: CodexViewContext, expan
     parts.push(section(`Drops · ${n(counts.found)} of ${n(counts.kinds)} found`, body));
   }
 
-  const standings = (monster.reputation ?? []).flatMap(({ factionId, amount }) => {
-    const faction = world.getFaction(factionId);
-    return faction ? [`${amount > 0 ? '+' : ''}${n(amount)} with ${escapeHtml(faction.name)}`] : [];
+  const standings = (monster.reputation ?? []).flatMap((change) => {
+    const text = killStandingText(change, id => world.getFaction(id));
+    return text ? [escapeHtml(text)] : [];
   });
   if (standings.length > 0) parts.push(section('Standing for each one defeated', lines(standings)));
 

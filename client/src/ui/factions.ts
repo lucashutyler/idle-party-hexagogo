@@ -1,5 +1,5 @@
-import { factionTierAt, reputationRefusal, shopStandingRefusal, standingWith } from '@idle-party-rpg/shared';
-import type { AwayStanding, FactionDefinition, FactionOf, FactionUnlock, PricedShop, ReputationContext, ReputationRequirement, ServerStateMessage, Standings } from '@idle-party-rpg/shared';
+import { factionTierAt, netReputation, reputationRefusal, shopStandingRefusal, standingWith } from '@idle-party-rpg/shared';
+import type { AwayStanding, FactionDefinition, FactionOf, FactionUnlock, PricedShop, ReputationChange, ReputationContext, ReputationRequirement, ServerStateMessage, Standings } from '@idle-party-rpg/shared';
 import type { WorldCache } from '../network/WorldCache';
 import { escapeHtml } from './ItemIcon';
 import { setHtml } from './render';
@@ -59,9 +59,28 @@ export function tierProgress(faction: FactionDefinition, standing: number): numb
 }
 
 function fightLimitText({ killCap, max }: FactionDefinition, standing: number): string {
-  if (killCap >= max) return '';
+  if (killCap >= max || standing >= max) return '';
   if (killCap === 0) return 'Fights can\'t raise it above 0. Quests can.';
   return standing >= killCap ? 'Fights don\'t raise it any more. Quests can.' : `Fights can raise it to ${n(killCap)}. Quests can raise it further.`;
+}
+
+const changeText = (amount: number, name: string): string => `${amount > 0 ? '+' : ''}${n(amount)} standing with ${name}`;
+
+/** What a quest does to standings, what its gains cost with rivals included. */
+export function questStandingTexts(changes: readonly ReputationChange[], factionOf: FactionOf, nameOf: (id: string) => string): string[] {
+  const unloaded = changes.filter(({ factionId }) => !factionOf(factionId));
+  return [
+    ...[...netReputation(changes, factionOf)].filter(([, amount]) => amount !== 0).map(([id, amount]) => changeText(amount, factionOf(id)!.name)),
+    ...unloaded.map(({ factionId, amount }) => changeText(amount, nameOf(factionId))),
+  ];
+}
+
+/** "+4 with Owls (you lose 50% of it with Rats)". The share, since a fight's kills are added up before it is taken. */
+export function killStandingText({ factionId, amount }: ReputationChange, factionOf: FactionOf): string | null {
+  const faction = factionOf(factionId);
+  if (!faction) return null;
+  const costs = amount > 0 ? (faction.opposes ?? []).flatMap(({ factionId: id, percent }) => (factionOf(id) ? [`${percent}% of it with ${factionOf(id)!.name}`] : [])) : [];
+  return `${amount > 0 ? '+' : ''}${n(amount)} with ${faction.name}${costs.length > 0 ? ` (you lose ${costs.join(', ')})` : ''}`;
 }
 
 function rivalText({ opposes = [] }: FactionDefinition, known: readonly FactionDefinition[]): string {
@@ -123,7 +142,7 @@ export class FactionsPane {
     const standings = state.character?.reputation;
     const known = knownFactions(standings, id => this.catalog.getFaction(id));
     const at = (id: string) => standingWith(standings ?? {}, id);
-    const key = JSON.stringify([this.catalog.contentGeneration, known.map(f => [f.id, factionTierAt(f, at(f.id)), at(f.id) >= f.killCap]), state.factionUnlocks]);
+    const key = JSON.stringify([this.catalog.contentGeneration, known.map(f => [f.id, factionTierAt(f, at(f.id)), at(f.id) >= f.killCap, at(f.id) >= f.max]), state.factionUnlocks]);
     if (key !== this.key) {
       this.key = key;
       const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-faction-ranks]');

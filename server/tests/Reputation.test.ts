@@ -173,6 +173,15 @@ describe('standing earned by a player', () => {
     expect(JSON.stringify(session.handleShopBuy('lamp', 1))).not.toContain('Needs');
   });
 
+  it('holds back the artisan with the whole shop', () => {
+    shop = { ...shop, services: [{ recipeId: 'hone', price: 5 }], requiredReputation: HIGH };
+    Object.assign(content, { getRecipe: () => ({ id: 'hone', name: 'Hone', durationSeconds: 10, ingredients: [], enhance: { action: 'upgrade', toLevel: 1 } }) });
+    earn(49);
+    expect(session.handleArtisanOrder('hone', {})).toBe('Needs High with The owls.');
+    earn(1);
+    expect(JSON.stringify(session.handleArtisanOrder('hone', {}))).not.toContain('Needs');
+  });
+
   it('pays a quest\'s standing as one event, past what kills can reach', () => {
     quests.favour = quest('favour', { rewards: [{ kind: 'reputation', factionId: 'owls', amount: 45 }, { kind: 'reputation', factionId: 'owls', amount: 15 }] });
     expect(session.handleAcceptQuest('favour', 1)).toMatchObject({ success: true });

@@ -34,6 +34,8 @@ describe('nextQuestStep', () => {
     expect(step(4)).toMatchObject({ state: 'unavailable', refusal: 'Needs Friend with Owls.' });
     expect(step(5)).toMatchObject({ state: 'available' });
     expect(step(5, false)).not.toHaveProperty('refusal');
+    expect(step(4, false)).toMatchObject({ state: 'unavailable' });
+    expect(step(4, false)).not.toHaveProperty('refusal');
   });
 
   it('picks the first unfinished quest of a straight chain, counting what is left', () => {

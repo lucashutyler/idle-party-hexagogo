@@ -37,7 +37,7 @@ export function nextQuestStep(
   }
 
   const step = best ?? { quest: target, state: 'unavailable' as const };
-  const refusal = step.state === 'unavailable' ? standingRefusal(step.quest, progress) : null;
+  const refusal = step.state === 'unavailable' && isOffered(step.quest.id) ? standingRefusal(step.quest, progress) : null;
   return {
     questId: step.quest.id,
     questName: step.quest.name,

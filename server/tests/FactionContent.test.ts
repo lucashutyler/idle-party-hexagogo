@@ -157,6 +157,38 @@ describe('factions over MCP', () => {
     expect(await problems()).toMatch(/story.*main story/);
   });
 
+  it('refuses a gate that a room, a door or a kind of room waits for', async () => {
+    const [{ id: roomId, mapId, col, row, type, zone, name }] = content.getWorld().tiles;
+    const room = { mapId, col, row, type, zone, name };
+    const wait = { entryRequirements: { requiredQuestIds: ['later'] } };
+    const saveRoom = async (changes: Json) => expect(await inDraft('upsert_tiles', { tiles: [{ ...room, ...changes }] })).toMatchObject({ success: true });
+    const tileType = content.getTileType(type)!;
+    await save('factions', owls());
+    await save('quests', quest(gate()));
+    await save('quests', quest({ id: 'later', prerequisiteQuestIds: ['probe_quest'] }));
+    expect(await problems()).toBe('');
+    await saveRoom(wait);
+    expect(await problems()).toContain(`Quest 'probe_quest' requiredReputation would keep parties out of room "${name}"`);
+    await saveRoom({ transitions: [{ mapId, tileId: roomId, ...wait }] });
+    expect(await problems()).toContain(`a door in room "${name}"`);
+    await saveRoom({});
+    expect(await problems()).toBe('');
+    await save('tileTypes', { ...tileType, ...wait });
+    expect(await problems()).toContain(`rooms of the type "${tileType.name}"`);
+  });
+
+  it('clears an unknown title in a draft saved before cosmetics existed, and gives it none of the live ones', async () => {
+    await content.addOrUpdateCosmetic(TITLE as never);
+    const { cosmetics: _none, ...old } = content.toSnapshot();
+    versionId = (await versions.createDraft('Old', null, old as ContentSnapshot)).id;
+    await save('factions', owls({ tiers: [{ name: 'Low', at: -100 }, { name: 'High', at: 50, cosmeticId: 'early' }, { name: 'Top', at: 60, cosmeticId: 'lost' }] }));
+    expect(await problems()).toContain('lost');
+    expect((await rest('POST', `/versions/${versionId}/remove-broken-links`, {})).body).toMatchObject({ success: true, removed: 1 });
+    expect(await problems()).toBe('');
+    expect((await read()).tiers).toEqual([{ name: 'Low', at: -100 }, { name: 'High', at: 50, cosmeticId: 'early' }, { name: 'Top', at: 60 }]);
+    expect(await versions.loadSnapshot(versionId)).not.toHaveProperty('cosmetics');
+  });
+
   it('keeps a faction that is named from being deleted, and its title too', async () => {
     await save('cosmetics', TITLE);
     await save('factions', owls({ tiers: [{ name: 'Low', at: -100 }, { name: 'High', at: 50, cosmeticId: 'early' }] }));
@@ -259,6 +291,17 @@ describe('factions over REST', () => {
     }
     await refused('/quests/story', quest({ id: 'story', name: 'Progress: Probe', prerequisiteQuestIds: ['probe_quest'] }), 'main story');
     await refused('/factions/owls', owls({ tiers: [{ name: 'Low', at: -100 }, { name: 'Mid', at: 0 }] }), 'tier 2');
+    const { mapId, col, row, type, zone, name } = content.getWorld().tiles[0];
+    const room = { mapId, col, row, type, zone, name };
+    const wait = { entryRequirements: { requiredQuestIds: ['probe_quest'] } };
+    await refused('/world/tile', { ...room, ...wait }, 'Standing never locks rooms');
+    await refused(`/tile-types/${type}`, { ...content.getTileType(type), ...wait }, 'Standing never locks rooms');
+    await rest('PUT', '/quests/probe_quest', quest());
+    expect((await rest('PUT', '/world/tile', { ...room, ...wait })).status).toBe(200);
+    await refused('/quests/probe_quest', quest(gate()), `room "${name}"`);
+    await rest('PUT', '/quests/earlier', quest({ id: 'earlier', ...gate() }));
+    await refused('/quests/probe_quest', quest({ prerequisiteQuestIds: ['earlier'] }), 'leads to quest \'earlier\'');
+    for (const id of ['probe_quest', 'earlier']) await rest('PUT', `/quests/${id}`, quest({ id, ...(id === 'earlier' && gate()) }));
     expect((await rest('DELETE', '/factions/owls')).body.error).toContain('Cannot delete');
   });
 });

@@ -200,11 +200,8 @@ export function reputationRefusal(required: ReputationRequirement | undefined, {
   return standingWith(standings, faction.id) >= tier.at ? null : `Needs ${tier.name} with ${faction.name}.`;
 }
 
-/**
- * What one event does to a player's standings. A gain costs standing with the faction's opponents, one step only.
- * Lists only what moved. See docs/architecture/content.md → Factions.
- */
-export function applyReputation(standings: Standings, changes: readonly ReputationChange[], factionOf: FactionOf, source: ReputationSource): StandingChange[] {
+/** What changes add up to, by faction, once each gain has cost its opponents: one step only, and before any limit. */
+export function netReputation(changes: readonly ReputationChange[], factionOf: FactionOf): Map<string, number> {
   const totals = new Map<string, number>();
   const add = (to: Map<string, number>, factionId: string, amount: number) => to.set(factionId, (to.get(factionId) ?? 0) + amount);
   for (const { factionId, amount } of changes) if (factionOf(factionId)) add(totals, factionId, amount);
@@ -216,9 +213,13 @@ export function applyReputation(standings: Standings, changes: readonly Reputati
       if (factionOf(rival)) add(net, rival, -Math.floor(gain * percent / 100));
     }
   }
+  return net;
+}
 
+/** What one event does to a player's standings. Lists only what moved. See docs/architecture/content.md → Factions. */
+export function applyReputation(standings: Standings, changes: readonly ReputationChange[], factionOf: FactionOf, source: ReputationSource): StandingChange[] {
   const moved: StandingChange[] = [];
-  for (const [factionId, amount] of net) {
+  for (const [factionId, amount] of netReputation(changes, factionOf)) {
     const faction = factionOf(factionId)!;
     const before = standingWith(standings, factionId);
     const after = standingAfter(faction, before, amount, source);

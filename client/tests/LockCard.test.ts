@@ -99,6 +99,7 @@ describe('renderLockCard', () => {
     expect(actions(levelLocked)).toEqual(['Show on map']);
 
     expect(texts(render(questLock(step({ state: 'unavailable', giver: undefined }))), '.lock-card-step-note')).toEqual(['No one offers it yet.']);
+    expect(texts(render(questLock(step({ state: 'unavailable', refusal: 'Needs High with <Owls>.' }))), '.lock-card-step-note')).toEqual(['Needs High with <Owls>.']);
   });
 
   it('keeps a gate quest ten or more levels above the viewer unnamed, and still shows the next step', () => {

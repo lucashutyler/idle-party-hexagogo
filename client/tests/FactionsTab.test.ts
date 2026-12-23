@@ -112,6 +112,28 @@ describe('FactionsTab', () => {
     expect(await saved('#faf-save')).toEqual({ ...RATS, tiers: [RATS.tiers[0], { name: 'Oldest', at: 10 }], opposes: [{ factionId: 'owls', percent: 50 }] });
   });
 
+  it('asks before moving the standing that quests and shops ask for, and not for a new name', async () => {
+    const ask = vi.fn((_text: string) => false);
+    vi.stubGlobal('confirm', ask);
+    open('owls');
+    set(all('.fa-tier-name')[2], 'Best');
+    await saved('#faf-save');
+    expect(ask).not.toHaveBeenCalled();
+    put.mockClear();
+    document.body.innerHTML = '';
+    open('owls');
+    set(all('.fa-tier-name')[2], 'Friend');
+    set(all('.fa-tier-at')[2], '10');
+    click('#faf-add-tier');
+    set(all('.fa-tier-name')[3], 'High');
+    set(all('.fa-tier-at')[3], '50');
+    click('#faf-save');
+    expect(ask.mock.calls[0][0]).toContain('"High" from 50 becomes "Friend" from 10: Favour, Store\n');
+    expect(put).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    expect(await saved('#faf-save')).toMatchObject({ tiers: [{ name: 'Low' }, { name: 'Mid' }, { name: 'Friend' }, { name: 'High' }] });
+  });
+
   it('starts a new one that only needs its texts', async () => {
     const el = page(ctx);
     document.body.appendChild(el);

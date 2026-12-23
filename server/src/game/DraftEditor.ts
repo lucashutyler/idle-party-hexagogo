@@ -223,7 +223,10 @@ export class DraftEditor {
       const ownFactions = snapshot.factions;
       const factions = this.factionsOf(snapshot);
       snapshot.factions = structuredClone(factions);
+      const ownCosmetics = snapshot.cosmetics;
+      this.cosmeticsOf(snapshot);
       const removed = removeBrokenLinks(snapshot, only);
+      if (!ownCosmetics) delete snapshot.cosmetics;
       if (!own?.length && isDeepStrictEqual(snapshot.tileTypes, kept)) snapshot.tileTypes = own;
       if (!ownBosses && isDeepStrictEqual(snapshot.bossSchedules, bosses)) delete snapshot.bossSchedules;
       if (!ownSeasons && isDeepStrictEqual(snapshot.seasons, seasons)) delete snapshot.seasons;

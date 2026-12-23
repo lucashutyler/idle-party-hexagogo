@@ -443,7 +443,7 @@ export type {
 // Factions
 export {
   MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
-  applyReputation, factionCountProblem, factionProblems, factionTierAt, monsterReputationProblems, reputationChangeProblems, reputationGateProblem,
+  applyReputation, netReputation, factionCountProblem, factionProblems, factionTierAt, monsterReputationProblems, reputationChangeProblems, reputationGateProblem,
   reputationRefusal, reputationRequirementProblems, standingWith, titlesEarned,
 } from './systems/FactionTypes.js';
 export type {

@@ -542,18 +542,20 @@ An arena ladder can be added as another `board` kind once there are arenas.
 
 - On a **quest** it is checked by `canAcceptQuest`. An accepted quest stays accepted.
 - On a **shop** it holds back its goods, cosmetics, artisan and dice table. An inventory line, a cosmetic line and the `diceTable` can each have one of their own (`shopStandingRefusal`). Hiring and selling are always open. The server checks in `handleShopBuy`, `buyCosmetic`, `playDice` and `handleArtisanOrder`, and players are sent the gates, so the shop can say what is needed.
-- Rooms and doors have none. A quest that a room asks for can have one; the lock card then says what it needs (`QuestStepInfo.refusal`).
+- Standing never locks rooms: a room's gate counts every member, so one player's choices would stop their friends. Rooms and doors have no such gate, and a quest that a room, a door or a tile type asks for may not have one, nor may any quest it waits for (`gatedRoomQuests`). Should live content have one all the same, the lock card says what it needs (`QuestStepInfo.refusal`).
 - The main story, a quest with a level limit, the one that ends the tutorial and everything those wait for may not have one (`gatedStoryQuests`), or a player could be stuck for good.
 
 **State.** `Reputation` (`server/src/game/Reputation.ts`) holds a player's standings, saved as `PlayerSaveData.reputation` and sent as `state.character.reputation`, only for factions that have moved. The definitions come from `GET /api/factions`. A class change and a new name keep standing. A master reset clears it and leaves the titles. Standing with a deleted faction stays in the save, unseen.
 
-**Checks.** `factionProblems` checks an entry by itself, everywhere. `FactionContent.ts` checks links: rivals, titles, the faction on every monster and reward, and the tier of every gate. A live save refuses these; a draft reports them in `validate_draft` and on publish. A faction that something names can't be deleted, nor can a title one gives. "Remove broken links" drops unknown rivals, titles, monster changes and rewards, never a gate. Advice names factions nothing changes, and gates that need more than the quests on offer and the monsters fought can give. Gates point at a tier's place, so adding or removing a tier below one means checking them: only a tier that is gone is reported.
+**Checks.** `factionProblems` checks an entry by itself, everywhere. `FactionContent.ts` checks links: rivals, titles, the faction on every monster and reward, and the tier of every gate. A live save refuses these; a draft reports them in `validate_draft` and on publish. A faction that something names can't be deleted, nor can a title one gives. "Remove broken links" drops unknown rivals, titles, monster changes and rewards, never a gate. Advice names factions nothing changes, and gates that need more than the quests on offer and the monsters fought can give. Gates point at a tier's place, so adding or removing a tier below one changes what it asks for. The World Manager form lists the quests and shops concerned and asks first. Over REST and MCP only a tier that is gone is reported.
 
 **What the player sees.**
 - Hero › Factions lists the factions that know the player (see `client.md` → Hero screen). `state.factionUnlocks` says what each tier opens, by faction. `factionUnlocks` (`server/src/game/FactionUnlocks.ts`) names titles always, a shop and its goods only once the player has visited it, and a quest only when a room of its giver is found and the quests before it are done. The session keeps the answer until content, quests, found rooms, visited shops or the number of factions change.
 - Locked goods stay in the shop's list with the reason. `ui/factions.ts` → `shopLock` uses the same `shopStandingRefusal` as the server. A gate on a faction the page couldn't load isn't shown, and the server refuses.
 - The away ledger's `standings` give the recap's Standing section: net changes only, new ranks first, five at most. A new rank makes a short absence a window instead of a toast.
-- The Codex gives a met monster's `reputation`, and the gates of a visited shop.
+- A quest's rewards line gives the net change for every faction, rivals' losses included (`netReputation`, which `applyReputation` uses too), before limits.
+- After a finished quest, one that waits only for standing is announced unnamed with what it needs (`QuestChainNext.refusal`), like one that waits for a level.
+- The Codex gives a met monster's `reputation` with the share a rival takes, and the gates of a visited shop.
 
 **Totals**: `faction_tier_up` and `faction_tier_down`.
 

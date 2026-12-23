@@ -1,4 +1,4 @@
-import { canAcceptQuest, isMainQuest } from '@idle-party-rpg/shared';
+import { canAcceptQuest, isMainQuest, reputationGateProblem, reputationRefusal } from '@idle-party-rpg/shared';
 import type { NpcDefinition, QuestChainNext, QuestChainView, QuestDefinition, ReputationContext } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
 
@@ -76,6 +76,7 @@ export function questChains(input: QuestChainInput): QuestChainView[] {
 export function questsOpenedNext(input: QuestChainInput): QuestChainNext[] {
   const order = new Map([...input.completedIds].map((id, i) => [id, i]));
   const active = new Set(input.activeIds);
+  const reputation = input.reputation ?? { standings: {}, factionOf: () => undefined };
   const found: { next: QuestChainNext; order: number }[] = [];
   for (const quest of Object.values(input.catalog)) {
     const prereqs = (quest.prerequisiteQuestIds ?? []).filter(id => order.has(id));
@@ -88,15 +89,18 @@ export function questsOpenedNext(input: QuestChainInput): QuestChainNext[] {
       completedQuestIds: input.completedIds,
       weeklyCompletions: input.weeklyCompletions,
       now: input.now,
-      reputation: input.reputation,
     };
-    if (canAcceptQuest(quest, ctx) !== null) continue;
+    const { requiredReputation: gate, ...ungated } = quest;
+    if (canAcceptQuest(ungated, ctx) !== null || (gate && reputationGateProblem(gate, reputation.factionOf))) continue;
+    const refusal = reputationRefusal(gate, reputation);
 
     const afterId = prereqs.reduce((last, id) => (order.get(id)! > order.get(last)! ? id : last));
     const next: QuestChainNext = { questId: quest.id, afterId };
     if (isMainQuest(quest)) next.main = true;
-    if (canAcceptQuest(quest, { ...ctx, playerLevel: input.level }) !== null) {
+    if (canAcceptQuest(ungated, { ...ctx, playerLevel: input.level }) !== null) {
       next.requiredLevel = quest.requiredLevel;
+    } else if (refusal) {
+      next.refusal = refusal;
     } else {
       for (const { npc, roomIds } of givers) {
         const roomId = roomIds.find(input.isRoomFound);

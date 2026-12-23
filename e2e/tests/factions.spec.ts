@@ -95,7 +95,7 @@ test('standing is shown, holds goods and quests back, and a favour opens them', 
   const talk = page.locator('.npc-talk-modal');
   await expect(talk).toContainText('Needs higher standing');
   await expect(talk.locator('.quest-card', { hasText: 'The Far Lamp' })).toContainText('Needs Friend of the Lamps');
-  await expect(talk.locator('.quest-card', { hasText: FAVOUR.name })).toContainText(`+${FAVOUR.reward.toLocaleString('en-US')}`);
+  await expect(talk.locator('.quest-card', { hasText: FAVOUR.name })).toContainText(`+${FAVOUR.reward.toLocaleString('en-US')} standing with ${lamps.name}, -1,500 standing with ${wreckers.name}`);
   await check(page, 'keeper');
   await talk.locator(`[data-action="accept"][data-quest-id="${FAVOUR.id}"]`).click();
   await talk.locator(`[data-action="turnin"][data-quest-id="${FAVOUR.id}"]`).click();
@@ -119,7 +119,7 @@ test('standing is shown, holds goods and quests back, and a favour opens them', 
   const sections = codex.getByRole('navigation', { name: 'Codex sections' });
   await sections.getByRole('button', { name: /^Monsters/ }).click();
   await codex.getByRole('button', { name: /Wrecker with a Shuttered Lantern/ }).click();
-  await expect(codex).toContainText(`+1 with ${lamps.name}`);
+  await expect(codex).toContainText(`+1 with ${lamps.name} (you lose 50% of it with ${wreckers.name})`);
   await check(page, 'Codex monster');
 
   const { project, retry } = test.info();

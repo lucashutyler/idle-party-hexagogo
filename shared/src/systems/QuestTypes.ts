@@ -199,6 +199,8 @@ export interface QuestChainNext {
   main?: true;
   /** Set while the player's level is too low; the quest is then unnamed. */
   requiredLevel?: number;
+  /** The standing the player still needs, in words; the quest is then unnamed. */
+  refusal?: string;
   name?: string;
   npcName?: string;
   roomId?: string;

@@ -1,5 +1,6 @@
 import type {
   ClearObjective,
+  FactionOf,
   HuntObjective,
   LevelLimit,
   QuestDefinition,
@@ -13,6 +14,7 @@ import type {
 import { getObjectiveTarget } from '@idle-party-rpg/shared';
 import { escapeHtml } from './ItemIcon';
 import { codexLinkHtml } from './codexLinks';
+import { questStandingTexts } from './factions';
 import { huntTargetText, levelLimitText, openScreenText, partyRuleText, questStepView, xpRewardLost } from './QuestLogModel';
 
 export type QuestResolutions = ServerStateMessage['questResolutions'];
@@ -53,18 +55,20 @@ export function objectiveHtml(obj: QuestObjective, progress: number, resolutions
 }
 
 /** HTML-safe comma-separated reward list, or "none". */
-export function rewardsText(rewards: readonly QuestReward[], resolutions: QuestResolutions): string {
-  return rewards.map(r => rewardText(r, resolutions)).join(', ') || 'none';
+export function rewardsText(rewards: readonly QuestReward[], resolutions: QuestResolutions, factionOf: FactionOf): string {
+  const standings = questStandingTexts(rewards.filter(r => r.kind === 'reputation'), factionOf, id => resolutions?.factions?.[id] ?? 'an unknown faction');
+  return [...rewards.flatMap(r => (r.kind === 'reputation' ? [] : [rewardText(r, resolutions)])), ...standings.map(escapeHtml)].join(', ') || 'none';
 }
 
 /** A card's "Rewards:" line; while XP is paused it says an XP reward would be lost. */
 export function rewardsLineHtml(
   quest: Pick<QuestDefinition, 'id' | 'rewards'>,
   resolutions: QuestResolutions,
+  factionOf: FactionOf,
   paused: LevelLimit | null = null,
 ): string {
   const lost = xpRewardLost(quest, paused) ? ' <span class="quest-card-rewards-lost">XP is paused: the XP would be lost.</span>' : '';
-  return `<div class="quest-card-rewards">Rewards: ${rewardsText(quest.rewards, resolutions)}${lost}</div>`;
+  return `<div class="quest-card-rewards">Rewards: ${rewardsText(quest.rewards, resolutions, factionOf)}${lost}</div>`;
 }
 
 /** A card's level-limit line; '' when the quest holds no limit over a player of `level`. */
@@ -106,11 +110,10 @@ function openText(screen: QuestScreen, cap: number): string {
   return cap >= 1 ? `${escapeHtml(openScreenText(screen))} — done` : escapeHtml(openScreenText(screen, true));
 }
 
-function rewardText(reward: QuestReward, resolutions: QuestResolutions): string {
+function rewardText(reward: Exclude<QuestReward, { kind: 'reputation' }>, resolutions: QuestResolutions): string {
   if (reward.kind === 'xp') return `${reward.amount.toLocaleString('en-US')} XP`;
   if (reward.kind === 'gold') return `${reward.amount.toLocaleString('en-US')} Gold`;
   if (reward.kind === 'recipe') return `Recipe: ${escapeHtml(resolutions?.recipes?.[reward.recipeId] ?? 'unknown recipe')}`;
-  if (reward.kind === 'reputation') return `${reward.amount > 0 ? '+' : ''}${reward.amount.toLocaleString('en-US')} standing with ${escapeHtml(resolutions?.factions?.[reward.factionId] ?? 'an unknown faction')}`;
   return `${reward.quantity}× ${escapeHtml(resolutions?.items[reward.itemId] ?? 'unknown item')}`;
 }
 

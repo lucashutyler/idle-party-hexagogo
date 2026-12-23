@@ -82,6 +82,7 @@ export class NpcTalkPopup {
   private pressStartedOnBackdrop = false;
   private level: number | undefined;
   private paused: LevelLimit | null = null;
+  private readonly factionOf = (id: string) => this.rooms?.getFaction(id);
 
   constructor(gameClient: GameClient, private readonly rooms?: Pick<WorldCache, 'getTileByGuid' | 'getFaction'>) {
     this.gameClient = gameClient;
@@ -415,7 +416,7 @@ export class NpcTalkPopup {
         <div class="quest-card-objectives">
           ${stepObjectives(def, []).map(({ obj }) => `<div class="quest-objective">• ${objectiveText(obj, 0, resolutions)}</div>`).join('')}
         </div>
-        ${rewardsLineHtml(def, resolutions)}
+        ${rewardsLineHtml(def, resolutions, this.factionOf)}
         <div class="quest-card-actions">${action}</div>
       </div>
     `;
@@ -433,7 +434,7 @@ export class NpcTalkPopup {
         <div class="quest-card-objectives">
           ${stepObjectives(def, progress.progress).map(({ obj, index }) => `<div class="quest-objective">• ${objectiveText(obj, progress.progress[index] ?? 0, resolutions)}${objectiveBarHtml(obj, progress.progress[index] ?? 0)}</div>`).join('')}
         </div>
-        ${rewardsLineHtml(def, resolutions, this.paused)}
+        ${rewardsLineHtml(def, resolutions, this.factionOf, this.paused)}
       </div>
     `;
   }
@@ -446,7 +447,7 @@ export class NpcTalkPopup {
           <span class="quest-pill quest-status-ready">Ready</span>
         </div>
         ${levelLimitHtml(def, this.level)}
-        ${rewardsLineHtml(def, resolutions, this.paused)}
+        ${rewardsLineHtml(def, resolutions, this.factionOf, this.paused)}
         <div class="quest-card-actions">${this.refusalHtml(def.id)}${this.requestButtonHtml('turnin', def.id)}</div>
       </div>
     `;

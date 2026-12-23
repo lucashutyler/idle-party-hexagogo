@@ -2,7 +2,7 @@ import {
   factionCountProblem, factionProblems, isMainQuest, monsterReputationProblems, reputationChangeProblems, reputationGateProblem, reputationRequirementProblems, shopGates,
 } from '@idle-party-rpg/shared';
 import type {
-  CosmeticDefinition, FactionDefinition, FactionOf, MonsterDefinition, QuestDefinition, ReputationRequirement, ShopDefinition,
+  CosmeticDefinition, FactionDefinition, FactionOf, MonsterDefinition, QuestDefinition, ReputationRequirement, RoomEntryRequirements, ShopDefinition, TileTypeDefinition, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -12,6 +12,12 @@ export interface FactionUsers {
   monsters?: readonly MonsterDefinition[];
   quests?: readonly QuestDefinition[];
   shops?: readonly ShopDefinition[];
+}
+
+/** Everything a party can be kept out of. */
+export interface GatedPlaces {
+  rooms?: readonly Pick<WorldTileDefinition, 'name' | 'entryRequirements' | 'transitions'>[];
+  tileTypes?: readonly Pick<TileTypeDefinition, 'name' | 'entryRequirements'>[];
 }
 
 interface FactionIssue {
@@ -86,25 +92,60 @@ export function monsterFactionProblems(monster: MonsterDefinition, factionOf: Fa
   return own.length > 0 ? own : monsterLinkProblems(monster, factionOf).map(({ message }) => message);
 }
 
-export function questFactionProblems(quest: QuestDefinition, quests: readonly QuestDefinition[], factionOf: FactionOf): string[] {
+export function questFactionProblems(quest: QuestDefinition, quests: readonly QuestDefinition[], factionOf: FactionOf, places: GatedPlaces): string[] {
   const own = questReputationProblems(quest);
   if (own.length > 0) return own;
   const others = quests.filter(({ id }) => id !== quest.id);
   const already = new Set(gatedStoryQuests(others));
+  const shutAlready = gatedRoomQuests(others, places);
   return [
     ...questLinkProblems(quest, factionOf).map(({ message }) => message),
     ...gatedStoryQuests([...others, quest]).filter(id => !already.has(id)).map(id => `${id === quest.id ? '' : `leads the main story to quest '${id}', whose `}${STORY_GATE}`),
+    ...[...gatedRoomQuests([...others, quest], places)].filter(([id]) => !shutAlready.has(id)).map(([id, place]) => `${id === quest.id ? '' : `leads to quest '${id}', whose `}${roomGate(place)}`),
   ];
 }
 
 const STORY_GATE = 'requiredReputation would hold up the main story, a level limit or the end of the tutorial, so it isn\'t allowed there.';
+const roomGate = (place: string): string => `requiredReputation would keep parties out of ${place}, which asks for this quest or one that follows it. Standing never locks rooms.`;
+
+/** These quests and everything they wait for. */
+function withEarlier(ids: Iterable<string>, byId: ReadonlyMap<string, QuestDefinition>): Set<string> {
+  const needed = new Set(ids);
+  for (const id of needed) for (const before of byId.get(id)?.prerequisiteQuestIds ?? []) needed.add(before);
+  return needed;
+}
 
 /** Quests with a gate that the main story, a level limit or the end of the tutorial waits for. */
 export function gatedStoryQuests(quests: readonly QuestDefinition[]): string[] {
-  const byId = new Map(quests.map(quest => [quest.id, quest]));
-  const needed = new Set(quests.filter(quest => isMainQuest(quest) || quest.levelCap != null || quest.endsTutorial === true).map(({ id }) => id));
-  for (const id of needed) for (const before of byId.get(id)?.prerequisiteQuestIds ?? []) needed.add(before);
+  const story = quests.filter(quest => isMainQuest(quest) || quest.levelCap != null || quest.endsTutorial === true).map(({ id }) => id);
+  const needed = withEarlier(story, new Map(quests.map(quest => [quest.id, quest])));
   return quests.filter(({ id, requiredReputation }) => requiredReputation !== undefined && needed.has(id)).map(({ id }) => id);
+}
+
+/** Quests with a gate that a room, a door or a kind of room waits for, each with the first such place. */
+export function gatedRoomQuests(quests: readonly QuestDefinition[], { rooms = [], tileTypes = [] }: GatedPlaces): Map<string, string> {
+  const placeOf = new Map<string, string>();
+  const ask = (requirements: RoomEntryRequirements | undefined, place: string) => {
+    for (const id of requirements?.requiredQuestIds ?? []) if (!placeOf.has(id)) placeOf.set(id, place);
+  };
+  for (const { name, entryRequirements, transitions } of rooms) {
+    ask(entryRequirements, `room "${name}"`);
+    for (const door of transitions ?? []) ask(door.entryRequirements, `a door in room "${name}"`);
+  }
+  for (const { name, entryRequirements } of tileTypes) ask(entryRequirements, `rooms of the type "${name}"`);
+
+  const byId = new Map(quests.map(quest => [quest.id, quest]));
+  const gated = new Map<string, string>();
+  for (const [wanted, place] of placeOf) {
+    for (const id of withEarlier([wanted], byId)) if (byId.get(id)?.requiredReputation !== undefined && !gated.has(id)) gated.set(id, place);
+  }
+  return gated;
+}
+
+/** Why a live room or kind of room can't be saved with these requirements, or null. */
+export function lockedByStandingProblem(places: GatedPlaces, quests: readonly QuestDefinition[]): string | null {
+  const [first] = gatedRoomQuests(quests, places);
+  return first ? `Quest '${first[0]}': its ${roomGate(first[1])}` : null;
 }
 
 export function findFactionIssues(snapshot: ContentSnapshot): FactionIssue[] {
@@ -129,10 +170,13 @@ export function findFactionIssues(snapshot: ContentSnapshot): FactionIssue[] {
     add('monsters', monster.id, `Monster '${monster.id}'`, own.length > 0 ? own.map(wrong) : monsterLinkProblems(monster, factionOf));
   }
   const storyGates = new Set(gatedStoryQuests(quests));
+  const roomGates = gatedRoomQuests(quests, { rooms: snapshot.world.tiles, tileTypes: snapshot.tileTypes });
   for (const quest of quests) {
     const own = questReputationProblems(quest);
     add('quests', quest.id, `Quest '${quest.id}'`, own.length > 0 ? own.map(wrong) : questLinkProblems(quest, factionOf));
     if (storyGates.has(quest.id)) add('quests', quest.id, `Quest '${quest.id}'`, [wrong(STORY_GATE)]);
+    const place = roomGates.get(quest.id);
+    if (place !== undefined) add('quests', quest.id, `Quest '${quest.id}'`, [wrong(roomGate(place))]);
   }
   for (const shop of shops) {
     for (const { on, required } of shopGates(shop)) {

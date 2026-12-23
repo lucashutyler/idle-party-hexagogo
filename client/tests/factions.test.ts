@@ -71,6 +71,9 @@ describe('the Factions pane', () => {
     expect(root.querySelector('.faction-card')).not.toBe(card);
     expect(root.querySelector('details')!.open).toBe(true);
     expect(root.textContent).toContain('Fights don\'t raise it any more. Quests can.');
+    show({ owls: 2_000 });
+    expect(root.textContent).toContain('The highest rank');
+    expect(root.textContent).not.toContain('Quests can');
   });
 });
 

@@ -287,7 +287,7 @@ export class QuestsTab implements Tab {
         </div>
         <div class="admin-form-hint">Ends the tutorial: a friend who came by an invite link joins their friend's party once they turn this quest in, and players can invite friends from then on. Players who never turned it in can't invite until they do, whatever their level, so pick a quest established players have done. Analytics counts it as finishing the tutorial too, unless staff chose another quest there; moving the mark dates that step again for everyone. Tick it on one quest at most.</div>
         <div class="admin-form-hint">Level limit: players gain no XP once they reach this level, until they turn this quest in. Use it on a main-story quest they can finish before that level.</div>
-        ${canGate ? '<div class="admin-form-hint">Needs standing: players can take the quest only while a faction thinks well enough of them. Not for the main story, a quest with a level limit, the one that ends the tutorial, or any quest those wait for.</div>' : ''}
+        ${canGate ? '<div class="admin-form-hint">Needs standing: players can take the quest only while a faction thinks well enough of them. Not for the main story, a quest with a level limit, the one that ends the tutorial, one that a room or door asks for, or any quest those wait for.</div>' : ''}
         <label>Description
           <textarea id="qf-description" rows="3">${escapeHtml(w.description)}</textarea>
         </label>

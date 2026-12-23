@@ -29,7 +29,7 @@ import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
-import { factionProblemsIn, monsterFactionProblems, questFactionProblems } from '../game/FactionContent.js';
+import { factionProblemsIn, lockedByStandingProblem, monsterFactionProblems, questFactionProblems } from '../game/FactionContent.js';
 import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
@@ -616,6 +616,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, world: result.world });
     } else {
       const content = getContentStore();
+      const locked = lockedByStandingProblem({ rooms: [tileInput] }, Object.values(content.getAllQuests()));
+      if (locked) { res.status(400).json({ error: locked }); return; }
       const result = await content.addOrUpdateTile({ id: '', ...tileInput });
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       const relocated = rebuildGrid();
@@ -1768,7 +1770,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, quests: toRecord(result.entries) });
     } else {
       const content = getContentStore();
-      const problems = questFactionProblems(quest, Object.values(content.getAllQuests()), id => content.getFaction(id));
+      const places = { rooms: content.getWorld().tiles, tileTypes: Object.values(content.getAllTileTypes()) };
+      const problems = questFactionProblems(quest, Object.values(content.getAllQuests()), id => content.getFaction(id), places);
       if (problems.length > 0) { res.status(400).json({ error: problems.join(' ') }); return; }
       await content.addOrUpdateQuest(quest);
       res.json({ success: true, quests: content.getAllQuests() });
@@ -2033,6 +2036,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, tileTypes: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const locked = lockedByStandingProblem({ tileTypes: [def] }, Object.values(content.getAllQuests()));
+      if (locked) { res.status(400).json({ error: locked }); return; }
       await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
       res.json({ success: true, tileTypes: content.getAllTileTypes() });
     }

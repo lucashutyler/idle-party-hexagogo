@@ -1,7 +1,7 @@
 import {
-  MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_STANDING, factionProblems,
+  MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_STANDING, factionProblems, shopGates,
 } from '@idle-party-rpg/shared';
-import type { FactionDefinition, FactionOpponent, FactionTier } from '@idle-party-rpg/shared';
+import type { FactionDefinition, FactionOpponent, FactionTier, QuestDefinition, ShopDefinition } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../AdminContext';
 import type { LinkTarget } from '../cutscenes/sceneLinks';
 import type { Tab } from './Tab';
@@ -40,6 +40,20 @@ function rowHtml(faction: FactionDefinition, factions: Record<string, FactionDef
           <button type="button" class="admin-btn admin-btn-sm admin-btn-danger fa-delete" data-id="${id}">Delete</button>
         </td>`}
       </tr>`;
+}
+
+/** Gates count tiers from the bottom, so a changed list can leave one asking for a different standing. One line for each such tier. */
+export function movedGates(before: FactionDefinition, after: FactionDefinition, quests: readonly QuestDefinition[], shops: readonly ShopDefinition[]): string[] {
+  const gates = [
+    ...quests.flatMap(({ name, requiredReputation: required }) => (required ? [{ name, required }] : [])),
+    ...shops.flatMap(shop => shopGates(shop).map(({ required }) => ({ name: shop.name, required }))),
+  ].filter(({ required }) => required.factionId === before.id);
+  return (before.tiers ?? []).flatMap((was, tier) => {
+    const now = after.tiers[tier];
+    const names = [...new Set(gates.filter(({ required }) => required.tier === tier).map(({ name }) => name))];
+    if (!now || now.at === was.at || names.length === 0) return [];
+    return [`"${was.name}" from ${was.at.toLocaleString()} becomes "${now.name}" from ${now.at.toLocaleString()}: ${names.join(', ')}`];
+  });
 }
 
 /** Factions in the version shown. */
@@ -101,7 +115,7 @@ export class FactionsTab implements Tab {
         </fieldset>
         <fieldset class="admin-form-fieldset">
           <legend>Tiers</legend>
-          <div class="admin-form-hint">Lowest first. The first starts at the lowest standing, and one should start at 0, where every player begins. A title is given for keeps on reaching the tier. Quests and shops count tiers from the bottom, so after adding or removing one, check what they ask for.</div>
+          <div class="admin-form-hint">Lowest first. The first starts at the lowest standing, and one should start at 0, where every player begins. A title is given for keeps on reaching the tier. Quests and shops count tiers from the bottom, so adding or removing one can change what they ask for. Saving lists any that would.</div>
           <div id="faf-tiers">${(shown.tiers ?? []).map(tier => tierHtml(tier, titles)).join('')}</div>
           <button type="button" class="admin-btn admin-btn-sm" id="faf-add-tier">+ Add tier</button>
         </fieldset>
@@ -125,12 +139,15 @@ export class FactionsTab implements Tab {
       else if (button.id === 'faf-add-tier' && tiers.children.length < MAX_FACTION_TIERS) tiers.insertAdjacentHTML('beforeend', tierHtml({ name: '' }, titles));
     });
     root.querySelector('#faf-cancel')!.addEventListener('click', modal.close);
-    root.querySelector('#faf-save')!.addEventListener('click', () => void this.save(readFactionForm(root, faction?.id ?? crypto.randomUUID()), ctx, modal.close));
+    root.querySelector('#faf-save')!.addEventListener('click', () => void this.save(readFactionForm(root, faction?.id ?? crypto.randomUUID()), faction, ctx, modal.close));
   }
 
-  private async save(faction: FactionDefinition, ctx: AdminContext, close: () => void): Promise<void> {
+  private async save(faction: FactionDefinition, before: FactionDefinition | null, ctx: AdminContext, close: () => void): Promise<void> {
     const problems = factionProblems(faction);
     if (problems.length > 0) { alert(problems.join('\n')); return; }
+    const { quests = {}, shops = {} } = ctx.getDisplayContent() ?? {};
+    const moved = before ? movedGates(before, faction, Object.values(quests), Object.values(shops)) : [];
+    if (moved.length > 0 && !confirm(`These quests and shops would ask for a different standing:\n${moved.join('\n')}\nSave anyway?`)) return;
     try {
       const data = await putAdmin<FactionsReply>(`/api/admin/factions/${encodeURIComponent(faction.id)}${ctx.versionQueryParam()}`, faction);
       ctx.patchVersionContent({ factions: data.factions });
