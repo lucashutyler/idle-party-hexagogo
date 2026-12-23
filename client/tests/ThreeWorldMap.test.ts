@@ -709,6 +709,33 @@ describe('ThreeWorldMap overlays', () => {
     expect(map.describeRoom({ col: 1, row: 0 })).not.toContain('Guild room');
   });
 
+  it('marks found rooms with a timed boss, and follows the clock without a push', async () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const map = new ThreeWorldMap(container, await makeCache());
+    const boss = (tileId: string, changes = {}) => ({ id: tileId, name: 'Warden', description: 'x', tileId, roomName: 'x', startsAt: now - 1, endsAt: now + 24 * 60_000, ...changes });
+    const marks = () => [...container.querySelectorAll<HTMLElement>('.three-map-boss')];
+    const bosses = [boss('t-shop', { startsAt: now + 60_000 }), boss('gone')];
+    map.applyServerState(makeState({ bosses }));
+    expect(marks().map(el => [el.dataset.look, el.textContent!.trim()])).toEqual([['coming', '👹']]);
+    expect(hoverRoom(container, 1, 0)).toContain('👹 Warden · rises in 1 min');
+    expect(map.describeRoom({ col: 1, row: 0 })).toContain('Timed boss: Warden, rises in 1 min');
+    const [first] = marks();
+    map.applyServerState(makeState({ bosses: structuredClone(bosses) }));
+    expect(marks()[0]).toBe(first);
+
+    vi.mocked(Date.now).mockReturnValue(now + 60_000);
+    map.refreshBosses();
+    expect(marks()[0].dataset.look).toBe('up');
+    map.applyServerState(makeState({ bosses: [boss('t-shop', { paid: true })] }));
+    expect(marks()[0].dataset.look).toBe('paid');
+    map.applyServerState(makeState({ bosses, unlocked: ['t-home'] }));
+    expect(marks()).toEqual([]);
+    map.applyServerState(makeState());
+    expect(marks()).toEqual([]);
+    vi.mocked(Date.now).mockRestore();
+  });
+
   it('tooltip lists actions and a player count, never names', async () => {
     const map = new ThreeWorldMap(container, await makeCache());
     map.applyServerState(makeState());

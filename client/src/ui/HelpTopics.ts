@@ -123,6 +123,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'bosses',
+    title: 'Timed bosses',
+    body: [
+      'In some worlds a boss takes over a room for a while, at set times. When you have found its room, the Battle screen shows how long it has left, and the Map marks the room. Tap either to see more.',
+      'Be in its room and your party fights it instead of the usual monsters. Every party fights a boss of its own, so nobody can take it from you. It pays each player once each time it rises. After that you can still help others beat it, for no pay.',
+      'If your party loses or runs, it goes back to the usual monsters. The party\'s owner or a leader can open the room on the Map and choose Fight it again.',
+    ],
+  },
+  {
     id: 'dungeons',
     title: 'Dungeons',
     body: [

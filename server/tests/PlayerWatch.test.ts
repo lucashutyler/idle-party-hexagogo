@@ -188,6 +188,18 @@ describe('viewing a player', () => {
     expect(watch.usernameViewedIn(id, SUPER.email)).toBeUndefined();
   });
 
+  it('shows the timed bosses the player sees, and never sends the party at one', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    const bosses = [{ id: 'warden', name: 'Warden', description: 'Rises.', tileId: 'r', roomName: 'Pond', startsAt: 1, endsAt: 2, stoodDown: true as const }];
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, bosses });
+    const challenge = vi.spyOn(world.pm, 'handleChallengeBoss');
+    const { ws } = await open();
+    expect(ws.of('state')[0].bosses).toEqual(bosses);
+    ws.say({ type: 'challenge_boss' });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    expect(challenge).not.toHaveBeenCalled();
+  });
+
   it('shows that there are guild rooms', async () => {
     const real = world.pm.buildWholeState('Anna')!;
     vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, social: { ...real.social!, guildWarRev: '7' } });

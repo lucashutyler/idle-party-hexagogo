@@ -160,6 +160,7 @@ export class CombatScreen implements Screen {
   private readonly worldCache: WorldCache;
   private readonly playback: CombatPlayback;
   private readonly formatter = new CombatLogFormatter();
+  private showBossRoom: (roomId: string) => void = () => {};
   private isActive = false;
   private lastState: ServerStateMessage | null = null;
 
@@ -278,6 +279,10 @@ export class CombatScreen implements Screen {
     this.onUserClick = cb;
   }
 
+  setOnShowBoss(show: (roomId: string) => void): void {
+    this.showBossRoom = show;
+  }
+
   setQuestTrackerActions(actions: QuestTrackerActions): void {
     this.questTracker.setActions(actions);
   }
@@ -391,7 +396,7 @@ export class CombatScreen implements Screen {
       this.container.querySelector('.combat-banner')!,
     );
     this.questTracker = new QuestTracker(this.container.querySelector('.combat-quest-tracker')!, this.gameClient, this.worldCache);
-    new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache);
+    new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache, roomId => this.showBossRoom(roomId));
     this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor));
     this.logView = new CombatLogView(this.logWrapper, this.gameClient.combatLog, this.formatter);
     this.logView.setOnOpenChange(() => {

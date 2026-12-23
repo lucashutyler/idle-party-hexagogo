@@ -53,7 +53,7 @@ describe('RoomView forecast slot', () => {
     expect(provider).toHaveBeenCalledWith('t1');
     const slot = parent.querySelector('.room-view-forecast') as HTMLElement;
     expect(slot.dataset.state).toBe('loading');
-    expect(slot.previousElementSibling).toBeNull();
+    expect(slot.previousElementSibling!.matches('.room-view-boss[hidden]:first-child')).toBe(true);
     expect(slot.closest('.room-view-part-info')!.previousElementSibling?.classList.contains('room-view-header')).toBe(true);
 
     view.updateForecast('t1', { result: result(), autoRetreat: 25 });
@@ -79,7 +79,7 @@ describe('RoomView forecast slot', () => {
     view.forecastTileId = 't9';
     view.show(makeInfo({ isCurrentTile: false }));
     const slot = parent.querySelector('.room-view-forecast') as HTMLElement;
-    expect(slot.previousElementSibling).toBeNull();
+    expect(slot.previousElementSibling!.matches('.room-view-boss[hidden]:first-child')).toBe(true);
     expect(slot.closest('.room-view-part-info')!.previousElementSibling?.classList.contains('room-view-header')).toBe(true);
     expect(slot.querySelector('.forecast-chip')!.getAttribute('data-verdict')).toBe('slow');
     view.updateForecast('t9', null);

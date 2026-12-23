@@ -99,6 +99,7 @@ describe('a timed boss', () => {
     expect(newFight(w)).toEqual(['warden']);
     expect(bossSeenBy(w, 'alice')).toMatchObject([{ id: 'warden', roomName: 'Room 1-1' }]);
     expect(bossSeenBy(w, 'alice')![0].paid).toBeUndefined();
+    expect(bossSeenBy(w, 'alice')![0].fighting).toBe(true);
     const before = held(w, 'alice');
     finish(w, 'victory');
     const after = held(w, 'alice');
@@ -106,6 +107,7 @@ describe('a timed boss', () => {
     expect(after.progress).toBeGreaterThan(before.progress);
     expect(after).toMatchObject({ trophies: 1, kills: 1 });
     expect(bossSeenBy(w, 'alice')![0].paid).toBe(true);
+    expect(bossSeenBy(w, 'alice')![0].fighting).toBeUndefined();
     expect(newFight(w)).toEqual(['gnat']);
   });
 
@@ -227,7 +229,8 @@ describe('losing to a timed boss', () => {
     const w = await bossWorld({ deadly: true });
     expect(newFight(w)).toEqual(['warden']);
     finish(w, 'defeat');
-    expect(bossSeenBy(w, 'alice')![0].stoodDown).toBe(true);
+    expect(bossSeenBy(w, 'alice')![0]).toMatchObject({ stoodDown: true });
+    expect(bossSeenBy(w, 'alice')![0].fighting).toBeUndefined();
     expect(newFight(w)).toEqual(['gnat']);
     expect(w.pm.handleChallengeBoss('alice')).toBeNull();
     expect(facing(w)).toEqual(['gnat']);
@@ -258,6 +261,27 @@ describe('losing to a timed boss', () => {
 });
 
 describe('telling players', () => {
+  it('names the room only to those who have found it, and leaves it out of everyone else\'s state', async () => {
+    const soon = boss({ tileId: tileId(2, 1), schedule: { kind: 'once', startsAt: iso(NOW + 10 * 60_000), endsAt: iso(NOW + HOUR) } });
+    const w = await bossWorld({ bosses: [soon] });
+    const bob = await w.pm.login(createWs() as unknown as WebSocket, 'bob');
+    bob.setClass('Mage');
+    const finds = (session: PlayerSession, found: boolean) => vi.spyOn(session, 'isTileIdUnlocked').mockImplementation(id => found && id === soon.tileId);
+    finds(w.session, false);
+    finds(bob, true);
+    const said = vi.spyOn(w.pm, 'broadcastServerMessage');
+    vi.setSystemTime(NOW - 1000);
+    w.pm.tickBosses();
+    vi.setSystemTime(NOW);
+    w.pm.tickBosses();
+    expect(said.mock.calls).toEqual([
+      ['The Warden rises at Room 2-1 in 10 minutes.', new Set(['bob'])],
+      ['The Warden rises in 10 minutes, in a room you haven\'t found.', new Set(['alice'])],
+    ]);
+    expect(bossSeenBy(w, 'alice')).toBeUndefined();
+    expect(bossSeenBy(w, 'bob')).toMatchObject([{ id: 'warden', roomName: 'Room 2-1' }]);
+  });
+
   it('puts one line in server chat and pushes the list, outside the social block', async () => {
     const w = await bossWorld({ bosses: [boss({ schedule: { kind: 'once', startsAt: iso(NOW + 10 * 60_000), endsAt: iso(NOW + HOUR) } })] });
     const said = vi.spyOn(w.pm, 'broadcastServerMessage');
@@ -267,7 +291,7 @@ describe('telling players', () => {
     w.ws.send.mockClear();
     w.pm.tickBosses();
     w.pm.tickBosses();
-    expect(said.mock.calls).toEqual([['The Warden rises at Room 1-1 in 10 minutes.']]);
+    expect(said.mock.calls).toEqual([['The Warden rises at Room 1-1 in 10 minutes.', new Set(['alice'])]]);
     const states = w.ws.send.mock.calls.map(([sent]) => JSON.parse(String(sent))).filter(message => message.type === 'state' && message.bosses);
     expect(states.length).toBeGreaterThan(0);
     expect(states.at(-1).social ?? {}).not.toHaveProperty('bosses');

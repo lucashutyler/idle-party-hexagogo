@@ -794,6 +794,14 @@ export class PartyBattleManager {
     return this.entries.get(partyId)?.bossStoodDown;
   }
 
+  /** The appearance this party is fighting right now, as `occurrenceId` names it. */
+  bossFought(partyId: string): string | undefined {
+    const boss = this.entries.get(partyId)?.boss;
+    if (!boss || this.bossStoodDown(partyId) === appearanceId(boss)) return undefined;
+    const { schedule, startsAt, unpaid } = boss;
+    return unpaid.some(username => this.getSession(username)?.hasClaimedBoss(schedule.id, startsAt) === false) ? appearanceId(boss) : undefined;
+  }
+
   /** Sends the party back at the boss in its room, from its next fight. Returns why it can't. */
   challengeBoss(partyId: string): string | null {
     const entry = this.entries.get(partyId);

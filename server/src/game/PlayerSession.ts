@@ -1584,7 +1584,7 @@ export class PlayerSession {
   }
 
   private bossesNow(): ClientBoss[] | undefined {
-    const bosses = this.getBosses?.() ?? [];
+    const bosses = (this.getBosses?.() ?? []).filter(boss => this.isTileIdUnlocked(boss.tileId));
     if (bosses.length === 0) return undefined;
     return bosses.map(boss => (this.hasClaimedBoss(boss.id, boss.startsAt) ? { ...boss, paid: true as const } : boss));
   }

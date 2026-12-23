@@ -91,5 +91,6 @@ describe('shownAppearance', () => {
   it('words the announcement', () => {
     expect(bossRisesText('The Warden', 'Gull Point', 10)).toBe('The Warden rises at Gull Point in 10 minutes.');
     expect(bossRisesText('The Warden', 'Gull Point', 1)).toContain('in 1 minute.');
+    expect(bossRisesText('The Warden', null, 10)).toBe('The Warden rises in 10 minutes, in a room you haven\'t found.');
   });
 });

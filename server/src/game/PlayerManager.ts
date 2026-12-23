@@ -61,6 +61,7 @@ import {
 import { GIFT_EXPIRY_MS, MARKET_SENDER, MAX_GOLD, MAX_GOLD_GIFTS_WAITING, MAX_STACK, RECALL_COOLDOWN_MS, outranks } from '@idle-party-rpg/shared';
 import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
 import { BossSchedules } from './BossSchedules.js';
+import type { BossNotice } from './BossSchedules.js';
 import { WorldEvents } from './WorldEvents.js';
 import { GuildAchievements } from './social/GuildAchievements.js';
 import { ANOTHER_GUILD, GuildLevels, NO_GUILD_LEVELS } from './social/GuildLevels.js';
@@ -382,7 +383,7 @@ export class PlayerManager {
     this.content = content;
     this.worldEvents = new WorldEvents(content);
     this.bosses = new BossSchedules(content);
-    this.bosses.onAnnounce = ({ schedule, roomName, minutes }) => this.broadcastServerMessage(bossRisesText(schedule.name, roomName, minutes));
+    this.bosses.onAnnounce = notice => this.announceBoss(notice);
     this.accountStore = accountStore;
     this.store = store;
     this.friends = new FriendsSystem();
@@ -2006,11 +2007,25 @@ export class PlayerManager {
     for (const username of this.playerConnections.keys()) this.sendStateToPlayer(username);
   }
 
-  /** The boss list, marked where the player's own party waits one out. */
+  private announceBoss({ schedule, roomName, minutes }: BossNotice): void {
+    const found = new Set<string>();
+    const others = new Set<string>();
+    for (const [username, session] of this.sessions) (session.isTileIdUnlocked(schedule.tileId) ? found : others).add(username);
+    if (found.size > 0) this.broadcastServerMessage(bossRisesText(schedule.name, roomName, minutes), found);
+    if (others.size > 0) this.broadcastServerMessage(bossRisesText(schedule.name, null, minutes), others);
+  }
+
+  /** The boss list, marked where the player's own party fights one or waits it out. */
   private bossesFor(partyId: string | null): readonly ClientBoss[] {
     const bosses = this.bosses.shown();
-    const waitsOut = partyId && this.partyBattles.bossStoodDown(partyId);
-    return waitsOut ? bosses.map(boss => (occurrenceId(boss) === waitsOut ? { ...boss, stoodDown: true as const } : boss)) : bosses;
+    if (!partyId || bosses.length === 0) return bosses;
+    const waitsOut = this.partyBattles.bossStoodDown(partyId);
+    const fights = this.partyBattles.bossFought(partyId);
+    if (!waitsOut && !fights) return bosses;
+    return bosses.map((boss) => {
+      const id = occurrenceId(boss);
+      return { ...boss, ...(id === waitsOut ? { stoodDown: true as const } : {}), ...(id === fights ? { fighting: true as const } : {}) };
+    });
   }
 
   handleChallengeBoss(username: string): ServerErrorMessage | null {

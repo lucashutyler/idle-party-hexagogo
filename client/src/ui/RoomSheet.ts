@@ -53,6 +53,8 @@ export interface RoomSheetModel {
   effects?: RoomEffectLine[];
   /** The kind of room this is, when recipes start in it; shown once it is explored. */
   station?: Station | null;
+  /** The timed boss that is up here or about to be, in a few words. */
+  boss?: string;
   /** Who holds the room, when guilds fight over it and the viewer has found it. */
   guildRoom?: GuildRoomSummary;
   /** Why the party can't go in, one line per unmet requirement; null when nothing the client can see stops it. */
@@ -431,8 +433,9 @@ export class RoomSheet {
     const partyFog = model.partyFog
       ? `<span class="room-sheet-sub-party-fog" title="${escapeHtml(PARTY_FOG_NOTE)}">${PARTY_FOG_ICON} ${PARTY_FOG_DETAIL}</span>`
       : '';
+    const boss = model.boss ? `<span class="room-sheet-sub-boss">${escapeHtml(model.boss)}</span>` : '';
     return this.nameHtml(info.roomName || 'Unnamed Room', this.roomLocked(model))
-      + `<div class="room-sheet-sub">${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${noXp}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${stationHtml(model.station)}</div>`
+      + `<div class="room-sheet-sub">${boss}${levelHtml(model)}${effectsHtml(model.effects)}${partyFog}${noXp}${first}<span class="room-sheet-sub-zone">${escapeHtml(info.zoneName)}${count}</span>${route}${stationHtml(model.station)}</div>`
       + actionsHtml(actions);
   }
 

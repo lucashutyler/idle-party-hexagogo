@@ -8,10 +8,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -63,6 +63,14 @@ export const COSMETICS = {
   secret: { id: 'e2e_secret', kind: 'badge', name: 'Nobody Knows This One', emoji: '🗝️' },
 } as const;
 
+/** Rooms of the timed bosses, too far apart for a win to uncover the next one, and found by nobody but the heroes who fight there: a player only hears of a boss whose room they know. */
+export const BOSSES = {
+  weak: { id: 'e2e_boss_weak', name: 'Tide Warden of the Forgotten Harbor', icon: '🌊', room: { col: 13, row: 1 }, roomName: 'Gull Point' },
+  deadly: { id: 'e2e_boss_deadly', name: 'The Drowned Bell', room: { col: 16, row: 0 }, roomName: 'Bell Landing' },
+  endless: { id: 'e2e_boss_endless', name: 'Old Stone Tortoise', room: { col: 18, row: 0 }, roomName: 'Tortoise Rest' },
+  coming: { id: 'e2e_boss_coming', name: 'Moth of the Long Lamps', icon: '🦋', room: { col: 28, row: 0 }, roomName: 'Lamp Row' },
+} as const;
+
 /** Pays no XP, and its only exit leads to a room nobody has found. */
 const NO_XP_ROOM = { col: 9, row: 2 };
 export const NO_XP_NAME = 'Old Mill';
@@ -100,8 +108,8 @@ const HARVEST_ROOM = { col: 3, row: 2 };
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM };
-const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM] };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -261,6 +269,26 @@ const ROOMS = [
   { ...UNFOUND_ROOM, type: 'forest', zone: 'hatchetmill', name: 'Mossy Clearing', entryRequirements: { minLevel: 90 }, defendable: { gold: 999, to: 'bank' } },
 ];
 
+async function putBosses(put: (route: string, body: unknown) => Promise<unknown>): Promise<void> {
+  const HOUR = 60 * 60_000;
+  const now = Date.now();
+  const fights = { weak: { hp: 30, damage: 1 }, deadly: { hp: 900_000, damage: 90_000 }, endless: { hp: 90_000_000, damage: 1, attackInterval: 36_000 } };
+  for (const [kind, stats] of Object.entries(fights)) {
+    const id = `e2e_boss_${kind}`;
+    await put(`monsters/${id}`, { id, name: 'Test Boss', ...stats, damageType: 'physical', xp: 0, goldMin: 1, goldMax: 1, level: 12, tier: 'boss' });
+    await put(`encounters/${id}`, { id, name: `Test Boss ${kind}`, type: 'explicit', placements: [{ monsterId: id, gridPosition: 4 }] });
+  }
+  for (const [kind, { id, name, room, roomName, ...rest }] of Object.entries(BOSSES)) {
+    const { world } = await put('world/tile', { ...room, type: 'plains', zone: 'hatchetmill', name: roomName }) as { world: { tiles: { id: string; col: number; row: number }[] } };
+    const startsAt = kind === 'coming' ? now + HOUR - 60_000 : now - 60_000;
+    await put(`boss-schedules/${id}`, {
+      id, name, ...rest, description: 'It comes up with the tide, and goes back down with it.', tileId: world.tiles.find(tile => tile.col === room.col && tile.row === room.row)!.id,
+      encounterId: kind === 'coming' ? 'e2e_boss_weak' : id, schedule: { kind: 'once', startsAt: new Date(startsAt).toISOString(), endsAt: new Date(now + 5 * HOUR).toISOString() },
+      announceMinutes: 60, rewardGold: 777,
+    });
+  }
+}
+
 export async function writeContent(): Promise<void> {
   const base = `http://localhost:${GAME_PORT}`;
   const headers = { 'content-type': 'application/json' };
@@ -341,6 +369,7 @@ export async function writeContent(): Promise<void> {
     });
     await put('world/tile', { ...room, type: 'forest', zone: 'darkwood', name: `Way to ${name}`, dungeonId: id });
   }
+  await putBosses(put);
   const harbor = { series: 'The Quiet Harbor' };
   await put('lore/e2e_lore_1', {
     ...harbor, id: 'e2e_lore_1', order: 1, title: 'The Night the Bells Stopped Ringing Over the Water', triggers: [{ kind: 'item', itemId: 'cracked_idol' }],

@@ -413,6 +413,7 @@
 .combat-world-bar {
   position: relative;
   z-index: 4;
+  display: flex;
   flex: 0 0 40px;
   height: 40px;
   min-width: 0;
@@ -429,7 +430,8 @@
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   height: 100%;
   padding: 0 calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   background: transparent;
@@ -455,6 +457,9 @@
 .world-bar:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: -2px;
+}
+.world-bar + .boss-bar {
+  border-left: 1px solid var(--gold-deep);
 }
 .world-bar-title,
 .world-bar-detail {

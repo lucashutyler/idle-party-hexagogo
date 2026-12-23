@@ -25,7 +25,7 @@ export interface BossSchedule {
   rewards?: DungeonReward[];
 }
 
-/** One appearance as one player gets it, from its announcement to its end. */
+/** One appearance as one player gets it, from its announcement to its end. Only for a room that player has found. */
 export interface ClientBoss extends EventOccurrence {
   id: string;
   name: string;
@@ -39,6 +39,8 @@ export interface ClientBoss extends EventOccurrence {
   paid?: true;
   /** The player's party lost to it or ran, and fights it again only when its owner or a leader says so. */
   stoodDown?: true;
+  /** The player's party is fighting it now. */
+  fighting?: true;
 }
 
 export const MAX_BOSS_SCHEDULES = 200;
@@ -132,7 +134,8 @@ export function shownAppearance(boss: Pick<BossSchedule, 'schedule' | 'announceM
   return startsAt !== null && now >= startsAt - announceMinutesOf(boss) * MINUTE_MS ? currentOccurrence(boss.schedule, startsAt) : null;
 }
 
-/** "The Tide Warden rises at Gull Point in 10 minutes." */
-export function bossRisesText(name: string, roomName: string, minutes: number): string {
-  return `${name} rises at ${roomName} in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+/** "The Tide Warden rises at Gull Point in 10 minutes." Without a room, for players who haven't found it. */
+export function bossRisesText(name: string, roomName: string | null, minutes: number): string {
+  const time = `in ${minutes} minute${minutes === 1 ? '' : 's'}`;
+  return roomName === null ? `${name} rises ${time}, in a room you haven't found.` : `${name} rises at ${roomName} ${time}.`;
 }
