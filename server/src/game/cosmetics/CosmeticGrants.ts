@@ -23,12 +23,12 @@ export class CosmeticGrants implements UsernameKeyed {
     this.changed();
   }
 
-  /** For the player's new session. They stay on file until `settle`. */
+  /** For the player's new session, again for each one until `settle`. They stay on file until then. */
   take(username: string): string[] {
-    const ids = [...this.waiting.get(username) ?? []];
+    const ids = this.waiting.get(username);
     this.waiting.delete(username);
-    if (ids.length > 0) addAll(this.taken, username, ids);
-    return ids;
+    if (ids) addAll(this.taken, username, [...ids]);
+    return [...this.taken.get(username) ?? []];
   }
 
   takenNow(): WaitingCosmetics[] {

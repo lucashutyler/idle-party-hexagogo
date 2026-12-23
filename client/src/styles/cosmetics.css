@@ -33,6 +33,13 @@
   border-radius: var(--radius-sm, 8px);
   font-size: 26px;
 }
+.cosmetic-form-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  overflow-wrap: anywhere;
+}
 .cosmetic-swatch[data-dye] {
   background: linear-gradient(160deg, var(--dye-a), var(--dye-b));
   border: 2px solid var(--outline, #14162e);

@@ -699,7 +699,7 @@ export class SocialScreen implements Screen {
       rooms: social.guildWarRev !== undefined,
       level: social.guildLevel,
       self: this.lastState?.username ?? null,
-      members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
+      members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}:${JSON.stringify(rosterLookOf(social, m.username)) ?? ''}`),
       applications: social.guildApplications ?? [],
       mutes: social.guildMutes ?? [],
       events: (social.guildEvents ?? []).map(event => ({ ...event, started: event.startsAt <= Date.now(), found: event.dungeonId ? found.has(event.dungeonId) : undefined })),

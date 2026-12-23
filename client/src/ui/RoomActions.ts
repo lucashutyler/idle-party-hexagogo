@@ -257,11 +257,14 @@ function waitBadge(ms: number): string {
   return hours < 48 ? `${hours}h` : `${Math.ceil(hours / 24)}d`;
 }
 
+export function shopIcon(shop: ShopSummary): string {
+  return shop.hiresHenchmen && !shop.sellsItems && !shop.sellsCosmetics ? ROOM_ICONS.hire : ROOM_ICONS.shop;
+}
+
 function shopAction(shop: ShopSummary): RoomAction {
-  const hireOnly = shop.hiresHenchmen && !shop.sellsItems && !shop.sellsCosmetics;
   return {
     kind: 'shop',
-    icon: hireOnly ? ROOM_ICONS.hire : ROOM_ICONS.shop,
+    icon: shopIcon(shop),
     name: shop.name,
     targetId: shop.id,
     ...(shop.sellsItems && shop.hiresHenchmen ? { detail: HIRE_DETAIL } : {}),

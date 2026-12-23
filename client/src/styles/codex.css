@@ -551,6 +551,11 @@ button.codex-more {
   width: 28px;
   height: 28px;
 }
+.codex-line .cosmetic-swatch {
+  width: 28px;
+  height: 28px;
+  font-size: 20px;
+}
 .codex-line .codex-btn-small {
   margin-left: auto;
 }

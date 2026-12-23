@@ -8,7 +8,8 @@ import { stationNamesHtml } from '../craftStation';
 import { RARITY_COLORS, SLOT_LABELS, escapeHtml, getItemInitials, rarityKey, rarityLabel } from '../ItemIcon';
 import { renderItemPopupContent } from '../ItemPopup';
 import { artworkUrl, placeholderUrl, renderAssetImg, renderTrackedImg } from '../assets';
-import { ROOM_ICONS, UNKNOWN_DOOR_TEXT } from '../RoomActions';
+import { ROOM_ICONS, UNKNOWN_DOOR_TEXT, shopIcon } from '../RoomActions';
+import { cosmeticKindLabel, cosmeticSwatchHtml } from '../look';
 import { isLevelDanger, levelBandText, partyBestLevel, travelLevelNote } from '../roomLevels';
 import type { LoreText } from './LorePages';
 import type { CodexIndex, CodexItemEntry, CodexLoreGroup, CodexSort, CodexTravelBlock, CodexWorld } from './codexModel';
@@ -201,7 +202,7 @@ function roomIcons(tile: WorldTileDefinition, ctx: CodexViewContext): string {
   const shop = tile.shopId ? ctx.world.getShop(tile.shopId) : undefined;
   const npc = tile.npcId ? ctx.world.getNpc(tile.npcId) : undefined;
   const icons = [
-    shop ? (shop.sellsItems ? ROOM_ICONS.shop : ROOM_ICONS.hire) : '',
+    shop ? shopIcon(shop) : '',
     npc?.emoji ?? '',
     tile.dungeonId && ctx.world.getDungeon(tile.dungeonId) ? ROOM_ICONS.dungeon : '',
   ].filter(Boolean);
@@ -229,6 +230,7 @@ function shopSummaryText(shop: CodexShop, ctx: CodexViewContext): string {
   const rooms = ctx.index.roomsOfShop.get(shop.id)?.length ?? 0;
   return [
     shop.stock.length > 0 ? `Sells ${plural(shop.stock.length, 'item', 'items')}` : '',
+    shop.cosmetics ? 'Sells looks' : '',
     shop.hires.length > 0 ? 'Hires fighters' : '',
     rooms > 0 ? `In ${plural(rooms, 'room', 'rooms')}` : '',
   ].filter(Boolean).join(' · ');
@@ -596,7 +598,7 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
     const summary = world.getShop(tile.shopId);
     const shop = index.shops.get(tile.shopId);
     const name = shop?.name ?? summary?.name;
-    const icon = `<span class="codex-icon" aria-hidden="true">${summary && !summary.sellsItems ? ROOM_ICONS.hire : ROOM_ICONS.shop}</span>`;
+    const icon = `<span class="codex-icon" aria-hidden="true">${summary ? shopIcon(summary) : ROOM_ICONS.shop}</span>`;
     if (shop) out.push(icon + codexLinkHtml({ kind: 'shop', id: shop.id }, shop.name));
     else if (name) out.push(icon + escapeHtml(`${name}: visit it to see what it sells.`));
   }
@@ -683,6 +685,10 @@ export function codexShopHtml(shopId: string, ctx: CodexViewContext): string {
   if (stock.length > 0) {
     parts.push(section('Sells', lines(stock.map(s =>
       `${itemArt(index.items.get(s.itemId)!.def)}${codexLinkHtml({ kind: 'item', id: s.itemId }, index.items.get(s.itemId)!.def.name)}${meta(`${n(s.price)} gold`)}`))));
+  }
+  if (shop.cosmetics) {
+    parts.push(section('Looks', lines([...shop.cosmetics].sort((a, b) => a.price - b.price).map(({ price, cosmetic }) =>
+      `${cosmeticSwatchHtml(cosmetic)}${escapeHtml(cosmetic.name)}${meta(`${cosmeticKindLabel(cosmetic)} · ${n(price)} gold`)}`))));
   }
   if (shop.hires.length > 0) {
     parts.push(section('Hires', lines(shop.hires.map(h =>

@@ -4,6 +4,7 @@ import type { MonsterTraits } from './MonsterTraits.js';
 import type { WorldTileDefinition } from '../hex/MapSchema.js';
 import type { CodexCutscene } from './CutsceneTypes.js';
 import type { CodexLore } from './LoreTypes.js';
+import type { PricedShopCosmetic } from './ShopTypes.js';
 
 export const CODEX_KINDS = ['monster', 'item', 'room', 'shop', 'cutscene', 'lore'] as const;
 export type CodexKind = typeof CODEX_KINDS[number];
@@ -94,6 +95,8 @@ export interface CodexShop {
   /** Existing items only, in shop order. */
   stock: CodexShopStock[];
   hires: CodexShopHire[];
+  /** Absent when it sells none. */
+  cosmetics?: PricedShopCosmetic[];
 }
 
 /** One encounter table that at least one found room uses. */

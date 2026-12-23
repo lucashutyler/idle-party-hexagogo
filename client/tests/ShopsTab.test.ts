@@ -6,7 +6,7 @@ import { ShopsTab } from '../src/admin/tabs/ShopsTab';
 const ITEMS = Object.fromEntries(['lamp', 'rope', 'rock'].map(id => [id, { id, name: `Test ${id}`, rarity: 'common', value: 3 }]));
 
 const COSMETICS = {
-  moss: { id: 'moss', kind: 'dye', name: 'Moss', colors: ['#446633'] }, fox: { id: 'fox', kind: 'companion', name: 'fox', emoji: '🦊' }, early: { id: 'early', kind: 'title', name: 'the Early' },
+  moss: { id: 'moss', kind: 'dye', name: 'Moss', colors: ['#446633'] }, fox: { id: 'fox', kind: 'companion', name: 'Alder Fox', emoji: '🦊' }, early: { id: 'early', kind: 'title', name: 'the Early' },
 };
 
 describe('the shop form', () => {
@@ -72,7 +72,7 @@ describe('the shop form', () => {
     open(shop);
     field('.shf-cosmetic-check[value="fox"]').checked = true;
     field('#shf-save').click();
-    expect(alert).toHaveBeenCalledWith(expect.stringContaining('fox'));
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining('"Alder Fox" is sold at a price'));
     expect(put).not.toHaveBeenCalled();
   });
 

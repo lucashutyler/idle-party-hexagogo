@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { deflateRawSync } from 'zlib';
-import type { CodexSaveData, EncounterDefinition, LoreDefinition, MonsterDefinition, ServerCodexMessage, ShopDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { CodexSaveData, CosmeticDefinition, EncounterDefinition, LoreDefinition, MonsterDefinition, ServerCodexMessage, ShopDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { CodexKnowledge } from '../src/game/codex/CodexKnowledge.js';
 import { buildCodexMessage, codexContentIndex } from '../src/game/codex/CodexBuild.js';
 import type { CodexContent } from '../src/game/codex/CodexBuild.js';
@@ -16,6 +16,19 @@ function build(content: CodexContent, save: CodexSaveData, unlocked: readonly st
   const knowledge = CodexKnowledge.fromSave(save);
   return { reply: buildCodexMessage({ knowledge, unlocked, kills, version: 'v1', cutscenes: [] }, content), knowledge };
 }
+
+describe('the looks a visited shop sells', () => {
+  it('come with their price, without lines that can\'t be sold, and only once it is visited', () => {
+    const content = codexContent();
+    const cosmetics: Record<string, CosmeticDefinition> = { moss: { id: 'moss', kind: 'dye', name: 'Moss', colors: ['#446633'] }, early: { id: 'early', kind: 'title', name: 'the Early' } };
+    const stall: ShopDefinition = { id: 'mill_post', name: 'Stall', inventory: [], cosmetics: ['moss', 'early', 'gone'].map(cosmeticId => ({ cosmeticId, price: 40 })) };
+    Object.assign(content, { getShop: () => stall, getCosmetic: (id: string) => cosmetics[id] });
+    expect(build(content, { shops: ['mill_post'] }, ['field', 'mill']).reply.shops).toEqual([
+      { id: 'mill_post', name: 'Stall', stock: [], hires: [], cosmetics: [{ cosmeticId: 'moss', price: 40, cosmetic: cosmetics.moss }] },
+    ]);
+    expect(JSON.stringify(build(content, {}, ['field', 'mill']).reply)).not.toContain('Moss');
+  });
+});
 
 describe('Codex reply secrecy', () => {
   const tale = (id: string): LoreDefinition => (

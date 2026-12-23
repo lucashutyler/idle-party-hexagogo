@@ -98,6 +98,16 @@ test('a companion is bought once, worn, and seen by others', async ({ page }) =>
   await expect(partyRow.locator('.look-title')).toHaveText(COSMETICS.title.name);
   await expect(partyRow.getByRole('img', { name: COSMETICS.badge.name })).toBeVisible();
   await check(page, 'party row with a title');
+
+  await page.getByRole('button', { name: /^Settings/ }).first().click();
+  await page.locator('#btn-codex').click();
+  const codex = page.getByRole('dialog').last();
+  await codex.getByRole('button', { name: /Shops/ }).first().click();
+  await codex.getByRole('button', { name: new RegExp(`${LOOKS_SHOP}.*Sells looks`) }).click();
+  const looks = codex.locator('.codex-line').filter({ hasText: COSMETICS.hedgehog.name });
+  await expect(looks).toContainText('Companion · 40 gold');
+  await looks.scrollIntoViewIfNeeded();
+  await check(page, 'codex shop with looks');
 });
 
 test('others in the room see a look in words, and staff can look at it and change nothing', async ({ page, browser }) => {
@@ -164,6 +174,12 @@ test('the World Manager makes a dye and a badge in a draft', async ({ page }) =>
   await page.locator('#cosmetic-add').click();
   await page.locator('#cof-name').fill('Tide Glass');
   await page.locator('#cof-color-a').fill('#2288aa');
+  await expect(page.locator('#cof-color-b')).toBeHidden();
+  await page.locator('#cof-two').check();
+  await page.locator('#cof-color-b').fill('#ffcc88');
+  await expect(page.locator('#cof-preview .cosmetic-swatch')).toHaveCSS('background-image', /rgb\(34, 136, 170\).*rgb\(255, 204, 136\)/);
+  await page.locator('#cof-preview').scrollIntoViewIfNeeded();
+  await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('cosmetic-form.png') });
   await page.locator('#cof-save').click();
   await expect(page.locator('#cof-save')).toHaveCount(0);

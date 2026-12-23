@@ -493,11 +493,11 @@ export class PlayerManager {
     // Record last activity timestamp
     this.accountStore.updateLastActive(username).catch(() => {});
 
-    // Create session if it doesn't exist (or resume existing)
+    // Try to load saved data from disk (e.g. unbanned player returning)
+    const saveData = this.sessions.has(username) ? null : await this.loadSaveData(username);
+    // Looked up after the wait: another connection of theirs may have made the session meanwhile.
     let session = this.sessions.get(username);
     if (!session) {
-      // Try to load saved data from disk (e.g. unbanned player returning)
-      const saveData = await this.loadSaveData(username);
       if (saveData) {
         // Session was not in memory (skipped during restore, e.g. was banned).
         // Reset position to start tile and clear party state (party not in memory).
@@ -5220,7 +5220,11 @@ export class PlayerManager {
       for (const { username, claimedGiftIds } of data) {
         if (claimedGiftIds) this.sessions.get(this.nameNow(username, since))?.forgetClaimedGifts(claimedGiftIds);
       }
-    });
+    }).finally(() => this.saveWaitingCosmetics());
+  }
+
+  private saveWaitingCosmetics(): Promise<void> {
+    return this.cosmeticGrants.flush().catch(err => console.error('[PlayerManager] Failed to save waiting cosmetics:', err));
   }
 
   private async saveGuildWar({ state, changes }: ReturnType<GuildWar['snapshot']>): Promise<unknown> {

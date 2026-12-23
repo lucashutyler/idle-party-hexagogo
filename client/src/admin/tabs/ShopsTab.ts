@@ -386,7 +386,7 @@ export class ShopsTab implements Tab {
     const problems = shopPriceProblems(shopDef);
     if (problems.length + unreadServices.length > 0) {
       const inLabels = (text: string): string => SHOP_PERCENTS.reduce((shown, key) => shown.replace(key, `"${SHOP_PERCENT_FIELDS[key].label}"`), text)
-        .replace(/^sells '(.+)' at/, (_all, id: string) => `"${allCosmetics[id]?.name ?? items[id]?.name ?? id}" is sold at`);
+        .replace(/^sells (cosmetic )?'(.+)' at/, (_all, isCosmetic: string | undefined, id: string) => `"${(isCosmetic ? allCosmetics : items)[id]?.name ?? id}" is sold at`);
       alert([...problems.map(inLabels), ...unreadServices].join('\n'));
       return;
     }

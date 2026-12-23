@@ -63,6 +63,34 @@ describe('CosmeticsTab', () => {
     await vi.waitFor(() => expect(sent).toHaveBeenCalledWith('PUT', expect.any(String), { id: 'fox', kind: 'title', name: 'Fox & Co' }));
   });
 
+  it('offers a second colour only once the dye fades, and shows the look as it is chosen', () => {
+    show();
+    field('#cosmetic-add').click();
+    const preview = () => field('#cof-preview');
+    const colors = () => ['--dye-a', '--dye-b'].map(name => preview().querySelector<HTMLElement>('.cosmetic-swatch')?.style.getPropertyValue(name));
+    const isSecondShown = () => field('#cof-color-b').closest('label')!.style.display !== 'none';
+    const pick = (selector: string, value: string) => {
+      field(selector).value = value;
+      field(selector).dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    pick('#cof-color-a', '#112233');
+    expect([isSecondShown(), colors()]).toEqual([false, ['#112233', '#112233']]);
+    field('#cof-two').click();
+    pick('#cof-color-b', '#ddeeff');
+    expect([isSecondShown(), colors()]).toEqual([true, ['#112233', '#ddeeff']]);
+    pickKind('companion');
+    expect(isSecondShown()).toBe(false);
+    pick('#cof-emoji', '🦊');
+    expect(preview().textContent).toContain('🦊');
+    pickKind('title');
+    pick('#cof-name', 'the <b>Early');
+    expect(preview().textContent).toContain('the <b>Early');
+    pickKind('dye');
+    expect(isSecondShown()).toBe(true);
+    field('#cof-two').click();
+    expect([isSecondShown(), colors()]).toEqual([false, ['#112233', '#112233']]);
+  });
+
   it('says what is missing instead of sending it', () => {
     show();
     field('#cosmetic-add').click();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerPlace, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { PlayerLook, PlayerPlace, ServerStateMessage } from '@idle-party-rpg/shared';
 import { SocialScreen } from '../src/screens/SocialScreen';
 import { dismissTop } from '../src/ui/ModalStack';
 import { dismissMapToast } from '../src/ui/MapToast';
@@ -914,6 +914,20 @@ describe('SocialScreen guild applications', () => {
     sessionStorage.clear();
   });
   const member = { guild: { id: 'g1', name: 'Lanterns', leaderUsername: 'alice', createdAt: 1 }, guildMembers: [{ username: 'alice', role: 'leader' }, { username: 'bob', role: 'member' }] };
+
+  it('shows a new title and badge on an open member list, and takes them off again', () => {
+    const t = setup();
+    const push = (look?: PlayerLook): void => t.push([], { ...member, allPlayers: [{ username: 'bob', ...(look && { look }) }] });
+    push();
+    t.screen.setSubTab('guild');
+    t.screen.onActivate();
+    const worn = (): (string | null | undefined)[] => ['.look-title', '.look-badge'].map(part => document.querySelector(`.social-guild-members [data-username="bob"] ${part}`)?.textContent);
+    expect(worn()).toEqual([undefined, undefined]);
+    push({ title: 'the Early', badge: { id: 'medal', emoji: '🏅', name: 'Medal' } });
+    expect(worn()).toEqual(['the Early', '🏅']);
+    push();
+    expect(worn()).toEqual([undefined, undefined]);
+  });
 
   it('counts open applications and answers them', () => {
     const t = setup();

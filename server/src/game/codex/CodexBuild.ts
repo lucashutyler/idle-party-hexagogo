@@ -28,7 +28,7 @@ import { loreIndexOf } from './LoreIndex.js';
 
 export type CodexContent = Pick<ContentStore,
   'contentEpoch' | 'getWorld' | 'getTileType' | 'getAllZones' | 'getAllEncounters' | 'getAllMonsters'
-  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman' | 'getAllLore'>;
+  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman' | 'getAllLore' | 'getCosmetic'>;
 
 export interface CodexTableSpawns {
   readonly spawns: readonly string[];
@@ -216,14 +216,15 @@ function codexMonster(id: string, input: CodexBuildInput, content: CodexContent)
 function codexShop(id: string, content: CodexContent): CodexShop | null {
   const def = content.getShop(id);
   if (!def) return null;
-  const stock = pricedShop(def, itemId => content.getItem(itemId)).inventory
+  const { inventory, cosmetics } = pricedShop(def, itemId => content.getItem(itemId), cosmeticId => content.getCosmetic(cosmeticId));
+  const stock = inventory
     .filter(line => !!content.getItem(line.itemId))
     .map(line => ({ itemId: line.itemId, price: line.price }));
   const hires = (def.henchmanIds ?? []).flatMap(henchmanId => {
     const hire = content.getHenchman(henchmanId);
     return hire ? [{ name: hire.name, emoji: hire.emoji, level: hire.level }] : [];
   });
-  return { id, name: def.name, stock, hires };
+  return { id, name: def.name, stock, hires, ...(cosmetics && { cosmetics }) };
 }
 
 /** One table per distinct key of the found rooms, in found order; fights are fought encounters as their met monsters. */

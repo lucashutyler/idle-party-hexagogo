@@ -191,8 +191,26 @@ describe('giving a cosmetic', () => {
     expect(friend.toSaveData().cosmetics).toEqual({ owned: ['early'] });
     expect(disk).toContainEqual({ username: 'friend', ids: ['early'] });
     await pm.saveAll(saves);
-    await pm.cosmeticGrants.flush();
     expect(disk).toEqual([{ username: 'back', ids: ['medal'] }]);
+  });
+
+  it('reaches a player whose two connections log in at once', async () => {
+    let disk: WaitingCosmetics[] = [];
+    await pm.cosmeticGrants.open({ load: async () => disk, save: async rows => { disk = structuredClone(rows); } });
+    pm.grantCosmetic('away', 'medal');
+    const [first, second] = await Promise.all([pm.login(fakeWs(), 'away'), pm.login(fakeWs(), 'away')]);
+    expect(second).toBe(first);
+    await pm.saveAll(saves);
+    expect((await saves.load('away'))?.cosmetics).toEqual({ owned: ['medal'] });
+    expect(disk).toEqual([]);
+  });
+
+  it('is given again to a new session until a save holds it', () => {
+    pm.cosmeticGrants.add('away', 'medal');
+    const taken = () => pm.cosmeticGrants.take('away');
+    expect([taken(), taken()]).toEqual([['medal'], ['medal']]);
+    pm.cosmeticGrants.settle(pm.cosmeticGrants.takenNow());
+    expect(taken()).toEqual([]);
   });
 
   it('is written again with the next save when the disk failed', async () => {
@@ -202,9 +220,9 @@ describe('giving a cosmetic', () => {
     await pm.cosmeticGrants.open({ load: async () => [], save: async rows => { if (isBroken) throw new Error('full'); disk = rows; } });
     pm.grantCosmetic('away', 'medal');
     await expect(pm.cosmeticGrants.flush()).rejects.toThrow('full');
+    await expect(pm.saveAll(saves), 'the players are saved all the same').resolves.toBeUndefined();
     isBroken = false;
     await pm.saveAll(saves);
-    await pm.cosmeticGrants.flush();
     expect(disk).toEqual([{ username: 'away', ids: ['medal'] }]);
   });
 

@@ -242,6 +242,27 @@ describe('shop entry', () => {
     expect(sectionText(el, 'Hires')).toBe('Hires 🛡️ Brin Level 8');
     expect(el.querySelector<HTMLElement>('[data-codex-go]')!.dataset.codexGo).toBe('g_dock');
   });
+
+  it('lists the looks it sells, and is no hiring place for selling only those', () => {
+    const [post] = codexReply().shops;
+    const cosmetics = [
+      { cosmeticId: 'fox', price: 1200, cosmetic: { id: 'fox', kind: 'companion' as const, name: 'Fox <b>', emoji: '🦊' } },
+      { cosmeticId: 'moss', price: 40, cosmetic: { id: 'moss', kind: 'dye' as const, name: 'Moss', colors: ['#446633'] } },
+    ];
+    const stall = ctx(codexReply({ shops: [{ ...post, stock: [], hires: [], cosmetics }] }));
+    stall.world.getShop = id => ({ id, name: post.name, sellsItems: false, hiresHenchmen: false, sellsCosmetics: true });
+    const el = render(codexEntryHtml({ kind: 'shop', id: 'mill_post' }, stall, false));
+    expect(sectionText(el, 'Looks')).toBe('Looks Moss Dye · 40 gold 🦊 Fox <b> Companion · 1,200 gold');
+    expect(el.querySelectorAll('.cosmetic-swatch')).toHaveLength(2);
+    expect(text(render(codexListHtml('shop', stall, LIST)).querySelector('.codex-row-sub'))).toBe('Sells looks · In 1 room');
+    const room = render(codexEntryHtml({ kind: 'room', id: 'g_dock' }, stall, false));
+    expect(sectionText(room, 'Here')).toContain('🪙 Mill Trading Post');
+    const rows = render(codexListHtml('room', stall, { ...LIST, query: 'dock' }));
+    expect(text(rows.querySelector('.codex-row-icons'))).toContain('🪙');
+
+    stall.world.getShop = id => ({ id, name: post.name, sellsItems: false, hiresHenchmen: true });
+    expect(sectionText(render(codexEntryHtml({ kind: 'room', id: 'g_dock' }, stall, false)), 'Here')).not.toContain('🪙');
+  });
 });
 
 describe('not discovered', () => {

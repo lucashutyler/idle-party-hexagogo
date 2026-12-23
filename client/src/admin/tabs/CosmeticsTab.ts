@@ -5,7 +5,7 @@ import type { Tab } from './Tab';
 import { deleteAdmin, escapeHtml, putAdmin } from '../api';
 import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
 import { openModal } from '../components/Modal';
-import { cosmeticSwatchHtml } from '../../ui/look';
+import { cosmeticSwatchHtml, lookTitleHtml } from '../../ui/look';
 
 type CosmeticsReply = { cosmetics: Record<string, CosmeticDefinition> };
 
@@ -72,10 +72,11 @@ export class CosmeticsTab implements Tab {
         <label>Kind<select id="cof-kind">${COSMETIC_KINDS.map(kind => `<option value="${kind}">${COSMETIC_KIND_INFO[kind].label}</option>`).join('')}</select></label>
         <label data-for="colors">Colour<input type="color" id="cof-color-a" value="${escapeHtml(first)}"></label>
         <label data-for="colors" class="admin-checkbox"><input type="checkbox" id="cof-two"${second ? ' checked' : ''}> Fade to a second colour</label>
-        <label data-for="colors">Second colour<input type="color" id="cof-color-b" value="${escapeHtml(second ?? first)}"></label>
+        <label data-for="colors" id="cof-second">Second colour<input type="color" id="cof-color-b" value="${escapeHtml(second ?? first)}"></label>
         <label data-for="emoji">Emoji<input type="text" id="cof-emoji" value="${escapeHtml(cosmetic?.emoji ?? '')}"><span class="admin-form-hint">Shown until there is artwork, and where artwork can't load.</span></label>
       </div>
       <label>Description (optional)<textarea id="cof-description" rows="2" maxlength="${MAX_COSMETIC_DESCRIPTION}">${escapeHtml(cosmetic?.description ?? '')}</textarea></label>
+      <div class="cosmetic-form-preview">Preview<span id="cof-preview"></span></div>
       <p class="admin-form-hint" id="cof-about"></p>
       <fieldset class="admin-form-fieldset" data-for="emoji"><legend>Artwork (optional)</legend>
         ${cosmetic ? renderArtworkSection({ kind: 'cosmetic', id }) : '<div class="admin-form-hint">Add it first, then open it again to upload artwork.</div>'}
@@ -94,29 +95,40 @@ export class CosmeticsTab implements Tab {
     });
     const find = <T extends HTMLElement>(selector: string): T => modal.body.querySelector<T>(selector)!;
     const kindSelect = find<HTMLSelectElement>('#cof-kind');
+    const value = (selector: string): string => find<HTMLInputElement>(selector).value.trim();
+    const isFading = (): boolean => find<HTMLInputElement>('#cof-two').checked;
+    const chosen = (): CosmeticDefinition => {
+      const kind = kindSelect.value as CosmeticKind;
+      const { needs } = COSMETIC_KIND_INFO[kind];
+      const description = value('#cof-description');
+      return {
+        id, kind, name: value('#cof-name'),
+        ...(description && { description }),
+        ...(needs === 'colors' && { colors: [value('#cof-color-a'), ...(isFading() ? [value('#cof-color-b')] : [])] }),
+        ...(needs === 'emoji' && { emoji: value('#cof-emoji') }),
+      };
+    };
+    let previewShown = '';
+    const showPreview = (): void => {
+      const look = chosen();
+      const html = look.kind === 'title' ? lookTitleHtml({ title: look.name }) : cosmeticSwatchHtml(look);
+      if (html !== previewShown) find('#cof-preview').innerHTML = previewShown = html;
+    };
     const showKind = (): void => {
       const { needs, description, sold } = COSMETIC_KIND_INFO[kindSelect.value as CosmeticKind];
       modal.body.querySelectorAll<HTMLElement>('[data-for]').forEach(el => { el.style.display = el.dataset.for === needs ? '' : 'none'; });
+      if (!isFading()) find('#cof-second').style.display = 'none';
+      showPreview();
       find('#cof-about').textContent = `${description} ${sold ? 'Shops can sell it.' : 'Shops can\'t sell it.'}`;
     };
     kindSelect.value = cosmetic?.kind ?? COSMETIC_KINDS[0];
     kindSelect.addEventListener('change', showKind);
+    find('#cof-two').addEventListener('change', showKind);
+    modal.body.addEventListener('input', showPreview);
     showKind();
     if (cosmetic && !readOnly) wireArtworkSection(modal.body, { kind: 'cosmetic', id });
     find('#cof-cancel').addEventListener('click', modal.close);
-    modal.body.querySelector('#cof-save')?.addEventListener('click', () => {
-      const kind = kindSelect.value as CosmeticKind;
-      const { needs } = COSMETIC_KIND_INFO[kind];
-      const value = (selector: string): string => find<HTMLInputElement>(selector).value.trim();
-      const description = value('#cof-description');
-      const colors = [value('#cof-color-a'), ...(find<HTMLInputElement>('#cof-two').checked ? [value('#cof-color-b')] : [])];
-      void this.save({
-        id, kind, name: value('#cof-name'),
-        ...(description && { description }),
-        ...(needs === 'colors' && { colors }),
-        ...(needs === 'emoji' && { emoji: value('#cof-emoji') }),
-      }, ctx, modal.close);
-    });
+    modal.body.querySelector('#cof-save')?.addEventListener('click', () => void this.save(chosen(), ctx, modal.close));
   }
 
   private async save(cosmetic: CosmeticDefinition, ctx: AdminContext, close: () => void): Promise<void> {
