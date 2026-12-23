@@ -47,6 +47,12 @@ export interface GuildProgress {
   dungeons: string[];
 }
 
+export interface GuildLevelProgress {
+  xp: number;
+  /** What members earned on the latest day anyone did. Kept for those who leave, so coming back doesn't give a second share. */
+  today?: { day: number; members: { username: string; xp: number }[] };
+}
+
 export interface GuildData {
   info: GuildInfo;
   members: GuildMemberEntry[];
@@ -66,6 +72,10 @@ export interface GuildData {
   /** Absent until something is counted. */
   progress?: GuildProgress;
   achievements?: { id: string; at: number }[];
+  /** Absent until something is earned. Its level is worked out from `xp`, never saved. */
+  level?: GuildLevelProgress;
+  /** Ids of the perks bought, also those the content no longer has. */
+  perks?: string[];
   /** Teams for guild rooms, by room id. A room without fighters has no entry. */
   warTeams?: Record<string, WarFighterSlot[]>;
   /** Room rewards the bank had no room for. They go in as it empties. */
@@ -83,6 +93,8 @@ export interface HeldWarReward {
 export function bankHoldsAnything({ bank, warRewards }: GuildData): boolean {
   return !!warRewards?.length || (!!bank && (bank.gold > 0 || bank.items.length > 0));
 }
+
+const MAX_SAVED_PERKS = 200;
 
 const GUILD_FILE = path.resolve('data', 'guilds.json');
 
@@ -256,6 +268,23 @@ function isEarnedAchievement(value: unknown): value is { id: string; at: number 
   return isJsonObject(value) && GUILD_ACHIEVEMENTS.some(a => a.id === value.id) && Number.isFinite(value.at);
 }
 
+function readableLevel(value: unknown): { level?: GuildLevelProgress } {
+  if (!isJsonObject(value)) return {};
+  const { xp, today } = value;
+  const isEarner = (m: unknown): m is { username: string; xp: number } => isJsonObject(m) && typeof m.username === 'string' && isCount(m.xp);
+  return {
+    level: {
+      xp: isCount(xp) ? xp : 0,
+      ...(isJsonObject(today) && isCount(today.day) && Array.isArray(today.members) ? { today: { day: today.day, members: today.members.filter(isEarner) } } : {}),
+    },
+  };
+}
+
+function readablePerks(value: unknown): { perks?: string[] } {
+  const ids = Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))].slice(0, MAX_SAVED_PERKS) : [];
+  return ids.length > 0 ? { perks: ids } : {};
+}
+
 function isWarFighterSlot(value: unknown): value is WarFighterSlot {
   return isJsonObject(value) && typeof value.username === 'string' && Number.isInteger(value.position) && (value.position as number) >= 0 && (value.position as number) <= 8;
 }
@@ -289,7 +318,7 @@ function readableList<K extends string, T>(key: K, value: unknown, isReadable: (
 
 /** Anything unreadable outside `info`'s first fields and `members` is dropped on its own: it must never cost the guild. */
 function withReadableExtras(guild: GuildData): GuildData {
-  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, warTeams, warRewards, knowsWarPermission, ...rest } = guild;
+  const { invites, log, applications, mutes, removedMessages, bank, events, progress, achievements, level, perks, warTeams, warRewards, knowsWarPermission, ...rest } = guild;
   const { events: readableEvents } = readableList('events', events, isGuildEvent);
   return withWarPermission({
     ...rest,
@@ -303,6 +332,8 @@ function withReadableExtras(guild: GuildData): GuildData {
     ...(readableEvents ? { events: readableEvents.map(event => ({ ...event, replies: event.replies.filter(isEventReply) })) } : {}),
     ...readableProgress(progress),
     ...readableList('achievements', achievements, isEarnedAchievement),
+    ...readableLevel(level),
+    ...readablePerks(perks),
     ...readableWarTeams(warTeams, guild.members),
     ...readableList('warRewards', warRewards, isHeldWarReward),
     ...(knowsWarPermission === true ? { knowsWarPermission } : {}),

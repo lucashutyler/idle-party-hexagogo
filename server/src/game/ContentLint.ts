@@ -1,5 +1,6 @@
 import {
   ELEMENT_RESIST_FIELDS,
+  GUILD_PERK_EFFECTS,
   HIGH_ITEM_ELEMENT_RESIST_PERCENT,
   areasReachedFrom,
   buildRouteIndex,
@@ -16,9 +17,11 @@ import {
   suggestTierFromHp,
   SEED_TILE_TYPES,
   THEME_COLORS,
+  activeGuildLevels,
+  guildPointsAt,
   themeProblems,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -49,6 +52,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, liveTypes: Re
     if (entries.length > 0) advice.push({ rule, type, title, ids: entries.map(entry => entry.id) });
   };
 
+  advice.push(...guildPerkAdvice(snapshot.gameRules));
   add('gear-no-value', 'items', 'Gear with no gold value set, so it sells for 1', items.filter(i => i.equipSlot && i.value === undefined));
   add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
 
@@ -217,6 +221,25 @@ async function sceneryAdvice({ mapScenery = [], tileTypes = [], world }: Content
     if (unstyled.length < walkable.length) add('scenery-room-unstyled', 'Walkable rooms no scenery style fits', unstyled.map(room => `${room.col},${room.row}`));
   }
   return advice;
+}
+
+function guildPerkAdvice(rules: GameRules | undefined): ContentAdvice[] {
+  const guildLevels = activeGuildLevels(rules);
+  if (!guildLevels) return [];
+  const { levels, perks } = guildLevels;
+  const levelOf = new Map(perks.map(perk => [perk.id, perk.level]));
+  const topPoints = guildPointsAt(guildLevels, levels.length + 1);
+  const overLimit = (Object.keys(GUILD_PERK_EFFECTS) as GuildPerkEffectKind[]).flatMap((kind) => {
+    const ofKind = perks.filter(perk => perk.effect.kind === kind);
+    const { base, most } = GUILD_PERK_EFFECTS[kind];
+    return base + ofKind.reduce((sum, perk) => sum + perk.effect.amount, 0) > most ? ofKind : [];
+  });
+  const found = [
+    { rule: 'guild-perks-points', title: `Guild perks that cost more together than the ${topPoints} points all levels give`, perks: perks.reduce((sum, perk) => sum + perk.cost, 0) > topPoints ? perks : [] },
+    { rule: 'guild-perk-level', title: 'Guild perks with a lower level than a perk they require', perks: perks.filter(perk => perk.requires?.some(id => levelOf.get(id)! > perk.level)) },
+    { rule: 'guild-perks-limit', title: 'Guild perks that together pass the most a guild can have, so part of them does nothing', perks: overLimit },
+  ];
+  return found.filter(advice => advice.perks.length > 0).map(({ rule, title, perks: about }) => ({ rule, type: 'gameRules', title, ids: about.map(perk => perk.id) }));
 }
 
 /** Scenery whose sheet isn't uploaded, so its map keeps its usual look. */

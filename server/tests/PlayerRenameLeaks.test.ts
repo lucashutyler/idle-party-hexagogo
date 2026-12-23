@@ -196,6 +196,8 @@ async function busyWorld(): Promise<World> {
   notes.set(OLD, { text: 'Hello.', at: 0 });
   for (const name of [OLD, 'Cy']) pm['friendInviteWaits'].set(name, { username: OLD } as never);
   w.session('Bo')['craftQueue'].jobs.push({ recipeId: 'r', commission: { id: 'c', owner: OLD } } as never);
+  w.guild(w.lanterns).level = { xp: 5, today: { day: 1, members: [{ username: OLD, xp: 5 }] } };
+  w.guild(w.lanterns).perks = ['bigger-bank'];
   refusal(pm.createGuildEvent(OLD, 'Raid night', Date.now() + 3 * 3_600_000));
   refusal(pm.answerGuildEvent('Bo', w.guild(w.lanterns).events![0].id, 'going'));
   refusal(w.assign(OLD, 'keep', OLD, 'Bo'));

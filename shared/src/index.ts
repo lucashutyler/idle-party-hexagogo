@@ -319,7 +319,7 @@ export {
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
 
 // Game rules (world-wide numbers)
-export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
+export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeGuildLevels, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
 export type { GameRules, GameRulesIssue, GameRulesSection } from './systems/GameRules.js';
 export { MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MENTOR_FIGHT_REACH, mentorXpPercent, mentoringProblems } from './systems/Mentoring.js';
 export type { ClientMentoring, ClientSetMentorMessage, MentoringRuleInfo, MentoringRules } from './systems/Mentoring.js';
@@ -1044,6 +1044,16 @@ export {
 export type { GuildEventAnswer, GuildEventInfo, GuildEventReply } from './systems/GuildEventTypes.js';
 export { GUILD_ACHIEVEMENTS } from './systems/GuildAchievementTypes.js';
 export type { GuildAchievementDefinition, GuildAchievementMeasure, GuildAchievementView, ServerGuildAchievementsMessage } from './systems/GuildAchievementTypes.js';
+
+// Guild levels and perks
+export {
+  BASE_GUILD_LIMITS, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON,
+  MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES, guildLevelAt, guildLevelsProblems, guildLimits, guildPerkNeeds, guildPointsAt, guildPointsLeft,
+} from './systems/GuildLevels.js';
+export type {
+  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkDefinition, GuildPerkEffect,
+  GuildPerkEffectKind, GuildPerkStanding, GuildPerkView, ServerGuildProgressMessage,
+} from './systems/GuildLevels.js';
 
 // Guild types
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';

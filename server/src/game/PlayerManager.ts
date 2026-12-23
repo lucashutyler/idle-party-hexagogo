@@ -47,16 +47,17 @@ import { prepareStatePush, encodeStatePush } from './StatePush.js';
 import type { SentStateFields } from './StatePush.js';
 import { SharedRosters } from './SharedRosters.js';
 import type { RosterSnapshot } from './SharedRosters.js';
-import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
+import { CHAT_REMOVED_TEXT, GUILD_RANK_LABELS, MAX_GUILD_MEMBERS, activeGuildLevels, chatBucket, dungeonRecordMetrics, parseGuildListQuery } from '@idle-party-rpg/shared';
 import type { ChatRemover, GuildApplicationInfo, PlayerProfileMessage, RemovedChatLine, ReportedGuildEvent, ServerChatRemovedMessage, ServerDungeonRecordsMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerGuildLogMessage, StaffClearableGuildField } from '@idle-party-rpg/shared';
 import { ChatRateLimiter, CHAT_SEND_LIMIT_REFUSAL, GUILD_APPLY_LIMIT, GUILD_APPLY_LIMIT_REFUSAL, GUILD_EDIT_LIMIT, GUILD_EDIT_LIMIT_REFUSAL, GUILD_INVITE_LIMIT, GUILD_INVITE_LIMIT_REFUSAL, GUILD_MEMBER_RANK_LIMIT, GUILD_MEMBER_RANK_LIMIT_REFUSAL, GUILD_MODERATION_LIMIT_REFUSAL, GUILD_MUTE_LIMIT, GUILD_RANK_LIMIT, GUILD_REMOVE_MESSAGE_LIMIT, JOIN_REQUEST_LIMIT, JOIN_REQUEST_LIMIT_REFUSAL, RequestLimiter } from './social/ChatRateLimiter.js';
 import {
   GUILD_BANK_LIMIT, GUILD_BANK_LIMIT_REFUSAL, GUILD_EVENT_ANSWER_LIMIT, GUILD_EVENT_ANSWER_LIMIT_REFUSAL, GUILD_EVENT_LIMIT, GUILD_EVENT_LIMIT_REFUSAL,
 } from './social/ChatRateLimiter.js';
 import { GIFT_EXPIRY_MS, MAX_GOLD, MAX_GOLD_GIFTS_WAITING, MAX_STACK, RECALL_COOLDOWN_MS, outranks } from '@idle-party-rpg/shared';
-import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage } from '@idle-party-rpg/shared';
+import type { GuildAchievementDefinition, ItemDefinition, MonsterTier, ServerGuildAchievementsMessage, ServerGuildBankMessage, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
 import { WorldEvents } from './WorldEvents.js';
 import { GuildAchievements } from './social/GuildAchievements.js';
+import { ANOTHER_GUILD, GuildLevels, NO_GUILD_LEVELS } from './social/GuildLevels.js';
 import { GuildBanks } from './social/GuildBank.js';
 import type { GuildBankMove } from './social/GuildBank.js';
 import { GuildEvents } from './social/GuildEvents.js';
@@ -119,7 +120,6 @@ export const GUILD_WAR_REQUEST_BURST = 10;
 export const GUILD_WAR_REQUEST_GAP_MS = 1_000;
 export const GUILD_BANK_REQUEST_BURST = 10;
 export const GUILD_BANK_REQUEST_GAP_MS = 1_000;
-const GUILD_BANK_CHANGED_GUILD = 'You\'re not in that guild any more.';
 const GUILD_CHECK_MS = 60_000;
 const CHAT_ENTRY_LAG_MS = 1_000;
 /** Location replies one player may ask for at once, and the wait for one more after that. */
@@ -257,6 +257,7 @@ export class PlayerManager {
   private dungeonRecordsBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildBankBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildAchievementsBudget = new WeakMap<PlayerSession, TokenBucket>();
+  private guildProgressBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildWarBudget = new WeakMap<PlayerSession, TokenBucket>();
   private guildWarHistoryBudget = new WeakMap<PlayerSession, TokenBucket>();
   private locationsBudget = new WeakMap<PlayerSession, TokenBucket>();
@@ -335,6 +336,7 @@ export class PlayerManager {
   private readonly guildWarViews: GuildWarViews;
   readonly worldEvents: WorldEvents;
   readonly guildAchievements: GuildAchievements;
+  readonly guildLevels: GuildLevels;
   readonly chat: ChatSystem;
   readonly parties: PartySystem;
   readonly trades: TradeSystem;
@@ -368,6 +370,8 @@ export class PlayerManager {
     this.guildBanks = new GuildBanks(this.guilds);
     this.guildEvents = new GuildEvents(this.guilds);
     this.guildAchievements = new GuildAchievements(this.guilds, () => Object.keys(content.getAllDungeons()));
+    this.guildLevels = new GuildLevels(this.guilds, () => activeGuildLevels(content.getGameRules()));
+    this.guilds.limitsOf = guild => this.guildLevels.limitsOf(guild);
     this.parties = new PartySystem();
     this.trades = new TradeSystem();
     this.mailboxes = new MailboxSystem();
@@ -1253,7 +1257,7 @@ export class PlayerManager {
         lastActiveAt: lastActive ? Date.parse(lastActive) : 0,
       };
     };
-    return { type: 'guild_list', query, ...findGuilds(this.guilds.getAll(), factsOf, query, now) };
+    return { type: 'guild_list', query, ...findGuilds(this.guilds.getAll(), factsOf, query, now, guild => this.guildLevels.levelOf(guild)) };
   }
 
   buildGuildLeaderboard(username: string, now = Date.now()): ServerGuildLeaderboardMessage | string {
@@ -1427,6 +1431,20 @@ export class PlayerManager {
     }
   }
 
+  private announceGuildLevel(guild: GuildData, reached: number | null): void {
+    if (reached === null) return;
+    this.sayInGuildChat(guild, `Your guild reached level ${reached}!`);
+    for (const { username } of guild.members) {
+      this.notify.notify(username, 'guild_level', {
+        title: 'Guild level up',
+        body: `${guild.info.name} is now level ${reached}.`,
+        payload: { guildId: guild.info.id, level: reached },
+      });
+    }
+    // Called while a victory is still being settled, so the push waits for it.
+    queueMicrotask(() => this.sendStateToGuild(guild));
+  }
+
   private sayInGuildChat(guild: GuildData, text: string): void {
     const recipients = guild.members.map(({ username }) => ({ username, send: (m: ChatMessage) => this.sendChatToPlayer(username, m) }));
     this.chat.sendMessage('Server', 'guild', guild.info.id, text, recipients);
@@ -1471,11 +1489,15 @@ export class PlayerManager {
     for (const guild of this.guildsAmong(members)) {
       this.guildScores.addClear(guild.info.id);
       this.announceAchievements(guild, this.guildAchievements.addClear(guild, dungeonId));
+      this.announceGuildLevel(guild, this.guildLevels.addClear(guild, members));
     }
   }
 
   private creditKills(members: readonly string[], tiers: readonly MonsterTier[]): void {
-    for (const guild of this.guildsAmong(members)) this.announceAchievements(guild, this.guildAchievements.addKills(guild, tiers));
+    for (const guild of this.guildsAmong(members)) {
+      this.announceAchievements(guild, this.guildAchievements.addKills(guild, tiers));
+      this.announceGuildLevel(guild, this.guildLevels.addKills(guild, members, tiers));
+    }
   }
 
   /** Each guild with a member among these players, once. */
@@ -1612,7 +1634,7 @@ export class PlayerManager {
     if (!session?.hasCharacter()) return 'Pick a class first.';
     const guild = this.guilds.getPlayerGuild(username);
     if (!guild) return NOT_IN_A_GUILD;
-    if (guild.info.id !== guildId || this.suspending.has(username)) return GUILD_BANK_CHANGED_GUILD;
+    if (guild.info.id !== guildId || this.suspending.has(username)) return ANOTHER_GUILD;
     if (!isWholeItemCount(amount)) return 'Pick a whole number.';
     if (!this.guildBankLimits.allows(username)) return GUILD_BANK_LIMIT_REFUSAL;
 
@@ -1663,7 +1685,7 @@ export class PlayerManager {
     const session = this.sessions.get(username);
     const guild = this.guilds.getPlayerGuild(username);
     if (!session || !guild) return NOT_IN_A_GUILD;
-    if (guild.info.id !== guildId) return GUILD_BANK_CHANGED_GUILD;
+    if (guild.info.id !== guildId) return ANOTHER_GUILD;
     if (!answering && !takeToken(this.guildBankBudget, session, now, GUILD_BANK_REQUEST_BURST, GUILD_BANK_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
     const items = guild.bank?.items ?? [];
     const itemDefinitions: Record<string, ItemDefinition> = {};
@@ -1678,6 +1700,7 @@ export class PlayerManager {
       gold: guild.bank?.gold ?? 0,
       items,
       itemDefinitions,
+      slots: this.guilds.limitsOf(guild).bankSlots,
       left: this.guildBanks.leftToday(guild, username),
       ...(log ? { log: this.guildBanks.log(guild) } : {}),
     };
@@ -1768,6 +1791,20 @@ export class PlayerManager {
     if (!session || !guild) return NOT_IN_A_GUILD;
     if (!takeToken(this.guildAchievementsBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
     return { type: 'guild_achievements', guildId: guild.info.id, achievements: this.guildAchievements.view(guild) };
+  }
+
+  buyGuildPerk(username: string, guildId: string, perkId: string): string | null {
+    return this.editGuild(username, () => this.guildLevels.buy(username, guildId, perkId));
+  }
+
+  /** `answering` is a reply to the player's own purchase, which its own limit covers. */
+  buildGuildProgress(username: string, guildId: string, { answering = false } = {}, now = Date.now()): ServerGuildProgressMessage | string {
+    const session = this.sessions.get(username);
+    const guild = this.guilds.getPlayerGuild(username);
+    if (!session || !guild) return NOT_IN_A_GUILD;
+    if (guild.info.id !== guildId) return ANOTHER_GUILD;
+    if (!answering && !takeToken(this.guildProgressBudget, session, now, GUILD_LEADERBOARD_REQUEST_BURST, GUILD_LEADERBOARD_REQUEST_GAP_MS)) return GUILD_LOOKUP_BUSY;
+    return this.guildLevels.view(guild, username) ?? NO_GUILD_LEVELS;
   }
 
   /** The guild's log for one of its members, or why not. */
@@ -2229,6 +2266,7 @@ export class PlayerManager {
       guildMutes: guildData ? this.guilds.mutesFor(username) : [],
       guildBankRev: guildData?.bank?.rev,
       guildWarRev: this.guildWar.enabled ? this.guildWar.revFor(guildData) : undefined,
+      guildLevel: guildData ? this.guildLevels.levelOf(guildData) : undefined,
       guildEvents: guildData ? this.guildEvents.view(guildData) : [],
       party: partyData && {
         ...partyData,

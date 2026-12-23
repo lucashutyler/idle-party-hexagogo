@@ -8,6 +8,7 @@ import type { RequestHandler } from 'express';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCHEMA_TOPICS } from '../src/mcp/tools/readTools.js';
 import type { McpToolDeps } from '../src/mcp/tools/McpToolDeps.js';
+import { GUILD_LEVELS, perk } from './guildLevelsFixture.js';
 
 // The stores resolve their folders when first imported, so each import follows the chdir.
 let modules: {
@@ -17,6 +18,8 @@ let modules: {
   createAdminRoutes: typeof import('../src/admin/adminRoutes.js').createAdminRoutes;
   callTool: typeof import('./mcpToolList.js').callTool;
   connectMcp: typeof import('./mcpToolList.js').connectMcp;
+  diffSnapshots: typeof import('../src/game/ContentDiff.js').diffSnapshots;
+  findContentAdvice: typeof import('../src/game/ContentLint.js').findContentAdvice;
   findContentIssues: typeof import('../src/game/ContentValidation.js').findContentIssues;
   loadForChecks: typeof import('../src/game/VersionChecks.js').loadForChecks;
 };
@@ -28,6 +31,7 @@ let server: Server;
 let base: string;
 
 const RULES = { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
+const OFF = { mentoring: null, guildLevels: null };
 
 beforeAll(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -41,6 +45,8 @@ beforeAll(async () => {
     ...(await import('../src/admin/adminRoutes.js')),
     ...(await import('./mcpToolList.js')),
     ...(await import('../src/game/ContentValidation.js')),
+    ...(await import('../src/game/ContentLint.js')),
+    ...(await import('../src/game/ContentDiff.js')),
     ...(await import('../src/game/VersionChecks.js')),
   };
 });
@@ -100,28 +106,28 @@ async function oldDraft(): Promise<string> {
 
 describe('a new world', () => {
   it('has every section off and says so in each version', async () => {
-    expect(live().toSnapshot().gameRules).toEqual({ mentoring: null });
-    expect(await call('get_game_rules', {})).toEqual({ versionId: null, gameRules: { mentoring: null } });
+    expect(live().toSnapshot().gameRules).toEqual(OFF);
+    expect(await call('get_game_rules', {})).toEqual({ versionId: null, gameRules: OFF });
     expect(modules.findContentIssues(await draft()).filter(issue => issue.type === 'gameRules')).toEqual([]);
   });
 });
 
 describe('over MCP', () => {
   it('are turned on, changed field by field and turned off in the draft alone', async () => {
-    expect(await call('set_game_rules', { versionId, patch: { mentoring: RULES } })).toEqual({ success: true, gameRules: { mentoring: RULES } });
+    expect(await call('set_game_rules', { versionId, patch: { mentoring: RULES } })).toEqual({ success: true, gameRules: { ...OFF, mentoring: RULES } });
     expect(await call('set_game_rules', { versionId, patch: { mentoring: { xpPercent: 15 } } })).toMatchObject({ gameRules: { mentoring: { ...RULES, xpPercent: 15 } } });
-    expect(await call('get_game_rules', { versionId })).toEqual({ versionId, gameRules: { mentoring: { ...RULES, xpPercent: 15 } } });
+    expect(await call('get_game_rules', { versionId })).toEqual({ versionId, gameRules: { ...OFF, mentoring: { ...RULES, xpPercent: 15 } } });
     expect(await call('validate_draft', { versionId })).not.toHaveProperty('error');
-    expect(live().getGameRules()).toEqual({ mentoring: null });
+    expect(live().getGameRules()).toEqual(OFF);
     await call('set_game_rules', { versionId, patch: { mentoring: null } });
-    expect((await draft()).gameRules).toEqual({ mentoring: null });
+    expect((await draft()).gameRules).toEqual(OFF);
   });
 
   it.each([
     { taxes: {} }, { taxes: null }, { mentoring: { ...RULES, bonus: 1 } }, { mentoring: { ...RULES, xpPercent: 26 } }, { mentoring: { xpPercent: 5 } }, { mentoring: { ...RULES, mentorMinLevel: 12 } },
   ])('refuses %j and changes nothing', async patch => {
     expect(await call('set_game_rules', { versionId, patch })).toHaveProperty('error');
-    expect((await draft()).gameRules).toEqual({ mentoring: null });
+    expect((await draft()).gameRules).toEqual(OFF);
   });
 
   it('describes every section, and its examples work', async () => {
@@ -129,7 +135,8 @@ describe('over MCP', () => {
     const schema = await call('get_content_schema', { type: 'gameRules' });
     expect(Object.keys(schema.sections)).toEqual(Object.keys(live().getGameRules()));
     expect(Object.keys(schema.sections.mentoring.fields)).toEqual(Object.keys(RULES));
-    for (const example of ['set_game_rules', 'changeOneNumber', 'turnOff']) {
+    expect(Object.keys(schema.sections.guildLevels.fields)).toEqual(Object.keys(GUILD_LEVELS));
+    for (const example of ['set_game_rules', 'changeOneNumber', 'turnOff', 'guildLevels', 'changeGuildDailyCap']) {
       expect(await call('set_game_rules', { ...schema.examples[example], versionId }), example).toMatchObject({ success: true });
     }
   });
@@ -140,13 +147,77 @@ describe('over MCP', () => {
   });
 });
 
+describe('guild levels', () => {
+  const set = (guildLevels: unknown, id = versionId) => call('set_game_rules', { versionId: id, patch: { guildLevels } });
+  const inDraft = async () => (await draft()).gameRules!.guildLevels;
+
+  it('are set, changed one field at a time and turned off over MCP', async () => {
+    expect(await set(GUILD_LEVELS)).toMatchObject({ success: true, gameRules: { mentoring: null, guildLevels: GUILD_LEVELS } });
+    expect(await set({ memberDailyCap: 500, perks: [perk('bank')] })).toMatchObject({ success: true });
+    expect(await inDraft()).toEqual({ ...GUILD_LEVELS, memberDailyCap: 500, perks: [perk('bank')] });
+    expect(await call('validate_draft', { versionId })).toMatchObject({ problems: [] });
+    expect(live().getGameRules()).toEqual(OFF);
+    expect(await set(null)).toMatchObject({ gameRules: OFF });
+  });
+
+  it.each([
+    { clearXp: 5 }, { ...GUILD_LEVELS, partyXp: 5 }, { ...GUILD_LEVELS, levels: [{ xp: 5 }, { xp: 5 }] }, { ...GUILD_LEVELS, perks: [perk('a', { requires: ['a'] })] },
+    { ...GUILD_LEVELS, perks: [perk('a', { effect: { kind: 'loot', amount: 1 } as never })] }, { ...GUILD_LEVELS, killXp: { giant: 5 } },
+  ])('refuse %j and change nothing', async guildLevels => {
+    expect(await set(guildLevels)).toHaveProperty('error');
+    expect(await rest('PUT', `/game-rules?versionId=${versionId}`, { guildLevels })).toMatchObject({ status: 400 });
+    expect((await draft()).gameRules).toEqual(OFF);
+  });
+
+  it('go live over REST, survive a restart and an old version, and go with null', async () => {
+    expect(await rest('PUT', '/game-rules', { guildLevels: GUILD_LEVELS })).toMatchObject({ status: 200, body: { gameRules: { guildLevels: GUILD_LEVELS } } });
+    const again = new modules.ContentStore();
+    await again.load();
+    expect(again.getGameRules()).toEqual({ ...OFF, guildLevels: GUILD_LEVELS });
+    await live().replaceAll(await deps.versionStore().loadSnapshot(await oldDraft()));
+    expect(live().getGameRules().guildLevels).toEqual(GUILD_LEVELS);
+    await live().replaceAll(await draft());
+    expect(live().getGameRules()).toEqual(OFF);
+  });
+
+  it('have their perks\' text replaced, in an old draft too', async () => {
+    await live().setGameRules({ guildLevels: GUILD_LEVELS });
+    const id = await oldDraft();
+    const swap = (replace: string, dryRun = false) => call('replace_text', { versionId: id, find: 'Perk vault', replace, types: ['guildPerks'], dryRun });
+    expect(await swap('Deep vault', true)).toMatchObject({ totalMatches: 1, applied: false });
+    expect((await deps.versionStore().loadSnapshot(id)).gameRules?.guildLevels).toBeUndefined();
+    expect(await swap('x'.repeat(41))).toHaveProperty('error');
+    expect(await swap('Deep vault')).toMatchObject({ applied: true, changes: [{ type: 'guildPerks', id: 'vault', field: 'name' }] });
+    expect((await deps.versionStore().loadSnapshot(id)).gameRules!.guildLevels!.perks[2].name).toBe('Deep vault');
+    expect(live().getGameRules().guildLevels).toEqual(GUILD_LEVELS);
+  });
+
+  it('get advice on perks that can\'t all be bought or do less than they say', async () => {
+    const advice = async (perks: unknown[]) => (await modules.findContentAdvice({ ...(await draft()), gameRules: { guildLevels: { ...GUILD_LEVELS, perks } } as never }))
+      .filter(a => a.type === 'gameRules').map(({ rule, ids }) => [rule, ids]);
+    expect(await advice([perk('a')])).toEqual([]);
+    expect(await advice([perk('a', { cost: 5 })])).toEqual([['guild-perks-points', ['a']]]);
+    expect(await advice([perk('a', { level: 3 }), perk('b', { requires: ['a'] })])).toEqual([['guild-perk-level', ['b']]]);
+    const big = ['a', 'b', 'c'].map(id => perk(id, { effect: { kind: 'bank_slots', amount: 100 } }));
+    expect(await advice(big)).toEqual([['guild-perks-limit', ['a', 'b', 'c']]]);
+  });
+
+  it('are compared, and checked in a draft however they got there', async () => {
+    const before = await draft();
+    await set(GUILD_LEVELS);
+    expect(JSON.stringify(modules.diffSnapshots(before, await draft()))).toContain('Guild levels');
+    const issues = modules.findContentIssues({ ...before, gameRules: { guildLevels: { ...GUILD_LEVELS, clearXp: -1 } } });
+    expect(issues.filter(issue => issue.type === 'gameRules')).toMatchObject([{ id: 'guildLevels', message: expect.stringContaining('clearXp') }]);
+  });
+});
+
 describe('over REST', () => {
   it('are read and changed, live and in a draft, and come with both exports', async () => {
     expect(await rest('PUT', `/game-rules?versionId=${versionId}`, { mentoring: RULES })).toMatchObject({ status: 200, body: { gameRules: { mentoring: RULES } } });
-    expect((await rest('GET', '/game-rules')).body).toEqual({ gameRules: { mentoring: null } });
-    expect((await rest('GET', `/versions/${versionId}/content`)).body.gameRules).toEqual({ mentoring: RULES });
+    expect((await rest('GET', '/game-rules')).body).toEqual({ gameRules: OFF });
+    expect((await rest('GET', `/versions/${versionId}/content`)).body.gameRules).toEqual({ ...OFF, mentoring: RULES });
     expect(await rest('PUT', '/game-rules', { mentoring: { ...RULES, xpPercent: 5 } })).toMatchObject({ status: 200 });
-    expect((await rest('GET', '/content')).body.gameRules).toEqual({ mentoring: { ...RULES, xpPercent: 5 } });
+    expect((await rest('GET', '/content')).body.gameRules).toEqual({ ...OFF, mentoring: { ...RULES, xpPercent: 5 } });
     expect(await rest('PUT', '/game-rules', { mentoring: { xpPercent: 0 } })).toMatchObject({ status: 400, body: { error: expect.stringContaining('xpPercent') } });
     expect(await rest('PUT', '/game-rules', [])).toMatchObject({ status: 400 });
   });
@@ -157,16 +228,16 @@ describe('saving and deploying', () => {
     await live().setGameRules({ mentoring: RULES });
     const again = new modules.ContentStore();
     await again.load();
-    expect(again.getGameRules()).toEqual({ mentoring: RULES });
+    expect(again.getGameRules()).toEqual({ ...OFF, mentoring: RULES });
   });
 
   it('keep the live ones when an old version is deployed, and clear them for null', async () => {
     await live().setGameRules({ mentoring: RULES });
     const old = await deps.versionStore().loadSnapshot(await oldDraft());
     await live().replaceAll(old);
-    expect(live().getGameRules()).toEqual({ mentoring: RULES });
-    await live().replaceAll({ ...old, gameRules: { mentoring: null } });
-    expect(live().getGameRules()).toEqual({ mentoring: null });
+    expect(live().getGameRules()).toEqual({ ...OFF, mentoring: RULES });
+    await live().replaceAll({ ...old, gameRules: OFF });
+    expect(live().getGameRules()).toEqual(OFF);
   });
 
   it('read and edit an old draft on top of the live ones', async () => {
@@ -185,12 +256,12 @@ describe('saving and deploying', () => {
     await live().setGameRules({ mentoring: RULES });
     await fs.writeFile(file, JSON.stringify({ mentoring: RULES, taxes: { rate: 5 } }));
     await live().load();
-    expect(live().toSnapshot().gameRules).toEqual({ mentoring: RULES });
+    expect(live().toSnapshot().gameRules).toEqual({ ...OFF, mentoring: RULES });
     const ruleProblems = async (id: string) => modules.findContentIssues(await modules.loadForChecks(deps.versionStore(), id, live())).filter(issue => issue.type === 'gameRules');
     expect(await ruleProblems(versionId)).toEqual([]);
     expect(await ruleProblems(await oldDraft())).toEqual([]);
     await live().replaceAll(await draft());
-    expect(await onDisk()).toEqual({ mentoring: null, taxes: { rate: 5 } });
+    expect(await onDisk()).toEqual({ ...OFF, taxes: { rate: 5 } });
 
     const newer = (await deps.versionStore().createDraft('Newer', null, { ...(await draft()), gameRules: { taxes: { rate: 6 } } as never })).id;
     expect(await ruleProblems(newer)).toMatchObject([{ id: 'taxes' }]);
@@ -199,7 +270,7 @@ describe('saving and deploying', () => {
     expect(await ruleProblems(newer)).toEqual([]);
 
     expect(await rest('PUT', '/game-rules', { taxes: null })).toMatchObject({ status: 200 });
-    expect(await onDisk()).toEqual({ mentoring: null, taxes: null });
+    expect(await onDisk()).toEqual({ ...OFF, taxes: null });
   });
 
   it('are checked wherever they came from', async () => {

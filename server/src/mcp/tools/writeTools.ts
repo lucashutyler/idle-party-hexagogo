@@ -4,7 +4,8 @@ import {
   ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES,
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
-  MENTORING_RULE_INFO, MENTORING_RULE_KEYS,
+  GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME,
+  MAX_GUILD_PERK_REQUIRES, MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MONSTER_TIERS,
 } from '@idle-party-rpg/shared';
 import type { DefendableRoom, HarvestOverride, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
@@ -92,11 +93,38 @@ function guildWarSettingSchema(key: keyof GuildWarSettings): z.ZodType {
   return value.nullish().describe(`${info.description} Default ${GUILD_WAR_DEFAULTS[key]}.`);
 }
 
+function guildLevelNumber(key: keyof typeof GUILD_LEVEL_NUMBERS) {
+  const { min, max, description } = GUILD_LEVEL_NUMBERS[key];
+  return z.number().int().min(min).max(max).describe(description);
+}
+
+const GUILD_PERK_SCHEMA = z.strictObject({
+  id: z.string().regex(GUILD_PERK_ID_PATTERN).describe('Guilds save it when they buy the perk, so keep it when the perk is edited.'),
+  name: z.string().min(1).max(MAX_GUILD_PERK_NAME),
+  description: z.string().min(1).max(MAX_GUILD_PERK_DESCRIPTION),
+  icon: z.string().min(1).max(MAX_GUILD_PERK_ICON).optional().describe('One emoji.'),
+  level: z.number().int().min(1).max(MAX_GUILD_LEVEL_STEPS + 1).describe('The guild level it can be bought from.'),
+  cost: guildLevelNumber('perkCost'),
+  requires: z.array(z.string()).max(MAX_GUILD_PERK_REQUIRES).optional().describe('Ids of perks the guild needs first.'),
+  effect: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('bank_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.bank_slots.max) }),
+    z.strictObject({ kind: z.literal('event_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.event_slots.max) }),
+  ]),
+});
+
 const GAME_RULES_PATCH_SCHEMA = z.object({
   mentoring: z.strictObject(Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
     const { min, max, description } = MENTORING_RULE_INFO[key];
     return [key, z.number().int().min(min).max(max).optional().describe(description)];
   }))).nullish().describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
+  guildLevels: z.strictObject({
+    killXp: z.strictObject(Object.fromEntries(MONSTER_TIERS.map(tier => [tier, guildLevelNumber('killXp').optional()]))).optional().describe('By monster tier; a tier left out gives nothing. Replaced whole.'),
+    clearXp: guildLevelNumber('clearXp').optional(),
+    memberDailyCap: guildLevelNumber('memberDailyCap').optional(),
+    levels: z.array(z.strictObject({ xp: guildLevelNumber('levelXp'), points: guildLevelNumber('levelPoints').optional() })).min(1).max(MAX_GUILD_LEVEL_STEPS).optional()
+      .describe('The first entry is level 2. Replaced whole.'),
+    perks: z.array(GUILD_PERK_SCHEMA).max(MAX_GUILD_PERKS).optional().describe('Replaced whole.'),
+  }).nullish().describe('Guilds earn XP from their members\' kills and dungeon clears, and levels give points for perks. null turns it off.'),
 }).catchall(z.null());
 
 const GUILD_WAR_SETTINGS_SCHEMA = z.strictObject(Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => [key, guildWarSettingSchema(key)])));

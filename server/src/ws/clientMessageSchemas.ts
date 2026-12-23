@@ -154,6 +154,8 @@ const SCHEMAS = {
   cancel_guild_event: withId,
   answer_guild_event: message({ id, answer: shortText }),
   request_guild_achievements: empty,
+  request_guild_progress: withGuild,
+  buy_guild_perk: message({ guildId: id, perkId: id }),
   request_guild_war: empty,
   set_guild_war_ready: message({ ready: z.boolean() }),
   set_guild_war_team: message({ roomId: id, fighters: z.array(z.looseObject({ username: playerName, position: whole.min(0).max(8) })).max(MAX_WAR_FIGHTERS) }),

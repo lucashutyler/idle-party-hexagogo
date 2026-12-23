@@ -517,11 +517,13 @@ World-wide numbers that belong to no entry live in one object, `GameRules` (`sha
 | Section | What it does |
 |---|---|
 | `mentoring` `{ mentorMinLevel, newcomerMaxLevel, xpPercent }` | Extra XP while mentors and new players fight together (`combat.md` → Mentoring). `newcomerMaxLevel` 1–200, `mentorMinLevel` at least 5 above it, `xpPercent` 1–25, all whole numbers. |
+| `guildLevels` `{ killXp, clearXp, memberDailyCap, levels, perks }` | What members earn their guild, the level curve and the perks its points buy (`social.md` → Guild levels). `killXp` is by monster tier. `levels` holds 1–100 totals that rise, the first for level 2, with optional `points` (0–20, else 1). `perks` holds up to 100 entries, each with a `level`, a `cost`, optional `requires` (known ids, no loops) and one of the effects in `GUILD_PERK_EFFECTS`. |
 
 - **Adding a section.** Give it a type and a check in its own file, then a line in `GAME_RULES_SECTIONS`. Storage, drafts, comparing, checks, REST and bundles follow from that. The MCP patch schema, `GAME_RULES_SCHEMA`, the OpenAPI entry and a form in the World Manager's `GameRulesTab` need it too.
 - **Changing.** `changeGameRules` is behind `set_game_rules` and `PUT /api/admin/game-rules`: only the sections and fields given change, `null` turns a section off, and anything unknown or out of bounds refuses the whole patch. The one exception is a section saved by a newer build and still held after a rollback: `null` clears it.
 - **Deploys.** `toSnapshot` writes every section this build knows, `null` where unset. A newer build's section stays in `data/game-rules.json` untouched but out of new versions, so it never blocks a publish; a draft that holds one fails its check until `null` clears it. A section missing from a snapshot keeps the live one on deploy, and `null` turns it off. Editing an old draft writes only the sections touched, so the rest still follow the live ones.
-- **Reading.** Game code goes through a reader such as `activeMentoring`, which answers `null` for a section that is off or fails its check.
+- **Advice** (`ContentLint.ts`): guild perks that cost more together than all levels give, open at a lower level than a perk they require, or together pass the most a guild can have.
+- **Reading.** Game code goes through a reader such as `activeMentoring` or `activeGuildLevels`, which answers `null` for a section that is off or fails its check.
 
 ## Cutscenes
 

@@ -407,7 +407,7 @@ export class PartyBattleManager {
     this.onFullClear = listener;
   }
 
-  /** Called once for each fight won, with the tier of every monster killed in it. */
+  /** Called once for each fight won, with the members it paid and the tier of every monster killed in it. */
   setKillListener(listener: (members: readonly string[], tiers: readonly MonsterTier[]) => void): void {
     this.onMonstersKilled = listener;
   }
@@ -1842,10 +1842,12 @@ export class PartyBattleManager {
     const closeCall = anyoneAway ? this.closeCall(entry, combat) : null;
     const topHumanLevel = highestLevel(humans);
     const xpBonus = partyXpBonus(combat.players);
+    const paid: string[] = [];
 
     for (const fighter of humans) {
       const session = this.getSession(fighter.username);
       if (!session) continue;
+      paid.push(fighter.username);
       const xp = fightXp({
         monsters: combat.monsters,
         memberLevel: fighter.level,
@@ -1876,7 +1878,7 @@ export class PartyBattleManager {
       if (closeCall) session.recordCloseCall(closeCall);
     }
 
-    if (killed.length > 0) this.onMonstersKilled(humans.map(p => p.username), killed.map(m => m.tier ?? 'trash'));
+    if (killed.length > 0) this.onMonstersKilled(paid, killed.map(m => m.tier ?? 'trash'));
 
     const allQuests = this.content.getQuestCatalog();
     const zoneId = entry.dungeonRun ? undefined : entry.serverParty.tile.zone;

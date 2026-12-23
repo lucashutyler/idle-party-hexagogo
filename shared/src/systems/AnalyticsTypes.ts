@@ -129,6 +129,7 @@ export const ANALYTICS_ACTIONS = {
   guild_bank_withdraw: 'Take something from the guild bank',
   create_guild_event: 'Plan a guild event',
   answer_guild_event: 'Answer a guild event',
+  buy_guild_perk: 'Buy a guild perk',
   set_guild_war_ready: 'Turn Fight for my guild on or off',
   set_guild_war_team: 'Pick a team for a guild room',
   invite_party: 'Invite to a party',

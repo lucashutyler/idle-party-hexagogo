@@ -19,6 +19,7 @@ export const REPLACE_TEXT_FIELDS = {
   cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
   lore: ['title', 'text', 'series'],
   themes: ['name', 'description'],
+  guildPerks: ['name', 'description'],
 } as const;
 
 export type ReplaceTextType = keyof typeof REPLACE_TEXT_FIELDS;
@@ -55,7 +56,9 @@ export interface TextReplacePlan {
 }
 
 function entriesOf(snapshot: ContentSnapshot, type: ReplaceTextType): Record<string, unknown>[] {
-  const entries: unknown[] = type === 'rooms' ? snapshot.world.tiles : (snapshot[type] ?? []);
+  const entries: unknown[] = type === 'rooms' ? snapshot.world.tiles
+    : type === 'guildPerks' ? (snapshot.gameRules?.guildLevels?.perks ?? [])
+      : (snapshot[type] ?? []);
   return entries as Record<string, unknown>[];
 }
 

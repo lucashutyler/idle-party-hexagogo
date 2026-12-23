@@ -1191,6 +1191,7 @@ wss.on('connection', (ws, req) => {
           level: profile.level,
           guildName: guild?.info.name ?? null,
           guildTag: guild?.info.tag,
+          guildLevel: guild ? playerManager.guildLevels.levelOf(guild) : undefined,
           guildApply: playerManager.guildApplyView(username, guild),
           equipment: profile.equipment,
           skillLoadout: profile.skillLoadout,
@@ -1730,6 +1731,20 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'request_guild_achievements') {
         const reply = playerManager.buildGuildAchievements(username);
         ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'request_guild_progress') {
+        const reply = playerManager.buildGuildProgress(username, msg.guildId);
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'buy_guild_perk') {
+        const refusal = playerManager.buyGuildPerk(username, msg.guildId, msg.perkId);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        const reply = playerManager.buildGuildProgress(username, msg.guildId, { answering: true });
+        if (typeof reply !== 'string') ws.send(JSON.stringify(reply));
         return;
       }
 

@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
+import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, guildLevelsProblems, mapsWithout, roomRewarding } from '@idle-party-rpg/shared';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -1319,15 +1319,18 @@ export class DraftEditor {
       if (borrowed.includes('cutscenes')) this.cutscenesOf(snapshot);
       if (borrowed.includes('lore')) this.loreOf(snapshot);
       if (borrowed.includes('themes')) snapshot.themes = structuredClone(this.themesOf(snapshot));
+      const borrowsPerks = types.includes('guildPerks') && snapshot.gameRules?.guildLevels === undefined;
+      if (borrowsPerks) snapshot.gameRules = { ...snapshot.gameRules, guildLevels: structuredClone(this.gameRulesOf(snapshot).guildLevels) };
       const plan = planTextReplace(snapshot, find, replace, types);
       for (const type of borrowed) if (!plan.changes.some(c => c.type === type)) delete snapshot[type];
+      if (borrowsPerks && !plan.changes.some(c => c.type === 'guildPerks')) delete snapshot.gameRules!.guildLevels;
       if (dryRun || plan.changes.length === 0) {
         return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: false };
       }
       plan.apply();
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
-        ?? this.changedHarvestProblems(snapshot, plan.changes);
+        ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1345,6 +1348,11 @@ export class DraftEditor {
       if (errors.length > 0) return `Skill "${skill.id}" would fail validation: ${errors.join(' ')}`;
     }
     return null;
+  }
+
+  private changedGuildPerkProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const problems = changes.some(c => c.type === 'guildPerks') ? guildLevelsProblems(snapshot.gameRules?.guildLevels) : [];
+    return problems.length > 0 ? `Guild levels would fail validation: ${problems.join(' ')}` : null;
   }
 
   private changedCutsceneProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {

@@ -8,7 +8,8 @@ import {
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
   DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
-  MENTORING_RULE_INFO, MENTORING_RULE_KEYS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
+  GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
+  MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MONSTER_TIERS, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
 
@@ -23,6 +24,39 @@ const mentoringProperties = Object.fromEntries(MENTORING_RULE_KEYS.map(key => {
   const { min, max, description } = MENTORING_RULE_INFO[key];
   return [key, { type: 'integer', minimum: min, maximum: max, description }];
 }));
+
+const guildLevelNumber = (key: keyof typeof GUILD_LEVEL_NUMBERS) => {
+  const { min, max, description } = GUILD_LEVEL_NUMBERS[key];
+  return { type: 'integer', minimum: min, maximum: max, description };
+};
+const guildLevelsProperties = {
+  killXp: { type: 'object', description: 'By monster tier; a tier left out gives nothing. Replaced whole.', properties: Object.fromEntries(MONSTER_TIERS.map(tier => [tier, guildLevelNumber('killXp')])) },
+  clearXp: guildLevelNumber('clearXp'),
+  memberDailyCap: guildLevelNumber('memberDailyCap'),
+  levels: {
+    type: 'array', minItems: 1, maxItems: MAX_GUILD_LEVEL_STEPS, description: 'The first entry is level 2, and xp must rise. points default to 1. Replaced whole.',
+    items: { type: 'object', required: ['xp'], properties: { xp: guildLevelNumber('levelXp'), points: guildLevelNumber('levelPoints') } },
+  },
+  perks: {
+    type: 'array', maxItems: MAX_GUILD_PERKS, description: 'Replaced whole.',
+    items: {
+      type: 'object', required: ['id', 'name', 'description', 'level', 'cost', 'effect'],
+      properties: {
+        id: { type: 'string', description: 'Guilds save it when they buy the perk.' },
+        name: { type: 'string', maxLength: MAX_GUILD_PERK_NAME },
+        description: { type: 'string', maxLength: MAX_GUILD_PERK_DESCRIPTION },
+        icon: { type: 'string', maxLength: MAX_GUILD_PERK_ICON, description: 'One emoji.' },
+        level: { type: 'integer', minimum: 1, description: 'The guild level it can be bought from.' },
+        cost: guildLevelNumber('perkCost'),
+        requires: { type: 'array', maxItems: MAX_GUILD_PERK_REQUIRES, items: { type: 'string' }, description: 'Ids of perks the guild needs first.' },
+        effect: {
+          type: 'object', required: ['kind', 'amount'],
+          properties: { kind: { type: 'string', enum: Object.keys(GUILD_PERK_EFFECTS) }, amount: { type: 'integer', minimum: 1, description: Object.entries(GUILD_PERK_EFFECTS).map(([kind, { max }]) => `${kind}: at most ${max}`).join(', ') } },
+        },
+      },
+    },
+  },
+};
 
 const elementResistProperties = Object.fromEntries(ELEMENT_RESIST_FIELDS.map(field => [field, {
   type: 'integer', minimum: 0, maximum: MAX_ELEMENT_RESIST_PERCENT,
@@ -1283,7 +1317,10 @@ export const adminSwaggerSpec = {
           required: true,
           content: { 'application/json': { schema: {
             type: 'object',
-            properties: { mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: mentoringProperties } },
+            properties: {
+              mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: mentoringProperties },
+              guildLevels: { type: 'object', nullable: true, description: 'Guild XP from kills and dungeon clears, the levels it makes and the perks they buy.', properties: guildLevelsProperties },
+            },
             example: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
           } } },
         },
