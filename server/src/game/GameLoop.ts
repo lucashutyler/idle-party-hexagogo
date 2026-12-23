@@ -325,6 +325,7 @@ export class GameLoop {
     // Both at once: a fight of one may be waiting for a fight of the other.
     await Promise.all([this.playerManager.arenas.stop(), this.playerManager.guildWar.stop()]);
     clearInterval(this.friendInviteInterval);
+    await this.playerManager.stopWeeklyStats();
     await this.deploySchedule.stop();
     this.stopping = true;
     await this.deployChain;

@@ -140,6 +140,30 @@ describe('the weekly summary', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('is in the last save when the server stops during a pass', async () => {
+    const w = await world();
+    w.want(['in_app']);
+    vi.setSystemTime(MONDAY);
+    void w.pm.tickWeeklyStats();
+    await w.pm.stopWeeklyStats();
+    let last: { username: string; notifications?: unknown }[] = [];
+    await w.pm.saveAll({ saveAll: async (all: typeof last) => { last = JSON.parse(JSON.stringify(all)); } } as unknown as GameStateStore);
+    expect(JSON.stringify(last)).toContain(TEXT);
+  });
+
+  it('is put back for the next start when the save fails as the server stops, and no new pass starts', async () => {
+    const w = await world();
+    w.want(['in_app']);
+    vi.spyOn(w.pm, 'saveAll').mockRejectedValue(new Error('disk full'));
+    vi.setSystemTime(MONDAY);
+    const pass = w.pm.tickWeeklyStats();
+    await Promise.all([expect(pass).rejects.toThrow('disk full'), w.pm.stopWeeklyStats()]);
+    expect(w.ready()).toMatchObject({ xp: 50 });
+    await w.tickAt(MONDAY + HOUR);
+    expect(w.ready()).toMatchObject({ xp: 50 });
+    expect(w.inbox()).toEqual([]);
+  });
+
   it('looks once a minute, and never twice at a time', async () => {
     const w = await world();
     w.want(['in_app']);

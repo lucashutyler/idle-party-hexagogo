@@ -32,6 +32,7 @@ interface Outgoing {
 export class WeeklyStatsSender {
   private lastPassAt = -Infinity;
   private pass?: Promise<void>;
+  private stopped = false;
   private readonly now: () => number;
 
   constructor(private readonly deps: WeeklyStatsSenderDeps) {
@@ -40,11 +41,18 @@ export class WeeklyStatsSender {
 
   tick(): Promise<void> {
     if (this.pass) return this.pass;
+    if (this.stopped) return Promise.resolve();
     const now = this.now();
     if (Math.abs(now - this.lastPassAt) < PASS_EVERY_MS) return Promise.resolve();
     this.lastPassAt = now;
     this.pass = this.run(now).finally(() => { this.pass = undefined; });
     return this.pass;
+  }
+
+  /** Lets a pass in flight finish, so that the last save has what it told players or put back, and starts no more. */
+  async stop(): Promise<void> {
+    this.stopped = true;
+    await this.pass?.catch(() => {});
   }
 
   /** On disk first: a crash from here on loses a summary rather than sending it twice. */

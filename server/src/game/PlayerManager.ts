@@ -2289,6 +2289,10 @@ export class PlayerManager {
     return this.weeklyStats.tick();
   }
 
+  stopWeeklyStats(): Promise<void> {
+    return this.weeklyStats.stop();
+  }
+
   /** An account that never came back counts from when it was made. */
   private lastSeenAt(username: string): number {
     if (this.playerConnections.has(username)) return Date.now();

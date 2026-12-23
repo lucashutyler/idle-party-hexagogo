@@ -75,7 +75,7 @@ A broadcast has a `topic`. `general` is the above. `world_event` uses `world_ann
 - **Who.** `NotificationService.readiness` says `off` (no channel that can reach the player), `wait` (quiet hours, or no room for an email) or `go`. `off` drops the week, and so does an absence of more than `WEEKLY_AWAY_DAYS` (60): characters fight for ever, and mail to people who left hurts the address that sign-in codes come from.
 - **Email room.** One sent by itself goes out only while less than `WEEKLY_EMAIL_SHARE` (half) of `NOTIFICATION_EMAILS_PER_DAY` is used, so Mondays leave room for invites. In an hourly or daily summary it is one line and follows the usual limits.
 - **Three days late** it stops waiting: in quiet hours it goes to the bell, and with no room for an email it goes to the other channels only. Someone who has only email on then gets nothing for that week, and the server logs it.
-- **Never twice.** The week leaves the save, every save is written, and only then is it sent. If the write fails it is put back. A suspension or a master reset in between stops it; a rename doesn't.
+- **Never twice.** The week leaves the save, every save is written, and only then is it sent. If the write fails it is put back. A shutdown lets a pass in flight finish before the last save (`WeeklyStatsSender.stop`). A suspension or a master reset in between stops it; a rename doesn't.
 
 ## Summaries
 
@@ -83,7 +83,7 @@ A broadcast has a `topic`. `general` is the above. `world_event` uses `world_ann
 
 - **Contents.** `digestText` (`OutsideText.ts`) puts several of one event on one line ("5 new party invites") and lists announcements one by one. A summary of one entry is sent as that entry. Chat text and payloads are never stored or sent. At most `MAX_WAITING_ENTRIES` (100) wait; older ones are only counted.
 - **Already read.** Reading, dismissing or clearing an entry in the bell takes it out at once (`NotificationSystem.onSettled`); one that newer entries pushed out of the bell stays. When a summary is due, entries whose copy in the bell is read, chat from before the player's chat read point, and events or channels turned off since are left out. If nothing is left, nothing is sent.
-- **Never twice.** A due summary is removed and the file written before anything is sent, so a crash loses it rather than repeating it. If the write fails it goes back and nothing is sent. The SES client for notifications doesn't retry, because a retry after a timeout can send a second copy.
+- **Never twice.** A due summary is removed and the file written before anything is sent, so a crash loses it rather than repeating it. If the write fails it goes back and nothing is sent. A shutdown waits up to five seconds for pushes and emails on their way, single ones too (`stopDigests`). The SES client for notifications doesn't retry, because a retry after a timeout can send a second copy.
 - **Quiet hours** hold a summary until they end. Entries from quiet hours are in it, as well as in the bell.
 - Changing back to `instant` sends what is waiting at once. A player's critical announcements by push or email follow the cadence too; the bell and chat get them at once.
 

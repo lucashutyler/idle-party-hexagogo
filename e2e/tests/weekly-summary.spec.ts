@@ -27,7 +27,7 @@ test('a player asks for the weekly summary, which is off until then', async ({ p
   // Before scrolling, which puts rows half under the sticky header.
   await expectNoAxeProblems(page, 'weekly summary setting');
   await box(settings, 'email').check();
-  const note = settings.getByText('Sent on Mondays. It stops if you haven\'t opened the game for 60 days.');
+  const note = settings.getByText('Sent after the week ends, on Monday at 00:00 UTC. It stops if you haven\'t opened the game for 60 days.');
   await note.scrollIntoViewIfNeeded();
   await expect(note).toBeInViewport();
   await expectNoSidewaysScroll(page);

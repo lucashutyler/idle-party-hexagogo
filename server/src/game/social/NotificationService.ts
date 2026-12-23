@@ -119,6 +119,8 @@ export class NotificationService {
   private digestPass?: Promise<void>;
   /** Summaries out of the outbox and on their way. */
   private claimed: WaitingDigest[] = [];
+  /** Notifications sent at once that are still on their way. */
+  private readonly deliveries = new Set<Promise<void>>();
 
   constructor(
     private getPreferences: (username: string) => NotificationPreferences | undefined,
@@ -172,7 +174,7 @@ export class NotificationService {
       const outgoing = this.withinLimit(username, channel, entry);
       if (!outgoing) continue;
       try {
-        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}), ...(vars.expiresAt !== undefined ? { expiresAt: vars.expiresAt } : {}) });
+        this.track(driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}), ...(vars.expiresAt !== undefined ? { expiresAt: vars.expiresAt } : {}) }), username, channel);
       } catch (err) {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }
@@ -187,11 +189,11 @@ export class NotificationService {
     return this.digestPass;
   }
 
-  /** Lets a pass in flight finish, within reason, and writes down what still waits. */
+  /** Lets what is on its way finish, within reason, and writes down what still waits. */
   async stopDigests(): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const enough = new Promise<void>(resolve => { timer = setTimeout(resolve, STOP_WAIT_MS); });
-    await Promise.race([this.digestPass?.catch(() => {}), enough]);
+    await Promise.race([Promise.all([this.digestPass?.catch(() => {}), ...this.deliveries]), enough]);
     clearTimeout(timer);
     await this.outbox.save();
   }
@@ -218,6 +220,14 @@ export class NotificationService {
     if (isQuietAt(this.getPreferences(username)?.quietHours, this.now())) return { state: 'wait', heldBy: 'quiet_hours' };
     if (!atOnce.includes('email')) return { state: 'go' };
     return this.outbox.hasRoomForEmail(username, emailShare, emailsPlanned) ? { state: 'go', sendsEmail: true } : { state: 'wait', heldBy: 'email_limit' };
+  }
+
+  private track(delivery: void | Promise<void>, username: string, channel: NotificationChannel): void {
+    if (!delivery) return;
+    const settled: Promise<void> = delivery
+      .catch(err => console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err))
+      .finally(() => this.deliveries.delete(settled));
+    this.deliveries.add(settled);
   }
 
   private driverFor(channel: NotificationChannel): NotificationChannelDriver | undefined {

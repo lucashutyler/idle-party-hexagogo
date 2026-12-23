@@ -142,6 +142,48 @@ describe('notification summaries', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('waits at a stop for one sent at once, but not for ever', async () => {
+    vi.useFakeTimers();
+    try {
+      let arrive = () => {};
+      const service = new NotificationService(
+        () => ({ events: { party_invite_received: ['email'] }, channelDisabled: {} }),
+        [{ channel: 'email', deliver: () => new Promise<void>(resolve => { arrive = resolve; }) }],
+      );
+      const stop = () => {
+        const stopping = { done: false };
+        void service.stopDigests().then(() => { stopping.done = true; });
+        return stopping;
+      };
+      service.notify('alice', 'party_invite_received', INVITE);
+      const first = stop();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(first.done).toBe(false);
+      arrive();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(first.done).toBe(true);
+
+      service.notify('bob', 'party_invite_received', INVITE);
+      const second = stop();
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(second.done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(second.done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('logs one sent at once that fails', async () => {
+    const failing = new NotificationService(
+      () => ({ events: { party_invite_received: ['email'] }, channelDisabled: {} }),
+      [{ channel: 'email', deliver: async () => { throw new Error('refused'); } }],
+    );
+    failing.notify('alice', 'party_invite_received', INVITE);
+    await failing.stopDigests();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('failed for alice'), expect.any(Error));
+  });
+
   it('is off the disk before it is sent, so a crash while sending can\'t repeat it', async () => {
     service.notify('alice', 'party_invite_received', INVITE);
     await service.stopDigests();

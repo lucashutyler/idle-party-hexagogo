@@ -20,7 +20,7 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
 };
 
 const CATEGORY_NOTES: Readonly<Partial<Record<NotificationCategory, string>>> = {
-  weekly: `Sent on Mondays. It stops if you haven't opened the game for ${WEEKLY_AWAY_DAYS} days.`,
+  weekly: `Sent after the week ends, on Monday at 00:00 UTC. It stops if you haven't opened the game for ${WEEKLY_AWAY_DAYS} days.`,
 };
 
 /** Every category that has at least one registered event — categories with none stay hidden (no dead rows). */
