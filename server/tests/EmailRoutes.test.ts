@@ -185,6 +185,13 @@ describe('withoutEmail', () => {
     expect(withoutEmail(prefs, 'quest')).toBe(prefs);
   });
 
+  it('has a link of its own for the weekly summary', () => {
+    expect(readUnsubscribe(signUnsubscribe({ mailId: 'mail-bob', scope: 'weekly' }))).toEqual({ mailId: 'mail-bob', scope: 'weekly' });
+    const withWeekly = { ...prefs, events: { ...prefs.events, weekly_stats: ['in_app', 'email'] } } as NotificationPreferences;
+    expect(withoutEmail(withWeekly, 'weekly')).toEqual({ ...prefs, events: { ...prefs.events, weekly_stats: ['in_app'] } });
+    expect(withoutEmail(withWeekly, 'system')).toBe(withWeekly);
+  });
+
   it('clears choices kept behind a channel that was already off, so opening the settings can\'t revive them', () => {
     const off = withoutEmail({ ...prefs, channelDisabled: { email: true } }, 'all');
     expect(Object.values(off.events).flat()).not.toContain('email');

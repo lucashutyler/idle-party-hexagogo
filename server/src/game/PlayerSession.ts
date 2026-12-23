@@ -218,6 +218,7 @@ import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
 import { addItemWithParts } from './ItemDefinitions.js';
 import type { PlayerSaveData, SavedBossNotice } from './GameStateStore.js';
 import type { ContentStore } from './ContentStore.js';
+import { WeekStats } from './WeekStats.js';
 import { recentBossNotices, restoreBossClaims, restoreBossNotices } from './BossContent.js';
 import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
@@ -362,6 +363,7 @@ export class PlayerSession {
   /** By boss notice id. */
   private bossNotices = new Map<string, SavedBossNotice>();
   private foundWaypoints = new Set<string>();
+  readonly weekStats: WeekStats = new WeekStats();
   outcomes?: GameOutcomeSink;
   onXpGained?: (xp: number, levelBefore: number) => void;
   /** A commission job ended: send its items back to the owner. */
@@ -559,6 +561,7 @@ export class PlayerSession {
   }
 
   private noteItem(itemId: string, outcome: ItemOutcome, count = 1): void {
+    if (outcome === 'dropped' || outcome === 'reward') this.weekStats.add({ items: count });
     this.outcomes?.item(this.username, itemId, outcome, count);
   }
 
@@ -855,6 +858,7 @@ export class PlayerSession {
     const levelBefore = this.character.level;
     const { gained, levelsGained } = addXp(this.character, amount, this.levelLimit()?.level);
     this.xpRateXpTotal += gained;
+    this.weekStats.add({ xp: gained });
     if (gained > 0) this.onXpGained?.(gained, levelBefore);
     return { gained, levelsGained };
   }
@@ -2392,6 +2396,7 @@ export class PlayerSession {
 
   /** Credit kills (one entry per monster killed); rank-ups go to the journal and the away recap. */
   recordKills(killed: readonly KilledMonster[]): void {
+    this.weekStats.add({ monsters: killed.length });
     this.syncLore();
     const tally = new Map<string, { monster: KilledMonster; count: number }>();
     for (const monster of killed) {
@@ -2987,6 +2992,7 @@ export class PlayerSession {
     this.boundRoomId = null;
     this.recallReadyAt = 0;
     this.harvestReadyAt.clear();
+    this.weekStats.clear();
     this.foundWaypoints.clear();
     this.craftQueue = emptyCraftQueue();
     this.activeElixir = null;
@@ -3088,6 +3094,7 @@ export class PlayerSession {
       harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
       bossClaims: this.bossClaims.size > 0 ? Object.fromEntries(this.bossClaims) : undefined,
       bossNotices: this.bossNoticesToSave(),
+      weekStats: this.weekStats.toSave(),
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -3268,6 +3275,7 @@ export class PlayerSession {
     session['harvestReadyAt'] = restoreHarvestWaits(data.harvestReadyAt, content, Date.now());
     session['bossClaims'] = restoreBossClaims(data.bossClaims, content.getAllBossSchedules(), Date.now());
     session['bossNotices'] = restoreBossNotices(data.bossNotices, Date.now());
+    (session as { weekStats: WeekStats }).weekStats = WeekStats.fromSave(data.weekStats);
     session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time

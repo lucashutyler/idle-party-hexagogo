@@ -284,6 +284,7 @@ export class GameLoop {
       this.playerManager.tickSeasons().catch(err => console.error('[GameLoop] Season tick failed:', err));
       this.playerManager.tickArenas().catch(err => console.error('[GameLoop] Arena tick failed:', err));
       this.tickGuildWar().catch(err => console.error('[GameLoop] Guild room battles failed:', err));
+      this.playerManager.tickWeeklyStats().catch(err => console.error('[GameLoop] Weekly summaries failed:', err));
       this.playerManager.notify.flushDigests().catch(err => console.error('[GameLoop] Notification summaries failed:', err));
       this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
     }, CRAFT_TICK_MS);
