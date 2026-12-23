@@ -8,10 +8,10 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'scribe', 'patient'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
-const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten'];
+const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'scribe', 'patient'];
 
 /** One item of each rarity, the first five from the seed content. */
 export const RARITY_SAMPLES = {
@@ -77,6 +77,17 @@ export const LOOK_SET = {
   breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 5 }, look: { effect: 'frost', color: '#8fd8ff', color2: '#ffffff', name: 'Breath of the Long Winter' } }, { piecesRequired: 2, bonuses: { flatHp: 15 } }],
 };
 
+/** A boss nobody beats, which bites whoever stands in front of it. The scribe carries the scrolls and fights it with the patient. */
+const SCROLL_ROOM = { col: 11, row: 1 };
+/** Enough health to outlast its bites for as long as a test takes. */
+const SCROLL_ROBE = 'e2e_scribe_robe';
+export const SCROLLS = {
+  haste: { id: 'e2e_haste', name: 'Scroll of the Second Wind of the Harbor', combatScroll: { kind: 'reset_skill' } },
+  clean: { id: 'e2e_clean', name: 'Clean Water Verse', combatScroll: { kind: 'remove_dot' } },
+} as const;
+/** A seed skill changed for those two, the only Bards: a new one would not be in their saved slots yet when the server starts. */
+export const LONG_SKILL = { id: 'bard_dissonance', name: 'Blow of the Long Patience' };
+
 /** Pays no XP, and its only exit leads to a room nobody has found. */
 const NO_XP_ROOM = { col: 9, row: 2 };
 export const NO_XP_NAME = 'Old Mill';
@@ -114,8 +125,8 @@ const HARVEST_ROOM = { col: 3, row: 2 };
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM };
-const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM] };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -163,8 +174,8 @@ export function writePlayers(dataDir: string): void {
     for (const [role, retry] of HERO_ROLES.flatMap(role => (ONE_USE_ROLES.includes(role) ? [[role, 0], [role, 1]] : [[role, 0]]) as [HeroRole, number][])) {
       const username = heroName(role, project, retry);
       accounts[heroEmail(username)] = account(heroEmail(username), username, role === 'author' ? { themeAuthor: true } : {});
-      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : null;
-      const owner = role === 'people' || role === 'mentor';
+      const pair = role === 'people' || role === 'mate' ? 'party' : role === 'mentor' || role === 'novice' ? `mentoring_${retry}` : role === 'scribe' || role === 'patient' ? `scrolls_${retry}` : null;
+      const owner = role === 'people' || role === 'mentor' || role === 'scribe';
       writeFileSync(path.join(dataDir, `${username}.json`), JSON.stringify({
         username,
         battleCount: 0,
@@ -177,15 +188,16 @@ export function writePlayers(dataDir: string): void {
         ...(role === 'dandy' ? { cosmetics: { owned: [COSMETICS.moss.id, COSMETICS.title.id, COSMETICS.badge.id] } } : {}),
         ...(role === 'beau' ? { cosmetics: { owned: [COSMETICS.dusk.id, COSMETICS.hedgehog.id, COSMETICS.title.id, COSMETICS.badge.id], dye: COSMETICS.dusk.id, companion: COSMETICS.hedgehog.id, title: COSMETICS.title.id, badge: COSMETICS.badge.id } } : {}),
         ...(role === 'glower' ? { cosmetics: { owned: [COSMETICS.dusk.id, COSMETICS.hedgehog.id], dye: COSMETICS.dusk.id, companion: COSMETICS.hedgehog.id } } : {}),
-        ...(role === 'elements' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
+        ...(role === 'elements' || role === 'scribe' || role === 'patient' ? { combatPrefs: { autoRetreatBelowPct: 0 } } : {}),
         character: {
-          className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: role === 'glower' ? { head: 'e2e_rime_helm', chest: 'e2e_rime_mail' } : { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
+          ...(role === 'scribe' || role === 'patient' ? { skillLoadout: { equippedSkills: [null, LONG_SKILL.id] } } : {}),
+          className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : role === 'scribe' || role === 'patient' ? 'Bard' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: role === 'glower' ? { head: 'e2e_rime_helm', chest: 'e2e_rime_mail' } : role === 'scribe' || role === 'patient' ? { chest: SCROLL_ROBE } : { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
-            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'vendor' ? { [MARKET_VEST]: 1 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
+            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'vendor' ? { [MARKET_VEST]: 1 } : {}), ...(role === 'scribe' ? { [SCROLLS.haste.id]: 3, [SCROLLS.clean.id]: 2 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
         ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : role === 'envoy' || role === 'clerk' || role === 'herald' ? { guildId: allianceGuild(role === 'herald' ? 'Heralds' : 'Envoys', project, retry).id } : {}),
-        ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
+        ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : role === 'patient' ? 'leader' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
       }));
     }
   }
@@ -335,6 +347,15 @@ export async function writeContent(): Promise<void> {
   await put(`encounters/${ELEMENT_WOLF}`, { id: ELEMENT_WOLF, name: 'Test Wolf', type: 'random', roomMax: 1, monsterPool: [{ monsterId: ELEMENT_WOLF, min: 1, max: 1 }] });
   await put('monsters/e2e_husk', { id: 'e2e_husk', name: 'Straw Husk', hp: 20, damage: 1, damageType: 'physical', xp: 0, goldMin: 1, goldMax: 1, level: 1 });
   await put('encounters/e2e_husk', { id: 'e2e_husk', name: 'Test Husk', type: 'random', roomMax: 1, monsterPool: [{ monsterId: 'e2e_husk', min: 1, max: 1 }] });
+  for (const scroll of Object.values(SCROLLS)) await put(`items/${scroll.id}`, { ...scroll, rarity: 'uncommon', value: 40, consumable: true, iconEmoji: '📜' });
+  await put(`items/${SCROLL_ROBE}`, { id: SCROLL_ROBE, name: 'Test Robe', rarity: 'common', equipSlot: 'chest' });
+  await put(`sets/${SCROLL_ROBE}`, { id: SCROLL_ROBE, name: 'Test Robes', itemIds: [SCROLL_ROBE], breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 50_000 } }] });
+  await put(`skills/${LONG_SKILL.id}`, { ...LONG_SKILL, description: 'Takes its time.', className: 'Bard', type: 'active', unlockLevel: 1, sortOrder: 98, cooldown: 600, activeEffects: [{ kind: 'damage_percent', damagePercent: 1 }] });
+  await put('monsters/e2e_viper', {
+    id: 'e2e_viper', name: 'Reef Viper', hp: 90_000_000, damage: 1, damageType: 'physical', xp: 0, goldMin: 1, goldMax: 1, level: 12, tier: 'boss', attackInterval: 3,
+    skills: [{ skillId: 'plague', value: 1, cooldown: 2 }],
+  });
+  await put('encounters/e2e_viper', { id: 'e2e_viper', name: 'Test Viper', type: 'explicit', placements: [{ monsterId: 'e2e_viper', gridPosition: 4 }] });
   await put(`items/${CROWN.id}`, { ...CROWN, rarity: 'common' });
   await put('shops/e2e_shop', { id: 'e2e_shop', name: 'Test Shop', markupPercent: 2000, buybackPercent: BUYBACK_PERCENT, inventory: [{ itemId: 'leather_vest', price: 5 }, { itemId: 'waterskin' }, { itemId: 'iron_battleaxe', price: 99999 }] });
   const quest = { scope: 'solo', rewards: [{ kind: 'gold', amount: 5 }] };
@@ -371,6 +392,7 @@ export async function writeContent(): Promise<void> {
   for (const cosmetic of Object.values(COSMETICS)) await put(`cosmetics/${cosmetic.id}`, cosmetic);
   await put('shops/e2e_looks', { id: 'e2e_looks', name: LOOKS_SHOP, inventory: [{ itemId: 'waterskin', price: 5 }], cosmetics: [{ cosmeticId: COSMETICS.dusk.id, price: 9_999 }, { cosmeticId: COSMETICS.hedgehog.id, price: 40 }] });
   await put('world/tile', { ...LOOKS_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Peddler\'s Bend', shopId: 'e2e_looks' });
+  await put('world/tile', { ...SCROLL_ROOM, type: 'plains', zone: 'hatchetmill', name: 'Viper Shallows', encounterTable: [{ encounterId: 'e2e_viper', weight: 1 }] });
   await put('world/tile', { ...NO_XP_ROOM, type: 'plains', zone: 'hatchetmill', name: NO_XP_NAME, encounterTable: [{ encounterId: 'e2e_husk', weight: 1 }], transitions: [doorTo(UNFOUND_CELLAR)] });
   for (const { id, name, room } of FINDER_DUNGEONS) {
     await put(`dungeons/${id}`, {

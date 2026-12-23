@@ -107,8 +107,10 @@ describe('using a combat scroll', () => {
     settle(w);
     refused(w, 'clean', COMBAT_SCROLL_REFUSAL_TEXT.easy_fight);
     w.pm.partyBattles.setBossLookup(() => ({ schedule: { id: 'b', name: 'B', tileId: tileId(START.col, START.row), encounterId: 'ogres' }, startsAt: 1, endsAt: 2 }) as never);
+    expect(w.pm.partyBattles.getBattleState(w.partyId)).not.toHaveProperty('timedBoss');
     w.entry().battleTimer.restartBattle();
     settle(w);
+    expect(w.pm.partyBattles.getBattleState(w.partyId)!.timedBoss).toBe(true);
     expect(read(w, 'clean')).toBeNull();
   });
 

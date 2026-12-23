@@ -293,7 +293,7 @@ An item with `combatScroll` (`CombatScrolls.ts`) is used by hand during a fight,
 - `reset_skill` ends the charge or cooldown of one equipped active skill, instants included. Never Attack, and the target's recovery and cast run on, so it adds no free action.
 - `remove_dot` ends the damage-over-time effect with the most damage still to come: every stack under that name, which is one badge on the card. Stuns, curses and other effects stay, so it doesn't stand in for a Priest's cure.
 
-**Where.** Any dungeon floor, any timed boss fight, and any other fight while a boss or raid monster lives (`combatScrollsWork`; the client can ask it too). Ordinary rooms stay idle.
+**Where.** Any dungeon floor, any timed boss fight, and any other fight while a boss or raid monster lives (`combatScrollsWork`; the client can ask it too). Ordinary rooms stay idle. `ServerBattleState.timedBoss` tells clients of a boss fight whose monsters may not be boss tier.
 
 **Who.** One scroll per player per fight, whatever its kind (`PartyCombatant.scrollUsed`). The user must be in this fight's roster, standing and not stunned; the target can be any standing player or hire. A fight that starts over is a new fight. Duels have no player input and refuse them.
 

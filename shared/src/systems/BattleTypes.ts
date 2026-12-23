@@ -94,6 +94,8 @@ export interface ServerBattleState {
   autoRunLeaveMs?: number;
   /** A fight failed to run and the server is waiting to try again. */
   recovering?: boolean;
+  /** This fight is against a timed boss, whatever the tier of its monsters. */
+  timedBoss?: true;
   /** Always a full snapshot. */
   combat?: ClientCombatSnapshot;
 }

@@ -1517,6 +1517,7 @@ export class PartyBattleManager {
       ...(timer.autoRunWalking ? { autoRunWalking: true } : {}),
       ...(autoRunLeaveMs !== undefined ? { autoRunLeaveMs } : {}),
       ...(timer.isRecovering ? { recovering: true } : {}),
+      ...(entry.boss ? { timedBoss: true as const } : {}),
       combat: combat ? withLooks(buildClientCombatSnapshot(combat, timer.battleId, true), entry.looks) : undefined,
     };
   }

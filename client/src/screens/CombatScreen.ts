@@ -13,7 +13,11 @@ import type {
   SkillDefinition,
 } from '@idle-party-rpg/shared';
 import {
+  CLASS_GLYPHS,
   CLASS_ICONS,
+  COMBAT_SCROLL_REFUSAL_TEXT,
+  canClassEquipItem,
+  combatScrollsWork,
   getSkillCardType,
   isDamageType,
   isTimedSkill,
@@ -52,7 +56,10 @@ import { CombatLogView } from '../combat/CombatLogView';
 import { CombatSkillBar } from '../combat/CombatSkillBar';
 import { WorldBar } from '../ui/WorldBar';
 import { classAttackSkill } from '../ui/SkillCardChip';
-import type { SkillBarLayout, SkillBarState } from '../combat/CombatSkillBar';
+import type { ScrollButton, SkillBarLayout, SkillBarState } from '../combat/CombatSkillBar';
+import { CombatScrollPicker } from '../combat/CombatScrollPicker';
+import type { ScrollAlly, ScrollChoice, ScrollPickerModel, ScrollUse } from '../combat/CombatScrollPicker';
+import { showMapToast } from '../ui/MapToast';
 import { UnitCard } from '../combat/CombatUnitCard';
 import type { CardIdentity } from '../combat/CombatUnitCard';
 import {
@@ -90,6 +97,9 @@ const SHORT_SCREEN_QUERY = '(max-height: 480px)';
 const BOSS_HP_EPSILON = 0.005;
 const ANNOUNCE_DELAY_MS = 60;
 const LIVE_FORECASTS_KEPT = 4;
+/** How long the Scroll button counts a scroll as used before the server has answered. */
+const SCROLL_ANSWER_MS = 5000;
+const HIRED_ICON = '🛡️';
 const ANNOUNCED_LOG_TYPES = new Set(['retreat']);
 const BACKGROUND_PLACEHOLDER = { w: 640, h: 360 };
 /** A side this small drops its empty depth tracks and scales its cards up. */
@@ -204,6 +214,9 @@ export class CombatScreen implements Screen {
   private logView!: CombatLogView;
   private popover: HTMLElement | null = null;
   private popoverSkillId = '';
+  private scrollPicker: CombatScrollPicker | null = null;
+  private scrollSent: { battleId: number; at: number } | null = null;
+  private heldScrollsFor: { state: ServerStateMessage; scrolls: ScrollChoice[] } | null = null;
 
   private cards = new Map<string, UnitCard>();
   private renderedBattleId: number | null = null;
@@ -312,6 +325,7 @@ export class CombatScreen implements Screen {
     this.closePopover();
     this.closeForecastPopover();
     this.closeLeaveConfirm();
+    this.scrollPicker?.close();
     this.clearDungeonCard();
     this.fx.clearAll();
   }
@@ -397,7 +411,7 @@ export class CombatScreen implements Screen {
     );
     this.questTracker = new QuestTracker(this.container.querySelector('.combat-quest-tracker')!, this.gameClient, this.worldCache);
     new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache, roomId => this.showBossRoom(roomId));
-    this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor));
+    this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor), () => this.onScrollButton());
     this.logView = new CombatLogView(this.logWrapper, this.gameClient.combatLog, this.formatter);
     this.logView.setOnOpenChange(() => {
       this.closePopover();
@@ -460,6 +474,12 @@ export class CombatScreen implements Screen {
     this.gameClient.onCombat((msg, receivedAt) => this.handleCombat(msg, receivedAt));
     this.gameClient.onForecast((msg) => this.handleForecast(msg));
     this.gameClient.combatLog.subscribe(() => this.announceJournal());
+    this.gameClient.onServerError((message, code) => {
+      if (!this.scrollSent) return;
+      this.scrollSent = null;
+      if (this.isActive && (code === 'item_use_refused' || code === 'item_protected')) showMapToast(document.body, message);
+      this.refreshScroll();
+    });
     document.addEventListener('visibilitychange', () => {
       if (!this.isActive) return;
       const visible = document.visibilityState !== 'hidden';
@@ -501,6 +521,7 @@ export class CombatScreen implements Screen {
     this.paintStatus();
     this.refreshIdentities();
     this.refreshSkillLayout();
+    this.refreshScroll();
     this.refreshBossBar();
     this.renderForecastChip();
   }
@@ -557,7 +578,10 @@ export class CombatScreen implements Screen {
     }
     if (this.centresDirty) this.measureCentres();
     for (const ev of tick.events) this.playEvent(ev, now);
-    if (this.playback.finished !== this.statusFinished || this.playback.battleId !== this.statusBattleId) this.paintStatus();
+    if (this.playback.finished !== this.statusFinished || this.playback.battleId !== this.statusBattleId) {
+      this.paintStatus();
+      this.refreshScroll();
+    }
     if (this.playback.battleId === this.renderedBattleId) {
       for (const unit of this.playback.units) this.cards.get(unit.key)?.update(unit, now);
     }
@@ -573,6 +597,7 @@ export class CombatScreen implements Screen {
       const header = this.headerLatch?.state ?? this.lastState;
       if (header) this.updateRunButton(header);
       this.refreshMonsterPopup();
+      this.refreshScroll();
     }
     this.gameClient.combatLog.release(this.playback.battleId, this.playback.renderTime);
   }
@@ -1065,6 +1090,15 @@ export class CombatScreen implements Screen {
           this.fx.flash(dstCard.glowEl, 0.8, 480);
           this.fx.text(dstKey!, dstAt, 'CLEANSED', 'text-good', now);
         }
+        if (ev.name) this.showScrollRead(srcKey, dstKey, `ended ${ev.name}`, now);
+        break;
+      case 'skill_ready':
+        if (dstCard && dstAt) {
+          this.fx.flash(dstCard.glowEl, 0.8, 480);
+          this.fx.text(dstKey!, dstAt, 'SKILL READY', 'text-good', now);
+        }
+        if (dstKey === this.selfKey && ev.skillId) this.skillBar.flash(ev.skillId);
+        this.showScrollRead(srcKey, dstKey, `made ${ev.skill} ready`, now);
         break;
       case 'interrupt':
         if (dstCard && dstAt) {
@@ -1085,6 +1119,19 @@ export class CombatScreen implements Screen {
       default:
         break;
     }
+  }
+
+  /** Who read a scroll and what it did, on the stage and for screen readers. */
+  private showScrollRead(srcKey: string | undefined, dstKey: string | undefined, did: string, now: number): void {
+    if (!srcKey || !dstKey) return;
+    const nameOf = (key: string): string => (key === this.selfKey ? 'you' : this.playback.statics(key)?.name ?? 'an ally');
+    const reader = nameOf(srcKey);
+    this.announce(`${reader === 'you' ? 'You' : reader} read a scroll and ${did}${srcKey === dstKey ? '' : ` for ${nameOf(dstKey)}`}`);
+    const from = this.centres.get(srcKey);
+    const to = this.centres.get(dstKey);
+    if (srcKey === dstKey || !from || !to) return;
+    this.fx.text(srcKey, from, 'SCROLL', 'text-info', now);
+    this.fx.arc(from, to);
   }
 
   private stageCentre(): FxPoint {
@@ -1421,6 +1468,98 @@ export class CombatScreen implements Screen {
       }
     }
     this.skillBar.update(states, writeText);
+  }
+
+  /** The scrolls in the bags that this player could use in some fight. */
+  private heldScrolls(): ScrollChoice[] {
+    const state = this.lastState;
+    const char = state?.character;
+    if (!state || !char?.inventory) return [];
+    if (this.heldScrollsFor?.state !== state) {
+      const scrolls = Object.entries(char.inventory).flatMap(([itemId, count]) => {
+        const def = state.itemDefinitions?.[itemId];
+        const usable = count > 0 && def?.combatScroll && canClassEquipItem(def, char.className) && !char.questKeptItemIds?.includes(itemId);
+        return usable ? [{ itemId, def, kind: def.combatScroll!.kind, count }] : [];
+      });
+      this.heldScrollsFor = { state, scrolls };
+      return scrolls;
+    }
+    return this.heldScrollsFor.scrolls;
+  }
+
+  private scrollButton(): ScrollButton | null {
+    const state = this.lastState;
+    if (!state) return null;
+    const count = this.heldScrolls().reduce((sum, scroll) => sum + scroll.count, 0);
+    const special = !!state.dungeon || !!state.battle.timedBoss;
+    const { units, finished, battleId } = this.playback;
+    const enemies = units.filter(unit => unit.side === 'monster')
+      .map(unit => ({ hp: unit.hp, tier: this.playback.statics(unit.key)?.tier, passive: this.playback.statics(unit.key)?.passive }));
+    const works = units.length > 0 && !finished && combatScrollsWork(special, enemies);
+    if (!works && !special) return null;
+    const sent = this.scrollSent;
+    const waitsForAnswer = !!sent && sent.battleId === battleId && performance.now() - sent.at < SCROLL_ANSWER_MS;
+    if (this.selfUnit()?.scrollUsed || waitsForAnswer) return { state: 'used', count };
+    if (count === 0) return null;
+    return { state: works && this.selfUnit() ? 'ready' : 'waiting', count };
+  }
+
+  private refreshScroll(): void {
+    this.skillBar.setScroll(this.scrollButton());
+    this.scrollPicker?.refresh();
+  }
+
+  private onScrollButton(): void {
+    const button = this.scrollButton();
+    if (!button) return;
+    if (button.state === 'used') showMapToast(document.body, COMBAT_SCROLL_REFUSAL_TEXT.used);
+    else if (button.state === 'waiting') showMapToast(document.body, 'You can use a scroll once your next fight starts.');
+    else this.openScrollPicker();
+  }
+
+  private openScrollPicker(): void {
+    const battleId = this.playback.battleId;
+    if (battleId === null || this.scrollPicker) return;
+    this.closePopover();
+    this.closeForecastPopover();
+    this.scrollPicker = new CombatScrollPicker({
+      read: () => (this.playback.battleId === battleId && this.scrollButton()?.state === 'ready' ? this.scrollModel() : null),
+      onUse: use => this.useScroll(battleId, use),
+      onClose: () => { this.scrollPicker = null; },
+    });
+  }
+
+  private useScroll(battleId: number, { itemId, targetPos, skillId }: ScrollUse): void {
+    if (this.gameClient.sendUseCombatScroll(battleId, itemId, targetPos, skillId)) this.scrollSent = { battleId, at: performance.now() };
+    this.refreshScroll();
+  }
+
+  private scrollModel(): ScrollPickerModel {
+    const self = this.selfUnit();
+    const allies = this.playback.units.filter(unit => unit.side === 'player').map((unit): ScrollAlly => {
+      const st = this.playback.statics(unit.key);
+      return {
+        pos: unit.pos,
+        name: st?.name || 'Ally',
+        icon: CLASS_GLYPHS[st?.className ?? ''] ?? HIRED_ICON,
+        self: unit.key === this.selfKey,
+        henchman: !!st?.henchman,
+        fallen: unit.hp <= 0,
+        skills: this.scrollSkills(unit),
+        dots: unit.statuses.filter(status => status.kind === 'dot').map(status => status.name),
+      };
+    }).sort((a, b) => Number(b.self) - Number(a.self) || a.pos - b.pos);
+    const blocked = !self || self.hp <= 0 ? COMBAT_SCROLL_REFUSAL_TEXT.fallen : self.stunMs > 0 ? COMBAT_SCROLL_REFUSAL_TEXT.stunned : undefined;
+    return { scrolls: this.heldScrolls(), allies, blocked };
+  }
+
+  private scrollSkills(unit: PlaybackUnit): ScrollAlly['skills'] {
+    return (unit.skills ?? []).flatMap(({ id, remainingMs }) => {
+      const st = this.playback.skillStatics(unit.key, id);
+      const cardType = this.skillCardType(id, st?.cardType);
+      if (cardType === 'basic') return [];
+      return [{ id, name: st?.name ?? this.worldCache.getSkill(id)?.name ?? id, icon: SKILL_CARD_TYPE_INFO[cardType].icon, remainingMs }];
+    });
   }
 
   private skillOwnerClass(skill: SkillDefinition): string {

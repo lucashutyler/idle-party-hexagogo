@@ -111,6 +111,8 @@ export interface PlaybackUnit {
   statuses: ClientCombatStatus[];
   skills: PlaybackSkill[] | null;
   enrage: ClientCombatEnrage | null;
+  /** This player has used their one combat scroll. */
+  scrollUsed: boolean;
   /** Server time the timer values above are valid at. */
   t0: number;
   castEndedAt: number;
@@ -737,6 +739,7 @@ function createUnit(u: ClientCombatUnit): PlaybackUnit {
     statuses: [],
     skills: null,
     enrage: null,
+    scrollUsed: false,
     t0: -Infinity,
     castEndedAt: -Infinity,
     attacks: 0,
@@ -769,6 +772,7 @@ function writeSnapshotUnit(unit: PlaybackUnit, u: ClientCombatUnit, t: number): 
     : null;
   unit.statuses = (u.statuses ?? []).map(s => ({ ...s }));
   unit.enrage = u.enrage ? { ...u.enrage } : null;
+  unit.scrollUsed = !!u.scrollUsed;
   const previous = new Map((unit.skills ?? []).map(s => [s.id, s]));
   unit.skills = u.skills
     ? u.skills.map(s => {
