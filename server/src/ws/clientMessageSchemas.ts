@@ -272,6 +272,10 @@ const SCHEMAS = {
     }),
   }),
   unregister_push_subscription: message({ endpoint: z.string().max(2_000) }),
+
+  request_worlds: empty,
+  visit_world: message({ worldId: id }),
+  leave_visit: empty,
 } satisfies Record<ClientMessageType, z.ZodType>;
 
 const BY_TYPE: ReadonlyMap<string, z.ZodType> = new Map(Object.entries(SCHEMAS));

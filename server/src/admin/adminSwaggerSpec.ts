@@ -1126,6 +1126,14 @@ const sharedComponents = {
   },
 };
 
+const worldAction = (summary: string, extra: Record<string, object> = {}) => ({
+  post: {
+    tags: ['Worlds'], summary,
+    requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, ...extra } } } } },
+    responses: { 200: { description: 'Done' }, 409: { description: 'Not possible now, with the reason' } },
+  },
+});
+
 const STAFF_AUDIENCE_SCHEMA = {
   type: 'object',
   required: ['kind'],
@@ -1178,6 +1186,7 @@ export const adminSwaggerSpec = {
     { name: 'Assets', description: 'Game imagery — kind registry, coverage audit, and upload/delete. PNG, or WebP for the kind `map-sheet`. Assets are live and unversioned: they are not part of ContentSnapshot, so uploads bypass the draft/publish/deploy flow and take effect immediately.' },
     { name: 'Versions', description: 'Content versioning' },
     { name: 'Players', description: 'Player management' },
+    { name: 'Worlds', description: 'Visits to and from linked worlds.' },
     { name: 'Staff tools', description: 'Gifts, broadcasts and the player inspector. Browser session only: API tokens get 403. Gifts also need a super admin.' },
   ],
   paths: {
@@ -2938,6 +2947,17 @@ export const adminSwaggerSpec = {
         responses: { 200: { description: 'The view. Its page is /?view={id}, for the same signed-in admin only' }, 404: { description: 'No such player' }, 409: { description: 'The player is suspended or has no character' } },
       },
     },
+    '/api/admin/worlds': {
+      get: {
+        tags: ['Worlds'],
+        summary: 'Linked worlds, guests here, own players away and what is wrong with the settings',
+        responses: { 200: { description: 'The links with their state, guests, refused guest names, players away and damaged files' } },
+      },
+    },
+    '/api/admin/worlds/guests/send-home': worldAction('Send a guest home with everything. With `refuse` they can\'t come back', { refuse: { type: 'boolean' } }),
+    '/api/admin/worlds/guests/allow': worldAction('Let a refused guest visit again'),
+    '/api/admin/worlds/away/call-back': worldAction('Ask the other world to send a player home, until they are back'),
+    '/api/admin/worlds/away/end': worldAction('End the visit of a player whose world has not answered for 10 minutes. They come back with the last copy home has'),
     '/api/admin/market': {
       get: {
         tags: ['Staff tools'], security: [{ sessionCookie: [] }],

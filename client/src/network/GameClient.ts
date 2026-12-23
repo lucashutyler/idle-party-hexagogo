@@ -1310,6 +1310,18 @@ export class GameClient {
     return this.sendRaw({ type: 'revoke_friend_invite', id });
   }
 
+  sendRequestWorlds(): boolean {
+    return this.sendRaw({ type: 'request_worlds' });
+  }
+
+  sendVisitWorld(worldId: string): boolean {
+    return this.sendRaw({ type: 'visit_world', worldId });
+  }
+
+  sendLeaveVisit(): boolean {
+    return this.sendRaw({ type: 'leave_visit' });
+  }
+
   sendRequestThemeSubmissions(): boolean {
     return this.sendRaw({ type: 'request_theme_submissions' });
   }

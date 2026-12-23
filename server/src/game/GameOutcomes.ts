@@ -30,7 +30,7 @@ export interface GameOutcomeSink {
   marketSale(buyer: string, seller: string, itemId: string, units: number, gold: number): void;
   /** Units put on the Market, or taken off it without a sale. */
   marketListing(seller: string, itemId: string, change: 'listed' | 'unsold', units: number): void;
-  /** Left out when any of `usernames` is. */
+  /** Left out only when all of `usernames` are. */
   event(usernames: Iterable<string>, event: GameEvent, count?: number): void;
   /** Something that happened to a guild. Left out only when all of `members` are. */
   guildEvent(members: readonly string[], event: GameEvent, count?: number): void;

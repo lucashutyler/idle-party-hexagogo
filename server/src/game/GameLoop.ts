@@ -73,6 +73,8 @@ export class GameLoop {
   private readonly cosmeticGrantStore: CosmeticGrantStore = new JsonCosmeticGrantStore();
   private readonly seasonStore: SeasonStore = new JsonSeasonStore();
   private readonly arenaStore: ArenaStore = new JsonArenaStore();
+  /** Runs once the player manager exists and before any player is in it. What it rejects with stops the start. */
+  beforeRestore?: (playerManager: PlayerManager) => Promise<void>;
   private saveInterval?: ReturnType<typeof setInterval>;
   /** Memory holds only part of the files, so nothing may be saved. Stays set when the start fails. */
   private starting = false;
@@ -196,6 +198,7 @@ export class GameLoop {
       this.guildWarStore,
       this.marketStore,
     );
+    await this.beforeRestore?.(this.playerManager);
     this.playerManager.guildWar.restore(savedGuildWar);
     this.playerManager.partyBattles.setForecaster(this.forecaster);
     this.playerManager.followRenames(this.forecaster);

@@ -116,6 +116,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'market_sold', category: 'trade', label: 'Something you listed on the Market sold', defaultChannels: ['in_app'] },
   { eventKey: 'market_unsold', category: 'trade', label: 'Something you listed on the Market didn\'t sell', defaultChannels: ['in_app'] },
   { eventKey: 'weekly_stats', category: 'weekly', label: 'Your week: monsters defeated, XP and items', defaultChannels: [] },
+  { eventKey: 'visit_ended', category: 'system', label: 'Your visit to another world ended without you asking', defaultChannels: ['in_app'] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
   { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
   { eventKey: 'theme_decided', category: 'system', label: 'Staff looked at a theme you sent in', defaultChannels: ['in_app'] },

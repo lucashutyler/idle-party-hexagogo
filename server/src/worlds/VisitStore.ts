@@ -28,8 +28,13 @@ const AWAY_VISIT = {
   closing: z.boolean(),
   /** Which stored traveller a landing uses. */
   payload: z.enum(['return', 'checkpoint']).optional(),
+  /** Asked for until the player is back: their account was suspended, or staff want them home. */
   callBack: z.boolean().optional(),
+  /** Why the other world sent them home. */
+  reason: z.string().optional(),
   lastHeardAt: z.number(),
+  /** When home last got a copy of them. */
+  checkpointAt: z.number().optional(),
 };
 
 const GUEST_VISIT = {

@@ -1,0 +1,136 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyNotificationPreferences } from '@idle-party-rpg/shared';
+import { PlayerBarredError } from '../src/game/PlayerManager.js';
+import { START, TwoWorlds } from './visitFixture.js';
+
+let two: TwoWorlds;
+const GUEST = 'Ada.east';
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation(() => {});
+  two = await new TwoWorlds().start();
+  await two.east.connect('Bo');
+  await two.west.connect('Cy');
+  expect(await two.east.visits.trips.leave('Ada', 'west')).toBeNull();
+  await two.settle();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const home = async () => {
+  await two.west.visits.guests.sendHome(GUEST, { reason: 'player' });
+  await two.settle();
+};
+
+describe('the doors', () => {
+  it('open only for the visit a browser signed in for', async () => {
+    const { visits } = two.west;
+    const { id } = visits.records.guests[0];
+    expect(visits.isGuestOf(GUEST, id, { playing: true })).toBe(true);
+    expect(visits.isGuestOf(GUEST, '11111111-2222-3333-4444-555555555555', { playing: true })).toBe(false);
+    expect(visits.isGuestOf(GUEST, undefined, { playing: false })).toBe(false);
+    await home();
+    expect(visits.isGuestOf(GUEST, id, { playing: false })).toBe(false);
+    await expect(two.west.connect(GUEST)).rejects.toThrow(PlayerBarredError);
+  });
+
+  it('stay shut for a guest whose save was left behind', async () => {
+    const file = structuredClone(two.west.disk.players.get(GUEST)!);
+    await home();
+    two.west.disk.players.set(GUEST, file);
+    await two.west.reboot();
+    expect(two.west.pm.getSessionByUsername(GUEST)).toBeUndefined();
+    await expect(two.west.connect(GUEST)).rejects.toThrow(PlayerBarredError);
+  });
+
+  it('lead to one world when two are asked for at once', async () => {
+    const { trips } = two.east.visits;
+    const answers = await Promise.all([trips.leave('Bo', 'west'), trips.leave('Bo', 'west')]);
+    await two.settle();
+    expect(answers.filter(refusal => refusal === null)).toHaveLength(1);
+    expect(two.copies('Bo')).toEqual(['west']);
+    expect(two.west.visits.records.guests).toHaveLength(2);
+  });
+
+  it('refuse a pass that was used or is ten minutes old', async () => {
+    const { passes } = two.west.visits.guests;
+    const [first, second] = [0, 1].map(() => passes.issue({ visitId: 'v', username: GUEST }));
+    expect(passes.peek(first)).toMatchObject({ username: GUEST });
+    expect(passes.take(first)).not.toBeNull();
+    expect(passes.take(first)).toBeNull();
+    two.pass(10 * 60_000);
+    expect(passes.take(second)).toBeNull();
+  });
+});
+
+describe('home while a player is away', () => {
+  it('refuses what needs them and keeps what can wait', async () => {
+    const { pm } = two.east;
+    expect(pm.proposeTrade('Bo', 'Ada', [{ itemId: 'gem', quantity: 1 }], 0)).toMatchObject({ message: 'Ada is away. Try again when they\'re back.' });
+    expect(pm.sendPlayerChat('Bo', 'dm', 'Ada', 'hello')).toMatch(/can't get messages/);
+    expect(pm.renamePlayer('Ada', 'Eda')).not.toBe('moved');
+    expect(pm.sendGift('Bo', 'Ada', 'gem', 2, 5)).toBeNull();
+    expect(two.east.gems('Bo')).toBe(START.gems - 2);
+
+    await two.east.save();
+    await two.east.reboot();
+    expect(two.east.mail('Ada')).toHaveLength(1);
+    await home();
+    const { gems, gold } = two.adas();
+    expect({ gems, gold }).toEqual({ gems: START.gems + 2, gold: START.gold + 5 });
+  });
+
+  it('keeps notices for them, by the channels they chose', async () => {
+    const { pm } = two.east;
+    pm.notify.notify('Ada', 'server_announcement', { title: 't', body: 'b' });
+    await two.east.save();
+    await two.east.reboot();
+    await home();
+    expect(two.east.pm.notifications.getInbox('Ada').map(entry => entry.eventKey)).toContain('server_announcement');
+    expect(two.east.session('Ada').getNotificationPreferences()).toEqual(emptyNotificationPreferences());
+  });
+
+  it('shows them as away, with their class, and where only to those who may know', () => {
+    const { pm } = two.east;
+    expect(pm.characterOf('Ada')?.getClassName()).toBe('Knight');
+    expect(pm.getSessionByUsername('Ada')).toBeUndefined();
+    expect(two.east.visits.worldOf('Ada')).toBe('Westmarch');
+  });
+
+  it('doesn\'t bring them back with a restart', async () => {
+    await two.east.save();
+    await two.east.reboot();
+    expect(two.copies()).toEqual(['west']);
+    expect(two.east.pm.away.has('Ada')).toBe(true);
+  });
+});
+
+describe('guests among the players here', () => {
+  it('can\'t be given things or taken into what stays here', () => {
+    const { pm } = two.west;
+    const why = (what: string) => `${GUEST} is a guest here, so ${what}`;
+    expect(pm.proposeTrade('Cy', GUEST, [{ itemId: 'gem', quantity: 1 }], 0)).toMatchObject({ message: why('they can\'t trade or get gifts.') });
+    expect(pm.sendGift('Cy', GUEST, 'gem', 1, 0)).toBe(why('they can\'t trade or get gifts.'));
+    expect(two.west.gems('Cy')).toBe(START.gems);
+    expect(pm.renamePlayer(GUEST, 'Ada')).not.toBe('moved');
+  });
+
+  it('hear direct messages and can party up', async () => {
+    const { pm } = two.west;
+    expect(pm.sendPlayerChat('Cy', 'dm', GUEST, 'welcome')).toBeNull();
+    pm.ensureParty('Cy');
+    expect(pm.inviteToParty('Cy', GUEST)).toBeNull();
+  });
+
+  it('give back half a trade and a party place when they leave', async () => {
+    const { pm } = two.west;
+    pm.ensureParty('Cy');
+    expect(pm.inviteToParty('Cy', GUEST)).toBeNull();
+    await home();
+    expect(two.adas()).toEqual(START);
+    expect(pm.parties.getParty(pm.getSessionByUsername('Cy')!.getPartyId()!)!.members.map(member => member.username)).toEqual(['Cy']);
+  });
+});

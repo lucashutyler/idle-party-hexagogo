@@ -48,6 +48,8 @@ export interface GuildWarDeps {
   mailboxes: MailboxSystem;
   /** Undefined for anyone out of the game or being suspended. */
   session: (username: string) => PlayerSession | undefined;
+  /** In another world for now: a reward still reaches their mailbox. */
+  isAway?: (username: string) => boolean;
   store?: Pick<GuildWarStore, 'saveBattle' | 'keepBattles'>;
   /** A day has been settled in memory. `announce` may only run once that is safely on disk. */
   saveThen: (announce: () => void) => void;
@@ -559,7 +561,7 @@ export class GuildWar {
       ...items.filter(({ itemId }) => this.deps.content.getItem(itemId)).map(({ itemId, quantity }) => ({ itemId, amount: quantity })),
     ];
     const members = new Set(guild.members.map(m => m.username));
-    const fighters = room.teams.get(guild.info.id)!.names.filter(name => members.has(name) && this.deps.session(name)).sort();
+    const fighters = room.teams.get(guild.info.id)!.names.filter(name => members.has(name) && (this.deps.session(name) || this.deps.isAway?.(name))).sort();
     if (to === 'defenders' && fighters.length > 0) {
       this.mailShares(day, room.roomId, goods, fighters);
       return;

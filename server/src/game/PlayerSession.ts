@@ -1,4 +1,5 @@
 import {
+  isGuestName,
   HexGrid,
   HexTile,
   UnlockSystem,
@@ -1860,7 +1861,7 @@ export class PlayerSession {
     if (!this.character) return false;
     if (this.craftQueue.jobs.length === 0) return false;
     const recipes = this.content.getAllRecipes();
-    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id), id => this.canLeadTo(id));
+    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id), id => this.canFinishFor(id));
     if (events.length === 0) return false;
     let totalCraftXp = 0;
     let produced = false;
@@ -1975,8 +1976,17 @@ export class PlayerSession {
     return { ok: true };
   }
 
+  /** A guest found the room at home, before they came. */
+  private canFinishFor(roomId: string): boolean {
+    return isGuestName(this.username) ? this.isRuneRoom(roomId) : this.canLeadTo(roomId);
+  }
+
   private canLeadTo(roomId: string | undefined): boolean {
-    const room = roomId && this.isTileIdUnlocked(roomId) ? this.content.getTileById(roomId) : undefined;
+    return !!roomId && this.isTileIdUnlocked(roomId) && this.isRuneRoom(roomId);
+  }
+
+  private isRuneRoom(roomId: string): boolean {
+    const room = this.content.getTileById(roomId);
     return !!room && !isGuildHall(this.content, room) && isTileTraversable(room.type, this.content.getTileType(room.type));
   }
 
@@ -3329,6 +3339,7 @@ export class PlayerSession {
     session['victoryPose'] = isSavedId(data.victoryPose) ? data.victoryPose : undefined;
     session['dice'] = DiceLedger.fromSave(data.dice);
     session['reputation'] = Reputation.fromSave(data.reputation);
+    session['tierNews'] = new Map();
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)

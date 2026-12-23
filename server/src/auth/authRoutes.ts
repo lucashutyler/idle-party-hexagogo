@@ -43,6 +43,11 @@ interface AuthRouteOptions {
   inviteListStore: InviteListStore;
   friendInvites: FriendInvites;
   worldPlaces: Pick<WorldPlaces, 'admits'>;
+  /** Players between worlds. */
+  whereabouts?: {
+    visiting(username: string): { homeName: string; homeUrl: string } | undefined;
+    away(username: string): string | undefined;
+  };
 }
 
 function limiterFor({ limit, windowMs }: { limit: number; windowMs: number }): SlidingWindowLimiter {
@@ -53,7 +58,7 @@ function requestIp(req: Request): string {
   return req.ip ?? 'unknown';
 }
 
-export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, friendInvites, worldPlaces }: AuthRouteOptions): Router {
+export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, friendInvites, worldPlaces, whereabouts }: AuthRouteOptions): Router {
   const router = catchRejections(Router());
 
   const emailIpLimiter = limiterFor(SIGN_IN_EMAIL_LIMITS.perEmailAndIp);
@@ -379,6 +384,11 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
    * GET /auth/session — check current session state
    */
   router.get('/session', (req, res) => {
+    const visiting = req.session.visitId && req.session.username ? whereabouts?.visiting(req.session.username) : undefined;
+    if (visiting) {
+      res.json({ authenticated: true, username: req.session.username, visiting });
+      return;
+    }
     if (!req.session.email) {
       res.json({ authenticated: false });
       return;
@@ -392,10 +402,12 @@ export function createAuthRoutes({ accountStore, tokenStore, inviteListStore, fr
       return;
     }
 
+    const worldName = account?.username ? whereabouts?.away(account.username) : undefined;
     res.json({
       authenticated: true,
       email: req.session.email,
       username: account?.username ?? null,
+      ...(worldName ? { away: { worldName } } : {}),
     });
   });
 

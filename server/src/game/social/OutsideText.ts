@@ -42,6 +42,7 @@ const PLURALS: Readonly<Record<string, string>> = {
   commission_finished: 'items back from commissions',
   market_sold: 'updates on your Market sales',
   market_unsold: 'updates on things that didn\'t sell',
+  visit_ended: 'visits to other worlds ended',
 };
 
 /** Each says something different, so a summary never counts them together. */

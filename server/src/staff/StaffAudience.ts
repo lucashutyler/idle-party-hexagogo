@@ -1,4 +1,4 @@
-import { ALL_CLASS_NAMES, MAX_AUDIENCE_NAMES } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, MAX_AUDIENCE_NAMES, isGuestName } from '@idle-party-rpg/shared';
 import type { ClassName, StaffAudience, StaffAudienceFilter, StaffToolOptions } from '@idle-party-rpg/shared';
 import type { AccountStore } from '../auth/AccountStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
@@ -102,29 +102,42 @@ export class StaffAudiences {
   /** Suspended players and players with no character get nothing from staff tools. */
   canReceive(username: string): boolean {
     const account = this.deps.accountStore.findByUsername(username);
-    return !!account?.username && !account.deactivated && !!this.deps.playerManager().getSessionByUsername(account.username)?.hasCharacter();
+    if (!account?.username || account.deactivated) return false;
+    const pm = this.deps.playerManager();
+    return pm.away.has(account.username) || !!pm.getSessionByUsername(account.username)?.hasCharacter();
   }
 
-  resolve(audience: StaffAudience): ResolvedAudience {
-    const reachable = this.deps.accountStore.getAllUsernames().filter(name => this.canReceive(name)).sort((a, b) => a.localeCompare(b));
-    if (audience.kind === 'players') return this.resolveNames(audience.usernames, reachable.length);
-    const usernames = audience.kind === 'everyone' ? reachable : this.filterPlayers(audience, reachable);
+  /** Guests from other worlds hear what staff say, but can't be given anything. */
+  canBeTold(username: string): boolean {
+    return isGuestName(username) ? this.deps.playerManager().getSessionByUsername(username) !== undefined : this.canReceive(username);
+  }
+
+  /** `withGuests` for what is only said, not given. */
+  resolve(audience: StaffAudience, { withGuests = false } = {}): ResolvedAudience {
+    const pm = this.deps.playerManager();
+    const guests = withGuests ? pm.getAllSessions().map(session => session.username).filter(isGuestName) : [];
+    const reachable = [...this.deps.accountStore.getAllUsernames().filter(name => this.canReceive(name)), ...guests].sort((a, b) => a.localeCompare(b));
+    if (audience.kind === 'players') return this.resolveNames(audience.usernames, reachable.length, withGuests);
+    const here = reachable.filter(name => !pm.away.has(name));
+    const usernames = audience.kind === 'everyone' ? reachable : this.filterPlayers(audience, here);
+    const passedOver = here.length < reachable.length ? ' (without players who are in another world)' : '';
     return {
       usernames,
-      label: audience.kind === 'everyone' ? 'Everyone' : this.filterLabel(audience),
+      label: audience.kind === 'everyone' ? 'Everyone' : this.filterLabel(audience) + passedOver,
       isEveryone: audience.kind === 'everyone' || coversEveryone(usernames.length, reachable.length),
       unknownNames: [],
       unreachableNames: [],
     };
   }
 
-  private resolveNames(names: readonly string[], reachableCount: number): ResolvedAudience {
+  private resolveNames(names: readonly string[], reachableCount: number, withGuests: boolean): ResolvedAudience {
     const usernames = new Set<string>();
     const unknownNames: string[] = [];
     const unreachableNames: string[] = [];
     for (const name of names) {
       const username = this.deps.accountStore.findByUsername(name)?.username;
-      if (!username) unknownNames.push(name);
+      if (!username && withGuests && isGuestName(name) && this.canBeTold(name)) usernames.add(name);
+      else if (!username) unknownNames.push(name);
       else if (!this.canReceive(username)) unreachableNames.push(username);
       else usernames.add(username);
     }

@@ -192,6 +192,7 @@ async function busyWorld(): Promise<World> {
   refusal(pm.reactToChat(OLD, heard.id, '👍', true));
   refusal(pm.handleGuildAlliance(OLD, { type: 'offer_guild_alliance', target: 'Owls' }));
   w.session('Dee').blockUser(OLD, 'all');
+  pm.away.set({ ...w.session('Gil').toSaveData(), username: 'Abroad', blockedUsers: { [OLD]: 'all' } });
   w.session('Bo').setChatFocus({ channelType: 'dm', channelId: OLD });
   pm.homes['visits'].set('Bo', OLD).set(OLD, 'Gil');
   pm.homes['watching'].add(OLD);

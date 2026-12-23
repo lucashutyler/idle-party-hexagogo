@@ -1302,6 +1302,12 @@ export type {
   FriendInviteLink, FriendInviteLookup, FriendInviteUse, FriendInviteWait, FriendInviteWaitReason, ServerFriendInvitesMessage,
 } from './systems/FriendInviteTypes.js';
 
+// Visits to linked worlds
+export { GUEST_REFUSALS, WS_CLOSE_AWAY, guestRefusalText, isGuestName } from './systems/WorldVisitTypes.js';
+export type {
+  AwayStatus, ClientLeaveVisitMessage, ClientRequestWorldsMessage, ClientVisitWorldMessage, ClientWorldMessage, GuestRefusal, ServerWorldTravelMessage, ServerWorldsMessage, VisitingState, WorldRow,
+} from './systems/WorldVisitTypes.js';
+
 // Staff tools
 export {
   EVERYONE_CONFIRMATION, MAX_AUDIENCE_NAMES, MAX_BROADCAST_TEXT, MAX_GIFT_MESSAGE, MAX_STAFF_GIFT_GOLD, OUTBOUND_CHANNELS, STAFF_SENDER_NAME, VIEW_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, cleanStaffText,

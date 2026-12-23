@@ -82,7 +82,7 @@ export class BroadcastService {
     const channels = parseChannels(raw.channels);
     if (channels.includes('discord') && !this.deps.playerManager().notify.channelsSetUp().includes('discord')) throw new StaffRefusal('Discord isn\'t set up on this server.');
     const audience = parseStaffAudience(raw.audience);
-    const { usernames: chosen, label, unknownNames, unreachableNames } = this.deps.audiences.resolve(audience);
+    const { usernames: chosen, label, unknownNames, unreachableNames } = this.deps.audiences.resolve(audience, { withGuests: true });
     const { notify } = this.deps.playerManager();
     const eventKey = TOPIC_EVENTS[topic];
     const usernames = topic === 'general'
@@ -178,7 +178,7 @@ export class BroadcastService {
     const { notify } = this.deps.playerManager();
     const channels = notify.channelsSetUp();
     const audience: StaffAudience = { kind: 'everyone' };
-    const { usernames, label } = this.deps.audiences.resolve(audience);
+    const { usernames, label } = this.deps.audiences.resolve(audience, { withGuests: true });
     const recipients = usernames.filter(username => (['in_app', ...channels] as const).some(channel => notify.reaches(username, TOPIC_EVENTS.world_event, channel)));
     const effects = describeEventModifiers(event.modifiers);
     const text = cleanStaffText(`${event.name} has started! ${event.description}${effects ? ` (${effects})` : ''}`).slice(0, MAX_BROADCAST_TEXT);
@@ -213,7 +213,7 @@ export class BroadcastService {
   private deliver({ id, text, critical, channels, topic = 'general' }: BroadcastRecord, previewed: readonly string[]): void {
     const pm = this.deps.playerManager();
     const eventKey = TOPIC_EVENTS[topic];
-    const recipients = previewed.filter(username => this.deps.audiences.canReceive(username));
+    const recipients = previewed.filter(username => this.deps.audiences.canBeTold(username));
     const inGame = topic === 'general' ? recipients : recipients.filter(username => pm.notify.reaches(username, eventKey, 'in_app'));
     pm.broadcastServerMessage(text, new Set(inGame));
     const title = topic === 'world_event' ? 'World event' : critical ? 'Important notice' : 'Announcement';
