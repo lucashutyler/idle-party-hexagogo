@@ -121,6 +121,26 @@ describe('WorldCache.foundDungeons', () => {
   });
 });
 
+describe('WorldCache guild halls', () => {
+  it('finds one among the rooms the player has found, their own map first', async () => {
+    const answers: Record<string, unknown> = {
+      '/api/world': {
+        startTile: { col: 0, row: 0 }, maps: [],
+        tiles: [room('a1', 'far', 'hall', 0), room('b1', 'isle', 'hall', 1), room('b2', 'isle', 'plains', 2)],
+        tileTypes: { hall: { id: 'hall', name: 'Hall', icon: '', color: '#888888', traversable: true, guildHall: true } },
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(answers[url] ?? {})));
+    const cache = new WorldCache();
+    expect(cache.hasGuildHall()).toBe(false);
+    await cache.loadWorld();
+    expect(cache.hasGuildHall()).toBe(true);
+    expect(cache.foundGuildHall(['b2'], 'isle')).toBeUndefined();
+    expect(cache.foundGuildHall(['a1', 'b1'], 'isle')!.id).toBe('b1');
+    expect(cache.foundGuildHall(['a1'], 'isle')!.id).toBe('a1');
+  });
+});
+
 describe('WorldCache.hasDice', () => {
   afterEach(() => vi.unstubAllGlobals());
 

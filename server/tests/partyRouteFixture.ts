@@ -51,6 +51,7 @@ export const SEAL_QUEST: QuestDefinition = {
 
 const TILE_TYPES: Record<string, TileTypeDefinition> = {
   plains: { id: 'plains', name: 'Plains', icon: '', color: '#7ec850', traversable: true },
+  hall: { id: 'hall', name: 'Hall', icon: '', color: '#888888', traversable: true, guildHall: true },
   cliff: { id: 'cliff', name: 'Cliff', icon: '', color: '#555555', traversable: false },
 };
 
@@ -59,6 +60,7 @@ const ZONE: ZoneDefinition = { id: ZONE_ID, displayName: 'Test Vale', encounterT
 export interface RouteWorldOptions {
   gates?: Partial<Record<RoomKey, RoomEntryRequirements>>;
   walls?: RoomKey[];
+  halls?: RoomKey[];
   /** One-way doors, from a room to another, on any map. */
   doors?: { from: RoomKey; to: RoomKey }[];
   dungeon?: { definition: DungeonDefinition; entrance: RoomKey };
@@ -72,7 +74,7 @@ function makeWorld(opts: RouteWorldOptions): WorldData {
       id: ROOM[key],
       mapId,
       ...POS[key],
-      type: opts.walls?.includes(key) ? 'cliff' : 'plains',
+      type: opts.walls?.includes(key) ? 'cliff' : opts.halls?.includes(key) ? 'hall' : 'plains',
       zone: ZONE_ID,
       name,
       ...(opts.dungeon?.entrance === key ? { dungeonId: opts.dungeon.definition.id } : {}),

@@ -5,7 +5,7 @@ import type {
   RoomEntryFailure,
   RoomEntryLabels,
   RoomEntryMemberInfo,
-  RoomEntryRequirements,
+  RoomGate,
   RoomLockMember,
   RoomLockRequirement,
   WorldTileDefinition,
@@ -28,7 +28,7 @@ export interface LockMemberFacts {
 
 /** Every unmet requirement of these gates, each once, in check order, with where each member stands on it. */
 export function lockRequirements(
-  gates: readonly (RoomEntryRequirements | undefined)[],
+  gates: readonly (RoomGate | undefined)[],
   members: readonly LockMemberFacts[],
   labels: RoomEntryLabels,
   content: LockContent,
@@ -39,7 +39,7 @@ export function lockRequirements(
   const requirements: RoomLockRequirement[] = [];
   for (const gate of gates) {
     for (const failure of validateRoomEntryAll(gate, infos, labels)) {
-      const key = `${failure.kind}:${failure.itemId ?? failure.questId ?? failure.minLevel}`;
+      const key = `${failure.kind}:${failure.itemId ?? failure.questId ?? failure.minLevel ?? failure.minGuildLevel}`;
       if (seen.has(key)) continue;
       seen.add(key);
       requirements.push(toRequirement(failure, members, content, viewerLevel));
@@ -75,6 +75,7 @@ function toRequirement(
     members: members.map(m => toMember(m, failure, !missing.has(m.info.username), content)),
   };
   if (failure.kind === 'level') requirement.minLevel = failure.minLevel;
+  if (failure.minGuildLevel !== undefined) requirement.minGuildLevel = failure.minGuildLevel;
   if (failure.kind === 'item') requirement.itemName = failure.itemName;
   if (failure.kind === 'quest' && failure.questId) {
     requirement.questId = failure.questId;

@@ -1,5 +1,5 @@
-import { BASE_GUILD_LIMITS, guildBankDay, guildLevelAt, guildLimits, guildPerkNeeds, guildPointsLeft } from '@idle-party-rpg/shared';
-import type { GuildLevelRules, GuildLimits, GuildPerkStanding, MonsterTier, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
+import { BASE_GUILD_LIMITS, guildBankDay, guildLevelAt, guildLimits, guildPerkNeeds, guildPointsLeft, hallStylePerks } from '@idle-party-rpg/shared';
+import type { GuildHallStyle, GuildHallStyles, GuildLevelRules, GuildLimits, GuildPerkStanding, MonsterTier, ServerGuildProgressMessage } from '@idle-party-rpg/shared';
 import type { GuildData } from './GuildStore.js';
 import { GUILD_LEADER_ONLY, NOT_IN_A_GUILD } from './GuildSystem.js';
 import type { GuildSystem } from './GuildSystem.js';
@@ -31,6 +31,33 @@ export class GuildLevels {
     if (!guild.perks) return BASE_GUILD_LIMITS;
     const rules = this.rules();
     return rules ? guildLimits(rules, guild.perks) : BASE_GUILD_LIMITS;
+  }
+
+  /** The look the guild's hall has. Undefined for the room's own, also while the content lacks the chosen one. */
+  hallStyleOf(guild: GuildData): GuildHallStyle | undefined {
+    return guild.hallStyle === undefined ? undefined : this.ownedHallStyles(guild).find(({ id }) => id === guild.hallStyle);
+  }
+
+  /** Undefined in a world without looks for the hall. */
+  hallStylesOf(guild: GuildData): GuildHallStyles | undefined {
+    if (hallStylePerks(this.rules()).length === 0) return undefined;
+    const chosen = this.hallStyleOf(guild)?.id;
+    return { owned: this.ownedHallStyles(guild), ...(chosen === undefined ? {} : { chosen }) };
+  }
+
+  /** Leader only. Null goes back to the room's own look. */
+  setHallStyle(leader: string, guildId: string, perkId: string | null): GuildData | string {
+    const guild = this.guilds.getPlayerGuild(leader);
+    if (!guild) return NOT_IN_A_GUILD;
+    if (guild.info.id !== guildId) return ANOTHER_GUILD;
+    if (guild.info.leaderUsername !== leader) return GUILD_LEADER_ONLY;
+    const style = this.ownedHallStyles(guild).find(({ id }) => id === perkId);
+    if (perkId !== null && !style) return 'Your guild doesn\'t have that look.';
+    if (this.hallStyleOf(guild)?.id === style?.id) return guild;
+    if (style) guild.hallStyle = style.id;
+    else delete guild.hallStyle;
+    this.guilds.record(guild, { kind: 'hall_style', actor: leader, ...(style ? { detail: style.name } : {}) });
+    return guild;
   }
 
   /** Leader only, and for good. */
@@ -83,6 +110,10 @@ export class GuildLevels {
       earnedToday: this.today(guild).members.find(m => m.username === reader)?.xp ?? 0,
       memberDailyCap: rules.memberDailyCap,
     };
+  }
+
+  private ownedHallStyles({ perks = [] }: GuildData): GuildHallStyle[] {
+    return hallStylePerks(this.rules()).filter(({ id }) => perks.includes(id)).map(({ id, name }) => ({ id, name }));
   }
 
   private earn(guild: GuildData, usernames: readonly string[], amountOf: (rules: GuildLevelRules) => number): number | null {

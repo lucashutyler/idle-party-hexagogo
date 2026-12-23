@@ -88,15 +88,15 @@ export class UnlockSystem {
   }
 
   /**
-   * Unlock all traversable adjacent tiles to the given tile.
+   * Unlock all traversable adjacent tiles to the given tile, or those `opens` picks.
    * Returns the list of newly unlocked tiles.
    */
-  unlockAdjacentTiles(tile: HexTile): HexTile[] {
+  unlockAdjacentTiles(tile: HexTile, opens: (neighbor: HexTile) => boolean = () => true): HexTile[] {
     const neighbors = this.grid.getAllNeighbors(tile.coord);
     const newlyUnlocked: HexTile[] = [];
 
     for (const neighbor of neighbors) {
-      if (neighbor.isTraversable && !this.unlockedKeys.has(neighbor.id)) {
+      if (neighbor.isTraversable && !this.unlockedKeys.has(neighbor.id) && opens(neighbor)) {
         this.add(neighbor.id);
         newlyUnlocked.push(neighbor);
       }

@@ -52,6 +52,17 @@ describe('renderLockCard', () => {
     expect(host.querySelector('.lock-card-members')).toBeNull();
   });
 
+  it('says what a guild gate asks, alone and in a party', () => {
+    const guild = (minGuildLevel?: number): RoomLockInfo => ({
+      roomId: 'r-gate', requirements: [{ kind: 'guild', ...(minGuildLevel ? { minGuildLevel } : {}), members: [{ username: 'ana', met: false }, { username: 'bo', met: false }] }],
+    });
+    const party = context({ humans: [member('ana', 'owner'), member('bo', 'member')] });
+    expect(texts(render(guild()), '.lock-card-need-text')).toEqual(['You need to be in a guild']);
+    expect(texts(render(guild(3)), '.lock-card-need-text')).toEqual(['Your guild needs level 3']);
+    expect(texts(render(guild(3), party), '.lock-card-need-text')).toEqual(["The owner's guild needs level 3"]);
+    expect(actions(render(guild(3), party)).filter(text => text?.startsWith('Remove'))).toEqual([]);
+  });
+
   it('gives a party a tick or a cross for each member, with their level and next step', () => {
     const humans = [member('ana', 'owner'), member('bo', 'member'), member('cy', 'member')];
     const host = render({

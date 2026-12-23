@@ -34,18 +34,20 @@ export function levelEtaText(seconds: number | null): string {
   return 'over a month';
 }
 
-/** `paused`: the level limit holding this player's XP, when one does. */
+/** `paused`: the level limit holding this player's XP, when one does. `training`: the party is in a guild hall. */
 export function xpGaugeLines(
   gauge: ClientXpGauge | undefined,
   char: { level: number; xp: number; xpForNextLevel: number },
   longFight: boolean,
   paused: LevelLimit | null = null,
+  training = false,
 ): XpGaugeLines {
   if (paused) {
     const text = pausedLimitText(paused);
     return { rate: text.title, level: text.fix };
   }
   const next = `Level ${char.level + 1}`;
+  if (training) return { rate: '0 XP/hr: training pays nothing', level: `${next}: not from here` };
   if (gauge?.noXp) return { rate: '0 XP/hr: this room pays no XP', level: `${next}: not from here` };
   if (gauge?.basis === 'run') {
     return { rate: gauge.perHour === undefined ? 'Measuring' : `${formatXpAmount(gauge.perHour)} XP/hr this run so far`, level: null };

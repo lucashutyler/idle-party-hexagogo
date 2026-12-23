@@ -22,6 +22,21 @@ export interface RoomEntryRequirements {
   requiredItemId?: string;
   /** Quests every member must have completed (turned in). */
   requiredQuestIds?: string[];
+  /** Everyone must belong to the party owner's guild or its ally, and that guild must have this level. */
+  minGuildLevel?: number;
+}
+
+/** A room's whole gate. `guildHall` comes from its tile type and is never authored on a gate. */
+export interface RoomGate extends RoomEntryRequirements {
+  guildHall?: true;
+}
+
+/** The guild of one member, as a gate sees it. */
+export interface RoomEntryGuild {
+  id: string;
+  /** Guilds start at level 1, also in a world without guild levels. */
+  level: number;
+  allyId?: string;
 }
 
 /**
@@ -37,6 +52,9 @@ export interface RoomEntryMemberInfo {
   equippedItemIds: ReadonlySet<string>;
   /** Quest IDs this member has turned in. */
   completedQuestIds: ReadonlySet<string>;
+  guild?: RoomEntryGuild;
+  /** The party's owner, whose guild the others are measured against. Without one it is the first member. */
+  owner?: true;
 }
 
 /** Display-name resolvers so the validator can produce player-facing prose. */
@@ -46,7 +64,7 @@ export interface RoomEntryLabels {
 }
 
 /** Which kind of requirement was unmet. */
-export type RoomEntryFailureKind = 'item' | 'level' | 'quest';
+export type RoomEntryFailureKind = 'item' | 'level' | 'quest' | 'guild';
 
 /**
  * A single unmet requirement plus the members who don't satisfy it.
@@ -64,6 +82,8 @@ export interface RoomEntryFailure {
   questName?: string;
   /** Set when kind === 'level'. */
   minLevel?: number;
+  /** Set when kind === 'guild' and only the guild's level is too low. */
+  minGuildLevel?: number;
   /** The room whose gate failed; for a door, the room the door is in. */
   roomId?: string;
   /** The failing room or door lies on the way, not at the destination. */
@@ -75,8 +95,9 @@ export interface RoomEntryFailure {
 }
 
 /** True when a gate constrains nothing (undefined, or every field unset/empty). */
-export function isRoomGateEmpty(reqs: RoomEntryRequirements | undefined): boolean {
+export function isRoomGateEmpty(reqs: RoomGate | undefined): boolean {
   if (!reqs) return true;
+  if (reqs.guildHall || reqs.minGuildLevel !== undefined) return false;
   if (reqs.minLevel !== undefined) return false;
   if (reqs.requiredItemId) return false;
   if (reqs.requiredQuestIds && reqs.requiredQuestIds.length > 0) return false;
@@ -95,11 +116,13 @@ export function toRoomRequirements(
   const itemId = reqs?.requiredItemId || legacyRequiredItemId || undefined;
   const questIds = reqs?.requiredQuestIds && reqs.requiredQuestIds.length > 0 ? reqs.requiredQuestIds : undefined;
   const minLevel = reqs?.minLevel;
-  if (itemId === undefined && questIds === undefined && minLevel === undefined) return undefined;
+  const minGuildLevel = reqs?.minGuildLevel;
+  if (itemId === undefined && questIds === undefined && minLevel === undefined && minGuildLevel === undefined) return undefined;
   const out: RoomEntryRequirements = {};
   if (minLevel !== undefined) out.minLevel = minLevel;
   if (itemId !== undefined) out.requiredItemId = itemId;
   if (questIds !== undefined) out.requiredQuestIds = questIds;
+  if (minGuildLevel !== undefined) out.minGuildLevel = minGuildLevel;
   return out;
 }
 
@@ -122,9 +145,11 @@ export function mergeRoomRequirements(
   const minLevel = override.minLevel ?? base.minLevel;
   const requiredItemId = override.requiredItemId ?? base.requiredItemId;
   const requiredQuestIds = override.requiredQuestIds ?? base.requiredQuestIds;
+  const minGuildLevel = override.minGuildLevel ?? base.minGuildLevel;
   if (minLevel !== undefined) merged.minLevel = minLevel;
   if (requiredItemId !== undefined) merged.requiredItemId = requiredItemId;
   if (requiredQuestIds !== undefined) merged.requiredQuestIds = requiredQuestIds;
+  if (minGuildLevel !== undefined) merged.minGuildLevel = minGuildLevel;
   return merged;
 }
 
@@ -141,12 +166,13 @@ export interface RoomGateSource {
  */
 export function resolveTileRequirements(
   tile: RoomGateSource | undefined,
-  tileType: RoomGateSource | undefined,
-): RoomEntryRequirements | undefined {
-  return mergeRoomRequirements(
+  tileType: (RoomGateSource & { guildHall?: true }) | undefined,
+): RoomGate | undefined {
+  const gate = mergeRoomRequirements(
     toRoomRequirements(tileType?.entryRequirements, tileType?.requiredItemId),
     toRoomRequirements(tile?.entryRequirements, tile?.requiredItemId),
   );
+  return tileType?.guildHall === true ? { ...gate, guildHall: true } : gate;
 }
 
 /**
@@ -157,11 +183,11 @@ export function resolveTileRequirements(
  * gate has always had. Pure and deterministic so it can be unit-tested and
  * reused on client and server, mirroring `validateDungeonEntry`.
  *
- * Checks run item → level → quest so that a purely item-gated room produces
+ * Checks run item → level → quest → guild so that a purely item-gated room produces
  * exactly the rejection it produced before this model existed.
  */
 export function validateRoomEntry(
-  reqs: RoomEntryRequirements | undefined,
+  reqs: RoomGate | undefined,
   members: RoomEntryMemberInfo[],
   labels?: RoomEntryLabels,
 ): RoomEntryFailure | null {
@@ -170,11 +196,11 @@ export function validateRoomEntry(
 
 /**
  * Every unmet requirement, in the order {@link validateRoomEntry} checks them
- * (item → level → each quest in list order), so its first entry is exactly
+ * (item → level → each quest in list order → guild), so its first entry is exactly
  * what `validateRoomEntry` returns. Empty when entry is allowed.
  */
 export function validateRoomEntryAll(
-  reqs: RoomEntryRequirements | undefined,
+  reqs: RoomGate | undefined,
   members: RoomEntryMemberInfo[],
   labels?: RoomEntryLabels,
 ): RoomEntryFailure[] {
@@ -223,5 +249,34 @@ export function validateRoomEntryAll(
     }
   }
 
+  const guildFailure = checkGuild(reqs, members);
+  if (guildFailure) failures.push(guildFailure);
   return failures;
+}
+
+/** The guild that hosts these members in a hall: the owner's, as long as everyone is in it or its ally. */
+export function hostGuildOf(members: readonly Pick<RoomEntryMemberInfo, 'guild' | 'owner'>[]): RoomEntryGuild | undefined {
+  const host = (members.find(m => m.owner) ?? members[0])?.guild;
+  return host && members.every(m => belongsWith(host, m.guild)) ? host : undefined;
+}
+
+function belongsWith(host: RoomEntryGuild, guild: RoomEntryGuild | undefined): boolean {
+  return guild !== undefined && (guild.id === host.id || guild.allyId === host.id);
+}
+
+function checkGuild({ guildHall, minGuildLevel }: RoomGate, members: RoomEntryMemberInfo[]): RoomEntryFailure | null {
+  if (!guildHall && minGuildLevel === undefined) return null;
+  const host = hostGuildOf(members);
+  if (!host) {
+    const owners = (members.find(m => m.owner) ?? members[0])?.guild;
+    const missing = members.filter(m => !(owners ? belongsWith(owners, m.guild) : m.guild));
+    return { kind: 'guild', missingPlayers: missing.map(m => m.username), reason: 'Only members of one guild can enter this room.' };
+  }
+  if (minGuildLevel === undefined || host.level >= minGuildLevel) return null;
+  return {
+    kind: 'guild',
+    minGuildLevel,
+    missingPlayers: members.filter(m => m.guild?.id === host.id).map(m => m.username),
+    reason: `Your guild needs level ${minGuildLevel} to enter this room.`,
+  };
 }

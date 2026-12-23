@@ -1,5 +1,6 @@
 import {
   ELEMENT_RESIST_FIELDS,
+  GUILD_PERK_AMOUNT_KINDS,
   GUILD_PERK_EFFECTS,
   HIGH_ITEM_ELEMENT_RESIST_PERCENT,
   areasReachedFrom,
@@ -10,16 +11,20 @@ import {
   indexItemSources,
   isAuthoredMonsterLevel,
   isGridShape,
+  isGuildHallType,
   isTileTraversable,
   loreProblems,
   prepareScenery,
+  resolveTileRequirements,
   unseenScenery,
   tileLookProblems,
   suggestTierFromHp,
   SEED_TILE_TYPES,
   THEME_COLORS,
   activeGuildLevels,
+  guildPerkAmount,
   guildPointsAt,
+  hallStylePerks,
   isFaintSetLook,
   isSetLook,
   isSoldCosmetic,
@@ -33,7 +38,7 @@ import {
   salePercent,
   floorSources,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, GameRules, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -78,12 +83,11 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
     if (entries.length > 0) advice.push({ rule, type, title, ids: entries.map(entry => entry.id) });
   };
 
-  advice.push(...guildPerkAdvice(snapshot.gameRules));
+  advice.push(...guildPerkAdvice(snapshot.gameRules), ...hallStyleAdvice(snapshot));
   if (activeSoloHelp(snapshot.gameRules) && !monsters.some(m => isAuthoredMonsterLevel(m.level) && !isBossTier(m.tier))) {
     advice.push({ rule: 'solo-help-no-levels', type: 'gameRules', title: 'Solo help is on, but no monster below boss tier has a level set, so it does nothing', ids: ['soloHelp'] });
   }
   add('gear-no-value', 'items', 'Gear with no gold value set, so it sells for 1', items.filter(i => i.equipSlot && i.value === undefined));
-  add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
 
   add('item-resist-high', 'items', `Items with more than ${HIGH_ITEM_ELEMENT_RESIST_PERCENT}% resistance to one element, which one piece reaches on its own`,
     items.filter(i => ELEMENT_RESIST_FIELDS.some(field => (i[field] ?? 0) > HIGH_ITEM_ELEMENT_RESIST_PERCENT)));
@@ -122,6 +126,24 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
 
   const monstersIn = (list: typeof encounters) => new Set(list.flatMap(e => [...(e.monsterPool ?? []), ...(e.placements ?? [])].map(entry => entry.monsterId)));
   const metIds = monstersIn(encounters);
+  const typeOf = new Map((snapshot.tileTypes ?? []).map(type => [type.id, type]));
+  const zoneTables = new Map(zones.map(zone => [zone.id, zone.encounterTable]));
+  const fightsIn = (rooms: readonly WorldTileDefinition[]) => {
+    const rolled = rooms.flatMap(room => (room.encounterTable?.length ? room.encounterTable : zoneTables.get(room.zone)) ?? []);
+    return new Set(rolled.map(entry => entry.encounterId));
+  };
+  const halls = world.tiles.filter(room => isGuildHallType(typeOf.get(room.type)));
+  const hallFights = fightsIn(halls);
+  const hallEncounters = encounters.filter(e => hallFights.has(e.id));
+  const hallMonsters = monstersIn(hallEncounters);
+  const paidFights = new Set([
+    ...fightsIn(world.tiles.filter(room => !halls.includes(room))),
+    ...dungeons.flatMap(d => floorSources(d).flatMap(f => (f.encounterTable ?? []).map(entry => entry.encounterId))),
+    ...bosses.map(boss => boss.encounterId),
+  ]);
+  const paidMonsters = monstersIn(encounters.filter(e => paidFights.has(e.id)));
+  const onlyInHalls = (id: string) => hallMonsters.has(id) && !paidMonsters.has(id);
+  add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length && !onlyInHalls(m.id)));
   add('monster-unused', 'monsters', 'Monsters no encounter uses', monsters.filter(m => !metIds.has(m.id)));
 
   const placed = (field: 'shopId' | 'npcId' | 'dungeonId' | 'zone') => new Set(world.tiles.map(t => t[field]));
@@ -185,6 +207,19 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   const cutOff = roomsCutOff(snapshot);
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', cutOff);
   add('inn-cut-off', 'rooms', 'Inns no path or door leads to, so nobody can find them', cutOff.filter(room => room.inn));
+  add('hall-cut-off', 'rooms', 'Guild halls no path or door leads to, so no guild can get in', cutOff.filter(room => halls.includes(room)));
+  const passiveIds = new Set(monsters.filter(m => m.passive).map(m => m.id));
+  const isAllPassive = (e: (typeof encounters)[number]) => {
+    const ids = [...monstersIn([e])];
+    return ids.length > 0 && ids.every(id => passiveIds.has(id));
+  };
+  add('hall-encounter-passive', 'encounters', 'Encounters in a guild hall with only passive monsters, so each fight ends after one round and nobody can train', hallEncounters.filter(isAllPassive));
+  add('hall-monster-fights', 'monsters', 'Monsters in a guild hall that deal damage, so a party there can lose its training', monsters.filter(m => hallMonsters.has(m.id) && m.damage > 0));
+  add('hall-monster-pays', 'monsters', 'Monsters in a guild hall with XP, gold or drops, which nobody gets there', monsters.filter(m => hallMonsters.has(m.id) && (m.xp > 0 || m.goldMax > 0 || (m.drops?.length ?? 0) > 0)));
+  const topGuildLevel = 1 + (activeGuildLevels(snapshot.gameRules)?.levels.length ?? 0);
+  const needsMore = (reqs: { minGuildLevel?: number } | undefined) => (reqs?.minGuildLevel ?? 1) > topGuildLevel;
+  add('guild-gate-too-high', 'rooms', `Rooms and doors that need a guild level above ${topGuildLevel}, the highest a guild can reach in this world, so nobody gets in`,
+    world.tiles.filter(room => needsMore(resolveTileRequirements(room, typeOf.get(room.type))) || room.transitions?.some(link => needsMore(link.entryRequirements))));
 
   const lore = await soundLore(snapshot.lore);
   const cutOffIds = new Set(cutOff.map(room => room.id));
@@ -299,10 +334,10 @@ function guildPerkAdvice(rules: GameRules | undefined): ContentAdvice[] {
   const { levels, perks } = guildLevels;
   const levelOf = new Map(perks.map(perk => [perk.id, perk.level]));
   const topPoints = guildPointsAt(guildLevels, levels.length + 1);
-  const overLimit = (Object.keys(GUILD_PERK_EFFECTS) as GuildPerkEffectKind[]).flatMap((kind) => {
+  const overLimit = GUILD_PERK_AMOUNT_KINDS.flatMap((kind) => {
     const ofKind = perks.filter(perk => perk.effect.kind === kind);
     const { base, most } = GUILD_PERK_EFFECTS[kind];
-    return base + ofKind.reduce((sum, perk) => sum + perk.effect.amount, 0) > most ? ofKind : [];
+    return base + guildPerkAmount(ofKind, kind) > most ? ofKind : [];
   });
   const found = [
     { rule: 'guild-perks-points', title: `Guild perks that cost more together than the ${topPoints} points all levels give`, perks: perks.reduce((sum, perk) => sum + perk.cost, 0) > topPoints ? perks : [] },
@@ -310,6 +345,23 @@ function guildPerkAdvice(rules: GameRules | undefined): ContentAdvice[] {
     { rule: 'guild-perks-limit', title: 'Guild perks that together pass the most a guild can have, so part of them does nothing', perks: overLimit },
   ];
   return found.filter(advice => advice.perks.length > 0).map(({ rule, title, perks: about }) => ({ rule, type: 'gameRules', title, ids: about.map(perk => perk.id) }));
+}
+
+function hallStyleAdvice({ gameRules, tileTypes, world }: ContentSnapshot): ContentAdvice[] {
+  const styles = hallStylePerks(activeGuildLevels(gameRules));
+  const hallTypes = new Set((tileTypes ?? []).filter(isGuildHallType).map(type => type.id));
+  if (styles.length === 0 || world.tiles.some(room => hallTypes.has(room.type))) return [];
+  return [{ rule: 'hall-style-no-hall', type: 'gameRules', title: 'Looks for the guild hall in a world without one', ids: styles.map(perk => perk.id) }];
+}
+
+/** What a draft names a picture for and does nothing without. */
+export async function findMissingArt(snapshot: ContentSnapshot, assets: AssetStore): Promise<ContentAdvice[]> {
+  const bare: string[] = [];
+  for (const { id } of hallStylePerks(activeGuildLevels(snapshot.gameRules))) if (!(await assets.has('guild-hall', id))) bare.push(id);
+  return [
+    ...await findMissingSheets(snapshot, assets),
+    ...(bare.length > 0 ? [{ rule: 'hall-style-no-art', type: 'gameRules', title: 'Looks for the guild hall with no picture uploaded, so they change nothing', ids: bare } as const] : []),
+  ];
 }
 
 /** Scenery whose sheet isn't uploaded, so its map keeps its usual look. */

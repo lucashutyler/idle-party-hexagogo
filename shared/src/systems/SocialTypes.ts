@@ -399,6 +399,8 @@ export interface ClientSocialState {
   guildWarRev?: string;
   /** The guild's level; absent in a world without guild levels. Its XP changes with every fight, so only `guild_progress` has it. */
   guildLevel?: number;
+  /** The looks the guild can give its hall; absent in a world that has none. */
+  guildHallStyles?: import('./GuildHallTypes.js').GuildHallStyles;
   /** The guild's planned events, soonest first. */
   guildEvents?: import('./GuildEventTypes.js').GuildEventInfo[];
   party: GamePartyInfo | null;

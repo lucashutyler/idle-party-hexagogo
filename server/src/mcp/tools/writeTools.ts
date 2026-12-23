@@ -39,6 +39,8 @@ const ROOM_REQUIREMENTS_SCHEMA = z.object({
     .describe('Item every party member must have equipped.'),
   requiredQuestIds: z.array(z.string()).optional()
     .describe('Quests every party member must have completed (turned in).'),
+  minGuildLevel: z.number().int().min(1).optional()
+    .describe("Everyone must be in the party owner's guild or its ally, and that guild must have this level. Every guild has level 1, also in a world without guild levels."),
 });
 
 /** Loose on purpose: `cutsceneProblems` checks it and says what is wrong. */
@@ -110,6 +112,7 @@ const GUILD_PERK_SCHEMA = z.strictObject({
   effect: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('bank_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.bank_slots.max) }),
     z.strictObject({ kind: z.literal('event_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.event_slots.max) }),
+    z.strictObject({ kind: z.literal('hall_style') }).describe("A look the leader can give the guild hall. Its picture is asset kind 'guild-hall' under the perk's id."),
   ]),
 });
 

@@ -34,6 +34,7 @@ import { actionLabel, bindAction, getRoomActions, lockTravel, questMarks } from 
 import type { RoomAction, RoomActionLookups, RoomContents } from '../ui/RoomActions';
 import { previewRoomLock, previewTravelLock, roomLockLines, roomRequirements } from '../ui/RoomEntryCheck';
 import { ShopPopup } from '../ui/ShopPopup';
+import { partyHallStyle } from '../ui/guildHall';
 import { roomEffectLines } from '../ui/worldEffects';
 import { stationNote, stationOf } from '../ui/craftStation';
 import { EmotePanel } from '../ui/EmotePanel';
@@ -55,7 +56,6 @@ import type { WorldView } from '../ui/WorldView';
 import type { InnWindow } from '../ui/InnWindow';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
 import { metMonsterNames } from '../ui/metMonsters';
-import type { MonsterRoom } from '../ui/metMonsters';
 import { showMapToast } from '../ui/MapToast';
 import { CURSOR_KEYS, nextRoom } from '../ui/mapCursor';
 import type { CursorDirection } from '../ui/mapCursor';
@@ -878,7 +878,7 @@ export class MapScreen implements Screen {
     this.unsubscribeCodex?.();
     this.unsubscribeCodex = this.gameClient.onCodex((codex) => {
       const shown = this.roomView?.roomId ? this.worldCache.getTileByGuid(this.roomView.roomId) : undefined;
-      if (shown) this.roomView!.updateMetMonsters(shown.id, metMonsterNames(shown, codex));
+      if (shown) this.roomView!.updateMetMonsters(shown.id, metMonsterNames(shown, codex, this.isHall(shown)));
     });
     this.roomStatus = new RoomStatusPanel(
       this.container,
@@ -1040,6 +1040,7 @@ export class MapScreen implements Screen {
       forecastTileId: this.remoteForecastTileId(info, tileDef, state),
       inDungeon: !!state?.dungeon,
       paysNoXp: !!tileDef?.noXp,
+      hall: this.isHall(tileDef) ? { styleId: partyHallStyle(state) } : undefined,
       levels: band ? { text: levelBandText(band), danger: isLevelDanger(band, partyBestLevel(state)) } : null,
       mainStory: info.mainStory?.[0] ?? null,
       partyFog: !!info.partyFog,
@@ -1053,6 +1054,10 @@ export class MapScreen implements Screen {
       partyHasOthers: this.partyHasOthers(state),
       lockContext: this.lockContext(state),
     };
+  }
+
+  private isHall(room: WorldTileDefinition | undefined): boolean {
+    return room !== undefined && !!this.worldCache.getTileTypeDef(room.type)?.guildHall;
   }
 
   /** Null for any room but a guild room the player has found. Asks for what the mark leaves out. */
@@ -1183,18 +1188,20 @@ export class MapScreen implements Screen {
     this.roomView.effects = info.isUnlocked || info.isCurrentTile ? roomEffectLines(tileDef, this.worldCache) : [];
     this.roomView.station = info.isUnlocked || info.isCurrentTile ? stationNote(tileDef?.type, state, this.worldCache) : null;
     this.roomView.guildRoom = this.guildRoomOf(tileDef?.id, state);
+    this.roomView.guildHall = info.isCurrentTile ? state?.guildHall ?? null : null;
+    this.roomView.remoteHall = !info.isCurrentTile && info.isUnlocked && this.isHall(tileDef);
     this.roomView.boss = info.isUnlocked && tileDef ? this.bossCardOf(tileDef.id, state) : null;
     this.roomView.show(info);
   }
 
   /** Asks for the Codex when there is none yet or it may have aged; what is cached answers meanwhile. */
-  private monstersMetIn(room: MonsterRoom): string[] | null {
+  private monstersMetIn(room: WorldTileDefinition): string[] | null {
     const now = Date.now();
     if (!this.gameClient.lastCodex || this.codexAskedAt === null || now - this.codexAskedAt >= CODEX_REFRESH_MS) {
       this.codexAskedAt = now;
       this.gameClient.requestCodex();
     }
-    return metMonsterNames(room, this.gameClient.lastCodex);
+    return metMonsterNames(room, this.gameClient.lastCodex, this.isHall(room));
   }
 
   private openCurrentRoom(): void {
@@ -1566,6 +1573,7 @@ export class MapScreen implements Screen {
       roomName: tile.name || 'Unnamed Room',
       actions: this.currentRoomActions(state),
       othersHere: this.viewedMapId ? 0 : this.map?.countOthersAt(state.party.col, state.party.row) ?? 0,
+      training: !!state.guildHall && !run,
       dungeonRun: run && { name: run.name, floor: run.floor, totalFloors: run.totalFloors },
     });
   }

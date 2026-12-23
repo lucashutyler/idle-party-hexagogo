@@ -25,6 +25,7 @@ interface StateParts {
   questNames?: Record<string, string>;
   itemNames?: Record<string, string>;
   noCharacter?: boolean;
+  guild?: { level?: number; members: string[] };
 }
 
 function makeState(parts: StateParts = {}): ServerStateMessage {
@@ -37,6 +38,7 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
     social: {
       party: parts.members === null ? null : { id: 'p1', members: (parts.members ?? [{ username: 'alice' }]) },
       allPlayers: parts.allPlayers ?? [],
+      ...(parts.guild ? { guild: { id: 'g1' }, guildLevel: parts.guild.level, guildMembers: parts.guild.members.map(username => ({ username })) } : {}),
     },
   } as unknown as ServerStateMessage;
 }
@@ -49,6 +51,28 @@ describe('previewRoomLock', () => {
     expect(previewRoomLock({}, makeState())).toBeNull();
     expect(previewRoomLock({ minLevel: 50 }, null)).toBeNull();
     expect(previewRoomLock({ minLevel: 50 }, makeState({ noCharacter: true }))).toBeNull();
+  });
+
+  it('knows a guild hall is shut without a guild, and open with one', () => {
+    const outsider = previewRoomLock({ guildHall: true }, makeState())!;
+    expect(outsider[0].kind).toBe('guild');
+    expect(roomLockLines(outsider, makeState())).toEqual(['You need to be in a guild']);
+    expect(previewRoomLock({ guildHall: true }, makeState({ guild: { members: ['alice'] } }))).toBeNull();
+  });
+
+  it('compares the guild\'s level, and level 1 stands in for a world without them', () => {
+    const state = makeState({ guild: { level: 2, members: ['alice'] } });
+    expect(roomLockLines(previewRoomLock({ minGuildLevel: 3 }, state)!, state)).toEqual(['Your guild needs level 3']);
+    expect(previewRoomLock({ minGuildLevel: 2 }, state)).toBeNull();
+    expect(previewRoomLock({ minGuildLevel: 1 }, makeState({ guild: { members: ['alice'] } }))).toBeNull();
+  });
+
+  it('leaves a party of several guilds to the server, but still checks the rest of the gate', () => {
+    const state = makeState({ level: 3, members: [{ username: 'alice', role: 'owner' }, { username: 'bob', role: 'member', level: 9 }], guild: { members: ['alice'] } });
+    expect(previewRoomLock({ guildHall: true }, state)).toBeNull();
+    expect(previewRoomLock({ guildHall: true, minLevel: 8 }, state)?.map(f => f.kind)).toEqual(['level']);
+    const mates = makeState({ members: [{ username: 'alice', role: 'owner' }, { username: 'bob', role: 'member', level: 9 }], guild: { members: ['alice', 'bob'] } });
+    expect(lockPreviewKey(mates)).not.toBe(lockPreviewKey(state));
   });
 
   it('opens for an enhanced copy of the item', () => {

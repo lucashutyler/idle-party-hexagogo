@@ -4,8 +4,10 @@ import type {
   GamePartyMember,
   MapTransitionLink,
   RoomEntryFailure,
+  RoomEntryGuild,
   RoomEntryMemberInfo,
   RoomEntryRequirements,
+  RoomGate,
   ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
@@ -22,7 +24,7 @@ type TileTypeLookup = Pick<WorldCache, 'getTileTypeDef'>;
 const completedIdsByHistory = new WeakMap<readonly CompletedQuestEntry[], ReadonlySet<string>>();
 
 /** A room's whole gate: its tile type's, overridden field by field by its own. */
-export function roomRequirements(def: WorldTileDefinition, worldCache: TileTypeLookup): RoomEntryRequirements | undefined {
+export function roomRequirements(def: WorldTileDefinition, worldCache: TileTypeLookup): RoomGate | undefined {
   return resolveTileRequirements(def, worldCache.getTileTypeDef(def.type));
 }
 
@@ -30,11 +32,12 @@ export function roomRequirements(def: WorldTileDefinition, worldCache: TileTypeL
  * What would keep this party out of a room with `reqs`, or null when nothing would or the client can't tell.
  * Other members' items and quests are invisible to the client, so only their level can block.
  */
-export function previewRoomLock(reqs: RoomEntryRequirements | undefined, state: ServerStateMessage | null): RoomEntryFailure[] | null {
+export function previewRoomLock(reqs: RoomGate | undefined, state: ServerStateMessage | null): RoomEntryFailure[] | null {
   if (!state || !reqs || isRoomGateEmpty(reqs)) return null;
-  const members = gateMembers(reqs, state);
+  const gate = knowsGuilds(state) ? reqs : { ...reqs, guildHall: undefined, minGuildLevel: undefined };
+  const members = gateMembers(gate, state);
   if (!members) return null;
-  const failures = validateRoomEntryAll(reqs, members, {
+  const failures = validateRoomEntryAll(gate, members, {
     itemName: id => state.itemDefinitions?.[id]?.name,
     questName: id => state.questDefinitions?.[id]?.name,
   });
@@ -59,7 +62,8 @@ export function lockPreviewKey(state: ServerStateMessage | null): string {
   const completed = state.completedQuests ?? [];
   const equipped = [...equippedIds(character)].sort().join(',');
   const members = otherMembers(state).map(m => `${m.username}:${memberLevel(m, state) ?? '?'}`).join(',');
-  return `${character.level}|${completed.length}|${completed[completed.length - 1]?.questId ?? ''}|${equipped}|${members}`;
+  const guild = `${state.social?.guild?.id ?? ''}:${state.social?.guildLevel ?? ''}:${knowsGuilds(state)}`;
+  return `${character.level}|${guild}|${completed.length}|${completed[completed.length - 1]?.questId ?? ''}|${equipped}|${members}`;
 }
 
 /** One player-facing line per unmet requirement, naming only what this player has already seen. */
@@ -85,7 +89,13 @@ function failureLines(failure: RoomEntryFailure, state: ServerStateMessage | nul
     }
     case 'level':
       return levelLines(failure, state);
+    case 'guild':
+      return [failure.minGuildLevel !== undefined ? `Your guild needs level ${failure.minGuildLevel}` : guildLockText(!state || otherMembers(state).length === 0)];
   }
+}
+
+export function guildLockText(solo: boolean): string {
+  return solo ? 'You need to be in a guild' : "Everyone must be in the party owner's guild or its ally";
 }
 
 function levelLines(failure: RoomEntryFailure, state: ServerStateMessage | null): string[] {
@@ -115,6 +125,8 @@ function gateMembers(reqs: RoomEntryRequirements, state: ServerStateMessage): Ro
     equippedItemIds: equippedIds(character),
     completedQuestIds: completedQuestIds(state),
   }];
+  const guild = ownGuild(state);
+  if (guild) members[0].guild = guild;
   const assumedItems = new Set(reqs.requiredItemId ? [reqs.requiredItemId] : []);
   const assumedQuests = new Set(reqs.requiredQuestIds ?? []);
   for (const member of otherMembers(state)) {
@@ -125,9 +137,21 @@ function gateMembers(reqs: RoomEntryRequirements, state: ServerStateMessage): Ro
       level: level ?? 0,
       equippedItemIds: assumedItems,
       completedQuestIds: assumedQuests,
+      ...(guild ? { guild } : {}),
     });
   }
   return members;
+}
+
+/** Another guild's members can't be told apart, so a mixed party's guilds are for the server to judge. */
+function knowsGuilds(state: ServerStateMessage): boolean {
+  const mates = new Set((state.social?.guildMembers ?? []).map(m => m.username));
+  return otherMembers(state).every(m => mates.has(m.username));
+}
+
+function ownGuild(state: ServerStateMessage): RoomEntryGuild | undefined {
+  const guild = state.social?.guild;
+  return guild ? { id: guild.id, level: state.social?.guildLevel ?? 1, allyId: state.social?.guildAlliance?.guildId } : undefined;
 }
 
 function completedQuestIds(state: ServerStateMessage): ReadonlySet<string> {

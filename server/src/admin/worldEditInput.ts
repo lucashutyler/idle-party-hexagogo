@@ -12,7 +12,7 @@ type Raw = Record<string, unknown>;
  */
 export function normalizeRoomRequirements(raw: unknown): RoomEntryRequirements | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
-  const r = raw as { minLevel?: unknown; requiredItemId?: unknown; requiredQuestIds?: unknown };
+  const r = raw as { minLevel?: unknown; requiredItemId?: unknown; requiredQuestIds?: unknown; minGuildLevel?: unknown };
   const out: RoomEntryRequirements = {};
   const minLevel = Number(r.minLevel);
   if (Number.isFinite(minLevel) && minLevel >= 1) out.minLevel = Math.floor(minLevel);
@@ -21,6 +21,8 @@ export function normalizeRoomRequirements(raw: unknown): RoomEntryRequirements |
     ? r.requiredQuestIds.filter((q): q is string => typeof q === 'string' && !!q)
     : [];
   if (questIds.length > 0) out.requiredQuestIds = questIds;
+  const minGuildLevel = Number(r.minGuildLevel);
+  if (Number.isFinite(minGuildLevel) && minGuildLevel >= 1) out.minGuildLevel = Math.floor(minGuildLevel);
   return Object.keys(out).length > 0 ? out : undefined;
 }
 

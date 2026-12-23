@@ -5,8 +5,8 @@ import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSi
 async function check(page: Page, name: string): Promise<void> {
   await expectNoAxeProblems(page, name);
   await expectNoSidewaysScroll(page);
-  const cut = await page.locator('.finder-modal button:visible, #dungeon-finder-line:visible').evaluateAll(buttons => buttons
-    .filter(el => !el.matches('.player-options-close'))
+  const cut = await page.evaluate(() => [...document.querySelectorAll('.finder-modal button, #dungeon-finder-line')]
+    .filter(el => el.checkVisibility() && !el.matches('.player-options-close'))
     .filter(el => el.getBoundingClientRect().height < 44 || el.scrollWidth > el.clientWidth + 1)
     .map(el => el.textContent));
   expect.soft(cut, `buttons too small or cut off on ${name}`).toEqual([]);

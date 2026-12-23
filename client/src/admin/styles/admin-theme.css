@@ -1009,7 +1009,8 @@ body.admin-modal-open { overflow: hidden; }
 .cs-problem { color: var(--admin-danger); font-size: 0.9em; overflow-wrap: anywhere; }
 .cs-problems { margin-top: var(--admin-gap); }
 .cs-status { flex: 1; align-self: center; color: var(--admin-danger); overflow-wrap: anywhere; }
-.cs-upload .admin-art-preview { max-width: 100%; }
+.cs-upload .admin-art-preview,
+.gl-art :is(.admin-art-preview, input[type="file"]) { max-width: 100%; }
 .cs-steps { list-style: none; margin: 0 0 var(--admin-gap); padding: 0; }
 .cs-step { border: 1px solid var(--admin-border); border-radius: var(--admin-radius-sm); margin-bottom: var(--admin-gap-tight); background: var(--admin-panel); }
 .cs-step.has-problem { border-color: var(--admin-danger); }

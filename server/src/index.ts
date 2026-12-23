@@ -104,6 +104,7 @@ function toMoveBlockedMessage(failure: RoomEntryFailure, lock: RoomLockInfo | nu
     ...(failure.itemId !== undefined ? { itemId: failure.itemId, itemName: failure.itemName } : {}),
     ...(failure.questId !== undefined ? { questId: failure.questId, questName: failure.questName } : {}),
     ...(failure.minLevel !== undefined ? { minLevel: failure.minLevel } : {}),
+    ...(failure.minGuildLevel !== undefined ? { minGuildLevel: failure.minGuildLevel } : {}),
     ...(failure.roomId !== undefined ? { roomId: failure.roomId } : {}),
     ...(failure.onRoute ? { onRoute: true as const } : {}),
     ...(failure.door ? { door: true as const, doorTileId: failure.doorTileId } : {}),
@@ -1839,6 +1840,12 @@ wss.on('connection', (ws, req) => {
         const { refusal, progress } = playerManager.buyGuildPerk(username, msg.guildId, msg.perkId, msg.cost);
         if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
         if (progress) ws.send(JSON.stringify(progress));
+        return;
+      }
+
+      if (msg.type === 'set_guild_hall_style') {
+        const refusal = playerManager.setGuildHallStyle(username, msg.guildId, msg.perkId);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
         return;
       }
 

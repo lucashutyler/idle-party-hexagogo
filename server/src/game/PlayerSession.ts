@@ -207,6 +207,7 @@ import type {
   NotificationPreferences,
   WebPushSubscription,
   GateRef,
+  RoomEntryGuild,
   RoomEntryMemberInfo,
   WorldMapMeta,
   WorldTileDefinition,
@@ -229,6 +230,7 @@ import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
 import { portalDestination } from './TownPortal.js';
+import { isGuildHall } from './GuildHalls.js';
 import { innRoomIds } from './Inns.js';
 import { waypointsOf } from './Waypoints.js';
 import { harvestWaitsToSave, restoreHarvestWaits } from './HarvestWaits.js';
@@ -418,6 +420,7 @@ export class PlayerSession {
 
   /** Callback to get the current tile — set by PlayerManager. */
   getCurrentTile?: () => HexTile | null;
+  getRoomGuild?: () => RoomEntryGuild | undefined;
 
   /** Callback to get the remaining movement path — set by PlayerManager. */
   getCurrentPath?: () => HexTile[];
@@ -693,7 +696,7 @@ export class PlayerSession {
     if (this.getDungeonState?.()) return itemRefusal('Leave the dungeon first.');
     const roomId = this.getCurrentTile?.()?.id;
     const room = roomId ? this.content.getTileById(roomId) : undefined;
-    if (!room || !isTownLike(room)) return itemRefusal('Only a town or an inn can be your town.');
+    if (!room || !isTownLike(room) || isGuildHall(this.content, room)) return itemRefusal('Only a town or an inn can be your town.');
     this.boundRoomId = room.id;
     this.addLogEntry(`${townNameOf(room)} is now your town. Returning to town and town portals bring you here.`, 'unlock');
     return null;
@@ -732,7 +735,7 @@ export class PlayerSession {
     if (!this.character || this.getDungeonState?.()) return null;
     const roomId = this.getCurrentTile?.()?.id;
     const room = roomId ? this.content.getTileById(roomId) : undefined;
-    return room ? harvestSpotOf(room, this.content.getTileType(room.type)) : null;
+    return room && !isGuildHall(this.content, room) ? harvestSpotOf(room, this.content.getTileType(room.type)) : null;
   }
 
   /** A shorter wait authored since, or a clock set back, never leaves more than one whole wait. */
@@ -869,6 +872,17 @@ export class PlayerSession {
     this.announceLevelUps(levelsGained);
     this.updateAway(l => recordAwayBattle(l, { won: true, xp: gained, gold: goldAdded, kills: options?.kills ?? 0 }));
     return { gold: goldAdded, items: stored, xp: gained };
+  }
+
+  /** A won fight in a guild hall pays and counts nothing. It opens only more of the hall, so training never explores the world. */
+  noteTrainingWin(tile: HexTile): void {
+    if (!this.character) return;
+    this.addLogEntry('Training win', 'victory');
+    this.syncLore();
+    const found = this.unlockSystem.unlockAdjacentTiles(tile, neighbor => neighbor.isGuildHall);
+    if (found.length === 0) return;
+    this.addLogEntry(`${found.length} new room${found.length > 1 ? 's' : ''} discovered`, 'discover');
+    this.noteRoomsFound(found);
   }
 
   /** The level this player can't pass until they turn a quest in. See docs/architecture/content.md → Level limits. */
@@ -1008,6 +1022,7 @@ export class PlayerSession {
       level: this.character.level,
       equippedItemIds: this.getEquippedBaseIds(),
       completedQuestIds: completed,
+      guild: this.getRoomGuild?.(),
     };
     const was: RoomEntryMemberInfo = { ...now, level: before.level, completedQuestIds: before.completed };
     const opened = new Map<string, GateRef>();
@@ -1199,7 +1214,7 @@ export class PlayerSession {
     const tileId = this.getCurrentTile?.()?.id;
     if (!tileId) return undefined;
     const tileDef = this.content.getTileById(tileId);
-    if (!tileDef?.shopId) return undefined;
+    if (!tileDef?.shopId || isGuildHall(this.content, tileDef)) return undefined;
     return this.content.getShop(tileDef.shopId);
   }
 
@@ -1379,7 +1394,7 @@ export class PlayerSession {
     const tileId = this.getCurrentTile?.()?.id;
     if (!tileId) return undefined;
     const tileDef = this.content.getTileById(tileId);
-    if (!tileDef?.npcId) return undefined;
+    if (!tileDef?.npcId || isGuildHall(this.content, tileDef)) return undefined;
     return this.content.getNpc(tileDef.npcId);
   }
 
@@ -1956,7 +1971,7 @@ export class PlayerSession {
 
   private canLeadTo(roomId: string | undefined): boolean {
     const room = roomId && this.isTileIdUnlocked(roomId) ? this.content.getTileById(roomId) : undefined;
-    return !!room && isTileTraversable(room.type, this.content.getTileType(room.type));
+    return !!room && !isGuildHall(this.content, room) && isTileTraversable(room.type, this.content.getTileType(room.type));
   }
 
   /** Hire the current shop's artisan: the job runs in this player's queue, paid up front. */
@@ -3716,7 +3731,7 @@ function noXpTileIds(content: ContentStore): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const wt of content.getWorld().tiles) {
     const table = wt.encounterTable?.length ? wt.encounterTable : zones[wt.zone]?.encounterTable ?? [];
-    if (!paysXp(table)) ids.add(wt.id);
+    if (!paysXp(table) || isGuildHall(content, wt)) ids.add(wt.id);
   }
   noXpTiles.set(content, { epoch: content.contentEpoch, ids });
   return ids;

@@ -82,6 +82,7 @@ export const ROOM_ICONS = {
   inn: '🛏️',
   waypoint: '💠',
   harvest: '🧺',
+  hall: '🏛️',
   lock: '🔒',
 } as const;
 

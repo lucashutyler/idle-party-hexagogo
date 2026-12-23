@@ -138,6 +138,10 @@ export class TileTypesTab implements Tab {
             <input id="ttf-traversable" type="checkbox" ${existing?.traversable !== false ? 'checked' : ''}>
             Traversable
           </label>
+          <label class="admin-form-checkbox" title="Only parties of one guild get in, each guild has a copy of its own, and fights there pay nothing.">
+            <input id="ttf-guild-hall" type="checkbox" ${existing?.guildHall ? 'checked' : ''}>
+            Guild hall
+          </label>
         </div>
         ${entryRequirementsHtml({
           idPrefix: 'ttf-req',
@@ -267,7 +271,8 @@ export class TileTypesTab implements Tab {
           `/api/admin/tile-types/${encodeURIComponent(id)}${ctx.versionQueryParam()}`,
           // The legacy scalar is folded into entryRequirements above, so it is
           // deliberately not sent back — the gate is the single source now.
-          { name, icon, color, traversable, entryRequirements, effects, look, harvest: node.harvest });
+          { name, icon, color, traversable, entryRequirements, effects, look, harvest: node.harvest,
+            guildHall: root.querySelector<HTMLInputElement>('#ttf-guild-hall')!.checked || undefined });
         ctx.patchVersionContent({ tileTypes: data.tileTypes });
         modal.close();
         ctx.rerenderTab();

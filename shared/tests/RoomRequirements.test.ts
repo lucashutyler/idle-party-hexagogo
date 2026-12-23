@@ -8,6 +8,7 @@ import {
   validateRoomEntryAll,
 } from '../src/systems/RoomRequirements';
 import type { RoomEntryMemberInfo, RoomEntryLabels, RoomEntryRequirements } from '../src/systems/RoomRequirements';
+import { guildHallRoomProblems, guildHallTypeProblems } from '../src/hex/GuildHall';
 import { HexTile } from '../src/hex/HexTile';
 import type { TileTypeDefinition } from '../src/hex/HexTile';
 import { createCube } from '../src/hex/HexUtils';
@@ -28,6 +29,59 @@ describe('RoomRequirements', () => {
 
     it('allows entry for an empty gate object', () => {
       expect(validateRoomEntry({}, [member()])).toBeNull();
+    });
+
+    describe('guild gate', () => {
+      const ash = { id: 'ash', level: 3, allyId: 'birch' };
+      const birch = { id: 'birch', level: 1, allyId: 'ash' };
+      const elm = { id: 'elm', level: 9 };
+
+      it('needs every member in the owner\'s guild or its ally', () => {
+        const enter = (...guilds: RoomEntryMemberInfo['guild'][]) =>
+          validateRoomEntry({ guildHall: true }, guilds.map((guild, i) => member({ username: `m${i}`, guild, ...(i === 0 ? { owner: true as const } : {}) })))?.kind;
+        expect(enter(ash)).toBeUndefined();
+        expect(enter(ash, ash, birch)).toBeUndefined();
+        expect(enter(undefined)).toBe('guild');
+        expect(enter(ash, elm)).toBe('guild');
+        expect(enter(ash, undefined)).toBe('guild');
+        expect(enter(elm, ash)).toBe('guild');
+      });
+
+      it('counts the owner\'s guild level, not the ally\'s', () => {
+        const reqs = { minGuildLevel: 3 };
+        expect(validateRoomEntry(reqs, [member({ owner: true, guild: ash }), member({ username: 'Bob', guild: birch })])).toBeNull();
+        expect(validateRoomEntry(reqs, [member({ username: 'Bob', guild: ash }), member({ owner: true, guild: birch })])).toMatchObject({ kind: 'guild', minGuildLevel: 3 });
+      });
+
+      it('is checked after a gate the party can do something about', () => {
+        expect(validateRoomEntry({ guildHall: true, minLevel: 50 }, [member()])?.kind).toBe('level');
+      });
+
+      it('merges by field, and a hall stays a hall under a room\'s own gate', () => {
+        const hall: TileTypeDefinition = { id: 'h', name: 'H', icon: '', color: '#888888', traversable: true, guildHall: true, entryRequirements: { minGuildLevel: 2 } };
+        expect(resolveTileRequirements({ entryRequirements: { minLevel: 5 } }, hall)).toEqual({ guildHall: true, minGuildLevel: 2, minLevel: 5 });
+        expect(new HexTile(createCube(0, 0, 0), 'h', 'z', 'r', undefined, hall).isGuildHall).toBe(true);
+      });
+    });
+
+    describe('what a hall may hold', () => {
+      const world = { defaultMapId: 'm', startTile: { col: 0, row: 0 }, maps: [{ id: 'm', name: 'M', startTile: { col: 5, row: 5 } }] };
+      const at = (col: number, extra: object = {}) => guildHallRoomProblems({ type: 'h', mapId: 'm', col, row: col, ...extra }, world);
+
+      it('refuses start rooms and anything that would serve one guild in private', () => {
+        expect(at(1)).toEqual([]);
+        expect(at(0)).toHaveLength(1);
+        expect(at(5)).toHaveLength(1);
+        expect(at(1, { harvest: 'none' })).toEqual([]);
+        expect(at(1, { shopId: 's', npcId: 'n', dungeonId: 'd' })).toHaveLength(3);
+      });
+
+      it('refuses types nobody could use as a hall', () => {
+        const type: TileTypeDefinition = { id: 'h', name: 'H', icon: '', color: '#888888', traversable: true, guildHall: true };
+        expect(guildHallTypeProblems(type)).toEqual([]);
+        expect(guildHallTypeProblems({ ...type, traversable: false })).toHaveLength(1);
+        expect(guildHallTypeProblems({ ...type, id: 'town' })).toHaveLength(1);
+      });
     });
 
     describe('item gate', () => {

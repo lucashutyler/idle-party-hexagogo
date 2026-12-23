@@ -41,6 +41,7 @@ export { MAX_WAYPOINT_COST, isWaypointCost, waypointOf } from './hex/Waypoint.js
 export type { ClientWaypoint, RoomWaypoint } from './hex/Waypoint.js';
 export { MAX_INN_NAME, cleanInn, innOf, innProblems, isTownLike, townNameOf } from './hex/Inn.js';
 export type { RoomInn } from './hex/Inn.js';
+export { guildHallRoomProblems, guildHallTypeProblems, isGuildHallType } from './hex/GuildHall.js';
 export { INN_AIMS, INN_AIM_LABELS, INN_NOTICE_MS, MAX_INN_AIMS, MAX_INN_BOARD_ROWS, isInnAim, readInnAims, sanitizeInnNotice } from './systems/InnTypes.js';
 export type {
   ClientInnMessage, ClientPostInnNoticeMessage, ClientRemoveInnNoticeMessage, ClientRequestInnBoardMessage, InnAim, InnBoardRow, InnNotice, ServerInnBoardMessage,
@@ -81,6 +82,7 @@ export {
   resolveTileRequirements,
   validateRoomEntry,
   validateRoomEntryAll,
+  hostGuildOf,
 } from './systems/RoomRequirements.js';
 export { collectGates, gateMinLevel, gateQuestIds, passesGate } from './systems/GateIndex.js';
 export type { GateRef } from './systems/GateIndex.js';
@@ -98,6 +100,8 @@ export { QUEST_CHAIN_DEPTH_CAP, nextQuestStep } from './systems/QuestChain.js';
 export type { QuestChainProgress } from './systems/QuestChain.js';
 export type {
   RoomGateSource,
+  RoomGate,
+  RoomEntryGuild,
   RoomEntryRequirements,
   RoomEntryMemberInfo,
   RoomEntryLabels,
@@ -1162,8 +1166,11 @@ export {
   BASE_GUILD_LIMITS, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON,
   MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES, guildLevelAt, guildLevelsProblems, guildLimits, guildPerkNeeds, guildPointsAt, guildPointsLeft,
 } from './systems/GuildLevels.js';
+export { GUILD_PERK_AMOUNT_KINDS, GUILD_PERK_EFFECT_KINDS, HALL_STYLE_LABEL, guildPerkAmount, guildPerkEffectText, hallStylePerks } from './systems/GuildLevels.js';
+export { GUILD_HALL_ACHIEVEMENTS } from './systems/GuildHallTypes.js';
+export type { ClientGuildHall, ClientSetGuildHallStyleMessage, GuildHallStyle, GuildHallStyles } from './systems/GuildHallTypes.js';
 export type {
-  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkDefinition, GuildPerkEffect,
+  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkAmountKind, GuildPerkDefinition, GuildPerkEffect,
   GuildPerkEffectKind, GuildPerkStanding, GuildPerkView, ServerGuildProgressMessage,
 } from './systems/GuildLevels.js';
 

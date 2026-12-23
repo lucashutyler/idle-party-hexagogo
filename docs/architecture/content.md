@@ -402,10 +402,13 @@ interface RoomEntryRequirements {
   minLevel?: number;          // every member at or above this level
   requiredItemId?: string;    // every member has it, or an enhanced copy, equipped
   requiredQuestIds?: string[]; // every member has completed (turned in) each
+  minGuildLevel?: number;     // everyone in the party owner's guild or its ally, and that guild at this level
 }
 ```
 
 **Party semantics.** ALL members must satisfy EVERY set requirement — the same rule the original item-only gate used. A member with no live session satisfies nothing. `validateRoomEntry(reqs, members, labels)` is a pure shared function (sibling of `validateDungeonEntry`) returning a `RoomEntryFailure` — the unmet requirement kind, player-facing `reason`, and the `missingPlayers` who don't meet it — or `null` when entry is allowed. Checks run item → level → quest, so a purely item-gated room produces the same rejection it always did. `validateRoomEntryAll` returns every unmet requirement in that order (one entry per unmet quest); `validateRoomEntry` is its first entry, so the two can't drift apart.
+
+**Guild gates.** `minGuildLevel` works on any room or door; `guildHall: true` on a tile type adds the same rule without a level to every room of the type. `hostGuildOf(members)` finds the guild: the party owner's, if every member is in it or in its ally (`RoomEntryMemberInfo.guild`, `owner`). The level that counts is the owner's guild's, never the ally's, and a world without guild levels has every guild at level 1. The failure's kind is `guild`, checked last. See `social.md` → Guild halls.
 
 **Where gates attach.**
 - `TileTypeDefinition.entryRequirements` — the default for every room of that type.
@@ -420,6 +423,8 @@ interface RoomEntryRequirements {
 - `handleMove` and `handleMoveToRoom` scan every room in the requested path up front, every leg of a door route included. A rejected move restores the party's previous path and door route rather than stranding it.
 - `enterTransition` checks the transition's own requirements, then the destination room's.
 - A door route re-checks each door and the leg after it at the moment of crossing (see [Routes through doors](#routes-through-doors)).
+
+A guild hall is the exception to the rule below: a guild can be lost on the way, so `canMoveToNextTile` checks it again and `settleGuildHalls` stops routes through it.
 
 There is deliberately **no per-step re-check** of room steps. Once a leg is approved it runs; `canMoveToNextTile` stays a pure fog-of-war check for rooms. The only thing that can invalidate an approved leg is the world changing underneath it, and that is handled by relocation rather than by re-validating every room on every combat step for every party.
 
@@ -447,6 +452,8 @@ Rejections reach the client as a `move_blocked` message (`ServerMoveBlockedMessa
 
 **Visit credit on door arrival.** Every way through a door (`enterTransition` and a route's door step) shares `afterDoorCrossing`, which credits a visit objective for the arrival room. `relocateParty` (a forced move) credits nothing.
 
+A guild gate is judged by the client only when every other member is a known guildmate; a party of several guilds is left to the server.
+
 **Client preview.** Before any tap, the client runs `validateRoomEntryAll` itself (`client/src/ui/RoomEntryCheck.ts`, see `docs/architecture/client.md` → Lock preview): the viewer in full (level, `completedQuests`, equipped items), other members on level only (`GamePartyMember.level`, else `social.allPlayers`), their items and quests counted as met because the client can't see them. A level gate with a member of unknown level is left to the server. The map padlocks the rooms and exits it refuses, in zones the player knows, and the room sheet lists what is missing in place of Go. The server stays the judge: the preview never adds a refusal the server wouldn't make on the same facts, and anything it can't see falls through to the server's `move_blocked`. Quest names show only for quests in `state.questDefinitions`; any other quest reads "Opens later in the story".
 
 **Locks opening.** `collectGates(tiles, tileTypes)` (`shared/src/systems/GateIndex.ts`) lists every lock in the world as a `GateRef`: `kind: 'room'` for a room whose resolved gate (`resolveTileRequirements`) constrains something, `kind: 'door'` for each transition that is gated itself or leads into a gated room, with `tileId`/`mapId` the room it leaves from, `linkTileId`/`linkMapId` where it leads, `reqs` its own gate and `destinationReqs` the gate of the room behind it, since both apply to the move (`passesGate`; the server's `PartyBattleManager` and the client's `previewTravelLock` check them the same way). `gateIndex(content)` (`server/src/game/GateIndexCache.ts`, once per `contentEpoch`) files them `byQuest` (each required quest, a door's room included, `gateQuestIds`) and `byLevel` (lowest first; a door counts the higher of its own and its room's `minLevel`, `gateMinLevel`). `PlayerSession.announceOpenings(before)` runs after a quest turn-in (with the level and completed quests from before `turnIn`, after the "Completed quest" line, so a quest whose XP also crosses a level announces once) and after any other level-up. Its candidates are the gates of newly completed quests plus those with `minLevel` in (old level, new level]. It keeps the gates the player passes now and failed before (`passesGate` with the player alone, current gear both times) in a room the player has already found (for a door, the door's room, so a locked first room of an interior map is announced through the door into it), drops a door whose room behind it is announced itself, and writes "Now open: {room}" or "Now open: {door room} → {map}" (the room behind it when the door stays on the same map) as journal type `opened` with the room's `roomId`, plus an `opened` away moment. More than three collapse into "Now open: A, B and N more" without a `roomId`. Only places the player has found are named; "New rooms are open in {zone}" for unfound ones was left to the owner. The client shows each new line as a banner (`client.md` → Now open banner).
@@ -460,6 +467,8 @@ Rejections reach the client as a `move_blocked` message (`ServerMoveBlockedMessa
 ## Tile types
 
 Data-driven content type stored in `data/tile-types.json`, managed by ContentStore, editable via admin dashboard. `TileTypeDefinition` has `id`, `name`, `icon`, `color` (hex string), `traversable`, and optional `entryRequirements` (the default entry gate for all tiles of this type) plus the legacy `requiredItemId` it supersedes. Seed types: Plains, Forest, Mountain (non-trav), Water (non-trav), Town, Dungeon, Void (non-trav), Desert, Lava Field, Beach, Hedge (non-trav), Volcano (non-trav). Per-tile `entryRequirements` on `WorldTileDefinition` overrides the type-level gate field by field — see [Room entry requirements](#room-entry-requirements). Admin can create, edit, and delete tile types (delete blocked if tiles reference the type). Client receives tile type definitions via `GET /api/world` response and uses them for data-driven map rendering (icons, colors, traversability).
+
+`guildHall: true` makes every room of a type a guild hall (`social.md` → Guild halls). `guildHallTypeProblems` refuses it on a type nobody can walk into, on `town` and on a type with a harvest node; `guildHallRoomProblems` refuses a hall with a shop, NPC, dungeon entrance, waypoint, inn, harvest node or guild-room reward, and one that is a map's start room. A timed boss can't be placed in one. The live routes for a tile type and a start tile refuse the same: a type can't become a hall while its rooms hold any of these. `validate_draft` also warns of halls no path leads to, hall monsters that deal damage or carry rewards nobody gets, hall encounters with only passive monsters (such a fight ends after one round), and guild levels above the highest a guild can reach. A monster met only in halls isn't listed as dropping nothing.
 
 ### Tile looks
 
@@ -717,7 +726,7 @@ World-wide numbers that belong to no entry live in one object, `GameRules` (`sha
 |---|---|
 | `mentoring` `{ mentorMinLevel, newcomerMaxLevel, xpPercent }` | Extra XP while mentors and new players fight together (`combat.md` → Mentoring). `newcomerMaxLevel` 1–200, `mentorMinLevel` at least 5 above it, `xpPercent` 1–25, all whole numbers. |
 | `economy` `{ bagSalePercent, marketFeePercent?, marketHours?, marketMaxListings? }` | What selling pays outside a better shop ([Sale prices](#sale-prices)), 1–100, and the player Market (`social.md` → Market): its fee 0–50 (5), the hours a lot stays up 1–168 (48) and the lots per player 0–50 (20), 0 closing it. All whole. The Market is on in every world, also while this section is off: a field left out counts as the number in brackets (`WholeRuleInfo.whenAbsent`). |
-| `guildLevels` `{ killXp, clearXp, memberDailyCap, levels, perks }` | What members earn their guild, the level curve and the perks its points buy (`social.md` → Guild levels). `killXp` is by monster tier. `levels` holds 1–100 totals that rise, the first for level 2, with optional `points` (0–20, else 1). `perks` holds up to 100 entries, each with a `level`, a `cost`, optional `requires` (known ids, no loops) and one of the effects in `GUILD_PERK_EFFECTS`. |
+| `guildLevels` `{ killXp, clearXp, memberDailyCap, levels, perks }` | What members earn their guild, the level curve and the perks its points buy (`social.md` → Guild levels). `killXp` is by monster tier. `levels` holds 1–100 totals that rise, the first for level 2, with optional `points` (0–20, else 1). `perks` holds up to 100 entries, each with a `level`, a `cost`, optional `requires` (known ids, no loops) and one effect: a kind in `GUILD_PERK_EFFECTS` with an amount, or `hall_style` without one. |
 | `soloHelp` `{ knightPercent?, archerPercent?, priestPercent?, magePercent?, bardPercent? }` | How much of the level gap a lone fighter of each class is spared in rooms (`combat.md` → Solo help). Whole, 0–75, 0 when left out, at least one above 0. |
 
 - **Adding a section.** Give it a type and a check in its own file, then a line in `GAME_RULES_SECTIONS`. Storage, drafts, comparing, checks, REST and bundles follow from that. The MCP patch schema, `GAME_RULES_SCHEMA`, the OpenAPI entry and a form in the World Manager's `GameRulesTab` need it too.
@@ -819,6 +828,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `lore` | Optional picture above a lore page; anyone who guesses the id can open it | lore page id | any |
 | `cosmetic` | Companions and badges, over their emoji | `CosmeticDefinition.id` | square |
 | `class-pose` | A class in a victory pose, in place of its portrait for a moment | `<class in lowercase>-<EmoteDefinition.id>` (`classPoseArtId`) | square |
+| `guild-hall` | A look for the guild hall, in place of the room's backdrop | id of a guild perk with effect `hall_style` | any |
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |

@@ -42,7 +42,7 @@ import type {
   WorldEditConflict,
 } from '@idle-party-rpg/shared';
 import { arenaCountProblem, arenaProblems, factionCountProblem, factionProblems, monsterReputationProblems, seasonCountProblem, seasonProblems, cosmeticCountProblem, cosmeticProblems, shopCosmeticProblems } from '@idle-party-rpg/shared';
-import { bossCountProblem, bossScheduleProblems, setLooksProblems, combatScrollProblems, runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
+import { bossCountProblem, bossScheduleProblems, setLooksProblems, combatScrollProblems, runeProblems, stationProblems, themeCountProblem, themeProblems, loreCountProblem, loreProblems, cutsceneCountProblem, cutsceneProblems, cutsceneTriggers, nextCutsceneStepId, withCutsceneStepIds, roomEffectProblems, tileLookProblems, guildHallTypeProblems, harvestProblems, worldEventProblems, mapSceneryProblems, withFeatureIds, applyWorldEdit, isEmptyWorldEdit, migrateLegacySet, migrateLegacySkill, findSetConflicts, zoneMapConflict, validateSkillDefinition, attackSkillsReplacedBySeed, SEED_TILE_TYPES, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES } from '@idle-party-rpg/shared';
 import { mergeZonesInSnapshot } from './ZoneMerge.js';
 import { recipeNeedsType } from './RecipeStations.js';
 import { findRecipeTeacher } from './RecipeTeachers.js';
@@ -761,6 +761,7 @@ export class DraftEditor {
   private upsertTileTypeCore(snapshot: ContentSnapshot, tileType: TileTypeDefinition): string | null {
     const problems = [...roomEffectProblems(tileType.effects), ...harvestProblems(tileType.harvest)];
     if (tileType.look !== undefined) problems.push(...tileLookProblems(tileType.id, tileType.look));
+    problems.push(...guildHallTypeProblems(tileType));
     if (problems.length > 0) return problems.join(' ');
     snapshot.tileTypes = this.tileTypesOf(snapshot);
     const idx = snapshot.tileTypes.findIndex(t => t.id === tileType.id);

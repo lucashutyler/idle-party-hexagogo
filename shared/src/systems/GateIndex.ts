@@ -1,6 +1,6 @@
 import type { TileTypeDefinition } from '../hex/HexTile.js';
 import type { WorldTileDefinition } from '../hex/MapSchema.js';
-import type { RoomEntryMemberInfo, RoomEntryRequirements } from './RoomRequirements.js';
+import type { RoomEntryMemberInfo, RoomGate } from './RoomRequirements.js';
 import { isRoomGateEmpty, resolveTileRequirements, toRoomRequirements, validateRoomEntry } from './RoomRequirements.js';
 
 /** One lock in the world: a gated room, or an exit (`door`) out of `tileId` towards `linkTileId`. */
@@ -14,9 +14,9 @@ export interface GateRef {
   linkTileId?: string;
   linkMapId?: string;
   /** The room's gate, or the door's own (empty when only the room behind it is gated). */
-  reqs: RoomEntryRequirements;
+  reqs: RoomGate;
   /** Door only: the gate of the room behind it, which applies as well. */
-  destinationReqs?: RoomEntryRequirements;
+  destinationReqs?: RoomGate;
 }
 
 /**
@@ -27,7 +27,7 @@ export function collectGates(
   tiles: readonly WorldTileDefinition[],
   tileTypes: Readonly<Record<string, TileTypeDefinition>>,
 ): GateRef[] {
-  const roomGates = new Map<string, RoomEntryRequirements>();
+  const roomGates = new Map<string, RoomGate>();
   for (const tile of tiles) {
     const typeDef = Object.prototype.hasOwnProperty.call(tileTypes, tile.type) ? tileTypes[tile.type] : undefined;
     const reqs = resolveTileRequirements(tile, typeDef);

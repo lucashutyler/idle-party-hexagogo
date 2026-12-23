@@ -150,6 +150,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'guild-halls',
+    title: 'Guild halls',
+    body: [
+      'Some worlds have a guild hall: one place on the map where every guild has a room of its own. Which hall your party enters depends on the guild of the party\'s owner, and an allied guild can visit. Fights in there are training and pay nothing, so don\'t leave your party in it.',
+      'Guild hall in the Guild panel shows the way once you have found one.',
+      'Where a perk gives the hall a new look, the leader picks it under Manage guild.',
+    ],
+  },
+  {
     id: 'alliances',
     title: 'Guild alliances',
     body: [

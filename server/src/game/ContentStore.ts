@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import type { MonsterDefinition, ItemDefinition, ZoneDefinition, WorldData, WorldTileDefinition, WorldMapMeta, WorldMapChange, EncounterDefinition, EncounterTableEntry, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { SetDefinition } from '@idle-party-rpg/shared';
 import type { ShopDefinition } from '@idle-party-rpg/shared';
-import { changeGuildWarSettings, changedMap, mapsWithout, roomRewarding, zoneMapConflict, isVariantKey, itemTableOf, resolveItemVariant } from '@idle-party-rpg/shared';
+import { changeGuildWarSettings, changedMap, isGuildHallType, mapsWithout, roomRewarding, zoneMapConflict, isVariantKey, itemTableOf, resolveItemVariant } from '@idle-party-rpg/shared';
 import type { HenchmanDefinition } from '@idle-party-rpg/shared';
 import type { RecipeDefinition } from '@idle-party-rpg/shared';
 import type { NpcDefinition } from '@idle-party-rpg/shared';
@@ -539,6 +539,9 @@ export class ContentStore {
     const isTraversable = tileTypeDef ? tileTypeDef.traversable : (TILE_CONFIGS[tile.type as TileType]?.traversable ?? false);
     if (!isTraversable) {
       return { success: false, error: 'Start tile must be traversable.' };
+    }
+    if (isGuildHallType(tileTypeDef)) {
+      return { success: false, error: "Start tile can't be a guild hall." };
     }
     meta.startTile = { col, row };
     if (mapId === this.world.defaultMapId) {

@@ -183,6 +183,7 @@ const SCHEMAS = {
   request_guild_achievements: empty,
   request_guild_progress: withGuild,
   buy_guild_perk: message({ guildId: id, perkId: id, cost: whole }),
+  set_guild_hall_style: message({ guildId: id, perkId: id.nullable() }),
   offer_guild_alliance: message({ target: shortText }),
   answer_guild_alliance: message({ guildId: id, accept: z.boolean() }),
   withdraw_guild_alliance: withGuild,

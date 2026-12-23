@@ -7,7 +7,7 @@ import type { DeployScheduler, ScheduleResult } from '../game/DeployScheduler.js
 import type { VersionStore } from '../game/VersionStore.js';
 import { asDeployed, diffSnapshots } from '../game/ContentDiff.js';
 import { CONTENT_SECTION_LABELS, isContentSection } from '../game/ContentSections.js';
-import { findContentAdvice, findMissingSheets, findMonsterAdvice } from '../game/ContentLint.js';
+import { findContentAdvice, findMissingArt, findMonsterAdvice } from '../game/ContentLint.js';
 import { findContentIssues } from '../game/ContentValidation.js';
 import { loadForChecks } from '../game/VersionChecks.js';
 
@@ -49,7 +49,7 @@ export function registerVersionToolRoutes(router: Router, deps: VersionToolDeps)
     res.json({
       labels: CONTENT_SECTION_LABELS,
       problems: findContentIssues(snapshot),
-      advice: [...await findContentAdvice(snapshot, contentStore()), ...findMonsterAdvice(snapshot), ...await findMissingSheets(snapshot, assetStore)],
+      advice: [...await findContentAdvice(snapshot, contentStore()), ...findMonsterAdvice(snapshot), ...await findMissingArt(snapshot, assetStore)],
     });
   }));
 

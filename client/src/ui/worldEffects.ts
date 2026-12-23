@@ -1,5 +1,6 @@
 import type { ActiveWorldEvent, HourWindow, ServerStateMessage, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { combineEventModifiers, describeEventModifiers, describeRoomEffect, effectsOfRoom, isWindowOpen } from '@idle-party-rpg/shared';
+import { TRAINING_LABEL } from './guildHall';
 import type { WorldCache } from '../network/WorldCache';
 
 export const ROOM_EFFECT_ICON = '✨';
@@ -72,7 +73,10 @@ export function worldStatus(
 ): WorldStatus | null {
   const events = (state?.worldEvents ?? []).filter(event => event.endsAt > now);
   const room = state?.party && !state.dungeon ? worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row) : undefined;
-  const effects = roomEffectLines(room, worldCache, now).filter(effect => effect.open);
+  const effects = [
+    ...(state?.guildHall && !state.dungeon ? [{ short: TRAINING_LABEL, text: 'Fights in a guild hall pay nothing', open: true }] : []),
+    ...roomEffectLines(room, worldCache, now).filter(effect => effect.open),
+  ];
   if (events.length === 0 && effects.length === 0) return null;
 
   const together = describeEventModifiers(combineEventModifiers(events.map(event => event.modifiers)));

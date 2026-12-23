@@ -43,6 +43,7 @@ import { openDungeonFinder } from './ui/DungeonFinderWindow';
 import { DungeonResultModal } from './ui/DungeonResultModal';
 import { DungeonRunBanner } from './ui/DungeonRunBanner';
 import { ArrivalToasts } from './ui/ArrivalToasts';
+import { GuildHallToasts } from './ui/guildHall';
 import { WorldEventToasts } from './ui/WorldEventToasts';
 import { BestiaryModal, MasteryToasts } from './ui/BestiaryModal';
 import { OPEN_OPTIONS_ATTR } from './ui/ForecastChip';
@@ -117,6 +118,7 @@ export class App {
   private dungeonFinderCard?: DungeonFinderCard;
   private masteryToasts?: MasteryToasts;
   private arrivalToasts?: ArrivalToasts;
+  private guildHallToasts?: GuildHallToasts;
   private worldEventToasts?: WorldEventToasts;
   private titleFlasher?: TitleFlasher;
   private codexModal?: CodexModal;
@@ -574,13 +576,13 @@ export class App {
       mapScreen.goToRoomById(roomId);
     };
     const questLog = new QuestLog(this.gameClient, this.worldCache, showRoom);
-    socialScreen.setShowRoom(showRoom);
     craftingScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
     const openRoom = (roomId: string): void => {
       navigate('map');
       mapScreen.openRoom(roomId);
     };
+    socialScreen.setShowRoom(showRoom, openRoom);
     combatScreen.setOnShowBoss(openRoom);
     mapScreen.setOpenQuestLog(() => questLog.open());
 
@@ -763,6 +765,9 @@ export class App {
 
     this.arrivalToasts?.destroy();
     this.arrivalToasts = new ArrivalToasts(this.gameClient);
+
+    this.guildHallToasts?.destroy();
+    this.guildHallToasts = new GuildHallToasts(this.gameClient);
 
     this.worldEventToasts?.destroy();
     this.worldEventToasts = new WorldEventToasts(this.gameClient);

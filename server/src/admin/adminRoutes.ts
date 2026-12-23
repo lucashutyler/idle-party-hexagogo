@@ -14,7 +14,7 @@ import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
   ALL_CLASS_NAMES, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
-  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
+  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, guildHallRoomProblems, guildHallTypeProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
   migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
@@ -28,6 +28,7 @@ import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
 import { publishChecked } from '../game/PublishVersion.js';
+import { hallTypeRoomProblems, isGuildHall } from '../game/GuildHalls.js';
 import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
 import { seasonProblemsIn } from '../game/SeasonContent.js';
 import { arenaProblemsIn } from '../game/ArenaContent.js';
@@ -644,6 +645,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const content = getContentStore();
       const locked = lockedByStandingProblem({ rooms: [tileInput] }, Object.values(content.getAllQuests()));
       if (locked) { res.status(400).json({ error: locked }); return; }
+      const hall = isGuildHall(content, tileInput) ? guildHallRoomProblems(tileInput, content.getWorld()) : [];
+      if (hall.length > 0) { res.status(400).json({ error: `${name} ${hall.join(' ')}` }); return; }
       const result = await content.addOrUpdateTile({ id: '', ...tileInput });
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       const relocated = rebuildGrid();
@@ -2097,7 +2100,13 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       effects: typeEffects.effects,
       look: look ?? undefined,
       harvest: typeHarvest.harvest,
+      guildHall: req.body.guildHall === true ? true : undefined,
     };
+    const hallProblems = guildHallTypeProblems(def);
+    if (hallProblems.length > 0) {
+      res.status(400).json({ error: `Tile type '${tileTypeId}' ${hallProblems.join(' ')}` });
+      return;
+    }
 
     if (versionId) {
       const result = await draftEditor.upsertTileType(versionId, def, keepsLook);
@@ -2107,7 +2116,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const content = getContentStore();
       const locked = lockedByStandingProblem({ tileTypes: [def] }, Object.values(content.getAllQuests()));
       if (locked) { res.status(400).json({ error: locked }); return; }
+      const roomProblems = def.guildHall ? hallTypeRoomProblems(content, tileTypeId) : [];
+      if (roomProblems.length > 0) { res.status(400).json({ error: roomProblems.join(' ') }); return; }
+      const wasHall = isGuildHall(content, { type: tileTypeId });
       await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
+      if (wasHall !== isGuildHall(content, { type: tileTypeId })) rebuildGrid();
       res.json({ success: true, tileTypes: content.getAllTileTypes() });
     }
   });
