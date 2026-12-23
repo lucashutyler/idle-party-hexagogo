@@ -888,6 +888,7 @@ describe('The world view', () => {
 describe('a timed boss', () => {
   const boss = (tileId: string, changes = {}) => ({ id: 'warden', name: 'Warden', description: 'x', tileId, roomName: 'x', startsAt: Date.now() - 1, endsAt: Date.now() + 24 * 60_000, ...changes });
   const card = () => document.querySelector<HTMLElement>('.room-view-boss')!;
+  const notice = () => document.querySelector('.room-view-notice')?.textContent;
   const send = (m: Mounted) => (m.gameClient as unknown as { sendChallengeBoss: ReturnType<typeof vi.fn> }).sendChallengeBoss;
 
   it('is fought again from the card of the party\'s room, which the bar opens', async () => {
@@ -899,7 +900,8 @@ describe('a timed boss', () => {
     m.push(partyState({ bosses: [lost] }));
     expect(toast()).toBeUndefined();
     m.push(partyState({ bosses: [{ ...lost, stoodDown: undefined }] }));
-    expect(toast()).toBe('Your party fights 👹 Warden next.');
+    expect(notice()).toBe('Your party fights 👹 Warden next.');
+    expect(toast()).toBeUndefined();
     expect(card().querySelector('.boss-card-retry')).toBeNull();
     m.push(partyState());
     expect(card().hidden).toBe(true);
@@ -910,6 +912,10 @@ describe('a timed boss', () => {
     const m = await mount(partyState({ bosses: [boss('v0', { stoodDown: true })] }));
     m.screen.openRoom('v0');
     card().querySelector<HTMLElement>('.boss-card-retry')!.click();
+    m.serverError('No boss is up in this room.', 'boss_refused');
+    expect(notice()).toBe('No boss is up in this room.');
+    expect(toast()).toBeUndefined();
+    dismissTop();
     m.serverError('No boss is up in this room.', 'boss_refused');
     expect(toast()).toBe('No boss is up in this room.');
     m.screen.onDeactivate();

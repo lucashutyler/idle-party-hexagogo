@@ -346,6 +346,8 @@ export class PlayerSession {
   onXpGained?: (xp: number, levelBefore: number) => void;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
+  /** What a job gave back and this player can't carry. */
+  onCraftOverflow?: (items: ItemStack[], gold: number) => void;
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
   /** Mailbox entries from a save written before MailboxStore existed. */
   private initialMailbox: MailboxEntry[] = [];
@@ -1741,10 +1743,10 @@ export class PlayerSession {
         this.noteItemHeld(baseItemId(out.itemId));
         produced = true;
       }
-      if (ev.quantityLost > 0) {
-        const lost = ev.outputs.find(out => (ev.delivered.find(d => d.itemId === out.itemId)?.quantity ?? 0) < out.quantity);
-        const lostName = lost ? this.content.getItem(lost.itemId)?.name ?? lost.itemId : 'Items';
-        this.noteItemsLeftBehind(ev.quantityLost, `${lostName}${ev.quantityLost > 1 ? ` x${ev.quantityLost}` : ''} from crafting`);
+      if (ev.left.length > 0 && !ev.handedBack) {
+        const lostName = this.content.getItem(ev.left[0].itemId)?.name ?? ev.left[0].itemId;
+        const count = ev.left.reduce((sum, { quantity }) => sum + quantity, 0);
+        this.noteItemsLeftBehind(count, `${lostName}${count > 1 ? ` x${count}` : ''} from crafting`);
       }
       if (recipe && !ev.handedBack) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
     }
@@ -1759,15 +1761,21 @@ export class PlayerSession {
     return true;
   }
 
-  private endHandedBackJob(name: string, { job, outputs }: CompletedJobEvent): void {
+  /** Pays an artisan's price back, and passes on what the purse and the bags can't hold. */
+  private finishHandingBack({ artisan }: CraftJob, left: ItemStack[]): void {
+    const gold = artisan ? artisan.gold - this.grantGold(artisan.gold, 'gold_refunds') : 0;
+    if (gold > 0 || left.length > 0) this.onCraftOverflow?.(left, gold);
+  }
+
+  private endHandedBackJob(name: string, { job, outputs, left }: CompletedJobEvent): void {
     const why = job.destinationTileId ? `The room ${name} was to lead to is gone.` : `${name} now needs a room to lead to.`;
-    if (job.artisan) this.grantGold(job.artisan.gold, 'gold_refunds');
     if (job.commission) {
       this.onCommissionEnded?.(job, outputs, 'cancelled');
       this.addLogEntry(`${why} ${job.commission.owner}'s things are on their way back.`, 'battle');
     } else {
       this.addLogEntry(`${why} You have your ${job.artisan ? 'things and gold' : 'materials'} back.`, 'battle');
     }
+    this.finishHandingBack(job, left);
   }
 
   /** Counted when the job ends: a cancelled one gives everything back. An enhanced item is the same item, so it isn't used or made. */
@@ -1935,13 +1943,13 @@ export class PlayerSession {
     const cancelled = cancelJobAt(index, recipes, this.character.inventory, this.craftQueue, now);
     if (!cancelled) return false;
     const recipe = recipes[cancelled.job.recipeId];
-    if (cancelled.job.artisan) this.grantGold(cancelled.job.artisan.gold, 'gold_refunds');
     if (cancelled.job.commission) {
       this.onCommissionEnded?.(cancelled.job, cancelled.returned, 'cancelled');
       this.addLogEntry(`Cancelled ${recipe?.name ?? 'a commission'} for ${cancelled.job.commission.owner}. Their things are on their way back.`, 'battle');
     } else if (recipe) {
       this.addLogEntry(`Cancelled craft: ${recipe.name}.`, 'battle');
     }
+    this.finishHandingBack(cancelled.job, cancelled.left);
     return true;
   }
 

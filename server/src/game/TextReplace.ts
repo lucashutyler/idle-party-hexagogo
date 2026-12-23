@@ -5,7 +5,7 @@ export const REPLACE_TEXT_FIELDS = {
   quests: ['name', 'description', 'completionText', 'stageTexts'],
   npcs: ['name', 'greeting'],
   monsters: ['name', 'description'],
-  items: ['name'],
+  items: ['name', 'description'],
   dungeons: ['name', 'description', 'roguelike.boons[].name', 'roguelike.boons[].description', 'roguelike.bands[].twists[].name'],
   recipes: ['name', 'description'],
   henchmen: ['name', 'description'],

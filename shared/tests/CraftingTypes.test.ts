@@ -141,12 +141,16 @@ describe('CraftingTypes — cancelJobAt', () => {
     expect(cancelJobAt(99, recipes, inv, q, 2000)).toBeNull();
   });
 
-  it('caps refund at MAX_STACK (overflow lost)', () => {
+  it('caps the refund at MAX_STACK and names what is left over', () => {
     const inv: Record<string, number> = { pelt: MAX_STACK - 1 };
     const q = emptyCraftQueue();
     enqueueRecipe(recipe, inv, q, 'Knight', 1, 1000); // pelt: MAX_STACK - 3
-    cancelJobAt(0, recipes, inv, q, 2000); // refund 2 → MAX_STACK - 1, still under cap
+    expect(cancelJobAt(0, recipes, inv, q, 2000)?.left).toEqual([]);
     expect(inv.pelt).toBe(MAX_STACK - 1);
+    enqueueRecipe(recipe, inv, q, 'Knight', 1, 1000);
+    inv.pelt = MAX_STACK - 1;
+    expect(cancelJobAt(0, recipes, inv, q, 2000)?.left).toEqual([{ itemId: 'pelt', quantity: 1 }]);
+    expect(inv.pelt).toBe(MAX_STACK);
   });
 });
 
@@ -168,7 +172,7 @@ describe('CraftingTypes — processCompletions', () => {
     expect(events.length).toBe(1);
     expect(events[0].success).toBe(true);
     expect(events[0].delivered).toEqual([{ itemId: 'cloak', quantity: 1 }]);
-    expect(events[0].quantityLost).toBe(0);
+    expect(events[0].left).toEqual([]);
     expect(inv.cloak).toBe(1);
     expect(q.jobs.length).toBe(0);
     expect(q.activeStartedAtMs).toBeNull();
@@ -216,7 +220,7 @@ describe('CraftingTypes — processCompletions', () => {
     const events = processCompletions(recipes, inv, q, 12_000);
     expect(events.length).toBe(1);
     expect(events[0].delivered).toEqual([]);
-    expect(events[0].quantityLost).toBe(1);
+    expect(events[0].left).toEqual([{ itemId: 'cloak', quantity: 1 }]);
     expect(inv.cloak).toBe(MAX_STACK);
   });
 });

@@ -265,6 +265,20 @@ describe('gold and items between players', () => {
       expect(box('Ada')[0].expiresAt).toBeUndefined();
     });
 
+    it.each(['taken', 'thrown away'])('counts mailed gold as what it was when %s', what => {
+      const events: [string, number | undefined][] = [];
+      pm.setOutcomeSink({ event: (_who: string[], id: string, n?: number) => events.push([id, n]) } as unknown as GameOutcomeSink);
+      const { id } = bothOffer();
+      session('Ada').grantGold(MAX_GOLD - 700 - 100);
+      pm.cancelTrade('Ada', id);
+      session('Ada').deductGold(500);
+      events.length = 0;
+      if (what === 'taken') expect(pm.acceptGift('Ada', box('Ada')[0].id)).toBeNull();
+      else expect(pm.denyGift('Ada', box('Ada')[0].id, true)).toBeNull();
+      expect(box('Ada')).toEqual([]);
+      expect(events).toEqual([[what === 'taken' ? 'gold_trades_returned' : 'gold_discarded', 200]]);
+    });
+
     it('keeps the trade while a bag is full', () => {
       bothOffer();
       session('Ada').addToInventory('gem', MAX_STACK - gems('Ada'));

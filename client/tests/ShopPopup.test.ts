@@ -279,6 +279,14 @@ describe('ShopPopup cosmetics', () => {
   };
   afterEach(() => { document.body.innerHTML = ''; });
 
+  it('says which tab is open', () => {
+    const t = setup();
+    const pressed = () => [...document.querySelectorAll('.shop-toggle-btn')].map(b => [b.textContent, b.getAttribute('aria-pressed')]);
+    expect(pressed()).toEqual([['Buy', 'true'], ['Sell', 'false']]);
+    t.q<HTMLElement>('[data-mode="sell"]')!.click();
+    expect(pressed()).toEqual([['Buy', 'false'], ['Sell', 'true']]);
+  });
+
   it('has a tab only when the shop sells some', () => {
     const t = setup();
     expect(toggle()).toBeNull();

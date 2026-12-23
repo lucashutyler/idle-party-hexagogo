@@ -1235,7 +1235,8 @@ button.map-status-retry {
 .boss-card-title { min-width: 0; font-weight: 800; color: var(--gold); }
 .boss-card-time { font-variant-numeric: tabular-nums; }
 .boss-card-text { font-size: var(--fs-xs); color: var(--text-2); }
-.boss-card button.boss-card-retry { width: 100%; min-height: 44px; margin: 4px 0; }
+/* The scroll margin clears the fade and the arrow at the end of the card's text. */
+.boss-card button.boss-card-retry { width: 100%; min-height: 44px; margin: 4px 0; scroll-margin-block: 4px 28px; }
 .room-sheet-guild { grid-area: guild; min-width: 0; }
 .room-sheet-guild[hidden] { display: none; }
 #screen-map[data-sheet="side"] .room-sheet-guild { flex: none; margin: 0 14px; }
