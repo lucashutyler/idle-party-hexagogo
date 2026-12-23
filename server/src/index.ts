@@ -1969,6 +1969,23 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_inn_board') {
+        const reply = playerManager.buildInnBoard(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? partyRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'post_inn_notice') {
+        const error = playerManager.postInnNotice(username, msg.aims);
+        if (error) ws.send(JSON.stringify(partyRefusal(error)));
+        return;
+      }
+
+      if (msg.type === 'remove_inn_notice') {
+        playerManager.removeInnNotice(username);
+        return;
+      }
+
       if (msg.type === 'request_party_join' && typeof msg.username === 'string') {
         const error = playerManager.requestPartyJoin(username, msg.username);
         if (error) ws.send(JSON.stringify(partyRefusal(error)));

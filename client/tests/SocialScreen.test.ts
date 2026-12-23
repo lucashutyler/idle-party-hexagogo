@@ -1746,6 +1746,26 @@ describe('SocialScreen finding people', () => {
   });
 });
 
+describe('SocialScreen inn notice', () => {
+  const notice = (over = {}) => ({ innNotice: { aims: ['level', 'newcomers'], postedAt: Date.now(), expiresAt: Date.now() + 2 * 86_400_000, ...over } });
+  const line = () => document.querySelector('[aria-label="Your inn notice"]');
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('shows the player\'s own notice with a way to take it down, and nothing without one', () => {
+    const t = setup();
+    t.push([]);
+    t.screen.setSubTab('party');
+    t.screen.onActivate();
+    expect(line()).toBeNull();
+    t.push([], {}, notice());
+    expect(line()!.textContent).toMatch(/on the inn board until.*Leveling, New players welcome/s);
+    line()!.querySelector('button')!.click();
+    expect(t.send('sendRemoveInnNotice')).toHaveBeenCalledTimes(1);
+    t.push([], {}, notice({ expiresAt: Date.now() - 1 }));
+    expect(line()).toBeNull();
+  });
+});
+
 describe('SocialScreen mentoring', () => {
   afterEach(() => {
     while (dismissTop()) { /* drain */ }

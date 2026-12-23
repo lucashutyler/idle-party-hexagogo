@@ -244,6 +244,25 @@ describe('MapTab waypoints', () => {
   });
 });
 
+describe('MapTab inns', () => {
+  it('sets an inn with and without a name, and clears it again', async () => {
+    click(1);
+    const id = server.tiles.find(t => t.col === 1)!.id;
+    expect(el('sidebar-inn-name-row').hidden).toBe(true);
+    el<HTMLInputElement>('sidebar-inn').click();
+    await settle();
+    expect(serverRoom(id)!.inn).toEqual({ open: true });
+    expect(el('sidebar-inn-name-row').hidden).toBe(false);
+    el<HTMLInputElement>('sidebar-inn-name').value = 'The Lantern ';
+    el('sidebar-inn-name').dispatchEvent(new Event('input'));
+    await settle();
+    expect(serverRoom(id)!.inn).toEqual({ open: true, name: 'The Lantern' });
+    el<HTMLInputElement>('sidebar-inn').click();
+    await settle();
+    expect(serverRoom(id)!.inn).toBeUndefined();
+  });
+});
+
 describe('MapTab guild rooms', () => {
   it('saves the reward of a room and undoes it', async () => {
     click(1);

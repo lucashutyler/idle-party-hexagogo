@@ -33,7 +33,7 @@ import {
   salePercent,
   floorSources,
 } from '@idle-party-rpg/shared';
-import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition } from '@idle-party-rpg/shared';
+import type { CutsceneDefinition, EncounterTableEntry, GameRules, GuildPerkEffectKind, LoreDefinition, LoreTrigger, RecipeDefinition, SceneryRoom, SetDefinition, SetLook, TileTypeDefinition, ThemeDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { encounterCountProblems } from '../admin/contentChecks.js';
 import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
@@ -184,6 +184,7 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
 
   const cutOff = roomsCutOff(snapshot);
   add('room-cut-off', 'rooms', 'Rooms no path or door leads to', cutOff);
+  add('inn-cut-off', 'rooms', 'Inns no path or door leads to, so nobody can find them', cutOff.filter(room => room.inn));
 
   const lore = await soundLore(snapshot.lore);
   const cutOffIds = new Set(cutOff.map(room => room.id));
@@ -371,7 +372,7 @@ function sharedPlaces(lore: readonly LoreDefinition[]): LoreDefinition[] {
   return ordered.filter(page => counts.get(placeOf(page))! > 1);
 }
 
-function roomsCutOff({ world, tileTypes = [] }: ContentSnapshot): { id: string }[] {
+function roomsCutOff({ world, tileTypes = [] }: ContentSnapshot): WorldTileDefinition[] {
   const types = new Map(tileTypes.map(t => [t.id, t]));
   const index = buildRouteIndex(world.tiles.map(t => ({
     id: t.id, mapId: t.mapId, col: t.col, row: t.row, transitions: t.transitions,

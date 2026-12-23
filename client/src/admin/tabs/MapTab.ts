@@ -10,6 +10,7 @@ import {
   getNeighbor,
   TILE_CONFIGS,
   HEX_SIZE,
+  MAX_INN_NAME,
   MAX_WAYPOINT_COST,
   DEFAULT_MAP_ID,
   toRoomRequirements,
@@ -87,7 +88,7 @@ const DRAFT_ONLY = 'Switch to a draft version to edit';
 const UNKNOWN_COLOR = '#333333';
 const PLAIN_COLOR = '#4a505c';
 /** Middle first; the rest for the start room, whose ★ is there. In shares of HEX_SIZE. */
-const HARVEST_MARK_SPOTS = [[0, 0], [-0.6, 0], [0.6, 0], [0, 0.6], [0, -0.6]] as const;
+const SPARE_MARK_SPOTS = [[0, 0], [-0.6, 0], [0.6, 0], [0, 0.6], [0, -0.6]] as const;
 
 /** The room open in the sidebar: the draft's copy, and the one the form is changing. */
 interface RoomSession {
@@ -1145,8 +1146,12 @@ export class MapTab implements Tab {
     glyph('waypoints', def.waypoint ? '💠' : null, 0.6, 0);
     glyph('guildRooms', def.defendable ? '🚩' : null, -0.6, 0);
     glyph('gates', isRoomGateEmpty(gate) ? null : '🔒', 0, -0.6);
-    const [dx, dy] = HARVEST_MARK_SPOTS.find(spot => !taken.has(spot.join(','))) ?? HARVEST_MARK_SPOTS[0];
-    glyph('harvest', def.harvest === 'none' ? '🚫' : def.harvest && (def.harvest.icon ?? ROOM_ICONS.harvest), dx, dy);
+    const spareGlyph = (layer: MapLayerId, text: string | null | undefined): void => {
+      const [dx, dy] = SPARE_MARK_SPOTS.find(spot => !taken.has(spot.join(','))) ?? SPARE_MARK_SPOTS[0];
+      glyph(layer, text, dx, dy);
+    };
+    spareGlyph('inns', def.inn ? ROOM_ICONS.inn : null);
+    spareGlyph('harvest', def.harvest === 'none' ? '🚫' : def.harvest && (def.harvest.icon ?? ROOM_ICONS.harvest));
   }
 
   private drawTile(
@@ -1374,6 +1379,14 @@ export class MapTab implements Tab {
           <input type="number" id="sidebar-waypoint-cost" min="0" max="${MAX_WAYPOINT_COST}" step="1" value="${tile.waypoint?.cost ?? 0}"${disabled}>
         </label>
         <div class="admin-form-hint">Parties at one waypoint can travel to any other that every member has stood in.</div>
+        <label class="admin-form-checkbox">
+          <input type="checkbox" id="sidebar-inn" ${tile.inn ? 'checked' : ''}${disabled}>
+          Inn
+        </label>
+        <label id="sidebar-inn-name-row"${tile.inn ? '' : ' hidden'}>Inn name (empty: the room's name)
+          <input type="text" id="sidebar-inn-name" maxlength="${MAX_INN_NAME}" value="${escapeHtml(tile.inn?.name ?? '')}"${disabled}>
+        </label>
+        <div class="admin-form-hint">Inns share a notice board for finding a party. Players can also make one their town, where Return to town and town portals lead.</div>
         <label>Fight effects
           <select id="sidebar-effects-mode"${disabled}>
             <option value=""${tile.effects ? '' : ' selected'}>As the room type (${tileTypeDef?.effects?.length ?? 0})</option>
@@ -1450,6 +1463,19 @@ export class MapTab implements Tab {
     };
     waypointCheck?.addEventListener('change', applyWaypoint);
     waypointCost?.addEventListener('input', applyWaypoint);
+    const innCheck = document.getElementById('sidebar-inn') as HTMLInputElement;
+    const innName = document.getElementById('sidebar-inn-name') as HTMLInputElement;
+    const applyInn = (): void => {
+      if (!this.selectedTile) return;
+      const name = innName.value.trim();
+      if (innCheck.checked) this.selectedTile.inn = { open: true, ...(name ? { name } : {}) };
+      else delete this.selectedTile.inn;
+      document.getElementById('sidebar-inn-name-row')!.hidden = !innCheck.checked;
+      this.scheduleSave(ctx);
+      this.draw(ctx);
+    };
+    innCheck?.addEventListener('change', applyInn);
+    innName?.addEventListener('input', applyInn);
     this.wireRoomEffects(ctx);
     this.wireRoomHarvest(ctx);
     mountDefendableRoom(document.getElementById('sidebar-defendable')!, {

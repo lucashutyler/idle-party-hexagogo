@@ -39,6 +39,7 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_market: SNAPSHOT_REQUEST,
   request_guild_war: SNAPSHOT_REQUEST,
   request_guild_war_history: SNAPSHOT_REQUEST,
+  request_inn_board: SNAPSHOT_REQUEST,
 
   play_dice: { burst: 10, perSecond: 1 },
 
@@ -54,6 +55,7 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_party_join: REACHES_ANOTHER_PLAYER,
   offer_guild_alliance: REACHES_ANOTHER_PLAYER,
   join_dungeon_finder: REACHES_ANOTHER_PLAYER,
+  post_inn_notice: REACHES_ANOTHER_PLAYER,
 };
 
 interface Bucket {

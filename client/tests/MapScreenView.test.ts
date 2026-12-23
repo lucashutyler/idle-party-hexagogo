@@ -190,6 +190,7 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     requestCodex: vi.fn(() => null),
     requestForecast: vi.fn(() => null),
     sendUseWaypoint: vi.fn(() => true),
+    sendBindTown: vi.fn(() => true),
     sendHarvest: vi.fn(() => true),
     sendChallengeBoss: vi.fn(() => true),
     peekForecast: () => null,
@@ -739,6 +740,21 @@ describe('traveling by waypoint', () => {
     [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Travel')!.click();
     await tick();
     expect(send).toHaveBeenCalledWith('g0');
+  });
+});
+
+describe('staying at an inn', () => {
+  it('offers to stay beside the inn itself, and says where returning leads now', async () => {
+    const at = (boundRoomId: string) => partyState({ character: { level: 3, equipment: {}, gold: 0, boundRoomId } as never });
+    const m = await mount(at('elsewhere'));
+    const here = m.cache.getTileOn(m.gameClient.lastState!.currentMapId, m.gameClient.lastState!.party.col, m.gameClient.lastState!.party.row)!;
+    here.inn = { open: true, name: 'The Lantern' };
+    const screen = m.screen as unknown as { runAction(a: unknown): void; currentRoomActions(s: ServerStateMessage): { kind: string }[] };
+    expect(screen.currentRoomActions(m.gameClient.lastState!).map(({ kind }) => kind)).toContain('inn');
+    screen.runAction({ kind: 'bind', icon: '', name: 'The Lantern', targetId: here.id });
+    expect((m.gameClient as unknown as { sendBindTown: ReturnType<typeof vi.fn> }).sendBindTown).toHaveBeenCalled();
+    m.push(at(here.id));
+    expect(toast()).toBe('Return to town and town portals now bring you to The Lantern.');
   });
 });
 

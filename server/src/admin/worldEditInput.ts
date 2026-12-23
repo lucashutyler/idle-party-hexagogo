@@ -1,6 +1,6 @@
-import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanDefendable, cleanRoomEffects, defendableProblems, harvestProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
+import { MAX_WAYPOINT_COST, ROOM_EDIT_FIELDS, cleanDefendable, cleanInn, cleanRoomEffects, defendableProblems, harvestProblems, innProblems, isWaypointCost, roomEffectProblems } from '@idle-party-rpg/shared';
 import type {
-  DefendableRoom, EncounterTableEntry, HarvestOverride, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
+  DefendableRoom, EncounterTableEntry, HarvestOverride, RoomEffect, RoomEffectsOverride, MapTransitionLink, RoomEntryRequirements, RoomFields, RoomInn, RoomUpdate, RoomWaypoint, StartRoomChange, WorldEdit, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 
 type Raw = Record<string, unknown>;
@@ -44,6 +44,13 @@ export function normalizeWaypoint(raw: unknown): RoomWaypoint | undefined | null
   if (raw === undefined || raw === null) return undefined;
   const cost = (raw as { cost?: unknown }).cost;
   return isWaypointCost(cost) ? { cost } : null;
+}
+
+/** A room's inn from a request body: undefined for none. */
+export function parseInn(raw: unknown): { inn: RoomInn | undefined } | { error: string } {
+  if (raw === undefined || raw === null) return { inn: undefined };
+  const problems = innProblems(raw);
+  return problems.length > 0 ? { error: problems.join(' ') } : { inn: cleanInn(raw as RoomInn) };
 }
 
 /** A room's effects from a request body: undefined for "as its tile type". */
@@ -112,6 +119,12 @@ function cleanWaypoint(raw: unknown): RoomWaypoint | null {
   return waypoint ?? null;
 }
 
+function cleanRoomInn(raw: unknown): RoomInn | null {
+  const parsed = parseInn(raw);
+  if ('error' in parsed) throw new BadWorldEdit(parsed.error);
+  return parsed.inn ?? null;
+}
+
 function cleanEffects(raw: unknown): RoomEffectsOverride | null {
   const parsed = parseRoomEffects(raw);
   if ('error' in parsed) throw new BadWorldEdit(parsed.error);
@@ -142,6 +155,7 @@ function cleanFields(raw: Raw): RoomFields {
       case 'effects': out[field] = cleanEffects(value); break;
       case 'harvest': out[field] = cleanHarvest(value); break;
       case 'waypoint': out[field] = cleanWaypoint(value); break;
+      case 'inn': out[field] = cleanRoomInn(value); break;
       case 'transitions': out[field] = normalizeTransitions(value) ?? null; break;
       default:
         if (value !== null && typeof value !== 'string') throw new BadWorldEdit(`${field} must be text.`);

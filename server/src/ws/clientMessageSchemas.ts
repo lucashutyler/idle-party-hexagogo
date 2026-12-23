@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_FINDER_DUNGEONS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
+import { INN_AIMS, MAX_FINDER_DUNGEONS, MAX_INN_AIMS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
 import { MAX_ACTION_ORDER_LENGTH, MAX_SELL_LINES, MAX_WAR_FIGHTERS } from '@idle-party-rpg/shared';
 import type { ClientMessage } from '@idle-party-rpg/shared';
 
@@ -211,6 +211,9 @@ const SCHEMAS = {
   request_party_join: withPlayer,
   join_dungeon_finder: message({ dungeonIds: z.array(id).min(1).max(MAX_FINDER_DUNGEONS), minSize: whole.min(MIN_FINDER_PARTY_SIZE).max(MAX_PARTY_SIZE).optional() }),
   leave_dungeon_finder: empty,
+  request_inn_board: empty,
+  post_inn_notice: message({ aims: z.array(z.enum(INN_AIMS)).min(1).max(MAX_INN_AIMS).refine(aims => new Set(aims).size === aims.length, 'repeated aim') }),
+  remove_inn_notice: empty,
   answer_dungeon_offer: message({ groupId: id, accept: z.boolean() }),
   ready_dungeon_group: message({ groupId: id, ready: z.boolean() }),
   withdraw_party_join_request: empty,

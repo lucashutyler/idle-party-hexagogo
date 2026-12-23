@@ -714,7 +714,7 @@ describe('what others see', () => {
     expect(viewOf('Zoe').myTeam).toMatchObject({ captain: 'Zoe' });
     expect(viewOf('b1').myTeam!.matches[0].foe).toEqual(['Zoe', 'a2']);
     await arenas.flush();
-    expect(JSON.stringify(file)).not.toContain('a1"');
+    expect(JSON.stringify(file)).not.toContain('"a1"');
   });
 
   it('keeps a team through a rename and a crash right after it', async () => {

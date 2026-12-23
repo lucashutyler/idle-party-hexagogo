@@ -1,4 +1,4 @@
-import { DEFAULT_HARVEST_VERB, publicHarvestOf, waitText, waypointOf } from '@idle-party-rpg/shared';
+import { DEFAULT_HARVEST_VERB, innOf, isTownLike, publicHarvestOf, townNameOf, waitText, waypointOf } from '@idle-party-rpg/shared';
 import type {
   ClientHarvest,
   DungeonDefinition,
@@ -14,14 +14,14 @@ import type {
 import { levelBandText } from './roomLevels';
 import type { LevelBand } from './roomLevels';
 
-export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'waypoint' | 'harvest';
+export type RoomActionKind = 'npc' | 'shop' | 'dungeon' | 'travel' | 'bind' | 'inn' | 'waypoint' | 'harvest';
 
 export interface RoomAction {
   kind: RoomActionKind;
   icon: string;
   name: string;
   detail?: string;
-  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for a waypoint or a harvest node. */
+  /** NPC, shop or dungeon id; for travel, the destination tile GUID; empty for an inn, a waypoint or a harvest node. */
   targetId: string;
   questReady?: boolean;
   questAvailable?: boolean;
@@ -33,6 +33,8 @@ export interface RoomAction {
   danger?: boolean;
   /** Travel only: the player hasn't found the room behind this exit, so `name` doesn't give it away. */
   unknownDoor?: boolean;
+  /** Bind only: the room is an inn. */
+  atInn?: boolean;
   /** Harvest only: what the player does there, "Mine". */
   verb?: string;
   /** Harvest only: why this player can't harvest now, "Ready in 42 min". */
@@ -67,7 +69,7 @@ export interface RoomActionLookups {
   isLevelDanger?(band: LevelBand): boolean;
 }
 
-export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'harvest'>
+export type RoomContents = Pick<WorldTileDefinition, 'npcId' | 'shopId' | 'dungeonId' | 'transitions' | 'waypoint' | 'inn' | 'harvest'>
   & Partial<Pick<WorldTileDefinition, 'type'>>;
 
 export const ROOM_ICONS = {
@@ -77,6 +79,7 @@ export const ROOM_ICONS = {
   travel: '🌀',
   players: '👥',
   bind: '📍',
+  inn: '🛏️',
   waypoint: '💠',
   harvest: '🧺',
   lock: '🔒',
@@ -95,7 +98,7 @@ const MAX_COMPACT_ICONS = 3;
 
 const NO_QUEST_MARKS: QuestMarks = { ready: new Set(), available: new Set(), main: new Set() };
 
-/** Everything a room offers, in display order: NPC, shop, dungeon, waypoint, harvest node, then one entry per exit. */
+/** Everything a room offers, in display order: NPC, shop, inn, dungeon, waypoint, harvest node, then one entry per exit. */
 export function getRoomActions(
   room: RoomContents,
   lookups: RoomActionLookups,
@@ -108,6 +111,9 @@ export function getRoomActions(
 
   const shop = room.shopId ? lookups.getShop(room.shopId) : undefined;
   if (shop) actions.push(shopAction(shop));
+
+  const inn = innOf(room);
+  if (inn) actions.push({ kind: 'inn', icon: ROOM_ICONS.inn, name: inn.name ?? 'Inn', targetId: '' });
 
   const dungeon = room.dungeonId ? lookups.getDungeon(room.dungeonId) : undefined;
   if (dungeon) {
@@ -137,14 +143,14 @@ export function getRoomActions(
   return actions;
 }
 
-/** Offers to make the town room the party stands in where town portals and Return to town lead; empty when it already is. */
+/** Offers to make the town or inn the party stands in where town portals and Return to town lead; empty when it already is. */
 export function bindAction(
-  room: Pick<WorldTileDefinition, 'id' | 'type' | 'name'>,
+  room: Pick<WorldTileDefinition, 'id' | 'type' | 'name' | 'inn'>,
   state: Pick<ServerStateMessage, 'character' | 'dungeon'>,
 ): RoomAction[] {
   const boundRoomId = state.character?.boundRoomId;
-  if (room.type !== 'town' || state.dungeon || !boundRoomId || boundRoomId === room.id) return [];
-  return [{ kind: 'bind', icon: ROOM_ICONS.bind, name: room.name, targetId: room.id }];
+  if (!isTownLike(room) || state.dungeon || !boundRoomId || boundRoomId === room.id) return [];
+  return [{ kind: 'bind', icon: ROOM_ICONS.bind, name: townNameOf(room), targetId: room.id, ...(innOf(room) ? { atInn: true } : {}) }];
 }
 
 /** Marks each travel action whose exit `isLocked` refuses; other actions pass through untouched. */
@@ -169,7 +175,8 @@ export function actionLabel(action: RoomAction): string {
     case 'shop': return action.name;
     case 'dungeon': return `Enter ${action.name}`;
     case 'travel': return action.unknownDoor ? "Travel to a room you haven't found" : `Travel to ${action.name}`;
-    case 'bind': return 'Make this your town';
+    case 'bind': return action.atInn ? 'Stay at this inn' : 'Make this your town';
+    case 'inn': return action.name;
     case 'waypoint': return 'Travel by waypoint';
     case 'harvest': return `${action.verb} ${action.name}`;
   }
@@ -190,7 +197,8 @@ export function actionShortLabel(action: RoomAction): string {
     case 'shop': return action.icon === ROOM_ICONS.hire ? 'Hire' : 'Shop';
     case 'dungeon': return 'Dungeon';
     case 'travel': return 'Travel';
-    case 'bind': return 'My town';
+    case 'bind': return action.atInn ? 'Stay' : 'My town';
+    case 'inn': return 'Inn';
     case 'waypoint': return 'Waypoint';
     case 'harvest': return action.verb ?? DEFAULT_HARVEST_VERB;
   }

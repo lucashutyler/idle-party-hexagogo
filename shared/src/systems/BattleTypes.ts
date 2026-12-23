@@ -1,6 +1,7 @@
 import type { ServerReportResultMessage } from './ReportTypes.js';
 import type { ServerGuildLogMessage } from './GuildTypes.js';
 import type { ServerGuildListMessage } from './GuildFinderTypes.js';
+import type { InnNotice, ServerInnBoardMessage } from './InnTypes.js';
 import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import type { ClientRequestSeasonMessage, ServerSeasonMessage } from './SeasonTypes.js';
 import type { ClientArenaMessage, ServerArenaMatchMessage, ServerArenasMessage } from './ArenaTypes.js';
@@ -315,6 +316,8 @@ export interface ServerStateMessage {
   dungeonFinder?: import('./DungeonFinderTypes.js').DungeonFinderState;
   /** What the finder last told the player, such as why a search ended. */
   dungeonFinderNote?: string;
+  /** The player's notice on the inn board. Absent without one, and in a world that has no inn. */
+  innNotice?: InnNotice;
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */
@@ -579,6 +582,7 @@ export type ServerMessage =
   | ServerErrorMessage
   | ServerGuildLogMessage
   | ServerGuildListMessage
+  | ServerInnBoardMessage
   | ServerMarketPageMessage
   | ServerMarketResultMessage
   | ServerDiceResultMessage

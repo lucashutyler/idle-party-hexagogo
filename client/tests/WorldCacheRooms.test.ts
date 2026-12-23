@@ -133,3 +133,18 @@ describe('WorldCache.hasDice', () => {
     expect(cache.hasDice()).toBe(expected);
   });
 });
+
+describe('WorldCache.hasFoundInn', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is true only once a found room is an inn', async () => {
+    const tiles = [room('i1', 'isle', 'plains', 0), { ...room('i2', 'isle', 'plains', 1), inn: { open: true } }];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/world' ? { startTile: { col: 0, row: 0 }, maps: [], tiles } : {})));
+    const cache = new WorldCache();
+    await cache.loadWorld();
+    cache.updateUnlocked(['i1']);
+    expect(cache.hasFoundInn()).toBe(false);
+    cache.updateUnlocked(['i1', 'i2']);
+    expect(cache.hasFoundInn()).toBe(true);
+  });
+});

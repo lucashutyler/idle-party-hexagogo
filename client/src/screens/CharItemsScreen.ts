@@ -15,7 +15,7 @@ import type {
   PlayerLook,
   SetLook,
 } from '@idle-party-rpg/shared';
-import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, STATUS_RESIST_FIELDS, activeSetLook, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
+import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, STATUS_RESIST_FIELDS, activeSetLook, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent, townNameOf } from '@idle-party-rpg/shared';
 import { COMBAT_PACE, MAX_GOLD, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
 import {
   computeEquipmentBonuses,
@@ -1783,7 +1783,7 @@ export class CharItemsScreen implements Screen {
     this.hideModal();
     const hires = doorHiresText(state, this.worldCache.getMaps(), room.mapId);
     const go = await confirmDialog({
-      title: runeRoomId ? `Use the rune to ${room.name || 'Unnamed Room'}?` : `Open a portal to ${room.name}?`,
+      title: runeRoomId ? `Use the rune to ${room.name || 'Unnamed Room'}?` : `Open a portal to ${townNameOf(room)}?`,
       body: `Your whole party goes there right away. This uses up one ${def.name}.`,
       note: hires ? { text: hires, danger: true } : undefined,
       confirmLabel: 'Go',

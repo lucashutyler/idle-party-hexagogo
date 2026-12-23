@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_STACK, resolveItemVariant } from '@idle-party-rpg/shared';
 import type { ItemDefinition, ServerStateMessage } from '@idle-party-rpg/shared';
 import { canSalvage, salvageConfirm, salvageLimit } from '../src/ui/salvage';
-import { bindAction } from '../src/ui/RoomActions';
+import { actionLabel, actionShortLabel, bindAction } from '../src/ui/RoomActions';
 import { renderItemPopupContent } from '../src/ui/ItemPopup';
 
 const DEFS: Record<string, ItemDefinition> = {
@@ -59,5 +59,15 @@ describe('bindAction', () => {
     expect(bindAction(room, at())).toEqual([]);
     expect(bindAction(room, at('elsewhere', {}))).toEqual([]);
     expect(bindAction({ ...room, type: 'plains' }, at('elsewhere'))).toEqual([]);
+  });
+
+  it('offers to stay at an inn, whatever the kind of room', () => {
+    const inn = { ...room, type: 'plains', inn: { open: true as const, name: 'The Lantern' } };
+    const [action] = bindAction(inn, at('elsewhere'));
+    expect(action).toMatchObject({ kind: 'bind', name: 'The Lantern', targetId: 'inn' });
+    expect([actionLabel(action), actionShortLabel(action)]).toEqual(['Stay at this inn', 'Stay']);
+    const [town] = bindAction(room, at('elsewhere'));
+    expect([actionLabel(town), actionShortLabel(town)]).toEqual(['Make this your town', 'My town']);
+    expect(bindAction(inn, at('inn'))).toEqual([]);
   });
 });

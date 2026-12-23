@@ -54,16 +54,18 @@ describe('helpHtml', () => {
 describe('Help in Settings', () => {
   const opened = vi.fn();
   let hasDice = false;
+  let hasInn = false;
 
   function mount(): SettingsScreen {
     document.body.innerHTML = '<div id="screen-settings"></div>';
     const client = { lastState: { username: 'me', character: { level: 1 } }, subscribe: () => () => {} };
-    return new SettingsScreen('screen-settings', client as unknown as GameClient, () => hasDice);
+    return new SettingsScreen('screen-settings', client as unknown as GameClient, () => hasDice, () => hasInn);
   }
 
   beforeEach(() => {
     opened.mockClear();
     hasDice = false;
+    hasInn = false;
     onScreenOpened(opened);
   });
 
@@ -77,7 +79,7 @@ describe('Help in Settings', () => {
     row.click();
     const sheet = document.querySelector('.help-modal')!;
     expect(sheet.getAttribute('aria-label')).toBe('Help');
-    expect(sheet.querySelectorAll('details.help-topic')).toHaveLength(HELP_TOPICS.length - 1);
+    expect(sheet.querySelectorAll('details.help-topic')).toHaveLength(HELP_TOPICS.length - 2);
     expect(opened).toHaveBeenCalledWith('help');
   });
 
@@ -89,7 +91,16 @@ describe('Help in Settings', () => {
     hasDice = true;
     mount().openHelp();
     expect(document.querySelector('[data-topic="dice"]')).not.toBeNull();
-    expect(helpTopics(true)).toEqual(HELP_TOPICS);
+    expect(helpTopics(true, true)).toEqual(HELP_TOPICS);
+  });
+
+  it('has the inn topic only once the player has found one', () => {
+    mount().openHelp();
+    expect(document.querySelector('.help-modal')!.textContent).not.toMatch(/\binns?\b/i);
+    document.body.innerHTML = '';
+    hasInn = true;
+    mount().openHelp();
+    expect(document.querySelector('[data-topic="inns"]')).not.toBeNull();
   });
 
   it('keeps one sheet however often it is opened, and counts each time', () => {

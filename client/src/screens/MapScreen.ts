@@ -10,7 +10,7 @@ import type {
   ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { cubeToPixel, isRoomGateEmpty, offsetToCube, sameLockTarget, toShopSummary } from '@idle-party-rpg/shared';
+import { cubeToPixel, innOf, isRoomGateEmpty, offsetToCube, sameLockTarget, toShopSummary, townNameOf } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
@@ -52,6 +52,7 @@ import { openDungeonFinder } from '../ui/DungeonFinderWindow';
 import type { MapList } from '../ui/MapList';
 import type { MapSearch } from '../ui/MapSearch';
 import type { WorldView } from '../ui/WorldView';
+import type { InnWindow } from '../ui/InnWindow';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
 import { metMonsterNames } from '../ui/metMonsters';
 import type { MonsterRoom } from '../ui/metMonsters';
@@ -132,6 +133,7 @@ export class MapScreen implements Screen {
   private worldView?: WorldView;
   private mapSearch?: MapSearch;
   private waypointList?: WaypointList;
+  private innWindow?: InnWindow;
   private codexAskedAt: number | null = null;
   private unsubscribeCodex?: () => void;
   private unsubscribeGuildRooms?: () => void;
@@ -506,6 +508,7 @@ export class MapScreen implements Screen {
     this.worldView?.close();
     this.mapSearch?.close();
     this.waypointList?.close();
+    this.innWindow?.close();
     if (this.viewBanner) release(this.viewBanner);
     this.unsubscribeState?.();
     this.unsubscribeState = undefined;
@@ -1238,9 +1241,22 @@ export class MapScreen implements Screen {
       case 'dungeon': this.enterDungeon(action.targetId); break;
       case 'travel': void this.travelThrough(action, false); break;
       case 'bind': this.bindHere(action.targetId); break;
+      case 'inn': void this.openInn(); break;
       case 'waypoint': void this.openWaypoints(); break;
       case 'harvest': this.harvest(action); break;
     }
+  }
+
+  private async openInn(): Promise<void> {
+    if (!this.innWindow) {
+      const loaded = await import('../ui/InnWindow').catch(() => null);
+      if (!loaded) {
+        this.showMoveToast(OFFLINE_NOTICE);
+        return;
+      }
+      this.innWindow ??= new loaded.InnWindow(this.gameClient, this.worldCache, (username, anchor) => { this.onUserClickCallback?.(username, anchor); });
+    }
+    if (this.active) this.innWindow.open();
   }
 
   private async openWaypoints(): Promise<void> {
@@ -1285,7 +1301,7 @@ export class MapScreen implements Screen {
     if (!state || !room) return;
     const hires = doorHiresText(state, this.worldCache.getMaps(), room.mapId);
     const go = await confirmDialog({
-      title: `Return to ${room.name}?`,
+      title: `Return to ${townNameOf(room)}?`,
       body: 'Your whole party goes there right away. You can do this again in 30 minutes.',
       note: hires ? { text: hires, danger: true } : undefined,
       confirmLabel: 'Return',
@@ -1394,8 +1410,11 @@ export class MapScreen implements Screen {
 
   private confirmBind(state: ServerStateMessage): void {
     if (!this.pendingBindRoomId || state.character?.boundRoomId !== this.pendingBindRoomId) return;
+    const room = this.worldCache.getTileByGuid(this.pendingBindRoomId);
     this.pendingBindRoomId = null;
-    this.showMoveToast('This is now your town. Town portals and Return to town bring you here.');
+    this.showMoveToast(room && innOf(room)
+      ? `Return to town and town portals now bring you to ${townNameOf(room)}.`
+      : 'This is now your town. Town portals and Return to town bring you here.');
   }
 
   private talkTo(npcId: string): void {

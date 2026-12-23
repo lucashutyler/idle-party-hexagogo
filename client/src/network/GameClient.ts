@@ -1,4 +1,4 @@
-import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
+import type { InnAim, PartyAutoAccept, ServerInnBoardMessage, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
@@ -39,6 +39,7 @@ type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => voi
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
+type InnBoardListener = (message: ServerInnBoardMessage) => void;
 type SeasonListener = (message: ServerSeasonMessage) => void;
 type ArenasListener = (message: ServerArenasMessage) => void;
 type ArenaMatchListener = (message: ServerArenaMatchMessage) => void;
@@ -129,6 +130,7 @@ export class GameClient {
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
+  private innBoardListeners = new Set<InnBoardListener>();
   private seasonListeners = new Set<SeasonListener>();
   private arenasListeners = new Set<ArenasListener>();
   private arenaMatchListeners = new Set<ArenaMatchListener>();
@@ -565,6 +567,8 @@ export class GameClient {
         }
       } else if (msg.type === 'dungeon_records') {
         for (const listener of this.dungeonRecordsListeners) listener(msg);
+      } else if (msg.type === 'inn_board') {
+        for (const listener of this.innBoardListeners) listener(msg);
       } else if (msg.type === 'season') {
         for (const listener of this.seasonListeners) listener(msg);
       } else if (msg.type === 'arenas') {
@@ -1671,8 +1675,8 @@ export class GameClient {
     this.sendRaw({ type: 'create_party' });
   }
 
-  sendInviteParty(username: string): void {
-    this.sendRaw({ type: 'invite_party', username });
+  sendInviteParty(username: string): boolean {
+    return this.sendRaw({ type: 'invite_party', username });
   }
 
   sendLeaveParty(): void {
@@ -1736,6 +1740,23 @@ export class GameClient {
     return this.sendRaw({ type: 'ready_dungeon_group', groupId, ready });
   }
 
+  sendRequestInnBoard(): boolean {
+    return this.sendRaw({ type: 'request_inn_board' });
+  }
+
+  onInnBoard(listener: InnBoardListener): () => void {
+    this.innBoardListeners.add(listener);
+    return () => { this.innBoardListeners.delete(listener); };
+  }
+
+  sendPostInnNotice(aims: InnAim[]): boolean {
+    return this.sendRaw({ type: 'post_inn_notice', aims });
+  }
+
+  sendRemoveInnNotice(): boolean {
+    return this.sendRaw({ type: 'remove_inn_notice' });
+  }
+
   sendRequestPartyJoin(username: string): void {
     this.sendRaw({ type: 'request_party_join', username });
   }
@@ -1762,8 +1783,8 @@ export class GameClient {
     this.sendRaw({ type: 'set_mentor', enabled });
   }
 
-  sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): void {
-    this.sendRaw({ type: 'set_party_auto_accept', autoAccept });
+  sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): boolean {
+    return this.sendRaw({ type: 'set_party_auto_accept', autoAccept });
   }
 
   // --- Henchmen ---
@@ -1975,6 +1996,7 @@ export class GameClient {
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
     this.dungeonRecordsListeners.clear();
+    this.innBoardListeners.clear();
     this.friendInvitesListeners.clear();
     this.themeSubmissionsListeners.clear();
     this.chatRemovedListeners.clear();

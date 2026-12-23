@@ -5,7 +5,7 @@ import {
   describeTileLook,
   GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MIN_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
-  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_INN_NAME, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
   DEFAULT_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ICON, MAX_BOSS_NAME, MAX_BOSS_REWARDS, MAX_BOSS_REWARD_XP, MAX_BOSS_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
   ALL_CLASS_NAMES, EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTE_LINE, MAX_EMOTE_NAME, MAX_EMOTE_ORDER,
@@ -835,6 +835,15 @@ const sharedComponents = {
           required: ['cost'],
           properties: {
             cost: { type: 'integer', minimum: 0, maximum: MAX_WAYPOINT_COST, description: 'Gold the traveler who sends the party here pays. 0 = free' },
+          },
+        },
+        inn: {
+          type: 'object',
+          description: 'Makes the room an inn. Players there read and post on the notice board for finding a party, which all inns share. They can also choose it as their town, as they can a room of type town. Absent = no inn.',
+          required: ['open'],
+          properties: {
+            open: { type: 'boolean', enum: [true] },
+            name: { type: 'string', maxLength: MAX_INN_NAME, description: "The inn's name. Absent = the room's own name.", example: 'The Lantern' },
           },
         },
         transitions: {

@@ -132,6 +132,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'inns',
+    title: 'Inns',
+    body: [
+      'A bed on the Map marks an inn. Stand in its room and choose Inn for the notice board, which every inn shares.',
+      'Put up a notice to say what you are looking for. It stays for 3 days, also while you are away, and players at any inn can invite you or ask to join your party.',
+      'You can also stay at an inn. Return to town and town portals then bring you there.',
+    ],
+  },
+  {
     id: 'guilds',
     title: 'Guilds',
     body: [
@@ -238,9 +247,9 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
   },
 ];
 
-/** Topics for this world: dice are only mentioned where a shop has a table. */
-export function helpTopics(hasDice: boolean): readonly HelpTopic[] {
-  return hasDice ? HELP_TOPICS : HELP_TOPICS.filter(({ id }) => id !== 'dice');
+/** Topics for this world: dice are only mentioned where a shop has a table, and inns once the player has found one. */
+export function helpTopics(hasDice: boolean, hasInn: boolean): readonly HelpTopic[] {
+  return HELP_TOPICS.filter(({ id }) => (id !== 'dice' || hasDice) && (id !== 'inns' || hasInn));
 }
 
 /** One closed-by-default section per topic; the first starts open. */
