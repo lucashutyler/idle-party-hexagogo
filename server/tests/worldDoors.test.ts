@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyNotificationPreferences } from '@idle-party-rpg/shared';
+import type { AccountStore } from '../src/auth/AccountStore.js';
+import type { ContentStore } from '../src/game/ContentStore.js';
 import { PlayerBarredError } from '../src/game/PlayerManager.js';
+import { StaffAudiences } from '../src/staff/StaffAudience.js';
+import { PlayerWatch } from '../src/staff/PlayerWatch.js';
 import { START, TwoWorlds } from './visitFixture.js';
 
 let two: TwoWorlds;
@@ -132,5 +136,36 @@ describe('guests among the players here', () => {
     await home();
     expect(two.adas()).toEqual(START);
     expect(pm.parties.getParty(pm.getSessionByUsername('Cy')!.getPartyId()!)!.members.map(member => member.username)).toEqual(['Cy']);
+  });
+});
+
+describe('staff tools', () => {
+  const audiences = (world: typeof two.east) => new StaffAudiences({
+    playerManager: () => world.pm,
+    accountStore: {
+      findByUsername: (name: string) => (world.accountNames.includes(name) ? { username: name, email: name } : null),
+      getAllUsernames: () => world.accountNames,
+    } as unknown as AccountStore,
+    contentStore: () => world.content as unknown as ContentStore,
+  });
+
+  it('reach away players with what is for everyone, and say when a filter passes them over', () => {
+    const east = audiences(two.east);
+    expect(east.resolve({ kind: 'everyone' } as never).usernames).toEqual(['Ada', 'Bo']);
+    const filtered = east.resolve({ kind: 'filter', className: 'Knight' } as never);
+    expect(filtered.usernames).toEqual(['Bo']);
+    expect(filtered.label).toMatch(/without players who are in another world/);
+  });
+
+  it('tell guests things but give them nothing', () => {
+    const west = audiences(two.west);
+    expect(west.resolve({ kind: 'everyone' } as never).usernames).toEqual(['Cy']);
+    expect(west.resolve({ kind: 'everyone' } as never, { withGuests: true }).usernames).toEqual([GUEST, 'Cy']);
+    expect([west.canReceive(GUEST), west.canBeTold(GUEST)]).toEqual([false, true]);
+  });
+
+  it('can\'t open the game of a player who is in another world', async () => {
+    const watch = new PlayerWatch({ playerManager: () => two.east.pm, accountStore: { findByUsername: (name: string) => ({ username: name, email: name }), findByEmail: (email: string) => ({ username: 'Boss', email, role: 'superadmin' }) } as never, store: { load: async () => [], append: async () => {}, save: async () => {} } as never, worldOf: name => two.east.visits.worldOf(name) });
+    await expect(watch.start({ email: 'boss@x.test', username: 'Boss' } as never, 'Ada')).rejects.toThrow('Ada is visiting Westmarch.');
   });
 });

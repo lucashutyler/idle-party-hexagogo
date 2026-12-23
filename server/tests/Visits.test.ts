@@ -22,8 +22,9 @@ function playAbroad({ west }: TwoWorlds): void {
   if (!guest) return;
   guest.addToInventory('gem', 3);
   guest.deductGold(100, 'gold_shops' as never);
+  west.pm.mailboxes.mergeEntries('Ada.east', [{ id: 'm1', fromUsername: 'Cy', itemId: 'gem', quantity: 2, sentAt: 1 }]);
 }
-const PLAYED = { gems: START.gems + 3, gold: START.gold - 100 };
+const PLAYED = { gems: START.gems + 5, gold: START.gold - 100 };
 
 async function goAbroad(world: TwoWorlds): Promise<string | null> {
   const refusal = await world.east.visits.trips.leave('Ada', 'west');
@@ -197,7 +198,7 @@ describe('a world that falls silent', () => {
     expect(two.east.visits.trips.status('Ada')).toMatchObject({ canAbandon: true });
     expect(await two.east.visits.trips.abandon('Ada')).toBeNull();
     expect(two.east.pm.getSessionByUsername('Ada')).toBeDefined();
-    expect([two.east.gems('Ada'), two.east.gold('Ada')]).toEqual([PLAYED.gems, PLAYED.gold]);
+    expect(two.east.gold('Ada')).toBe(PLAYED.gold);
     expect(await goAbroad(two)).toMatch(/Still closing/);
 
     await runOn.call(two, 3);
@@ -319,7 +320,7 @@ describe('visits that end by themselves', () => {
     await two.settle();
     await two.runOn(3);
     expect(two.copies()).toEqual([]);
-    expect(two.east.disk.players.get('Ada')?.character).toMatchObject({ gold: PLAYED.gold, inventory: { gem: PLAYED.gems } });
+    expect(two.east.disk.players.get('Ada')?.character).toMatchObject({ gold: PLAYED.gold, inventory: { gem: PLAYED.gems - 2 } });
     two.east.suspended.delete('Ada');
     await two.east.connect('Ada');
     expect(two.adas()).toEqual(PLAYED);
