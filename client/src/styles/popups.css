@@ -277,6 +277,34 @@ h2.notif-digest-title {
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
 }
+.notif-discord p {
+  overflow-wrap: anywhere;
+}
+.notif-discord-note:empty {
+  display: none;
+}
+.notif-discord-note.notif-discord-error {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--red) 65%, var(--text-1));
+}
+.notif-discord-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.pixel-btn.notif-discord-btn {
+  box-sizing: border-box;
+  flex: 1 1 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 4px 12px;
+  font-size: var(--fs-xs);
+  text-align: center;
+  text-decoration: none;
+}
 button.notif-email-resume {
   min-height: 44px;
   padding: 4px 12px;
@@ -362,6 +390,17 @@ button.notif-prefs-bulk-btn {
 .notif-prefs-grid td:not(:first-child) {
   width: 54px;
   padding: 0;
+}
+@media (max-width: 400px) {
+  .notif-prefs-grid.notif-prefs-four th:not(:first-child),
+  .notif-prefs-grid.notif-prefs-four td:not(:first-child) {
+    width: 44px;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .notif-prefs-four .notif-prefs-col-head {
+    font-size: 11px;
+  }
 }
 .notif-prefs-grid thead th {
   position: sticky;

@@ -2758,8 +2758,8 @@ export const adminSwaggerSpec = {
     '/api/admin/staff-options': {
       get: {
         tags: ['Staff tools'], security: [{ sessionCookie: [] }],
-        summary: 'Live guilds, zones and items for the gift and broadcast forms',
-        responses: { 200: { description: 'guilds, zones and items' } },
+        summary: 'Live guilds, zones and items for the gift and broadcast forms, and the channels this server has set up',
+        responses: { 200: { description: 'guilds, zones, items and channels' } },
       },
     },
     '/api/admin/gifts': {
@@ -2857,7 +2857,7 @@ export const adminSwaggerSpec = {
             text: { type: 'string', maxLength: 500 },
             critical: { type: 'boolean' },
             topic: { type: 'string', enum: ['general', 'world_event'], description: 'World event news goes only to players who have it on, at most 3 times in 24 hours' },
-            channels: { type: 'array', items: { type: 'string', enum: ['browser_push', 'email'] } },
+            channels: { type: 'array', items: { type: 'string', enum: ['browser_push', 'email', 'discord'] }, description: 'Refused for discord when the server has not set it up' },
           },
         } } } },
         responses: { 200: { description: 'The preview, valid for 10 minutes' }, 400: { description: 'Refused, with the reason' } },

@@ -37,7 +37,7 @@ export interface SavedPartyJoinRequest {
 export interface SavedBossNotice {
   /** When it was due (epoch ms). */
   at: number;
-  /** Quiet hours held its push or email back. */
+  /** Quiet hours held its push, email or Discord message back. */
   held?: true;
 }
 

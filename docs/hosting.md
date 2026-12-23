@@ -74,6 +74,9 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `SES_NOTIFICATION_CONFIG_SET` | SES configuration set used for notification emails only | No |
 | `SES_SNS_TOPIC_ARN` | SNS topic that SES reports bounces and spam complaints to | No |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Keys for push notifications (`npx web-push generate-vapid-keys`) and a `mailto:` address for push services to reach you. Without them push shows as not set up | No |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN` | A Discord application and its bot, for notifications as Discord messages. Without all three, players see nothing about Discord | No |
+| `DISCORD_INVITE_URL` | A lasting invite to your Discord server (`https://discord.gg/...` or `https://discord.com/invite/...`), shown to players the bot can't message | No |
+| `DISCORD_MESSAGES_PER_DAY` | The most Discord messages sent in 24 hours, to all players together (default: 1000). `0` turns Discord off. The weekly summary uses at most half of it | No |
 | `ADMIN_EMAILS` | Comma-separated emails that are automatically **super admins** — the bootstrap set for the World Manager. Super admins grant `admin`/`superadmin` to everyone else from the dashboard. | Yes |
 | `CONTENT_LINK_NAME`, `CONTENT_LINK_URL`, `CONTENT_LINK_TOKEN` | Another server to bring content versions from (see [Move content between servers](#move-content-between-servers)) | No |
 | `INVITE_ONLY` | `true` restricts sign-in to admins, the admin-managed invite list and new players with a player's invite link | No |
@@ -84,9 +87,9 @@ A world takes in new players until 1000 characters are online or were played in 
 
 This applies from the first start. To change either number, or have no limit, sign in as a super admin and open **New players** in the World Manager; no restart is needed. If your world may already be near 1000 active players, look there right after updating.
 
-### Notification emails and push
+### Notification emails, push and Discord
 
-All of this is optional. Push and email are off for every player until they turn them on, and if you skip a step here, only what that step adds is missing. Restart the service after changing `.env`.
+All of this is optional. Push, email and Discord are off for every player until they turn them on, and if you skip a step here, only what that step adds is missing. Restart the service after changing `.env`.
 
 **Unsubscribe button in mail apps.** Every notification email has unsubscribe links in its text, with nothing to set up. For mail apps to show their own unsubscribe button too, the AWS user needs `ses:SendRawEmail` as well as `ses:SendEmail`. Without it the log says so once and emails go out without the button.
 
@@ -102,6 +105,15 @@ All of this is optional. Push and email are off for every player until they turn
 If Cloudflare or another proxy challenges visitors, let `/api/email/` through: Amazon and mail apps can't answer a challenge.
 
 **Several instances** can share one topic. Give each its own subscription.
+
+**Discord.** Players link their Discord account under Settings → Notifications and get messages from your bot.
+
+1. In the Discord developer portal make an application and its bot. Copy the client id, the client secret and the bot token to `.env`.
+2. Under OAuth2 add the redirect address `<APP_URL>/api/notifications/discord/callback`, exactly.
+3. Make or pick a Discord server for the game and add the bot to it. It needs no permissions there and no privileged intents. Put a lasting invite to it in `DISCORD_INVITE_URL`: Discord normally lets a bot message only people who share a server with it.
+4. Restart, link your own account and press **Send a test**. Try it with an account that isn't in your Discord server too: if that works, you can leave the invite out.
+
+If the log says Discord turned down the token, correct it and restart. Give each instance its own redirect address; they can share the application.
 
 **Push on iPhone and iPad** works only for a game opened from the Home Screen, on iOS 16.4 or newer: in Safari tap Share, then Add to Home Screen, open the game from the new icon, sign in and turn push on under Settings → Notifications. The game tells players this in the same place.
 

@@ -13,7 +13,7 @@ import type { StaffLogStore } from './StaffLogStore.js';
 import { StaffPreviews, StaffRefusal } from './StaffPreviews.js';
 
 export const BROADCASTS_PER_HOUR = 5;
-/** Pushes and emails go out a few at a time, so the email provider doesn't refuse a burst. */
+/** Pushes, emails and Discord messages go out a few at a time, so the email provider doesn't refuse a burst. */
 export const OUTBOUND_PER_SECOND = 10;
 /** Starts at the same moment are recorded a little after it. */
 const START_NOTICE_GRACE_MS = 60_000;
@@ -80,6 +80,7 @@ export class BroadcastService {
     const topic = parseTopic(raw.topic);
     if (topic === 'world_event' && raw.critical) throw new StaffRefusal('World event news can\'t be critical: players choose whether they get it.');
     const channels = parseChannels(raw.channels);
+    if (channels.includes('discord') && !this.deps.playerManager().notify.channelsSetUp().includes('discord')) throw new StaffRefusal('Discord isn\'t set up on this server.');
     const audience = parseStaffAudience(raw.audience);
     const { usernames: chosen, label, unknownNames, unreachableNames } = this.deps.audiences.resolve(audience);
     const { notify } = this.deps.playerManager();
@@ -174,8 +175,8 @@ export class BroadcastService {
   }
 
   private async announceRun(id: string, event: ActiveWorldEvent): Promise<void> {
-    const channels = [...OUTBOUND_CHANNELS];
     const { notify } = this.deps.playerManager();
+    const channels = notify.channelsSetUp();
     const audience: StaffAudience = { kind: 'everyone' };
     const { usernames, label } = this.deps.audiences.resolve(audience);
     const recipients = usernames.filter(username => (['in_app', ...channels] as const).some(channel => notify.reaches(username, TOPIC_EVENTS.world_event, channel)));
@@ -248,7 +249,7 @@ function parseTopic(raw: unknown): BroadcastTopic {
 function parseChannels(raw: unknown): OutboundChannel[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || !raw.every(channel => (OUTBOUND_CHANNELS as readonly unknown[]).includes(channel))) {
-    throw new StaffRefusal('channels may hold browser_push and email.');
+    throw new StaffRefusal(`channels may hold ${OUTBOUND_CHANNELS.join(', ')}.`);
   }
   return OUTBOUND_CHANNELS.filter(channel => raw.includes(channel));
 }

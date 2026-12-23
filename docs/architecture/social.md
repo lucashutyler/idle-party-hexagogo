@@ -301,7 +301,7 @@ A sender who has just crossed a zone boundary can be refused for the zone they l
 
 The server drops chat from a blocked sender before delivery and history (`PlayerManager.isChatBlocked`): a `dm` block stops DMs, an `all` block stops every channel. The sender isn't told and keeps their own line. Friend requests between players with a block either way are refused with one message that doesn't mention it (`friendRequestTarget`). `isBlockedMessage` still hides, for messages that arrived before the block, the blocked sender's messages in the timeline, preview, thread list and unread count; a thread you started keeps its row with your own lines. Unblocking brings those back, but not anything sent during the block. The player UI only ever sets the `all` level (the server also accepts `dm`).
 
-A DM also fires a `dm_received` notification, unless it was held as a message request or dropped, the recipient has blocked the sender at either level (so no in-app, push or email) or has that thread on screen — see [`notifications.md`](notifications.md) → "Chat focus".
+A DM also fires a `dm_received` notification, unless it was held as a message request or dropped, the recipient has blocked the sender at either level (so no in-app, push, email or Discord message) or has that thread on screen — see [`notifications.md`](notifications.md) → "Chat focus".
 
 Block lists are plain objects keyed by username, and an older account can be called `constructor` or `__proto__` even though new accounts can't, so reads go through `isBlockedUser` (own keys only) rather than `in`.
 

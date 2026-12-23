@@ -26,7 +26,7 @@ export function renderQuietHours(container: HTMLElement, prefs: NotificationPref
   const saved = prefs.quietHours;
   container.innerHTML = `
     <label class="notif-quiet-toggle"><span>Quiet hours</span><input type="checkbox" data-quiet="enabled" /></label>
-    <p>No push or email between these times. Everything still reaches the bell in the game.</p>
+    <p>Nothing is sent outside the game between these times. Everything still reaches the bell.</p>
     <div class="notif-quiet-on">
       <div class="notif-quiet-times">
         <label>From<input type="time" data-quiet="start" /></label>

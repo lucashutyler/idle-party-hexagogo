@@ -198,7 +198,8 @@ async function busyWorld(): Promise<World> {
   pm.notify.notify(OLD, 'friend_request_received', { fromUsername: 'Fay' });
   pm.notify.notify(OLD, 'server_announcement', { title: 't', body: 'b' }, { dedupeKey: 'once', withinMs: 1e9 });
   pm.notify.notify('Fay', 'friend_request_received', { fromUsername: OLD });
-  pm.outbox.takeEmail(OLD);
+  pm.outbox.takeSend('email', OLD);
+  pm.outbox.takeSend('discord', OLD);
 
   for (const name of [OLD, 'Bo', 'Gil']) pm.ensureParty(name);
   refusal(pm.inviteToParty(OLD, 'Gil'));

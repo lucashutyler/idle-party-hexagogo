@@ -64,7 +64,7 @@ describe('a preview that comes back after the form changed', () => {
     vi.stubGlobal('fetch', vi.fn((url: string) => {
       const ok = (body: object) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
       if (String(url).endsWith('/preview')) return new Promise<Response>(resolve => { answerPreview = () => resolve(ok(reply)); });
-      return Promise.resolve(ok({ guilds: [], zones: [], items: [], gifts: [], sets: [], broadcasts: [] }));
+      return Promise.resolve(ok({ guilds: [], zones: [], items: [], channels: [], gifts: [], sets: [], broadcasts: [] }));
     }));
     document.body.innerHTML = '<div id="admin-content"></div>';
     const root = document.querySelector<HTMLElement>('#admin-content')!;
@@ -89,6 +89,34 @@ describe('a preview that comes back after the form changed', () => {
     root.querySelector<HTMLButtonElement>(previewBtn)!.click();
     answerPreview();
     await vi.waitFor(() => expect(root.querySelector(sendBtn)).not.toBeNull());
+  });
+});
+
+describe('the channels of a broadcast', () => {
+  it('are the ones the server has set up, and no others are asked for', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.body) {
+        asked.push(String(init.body));
+        return new Response('{"error":"No."}', { status: 400, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ guilds: [], zones: [], items: [], channels: ['email', 'discord'], broadcasts: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    document.body.innerHTML = '<div id="admin-content"></div>';
+    const root = document.querySelector<HTMLElement>('#admin-content')!;
+    const tab = new BroadcastTab();
+    const ctx = { rerenderTab: () => tab.render(root, ctx) } as unknown as AdminContext;
+    tab.render(root, ctx);
+    const boxes = () => [...root.querySelectorAll<HTMLInputElement>('[data-channel]')];
+    expect(root.textContent).not.toContain('Also send to players');
+    await vi.waitFor(() => expect(boxes().map(box => box.dataset.channel)).toEqual(['email', 'discord']));
+    expect(root.textContent).toContain('Also send to players');
+    boxes()[1].click();
+    root.querySelector<HTMLButtonElement>('#broadcast-preview-btn')!.click();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe('No.'));
+    expect(asked).toHaveLength(1);
+    expect(JSON.parse(asked[0]).channels).toEqual(['discord']);
+    vi.unstubAllGlobals();
   });
 });
 

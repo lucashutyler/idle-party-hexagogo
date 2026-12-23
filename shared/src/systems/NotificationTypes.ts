@@ -22,9 +22,9 @@ export type NotificationCategory =
   | 'weekly'
   | 'system';
 
-export type NotificationChannel = 'in_app' | 'browser_push' | 'email';
+export type NotificationChannel = 'in_app' | 'browser_push' | 'email' | 'discord';
 
-export const ALL_NOTIFICATION_CHANNELS: NotificationChannel[] = ['in_app', 'browser_push', 'email'];
+export const ALL_NOTIFICATION_CHANNELS: NotificationChannel[] = ['in_app', 'browser_push', 'email', 'discord'];
 
 export interface NotificationCategoryMeta {
   category: NotificationCategory;
@@ -52,7 +52,7 @@ export interface NotificationEventDefinition {
   defaultChannels: NotificationChannel[];
   /** Always sent on `defaultChannels`, and left out of the player's settings. */
   required?: true;
-  /** Means nothing a minute later, so it never waits in an email or push summary. */
+  /** Means nothing a minute later, so it never waits in a summary. */
   fleeting?: true;
 }
 
@@ -136,7 +136,7 @@ export interface NotificationPreferences {
   channelDisabled: Partial<Record<NotificationChannel, boolean>>;
   /** Absent → never set. */
   quietHours?: QuietHours;
-  /** How often push and email go out. A channel left out sends each notification by itself. */
+  /** How often push, email and Discord messages go out. A channel left out sends each notification by itself. */
   cadence?: DigestCadences;
 }
 

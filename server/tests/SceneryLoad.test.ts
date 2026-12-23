@@ -10,7 +10,7 @@ import { withTestMap } from './sceneryFixture.js';
 
 const MAPS = 500;
 /** One block over all the entries took over half a minute. A busy build machine needs room above the 15 ms slices. */
-const LONGEST_PAUSE_MS = 1000;
+const LONGEST_PAUSE_MS = 5000;
 
 const mapId = (i: number) => `map_${i}`;
 

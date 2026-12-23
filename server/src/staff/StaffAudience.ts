@@ -96,7 +96,7 @@ export class StaffAudiences {
     const zones = Object.values(content.getAllZones()).map(({ id, displayName }) => ({ id, name: displayName }));
     const items = Object.values(content.getAllItems()).filter(item => !item.rune).map(({ id, name, rarity }) => ({ id, name, rarity }));
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-    return { guilds: guilds.sort(byName), zones: zones.sort(byName), items: items.sort(byName) };
+    return { guilds: guilds.sort(byName), zones: zones.sort(byName), items: items.sort(byName), channels: this.deps.playerManager().notify.channelsSetUp() };
   }
 
   /** Suspended players and players with no character get nothing from staff tools. */

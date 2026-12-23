@@ -23,6 +23,17 @@ export function rememberControl(el: HTMLElement, root: ParentNode = document): (
   };
 }
 
+/** For a repaint of settings that hold no typed text: gives focus back to the same field or button, or to the first usable one when it has gone. */
+export function keepPlace(root: Element, paint: () => void): void {
+  const active = document.activeElement as HTMLElement | null;
+  const again = active && active !== root && root.contains(active) ? rememberControl(active, root) : null;
+  paint();
+  if (!again) return;
+  const same = again();
+  const target = same?.matches(':disabled') ? null : same;
+  (target ?? root.querySelector<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled)'))?.focus({ preventScroll: true });
+}
+
 /** Runs a repaint of `root` and gives focus back to the same control. Fields are left to their owners, who also keep the caret. */
 export function keepFocus(root: Element, paint: () => void): void {
   const active = document.activeElement as HTMLElement | null;
