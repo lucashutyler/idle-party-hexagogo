@@ -1,6 +1,7 @@
 import { performance } from 'perf_hooks';
 import { GAME_VERSION, createForecastJob } from '@idle-party-rpg/shared';
 import type { ForecastInput, ForecastJob, ForecastJobOptions, ForecastRequestTarget, ForecastResult } from '@idle-party-rpg/shared';
+import { renameMapKey } from './UsernameKeyed.js';
 
 export type ForecastPriority = 'live' | 'explicit' | 'precheck';
 
@@ -26,8 +27,10 @@ export function dungeonForecastKey(
   partyKey: string,
   dungeonId: string,
   startFloorIndex: number,
+  /** A run whose floors are its own. */
+  runId?: string,
 ): string {
-  return `${GAME_VERSION}|${contentEpoch}|${partyKey}|dungeon:${dungeonId}:${startFloorIndex}`;
+  return `${GAME_VERSION}|${contentEpoch}|${partyKey}|dungeon:${dungeonId}:${startFloorIndex}${runId === undefined ? '' : `:${runId}`}`;
 }
 
 export function liveForecastKey(battleId: number, elapsedMs: number): string {
@@ -237,6 +240,10 @@ export class ForecastService {
     recent.push(now);
     this.requestTimes.set(requester, recent);
     return true;
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    renameMapKey(this.requestTimes, oldUsername, newUsername);
   }
 
   get queued(): number {

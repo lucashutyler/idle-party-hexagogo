@@ -1,7 +1,7 @@
 - dialog "Test Shop":
-  - text: /Test Shop \d+ gold/
+  - text: /Test Shop [\d,]+ gold/
   - button "Close": ×
-  - button "Buy"
+  - button "Buy" [pressed]
   - button "Sell"
   - button "Common 5g Leather Vest"
   - button "Common 20g Waterskin"

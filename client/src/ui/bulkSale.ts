@@ -15,7 +15,7 @@ export interface SaleLine {
 export function itemWarning(itemId: string, def: ItemDefinition, loadoutItems: ReadonlySet<string>, worn: ReadonlySet<string>): string | null {
   const reasons: string[] = [];
   if (RARITY_ORDER[def.rarity] <= RARITY_ORDER.rare) reasons.push(def.rarity[0].toUpperCase() + def.rarity.slice(1));
-  if (def.variant) reasons.push('Enhanced');
+  if (def.variant && def.equipSlot) reasons.push('Enhanced');
   if (loadoutItems.has(itemId) && !worn.has(itemId)) reasons.push('In a loadout');
   return reasons.length > 0 ? reasons.join(' · ') : null;
 }
@@ -31,7 +31,7 @@ export function saleLines(state: ServerStateMessage, itemIds: Iterable<string>):
     const def = state.itemDefinitions?.[itemId];
     const quantity = getUnequippedCount(itemId, char.inventory);
     if (!def || quantity < 1 || char.questKeptItemIds?.includes(itemId)) continue;
-    lines.push({ itemId, quantity, def, gold: itemSellValue(def) * quantity, warning: itemWarning(itemId, def, loadoutItems, worn) });
+    lines.push({ itemId, quantity, def, gold: itemSellValue(def, state.sellPercent) * quantity, warning: itemWarning(itemId, def, loadoutItems, worn) });
   }
   const rank = (line: SaleLine) => (line.warning ? RARITY_ORDER[line.def.rarity] : 100);
   return lines.sort((a, b) => rank(a) - rank(b));

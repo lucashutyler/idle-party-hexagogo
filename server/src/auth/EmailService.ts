@@ -160,6 +160,7 @@ const CATEGORY_COPY: Readonly<Partial<Record<NotificationCategory, { news: strin
   trade: { news: 'trades and crafting requests', button: 'Answer in the game' },
   world_event: { news: 'the world', button: 'Go and see' },
   quest: { news: 'your quests', button: 'See your quests' },
+  weekly: { news: 'your week', button: 'Open Idle Party RPG' },
   system: { news: 'the game', button: 'Open Idle Party RPG' },
 };
 const SUMMARY_COPY = { news: 'the game', button: 'Open Idle Party RPG' };
@@ -224,7 +225,7 @@ async function sendWithUnsubscribe(to: string, built: BuiltEmail, unsubscribe: s
     } catch (err) {
       if (!/^AccessDenied/.test((err as Error).name)) throw err;
       rawSendingRefused = true;
-      console.warn('[EmailService] The AWS user may not call ses:SendRawEmail, so notification emails go out without a one-click unsubscribe header. See README → Notification emails.');
+      console.warn('[EmailService] The AWS user may not call ses:SendRawEmail, so notification emails go out without a one-click unsubscribe header. See docs/hosting.md → Notification emails.');
     }
   }
   await sendSesEmail('notification', to, built, configurationSet);

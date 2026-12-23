@@ -1,10 +1,10 @@
-import { cubeDistance, cubeToOffset, createCube, isRoomGateEmpty, offsetToCube, toRoomRequirements, zoneMapConflict } from '@idle-party-rpg/shared';
+import { cubeDistance, cubeToOffset, createCube, harvestLoot, isRoomGateEmpty, offsetToCube, toRoomRequirements, zoneMapConflict } from '@idle-party-rpg/shared';
 import type { OffsetCoord, WorldTileDefinition } from '@idle-party-rpg/shared';
 import type { ContentData } from '../types';
 import { escapeHtml, escapeValue } from '../api';
 import { MAX_NEW_ROOMS, cellKey } from './mapFill';
 
-type CopiedFields = Pick<WorldTileDefinition, 'name' | 'type' | 'zone' | 'encounterTable' | 'entryRequirements' | 'effects' | 'defendable'>;
+type CopiedFields = Pick<WorldTileDefinition, 'name' | 'type' | 'zone' | 'encounterTable' | 'entryRequirements' | 'effects' | 'harvest' | 'defendable'>;
 
 /** Rooms as cube steps from the middle one: odd columns sit lower, so column and row steps would bend the shape. */
 export interface CopiedRooms {
@@ -19,7 +19,7 @@ export interface PastePlan {
   problem: string | null;
 }
 
-/** What is copied leaves out ids, shops, NPCs, dungeons and links to other rooms: each belongs to one room. */
+/** What is copied leaves out ids, shops, NPCs, dungeons, inns and links to other rooms: each belongs to one room. */
 export function copyRooms(rooms: readonly WorldTileDefinition[]): CopiedRooms | null {
   if (rooms.length === 0) return null;
   const cubes = rooms.map(offsetToCube);
@@ -34,6 +34,7 @@ export function copyRooms(rooms: readonly WorldTileDefinition[]): CopiedRooms | 
       const gate = toRoomRequirements(room.entryRequirements, room.requiredItemId);
       if (gate && !isRoomGateEmpty(gate)) fields.entryRequirements = structuredClone(gate);
       if (room.effects) fields.effects = structuredClone(room.effects);
+      if (room.harvest) fields.harvest = structuredClone(room.harvest);
       if (room.defendable) fields.defendable = structuredClone(room.defendable);
       return { q: cubes[i].q - middle.q, r: cubes[i].r - middle.r, fields };
     }),
@@ -70,6 +71,8 @@ function missingFrom(copied: CopiedRooms, content: ContentData): string | null {
     const targets = Array.isArray(fields.effects) ? fields.effects.map(effect => effect.target) : [];
     const monster = targets.flatMap(target => (target.kind === 'monster_ids' ? target.monsterIds : [])).find(id => !content.monsters[id]);
     if (monster) return `the monster "${monster}"`;
+    const loot = harvestLoot(fields).find(({ itemId }) => !content.items[itemId]);
+    if (loot) return `the item "${loot.itemId}"`;
   }
   return null;
 }

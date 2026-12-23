@@ -14,6 +14,8 @@
   --surface-1: #1c2656;
   --surface-2: #25326b;
   --surface-3: #304186;
+  --bg-0-rgb: 10, 15, 36;
+  --shade-rgb: 6, 9, 24;
   --stroke: rgba(255, 255, 255, 0.08);
   --stroke-hi: rgba(255, 255, 255, 0.22);
   --outline: #060918;
@@ -22,6 +24,7 @@
   --text-3: #95a0d0;
 
   --gold: #ffcb3d;
+  --gold-rgb: 255, 203, 61;
   --gold-deep: #e0950f;
   --red: #ff5c79;
   --green: #3ee07a;
@@ -31,22 +34,59 @@
   --cyan: #37e3ff;
   --pink: #ff5fb7;
 
-  --con-trivial: var(--text-3);
-  --con-easy: var(--green);
-  --con-even: var(--gold);
-  --con-hard: var(--orange);
-  --con-deadly: var(--red);
+  --con-trivial: #95a0d0;
+  --con-easy: #3ee07a;
+  --con-even: #ffcb3d;
+  --con-hard: #ff9a3d;
+  --con-deadly: #ff5c79;
 
   --grad-app: radial-gradient(120% 80% at 50% 0%, #22306e 0%, #0f1736 55%, #0a0f24 100%);
   --grad-panel: linear-gradient(180deg, #2a387f 0%, #1c2659 100%);
   --grad-primary: linear-gradient(180deg, #ffdd66 0%, #ffb31f 100%);
   --edge-primary: #a86200;
+  --on-primary: #5a3300;
+  --on-primary-soft: #7a3d00;
+  --on-primary-strong: #3a2200;
+  --on-primary-chip: #2b1a00;
+  --on-primary-shadow-rgb: 255, 255, 255;
+  --on-gold: var(--outline);
+  --grad-boss: linear-gradient(180deg, #ffdd66 0%, #ffb31f 100%);
   --grad-secondary: linear-gradient(180deg, #56b2ff 0%, #2e6fe3 100%);
   --edge-secondary: #193f94;
+  --on-secondary: #fff;
+  --on-secondary-shadow-rgb: 0, 0, 0;
   --grad-danger: linear-gradient(180deg, #ff7088 0%, #e02e4f 100%);
   --edge-danger: #86142b;
   --grad-success: linear-gradient(180deg, #63f297 0%, #20b659 100%);
   --edge-success: #0f6b34;
+
+  --nav-bg: #17214b;
+  --strip-bg: #0d1433;
+  --grad-hud: linear-gradient(180deg, #111a3f 0%, #0d1433 100%);
+  --grad-nav: linear-gradient(180deg, #17214b 0%, #111a3f 100%);
+  --grad-rail: linear-gradient(90deg, #131c44 0%, #17214b 100%);
+  --grad-control: linear-gradient(180deg, #2f3d8c 0%, #222d6d 100%);
+  --grad-raised: linear-gradient(180deg, #3a4a92 0%, #25326b 100%);
+  --edge-raised: #121a44;
+  --grad-quiet: linear-gradient(180deg, #3a4680 0%, #273262 100%);
+  --edge-quiet: #151c3f;
+  --grad-selected: linear-gradient(180deg, #34469a 0%, #22306e 100%);
+  --panel-lo-rgb: 28, 38, 89;
+  --panel-head: rgba(36, 50, 112, 0.97);
+  --sheet-hi-rgb: 29, 40, 96;
+  --sheet-lo-rgb: 19, 27, 69;
+  --world-bg: #121a33;
+  --chat-bg: #090e24;
+  --grad-stage: linear-gradient(180deg, #1c2660 0%, #151d4a 40%, #10173c 60%, #0b112e 100%);
+  --grad-card: linear-gradient(180deg, rgba(30, 40, 92, 0.94) 0%, rgba(13, 18, 44, 0.95) 100%);
+  --grad-reaction: linear-gradient(180deg, #24357a 0%, #131b47 100%);
+  --portrait-back: #141a3c;
+  --grad-skillbar: linear-gradient(180deg, #121a3e 0%, #0b1130 100%);
+  --skillbar-bg: #0b1130;
+  --skillbar-passive: #18214d;
+  --status-bg: rgba(8, 12, 30, 0.94);
+  --log-bg: rgba(5, 8, 22, 0.94);
+  --grad-log-full: linear-gradient(180deg, rgba(14, 20, 50, 0.98) 0%, rgba(6, 9, 24, 0.98) 100%);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -57,7 +97,7 @@
   --shadow-2: 0 6px 18px rgba(0, 0, 0, 0.45);
   --shadow-3: 0 14px 34px rgba(0, 0, 0, 0.55);
   --btn-depth: 4px;
-  --glow-gold: 0 0 14px rgba(255, 203, 61, 0.55);
+  --glow-gold: 0 0 14px rgba(var(--gold-rgb), 0.55);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -86,6 +126,10 @@
   --dmg-magical: #c792ff;
   --dmg-holy: #ffe066;
   --dmg-shield: var(--cyan);
+  --dmg-fire: #ff7043;
+  --dmg-cold: #6aa9ff;
+  --dmg-nature: #a4c639;
+  --dmg-dark: #ff6fb5;
   --heal: #5dff9a;
 
   --hp-ally-a: #7dffad;
@@ -282,7 +326,32 @@ button, input, select, textarea {
 /* Damage type color coding */
 .dmg-physical { color: var(--accent-orange); }
 .dmg-magical { color: var(--dmg-magical); }
-.dmg-holy { color: var(--accent-gold); }
+.dmg-holy { color: var(--dmg-holy); }
+.dmg-fire { color: var(--dmg-fire); }
+.dmg-cold { color: var(--dmg-cold); }
+.dmg-nature { color: var(--dmg-nature); }
+.dmg-dark { color: var(--dmg-dark); }
+
+.monster-traits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+}
+.monster-trait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.monster-trait-label { color: var(--text-2); }
+.monster-trait > [class^="dmg-"] {
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  background: var(--bg-1);
+}
 
 /* ── Settings Screen ────────────────────────────────────── */
 
@@ -701,8 +770,8 @@ button, input, select, textarea {
   align-items: center;
   gap: 2px;
   padding: 2px 4px;
-  background: rgba(10, 15, 36, 0.85);
-  border: 1px solid rgba(255, 203, 61, 0.5);
+  background: rgba(var(--bg-0-rgb), 0.85);
+  border: 1px solid rgba(var(--gold-rgb), 0.5);
   border-radius: var(--radius-sm);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
   font-size: var(--fs-2xs);
@@ -733,7 +802,7 @@ button, input, select, textarea {
   height: 1.5em;
   border-radius: 50%;
   background: var(--accent-gold);
-  color: var(--outline);
+  color: var(--on-gold);
   font-family: var(--font-display);
   font-size: 0.6em;
   line-height: 1.5em;
@@ -743,6 +812,7 @@ button, input, select, textarea {
 .quest-available-pip::after {
   content: '!';
   background: var(--accent-green);
+  color: var(--outline);
 }
 .quest-main-pip::after {
   content: '★';
@@ -958,7 +1028,9 @@ button.room-status-chip:active {
 
 /* Live regions must stay in the accessibility tree while empty, or their first message isn't announced. */
 .npc-talk-notice:empty,
-.dungeon-entry-status:empty {
+.dungeon-entry-status:empty,
+.guild-perk-news:empty,
+.guild-bank-problem:empty {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1327,11 +1399,11 @@ button.room-status-chip:active {
 }
 
 .quest-status-accepted { color: var(--text-secondary); }
-.quest-status-in_progress { background: var(--grad-secondary); }
+.quest-status-in_progress { color: var(--on-secondary); background: var(--grad-secondary); }
 .quest-status-ready {
-  color: #5a3300;
+  color: var(--on-primary);
   background: var(--grad-primary);
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+  text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.4);
 }
 .quest-scope-solo { color: var(--text-secondary); }
 .quest-scope-party { background: var(--grad-success); }
@@ -2951,8 +3023,8 @@ button.room-status-chip:active {
   box-shadow: 0 3px 0 var(--edge-secondary), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   font-size: clamp(18px, 5vw, 26px);
   letter-spacing: 0.12em;
-  color: var(--text-1);
-  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+  color: var(--on-secondary);
+  text-shadow: 0 2px 0 rgba(var(--on-secondary-shadow-rgb), 0.4);
 }
 .splash-loader {
   display: flex;
@@ -3250,8 +3322,6 @@ button.room-status-chip:active {
   display: flex;
   flex-direction: column;
   padding: 16px;
-  /* hidden (not auto) so the party list is the sole scroll region — keeps
-   * the header and action buttons pinned instead of scrolling them away. */
   overflow: hidden;
   gap: 12px;
 }
@@ -3326,7 +3396,7 @@ button.room-status-chip:active {
   flex-wrap: wrap;
   gap: 6px;
   padding: 4px 8px;
-  background: rgba(6, 9, 24, 0.42);
+  background: rgba(var(--shade-rgb), 0.42);
   border: 1px solid var(--stroke);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
@@ -3356,12 +3426,6 @@ button.room-status-chip:active {
   flex-direction: column;
   gap: 12px;
   margin: 8px 0;
-  /* The party list is the bounded scroll region: it shrinks (and scrolls
-   * internally) when there are too many players to fit, so the popup never
-   * grows past its container and shoves the action buttons off-screen. */
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
 }
 .room-party-other-label {
   font-size: var(--fs-xs);

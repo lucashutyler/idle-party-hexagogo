@@ -1,17 +1,21 @@
 import {
-  DEFAULT_GUILD_PERMISSIONS, GUILD_APPLICATION_TTL_MS, GUILD_INVITE_TTL_MS, GUILD_LOG_KIND_CAP, GUILD_LOG_STAFF, MAX_GUILD_APPLICATION_QUEUE, MAX_GUILD_DESCRIPTION, MAX_GUILD_EVENTS, MAX_GUILD_MEMBERS, MAX_GUILD_MOTD, MAX_OPEN_GUILD_APPLICATIONS, MIN_GUILD_LEVEL,
+  BASE_GUILD_LIMITS, DEFAULT_GUILD_PERMISSIONS, GUILD_APPLICATION_TTL_MS, GUILD_INVITE_TTL_MS, GUILD_LOG_KIND_CAP, GUILD_LOG_STAFF, MAX_GUILD_APPLICATION_QUEUE, MAX_GUILD_DESCRIPTION, MAX_GUILD_MEMBERS, MAX_GUILD_MOTD, MAX_OPEN_GUILD_APPLICATIONS, MIN_GUILD_LEVEL,
   canRemoveGuildMessage, guildMuteText, isGuildFocus, isGuildMuteMinutes, isMuteActive,
   cleanGuildDescription, cleanGuildMotd, guildRankAllows, guildRankOf, hasTextDirectionControls, isAssignableGuildRank, outranks,
   parseGuildPermissions, parseGuildTag,
 } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, CurrentGuildText, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildLogEntry, GuildMemberEntry, GuildMuteInfo, GuildPermission, GuildRank,
+  AssignableGuildRank, CurrentGuildText, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildLimits, GuildLogEntry, GuildLogKind, GuildMemberEntry, GuildMuteInfo, GuildPermission, GuildRank,
   OwnGuildApplicationInfo, ReportedGuildEvent, ReportedGuildText, StaffClearableGuildField, WarFighterSlot,
 } from '@idle-party-rpg/shared';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm, hasBlockedTermInText } from '../../auth/nameFilter.js';
 import { looksLikeStaffTag } from '../../auth/reservedUsernames.js';
+import { renameFields } from '../UsernameKeyed.js';
 import { bankHoldsAnything } from './GuildStore.js';
 import type { GuildStore, GuildData, GuildInvite, RemovedGuildMessage } from './GuildStore.js';
+
+/** Written with the guild's own name as the actor, which a player may share. */
+const GUILD_NAMED_LOG_KINDS: ReadonlySet<GuildLogKind> = new Set<GuildLogKind>(['achievement', 'war_won', 'war_kept', 'war_lost', 'war_failed', 'level']);
 
 let guildIdCounter = 0;
 
@@ -60,6 +64,10 @@ export const RANK_REFUSALS: Readonly<Record<GuildPermission, string>> = {
  */
 export class GuildSystem {
   private warTeamChanges = 0;
+  /** What a guild may hold, with its perks. */
+  limitsOf: (guild: GuildData) => GuildLimits = () => BASE_GUILD_LIMITS;
+  /** Called while a guild whose last member left can still be found. */
+  onClosing: (guild: GuildData, lastMember: string) => void = () => {};
 
   constructor(private store: GuildStore, private now: () => number = () => Date.now()) {}
 
@@ -258,7 +266,7 @@ export class GuildSystem {
   /** Why `username` can't post in their guild's chat, or null. */
   muteRefusal(guild: GuildData, username: string): string | null {
     const mute = this.getMute(guild, username);
-    return mute ? guildMuteText(mute, this.now()) : null;
+    return mute ? guildMuteText(mute, this.now(), !!guild.alliance) : null;
   }
 
   /** Records that `actor` took a guild chat line down. Its text is kept for a while, so removing it can't hide it from a report. */
@@ -448,6 +456,7 @@ export class GuildSystem {
 
     this.dropMember(guild, username);
     if (guild.members.length === 0) {
+      this.onClosing(guild, username);
       this.store.delete(guild.info.id);
       return true;
     }
@@ -511,6 +520,28 @@ export class GuildSystem {
     }
   }
 
+  rename(oldUsername: string, newUsername: string): void {
+    this.warTeamChanges++;
+    const move = <T extends object>(rows: readonly T[] | undefined, ...fields: (keyof T)[]): void =>
+      rows?.forEach(row => renameFields(row, fields, oldUsername, newUsername));
+    for (const guild of this.store.getAll()) {
+      move([guild.info], 'leaderUsername', 'motdBy', 'descriptionBy');
+      move(guild.members, 'username');
+      move(guild.invites, 'username', 'inviterUsername');
+      move(guild.applications, 'username');
+      move(guild.mutes, 'username');
+      move(guild.removedMessages, 'sender');
+      move(guild.log?.filter(entry => !GUILD_NAMED_LOG_KINDS.has(entry.kind)), 'actor', 'target');
+      move(guild.bank?.log, 'actor');
+      move(guild.bank?.taken?.members, 'username');
+      move(guild.level?.today?.members, 'username');
+      move(guild.events, 'createdBy');
+      move(guild.events?.flatMap(event => event.replies), 'username');
+      move(Object.values(guild.warTeams ?? {}).flat(), 'username');
+      move(guild.allianceOffers, 'by');
+    }
+  }
+
   /** The guild's members with the rank each really has. */
   getMembers(guild: GuildData): GuildMemberEntry[] {
     return guild.members.map(member => ({ ...member, role: guildRankOf(guild.info, member) }));
@@ -540,7 +571,7 @@ export class GuildSystem {
   reportedText(target: string, reporter: string): ReportedGuildText | undefined {
     const home = this.store.findByMember(reporter);
     const readable = home?.info;
-    const events = home ? reportedEvents(home, target) : [];
+    const events = home ? reportedEvents(home, target, this.limitsOf(home).eventSlots) : [];
     const written = {
       ...(readable?.motd && readable.motdBy === target ? { motd: readable.motd } : {}),
       ...(readable?.description && readable.descriptionBy === target ? { description: readable.description } : {}),
@@ -699,7 +730,7 @@ export class GuildSystem {
 }
 
 /** Those planned, and the names of past or cancelled ones the guild's log still shows. */
-function reportedEvents(guild: GuildData, planner: string): ReportedGuildEvent[] {
+function reportedEvents(guild: GuildData, planner: string, most: number): ReportedGuildEvent[] {
   const planned = (guild.events ?? []).filter(event => event.createdBy === planner).map(({ id, title }) => ({ id, title }));
   const names = new Set(planned.map(event => event.title));
   const logged: ReportedGuildEvent[] = [];
@@ -707,7 +738,7 @@ function reportedEvents(guild: GuildData, planner: string): ReportedGuildEvent[]
     if (kind !== 'event_planned' || actor !== planner || !detail || names.has(detail)) continue;
     names.add(detail);
     logged.push({ id: `log-${at}`, title: detail });
-    if (logged.length === MAX_GUILD_EVENTS) break;
+    if (logged.length === most) break;
   }
   return [...planned, ...logged];
 }

@@ -1,4 +1,5 @@
 import type {
+  ClientBoss,
   LockTarget,
   MapTransitionLink,
   OffsetCoord,
@@ -9,7 +10,7 @@ import type {
   ServerStateMessage,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { cubeToPixel, isRoomGateEmpty, offsetToCube, sameLockTarget, toShopSummary } from '@idle-party-rpg/shared';
+import { cubeToPixel, innOf, isRoomGateEmpty, offsetToCube, sameLockTarget, toShopSummary, townNameOf } from '@idle-party-rpg/shared';
 import { OFFLINE_NOTICE } from '../network/GameClient';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
@@ -18,6 +19,9 @@ import type { ServerForecastMessage } from '@idle-party-rpg/shared';
 import { DEFAULT_COMBAT_PREFS } from '@idle-party-rpg/shared';
 import { RoomView } from '../ui/RoomView';
 import { guildWarFeed } from '../ui/guildWarFeed';
+import { bossCard, bossStateText, bossTakesOver, bossTitle, currentBosses, isBossUp } from '../ui/bossText';
+import type { BossCard } from '../ui/bossText';
+import { leadsParty } from '../ui/partyRole';
 import { guildRoomSummary } from '../ui/guildWarText';
 import type { GuildRoomSummary } from '../ui/guildWarText';
 import { openGuildWar } from '../ui/GuildWarWindow';
@@ -31,6 +35,10 @@ import type { RoomAction, RoomActionLookups, RoomContents } from '../ui/RoomActi
 import { previewRoomLock, previewTravelLock, roomLockLines, roomRequirements } from '../ui/RoomEntryCheck';
 import { ShopPopup } from '../ui/ShopPopup';
 import { roomEffectLines } from '../ui/worldEffects';
+import { stationNote, stationOf } from '../ui/craftStation';
+import { EmotePanel } from '../ui/EmotePanel';
+import { onLiveEmote } from '../ui/emoteMotion';
+import { viewIdFromAddress } from '../ui/viewOnly';
 import { RoomSheet } from '../ui/RoomSheet';
 import type { RoomSheetModel } from '../ui/RoomSheet';
 import { lockCardKey, lockCardTitle, showLockDialog } from '../ui/LockCard';
@@ -40,9 +48,11 @@ import { kickConfirmOptions } from '../ui/partyInviteActions';
 import type { ThreeWorldMap, TileClickInfo } from '../ui/ThreeWorldMap';
 import { NpcTalkPopup } from '../ui/NpcTalkPopup';
 import { DungeonEntryPopup } from '../ui/DungeonEntryPopup';
+import { openDungeonFinder } from '../ui/DungeonFinderWindow';
 import type { MapList } from '../ui/MapList';
 import type { MapSearch } from '../ui/MapSearch';
 import type { WorldView } from '../ui/WorldView';
+import type { InnWindow } from '../ui/InnWindow';
 import type { WaypointEntry, WaypointList } from '../ui/WaypointList';
 import { metMonsterNames } from '../ui/metMonsters';
 import type { MonsterRoom } from '../ui/metMonsters';
@@ -76,6 +86,8 @@ const CHARTING_TEXT = 'Charting the map…';
 const UNVISITED_MAP_TEXT = "You haven't visited that map yet.";
 const ROOM_GONE_TEXT = 'That room is gone.';
 const OWN_TRAVEL_FOLLOW_MS = 5000;
+const MINUTE_MS = 60_000;
+const BOSS_REFRESH_MS = 15_000;
 /** How long Go and a door wait for the server's answer before the sheet closes and a refusal becomes a toast. */
 export const ORDER_ANSWER_MS = 5000;
 /** Quick taps across the map shouldn't each ask the server about a lock. */
@@ -121,6 +133,7 @@ export class MapScreen implements Screen {
   private worldView?: WorldView;
   private mapSearch?: MapSearch;
   private waypointList?: WaypointList;
+  private innWindow?: InnWindow;
   private codexAskedAt: number | null = null;
   private unsubscribeCodex?: () => void;
   private unsubscribeGuildRooms?: () => void;
@@ -155,6 +168,14 @@ export class MapScreen implements Screen {
   /** `lock` is the server's card on show: null until it arrives, and once the server finds the door open. */
   private lockDialog: { dialog: LockDialog; target: Extract<LockTarget, { kind: 'door' }>; key: string; lock: RoomLockInfo | null } | null = null;
   private openQuestLog?: () => void;
+  /** A harvest waiting for its answer, and the newest journal line before it. */
+  private pendingHarvest: { name: string; lastLogId: number; sentAt: number } | null = null;
+  private harvestTimer: ReturnType<typeof setTimeout> | undefined;
+  private bossTimer: ReturnType<typeof setTimeout> | undefined;
+  /** "Fight it again" was sent and waits for the push that shows it. */
+  private pendingChallenge: { id: string; startsAt: number } | null = null;
+  /** The room card opens once the map is built, when the pending focus room is the party's. */
+  private pendingOpenRoomId: string | null = null;
   /** The room the player moved the keyboard to or picked, kept while something else has focus; null follows the party. */
   private cursor: (OffsetCoord & { mapId: string }) | null = null;
   /** The map has the keyboard's focus, even while it is still loading. */
@@ -192,6 +213,11 @@ export class MapScreen implements Screen {
       void this.confirmRoute(msg);
     });
     this.gameClient.onLockInfo((msg) => { this.onLockInfo(msg); });
+    onLiveEmote(this.gameClient, this.worldCache, (username, emote) => {
+      const own = username === this.gameClient.lastState?.username;
+      this.map?.showEmote(username, emote, own);
+      this.roomView?.showEmote(username, emote, own);
+    });
     this.gameClient.onConnection((connected) => {
       if (connected) this.map?.retryScenery();
       if (!connected && this.takePendingGo()) this.roomSheet?.setNotice(OFFLINE_NOTICE);
@@ -200,6 +226,14 @@ export class MapScreen implements Screen {
     this.gameClient.onServerError((message, code) => {
       if (code === 'dungeon_entry_refused' && !this.dungeonEntryPopup?.isOpen) this.showMoveToast(message);
       if (code === 'travel_refused') this.onTravelRefused(message);
+      if (code === 'harvest_refused') {
+        this.pendingHarvest = null;
+        this.showMoveToast(message);
+      }
+      if (code === 'boss_refused') {
+        this.pendingChallenge = null;
+        this.answerOnCard(message);
+      }
       if (code === 'item_use_refused' && this.pendingBindRoomId) {
         this.pendingBindRoomId = null;
         this.showMoveToast(message);
@@ -286,7 +320,8 @@ export class MapScreen implements Screen {
   private cursorKey(room: OffsetCoord): string {
     const info = this.map?.getTileInfo(room.col, room.row);
     const guildRoom = info?.isUnlocked && this.gameClient.lastState?.guildWarRooms?.find(mark => mark.roomId === info.tileId);
-    return JSON.stringify([this.map?.drawnMapId, room.col, room.row, info?.isCurrentTile, info?.isUnlocked, guildRoom || null]);
+    const boss = info?.isUnlocked && info.tileId ? this.bossIn(info.tileId) : undefined;
+    return JSON.stringify([this.map?.drawnMapId, room.col, room.row, info?.isCurrentTile, info?.isUnlocked, guildRoom || null, boss ? [boss.id, boss.startsAt, isBossUp(boss), boss.paid] : null]);
   }
 
   private moveCursor(direction: CursorDirection): void {
@@ -361,6 +396,14 @@ export class MapScreen implements Screen {
       return;
     }
     if (info && !info.isCurrentTile) this.selectRoom(info, false);
+  }
+
+  /** Like `focusRoom`, but the party's own room, which has no sheet, opens its card. */
+  openRoom(roomId: string): void {
+    if (!this.map) this.pendingOpenRoomId = roomId;
+    this.focusRoom(roomId);
+    const state = this.gameClient.lastState;
+    if (this.map && state && this.partyRoomId(state) === roomId) this.openCurrentRoom();
   }
 
   /** A searched room, with the party in view too when it is on the same map. */
@@ -453,6 +496,11 @@ export class MapScreen implements Screen {
     this.hideCursor();
     this.dismissSheet();
     this.closeLockDialog();
+    clearTimeout(this.harvestTimer);
+    clearTimeout(this.bossTimer);
+    this.pendingHarvest = null;
+    this.pendingChallenge = null;
+    this.pendingOpenRoomId = null;
     this.pendingTravel = null;
     this.pendingGoRoomId = null;
     this.roomView?.hide();
@@ -460,6 +508,7 @@ export class MapScreen implements Screen {
     this.worldView?.close();
     this.mapSearch?.close();
     this.waypointList?.close();
+    this.innWindow?.close();
     if (this.viewBanner) release(this.viewBanner);
     this.unsubscribeState?.();
     this.unsubscribeState = undefined;
@@ -504,11 +553,7 @@ export class MapScreen implements Screen {
   }
 
   private canMove(): boolean {
-    const state = this.gameClient.lastState;
-    if (!state?.social?.party) return true;
-    const me = state.social.party.members.find(m => m.username === state.username);
-    if (!me) return true;
-    return me.role === 'owner' || me.role === 'leader';
+    return leadsParty(this.gameClient.lastState);
   }
 
   /** Returns whether the order went out. Coordinates ride along only on the party's map, for older servers. */
@@ -569,6 +614,11 @@ export class MapScreen implements Screen {
   /** Over the map while it is on screen, else over whatever is, since a refusal may answer another screen's button. */
   private showMoveToast(message: string): void {
     showMapToast(this.active ? this.container : document.body, message);
+  }
+
+  /** For a button on the party's own room card, or a toast once that card is closed. */
+  private answerOnCard(message: string): void {
+    if (!this.roomView?.showNotice(message)) this.showMoveToast(message);
   }
 
   private onMoveBlocked(msg: ServerMoveBlockedMessage): void {
@@ -761,7 +811,10 @@ export class MapScreen implements Screen {
     const go = this.pendingGoRoomId === roomId;
     this.pendingFocusRoomId = null;
     this.pendingGoRoomId = null;
+    const open = this.pendingOpenRoomId === roomId;
+    this.pendingOpenRoomId = null;
     if (go) this.goToRoomById(roomId);
+    else if (open) this.openRoom(roomId);
     else this.focusRoom(roomId);
   }
 
@@ -781,7 +834,9 @@ export class MapScreen implements Screen {
 
     this.shopPopup = new ShopPopup(this.gameClient, this.worldCache);
     this.npcTalkPopup = new NpcTalkPopup(this.gameClient, this.worldCache);
-    this.dungeonEntryPopup = new DungeonEntryPopup(this.gameClient, dungeonId => this.onOpenRecords?.(dungeonId));
+    this.dungeonEntryPopup = new DungeonEntryPopup(
+      this.gameClient, dungeonId => this.onOpenRecords?.(dungeonId), dungeonId => openDungeonFinder(this.gameClient, this.worldCache, dungeonId),
+    );
     this.roomView = new RoomView(
       this.container,
       (info) => { this.goFromRoomView(info); },
@@ -789,8 +844,15 @@ export class MapScreen implements Screen {
       (action) => { this.runAction(action); },
       (tileId) => this.roomForecastState(tileId),
     );
+    this.roomView.emotePanel = new EmotePanel({
+      gameClient: this.gameClient,
+      emotes: () => (viewIdFromAddress() ? [] : this.worldCache.getEmotes('emote')),
+      notify: (text) => { this.answerOnCard(text); },
+      buttonClass: 'room-view-emote',
+    });
     this.roomView.onStop = () => this.stopTravel();
     this.roomView.onGuildRoom = (roomId) => { this.openGuildRoom(roomId); };
+    this.roomView.onChallengeBoss = () => { this.challengeBoss(); };
     this.roomSheet = new RoomSheet(
       this.container,
       {
@@ -968,6 +1030,7 @@ export class MapScreen implements Screen {
     const tileDef = this.worldCache.getTileOn(info.mapId, info.col, info.row);
     const route = this.routeTo(tileDef, state);
     const band = tileDef ? this.worldCache.getRoomLevels(tileDef) : undefined;
+    const boss = tileDef && info.isUnlocked ? this.bossIn(tileDef.id) : undefined;
     return {
       info,
       actions: info.isUnlocked && tileDef ? this.remoteRoomActions(tileDef, state) : [],
@@ -981,6 +1044,8 @@ export class MapScreen implements Screen {
       mainStory: info.mainStory?.[0] ?? null,
       partyFog: !!info.partyFog,
       effects: roomEffectLines(tileDef, this.worldCache),
+      station: stationOf(tileDef?.type, state, this.worldCache),
+      boss: boss && { title: bossTitle(boss), state: bossStateText(boss) },
       guildRoom: this.guildRoomOf(tileDef?.id, state) ?? undefined,
       lock: this.roomLock(tileDef, state),
       route,
@@ -1031,7 +1096,7 @@ export class MapScreen implements Screen {
 
   /** The server denies forecasts off the party's map, so none is asked for. */
   private remoteForecastTileId(info: TileClickInfo, tileDef: WorldTileDefinition | undefined, state: ServerStateMessage | null): string | null {
-    if (!tileDef?.id || !info.isUnlocked || !info.isTraversable) return null;
+    if (!tileDef?.id || !info.isUnlocked || !info.isTraversable || this.isBossNext(tileDef.id)) return null;
     return info.mapId === state?.currentMapId ? tileDef.id : null;
   }
 
@@ -1101,7 +1166,7 @@ export class MapScreen implements Screen {
     if (info.isCurrentTile) {
       this.roomView.actions = state ? [...this.currentRoomActions(state), ...(tileDef ? bindAction(tileDef, state) : [])] : [];
       this.roomView.blockedLines = [];
-      this.roomView.forecastTileId = tileDef?.id && info.isTraversable && !state?.dungeon ? tileDef.id : null;
+      this.roomView.forecastTileId = tileDef?.id && info.isTraversable && !state?.dungeon && !this.isBossNext(tileDef.id) ? tileDef.id : null;
     } else {
       const route = this.routeTo(tileDef, state);
       const routeBlocks = routeUnknown(route) && !this.partyHasOthers(state);
@@ -1116,7 +1181,9 @@ export class MapScreen implements Screen {
     this.shownForecastKey = state?.social?.party?.forecastKey ?? null;
     this.roomView.metMonsters = info.isUnlocked && tileDef ? this.monstersMetIn(tileDef) : null;
     this.roomView.effects = info.isUnlocked || info.isCurrentTile ? roomEffectLines(tileDef, this.worldCache) : [];
+    this.roomView.station = info.isUnlocked || info.isCurrentTile ? stationNote(tileDef?.type, state, this.worldCache) : null;
     this.roomView.guildRoom = this.guildRoomOf(tileDef?.id, state);
+    this.roomView.boss = info.isUnlocked && tileDef ? this.bossCardOf(tileDef.id, state) : null;
     this.roomView.show(info);
   }
 
@@ -1151,6 +1218,7 @@ export class MapScreen implements Screen {
       getMaps: () => this.worldCache.getMaps(),
       getRoomLevels: def => this.worldCache.getRoomLevels(def),
       isLevelDanger: band => isLevelDanger(band, best),
+      getHarvest: () => state.harvest,
     };
     const room = state.dungeon ? { npcId: tile.npcId, shopId: shop?.id } : { ...tile, shopId: shop?.id };
     return this.withTravelLocks(getRoomActions(room, lookups, questMarks(state)), room, state);
@@ -1173,8 +1241,22 @@ export class MapScreen implements Screen {
       case 'dungeon': this.enterDungeon(action.targetId); break;
       case 'travel': void this.travelThrough(action, false); break;
       case 'bind': this.bindHere(action.targetId); break;
+      case 'inn': void this.openInn(); break;
       case 'waypoint': void this.openWaypoints(); break;
+      case 'harvest': this.harvest(action); break;
     }
+  }
+
+  private async openInn(): Promise<void> {
+    if (!this.innWindow) {
+      const loaded = await import('../ui/InnWindow').catch(() => null);
+      if (!loaded) {
+        this.showMoveToast(OFFLINE_NOTICE);
+        return;
+      }
+      this.innWindow ??= new loaded.InnWindow(this.gameClient, this.worldCache, (username, anchor) => { this.onUserClickCallback?.(username, anchor); });
+    }
+    if (this.active) this.innWindow.open();
   }
 
   private async openWaypoints(): Promise<void> {
@@ -1219,7 +1301,7 @@ export class MapScreen implements Screen {
     if (!state || !room) return;
     const hires = doorHiresText(state, this.worldCache.getMaps(), room.mapId);
     const go = await confirmDialog({
-      title: `Return to ${room.name}?`,
+      title: `Return to ${townNameOf(room)}?`,
       body: 'Your whole party goes there right away. You can do this again in 30 minutes.',
       note: hires ? { text: hires, danger: true } : undefined,
       confirmLabel: 'Return',
@@ -1232,6 +1314,95 @@ export class MapScreen implements Screen {
     this.followCrossingUntil = performance.now() + OWN_TRAVEL_FOLLOW_MS;
   }
 
+  private harvest({ name, blocked }: RoomAction): void {
+    if (blocked) {
+      this.showMoveToast(`${name}: ${blocked.charAt(0).toLowerCase()}${blocked.slice(1)}.`);
+      return;
+    }
+    const now = performance.now();
+    if (this.pendingHarvest && now - this.pendingHarvest.sentAt < ORDER_ANSWER_MS) return;
+    const lastLogId = Math.max(0, ...(this.gameClient.lastState?.combatLog ?? []).map(({ id }) => id));
+    this.pendingHarvest = this.gameClient.sendHarvest() ? { name, lastLogId, sentAt: now } : null;
+    if (!this.pendingHarvest) this.showMoveToast(OFFLINE_NOTICE);
+  }
+
+  /** The journal line that answers the harvest says what was found. */
+  private confirmHarvest(state: ServerStateMessage): void {
+    const pending = this.pendingHarvest;
+    if (!pending) return;
+    const line = state.combatLog?.find(({ id, type, text }) => id > pending.lastLogId && type === 'loot' && text.startsWith(`${pending.name}: `));
+    const waitStarted = (state.harvest?.readyAt ?? 0) > Date.now();
+    if (!line && !waitStarted) return;
+    this.pendingHarvest = null;
+    const partial = line && state.combatLog?.some(({ id, text }) => id === line.id + 1 && text.startsWith('Bags full: '));
+    this.showMoveToast(line ? `${line.text}${partial ? ". The rest didn't fit in your bags." : ''}` : `${pending.name}: your bags had no room for what you found.`);
+  }
+
+  /** Counts the wait down between pushes, on the chip and in the open room card. */
+  private refreshHarvest(state: ServerStateMessage | null): void {
+    clearTimeout(this.harvestTimer);
+    if (!this.active || !state?.harvest) return;
+    const action = this.currentRoomActions(state).find(({ kind }) => kind === 'harvest');
+    const room = this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row);
+    if (action && room) this.roomView?.updateHarvest(room.id, action);
+    const wait = (state.harvest.readyAt ?? 0) - Date.now();
+    if (wait > 0) this.harvestTimer = setTimeout(() => this.updateRoomStatus(this.gameClient.lastState), wait % MINUTE_MS || MINUTE_MS);
+  }
+
+  private partyRoomId(state: ServerStateMessage): string | undefined {
+    return this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row)?.id;
+  }
+
+  private bossIn(roomId: string): ClientBoss | undefined {
+    return currentBosses(this.gameClient.lastState).find(({ tileId }) => tileId === roomId);
+  }
+
+  private isBossNext(roomId: string): boolean {
+    const boss = this.bossIn(roomId);
+    return !!boss && bossTakesOver(boss);
+  }
+
+  private bossCardOf(roomId: string, state: ServerStateMessage | null): BossCard | null {
+    const boss = this.bossIn(roomId);
+    if (!boss || !state) return null;
+    return bossCard(boss, {
+      here: this.partyRoomId(state) === roomId, travelling: isTravelling(state.party), leads: this.canMove(), inDungeon: !!state.dungeon,
+    });
+  }
+
+  private challengeBoss(): void {
+    const state = this.gameClient.lastState;
+    const roomId = state && this.partyRoomId(state);
+    const boss = roomId ? this.bossIn(roomId) : undefined;
+    if (!boss) return;
+    this.pendingChallenge = this.gameClient.sendChallengeBoss() ? { id: boss.id, startsAt: boss.startsAt } : null;
+    if (!this.pendingChallenge) this.answerOnCard(OFFLINE_NOTICE);
+  }
+
+  private confirmChallenge(state: ServerStateMessage): void {
+    const pending = this.pendingChallenge;
+    if (!pending) return;
+    const boss = state.bosses?.find(({ id, startsAt }) => id === pending.id && startsAt === pending.startsAt);
+    if (boss?.stoodDown) return;
+    this.pendingChallenge = null;
+    if (boss) this.answerOnCard(`Your party fights ${bossTitle(boss)} next.`);
+  }
+
+  /** Keeps the time on show right between pushes, on the map, in the sheet and in the room card. */
+  private refreshBosses(): void {
+    clearTimeout(this.bossTimer);
+    const state = this.gameClient.lastState;
+    const roomId = this.roomView?.isOpen ? this.roomView.roomId : null;
+    if (roomId) this.roomView!.updateBoss(roomId, this.bossCardOf(roomId, state));
+    if (!this.active || !state?.bosses) return;
+    this.bossTimer = setTimeout(() => {
+      this.map?.refreshBosses();
+      this.refreshSheet();
+      this.refreshCursor();
+      this.refreshBosses();
+    }, BOSS_REFRESH_MS);
+  }
+
   private bindHere(roomId: string): void {
     this.pendingBindRoomId = this.gameClient.sendBindTown() ? roomId : null;
     if (!this.pendingBindRoomId) this.showMoveToast(OFFLINE_NOTICE);
@@ -1239,8 +1410,11 @@ export class MapScreen implements Screen {
 
   private confirmBind(state: ServerStateMessage): void {
     if (!this.pendingBindRoomId || state.character?.boundRoomId !== this.pendingBindRoomId) return;
+    const room = this.worldCache.getTileByGuid(this.pendingBindRoomId);
     this.pendingBindRoomId = null;
-    this.showMoveToast('This is now your town. Town portals and Return to town bring you here.');
+    this.showMoveToast(room && innOf(room)
+      ? `Return to town and town portals now bring you to ${townNameOf(room)}.`
+      : 'This is now your town. Town portals and Return to town bring you here.');
   }
 
   private talkTo(npcId: string): void {
@@ -1376,6 +1550,8 @@ export class MapScreen implements Screen {
   }
 
   private updateRoomStatus(state: ServerStateMessage | null): void {
+    this.refreshHarvest(state);
+    this.refreshBosses();
     if (!this.roomStatus) return;
     const tile = state?.character
       ? this.worldCache.getTileOn(state.currentMapId, state.party.col, state.party.row)
@@ -1693,6 +1869,8 @@ export class MapScreen implements Screen {
       }
       this.refreshOpenRoomForecast();
       this.confirmBind(state);
+      this.confirmHarvest(state);
+      this.confirmChallenge(state);
       this.updateRoomStatus(state);
       this.updateRouteChip(state);
       if (this.arrivedOrOnTheWay(state)) this.dismissSheet();

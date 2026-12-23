@@ -19,11 +19,12 @@ export type NotificationCategory =
   | 'trade'
   | 'world_event'
   | 'quest'
+  | 'weekly'
   | 'system';
 
-export type NotificationChannel = 'in_app' | 'browser_push' | 'email';
+export type NotificationChannel = 'in_app' | 'browser_push' | 'email' | 'discord';
 
-export const ALL_NOTIFICATION_CHANNELS: NotificationChannel[] = ['in_app', 'browser_push', 'email'];
+export const ALL_NOTIFICATION_CHANNELS: NotificationChannel[] = ['in_app', 'browser_push', 'email', 'discord'];
 
 export interface NotificationCategoryMeta {
   category: NotificationCategory;
@@ -39,6 +40,7 @@ export const NOTIFICATION_CATEGORY_META: NotificationCategoryMeta[] = [
   { category: 'trade', label: 'Trades' },
   { category: 'world_event', label: 'World Events' },
   { category: 'quest', label: 'Quests' },
+  { category: 'weekly', label: 'Weekly summary' },
   { category: 'system', label: 'System' },
 ];
 
@@ -50,6 +52,8 @@ export interface NotificationEventDefinition {
   defaultChannels: NotificationChannel[];
   /** Always sent on `defaultChannels`, and left out of the player's settings. */
   required?: true;
+  /** Means nothing a minute later, so it never waits in a summary. */
+  fleeting?: true;
 }
 
 /** Every notification the server can currently emit. Add an entry here + a notify() call to add a new type. */
@@ -62,6 +66,8 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'party_ownership_transferred', category: 'party', label: 'Became party owner', defaultChannels: ['in_app'] },
   { eventKey: 'party_member_joined', category: 'party', label: 'Member joined your party', defaultChannels: [] },
   { eventKey: 'party_member_left', category: 'party', label: 'Member left your party', defaultChannels: [] },
+  { eventKey: 'dungeon_group_found', category: 'party', label: 'The dungeon finder found you a group', defaultChannels: ['in_app'], fleeting: true },
+  { eventKey: 'dungeon_group_ready', category: 'party', label: 'Your dungeon group is waiting for you to press Ready', defaultChannels: ['in_app'], fleeting: true },
   { eventKey: 'guild_invite_received', category: 'guild', label: 'Guild invite received', defaultChannels: ['in_app'] },
   { eventKey: 'guild_kicked', category: 'guild', label: 'Removed from guild', defaultChannels: ['in_app'] },
   { eventKey: 'guild_became_leader', category: 'guild', label: 'Became guild leader', defaultChannels: ['in_app'] },
@@ -72,7 +78,10 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'guild_muted', category: 'guild', label: 'Muted in guild chat', defaultChannels: ['in_app'] },
   { eventKey: 'guild_member_joined', category: 'guild', label: 'Someone joined your guild', defaultChannels: [] },
   { eventKey: 'guild_achievement', category: 'guild', label: 'Your guild earned an achievement', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_level', category: 'guild', label: 'Your guild reached a new level', defaultChannels: ['in_app'] },
   { eventKey: 'guild_event_reminder', category: 'guild', label: 'A guild event you answered starts soon', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_alliance_offered', category: 'guild', label: 'A guild offered yours an alliance', defaultChannels: ['in_app'] },
+  { eventKey: 'guild_alliance_changed', category: 'guild', label: 'Your guild\'s alliance began or ended', defaultChannels: ['in_app'] },
   { eventKey: 'guild_war_assigned', category: 'guild_combat', label: 'You were put on a team for a guild room', defaultChannels: [] },
   { eventKey: 'guild_war_won', category: 'guild_combat', label: 'Your guild won or kept a guild room', defaultChannels: [] },
   { eventKey: 'guild_war_lost', category: 'guild_combat', label: 'Your guild lost a guild room or an attack', defaultChannels: [] },
@@ -82,6 +91,13 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'quest_weekly_open', category: 'quest', label: 'Weekly quest available again', defaultChannels: [] },
   { eventKey: 'world_room_gated', category: 'world_event', label: 'Moved because your room was locked, removed or cut off', defaultChannels: ['in_app'] },
   { eventKey: 'world_announcement', category: 'world_event', label: 'News about a world event', defaultChannels: ['in_app'] },
+  { eventKey: 'boss_rising', category: 'world_event', label: 'A timed boss is about to rise in a room you\'ve found', defaultChannels: [] },
+  { eventKey: 'season_ended', category: 'world_event', label: 'You or your guild won something in a season', defaultChannels: ['in_app'] },
+  { eventKey: 'season_started', category: 'world_event', label: 'A new season started', defaultChannels: [] },
+  { eventKey: 'arena_team_invite', category: 'world_event', label: 'Your party wants to sign up for an arena with you', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_team_news', category: 'world_event', label: 'What became of your arena team or its sign-up', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_tournament_result', category: 'world_event', label: 'An arena tournament you were in is over', defaultChannels: ['in_app'] },
+  { eventKey: 'arena_round_result', category: 'world_event', label: 'Your arena team fought a match', defaultChannels: [] },
   { eventKey: 'dm_received', category: 'dm', label: 'New direct message', defaultChannels: ['in_app'] },
   { eventKey: 'chat_mention', category: 'dm', label: 'Someone said your name in chat', defaultChannels: ['in_app'] },
   { eventKey: 'friend_request_received', category: 'friend', label: 'New friend request', defaultChannels: ['in_app'] },
@@ -95,8 +111,12 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'commission_received', category: 'trade', label: 'Someone asked you to work on their item', defaultChannels: ['in_app'] },
   { eventKey: 'commission_answered', category: 'trade', label: 'A crafter took on or turned down your request', defaultChannels: ['in_app'] },
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
+  { eventKey: 'market_sold', category: 'trade', label: 'Something you listed on the Market sold', defaultChannels: ['in_app'] },
+  { eventKey: 'market_unsold', category: 'trade', label: 'Something you listed on the Market didn\'t sell', defaultChannels: ['in_app'] },
+  { eventKey: 'weekly_stats', category: 'weekly', label: 'Your week: monsters defeated, XP and items', defaultChannels: [] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
   { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
+  { eventKey: 'theme_decided', category: 'system', label: 'Staff looked at a theme you sent in', defaultChannels: ['in_app'] },
   { eventKey: 'server_announcement', category: 'system', label: 'Announcement from the game', defaultChannels: ['in_app'] },
   { eventKey: 'server_notice', category: 'system', label: 'Important notice from the game', defaultChannels: ['in_app'], required: true },
 ];
@@ -116,7 +136,7 @@ export interface NotificationPreferences {
   channelDisabled: Partial<Record<NotificationChannel, boolean>>;
   /** Absent → never set. */
   quietHours?: QuietHours;
-  /** How often push and email go out. A channel left out sends each notification by itself. */
+  /** How often push, email and Discord messages go out. A channel left out sends each notification by itself. */
   cadence?: DigestCadences;
 }
 
@@ -248,6 +268,11 @@ export type NotificationNavigationTarget =
   | { kind: 'trade'; tradeId: string }
   | { kind: 'options' }
   | { kind: 'crafting' }
+  | { kind: 'market' }
+  | { kind: 'season'; part: 'now' | 'past'; occurrence?: string }
+  /** Without a room, `noticeId` tells which boss. */
+  | { kind: 'boss'; roomId?: string; noticeId?: string }
+  | { kind: 'arena'; arenaId?: string }
   | { kind: 'none' };
 
 /**
@@ -290,6 +315,26 @@ export function resolveNotificationNavigation(
     case 'commission_answered':
     case 'commission_finished':
       return { kind: 'crafting' };
+    case 'market_sold':
+    case 'market_unsold':
+      return { kind: 'market' };
+    case 'boss_rising': {
+      const roomId = entry.payload?.roomId;
+      return { kind: 'boss', ...(typeof roomId === 'string' ? { roomId } : {}) };
+    }
+    case 'season_started':
+      return { kind: 'season', part: 'now' };
+    case 'season_ended': {
+      const occurrence = entry.payload?.occurrence;
+      return { kind: 'season', part: 'past', ...(typeof occurrence === 'string' ? { occurrence } : {}) };
+    }
+    case 'arena_team_invite':
+    case 'arena_team_news':
+    case 'arena_tournament_result':
+    case 'arena_round_result': {
+      const arenaId = entry.payload?.arenaId;
+      return { kind: 'arena', ...(typeof arenaId === 'string' ? { arenaId } : {}) };
+    }
     default:
       return { kind: 'none' };
   }

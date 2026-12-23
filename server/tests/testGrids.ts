@@ -37,7 +37,14 @@ export function fakeSkillContent() {
     getSkillSlotSchedule: (className: string) => (SEED_SKILL_SLOT_SCHEDULES as Record<string, SkillSlot[]>)[className],
     getAllSkillSlotSchedules: () => SEED_SKILL_SLOT_SCHEDULES as Record<string, SkillSlot[]>,
     getAllWorldEvents: () => ({}),
+    getAllBossSchedules: () => ({}),
     getAllCutscenes: () => ({}),
+    getAllLore: () => ({}),
+    getGameRules: () => ({}),
+    getCosmetic: () => undefined,
+    hasCosmetics: () => false,
+    getEmote: () => undefined,
+    emoteList: () => [],
     hasTimedRoomEffects: () => false,
   };
 }

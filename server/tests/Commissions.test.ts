@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { COMMISSION_EXPIRY_MS, resolveItemVariant } from '@idle-party-rpg/shared';
+import { COMMISSION_EXPIRY_MS, MAX_GOLD, MAX_STACK, resolveItemVariant } from '@idle-party-rpg/shared';
 import type { ClassName, HexTile, ItemDefinition, RecipeDefinition, ShopDefinition } from '@idle-party-rpg/shared';
 import type { PlayerManager } from '../src/game/PlayerManager.js';
 import type { PlayerSession } from '../src/game/PlayerSession.js';
@@ -12,12 +12,16 @@ const ITEMS: Record<string, ItemDefinition> = {
   vest: { id: 'vest', name: 'Vest', rarity: 'common', equipSlot: 'chest', material: 'leather', damageReductionMin: 1, damageReductionMax: 5 },
   pelt: { id: 'pelt', name: 'Pelt', rarity: 'common' },
   ruby: { id: 'ruby', name: 'Ruby', rarity: 'common', socketable: true, bonusAttackMax: 1 },
+  rune: { id: 'rune', name: 'Teleport Rune', rarity: 'common', rune: true },
   tonic: { id: 'tonic', name: 'Tonic', rarity: 'common', consumable: true, potion: { kind: 'heal', amount: 20 } },
   brew: {
     id: 'brew', name: 'Brew', rarity: 'common', consumable: true, classRestriction: ['Knight'],
     elixir: { durationMinutes: 30, bonuses: { flatHp: 10 } },
   },
 };
+
+/** What a deploy could turn the riveting recipe into while a job waits. */
+const RUNE_RIVET: RecipeDefinition = { id: 'rivet', name: 'Rivet +1', durationSeconds: 10, ingredients: [{ itemId: 'pelt', quantity: 2 }], result: { itemId: 'rune', quantity: 1 } };
 
 const RECIPES: Record<string, RecipeDefinition> = {
   rivet: {
@@ -109,6 +113,20 @@ describe('commissions', () => {
     expect(pm.commissions.all()).toEqual([]);
   });
 
+  it('mails the part of a tip that a full purse can\'t hold', async () => {
+    const { pm, smith } = await friendsPair();
+    pm.requestCommission('ann', 'kit', 'rivet', { targetKey: 'vest' }, 25, 0);
+    pm.respondCommission('kit', pm.commissions.all()[0].id, true, 0);
+    smith.grantGold(MAX_GOLD - 10, 'gold_gifts');
+    smith.processCraftCompletions(10_000);
+    expect(smith.getGold()).toBe(MAX_GOLD);
+    const [entry] = pm.mailboxes.getMailbox('kit');
+    expect(entry).toMatchObject({ gold: 15, commission: true, fromUsername: 'ann', goldReason: 'gold_tips_earned' });
+    smith.deductGold(100);
+    expect(pm.acceptGift('kit', entry.id)).toBeNull();
+    expect(smith.getGold()).toBe(MAX_GOLD - 85);
+  });
+
   it('returns the item unchanged on a failure, materials used up', async () => {
     const { pm, owner, smith } = await friendsPair();
     pm.requestCommission('ann', 'kit', 'rivet', { targetKey: 'vest' }, 0, 0);
@@ -116,6 +134,19 @@ describe('commissions', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.99);
     smith.processCraftCompletions(10_000);
     expect(owner.getInventory()).toEqual({ vest: 1 });
+  });
+
+  it('gives everything back when a deploy turns the recipe into one for runes', async () => {
+    const { pm, owner, smith } = await friendsPair();
+    pm.requestCommission('ann', 'kit', 'rivet', { targetKey: 'vest' }, 25, 0);
+    pm.respondCommission('kit', pm.commissions.all()[0].id, true, 0);
+    vi.spyOn(pm['content'], 'getAllRecipes').mockReturnValue({ ...RECIPES, rivet: RUNE_RIVET });
+    smith.processCraftCompletions(10_000);
+    expect(owner.getInventory()).toEqual({ vest: 1, pelt: 2 });
+    expect(owner.getGold()).toBe(100);
+    expect(smith.getInventory()).toEqual({});
+    expect(smith.getGold()).toBe(0);
+    expect(pm.commissions.all()).toEqual([]);
   });
 
   it('gives everything back when declined, withdrawn, cancelled or left unanswered', async () => {
@@ -173,6 +204,18 @@ async function atSmithy(pm: PlayerManager, inventory: Record<string, number>): P
 }
 
 describe('town artisans', () => {
+  it('refund the gold when a deploy turns the recipe into one for runes', async () => {
+    const pm = itemRulesManager(content(), ['ann']);
+    const ann = await atSmithy(pm, { vest: 1, pelt: 2 });
+    const [items, gold] = [{ ...ann.getInventory() }, ann.getGold()];
+    expect(ann.handleArtisanOrder('rivet', { targetKey: 'vest' }, 0)).toBeNull();
+    expect(ann.getGold()).toBeLessThan(gold);
+    vi.spyOn(pm['content'], 'getAllRecipes').mockReturnValue({ ...RECIPES, rivet: RUNE_RIVET });
+    ann.processCraftCompletions(10_000);
+    expect(ann.getInventory()).toEqual(items);
+    expect(ann.getGold()).toBe(gold);
+  });
+
   it('works for gold in the player\'s own queue, with no class gate', async () => {
     const pm = itemRulesManager(content(), ['ann']);
     const ann = await atSmithy(pm, { vest: 1, pelt: 2 });
@@ -181,6 +224,23 @@ describe('town artisans', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.4);
     ann.processCraftCompletions(10_000);
     expect(ann.getInventory()).toEqual({ 'vest~u1': 1 });
+  });
+
+  it.each(['cancelled', 'called off by a deploy'])('mails what a full bag and purse can\'t take back when %s', async how => {
+    const pm = itemRulesManager(content(), ['ann']);
+    const ann = await atSmithy(pm, { vest: 1, pelt: 2 });
+    expect(ann.handleArtisanOrder('rivet', { targetKey: 'vest' }, 0)).toBeNull();
+    ann.addToInventory('pelt', MAX_STACK - 1);
+    ann.grantGold(MAX_GOLD - ann.getGold() - 5, 'gold_gifts');
+    if (how === 'cancelled') ann.handleCraftCancel(0, 1);
+    else {
+      vi.spyOn(pm['content'], 'getAllRecipes').mockReturnValue({ ...RECIPES, rivet: RUNE_RIVET });
+      ann.processCraftCompletions(10_000);
+    }
+    expect(ann.getInventory()).toEqual({ vest: 1, pelt: MAX_STACK });
+    expect(ann.getGold()).toBe(MAX_GOLD);
+    expect(pm.mailboxes.getMailbox('ann')).toMatchObject([{ itemId: 'pelt', quantity: 1, returned: true }, { gold: 25, returned: true, goldReason: 'gold_refunds' }]);
+    expect(JSON.stringify(ann.getState([]))).toContain("You couldn't carry all of it. In your mailbox: Pelt, 25 gold.");
   });
 
   it('opens only a first socket and refunds a cancelled order', async () => {

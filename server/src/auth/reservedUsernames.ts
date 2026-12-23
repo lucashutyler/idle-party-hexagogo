@@ -1,3 +1,4 @@
+import { MARKET_SENDER } from '@idle-party-rpg/shared';
 import { plainReadings } from './nameFilter.js';
 
 /** `<name>.json` in `data/` belongs to a store, and player saves live in the same folder. See docs/architecture/persistence.md. */
@@ -9,6 +10,7 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'design-notes',
   'dungeons',
   'encounters',
+  'game-rules',
   'guilds',
   'henchmen',
   'invite-list',
@@ -23,6 +25,7 @@ const STORE_FILE_NAMES: ReadonlySet<string> = new Set([
   'shops',
   'skill-slots',
   'skills',
+  'themes',
   'tile-types',
   'trades',
   'world',
@@ -37,7 +40,7 @@ const NO_NAME_SENTINEL = 'undefined';
 
 const OBJECT_PROTOTYPE_KEYS = Object.getOwnPropertyNames(Object.prototype).map(key => key.toLowerCase());
 
-const RESERVED_USERNAMES: ReadonlySet<string> = new Set([...STORE_FILE_NAMES, SYSTEM_CHAT_SENDER, NO_NAME_SENTINEL, ...OBJECT_PROTOTYPE_KEYS]);
+const RESERVED_USERNAMES: ReadonlySet<string> = new Set([...STORE_FILE_NAMES, SYSTEM_CHAT_SENDER, MARKET_SENDER.toLowerCase(), NO_NAME_SENTINEL, ...OBJECT_PROTOTYPE_KEYS]);
 
 const STAFF_WORDS: ReadonlySet<string> = new Set([
   'admin',

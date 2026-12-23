@@ -34,6 +34,9 @@ export const GUILD_MEMBER_RANK_LIMIT_REFUSAL = 'Their rank has changed a lot. Tr
 export const GUILD_EDIT_LIMIT_REFUSAL = 'You\'ve changed the guild a lot. Try again in a few minutes.';
 export const GUILD_APPLY_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const GUILD_APPLY_LIMIT_REFUSAL = 'You\'ve applied to a lot of guilds. Try again in a few minutes.';
+/** Each one can notify the leader of another guild. */
+export const GUILD_ALLIANCE_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const GUILD_ALLIANCE_LIMIT_REFUSAL = 'You\'ve offered a lot of alliances. Try again in a few minutes.';
 /** Mutes and unmutes, counted together: each mute sends its target a notification. */
 export const GUILD_MUTE_LIMIT: RequestLimit = { limit: 20, windowMs: 10 * 60_000 };
 /** Each one rewrites the chat history of everyone who has the line. */
@@ -50,13 +53,24 @@ export const GUILD_EVENT_ANSWER_LIMIT_REFUSAL = 'You\'ve changed your answers a 
 /** Team changes and turning "Fight for my guild" on or off, counted apart. */
 export const GUILD_WAR_LIMIT: RequestLimit = { limit: 40, windowMs: 10 * 60_000 };
 export const GUILD_WAR_LIMIT_REFUSAL = 'You\'ve changed that a lot. Try again in a few minutes.';
+/** Signing up, answering, withdrawing and entering tournaments, counted together. */
+export const ARENA_LIMIT: RequestLimit = { limit: 40, windowMs: 10 * 60_000 };
+export const ARENA_LIMIT_REFUSAL = 'You\'ve changed that a lot. Try again in a few minutes.';
 export const JOIN_REQUEST_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const JOIN_REQUEST_LIMIT_REFUSAL = 'You\'ve asked to join a lot of parties. Try again in a few minutes.';
+export const DUNGEON_FINDER_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
+export const DUNGEON_FINDER_LIMIT_REFUSAL = 'You\'ve looked for a lot of groups. Try again in a few minutes.';
+/** Answers to an offer and presses of Ready, counted together: each one refreshes the whole group. */
+export const DUNGEON_GROUP_LIMIT: RequestLimit = { limit: 40, windowMs: 60_000 };
+export const DUNGEON_GROUP_LIMIT_REFUSAL = 'You\'ve changed your answer a lot. Wait a minute.';
 /** First messages to players the sender has no conversation or tie with. */
 export const NEW_CONTACT_LIMIT: RequestLimit = { limit: 10, windowMs: 10 * 60_000 };
 export const NEW_CONTACT_LIMIT_REFUSAL = 'You\'ve messaged a lot of new players. Try again in a few minutes.';
 export const REACTION_LIMITS: readonly RequestLimit[] = [{ limit: 10, windowMs: 10_000 }, { limit: 40, windowMs: 60_000 }];
 export const REACTION_LIMIT_REFUSAL = 'You\'re reacting too fast. Wait a few seconds.';
+/** Each one also counts as a chat message. */
+export const EMOTE_LIMIT: RequestLimit = { limit: 3, windowMs: 10_000 };
+export const EMOTE_LIMIT_REFUSAL = 'That\'s a lot of emotes. Wait a few seconds.';
 
 const PRUNE_EVERY_MS = 60_000;
 
@@ -98,6 +112,10 @@ export class ChatRateLimiter {
     return true;
   }
 
+  rename(oldUsername: string, newUsername: string): void {
+    for (const limiter of [...this.perSender, this.global]) limiter.rename(oldUsername, newUsername);
+  }
+
   get keyCount(): number {
     return Math.max(...this.perSender.map(limiter => limiter.keyCount), this.global.keyCount);
   }
@@ -120,6 +138,10 @@ export class RequestLimiter {
 
   take(sender: string): void {
     this.limiter.tryTake(sender);
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    this.limiter.rename(oldUsername, newUsername);
   }
 
   get keyCount(): number {

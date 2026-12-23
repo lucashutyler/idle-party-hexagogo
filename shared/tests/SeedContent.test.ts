@@ -8,6 +8,7 @@ import { MONSTER_SKILL_CATALOG } from '../src/systems/MonsterSkills';
 import { effectiveMonsterLevel, effectiveMonsterTier } from '../src/systems/MonsterLevels';
 import { suggestMonsterStats } from '../src/systems/MonsterTemplates';
 import { defendableProblems } from '../src/hex/DefendableRoom';
+import { innProblems } from '../src/hex/Inn';
 import { cutsceneProblems } from '../src/systems/CutsceneTypes';
 import { DEV_MIXED_ENCOUNTER_ID, DEV_RAID_DUNGEON_ID, DEV_SEED_MARKER_ZONE_ID, DEV_SEED_VERSION, generateDevWorld } from '../src/seed/SeedDevWorld';
 
@@ -87,6 +88,12 @@ describe('dev world seed', () => {
     const rooms = world.tiles.filter(t => t.defendable);
     expect(rooms).toHaveLength(3);
     for (const room of rooms) expect(defendableProblems(room.defendable)).toEqual([]);
+  });
+
+  it('has one inn, in a town room', () => {
+    const inns = world.tiles.filter(t => t.inn);
+    expect(inns.map(t => t.type)).toEqual(['town']);
+    expect(innProblems(inns[0].inn)).toEqual([]);
   });
 
   it('gives each themed zone its own encounters, and keeps the road zone peaceful', () => {

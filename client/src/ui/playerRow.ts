@@ -1,6 +1,8 @@
 import { classIconHtml } from '@idle-party-rpg/shared';
+import type { PlayerLook } from '@idle-party-rpg/shared';
 import { taggedNameHtml } from './guildTag';
 import { escapeHtml } from './ItemIcon';
+import { lookBadgeHtml, lookTitleHtml } from './look';
 import { keepFocus } from './sameControl';
 
 export interface PlayerRowOptions {
@@ -8,6 +10,7 @@ export interface PlayerRowOptions {
   online: boolean;
   className?: string;
   guildTag?: string;
+  look?: PlayerLook;
   /** Escaped HTML for the line under the name. */
   sub?: string;
   /** Plain text for a second line under the name. */
@@ -30,7 +33,8 @@ export function playerRowHtml(o: PlayerRowOptions): string {
     <button type="button" class="social-user-name-clickable" data-username="${name}">
       <span class="social-user-media">${classIconHtml(o.className)}${statusDotHtml(o.online)}</span>
       <span class="social-user-text">
-        <span class="social-user-title">${taggedNameHtml(o.username, o.guildTag)}</span>
+        <span class="social-user-title">${taggedNameHtml(o.username, o.guildTag)}${lookBadgeHtml(o.look)}</span>
+        ${lookTitleHtml(o.look)}
         ${o.sub ? `<span class="social-user-sub">${o.sub}</span>` : ''}
         ${o.note ? `<span class="social-user-sub social-user-note">${escapeHtml(o.note)}</span>` : ''}
       </span>

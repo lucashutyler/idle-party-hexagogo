@@ -39,6 +39,12 @@ export { WORLD_VIEW_CELLS, changedMap, layoutWorld, mapPlacementProblem, mapsWit
 export type { PlacedMap, WorldLayout, WorldMapChange } from './hex/MapPlacement.js';
 export { MAX_WAYPOINT_COST, isWaypointCost, waypointOf } from './hex/Waypoint.js';
 export type { ClientWaypoint, RoomWaypoint } from './hex/Waypoint.js';
+export { MAX_INN_NAME, cleanInn, innOf, innProblems, isTownLike, townNameOf } from './hex/Inn.js';
+export type { RoomInn } from './hex/Inn.js';
+export { INN_AIMS, INN_AIM_LABELS, INN_NOTICE_MS, MAX_INN_AIMS, MAX_INN_BOARD_ROWS, isInnAim, readInnAims, sanitizeInnNotice } from './systems/InnTypes.js';
+export type {
+  ClientInnMessage, ClientPostInnNoticeMessage, ClientRemoveInnNoticeMessage, ClientRequestInnBoardMessage, InnAim, InnBoardRow, InnNotice, ServerInnBoardMessage,
+} from './systems/InnTypes.js';
 export {
   MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, ROOM_REWARD_TARGETS, cleanDefendable, defendableProblems, roomRewarding,
 } from './hex/DefendableRoom.js';
@@ -178,6 +184,7 @@ export {
   ALL_PASSIVE_EFFECT_KINDS,
   ALL_ACTIVE_EFFECT_KINDS,
   validateSkillDefinition,
+  ignoresResistances,
 } from './systems/SkillOptionCatalog.js';
 export type {
   SkillOptionParamSpec,
@@ -227,6 +234,28 @@ export {
 export type { StatusResistBonuses, StatusResistField } from './systems/StatusResist.js';
 
 export {
+  DAMAGE_TYPES,
+  ELEMENTS,
+  ELEMENT_LABELS,
+  ELEMENT_RESIST_FIELDS,
+  ELEMENT_RESIST_LABELS,
+  HIGH_ITEM_ELEMENT_RESIST_PERCENT,
+  MAX_ELEMENT_RESIST_PERCENT,
+  damageFamily,
+  elementResistFactor,
+  elementResistPercent,
+  elementResistTexts,
+  isDamageType,
+  isElement,
+  resistanceFor,
+  resistanceMatrix,
+  resistanceText,
+} from './systems/Elements.js';
+export type { Element, ElementResistBonuses, ElementResistField, ResistanceCell, ResistanceRow } from './systems/Elements.js';
+export { monsterTraits } from './systems/MonsterTraits.js';
+export type { MonsterTraits } from './systems/MonsterTraits.js';
+
+export {
   salvageTable,
   planSalvage,
   maxSalvageCount,
@@ -268,6 +297,8 @@ export {
   buildItemKey,
   parseItemKey,
   resolveItemVariant,
+  runeKey,
+  runeProblems,
   itemTableOf,
   describeVariant,
 } from './systems/ItemVariants.js';
@@ -293,11 +324,29 @@ export {
 } from './systems/ConsumableTypes.js';
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
 
+// Combat scrolls
+export { COMBAT_SCROLL_KINDS, COMBAT_SCROLL_LABELS, COMBAT_SCROLL_REFUSAL_TEXT, combatScrollProblems, combatScrollsWork, describeCombatScroll } from './systems/CombatScrolls.js';
+export type { CombatScrollEffect, CombatScrollKind, CombatScrollRefusal } from './systems/CombatScrolls.js';
+export { useCombatScroll } from './systems/CombatEngine.js';
+export type { CombatScrollOutcome, CombatScrollUse } from './systems/CombatEngine.js';
+
+// Game rules (world-wide numbers)
+export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeEconomy, activeGuildLevels, activeMentoring, activeSoloHelp, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
+export type { GameRules, GameRulesIssue, GameRulesSection } from './systems/GameRules.js';
+export { ECONOMY_RULE_INFO, ECONOMY_RULE_KEYS, economyProblems, salePercent } from './systems/Economy.js';
+export type { EconomyRules } from './systems/Economy.js';
+export type { WholeRuleInfo } from './systems/FieldChecks.js';
+export { MAX_SOLO_HELP_PERCENT, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, SOLO_HELP_RULE_KEYS, helpedGap, soloHelpPercent, soloHelpProblems } from './systems/SoloHelp.js';
+export type { SoloHelpRules } from './systems/SoloHelp.js';
+export { MENTORING_RULE_INFO, MENTORING_RULE_KEYS, MENTOR_FIGHT_REACH, mentorXpPercent, mentoringProblems } from './systems/Mentoring.js';
+export type { ClientMentoring, ClientSetMentorMessage, MentoringRuleInfo, MentoringRules } from './systems/Mentoring.js';
+
 // Fight modifiers (world events, room effects, boosters)
 export {
   REWARD_FIELDS,
   MAX_EVENT_REWARD_PERCENT,
   MAX_BOOSTER_REWARD_PERCENT,
+  MAX_MENTOR_XP_PERCENT,
   MAX_EVENT_MONSTER_PERCENT,
   ROOM_EFFECT_STATS,
   MAX_ROOM_EFFECT_PERCENT,
@@ -345,6 +394,11 @@ export {
   describeEventModifiers,
 } from './systems/WorldEventTypes.js';
 export type { WorldEventDefinition, WorldEventSchedule, EventOccurrence, ActiveWorldEvent } from './systems/WorldEventTypes.js';
+export {
+  DEFAULT_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ICON, MAX_BOSS_NAME, MAX_BOSS_REWARDS, MAX_BOSS_REWARD_XP, MAX_BOSS_SCHEDULES, MAX_BOSS_TEXT,
+  announceMinutesOf, bossCountProblem, bossNoticeId, bossRisesText, bossScheduleProblems, bossTimeInSummary, isBossEncounter, schedulesOverlap, shownAppearance,
+} from './systems/BossScheduleTypes.js';
+export type { BossSchedule, ClientBoss } from './systems/BossScheduleTypes.js';
 export { sceneryStyleIndexes, withFeatureIds } from './systems/MapSceneryTypes.js';
 export type {
   MapPoint, MapSceneryDefinition, MapSceneryView, PlacedPainter, PlacedView, RiverPiece, RoomPainter, RoomSelector,
@@ -355,6 +409,87 @@ export { REED_HEIGHT, RIVER_DETAIL_STEP, placesNear, riverReach, spriteReach } f
 export { prepareScenery, unseenScenery, visibleScenery } from './systems/MapSceneryView.js';
 export type { PreparedScenery, UnseenScenery } from './systems/MapSceneryView.js';
 export { SCENERY_LIMITS, describeMapScenery, mapSceneryProblems } from './systems/MapSceneryRules.js';
+export type { PictureCrop, TileTypeLook } from './systems/TileLookTypes.js';
+export { TILE_LOOK_LIMITS, describeTileLook, tileLookProblems } from './systems/TileLookRules.js';
+
+// Lore
+export {
+  LORE_TRIGGER_INFO,
+  MAX_LORE_ID,
+  MAX_LORE_TITLE,
+  MAX_LORE_TEXT,
+  MAX_LORE_SERIES,
+  MAX_LORE_ORDER,
+  MAX_LORE_ICON,
+  MAX_LORE_TRIGGERS,
+  MAX_LORE_KILLS,
+  MAX_LORE_PAGES,
+  loreProblems,
+  loreCountProblem,
+  loreTargetOf,
+  loreTriggers,
+} from './systems/LoreTypes.js';
+export type {
+  LoreTrigger, LoreTriggerKind, LoreTriggerInfo, LoreDefinition, CodexLore, LorePage, ClientRequestLoreMessage, ServerLorePageMessage,
+} from './systems/LoreTypes.js';
+
+// Dice tables
+export {
+  DICE_BETS, DICE_BET_IDS, DICE_ROLLS, MAX_DICE_STAKES, diceBetWins, diceLossPer100, dicePays, diceReturn, diceTableProblems, diceWinnings, isDiceBet,
+} from './systems/DiceTypes.js';
+export type { DiceBet, DiceDay, DiceTable, ClientPlayDiceMessage, ServerDiceResultMessage } from './systems/DiceTypes.js';
+
+// Cosmetics
+export {
+  COSMETIC_KINDS, COSMETIC_KIND_INFO, isHexColor, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,
+  cosmeticProblems, cosmeticCountProblem, isCosmeticKind, isSoldCosmetic, lookOf, wornNames,
+} from './systems/CosmeticTypes.js';
+export type {
+  CosmeticKind, CosmeticKindInfo, CosmeticDefinition, PlayerCosmetics, PlayerLook, WornNames, OwnCosmetics, ClientSetCosmeticsMessage, ClientBuyCosmeticMessage,
+} from './systems/CosmeticTypes.js';
+
+// Factions
+export {
+  MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
+  applyReputation, netReputation, factionCountProblem, factionProblems, factionTierAt, monsterReputationProblems, reputationChangeProblems, reputationGateProblem,
+  reputationRefusal, reputationRequirementProblems, standingWith, titlesEarned,
+} from './systems/FactionTypes.js';
+export type {
+  FactionDefinition, FactionOf, FactionOpponent, FactionTier, FactionUnlock, ReputationChange, ReputationContext, ReputationRequirement, ReputationSource, StandingChange, Standings,
+} from './systems/FactionTypes.js';
+
+// Seasons
+export {
+  MAX_SEASONS, MAX_SEASON_DAYS, MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS,
+  MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MIN_SEASON_DAYS, PAST_SEASONS_KEPT, SEASON_BOARD_INFO, SEASON_GUILD_MEMBER_DAYS, SEASON_ROWS,
+  currentSeasonRun, nextSeasonStart, seasonBracketOf, seasonCountProblem, seasonProblems, seasonRewardAt, seasonsOverlap,
+} from './systems/SeasonTypes.js';
+export type {
+  ClientRequestSeasonMessage, PastSeasonView, SeasonAdminStatus, SeasonBoard, SeasonBoardInfo, SeasonDefinition, SeasonLadder, SeasonLadderView, SeasonPrize,
+  SeasonReward, SeasonRow, SeasonSchedule, SeasonView, ServerSeasonMessage,
+} from './systems/SeasonTypes.js';
+
+// Arenas
+export {
+  ARENA_AWAY_DAYS, ARENA_LADDER_ROWS, ARENA_LOGS_KEPT, ARENA_MATCHES_KEPT, ARENA_PROPOSAL_HOURS, ARENA_RECENT_OPPONENTS, ARENA_REWARD_PLACES, ARENA_RULE_INFO, ARENA_RULE_KEYS,
+  ARENA_SEASON_MATCHES, ARENA_SEASON_OPPONENTS, ARENA_START_RATING, ARENA_TOURNAMENT_SIZES, MAX_ARENAS, MAX_ARENA_LEVEL, MAX_ARENA_LOG_LINES, MAX_ARENA_NAME,
+  MAX_ARENA_REWARD_COSMETICS, MAX_ARENA_ROUND_MINUTES, MAX_ARENA_TEAM, MAX_ARENA_TEXT, MAX_ARENA_TOURNAMENTS, MAX_TOURNAMENT_ROUND_MINUTES, MIN_ARENA_ROUND_MINUTES,
+  MIN_ARENA_TEAM, MIN_TOURNAMENT_ROUND_MINUTES, MIN_TOURNAMENT_TEAMS, TOURNAMENT_GAMES, TOURNAMENT_WINS,
+  arenaCountProblem, arenaProblems, arenaRewardAt, pairTeams, ratingChange, resolveArenaRules, seedBracket,
+} from './systems/ArenaTypes.js';
+export type {
+  ArenaAdminStatus, ArenaBracketMatchView, ArenaDefinition, ArenaFighter, ArenaLadderRow, ArenaMatchLog, ArenaMatchSummary, ArenaMemberView, ArenaNames, ArenaOutcome,
+  ArenaPrize, ArenaReward, ArenaRules, ArenaTeamView, ArenaTournament, ArenaTournamentView, ArenaView, ClientArenaAnswerMessage, ClientArenaEnterTournamentMessage,
+  ClientArenaMessage, ClientArenaProposeMessage, ClientArenaUsePositionsMessage, ClientArenaWithdrawMessage, ClientRequestArenaMatchMessage, ClientRequestArenasMessage,
+  PairableTeam, ServerArenaMatchMessage, ServerArenasMessage,
+} from './systems/ArenaTypes.js';
+
+// Emotes and victory poses
+export {
+  EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTES, MAX_ROOM_EMOTES, MAX_EMOTE_NAME, MAX_EMOTE_LINE, MAX_EMOTE_ORDER,
+  canUseEmote, classPose, classPoseArtId, emoteFitProblem, emoteProblems, emotesFor,
+} from './systems/EmoteTypes.js';
+export type { ClientSetVictoryPoseMessage, ClientUseEmoteMessage, EmoteDefinition, EmoteMotion, EmoteUse } from './systems/EmoteTypes.js';
 
 // Cutscenes
 export {
@@ -400,6 +535,19 @@ export type { CutsceneTriggerInfo, CutsceneStepInfo, CutsceneTargetType } from '
 export { cutsceneStageAt, EMPTY_CUTSCENE_STAGE } from './systems/CutsceneStage.js';
 export type { CutsceneStageState } from './systems/CutsceneStage.js';
 
+// Themes
+export {
+  THEME_COLORS, THEME_CORNERS, THEME_BUTTONS, THEME_CHAT_SIDES, RESERVED_THEME_IDS,
+  MAX_THEMES, MAX_THEME_ID, MAX_THEME_NAME, MAX_THEME_DESCRIPTION, MAX_THEME_CREDIT, MAX_WAITING_THEMES, MAX_THEME_DECLINE_REASON,
+  themeProblems, themeDesignProblems, themeCountProblem, themeTextIssue,
+} from './systems/ThemeTypes.js';
+export type {
+  ThemeColor, ThemeColors, ThemeDesign, ThemeDefinition, ThemeSubmission, ThemeSubmissionStatus, OwnThemeSubmission,
+  ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ClientRequestThemeSubmissionsMessage, ServerThemeSubmissionsMessage,
+} from './systems/ThemeTypes.js';
+export { DEFAULT_THEME_COLORS, MAX_PANEL_LUMINANCE, MAX_WINDOW_LUMINANCE, THEME_TOKENS, themeColorIssues, themeColorProblems, themeTokens } from './systems/ThemeTokens.js';
+export type { ThemeColorIssue, ThemeToken } from './systems/ThemeTokens.js';
+
 // Inventory views (read-only helpers over inventory + equipment)
 export {
   getEquippedCount,
@@ -409,6 +557,8 @@ export {
   hasUnequipped,
   ownsItem,
   getEquippedItemIds,
+  getEquippedBaseIds,
+  holdsAnyCopy,
   getOwnedItemIds,
   listUnequippedEntries,
 } from './systems/InventoryView.js';
@@ -664,6 +814,8 @@ export type {
   ServerLoadoutAppliedMessage,
   ClientCraftQueueMessage,
   ClientCraftCancelMessage,
+  ClientUseCombatScrollMessage,
+  ClientVoteBoonMessage,
   ClientCraftingState,
   ClientCraftingCatalog,
   ClientCraftingProgress,
@@ -694,6 +846,7 @@ export {
   mergeSetBonusesIntoEquip,
   getSetInfoForItem,
   getSetsForItem,
+  getSetsWithPieces,
   getSetBonusText,
   getSetDisplayName,
   setAppliesToClass,
@@ -707,15 +860,23 @@ export type {
   SetBreakpoint,
   SetDefinition,
 } from './systems/SetTypes.js';
+export {
+  MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO, activeSetLook, getSetTierText, isFaintSetLook, isSetLook, setLookAt, setLookName, setLookProblems, setLooksProblems,
+} from './systems/SetLooks.js';
+export type { SetEffect, SetEffectInfo, SetLook } from './systems/SetLooks.js';
 
 // Shop types
 export type {
   ShopItem,
+  ShopCosmetic,
+  PricedShopCosmetic,
   ShopService,
   ShopDefinition,
   ShopSummary,
+  PricedShop,
+  PricedShopItem,
 } from './systems/ShopTypes.js';
-export { toShopSummary } from './systems/ShopTypes.js';
+export { BUYBACK_PERCENT_RANGE, MARKUP_PERCENT_RANGE, markupPrice, pricedShop, shopCosmeticProblems, shopGateProblems, shopGates, shopPriceProblems, shopStandingRefusal, toShopSummary } from './systems/ShopTypes.js';
 
 export type {
   HenchmanDefinition,
@@ -734,6 +895,10 @@ export {
 // Crafting types
 export {
   MAX_CRAFT_QUEUE,
+  MAX_STATION_TYPES,
+  stationBlock,
+  stationProblems,
+  makesRune,
   CRAFT_SUCCESS_BY_MARGIN,
   FAILED_CRAFT_XP_SHARE,
   ARTISAN_SUCCESS_CHANCE,
@@ -784,6 +949,13 @@ export type {
   ActiveJobProgress,
   ArtisanOrder,
 } from './systems/CraftingTypes.js';
+
+export {
+  DEFAULT_MARKET_QUERY, MARKET_KINDS, MARKET_PAGE_SIZE, MARKET_SENDER, MARKET_SORTS, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MAX_MARKET_PAGE, marketFee, marketKindOf, marketLowestPrice, marketPriceProblem, marketRulesOf, parseMarketQuery,
+} from './systems/MarketTypes.js';
+export type {
+  ClientMarketListing, ClientMarketListMessage, ClientMarketMessage, MarketAction, MarketKind, MarketListing, MarketQuery, MarketRules, MarketSale, MarketSort, MarketStaffSort, MarketStaffView, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
+} from './systems/MarketTypes.js';
 
 export {
   MAX_COMMISSIONS_OUT,
@@ -867,6 +1039,25 @@ export type {
   QuestChainNext,
 } from './systems/QuestTypes.js';
 
+// Harvest nodes
+export {
+  DEFAULT_HARVEST_VERB,
+  MAX_HARVEST_NAME,
+  MAX_HARVEST_VERB,
+  MAX_HARVEST_ICON,
+  MIN_HARVEST_WAIT_MINUTES,
+  MAX_HARVEST_WAIT_MINUTES,
+  MAX_HARVEST_LOOT,
+  harvestProblems,
+  harvestSpotOf,
+  harvestRoomKey,
+  harvestTypeKey,
+  harvestLoot,
+  withoutHarvestLoot,
+  publicHarvestOf,
+} from './systems/HarvestTypes.js';
+export type { HarvestNode, HarvestOverride, HarvestSpot, PublicHarvestNode, ClientHarvest } from './systems/HarvestTypes.js';
+
 // Dungeon types
 export {
   SEED_DUNGEONS,
@@ -876,6 +1067,7 @@ export {
   distinctClassProblems,
   distinctClassRuleText,
   validateDungeonEntry,
+  takesPlainCopy,
   rollDungeonRewards,
   rewardAppliesToClass,
 } from './systems/DungeonTypes.js';
@@ -890,8 +1082,17 @@ export type {
   DungeonRunResult,
   DungeonLoot,
   DungeonLootItem,
+  DungeonEntryItem,
   DungeonEntryMemberInfo,
 } from './systems/DungeonTypes.js';
+export {
+  BOON_CHOICE_MS, DEFAULT_BOON_CHOICES, MAX_BOON_DESCRIPTION, MAX_BOON_NAME, ROGUELIKE_LIMITS,
+  addToPot, boonBonusMax, boonBonusesFor, boonProblems, describeBoon, dungeonFloors, floorSources, isPotEmpty, potItemCount, potOf,
+  roguelikeProblems, rollFloors, rollOffer, rollTwist, runFloors, sanitizeRoguelikeRun, tallyVotes,
+} from './systems/RoguelikeTypes.js';
+export type {
+  BoonBonuses, BoonOffer, BoonTarget, FloorSource, RoguelikeBand, RoguelikeBoon, RoguelikeRules, RoguelikeRunInfo, RoguelikeRunState, RoguelikeTwist, RolledFloor, RunFloor, RunPot,
+} from './systems/RoguelikeTypes.js';
 
 export { MAX_GRID_SIDE, PARTY_GRID, facingRow, gridCells, gridShapeText, isGridShape, monsterGridOf } from './systems/GridShape.js';
 export type { GridShape } from './systems/GridShape.js';
@@ -917,7 +1118,7 @@ export type { FightKind, SimPlaceContent } from './systems/SimSetup.js';
 // Guild finder, applications, chat moderation and scores
 export {
   GUILD_LOG_STAFF, GUILD_MUTE_MINUTES, GUILD_APPLICATION_TTL_MS, MAX_GUILD_APPLICATION_QUEUE, MAX_OPEN_GUILD_APPLICATIONS, STAFF_CLEARABLE_GUILD_FIELDS,
-  canRemoveGuildMessage, guildMuteText, isGuildMuteMinutes, isMuteActive,
+  canRemoveGuildMessage, guildMuteText, waitText, isGuildMuteMinutes, isMuteActive,
 } from './systems/GuildTypes.js';
 export type { GuildApplicationInfo, GuildMuteInfo, GuildMuteMinutes, OwnGuildApplicationInfo, StaffClearableGuildField } from './systems/GuildTypes.js';
 export {
@@ -925,6 +1126,8 @@ export {
 } from './systems/GuildFinderTypes.js';
 export type { GuildActivityFilter, GuildFocus, GuildListQuery, GuildListing, GuildSizeFilter, ServerGuildListMessage } from './systems/GuildFinderTypes.js';
 export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/GuildScoreTypes.js';
+export { WEEKLY_AWAY_DAYS, isEmptyWeek, weekSummaryText } from './systems/WeekStats.js';
+export type { SavedWeekStats, WeekTotals } from './systems/WeekStats.js';
 export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
 export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
 export { GIFT_EXPIRY_MS, MAX_GOLD_GIFTS_WAITING } from './systems/SocialTypes.js';
@@ -954,7 +1157,22 @@ export type { GuildEventAnswer, GuildEventInfo, GuildEventReply } from './system
 export { GUILD_ACHIEVEMENTS } from './systems/GuildAchievementTypes.js';
 export type { GuildAchievementDefinition, GuildAchievementMeasure, GuildAchievementView, ServerGuildAchievementsMessage } from './systems/GuildAchievementTypes.js';
 
+// Guild levels and perks
+export {
+  BASE_GUILD_LIMITS, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON,
+  MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES, guildLevelAt, guildLevelsProblems, guildLimits, guildPerkNeeds, guildPointsAt, guildPointsLeft,
+} from './systems/GuildLevels.js';
+export type {
+  ClientBuyGuildPerkMessage, ClientRequestGuildProgressMessage, GuildLevelNumberInfo, GuildLevelRules, GuildLevelStep, GuildLimits, GuildPerkDefinition, GuildPerkEffect,
+  GuildPerkEffectKind, GuildPerkStanding, GuildPerkView, ServerGuildProgressMessage,
+} from './systems/GuildLevels.js';
+
 // Guild types
+export { GUILD_ALLIANCE_OFFER_TTL_MS, MAX_GUILD_ALLIANCE_OFFERS_IN, MAX_GUILD_ALLIANCE_OFFERS_OUT } from './systems/GuildAllianceTypes.js';
+export type {
+  AlliedGuildInfo, ClientAnswerGuildAllianceMessage, ClientEndGuildAllianceMessage, ClientGuildAllianceMessage, ClientOfferGuildAllianceMessage,
+  ClientWithdrawGuildAllianceMessage, GuildAllianceInfo, GuildAllianceOfferInfo,
+} from './systems/GuildAllianceTypes.js';
 export { hasTextDirectionControls, stripTextDirectionControls } from './systems/TextControls.js';
 export {
   ASSIGNABLE_GUILD_RANKS, DEFAULT_GUILD_PERMISSIONS, GRANTABLE_GUILD_PERMISSIONS, GUILD_INVITE_TTL_MS, GUILD_LOG_KINDS, GUILD_LOG_KIND_CAP,
@@ -970,6 +1188,11 @@ export type {
 
 // Social types
 export { MAX_PARTY_SIZE, MAX_HENCHMEN_PER_PARTY, PARTY_INVITE_TTL_MS, isBlockedUser, partyInviteExpiresAt } from './systems/SocialTypes.js';
+export { DEFAULT_FINDER_PARTY_SIZE, MAX_FINDER_DUNGEONS, MIN_FINDER_PARTY_SIZE } from './systems/DungeonFinderTypes.js';
+export type {
+  ClientAnswerDungeonOfferMessage, ClientDungeonFinderMessage, ClientJoinDungeonFinderMessage, ClientLeaveDungeonFinderMessage, ClientReadyDungeonGroupMessage,
+  DungeonFinderGroup, DungeonFinderMember, DungeonFinderOffer, DungeonFinderQueued, DungeonFinderSeat, DungeonFinderState,
+} from './systems/DungeonFinderTypes.js';
 export { PARTY_INVITES_PER_MEMBER, cappedInvites, PARTY_JOIN_REQUEST_TTL_MS, MAX_AUTO_ACCEPT_USERS, sanitizePartyAutoAccept, autoAcceptMatches, isAutoAcceptOn } from './systems/SocialTypes.js';
 export { CHAT_BUCKETS, SERVER_CHAT_CAPS, CLIENT_CHAT_CAPS, chatBucket, countChatBuckets, trimChatHistory } from './systems/SocialTypes.js';
 export type {
@@ -1120,11 +1343,9 @@ export {
   ASSET_KINDS,
   ASSET_KIND_INFO,
   MANAGED_ASSET_KINDS,
-  DEFERRED_ASSET_KINDS,
   ASSET_ID_PATTERN,
   isAssetKind,
   isManagedAssetKind,
-  isDeferredAssetKind,
   isValidAssetId,
   assetFormat,
   assetPublicPath,
@@ -1133,7 +1354,6 @@ export {
 export type {
   AssetKind,
   ManagedAssetKind,
-  DeferredAssetKind,
   AssetFormat,
   AssetKindInfo,
   AssetIdSource,
@@ -1266,6 +1486,9 @@ export {
   recordAwayMastery,
   recordAwayCloseCall,
   recordAwayRouteStopped,
+  recordAwayArena,
+  awayArenaText,
+  recordAwayStanding,
   addAwayMoment,
   mergeAwayLedgers,
   topAwayMoments,
@@ -1279,6 +1502,7 @@ export type {
   AwayNotableItem,
   AwayMasteryUp,
   AwayCloseCall,
+  AwayStanding,
   AwayLedger,
   AwayProgress,
   AwayRecapStyle,
@@ -1329,6 +1553,7 @@ export type {
   CodexShop,
   CodexTable,
   CodexDungeon,
+  CodexBossRoom,
   ServerCodexMessage,
 } from './systems/CodexTypes.js';
 export {
@@ -1443,8 +1668,12 @@ export {
   OUTCOME_MIN_PLAYERS,
   OUTCOME_MIN_FIGHTS,
   OUTCOME_MIN_CHARACTERS,
+  OUTCOME_MIN_SALES,
   IGNORED_ITEM,
   GOLD_FLOWS,
+  GOLD_PLACES,
+  goldShareTakenOut,
+  goldTakenOut,
   wipeRate,
 } from './systems/OutcomeTypes.js';
 export type {
@@ -1462,10 +1691,13 @@ export type {
   OutcomeDayRow,
   OutcomeReport,
   GoldReason,
+  GoldPlace,
   GoldGain,
   GoldCost,
   OutcomeGoldDay,
   OutcomePurseRow,
+  OutcomeMarketDay,
+  OutcomePriceRow,
   OutcomeSkillRow,
   OutcomeTogetherDay,
   OutcomeGroups,
@@ -1478,4 +1710,6 @@ export { REPORT_REASONS, MAX_REPORT_DETAILS, MAX_REPORT_NOTE, isReportReason } f
 export type { ReportReason, ReportOutcome, ReportedMessage, ReportedGuildEvent, ReportedGuildText, PlayerReport, ClientReportPlayerMessage, ServerReportResultMessage } from './systems/ReportTypes.js';
 export { mentionsName, isChatMention } from './systems/ChatMentions.js';
 export type { ServerInfo, ServerRole } from './systems/ServerInfoTypes.js';
+export { DEFAULT_WORLD_SETTINGS, WORLD_SETTING_LIMITS, worldSettingsProblem } from './systems/WorldPlacesTypes.js';
+export type { WorldPlacesCount, WorldPlacesReport, WorldSettings } from './systems/WorldPlacesTypes.js';
 export type { ArtworkList, ArtworkRef, ContentNeeds, FileImportResult, ImportedDraft, LinkedImport, LinkedServerStatus, LinkedVersion } from './systems/ContentTransferTypes.js';

@@ -5,9 +5,33 @@ import { toRoomRequirements } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin, postAdmin } from '../api';
 import { openModal } from '../components/Modal';
 import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
+import { artUrls } from '../map/roomArt';
 import { mountRoomEffects } from '../components/RoomEffects';
 import type { RoomEffectsEditor } from '../components/RoomEffects';
+import { mountTileLook } from '../components/TileLook';
+import type { TileLookEditor } from '../components/TileLook';
+import { mountHarvestNode } from '../components/HarvestNode';
+import type { HarvestNodeEditor } from '../components/HarvestNode';
 import { entryRequirementsHtml, readEntryRequirements, summarizeEntryRequirements } from '../components/EntryRequirements';
+
+function paintPreview(preview: HTMLElement, url: string | null | undefined): void {
+  preview.querySelector('.tile-type-card-art')?.remove();
+  preview.classList.toggle('has-art', !!url);
+  if (!url) return;
+  const image = document.createElement('img');
+  image.className = 'tile-type-card-art';
+  image.alt = '';
+  image.loading = 'lazy';
+  image.onerror = () => paintPreview(preview, null);
+  image.src = url;
+  preview.querySelector('.tile-type-card-hex')?.append(image);
+}
+
+async function showArt(root: HTMLElement): Promise<void> {
+  const urls = await artUrls('tile-type').catch(() => null);
+  if (!urls) return;
+  root.querySelectorAll<HTMLElement>('[data-art-type]').forEach(box => paintPreview(box, urls.get(box.dataset.artType!)));
+}
 
 export class TileTypesTab implements Tab {
   render(container: HTMLElement, ctx: AdminContext): void {
@@ -37,12 +61,13 @@ export class TileTypesTab implements Tab {
       const deleteBtn = readOnly ? '' : `<button class="admin-btn admin-btn-sm admin-btn-danger tile-type-delete-btn" data-id="${escapeHtml(t.id)}">Del</button>`;
       return `
         <div class="tile-type-card">
-          <div class="tile-type-card-preview${blockedClass}" style="--tile-color:${escapeHtml(t.color)}" title="${t.traversable ? '' : 'Non-traversable'}">
+          <div class="tile-type-card-preview${blockedClass}" data-art-type="${escapeHtml(t.id)}" style="--tile-color:${escapeHtml(t.color)}" title="${t.traversable ? '' : 'Non-traversable'}">
             <div class="tile-type-card-hex"></div>
             <div class="tile-type-card-icon">${escapeHtml(t.icon)}</div>
           </div>
           <div class="tile-type-card-name">${escapeHtml(t.name)}</div>
           ${requiredItemTag}
+          ${t.harvest ? `<div class="tile-type-card-tag">Harvest: ${escapeHtml(t.harvest.name)}</div>` : ''}
           <div class="tile-type-card-actions">${editBtn}${deleteBtn}</div>
         </div>
       `;
@@ -65,6 +90,7 @@ export class TileTypesTab implements Tab {
       </div>
     `;
 
+    void showArt(container);
     container.querySelectorAll<HTMLButtonElement>('.tile-type-edit-btn, .tile-type-view-btn').forEach(btn => {
       btn.addEventListener('click', () => this.openModal(btn.dataset.id!, ctx));
     });
@@ -93,7 +119,7 @@ export class TileTypesTab implements Tab {
     const id = existing?.id ?? crypto.randomUUID();
     const formHtml = `
       <div class="tile-type-form">
-        <div class="tile-type-form-preview tile-type-card-preview${initBlocked ? ' is-blocked' : ''}" style="--tile-color:${escapeHtml(initColor)}">
+        <div class="tile-type-form-preview tile-type-card-preview${initBlocked ? ' is-blocked' : ''}" data-art-type="${escapeHtml(id)}" style="--tile-color:${escapeHtml(initColor)}">
           <div class="tile-type-card-hex"></div>
           <div class="tile-type-card-icon" id="ttf-preview-icon">${escapeHtml(existing?.icon ?? '?')}</div>
         </div>
@@ -129,6 +155,17 @@ export class TileTypesTab implements Tab {
         <div class="admin-form-hint">Small changes to fights in every room of this type. A room can have its own instead.</div>
         <div id="ttf-effects"></div>
       </fieldset>
+      <fieldset class="admin-form-fieldset tile-look">
+        <legend>Map look</legend>
+        <div class="admin-form-hint">How rooms of this type are drawn on the map. Their picture is under Artwork.</div>
+        <div id="ttf-look"></div>
+      </fieldset>
+      <fieldset class="admin-form-fieldset">
+        <legend>Harvest</legend>
+        <label class="admin-form-checkbox"><input id="ttf-harvest-on" type="checkbox"${existing?.harvest ? ' checked' : ''}> Players can harvest in every room of this type</label>
+        <div class="admin-form-hint">Rooms of this type share one wait per player. A room can have its own node, or none.</div>
+        <div id="ttf-harvest"></div>
+      </fieldset>
       <fieldset class="admin-form-fieldset">
         <legend>Artwork</legend>
         ${renderArtworkSection({ kind: 'tile-type', id })}
@@ -147,10 +184,12 @@ export class TileTypesTab implements Tab {
       ? `<fieldset class="admin-form-readonly-wrap" disabled>${formHtml}</fieldset>${actionsHtml}`
       : `${formHtml}${actionsHtml}`;
     const titlePrefix = existing ? (readOnly ? 'View' : 'Edit') : 'New';
+    let lookEditor: TileLookEditor | null = null;
     const modal = openModal({
       title: existing ? `${titlePrefix}: ${existing.name}` : 'New Tile Type',
       bodyHtml,
-      width: '520px',
+      width: '820px',
+      onClose: () => lookEditor?.destroy(),
     });
     const root = modal.body;
 
@@ -163,19 +202,50 @@ export class TileTypesTab implements Tab {
 
     iconInput?.addEventListener('input', () => {
       if (previewIcon) previewIcon.textContent = iconInput.value || '?';
+      lookEditor?.typeChanged();
     });
     colorInput?.addEventListener('input', () => {
       if (previewBox) previewBox.style.setProperty('--tile-color', colorInput.value);
       if (colorText) colorText.textContent = colorInput.value;
+      lookEditor?.typeChanged();
     });
     traversableInput?.addEventListener('change', () => {
       previewBox?.classList.toggle('is-blocked', !traversableInput.checked);
+      lookEditor?.typeChanged();
     });
 
-    wireArtworkSection(root, { kind: 'tile-type', id });
+    void showArt(root);
+    wireArtworkSection(root, {
+      kind: 'tile-type', id, onChange: url => {
+        paintPreview(previewBox, url);
+        lookEditor?.pictureChanged();
+        document.querySelectorAll<HTMLElement>('.tile-type-card [data-art-type]').forEach(box => {
+          if (box.dataset.artType === id) paintPreview(box, url);
+        });
+      },
+    });
     const effectsEditor: RoomEffectsEditor = mountRoomEffects(root.querySelector<HTMLElement>('#ttf-effects')!, {
       effects: existing?.effects, monsters: Object.values(content.monsters), readOnly,
     });
+
+    lookEditor = mountTileLook(root.querySelector<HTMLElement>('#ttf-look')!, {
+      look: existing?.look,
+      tileTypes: content.tileTypes ?? {},
+      type: () => ({
+        id,
+        name: existing?.name ?? '',
+        icon: iconInput?.value.trim() ?? '',
+        color: colorInput?.value ?? initColor,
+        traversable: traversableInput?.checked ?? true,
+      }),
+    });
+
+    const harvestOn = root.querySelector<HTMLInputElement>('#ttf-harvest-on')!;
+    const harvestHost = root.querySelector<HTMLElement>('#ttf-harvest')!;
+    const harvestEditor: HarvestNodeEditor = mountHarvestNode(harvestHost, { harvest: existing?.harvest, items, readOnly });
+    const showHarvest = (): void => { harvestHost.hidden = !harvestOn.checked; };
+    harvestOn.addEventListener('change', showHarvest);
+    showHarvest();
 
     root.querySelector('#ttf-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#ttf-save')?.addEventListener('click', async () => {
@@ -188,13 +258,16 @@ export class TileTypesTab implements Tab {
       if (!id) { alert('ID is required.'); return; }
       if (!name) { alert('Name is required.'); return; }
       const { effects, problems } = effectsEditor.read();
-      if (problems.length > 0) { alert(problems.join('\n')); return; }
+      const { look, problems: lookProblems } = lookEditor!.read();
+      const node = harvestOn.checked ? harvestEditor.read() : { harvest: undefined, problems: [] };
+      const allProblems = [...problems, ...lookProblems.map(problem => `Map look: ${problem}`), ...node.problems];
+      if (allProblems.length > 0) { alert(allProblems.join('\n')); return; }
       try {
         const data = await putAdmin<{ tileTypes: Record<string, TileTypeDefinition> }>(
           `/api/admin/tile-types/${encodeURIComponent(id)}${ctx.versionQueryParam()}`,
           // The legacy scalar is folded into entryRequirements above, so it is
           // deliberately not sent back — the gate is the single source now.
-          { name, icon, color, traversable, entryRequirements, effects });
+          { name, icon, color, traversable, entryRequirements, effects, look, harvest: node.harvest });
         ctx.patchVersionContent({ tileTypes: data.tileTypes });
         modal.close();
         ctx.rerenderTab();

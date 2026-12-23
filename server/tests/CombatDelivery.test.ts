@@ -5,7 +5,10 @@ import type {
   DungeonDefinition,
   HenchmanDefinition,
   MonsterDefinition,
+  ClientCombatSnapshot,
   ServerCombatMessage,
+  SetDefinition,
+  SetLook,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import { PlayerManager, COMBAT_BACKPRESSURE_BYTES, STATE_BACKPRESSURE_BYTES, STATE_RETRY_MS } from '../src/game/PlayerManager.js';
@@ -217,11 +220,74 @@ function saveFor(username: string, over: Partial<PlayerSaveData> = {}): PlayerSa
   };
 }
 
+const FROST: SetLook = { effect: 'frost', color: '#8fd8ff', name: 'Rime' };
+
+function contentWithSet(look?: SetLook): ContentStore {
+  const set: SetDefinition = { id: 'rime', name: 'Rime', itemIds: ['rime_ring'], breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 3 }, ...(look && { look }) }] };
+  return Object.assign(createContent() as unknown as Record<string, unknown>, { getAllSets: () => ({ rime: set }) }) as unknown as ContentStore;
+}
+
+function wear(pm: PlayerManager, username: string, ring: string | null): void {
+  (pm.getSessionByUsername(username) as unknown as { character: { equipment: Record<string, string | null> } }).character.equipment.ring = ring;
+}
+
+const looksIn = (snapshot: ClientCombatSnapshot | undefined) =>
+  Object.fromEntries((snapshot?.units ?? []).flatMap(u => (u.setLook ? [[u.name, u.setLook]] : [])));
+
 describe('Combat delivery (PartyBattleManager ↔ PlayerManager)', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  describe('set looks', () => {
+    function nextFight(pm: PlayerManager, username: string): void {
+      const timer = timerOf(pm, partyOf(pm, username));
+      const { battleId } = timer;
+      for (let i = 0; i < 900 && (timer.battleId === battleId || !timer.currentCombat); i++) vi.advanceTimersByTime(100);
+      expect(timer.battleId).not.toBe(battleId);
+    }
+
+    it('reach the whole party with the next fight, in the stream, on a reconnect and in the state', async () => {
+      const pm = newManager(['alice', 'bob'], contentWithSet(FROST));
+      await loginKnight(pm, 'alice');
+      const bobWs = await loginKnight(pm, 'bob');
+      joinParty(pm, 'alice', 'bob');
+      wear(pm, 'alice', 'rime_ring~u1');
+      const partyId = partyOf(pm, 'alice');
+      const seen = () => looksIn(pm.partyBattles.buildCombatResync(partyId, { flush: false })?.snapshot);
+      expect(seen()).toEqual({});
+      bobWs.send.mockClear();
+      nextFight(pm, 'alice');
+      expect(seen()).toEqual({ alice: FROST });
+      const full = combatMessages(bobWs).flatMap(m => (m.snapshot?.full ? [m.snapshot] : []));
+      expect(looksIn(full.at(-1))).toEqual({ alice: FROST });
+      expect(looksIn(pm.getSessionByUsername('bob')!.getState([]).battle.combat)).toEqual({ alice: FROST });
+      expect(JSON.stringify(pm.getSessionByUsername('bob')!.getState([]).social)).not.toContain('Rime');
+      wear(pm, 'alice', null);
+      expect(seen()).toEqual({ alice: FROST });
+      nextFight(pm, 'alice');
+      expect(seen()).toEqual({});
+    });
+
+    it('change nothing else about a fight', async () => {
+      const fights = [];
+      for (const look of [undefined, FROST]) {
+        vi.spyOn(Math, 'random').mockReturnValue(0.42);
+        const pm = newManager(['alice'], contentWithSet(look));
+        const ws = await loginKnight(pm, 'alice');
+        wear(pm, 'alice', 'rime_ring');
+        expect(JSON.stringify(pm.getSessionByUsername('alice')!.getCombatInfo())).not.toContain('Rime');
+        nextFight(pm, 'alice');
+        ws.send.mockClear();
+        nextFight(pm, 'alice');
+        fights.push(combatMessages(ws).map(({ events, log, snapshot }) => ({ events, log, units: snapshot?.units.map(({ setLook: _look, ...unit }) => unit) })));
+        vi.clearAllTimers();
+      }
+      expect(fights[0].flatMap(m => m.events).length).toBeGreaterThan(3);
+      expect(fights[1]).toEqual(fights[0]);
+    });
   });
 
   describe('live stream', () => {

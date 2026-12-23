@@ -5,13 +5,18 @@ import {
   encounterMonsterIds,
   isAuthoredMonsterLevel,
   isTileTraversable,
+  monsterTraits,
+  pricedShop,
   tableMonsterIds,
   tableShares,
+  floorSources,
 } from '@idle-party-rpg/shared';
 import type {
+  CodexBossRoom,
   CodexCutscene,
   CodexDungeon,
   CodexItem,
+  CodexLore,
   CodexMonster,
   CodexRef,
   CodexShop,
@@ -21,10 +26,11 @@ import type {
 } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../ContentStore.js';
 import type { CodexKnowledge } from './CodexKnowledge.js';
+import { loreIndexOf } from './LoreIndex.js';
 
 export type CodexContent = Pick<ContentStore,
   'contentEpoch' | 'getWorld' | 'getTileType' | 'getAllZones' | 'getAllEncounters' | 'getAllMonsters'
-  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman'>;
+  | 'getAllDungeons' | 'getMonster' | 'getItem' | 'getShop' | 'getHenchman' | 'getAllLore' | 'getCosmetic' | 'getFaction' | 'getAllBossSchedules'>;
 
 export interface CodexTableSpawns {
   readonly spawns: readonly string[];
@@ -40,6 +46,8 @@ export interface CodexContentIndex {
   readonly encounterMonsters: ReadonlyMap<string, readonly string[]>;
   /** Dungeon id -> monster ids its floors can spawn. */
   readonly dungeonSpawns: ReadonlyMap<string, readonly string[]>;
+  /** Walkable room id -> the encounters of its timed bosses. */
+  readonly bossEncounters: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface CodexBuildInput {
@@ -104,15 +112,35 @@ export function buildCodexMessage(input: CodexBuildInput, content: CodexContent)
     if (spawns) dungeons.push({ id, monsters: spawns.filter(m => met.has(m)) });
   }
 
+  const bossRooms = codexBossRooms(input, index, met);
+  const lore = codexLore(knowledge, content);
+  const loreIds = new Set(lore.map(page => page.id));
+
   const shopIds = new Set(shops.map(s => s.id));
   const recent = knowledge.recentRefs().filter((ref: CodexRef) => {
     if (ref.kind === 'monster') return met.has(ref.id);
     if (ref.kind === 'item') return knowledge.hasItem(ref.id) && listed.has(ref.id);
+    if (ref.kind === 'lore') return loreIds.has(ref.id);
     return ref.kind === 'shop' && shopIds.has(ref.id);
   });
 
   const { cutscenes } = input;
-  return { type: 'codex', version: input.version, monsters, items, shops, fights, tables, dungeons, recent, ...(cutscenes.length > 0 ? { cutscenes } : {}) };
+  return {
+    type: 'codex', version: input.version, monsters, items, shops, fights, tables, dungeons, recent,
+    ...(cutscenes.length > 0 ? { cutscenes } : {}), ...(lore.length > 0 ? { lore } : {}),
+    ...(bossRooms.length > 0 ? { bossRooms } : {}),
+  };
+}
+
+/** Neither the text nor the triggers, which name other content. */
+function codexLore(knowledge: CodexKnowledge, content: CodexContent): CodexLore[] {
+  const { pages } = loreIndexOf(content);
+  return knowledge.loreIds().flatMap(id => {
+    const page = pages.get(id);
+    if (!page) return [];
+    const { title, series, order, icon } = page;
+    return [{ id, title, ...(series ? { series } : {}), ...(order ? { order } : {}), ...(icon ? { icon } : {}) }];
+  });
 }
 
 function buildContentIndex(content: CodexContent): CodexContentIndex {
@@ -146,7 +174,7 @@ function buildContentIndex(content: CodexContent): CodexContentIndex {
   const dungeonSpawns = new Map<string, readonly string[]>();
   for (const [id, dungeon] of Object.entries(content.getAllDungeons())) {
     const spawns = new Set<string>();
-    for (const floor of dungeon.floors ?? []) {
+    for (const floor of floorSources(dungeon)) {
       const floorTables: (readonly EncounterTableEntry[])[] = floor.encounterTable?.length
         ? [floor.encounterTable]
         : entranceZoneTables(entranceZones.get(id), zones);
@@ -156,7 +184,24 @@ function buildContentIndex(content: CodexContent): CodexContentIndex {
     }
     dungeonSpawns.set(id, [...spawns]);
   }
-  return { roomTable, tables, encounterMonsters, dungeonSpawns };
+
+  const bossEncounters = new Map<string, string[]>();
+  for (const { tileId, encounterId } of Object.values(content.getAllBossSchedules())) {
+    if (!roomTable.has(tileId)) continue;
+    bossEncounters.set(tileId, [...bossEncounters.get(tileId) ?? [], encounterId]);
+    if (!encounterMonsters.has(encounterId)) encounterMonsters.set(encounterId, encounterMonsterIds(encounterId, monsters, encounters));
+  }
+  return { roomTable, tables, encounterMonsters, dungeonSpawns, bossEncounters };
+}
+
+/** Only bosses the player has fought: one still to come stays a surprise, even when its monsters are known. */
+function codexBossRooms({ unlocked, knowledge }: CodexBuildInput, index: CodexContentIndex, met: ReadonlySet<string>): CodexBossRoom[] {
+  if (index.bossEncounters.size === 0) return [];
+  return [...new Set(unlocked)].flatMap(roomId => {
+    const fought = (index.bossEncounters.get(roomId) ?? []).filter(id => knowledge.hasEncounter(id));
+    const monsters = [...new Set(fought.flatMap(id => index.encounterMonsters.get(id) ?? []))].filter(id => met.has(id));
+    return monsters.length > 0 ? [{ roomId, monsters }] : [];
+  });
 }
 
 /** What a floor with an empty table rolls: its entrance rooms' zone tables, as `createEncounter` does. */
@@ -186,20 +231,28 @@ function codexMonster(id: string, input: CodexBuildInput, content: CodexContent)
   if (isAuthoredMonsterLevel(def.level)) monster.level = clampMonsterLevel(def.level);
   if (def.description) monster.description = def.description;
   if (def.passive) monster.passive = true;
+  const traits = monsterTraits(def);
+  if (traits) monster.traits = traits;
+  const reputation = (def.reputation ?? []).filter(({ factionId }) => !!content.getFaction(factionId));
+  if (reputation.length > 0) monster.reputation = reputation;
   return monster;
 }
 
 function codexShop(id: string, content: CodexContent): CodexShop | null {
   const def = content.getShop(id);
   if (!def) return null;
-  const stock = (def.inventory ?? [])
+  const { inventory, cosmetics, diceTable, requiredReputation } = pricedShop(def, itemId => content.getItem(itemId), cosmeticId => content.getCosmetic(cosmeticId));
+  const stock = inventory
     .filter(line => !!content.getItem(line.itemId))
-    .map(line => ({ itemId: line.itemId, price: line.price }));
+    .map(({ itemId, price, requiredReputation: needs }) => ({ itemId, price, ...(needs && { requiredReputation: needs }) }));
   const hires = (def.henchmanIds ?? []).flatMap(henchmanId => {
     const hire = content.getHenchman(henchmanId);
     return hire ? [{ name: hire.name, emoji: hire.emoji, level: hire.level }] : [];
   });
-  return { id, name: def.name, stock, hires };
+  return {
+    id, name: def.name, stock, hires, ...(cosmetics && { cosmetics }), ...(diceTable && { dice: true }),
+    ...(diceTable?.requiredReputation && { diceReputation: diceTable.requiredReputation }), ...(requiredReputation && { requiredReputation }),
+  };
 }
 
 /** One table per distinct key of the found rooms, in found order; fights are fought encounters as their met monsters. */

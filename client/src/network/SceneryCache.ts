@@ -1,4 +1,5 @@
 import type { MapSceneryView } from '@idle-party-rpg/shared';
+import { watchQuery } from '../ui/viewOnly';
 
 type Answer = MapSceneryView | null;
 
@@ -91,7 +92,7 @@ export class SceneryCache {
 
   private async fetchInto(mapId: string): Promise<boolean> {
     try {
-      const res = await fetch(`/api/maps/${encodeURIComponent(mapId)}/scenery`, { credentials: 'include', cache: 'no-cache' });
+      const res = await fetch(`/api/maps/${encodeURIComponent(mapId)}/scenery${watchQuery()}`, { credentials: 'include', cache: 'no-cache' });
       if (!res.ok && res.status !== 404) return false;
       const body = await res.text();
       if (this.destroyed) return true;

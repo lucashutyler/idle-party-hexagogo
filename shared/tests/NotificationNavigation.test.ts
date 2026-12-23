@@ -16,13 +16,35 @@ describe('resolveNotificationNavigation', () => {
     }
   });
 
+  it('opens the Market for news from it', () => {
+    for (const eventKey of ['market_sold', 'market_unsold']) expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'market' });
+  });
+
+  it('opens the room a boss rises in', () => {
+    expect(resolveNotificationNavigation(entryFor('boss_rising', { roomId: 'r1' }))).toEqual({ kind: 'boss', roomId: 'r1' });
+    expect(resolveNotificationNavigation(entryFor('boss_rising'))).toEqual({ kind: 'boss' });
+  });
+
+  it('opens the season that started, or the one that ended', () => {
+    expect(resolveNotificationNavigation(entryFor('season_started'))).toEqual({ kind: 'season', part: 'now' });
+    expect(resolveNotificationNavigation(entryFor('season_ended'))).toEqual({ kind: 'season', part: 'past' });
+    expect(resolveNotificationNavigation({ ...entryFor('season_ended'), payload: { occurrence: 'q@1' } })).toEqual({ kind: 'season', part: 'past', occurrence: 'q@1' });
+  });
+
+  it('opens the arena that the news is about', () => {
+    for (const eventKey of ['arena_team_invite', 'arena_team_news', 'arena_round_result', 'arena_tournament_result']) {
+      expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'arena' });
+      expect(resolveNotificationNavigation(entryFor(eventKey, { arenaId: 'pit' }))).toEqual({ kind: 'arena', arenaId: 'pit' });
+    }
+  });
+
   it('opens the quest log for quest events', () => {
     expect(resolveNotificationNavigation({ category: 'quest', eventKey: 'quest_ready' })).toEqual({ kind: 'quests' });
   });
 
   it('routes every guild-category event to the guild target', () => {
     const guildEvents = NOTIFICATION_EVENT_REGISTRY.filter(d => d.category === 'guild').map(d => d.eventKey);
-    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_promoted', 'guild_demoted', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined', 'guild_achievement', 'guild_event_reminder']);
+    expect(guildEvents).toEqual(['guild_invite_received', 'guild_kicked', 'guild_became_leader', 'guild_promoted', 'guild_demoted', 'guild_application_received', 'guild_application_answered', 'guild_muted', 'guild_member_joined', 'guild_achievement', 'guild_level', 'guild_event_reminder', 'guild_alliance_offered', 'guild_alliance_changed']);
     for (const eventKey of guildEvents) {
       expect(resolveNotificationNavigation(entryFor(eventKey))).toEqual({ kind: 'guild' });
     }

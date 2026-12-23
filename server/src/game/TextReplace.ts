@@ -5,17 +5,28 @@ export const REPLACE_TEXT_FIELDS = {
   quests: ['name', 'description', 'completionText', 'stageTexts'],
   npcs: ['name', 'greeting'],
   monsters: ['name', 'description'],
-  items: ['name'],
-  dungeons: ['name', 'description'],
+  items: ['name', 'description'],
+  dungeons: ['name', 'description', 'roguelike.boons[].name', 'roguelike.boons[].description', 'roguelike.bands[].twists[].name'],
   recipes: ['name', 'description'],
   henchmen: ['name', 'description'],
   skills: ['name', 'description'],
   shops: ['name'],
+  sets: ['name', 'breakpoints[].look.name'],
   zones: ['displayName'],
   encounters: ['name'],
-  rooms: ['name'],
+  rooms: ['name', 'inn.name', 'harvest.name', 'harvest.verb'],
+  tileTypes: ['name', 'harvest.name', 'harvest.verb'],
   worldEvents: ['name', 'description'],
+  bossSchedules: ['name', 'description'],
   cutscenes: ['name', 'cast[].name', 'steps[].text', 'steps[].alt'],
+  lore: ['title', 'text', 'series'],
+  themes: ['name', 'description'],
+  cosmetics: ['name', 'description'],
+  seasons: ['name', 'description', 'ladders[].name'],
+  arenas: ['name', 'description', 'tournaments[].name'],
+  factions: ['name', 'description', 'tiers[].name'],
+  emotes: ['name', 'line'],
+  guildPerks: ['name', 'description'],
 } as const;
 
 export type ReplaceTextType = keyof typeof REPLACE_TEXT_FIELDS;
@@ -52,7 +63,9 @@ export interface TextReplacePlan {
 }
 
 function entriesOf(snapshot: ContentSnapshot, type: ReplaceTextType): Record<string, unknown>[] {
-  const entries: unknown[] = type === 'rooms' ? snapshot.world.tiles : (snapshot[type] ?? []);
+  const entries: unknown[] = type === 'rooms' ? snapshot.world.tiles
+    : type === 'guildPerks' ? (snapshot.gameRules?.guildLevels?.perks ?? [])
+      : (snapshot[type] ?? []);
   return entries as Record<string, unknown>[];
 }
 
@@ -62,12 +75,26 @@ interface TextSlot {
   write: (text: string) => void;
 }
 
-/** The strings of a field: the field itself, each string of a list as `field[i]`, or for `list[].field` that field of each entry as `list[id].field`. */
+/** The strings of a field: the field itself, each string of a list as `field[i]`, for `list[].field` that field of each entry as `list[id].field` (its place when it has no id), or for `part.field` that field of an object. A part may hold the list. */
 function textSlots(entry: Record<string, unknown>, field: string): TextSlot[] {
-  const [list, inner] = field.split('[].');
-  if (inner) {
+  const at = field.indexOf('[].');
+  const dot = field.indexOf('.');
+  if (at >= 0 && dot < at) {
+    const holder = entry[field.slice(0, dot)];
+    return typeof holder === 'object' && holder !== null ? textSlots(holder as Record<string, unknown>, field.slice(dot + 1)) : [];
+  }
+  if (at >= 0) {
+    const list = field.slice(0, at);
+    const inner = field.slice(at + 3);
     const rows = Array.isArray(entry[list]) ? entry[list] as Record<string, unknown>[] : [];
-    return rows.flatMap(row => textSlots(row, inner).map(slot => ({ ...slot, label: `${list}[${String(row.id)}].${slot.label}` })));
+    return rows.flatMap((row, i) => textSlots(row, inner).map(slot => ({ ...slot, label: `${list}[${String(row.id ?? i)}].${slot.label}` })));
+  }
+  const [part, partField] = field.split('.');
+  if (partField) {
+    const value = entry[part];
+    return typeof value === 'object' && value !== null
+      ? textSlots(value as Record<string, unknown>, partField).map(slot => ({ ...slot, label: field }))
+      : [];
   }
   const value = entry[field];
   if (typeof value === 'string') return [{ label: field, text: value, write: text => { entry[field] = text; } }];

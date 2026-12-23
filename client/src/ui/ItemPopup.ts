@@ -1,9 +1,10 @@
 import type { ItemDefinition, SetDefinition, SkillDefinition } from '@idle-party-rpg/shared';
-import { getItemEffectText, getSetsForItem, getSetBonusText, getSetDisplayName, getActiveBreakpoint, canClassEquipItem, baseItemId, describeSalvage, describeVariant } from '@idle-party-rpg/shared';
+import { getItemEffectText, getSetsForItem, getSetTierText, setLookAt, getSetDisplayName, getActiveBreakpoint, canClassEquipItem, baseItemId, describeSalvage, describeVariant } from '@idle-party-rpg/shared';
 import { RARITY_COLORS, SLOT_LABELS, SHINY_RARITIES, getItemInitials, escapeHtml } from './ItemIcon';
 import { artworkUrl, renderTrackedImg } from './assets';
 import { bringToFront, release } from './ModalStack';
 import { codexTargetAttr } from './codexLinks';
+import { runeDestination } from './runes';
 
 export const ITEM_POPUP_CLOSE_HTML = '<button type="button" class="item-popup-close" aria-label="Close">&times;</button>';
 
@@ -41,6 +42,8 @@ function itemTypeLabel(def: ItemDefinition): string {
   if (def.elixir) return 'Elixir';
   if (def.teachesRecipeId) return 'Recipe scroll';
   if (def.portal) return 'Town portal scroll';
+  if (def.rune) return 'Teleport rune';
+  if (def.combatScroll) return 'Combat scroll';
   if (def.socketable) return 'Gem';
   if (def.enchantment) return 'Enchant';
   return def.consumable ? 'Consumable' : 'Material';
@@ -51,6 +54,9 @@ function itemUseText(def: ItemDefinition): string | null {
   if (def.elixir) return 'Drink it from your bags for a timed buff.';
   if (def.teachesRecipeId) return 'Read it from your bags to learn the recipe for good.';
   if (def.portal) return 'The party owner or a leader reads it to take the whole party to their town. Choose yours with "Make this your town" in that town\'s room details on the map.';
+  if (def.rune && def.variant) return 'The party owner or a leader uses it up to take the whole party there. Everyone in the party must have found the room and be allowed in.';
+  if (def.rune) return 'Whoever crafts it picks a room they have found. It takes the whole party there once, if everyone has found that room and is allowed in.';
+  if (def.combatScroll) return 'Carry it in your bags. In a dungeon or against a boss, tap Scroll beside your skills on the Battle screen, then pick who it helps.';
   if (def.socketable) return 'A crafter sets it into a socket on your gear.';
   if (def.enchantment) return 'A Priest puts it on your gear.';
   return def.consumable ? COMING_SOON : null;
@@ -86,6 +92,8 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
   for (const line of describeVariant(def, id => options?.itemDefs?.[id])) {
     statLines.push(`<div class="item-popup-variant"><span class="stat-label">Work</span><span>${escapeHtml(line)}</span></div>`);
   }
+  const place = runeDestination(def);
+  if (place) statLines.push(`<div class="item-popup-leads"><span class="stat-label">Leads to</span><span>${escapeHtml(place)}</span></div>`);
   const use = itemUseText(def);
   if (use) {
     const soon = use === COMING_SOON ? ' class="item-popup-coming-soon"' : '';
@@ -142,14 +150,14 @@ export function renderItemPopupContent(def: ItemDefinition, options?: ItemPopupO
       const isUnlocked = bp.piecesRequired <= equippedCount;
       const className = isActive ? 'active' : isUnlocked ? 'unlocked' : '';
       const prefix = isActive ? '&#9656; ' : isUnlocked ? '&#10003; ' : '&#9744; ';
-      return `<div class="item-popup-set-bp ${className}">${prefix}${bp.piecesRequired}pc: ${escapeHtml(getSetBonusText(bp.bonuses, options?.skills))}</div>`;
+      return `<div class="item-popup-set-bp ${className}">${prefix}${bp.piecesRequired}pc: ${escapeHtml(getSetTierText({ ...bp, look: setLookAt(set, bp.piecesRequired) }, options?.skills))}</div>`;
     }).join('');
 
     const headerName = escapeHtml(getSetDisplayName(set));
 
     return `
       <div class="item-popup-set-section">
-        <div class="item-popup-set-name">${headerName} (${equippedCount}/${set.itemIds.length})</div>
+        <div class="item-popup-set-head">${renderTrackedImg(artworkUrl('set', set.id), { className: 'item-popup-set-img' })}<div class="item-popup-set-name">${headerName} (${equippedCount}/${set.itemIds.length})</div></div>
         <div class="item-popup-set-pieces">${piecesHtml}</div>
         <div class="item-popup-set-breakpoints">${breakpointLines}</div>
       </div>`;

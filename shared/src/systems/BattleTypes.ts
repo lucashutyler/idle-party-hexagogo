@@ -1,13 +1,18 @@
 import type { ServerReportResultMessage } from './ReportTypes.js';
 import type { ServerGuildLogMessage } from './GuildTypes.js';
 import type { ServerGuildListMessage } from './GuildFinderTypes.js';
+import type { InnNotice, ServerInnBoardMessage } from './InnTypes.js';
 import type { ServerGuildLeaderboardMessage } from './GuildScoreTypes.js';
+import type { ClientRequestSeasonMessage, ServerSeasonMessage } from './SeasonTypes.js';
+import type { ClientArenaMessage, ServerArenaMatchMessage, ServerArenasMessage } from './ArenaTypes.js';
 import type { ClientRequestDungeonRecordsMessage, ServerDungeonRecordsMessage } from './DungeonRecordTypes.js';
 import type { EquipSlot, ItemDefinition } from './ItemTypes.js';
+import type { FactionUnlock, Standings } from './FactionTypes.js';
 import type { SetDefinition } from './SetTypes.js';
-import type { ShopDefinition } from './ShopTypes.js';
+import type { PricedShop } from './ShopTypes.js';
 import type { HenchmanOffer } from './HenchmanTypes.js';
 import type { RecipeDefinition, CraftQueueState, ActiveJobProgress, EnhanceChoice } from './CraftingTypes.js';
+import type { ClientMarketMessage, ServerMarketPageMessage, ServerMarketResultMessage } from './MarketTypes.js';
 import type { ClientCommissionRequestMessage, ClientCommissionRespondMessage, ClientCommissionWithdrawMessage } from './CommissionTypes.js';
 import type { ClientCombatSnapshot, CombatEvent } from './CombatEvents.js';
 import type {
@@ -38,6 +43,13 @@ import type {
   ClientAckCutsceneMessage, ClientCutscenes, ClientNpcTalkedMessage, ClientRequestCutsceneMessage, ClientSetCutsceneAutoplayMessage,
   ServerCutsceneMessage, ServerCutsceneWatchedMessage,
 } from './CutsceneTypes.js';
+import type { ClientRequestLoreMessage, ServerLorePageMessage } from './LoreTypes.js';
+import type { ClientSetVictoryPoseMessage, ClientUseEmoteMessage } from './EmoteTypes.js';
+import type { ClientPlayDiceMessage, ServerDiceResultMessage } from './DiceTypes.js';
+import type { ClientBuyCosmeticMessage, ClientSetCosmeticsMessage, OwnCosmetics, PlayerLook, WornNames } from './CosmeticTypes.js';
+import type {
+  ClientRequestThemeSubmissionsMessage, ClientSubmitThemeMessage, ClientWithdrawThemeMessage, ServerThemeSubmissionsMessage,
+} from './ThemeTypes.js';
 
 export type BattleTimerState = 'battle' | 'result';
 export type BattleResult = 'victory' | 'defeat';
@@ -88,6 +100,8 @@ export interface ServerBattleState {
   autoRunLeaveMs?: number;
   /** A fight failed to run and the server is waiting to try again. */
   recovering?: boolean;
+  /** This fight is against a timed boss, whatever the tier of its monsters. */
+  timedBoss?: true;
   /** Always a full snapshot. */
   combat?: ClientCombatSnapshot;
 }
@@ -150,6 +164,8 @@ export interface ClientCharacterState {
   boundRoomId?: string;
   /** When this player can next return to town (epoch ms). Absent when they can now. */
   recallReadyAt?: number;
+  /** Standing by faction id, for the factions that know this player. Absent when none do. */
+  reputation?: Standings;
 }
 
 /** The Hero screen's XP gauge. See docs/architecture/combat.md → XP gauge. */
@@ -223,7 +239,21 @@ export interface ServerStateMessage {
   /** Set definitions for sets that include items the player owns. */
   setDefinitions?: Record<string, SetDefinition>;
   /** Shop definition for the player's current room (if any). */
-  shopDefinition?: ShopDefinition;
+  shopDefinition?: PricedShop;
+  /** Absent while there are none in this world. */
+  cosmetics?: OwnCosmetics;
+  /** The victory pose the player picked. Absent: their class's own. */
+  victoryPose?: string;
+  /** What the tiers of the factions in `character.reputation` open, by faction id. Absent when nothing this player knows of. */
+  factionUnlocks?: Record<string, FactionUnlock[]>;
+  /** Gold staked at dice today, over every table. Absent: none, or no dice table here. */
+  diceStakedToday?: number;
+  /** The percent of the level gap this player's class is spared while fighting alone. Absent: none. */
+  soloHelp?: number;
+  /** What selling pays right here, as a percent of an item's value. Absent: 100. */
+  sellPercent?: number;
+  /** What it pays away from this shop. Absent: the same as here. */
+  bagSellPercent?: number;
   /** The recipes behind the current shop's artisan services, by id. */
   shopServiceRecipes?: Record<string, RecipeDefinition>;
   /** Henchmen the current room's shop offers for hire. */
@@ -258,6 +288,7 @@ export interface ServerStateMessage {
     dungeons?: Record<string, string>;
     /** Names of recipes given as rewards. */
     recipes?: Record<string, string>;
+    factions?: Record<string, string>;
   };
   /** Active dungeon run state (floor progress) — present only while the party is inside a dungeon. */
   dungeon?: DungeonRunInfo;
@@ -265,6 +296,8 @@ export interface ServerStateMessage {
   partyFog?: string[];
   /** The other waypoints this player has visited. Present only while the party stands at a waypoint, outside a dungeon. */
   waypoints?: import('../hex/Waypoint.js').ClientWaypoint[];
+  /** What this player can gather in the party's room. Absent without a node there and inside a dungeon. */
+  harvest?: import('./HarvestTypes.js').ClientHarvest;
   /** The last finished run, sent until the client acks it with `ack_dungeon_result`. In memory only. */
   dungeonResult?: DungeonRunResult;
   /** Absent when no scene waits and scenes play on their own. */
@@ -275,8 +308,16 @@ export interface ServerStateMessage {
   chatSeenAt?: number;
   /** World events running now. Absent when there are none. */
   worldEvents?: import('./WorldEventTypes.js').ActiveWorldEvent[];
+  /** Timed bosses that are up or announced. Absent when there are none. */
+  bosses?: import('./BossScheduleTypes.js').ClientBoss[];
   /** The guild rooms this player has found, on every map. Absent in a world with none. */
   guildWarRooms?: import('./GuildWarTypes.js').GuildWarRoomMark[];
+  /** Set while the player looks for a dungeon group or has one. Its time left changes on every push, so it must stay out of `social`. */
+  dungeonFinder?: import('./DungeonFinderTypes.js').DungeonFinderState;
+  /** What the finder last told the player, such as why a search ended. */
+  dungeonFinderNote?: string;
+  /** The player's notice on the inn board. Absent without one, and in a world that has no inn. */
+  innNotice?: InnNotice;
   /** Server version identifier — changes on restart/deploy, triggers client reload on mismatch. */
   serverVersion: string;
   /** Sent on every state until the client acks it with `ack_recap`. */
@@ -501,7 +542,7 @@ export interface ClientSetActionOrderMessage {
  * to rather than just log. Most errors carry no code.
  */
 export type ServerErrorCode = 'trade_nonce_mismatch' | 'quest_refused' | 'dungeon_entry_refused' | 'chat_refused' | 'gift_refused' | 'travel_refused' | 'party_refused' | 'item_protected'
-  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'dungeon_records_refused' | 'view_only';
+  | 'item_use_refused' | 'trade_refused' | 'guild_refused' | 'friend_refused' | 'loadout_refused' | 'rate_limited' | 'invalid_message' | 'reaction_refused' | 'emote_refused' | 'dungeon_records_refused' | 'season_refused' | 'arena_refused' | 'harvest_refused' | 'boss_refused' | 'sale_repriced' | 'view_only';
 
 export interface ServerForecastMessage {
   type: 'forecast';
@@ -537,17 +578,26 @@ export type ServerMessage =
   | ServerCodexMessage
   | ServerCutsceneMessage
   | ServerCutsceneWatchedMessage
+  | ServerLorePageMessage
   | ServerErrorMessage
   | ServerGuildLogMessage
   | ServerGuildListMessage
+  | ServerInnBoardMessage
+  | ServerMarketPageMessage
+  | ServerMarketResultMessage
+  | ServerDiceResultMessage
   | ServerGuildLeaderboardMessage
   | ServerDungeonRecordsMessage
+  | ServerSeasonMessage
+  | ServerArenasMessage
+  | ServerArenaMatchMessage
   | ServerChatRemovedMessage
   | ServerChatReactionMessage
   | ServerMessageRequestsMessage
   | ServerPlayerLocationsMessage
   | ServerFriendInvitesMessage
   | ServerLoadoutAppliedMessage
+  | ServerThemeSubmissionsMessage
   | ServerReportResultMessage;
 
 export interface ServerErrorMessage {
@@ -572,6 +622,8 @@ export interface PlayerProfileMessage {
   level: number;
   guildName: string | null;
   guildTag?: string;
+  /** Absent in a world without guild levels. */
+  guildLevel?: number;
   /** The target's guild takes applications and the viewer could send one. */
   guildApply?: { guildId: string; full?: true };
   equipment: Record<string, string | null>;
@@ -583,6 +635,10 @@ export interface PlayerProfileMessage {
   goTo?: { blocked?: string; heading?: true };
   /** Where they are, for a friend or guildmate who shares it. */
   place?: PlayerPlace;
+  /** They offer to help new players. */
+  mentor?: true;
+  look?: PlayerLook;
+  wornNames?: WornNames;
 }
 
 /**
@@ -614,18 +670,24 @@ export interface ClientSetAutoRunMessage {
 export interface ClientShopBuyMessage {
   type: 'shop_buy';
   itemId: string;
+  /** The price the player was shown. A purchase that would now cost more is refused. */
+  seenPrice?: number;
 }
 
 export interface ClientShopSellMessage {
   type: 'shop_sell';
   itemId: string;
   quantity: number;
+  /** The `sellPercent` the player was shown. A sale that would now pay less is refused. */
+  seenPercent?: number;
 }
 
 /** Sells every line or none. */
 export interface ClientShopSellManyMessage {
   type: 'shop_sell_many';
   lines: import('./ItemTypes.js').SellLine[];
+  /** As for `shop_sell`. */
+  seenPercent?: number;
 }
 
 /** Break copies in the bags down for materials. */
@@ -661,6 +723,16 @@ export interface ClientUseWaypointMessage {
 /** Take the party back to this player's town, for free, once per RECALL_COOLDOWN_MS. */
 export interface ClientRecallMessage {
   type: 'recall';
+}
+
+/** Gather from the node in the party's room, for this player alone. */
+export interface ClientHarvestMessage {
+  type: 'harvest';
+}
+
+/** Owners and leaders send the party back at the timed boss in its room that it lost to, from its next fight. */
+export interface ClientChallengeBossMessage {
+  type: 'challenge_boss';
 }
 
 export const RECALL_COOLDOWN_MS = 30 * 60 * 1000;
@@ -705,6 +777,8 @@ export interface ClientCraftQueueMessage {
   recipeId: string;
   /** Enhancement recipes: the item worked on and any gem or enchant. */
   choice?: EnhanceChoice;
+  /** Teleport rune recipes: the found room the rune will lead to. */
+  destinationTileId?: string;
 }
 
 /** Hire the current shop's artisan for one of its services. */
@@ -723,6 +797,23 @@ export interface ClientSetPotionBeltMessage {
 export interface ClientDrinkElixirMessage {
   type: 'drink_elixir';
   itemId: string;
+}
+
+/** Choose one of the boons a roguelike run offers. A second vote replaces the first. */
+export interface ClientVoteBoonMessage {
+  type: 'vote_boon';
+  offerId: string;
+  boonId: string;
+}
+
+/** Read a combat scroll in the fight under way, on the player or hire standing at `targetPos`. */
+export interface ClientUseCombatScrollMessage {
+  type: 'use_combat_scroll';
+  battleId: number;
+  itemId: string;
+  targetPos: number;
+  /** `reset_skill` only. May be left out for a hire, whose longest charge is then picked. */
+  skillId?: string;
 }
 
 export interface ClientCraftCancelMessage {
@@ -824,6 +915,11 @@ export type ClientMessage =
   | ClientViewPlayerMessage
   | ClientGoToPlayerMessage
   | ClientShopBuyMessage
+  | ClientBuyCosmeticMessage
+  | ClientPlayDiceMessage
+  | ClientSetCosmeticsMessage
+  | ClientUseEmoteMessage
+  | ClientSetVictoryPoseMessage
   | ClientShopSellMessage
   | ClientShopSellManyMessage
   | ClientSalvageItemsMessage
@@ -832,6 +928,8 @@ export type ClientMessage =
   | ClientUsePortalMessage
   | ClientUseWaypointMessage
   | ClientRecallMessage
+  | ClientHarvestMessage
+  | ClientChallengeBossMessage
   | ClientSaveLoadoutMessage
   | ClientUpdateLoadoutMessage
   | ClientRenameLoadoutMessage
@@ -842,9 +940,12 @@ export type ClientMessage =
   | ClientArtisanOrderMessage
   | ClientSetPotionBeltMessage
   | ClientDrinkElixirMessage
+  | ClientUseCombatScrollMessage
+  | ClientVoteBoonMessage
   | ClientCommissionRequestMessage
   | ClientCommissionRespondMessage
   | ClientCommissionWithdrawMessage
+  | ClientMarketMessage
   | ClientAcceptQuestMessage
   | ClientTurnInQuestMessage
   | ClientAbandonQuestMessage
@@ -859,11 +960,17 @@ export type ClientMessage =
   | ClientRequestCodexMessage
   | ClientAckRecapMessage
   | ClientAckDungeonResultMessage
+  | ClientSubmitThemeMessage
+  | ClientWithdrawThemeMessage
+  | ClientRequestThemeSubmissionsMessage
   | ClientRequestCutsceneMessage
+  | ClientRequestLoreMessage
   | ClientAckCutsceneMessage
   | ClientNpcTalkedMessage
   | ClientSetCutsceneAutoplayMessage
   | ClientPresenceMessage
   | ClientSocialMessage
   | ClientRequestDungeonRecordsMessage
+  | ClientRequestSeasonMessage
+  | ClientArenaMessage
   | ClientNotificationMessage;

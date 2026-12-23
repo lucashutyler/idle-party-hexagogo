@@ -16,6 +16,11 @@ function state(character: object, over: object = {}): ServerStateMessage {
 }
 
 describe('recallRow', () => {
+  it('calls an inn by its name', () => {
+    const inn = { getTileByGuid: () => ({ ...TOWN, inn: { open: true, name: 'The Lantern' } }) } as unknown as WorldCache;
+    expect(recallRow(state({}), inn, true, NOW)!.roomName).toBe('The Lantern');
+  });
+
   it.each([
     ['ready', state({}), true, true, /once every 30 minutes/],
     ['after the wait', state({ recallReadyAt: NOW }), true, true, /Free/],

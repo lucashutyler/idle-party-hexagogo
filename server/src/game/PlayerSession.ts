@@ -11,6 +11,7 @@ import {
   playerBaseStats,
   buildPlayerCombatant,
   xpForNextLevel,
+  MAX_FACTIONS,
   MAX_STACK,
   addItemToInventory,
   equipItem,
@@ -20,13 +21,24 @@ import {
   getItemsDisplacedByEquip,
   isWholeItemCount,
   itemSellValue,
+  activeEconomy,
+  pricedShop,
+  DICE_BETS,
+  diceBetWins,
+  dicePays,
+  diceWinnings,
+  isDiceBet,
+  MAX_GOLD,
+  salePercent,
   EQUIP_SLOTS,
   isTwoHandedEquipped,
   getOwnedItemIds,
   getEquippedItemIds,
-  hasItemEquipped as inventoryHasItemEquipped,
+  getEquippedBaseIds,
+  holdsAnyCopy,
   getZone,
-  setAppliesToClass,
+  getSetsWithPieces,
+  activeSetLook,
   createDefaultSkillLoadout,
   findAttackSkill,
   isActionSkill,
@@ -49,7 +61,7 @@ import {
   MAX_CRAFT_QUEUE,
   craftXpFor,
   baseItemId,
-  parseItemKey,
+  isTileTraversable,
   canClassEquipItem,
   emptyPotionBelt,
   normalizePotionBelt,
@@ -68,6 +80,9 @@ import {
   DEFAULT_COMBAT_PREFS,
   sanitizeCombatPrefs,
   sanitizePartyAutoAccept,
+  activeMentoring,
+  activeSoloHelp,
+  soloHelpPercent,
   isAutoAcceptOn,
   masteryRank,
   masteryBonus,
@@ -88,6 +103,7 @@ import {
   recordAwayMastery,
   recordAwayCloseCall,
   recordAwayRouteStopped,
+  recordAwayStanding,
   addAwayMoment,
   awayRarityRank,
   AWAY_NOTABLE_MIN_RARITY,
@@ -97,9 +113,11 @@ import {
   AWAY_MAX_RETREATS,
   AWAY_MOMENT_PRIORITY,
   acceptableQuestIds,
+  shopStandingRefusal,
+  standingWith,
+  titlesEarned,
   WEEKLY_COOLDOWN_MS,
   nextWeeklyReopening,
-  isBlockedUser,
   createPaysXpCheck,
   passesGate,
   MAX_LOADOUTS,
@@ -116,6 +134,7 @@ import type {
   ClientXpGauge,
   CombatPrefs,
   PartyAutoAccept,
+  ClientMentoring,
   DungeonRunState,
   DungeonRunResult,
   AwayLedger,
@@ -123,6 +142,7 @@ import type {
   AwayMomentKind,
   AwayRetreatEntry,
   AwayCloseCall,
+  AwayStanding,
   AwayDungeonEntry,
   AwayDungeonOutcome,
   AwayMasteryUp,
@@ -141,6 +161,7 @@ import type {
   ServerPartyState,
   OtherPlayerState,
   ServerErrorMessage,
+  CombatScrollEffect,
   CombatLogEntry,
   CharacterState,
   ClassName,
@@ -155,6 +176,13 @@ import type {
   ChatChannelType,
   ItemDefinition,
   SetDefinition,
+  PricedShop,
+  ClientSetCosmeticsMessage,
+  ServerDiceResultMessage,
+  CosmeticDefinition,
+  OwnCosmetics,
+  PlayerLook,
+  WornNames,
   ShopDefinition,
   SkillLoadout,
   SkillContent,
@@ -163,8 +191,13 @@ import type {
   CraftJob,
   CrafterContext,
   EnhanceChoice,
+  FactionUnlock,
   ItemStack,
   RecipeDefinition,
+  ReputationChange,
+  ReputationContext,
+  ReputationSource,
+  StandingChange,
   ActiveElixir,
   ClientCraftingCatalog,
   ClientCraftingProgress,
@@ -177,18 +210,27 @@ import type {
   WorldMapMeta,
   WorldTileDefinition,
 } from '@idle-party-rpg/shared';
-import { knowsRecipe, planSalvage, rollSalvage } from '@idle-party-rpg/shared';
+import { INN_NOTICE_MS, isTownLike, knowsRecipe, planSalvage, rollSalvage, sanitizeInnNotice, townNameOf } from '@idle-party-rpg/shared';
+import type { InnAim, InnNotice } from '@idle-party-rpg/shared';
+import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
+import type { SetBonuses } from '@idle-party-rpg/shared';
+import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { BLOCKED_NAME_REFUSAL, hasBlockedTerm } from '../auth/nameFilter.js';
-import type { PlayerSaveData } from './GameStateStore.js';
+import { addItemWithParts } from './ItemDefinitions.js';
+import type { PlayerSaveData, SavedBossNotice } from './GameStateStore.js';
 import type { ContentStore } from './ContentStore.js';
+import { WeekStats } from './WeekStats.js';
+import { recentBossNotices, restoreBossClaims, restoreBossNotices } from './BossContent.js';
 import type { WorldGrids } from './WorldGrids.js';
 import { QuestSystem } from './QuestSystem.js';
 import type { QuestEvent } from './QuestSystem.js';
 import { questOnlyCollectItems } from './QuestKeptItems.js';
-import { TOWN_ROOM_TYPE, portalDestination } from './TownPortal.js';
+import { portalDestination } from './TownPortal.js';
+import { innRoomIds } from './Inns.js';
 import { waypointsOf } from './Waypoints.js';
+import { harvestWaitsToSave, restoreHarvestWaits } from './HarvestWaits.js';
 import { buildQuestGuide, levelLimitQuests, questGivers } from './QuestGuide.js';
 import { questChains, questGiverRooms, questsOpenedNext } from './QuestChains.js';
 import type { QuestChainInput } from './QuestChains.js';
@@ -197,17 +239,26 @@ import type { GameOutcomeSink } from './GameOutcomes.js';
 import { roomLevelBands } from './RoomLevels.js';
 import type { LevelBand } from './RoomLevels.js';
 import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shared';
-import { ContactBook } from './social/ContactBook.js';
+import { ContactBook, withRenamedUser } from './social/ContactBook.js';
+import { renamed } from './UsernameKeyed.js';
+import { Wardrobe } from './cosmetics/Wardrobe.js';
+import type { CombatLook } from './CombatLooks.js';
+import { DiceLedger, rollDice } from './DiceLedger.js';
+import type { RollDice } from './DiceLedger.js';
+import { Reputation } from './Reputation.js';
+import { factionUnlocks } from './FactionUnlocks.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/CutsceneIndex.js';
 import { hasEnteredElsewhere, roomsNeverWonIn } from './cutscenes/CutscenePlaces.js';
 import type { PlayerPlace } from './cutscenes/CutscenePlaces.js';
 import { CutsceneProgress } from './cutscenes/CutsceneProgress.js';
+import { hasEarnedLore, loreIndexOf } from './codex/LoreIndex.js';
+import type { LoreFacts } from './codex/LoreIndex.js';
 import type { CodexBackfill, CodexFightPlace } from './codex/CodexKnowledge.js';
-import type { ClientCutscenes, CutsceneScript, CutsceneTriggerKind } from '@idle-party-rpg/shared';
+import type { ClientCutscenes, CutsceneScript, CutsceneTriggerKind, LorePage, LoreTriggerKind } from '@idle-party-rpg/shared';
 import type { ChatRemover, CompletedJobEvent, GameEvent, GoldCost, GoldGain, ItemOutcome, RemovedChatLine } from '@idle-party-rpg/shared';
-import type { ActiveWorldEvent, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
+import type { ActiveWorldEvent, ClientBoss, LevelLimit, QuestDefinition, QuestGuide, QuestProgressEntry, CompletedQuestEntry } from '@idle-party-rpg/shared';
 import {
   SERVER_CHAT_CAPS,
   chatBucket,
@@ -216,6 +267,8 @@ import {
   pendingLevelLimit,
   questStageCount,
   questTitle,
+  canUseEmote,
+  classPose,
   removedChatMessage,
   applyChatReaction,
   canReactTo,
@@ -231,6 +284,7 @@ const MASTERY_RECENT_COUNT = 5;
 const SOLD_NAMES_IN_LOG = 3;
 /** A victory at or below this share of party HP becomes a recap moment. */
 const CLOSE_CALL_MOMENT_PCT = 20;
+const TIER_NEWS_MS = 60 * 60_000;
 /** More openings than this at once share one "Now open" line. */
 const MAX_OPENING_LINES = 3;
 
@@ -278,11 +332,15 @@ export class PlayerSession {
   /** Monster ids by most recent kill, newest first. In memory only. */
   private recentKills: string[] = [];
   private codex = new CodexKnowledge();
+  /** The content lore was last worked out for. In memory only. */
+  private loreEpoch: number | null = null;
   private cutscenes = new CutsceneProgress();
   /** Where the last overworld fight began. In memory only. */
   private lastPlace: PlayerPlace | null = null;
   private combatPrefs: CombatPrefs = { ...DEFAULT_COMBAT_PREFS };
   private partyAutoAccept: PartyAutoAccept = sanitizePartyAutoAccept(undefined);
+  private offersMentoring = false;
+  private innNotice: InnNotice | undefined;
   private autoRetreatNotified = false;
   private awayLedger: AwayLedger | null = null;
   private pendingRecap: AwayLedger | null = null;
@@ -295,13 +353,28 @@ export class PlayerSession {
   private activeElixir: ActiveElixir | null = null;
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
+  private wardrobe = new Wardrobe();
+  private victoryPose: string | undefined;
+  private dice = new DiceLedger();
+  private reputation = new Reputation();
+  /** When kills last put a player in a tier, by faction and tier. */
+  private tierNews = new Map<string, number>();
+  private knownUnlocks: { key: string; unlocks: Record<string, FactionUnlock[]> | undefined } | null = null;
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
+  private harvestReadyAt = new Map<string, number>();
+  /** Timed boss id → the start of the last appearance that paid this player. Kept through a master reset. */
+  private bossClaims = new Map<string, number>();
+  /** By boss notice id. */
+  private bossNotices = new Map<string, SavedBossNotice>();
   private foundWaypoints = new Set<string>();
+  readonly weekStats: WeekStats = new WeekStats();
   outcomes?: GameOutcomeSink;
-  onXpGained?: (xp: number) => void;
+  onXpGained?: (xp: number, levelBefore: number) => void;
   /** A commission job ended: send its items back to the owner. */
   onCommissionEnded?: (job: CraftJob, items: ItemStack[], outcome: 'success' | 'failure' | 'cancelled') => void;
+  /** What a job gave back and this player can't carry. */
+  onCraftOverflow?: (items: ItemStack[], gold: number) => void;
   onQuestNotice?: (eventKey: 'quest_ready' | 'quest_step', quest: QuestDefinition, text: string) => void;
   /** Mailbox entries from a save written before MailboxStore existed. */
   private initialMailbox: MailboxEntry[] = [];
@@ -360,6 +433,7 @@ export class PlayerSession {
   /** Callback to get the rooms this member has explored and the rest of the party hasn't — set by PlayerManager. */
   getPartyFog?: () => string[] | null;
   getWorldEvents?: () => ActiveWorldEvent[];
+  getBosses?: () => readonly ClientBoss[];
   getWaypoints?: () => ClientWaypoint[] | null;
 
   constructor(username: string, grids: WorldGrids, content: ContentStore, onQuestEvent?: (event: QuestEvent) => void) {
@@ -367,7 +441,7 @@ export class PlayerSession {
     this.grids = grids;
     this.content = content;
     this.quests = new QuestSystem(
-      username,
+      () => this.username,
       event => this.handleQuestEvent(event, onQuestEvent),
       () => this.getCurrentTile?.()?.id,
       itemId => this.getInventoryCount(itemId),
@@ -383,6 +457,7 @@ export class PlayerSession {
     }
 
     this.unlockSystem = new UnlockSystem(this.defaultGrid(), startTile);
+    this.syncLore();
   }
 
   /** The world's default (spawn) map grid — used for spawn / starting-tile lookups. */
@@ -411,11 +486,32 @@ export class PlayerSession {
     this.forceUnlockTileArea(arrivalTile);
   }
 
+  /** What this player's card shows in a fight besides the fight. */
+  getCombatLook(): CombatLook {
+    if (!this.character) return {};
+    const { equipment, className } = this.character;
+    const setLook = activeSetLook(equipment, this.content.getAllSets(), className);
+    const pose = this.getVictoryPose() ?? classPose(this.content.emoteList(), className)?.id;
+    return { ...(setLook && { setLook }), ...(pose !== undefined && { pose }) };
+  }
+
+  /** The pose the player picked, while content has it. */
+  getVictoryPose(): string | undefined {
+    return this.victoryPose !== undefined && canUseEmote(this.content.getEmote(this.victoryPose), 'victory') ? this.victoryPose : undefined;
+  }
+
+  /** Shows from the next fight on. Null goes back to the class's own. */
+  setVictoryPose(emoteId: string | null): string | null {
+    if (emoteId !== null && !canUseEmote(this.content.getEmote(emoteId), 'victory')) return 'That isn\'t a victory pose.';
+    this.victoryPose = emoteId ?? undefined;
+    return null;
+  }
+
   /** Get combat info for the party combat system. Requires character to exist. Without `gridPosition` it is read from the party. */
-  getCombatInfo(gridPosition?: PartyGridPosition): PartyCombatantInit {
+  getCombatInfo(gridPosition?: PartyGridPosition, extraBonuses?: SetBonuses): PartyCombatantInit {
     if (!this.character) throw new Error('getCombatInfo called on characterless session');
     const { className, level, equipment, skillLoadout, inventory } = this.character;
-    return buildPlayerCombatant({
+    const info = buildPlayerCombatant({
       username: this.username,
       className,
       level,
@@ -427,7 +523,10 @@ export class PlayerSession {
       monsterKills: this.monsterKills,
       potionBelt: this.potionBelt,
       inventory,
+      ...(extraBonuses ? { extraBonuses } : {}),
     }, this.combatContent());
+    if (this.isMentor()) info.mentor = true;
+    return info;
   }
 
   /** For a guild room battle: the character as it stands, without what is drunk or carried. */
@@ -467,6 +566,7 @@ export class PlayerSession {
   }
 
   private noteItem(itemId: string, outcome: ItemOutcome, count = 1): void {
+    if (outcome === 'dropped' || outcome === 'reward') this.weekStats.add({ items: count });
     this.outcomes?.item(this.username, itemId, outcome, count);
   }
 
@@ -499,6 +599,22 @@ export class PlayerSession {
     this.activeElixir = { itemId, expiresAtMs: now + minutes * 60_000 };
     this.addLogEntry(`You drink ${withArticle(def.name)}: ${describeElixirBonuses(def.elixir.bonuses)} for ${minutes} minutes.`, 'unlock');
     return null;
+  }
+
+  /** The combat scroll `itemId` is to this player, or why they can't use it in any fight. */
+  readyCombatScroll(itemId: string): { name: string; effect: CombatScrollEffect } | ServerErrorMessage {
+    if (!this.character) return itemRefusal('Pick a class first.');
+    const def = hasOwn(this.character.inventory, itemId) ? this.content.getItem(itemId) : undefined;
+    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
+    if (!def.combatScroll) return itemRefusal(`${def.name} is not a combat scroll.`);
+    if (!canClassEquipItem(def, this.character.className)) return itemRefusal(`Only ${(def.classRestriction ?? []).join(', ')} can use ${def.name}.`);
+    return this.protectedItemRefusal(itemId) ?? { name: def.name, effect: def.combatScroll };
+  }
+
+  spendCombatScroll(itemId: string): void {
+    if (!this.removeFromInventory(itemId, 1)) return;
+    this.noteItem(itemId, 'used');
+    this.refreshCollectQuests();
   }
 
   /** Break copies down for their materials. Refused, nothing changes. */
@@ -551,15 +667,34 @@ export class PlayerSession {
     return [...this.knownRecipes];
   }
 
-  /** Make the town room the party stands in this player's portal destination. */
+  /** Replaces the notice they had and starts its days again. */
+  postInnNotice(aims: readonly InnAim[], now = Date.now()): void {
+    this.innNotice = { aims: [...aims], postedAt: now, expiresAt: now + INN_NOTICE_MS };
+  }
+
+  clearInnNotice(): void {
+    this.innNotice = undefined;
+  }
+
+  /** The notice they have up, or undefined once it has run out. */
+  getInnNotice(now = Date.now()): InnNotice | undefined {
+    return this.innNotice && this.innNotice.expiresAt > now ? this.innNotice : undefined;
+  }
+
+  private shownInnNotice(): InnNotice | undefined {
+    const notice = this.getInnNotice();
+    return notice && innRoomIds(this.content).size > 0 ? notice : undefined;
+  }
+
+  /** Make the town or inn the party stands in this player's portal destination. */
   handleBindTown(): ServerErrorMessage | null {
     if (!this.character) return itemRefusal('Pick a class first.');
     if (this.getDungeonState?.()) return itemRefusal('Leave the dungeon first.');
     const roomId = this.getCurrentTile?.()?.id;
     const room = roomId ? this.content.getTileById(roomId) : undefined;
-    if (room?.type !== TOWN_ROOM_TYPE) return itemRefusal('Only a town can be your town.');
+    if (!room || !isTownLike(room)) return itemRefusal('Only a town or an inn can be your town.');
     this.boundRoomId = room.id;
-    this.addLogEntry(`${room.name} is now your town. Returning to town and town portals bring you here.`, 'unlock');
+    this.addLogEntry(`${townNameOf(room)} is now your town. Returning to town and town portals bring you here.`, 'unlock');
     return null;
   }
 
@@ -576,13 +711,88 @@ export class PlayerSession {
     this.recallReadyAt = readyAt;
   }
 
-  /** Why the scroll can't be read, whoever leads the party; null when it can. */
+  /** The room a teleport rune this player holds was made for. */
+  runeDestination(itemId: string): string | undefined {
+    return this.getInventoryCount(itemId) > 0 ? this.content.getItem(itemId)?.variant?.destinationTileId : undefined;
+  }
+
+  /** Why the scroll or rune can't be used, whoever leads the party; null when it can. */
   portalScrollRefusal(itemId: string): ServerErrorMessage | null {
     if (!this.character) return itemRefusal('Pick a class first.');
     const def = hasOwn(this.character.inventory, itemId) ? this.content.getItem(itemId) : undefined;
-    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
-    if (!def.portal) return itemRefusal(`${def.name} opens no portal.`);
+    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that item.");
+    if (def.rune && !def.variant?.destinationTileId) return itemRefusal(`This ${def.name} leads nowhere. Only a crafted one is made for a room.`);
+    if (!def.portal && !def.rune) return itemRefusal(`${def.name} opens no portal.`);
     return this.protectedItemRefusal(itemId);
+  }
+
+  /** The node this player can work where the party stands. Rooms where nobody may harvest belong in this check. */
+  private harvestSpotHere(): HarvestSpot | null {
+    if (!this.character || this.getDungeonState?.()) return null;
+    const roomId = this.getCurrentTile?.()?.id;
+    const room = roomId ? this.content.getTileById(roomId) : undefined;
+    return room ? harvestSpotOf(room, this.content.getTileType(room.type)) : null;
+  }
+
+  /** A shorter wait authored since, or a clock set back, never leaves more than one whole wait. */
+  private harvestWait({ key, node }: HarvestSpot, now: number): number {
+    const latest = now + node.waitMinutes * 60_000;
+    const readyAt = Math.min(this.harvestReadyAt.get(key) ?? 0, latest);
+    if (readyAt === latest) this.harvestReadyAt.set(key, latest);
+    return readyAt - now;
+  }
+
+  private harvestState(now: number): ClientHarvest | undefined {
+    const spot = this.harvestSpotHere();
+    if (!spot) return undefined;
+    const { name, icon, verb = DEFAULT_HARVEST_VERB, minLevel = 1 } = spot.node;
+    const wait = this.harvestWait(spot, now);
+    return {
+      name, icon, verb,
+      ...(wait > 0 ? { readyAt: now + wait } : {}),
+      ...(this.getLevel() < minLevel ? { lockedLevel: minLevel } : {}),
+    };
+  }
+
+  /** Gather from the node in the party's room, for this player alone. Refused, no wait starts. */
+  handleHarvest(now: number = Date.now(), rng: () => number = Math.random): ServerErrorMessage | null {
+    if (!this.character) return harvestRefusal('Pick a class first.');
+    if (this.getDungeonState?.()) return harvestRefusal('Leave the dungeon first.');
+    const spot = this.harvestSpotHere();
+    if (!spot) return harvestRefusal('There is nothing to harvest here.');
+    const { name, minLevel = 1, loot, waitMinutes } = spot.node;
+    if (this.character.level < minLevel) return harvestRefusal(`${name} needs level ${minLevel}.`);
+    const wait = this.harvestWait(spot, now);
+    if (wait > 0) return harvestRefusal(`You can use ${name} again in ${waitText(wait)}.`);
+    const { className } = this.character;
+    const possible = loot.filter(entry => rewardAppliesToClass(entry, className) && this.content.getItem(entry.itemId));
+    if (possible.length === 0) return harvestRefusal('There is nothing here your class can use.');
+    if (possible.every(entry => this.getInventoryCount(entry.itemId) >= MAX_STACK)) {
+      return harvestRefusal('Your bags have no room for anything found here.');
+    }
+
+    for (const [key, readyAt] of this.harvestReadyAt) if (readyAt <= now) this.harvestReadyAt.delete(key);
+    this.harvestReadyAt.set(spot.key, now + waitMinutes * 60_000);
+    this.storeHarvest(name, rollDungeonRewards(possible, rng));
+    return null;
+  }
+
+  private storeHarvest(nodeName: string, drops: readonly { itemId: string; quantity: number }[]): void {
+    const gathered = new Map<string, number>();
+    let leftBehind = 0;
+    for (const { itemId, quantity } of drops) {
+      for (let i = 0; i < quantity; i++) {
+        const reward = this.storeRewardItem(itemId);
+        if (!reward) break;
+        this.noteItem(itemId, reward.stored ? 'reward' : 'left');
+        if (reward.stored) gathered.set(reward.def.name, (gathered.get(reward.def.name) ?? 0) + 1);
+        else leftBehind++;
+      }
+    }
+    const found = [...gathered].map(([name, count]) => `${count} ${name}`).join(', ');
+    if (found || leftBehind === 0) this.addLogEntry(`${nodeName}: ${found || 'You found nothing this time.'}`, 'loot');
+    this.noteItemsLeftBehind(leftBehind);
+    if (found) this.refreshCollectQuests();
   }
 
   /** Remember the room when it is a waypoint; the first visit is journalled. */
@@ -621,9 +831,11 @@ export class PlayerSession {
     this.addLogEntry('Victory!', 'victory');
 
     if (options?.unlockTiles !== false) {
+      this.syncLore();
       const found = this.unlockSystem.unlockAdjacentTiles(tile);
       if (found.length > 0) {
         this.addLogEntry(`${found.length} new room${found.length > 1 ? 's' : ''} discovered`, 'discover');
+        this.noteRoomsFound(found);
       }
     }
 
@@ -667,9 +879,11 @@ export class PlayerSession {
   /** Every XP gain goes through here; `gained` is what the level limit let the player keep. */
   private gainXp(amount: number): { gained: number; levelsGained: number } {
     if (!this.character || !(amount > 0)) return { gained: 0, levelsGained: 0 };
+    const levelBefore = this.character.level;
     const { gained, levelsGained } = addXp(this.character, amount, this.levelLimit()?.level);
     this.xpRateXpTotal += gained;
-    if (gained > 0) this.onXpGained?.(gained);
+    this.weekStats.add({ xp: gained });
+    if (gained > 0) this.onXpGained?.(gained, levelBefore);
     return { gained, levelsGained };
   }
 
@@ -697,6 +911,11 @@ export class PlayerSession {
       this.addLogEntry(text, 'levelup');
       this.addAwayMoment('xp_paused', text);
     }
+  }
+
+  /** Drops paid some time after the fight. */
+  noteDrops(monsterId: string, itemId: string, count: number): void {
+    for (let i = 0; i < count; i++) this.codex.noteDrop(monsterId, itemId);
   }
 
   /** Add a combat reward item; a full stack leaves it behind. Null for an unknown item. */
@@ -786,7 +1005,7 @@ export class PlayerSession {
     const now: RoomEntryMemberInfo = {
       username: this.username,
       level: this.character.level,
-      equippedItemIds: this.getEquippedItemIds(),
+      equippedItemIds: this.getEquippedBaseIds(),
       completedQuestIds: completed,
     };
     const was: RoomEntryMemberInfo = { ...now, level: before.level, completedQuestIds: before.completed };
@@ -866,7 +1085,8 @@ export class PlayerSession {
     startTile: { col: number; row: number };
     defaultMapId: string;
     maps: WorldMapMeta[];
-    tiles: WorldTileDefinition[];
+    tiles: (Omit<WorldTileDefinition, 'harvest'> & { harvest?: PublicHarvestNode | 'none' })[];
+    tileTypes: Record<string, Omit<TileTypeDefinition, 'harvest'> & { harvest?: PublicHarvestNode | 'none' }>;
     /** Authored monster levels of each zone's encounter table; zones without any are left out. */
     zoneLevels: Record<string, LevelBand>;
   } {
@@ -882,12 +1102,13 @@ export class PlayerSession {
       tiles: world.tiles.map(({ defendable: _secret, ...wt }) => {
         const zone = getZone(wt.zone, allZones);
         return {
-          ...wt,
+          ...withoutHarvestLoot(wt),
           zoneName: zone?.displayName ?? wt.zone,
           noXp: noXp.has(wt.id) ? true : undefined,
           levels: levels.rooms.get(wt.id),
         };
       }),
+      tileTypes: Object.fromEntries(Object.entries(this.content.getAllTileTypes()).map(([id, type]) => [id, withoutHarvestLoot(type)])),
       zoneLevels: { ...levels.zones },
     };
   }
@@ -911,12 +1132,8 @@ export class PlayerSession {
       if (def) defs[itemId] = def;
     };
 
-    // Owned items (unequipped + equipped, deduped), with the gems and enchants set in them
     for (const itemId of getOwnedItemIds(this.character.inventory, this.character.equipment)) {
-      addDef(itemId);
-      const parts = parseItemKey(itemId);
-      if (parts) [parts.baseId, ...parts.sockets, parts.enchantId].forEach(addDef);
-      for (const entry of defs[itemId]?.salvage ?? []) addDef(entry.itemId);
+      addItemWithParts(defs, itemId, id => this.content.getItem(id));
     }
     for (const job of this.craftQueue.jobs) {
       addDef(job.targetKey);
@@ -972,17 +1189,8 @@ export class PlayerSession {
    */
   private getOwnedSetDefinitions(): Record<string, SetDefinition> {
     if (!this.character) return {};
-    const ownedItemIds = getOwnedItemIds(this.character.inventory, this.character.equipment);
-
-    const allSets = this.content.getAllSets();
-    const result: Record<string, SetDefinition> = {};
-    for (const [id, set] of Object.entries(allSets)) {
-      if (!setAppliesToClass(set, this.character.className)) continue;
-      if (set.itemIds.some(itemId => ownedItemIds.has(itemId))) {
-        result[id] = set;
-      }
-    }
-    return result;
+    const { inventory, equipment, className } = this.character;
+    return getSetsWithPieces(getOwnedItemIds(inventory, equipment), this.content.getAllSets(), className);
   }
 
   /** Shop for the player's current room. Resolve rooms by GUID — col/row repeat across maps. */
@@ -992,6 +1200,143 @@ export class PlayerSession {
     const tileDef = this.content.getTileById(tileId);
     if (!tileDef?.shopId) return undefined;
     return this.content.getShop(tileDef.shopId);
+  }
+
+  /** The same shop with every price filled in, which is what players see and pay. */
+  getPricedShop(): PricedShop | undefined {
+    const shop = this.getCurrentShop();
+    return shop && pricedShop(shop, id => this.content.getItem(id), this.cosmeticOf);
+  }
+
+  /** What selling pays, as a percent of an item's value: in this room, and from the bags anywhere else. */
+  private sellPercents(): { here: number; bag: number } {
+    const economy = activeEconomy(this.content.getGameRules());
+    return { here: salePercent(economy, this.getCurrentShop()), bag: salePercent(economy) };
+  }
+
+  private get cosmeticOf(): (id: string) => CosmeticDefinition | undefined {
+    return id => this.content.getCosmetic(id);
+  }
+
+  get reputationContext(): ReputationContext {
+    return { standings: this.reputation.standings, factionOf: id => this.content.getFaction(id) };
+  }
+
+  /** Counts what one won fight or one quest does to the player's standings, and gives the titles they have earned. */
+  earnReputation(changes: readonly ReputationChange[], source: ReputationSource): StandingChange[] {
+    if (changes.length === 0) return [];
+    const { factionOf } = this.reputationContext;
+    const moved = this.reputation.apply(changes, factionOf, source);
+    for (const { factionId, before, after, tierBefore, tierAfter } of moved) {
+      const { name, tiers } = factionOf(factionId)!;
+      if (source === 'quest') this.addLogEntry(`${signedText(after - before)} standing with ${name} (quest reward)`, after > before ? 'loot' : 'battle');
+      this.updateAway(l => recordAwayStanding(l, { factionId, name, from: before, to: after, tierFrom: tiers[tierBefore].name, tierTo: tiers[tierAfter].name }));
+      if (tierAfter === tierBefore) continue;
+      const climbed = tierAfter > tierBefore;
+      this.noteEvent(climbed ? 'faction_tier_up' : 'faction_tier_down');
+      if (source === 'kill' && this.isOldTierNews(`${factionId}:${tierAfter}`)) continue;
+      this.addLogEntry(climbed ? `You rose to ${tiers[tierAfter].name} with ${name}.` : `You fell to ${tiers[tierAfter].name} with ${name}.`, climbed ? 'unlock' : 'battle');
+    }
+    // Also for a standing that can't rise any more: its title may be newer than it is.
+    for (const factionId of new Set(changes.map(change => change.factionId))) {
+      const faction = factionOf(factionId);
+      for (const id of faction ? titlesEarned(faction, standingWith(this.reputation.standings, factionId)) : []) this.grantCosmetic(id);
+    }
+    return moved;
+  }
+
+  /** Fights against two rivals can tip a standing to and fro all night, so each tier is news once an hour. */
+  private isOldTierNews(tier: string, now = Date.now()): boolean {
+    const last = this.tierNews.get(tier);
+    if (last !== undefined && now - last < TIER_NEWS_MS) return true;
+    this.tierNews.set(tier, now);
+    return false;
+  }
+
+  private getFactionUnlocks(): Record<string, FactionUnlock[]> | undefined {
+    const factionIds = Object.keys(this.reputation.standings);
+    if (factionIds.length === 0) return undefined;
+    const shopIds = this.codex.shopIds();
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.unlockSystem.unlockedCount}:${shopIds.length}:${factionIds.length}`;
+    if (this.knownUnlocks?.key === key) return this.knownUnlocks.unlocks;
+    const unlocks = factionUnlocks(this.content, { factionIds, shopIds, completedQuestIds: this.quests.getCompletedQuestIds(), isRoomFound: id => this.isTileIdUnlocked(id) });
+    this.knownUnlocks = { key, unlocks };
+    return unlocks;
+  }
+
+  /** What other players see of the cosmetics worn. */
+  getLook(): PlayerLook | undefined {
+    return this.wardrobe.look(this.cosmeticOf);
+  }
+
+  getWornNames(): WornNames | undefined {
+    return this.wardrobe.names(this.cosmeticOf);
+  }
+
+  private ownCosmetics(): OwnCosmetics | undefined {
+    if (!this.content.hasCosmetics()) return undefined;
+    const sold = this.codex.shopIds().flatMap(id => {
+      const shop = this.content.getShop(id);
+      const lines = shop?.cosmetics ? pricedShop({ ...shop, inventory: [] }, () => undefined, this.cosmeticOf).cosmetics : undefined;
+      return (lines ?? []).map(line => ({ line, shop: shop!.name }));
+    });
+    return this.wardrobe.view(this.content.cosmeticList(), this.cosmeticOf, sold);
+  }
+
+  /** Gives a cosmetic, whether or not it can be drawn today. False when they had it already. */
+  grantCosmetic(id: string): boolean {
+    if (!this.wardrobe.add(id)) return false;
+    const cosmetic = this.content.getCosmetic(id);
+    if (cosmetic) this.addLogEntry(`You got a ${cosmetic.kind}: ${cosmetic.name}. Wear it from Look in Hero.`, 'unlock');
+    return true;
+  }
+
+  setCosmetics(change: Omit<ClientSetCosmeticsMessage, 'type'>): string | null {
+    return this.wardrobe.wear(change, this.cosmeticOf);
+  }
+
+  /** Why it wasn't bought, or null once it is. */
+  buyCosmetic(id: string, seenPrice: number): string | null {
+    if (!this.character) return 'Pick a class first.';
+    const shop = this.getPricedShop();
+    if (!shop) return 'No shop here';
+    const line = shop.cosmetics?.find(({ cosmeticId }) => cosmeticId === id);
+    if (!line) return 'Not available in this shop';
+    if (this.wardrobe.has(id)) return 'You already have that';
+    const locked = shopStandingRefusal(shop, line, this.reputationContext);
+    if (locked) return locked;
+    if (line.price > seenPrice) return 'The price has gone up since you looked';
+    if (this.getGold() < line.price) return 'Not enough gold';
+
+    this.deductGold(line.price, 'gold_cosmetics');
+    this.wardrobe.add(id);
+    this.noteCodexShop(shop.id);
+    this.addLogEntry(`Bought ${line.cosmetic.name} for ${line.price} gold`, 'victory');
+    return null;
+  }
+
+  /** Why nothing was rolled, or the roll, already paid. */
+  playDice(stake: number, bet: unknown, seenPays: number, roll: RollDice = rollDice): string | ServerDiceResultMessage {
+    if (!this.character) return 'Pick a class first.';
+    const shop = this.getPricedShop();
+    const table = shop?.diceTable;
+    if (!shop || !table) return 'No dice table here';
+    const locked = shopStandingRefusal(shop, table, this.reputationContext);
+    if (locked) return locked;
+    if (!isDiceBet(bet) || !table.stakes.includes(stake)) return 'This table doesn\'t take that bet';
+    if (dicePays(table, bet) < seenPays) return 'This table pays less than when you looked. Nothing was rolled.';
+    if (this.dice.stakedToday() + stake > table.dailyStakeLimit) return 'That is more than you can still stake today';
+    if (this.getGold() < stake) return 'Not enough gold';
+    const winnings = diceWinnings(table, bet, stake);
+    if (this.getGold() - stake + winnings > MAX_GOLD) return 'Your purse has no room for a win. Nothing was rolled.';
+
+    this.deductGold(stake, 'gold_dice_staked');
+    this.dice.add(stake);
+    const dice = roll();
+    const won = diceBetWins(bet, dice);
+    const paid = won ? this.grantGold(winnings, 'gold_dice_won') : 0;
+    this.addLogEntry(`Dice: ${dice[0]} and ${dice[1]}. You staked ${stake} gold on ${DICE_BETS[bet].label} and ${won ? `got ${paid} back` : 'lost it'}.`, won ? 'victory' : 'battle');
+    return { type: 'dice_result', dice, bet, stake, paid };
   }
 
   getShopServiceRecipes(): Record<string, RecipeDefinition> | undefined {
@@ -1043,7 +1388,7 @@ export class PlayerSession {
     weeklyCompletions: Record<string, string>,
   ): string[] {
     if (!this.character) return [];
-    const key = `${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}`;
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${this.reputation.revision}`;
     const now = Date.now();
     const cached = this.availableQuests;
     if (cached && cached.key === key && now >= cached.computedAt && now < cached.staleAt) return cached.ids;
@@ -1054,6 +1399,7 @@ export class PlayerSession {
       completedQuestIds: this.quests.getCompletedQuestIds(),
       weeklyCompletions,
       now: new Date(now),
+      reputation: this.reputationContext,
     });
     this.availableQuests = { key, ids, computedAt: now, staleAt: nextWeeklyReopening(weeklyCompletions, now) };
     return ids;
@@ -1067,7 +1413,7 @@ export class PlayerSession {
   ): QuestGuide | undefined {
     if (!this.character) return undefined;
     const mapId = this.getMapId();
-    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${mapId}:${this.unlockSystem.unlockedCount}`;
+    const key = `${this.content.contentEpoch}:${this.content.getQuestRevision()}:${this.quests.getRevision()}:${this.character.level}:${mapId}:${this.unlockSystem.unlockedCount}:${this.reputation.revision}`;
     const now = Date.now();
     const cached = this.questGuide;
     if (cached && cached.key === key && now >= cached.computedAt && now < cached.staleAt) return cached.guide;
@@ -1085,6 +1431,7 @@ export class PlayerSession {
       givers: questGivers(this.content),
       currentMapId: mapId,
       limitQuestId: this.levelLimit()?.questId,
+      reputation: this.reputationContext,
     }, availableQuestIds);
     if (chains.length > 0) guide.chains = chains;
     if (next.length > 0) guide.next = next;
@@ -1102,6 +1449,7 @@ export class PlayerSession {
       now: new Date(now),
       givers: questGiverRooms(this.content),
       isRoomFound: roomId => this.isTileIdUnlocked(roomId),
+      reputation: this.reputationContext,
     };
   }
 
@@ -1122,6 +1470,7 @@ export class PlayerSession {
       zones: Record<string, string>;
       dungeons: Record<string, string>;
       recipes?: Record<string, string>;
+      factions?: Record<string, string>;
     };
   } {
     const allQuests = this.content.getQuestCatalog();
@@ -1153,6 +1502,7 @@ export class PlayerSession {
     const zoneNames: Record<string, string> = {};
     const dungeonNames: Record<string, string> = {};
     const recipeNames: Record<string, string> = {};
+    const factionNames: Record<string, string> = {};
     for (const def of Object.values(defs)) {
       for (const obj of def.objectives) {
         if (obj.kind === 'kill') {
@@ -1185,6 +1535,9 @@ export class PlayerSession {
         } else if (r.kind === 'recipe') {
           const recipe = this.content.getRecipe(r.recipeId);
           if (recipe) recipeNames[r.recipeId] = recipe.name;
+        } else if (r.kind === 'reputation') {
+          const faction = this.content.getFaction(r.factionId);
+          if (faction) factionNames[r.factionId] = faction.name;
         }
       }
     }
@@ -1198,7 +1551,7 @@ export class PlayerSession {
       questGiverNpcId: npc?.id,
       availableQuestIds,
       questGuide: this.getQuestGuide(allQuests, weeklyCompletions, availableQuestIds),
-      questResolutions: { monsters: monsterNames, items: itemNames, tiles: tileLookups, zones: zoneNames, dungeons: dungeonNames, recipes: recipeNames },
+      questResolutions: { monsters: monsterNames, items: itemNames, tiles: tileLookups, zones: zoneNames, dungeons: dungeonNames, recipes: recipeNames, ...(Object.keys(factionNames).length > 0 && { factions: factionNames }) },
     };
   }
 
@@ -1220,6 +1573,7 @@ export class PlayerSession {
         playerLevel: this.character.level,
         partySize,
         currentTileId: this.getCurrentTile?.()?.id,
+        reputation: this.reputationContext,
       });
     } finally {
       this.acceptingQuestId = null;
@@ -1248,6 +1602,7 @@ export class PlayerSession {
     if (!def) return { success: false, error: 'Quest not found.' };
 
     const before = this.gateProgress();
+    this.syncLore();
     const result = this.quests.turnIn(
       questId,
       this.content.getAllQuests(),
@@ -1266,6 +1621,7 @@ export class PlayerSession {
     let totalXp = 0;
     let totalGold = 0;
     const grantedItems: string[] = [];
+    const standing: ReputationChange[] = [];
     let leftBehind = 0;
     for (const reward of result.rewards ?? []) {
       if (reward.kind === 'xp') totalXp += reward.amount;
@@ -1280,7 +1636,7 @@ export class PlayerSession {
       } else if (reward.kind === 'recipe') {
         const recipe = this.content.getRecipe(reward.recipeId);
         if (recipe && !knowsRecipe(recipe, [...this.knownRecipes])) this.learnRecipe(recipe);
-      }
+      } else if (reward.kind === 'reputation') standing.push(reward);
     }
     if (totalGold > 0) {
       this.grantGold(totalGold, 'gold_quests');
@@ -1297,12 +1653,14 @@ export class PlayerSession {
       this.addLogEntry(gained > 0 ? `+${gained} XP (quest reward)` : 'Quest reward XP lost: XP is paused', 'victory');
       this.logLevelUps(levelsGained);
     }
+    this.earnReputation(standing, 'quest');
     this.addLogEntry(`Completed quest: ${def.name}`, 'victory');
     for (const next of questsOpenedNext(this.questChainInput(Date.now()))) {
       if (next.afterId !== questId || !next.name) continue;
       this.addLogEntry(`Next quest: ${questTitle({ name: next.name })}. Talk to ${next.npcName}.`, 'unlock', { roomId: next.roomId });
     }
     this.announceOpenings(before);
+    this.noteLore('quest', questId);
     this.cutsceneMoment('quest_turned_in', questId, () => !before.completed.has(questId));
     return { success: true };
   }
@@ -1315,6 +1673,7 @@ export class PlayerSession {
     // First: it can finish a quest, which moves the journal, the Codex marker and the scenes below.
     const questBlock = this.buildQuestState();
     const cutscenes = this.cutsceneState();
+    this.syncLore();
 
     let charState: ClientCharacterState | null = null;
     if (this.character) {
@@ -1355,6 +1714,8 @@ export class PlayerSession {
       const inventory = this.character.inventory;
       const questKeptItemIds = this.questKeptItemIds().filter(itemId => hasOwn(inventory, itemId));
       if (questKeptItemIds.length > 0) charState.questKeptItemIds = questKeptItemIds;
+      const reputation = this.reputation.toSave();
+      if (reputation) charState.reputation = reputation;
     }
 
     const allZones = this.content.getAllZones();
@@ -1364,6 +1725,8 @@ export class PlayerSession {
     const setDefs = this.getOwnedSetDefinitions();
     const recap = this.pendingRecap ? this.recapBlock(this.pendingRecap) : {};
     const social = this.getSocialState?.();
+    const sell = this.sellPercents();
+    const shopDefinition = this.getPricedShop();
 
     return {
       ...recap,
@@ -1382,7 +1745,14 @@ export class PlayerSession {
       social,
       itemDefinitions: this.getOwnedItemDefinitions(setDefs, social),
       setDefinitions: setDefs,
-      shopDefinition: this.getCurrentShop(),
+      shopDefinition,
+      diceStakedToday: (shopDefinition?.diceTable && this.dice.stakedToday()) || undefined,
+      soloHelp: soloHelpPercent(activeSoloHelp(this.content.getGameRules()), this.character?.className) || undefined,
+      sellPercent: sell.here === 100 ? undefined : sell.here,
+      bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
+      cosmetics: this.ownCosmetics(),
+      victoryPose: this.getVictoryPose(),
+      factionUnlocks: this.character ? this.getFactionUnlocks() : undefined,
       shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
@@ -1399,17 +1769,26 @@ export class PlayerSession {
       dungeon: this.getDungeonState?.() ?? undefined,
       partyFog: this.getPartyFog?.() ?? undefined,
       waypoints: this.character ? this.getWaypoints?.() ?? undefined : undefined,
+      innNotice: this.shownInnNotice(),
+      harvest: this.harvestState(Date.now()),
       dungeonResult: this.dungeonResult ?? undefined,
       cutscenes,
       xpGauge: this.character ? this.getXpGauge?.() ?? undefined : undefined,
       chatSeenAt: this.chatSeenAt,
       worldEvents: this.worldEventsNow(),
+      bosses: this.bossesNow(),
     };
   }
 
   private worldEventsNow(): ActiveWorldEvent[] | undefined {
     const active = this.getWorldEvents?.() ?? [];
     return active.length > 0 ? active : undefined;
+  }
+
+  private bossesNow(): ClientBoss[] | undefined {
+    const bosses = (this.getBosses?.() ?? []).filter(boss => this.isTileIdUnlocked(boss.tileId));
+    if (bosses.length === 0) return undefined;
+    return bosses.map(boss => (this.hasClaimedBoss(boss.id, boss.startsAt) ? { ...boss, paid: true as const } : boss));
   }
 
   private recapBlock(recap: AwayLedger): Pick<ServerStateMessage, 'awayRecap' | 'awayRecapItemDefinitions'> {
@@ -1459,14 +1838,16 @@ export class PlayerSession {
     if (!this.character) return false;
     if (this.craftQueue.jobs.length === 0) return false;
     const recipes = this.content.getAllRecipes();
-    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel);
+    const events = processCompletions(recipes, this.character.inventory, this.craftQueue, now, this.character.craftLevel, Math.random, id => this.content.getItem(id), id => this.canLeadTo(id));
     if (events.length === 0) return false;
     let totalCraftXp = 0;
     let produced = false;
     for (const ev of events) {
       const recipe = recipes[ev.recipeId];
-      if (recipe) this.noteCraftOutcome(recipe, ev);
-      if (ev.job.commission) {
+      if (recipe && !ev.handedBack) this.noteCraftOutcome(recipe, ev);
+      if (ev.handedBack) {
+        this.endHandedBackJob(recipe?.name ?? 'A recipe', ev);
+      } else if (ev.job.commission) {
         this.onCommissionEnded?.(ev.job, ev.outputs, ev.success ? 'success' : 'failure');
         const verb = ev.success ? 'Finished' : 'Failed at';
         this.addLogEntry(`${verb} ${recipe?.name ?? 'a commission'} for ${ev.job.commission.owner}. Their item is on its way back to them.`, ev.success ? 'unlock' : 'battle');
@@ -1477,12 +1858,12 @@ export class PlayerSession {
         this.noteItemHeld(baseItemId(out.itemId));
         produced = true;
       }
-      if (ev.quantityLost > 0) {
-        const lost = ev.outputs.find(out => (ev.delivered.find(d => d.itemId === out.itemId)?.quantity ?? 0) < out.quantity);
-        const lostName = lost ? this.content.getItem(lost.itemId)?.name ?? lost.itemId : 'Items';
-        this.noteItemsLeftBehind(ev.quantityLost, `${lostName}${ev.quantityLost > 1 ? ` x${ev.quantityLost}` : ''} from crafting`);
+      if (ev.left.length > 0 && !ev.handedBack) {
+        const lostName = this.content.getItem(ev.left[0].itemId)?.name ?? ev.left[0].itemId;
+        const count = ev.left.reduce((sum, { quantity }) => sum + quantity, 0);
+        this.noteItemsLeftBehind(count, `${lostName}${count > 1 ? ` x${count}` : ''} from crafting`);
       }
-      if (recipe) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
+      if (recipe && !ev.handedBack) totalCraftXp += craftXpFor(recipe, ev.success, ev.job);
     }
     if (produced) this.refreshCollectQuests();
     if (totalCraftXp > 0) {
@@ -1493,6 +1874,23 @@ export class PlayerSession {
       }
     }
     return true;
+  }
+
+  /** Pays an artisan's price back, and passes on what the purse and the bags can't hold. */
+  private finishHandingBack({ artisan }: CraftJob, left: ItemStack[]): void {
+    const gold = artisan ? artisan.gold - this.grantGold(artisan.gold, 'gold_refunds') : 0;
+    if (gold > 0 || left.length > 0) this.onCraftOverflow?.(left, gold);
+  }
+
+  private endHandedBackJob(name: string, { job, outputs, left }: CompletedJobEvent): void {
+    const why = job.destinationTileId ? `The room ${name} was to lead to is gone.` : `${name} now needs a room to lead to.`;
+    if (job.commission) {
+      this.onCommissionEnded?.(job, outputs, 'cancelled');
+      this.addLogEntry(`${why} ${job.commission.owner}'s things are on their way back.`, 'battle');
+    } else {
+      this.addLogEntry(`${why} You have your ${job.artisan ? 'things and gold' : 'materials'} back.`, 'battle');
+    }
+    this.finishHandingBack(job, left);
   }
 
   /** Counted when the job ends: a cancelled one gives everything back. An enhanced item is the same item, so it isn't used or made. */
@@ -1530,6 +1928,7 @@ export class PlayerSession {
     recipeId: string,
     now: number = Date.now(),
     choice?: EnhanceChoice,
+    destinationTileId?: string,
   ): { ok: true } | { ok: false; reason: EnqueueError | 'no_character' | 'unknown_recipe' } | { ok: false; reason: 'item_protected'; refusal: ServerErrorMessage } {
     if (!this.character) return { ok: false, reason: 'no_character' };
     const recipe = this.content.getRecipe(recipeId);
@@ -1545,13 +1944,18 @@ export class PlayerSession {
       this.character.className,
       this.character.level,
       now,
-      this.crafterContext(),
+      { ...this.crafterContext(), destinationTileId: this.canLeadTo(destinationTileId) ? destinationTileId : undefined },
       choice,
     );
     if (!result.ok) return result;
     const target = result.job.targetKey ? this.content.getItem(result.job.targetKey)?.name : undefined;
     this.addLogEntry(target ? `Started ${recipe.name} on ${target}.` : `Started crafting ${recipe.name}.`, 'battle');
     return { ok: true };
+  }
+
+  private canLeadTo(roomId: string | undefined): boolean {
+    const room = roomId && this.isTileIdUnlocked(roomId) ? this.content.getTileById(roomId) : undefined;
+    return !!room && isTileTraversable(room.type, this.content.getTileType(room.type));
   }
 
   /** Hire the current shop's artisan: the job runs in this player's queue, paid up front. */
@@ -1561,6 +1965,8 @@ export class PlayerSession {
     const service = shop?.services?.find(s => s.recipeId === recipeId);
     const recipe = service ? this.content.getRecipe(recipeId) : undefined;
     if (!shop || !service || !recipe?.enhance) return 'No artisan here offers that.';
+    const locked = shopStandingRefusal(shop, undefined, this.reputationContext);
+    if (locked) return locked;
     const price = Math.max(0, Math.floor(service.price));
     if (this.getGold() < price) return 'Not enough gold.';
     this.processCraftCompletions(now);
@@ -1605,7 +2011,16 @@ export class PlayerSession {
   }
 
   crafterContext(): CrafterContext {
-    return { craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id), knownRecipeIds: [...this.knownRecipes] };
+    return {
+      craftLevel: this.character?.craftLevel ?? 1, lookup: id => this.content.getItem(id), knownRecipeIds: [...this.knownRecipes],
+      roomTypeId: this.getRoomTypeId(),
+    };
+  }
+
+  /** Tile type of the room this player stands in; undefined in a dungeon, where the saved room is only the entrance. */
+  getRoomTypeId(): string | undefined {
+    const roomId = this.getDungeonState?.() ? undefined : this.getCurrentTile?.()?.id;
+    return roomId ? this.content.getTileById(roomId)?.type : undefined;
   }
 
   /** Start a job whose items are already held elsewhere (a commission this player accepted). */
@@ -1645,13 +2060,13 @@ export class PlayerSession {
     const cancelled = cancelJobAt(index, recipes, this.character.inventory, this.craftQueue, now);
     if (!cancelled) return false;
     const recipe = recipes[cancelled.job.recipeId];
-    if (cancelled.job.artisan) this.grantGold(cancelled.job.artisan.gold, 'gold_refunds');
     if (cancelled.job.commission) {
       this.onCommissionEnded?.(cancelled.job, cancelled.returned, 'cancelled');
       this.addLogEntry(`Cancelled ${recipe?.name ?? 'a commission'} for ${cancelled.job.commission.owner}. Their things are on their way back.`, 'battle');
     } else if (recipe) {
       this.addLogEntry(`Cancelled craft: ${recipe.name}.`, 'battle');
     }
+    this.finishHandingBack(cancelled.job, cancelled.left);
     return true;
   }
 
@@ -1679,14 +2094,19 @@ export class PlayerSession {
     this.blockedUsers = Object.fromEntries([...Object.entries(this.blockedUsers), [username, level]]);
   }
 
-  /** Moves a block onto a blocked player's new name, with the chat history it hides. False when they weren't blocked. */
-  moveBlockToNewName(oldUsername: string, newUsername: string): boolean {
-    if (!isBlockedUser(oldUsername, this.blockedUsers)) return false;
-    this.blockedUsers = Object.fromEntries(
-      Object.entries(this.blockedUsers).map(([name, level]): [string, BlockLevel] => [name === oldUsername ? newUsername : name, level]),
-    );
+  /** Follows a player to their new name in everything this session remembers about others; its own name and friend lists are set from outside. */
+  renameUser(oldUsername: string, newUsername: string): void {
+    const move = (name: string): string => renamed(name, oldUsername, newUsername);
+    this.contacts.rename(oldUsername, newUsername);
+    this.blockedUsers = Object.fromEntries(Object.entries(this.blockedUsers).map(([name, level]): [string, BlockLevel] => [move(name), level]));
     this.chatHistory = this.chatHistory.map(message => withRenamedUser(message, oldUsername, newUsername));
-    return true;
+    this.chatDmTarget = move(this.chatDmTarget);
+    if (this.chatFocus?.channelType === 'dm') this.chatFocus = { ...this.chatFocus, channelId: move(this.chatFocus.channelId) };
+    for (const rule of Object.values(this.partyAutoAccept)) if (rule.users) rule.users = rule.users.map(move);
+    this.craftQueue = {
+      ...this.craftQueue,
+      jobs: this.craftQueue.jobs.map(job => (job.commission ? { ...job, commission: { ...job.commission, owner: move(job.commission.owner) } } : job)),
+    };
   }
 
   getGuildId(): string | null { return this.guildId; }
@@ -1903,11 +2323,11 @@ export class PlayerSession {
     this.announceLevelUps(levelsGained);
   }
 
-  /** XP from a dungeon reward, counted in the away recap. Logs "{label}: +N XP!" and returns what was kept. */
-  grantRewardXp(amount: number, label?: string): number {
+  /** XP from a dungeon or timed boss reward, counted in the away recap. Logs "{label}: +N XP!" and returns what was kept. */
+  grantRewardXp(amount: number, label?: string, source: 'dungeon' | 'boss' = 'dungeon'): number {
     if (!this.character || amount <= 0) return 0;
     const { gained, levelsGained } = this.gainXp(amount);
-    this.outcomes?.rewardXp(this.username, this.character.className, 'dungeon', gained);
+    this.outcomes?.rewardXp(this.username, this.character.className, source, gained);
     if (label) this.addLogEntry(gained > 0 ? `${label}: +${gained} XP!` : `${label}: no XP while XP is paused`, 'victory');
     this.announceLevelUps(levelsGained);
     this.updateAway(l => ({ ...l, xp: l.xp + gained }));
@@ -1915,9 +2335,9 @@ export class PlayerSession {
   }
 
   /** Gold from combat and dungeon rewards; the recap counts what was actually added (capped at MAX_GOLD). */
-  grantRewardGold(amount: number): void {
+  grantRewardGold(amount: number, reason: 'gold_dungeons' | 'gold_bosses' = 'gold_dungeons'): void {
     if (!this.character || amount <= 0) return;
-    const added = this.grantGold(amount, 'gold_dungeons');
+    const added = this.grantGold(amount, reason);
     this.updateAway(l => ({ ...l, gold: l.gold + added }));
   }
 
@@ -1954,10 +2374,47 @@ export class PlayerSession {
   hasDungeonCleared(dungeonId: string): boolean { return this.clearedDungeons.has(dungeonId); }
 
   /** Record a dungeon as cleared by this player. */
-  markDungeonCleared(dungeonId: string): void { this.clearedDungeons.add(dungeonId); }
+  markDungeonCleared(dungeonId: string): void {
+    this.syncLore();
+    this.clearedDungeons.add(dungeonId);
+    this.noteLore('dungeon', dungeonId);
+  }
 
   /** All dungeon IDs this player has cleared (for persistence). */
   getClearedDungeons(): string[] { return [...this.clearedDungeons]; }
+
+  // ── Timed bosses ──────────────────────────────────────
+
+  /** Whether this player was paid for this appearance. A start moved to an earlier time doesn't open it again. */
+  hasClaimedBoss(scheduleId: string, startsAt: number): boolean {
+    return (this.bossClaims.get(scheduleId) ?? -Infinity) >= startsAt;
+  }
+
+  claimBoss(scheduleId: string, startsAt: number): void {
+    this.bossClaims.set(scheduleId, startsAt);
+  }
+
+  /**
+   * Records a boss notification to send now. False when it was sent before, or `limit` went out in the 24 hours before it.
+   * Those that quiet hours held back are counted by themselves.
+   */
+  takeBossNotice(noticeId: string, notice: SavedBossNotice, limit: number): boolean {
+    this.bossNotices = recentBossNotices(this.bossNotices, notice.at);
+    const alike = [...this.bossNotices.values()].filter(({ held }) => held === notice.held).length;
+    if (this.bossNotices.has(noticeId) || alike >= limit) return false;
+    this.bossNotices.set(noticeId, notice);
+    return true;
+  }
+
+  /** Undoes `takeBossNotice` for one that was never sent. */
+  forgetBossNotice(noticeId: string): void {
+    this.bossNotices.delete(noticeId);
+  }
+
+  private bossNoticesToSave(): PlayerSaveData['bossNotices'] {
+    const recent = recentBossNotices(this.bossNotices, Date.now());
+    return recent.size > 0 ? Object.fromEntries(recent) : undefined;
+  }
 
   // ── Kill mastery ──────────────────────────────────────
 
@@ -1965,6 +2422,8 @@ export class PlayerSession {
 
   /** Credit kills (one entry per monster killed); rank-ups go to the journal and the away recap. */
   recordKills(killed: readonly KilledMonster[]): void {
+    this.weekStats.add({ monsters: killed.length });
+    this.syncLore();
     const tally = new Map<string, { monster: KilledMonster; count: number }>();
     for (const monster of killed) {
       const seen = tally.get(monster.id);
@@ -1976,6 +2435,7 @@ export class PlayerSession {
       const after = before + count;
       this.monsterKills[monster.id] = after;
       this.recentKills = [monster.id, ...this.recentKills.filter(id => id !== monster.id)].slice(0, MASTERY_RECENT_COUNT);
+      this.noteLore('monster', monster.id);
       this.cutsceneMoment('kill_monster', monster.id, () => before === 0);
       const rankFrom = masteryRank(before, monster.tier);
       const rankTo = masteryRank(after, monster.tier);
@@ -2037,17 +2497,22 @@ export class PlayerSession {
 
   /** Credit a fight this player is in; each first meeting with a monster gets its own journal line. */
   noteCodexFight(monsters: readonly Pick<MonsterInstance, 'id' | 'name'>[], place: CodexFightPlace): void {
+    this.syncLore();
     const met = this.codex.noteFight(monsters.map(m => m.id), place);
     for (const id of met) {
       const name = monsters.find(m => m.id === id)?.name ?? id;
       this.addLogEntry(`New in your Codex: ${name}.`, 'codex', { codex: { kind: 'monster', id } });
     }
+    for (const id of met) this.noteLore('monster', id);
     for (const id of new Set(monsters.map(m => m.id))) this.cutsceneMoment('meet_monster', id, () => met.includes(id));
   }
 
   /** An item reached the bags, by any route. */
   private noteItemHeld(itemId: string): void {
-    if (this.codex.noteItem(itemId)) this.cutsceneMoment('get_item', itemId);
+    this.syncLore();
+    if (!this.codex.noteItem(itemId)) return;
+    this.noteLore('item', itemId);
+    this.cutsceneMoment('get_item', itemId);
   }
 
   /** Credit a shop the player bought or hired from, as a fight in its room would. */
@@ -2057,6 +2522,7 @@ export class PlayerSession {
 
   /** This player's whole Codex reply; its version is the `codexVersion` the state carries. */
   buildCodex(): ServerCodexMessage {
+    this.syncLore();
     const unlocked = this.unlockSystem.getUnlockedKeys();
     return buildCodexMessage(
       {
@@ -2074,9 +2540,9 @@ export class PlayerSession {
   private codexBackfill(runDungeonId: unknown): CodexBackfill {
     const items = new Set<string>();
     if (this.character) {
-      for (const itemId of Object.keys(this.character.inventory)) items.add(itemId);
+      for (const itemId of Object.keys(this.character.inventory)) items.add(baseItemId(itemId));
       for (const itemId of Object.values(this.character.equipment)) {
-        if (typeof itemId === 'string') items.add(itemId);
+        if (typeof itemId === 'string') items.add(baseItemId(itemId));
       }
     }
     const dungeons = [...this.clearedDungeons];
@@ -2086,6 +2552,52 @@ export class PlayerSession {
 
   private codexVersion(unlockedCount: number): string {
     return `${this.content.contentEpoch}.${this.codex.serial}.${this.codex.revision + this.cutscenes.revision}.${unlockedCount}`;
+  }
+
+  // ── Lore ──────────────────────────────────────
+
+  /** Adds, without a line, every page the player has already earned. Once per content epoch. See docs/architecture/codex.md → Lore. */
+  syncLore(): void {
+    if (this.loreEpoch === this.content.contentEpoch) return;
+    this.loreEpoch = this.content.contentEpoch;
+    const facts = this.loreFacts();
+    for (const page of loreIndexOf(this.content).pages.values()) {
+      if (!this.codex.hasLore(page.id) && hasEarnedLore(page, facts)) this.codex.backfillLore(page.id);
+    }
+  }
+
+  /** What the player's client needs to show a page they have found, or null. */
+  lorePage(id: string): LorePage | null {
+    this.syncLore();
+    const page = this.codex.hasLore(id) ? loreIndexOf(this.content).pages.get(id) : undefined;
+    return page ? { id: page.id, title: page.title, text: page.text } : null;
+  }
+
+  /** The player just did this. Call `syncLore` before their record changes and this after, or the page is added without a line. */
+  private noteLore(kind: LoreTriggerKind, target: string): void {
+    const pages = loreIndexOf(this.content).pagesOn(kind, target).filter(page => !this.codex.hasLore(page.id));
+    if (pages.length === 0) return;
+    const facts = this.loreFacts();
+    for (const page of pages) {
+      if (!hasEarnedLore(page, facts) || !this.codex.noteLore(page.id)) continue;
+      this.addLogEntry(`New in your Codex: ${page.title}.`, 'codex', { codex: { kind: 'lore', id: page.id } });
+    }
+  }
+
+  private noteRoomsFound(rooms: readonly HexTile[]): void {
+    for (const room of rooms) this.noteLore('room', room.id);
+  }
+
+  private loreFacts(): LoreFacts {
+    const finished = this.quests.getCompletedQuestIds();
+    return {
+      foundRoom: id => this.unlockSystem.isUnlockedByKey(id),
+      metMonster: id => this.codex.hasMonster(id),
+      kills: id => killCount(this.monsterKills, id),
+      heldItem: id => this.codex.hasItem(id),
+      finishedQuest: id => finished.has(id),
+      clearedDungeon: id => this.clearedDungeons.has(id),
+    };
   }
 
   // ── Cutscenes ──────────────────────────────────────
@@ -2208,6 +2720,30 @@ export class PlayerSession {
 
   setPartyAutoAccept(value: unknown): void {
     this.partyAutoAccept = sanitizePartyAutoAccept(value);
+  }
+
+  /** Why the offer can't be made, or null once it is saved. Withdrawing it always works. */
+  setMentor(enabled: boolean): string | null {
+    if (enabled) {
+      if (!this.character) return 'Pick a class first.';
+      const rules = activeMentoring(this.content.getGameRules());
+      if (!rules) return 'There is no mentoring in this world.';
+      if (this.character.level < rules.mentorMinLevel) return `You can mentor from level ${rules.mentorMinLevel}.`;
+    }
+    this.offersMentoring = enabled;
+    return null;
+  }
+
+  isMentor(): boolean {
+    if (!this.offersMentoring || !this.character) return false;
+    const rules = activeMentoring(this.content.getGameRules());
+    return rules !== null && this.character.level >= rules.mentorMinLevel;
+  }
+
+  getMentoring(): ClientMentoring | undefined {
+    const rules = activeMentoring(this.content.getGameRules());
+    if (!rules) return undefined;
+    return { on: this.offersMentoring, minLevel: rules.mentorMinLevel, newcomerMaxLevel: rules.newcomerMaxLevel, xpPercent: rules.xpPercent };
   }
 
   // ── While you were away ──────────────────────────────────────
@@ -2459,11 +2995,10 @@ export class PlayerSession {
 
   /** Force-unlock a tile and its adjacent tiles (for relocation after deploy). */
   forceUnlockTileArea(tile: HexTile): void {
-    this.unlockSystem.forceUnlock(tile);
-    const neighbors = this.currentGrid().getTraversableNeighbors(tile.coord);
-    for (const neighbor of neighbors) {
-      this.unlockSystem.forceUnlock(neighbor);
-    }
+    const found = [tile, ...this.currentGrid().getTraversableNeighbors(tile.coord)].filter(room => !this.unlockSystem.isUnlocked(room));
+    this.syncLore();
+    for (const room of found) this.unlockSystem.forceUnlock(room);
+    this.noteRoomsFound(found);
   }
 
   /**
@@ -2475,9 +3010,16 @@ export class PlayerSession {
       this.character = createCharacter(this.character.className, this.skillContent());
     }
     this.loadouts = [];
+    this.wardrobe.masterReset(this.cosmeticOf);
+    this.reputation.clear();
+    this.tierNews.clear();
+    this.knownUnlocks = null;
     this.knownRecipes.clear();
     this.boundRoomId = null;
     this.recallReadyAt = 0;
+    this.innNotice = undefined;
+    this.harvestReadyAt.clear();
+    this.weekStats.clear();
     this.foundWaypoints.clear();
     this.craftQueue = emptyCraftQueue();
     this.activeElixir = null;
@@ -2494,6 +3036,8 @@ export class PlayerSession {
     this.codex = new CodexKnowledge();
     this.cutscenes.reset(cutsceneIndexOf(this.content).scenes);
     this.lastPlace = null;
+    this.loreEpoch = null;
+    this.syncLore();
     this.awayLedger = null;
     this.pendingRecap = null;
 
@@ -2568,8 +3112,16 @@ export class PlayerSession {
       activeElixir: isElixirActive(this.activeElixir, Date.now()) ? { ...this.activeElixir } : undefined,
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
+      cosmetics: this.wardrobe.toSave(),
+      victoryPose: this.victoryPose,
+      dice: this.dice.toSave(),
+      reputation: this.reputation.toSave(),
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
+      harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
+      bossClaims: this.bossClaims.size > 0 ? Object.fromEntries(this.bossClaims) : undefined,
+      bossNotices: this.bossNoticesToSave(),
+      weekStats: this.weekStats.toSave(),
       foundWaypointIds: this.foundWaypoints.size > 0 ? [...this.foundWaypoints] : undefined,
       activeQuests: this.quests.toSaveData().active,
       completedQuests: this.quests.toSaveData().completed,
@@ -2585,6 +3137,8 @@ export class PlayerSession {
       partyAutoAccept: isAutoAcceptOn(this.partyAutoAccept.invites) || isAutoAcceptOn(this.partyAutoAccept.requests)
         ? this.getPartyAutoAccept()
         : undefined,
+      mentor: this.offersMentoring || undefined,
+      innNotice: this.getInnNotice(),
       autoRetreatNotified: this.autoRetreatNotified || undefined,
       awayLedger: this.awayLedger,
       pendingRecap: this.pendingRecap,
@@ -2614,7 +3168,7 @@ export class PlayerSession {
     const grid = grids.get(data.mapId ?? content.getWorld().defaultMapId) ?? grids.getOrThrow(content.getWorld().defaultMapId);
     session['battleCount'] = data.battleCount;
     session.quests = new QuestSystem(
-      data.username,
+      () => session.username,
       event => session.handleQuestEvent(event, onQuestEvent),
       () => session.getCurrentTile?.()?.id,
       itemId => session.getInventoryCount(itemId),
@@ -2705,8 +3259,12 @@ export class PlayerSession {
     session['recentKills'] = [];
     session['codex'] = CodexKnowledge.fromSave(data.codex);
     session['codex'].mergeBackfill(session.codexBackfill(data.dungeonRun?.dungeonId));
+    session['loreEpoch'] = null;
+    session.syncLore();
     session['combatPrefs'] = sanitizeCombatPrefs(data.combatPrefs);
     session['partyAutoAccept'] = sanitizePartyAutoAccept(data.partyAutoAccept);
+    session['offersMentoring'] = data.mentor === true;
+    session['innNotice'] = sanitizeInnNotice(data.innNotice, Date.now());
     session['autoRetreatNotified'] = data.autoRetreatNotified === true;
     const level = data.character?.level ?? 0;
     session['awayLedger'] = sanitizeLedger(data.awayLedger, level);
@@ -2735,10 +3293,18 @@ export class PlayerSession {
 
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
     session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
+    session['wardrobe'] = Wardrobe.fromSave(data.cosmetics);
+    session['victoryPose'] = isSavedId(data.victoryPose) ? data.victoryPose : undefined;
+    session['dice'] = DiceLedger.fromSave(data.dice);
+    session['reputation'] = Reputation.fromSave(data.reputation);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
       : 0;
+    session['harvestReadyAt'] = restoreHarvestWaits(data.harvestReadyAt, content, Date.now());
+    session['bossClaims'] = restoreBossClaims(data.bossClaims, content.getAllBossSchedules(), Date.now());
+    session['bossNotices'] = restoreBossNotices(data.bossNotices, Date.now());
+    (session as { weekStats: WeekStats }).weekStats = WeekStats.fromSave(data.weekStats);
     session['foundWaypoints'] = new Set(Array.isArray(data.foundWaypointIds) ? data.foundWaypointIds.filter(id => typeof id === 'string') : []);
 
     // XP rate tracking — auto-start from session restore time
@@ -2754,7 +3320,7 @@ export class PlayerSession {
   handleEquipItem(itemId: string): boolean {
     if (!this.character) return false;
     const def = this.content.getItem(itemId);
-    if (!def || !def.equipSlot) return false;
+    if (!def || !def.equipSlot || this.equipLockRefusal(itemId)) return false;
 
     const result = equipItem(this.character.inventory, this.character.equipment, itemId, this.content.itemTable(), this.character.className);
     if (result.success) {
@@ -2776,19 +3342,23 @@ export class PlayerSession {
     );
   }
 
-  /** Check if the player has a specific item equipped in any slot. */
-  hasItemEquipped(itemId: string): boolean {
-    if (!this.character) return false;
-    return inventoryHasItemEquipped(itemId, this.character.equipment);
+  /** Whether the player holds the item or any enhanced copy of it, worn or in the bags. */
+  holdsAnyCopy(baseId: string): boolean {
+    return !!this.character && holdsAnyCopy(baseId, this.character.inventory, this.character.equipment);
   }
 
-  /** Every item ID currently equipped — used to evaluate room entry gates. */
+  /** What is worn, by base item: what room entry gates look at. */
+  getEquippedBaseIds(): Set<string> {
+    return getEquippedBaseIds(this.character?.equipment ?? {});
+  }
+
+  /** Exact keys of what is worn, enhanced copies included. */
   getEquippedItemIds(): Set<string> {
     if (!this.character) return new Set();
     return getEquippedItemIds(this.character.equipment);
   }
 
-  /** Get item IDs locked by the current tile and remaining path (required for traversal). */
+  /** Get base item IDs locked by the current tile and remaining path (required for traversal). */
   getLockedItemIds(): string[] {
     const locked = new Set<string>();
     const tile = this.getCurrentTile?.();
@@ -2800,20 +3370,37 @@ export class PlayerSession {
     return [...locked];
   }
 
-  handleUnequipItem(slot: EquipSlot): { success: boolean; lockedByTile?: boolean } {
-    if (!this.character) return { success: false };
-    if (!EQUIP_SLOTS.includes(slot)) return { success: false };
+  /** Why the party's room or route keeps the player from putting this on, because of what would come off. */
+  equipLockRefusal(itemId: string): ServerErrorMessage | null {
+    if (!this.character) return null;
+    const { inventory, equipment, className } = this.character;
+    const after = { ...equipment };
+    equipItemForceDestroy({ ...inventory }, after, itemId, this.content.itemTable(), className);
+    const kept = getEquippedBaseIds(after);
+    const worn = this.getEquippedBaseIds();
+    const lost = this.getLockedItemIds().find(id => worn.has(id) && !kept.has(id));
+    return lost ? this.routeLockRefusal(lost) : null;
+  }
+
+  private routeLockRefusal(baseId: string): ServerErrorMessage {
+    return plainError(`Cannot unequip ${this.content.getItem(baseId)?.name ?? 'this item'} — required for this route`);
+  }
+
+  /** Null once taken off. */
+  handleUnequipItem(slot: EquipSlot): ServerErrorMessage | null {
+    if (!this.character || !EQUIP_SLOTS.includes(slot)) return plainError('Cannot unequip item');
 
     // Check if the equipped item in this slot is locked by tile traversal
     const equippedInSlot = this.character.equipment[slot];
     if (equippedInSlot) {
-      const lockedIds = this.getLockedItemIds();
-      if (lockedIds.includes(equippedInSlot)) return { success: false, lockedByTile: true };
+      const baseId = baseItemId(equippedInSlot);
+      if (this.getLockedItemIds().includes(baseId)) return this.routeLockRefusal(baseId);
     }
 
     const result = unequipItem(this.character.inventory, this.character.equipment, slot, this.content.itemTable());
-    if (result.success) this.reconcileLoadoutAfterEquipmentChange();
-    return { success: result.success };
+    if (!result.success) return plainError('Cannot unequip item');
+    this.reconcileLoadoutAfterEquipmentChange();
+    return null;
   }
 
   /** Save what is worn and equipped now under `name`. Null once saved. */
@@ -2940,6 +3527,8 @@ export class PlayerSession {
     const def = this.content.getItem(itemId);
     if (!def || !def.equipSlot) return plainError('Cannot equip item');
 
+    const locked = this.equipLockRefusal(itemId);
+    if (locked) return locked;
     const displaced = getItemsDisplacedByEquip(def, this.character.equipment);
     for (const destroyedId of displaced) {
       const kept = this.protectedItemRefusal(destroyedId);
@@ -2966,11 +3555,15 @@ export class PlayerSession {
     return null;
   }
 
-  handleShopBuy(itemId: string): ServerErrorMessage | null {
-    const shop = this.getCurrentShop();
+  /** Null once bought. An older page sends no `seenPrice`. */
+  handleShopBuy(itemId: string, seenPrice?: unknown): ServerErrorMessage | null {
+    const shop = this.getPricedShop();
     if (!shop) return plainError('No shop here');
     const shopItem = shop.inventory.find(si => si.itemId === itemId);
     if (!shopItem) return plainError('Item not available in this shop');
+    const locked = shopStandingRefusal(shop, shopItem, this.reputationContext);
+    if (locked) return plainError(locked);
+    if (typeof seenPrice === 'number' && shopItem.price > seenPrice) return plainError('The price has gone up since you looked');
     if (this.getGold() < shopItem.price) return plainError('Not enough gold');
     if (!this.addOneToInventory(itemId)) return plainError('Inventory full');
 
@@ -2981,17 +3574,25 @@ export class PlayerSession {
     return null;
   }
 
-  /** Sell at the item's sell value; no shop is needed in the room. Null once sold. */
-  handleSellItems(itemId: string, quantity: number): ServerErrorMessage | null {
+  /** Why a sale can't go ahead at today's rate: the player was shown a better one. An older page sends none. */
+  private salePriceRefusal(seenPercent: unknown): ServerErrorMessage | null {
+    if (typeof seenPercent !== 'number' || this.sellPercents().here >= seenPercent) return null;
+    return { type: 'error', message: 'Prices have changed since you looked. Nothing was sold.', code: 'sale_repriced' };
+  }
+
+  /** Sell at this room's rate; no shop is needed in the room. Null once sold. */
+  handleSellItems(itemId: string, quantity: number, seenPercent?: unknown): ServerErrorMessage | null {
     if (!isWholeItemCount(quantity)) return plainError('Invalid quantity');
     if (this.getInventoryCount(itemId) < quantity) return plainError('Not enough items');
     const def = this.content.getItem(itemId);
     if (!def) return plainError('Unknown item');
     const kept = this.protectedItemRefusal(itemId);
     if (kept) return kept;
+    const repriced = this.salePriceRefusal(seenPercent);
+    if (repriced) return repriced;
     if (!this.removeFromInventory(itemId, quantity)) return plainError('Failed to remove items');
 
-    const gold = itemSellValue(def) * quantity;
+    const gold = itemSellValue(def, this.sellPercents().here) * quantity;
     this.grantGold(gold, 'gold_sold');
     this.noteItem(itemId, 'sold', quantity);
     const sold = quantity > 1 ? `${def.name} x${quantity}` : def.name;
@@ -2999,8 +3600,8 @@ export class PlayerSession {
     return null;
   }
 
-  /** Sell every line or none, at the items' sell values. Null once sold. */
-  handleSellMany(raw: unknown): ServerErrorMessage | null {
+  /** Sell every line or none, at this room's rate. Null once sold. */
+  handleSellMany(raw: unknown, seenPercent?: unknown): ServerErrorMessage | null {
     if (!Array.isArray(raw) || raw.length === 0) return plainError('Nothing to sell');
     if (raw.length > MAX_SELL_LINES) return plainError(`Sell at most ${MAX_SELL_LINES} kinds of item at once.`);
 
@@ -3019,12 +3620,15 @@ export class PlayerSession {
       if (kept) return kept;
       lines.push({ itemId, quantity, def });
     }
+    const repriced = this.salePriceRefusal(seenPercent);
+    if (repriced) return repriced;
 
+    const { here } = this.sellPercents();
     let gold = 0;
     for (const { itemId, quantity, def } of lines) {
       this.removeFromInventory(itemId, quantity);
       this.noteItem(itemId, 'sold', quantity);
-      gold += itemSellValue(def) * quantity;
+      gold += itemSellValue(def, here) * quantity;
     }
     this.grantGold(gold, 'gold_sold');
     const names = lines.slice(0, SOLD_NAMES_IN_LOG).map(l => (l.quantity > 1 ? `${l.def.name} x${l.quantity}` : l.def.name));
@@ -3042,7 +3646,7 @@ export class PlayerSession {
     return this.protectedItemRefusal(itemId);
   }
 
-  /** Items from a guild bank. False, with nothing added, when the bags have no room for all of them. */
+  /** Items from a guild bank or the Market. False, with nothing added, when the bags have no room for all of them. */
   takeFromBank(itemId: string, quantity: number): boolean {
     if (!this.addToInventory(itemId, quantity)) return false;
     this.refreshCollectQuests();
@@ -3083,6 +3687,10 @@ function itemRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'item_use_refused' };
 }
 
+function harvestRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'harvest_refused' };
+}
+
 function plainError(message: string): ServerErrorMessage {
   return { type: 'error', message };
 }
@@ -3113,28 +3721,19 @@ function withCurrentLogType(entry: CombatLogEntry): CombatLogEntry {
   return (entry.type as string) === 'checkpoint' ? { ...entry, type: 'battle' } : entry;
 }
 
-/** Copies rather than mutates: every recipient's history holds the same message object. */
-function withRenamedUser(message: ChatMessage, oldUsername: string, newUsername: string): ChatMessage {
-  const isSender = message.senderUsername === oldUsername;
-  const isDmPartner = message.channelType === 'dm' && message.channelId === oldUsername;
-  const reactions = message.reactions?.some(r => r.by.includes(oldUsername))
-    ? message.reactions.map(r => ({ ...r, by: r.by.map(name => (name === oldUsername ? newUsername : name)) }))
-    : message.reactions;
-  if (!isSender && !isDmPartner && reactions === message.reactions) return message;
-  return {
-    ...message,
-    ...(reactions ? { reactions } : {}),
-    senderUsername: isSender ? newUsername : message.senderUsername,
-    channelId: isDmPartner ? newUsername : message.channelId,
-  };
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function savedChatHistory(raw: unknown): ChatMessage[] {
-  return Array.isArray(raw) ? raw.filter((message): message is ChatMessage => isRecord(message)) : [];
+  const messages = Array.isArray(raw) ? raw.filter((message): message is ChatMessage => isRecord(message)) : [];
+  return messages.map(message => (message.emoteId === undefined || isSavedId(message.emoteId) ? message : { ...message, emoteId: undefined }));
+}
+
+const MAX_SAVED_ID = 128;
+
+function isSavedId(value: unknown): value is string {
+  return typeof value === 'string' && value !== '' && value.length <= MAX_SAVED_ID;
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
@@ -3217,7 +3816,7 @@ function sanitizeMasteryUp(v: Record<string, unknown>): AwayMasteryUp | null {
 function sanitizeDungeonEntry(v: Record<string, unknown>): AwayDungeonEntry | null {
   const outcome = AWAY_DUNGEON_OUTCOMES.find(o => o === v.outcome);
   if (typeof v.dungeonId !== 'string' || typeof v.name !== 'string' || !outcome) return null;
-  return { dungeonId: v.dungeonId, name: v.name, outcome };
+  return { dungeonId: v.dungeonId, name: v.name, outcome, ...(v.potLost === true ? { potLost: true as const } : {}) };
 }
 
 function sanitizeRetreatEntry(v: Record<string, unknown>): AwayRetreatEntry | null {
@@ -3235,6 +3834,15 @@ function sanitizeMoment(v: Record<string, unknown>): AwayMoment | null {
   if (typeof v.monsterId === 'string') moment.monsterId = v.monsterId;
   if (typeof v.itemId === 'string') moment.itemId = v.itemId;
   return moment;
+}
+
+function sanitizeStanding({ factionId, name, from, to, tierFrom, tierTo }: Record<string, unknown>): AwayStanding | null {
+  if (typeof factionId !== 'string' || typeof name !== 'string' || typeof tierFrom !== 'string' || typeof tierTo !== 'string') return null;
+  return isFiniteNumber(from) && isFiniteNumber(to) ? { factionId, name, from, to, tierFrom, tierTo } : null;
+}
+
+function signedText(amount: number): string {
+  return `${amount > 0 ? '+' : ''}${amount}`;
 }
 
 /** Rebuilt field by field: a malformed save must not reach the recap code, which trusts every field. */
@@ -3285,5 +3893,7 @@ function sanitizeLedger(raw: unknown, level: number): AwayLedger | null {
   if (isRecord(call) && isFiniteNumber(call.hpPct) && typeof call.vs === 'string' && typeof call.where === 'string') {
     ledger.closestCall = { hpPct: call.hpPct, vs: call.vs, where: call.where };
   }
+  const standings = recordsOf(raw.standings, sanitizeStanding).slice(0, MAX_FACTIONS);
+  if (standings.length > 0) ledger.standings = standings;
   return ledger;
 }

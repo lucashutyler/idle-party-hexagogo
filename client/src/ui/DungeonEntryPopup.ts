@@ -1,7 +1,9 @@
 import { OFFLINE_NOTICE, type GameClient } from '../network/GameClient';
 import type { DungeonDefinition, ForecastResult, ServerForecastMessage, ServerStateMessage } from '@idle-party-rpg/shared';
-import { distinctClassRuleText, dungeonRecordMetrics } from '@idle-party-rpg/shared';
-import { dungeonItemName, previewDungeonEntry } from './DungeonEntryCheck';
+import { dungeonRecordMetrics, dungeonFloors } from '@idle-party-rpg/shared';
+import { dungeonRequirementLines, previewDungeonEntry } from './DungeonEntryCheck';
+import { showDungeonGroup } from './DungeonFinderCard';
+import { dungeonSeats, takesGroups } from './DungeonFinderWindow';
 import { renderForecastRing } from './ForecastChip';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
@@ -22,6 +24,7 @@ const NO_ANSWER_MESSAGE = 'No answer from the server. Please try again.';
 const HENCHMEN_WAIT_MESSAGE = 'Your henchmen will wait at the entrance until you return.';
 const BLOCKED_LINE_ID = 'dungeon-entry-blocked';
 const DEFEAT_WARNING = 'If your party is defeated on any floor, the run ends and you\'ll be sent back to this entrance.';
+const POT_WARNING = 'Coins and items go into a pot, and it is yours once your party clears the last floor. A defeat, leaving or losing a party member ends the run, and the pot goes with it. You keep the XP.';
 const LEADERS_ONLY_MESSAGE = 'Only the party owner or a leader can enter.';
 
 export interface DungeonEntryOptions {
@@ -60,7 +63,7 @@ export class DungeonEntryPopup {
     this.hide();
   };
 
-  constructor(gameClient: GameClient, private readonly onOpenRecords?: (dungeonId: string) => void) {
+  constructor(gameClient: GameClient, private readonly onOpenRecords?: (dungeonId: string) => void, private readonly onFindGroup?: (dungeonId: string) => void) {
     this.gameClient = gameClient;
     this.overlay = document.createElement('div');
     this.overlay.className = 'dungeon-entry-overlay';
@@ -86,6 +89,10 @@ export class DungeonEntryPopup {
     this.overlay.querySelector('.dungeon-entry-records')?.addEventListener('click', () => {
       this.hide();
       this.onOpenRecords?.(dungeon.id);
+    });
+    this.overlay.querySelector('.dungeon-entry-find')?.addEventListener('click', () => {
+      this.hide();
+      this.onFindGroup?.(dungeon.id);
     });
     this.overlay.style.display = 'flex';
     bringToFront(this.overlay, () => this.hide(), { view: 'dungeon_entry' });
@@ -129,6 +136,11 @@ export class DungeonEntryPopup {
     const entrance = this.entrance;
     const button = this.enterButton();
     if (!entrance || this.pending || !button || button.disabled) return;
+    if (this.isAskedReady(entrance.dungeon.id)) {
+      this.hide();
+      showDungeonGroup();
+      return;
+    }
     if (!this.gameClient.sendEnterDungeon(entrance.col, entrance.row, entrance.dungeon.id)) {
       this.refusal = OFFLINE_NOTICE;
       this.paint();
@@ -169,6 +181,13 @@ export class DungeonEntryPopup {
       return;
     }
 
+    if (this.pending && this.isAskedReady(entrance.dungeon.id)) {
+      this.hide();
+      return;
+    }
+    const find = this.overlay.querySelector<HTMLElement>('.dungeon-entry-find');
+    if (find) find.hidden = !this.canFindGroup(entrance, state);
+
     const blocked = state && !this.pending ? previewDungeonEntry(entrance.dungeon, state) : null;
     if (blocked) this.refusal = null;
     const reason = blocked ?? (this.pending ? null : this.refusal);
@@ -189,12 +208,24 @@ export class DungeonEntryPopup {
     else button.removeAttribute('aria-describedby');
   }
 
+  /** A group from the finder goes in by pressing Ready. */
+  private isAskedReady(dungeonId: string): boolean {
+    const finder = this.gameClient.lastState?.dungeonFinder;
+    return finder?.step === 'ready' && finder.dungeonId === dungeonId;
+  }
+
+  private canFindGroup({ dungeon, canEnter }: Entrance, state: ServerStateMessage | null): boolean {
+    const finder = state?.dungeonFinder;
+    return canEnter && takesGroups(dungeon) && (!finder || finder.step === 'queued')
+      && (state?.social?.party?.members.length ?? 1) < dungeonSeats(dungeon);
+  }
+
   private enterButton(): HTMLButtonElement | null {
     return this.overlay.querySelector<HTMLButtonElement>('.dungeon-entry-enter');
   }
 
   private renderShell(dungeon: DungeonDefinition, canEnter: boolean): string {
-    const floors = dungeon.floors.length;
+    const floors = dungeonFloors(dungeon).length;
     const description = dungeon.description?.trim();
     const descHtml = description
       ? `<div class="dungeon-entry-desc">"${escapeHtml(description)}"</div>`
@@ -213,11 +244,12 @@ export class DungeonEntryPopup {
         </div>
         <div class="dungeon-entry-body">
           ${descHtml}
-          <div class="dungeon-entry-meta">${floors} floor${floors === 1 ? '' : 's'} · clear the final floor to complete the run</div>
+          <div class="dungeon-entry-meta">${floors} floor${floors === 1 ? '' : 's'} · ${dungeon.roguelike ? 'different every run · pick a boon after each floor' : 'clear the final floor to complete the run'}</div>
           <div class="dungeon-entry-forecast" data-state="loading" aria-live="polite"></div>
           <div class="dungeon-entry-reqs-slot"></div>
-          <div class="dungeon-entry-warning">${DEFEAT_WARNING}</div>
+          <div class="dungeon-entry-warning">${dungeon.roguelike ? POT_WARNING : DEFEAT_WARNING}</div>
           ${leaderNote}
+          ${this.onFindGroup ? '<button class="dungeon-entry-find" type="button" aria-haspopup="dialog" hidden>👥 Find a group</button>' : ''}
           ${records}
         </div>
         <div class="dungeon-entry-foot">
@@ -272,11 +304,11 @@ export class DungeonEntryPopup {
       + (reasons.length > 0
         ? `<ul class="forecast-reasons">${reasons.map(r => `<li class="forecast-reason" data-tone="${r.tone}" data-code="${escapeHtml(r.code)}">${escapeHtml(r.text)}</li>`).join('')}</ul>`
         : '')
-      + `<div class="forecast-foot">${forecastSampleLine(result, 'dungeon')}${view.stale ? ' · updating…' : ''}</div>`);
+      + `<div class="forecast-foot">${forecastSampleLine(result, 'dungeon')}${dungeon.roguelike ? ', before boons and twists' : ''}${view.stale ? ' · updating…' : ''}</div>`);
   }
 
   private renderFloorStrip(dungeon: DungeonDefinition, result: ForecastResult | null): string {
-    const pips = dungeon.floors.map((floor, index) => {
+    const pips = dungeonFloors(dungeon).map((floor, index) => {
       const info = result?.floors?.find(f => f.floor === index + 1);
       const boss = floor.isBoss || info?.boss;
       const attrs = [
@@ -307,42 +339,12 @@ export class DungeonEntryPopup {
   }
 
   private renderRequirements(dungeon: DungeonDefinition, state: ServerStateMessage | null): string {
-    const req = dungeon.entryRequirements;
-    if (!req) return '';
-    const lines: string[] = [];
-
-    if (req.minLevel !== undefined && req.maxLevel !== undefined) {
-      lines.push(`Level ${req.minLevel}–${req.maxLevel}`);
-    } else if (req.minLevel !== undefined) {
-      lines.push(`Level ${req.minLevel}+`);
-    } else if (req.maxLevel !== undefined) {
-      lines.push(`Level ${req.maxLevel} or below`);
-    }
-
-    if (req.minPartySize !== undefined && req.maxPartySize !== undefined) {
-      lines.push(`Party of ${req.minPartySize}–${req.maxPartySize}`);
-    } else if (req.minPartySize !== undefined) {
-      lines.push(`At least ${req.minPartySize} party member${req.minPartySize === 1 ? '' : 's'}`);
-    } else if (req.maxPartySize !== undefined) {
-      lines.push(`At most ${req.maxPartySize} party member${req.maxPartySize === 1 ? '' : 's'}`);
-    }
-
-    if (req.requiredClasses && req.requiredClasses.length > 0) {
-      lines.push(`Classes: ${req.requiredClasses.join(', ')}`);
-    }
-    const classMix = distinctClassRuleText(req);
-    if (classMix) lines.push(classMix);
-
-    const itemName = dungeonItemName(dungeon, state);
-    if (itemName) {
-      lines.push(req.consumeRequiredItem ? `Consumes ${escapeHtml(itemName)} (per member)` : `Requires ${escapeHtml(itemName)} (per member)`);
-    }
-
+    const lines = dungeonRequirementLines(dungeon, state);
     if (lines.length === 0) return '';
     return `
       <div class="dungeon-entry-reqs">
         <div class="dungeon-entry-reqs-title">Requirements</div>
-        ${lines.map(l => `<div class="dungeon-entry-req">• ${l}</div>`).join('')}
+        ${lines.map(l => `<div class="dungeon-entry-req">• ${escapeHtml(l)}</div>`).join('')}
       </div>
     `;
   }

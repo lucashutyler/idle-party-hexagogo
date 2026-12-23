@@ -1,5 +1,6 @@
 // ── Social System Types ─────────────────────────────────────
 
+import type { GoldGain } from './OutcomeTypes.js';
 import type { ClientReportPlayerMessage } from './ReportTypes.js';
 import type { NotificationEntry, NotificationPreferences } from './NotificationTypes.js';
 // Must stay `import type`: erases the HenchmanTypes <-> SocialTypes cycle at compile time.
@@ -8,6 +9,9 @@ import type { PartyAutoRetreatInfo } from './ForecastTypes.js';
 import type { ChatLineReactions, ChatReaction, ClientReactChatMessage } from './ChatReactions.js';
 import type { ClientPrivacyMessage, PrivacySettings } from './PrivacyTypes.js';
 import type { ClientFriendInviteMessage, FriendInviteWait } from './FriendInviteTypes.js';
+import type { ClientDungeonFinderMessage } from './DungeonFinderTypes.js';
+import type { ClientInnMessage } from './InnTypes.js';
+import type { ClientMentoring, ClientSetMentorMessage } from './Mentoring.js';
 import type { ClientGuildMessage, GuildApplicationInfo, GuildInfo, GuildInviteInfo, GuildMemberEntry, GuildMuteInfo, OwnGuildApplicationInfo } from './GuildTypes.js';
 
 // --- Friend System ---
@@ -68,6 +72,8 @@ export interface PartyInvite {
   requested?: boolean;
   /** Sent for a friend who came by an invite link; doesn't count toward `PARTY_INVITES_PER_MEMBER`. */
   byLink?: boolean;
+  /** Sent by the dungeon finder; doesn't count toward `PARTY_INVITES_PER_MEMBER` either. */
+  finder?: boolean;
   /** The target accepted and is travelling to the party; they join when they reach its room. */
   accepted?: boolean;
   /** Where the inviting party is, filled per viewer at send time and never stored. Absent when unknown. */
@@ -86,8 +92,8 @@ export interface PartyInvite {
 }
 
 /** The invites that count toward how many a party may have out. */
-export function cappedInvites<T extends Pick<PartyInvite, 'byLink'>>(invites: readonly T[]): T[] {
-  return invites.filter(invite => !invite.byLink);
+export function cappedInvites<T extends Pick<PartyInvite, 'byLink' | 'finder'>>(invites: readonly T[]): T[] {
+  return invites.filter(invite => !invite.byLink && !invite.finder);
 }
 
 /** Where a party is heading: another player's room, following them until it gets there. */
@@ -245,10 +251,14 @@ export interface MailboxEntry extends MailboxContents {
   returned?: boolean;
   /** An item coming back from a commission: it can only be taken, never sent back. */
   commission?: boolean;
+  /** From the Market: gold for a sale, or a lot that didn't sell. It can only be taken, and is `returned` too. */
+  market?: 'sold' | 'unsold';
+  /** What its gold counts as in the game totals once taken, when the flags above don't say. */
+  goldReason?: GoldGain;
 }
 
 // --- Chat System ---
-export type ChatChannelType = 'tile' | 'zone' | 'party' | 'guild' | 'dm' | 'global' | 'server';
+export type ChatChannelType = 'tile' | 'zone' | 'party' | 'guild' | 'alliance' | 'dm' | 'global' | 'server';
 
 /** Set by the server for a chat command or a guild's message of the day, so a typed line can't pass for one. */
 export type ChatMessageKind = 'roll' | 'action' | 'motd';
@@ -263,6 +273,10 @@ export interface ChatMessage {
   kind?: ChatMessageKind;
   /** The sender's guild tag when they sent it. */
   senderTag?: string;
+  /** On alliance lines: the guild the sender was in when they sent it, whose officers may remove it. */
+  senderGuildId?: string;
+  /** The emote this line came from. It plays only when the line arrives live, never from history. */
+  emoteId?: string;
   /** Who took the line down; `text` is then the notice in its place. */
   removed?: ChatRemover;
   reactions?: ChatReaction[];
@@ -284,7 +298,7 @@ export interface RemovedChatLine {
 
 /** The line with a notice where its text was. */
 export function removedChatMessage(message: ChatMessage, by: ChatRemover): ChatMessage {
-  const { kind: _kind, reactions: _reactions, reactedAt: _reactedAt, ...rest } = message;
+  const { kind: _kind, emoteId: _emoteId, reactions: _reactions, reactedAt: _reactedAt, ...rest } = message;
   return { ...rest, text: CHAT_REMOVED_TEXT[by], removed: by };
 }
 
@@ -310,6 +324,7 @@ export function chatBucket(channelType: ChatChannelType): ChatBucket {
       return 'dm';
     case 'party':
     case 'guild':
+    case 'alliance':
       return 'group';
     default:
       return 'public';
@@ -351,6 +366,9 @@ export interface PlayerListEntry {
   guildTag?: string;
   /** They join any party that invites them, and are free to go right now. */
   wantsParty?: true;
+  /** They offer to help new players. */
+  mentor?: true;
+  look?: import('./CosmeticTypes.js').PlayerLook;
 }
 
 export interface ClientSocialState {
@@ -369,10 +387,18 @@ export interface ClientSocialState {
   ownGuildApplications?: OwnGuildApplicationInfo[];
   /** Guild chat mutes: every one for members who may lift them, else only the player's own. */
   guildMutes?: GuildMuteInfo[];
+  /** The guild's alliance, if it is in one. */
+  guildAlliance?: import('./GuildAllianceTypes.js').GuildAllianceInfo;
+  /** Alliances offered to this player's guild; only sent to its leader. */
+  guildAllianceOffers?: import('./GuildAllianceTypes.js').GuildAllianceOfferInfo[];
+  /** Alliances this player's guild has offered; only sent to its leader. */
+  ownGuildAllianceOffers?: import('./GuildAllianceTypes.js').GuildAllianceOfferInfo[];
   /** Changes whenever the guild's bank does; absent while the bank has never been used. */
   guildBankRev?: number;
   /** Differs from the last one whenever `guild_war` would. Absent in a world with no guild rooms. */
   guildWarRev?: string;
+  /** The guild's level; absent in a world without guild levels. Its XP changes with every fight, so only `guild_progress` has it. */
+  guildLevel?: number;
   /** The guild's planned events, soonest first. */
   guildEvents?: import('./GuildEventTypes.js').GuildEventInfo[];
   party: GamePartyInfo | null;
@@ -389,6 +415,7 @@ export interface ClientSocialState {
   /** The player the party is on its way to, if any. */
   partyHeadingTo?: PartyHeadingInfo | null;
   partyAutoAccept?: PartyAutoAccept;
+  mentoring?: ClientMentoring;
   /** Set while a player who came by an invite link still waits to join the inviter's party. */
   friendInviteWait?: FriendInviteWait;
   privacy?: PrivacySettings;
@@ -646,11 +673,14 @@ export type ClientSocialMessage =
   | ClientDeclinePartyInviteMessage
   | ClientRevokePartyInviteMessage
   | ClientStopPartyTripMessage
+  | ClientDungeonFinderMessage
+  | ClientInnMessage
   | ClientRequestPartyJoinMessage
   | ClientWithdrawPartyJoinRequestMessage
   | ClientAcceptPartyJoinRequestMessage
   | ClientDeclinePartyJoinRequestMessage
   | ClientSetPartyAutoAcceptMessage
+  | ClientSetMentorMessage
   | ClientSendChatMessage
   | ClientSyncChatMessage
   | ClientBlockUserMessage

@@ -17,9 +17,19 @@ import type {
   SkillSlot,
   ContentNeeds,
   DesignNote,
+  BossSchedule,
   WorldEventDefinition,
   MapSceneryDefinition,
   CutsceneDefinition,
+  LoreDefinition,
+  ThemeDefinition,
+  CosmeticDefinition,
+  SeasonDefinition,
+  ArenaDefinition,
+  FactionDefinition,
+  EmoteDefinition,
+  GameRules,
+  WorldPlacesCount,
 } from '@idle-party-rpg/shared';
 
 export interface OverviewData {
@@ -31,6 +41,8 @@ export interface OverviewData {
   openReports: number;
   /** Groups of accounts sharing a device that nobody has looked at. */
   sharedDevicesToReview: number;
+  themesWaiting: number;
+  places?: WorldPlacesCount;
 }
 
 export interface SessionRecord {
@@ -94,6 +106,8 @@ export interface AccountData {
   chatRefusals: ChatRefusalCount | null;
   /** The player whose invite link they came by. */
   invitedBy: string | null;
+  /** May send interface themes in. */
+  themeAuthor: boolean;
 }
 
 export type AccountSortColumn = 'username' | 'email' | 'status' | 'level' | 'class' | 'created' | 'lastActive';
@@ -121,8 +135,17 @@ export interface ContentData {
   skillSlotSchedules: Record<string, SkillSlot[]>;
   designNotes: Record<string, DesignNote>;
   worldEvents: Record<string, WorldEventDefinition>;
+  bossSchedules: Record<string, BossSchedule>;
   mapScenery: Record<string, MapSceneryDefinition>;
   cutscenes: Record<string, CutsceneDefinition>;
+  lore: Record<string, LoreDefinition>;
+  themes: Record<string, ThemeDefinition>;
+  cosmetics: Record<string, CosmeticDefinition>;
+  seasons: Record<string, SeasonDefinition>;
+  arenas: Record<string, ArenaDefinition>;
+  factions: Record<string, FactionDefinition>;
+  emotes: Record<string, EmoteDefinition>;
+  gameRules: GameRules;
   world: WorldData;
 }
 
@@ -145,6 +168,7 @@ export type TabId =
   | 'reports'
   | 'gifts'
   | 'broadcast'
+  | 'market'
   | 'invite-list'
   | 'monsters'
   | 'items'
@@ -159,8 +183,17 @@ export type TabId =
   | 'tile-types'
   | 'dungeons'
   | 'world-events'
+  | 'boss-schedules'
   | 'guild-war'
+  | 'game-rules'
   | 'cutscenes'
+  | 'lore'
+  | 'themes'
+  | 'cosmetics'
+  | 'seasons'
+  | 'arenas'
+  | 'factions'
+  | 'emotes'
   | 'simulator'
   | 'maps'
   | 'map'
@@ -184,7 +217,8 @@ export const TABS: TabDef[] = [
   { id: 'reports',    label: 'Reports',    icon: '⚑' },
   { id: 'gifts',      label: 'Gifts',      icon: '♥' },
   { id: 'broadcast',  label: 'Broadcast',  icon: '◉' },
-  { id: 'invite-list', label: 'Invite List', icon: '✉' },
+  { id: 'market',     label: 'Market',     icon: '⇄' },
+  { id: 'invite-list', label: 'New players', icon: '✉' },
   { id: 'monsters',   label: 'Monsters',   icon: '☠' },
   { id: 'items',      label: 'Items',      icon: '❖' },
   { id: 'sets',       label: 'Sets',       icon: '✦' },
@@ -198,8 +232,17 @@ export const TABS: TabDef[] = [
   { id: 'tile-types', label: 'Tile Types', icon: '■' },
   { id: 'dungeons',   label: 'Dungeons',   icon: '⛬' },
   { id: 'world-events', label: 'World Events', icon: '☾' },
+  { id: 'boss-schedules', label: 'Timed Bosses', icon: '♛' },
   { id: 'guild-war',  label: 'Guild War',  icon: '⚐' },
+  { id: 'game-rules', label: 'Game Rules', icon: '§' },
   { id: 'cutscenes',  label: 'Cutscenes',  icon: '▷' },
+  { id: 'lore',       label: 'Lore',       icon: '¶' },
+  { id: 'themes',     label: 'Themes',     icon: '◐' },
+  { id: 'cosmetics',  label: 'Cosmetics',  icon: '✿' },
+  { id: 'seasons',    label: 'Seasons',    icon: '⌛' },
+  { id: 'arenas',     label: 'Arenas',     icon: '⚔' },
+  { id: 'factions',   label: 'Factions',   icon: '🏳️' },
+  { id: 'emotes',     label: 'Emotes',     icon: '☻' },
   { id: 'simulator',  label: 'Simulator',  icon: '⚖' },
   { id: 'maps',       label: 'Maps',       icon: '▤' },
   { id: 'map',        label: 'Map Editor', icon: '⌖' },

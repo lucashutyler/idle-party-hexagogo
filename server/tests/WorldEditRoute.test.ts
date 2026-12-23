@@ -3,7 +3,7 @@ import express from 'express';
 import type { RequestHandler } from 'express';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { WorldData, WorldEdit, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { BossSchedule, WorldData, WorldEdit, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { createAdminRoutes } from '../src/admin/adminRoutes.js';
 import type { AdminAuth } from '../src/admin/adminMiddleware.js';
 import type { ContentStore } from '../src/game/ContentStore.js';
@@ -34,7 +34,7 @@ describe('POST /world/edits', () => {
     };
     const versions = {
       get: (id: string) => (id === 'draft' || id === 'done' ? { id, status: id === 'draft' ? 'draft' : 'published' } : undefined),
-      loadSnapshot: async () => ({ world: structuredClone(world) }) as ContentSnapshot,
+      loadSnapshot: async () => ({ world: structuredClone(world), bossSchedules: [] as BossSchedule[] }) as ContentSnapshot,
       saveSnapshot: async (_id: string, snapshot: ContentSnapshot) => { saves++; world = structuredClone(snapshot.world); },
     } as unknown as VersionStore;
     const allow: RequestHandler = (_req, _res, next) => next();
@@ -99,6 +99,19 @@ describe('POST /world/edits', () => {
 
     expect((await post(paint(['a', 'c']), { force: true })).status).toBe(200);
     expect(world.tiles.map(t => t.type)).toEqual(['forest', 'plains', 'forest']);
+  });
+
+  it('sets, clears and checks a harvest node, and leaves it alone in other edits', async () => {
+    const update = (before: unknown, after: unknown) => post({ updates: [{ ids: ['a'], before: { harvest: before }, after: { harvest: after } }] });
+    const node = { name: 'Iron vein', waitMinutes: 60, loot: [{ itemId: 'ore', chance: 1 }] };
+    expect((await update(null, node)).status).toBe(200);
+    expect((await post(paint(['a']))).status).toBe(200);
+    expect(world.tiles[0]).toMatchObject({ type: 'forest', harvest: node });
+    for (const bad of [5, 'all', { ...node, waitMinutes: 1 }, { ...node, loot: [] }, { ...node, note: 'x' }]) expect((await update(node, bad)).status).toBe(400);
+    expect((await update(node, 'none')).status).toBe(200);
+    expect(world.tiles[0].harvest).toBe('none');
+    expect((await update('none', null)).status).toBe(200);
+    expect(world.tiles[0]).not.toHaveProperty('harvest');
   });
 
   it('sets, clears and checks a waypoint', async () => {

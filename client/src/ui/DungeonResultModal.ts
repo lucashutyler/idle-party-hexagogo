@@ -48,18 +48,24 @@ export function dungeonResultView(result: DungeonRunResult): DungeonResultView {
     eyebrow: 'Driven out',
     title: result.name,
     stats,
-    note: 'A defeat ends the run: the next one starts on floor 1. You keep everything you found.',
+    note: result.lostPot
+      ? `A defeat ends the run${hasPot(result) ? ', and the pot is lost with it' : ''}. You keep the XP.`
+      : 'A defeat ends the run: the next one starts on floor 1. You keep everything you found.',
   };
+}
+
+function hasPot({ lostPot }: DungeonRunResult): boolean {
+  return !!lostPot && hasLoot({ xp: 0, ...lostPot });
 }
 
 export function hasLoot(loot: DungeonLoot | undefined): boolean {
   return !!loot && (loot.xp > 0 || loot.gold > 0 || loot.items.length > 0);
 }
 
-function lootHtml(title: string, loot: DungeonLoot, itemDef: (id: string) => ItemDefinition | undefined, kind: string): string {
+function lootHtml(title: string, loot: DungeonLoot, itemDef: (id: string) => ItemDefinition | undefined, kind: string, sign = '+'): string {
   const amounts = [
-    loot.xp > 0 ? `<span class="dungeon-result-amount" data-kind="xp">+${loot.xp.toLocaleString()} XP</span>` : '',
-    loot.gold > 0 ? `<span class="dungeon-result-amount" data-kind="gold">+${loot.gold.toLocaleString()} gold</span>` : '',
+    loot.xp > 0 ? `<span class="dungeon-result-amount" data-kind="xp">${sign}${loot.xp.toLocaleString()} XP</span>` : '',
+    loot.gold > 0 ? `<span class="dungeon-result-amount" data-kind="gold">${sign}${loot.gold.toLocaleString()} gold</span>` : '',
   ].join('');
   const items = loot.items.map(item => {
     const def = itemDef(item.itemId) ?? { id: item.itemId, name: item.name, rarity: item.rarity };
@@ -130,6 +136,7 @@ export class DungeonResultModal {
     const sections = [
       hasLoot(result.loot) ? lootHtml('From this run', result.loot, itemDef, 'run') : '',
       result.firstClear && hasLoot(result.firstClear) ? lootHtml('First-clear bonus', result.firstClear, itemDef, 'first') : '',
+      hasPot(result) ? lootHtml('Lost with the pot', { xp: 0, ...result.lostPot! }, itemDef, 'lost', '') : '',
     ].join('');
     const anyItems = result.loot.items.length > 0 || (result.firstClear?.items.length ?? 0) > 0;
     const hero = anyItems && this.opts.onOpenHero

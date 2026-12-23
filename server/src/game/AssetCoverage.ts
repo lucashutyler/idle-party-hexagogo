@@ -1,4 +1,4 @@
-import { ASSET_KINDS, MANAGED_ASSET_KINDS, ASSET_KIND_INFO, ALL_CLASS_NAMES, EQUIP_SLOTS, canonicalAssetId, cutsceneArts } from '@idle-party-rpg/shared';
+import { ASSET_KINDS, MANAGED_ASSET_KINDS, ASSET_KIND_INFO, ALL_CLASS_NAMES, EQUIP_SLOTS, canonicalAssetId, classPoseArtId, cutsceneArts } from '@idle-party-rpg/shared';
 import type { AssetKind, ManagedAssetKind, AssetKindInfo, AssetFallback } from '@idle-party-rpg/shared';
 import { asDeployed } from './ContentDiff.js';
 import type { ContentStore } from './ContentStore.js';
@@ -114,7 +114,7 @@ export async function computeVersionAssetCoverage(
 
 /** The content that decides which art is used: the live store, or a snapshot through `artContentOf`. */
 export type ArtContent = Pick<ContentStore,
-  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllMapScenery' | 'getWorld'>;
+  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllLore' | 'getAllCosmetics' | 'getAllEmotes' | 'getAllMapScenery' | 'getWorld'>;
 
 export function artContentOf(snapshot: ContentSnapshot): ArtContent {
   const byId = <T extends { id: string }>(entries: readonly T[] | undefined): Record<string, T> => Object.fromEntries((entries ?? []).map(e => [e.id, e]));
@@ -129,6 +129,9 @@ export function artContentOf(snapshot: ContentSnapshot): ArtContent {
     getAllHenchmen: () => byId(snapshot.henchmen),
     getAllZones: () => byId(snapshot.zones),
     getAllCutscenes: () => byId(snapshot.cutscenes),
+    getAllLore: () => byId(snapshot.lore),
+    getAllCosmetics: () => byId(snapshot.cosmetics),
+    getAllEmotes: () => byId(snapshot.emotes),
     getAllMapScenery: () => byId(snapshot.mapScenery),
     getWorld: () => snapshot.world,
   };
@@ -138,11 +141,7 @@ export function artContentOf(snapshot: ContentSnapshot): ArtContent {
 interface RequiredId {
   id: string;
   label: string;
-  /**
-   * Zones this id is associated with, for `idFrom: 'zoneId'` fallbacks. A list
-   * because a shop can be placed in rooms across several zones, and the client
-   * fetches its art by whichever zone the player is standing in.
-   */
+  /** Zones this id is associated with, for `idFrom: 'zoneId'` fallbacks. */
   zoneIds?: string[];
   /** Room type, for `idFrom: 'tileType'` fallbacks. */
   tileType?: string;
@@ -185,8 +184,6 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ArtConten
       return [...new Map(Object.values(content.getAllMapScenery()).flatMap(({ id, sheet }) =>
         (sheet ? [[sheet.art, `Scenery of ${content.getMaps().find(map => map.id === id)?.name ?? id}`] as const] : [])))]
         .map(([id, label]) => ({ id, label }));
-    // Unreachable while `shop` sits in DEFERRED_ASSET_KINDS; kept so the switch
-    // stays exhaustive over AssetIdSource.
     case 'shops': return fromContent(content.getAllShops());
     case 'npcs':
       // An NPC pointing at its own artwork URL already has a portrait, whether
@@ -226,6 +223,11 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ArtConten
       }
       return [...labels].map(([id, label]) => ({ id, label }));
     }
+    case 'lore': return fromContent(content.getAllLore());
+    case 'cosmetics': return Object.values(content.getAllCosmetics()).filter(({ emoji }) => emoji).map(({ id, name }) => ({ id, label: name }));
+    case 'classPoses':
+      return Object.values(content.getAllEmotes()).flatMap(({ id, name, classArt }) =>
+        (classArt ?? []).map(className => ({ id: classPoseArtId(className, id), label: `${className}: ${name}` })));
     case 'equipSlots': return EQUIP_SLOTS.map(slot => ({ id: slot, label: slot }));
     case 'navIcons': return NAV_ICON_IDS.map(id => ({ id, label: id }));
     case 'fixed': return (info.fixedIds ?? []).map(id => ({ id, label: id }));
@@ -250,10 +252,9 @@ function overrideIdsFor(info: AssetKindInfo, content: ArtContent): Set<string> {
 
 /**
  * Alternate keys a kind's own fallback chain still resolves — monster art filed
- * under a slug of the monster's name, shop art filed under the zone id the room
- * view actually fetches. The client renders both, so calling either an orphan
- * would invite an admin (or an MCP client acting on the report) to delete art
- * the game is using.
+ * under a slug of the monster's name. The client renders it, so calling it an
+ * orphan would invite an admin (or an MCP client acting on the report) to
+ * delete art the game is using.
  */
 function aliasIdsFor(kind: AssetKind, info: AssetKindInfo, required: RequiredId[]): Set<string> {
   const aliases = new Set<string>();
@@ -293,7 +294,6 @@ export async function computeAssetCoverage(
   assets: AssetStore,
   options: AssetCoverageOptions = {}
 ): Promise<AssetCoverageReport> {
-  // Deferred kinds are reported on by nobody — see DEFERRED_ASSET_KINDS.
   const kinds: readonly AssetKind[] = options.kind ? [options.kind] : MANAGED_ASSET_KINDS;
   const entryLimit = options.entryLimit ?? 500;
 

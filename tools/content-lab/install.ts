@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ContentSnapshot } from './types.js';
 
 /** DevSeed skips its merge once this dungeon exists; no room points at the copy written here. */
@@ -28,7 +28,10 @@ export function contentFiles(content: ContentSnapshot): Record<string, unknown> 
     'design-notes.json': Object.values(content.designNotes),
     'world-events.json': Object.values(content.worldEvents ?? {}),
     'cutscenes.json': Object.values(content.cutscenes ?? {}),
+    'themes.json': Object.values(content.themes ?? {}),
     'map-scenery.json': Object.values(content.mapScenery ?? {}),
+    'game-rules.json': content.gameRules ?? {},
+    'lore/pages.json': Object.values(content.lore ?? {}),
   };
 }
 
@@ -36,6 +39,7 @@ export function installContent(content: ContentSnapshot, dataDir: string): strin
   mkdirSync(dataDir, { recursive: true });
   const files = contentFiles(content);
   for (const [name, value] of Object.entries(files)) {
+    mkdirSync(dirname(join(dataDir, name)), { recursive: true });
     writeFileSync(join(dataDir, name), JSON.stringify(value, null, 2));
   }
   return Object.keys(files);

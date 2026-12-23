@@ -12,7 +12,7 @@ const STALE_AFTER_MS = 5_000;
 
 /** Super admins only. The server holds the previewed send, so what was shown is what goes out. */
 export class GiftsTab implements Tab {
-  private options: StaffToolOptions = { guilds: [], zones: [], items: [] };
+  private options: StaffToolOptions = { guilds: [], zones: [], items: [], channels: [] };
   private history: GiftBatchView[] = [];
   private triedAt = 0;
   private loaded = false;

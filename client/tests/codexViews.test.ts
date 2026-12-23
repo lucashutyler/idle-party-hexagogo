@@ -29,6 +29,25 @@ function ctx(reply: ServerCodexMessage = codexReply(), state: ServerStateMessage
   return { index: buildCodexIndex(reply, state, world), state, world };
 }
 
+it('says what a monster does to standing, and what a shop asks for until the player has it', () => {
+  const owls = { id: 'owls', name: 'Owls & Co', tiers: [{ name: 'Low', at: 0 }, { name: 'High', at: 50 }] };
+  vi.spyOn(world, 'getFaction').mockImplementation(id => (id === 'owls' ? owls as never : id === 'rats' ? { ...owls, id: 'rats', name: 'Rats', opposes: [{ factionId: 'owls', percent: 50 }] } as never : undefined));
+  const reply = codexReply();
+  const [shop] = reply.shops;
+  Object.assign(reply.monsters[0], { reputation: [{ factionId: 'owls', amount: -2 }, { factionId: 'rats', amount: 3 }, { factionId: 'gone', amount: 9 }] });
+  Object.assign(shop.stock[0], { requiredReputation: { factionId: 'owls', tier: 1 } });
+  const page = (kind: 'monster' | 'shop', id: string, standing: number) => {
+    const state = codexState();
+    Object.assign(state.character!, { reputation: { owls: standing } });
+    return text(render(codexEntryHtml({ kind, id }, ctx(reply, state))!));
+  };
+  expect(page('monster', reply.monsters[0].id, 0)).toContain('-2 with Owls & Co');
+  expect(page('monster', reply.monsters[0].id, 0)).toContain('+3 with Rats (you lose 50% of it with Owls & Co)');
+  expect(page('monster', reply.monsters[0].id, 0)).not.toContain('9 with');
+  expect(page('shop', shop.id, 49)).toContain('Needs High with Owls & Co.');
+  expect(page('shop', shop.id, 50)).not.toContain('Needs High');
+});
+
 function render(html: string): HTMLElement {
   const el = document.createElement('div');
   el.innerHTML = html;
@@ -83,6 +102,20 @@ describe('monster entry', () => {
     expect(sectionText(el, 'Where it lives')).toBe("Where it lives You haven't found where it lives yet.");
   });
 
+  it('finds a monster of a timed boss in that boss\'s room, apart from where others live', () => {
+    const reply = codexReply({ bossRooms: [{ roomId: 'g_far', monsters: ['wall', 'wolf'] }, { roomId: 'g_secret', monsters: ['wall'] }] });
+    const el = render(codexEntryHtml({ kind: 'monster', id: 'wall' }, ctx(reply), false));
+    expect(sectionText(el, 'Where it lives')).toContain('with a timed boss');
+    expect(el.querySelector<HTMLElement>('[data-codex-go]')!.dataset.codexGo).toBe('g_far');
+    expect(links(el)).toEqual(['room:g_far']);
+    const room = render(codexEntryHtml({ kind: 'room', id: 'g_far' }, ctx(reply), false));
+    expect(sectionText(room, 'Timed boss fights')).toBe("Timed boss fights you've had here Stone Wall Wolf");
+    const wolf = render(codexEntryHtml({ kind: 'monster', id: 'wolf' }, ctx(reply), false));
+    expect(sectionText(wolf, 'Where it lives')).not.toContain('timed boss');
+    const here = ctx(codexReply({ bossRooms: [{ roomId: 'g_field', monsters: ['wall'] }] }));
+    expect(sectionText(render(codexEntryHtml({ kind: 'monster', id: 'wall' }, here, false)), 'Where it lives')).toContain('It comes with a timed boss here');
+  });
+
   it('lists ten rooms, then all of them once expanded', async () => {
     const tiles = Array.from({ length: 12 }, (_, i) => ({ id: `r${i}`, mapId: 'gull', col: 10 + i, row: 5, type: 'plains', zone: 'shore', zoneName: 'Shore', name: `Room ${i}` }));
     const w = await loadCodexWorld({ ...CODEX_WORLD, tiles: [...CODEX_WORLD.tiles, ...tiles] });
@@ -117,6 +150,14 @@ describe('item entry', () => {
     expect(sectionText(el, 'Sold at')).toBe('');
   });
 
+  it('marks a dungeon that changes every run, whose rewards wait for its end', () => {
+    Object.assign(world.getDungeon('damp_trial')!, { roguelike: { floorCount: 5, boons: [], bands: [{ fromFloor: 1, toFloor: 5, gridShape: { cols: 3, rows: 3 }, encounterTable: [], rewards: [{ itemId: 'fang', chance: 1 }] }] } });
+    const item = render(codexEntryHtml({ kind: 'item', id: 'fang' }, ctx(), false));
+    expect(sectionText(item, 'Dungeon reward')).toBe('Dungeon reward Reward in Damp Trial (dungeon, paid at the end of the run)');
+    const room = render(codexEntryHtml({ kind: 'room', id: 'g_wood' }, ctx(), false));
+    expect(sectionText(room, 'Here')).toBe('Here 🗝️ Damp Trial (dungeon, different every run)');
+  });
+
   it('shows what is owned, where it is sold and what it makes', () => {
     const el = render(codexEntryHtml({ kind: 'item', id: 'pelt' }, ctx(), false));
     expect(text(el.querySelector('.codex-owned'))).toBe('You have 3');
@@ -126,11 +167,26 @@ describe('item entry', () => {
     expect(links(el)).toEqual(['monster:goblin', 'shop:mill_post', 'item:cloak']);
   });
 
+  it('says which kind of room a recipe has to be started in', () => {
+    const state = codexState();
+    const recipes = state.craftingCatalog!.recipes.map(recipe => ({ ...recipe, stationTypeIds: ['forge'] }));
+    vi.spyOn(world, 'getTileTypeDef').mockReturnValue({ id: 'forge', name: 'Forge', icon: '🔥', color: '#fff', traversable: true });
+    const el = render(codexEntryHtml({ kind: 'item', id: 'cloak' }, ctx(codexReply(), { ...state, craftingCatalog: { ...state.craftingCatalog!, recipes } }), false));
+    expect(sectionText(el, 'Crafted from')).toContain('Start it in: 🔥 Forge');
+  });
+
   it('shows a recipe with its ingredients and a way to the Craft screen', () => {
     const el = render(codexEntryHtml({ kind: 'item', id: 'cloak' }, ctx(), false));
     expect(sectionText(el, 'Crafted from')).toBe('Crafted from Pelt Cloak Wolf Pelt ×2 Thread ×1 Requires level 5 Open Craft');
     expect(el.querySelector('[data-codex-craft]')).not.toBeNull();
     expect(links(el)).toEqual(['item:pelt', 'item:thread', 'room:g_wood']);
+  });
+
+  it('counts enhanced copies as the item they were made from', () => {
+    const state = codexState();
+    Object.assign(state.character!, { inventory: { blade: 1, 'blade~u1': 2 }, equipment: { mainhand: 'blade~sruby' } });
+    const blade = render(codexEntryHtml({ kind: 'item', id: 'blade' }, { ...ctx(), state }, false));
+    expect(text(blade.querySelector('.codex-owned'))).toBe('You have 3 · Equipped');
   });
 
   it('marks an equipped item and says when nothing is known of where it comes from', () => {
@@ -168,6 +224,29 @@ describe('room entry', () => {
     expect(links(el)).toEqual(['shop:mill_post', 'room:c_mouth', 'monster:goblin']);
     expect(el.querySelector<HTMLElement>('[data-codex-go]')!.dataset.codexGo).toBe('g_dock');
     expect(el.querySelector<HTMLElement>('[data-codex-show]')!.dataset.codexShow).toBe('g_dock');
+  });
+
+  it('names the harvest node here, the room\'s own or its type\'s', async () => {
+    const quarry = { ...CODEX_WORLD.tileTypes.plains, id: 'quarry', harvest: { name: 'Copper <b> seam', waitMinutes: 60 } };
+    const reeds = { name: 'Reed bed', icon: '🌾', waitMinutes: 60 };
+    const here = async (extra: object) => {
+      const tiles = CODEX_WORLD.tiles.map(tile => (tile.id === 'g_field' ? { ...tile, type: 'quarry', ...extra } : tile));
+      world = await loadCodexWorld({ ...CODEX_WORLD, tiles, tileTypes: { ...CODEX_WORLD.tileTypes, quarry } });
+      return sectionText(render(codexEntryHtml({ kind: 'room', id: 'g_field' }, ctx(), false)), 'Here');
+    };
+    expect(await here({})).toBe('Here 🧺 Copper <b> seam');
+    expect(await here({ harvest: reeds })).toBe('Here 🌾 Reed bed');
+    expect(await here({ harvest: 'none' })).toBe('');
+  });
+
+  it('names the inn here', async () => {
+    const here = async (inn: object) => {
+      const tiles = CODEX_WORLD.tiles.map(tile => (tile.id === 'g_field' ? { ...tile, inn } : tile));
+      world = await loadCodexWorld({ ...CODEX_WORLD, tiles } as typeof CODEX_WORLD);
+      return sectionText(render(codexEntryHtml({ kind: 'room', id: 'g_field' }, ctx(), false)), 'Here');
+    };
+    expect(await here({ open: true, name: 'The <b> Lantern' })).toBe('Here 🛏️ The <b> Lantern (inn)');
+    expect(await here({ open: true })).toBe('Here 🛏️ Inn');
   });
 
   it('shows the party\'s own room without Go', () => {
@@ -213,6 +292,27 @@ describe('shop entry', () => {
     expect(sectionText(el, 'Sells')).toBe('Sells WP Wolf Pelt 12 gold RO Rope 40 gold');
     expect(sectionText(el, 'Hires')).toBe('Hires 🛡️ Brin Level 8');
     expect(el.querySelector<HTMLElement>('[data-codex-go]')!.dataset.codexGo).toBe('g_dock');
+  });
+
+  it('lists the looks it sells, and is no hiring place for selling only those', () => {
+    const [post] = codexReply().shops;
+    const cosmetics = [
+      { cosmeticId: 'fox', price: 1200, cosmetic: { id: 'fox', kind: 'companion' as const, name: 'Fox <b>', emoji: '🦊' } },
+      { cosmeticId: 'moss', price: 40, cosmetic: { id: 'moss', kind: 'dye' as const, name: 'Moss', colors: ['#446633'] } },
+    ];
+    const stall = ctx(codexReply({ shops: [{ ...post, stock: [], hires: [], cosmetics }] }));
+    stall.world.getShop = id => ({ id, name: post.name, sellsItems: false, hiresHenchmen: false, sellsCosmetics: true });
+    const el = render(codexEntryHtml({ kind: 'shop', id: 'mill_post' }, stall, false));
+    expect(sectionText(el, 'Looks')).toBe('Looks Moss Dye · 40 gold 🦊 Fox <b> Companion · 1,200 gold');
+    expect(el.querySelectorAll('.cosmetic-swatch')).toHaveLength(2);
+    expect(text(render(codexListHtml('shop', stall, LIST)).querySelector('.codex-row-sub'))).toBe('Sells looks · In 1 room');
+    const room = render(codexEntryHtml({ kind: 'room', id: 'g_dock' }, stall, false));
+    expect(sectionText(room, 'Here')).toContain('🪙 Mill Trading Post');
+    const rows = render(codexListHtml('room', stall, { ...LIST, query: 'dock' }));
+    expect(text(rows.querySelector('.codex-row-icons'))).toContain('🪙');
+
+    stall.world.getShop = id => ({ id, name: post.name, sellsItems: false, hiresHenchmen: true });
+    expect(sectionText(render(codexEntryHtml({ kind: 'room', id: 'g_dock' }, stall, false)), 'Here')).not.toContain('🪙');
   });
 });
 

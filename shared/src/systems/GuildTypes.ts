@@ -1,7 +1,9 @@
 import type { ClientRequestGuildAchievementsMessage } from './GuildAchievementTypes.js';
+import type { ClientGuildAllianceMessage } from './GuildAllianceTypes.js';
 import type { ClientGuildBankMessage, GuildBankLimits } from './GuildBankTypes.js';
 import type { ClientGuildEventMessage } from './GuildEventTypes.js';
 import type { ClientRequestGuildListMessage, ClientSetGuildListingMessage, GuildFocus } from './GuildFinderTypes.js';
+import type { ClientGuildLevelMessage } from './GuildLevels.js';
 import type { ClientRequestGuildLeaderboardMessage } from './GuildScoreTypes.js';
 import type { ClientGuildWarMessage } from './GuildWarTypes.js';
 import { stripTextDirectionControls } from './TextControls.js';
@@ -141,18 +143,22 @@ export function isMuteActive(mute: Pick<GuildMuteInfo, 'until'>, now: number): b
   return mute.until === null || mute.until > now;
 }
 
-function waitText(ms: number): string {
+/** "42 min", "2 h 5 min" or, from 48 hours, "2 days 3 h", rounded up. */
+export function waitText(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   if (minutes < 60) return `${minutes} min`;
+  const hours = Math.ceil(minutes / 60);
+  if (minutes >= 48 * 60) return `${Math.floor(hours / 24)} days${hours % 24 ? ` ${hours % 24} h` : ''}`;
   const rest = minutes % 60;
   return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
 }
 
-/** What a muted member is told about their mute. */
-export function guildMuteText(mute: Pick<GuildMuteInfo, 'until'>, now: number): string {
+/** What a muted member is told about their mute, which covers alliance chat too. */
+export function guildMuteText(mute: Pick<GuildMuteInfo, 'until'>, now: number, allied: boolean): string {
+  const where = allied ? 'guild or alliance chat' : 'guild chat';
   return mute.until === null
-    ? 'You can\'t post in guild chat until your mute is lifted.'
-    : `You can post in guild chat again in ${waitText(mute.until - now)}.`;
+    ? `You can't post in ${where} until your mute is lifted.`
+    : `You can post in ${where} again in ${waitText(mute.until - now)}.`;
 }
 
 export const GUILD_LOG_KINDS = [
@@ -160,6 +166,8 @@ export const GUILD_LOG_KINDS = [
   'accepted', 'declined', 'muted', 'unmuted', 'message_removed', 'cleared',
   'bank_limits', 'event_planned', 'event_cancelled', 'achievement',
   'war_team', 'war_won', 'war_kept', 'war_lost', 'war_failed',
+  'level', 'perk',
+  'ally_joined', 'ally_ended',
 ] as const;
 export type GuildLogKind = typeof GUILD_LOG_KINDS[number];
 
@@ -177,7 +185,7 @@ export interface GuildLogEntry {
   field?: 'motd' | 'description' | 'tag' | 'finder' | 'event';
   /** With `muted`: how long for; null is until someone lifts it. */
   minutes?: GuildMuteMinutes;
-  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. With the `war_` kinds: the room's name, absent when the reader hasn't found it. */
+  /** With `event_planned` and `event_cancelled`: the event's title, absent once staff removed it. With `achievement`: its id. With `level`: the level reached. With `perk`: the perk's name. With the `ally_` kinds: the other guild's name. With the `war_` kinds: the room's name, absent when the reader hasn't found it. */
   detail?: string;
   /** With the `war_` kinds, in the saved log only. */
   roomId?: string;
@@ -352,9 +360,11 @@ export interface ClientDeleteGuildMessageMessage {
 }
 
 export type ClientGuildMessage =
+  | ClientGuildAllianceMessage
   | ClientGuildBankMessage
   | ClientGuildEventMessage
   | ClientGuildWarMessage
+  | ClientGuildLevelMessage
   | ClientRequestGuildAchievementsMessage
   | ClientApplyGuildMessage
   | ClientWithdrawGuildApplicationMessage

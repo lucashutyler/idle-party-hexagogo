@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlayerPlace, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { PlayerLook, PlayerPlace, ServerStateMessage } from '@idle-party-rpg/shared';
 import { SocialScreen } from '../src/screens/SocialScreen';
 import { dismissTop } from '../src/ui/ModalStack';
 import { dismissMapToast } from '../src/ui/MapToast';
@@ -64,7 +64,7 @@ function setup() {
     requestPlayerLocations: vi.fn(() => true),
     onPlayerProfile: (l: (profile: unknown) => void) => { profileListener = l; return () => {}; },
     onGuildList: () => () => {},
-    onDungeonRecords: () => () => {},
+    onDungeonRecords: () => () => {}, onSeason: () => () => {}, sendRequestSeason: () => true,
     onFriendInvites: () => () => {},
     onConnection: () => () => {},
     onGuildLeaderboard: (l: (message: unknown) => void) => { scoresListener = l; return () => {}; },
@@ -77,9 +77,12 @@ function setup() {
   }) as unknown as GameClient;
 
   const worldCache = {
+    hasArenas: () => false,
     getSkillContent: () => ({ skills: {} }),
     getTileOn: () => ({ zone: 'zone_key' }),
     getSlotSchedule: () => [],
+    foundDungeons: () => [{ id: 'vault', name: 'The <b>Vault', floors: [] }],
+    getDungeon: (id: string) => id === 'vault' ? { id, name: 'The <b>Vault', floors: [] } : undefined,
   } as unknown as WorldCache;
   const screen = new SocialScreen('social', gameClient, worldCache);
 
@@ -435,6 +438,18 @@ describe('SocialScreen confirmations', () => {
       t.screen.onDeactivate();
     });
 
+    it.each([
+      ['.social-kick-btn[data-username="bob"]'],
+      ['.social-party-leave-btn'],
+    ])('%s says that every pot goes with a roguelike run', (selector) => {
+      const t = setup();
+      t.push([], partyOfThree, { dungeon: { ...inDungeon.dungeon, roguelike: { boons: [], pot: { gold: 1240, itemCount: 6 } } } });
+      t.screen.onActivate();
+      (document.querySelector(selector) as HTMLButtonElement).click();
+      expect(confirmBody()).toContain(`${RUN_ENDS} Everyone in it loses their pot. Yours holds 1,240 gold and 6 items.`);
+      t.screen.onDeactivate();
+    });
+
     it('asks before accepting an invite, with the same warning', async () => {
       const t = setup();
       t.push(['dave'], partyOfThree, inDungeon);
@@ -449,6 +464,15 @@ describe('SocialScreen confirmations', () => {
       t.acceptBtn('dave')!.click();
       await answerConfirm(true);
       expect(t.send('sendAcceptPartyInvite')).toHaveBeenCalledWith('party_dave');
+      t.screen.onDeactivate();
+    });
+
+    it('says nothing of an empty pot to a lone player', () => {
+      const t = setup();
+      t.push(['dave'], {}, { dungeon: { ...inDungeon.dungeon, roguelike: { boons: [], pot: { gold: 0, itemCount: 0 } } } });
+      t.screen.onActivate();
+      t.acceptBtn('dave')!.click();
+      expect(confirmBody()).toBe('You will leave your current party. Your dungeon run will end.');
       t.screen.onDeactivate();
     });
 
@@ -905,6 +929,38 @@ describe('SocialScreen guild creation', () => {
   });
 });
 
+describe('SocialScreen guild alliance', () => {
+  const guildWith = (role: string, over: object) => ({ guild: { id: 'g1', name: 'Lanterns', leaderUsername: role === 'leader' ? 'alice' : 'bob', createdAt: 1 }, guildMembers: [{ username: 'alice', role }], ...over });
+  const owls = { guildId: 'g2', name: 'Owls', tag: 'OWL', leaderUsername: 'olga', memberCount: 1 };
+
+  it('shows every member the ally, and says it changes nothing for guild rooms where there are any', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], guildWith('member', {}));
+    t.screen.setSubTab('guild');
+    expect(document.querySelector('.guild-ally')).toBeNull();
+    t.push([], guildWith('member', { guildAlliance: { ...owls, id: 'a1', since: 1 } }));
+    const card = document.querySelector('.guild-ally')!.textContent!;
+    expect(card).toContain('Owls [OWL]');
+    expect(card).toContain('Leader: olga');
+    expect(card).toContain('1 member, allied since');
+    expect(card).not.toContain('guild rooms');
+    t.push([], guildWith('member', { guildAlliance: { ...owls, id: 'a1', since: 1 }, guildWarRev: 0 }));
+    expect(document.querySelector('.guild-ally')!.textContent).toContain('an alliance has no effect on guild rooms');
+  });
+
+  it('counts the offers waiting on the leader and opens the window', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], guildWith('leader', { guildAllianceOffers: [{ ...owls, createdAt: Date.now() }] }));
+    t.screen.setSubTab('guild');
+    expect(t.badge('guild')).toBe('1');
+    expect(document.querySelector('.guild-ally')!.textContent).toContain('Owls offers your guild an alliance.');
+    document.querySelector<HTMLElement>('[data-guild-tool="alliance"]')!.click();
+    expect(document.querySelector('.guild-alliance-form')).not.toBeNull();
+  });
+});
+
 describe('SocialScreen guild applications', () => {
   afterEach(() => {
     while (dismissTop());
@@ -912,6 +968,20 @@ describe('SocialScreen guild applications', () => {
     sessionStorage.clear();
   });
   const member = { guild: { id: 'g1', name: 'Lanterns', leaderUsername: 'alice', createdAt: 1 }, guildMembers: [{ username: 'alice', role: 'leader' }, { username: 'bob', role: 'member' }] };
+
+  it('shows a new title and badge on an open member list, and takes them off again', () => {
+    const t = setup();
+    const push = (look?: PlayerLook): void => t.push([], { ...member, allPlayers: [{ username: 'bob', ...(look && { look }) }] });
+    push();
+    t.screen.setSubTab('guild');
+    t.screen.onActivate();
+    const worn = (): (string | null | undefined)[] => ['.look-title', '.look-badge'].map(part => document.querySelector(`.social-guild-members [data-username="bob"] ${part}`)?.textContent);
+    expect(worn()).toEqual([undefined, undefined]);
+    push({ title: 'the Early', badge: { id: 'medal', emoji: '🏅', name: 'Medal' } });
+    expect(worn()).toEqual(['the Early', '🏅']);
+    push();
+    expect(worn()).toEqual([undefined, undefined]);
+  });
 
   it('counts open applications and answers them', () => {
     const t = setup();
@@ -954,6 +1024,32 @@ describe('SocialScreen guild applications', () => {
     expect(t.panel().querySelector('i')).toBeNull();
     document.querySelector<HTMLButtonElement>('.social-guild-withdraw-btn')!.click();
     expect(t.send('sendWithdrawGuildApplication')).toHaveBeenCalledWith('g2');
+  });
+
+  it('shows and names what the player on a profile wears', () => {
+    const t = setup();
+    t.screen.onActivate();
+    t.push([], { guild: null, allPlayers: [{ username: 'bob' }] });
+    const bob = { username: 'bob', level: 1, className: 'Knight', equipment: {}, itemDefinitions: {}, equippedSkills: [], partyMembers: [], guildName: null };
+    t.screen['showPlayerProfile']('bob');
+    t.profile({ ...bob, look: { dye: ['#446633'], companion: { id: 'fox', emoji: '🦊' }, title: 'the Early' }, wornNames: { dye: 'Moss', companion: 'Fox' } });
+    const body = document.querySelector('.player-profile-body')!;
+    expect(body.querySelector('.profile-portrait[data-dye] .look-companion')).not.toBeNull();
+    expect(body.querySelector('.look-title')!.textContent).toBe('the Early');
+    expect(body.querySelector('.look-worn')!.textContent).toBe('Dye: Moss · Companion: Fox');
+    dismissTop();
+    t.screen['showPlayerProfile']('bob');
+    t.profile({
+      ...bob, equipment: { ring: 'rime_ring' },
+      setDefinitions: { rime: { id: 'rime', name: 'Rime', itemIds: ['rime_ring'], breakpoints: [{ piecesRequired: 1, bonuses: {}, look: { effect: 'frost', color: '#8fd8ff', name: 'Hoar & Rime' } }] } },
+    });
+    expect(document.querySelector('.profile-portrait')!.firstElementChild!.getAttribute('data-effect')).toBe('frost');
+    expect(document.querySelector('.player-profile-body .look-worn')!.textContent).toBe('Set look: Hoar & Rime');
+    dismissTop();
+    t.screen['showPlayerProfile']('bob');
+    t.profile(bob);
+    expect(document.querySelector('.player-profile-body')!.querySelector('[data-dye], .look-companion, .look-title, .look-worn, .set-look')).toBeNull();
+    dismissTop();
   });
 
   it('applies from a profile, and lets the player try again after a refusal', () => {
@@ -1543,6 +1639,25 @@ describe('user popup', () => {
     expect(document.querySelector('.player-profile-overlay')).toBeNull();
   });
 
+  it('names the gems, enchant and salvage of a profile\'s item, which the viewer may never have owned', () => {
+    const key = 'boots~sruby~eflame';
+    const def = (id: string, name: string, extra = {}) => ({ id, name, rarity: 'common', ...extra });
+    const t = setup();
+    t.push([]);
+    (t.screen as unknown as { renderPlayerProfileModal(p: unknown): void }).renderPlayerProfileModal({
+      username: 'bob', className: 'Knight', level: 3, equipment: { foot: key }, setDefinitions: {}, skillLoadout: { equippedSkills: [] }, partyMembers: [],
+      itemDefinitions: {
+        [key]: def(key, 'Lava Boots', { equipSlot: 'foot', salvage: [{ itemId: 'scrap', quantity: 1 }], variant: { baseId: 'boots', upgrade: 0, sockets: ['ruby'], enchantId: 'flame' } }),
+        ruby: def('ruby', 'Bright Ruby'), flame: def('flame', 'Flame Rune'), scrap: def('scrap', 'Metal Scrap'),
+      },
+    });
+    document.querySelector<HTMLElement>(`.profile-slot-square[data-item-id="${key}"]`)!.click();
+    const popup = document.querySelector('.profile-item-popup-overlay')!.textContent;
+    for (const line of ['Sockets: Bright Ruby', 'Enchant: Flame Rune', 'Metal Scrap']) expect(popup).toContain(line);
+    dismissTop();
+    dismissTop();
+  });
+
   it('lists a profile\'s Attack as always on, on content that has one', () => {
     const skills = { knight_attack: { id: 'knight_attack', name: 'Attack', description: '', className: 'Knight', type: 'attack', unlockLevel: 1, sortOrder: 0, charge: 3.6, recovery: 0 } };
     const t = setup();
@@ -1597,6 +1712,24 @@ describe('SocialScreen finding people', () => {
     expect(document.querySelector('.social-user-row')!.textContent).toContain('Wants a party');
   });
 
+  const mentoring = { on: false, minLevel: 30, newcomerMaxLevel: 10, xpPercent: 15 };
+  const filters = () => [...document.querySelectorAll<HTMLElement>('.social-people-filter')].map(b => b.dataset.filter);
+
+  it('lists and badges mentors, and falls back to Online once mentoring is off', () => {
+    const allPlayers = everyone.map(p => (p.username === 'dan' ? p : { ...p, mentor: true }));
+    const t = open('all', { allPlayers, mentoring });
+    (document.querySelector('.social-people-filter[data-filter="mentors"]') as HTMLButtonElement).click();
+    expect(names()).toEqual(['cara', 'bob']);
+    expect(document.querySelector('.social-user-row .mentor-tag')!.textContent).toBe('Mentor');
+    expect(filters().indexOf('mentors')).toBe(filters().indexOf('wants') + 1);
+    t.push([], { allPlayers, mentoring, onlinePlayers: ['alice'] }, { character: { inventory: {}, level: 10 } });
+    expect(filters().slice(0, 2)).toEqual(['here', 'mentors']);
+    t.push([], { allPlayers: everyone, onlinePlayers: ['alice', 'dan'] });
+    expect(filters()).not.toContain('mentors');
+    expect(names()).toEqual(['dan']);
+    expect(document.querySelector('.mentor-tag')).toBeNull();
+  });
+
   it('asks for places only while a tab shows them, and drops them on leaving', () => {
     const t = setup();
     const ask = t.gameClient.requestPlayerLocations as unknown as ReturnType<typeof vi.fn>;
@@ -1610,6 +1743,119 @@ describe('SocialScreen finding people', () => {
     t.screen.onDeactivate();
     t.screen.onActivate();
     expect(document.querySelector('.social-user-note')).toBeNull();
+  });
+});
+
+describe('SocialScreen inn notice', () => {
+  const notice = (over = {}) => ({ innNotice: { aims: ['level', 'newcomers'], postedAt: Date.now(), expiresAt: Date.now() + 2 * 86_400_000, ...over } });
+  const line = () => document.querySelector('[aria-label="Your inn notice"]');
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('shows the player\'s own notice with a way to take it down, and nothing without one', () => {
+    const t = setup();
+    t.push([]);
+    t.screen.setSubTab('party');
+    t.screen.onActivate();
+    expect(line()).toBeNull();
+    t.push([], {}, notice());
+    expect(line()!.textContent).toMatch(/on the inn board until.*Leveling, New players welcome/s);
+    line()!.querySelector('button')!.click();
+    expect(t.send('sendRemoveInnNotice')).toHaveBeenCalledTimes(1);
+    t.push([], {}, notice({ expiresAt: Date.now() - 1 }));
+    expect(line()).toBeNull();
+  });
+});
+
+describe('SocialScreen mentoring', () => {
+  afterEach(() => {
+    while (dismissTop()) { /* drain */ }
+    document.body.innerHTML = '';
+  });
+
+  const mentoring = { on: false, minLevel: 30, newcomerMaxLevel: 10, xpPercent: 15 };
+  const chip = () => document.querySelector<HTMLButtonElement>('.party-mentor-chip')!;
+  const note = () => document.getElementById(chip().getAttribute('aria-describedby')!)!.textContent;
+  const bonus = () => document.querySelector('.party-hero-bonus')?.textContent ?? null;
+  const self = (level: number) => ({ character: { inventory: {}, level } });
+  function open(social: SocialPatch, level = 30) {
+    const t = setup();
+    t.push([], social, self(level));
+    t.screen.setSubTab('party');
+    t.screen.onActivate();
+    return t;
+  }
+
+  it('shows nothing while the world has no mentoring', () => {
+    open({});
+    expect(chip()).toBeNull();
+    expect(bonus()).toBeNull();
+  });
+
+  it('turns the offer on and off', () => {
+    const t = open({ mentoring });
+    expect(chip().getAttribute('aria-pressed')).toBe('false');
+    expect(note()).toContain('level 10 or lower, you both earn 15% more XP against monsters up to 5 levels above them');
+    chip().click();
+    expect(t.send('sendSetMentor')).toHaveBeenLastCalledWith(true);
+    t.push([], { mentoring: { ...mentoring, on: true } });
+    expect(chip().getAttribute('aria-pressed')).toBe('true');
+    chip().click();
+    expect(t.send('sendSetMentor')).toHaveBeenLastCalledWith(false);
+    expect(t.send('sendSetPartyAutoAccept')).not.toHaveBeenCalled();
+  });
+
+  it('keeps focus on the offer when it turns on', () => {
+    const t = open({ mentoring });
+    chip().focus();
+    chip().click();
+    const before = chip();
+    t.push([], { mentoring: { ...mentoring, on: true } });
+    expect(chip()).not.toBe(before);
+    expect(document.activeElement).toBe(chip());
+  });
+
+  it('says why below the level, and still lets an old offer be taken back', () => {
+    const t = open({ mentoring }, 29);
+    expect(chip().disabled).toBe(true);
+    expect(note()).toMatch(/^You can mentor from level 30\./);
+    t.push([], { mentoring }, self(30));
+    expect(chip().disabled).toBe(false);
+    t.push([], { mentoring: { ...mentoring, on: true } }, self(4));
+    expect(chip().disabled).toBe(false);
+    expect(note()).toMatch(/^You are a mentor again from level 30\. Until you pass level 10, you and a mentor/);
+  });
+
+  it('tells the players who earn the bonus how far it goes', () => {
+    const roster = (bob: number, carol: number, mentor = true) => [
+      { username: 'alice', level: 30, ...(mentor ? { mentor } : {}) }, { username: 'bob', level: bob }, { username: 'carol', level: carol },
+    ];
+    const party = { ...partyOfThree, mentoring };
+    const t = open({ ...party, allPlayers: roster(4, 7) });
+    expect(bonus()).toBe('Mentor bonus: +15% XP against monsters up to level 12.');
+    expect(document.querySelectorAll('.social-party-roster .mentor-tag')).toHaveLength(1);
+    t.push([], { ...party, allPlayers: roster(4, 11) });
+    expect(bonus()).toBe('Mentor bonus: +15% XP against monsters up to level 9.');
+    t.push([], { ...party, allPlayers: roster(11, 11) });
+    expect(bonus()).toBeNull();
+    t.push([], { ...party, allPlayers: roster(4, 7, false) });
+    expect(bonus()).toBeNull();
+    const byBob = [{ username: 'alice', level: 20 }, { username: 'bob', level: 30, mentor: true }, { username: 'carol', level: 4 }];
+    t.push([], { ...party, allPlayers: byBob }, self(20));
+    expect(bonus()).toBeNull();
+    t.push([], { ...party, allPlayers: byBob }, self(4));
+    expect(bonus()).toBe('Mentor bonus: +15% XP against monsters up to level 9.');
+  });
+
+  it('badges a mentor in their popup and profile', () => {
+    const t = open({ mentoring, allPlayers: [{ username: 'bob', level: 30, mentor: true }], onlinePlayers: ['bob'] });
+    const anchor = document.body.appendChild(document.createElement('button'));
+    t.screen.showUserPopup('bob', anchor);
+    expect(document.querySelector('.user-popup-menu .mentor-tag')).not.toBeNull();
+    dismissTop();
+    const profile = { username: 'bob', level: 30, className: 'Knight', equipment: {}, itemDefinitions: {}, equippedSkills: [], partyMembers: [], guildName: null };
+    t.screen['showPlayerProfile']('bob');
+    t.profile({ ...profile, mentor: true });
+    expect(document.querySelector('.profile-class')!.textContent).toBe('Knight Mentor');
   });
 });
 
@@ -1687,6 +1933,57 @@ describe('SocialScreen invite a friend', () => {
     expect(text).toContain('Came by an invite link');
     expect(text).toContain('bob invited you');
     expect(text).not.toContain('said yes to your request');
+    t.screen.onDeactivate();
+  });
+
+  it('offers the dungeon finder to who leads a party with room', () => {
+    const t = setup();
+    t.push([]);
+    t.screen.onActivate();
+    expect(document.querySelector('.party-finder-look')).not.toBeNull();
+    const members = [{ username: 'alice', role: 'member', gridPosition: 4 }, { username: 'bob', role: 'owner', gridPosition: 1 }];
+    t.push([], { party: { id: 'p', members, henchmen: [] } });
+    expect(document.querySelector('.party-finder-look')).toBeNull();
+    t.screen.onDeactivate();
+  });
+
+  it('keeps focus on the finder\'s button when a group is offered', () => {
+    const t = setup();
+    t.push([], {}, { dungeonFinder: { step: 'queued', dungeonIds: ['vault'], since: Date.now() } });
+    t.screen.onActivate();
+    const open = () => document.querySelector<HTMLButtonElement>('.party-finder-open')!;
+    open().focus();
+    t.push([], {}, { dungeonFinder: { step: 'offer', groupId: 'g', dungeonId: 'vault', expiresAt: Date.now() + 45_000, seats: [], accepted: 0 } });
+    expect(open().textContent).toBe('Answer');
+    expect(document.activeElement).toBe(open());
+    t.screen.onDeactivate();
+  });
+
+  it('shows what the dungeon finder is doing, and leaves the group\'s invite to it', () => {
+    const t = setup();
+    t.push([], {}, { dungeonFinder: { step: 'queued', dungeonIds: ['vault'], since: Date.now() } });
+    t.screen.onActivate();
+    expect(document.querySelector('.party-finder-look')).toBeNull();
+    const card = () => document.querySelector('.party-need')!;
+    expect(card().textContent).toContain('Looking for a group');
+    expect(card().textContent).toContain('The <b>Vault');
+    expect(card().querySelector('.party-finder-open')!.textContent).toBe('Show');
+
+    const invite = { partyId: 'p9', inviterUsername: 'bob', targetUsername: 'alice', timestamp: 1, finder: true, accepted: true };
+    const members = [{ username: 'alice', here: false, ready: false }, { username: 'bob', here: true, ready: false }];
+    t.push([], { pendingInvites: [invite] }, { dungeonFinder: { step: 'gathering', groupId: 'g', dungeonId: 'vault', roomId: 'r', expiresAt: Date.now() + 60_000, members } });
+    expect(document.querySelectorAll('.party-need')).toHaveLength(1);
+    expect(card().textContent).toContain('1 of 2 at the entrance');
+
+    t.push([], { pendingInvites: [{ ...invite, accepted: false }] }, { dungeonFinder: { step: 'gathering', groupId: 'g', dungeonId: 'vault', roomId: 'r', expiresAt: Date.now() + 60_000, members } });
+    expect(card().textContent).toContain('You stopped on the way');
+    expect(card().querySelector('.party-finder-open')!.textContent, 'nothing was asked').toBe('Show');
+    t.push([], {}, { dungeonFinder: { step: 'ready', groupId: 'g', dungeonId: 'vault', roomId: 'r', expiresAt: Date.now() + 60_000, members } });
+    expect(card().querySelector('.party-finder-open')!.textContent).toBe('Answer');
+
+    t.push([], { pendingInvites: [invite] });
+    expect(document.querySelectorAll('.party-need'), 'the trip shows as usual once the group is gone').toHaveLength(1);
+    expect(card().textContent).not.toContain('at the entrance');
     t.screen.onDeactivate();
   });
 

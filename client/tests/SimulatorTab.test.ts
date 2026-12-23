@@ -57,6 +57,11 @@ describe('simulator party', () => {
     expect(mage.equippedSkills).toEqual(firstSkills(mage, SIM));
   });
 
+  it('fights under the game rules of the version on screen', () => {
+    const gameRules = { soloHelp: { archerPercent: 10 } };
+    expect(simContentOf({ ...CONTENT, gameRules }).gameRules).toBe(gameRules);
+  });
+
   it('offers a skill that gear grants while it is worn', () => {
     const knight = newCharacter('Knight', 60, 5, 'A', SIM);
     const slot = SEED_SKILL_SLOT_SCHEDULES.Knight.findIndex(s => s.type === 'active');
@@ -195,6 +200,33 @@ describe('SimulatorTab', () => {
     const name = el('.sim-unit-name').textContent!;
     expect(name).toContain('🛡️');
     expect(name).not.toContain('.png');
+  });
+
+  it('sets the boons a party has taken by a roguelike floor', () => {
+    const { dungeons } = CONTENT;
+    const boon = (id: string, extra: object) => ({ id, name: id, icon: '*', weight: 1, target: { kind: 'party' }, bonuses: { percentHp: 25 }, ...extra });
+    CONTENT.dungeons = { ...dungeons, maze: { id: 'maze', name: 'Maze', floors: [], roguelike: {
+      floorCount: 2, bands: [{ ...FLOOR, fromFloor: 1, toFloor: 2 }], boons: [boon('hide', { maxPicks: 2 }), boon('oath', { target: { kind: 'class', className: 'Mage' } })],
+    } } } as unknown as ContentData['dungeons'];
+    const health = () => { click('start'); return Number(/([\d,]+)\s*$/.exec(el('.sim-unit-hp').textContent!)![1].replace(',', '')); };
+    const boonField = (id: string) => el<HTMLInputElement>(`[data-field="boon"][data-key="${id}"]`);
+    const setBoon = (id: string, value: string) => { boonField(id).value = value; boonField(id).dispatchEvent(new Event('change', { bubbles: true })); };
+    try {
+      pick('fight-kind', 'floor');
+      expect(container.querySelector('.sim-boons')).toBeNull();
+      pick('fight-id', '1:maze');
+      const plain = health();
+      setBoon('oath', '1');
+      expect(health(), 'a Mage\'s boon does nothing for a Knight').toBe(plain);
+      setBoon('hide', '9');
+      expect(boonField('hide').value).toBe('2');
+      expect(health()).toBeGreaterThan(plain * 1.3);
+      pick('fight-id', '0:hall');
+      expect(container.querySelector('.sim-boons')).toBeNull();
+      expect(health()).toBe(plain);
+    } finally {
+      CONTENT.dungeons = dungeons;
+    }
   });
 
   it('replays the same fight from the same seed', () => {

@@ -6,12 +6,15 @@ import { COMBAT_STEP_MS } from './CombatTiming.js';
 import { createRng } from './combat/CombatRng.js';
 import type { DamageTally } from './DamageTally.js';
 import { emptyDamageTally, noteDamage, sumDamageTallies } from './DamageTally.js';
+import { ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, MAX_ELEMENT_RESIST_PERCENT } from './Elements.js';
 import type { EncounterDefinition } from './EncounterTypes.js';
 import { createPack } from './EncounterTypes.js';
 import type { SimResult } from './Forecast.js';
 import { defaultHorizonMs, outcomeOf, quantile, seedFromKey, wilsonInterval } from './Forecast.js';
 import { NO_CONDITIONS, fightModifiers } from './FightModifiers.js';
 import type { RoomEffect } from './FightModifiers.js';
+import { activeSoloHelp } from './GameRules.js';
+import type { GameRules } from './GameRules.js';
 import type { GridShape } from './GridShape.js';
 import type { HenchmanDefinition, HiredHenchman } from './HenchmanTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
@@ -19,6 +22,8 @@ import { itemTableOf, resolveItemVariant } from './ItemVariants.js';
 import { effectiveMonsterLevel, effectiveMonsterTier } from './MonsterLevels.js';
 import type { MonsterDefinition } from './MonsterTypes.js';
 import type { PlayerCombatSource } from './PlayerCombatant.js';
+import { rollTwist } from './RoguelikeTypes.js';
+import type { RoguelikeBand } from './RoguelikeTypes.js';
 import { buildPlayerCombatant, withHires } from './PlayerCombatant.js';
 import type { SetDefinition } from './SetTypes.js';
 import { computeGrantedSkillIds } from './SetTypes.js';
@@ -37,6 +42,7 @@ export interface SimContent {
   encounters: Record<string, EncounterDefinition>;
   henchmen: Record<string, HenchmanDefinition>;
   skills: SkillContent;
+  gameRules?: GameRules;
 }
 
 /** Where the fight happens: what a room or a dungeon floor hands `createPack`. */
@@ -46,6 +52,8 @@ export interface SimPlace {
   floorGrid?: GridShape;
   /** A room's effects at work. Their hours are not read here. */
   effects?: readonly RoomEffect[];
+  /** A roguelike floor's band: each fight draws its own twist. */
+  twists?: Pick<RoguelikeBand, 'twists' | 'twistChance'>;
   /** Henchmen wait outside a dungeon. */
   dungeon?: boolean;
 }
@@ -69,7 +77,7 @@ export interface SimChange {
 
 export const SIM_FIELDS = {
   monster: ['hp', 'damage', 'attackInterval', 'level'],
-  item: ['bonusAttackMin', 'bonusAttackMax', 'damageReductionMin', 'damageReductionMax', 'magicReductionMin', 'magicReductionMax'],
+  item: ['bonusAttackMin', 'bonusAttackMax', 'damageReductionMin', 'damageReductionMax', 'magicReductionMin', 'magicReductionMax', ...ELEMENT_RESIST_FIELDS],
   henchman: ['maxHp', 'baseDamage', 'level'],
   character: ['level', 'maxHp', 'baseDamage'],
 } as const satisfies Record<SimTargetKind, readonly string[]>;
@@ -78,7 +86,7 @@ export const SIM_FIELD_LABELS: Record<string, string> = {
   hp: 'HP', maxHp: 'Max HP', damage: 'Damage', baseDamage: 'Base damage', attackInterval: 'Seconds between actions', level: 'Level',
   bonusAttackMin: 'Attack (min)', bonusAttackMax: 'Attack (max)',
   damageReductionMin: 'Armor (min)', damageReductionMax: 'Armor (max)',
-  magicReductionMin: 'Magic armor (min)', magicReductionMax: 'Magic armor (max)',
+  magicReductionMin: 'Magic armor (min)', magicReductionMax: 'Magic armor (max)', ...ELEMENT_RESIST_LABELS,
 };
 
 /** A setup with its stats worked out, ready to fight any number of times. */
@@ -163,6 +171,9 @@ export function simChangeProblem({ target, id, field, value }: SimChange, setup:
   if (!Number.isFinite(value) || value < 0) return `${label} must be a number, 0 or more.`;
   const least = field === 'level' || field === 'hp' || field === 'maxHp' ? 1 : 0;
   if (value < least) return `${label} must be at least ${least}.`;
+  if ((ELEMENT_RESIST_FIELDS as readonly string[]).includes(field) && !(Number.isInteger(value) && value <= MAX_ELEMENT_RESIST_PERCENT)) {
+    return `${label} must be a whole number from 0 to ${MAX_ELEMENT_RESIST_PERCENT}.`;
+  }
   if (field === 'level' && !Number.isInteger(value)) return 'Level must be a whole number.';
   return undefined;
 }
@@ -234,8 +245,10 @@ export function prepareSim(setup: SimSetup, content: SimContent): SimFight | { p
 export function openSimFight({ players, place, content }: SimFight, seed: number, run = 0): { state: PartyCombatState; rng: () => number } {
   const rng = createRng(seedFromKey(`${seed}:${run}`));
   const { monsters, monsterGrid } = createPack(place.zoneId, content.monsters, content.zones, content.encounters, place.table, rng, place.floorGrid);
-  const modifiers = fightModifiers(NO_CONDITIONS, place.effects?.map(({ window: _window, ...effect }) => effect));
-  return { state: createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers }), rng };
+  const effects = [...place.effects ?? [], ...(place.twists && rollTwist(place.twists, rng)?.effects) ?? []];
+  const modifiers = fightModifiers(NO_CONDITIONS, effects.map(({ window: _window, ...effect }) => effect));
+  const soloHelp = place.dungeon ? null : activeSoloHelp(content.gameRules);
+  return { state: createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers, soloHelp }), rng };
 }
 
 export function stepSimFight({ state, rng }: { state: PartyCombatState; rng: () => number }): TickResult {

@@ -23,8 +23,9 @@ export function scheduleWarningHtml(waiting: ScheduledDeploy | undefined, versio
     : `"${escapeHtml(waiting.versionName)}" is set to deploy at ${when}. If you deploy this now, that one will be refused, because the live version will have changed.`}</div>`;
 }
 
-export function deployedText({ relocated, warnings }: DeployOutcome): string {
-  const moved = `Deployed. ${relocated} ${relocated === 1 ? 'party was' : 'parties were'} moved to the starting room.`;
+export function deployedText({ relocated, warnings, backup }: DeployOutcome): string {
+  const kept = backup ? `\n\nThe live game had changes that no version held. They are kept in the version "${backup.name}".` : '';
+  const moved = `Deployed. ${relocated} ${relocated === 1 ? 'party was' : 'parties were'} moved to the starting room.${kept}`;
   if (warnings.length === 0) return moved;
   const more = warnings.length - WARNINGS_LISTED;
   return [moved, '', 'It is live, but these are now broken:', ...warnings.slice(0, WARNINGS_LISTED).map(text => `- ${text}`), ...(more > 0 ? [`And ${more} more.`] : [])].join('\n');

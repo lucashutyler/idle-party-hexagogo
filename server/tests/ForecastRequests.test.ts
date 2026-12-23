@@ -115,6 +115,37 @@ describe('request_forecast', () => {
     expect(ask().endsWith('|dungeon:pit:0')).toBe(true);
   });
 
+  it('counts a run\'s boons only for the dungeon the party is in', async () => {
+    const band = { fromFloor: 1, toFloor: 2, gridShape: { cols: 3, rows: 3 }, encounterTable: [{ encounterId: 'warlord_court', weight: 1 }] };
+    const boon = (id: string) => ({ id, name: id, icon: '*', weight: 1, maxPicks: 2, target: { kind: 'party' as const }, bonuses: { percentHp: 25 } });
+    const maze: DungeonDefinition = { id: 'pit', name: 'Maze', floors: [], roguelike: { floorCount: 2, bands: [band], boons: [boon('hide'), boon('bark')] } };
+    const at = `${START.col},${START.row}`;
+    const w = await forecastWorld({ dungeon: { def: maze, at } });
+    w.pm.partyBattles.setForecaster(w.svc);
+    const room = { kind: 'room' as const, tileId: tileId(START.col, START.row) };
+    const ask = (target: Parameters<typeof w.pm.handleForecastRequest>[1]) => {
+      const { sent, reply } = replies();
+      w.pm.handleForecastRequest('alice', target, reply);
+      const { key } = sent[0];
+      vi.advanceTimersByTime(50);
+      const { input } = w.stub.jobs.find(j => j.key === key)!;
+      return { key, partyKey: sent.at(-1)!.result?.partyKey, hp: (input as DungeonForecastInput).players[0].maxHp };
+    };
+    const outside = ask(room);
+    expect(w.pm.partyBattles.enterDungeon(w.partyId, 'pit')).toEqual({ success: true });
+    const { entries } = w.pm.partyBattles as unknown as { entries: Map<string, { dungeonRun?: { dungeonId: string; roguelike?: { boonIds: string[] } } }> };
+    const run = entries.get(w.partyId)!.dungeonRun!;
+    run.roguelike!.boonIds.push('hide', 'bark');
+
+    const inside = ask(room);
+    expect(inside.hp).toBe(outside.hp);
+    expect(inside.key).not.toBe(outside.key);
+    expect(inside.partyKey, 'or clients would call it stale').toBe(w.pm.partyBattles.forecastKey(w.partyId));
+    expect(ask({ kind: 'dungeon', dungeonId: 'pit' }).hp).toBeGreaterThan(outside.hp);
+    run.dungeonId = 'elsewhere';
+    expect(ask({ kind: 'dungeon', dungeonId: 'pit' }).hp).toBe(outside.hp);
+  });
+
   it('gives every member the same dungeon forecast, whatever their role', async () => {
     const w = await forecastWorld({ dungeon: { def: PIT, at: `${START.col},${START.row}` } });
     w.pm.partyBattles.setForecaster(w.svc);

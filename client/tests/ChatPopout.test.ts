@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatLineReactions, ChatMessage, ChatReactionChange, MessageRequest, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { ChatLineReactions, ChatMessage, ChatReactionChange, EmoteDefinition, MessageRequest, RemovedChatLine, ServerErrorCode, ServerStateMessage } from '@idle-party-rpg/shared';
 import { ChatPopout } from '../src/ui/ChatPopout';
 import { ChatStrip } from '../src/ui/ChatStrip';
 import type { ChatPreview } from '../src/ui/chatModel';
@@ -9,7 +9,7 @@ import { setReducedMotionOverride } from '../src/ui/motion';
 import { chatFocusTracker } from '../src/network/ChatFocusTracker';
 import { bringToFront, dismissTop, release } from '../src/ui/ModalStack';
 import { CHAT_ROW_CAP } from '../src/ui/chatModel';
-import type { GameClient } from '../src/network/GameClient';
+import { OFFLINE_NOTICE, type GameClient } from '../src/network/GameClient';
 
 type ChatListener = (msg: ChatMessage) => void;
 type SyncListener = (messages: ChatMessage[], full: boolean) => void;
@@ -108,7 +108,12 @@ describe('ChatPopout over a navigation', () => {
   });
 });
 
-function setup(initialState: ServerStateMessage | null = stateWith()) {
+const ROOM_EMOTES: EmoteDefinition[] = [
+  { id: 'wave', name: 'Wave', icon: '👋', motion: 'wave', uses: ['emote'], line: 'waves.' },
+  { id: 'cheer', name: 'Cheer <b>', icon: '🎉', motion: 'cheer', uses: ['emote'], line: 'cheers.' },
+];
+
+function setup(initialState: ServerStateMessage | null = stateWith(), emotes: EmoteDefinition[] = []) {
   document.body.innerHTML = '<div id="screen-container"></div><div id="chat-popout-root"></div>';
   const chatListeners = new Set<ChatListener>();
   const syncListeners = new Set<SyncListener>();
@@ -131,6 +136,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
     onSyncReactions: (l: (lines: ChatLineReactions[]) => void) => { syncReactionListeners.add(l); return () => syncReactionListeners.delete(l); },
     onMessageRequests: (l: (requests: MessageRequest[], full: boolean) => void) => { requestListeners.add(l); return () => requestListeners.delete(l); },
     sendReactChat: vi.fn(() => true),
+    sendUseEmote: vi.fn(() => true),
     sendAnswerMessageRequest: vi.fn(() => true),
     sendBlockUser: vi.fn(() => true),
     sendReportPlayer: vi.fn(),
@@ -149,7 +155,7 @@ function setup(initialState: ServerStateMessage | null = stateWith()) {
     sendSetChatSeen: vi.fn((_seenAt: number) => true),
   };
 
-  const chat = new ChatPopout(gameClient as unknown as GameClient);
+  const chat = new ChatPopout(gameClient as unknown as GameClient, { getEmotes: () => emotes });
   const onUserClick = vi.fn();
   chat.setOnUserClick(onUserClick);
 
@@ -1770,6 +1776,40 @@ describe('ChatPopout when the party or guild being typed to goes away', () => {
     expect(t.gameClient.sendChat).toHaveBeenCalledWith('dm', 'Mira', 'just us');
   });
 
+  it('holds alliance text once the alliance ends, on either tab, and goes back to Guild', () => {
+    const allied = (id?: string) => member({ guild: { id: 'g1', name: 'G', leaderUsername: 'boss', createdAt: 0 }, ...(id ? { guildAlliance: { id } } : {}) });
+    for (const tab of ['guild', 'all']) {
+      const t = setup(allied('a1'));
+      t.chat.open();
+      t.tab(tab).click();
+      t.select().value = 'alliance';
+      t.select().dispatchEvent(new Event('change'));
+      t.input().value = 'for both guilds';
+
+      t.pushState(allied());
+      pressEnter(t);
+
+      expect(t.tab(tab).classList.contains('active')).toBe(true);
+      expect(t.select().value).toBe(tab === 'guild' ? 'guild' : 'global');
+      expectHeld(t, 'for both guilds', 'You\'re no longer in that alliance. Your message wasn\'t sent.');
+    }
+  });
+
+  it('holds alliance text while Send is held down as the alliance ends, rather than sending it to the guild', () => {
+    const allied = (over: object) => member({ guild: { id: 'g1' }, ...over });
+    const t = setup(allied({ guildAlliance: { id: 'a1' } }));
+    t.chat.open();
+    t.tab('guild').click();
+    t.select().value = 'alliance';
+    t.select().dispatchEvent(new Event('change'));
+    t.input().value = 'mid-tap';
+    press(document.querySelector('.chat-popout-send')!);
+    t.pushState(allied({}));
+    t.clickSend();
+    vi.advanceTimersByTime(0);
+    expectHeld(t, 'mid-tap', 'You\'re no longer in that alliance. Your message wasn\'t sent.');
+  });
+
   it('says nothing when the composer was empty', () => {
     const t = setup(inGuild());
     t.chat.open();
@@ -1940,6 +1980,51 @@ describe('ChatPopout guild moderation', () => {
     expect(t.gameClient.sendDeleteGuildMessage).toHaveBeenCalledWith('c');
   });
 
+  it('picks Guild or Alliance on the Guild tab, starting at Guild, and leaves the choice on All alone', () => {
+    const t = setup(guildState('member', { guildAlliance: { id: 'a1', name: 'Owls' } }));
+    const options = () => [...t.select().options].map(o => o.value);
+    t.chat.open();
+    t.tab('guild').click();
+    expect([options(), t.select().value, t.select().disabled]).toEqual([['guild', 'alliance'], 'guild', false]);
+    t.select().value = 'alliance';
+    t.select().dispatchEvent(new Event('change'));
+    expect(t.select().dataset.ch).toBe('alliance');
+    t.input().value = 'hello allies';
+    t.clickSend();
+    expect(t.gameClient.sendChat).toHaveBeenCalledWith('alliance', 'a1', 'hello allies');
+    expect(t.gameClient.sendSetChatPreferences).not.toHaveBeenCalled();
+
+    t.tab('all').click();
+    expect(options()).toEqual(['global', 'zone', 'tile', 'guild', 'alliance', 'dm']);
+    expect(t.select().value).toBe('global');
+  });
+
+  it('puts alliance lines and their dot on the Guild tab, and a tap on the label answers there', () => {
+    const t = setup(guildState('member', { guildAlliance: { id: 'a1', name: 'Owls' } }));
+    t.chat.open();
+    t.tab('dm').click();
+    t.receive(line('x', 'Owlet', { channelType: 'alliance', channelId: 'a1' }));
+    vi.advanceTimersByTime(100);
+    expect(t.tab('guild').classList.contains('has-unread')).toBe(true);
+    t.tab('guild').click();
+    expect(t.texts()).toEqual(['from Owlet']);
+    expect(t.chat.isShowingChannel('alliance')).toBe(true);
+    document.querySelector<HTMLElement>('.chat-msg-tag-btn[data-channel="alliance"]')!.click();
+    expect(t.select().value).toBe('alliance');
+  });
+
+  it('offers removal of an alliance line only from the player\'s own guild, in the alliance they are in now', () => {
+    const t = setup(guildState('officer', { guildAlliance: { id: 'a1', name: 'Owls' } }));
+    const allied = (id: string, sender: string, senderGuildId = 'g1', channelId = 'a1') => line(id, sender, { channelType: 'alliance', channelId, senderGuildId });
+    t.sync([allied('a', 'Mira'), allied('b', 'Owlet', 'g2'), allied('c', 'Lead'), allied('d', 'Mira', 'g1', 'a0'), allied('e', 'Gone')]);
+    t.chat.open();
+    t.tab('guild').click();
+    toggle().click();
+    expect(removable()).toEqual(['a', 'e']);
+    document.querySelector<HTMLElement>('.chat-msg-remove')!.click();
+    expect(document.querySelector('.confirm-dialog')!.textContent).toContain('Everyone in both guilds will see');
+  });
+
   it('has no bar for a rank that can\'t moderate, and drops it on a demotion', () => {
     onGuildTab('member');
     expect(bar().hidden).toBe(true);
@@ -1966,6 +2051,15 @@ describe('ChatPopout guild moderation', () => {
     expect(note().textContent).toBe('You can post in guild chat again in 1 min.');
     vi.advanceTimersByTime(61_000);
     expect(note().hidden).toBe(true);
+  });
+
+  it('tells a muted member on alliance chat too', () => {
+    const t = setup(guildState('member', { guildAlliance: { id: 'a1' }, guildMutes: [{ username: 'me', until: null }] }));
+    t.chat.open();
+    t.select().value = 'alliance';
+    t.select().dispatchEvent(new Event('change'));
+    expect(document.querySelector<HTMLElement>('.chat-muted-note')!.hidden).toBe(false);
+    expect(document.querySelector('.chat-muted-note')!.textContent).toContain('guild or alliance chat');
   });
 });
 
@@ -2115,5 +2209,76 @@ describe('ChatPopout message requests', () => {
     act('bob', 'accept');
     expect(cards()).toHaveLength(1);
     expect(t.status().textContent).toContain('Not connected');
+  });
+});
+
+describe('emotes in chat', () => {
+  const button = () => document.querySelector<HTMLButtonElement>('.chat-emote-btn')!;
+  const panel = () => document.querySelector<HTMLElement>('.emote-panel')!;
+  const choice = (id: string) => panel().querySelector<HTMLButtonElement>(`[data-emote="${id}"]`)!;
+  const setChannel = (t: ReturnType<typeof setup>, channel: string) => {
+    t.select().value = channel;
+    t.select().dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const inRoom = (emotes = ROOM_EMOTES) => {
+    const t = setup(undefined, emotes);
+    t.chat.open();
+    setChannel(t, 'tile');
+    return t;
+  };
+
+  it('offers them on the room channel only, and only where there are any', () => {
+    const t = inRoom();
+    expect(button().hidden).toBe(false);
+    button().click();
+    expect(panel().hidden).toBe(false);
+    setChannel(t, 'global');
+    expect([button().hidden, panel().hidden]).toEqual([true, true]);
+    t.chat.close();
+    inRoom([]);
+    expect(button().hidden).toBe(true);
+  });
+
+  it('sends one, waits a second, closes and gives focus back', () => {
+    const t = inRoom();
+    button().click();
+    expect(button().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(choice('wave'));
+    expect(choice('cheer').textContent).toContain('Cheer <b>');
+    choice('wave').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(document.activeElement).toBe(choice('cheer'));
+    choice('cheer').click();
+    choice('wave').click();
+    expect(t.gameClient.sendUseEmote.mock.calls).toEqual([['cheer']]);
+    expect(choice('wave').getAttribute('aria-disabled')).toBe('true');
+    vi.advanceTimersByTime(1000);
+    expect(panel().hidden).toBe(true);
+    expect(document.activeElement).toBe(button());
+  });
+
+  it('closes on Escape without closing chat', () => {
+    inRoom();
+    button().click();
+    dismissTop();
+    expect(panel().hidden).toBe(true);
+    expect(button().getAttribute('aria-expanded')).toBe('false');
+    expect(document.body.dataset.chatOpen).toBe('1');
+  });
+
+  it('says why one was not sent', () => {
+    const t = inRoom();
+    button().click();
+    t.gameClient.sendUseEmote.mockReturnValueOnce(false);
+    choice('wave').click();
+    expect(t.status().textContent).toBe(OFFLINE_NOTICE);
+    choice('wave').click();
+    t.serverError('One at a time.', 'emote_refused');
+    expect(t.status().textContent).toBe('One at a time.');
+  });
+
+  it('writes the line without a colon', () => {
+    const t = inRoom();
+    t.receive({ id: 'e1', channelType: 'tile', channelId: 'r', senderUsername: 'mira', text: 'waves.', timestamp: Date.now(), kind: 'action', emoteId: 'wave' });
+    expect(t.timeline().textContent!.replace(/\s+/g, ' ')).toContain('mira waves.');
   });
 });

@@ -1,25 +1,35 @@
 import {
   OPTIONAL_NOTIFICATION_EVENTS,
   NOTIFICATION_CATEGORY_META,
+  WEEKLY_AWAY_DAYS,
   ALL_NOTIFICATION_CHANNELS,
   parseNotificationPreferences,
 } from '@idle-party-rpg/shared';
-import type { NotificationChannel, NotificationPreferences } from '@idle-party-rpg/shared';
+import type { NotificationCategory, NotificationCategoryMeta, NotificationChannel, NotificationPreferences } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { confirmDialog } from './ConfirmDialog';
 import { renderQuietHours } from './QuietHoursSettings';
 import { renderDigestSettings } from './DigestSettings';
+import type { OutsideChannel } from './DigestSettings';
+import { NO_DISCORD, renderDiscordSettings } from './DiscordSettings';
+import type { DiscordStatus } from './DiscordSettings';
 import { deferWhilePressed } from './render';
+import { keepPlace } from './sameControl';
 import { subscribeToPush, unsubscribeFromPush, getPushPermission, isPushSupported, needsHomeScreenForPush, isPushConfiguredOnServer } from '../network/PushNotifications';
 
 const CHANNEL_LABELS: Record<NotificationChannel, string> = {
   in_app: 'In-App',
   browser_push: 'Push',
   email: 'Email',
+  discord: 'Discord',
+};
+
+const CATEGORY_NOTES: Readonly<Partial<Record<NotificationCategory, string>>> = {
+  weekly: `Sent after the week ends, on Monday at 00:00 UTC. It stops if you haven't opened the game for ${WEEKLY_AWAY_DAYS} days.`,
 };
 
 /** Every category that has at least one registered event — categories with none stay hidden (no dead rows). */
-function activeCategories(hasGuildRooms: boolean): { category: string; label: string }[] {
+function activeCategories(hasGuildRooms: boolean): NotificationCategoryMeta[] {
   const withEvents = new Set(OPTIONAL_NOTIFICATION_EVENTS.map(e => e.category).filter(category => category !== 'guild_combat' || hasGuildRooms));
   return NOTIFICATION_CATEGORY_META.filter(c => withEvents.has(c.category));
 }
@@ -117,6 +127,26 @@ const HOME_SCREEN_HELP = `
 /** Why a channel can't be used right now, keyed by channel. Absent = usable. Mutated in place as async checks resolve. */
 type DisabledReasons = Partial<Record<NotificationChannel, string>>;
 
+/** Which columns the grid has, and why some can't be used. Changed in place as answers arrive. */
+interface ChannelView {
+  /** Without the ones this server doesn't have, whose saved choices stay as they are. */
+  shown: readonly NotificationChannel[];
+  disabledReasons: DisabledReasons;
+}
+
+function discordReason({ link }: DiscordStatus): string | undefined {
+  if (!link) return 'Link your account first';
+  return link.problem ? 'Our messages don\'t reach you yet' : undefined;
+}
+
+/** Returns whether the grid has to change. */
+function showDiscord(view: ChannelView, status: DiscordStatus): boolean {
+  const before = [view.shown.length, view.disabledReasons.discord];
+  view.shown = ALL_NOTIFICATION_CHANNELS.filter(channel => channel !== 'discord' || status.configured);
+  view.disabledReasons.discord = status.configured ? discordReason(status) : undefined;
+  return before[0] !== view.shown.length || before[1] !== view.disabledReasons.discord;
+}
+
 /** Two of these are equal when the server treats the settings as the same. */
 function settingsKey(prefs: NotificationPreferences | undefined): string {
   return JSON.stringify(parseNotificationPreferences(prefs));
@@ -162,19 +192,33 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
   });
 
   const disabledReasons: DisabledReasons = {};
+  const view: ChannelView = { shown: [], disabledReasons };
+  showDiscord(view, NO_DISCORD);
   if (!isPushSupported()) disabledReasons.browser_push = needsHomeScreenForPush() ? 'Needs the game on your Home Screen' : 'Not supported in this browser';
   container.innerHTML = `
     <div class="notif-quiet notif-email-problem" role="status" hidden></div>
     ${needsHomeScreenForPush() ? HOME_SCREEN_HELP : ''}
     <div class="notif-quiet notif-quiet-hours"></div>
     <div class="notif-quiet notif-digest"></div>
+    <div class="notif-quiet notif-discord" hidden></div>
     <div class="notif-prefs-channels"></div>
   `;
   renderQuietHours(container.querySelector('.notif-quiet-hours') as HTMLElement, prefs, send);
-  renderDigestSettings(container.querySelector('.notif-digest') as HTMLElement, prefs, send);
+  const digest = container.querySelector('.notif-digest') as HTMLElement;
+  renderDigestSettings(digest, prefs, send);
   const problemBox = container.querySelector('.notif-email-problem') as HTMLElement;
   const channels = container.querySelector('.notif-prefs-channels') as HTMLElement;
-  renderGrid(channels, gameClient, prefs, disabledReasons, send);
+  const paintGrid = (): void => paintGridInPlace(channels, gameClient, prefs, view, send);
+  paintGrid();
+  let hasDiscordCadence = false;
+  renderDiscordSettings(container.querySelector('.notif-discord') as HTMLElement, (status) => {
+    if (showDiscord(view, status)) deferWhilePressed(channels, paintGrid);
+    const isUsable = status.configured && status.link !== null;
+    if (isUsable === hasDiscordCadence) return;
+    hasDiscordCadence = isUsable;
+    const cadenceChannels: OutsideChannel[] = isUsable ? ['browser_push', 'email', 'discord'] : ['browser_push', 'email'];
+    deferWhilePressed(digest, () => keepPlace(digest, () => renderDigestSettings(digest, prefs, send, cadenceChannels)));
+  });
 
   const pushCheck = disabledReasons.browser_push
     ? Promise.resolve()
@@ -189,9 +233,13 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
   Promise.all([pushCheck, emailCheck]).then(() => {
     if (!channels.isConnected) return;
     if (disabledReasons.browser_push || disabledReasons.email) {
-      deferWhilePressed(channels, () => renderGrid(channels, gameClient, prefs, disabledReasons, send));
+      deferWhilePressed(channels, paintGrid);
     }
   });
+}
+
+function paintGridInPlace(...args: Parameters<typeof renderGrid>): void {
+  keepPlace(args[0], () => renderGrid(...args));
 }
 
 /**
@@ -199,10 +247,11 @@ export function renderNotificationPreferences(container: HTMLElement, gameClient
  * object on mutation — never by re-deriving from `gameClient.lastState`, which only updates once the
  * server's WS response arrives on a later event-loop tick and would otherwise clobber the just-made change.
  */
-function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: NotificationPreferences, disabledReasons: DisabledReasons, send: () => void): void {
+function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: NotificationPreferences, view: ChannelView, send: () => void): void {
+  const { shown, disabledReasons } = view;
   const categories = activeCategories(gameClient.lastState?.social?.guildWarRev !== undefined);
 
-  const unavailable = ALL_NOTIFICATION_CHANNELS.flatMap(ch => {
+  const unavailable = shown.flatMap(ch => {
     const reason = disabledReasons[ch];
     return reason ? [`${CHANNEL_LABELS[ch]}: ${reason.toLowerCase()}.`] : [];
   });
@@ -214,11 +263,11 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
     </div>
     ${unavailable.length > 0 ? `<div class="notif-prefs-unavailable">${unavailable.join(' ')}</div>` : ''}
     <div class="notif-prefs-status" role="status" style="display:none"></div>
-    <table class="notif-prefs-grid">
+    <table class="notif-prefs-grid${shown.length > 3 ? ' notif-prefs-four' : ''}">
       <thead>
         <tr>
           <th><span class="visually-hidden">About</span></th>
-          ${ALL_NOTIFICATION_CHANNELS.map(ch => `
+          ${shown.map(ch => `
             <th>
               <label class="notif-prefs-col-head${disabledReasons[ch] ? ' notif-prefs-off' : ''}">
                 <span>${CHANNEL_LABELS[ch]}</span>
@@ -232,11 +281,11 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
       </thead>
       ${categories.map(cat => `
         <tbody>
-          <tr class="notif-prefs-cat-row"><td colspan="${ALL_NOTIFICATION_CHANNELS.length + 1}">${cat.label}</td></tr>
+          <tr class="notif-prefs-cat-row"><td colspan="${shown.length + 1}">${cat.label}</td></tr>
           ${OPTIONAL_NOTIFICATION_EVENTS.filter(e => e.category === cat.category).map(evt => `
             <tr>
               <td class="notif-prefs-event-label">${evt.label}</td>
-              ${ALL_NOTIFICATION_CHANNELS.map(ch => `
+              ${shown.map(ch => `
                 <td>
                   <label class="notif-prefs-cell${disabledReasons[ch] ? ' notif-prefs-off' : ''}">
                     <input type="checkbox" data-event="${evt.eventKey}" data-channel="${ch}" aria-label="${evt.label}: ${CHANNEL_LABELS[ch]}"
@@ -247,6 +296,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
               `).join('')}
             </tr>
           `).join('')}
+          ${CATEGORY_NOTES[cat.category] ? `<tr><td class="notif-prefs-note" colspan="${shown.length + 1}">${CATEGORY_NOTES[cat.category]}</td></tr>` : ''}
         </tbody>
       `).join('')}
     </table>
@@ -327,7 +377,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
       }
       syncChannelDisabled(prefs, channel);
       send();
-      renderGrid(container, gameClient, prefs, disabledReasons, send);
+      paintGridInPlace(container, gameClient, prefs, view, send);
     });
   });
 
@@ -335,14 +385,15 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
   container.querySelectorAll<HTMLButtonElement>('.notif-prefs-bulk-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const enable = btn.dataset.bulk === 'enable';
-      // Enabling never turns on a channel the player can't actually use.
-      const enableChannels = ALL_NOTIFICATION_CHANNELS.filter(ch => !disabledReasons[ch]);
+      // Enabling never turns on a channel the player can't actually use, and leaves its choices for when they can.
+      const enableChannels = shown.filter(ch => !disabledReasons[ch]);
       for (const def of OPTIONAL_NOTIFICATION_EVENTS) {
-        prefs.events[def.eventKey] = enable ? [...enableChannels] : [];
+        const unusable = prefs.events[def.eventKey].filter(ch => !enableChannels.includes(ch));
+        prefs.events[def.eventKey] = enable ? [...enableChannels, ...unusable] : [];
       }
       for (const ch of ALL_NOTIFICATION_CHANNELS) syncChannelDisabled(prefs, ch);
       send();
-      renderGrid(container, gameClient, prefs, disabledReasons, send);
+      paintGridInPlace(container, gameClient, prefs, view, send);
     });
   });
 }

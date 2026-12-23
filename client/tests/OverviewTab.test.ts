@@ -3,7 +3,7 @@ import type { AnalyticsReport, LiveOverview } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { OVERVIEW_REFRESH_MS, OverviewTab } from '../src/admin/tabs/OverviewTab';
 
-const overview = { onlinePlayers: 3, totalAccounts: 5, totalSessions: 5, totalConnections: 4, uptime: 3700, openReports: 2, sharedDevicesToReview: 6 };
+const overview = { onlinePlayers: 3, totalAccounts: 5, totalSessions: 5, totalConnections: 4, uptime: 3700, openReports: 2, sharedDevicesToReview: 6, themesWaiting: 8, places: { taken: 640, characters: 700, cap: 1000 as number | null, full: false } };
 const live: LiveOverview = {
   battles: 7, parties: 9, activities: [{ id: 'fighting', label: 'Fighting', online: 2, offline: 5 }],
   zones: [{ id: 'z', label: '<Zed>', online: 1, offline: 2 }], rooms: [], occupiedRooms: 0, memoryMb: 321, worstDelayMs: null,
@@ -51,7 +51,19 @@ describe('OverviewTab', () => {
   it('shows live numbers with names escaped', () => {
     expect(container.textContent).toContain('321 MB');
     expect(container.textContent).toContain('1h 1m');
+    expect([...container.querySelectorAll('.admin-stats > *')].map(stat => stat.textContent!.replace(/\s+/g, ''))).toContainEqual(expect.stringMatching(/^(8Themeswaiting|Themeswaiting8)$/));
     expect(container.innerHTML).toContain('&lt;Zed&gt;');
+  });
+
+  it.each([
+    [640, 1000, '640 / 1,000', false], [899, 1000, '899 / 1,000', false], [900, 1000, '900 / 1,000', true],
+    [1003, 1000, '1,003 / 1,000 Full', true], [5000, null, '5,000 / no limit', false],
+  ])('shows %i players of %s, amber from 90%%', async (taken, cap, shown, amber) => {
+    Object.assign(overview.places, { taken, cap, full: cap !== null && taken >= cap });
+    await vi.advanceTimersByTimeAsync(OVERVIEW_REFRESH_MS);
+    const players = [...container.querySelectorAll('.admin-stat')].find(stat => stat.querySelector('.admin-stat-label')!.textContent === 'Players')!;
+    expect(players.querySelector('.admin-stat-value')!.textContent).toBe(shown);
+    expect(!!players.querySelector('.admin-stat-warn')).toBe(amber);
   });
 
   it('shows new players once per opening or range, not on the timer', async () => {

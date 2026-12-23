@@ -2,6 +2,8 @@ import type { PassiveEffectKind, SkillDefinition, SkillCardType, SkillId } from 
 import {
   COMBAT_PACE,
   findAttackSkill,
+  isDamageType,
+  isElement,
   isTimedSkill,
   paceEngineMs,
   paceRealMs,
@@ -9,9 +11,11 @@ import {
   SKILL_TRIGGER_INFO,
   getSkillCardType,
   getSkillTrigger,
+  ignoresResistances,
   paceSkillSeconds,
   skillRatingMitigation,
 } from '@idle-party-rpg/shared';
+import { ELEMENT_ICONS } from './damageTypes';
 
 const RATING_KIND_LABELS: Partial<Record<PassiveEffectKind, string>> = {
   physical_reduction: 'Physical',
@@ -25,6 +29,8 @@ export interface SkillCardSummary {
   charge: string | null;
   recovery: string | null;
   castTime: string | null;
+  /** Only when the skill sets a type of its own. */
+  damage: string | null;
   trigger: string | null;
   triggerDescription: string | null;
 }
@@ -60,15 +66,16 @@ export function summarizeSkillCard(skill: SkillDefinition, ownerClass: string = 
     charge: timed ? `Charge ${formatSeconds(snappedSeconds(skill.charge))}` : null,
     recovery: timed && !trigger ? `Recovery ${formatSeconds(snappedSeconds(skill.recovery))}` : null,
     castTime: castTime > 0 ? `Cast ${real(castTime)}` : null,
+    damage: isDamageType(skill.damageType) ? `${skill.damageType[0].toUpperCase()}${skill.damageType.slice(1)} damage${ignoresResistances(skill) ? ', ignores weaknesses and resistances' : ''}` : null,
     trigger: trigger ? SKILL_TRIGGER_INFO[trigger].label : null,
     triggerDescription: trigger ? SKILL_TRIGGER_INFO[trigger].description : null,
   };
 }
 
-/** Cooldown or charge and recovery, cast time and trigger as display fragments, in that order, omitting absent ones. */
+/** Cooldown or charge and recovery, cast time, damage type and trigger as display fragments, in that order, omitting absent ones. */
 export function skillMetaParts(skill: SkillDefinition): string[] {
   const s = summarizeSkillCard(skill);
-  return [s.cooldown, s.charge, s.recovery, s.castTime, s.trigger ? `Trigger: ${s.trigger}` : null]
+  return [s.cooldown, s.charge, s.recovery, s.castTime, s.damage, s.trigger ? `Trigger: ${s.trigger}` : null]
     .filter((p): p is string => p !== null);
 }
 
@@ -95,12 +102,13 @@ export function renderSkillCardMeta(skill: SkillDefinition, ownerClass?: string)
   const s = summarizeSkillCard(skill, ownerClass);
   const timing = [s.cooldown, s.charge, s.recovery, s.castTime].filter((p): p is string => p !== null)
     .map(p => `<span class="skill-card-meta-part">${p}</span>`).join('');
+  const damage = s.damage ? `<span class="skill-card-meta-part skill-card-meta-damage">${isElement(skill.damageType) ? `<span aria-hidden="true">${ELEMENT_ICONS[skill.damageType]}</span> ` : ''}${s.damage}</span>` : '';
   const trigger = s.trigger
     ? `<span class="skill-card-meta-trigger" title="${escapeAttr(s.triggerDescription ?? '')}"><span class="skill-card-meta-trigger-prefix">Trigger: </span>${s.trigger}</span>`
     : '';
   const line = skillComputedLine(skill);
   const computed = line ? `<span class="skill-card-meta-computed">${line}</span>` : '';
-  return `<span class="skill-card-meta" data-card-type="${s.cardType}">${renderSkillCardChip(skill)}${timing}${trigger}${computed}</span>`;
+  return `<span class="skill-card-meta" data-card-type="${s.cardType}">${renderSkillCardChip(skill)}${timing}${damage}${trigger}${computed}</span>`;
 }
 
 function escapeAttr(s: string): string {

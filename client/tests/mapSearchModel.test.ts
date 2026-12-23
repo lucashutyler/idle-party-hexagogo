@@ -12,6 +12,9 @@ const ROOMS = [
   tile('deep', 'Millstone Cave', { mapId: 'grotto', zoneName: 'Grotto', dungeonId: 'crypt' }),
   tile('door', 'Gate', { transitions: [{ mapId: 'grotto', tileId: 'secret' }], waypoint: { cost: 0 } }),
   tile('secret', 'Hidden Vault', { mapId: 'grotto', npcId: 'mira' }),
+  tile('mine', 'Dark Hole', { zoneName: 'Hills', type: 'quarry' }),
+  tile('pond', 'Still Water', { zoneName: 'Hills', type: 'quarry', harvest: { name: 'Reed bed', waitMinutes: 60, loot: [] } }),
+  tile('bare', 'Empty Pit', { zoneName: 'Hills', type: 'quarry', harvest: 'none' }),
   tile('rock', 'Mill Rock', { type: 'cliff' }),
 ];
 
@@ -21,10 +24,11 @@ const lookups = (rooms = ROOMS): MapSearchLookups => ({
   getNpc: id => (id === 'mira' ? { name: 'Mira the Miller' } as never : undefined),
   getShop: id => (id === 'store' ? { name: 'General Store' } as never : undefined),
   getDungeon: id => (id === 'crypt' ? { name: 'Sunken Crypt' } as never : undefined),
+  getTileTypeDef: id => (id === 'quarry' ? { name: 'Smelting Hall', harvest: { name: 'Copper seam', waitMinutes: 60, loot: [] } } : undefined),
   isWalkableRoom: room => room.type !== 'cliff',
 });
 
-const FOUND = ['mill', 'cafe', 'deep', 'door', 'rock', 'gone'];
+const FOUND = ['mill', 'cafe', 'deep', 'door', 'mine', 'pond', 'bare', 'rock', 'gone'];
 const state = (unlocked = FOUND) => ({ unlocked, currentMapId: 'vale', party: { col: 0, row: 0 } }) as never;
 const search = (query: string, locked: string[] = []) => searchFoundRooms(query, state(), lookups(), room => locked.includes(room.id));
 const ids = (query: string, locked?: string[]) => search(query, locked).shown.map(r => r.roomId);
@@ -39,8 +43,29 @@ describe('searchFoundRooms', () => {
     expect(ids('store')).toEqual(['cafe']);
     expect(search('crypt').shown[0]).toMatchObject({ roomId: 'deep', contents: ['Sunken Crypt'], place: 'Grotto · The Grotto' });
     expect(ids('waypoint')).toEqual(['door']);
+    const rooms = [...ROOMS, tile('quay', 'Quay', { inn: { open: true, name: 'The Lantern' } })];
+    const inns = (query: string) => searchFoundRooms(query, state(['quay']), lookups(rooms), () => false).shown;
+    expect(inns('inn')).toMatchObject([{ roomId: 'quay', contents: ['Inn'] }]);
+    expect(inns('lantern')).toMatchObject([{ roomId: 'quay', contents: ['The Lantern'] }]);
     expect(ids('green vale')).toHaveLength(3);
     expect(ids('mira green')).toEqual(['mill']);
+  });
+
+  it('finds harvest nodes, a room\'s own or its type\'s, unless the room is locked', () => {
+    expect(search('copper').shown).toMatchObject([{ roomId: 'mine', contents: ['Copper seam'] }]);
+    expect(ids('reed')).toEqual(['pond']);
+    expect(ids('copper', ['mine'])).toEqual([]);
+  });
+
+  it('finds a kind of room by its type name once a recipe the player sees starts there', () => {
+    const { shown } = searchFoundRooms('smelting', { ...(state() as object), craftingCatalog: { recipes: [{ stationTypeIds: ['quarry'] }] } } as never, lookups(), () => false);
+    expect(shown.map(r => r.name)).toEqual(['Dark Hole', 'Empty Pit', 'Still Water']);
+    expect(shown.every(r => r.contents.includes('Smelting Hall'))).toBe(true);
+    expect(ids('smelting')).toEqual([]);
+  });
+
+  it('says which rooms are locked', () => {
+    expect(search('mill', ['deep']).shown.map(r => [r.roomId, r.locked])).toEqual([['deep', true], ['mill', false]]);
   });
 
   it('never finds, or names, a room the player has not found', () => {

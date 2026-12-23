@@ -2,6 +2,7 @@ import type { ServerStateMessage } from '@idle-party-rpg/shared';
 import { MAX_PARTY_SIZE, PARTY_INVITES_PER_MEMBER, cappedInvites, classIconHtml, isBlockedUser } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { WANTS_PARTY_TEXT, taggedNameHtml, guildTagOf, wantsPartyOf } from './guildTag';
+import { lookBadgeHtml, rosterLookOf } from './look';
 import { escapeHtml } from './ItemIcon';
 import { hidePartySuggestions, partySuggestionsShown } from './partySuggestions';
 import { deferWhilePressed, setHtml } from './render';
@@ -75,7 +76,7 @@ export class PartySuggestion {
       return `
         <div class="party-suggestion-row">
           <span class="party-suggestion-icon">${classIconHtml(className)}</span>
-          <span class="party-suggestion-name">${taggedNameHtml(username, guildTagOf(social, username))}${wants}</span>
+          <span class="party-suggestion-name">${taggedNameHtml(username, guildTagOf(social, username))}${lookBadgeHtml(rosterLookOf(social, username))}${wants}</span>
           <button type="button" class="party-suggestion-btn" data-invite="${name}" aria-label="${invited ? `${name} is invited` : `Invite ${name}`}"${inviteOut ? ' disabled' : ''}>${invited ? 'Invited' : 'Invite'}</button>
         </div>`;
     }).join('');

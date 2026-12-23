@@ -1,3 +1,4 @@
+import { renameFields } from '../game/UsernameKeyed.js';
 import type { GiftCodeUse, GiftCodeUseStore } from './GiftCodeUseStore.js';
 
 interface SetUses {
@@ -58,6 +59,18 @@ export class GiftCodeUses {
     const done = uses.map(settled);
     await this.store.append(done);
     for (const use of done) this.bySet.get(use.setId)!.byEmail.set(use.email, use);
+  }
+
+  /** Returns what `rewrite` has to save. In place, because a gift on its way reads the name from here. */
+  rename(oldUsername: string, newUsername: string): GiftCodeUse[] {
+    const uses = [...this.bySet.values()].flatMap(set => [...set.byEmail.values()]).filter(use => use.username === oldUsername);
+    for (const use of uses) renameFields(use, ['username'], oldUsername, newUsername);
+    return uses;
+  }
+
+  /** Saves uses again as they are by now: one may have been settled or taken back since. */
+  async rewrite(uses: readonly GiftCodeUse[]): Promise<void> {
+    await this.store.append(uses.flatMap(({ setId, email }) => this.by(setId, email) ?? []));
   }
 
   private uncount({ setId, email, code }: GiftCodeUse): void {

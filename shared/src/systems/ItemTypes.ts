@@ -1,7 +1,11 @@
 import type { SkillDefinition } from './SkillTypes.js';
 import type { ElixirEffect, PotionEffect } from './ConsumableTypes.js';
 import { describeElixirBonuses, describePotion } from './ConsumableTypes.js';
+import type { CombatScrollEffect } from './CombatScrolls.js';
+import { describeCombatScroll } from './CombatScrolls.js';
 import type { ItemMaterial, ItemVariantParts } from './ItemVariants.js';
+import { ELEMENT_RESIST_FIELDS, elementResistTexts } from './Elements.js';
+import type { ElementResistBonuses } from './Elements.js';
 import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
 import type { StatusResistBonuses } from './StatusResist.js';
 import type { SalvageEntry } from './SalvageTypes.js';
@@ -12,7 +16,7 @@ export type ItemRarity = 'janky' | 'common' | 'uncommon' | 'rare' | 'epic' | 'le
 
 export type EquipSlot = 'head' | 'shoulders' | 'chest' | 'bracers' | 'gloves' | 'mainhand' | 'offhand' | 'twohanded' | 'foot' | 'ring' | 'necklace' | 'back' | 'relic';
 
-export interface ItemDefinition extends StatusResistBonuses {
+export interface ItemDefinition extends StatusResistBonuses, ElementResistBonuses {
   id: string;
   name: string;
   /** Flavor text shown in the item's popup. */
@@ -53,6 +57,10 @@ export interface ItemDefinition extends StatusResistBonuses {
   teachesRecipeId?: string;
   /** A town portal scroll: takes the whole party to the reader's bound town. */
   portal?: boolean;
+  /** A teleport rune: takes the whole party to the room its crafter picked. Only a crafted copy has one. */
+  rune?: boolean;
+  /** Used by hand during a hard fight, on yourself or an ally. */
+  combatScroll?: CombatScrollEffect;
 }
 
 export interface ItemDrop {
@@ -65,7 +73,7 @@ export interface SellLine {
   quantity: number;
 }
 
-export interface EquipmentBonuses extends StatusResistBonuses {
+export interface EquipmentBonuses extends StatusResistBonuses, ElementResistBonuses {
   bonusAttackMin: number;
   bonusAttackMax: number;
   damageReductionMin: number;
@@ -481,9 +489,10 @@ export function isWholeItemCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 }
 
-/** Gold a shop pays for one of this item. */
-export function itemSellValue(def: ItemDefinition): number {
-  return Math.max(0, Math.floor(def.value ?? 1));
+/** Gold for selling one of this item, at a percent of its value. Only an item worth nothing sells for nothing. */
+export function itemSellValue(def: ItemDefinition, percent = 100): number {
+  const value = Math.max(0, Math.floor(def.value ?? 1));
+  return percent >= 100 || value === 0 ? value : Math.max(1, Math.floor(value * percent / 100));
 }
 
 /** Add one item to inventory. Returns false if stack is already at MAX_STACK. */
@@ -702,7 +711,7 @@ export function computeEquipmentBonuses(
     bonuses.damageReductionMax += (def.damageReductionMax ?? 0) * scale;
     bonuses.magicReductionMin += (def.magicReductionMin ?? 0) * scale;
     bonuses.magicReductionMax += (def.magicReductionMax ?? 0) * scale;
-    for (const field of STATUS_RESIST_FIELDS) {
+    for (const field of [...STATUS_RESIST_FIELDS, ...ELEMENT_RESIST_FIELDS]) {
       const resist = def[field] ?? 0;
       if (resist > 0) bonuses[field] = (bonuses[field] ?? 0) + resist;
     }
@@ -727,7 +736,7 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
   if (def.magicReductionMin != null && def.magicReductionMax != null && def.magicReductionMax > 0) {
     parts.push(`Blocks ${def.magicReductionMin}-${def.magicReductionMax} magic damage`);
   }
-  const grantParts: string[] = statusResistTexts(def);
+  const grantParts: string[] = [...elementResistTexts(def), ...statusResistTexts(def)];
   if (def.grantedSkillIds) {
     for (const skillId of def.grantedSkillIds) {
       grantParts.push(`Grants skill: ${skills?.[skillId]?.name ?? skillId}`);
@@ -735,7 +744,9 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
   }
   if (def.potion) return describePotion(def.potion);
   if (def.portal) return 'Takes your party to your town';
+  if (def.rune) return 'Takes your party to the room it was made for';
   if (def.teachesRecipeId) return 'Teaches a recipe';
+  if (def.combatScroll) return `${describeCombatScroll(def.combatScroll)}${classTag(def)}`;
   if (def.elixir) return `Drink: ${describeElixirBonuses(def.elixir.bonuses)} for ${def.elixir.durationMinutes} min${classTag(def)}`;
   if (def.socketable || def.enchantment) {
     const prefix = def.socketable ? 'In a socket' : 'As an enchant';

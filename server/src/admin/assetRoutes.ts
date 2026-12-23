@@ -1,6 +1,6 @@
 import type { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
-import { MANAGED_ASSET_KINDS, DEFERRED_ASSET_KINDS, ASSET_KIND_INFO, assetFormat, isManagedAssetKind, isDeferredAssetKind } from '@idle-party-rpg/shared';
+import { MANAGED_ASSET_KINDS, ASSET_KIND_INFO, assetFormat, isManagedAssetKind } from '@idle-party-rpg/shared';
 import type { ManagedAssetKind } from '@idle-party-rpg/shared';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
@@ -51,25 +51,12 @@ export function describeAssetKinds() {
       }];
     })
   );
-  // Surfaced so a client can see these kinds exist and are coming, rather than
-  // concluding the game has no shop or set artwork at all.
-  const deferred = DEFERRED_ASSET_KINDS.map(kind => ({
-    kind,
-    label: ASSET_KIND_INFO[kind].label,
-    reason: ASSET_KIND_INFO[kind].description,
-  }));
-  return { kinds, deferred, maxBytes: MAX_ASSET_BYTES };
+  return { kinds, maxBytes: MAX_ASSET_BYTES };
 }
 
-/** Reject unknown and not-yet-supported `:kind` values the same way everywhere. */
+/** Reject unknown `:kind` values the same way everywhere. */
 function resolveKind(req: Request, res: Response): ManagedAssetKind | null {
   const kind = req.params.kind;
-  if (isDeferredAssetKind(kind)) {
-    res.status(400).json({
-      error: `The "${kind}" asset kind is not managed through this API yet: ${ASSET_KIND_INFO[kind].description}`,
-    });
-    return null;
-  }
   if (!isManagedAssetKind(kind)) {
     res.status(400).json({ error: `Unknown asset kind: ${kind}. Valid kinds: ${MANAGED_ASSET_KINDS.join(', ')}.` });
     return null;
@@ -101,11 +88,8 @@ export function registerAssetRoutes(router: Router, { contentStore, versionStore
   router.get('/assets/coverage', async (req, res) => {
     const kindParam = req.query.kind;
     if (kindParam !== undefined && !isManagedAssetKind(kindParam)) {
-      const deferred = isDeferredAssetKind(kindParam)
-        ? ` The "${String(kindParam)}" kind is not covered by this report yet.`
-        : '';
       res.status(400).json({
-        error: `Unknown asset kind: ${String(kindParam)}. Valid kinds: ${MANAGED_ASSET_KINDS.join(', ')}.${deferred}`,
+        error: `Unknown asset kind: ${String(kindParam)}. Valid kinds: ${MANAGED_ASSET_KINDS.join(', ')}.`,
       });
       return;
     }

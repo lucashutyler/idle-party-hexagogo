@@ -24,8 +24,17 @@ export const CONTENT_SECTION_LABELS: Record<ContentSection, string> = {
   skills: 'Skills',
   skillSlotSchedules: 'Skill slots',
   worldEvents: 'World events',
+  bossSchedules: 'Timed bosses',
   mapScenery: 'Map scenery',
   cutscenes: 'Cutscenes',
+  lore: 'Lore',
+  themes: 'Themes',
+  cosmetics: 'Cosmetics',
+  seasons: 'Seasons',
+  arenas: 'Arenas',
+  factions: 'Factions',
+  emotes: 'Emotes',
+  gameRules: 'Game rules',
   designNotes: 'Design notes',
 };
 

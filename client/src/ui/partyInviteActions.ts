@@ -1,5 +1,7 @@
-import type { PartyInvite, PartyJoinRequest, ServerStateMessage } from '@idle-party-rpg/shared';
+import { MAX_PARTY_SIZE, PARTY_INVITES_PER_MEMBER, cappedInvites } from '@idle-party-rpg/shared';
+import type { ClientSocialState, GamePartyInfo, PartyInvite, PartyJoinRequest, ServerStateMessage } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
+import { isEmptyPot, potText } from '../combat/RoguelikeRun';
 import { confirmDialog } from './ConfirmDialog';
 import type { ConfirmDialogOptions } from './ConfirmDialog';
 
@@ -15,10 +17,32 @@ export function inviteWhereText(invite: Pick<PartyInvite, 'sameMap' | 'sameRoom'
   return place ? `In ${place}` : null;
 }
 
-/** The dungeon-run line a party change adds while the party is in a dungeon, or null. */
+/** Hired fighters take a place too. */
+export function partySeatsUsed(party: Pick<GamePartyInfo, 'members' | 'henchmen'>): number {
+  return party.members.length + (party.henchmen?.length ?? 0);
+}
+
+/** Why the player's party can't send anyone an invite now, or null. */
+export function partyInviteProblem(social: Pick<ClientSocialState, 'party' | 'partyOutgoingInvites'>): string | null {
+  const party = social.party;
+  if (!party) return 'You have no party';
+  const seats = partySeatsUsed(party);
+  if (seats >= MAX_PARTY_SIZE) return `Your party is full (${seats}/${MAX_PARTY_SIZE}). Henchmen take a seat too`;
+  const cap = party.members.length * PARTY_INVITES_PER_MEMBER;
+  if (cappedInvites(social.partyOutgoingInvites ?? []).length < cap) return null;
+  return cap === 1
+    ? 'Your party can have one invite out at a time. Take it back or wait for an answer'
+    : `Your party can have ${cap} invites out at a time, one per member`;
+}
+
+/** What a party change costs while the party is in a dungeon: the run, and the pots of a roguelike one. Null outside. */
 export function runEndsWarning(state: ServerStateMessage | null): string | null {
   if (!state?.dungeon) return null;
-  return (state.social?.party?.members.length ?? 0) > 1 ? PARTY_RUN_ENDS_WARNING : OWN_RUN_ENDS_WARNING;
+  const pot = state.dungeon.roguelike?.pot;
+  if ((state.social?.party?.members.length ?? 0) > 1) {
+    return pot ? `${PARTY_RUN_ENDS_WARNING} Everyone in it loses their pot. Yours holds ${potText(pot)}.` : PARTY_RUN_ENDS_WARNING;
+  }
+  return pot && !isEmptyPot(pot) ? `${OWN_RUN_ENDS_WARNING} You lose your pot: ${potText(pot)}.` : OWN_RUN_ENDS_WARNING;
 }
 
 /** What to ask before removing a member from the party. */

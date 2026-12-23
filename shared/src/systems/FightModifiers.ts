@@ -15,6 +15,8 @@ export type RewardField = (typeof REWARD_FIELDS)[number];
 export const MAX_EVENT_REWARD_PERCENT: Readonly<Record<RewardField, number>> = { xpPercent: 50, goldPercent: 50, dropPercent: 100 };
 /** The most one player's booster may add. */
 export const MAX_BOOSTER_REWARD_PERCENT: Readonly<Record<RewardField, number>> = { xpPercent: 25, goldPercent: 25, dropPercent: 25 };
+/** The most mentoring may add to XP. */
+export const MAX_MENTOR_XP_PERCENT = 25;
 /** World events only ever make monsters stronger, so a payout boost never comes with easier fights. */
 export const MAX_EVENT_MONSTER_PERCENT = 100;
 
@@ -113,10 +115,11 @@ export function boosterRewards(raw: RewardPercents | undefined): RewardPercents 
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** The multiplier on one payout: events and booster add up, each within its own cap. */
-export function rewardFactor(field: RewardField, events: RewardPercents | undefined, booster?: RewardPercents): number {
+/** The multiplier on one payout: events, booster and mentoring add up, each within its own cap. */
+export function rewardFactor(field: RewardField, events: RewardPercents | undefined, booster?: RewardPercents, mentorPercent = 0): number {
   const percent = clampPercent(events?.[field], 0, MAX_EVENT_REWARD_PERCENT[field])
-    + clampPercent(booster?.[field], 0, MAX_BOOSTER_REWARD_PERCENT[field]);
+    + clampPercent(booster?.[field], 0, MAX_BOOSTER_REWARD_PERCENT[field])
+    + clampPercent(mentorPercent, 0, MAX_MENTOR_XP_PERCENT);
   return 1 + percent / 100;
 }
 
@@ -183,7 +186,7 @@ export function boundRoomEffects(effects: readonly RoomEffect[]): RoomEffect[] {
   return out;
 }
 
-/** What a fight runs under, or undefined when nothing changes it. Dungeon floors pass no effects. */
+/** What a fight runs under, or undefined when nothing changes it. The only effects on a dungeon floor are a roguelike run's twist. */
 export function fightModifiers(conditions: FightConditions, effects: readonly RoomEffect[] = []): FightModifiers | undefined {
   const out: FightModifiers = {};
   const { monsterHpPercent, monsterDamagePercent } = conditions.events;

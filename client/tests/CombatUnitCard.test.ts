@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { UnitCard } from '../src/combat/CombatUnitCard';
+import type { SetLook } from '@idle-party-rpg/shared';
 import type { CardIdentity } from '../src/combat/CombatUnitCard';
 import type { PlaybackUnit } from '../src/combat/CombatPlayback';
 import { monsterLevelBadge } from '../src/combat/CombatFormat';
@@ -44,6 +45,69 @@ describe('UnitCard paint targets', () => {
     card.update(unit({ actionTotalMs: 4000, actionMs: 2000 }), 0);
     card.update(unit({ actionTotalMs: 4000, actionMs: 1880 }), 0);
     expect(ring(card)).toBe('0.53');
+  });
+});
+
+describe('UnitCard look', () => {
+  const art = (card: UnitCard) => card.el.querySelector<HTMLElement>('.combat-card-art')!;
+  const companion = (card: UnitCard) => card.el.querySelector('.look-companion');
+
+  it('dyes the portrait and nothing else, and follows a change', () => {
+    const card = new UnitCard('player:4', 'player', 4);
+    card.setIdentity(identity({ look: { dye: ['#446633', '#ccaa66'], companion: { id: 'fox', emoji: '🦊' } } }));
+    expect(art(card).style.getPropertyValue('--dye-b')).toBe('#ccaa66');
+    expect(card.el.querySelectorAll('[data-dye]')).toHaveLength(1);
+    expect(companion(card)!.getAttribute('aria-hidden')).toBe('true');
+    card.setIdentity(identity());
+    expect(art(card).hasAttribute('data-dye')).toBe(false);
+    expect(art(card).style.getPropertyValue('--dye-a')).toBe('');
+    expect(companion(card)).toBeNull();
+  });
+});
+
+describe('UnitCard set look', () => {
+  const EMBERS: SetLook = { effect: 'embers', color: '#ff8a3d', color2: '#ffd27a' };
+  const layer = (card: UnitCard) => card.el.querySelector<HTMLElement>('.set-look');
+
+  it('goes behind the portrait, with parts that move only when asked', () => {
+    const card = new UnitCard('player:4', 'player', 4);
+    card.setIdentity(identity());
+    card.setLook(EMBERS, 1);
+    expect(card.el.querySelector('.combat-card-portrait')!.firstElementChild).toBe(layer(card));
+    expect(layer(card)!.getAttribute('aria-hidden')).toBe('true');
+    expect(layer(card)!.style.getPropertyValue('--look-b')).toBe('#ffd27a');
+    expect(layer(card)!.children).toHaveLength(0);
+    card.setLook(EMBERS, 1, true);
+    expect(card.el.querySelectorAll('.set-look')).toHaveLength(1);
+    expect(layer(card)!.children).toHaveLength(6);
+    card.setLook({ effect: 'outline', color: '#ffffff' }, 1, true);
+    expect(layer(card)!.children).toHaveLength(0);
+  });
+
+  it('is drawn again for a new fight only when it moves, and leaves with its player', () => {
+    const card = new UnitCard('player:4', 'player', 4);
+    card.setIdentity(identity());
+    card.setLook(EMBERS, 1, true);
+    const first = layer(card);
+    card.setLook({ ...EMBERS }, 1, true);
+    expect(layer(card)).toBe(first);
+    card.setLook(EMBERS, 2, true);
+    expect(layer(card)).not.toBe(first);
+    card.setLook(EMBERS, 2);
+    const still = layer(card);
+    card.setLook(EMBERS, 3);
+    expect(layer(card)).toBe(still);
+    card.setIdentity(identity({ emoji: '🛡️' }));
+    expect(layer(card)).toBe(still);
+    card.setIdentity(identity({ name: 'Another' }));
+    expect(layer(card)).toBeNull();
+  });
+
+  it('draws nothing it can\'t read', () => {
+    const card = new UnitCard('player:4', 'player', 4);
+    card.setLook({ effect: 'comet', color: '"><img>' } as never, 1, true);
+    expect(layer(card)).toBeNull();
+    expect(card.el.querySelector('img[src=""]')).toBeNull();
   });
 });
 

@@ -55,6 +55,9 @@ function makeContentStore(skills: Record<string, SkillDefinition>, items: Record
     getSkillSlotSchedule: (className: string) => (className === 'Knight' ? KNIGHT_SCHEDULE : undefined),
     getAllSkillSlotSchedules: () => ({ Knight: KNIGHT_SCHEDULE }),
     getAllCutscenes: () => ({}),
+    getAllLore: () => ({}),
+    getGameRules: () => ({}),
+    hasCosmetics: () => false,
   } as unknown as ContentStore;
 }
 
@@ -141,7 +144,7 @@ describe('PlayerSession skill loadout (content-driven)', () => {
     expect(session.getState([]).character?.grantedSkillIds).toEqual(['mage_zap']);
 
     // Losing the grant reconciles the loadout: the slot is nulled
-    expect(session.handleUnequipItem('ring').success).toBe(true);
+    expect(session.handleUnequipItem('ring')).toBeNull();
     expect(session.getGrantedSkillIds()).toEqual([]);
     expect(session.getSkillLoadout()!.equippedSkills[1]).toBeNull();
     expect(session.getState([]).character?.grantedSkillIds).toEqual([]);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GearLoadout, HenchmanOffer, ItemDefinition, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
+import type { GearLoadout, HenchmanOffer, ItemDefinition, DiceTable, FactionDefinition, PricedShop, PricedShopCosmetic, ServerDiceResultMessage, ServerStateMessage, SetDefinition, ShopItem } from '@idle-party-rpg/shared';
 import { ShopPopup } from '../src/ui/ShopPopup';
 import { dismissTop } from '../src/ui/ModalStack';
 import { hireLeftBehindText } from '../src/ui/travelWarnings';
@@ -16,6 +16,7 @@ const ITEMS: Record<string, ItemDefinition> = {
   hunter_bow: { id: 'hunter_bow', name: 'Hunter Bow', rarity: 'common', equipSlot: 'twohanded', classRestriction: ['Archer', 'Knight'], bonusAttackMin: 2, bonusAttackMax: 4 },
   potion: { id: 'potion', name: 'Red Potion', rarity: 'common', consumable: true, classRestriction: ['Knight'] },
   gem: { id: 'gem', name: 'Gem', rarity: 'rare' },
+  crown: { id: 'crown', name: 'Crown', rarity: 'common', value: 90 },
 };
 
 const STOCK: ShopItem[] = [
@@ -24,6 +25,9 @@ const STOCK: ShopItem[] = [
   { itemId: 'hunter_bow', price: 500 },
   { itemId: 'potion', price: 5 },
 ];
+
+const OWLS = { id: 'owls', name: 'Owls', tiers: [{ name: 'Low', at: 0 }, { name: 'High', at: 50 }] } as FactionDefinition;
+const HIGH = { factionId: 'owls', tier: 1 };
 
 const OFFER: HenchmanOffer = { henchmanId: 'h_bob', name: 'Bob', emoji: '🗡️', level: 3, maxHp: 30, baseDamage: 4 };
 
@@ -38,8 +42,16 @@ interface StateParts {
   sets?: Record<string, SetDefinition>;
   kept?: string[];
   loadouts?: GearLoadout[];
+  sellPercent?: number;
+  bagSellPercent?: number;
   /** The party's route still has a door to another map ahead. */
   leavesMap?: boolean;
+  cosmetics?: PricedShopCosmetic[];
+  owned?: string[];
+  diceTable?: DiceTable;
+  staked?: number;
+  owls?: number;
+  gate?: PricedShop['requiredReputation'];
 }
 
 function makeState(parts: StateParts = {}): ServerStateMessage {
@@ -51,8 +63,13 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
       equipment: parts.equipment ?? { mainhand: 'oak_staff', offhand: null },
       questKeptItemIds: parts.kept,
       loadouts: parts.loadouts,
+      ...(parts.owls !== undefined && { reputation: { owls: parts.owls } }),
     },
-    shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK },
+    shopDefinition: { id: 'smithy', name: 'Smithy', inventory: parts.stock ?? STOCK, cosmetics: parts.cosmetics, diceTable: parts.diceTable, requiredReputation: parts.gate },
+    diceStakedToday: parts.staked,
+    cosmetics: { owned: (parts.owned ?? []).map(id => ({ id })), worn: {} },
+    sellPercent: parts.sellPercent,
+    bagSellPercent: parts.bagSellPercent,
     henchmanOffers: parts.offers ?? [],
     itemDefinitions: ITEMS,
     setDefinitions: parts.sets ?? {},
@@ -67,6 +84,7 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
 function setup(initial: StateParts = {}) {
   const stateListeners = new Set<StateListener>();
   const errorListeners = new Set<ErrorListener>();
+  const diceListeners = new Set<(result: ServerDiceResultMessage) => void>();
   let lastState = makeState(initial);
 
   const gameClient = {
@@ -77,8 +95,11 @@ function setup(initial: StateParts = {}) {
     sendShopSell: vi.fn(() => true),
     sendShopSellMany: vi.fn(() => true),
     sendHireHenchman: vi.fn(),
+    sendBuyCosmetic: vi.fn(() => true),
+    sendPlayDice: vi.fn(() => true),
+    onDiceResult: (l: (result: ServerDiceResultMessage) => void) => { diceListeners.add(l); return () => { diceListeners.delete(l); }; },
   };
-  const worldCache = { getSkillContent: () => ({ skills: {} }) } as unknown as WorldCache;
+  const worldCache = { getSkillContent: () => ({ skills: {} }), getFaction: (id: string) => (id === 'owls' ? OWLS : undefined) } as unknown as WorldCache;
 
   const popup = new ShopPopup(gameClient as unknown as GameClient, worldCache);
   popup.show(lastState);
@@ -93,8 +114,263 @@ function setup(initial: StateParts = {}) {
   const square = (itemId: string) => document.querySelector<HTMLElement>(`.shop-item-square[data-item-id="${itemId}"]`)!;
   const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
 
-  return { popup, gameClient, push, serverError, square, q };
+  const diceResult = (result: Omit<ServerDiceResultMessage, 'type'>) => {
+    for (const l of diceListeners) l({ type: 'dice_result', ...result });
+  };
+
+  return { popup, gameClient, push, serverError, diceResult, square, q };
 }
+
+describe('goods held back for a higher standing', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+  const stock: ShopItem[] = [{ itemId: 'gem', price: 5, requiredReputation: HIGH }, { itemId: 'oak_staff', price: 5 }];
+  const cell = (id: string) => document.querySelector(`.shop-item-cell:has([data-item-id="${id}"])`)!;
+
+  it('stay in the list with the reason, open but can\'t be bought, and unlock at the rank', () => {
+    const t = setup({ stock, owls: 20 });
+    expect(cell('gem').classList.contains('shop-item-locked')).toBe(true);
+    expect(cell('gem').textContent).toContain('🔒 High');
+    expect(cell('gem').textContent).toContain('Needs High with Owls.');
+    expect(cell('oak_staff').classList.contains('shop-item-locked')).toBe(false);
+    t.square('gem').click();
+    expect(document.querySelector('.shop-lock-note')!.textContent).toBe('🔒 Needs High with Owls. Your standing is 20 and it takes 50.');
+    const buy = () => [...document.querySelectorAll('button')].find(b => /^(Locked|Buy)$/.test(b.textContent!.trim()) && b.closest('.shop-detail-controls'))!;
+    expect(buy()).toMatchObject({ disabled: true });
+    t.push({ owls: 50 });
+    expect(document.querySelector('.shop-lock-note')).toBeNull();
+    expect(buy()).toMatchObject({ disabled: false });
+  });
+
+  it('close the whole shop but for selling, with one reason instead of one on each line', () => {
+    const t = setup({ stock: [{ itemId: 'gem', price: 5 }], gate: HIGH });
+    expect(document.querySelector('.shop-lock-note')!.textContent).toBe('🔒 Needs High with Owls. Your standing is 0 and it takes 50. You can still sell here.');
+    expect(cell('gem').textContent).not.toContain('🔒');
+    t.q('[data-mode="sell"]')!.click();
+    expect(document.querySelector('.shop-lock-note')).toBeNull();
+  });
+
+  it('hold back a dice table', () => {
+    const t = setup({ diceTable: { stakes: [10], dailyStakeLimit: 100, evenPays: 2, sevenPays: 5, requiredReputation: HIGH } });
+    t.q('[data-mode="dice"]')!.click();
+    expect(t.q('.dice-left')!.textContent).toContain('Needs High with Owls.');
+    expect(t.q('.shop-lock-note')!.textContent).toBe('🔒 Needs High with Owls. Your standing is 0 and it takes 50.');
+  });
+});
+
+describe('ShopPopup dice', () => {
+  const TABLE: DiceTable = { stakes: [10, 40], dailyStakeLimit: 100, evenPays: 2, sevenPays: 5 };
+  const text = (selector: string) => document.querySelector(selector)!.textContent;
+  const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
+  const rollButton = () => document.querySelector<HTMLButtonElement>('.dice-roll')!;
+  const spoken = () => text('.shop-popup > [role="status"].visually-hidden');
+  const held = () => rollButton().getAttribute('aria-disabled') === 'true';
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+  });
+
+  it('has a tab only where there is a table', () => {
+    const t = setup();
+    expect(t.q('[data-mode="dice"]')).toBeNull();
+    t.push({ diceTable: TABLE });
+    click('[data-mode="dice"]');
+    expect(t.q('.dice-table')).not.toBeNull();
+    t.push({ diceTable: undefined });
+    expect(text('.shop-toggle-btn.active')).toBe('Buy');
+    t.popup.hide();
+  });
+
+  it('says the odds, the payouts and the average loss before the first roll', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    expect(text('.dice-loss')).toContain('on average you lose about 17 of every 100 gold');
+    expect([...document.querySelectorAll('.dice-bet')].map(b => b.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+      'Under 7 Wins 15 of 36 rolls (42%) A win gives you 20 gold', 'Exactly 7 Wins 6 of 36 rolls (17%) A win gives you 50 gold', 'Over 7 Wins 15 of 36 rolls (42%) A win gives you 20 gold',
+    ]);
+    expect(text('.dice-left')).toBe('Pick a bet. You can stake 100 gold more today, of 100 a day. The day starts at 00:00 UTC.');
+    expect(held()).toBe(true);
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).not.toHaveBeenCalled();
+    expect(unnamedControls(document.body)).toEqual([]);
+    t.push({ diceTable: { ...TABLE, sevenPays: 3 } });
+    expect(text('.dice-loss')).toMatch(/17 of every 100.*Exactly 7 about 50/);
+    t.popup.hide();
+  });
+
+  it('rolls once at a time, and shows what came of it', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    click('[data-dice-stake="40"]');
+    click('[data-dice-bet="seven"]');
+    expect(rollButton().textContent).toBe('Roll for 40 gold');
+    click('.dice-roll');
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice.mock.calls).toEqual([[40, 'seven', 5]]);
+    t.diceResult({ dice: [3, 4], bet: 'seven', stake: 40, paid: 200 });
+    vi.advanceTimersByTime(1_000);
+    expect(text('.dice-result')).toContain('You rolled 3 and 4, which makes 7. Exactly 7 wins: you get 200 gold, your 40 back and 160 more.');
+    t.push({ gold: 260, staked: 40 });
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(2);
+    t.diceResult({ dice: [1, 1], bet: 'seven', stake: 40, paid: 0 });
+    vi.advanceTimersByTime(1_000);
+    expect(text('.dice-result')).toContain('Exactly 7 loses, and your 40 gold are gone.');
+    t.popup.hide();
+  });
+
+  it('says why it can not roll, and why the server would not', () => {
+    const t = setup({ stock: [], diceTable: TABLE, staked: 70 });
+    click('[data-dice-bet="over"]');
+    click('.dice-roll');
+    t.serverError('No dice table here');
+    expect(text('.shop-notice')).toBe('No dice table here');
+    click('[data-dice-stake="40"]');
+    expect(text('.dice-left')).toBe('You can only stake 30 gold more today. The limit is 100 gold a day. The day starts at 00:00 UTC.');
+    t.push({ staked: 95 });
+    expect(text('.dice-left')).toBe('You can only stake 5 gold more today, less than the smallest stake here. The limit is 100 gold a day. The day starts at 00:00 UTC.');
+    t.push({ staked: 100 });
+    expect(text('.dice-left')).toBe('You have staked all you can today. The limit is 100 gold a day. The day starts at 00:00 UTC.');
+    t.push({ staked: 0, gold: 30 });
+    expect(text('.dice-left')).toContain('Not enough gold for this stake.');
+    expect(held()).toBe(true);
+    t.popup.hide();
+  });
+
+  it('shows and says each roll, even when the same dice come up twice', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    click('[data-dice-bet="under"]');
+    const region = document.querySelector('.shop-popup > [role="status"].visually-hidden')!;
+    for (let roll = 1; roll <= 2; roll++) {
+      click('.dice-roll');
+      expect(text('.dice-result')).toBe('Rolling…');
+      expect(spoken()).toBe('');
+      expect(held()).toBe(true);
+      t.diceResult({ dice: [5, 5], bet: 'under', stake: 10, paid: 0 });
+      t.push({ staked: 10 * roll });
+      expect(text('.dice-result')).toBe('Rolling…');
+      vi.advanceTimersByTime(1_000);
+      expect(text('.dice-result')).toContain('You rolled 5 and 5');
+      expect(spoken()).toBe('You rolled 5 and 5, which makes 10. Under 7 loses, and your 10 gold are gone.');
+      expect(held()).toBe(false);
+    }
+    expect(region.isConnected).toBe(true);
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(2);
+    t.popup.hide();
+  });
+
+  it('never rolls faster than the server allows, and recovers from a refusal and then no answer', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    click('[data-dice-bet="under"]');
+    click('.dice-roll');
+    t.serverError('Wait a few seconds', 'rate_limited');
+    expect(text('.shop-notice')).toBe('Wait a few seconds');
+    vi.advanceTimersByTime(900);
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(100);
+    expect(held()).toBe(false);
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(4_900);
+    expect(held()).toBe(true);
+    expect(text('.dice-result')).toBe('Rolling…');
+    vi.advanceTimersByTime(100);
+    expect(held()).toBe(false);
+    expect(text('.dice-result')).toBe('');
+    expect(text('.shop-notice')).toContain('didn\'t answer');
+    click('.dice-roll');
+    expect(t.gameClient.sendPlayDice).toHaveBeenCalledTimes(3);
+    t.popup.hide();
+  });
+
+  it('keeps focus on Roll when the roll was the last one allowed', () => {
+    const t = setup({ stock: [], diceTable: TABLE, staked: 90 });
+    click('[data-dice-bet="under"]');
+    rollButton().focus();
+    click('.dice-roll');
+    t.push({ staked: 100 });
+    t.diceResult({ dice: [5, 5], bet: 'under', stake: 10, paid: 0 });
+    vi.advanceTimersByTime(1_000);
+    expect(held()).toBe(true);
+    expect(rollButton().disabled).toBe(false);
+    expect(document.activeElement).toBe(rollButton());
+    t.popup.hide();
+  });
+
+  it('forgets a roll when the shop closes', () => {
+    const t = setup({ stock: [], diceTable: TABLE });
+    click('[data-dice-bet="under"]');
+    click('.dice-roll');
+    t.popup.hide();
+    vi.advanceTimersByTime(6_000);
+    t.popup.show(t.gameClient.lastState);
+    expect(t.q('.shop-notice')).toBeNull();
+    expect(text('.dice-result')).toBe('');
+    t.popup.hide();
+  });
+});
+
+describe('ShopPopup cosmetics', () => {
+  const MOSS: PricedShopCosmetic = { cosmeticId: 'moss', price: 40, cosmetic: { id: 'moss', kind: 'dye', name: 'Moss <b>', description: 'Damp.', colors: ['#446633'] } };
+  const FOX: PricedShopCosmetic = { cosmeticId: 'fox', price: 500, cosmetic: { id: 'fox', kind: 'companion', name: 'Fox', emoji: '🦊' } };
+  const toggle = () => document.querySelector<HTMLElement>('.shop-toggle-btn[data-mode="cosmetics"]');
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.shop-cosmetic-row button')].map(b => [b.textContent, b.disabled]);
+  const answer = async (selector: string) => {
+    document.querySelector<HTMLElement>(`.confirm-dialog ${selector}`)!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('says which tab is open', () => {
+    const t = setup();
+    const pressed = () => [...document.querySelectorAll('.shop-toggle-btn')].map(b => [b.textContent, b.getAttribute('aria-pressed')]);
+    expect(pressed()).toEqual([['Buy', 'true'], ['Sell', 'false']]);
+    t.q<HTMLElement>('[data-mode="sell"]')!.click();
+    expect(pressed()).toEqual([['Buy', 'false'], ['Sell', 'true']]);
+  });
+
+  it('has a tab only when the shop sells some', () => {
+    const t = setup();
+    expect(toggle()).toBeNull();
+    t.push({ cosmetics: [MOSS] });
+    expect(toggle()).not.toBeNull();
+    toggle()!.click();
+    t.push({ cosmetics: undefined });
+    expect(document.querySelector('.shop-toggle-btn.active')!.textContent).toBe('Buy');
+    t.popup.hide();
+  });
+
+  it('opens on them when it sells nothing else', () => {
+    const t = setup({ stock: [], cosmetics: [MOSS] });
+    expect(toggle()!.classList).toContain('active');
+    t.popup.hide();
+  });
+
+  it('asks first, sends the price shown, and says when it is theirs', async () => {
+    const t = setup({ stock: [], cosmetics: [MOSS, FOX] });
+    expect(buttons()).toEqual([['40g', false], ['500g', true]]);
+    expect(document.querySelector('.shop-cosmetic-row')!.textContent).toContain('Moss <b>');
+    expect(unnamedControls(document.body)).toEqual([]);
+    t.q<HTMLButtonElement>('.shop-cosmetic-btn')!.click();
+    await answer('.confirm-ok');
+    expect(t.gameClient.sendBuyCosmetic).toHaveBeenCalledWith('moss', 40);
+    t.push({ gold: 60, owned: ['moss'] });
+    expect(document.querySelector('.shop-notice')!.textContent).toBe('You bought Moss <b> for 40 gold. Wear it from Hero, Stats, Look.');
+    expect(buttons()[0]).toEqual(['Owned', true]);
+    t.popup.hide();
+  });
+
+  it('shows why the server refused, and the new price', async () => {
+    const t = setup({ stock: [], cosmetics: [MOSS] });
+    t.q<HTMLButtonElement>('.shop-cosmetic-btn')!.click();
+    await answer('.confirm-ok');
+    t.serverError('The price has gone up since you looked');
+    expect(document.querySelector('.shop-notice')!.textContent).toBe('The price has gone up since you looked');
+    t.push({ cosmetics: [{ ...MOSS, price: 50 }] });
+    expect(buttons()).toEqual([['50g', false]]);
+    t.popup.hide();
+  });
+});
 
 describe('ShopPopup keyboard focus', () => {
   afterEach(() => {
@@ -243,7 +519,7 @@ describe('ShopPopup', () => {
       expect(buy.disabled).toBe(false);
       expect(buy.textContent).toBe('Buy');
       buy.click();
-      expect(t.gameClient.sendShopBuy).toHaveBeenCalledWith('iron_battleaxe');
+      expect(t.gameClient.sendShopBuy).toHaveBeenCalledWith('iron_battleaxe', 50);
     });
 
     it('has no note or comparison for usable gear with nothing to replace', () => {
@@ -251,6 +527,34 @@ describe('ShopPopup', () => {
       t.square('iron_battleaxe').click();
       expect(t.q('.shop-unusable-note')).toBeNull();
       expect(t.q('.item-popup-compare')).toBeNull();
+    });
+
+    it('follows the price of the shop the party is in now, and closes the item when that one has none', () => {
+      const t = setup({ gold: 100 });
+      t.square('potion').click();
+      for (let i = 0; i < 9; i++) t.q('.shop-qty-plus')!.click();
+      expect(t.q('.shop-detail-total')!.textContent).toBe('Total: 50 gold');
+      t.push({ stock: [{ itemId: 'potion', price: 12 }] });
+      expect(t.q('.shop-detail-total')!.textContent).toBe('Total: 96 gold');
+      t.q('.shop-action-confirm')!.click();
+      expect(t.gameClient.sendShopBuy.mock.calls).toEqual(Array(8).fill(['potion', 12]));
+      t.push({ stock: [{ itemId: 'potion', price: 12 }], gold: 4, inventory: { potion: 8 } });
+      expect(t.q('.shop-notice')!.textContent).toBe('You bought 8 Red Potion for 96 gold.');
+
+      t.square('potion').click();
+      t.push({ stock: [{ itemId: 'gem', price: 1 }] });
+      expect(t.q('.shop-detail-view')).toBeNull();
+      expect(t.square('gem')).toBeTruthy();
+    });
+
+    it('says so when the price went up before the purchase arrived', () => {
+      const t = setup({ gold: 100, inventory: {} });
+      t.square('oak_staff').click();
+      t.q('.shop-qty-plus')!.click();
+      t.q('.shop-action-confirm')!.click();
+      t.push({ gold: 80, inventory: { oak_staff: 1 } });
+      t.serverError('The price has gone up since you looked');
+      expect(t.q('.shop-notice')!.textContent).toBe('The price has gone up since you looked. You bought Oak Staff for 20 gold.');
     });
 
     it('disables buying when the player cannot afford one', () => {
@@ -307,6 +611,14 @@ describe('ShopPopup', () => {
       expect(t.q('.item-popup-artwork img')).toBe(artwork);
 
       t.push({ inventory: { potion: 1, gem: 1 } });
+      expect(t.q('.item-popup-set-piece.owned')?.textContent).toContain('Gem');
+    });
+
+    it('re-renders when an enhanced copy of a set piece arrives', () => {
+      const sets = { staff_set: { id: 'staff_set', name: 'Staff Set', itemIds: ['oak_staff', 'gem'], breakpoints: [] } };
+      const t = setup({ gold: 100, sets, inventory: {}, equipment: { mainhand: null, offhand: null } });
+      t.square('oak_staff').click();
+      t.push({ inventory: { 'gem~u1': 1 } });
       expect(t.q('.item-popup-set-piece.owned')?.textContent).toContain('Gem');
     });
 
@@ -411,7 +723,7 @@ describe('ShopPopup', () => {
       expect(t.q('.item-popup-set-piece.equipped')?.textContent).toContain('Oak Staff');
       expect(t.q('.shop-detail-total')?.textContent).toContain('Available: 1');
       t.q<HTMLButtonElement>('.shop-action-confirm')!.click();
-      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('gem', 1);
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('gem', 1, 100);
     });
 
     function sellGems(t: ReturnType<typeof setup>, qty: number): void {
@@ -424,7 +736,7 @@ describe('ShopPopup', () => {
     it('reports a sale only once the items have left the inventory', () => {
       const t = setup({ inventory: { gem: 3 } });
       sellGems(t, 2);
-      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('gem', 2);
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('gem', 2, 100);
       expect(t.q('.shop-notice')).toBeNull();
       t.push({ inventory: { gem: 1 } });
       expect(t.q('.shop-notice')?.textContent).toBe('You sold 2 Gem for 2 gold.');
@@ -459,6 +771,44 @@ describe('ShopPopup', () => {
       t.push({ kept: ['gem'] });
       expect(t.q('.shop-detail-view')).toBeNull();
       expect(t.q('.shop-item-square[data-item-id="gem"]')).toBeNull();
+    });
+
+    const rate = () => document.querySelector('.shop-sell-rate')?.textContent;
+    const priceOf = (t: ReturnType<typeof setup>, itemId: string) => t.square(itemId).querySelector('.shop-item-price')?.textContent;
+
+    it('shows what this shop pays, and says when that beats selling elsewhere', () => {
+      const t = setup({ inventory: { crown: 2, gem: 1 }, sellPercent: 50, bagSellPercent: 25 });
+      expect(rate()).toBeUndefined();
+      t.q('.shop-toggle-btn[data-mode="sell"]')!.click();
+      expect(rate()).toBe("This shop pays 50% of an item's value. Elsewhere you get 25%.");
+      expect([priceOf(t, 'crown'), priceOf(t, 'gem')]).toEqual(['45g', '1g']);
+      t.push({ sellPercent: 25, bagSellPercent: undefined });
+      expect(rate()).toBeUndefined();
+      expect(priceOf(t, 'crown')).toBe('22g');
+    });
+
+    it('sells at the rate on show, and stops waiting when it has fallen', () => {
+      const t = setup({ inventory: { crown: 3 }, sellPercent: 50, bagSellPercent: 25 });
+      t.q('.shop-toggle-btn[data-mode="sell"]')!.click();
+      t.square('crown').click();
+      t.q('.shop-qty-plus')!.click();
+      expect(t.q('.shop-detail-total')!.textContent).toBe('Available: 3 · Total: 90 gold');
+      t.push({ sellPercent: 40 });
+      expect(t.q('.shop-detail-total')!.textContent).toBe('Available: 3 · Total: 72 gold');
+      t.q('.shop-action-confirm')!.click();
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('crown', 2, 40);
+      t.serverError('Prices have changed since you looked. Nothing was sold.', 'sale_repriced');
+      t.push({ inventory: { crown: 1 }, sellPercent: 40 });
+      expect(t.q('.shop-notice')).toBeNull();
+    });
+
+    it('reports what a sale really paid when the rate rose before it landed', () => {
+      const t = setup({ inventory: { crown: 3 }, sellPercent: 25 });
+      t.q('.shop-toggle-btn[data-mode="sell"]')!.click();
+      t.square('crown').click();
+      t.q('.shop-action-confirm')!.click();
+      t.push({ inventory: { crown: 2 }, sellPercent: 50 });
+      expect(t.q('.shop-notice')!.textContent).toBe('You sold Crown for 45 gold.');
     });
 
     it('stops waiting on a sale the server keeps for a quest, without a notice of its own', () => {
@@ -533,7 +883,7 @@ describe('ShopPopup', () => {
       t.q('.shop-bulk-sell')!.click();
       expect(t.q('.confirm-list-warning')).toBeNull();
       await answer('.confirm-ok');
-      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }, { itemId: 'potion', quantity: 1 }]);
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }, { itemId: 'potion', quantity: 1 }], 100);
       t.push({ gold: 101 });
       expect(t.q('.shop-notice')).toBeNull();
       t.push({ inventory: { gem: 3 } });
@@ -546,7 +896,7 @@ describe('ShopPopup', () => {
       t.q('.shop-bulk-sell')!.click();
       t.push({ inventory: { oak_staff: 5 } });
       await answer('.confirm-ok');
-      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }]);
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'oak_staff', quantity: 2 }], 100);
       t.push({ inventory: { oak_staff: 3 } });
       expect(text('.shop-notice')).toContain('You sold 2 items');
 
@@ -558,6 +908,19 @@ describe('ShopPopup', () => {
       await answer('.confirm-ok');
       expect(t.gameClient.sendShopSellMany).not.toHaveBeenCalled();
       expect(text('.shop-notice')).toContain('nothing was sold');
+    });
+
+    it('adds up at the rate the prompt was made with, and sends that rate', async () => {
+      const t = picking({ inventory: { crown: 2 }, sellPercent: 50, bagSellPercent: 25 });
+      cell('crown').click();
+      expect(text('.shop-bulk-bar .shop-detail-total')).toBe('2 items · 90 gold');
+      t.q('.shop-bulk-sell')!.click();
+      expect(text('.confirm-title')).toBe('Sell 2 items for 90 gold?');
+      t.push({ inventory: { crown: 2 }, sellPercent: 40 });
+      await answer('.confirm-ok');
+      expect(t.gameClient.sendShopSellMany).toHaveBeenCalledWith([{ itemId: 'crown', quantity: 2 }], 50);
+      t.push({ inventory: {}, sellPercent: 100 });
+      expect(text('.shop-notice')).toBe('You sold 2 items for 180 gold.');
     });
 
     it('reports a sale when another of the item dropped just before it went through', async () => {

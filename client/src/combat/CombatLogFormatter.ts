@@ -1,3 +1,4 @@
+import { markLoggedElements } from '../ui/damageTypes';
 import { escapeHtml } from './CombatFormat';
 
 type NameRole = 'self' | 'party' | 'enemy';
@@ -59,7 +60,7 @@ export class CombatLogFormatter {
       });
       if (html.startsWith(SELF_SPAN)) html = SELF_SPAN + secondPerson(html.slice(SELF_SPAN.length));
     }
-    html = html.replace(DAMAGE_TYPE_RE, (m) => `<span class="dmg-${m.toLowerCase()}">${m}</span>`);
+    html = markLoggedElements(html.replace(DAMAGE_TYPE_RE, (m) => `<span class="dmg-${m.toLowerCase()}">${m}</span>`));
     if (cacheKey) {
       if (this.cache.size > 600) this.cache.clear();
       this.cache.set(cacheKey, html);

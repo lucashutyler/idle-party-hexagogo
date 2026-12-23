@@ -506,6 +506,21 @@ describe('guild files', () => {
     expect(await read()).toEqual([OLD]);
   });
 
+  it('keep levels and perks, and leave out only what can\'t be read', async () => {
+    const good = { ...OLD, level: { xp: 70, today: { day: 9, members: [{ username: 'Bo', xp: 7 }] } }, perks: ['bank', ...Array.from({ length: 250 }, (_, i) => `gone${i}`)] };
+    const { store } = await storeOver([good]);
+    expect(store.get('g_old')).toEqual(good);
+    cwd.mockRestore();
+    const { store: damaged, read } = await storeOver([
+      { ...OLD, level: { xp: -1, today: { day: 9, members: [{ username: 'Bo', xp: 7 }, { username: 5, xp: 1 }, null] } }, perks: ['bank', 5, 'bank'] },
+      { ...OLD, info: { ...OLD.info, id: 'g_two' }, level: 'high', perks: 'all' },
+    ]);
+    expect(damaged.get('g_old')).toEqual({ ...OLD, level: { xp: 0, today: { day: 9, members: [{ username: 'Bo', xp: 7 }] } }, perks: ['bank'] });
+    expect(damaged.get('g_two')).toEqual({ ...OLD, info: { ...OLD.info, id: 'g_two' } });
+    await damaged.save();
+    expect(await read()).toHaveLength(2);
+  });
+
   it('keep the bank, events and progress, and leave out only what can\'t be read', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const good = {

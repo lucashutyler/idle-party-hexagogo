@@ -823,6 +823,7 @@ export function generateDevWorld(opts: GenerateOptions = {}): DevWorldOutput {
   ensureConnectivity(tiles, rng, idFactory);
   placeRaidEntrance(tiles);
   placeGuildRooms(tiles);
+  placeInn(tiles);
 
   const raid = devRaidContent();
   return {
@@ -841,6 +842,11 @@ function placeGuildRooms(tiles: WorldTileDefinition[]): void {
     const room = tiles.find(t => t.zone === zone && !t.dungeonId && TRAVERSABLE_TYPES.has(t.type));
     if (room) room.defendable = { gold: 250 * (index + 1), to: index % 2 === 0 ? 'bank' : 'defenders' };
   });
+}
+
+function placeInn(tiles: WorldTileDefinition[]): void {
+  const room = tiles.find(t => t.type === TileType.Town && t.zone !== BRIDGE_ZONE_ID && !t.dungeonId);
+  if (room) room.inn = { open: true, name: 'The Dozing Lantern' };
 }
 
 /**

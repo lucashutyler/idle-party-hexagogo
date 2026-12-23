@@ -2,6 +2,7 @@ import type { GameClient } from '../network/GameClient';
 import type { NotificationEntry, NotificationNavigationTarget, PartyInvite, PartyJoinRequest, PushTarget } from '@idle-party-rpg/shared';
 import { isWorldEventNotice, pushNavigationWithoutEntry, resolveNotificationNavigation } from '@idle-party-rpg/shared';
 import { confirmDialog } from './ConfirmDialog';
+import { showDungeonGroup } from './DungeonFinderCard';
 import { bringToFront, dismissModals, release, wireFocusOnInteract } from './ModalStack';
 import { PartyInviteCard } from './PartyInviteCard';
 import { deferWhilePressed, setHtml } from './render';
@@ -9,8 +10,9 @@ import { showToast } from './Toast';
 
 const PARTY_INVITE_EVENT = 'party_invite_received';
 const PARTY_JOIN_REQUEST_EVENT = 'party_join_request';
-/** These show as party cards rather than toasts. */
-const CARD_EVENTS = new Set([PARTY_INVITE_EVENT, PARTY_JOIN_REQUEST_EVENT]);
+const DUNGEON_GROUP_EVENTS = new Set(['dungeon_group_found', 'dungeon_group_ready']);
+/** These show as party cards or open the dungeon group's window, rather than toasts. */
+const CARD_EVENTS = new Set([PARTY_INVITE_EVENT, PARTY_JOIN_REQUEST_EVENT, ...DUNGEON_GROUP_EVENTS]);
 
 interface LiveParty {
   invites: readonly PartyInvite[];
@@ -120,6 +122,7 @@ export class NotificationCenter {
     const count = this.unreadCount();
     badge.textContent = count > 9 ? '9+' : String(count);
     badge.classList.toggle('visible', count > 0);
+    this.bellButton.setAttribute('aria-label', count > 0 ? `Notifications, ${badge.textContent} unread` : 'Notifications');
   }
 
   private toggleDropdown(): void {
@@ -237,11 +240,13 @@ export class NotificationCenter {
   }
 
   /** Follows a push the player tapped. With no screen of its own to go to, it opens the list. */
-  openFromPush({ id, eventKey }: PushTarget): void {
+  openFromPush(tapped: PushTarget): void {
+    const { id, eventKey } = tapped;
     this.gameClient.sendMarkNotificationRead(id);
     const entry = this.notifications.find(n => n.id === id);
-    const target = entry ? resolveNotificationNavigation(entry) : pushNavigationWithoutEntry(eventKey);
+    const target = entry ? resolveNotificationNavigation(entry) : pushNavigationWithoutEntry(tapped);
     dismissModals();
+    if (DUNGEON_GROUP_EVENTS.has(eventKey) && showDungeonGroup()) return;
     if (target.kind === 'none' || (entry && endedNote(entry, this.live))) this.openDropdown();
     else this.onNavigate(target);
   }
@@ -250,6 +255,10 @@ export class NotificationCenter {
   private navigateFor(id: string): void {
     const entry = this.notifications.find(n => n.id === id);
     if (!entry || endedNote(entry, this.live)) return;
+    if (DUNGEON_GROUP_EVENTS.has(entry.eventKey) && showDungeonGroup()) {
+      this.closeDropdown();
+      return;
+    }
     const target = resolveNotificationNavigation(entry);
     if (target.kind === 'none') return;
     this.onNavigate(target);

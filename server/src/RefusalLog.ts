@@ -1,3 +1,5 @@
+import { renameMapKey } from './game/UsernameKeyed.js';
+
 const LOG_EVERY_MS = 60_000;
 const FORGET_AFTER_MS = 60 * 60_000;
 
@@ -32,6 +34,10 @@ export class RefusalLog {
 
   count(sender: string): number {
     return this.offenders.get(sender)?.total ?? 0;
+  }
+
+  rename(oldSender: string, newSender: string): void {
+    renameMapKey(this.offenders, oldSender, newSender);
   }
 
   get senderCount(): number {

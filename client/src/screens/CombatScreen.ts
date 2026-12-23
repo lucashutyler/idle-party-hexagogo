@@ -1,8 +1,9 @@
-import type { GameClient } from '../network/GameClient';
+import { isUnreadRefusal, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
 import type {
   CombatEvent,
   DungeonRunInfo,
+  EmoteDefinition,
   ForecastResult,
   GridShape,
   MasteryEntry,
@@ -13,8 +14,13 @@ import type {
   SkillDefinition,
 } from '@idle-party-rpg/shared';
 import {
+  CLASS_GLYPHS,
   CLASS_ICONS,
+  COMBAT_SCROLL_REFUSAL_TEXT,
+  canClassEquipItem,
+  combatScrollsWork,
   getSkillCardType,
+  isDamageType,
   isTimedSkill,
   getSkillTrigger,
   henchmanDisplayNames,
@@ -25,17 +31,21 @@ import {
   paceSkillSeconds,
   SKILL_CARD_TYPE_INFO,
   SKILL_TRIGGER_INFO,
+  dungeonFloors,
 } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { artworkUrl, placeholderUrl } from '../ui/assets';
 import { wireRoleButtons } from '../ui/ItemIcon';
 import { bringToFront, registerDismiss, release, wireFocusOnInteract } from '../ui/ModalStack';
 import { codexLinkHtml } from '../ui/codexLinks';
+import { monsterTraitsHtml } from '../ui/damageTypes';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { discoveredRoomName } from '../ui/routeSummary';
 import { autoRunTitle } from '../ui/autoRunText';
 import { DUNGEON_INTRO_WINDOW_MS, dungeonStageCard, dungeonStageCardHtml, dungeonTrackHtml } from '../combat/DungeonRun';
 import type { DungeonStageCard } from '../combat/DungeonRun';
+import { BoonChoice, asRoguelike } from '../combat/BoonChoice';
+import { leavePotWarning, runButtonHtml, runTrackHtml } from '../combat/RoguelikeRun';
 import { AUTO_RUN_FOG_HINT, nextStepInPartyFog } from '../ui/partyFog';
 import { AUTO_RUN_FILL_HTML, AutoRunFill } from '../ui/AutoRunFill';
 import { CombatPlayback, enrageDisplay, guessCooldownMs, skillDisplayState, timedSkillMs, unitKey } from '../combat/CombatPlayback';
@@ -50,7 +60,11 @@ import { CombatLogView } from '../combat/CombatLogView';
 import { CombatSkillBar } from '../combat/CombatSkillBar';
 import { WorldBar } from '../ui/WorldBar';
 import { classAttackSkill } from '../ui/SkillCardChip';
-import type { SkillBarLayout, SkillBarState } from '../combat/CombatSkillBar';
+import type { ScrollButton, SkillBarLayout, SkillBarState } from '../combat/CombatSkillBar';
+import { CombatScrollPicker } from '../combat/CombatScrollPicker';
+import type { ScrollAlly, ScrollChoice, ScrollPickerModel, ScrollUse } from '../combat/CombatScrollPicker';
+import { showMapToast } from '../ui/MapToast';
+import { navigate } from '../ui/navigate';
 import { UnitCard } from '../combat/CombatUnitCard';
 import type { CardIdentity } from '../combat/CombatUnitCard';
 import {
@@ -73,6 +87,9 @@ import {
 import { OPEN_OPTIONS_ATTR, renderForecastPopover, renderForecastRing } from '../ui/ForecastChip';
 import { QuestTracker, type QuestTrackerActions } from '../ui/QuestTracker';
 import { guildTagOf } from '../ui/guildTag';
+import { rosterLookOf } from '../ui/look';
+import { emotesOn } from '../ui/emoteSetting';
+import { onLiveEmote, playEmoteMotion, posePictureUrl } from '../ui/emoteMotion';
 import { cutsceneShowing } from '../ui/stageGate';
 
 type Axis = 'x' | 'y';
@@ -87,11 +104,14 @@ const SHORT_SCREEN_QUERY = '(max-height: 480px)';
 const BOSS_HP_EPSILON = 0.005;
 const ANNOUNCE_DELAY_MS = 60;
 const LIVE_FORECASTS_KEPT = 4;
+/** How long the Scroll button counts a scroll as used before the server has answered. */
+const SCROLL_ANSWER_MS = 5000;
+const HIRED_ICON = '🛡️';
 const ANNOUNCED_LOG_TYPES = new Set(['retreat']);
 const BACKGROUND_PLACEHOLDER = { w: 640, h: 360 };
 /** A side this small drops its empty depth tracks and scales its cards up. */
 const ROOMY_SIDE_UNITS = 2;
-/** Past this many cards on the board, per-hit motion plays only on the player's own card. */
+/** Past this many cards on the board, per-hit motion and a set look's moving parts play only on the player's own card. */
 const FULL_FX_MAX_CARDS = 6;
 const GRID_LINES = [0, 1, 2];
 const COLLAPSED = '0';
@@ -141,9 +161,7 @@ export function mergeLiveForecast(prev: LiveForecast | undefined, msg: ServerFor
 }
 
 function variantFor(dmgType: string | undefined): FloaterVariant {
-  if (dmgType === 'magical') return 'magical';
-  if (dmgType === 'holy') return 'holy';
-  return 'physical';
+  return isDamageType(dmgType) ? dmgType : 'physical';
 }
 
 interface MonsterPopupState {
@@ -159,6 +177,7 @@ export class CombatScreen implements Screen {
   private readonly worldCache: WorldCache;
   private readonly playback: CombatPlayback;
   private readonly formatter = new CombatLogFormatter();
+  private showBossRoom: (roomId: string) => void = () => {};
   private isActive = false;
   private lastState: ServerStateMessage | null = null;
 
@@ -175,6 +194,8 @@ export class CombatScreen implements Screen {
   private floorBadge!: HTMLElement;
   private dungeonTrack!: HTMLElement;
   private dungeonTrackKey = '';
+  private runOpenBtn!: HTMLButtonElement;
+  private boonChoice!: BoonChoice;
   /** The run the header last showed, so a new floor gets its title card. */
   private shownDungeon: DungeonRunInfo | null = null;
   /** When this client saw the party's run begin; 0 once its title card has shown. */
@@ -202,6 +223,9 @@ export class CombatScreen implements Screen {
   private logView!: CombatLogView;
   private popover: HTMLElement | null = null;
   private popoverSkillId = '';
+  private scrollPicker: CombatScrollPicker | null = null;
+  private scrollSent: { battleId: number; at: number } | null = null;
+  private heldScrollsFor: { state: ServerStateMessage; scrolls: ScrollChoice[] } | null = null;
 
   private cards = new Map<string, UnitCard>();
   private renderedBattleId: number | null = null;
@@ -277,6 +301,10 @@ export class CombatScreen implements Screen {
     this.onUserClick = cb;
   }
 
+  setOnShowBoss(show: (roomId: string) => void): void {
+    this.showBossRoom = show;
+  }
+
   setQuestTrackerActions(actions: QuestTrackerActions): void {
     this.questTracker.setActions(actions);
   }
@@ -293,6 +321,7 @@ export class CombatScreen implements Screen {
     if (this.lastState) this.applyState(this.lastState);
     this.centresDirty = true;
     if (visible) this.startLoop();
+    this.boonChoice.battleShown();
   }
 
   onDeactivate(): void {
@@ -306,6 +335,8 @@ export class CombatScreen implements Screen {
     this.closePopover();
     this.closeForecastPopover();
     this.closeLeaveConfirm();
+    this.scrollPicker?.close();
+    this.boonChoice.battleHidden();
     this.clearDungeonCard();
     this.fx.clearAll();
   }
@@ -315,6 +346,7 @@ export class CombatScreen implements Screen {
       <div class="combat-header">
         <span class="combat-run-location"></span>
         <span class="combat-dungeon-floor" style="display:none"></span>
+        <button class="combat-run-open" type="button" aria-haspopup="dialog" hidden></button>
         <button class="combat-forecast" type="button" style="display:none"></button>
         <span class="combat-clock">–:––</span>
         <button class="combat-auto-run" type="button" aria-pressed="false" style="display:none">Autorun</button>
@@ -360,6 +392,7 @@ export class CombatScreen implements Screen {
     this.locationLabel = this.container.querySelector('.combat-run-location')!;
     this.floorBadge = this.container.querySelector('.combat-dungeon-floor')!;
     this.dungeonTrack = this.container.querySelector('.combat-dungeon-track')!;
+    this.runOpenBtn = this.container.querySelector('.combat-run-open')!;
     this.clockEl = this.container.querySelector('.combat-clock')!;
     this.runBtn = this.container.querySelector('.combat-run-btn')!;
     this.autoRunBtn = this.container.querySelector('.combat-auto-run')!;
@@ -390,8 +423,8 @@ export class CombatScreen implements Screen {
       this.container.querySelector('.combat-banner')!,
     );
     this.questTracker = new QuestTracker(this.container.querySelector('.combat-quest-tracker')!, this.gameClient, this.worldCache);
-    new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache);
-    this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor));
+    new WorldBar(this.container.querySelector('.combat-world-bar')!, this.gameClient, this.worldCache, roomId => this.showBossRoom(roomId));
+    this.skillBar = new CombatSkillBar(this.skillBarRoot, (id, anchor) => this.toggleSkillPopover(id, anchor), e => this.onScrollButton(e));
     this.logView = new CombatLogView(this.logWrapper, this.gameClient.combatLog, this.formatter);
     this.logView.setOnOpenChange(() => {
       this.closePopover();
@@ -420,6 +453,13 @@ export class CombatScreen implements Screen {
       }
       // The header keeps showing the run while its last result is on screen.
       if (this.lastState?.dungeon) this.confirmLeaveDungeon();
+    });
+    this.runOpenBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.boonChoice.open();
+    });
+    this.dungeonTrack.addEventListener('click', (e) => {
+      if ((e.target as Element).closest('.run-track')) this.boonChoice.open();
     });
     this.forecastBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -450,10 +490,25 @@ export class CombatScreen implements Screen {
   }
 
   private wireSubscriptions(): void {
+    // Before the screen's own listener, which paints the clock this keeps.
+    this.boonChoice = new BoonChoice(this.gameClient, this.worldCache, {
+      isBattleShowing: () => this.isActive,
+      showBattle: () => navigate('combat'),
+      confirmLeave: () => this.confirmLeaveDungeon(),
+      onTick: () => this.paintOfferTime(),
+    });
     this.gameClient.subscribe((state) => this.handleState(state));
     this.gameClient.onCombat((msg, receivedAt) => this.handleCombat(msg, receivedAt));
     this.gameClient.onForecast((msg) => this.handleForecast(msg));
     this.gameClient.combatLog.subscribe(() => this.announceJournal());
+    this.gameClient.onServerError((message, code) => {
+      const answersScroll = code === 'item_use_refused' || code === 'item_protected' || isUnreadRefusal(code);
+      if (!answersScroll || !this.awaitsScrollAnswer()) return;
+      this.scrollSent = null;
+      if (this.isActive && code === 'item_use_refused') showMapToast(document.body, message);
+      this.refreshScroll();
+    });
+    onLiveEmote(this.gameClient, this.worldCache, (username, emote) => this.showEmote(username, emote));
     document.addEventListener('visibilitychange', () => {
       if (!this.isActive) return;
       const visible = document.visibilityState !== 'hidden';
@@ -495,6 +550,7 @@ export class CombatScreen implements Screen {
     this.paintStatus();
     this.refreshIdentities();
     this.refreshSkillLayout();
+    this.refreshScroll();
     this.refreshBossBar();
     this.renderForecastChip();
   }
@@ -551,7 +607,10 @@ export class CombatScreen implements Screen {
     }
     if (this.centresDirty) this.measureCentres();
     for (const ev of tick.events) this.playEvent(ev, now);
-    if (this.playback.finished !== this.statusFinished || this.playback.battleId !== this.statusBattleId) this.paintStatus();
+    if (this.playback.finished !== this.statusFinished || this.playback.battleId !== this.statusBattleId) {
+      this.paintStatus();
+      this.refreshScroll();
+    }
     if (this.playback.battleId === this.renderedBattleId) {
       for (const unit of this.playback.units) this.cards.get(unit.key)?.update(unit, now);
     }
@@ -567,6 +626,7 @@ export class CombatScreen implements Screen {
       const header = this.headerLatch?.state ?? this.lastState;
       if (header) this.updateRunButton(header);
       this.refreshMonsterPopup();
+      this.refreshScroll();
     }
     this.gameClient.combatLog.release(this.playback.battleId, this.playback.renderTime);
   }
@@ -654,7 +714,7 @@ export class CombatScreen implements Screen {
       const isSelf = member.username === state.username;
       const className = member.className ?? (isSelf ? state.character?.className : undefined) ?? '';
       seats.set(unitKey('player', member.gridPosition), {
-        name: member.username, guildTag: guildTagOf(state.social, member.username), isSelf, henchman: false, passive: false,
+        name: member.username, guildTag: guildTagOf(state.social, member.username), look: rosterLookOf(state.social, member.username), isSelf, henchman: false, passive: false,
         art: className ? artworkUrl('class', className) : undefined,
         icon: CLASS_ICONS[className],
       });
@@ -760,7 +820,7 @@ export class CombatScreen implements Screen {
 
   private progressOf(state: ServerStateMessage): CharacterProgress | null {
     const c = state.character;
-    return c ? { level: c.level, xp: c.xp, xpForNextLevel: c.xpForNextLevel, gold: c.gold } : null;
+    return c ? { level: c.level, xp: c.xp, xpForNextLevel: c.xpForNextLevel, gold: c.gold, potGold: state.dungeon?.roguelike?.pot.gold } : null;
   }
 
   /** The state push that flips the visual to victory is the one carrying the rewards. */
@@ -811,6 +871,7 @@ export class CombatScreen implements Screen {
       roomName: target ? discoveredRoomName(state, this.worldCache, target.col, target.row) : null,
       rewards: this.rewards,
       regroupSeconds,
+      choosingBoon: !!state.dungeon?.roguelike?.offer,
     });
     this.statusEl.classList.toggle('show', !!status);
     this.stage.classList.toggle('status-shown', !!status);
@@ -856,7 +917,7 @@ export class CombatScreen implements Screen {
           if (isSelf) this.selfKey = unit.key;
           const className = st?.className ?? '';
           identity = {
-            name, guildTag: guildTagOf(state?.social, name), isSelf, henchman: false, passive: false,
+            name, guildTag: guildTagOf(state?.social, name), look: rosterLookOf(state?.social, name), isSelf, henchman: false, passive: false,
             art: className ? artworkUrl('class', className) : undefined,
             icon: CLASS_ICONS[className],
           };
@@ -873,8 +934,30 @@ export class CombatScreen implements Screen {
         };
       }
       card.setIdentity(identity);
+      if (st) card.setLook(st.setLook, this.playback.battleId, identity.isSelf || this.cards.size <= FULL_FX_MAX_CARDS);
+      card.setPosePicture(posePictureUrl(this.poseOf(st), st?.className ?? ''));
     }
     this.toughFight = tough;
+  }
+
+  private poseOf(st: UnitStatics | undefined): EmoteDefinition | undefined {
+    return st?.pose === undefined ? undefined : this.worldCache.getEmote(st.pose);
+  }
+
+  /** Everyone still standing at once. A pose never delays or hides the next fight: the card's next move ends it. */
+  private strikePoses(): void {
+    if (!emotesOn() || cutsceneShowing()) return;
+    for (const unit of this.playback.units) {
+      if (unit.side === 'player' && unit.hp > 0) this.cards.get(unit.key)?.playPose(this.poseOf(this.playback.statics(unit.key))?.motion ?? 'hop');
+    }
+  }
+
+  private showEmote(username: string, emote: EmoteDefinition): void {
+    if (!this.isActive) return;
+    const card = [...this.cards.values()].find(({ player }) => player === username);
+    if (!card) return;
+    this.fx.emote(card.portraitEl, username, emote);
+    if (!card.el.classList.contains('dead')) playEmoteMotion(card.portraitEl, emote.motion);
   }
 
   private rememberMonsterNames(): void {
@@ -983,6 +1066,7 @@ export class CombatScreen implements Screen {
         this.stage.classList.toggle('big-result', this.bigFight());
         if (ev.result === 'victory') {
           this.showBanner('VICTORY!', 'victory', 1400);
+          this.strikePoses();
           if (this.bigFight()) this.fx.sparkles(this.stageCentre());
         } else if (ev.result === 'retreat') {
           this.showBanner('RETREAT', 'retreat', 1400);
@@ -998,6 +1082,7 @@ export class CombatScreen implements Screen {
         break;
       }
       case 'attack':
+        srcCard?.endPose();
         if (srcCard && ev.src && (fullFx || fromSelf)) {
           const dir = this.towardEnemy(ev.src.side);
           this.fx.lunge(srcCard.body, dir.dx, dir.dy, !!ev.skill);
@@ -1005,6 +1090,7 @@ export class CombatScreen implements Screen {
         if (fromSelf && ev.skillId) this.skillBar.flash(ev.skillId);
         break;
       case 'damage':
+        dstCard?.endPose();
         if (dstCard && dstAt && ev.dst) {
           if (!ev.amount && !ev.overTime) {
             this.fx.text(dstKey!, dstAt, 'BLOCK', 'text-info', now);
@@ -1058,6 +1144,15 @@ export class CombatScreen implements Screen {
           this.fx.flash(dstCard.glowEl, 0.8, 480);
           this.fx.text(dstKey!, dstAt, 'CLEANSED', 'text-good', now);
         }
+        if (ev.name) this.showScrollRead(srcKey, dstKey, `ended ${ev.name}`, now);
+        break;
+      case 'skill_ready':
+        if (dstCard && dstAt) {
+          this.fx.flash(dstCard.glowEl, 0.8, 480);
+          this.fx.text(dstKey!, dstAt, 'SKILL READY', 'text-good', now);
+        }
+        if (dstKey === this.selfKey && ev.skillId) this.skillBar.flash(ev.skillId);
+        this.showScrollRead(srcKey, dstKey, `made ${ev.skill} ready`, now);
         break;
       case 'interrupt':
         if (dstCard && dstAt) {
@@ -1078,6 +1173,19 @@ export class CombatScreen implements Screen {
       default:
         break;
     }
+  }
+
+  /** Who read a scroll and what it did, on the stage and for screen readers. */
+  private showScrollRead(srcKey: string | undefined, dstKey: string | undefined, did: string, now: number): void {
+    if (!srcKey || !dstKey) return;
+    const nameOf = (key: string): string => (key === this.selfKey ? 'you' : this.playback.statics(key)?.name ?? 'an ally');
+    const reader = nameOf(srcKey);
+    this.announce(`${reader === 'you' ? 'You' : reader} read a scroll and ${did}${srcKey === dstKey ? '' : ` for ${nameOf(dstKey)}`}`);
+    const from = this.centres.get(srcKey);
+    const to = this.centres.get(dstKey);
+    if (srcKey === dstKey || !from || !to) return;
+    this.fx.text(srcKey, from, 'SCROLL', 'text-info', now);
+    this.fx.arc(from, to);
   }
 
   private stageCentre(): FxPoint {
@@ -1416,6 +1524,102 @@ export class CombatScreen implements Screen {
     this.skillBar.update(states, writeText);
   }
 
+  /** The scrolls in the bags that this player could use in some fight. */
+  private heldScrolls(): ScrollChoice[] {
+    const state = this.lastState;
+    const char = state?.character;
+    if (!state || !char?.inventory) return [];
+    if (this.heldScrollsFor?.state !== state) {
+      const scrolls = Object.entries(char.inventory).flatMap(([itemId, count]) => {
+        const def = state.itemDefinitions?.[itemId];
+        const usable = count > 0 && def?.combatScroll && canClassEquipItem(def, char.className) && !char.questKeptItemIds?.includes(itemId);
+        return usable ? [{ itemId, def, kind: def.combatScroll!.kind, count }] : [];
+      });
+      this.heldScrollsFor = { state, scrolls };
+      return scrolls;
+    }
+    return this.heldScrollsFor.scrolls;
+  }
+
+  private scrollButton(): ScrollButton | null {
+    const state = this.lastState;
+    if (!state) return null;
+    const count = this.heldScrolls().reduce((sum, scroll) => sum + scroll.count, 0);
+    const special = !!state.dungeon || !!state.battle.timedBoss;
+    const { units, finished, battleId } = this.playback;
+    const enemies = units.filter(unit => unit.side === 'monster')
+      .map(unit => ({ hp: unit.hp, tier: this.playback.statics(unit.key)?.tier, passive: this.playback.statics(unit.key)?.passive }));
+    const works = units.length > 0 && !finished && combatScrollsWork(special, enemies);
+    if (!works && !special) return null;
+    if (this.selfUnit()?.scrollUsed || (this.scrollSent?.battleId === battleId && this.awaitsScrollAnswer())) return { state: 'used', count };
+    if (count === 0) return null;
+    return { state: works && this.selfUnit() ? 'ready' : 'waiting', count };
+  }
+
+  private awaitsScrollAnswer(): boolean {
+    return !!this.scrollSent && performance.now() - this.scrollSent.at < SCROLL_ANSWER_MS;
+  }
+
+  private refreshScroll(): void {
+    if (this.selfUnit()?.scrollUsed) this.scrollSent = null;
+    this.skillBar.setScroll(this.scrollButton());
+    this.scrollPicker?.refresh();
+  }
+
+  private onScrollButton(e: MouseEvent): void {
+    const button = this.scrollButton();
+    if (!button) return;
+    if (button.state === 'used') showMapToast(document.body, COMBAT_SCROLL_REFUSAL_TEXT.used);
+    else if (button.state === 'waiting') showMapToast(document.body, 'You can use a scroll once your next fight starts.');
+    else this.openScrollPicker(e);
+  }
+
+  private openScrollPicker(openedBy: MouseEvent): void {
+    const battleId = this.playback.battleId;
+    if (battleId === null || this.scrollPicker) return;
+    this.closePopover();
+    this.closeForecastPopover();
+    this.scrollPicker = new CombatScrollPicker({
+      read: () => (this.playback.battleId === battleId && this.scrollButton()?.state === 'ready' ? this.scrollModel() : null),
+      onUse: use => this.useScroll(battleId, use),
+      onClose: () => { this.scrollPicker = null; },
+      openedBy,
+    });
+  }
+
+  private useScroll(battleId: number, { itemId, targetPos, skillId }: ScrollUse): void {
+    if (this.gameClient.sendUseCombatScroll(battleId, itemId, targetPos, skillId)) this.scrollSent = { battleId, at: performance.now() };
+    this.refreshScroll();
+  }
+
+  private scrollModel(): ScrollPickerModel {
+    const self = this.selfUnit();
+    const allies = this.playback.units.filter(unit => unit.side === 'player').map((unit): ScrollAlly => {
+      const st = this.playback.statics(unit.key);
+      return {
+        pos: unit.pos,
+        name: st?.name || 'Ally',
+        icon: CLASS_GLYPHS[st?.className ?? ''] ?? HIRED_ICON,
+        self: unit.key === this.selfKey,
+        henchman: !!st?.henchman,
+        fallen: unit.hp <= 0,
+        skills: this.scrollSkills(unit),
+        dots: unit.statuses.filter(status => status.kind === 'dot').map(status => status.name),
+      };
+    }).sort((a, b) => Number(b.self) - Number(a.self) || a.pos - b.pos);
+    const blocked = !self || self.hp <= 0 ? COMBAT_SCROLL_REFUSAL_TEXT.fallen : self.stunMs > 0 ? COMBAT_SCROLL_REFUSAL_TEXT.stunned : undefined;
+    return { scrolls: this.heldScrolls(), allies, blocked };
+  }
+
+  private scrollSkills(unit: PlaybackUnit): ScrollAlly['skills'] {
+    return (unit.skills ?? []).flatMap(({ id, remainingMs }) => {
+      const st = this.playback.skillStatics(unit.key, id);
+      const cardType = this.skillCardType(id, st?.cardType);
+      if (cardType === 'basic') return [];
+      return [{ id, name: st?.name ?? this.worldCache.getSkill(id)?.name ?? id, icon: SKILL_CARD_TYPE_INFO[cardType].icon, remainingMs }];
+    });
+  }
+
   private skillOwnerClass(skill: SkillDefinition): string {
     return this.gameClient.lastState?.character?.className ?? skill.className;
   }
@@ -1503,7 +1707,7 @@ export class CombatScreen implements Screen {
     if (!latest.dungeon) this.closeLeaveConfirm();
     const state = this.headerSource(latest);
     const d = state.dungeon;
-    this.updateDungeonRun(d ?? null);
+    this.updateDungeonRun(d ?? null, latest.dungeon);
     if (d) {
       this.locationLabel.textContent = d.name;
       this.floorBadge.style.display = '';
@@ -1535,11 +1739,13 @@ export class CombatScreen implements Screen {
   }
 
   /** The floor track under the header, the stage's dungeon look, and a title card for a new run or floor. */
-  private updateDungeonRun(run: DungeonRunInfo | null): void {
+  private updateDungeonRun(run: DungeonRunInfo | null, latest: DungeonRunInfo | undefined): void {
+    this.paintRoguelike(run, latest);
     this.container.toggleAttribute('data-dungeon', !!run);
-    const floors = run ? this.worldCache.getDungeon(run.dungeonId)?.floors : undefined;
+    const dungeon = run ? this.worldCache.getDungeon(run.dungeonId) : undefined;
+    const floors = dungeon && dungeonFloors(dungeon);
     const trackKey = run ? `${run.dungeonId}|${run.name}|${run.floor}|${run.totalFloors}|${run.isBossFloor}|${floors?.length ?? 0}` : '';
-    if (trackKey !== this.dungeonTrackKey) {
+    if (!run?.roguelike && trackKey !== this.dungeonTrackKey) {
       this.dungeonTrackKey = trackKey;
       this.dungeonTrack.hidden = !run;
       setHtml(this.dungeonTrack, run ? dungeonTrackHtml(run, floors) : '');
@@ -1551,6 +1757,32 @@ export class CombatScreen implements Screen {
     this.shownDungeon = run;
     if (card) this.showDungeonCard(card);
     else if (!run) this.clearDungeonCard();
+  }
+
+  /** The floor waits for the stage as the header does; the pot, the boons and the choice are always the latest. */
+  private paintRoguelike(shown: DungeonRunInfo | null, latest: DungeonRunInfo | undefined): void {
+    const run = asRoguelike(shown);
+    this.runOpenBtn.hidden = !run;
+    this.container.toggleAttribute('data-roguelike', !!run);
+    if (!shown || !run) return;
+    this.dungeonTrackKey = 'roguelike';
+    this.dungeonTrack.hidden = false;
+    const roguelike = latest?.dungeonId === run.dungeonId ? latest.roguelike ?? run.roguelike : run.roguelike;
+    setHtml(this.dungeonTrack, runTrackHtml({ ...run, roguelike }));
+    setHtml(this.runOpenBtn, runButtonHtml({ ...run, roguelike }));
+    this.runOpenBtn.toggleAttribute('data-offer', !!roguelike.offer);
+    this.paintOfferTime();
+    if (this.leaveConfirm && latest) this.leaveConfirm.querySelector('.item-popup-stats')!.textContent = this.leaveWarning();
+  }
+
+  private paintOfferTime(): void {
+    const text = `${this.boonChoice.secondsLeft}s`;
+    for (const el of this.header.parentElement!.querySelectorAll('.run-offer-time')) if (el.textContent !== text) el.textContent = text;
+  }
+
+  private leaveWarning(): string {
+    const state = this.lastState;
+    return leavePotWarning(state?.dungeon?.roguelike, state?.social?.party?.members.length ?? 1) ?? LEAVE_DUNGEON_WARNING;
   }
 
   private showDungeonCard(card: DungeonStageCard): void {
@@ -1648,9 +1880,9 @@ export class CombatScreen implements Screen {
     const overlay = document.createElement('div');
     overlay.className = 'item-popup-overlay combat-leave-confirm';
     overlay.innerHTML = `
-      <div class="item-popup" role="alertdialog" aria-modal="true" aria-labelledby="combat-leave-confirm-title">
+      <div class="item-popup" role="alertdialog" aria-modal="true" aria-labelledby="combat-leave-confirm-title" aria-describedby="combat-leave-confirm-text">
         <div class="item-popup-name" id="combat-leave-confirm-title">Leave the dungeon?</div>
-        <div class="item-popup-stats">${escapeHtml(LEAVE_DUNGEON_WARNING)}</div>
+        <div class="item-popup-stats" id="combat-leave-confirm-text">${escapeHtml(this.leaveWarning())}</div>
         <div class="item-popup-actions">
           <button type="button" class="item-popup-btn item-popup-btn-danger combat-leave-confirm-yes">Leave</button>
           <button type="button" class="item-popup-btn item-popup-btn-secondary combat-leave-confirm-no">Stay</button>
@@ -1661,6 +1893,7 @@ export class CombatScreen implements Screen {
       const target = e.target as HTMLElement;
       if (target.closest('.combat-leave-confirm-yes')) {
         this.closeLeaveConfirm();
+        this.boonChoice.noteLeaving();
         this.gameClient.sendLeaveDungeon();
       } else if (target === overlay || target.closest('.combat-leave-confirm-no')) {
         this.closeLeaveConfirm();
@@ -1733,6 +1966,7 @@ export class CombatScreen implements Screen {
         <div class="monster-popup-name">${escapeHtml(name)}</div>
         ${st.id ? codexLinkHtml({ kind: 'monster', id: st.id }, 'Codex ›', 'monster-popup-codex') : ''}
         ${this.monsterMetaHtml(st)}
+        <div class="monster-popup-traits"></div>
         <div class="monster-popup-hp"><div class="monster-popup-hp-fill"></div><span></span></div>
         <div class="monster-popup-status"></div>
         <div class="monster-popup-cast"></div>
@@ -1752,6 +1986,29 @@ export class CombatScreen implements Screen {
     wireFocusOnInteract(overlay);
     this.monsterPopup = { overlay, key: unit.key, battleId: this.renderedBattleId, lastKey: '' };
     this.paintMonsterPopup(this.monsterPopup, unit);
+    if (st.id) this.showMonsterTraits(overlay, st.id);
+  }
+
+  /** From the player's Codex, which learns of the monster as the fight starts. */
+  private showMonsterTraits(overlay: HTMLElement, monsterId: string): void {
+    const cached = this.gameClient.lastCodex;
+    const known = () => this.gameClient.lastCodex?.monsters.find(m => m.id === monsterId);
+    const upToDate = () => !!known()
+      && (this.gameClient.lastCodex !== cached || cached?.version === this.gameClient.lastState?.character?.codexVersion);
+    const paint = () => setHtml(overlay.querySelector<HTMLElement>('.monster-popup-traits')!, monsterTraitsHtml(known()?.traits));
+    paint();
+    if (upToDate()) return;
+    const stops: (() => void)[] = [];
+    const settled = () => {
+      if (overlay.isConnected && !upToDate()) return false;
+      for (const stop of stops) stop();
+      paint();
+      return true;
+    };
+    stops.push(this.gameClient.onCodex(settled));
+    // The next state may be the first to say that the Codex has grown.
+    stops.push(this.gameClient.subscribe(() => { if (!settled()) this.gameClient.requestCodex(); }));
+    this.gameClient.requestCodex();
   }
 
   private monsterMetaHtml(st: UnitStatics): string {

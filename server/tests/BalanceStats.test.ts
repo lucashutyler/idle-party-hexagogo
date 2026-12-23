@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ITEM_OUTCOMES, OUTCOME_ALL } from '@idle-party-rpg/shared';
+import { ITEM_OUTCOMES, OUTCOME_ALL, OUTCOME_MIN_SALES } from '@idle-party-rpg/shared';
 import type { AnalyticsRange, FightResult, OutcomeReport } from '@idle-party-rpg/shared';
 import { BALANCE_CACHE_MS, BALANCE_CALLS, BalanceStats } from '../src/mcp/BalanceStats.js';
 import type { BalanceQuery } from '../src/mcp/BalanceStats.js';
@@ -15,10 +15,12 @@ const skill = (id: string, className: string, available: number, equipped: numbe
   ({ id, label: id, className, type: 'passive', unlockLevel: 1, available, equipped, medianLevel: 4, equips: 0, unequips: 0, ignored: false });
 const item = (id: string, dropped: number) =>
   ({ id, label: id, rarity: 'common', slot: null, held: 1, worn: 0, ignored: false, counts: { ...Object.fromEntries(Object.keys(ITEM_OUTCOMES).map(k => [k, 0])), dropped } });
+const price = (id: string, sales: number, average: number | null) =>
+  ({ id, label: `The ${id}`, rarity: 'rare', listed: 12, unsold: 2, sales, units: 6, gold: 3000, average, previousAverage: null, value: 90, daily: [1, 2] });
 
 const report = {
   rangeDays: 30, from: 'a', to: 'b', recordedDays: 3, levelBands: ['1', '2-4'], classes: [], daily: [],
-  totals: [{ id: 'gold_fights', label: 'Gold from fights', count: 9, previous: 1 }, { id: 'level_up', label: 'Levels', count: 5, previous: 0 }],
+  totals: [{ id: 'gold_fights', label: 'Gold from fights', count: 9, previous: 1 }, { id: 'gold_spent', label: 'Gold spent in shops', count: 3, previous: 0 }, { id: 'level_up', label: 'Levels', count: 5, previous: 0 }],
   xp: [xp('Knight', OUTCOME_ALL, 100), xp('Mage', OUTCOME_ALL, null), xp('Mage', '2-4', 70)],
   zones: [fights('calm', 30, 0), fights('deadly', 10, 15), fights('thin', 0, 3)],
   rooms: [fights('r1', 20, 5), fights('r2', 20, 0)], encounters: [], floors: [],
@@ -28,7 +30,8 @@ const report = {
   gold: { daily: [], purses: [
     { band: OUTCOME_ALL, players: 9, total: 90, topShare: 0.5, percentiles: { p10: 1, p25: 2, median: 3, p75: 4, p90: 5 } },
     { band: '1', players: 1, total: 7, topShare: null, percentiles: null },
-  ] },
+  ], held: { purses: 800, banks: 120, mail: 5, trades: 0, tips: 0 } },
+  market: { daily: [{ day: 'b', sales: 9, gold: 4000, fees: 200 }], items: [price('vest', 8, 500), price('ore', 5, 3), price('idol', 2, null)] },
   groups: { characters: 9, partied: 3, parties: 7, averageSize: 1.28571, sizes: [], withHires: 1, hires: [{ id: 'Bo', label: 'Bo', count: 1 }], combos: [{ id: 'k', label: 'Knight + Mage', count: 3 }], daily: [] },
 } as unknown as OutcomeReport;
 
@@ -51,8 +54,20 @@ describe('BalanceStats', () => {
     expect(all.items).toMatchObject({ tooFew: 1, rows: [{ id: 'ore' }] });
     expect(all.skills).toMatchObject({ tooFew: 1, rows: [{ id: 'guard', equippedShare: 0.333, medianLevel: null }] });
     expect(all.gold.held).toHaveLength(1);
-    expect(all.gold.reasons.map((row: { id: string }) => row.id)).toEqual(['gold_fights']);
+    expect(all.gold.reasons.map((row: { id: string }) => row.id)).toEqual(['gold_fights', 'gold_spent']);
     expect(all.groups).toMatchObject({ partiedShare: 0.333, hires: [], combos: [{ name: 'Knight + Mage', parties: 3 }] });
+  });
+
+  it('gives Market prices, where all the gold is and how much costs take', async () => {
+    const { market, gold, minimums } = await ask({ sections: ['gold', 'market'], limit: 1 });
+    expect(minimums.sales).toBe(OUTCOME_MIN_SALES);
+    expect(gold).toMatchObject({ takenOutShare: 0.333, takenOutShareBefore: 0, heldByPlace: { purses: 800, banks: 120, mail: 5 } });
+    expect(market).toEqual({
+      daily: [{ day: 'b', sales: 9, gold: 4000, fees: 200 }],
+      items: { notShown: 1, tooFew: 1, rows: [{
+        id: 'vest', name: 'The vest', rarity: 'rare', sales: 8, units: 6, gold: 3000, averagePrice: 500, averagePriceBefore: null, fullValue: 90, listed: 12, unsold: 2, soldShare: 0.75,
+      }] },
+    });
   });
 
   it('narrows by class, level, zone, section and row count', async () => {

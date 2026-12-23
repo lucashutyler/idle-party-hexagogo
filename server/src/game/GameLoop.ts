@@ -14,8 +14,16 @@ import type { DungeonRecordStore } from './DungeonRecordStore.js';
 import { JsonGuildWarStore } from './GuildWarStore.js';
 import type { GuildWarStore } from './GuildWarStore.js';
 import type { CommissionStore } from './social/CommissionStore.js';
+import { JsonMarketStore } from './social/MarketStore.js';
+import type { MarketStore } from './social/MarketStore.js';
 import { JsonMailboxStore } from './social/MailboxStore.js';
 import type { MailboxStore } from './social/MailboxStore.js';
+import { JsonCosmeticGrantStore } from './cosmetics/CosmeticGrantStore.js';
+import { JsonSeasonStore } from './seasons/SeasonStore.js';
+import type { SeasonStore } from './seasons/SeasonStore.js';
+import { JsonArenaStore } from './arena/ArenaStore.js';
+import type { ArenaStore } from './arena/ArenaStore.js';
+import type { CosmeticGrantStore } from './cosmetics/CosmeticGrantStore.js';
 import { JsonSaveJournalStore, replaySaveJournal } from './SaveJournal.js';
 import type { SaveJournalStore } from './SaveJournal.js';
 import { JsonOutboxStore } from './social/OutboxStore.js';
@@ -28,7 +36,11 @@ import { DeployScheduler } from './DeployScheduler.js';
 import type { DeployResult } from './DeployScheduler.js';
 import { createDeployScheduleStore } from './DeployScheduleStore.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
+import { findBossIssues } from './BossContent.js';
+import { findLoreIssues } from './LoreContent.js';
+import { seasonWarnings } from './SeasonContent.js';
 import { needsProblem } from './ContentNeeds.js';
+import { diffSnapshots } from './ContentDiff.js';
 import { checkSceneryAhead } from './SceneryChecks.js';
 import { preserveTileGuids } from './TileGuids.js';
 import { seedDevContent, seedDevPlayers } from './DevSeed.js';
@@ -52,11 +64,15 @@ export class GameLoop {
   private guildScoreStore: GuildScoreStore;
   private readonly dungeonRecordStore: DungeonRecordStore = new JsonDungeonRecordStore();
   private readonly guildWarStore: GuildWarStore = new JsonGuildWarStore();
+  private readonly marketStore: MarketStore = new JsonMarketStore();
   private tradeStore: TradeStore;
   private commissionStore: CommissionStore;
   private mailboxStore: MailboxStore;
   private readonly saveJournal: SaveJournalStore = new JsonSaveJournalStore();
   private outboxStore: OutboxStore;
+  private readonly cosmeticGrantStore: CosmeticGrantStore = new JsonCosmeticGrantStore();
+  private readonly seasonStore: SeasonStore = new JsonSeasonStore();
+  private readonly arenaStore: ArenaStore = new JsonArenaStore();
   private saveInterval?: ReturnType<typeof setInterval>;
   /** Memory holds only part of the files, so nothing may be saved. Stays set when the start fails. */
   private starting = false;
@@ -64,6 +80,7 @@ export class GameLoop {
   private friendInviteInterval?: ReturnType<typeof setInterval>;
   private saveChain: Promise<void> = Promise.resolve();
   private deployChain: Promise<unknown> = Promise.resolve();
+  private stopping = false;
   private grids!: WorldGrids;
 
   constructor(store: GameStateStore) {
@@ -151,7 +168,7 @@ export class GameLoop {
     this.grids = new WorldGrids(this.contentStore);
     console.log(`[Startup] World grids built (${this.grids.totalSize()} tiles across ${this.grids.mapIds().length} map(s)) in ${(performance.now() - t).toFixed(1)}ms`);
 
-    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore, guildWar: this.guildWarStore });
+    const replayed = await replaySaveJournal(this.saveJournal, { guilds: this.guildStore, players: this.store, mailboxes: this.mailboxStore, trades: this.tradeStore, commissions: this.commissionStore, guildWar: this.guildWarStore, market: this.marketStore });
     if (replayed) console.log('[Startup] Finished a save that was cut short');
 
     // Loaded before the player manager exists, so a shutdown signal can't save an empty set over either file.
@@ -177,17 +194,25 @@ export class GameLoop {
       this.tradeStore,
       this.commissionStore,
       this.guildWarStore,
+      this.marketStore,
     );
     this.playerManager.guildWar.restore(savedGuildWar);
     this.playerManager.partyBattles.setForecaster(this.forecaster);
+    this.playerManager.followRenames(this.forecaster);
 
     this.playerManager.mailboxes.restore(savedMailboxes);
     await this.playerManager.outbox.open(this.outboxStore);
+    await this.playerManager.cosmeticGrants.open(this.cosmeticGrantStore);
     this.playerManager.guildScores.restore(savedGuildScores);
+    await this.playerManager.seasons.open(this.seasonStore);
+    await this.playerManager.arenas.open(this.arenaStore);
+    this.contentStore.arenaPrizesInPlay = () => this.playerManager.arenas.prizesInPlay();
+    this.contentStore.prizesInPlay = seasons => this.playerManager.seasons.prizesInPlay(seasons);
     this.playerManager.dungeonRecords.restore(savedDungeonRecords, id => this.contentStore.getDungeon(id) !== undefined);
 
     this.playerManager.tickGuilds();
     this.playerManager.tickWorldEvents();
+    this.playerManager.tickBosses();
 
     t = performance.now();
     const savedTrades = await this.tradeStore.load();
@@ -196,6 +221,7 @@ export class GameLoop {
 
     const savedCommissions = await this.commissionStore.load();
     this.playerManager.commissions.restore(savedCommissions);
+    this.playerManager.market.system.restore(await this.marketStore.load());
 
     t = performance.now();
     const saves = await this.store.loadAll();
@@ -227,6 +253,7 @@ export class GameLoop {
     if (orphaned > 0) console.log(`[Startup] Returned ${orphaned} commission(s) whose job was lost`);
 
     this.starting = false;
+    await this.playerManager.tickSeasons();
 
     // Announce new version to all restored sessions if GAME_VERSION changed
     let lastVersion = '';
@@ -250,9 +277,14 @@ export class GameLoop {
       catch (err) { console.error('[GameLoop] Weekly quest tick failed:', err); }
       try { this.playerManager.tickWorldEvents(); }
       catch (err) { console.error('[GameLoop] World event tick failed:', err); }
+      try { this.playerManager.tickBosses(); }
+      catch (err) { console.error('[GameLoop] Timed boss tick failed:', err); }
       try { this.playerManager.tickGuilds(); }
       catch (err) { console.error('[GameLoop] Guild tick failed:', err); }
+      this.playerManager.tickSeasons().catch(err => console.error('[GameLoop] Season tick failed:', err));
+      this.playerManager.tickArenas().catch(err => console.error('[GameLoop] Arena tick failed:', err));
       this.tickGuildWar().catch(err => console.error('[GameLoop] Guild room battles failed:', err));
+      this.playerManager.tickWeeklyStats().catch(err => console.error('[GameLoop] Weekly summaries failed:', err));
       this.playerManager.notify.flushDigests().catch(err => console.error('[GameLoop] Notification summaries failed:', err));
       this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
     }, CRAFT_TICK_MS);
@@ -290,9 +322,12 @@ export class GameLoop {
       clearInterval(this.craftTickInterval);
       this.craftTickInterval = undefined;
     }
-    await this.playerManager.guildWar.stop();
+    // Both at once: a fight of one may be waiting for a fight of the other.
+    await Promise.all([this.playerManager.arenas.stop(), this.playerManager.guildWar.stop()]);
     clearInterval(this.friendInviteInterval);
+    await this.playerManager.stopWeeklyStats();
     await this.deploySchedule.stop();
+    this.stopping = true;
     await this.deployChain;
     this.forecaster.stop();
     // Drain craft completions one last time so jobs that finished between ticks aren't lost.
@@ -309,6 +344,7 @@ export class GameLoop {
    * Deploys run one at a time. With `onlyIfLive` it is refused unless that version is still the live one.
    */
   deployVersion(versionId: string, options: { onlyIfLive?: string | null } = {}): Promise<DeployResult> {
+    if (this.stopping) return Promise.resolve({ success: false, error: 'The server is shutting down, so nothing was deployed. Try again in a minute.' });
     const deploy = this.deployChain.then(() => this.runDeploy(versionId, options.onlyIfLive));
     this.deployChain = deploy.catch(() => {});
     return deploy;
@@ -323,17 +359,20 @@ export class GameLoop {
     const live = this.versionStore.getActive();
     if (onlyIfLive !== undefined && (live?.id ?? null) !== onlyIfLive) {
       const expected = (onlyIfLive && this.versionStore.get(onlyIfLive)?.name) || 'a deleted version';
-      return { success: false, error: `The live version changed after this was scheduled: it was "${expected}" and is now "${live?.name ?? 'none'}".` };
+      return { success: false, error: `The live version is not the one expected: it was "${expected}" and is now "${live?.name ?? 'none'}".` };
     }
 
     // 1. Load snapshot and preserve live GUIDs where tiles match by (map, col, row).
     //    This keeps player unlock data valid after deploying an old snapshot.
     const snapshot = await this.versionStore.loadSnapshot(versionId);
     await checkSceneryAhead(snapshot.mapScenery);
+    const backup = await this.keepUnsavedLive(version.name);
     const liveWorld = this.contentStore.getWorld();
-    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes);
+    preserveTileGuids(liveWorld.tiles, snapshot.world.tiles, snapshot.quests, snapshot.cutscenes, snapshot.lore, snapshot.bossSchedules);
     await this.contentStore.replaceAll(snapshot);
-    const warnings = findCutsceneIssues(this.contentStore.toSnapshot()).map(issue => issue.message);
+    const deployed = this.contentStore.toSnapshot();
+    const warnings = [...findCutsceneIssues(deployed), ...findLoreIssues(deployed), ...findBossIssues(deployed)].map(issue => issue.message)
+      .concat(seasonWarnings(deployed, this.contentStore.prizesInPlay));
     for (const warning of warnings) console.warn(`[GameLoop] Deployed with a problem: ${warning}`);
 
     // 2. Rebuild grid, refresh party tiles, relocate displaced parties
@@ -343,6 +382,7 @@ export class GameLoop {
     //     all sessions, not just online ones (idle sessions keep fighting).
     for (const session of this.playerManager.getAllSessions()) {
       session.autoUnlockSkills();
+      session.syncLore();
     }
 
     // 3. Set as active version
@@ -360,7 +400,21 @@ export class GameLoop {
     }
 
     console.log(`[GameLoop] Deployed version "${version.name}" (${versionId}), relocated ${relocated} parties`);
-    return { success: true, relocated, ...(warnings.length > 0 ? { warnings } : {}) };
+    return { success: true, relocated, ...(warnings.length > 0 ? { warnings } : {}), ...(backup ? { backup } : {}) };
+  }
+
+  /** Saves the live content as a version when the active one doesn't hold all of it, such as after an edit made straight to the live game. */
+  private async keepUnsavedLive(replacedBy: string): Promise<DeployResult['backup']> {
+    const active = this.versionStore.getActive();
+    const live = this.contentStore.toSnapshot();
+    const saved = active && await this.versionStore.loadSnapshot(active.id).catch((err: unknown) => {
+      console.error('[GameLoop] Could not read the active version:', err);
+      return undefined;
+    });
+    if (saved && diffSnapshots(saved, live).length === 0) return undefined;
+    const { id, name } = await this.versionStore.createDraft(`Live before "${replacedBy}"`, active?.id ?? null, live);
+    await this.versionStore.publish(id);
+    return { id, name };
   }
 
   /**
@@ -386,6 +440,8 @@ export class GameLoop {
     const started = performance.now();
     await this.playerManager.saveAll(this.store);
     if (count > 0) console.log(`[GameLoop] Saved ${count} session(s) in ${(performance.now() - started).toFixed(0)} ms`);
+    await this.playerManager.seasons.flush().catch(err => console.error('[GameLoop] Failed to save the season:', err));
+    await this.playerManager.arenas.flush().catch(err => console.error('[GameLoop] Failed to save the arenas:', err));
     await this.guildScoreStore.save(this.playerManager.guildScores.snapshot());
     await this.dungeonRecordStore.save(this.playerManager.dungeonRecords.snapshot());
     await this.contentStore.persistIfDirty();

@@ -1,8 +1,10 @@
 import type { EncounterTableEntry } from './ZoneTypes.js';
 import type { ClassName } from './CharacterStats.js';
-import type { ItemRarity } from './ItemTypes.js';
+import type { ItemDefinition, ItemRarity } from './ItemTypes.js';
 import type { GridShape } from './GridShape.js';
 import type { DungeonRecordMetric } from './DungeonRecordTypes.js';
+import { dungeonFloors, roguelikeProblems } from './RoguelikeTypes.js';
+import type { RoguelikeRules, RoguelikeRunInfo, RoguelikeRunState } from './RoguelikeTypes.js';
 
 // --- Types ---
 
@@ -50,9 +52,9 @@ export interface DungeonEntryRequirements {
   minLevel?: number;
   /** Maximum character level (inclusive); useful for trial dungeons. */
   maxLevel?: number;
-  /** Item every party member must hold (equipped or in inventory). */
+  /** Item every party member must hold (equipped or in inventory); an enhanced copy counts unless it is consumed. */
   requiredItemId?: string;
-  /** Consume the required item on entry (e.g. ticket / sigil). */
+  /** Take one plain copy from each member's inventory on entry (e.g. ticket / sigil). */
   consumeRequiredItem?: boolean;
   /** Restrict to these classes only (omit/empty = any). */
   requiredClasses?: ClassName[];
@@ -114,8 +116,10 @@ export interface DungeonDefinition {
   name: string;
   /** Short flavor text shown to players before entry. */
   description?: string;
-  /** Sequential floors in completion order. */
+  /** Sequential floors in completion order. Empty on a roguelike dungeon: read them with `dungeonFloors` or `runFloors`. */
   floors: DungeonFloor[];
+  /** Draws other floors on every run, with boons between them, and pays coins and items only to a party that finishes. */
+  roguelike?: RoguelikeRules;
   /** Optional gating conditions for entry. */
   entryRequirements?: DungeonEntryRequirements;
   /** Bonus item rewards granted on the first ever clear, per player. */
@@ -177,6 +181,8 @@ export interface DungeonRunInfo {
   totalFloors: number;
   /** Whether the current floor is flagged as a boss floor. */
   isBossFloor: boolean;
+  /** Only in a roguelike dungeon. */
+  roguelike?: RoguelikeRunInfo;
 }
 
 /** How a run ended, for the run's result card. A run the party walked out of gets none. */
@@ -211,15 +217,19 @@ export interface DungeonRunResult {
   firstClear?: DungeonLoot;
   /** The dungeon keeps records worth a look. */
   records?: true;
+  /** A roguelike run that was lost: what it would have paid. */
+  lostPot?: Omit<DungeonLoot, 'xp'>;
 }
 
 /** A party's run through a dungeon; mirrored onto every member's save. */
 export interface DungeonRunState {
   dungeonId: string;
-  /** 0-based index into the dungeon's `floors` array. */
+  /** 0-based index into the run's floors: see `runFloors`. */
   currentFloorIndex: number;
   /** Overworld room the party returns to on completion, wipe, or bail-out. */
   entrance: { col: number; row: number };
+  /** Only in a roguelike dungeon. */
+  roguelike?: RoguelikeRunState;
 }
 
 /** Per-member info needed to evaluate dungeon entry requirements. */
@@ -229,8 +239,8 @@ export interface DungeonEntryMemberInfo {
   className: ClassName;
   /**
    * Whether this member satisfies the dungeon's `requiredItemId` (if any).
-   * The caller decides the exact semantics — inventory-only when the item is
-   * consumed on entry, otherwise inventory-or-equipped.
+   * The caller decides the exact semantics — a plain copy in the inventory when
+   * the item is consumed on entry, otherwise any copy (`holdsAnyCopy`).
    */
   hasRequiredItem: boolean;
 }
@@ -245,18 +255,25 @@ export function getDungeon(
   return dungeons[dungeonId];
 }
 
+export type DungeonEntryItem = Pick<ItemDefinition, 'name' | 'equipSlot'>;
+
+/** Whether entry uses up an item that can also be worn or enhanced, so players must be told which copy it takes. */
+export function takesPlainCopy(req: DungeonEntryRequirements, item: Pick<ItemDefinition, 'equipSlot'>): boolean {
+  return !!req.consumeRequiredItem && !!item.equipSlot;
+}
+
 /**
  * Validate whether a party may enter a dungeon. Returns a human-readable
  * rejection reason, or `null` if entry is allowed. Pure and deterministic so
  * it can be unit-tested and reused on both client (preview eligibility) and
- * server (authoritative gate).
+ * server (authoritative gate). `requiredItem` words the item refusal.
  */
 export function validateDungeonEntry(
   dungeon: DungeonDefinition,
   members: DungeonEntryMemberInfo[],
-  requiredItemName?: string,
+  requiredItem?: DungeonEntryItem,
 ): string | null {
-  if (dungeon.floors.length === 0) {
+  if (dungeonFloors(dungeon).length === 0 || roguelikeProblems(dungeon).length > 0) {
     return 'This dungeon is not ready yet.';
   }
   if (members.length === 0) {
@@ -296,7 +313,10 @@ export function validateDungeonEntry(
       return `${m.username}'s class cannot enter this dungeon.`;
     }
     if (req.requiredItemId && !m.hasRequiredItem) {
-      const itemLabel = requiredItemName ?? 'a required item';
+      const itemLabel = requiredItem?.name ?? 'a required item';
+      if (requiredItem && takesPlainCopy(req, requiredItem)) {
+        return `${m.username} needs a plain ${itemLabel} in their bags to enter. A worn or enhanced one doesn't count.`;
+      }
       return `${m.username} needs ${itemLabel} to enter.`;
     }
   }

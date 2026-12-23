@@ -9,6 +9,7 @@ import type { ItemDefinition } from './ItemTypes.js';
 import { EQUIP_SLOTS, equipItem, unequipItem } from './ItemTypes.js';
 import { itemTableOf, resolveItemVariant } from './ItemVariants.js';
 import type { PlayerCombatSource } from './PlayerCombatant.js';
+import { dungeonFloors } from './RoguelikeTypes.js';
 import { computeGrantedSkillIds } from './SetTypes.js';
 import type { SkillDefinition } from './SkillTypes.js';
 import { canEquipSkill, getSkillsForClass, getSlotSchedule, getUnlockedSkillsForLevel } from './SkillTypes.js';
@@ -102,9 +103,12 @@ export function placeFor(kind: FightKind, id: string, content: SimPlaceContent, 
     }
     case 'floor': {
       const dungeonId = id.slice(id.indexOf(':') + 1);
-      const floor = content.dungeons[dungeonId]?.floors[parseInt(id)];
+      const dungeon = content.dungeons[dungeonId];
+      const index = parseInt(id);
+      const floor = dungeon && dungeonFloors(dungeon)[index];
+      const band = dungeon?.roguelike?.bands.find(({ fromFloor, toFloor }) => index + 1 >= fromFloor && index + 1 <= toFloor);
       const zoneId = content.world.tiles.find(tile => tile.dungeonId === dungeonId)?.zone;
-      return floor && { zoneId, table: floor.encounterTable, floorGrid: floor.gridShape, dungeon: true };
+      return floor && { zoneId, table: floor.encounterTable, floorGrid: floor.gridShape, dungeon: true, ...(band?.twists?.length ? { twists: band } : {}) };
     }
   }
 }

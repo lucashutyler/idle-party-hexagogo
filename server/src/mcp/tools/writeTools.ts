@@ -1,10 +1,14 @@
+import type { RoguelikeBoon } from '@idle-party-rpg/shared';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
-  ALL_CLASS_NAMES, DEFAULT_MAP_ID, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
-  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
+  ALL_CLASS_NAMES, DEFAULT_MAP_ID, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES,
+  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_PERCENT,
+  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_INN_NAME, MAX_STACK, MAX_WAYPOINT_COST, MIN_HARVEST_WAIT_MINUTES, ROOM_REWARD_TARGETS, resolveGuildWarSettings,
+  GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, GUILD_PERK_ID_PATTERN, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME,
+  MAX_GUILD_PERK_REQUIRES, ECONOMY_RULE_INFO, MENTORING_RULE_INFO, MONSTER_TIERS, SOLO_HELP_RULE_INFO,
 } from '@idle-party-rpg/shared';
-import type { DefendableRoom, GuildWarSettings, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
+import type { WholeRuleInfo, DefendableRoom, HarvestOverride, GuildWarSettings, RoomInn, RoomEffectsOverride, ClassName, SkillSlot, SkillSlotType, WorldTileDefinition, MapTransitionLink, RoomEntryRequirements, RoomWaypoint, WorldMapChange } from '@idle-party-rpg/shared';
 import type { McpToolDeps } from './McpToolDeps.js';
 import { DRAFT_CONTENT_TYPES } from '../../game/DraftEditor.js';
 import type { DraftContentType } from '../../game/DraftEditor.js';
@@ -58,6 +62,21 @@ const ROOM_EFFECT_SCHEMA = z.object({
   speedPercent: EFFECT_PERCENT,
 });
 
+const HARVEST_SCHEMA = z.strictObject({
+  name: z.string().min(1).max(MAX_HARVEST_NAME).describe("What players read, such as 'Iron vein'."),
+  icon: z.string().optional().describe('One emoji.'),
+  verb: z.string().min(1).max(MAX_HARVEST_VERB).optional().describe("The button's word, such as 'Mine'. Absent = 'Harvest'."),
+  waitMinutes: z.number().int().min(MIN_HARVEST_WAIT_MINUTES).max(MAX_HARVEST_WAIT_MINUTES).describe('How long each player waits before using it again.'),
+  minLevel: z.number().int().min(1).optional(),
+  loot: z.array(z.strictObject({
+    itemId: z.string(),
+    chance: z.number().gt(0).max(1),
+    minQty: z.number().int().min(1).max(MAX_STACK).optional(),
+    maxQty: z.number().int().min(1).max(MAX_STACK).optional(),
+    classRestriction: z.array(z.enum(ALL_CLASS_NAMES as [ClassName, ...ClassName[]])).optional(),
+  })).min(1).max(MAX_HARVEST_LOOT),
+});
+
 const DEFENDABLE_SCHEMA = z.strictObject({
   gold: z.number().int().min(1).max(MAX_ROOM_REWARD_GOLD).optional(),
   items: z.array(z.strictObject({
@@ -74,6 +93,45 @@ function guildWarSettingSchema(key: keyof GuildWarSettings): z.ZodType {
   const value = number ? (info.kind === 'number' && info.whole ? number.int() : number) : info.kind === 'flag' ? z.boolean() : z.string();
   return value.nullish().describe(`${info.description} Default ${GUILD_WAR_DEFAULTS[key]}.`);
 }
+
+function guildLevelNumber(key: keyof typeof GUILD_LEVEL_NUMBERS) {
+  const { min, max, description } = GUILD_LEVEL_NUMBERS[key];
+  return z.number().int().min(min).max(max).describe(description);
+}
+
+const GUILD_PERK_SCHEMA = z.strictObject({
+  id: z.string().regex(GUILD_PERK_ID_PATTERN).describe('Guilds save it when they buy the perk, so keep it when the perk is edited.'),
+  name: z.string().min(1).max(MAX_GUILD_PERK_NAME),
+  description: z.string().min(1).max(MAX_GUILD_PERK_DESCRIPTION),
+  icon: z.string().min(1).max(MAX_GUILD_PERK_ICON).optional().describe('One emoji.'),
+  level: z.number().int().min(1).max(MAX_GUILD_LEVEL_STEPS + 1).describe('The guild level it can be bought from.'),
+  cost: guildLevelNumber('perkCost'),
+  requires: z.array(z.string()).max(MAX_GUILD_PERK_REQUIRES).optional().describe('Ids of perks the guild needs first.'),
+  effect: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('bank_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.bank_slots.max) }),
+    z.strictObject({ kind: z.literal('event_slots'), amount: z.number().int().min(1).max(GUILD_PERK_EFFECTS.event_slots.max) }),
+  ]),
+});
+
+const rulesPatchSchema = (info: Readonly<Record<string, WholeRuleInfo>>) => z.strictObject(Object.fromEntries(
+  Object.entries(info).map(([key, { min, max, description, whenAbsent }]) => {
+    const value = z.number().int().min(min).max(max);
+    return [key, whenAbsent === undefined ? value.optional().describe(description) : value.nullish().describe(`${description} ${whenAbsent} while left out; null goes back to that.`)];
+  }))).nullish();
+
+const GAME_RULES_PATCH_SCHEMA = z.object({
+  mentoring: rulesPatchSchema(MENTORING_RULE_INFO).describe('Extra XP while a mentor and a new player fight together. null turns it off.'),
+  economy: rulesPatchSchema(ECONOMY_RULE_INFO).describe('What selling pays, and the numbers of the player Market. null turns it off, so everything sells for its full value and the Market uses its usual numbers.'),
+  guildLevels: z.strictObject({
+    killXp: z.strictObject(Object.fromEntries(MONSTER_TIERS.map(tier => [tier, guildLevelNumber('killXp').optional()]))).optional().describe('By monster tier; a tier left out gives nothing. Replaced whole.'),
+    clearXp: guildLevelNumber('clearXp').optional(),
+    memberDailyCap: guildLevelNumber('memberDailyCap').optional(),
+    levels: z.array(z.strictObject({ xp: guildLevelNumber('levelXp'), points: guildLevelNumber('levelPoints').optional() })).min(1).max(MAX_GUILD_LEVEL_STEPS).optional()
+      .describe('The first entry is level 2. Replaced whole.'),
+    perks: z.array(GUILD_PERK_SCHEMA).max(MAX_GUILD_PERKS).optional().describe('Replaced whole.'),
+  }).nullish().describe('Guilds earn XP from their members\' kills and dungeon clears, and levels give points for perks. null turns it off.'),
+  soloHelp: rulesPatchSchema(SOLO_HELP_RULE_INFO).describe('How much of the level gap a lone fighter of each class is spared against monsters above their level. null turns it off.'),
+}).catchall(z.null());
 
 const GUILD_WAR_SETTINGS_SCHEMA = z.strictObject(Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => [key, guildWarSettingSchema(key)])));
 
@@ -103,8 +161,15 @@ const TILE_INPUT_SHAPE = {
       .describe('Gold the owner or leader who sends the party to this room pays, once per trip. 0 = free.'),
   }).optional()
     .describe('Makes the room a fast-travel stop. A party standing at any waypoint can travel to another one every member has already stood in and may enter. Needs a walkable room, and at least two waypoints to be of use.'),
+  inn: z.strictObject({
+    open: z.literal(true),
+    name: z.string().min(1).max(MAX_INN_NAME).optional().describe("Absent = the room's own name."),
+  }).optional()
+    .describe('Makes the room an inn, such as {open: true, name: "The Lantern"}. Players there read and post on the notice board for finding a party, which all inns share. They can also make it their town, where Return to town and town portals lead. Needs a walkable room.'),
   effects: z.union([z.literal('none'), z.array(ROOM_EFFECT_SCHEMA).max(MAX_ROOM_EFFECTS)]).optional()
     .describe('Small changes to fights in this room, in place of its tile type\'s effects; \'none\' only takes those away. See the tileTypes schema for the caps.'),
+  harvest: z.union([z.literal('none'), HARVEST_SCHEMA]).optional()
+    .describe('A node each player can gather from by hand in this room, in place of its tile type\'s; \'none\' only takes that away. See the tileTypes schema.'),
   defendable: DEFENDABLE_SCHEMA.optional()
     .describe('Makes this a guild room: guilds fight over it once a day and its owner gets this reward. Needs a walkable room. See get_content_schema type guildWar.'),
 };
@@ -154,7 +219,9 @@ interface UpsertTileInput {
   entryRequirements?: RoomEntryRequirements;
   transitions?: MapTransitionLink[];
   waypoint?: RoomWaypoint;
+  inn?: RoomInn;
   effects?: RoomEffectsOverride;
+  harvest?: HarvestOverride;
   defendable?: DefendableRoom;
 }
 
@@ -267,6 +334,15 @@ export async function setGuildWarSettings(deps: McpToolDeps, versionId: string, 
   }
 }
 
+export async function setGameRules(deps: McpToolDeps, versionId: string, patch: Record<string, unknown>) {
+  try {
+    const result = await deps.draftEditor.setGameRules(versionId, patch);
+    return result.success ? { success: true, gameRules: result.gameRules } : { error: result.error };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
 export async function mergeZones(deps: McpToolDeps, versionId: string, input: MergeZonesInput) {
   try {
     const result = await deps.draftEditor.mergeZones(versionId, input);
@@ -333,6 +409,17 @@ export function moveCutsceneStep(deps: McpToolDeps, versionId: string, id: strin
 
 export function deleteCutsceneStep(deps: McpToolDeps, versionId: string, id: string, stepId: string) {
   return cutsceneEdit(() => deps.draftEditor.deleteCutsceneStep(versionId, id, stepId));
+}
+
+export async function editDungeonBoon(deps: McpToolDeps, versionId: string, dungeonId: string, boon?: Record<string, unknown>, removeBoonId?: string) {
+  if ((boon === undefined) === (removeBoonId === undefined)) return { error: 'Give exactly one of boon and removeBoonId.' };
+  try {
+    const edit = boon === undefined ? { removeBoonId: removeBoonId! } : { boon: boon as unknown as RoguelikeBoon };
+    const result = await deps.draftEditor.editDungeonBoon(versionId, dungeonId, edit);
+    return result.success ? { success: true, id: dungeonId, boonIds: result.boonIds } : { error: result.error };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
 }
 
 interface SetSkillSlotsInput {
@@ -406,7 +493,7 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'upsert_tiles',
     {
-      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, effects, defendable, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
+      description: 'Create or update one or more world rooms (tiles) in a draft version, in order. mapId defaults to the overworld map when omitted. Updating an existing room REPLACES it — any optional field you omit (shopId, npcId, transitions, entryRequirements, waypoint, inn, effects, harvest, defendable, ...) is cleared; the result reports those as clearedFields with their old values. Rooms and individual transitions can carry entryRequirements — every party member must satisfy every requirement to enter.',
       inputSchema: {
         versionId: z.string(),
         tiles: z.array(z.object(TILE_INPUT_SHAPE)),
@@ -498,6 +585,18 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
     },
     async (args) => {
       const result = await setGuildWarSettings(deps, args.versionId, args.settings);
+      return toolResult(result);
+    },
+  );
+
+  server.registerTool(
+    'set_game_rules',
+    {
+      description: 'Change the game rules (world-wide numbers) in a draft version. Only the sections and fields given change; null turns a section off, and turning one on needs all its fields. A section saved by a newer version of the game, which this one does not know, can only be cleared with null. Returns every section as it would be after a deploy. See get_content_schema type gameRules.',
+      inputSchema: { versionId: z.string(), patch: GAME_RULES_PATCH_SCHEMA },
+    },
+    async (args) => {
+      const result = await setGameRules(deps, args.versionId, args.patch);
       return toolResult(result);
     },
   );
@@ -605,6 +704,20 @@ export function registerWriteTools(server: McpServer, deps: McpToolDeps): void {
       },
     },
     async (args) => toolResult(await deleteCutsceneStep(deps, args.versionId, args.id, args.stepId)),
+  );
+
+  server.registerTool(
+    'edit_dungeon_boon',
+    {
+      description: 'Add, replace or remove one boon of a roguelike dungeon in a draft version, in place of resending the dungeon. Give boon to add it or to replace the one with its id, or removeBoonId to take one out. Returns every boon id in order. Refused, with the reasons, if the dungeon would break a rule.',
+      inputSchema: {
+        versionId: z.string(),
+        dungeonId: z.string(),
+        boon: z.looseObject({ id: z.string() }).optional().describe("The whole boon, e.g. {id: 'thick_hide', name: 'Thick Hide', icon: '\u{1F6E1}', weight: 1, target: {kind: 'party'}, bonuses: {percentHp: 10}}. See dungeons in get_content_schema."),
+        removeBoonId: z.string().optional(),
+      },
+    },
+    async (args) => toolResult(await editDungeonBoon(deps, args.versionId, args.dungeonId, args.boon, args.removeBoonId)),
   );
 
   server.registerTool(

@@ -18,6 +18,7 @@ import {
 import type {
   ActiveEffect,
   ClassName,
+  DamageType,
   PassiveEffect,
   SkillContent,
   SkillCardType,
@@ -30,6 +31,7 @@ import type {
   SkillType,
 } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, postAdmin, deleteAdmin } from '../api';
+import { damageTypeOptions, damageTypePill } from '../components/DamageTypes';
 import { openModal } from '../components/Modal';
 
 /**
@@ -147,7 +149,7 @@ export class SkillsTab implements Tab {
         <div class="skills-section-head">
           <h3>
             ${escapeHtml(def.displayName)}
-            <span class="admin-pill admin-pill-${def.damageType}">${def.damageType}</span>
+            ${damageTypePill(def.damageType)}
             <span class="admin-count-badge">${passives} passives &middot; ${actives} actives</span>
           </h3>
           <button class="admin-btn admin-btn-sm skill-slots-btn" data-class="${className}">
@@ -225,7 +227,8 @@ export class SkillsTab implements Tab {
     const timingHtml = timing.length > 0
       ? `<div class="skills-timing">${escapeHtml(timing.join(' · '))}</div>`
       : '';
-    return `${cardPillHtml(getSkillCardType(skill))}${timingHtml}`;
+    const typeHtml = skill.damageType ? ` ${damageTypePill(skill.damageType)}` : '';
+    return `${cardPillHtml(getSkillCardType(skill))}${typeHtml}${timingHtml}`;
   }
 
   private renderEffect(effect: PassiveEffect | ActiveEffect): string {
@@ -322,6 +325,10 @@ export class SkillsTab implements Tab {
         <label id="skf-trigger-wrap" class="skf-active-only" ${activeOnlyStyle}>
           Trigger
           <select id="skf-trigger">${triggerOptions}</select>
+        </label>
+        <label>Damage type
+          <select id="skf-damageType">${damageTypeOptions(s.damageType, "Its owner's own type")}</select>
+          <span class="admin-form-hint">For an attack skill, an active that deals damage, or a passive with "${escapeHtml(SKILL_OPTION_CATALOG.dot_on_auto?.label ?? 'dot_on_auto')}" (magical if left alone). Damage that ignores resistances, such as flat damage per level to all enemies, ignores weaknesses too.</span>
         </label>
         <div class="skills-card-field">
           Card type
@@ -589,6 +596,8 @@ export class SkillsTab implements Tab {
     const trigger = (root.querySelector('#skf-trigger') as HTMLSelectElement).value as SkillTrigger | '';
     const description = (root.querySelector('#skf-description') as HTMLTextAreaElement).value.trim();
 
+    const damageType = (root.querySelector('#skf-damageType') as HTMLSelectElement).value;
+
     const passiveEffects: PassiveEffect[] = [];
     const activeEffects: ActiveEffect[] = [];
     root.querySelectorAll<HTMLElement>('.skills-option-row').forEach(row => {
@@ -619,6 +628,7 @@ export class SkillsTab implements Tab {
       unlockLevel: grantOnly ? null : unlockLevel,
       sortOrder,
     };
+    if (damageType) def.damageType = damageType as DamageType;
     if (type !== 'attack' && passiveEffects.length > 0) def.passiveEffects = passiveEffects;
     if (type !== 'attack' && activeEffects.length > 0) def.activeEffects = activeEffects;
     if (type !== 'passive') {

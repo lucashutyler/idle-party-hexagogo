@@ -3,6 +3,7 @@ import type { AdminContext } from '../AdminContext';
 import type { ClassName, DamageType, HenchmanDefinition, SkillDefinition } from '@idle-party-rpg/shared';
 import { ALL_CLASS_NAMES } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
+import { damageTypeOptions, damageTypePill } from '../components/DamageTypes';
 import { openModal } from '../components/Modal';
 
 const EMOJI_PALETTE = [
@@ -31,7 +32,7 @@ export class HenchmenTab implements Tab {
             <button class="admin-btn admin-btn-sm admin-btn-danger henchman-delete-btn" data-id="${h.id}">Del</button>
           </td>`;
       const damage = h.damageType
-        ? `${h.baseDamage} <span class="admin-pill admin-pill-${h.damageType}">${h.damageType}</span>`
+        ? `${h.baseDamage} ${damageTypePill(h.damageType)}`
         : `${h.baseDamage}`;
       return `<tr>
         <td>${this.portraitHtml(h)}</td>
@@ -117,9 +118,6 @@ export class HenchmenTab implements Tab {
     const classOptions = ALL_CLASS_NAMES.map(c =>
       `<option value="${c}" ${h.className === c ? 'selected' : ''}>${c}</option>`
     ).join('');
-    const damageTypeOptions = ['', 'physical', 'magical', 'holy'].map(dt =>
-      `<option value="${dt}" ${(h.damageType ?? '') === dt ? 'selected' : ''}>${dt || '(archetype default)'}</option>`
-    ).join('');
 
     const paletteButtons = EMOJI_PALETTE.map(e => `
       <button type="button" class="hf-emoji-pick" data-emoji="${escapeHtml(e)}" title="${escapeHtml(e)}"
@@ -137,7 +135,7 @@ export class HenchmenTab implements Tab {
         <label>Level<input type="number" id="hf-level" value="${h.level}" min="1"></label>
         <label>Max HP<input type="number" id="hf-maxHp" value="${h.maxHp}" min="1"></label>
         <label>Damage<input type="number" id="hf-baseDamage" value="${h.baseDamage}" min="0"></label>
-        <label>Damage Type<select id="hf-damageType">${damageTypeOptions}</select></label>
+        <label>Damage Type<select id="hf-damageType">${damageTypeOptions(h.damageType, '(archetype default)')}</select></label>
       </div>
       <label class="admin-form-fullrow">Description (optional)
         <textarea id="hf-description" rows="2" placeholder="Flavour line shown in the hire list.">${escapeHtml(h.description ?? '')}</textarea>

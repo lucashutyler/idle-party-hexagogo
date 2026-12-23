@@ -4,6 +4,7 @@ import type { AccountStore } from '../auth/AccountStore.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { PlayerManager } from '../game/PlayerManager.js';
 import { isJsonObject } from '../game/JsonFiles.js';
+import { renamed } from '../game/UsernameKeyed.js';
 import { StaffRefusal } from './StaffPreviews.js';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -24,6 +25,10 @@ export interface StaffAudienceDeps {
   accountStore: AccountStore;
   contentStore: () => ContentStore;
   now?: () => number;
+}
+
+export function renameInAudience(audience: StaffAudience, oldUsername: string, newUsername: string): StaffAudience {
+  return audience.kind === 'players' ? { ...audience, usernames: audience.usernames.map(name => renamed(name, oldUsername, newUsername)) } : audience;
 }
 
 /** Throws unless `raw` is an audience with nothing unknown in it, so a mistyped filter can't widen a send. */
@@ -89,9 +94,9 @@ export class StaffAudiences {
     const guilds = this.deps.playerManager().guilds.getAll()
       .map(({ info, members }) => ({ id: info.id, name: info.name, members: members.length }));
     const zones = Object.values(content.getAllZones()).map(({ id, displayName }) => ({ id, name: displayName }));
-    const items = Object.values(content.getAllItems()).map(({ id, name, rarity }) => ({ id, name, rarity }));
+    const items = Object.values(content.getAllItems()).filter(item => !item.rune).map(({ id, name, rarity }) => ({ id, name, rarity }));
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-    return { guilds: guilds.sort(byName), zones: zones.sort(byName), items: items.sort(byName) };
+    return { guilds: guilds.sort(byName), zones: zones.sort(byName), items: items.sort(byName), channels: this.deps.playerManager().notify.channelsSetUp() };
   }
 
   /** Suspended players and players with no character get nothing from staff tools. */

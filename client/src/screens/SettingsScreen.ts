@@ -11,7 +11,7 @@ import type { AnalyticsView, AutoRetreatPct, PrivacySettings } from '@idle-party
 import { AUTO_RETREAT_OPTIONS, DEFAULT_COMBAT_PREFS, DEFAULT_PRIVACY, GAME_VERSION } from '@idle-party-rpg/shared';
 import { autoRetreatLine, formatPct } from '../combat/ForecastFormat';
 import { confirmDialog } from '../ui/ConfirmDialog';
-import { helpHtml } from '../ui/HelpTopics';
+import { helpHtml, helpTopics } from '../ui/HelpTopics';
 import { ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices, setArrivalNotices } from '../ui/arrivalNotices';
 import type { ArrivalNoticesId } from '../ui/arrivalNotices';
 import { PARTY_SUGGESTION_OPTIONS, savedPartySuggestions, setPartySuggestions } from '../ui/partySuggestions';
@@ -20,8 +20,13 @@ import { PRIVACY_ROWS, privacyChange, privacyChoice } from '../ui/privacySetting
 import { showMapToast } from '../ui/MapToast';
 import { DAMAGE_NUMBER_OPTIONS, savedDamageNumbers, setDamageNumbers } from '../ui/damageNumbers';
 import type { DamageNumbersId } from '../ui/damageNumbers';
+import { savedGearEffects, setGearEffects } from '../ui/gearEffects';
+import type { GearEffectsId } from '../ui/gearEffects';
+import { savedEmotes, setEmotes } from '../ui/emoteSetting';
+import type { EmotesId } from '../ui/emoteSetting';
 import { MOTION_OPTIONS, savedMotion, setMotion } from '../ui/motion';
 import type { MotionId } from '../ui/motion';
+import { openThemePicker, savedThemeName } from '../ui/ThemePicker';
 import { TEXT_SIZES, savedTextSize, setTextSize } from '../ui/textSize';
 import type { TextSizeId } from '../ui/textSize';
 import { openRedeemCode } from '../ui/RedeemCodeWindow';
@@ -84,6 +89,19 @@ function colorVisionRow(): string {
     `<ul class="rarity-swatches">${samples}</ul>`);
 }
 
+function themeRow(): string {
+  return `
+    <li class="settings-option-row settings-option-row-theme">
+      <div class="settings-option-label">${tHtml('settings.theme')}</div>
+      <div class="theme-setting">
+        <span class="theme-setting-name">${escapeHtml(savedThemeName())}</span>
+        <button type="button" class="pixel-btn theme-choose">${tHtml('settings.theme.choose')}</button>
+      </div>
+      <div class="settings-option-desc">${tHtml('settings.theme.sub')}</div>
+    </li>
+  `;
+}
+
 export class SettingsScreen implements Screen {
   private container: HTMLElement;
   private optionsOverlay: HTMLElement | null = null;
@@ -96,10 +114,12 @@ export class SettingsScreen implements Screen {
   private helpOverlay: HTMLElement | null = null;
   private rowsUnsubscribe?: () => void;
   private closeRedeemCode?: () => void;
+  private closeThemePicker?: () => void;
 
   private onOpenLeaderboard?: () => void;
+  private arena?: { exists: () => boolean; open: () => void };
 
-  constructor(containerId: string, private gameClient: GameClient) {
+  constructor(containerId: string, private gameClient: GameClient, private hasDice: () => boolean = () => false, private hasInn: () => boolean = () => false) {
     const el = document.getElementById(containerId);
     if (!el) throw new Error(`Screen container #${containerId} not found`);
     this.container = el;
@@ -113,6 +133,7 @@ export class SettingsScreen implements Screen {
             ${settingsRow('btn-help', '❓', tHtml('settings.help'), tHtml('settings.help.sub'))}
             ${settingsRow('btn-codex', '📖', tHtml('settings.codex'), tHtml('settings.codex.sub'), '', 'data-codex="home" hidden')}
             ${settingsRow('btn-leaderboard', '🏆', tHtml('settings.leaderboard'), tHtml('settings.leaderboard.sub'))}
+            ${settingsRow('btn-arena', '🏟️', tHtml('settings.arena'), tHtml('settings.arena.sub'), '', 'hidden')}
             ${settingsRow('btn-redeem-code', '🎁', tHtml('settings.redeem'), tHtml('settings.redeem.sub'))}
             ${settingsRow('btn-player-options', '⚔️', tHtml('settings.options'), '')}
             ${settingsRow('btn-notifications', '🔔', tHtml('settings.notifications'), tHtml('settings.notifications.sub'))}
@@ -134,6 +155,7 @@ export class SettingsScreen implements Screen {
 
     this.container.querySelector('#btn-help')!.addEventListener('click', () => this.openHelp());
     this.container.querySelector('#btn-leaderboard')!.addEventListener('click', () => this.onOpenLeaderboard?.());
+    this.container.querySelector('#btn-arena')!.addEventListener('click', () => this.arena?.open());
     this.container.querySelector('#btn-redeem-code')!.addEventListener('click', () => {
       this.closeRedeemCode?.();
       this.closeRedeemCode = openRedeemCode();
@@ -160,9 +182,13 @@ export class SettingsScreen implements Screen {
     this.onOpenLeaderboard = open;
   }
 
+  setArena(arena: { exists: () => boolean; open: () => void }): void {
+    this.arena = arena;
+  }
+
   openHelp(): void {
     if (this.helpOverlay) bringToFront(this.helpOverlay);
-    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(), () => this.closeHelp(), 'help');
+    else this.helpOverlay = this.mountSheet('Help', 'help-modal', helpHtml(helpTopics(this.hasDice(), this.hasInn())), () => this.closeHelp(), 'help');
     noteScreenOpened('help');
   }
 
@@ -191,6 +217,9 @@ export class SettingsScreen implements Screen {
           ${this.renderAutoRetreatRow()}
           ${deviceOptionRow('text', 'Text size', TEXT_SIZES, savedTextSize(), 'Saved on this device.')}
           ${colorVisionRow()}
+          ${themeRow()}
+          ${deviceOptionRow('gear-effects', tHtml('settings.gearEffects'), [{ id: 'on', label: tHtml('settings.gearEffects.on') }, { id: 'off', label: tHtml('settings.gearEffects.off') }], savedGearEffects(), tHtml('settings.gearEffects.sub'))}
+          ${deviceOptionRow('emotes', tHtml('settings.emotes'), [{ id: 'on', label: tHtml('settings.emotes.on') }, { id: 'off', label: tHtml('settings.emotes.off') }], savedEmotes(), tHtml('settings.emotes.sub'))}
           ${deviceOptionRow('numbers', 'Damage numbers', DAMAGE_NUMBER_OPTIONS, savedDamageNumbers(), 'Show damage, healing and shield amounts over fighters. Words like DODGE always show. Saved on this device.')}
           ${deviceOptionRow('motion', 'Motion', MOTION_OPTIONS, savedMotion(), "Reduced turns off shaking, flashes and most movement. Auto follows your device's own setting. Saved on this device.")}
           ${deviceOptionRow('arrivals', 'Room arrivals', ARRIVAL_NOTICE_OPTIONS, savedArrivalNotices(), 'Say when another player walks into your room. Saved on this device.')}
@@ -219,6 +248,8 @@ export class SettingsScreen implements Screen {
     this.wireSegments(overlay.querySelector('.settings-option-row-text'), btn => setTextSize(btn.dataset.choice as TextSizeId));
     this.wireSegments(overlay.querySelector('.settings-option-row-colours'), btn => setColorVision(btn.dataset.choice as ColorVisionId));
     this.wireSegments(overlay.querySelector('.settings-option-row-numbers'), btn => setDamageNumbers(btn.dataset.choice as DamageNumbersId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-gear-effects'), btn => setGearEffects(btn.dataset.choice as GearEffectsId));
+    this.wireSegments(overlay.querySelector('.settings-option-row-emotes'), btn => setEmotes(btn.dataset.choice as EmotesId));
     this.wireSegments(overlay.querySelector('.settings-option-row-motion'), btn => setMotion(btn.dataset.choice as MotionId));
     this.wireSegments(overlay.querySelector('.settings-option-row-arrivals'), btn => setArrivalNotices(btn.dataset.choice as ArrivalNoticesId));
     this.wireSegments(overlay.querySelector('.settings-option-row-suggestions'), btn => setPartySuggestions(btn.dataset.choice as PartySuggestionsId));
@@ -227,6 +258,13 @@ export class SettingsScreen implements Screen {
       if (this.gameClient.sendSetCutsceneAutoplay(btn.dataset.choice === 'on')) return;
       this.markCutsceneChoice(overlay);
       showMapToast(document.body, t('settings.cutscenes.offline'));
+    });
+
+    overlay.querySelector('.theme-choose')!.addEventListener('click', () => {
+      this.closeThemePicker?.();
+      this.closeThemePicker = openThemePicker(this.gameClient, () => {
+        overlay.querySelector('.theme-setting-name')!.textContent = savedThemeName();
+      });
     });
 
     this.wireSegments(overlay.querySelector('.settings-option-row-language'), btn => changeLocale(btn.dataset.choice!));
@@ -257,6 +295,8 @@ export class SettingsScreen implements Screen {
   private closePlayerOptions(): void {
     this.optionsUnsubscribe?.();
     this.optionsUnsubscribe = undefined;
+    this.closeThemePicker?.();
+    this.closeThemePicker = undefined;
     if (!this.optionsOverlay) return;
     release(this.optionsOverlay);
     this.optionsOverlay.remove();
@@ -458,6 +498,7 @@ export class SettingsScreen implements Screen {
     const pct = state?.character?.combatPrefs?.autoRetreatBelowPct ?? DEFAULT_COMBAT_PREFS.autoRetreatBelowPct;
     const codex = this.container.querySelector<HTMLElement>('#btn-codex');
     if (codex) codex.hidden = !state?.character?.codexVersion;
+    this.container.querySelector<HTMLElement>('#btn-arena')!.hidden = !this.arena?.exists();
     const options = this.container.querySelector('#btn-player-options .ui-row-sub');
     if (options) setHtml(options, pct ? tHtml('settings.options.retreatBelow', { percent: formatPct(pct) }) : tHtml('settings.options.retreatOff'));
     const account = this.container.querySelector('#btn-sign-out .ui-row-sub');

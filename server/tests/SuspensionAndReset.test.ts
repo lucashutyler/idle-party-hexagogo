@@ -435,9 +435,12 @@ describe('a master reset', () => {
   it('empties everything players hold anywhere, and keeps the bank and staff gifts', async () => {
     await prepare();
     expect(world()).toMatchObject({ jobs: [0, 2, 0], elixir: true, bank: { gold: 20 }, trades: 1, commissions: 2 });
+    session('kit').grantXp(5);
+    expect(session('kit').toSaveData().weekStats).toBeDefined();
     const { rev } = bank();
     pm.masterReset();
     expect(world()).toEqual(EMPTY);
+    expect(session('kit').toSaveData().weekStats).toBeUndefined();
     expect(bank().rev).toBeGreaterThan(rev);
     expect(session('ann').getGuildId()).toBe(guildId);
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INN_AIMS, MAX_FINDER_DUNGEONS, MAX_INN_AIMS, MAX_PARTY_SIZE, MIN_FINDER_PARTY_SIZE } from '@idle-party-rpg/shared';
 import { MAX_ACTION_ORDER_LENGTH, MAX_SELL_LINES, MAX_WAR_FIGHTERS } from '@idle-party-rpg/shared';
 import type { ClientMessage } from '@idle-party-rpg/shared';
 
@@ -32,6 +33,7 @@ function isPublicHttpsUrl(value: string): boolean {
 const message = z.looseObject;
 const empty = message({});
 const withId = message({ id });
+const worn = id.nullable().optional();
 const withItem = message({ itemId: id });
 const withQuest = message({ questId: id });
 const withPlayer = message({ username: playerName });
@@ -51,6 +53,8 @@ const SCHEMAS = {
   use_portal: withItem,
   use_waypoint: message({ roomId: id }),
   recall: empty,
+  harvest: empty,
+  challenge_boss: empty,
   bind_town: empty,
 
   request_state: empty,
@@ -63,6 +67,7 @@ const SCHEMAS = {
   ack_recap: withId,
   ack_dungeon_result: withId,
   request_cutscene: message({ cutsceneId: id }),
+  request_lore: message({ loreId: id }),
   ack_cutscene: message({ cutsceneId: id, at: z.number(), left: z.literal(true).optional() }),
   npc_talked: message({ npcId: id }),
   set_cutscene_autoplay: message({ enabled: z.boolean() }),
@@ -82,19 +87,36 @@ const SCHEMAS = {
   delete_loadout: withId,
   apply_loadout: withId,
 
-  shop_buy: withItem,
-  shop_sell: message({ itemId: id, quantity: whole }),
-  shop_sell_many: message({ lines: z.array(z.looseObject({ itemId: id, quantity: whole })).max(MAX_SELL_LINES * 2) }),
+  shop_buy: message({ itemId: id, seenPrice: z.number().optional() }),
+  buy_cosmetic: message({ cosmeticId: id, seenPrice: z.number() }),
+  play_dice: message({ stake: whole, bet: shortText, seenPays: z.number() }),
+  set_cosmetics: message({ dye: worn, companion: worn, title: worn, badge: worn }),
+  use_emote: message({ emoteId: id }),
+  set_victory_pose: message({ emoteId: id.nullable() }),
+  shop_sell: message({ itemId: id, quantity: whole, seenPercent: whole.optional() }),
+  shop_sell_many: message({ lines: z.array(z.looseObject({ itemId: id, quantity: whole })).max(MAX_SELL_LINES * 2), seenPercent: whole.optional() }),
   salvage_items: message({ itemId: id, quantity: whole }),
   learn_recipe: withItem,
-  craft_queue: message({ recipeId: id, choice: enhanceChoice.nullish() }),
+  craft_queue: message({ recipeId: id, choice: enhanceChoice.nullish(), destinationTileId: id.optional() }),
   craft_cancel: message({ index: whole }),
   artisan_order: message({ recipeId: id, choice: enhanceChoice }),
   set_potion_belt: message({ slot: whole, itemId: id.nullable() }),
   drink_elixir: withItem,
+  vote_boon: message({ offerId: id, boonId: id }),
+  use_combat_scroll: message({ battleId: whole, itemId: id, targetPos: whole, skillId: id.optional() }),
   commission_request: message({ crafter: playerName, recipeId: id, choice: enhanceChoice, tipGold: z.number().optional() }),
   commission_respond: message({ id, accept: z.boolean() }),
   commission_withdraw: withId,
+  request_market: message({
+    view: shortText,
+    query: z.looseObject({
+      text: shortText.optional(), itemId: id.optional(), kind: shortText.optional(), rarity: shortText.optional(),
+      usable: z.boolean().optional(), sort: shortText.optional(), page: whole.optional(),
+    }).optional(),
+  }),
+  market_list: message({ itemId: id, quantity: whole, price: whole, feePercent: whole.optional(), hours: whole.optional() }),
+  market_buy: message({ listingId: id, price: whole }),
+  market_cancel: message({ listingId: id }),
 
   accept_quest: withQuest,
   turn_in_quest: withQuest,
@@ -112,6 +134,9 @@ const SCHEMAS = {
   revoke_friend_invite: withId,
   block_user: message({ username: playerName, level: shortText }),
   unblock_user: withPlayer,
+  submit_theme: message({ theme: message({}), showName: z.boolean() }),
+  withdraw_theme: withId,
+  request_theme_submissions: empty,
   report_player: message({ username: playerName, reason: shortText, details: longText }),
 
   create_guild: message({ name: shortText, tag: shortText.optional() }),
@@ -132,6 +157,14 @@ const SCHEMAS = {
     }),
   }),
   request_guild_leaderboard: empty,
+  request_season: empty,
+  request_arenas: empty,
+  arena_propose: message({ arenaId: id }),
+  arena_answer: message({ teamId: id, accept: z.boolean() }),
+  arena_withdraw: message({ teamId: id }),
+  arena_use_positions: message({ teamId: id }),
+  arena_enter_tournament: message({ arenaId: id, tournamentId: id, teamId: id }),
+  request_arena_match: message({ matchId: id }),
   request_dungeon_records: message({ dungeonId: id.optional() }),
   set_guild_listing: message({ listed: z.boolean(), focus: shortText.nullish() }),
   apply_guild: withGuild,
@@ -148,6 +181,12 @@ const SCHEMAS = {
   cancel_guild_event: withId,
   answer_guild_event: message({ id, answer: shortText }),
   request_guild_achievements: empty,
+  request_guild_progress: withGuild,
+  buy_guild_perk: message({ guildId: id, perkId: id, cost: whole }),
+  offer_guild_alliance: message({ target: shortText }),
+  answer_guild_alliance: message({ guildId: id, accept: z.boolean() }),
+  withdraw_guild_alliance: withGuild,
+  end_guild_alliance: message({ allianceId: id }),
   request_guild_war: empty,
   set_guild_war_ready: message({ ready: z.boolean() }),
   set_guild_war_team: message({ roomId: id, fighters: z.array(z.looseObject({ username: playerName, position: whole.min(0).max(8) })).max(MAX_WAR_FIGHTERS) }),
@@ -170,10 +209,18 @@ const SCHEMAS = {
   revoke_party_invite: withPlayer,
   stop_party_trip: empty,
   request_party_join: withPlayer,
+  join_dungeon_finder: message({ dungeonIds: z.array(id).min(1).max(MAX_FINDER_DUNGEONS), minSize: whole.min(MIN_FINDER_PARTY_SIZE).max(MAX_PARTY_SIZE).optional() }),
+  leave_dungeon_finder: empty,
+  request_inn_board: empty,
+  post_inn_notice: message({ aims: z.array(z.enum(INN_AIMS)).min(1).max(MAX_INN_AIMS).refine(aims => new Set(aims).size === aims.length, 'repeated aim') }),
+  remove_inn_notice: empty,
+  answer_dungeon_offer: message({ groupId: id, accept: z.boolean() }),
+  ready_dungeon_group: message({ groupId: id, ready: z.boolean() }),
   withdraw_party_join_request: empty,
   accept_party_join_request: message({ username: playerName, pickUp: z.boolean().optional() }),
   decline_party_join_request: withPlayer,
   set_party_auto_accept: message({ autoAccept: z.looseObject({}) }),
+  set_mentor: message({ enabled: z.boolean() }),
   leave_party: empty,
   kick_party_member: withPlayer,
   set_party_grid_position: message({ position: whole, henchmanInstanceId: id.nullish() }),

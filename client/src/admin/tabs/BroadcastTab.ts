@@ -1,4 +1,4 @@
-import { MAX_BROADCAST_TEXT, OUTBOUND_CHANNELS } from '@idle-party-rpg/shared';
+import { MAX_BROADCAST_TEXT } from '@idle-party-rpg/shared';
 import type { BroadcastPreview, BroadcastTopic, BroadcastView, OutboundChannel, StaffToolOptions } from '@idle-party-rpg/shared';
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
@@ -6,7 +6,7 @@ import { escapeHtml, fetchAdmin, postAdmin } from '../api';
 import { FORM_CHANGED, audienceFieldsHtml, emptyAudienceForm, playerCount, recipientsHtml, toAudience, wireAudienceFields } from '../components/AudiencePicker';
 
 const STALE_AFTER_MS = 5_000;
-const CHANNEL_LABELS: Record<OutboundChannel, string> = { browser_push: 'Push', email: 'Email' };
+const CHANNEL_LABELS: Record<OutboundChannel, string> = { browser_push: 'Push', email: 'Email', discord: 'Discord' };
 
 const TOPIC_LABELS: Record<BroadcastTopic, string> = {
   general: 'General: maintenance, updates and other news',
@@ -16,7 +16,7 @@ const TOPIC_LABELS: Record<BroadcastTopic, string> = {
 const emptyMessage = () => ({ text: '', critical: false, topic: 'general' as BroadcastTopic, channels: ['browser_push'] as OutboundChannel[] });
 
 export class BroadcastTab implements Tab {
-  private options: StaffToolOptions = { guilds: [], zones: [], items: [] };
+  private options: StaffToolOptions = { guilds: [], zones: [], items: [], channels: [] };
   private history: BroadcastView[] = [];
   private loadedAt = 0;
   private error = '';
@@ -40,9 +40,9 @@ export class BroadcastTab implements Tab {
             <textarea id="broadcast-text" rows="3" maxlength="${MAX_BROADCAST_TEXT}">${escapeHtml(text)}</textarea></label>
           <label class="admin-form-fullrow">Kind
             <select id="broadcast-topic">${(Object.keys(TOPIC_LABELS) as BroadcastTopic[]).map(key => `<option value="${key}"${key === topic ? ' selected' : ''}>${TOPIC_LABELS[key]}</option>`).join('')}</select></label>
-          <div class="admin-form-row">Also send to players who turned it on:
-            ${OUTBOUND_CHANNELS.map(channel => `<label class="admin-checkbox"><input type="checkbox" data-channel="${channel}"${channels.includes(channel) ? ' checked' : ''}> ${CHANNEL_LABELS[channel]}</label>`).join('')}
-          </div>
+          ${this.options.channels.length > 0 ? `<div class="admin-form-row">Also send to players who turned it on:
+            ${this.options.channels.map(channel => `<label class="admin-checkbox"><input type="checkbox" data-channel="${channel}"${channels.includes(channel) ? ' checked' : ''}> ${CHANNEL_LABELS[channel]}</label>`).join('')}
+          </div>` : ''}
           <label class="admin-checkbox"><input type="checkbox" id="broadcast-critical"${critical ? ' checked' : ''}${topic === 'world_event' ? ' disabled' : ''}> Critical: the in-game notification also reaches players who turned announcements off</label>
         </fieldset>
         ${audienceFieldsHtml(this.audience, this.options)}
@@ -96,7 +96,8 @@ export class BroadcastTab implements Tab {
   }
 
   private request() {
-    return { ...this.message, audience: toAudience(this.audience) };
+    const channels = this.message.channels.filter(channel => this.options.channels.includes(channel));
+    return { ...this.message, channels, audience: toAudience(this.audience) };
   }
 
   private async send(ctx: AdminContext): Promise<void> {

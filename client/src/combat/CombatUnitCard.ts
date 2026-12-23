@@ -1,13 +1,17 @@
-import type { MonsterTier } from '@idle-party-rpg/shared';
+import type { EmoteMotion, MonsterTier, PlayerLook, SetLook } from '@idle-party-rpg/shared';
 import type { PlaybackUnit } from './CombatPlayback';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { taggedNameHtml } from '../ui/guildTag';
+import { companionHtml, paintDye } from '../ui/look';
+import { setLookHtml } from '../ui/setLook';
+import { playEmoteMotion } from '../ui/emoteMotion';
 import { escapeHtml, formatAmount, hpTier, initials, MAX_VISIBLE_PIPS, pipsKey, statusPips, TIER_INFO } from './CombatFormat';
 import type { MonsterLevelBadge } from './CombatFormat';
 
 export interface CardIdentity {
   name: string;
   guildTag?: string;
+  look?: PlayerLook;
   isSelf: boolean;
   henchman: boolean;
   passive: boolean;
@@ -38,8 +42,11 @@ export class UnitCard {
   readonly flashEl: HTMLElement;
   readonly glowEl: HTMLElement;
   private readonly img: HTMLImageElement;
+  private readonly poseImg: HTMLImageElement;
   private readonly classIcon: HTMLImageElement;
   private readonly iconEl: HTMLElement;
+  private readonly artEl: HTMLElement;
+  private readonly companionEl: HTMLElement;
   private readonly nameEl: HTMLElement;
   private readonly pipsEl: HTMLElement;
   private readonly noteEl: HTMLElement;
@@ -52,6 +59,10 @@ export class UnitCard {
   private readonly hpNow: HTMLElement;
   private readonly hpMax: HTMLElement;
   private identityKey = '';
+  private posePicture: string | undefined;
+  private poseAnim: Animation | null = null;
+  private shownName = '';
+  private setLookKey = '';
   private lastHpText = '';
   private lastAct = -1;
   private lastHp = -1;
@@ -82,10 +93,12 @@ export class UnitCard {
             <span class="combat-card-icon"></span>
             <img class="combat-card-classicon" alt="" draggable="false" />
             <img class="combat-card-img" alt="" draggable="false" />
+            <img class="combat-card-pose" alt="" draggable="false" />
           </div>
           <div class="combat-card-flash"></div>
           <div class="combat-card-glow"></div>
           <div class="combat-card-stun"><span>💫</span></div>
+          <span class="combat-card-companion"></span>
           <span class="combat-card-tier" aria-hidden="true"></span>
           <span class="combat-card-level lvl-badge"></span>
         </div>
@@ -108,8 +121,11 @@ export class UnitCard {
     this.flashEl = this.el.querySelector('.combat-card-flash')!;
     this.glowEl = this.el.querySelector('.combat-card-glow')!;
     this.img = this.el.querySelector('.combat-card-img')!;
+    this.poseImg = this.el.querySelector('.combat-card-pose')!;
     this.classIcon = this.el.querySelector('.combat-card-classicon')!;
     this.iconEl = this.el.querySelector('.combat-card-icon')!;
+    this.artEl = this.el.querySelector('.combat-card-art')!;
+    this.companionEl = this.el.querySelector('.combat-card-companion')!;
     this.nameEl = this.el.querySelector('.combat-card-name')!;
     this.noteEl = this.el.querySelector('.combat-card-note')!;
     this.pipsEl = this.el.querySelector('.combat-card-pips')!;
@@ -126,9 +142,11 @@ export class UnitCard {
 
   setIdentity(id: CardIdentity): void {
     const level = id.level ? `${id.level.level}:${id.level.con}` : '';
-    const key = `${id.name}|${id.guildTag ?? ''}|${id.isSelf}|${id.henchman}|${id.passive}|${id.art ?? ''}|${id.icon ?? ''}|${id.emoji ?? ''}|${level}|${id.tier ?? ''}`;
+    const key = `${id.name}|${id.guildTag ?? ''}|${id.isSelf}|${id.henchman}|${id.passive}|${id.art ?? ''}|${id.icon ?? ''}|${id.emoji ?? ''}|${level}|${id.tier ?? ''}|${id.look ? JSON.stringify([id.look.dye, id.look.companion]) : ''}`;
     if (key === this.identityKey) return;
     this.identityKey = key;
+    if (id.name !== this.shownName) this.setLook(undefined);
+    this.shownName = id.name;
     this.el.classList.toggle('self', id.isSelf);
     this.el.classList.toggle('henchman', id.henchman);
     this.el.classList.toggle('passive', id.passive);
@@ -143,8 +161,47 @@ export class UnitCard {
     this.iconEl.classList.toggle('emoji', !!id.emoji);
     loadImage(this.classIcon, id.icon, undefined);
     loadImage(this.img, id.art, id.artFallback);
+    paintDye(this.artEl, id.look);
+    this.companionEl.innerHTML = companionHtml(id.look);
     this.writeTier(id.tier);
     this.writeLevel(id.level ?? null);
+  }
+
+  /** Lasts until the next call or another fighter takes the seat. `moves` plays its moving parts, once for each `battleId`. */
+  setLook(look: SetLook | undefined, battleId: number | null = null, moves = false): void {
+    const key = look ? JSON.stringify([look, moves, moves && battleId]) : '';
+    if (key === this.setLookKey) return;
+    this.setLookKey = key;
+    this.portraitEl.querySelector(':scope > .set-look')?.remove();
+    this.portraitEl.insertAdjacentHTML('afterbegin', setLookHtml(look, moves));
+  }
+
+  /** The player whose card this is; null on a monster's or a hire's. */
+  get player(): string | null {
+    return this.el.dataset.side === 'player' && !this.el.classList.contains('henchman') ? this.shownName : null;
+  }
+
+  /** Loaded ahead, because a pose is over before a picture could arrive. */
+  setPosePicture(url: string | undefined): void {
+    if (url === this.posePicture) return;
+    this.posePicture = url;
+    loadImage(this.poseImg, url, undefined);
+  }
+
+  playPose(motion: EmoteMotion): void {
+    this.endPose();
+    const anim = playEmoteMotion(this.portraitEl, motion);
+    if (!anim) return;
+    this.poseAnim = anim;
+    this.artEl.classList.add('posing');
+    anim.onfinish = () => { if (this.poseAnim === anim) this.endPose(); };
+  }
+
+  endPose(): void {
+    if (!this.poseAnim) return;
+    this.poseAnim.cancel();
+    this.poseAnim = null;
+    this.artEl.classList.remove('posing');
   }
 
   /** A hire has nothing to open, so its card is not a button. Its name is its own text, with health as the description so that a change isn't a new name. */

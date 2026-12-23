@@ -116,12 +116,23 @@ describe('viewing a player', () => {
     expect(player.send).not.toHaveBeenCalled();
   });
 
+  it('shows the set looks of the fight, as the player sees them', async () => {
+    const look = { effect: 'frost', color: '#8fd8ff' } as const;
+    vi.spyOn(world.pm.getSessionByUsername('Anna')!, 'getCombatLook').mockReturnValue({ setLook: look });
+    const { ws } = await open();
+    const looks = () => ws.of('combat').at(-1)?.snapshot.units.flatMap((unit: { setLook?: object }) => unit.setLook ?? []);
+    for (let i = 0; i < 120 && !looks()?.length; i++) await vi.advanceTimersByTimeAsync(1_000);
+    expect(looks()).toEqual([look]);
+  });
+
   it.each([
     { type: 'set_class', className: 'Mage' },
     { type: 'leave_party' },
     { type: 'run' },
     { type: 'destroy_items', itemId: 'gem', count: 1 },
     { type: 'send_chat', channelType: 'global', channelId: 'global', text: 'hi' },
+    { type: 'use_emote', emoteId: 'wave' },
+    { type: 'set_victory_pose', emoteId: null },
     { type: 'send_gift', targetUsername: 'Super', itemId: 'gem', quantity: 1 },
     { type: 'block_user', username: 'Super', level: 'all' },
     { type: 'set_cutscene_autoplay', enabled: false },
@@ -144,6 +155,58 @@ describe('viewing a player', () => {
     expect(new Set(ws.sent.map(msg => msg.type))).toEqual(new Set(['state', 'combat', 'bestiary', 'codex', 'error']));
   });
 
+  it('shows a lore page the player has found, and no other', async () => {
+    const page = (id: string, monsterId: string) => ({ id, title: id, text: `About ${id}.`, triggers: [{ kind: 'monster', monsterId }] });
+    Object.assign(world.content, { contentEpoch: 98, getAllLore: () => ({ known: page('known', 'toad'), hidden: page('hidden', 'ghost') }) });
+    world.pm.getSessionByUsername('Anna')!['codex'].noteFight(['toad'], {} as never);
+    const { ws } = await open();
+    ws.say({ type: 'request_lore', loreId: 'known' });
+    ws.say({ type: 'request_lore', loreId: 'hidden' });
+    expect(ws.of('lore_page')).toEqual([
+      { type: 'lore_page', loreId: 'known', page: { id: 'known', title: 'known', text: 'About known.' } },
+      { type: 'lore_page', loreId: 'hidden', page: null },
+    ]);
+  });
+
+  it('lets staff browse the Market but not use it', async () => {
+    const page = vi.spyOn(world.pm.market, 'page').mockReturnValue({ type: 'market_page' } as never);
+    const buy = vi.spyOn(world.pm.market, 'buy');
+    const { ws } = await open();
+    ws.say({ type: 'request_market', view: 'browse', query: { text: 'vest' } });
+    expect(page).toHaveBeenCalledWith('Anna', 'browse', { text: 'vest' });
+    expect(ws.of('market_page')).toHaveLength(1);
+    ws.say({ type: 'market_buy', listingId: 'mkt_1', price: 5 });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    expect(buy).not.toHaveBeenCalled();
+  });
+
+  it('answers what the Season tab asks, as the player, without using up their requests', async () => {
+    const season = vi.spyOn(world.pm, 'buildSeason').mockReturnValueOnce({ type: 'season', past: [] }).mockReturnValueOnce('Busy.');
+    const { ws } = await open();
+    ws.say({ type: 'request_season' });
+    ws.say({ type: 'request_season' });
+    expect(season).toHaveBeenCalledWith('Anna', { watching: true });
+    expect(ws.of('season')).toHaveLength(1);
+    expect(ws.of('error')).toEqual([{ type: 'error', message: 'Busy.', code: 'season_refused' }]);
+  });
+
+  it('answers what the arena window asks, as the player, and signs up nobody', async () => {
+    const arenas = vi.spyOn(world.pm, 'buildArenas').mockReturnValueOnce({ type: 'arenas', arenas: [] }).mockReturnValueOnce('Busy.');
+    const match = vi.spyOn(world.pm, 'readArenaMatch').mockResolvedValue('Gone.');
+    const change = vi.spyOn(world.pm, 'changeArenaTeam');
+    const { ws } = await open();
+    ws.say({ type: 'request_arenas' });
+    ws.say({ type: 'request_arenas' });
+    ws.say({ type: 'request_arena_match', matchId: 'a1' });
+    await vi.waitFor(() => expect(ws.of('error')).toMatchObject([{ message: 'Busy.', code: 'arena_refused' }, { message: 'Gone.', code: 'arena_refused' }]));
+    expect(arenas).toHaveBeenCalledWith('Anna', { watching: true });
+    expect(match).toHaveBeenCalledWith('Anna', 'a1', { watching: true });
+    expect(ws.of('arenas')).toHaveLength(1);
+    ws.say({ type: 'arena_propose', arenaId: 'pit' });
+    expect(ws.of('error').at(-1)).toMatchObject({ code: 'view_only' });
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it('answers what the guild room windows ask, as the player, without using up their requests', async () => {
     const war = vi.spyOn(world.pm, 'buildGuildWar').mockReturnValue({ type: 'guild_war' } as never);
     const history = vi.spyOn(world.pm, 'buildGuildWarHistory').mockReturnValue('Not found.');
@@ -163,11 +226,29 @@ describe('viewing a player', () => {
     expect(watch.usernameViewedIn(id, SUPER.email)).toBeUndefined();
   });
 
+  it('shows the timed bosses the player sees, and never sends the party at one', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    const bosses = [{ id: 'warden', name: 'Warden', description: 'Rises.', tileId: 'r', roomName: 'Pond', startsAt: 1, endsAt: 2, stoodDown: true as const }];
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, bosses });
+    const challenge = vi.spyOn(world.pm, 'handleChallengeBoss');
+    const { ws } = await open();
+    expect(ws.of('state')[0].bosses).toEqual(bosses);
+    ws.say({ type: 'challenge_boss' });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    expect(challenge).not.toHaveBeenCalled();
+  });
+
   it('shows that there are guild rooms', async () => {
     const real = world.pm.buildWholeState('Anna')!;
     vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, social: { ...real.social!, guildWarRev: '7' } });
     const { ws } = await open();
     expect(ws.of('state')[0].social.guildWarRev).toBe('7');
+  });
+
+  it('says nothing when the themes window asks for the player\'s submissions', async () => {
+    const { ws } = await open();
+    ws.say({ type: 'request_theme_submissions' });
+    expect(new Set(ws.sent.map(msg => msg.type))).toEqual(new Set(['state', 'combat']));
   });
 
   it('answers nothing about cutscenes, and acks none for the player', async () => {
@@ -200,6 +281,49 @@ describe('viewing a player', () => {
     expect(ws.of('state')[0].social.mailbox).toEqual([{ id: 'g', fromUsername: 'Bert', sentAt: 1, gold: 5 }]);
     expect(JSON.stringify(ws.sent)).not.toContain('SECRET');
     expect(JSON.stringify(ws.sent)).not.toContain('@x.test');
+  });
+
+  it('shows what the dungeon finder is doing for the player, and what mentoring offers them', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    const dungeonFinder = { step: 'queued', dungeonIds: ['crypt'], since: 1 } as const;
+    const mentoring = { on: true, minLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 };
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({
+      ...real, dungeonFinder: { ...dungeonFinder, dungeonIds: ['crypt'] }, dungeonFinderNote: 'Bye.', social: { ...real.social!, mentoring },
+    });
+    const { ws } = await open();
+    expect(ws.of('state')[0]).toMatchObject({ dungeonFinder, dungeonFinderNote: 'Bye.', social: { mentoring } });
+  });
+
+  it('shows what the player wears, and neither buys nor changes any of it', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    const cosmetics = { owned: [{ id: 'moss', kind: 'dye' as const, name: 'Moss', colors: ['#446633'] }], worn: { dye: 'moss' } };
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, cosmetics });
+    const set = vi.spyOn(world.pm, 'setCosmetics');
+    const buy = vi.spyOn(world.pm.getSessionByUsername('Anna')!, 'buyCosmetic');
+    const { ws } = await open();
+    expect(ws.of('state')[0].cosmetics).toEqual(cosmetics);
+    ws.say({ type: 'set_cosmetics', dye: null });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    ws.say({ type: 'buy_cosmetic', cosmeticId: 'moss', seenPrice: 1 });
+    expect(set).not.toHaveBeenCalled();
+    expect(buy).not.toHaveBeenCalled();
+  });
+
+  it('shows what the player\'s standing opens', async () => {
+    const factionUnlocks = { owls: [{ tier: 1, kind: 'title' as const, name: 'the Early' }] };
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...world.pm.buildWholeState('Anna')!, factionUnlocks });
+    expect((await open()).ws.of('state')[0].factionUnlocks).toEqual(factionUnlocks);
+  });
+
+  it('shows how much the player staked at dice, and never rolls for them', async () => {
+    const real = world.pm.buildWholeState('Anna')!;
+    vi.spyOn(world.pm, 'buildWholeState').mockReturnValue({ ...real, diceStakedToday: 30 });
+    const play = vi.spyOn(world.pm.getSessionByUsername('Anna')!, 'playDice');
+    const { ws } = await open();
+    expect(ws.of('state')[0].diceStakedToday).toBe(30);
+    ws.say({ type: 'play_dice', stake: 10, bet: 'under', seenPays: 2 });
+    expect(ws.of('error')).toMatchObject([{ code: 'view_only' }]);
+    expect(play).not.toHaveBeenCalled();
   });
 
   it('opens a view only for the super admin who asked for it', async () => {
@@ -240,6 +364,25 @@ describe('viewing a player', () => {
     again.close();
     expect(watch.sessionViewedBy(SUPER.email)).toBeUndefined();
     expect(connect(id).of('state')).toHaveLength(1);
+  });
+
+  it('answers a page of the view about the player in it, not the admin', async () => {
+    const { id, ws } = await open();
+    const who = (url: string, email = SUPER.email) => watch.sessionForPage(url, 'Super', email)?.username;
+    expect(who('/m/scenery')).toBe('Super');
+    expect(who(`/m/scenery?watch=${id}`)).toBe('Anna');
+    expect(who(`/m/scenery?watch=${id}`, 'admin@x.test')).toBeUndefined();
+    ws.close();
+    expect(who(`/m/scenery?watch=${id}`)).toBeUndefined();
+  });
+
+  it('shows the world events the player sees', async () => {
+    const event = { id: 'moon', name: 'Moon' };
+    const session = world.pm.getSessionByUsername('Anna')!;
+    const getState = session.getState.bind(session);
+    vi.spyOn(session, 'getState').mockImplementation((...args) => ({ ...getState(...args), worldEvents: [event] }) as never);
+    const { ws } = await open();
+    expect(ws.of('state')[0].worldEvents).toEqual([event]);
   });
 
   it('refuses an admin with no player name of their own', async () => {

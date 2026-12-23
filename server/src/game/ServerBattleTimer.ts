@@ -18,6 +18,7 @@ import type {
   CombatEvent,
   CombatLineKind,
   PartyCombatState,
+  TickResult,
 } from '@idle-party-rpg/shared';
 import { ServerParty } from './ServerParty.js';
 
@@ -88,6 +89,8 @@ export class ServerBattleTimer {
   private regroupTimeout?: ReturnType<typeof setTimeout>;
   /** Wall-clock time before which no fight starts. Only ever moves later. */
   private regroupUntil = 0;
+  /** As `regroupUntil`, for a choice the players may finish early. */
+  private choiceUntil = 0;
   /** When the usual pause after the last finished fight ends. */
   private pauseEndsAt = 0;
 
@@ -173,7 +176,7 @@ export class ServerBattleTimer {
 
   /** Time left before the next fight may start, while a hold runs: the pause kept by a restart. */
   get regroupRemainingMs(): number {
-    return Math.max(0, this.regroupUntil - Date.now());
+    return Math.max(0, Math.max(this.regroupUntil, this.choiceUntil) - Date.now());
   }
 
   /** Whether the party leaves this room after the fight: it has a route and the next room is open. */
@@ -229,6 +232,27 @@ export class ServerBattleTimer {
     this.regroupUntil = Math.max(this.regroupUntil, atMs);
   }
 
+  /** As {@link holdNextFightUntil}, until {@link releaseChoice} or {@link dropChoiceHold}. */
+  holdForChoice(untilMs: number): void {
+    this.choiceUntil = untilMs;
+  }
+
+  /** The choice is made: the next fight starts after what is left of the usual pause. */
+  releaseChoice(): void {
+    if (this.choiceUntil === 0) return;
+    this.dropChoiceHold();
+    // Still in the kill beat, the result comes first and finds no hold.
+    if (!this.regroupTimeout) return;
+    this.holdNextFightUntil(this.pauseEndsAt);
+    clearTimeout(this.regroupTimeout);
+    this.regroupTimeout = setTimeout(() => this.guard(() => this.endRegroup()), this.regroupRemainingMs);
+  }
+
+  /** For a caller that restarts the battle itself. */
+  dropChoiceHold(): void {
+    this.choiceUntil = 0;
+  }
+
   /** Begin the loop. Idempotent; a destroyed timer never starts. */
   start(): void {
     if (this.started || this.destroyed) return;
@@ -260,6 +284,22 @@ export class ServerBattleTimer {
   isFighting(battleId: number): boolean {
     const combat = this.combatState;
     return !this.destroyed && battleId === this.currentBattleId && !!combat && !combat.finished && this.pendingResult === null;
+  }
+
+  /**
+   * Change battle `battleId` between two steps and send the outcome at once.
+   * False, with `change` not called, when that fight is no longer going on. A null from `change` sends nothing.
+   */
+  act(battleId: number, change: (combat: PartyCombatState) => TickResult | null): boolean {
+    const combat = this.combatState;
+    if (!combat || !this.isFighting(battleId)) return false;
+    const tick = change(combat);
+    if (!tick) return true;
+    this.pendingEvents.push(...tick.events);
+    this.pendingLog.push(...tick.logEntries);
+    this.pendingKinds.push(...tick.logKinds);
+    this.guard(() => this.flush('dynamic'));
+    return true;
   }
 
   /**

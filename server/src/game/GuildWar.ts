@@ -7,17 +7,17 @@ import type {
   DefendableRoom, GuildWarMatchSummary, GuildWarSettings, MailboxContents, PartyCombatantInit, RoomBattle, WarFighter, WarFighterSlot, WarGuildRef, WorldTileDefinition,
 } from '@idle-party-rpg/shared';
 import type { ContentStore } from './ContentStore.js';
+import { DuelQueue } from './DuelQueue.js';
 import { dueDay, nextBattleAt, warDay, warDayNumber } from './GuildWarClock.js';
 import type { GuildWarStore, SavedGuildWar, SavedRoomOwner } from './GuildWarStore.js';
 import type { PlayerSession } from './PlayerSession.js';
+import { renameFields, renamed } from './UsernameKeyed.js';
 import type { GuildBankMove, GuildBanks } from './social/GuildBank.js';
 import type { GuildData } from './social/GuildStore.js';
 import { NOT_IN_A_GUILD, RANK_REFUSALS } from './social/GuildSystem.js';
 import type { GuildSystem } from './social/GuildSystem.js';
 import type { MailboxSystem } from './social/MailboxSystem.js';
 
-const SLICE_MS = 8;
-const STEPS_PER_CHECK = 20;
 const RETRY_AFTER_MS = 60_000;
 const WARN_BEFORE_LOCK_MS = 60 * 60_000;
 const LINEUPS_LAST_MS = 1_000;
@@ -52,15 +52,21 @@ export interface GuildWarDeps {
   /** A day has been settled in memory. `announce` may only run once that is safely on disk. */
   saveThen: (announce: () => void) => void;
   announce: (outcomes: readonly WarGuildOutcome[]) => void;
+  /** Gold a room paid to a guild's bank. */
+  bankPaid?: (guild: GuildData, gold: number) => void;
   /** The guild holds rooms with no team, and teams lock in `minutes`. */
   warnUntended: (guild: GuildData, rooms: number, minutes: number) => void;
   /** Teams have just locked. */
   locked: () => void;
+  /** Shared with other fights that nobody watches, so only one runs at a time. */
+  queue?: DuelQueue;
   now?: () => number;
 }
 
 interface FrozenTeam {
   guild: WarGuildRef;
+  /** What the fighters are called by now; `fighters` keeps the names the battle log uses. */
+  names: string[];
   fighters: WarFighter[];
   inits: PartyCombatantInit[];
 }
@@ -101,6 +107,8 @@ export class GuildWar {
   private changes = 0;
   private view: ContentView | null = null;
   private lineups: SharedLineups | null = null;
+  private battling: readonly FrozenRoom[] = [];
+  private readonly unannounced = new Set<readonly WarGuildOutcome[]>();
   private running: Promise<unknown> | null = null;
   private stopped = false;
   /** Goes up with a master reset, which a battle in progress must not outlive. */
@@ -110,8 +118,10 @@ export class GuildWar {
   private cleanedDay = '';
   private sharedRev = 0;
   private readonly now: () => number;
+  private readonly queue: DuelQueue;
 
   constructor(private readonly deps: GuildWarDeps) {
+    this.queue = deps.queue ?? new DuelQueue();
     this.now = deps.now ?? (() => Date.now());
   }
 
@@ -285,6 +295,17 @@ export class GuildWar {
     await this.running;
   }
 
+  /** A battle in progress pays its fighters under the names they have by the end. */
+  rename(oldUsername: string, newUsername: string): void {
+    this.lineups = null;
+    for (const team of this.battling.flatMap(room => [...room.teams.values()])) {
+      team.names = team.names.map(name => renamed(name, oldUsername, newUsername));
+    }
+    for (const { fighters } of [...this.unannounced].flat()) {
+      for (const fighter of fighters) renameFields(fighter, ['username'], oldUsername, newUsername);
+    }
+  }
+
   private async run(work: () => Promise<boolean>): Promise<boolean> {
     const running = work().catch((err) => {
       console.error('[GuildWar] Failed; trying again in a minute:', err);
@@ -370,6 +391,7 @@ export class GuildWar {
   private async resolve(day: string): Promise<boolean> {
     const { era } = this;
     const frozen = [...this.rooms.values()].map(room => this.freezeOrSkip(room));
+    this.battling = frozen;
     for (const room of frozen) {
       if (!await this.fight(room)) return false;
       await this.keepLogs(day, room);
@@ -377,8 +399,13 @@ export class GuildWar {
     }
     if (era !== this.era) return false;
     let outcomes: WarGuildOutcome[] = [];
-    this.deps.saveThen(() => this.deps.announce(outcomes));
+    this.deps.saveThen(() => {
+      this.unannounced.delete(outcomes);
+      this.deps.announce(outcomes);
+    });
     outcomes = this.settle(day, frozen);
+    this.battling = [];
+    this.unannounced.add(outcomes);
     await this.dropOldLogs();
     return true;
   }
@@ -419,11 +446,12 @@ export class GuildWar {
   }
 
   private freezeTeam(guild: GuildData, roomId: string): FrozenTeam {
-    const team: FrozenTeam = { guild: refOf(guild), fighters: [], inits: [] };
+    const team: FrozenTeam = { guild: refOf(guild), names: [], fighters: [], inits: [] };
     for (const fighter of this.lineup(guild, roomId)) {
       try {
         team.inits.push(this.deps.session(fighter.username)!.getDuelInfo(fighter.position));
         team.fighters.push(fighter);
+        team.names.push(fighter.username);
       } catch (err) {
         console.error(`[GuildWar] ${fighter.username} can't be put into a battle:`, err);
       }
@@ -434,17 +462,12 @@ export class GuildWar {
   /** A slice at a time, so nobody's own fight waits. False when the server is stopping. */
   private async fight(room: FrozenRoom): Promise<boolean> {
     try {
-      while (!room.battle.done) {
-        const until = performance.now() + SLICE_MS;
-        do room.battle.advance(STEPS_PER_CHECK); while (!room.battle.done && performance.now() < until);
-        await new Promise(resolve => setImmediate(resolve));
-        if (this.stopped) return false;
-      }
+      return await this.queue.run(room.battle, () => this.stopped);
     } catch (err) {
       console.error(`[GuildWar] The battle for room ${room.roomId} broke off; its holder stays:`, err);
       room.failed = true;
+      return true;
     }
-    return true;
   }
 
   /** Written before the day is settled, under ids a rerun uses again. The seed keeps an id from giving its room away. */
@@ -503,11 +526,11 @@ export class GuildWar {
       if (winnerId && kept && attackers.length > 0) outcomeOf(winnerId).kept.push(roomId);
       if (holderId && holderId !== winnerId) outcomeOf(holderId).lost.push(roomId);
       for (const id of attackers) if (id !== winnerId) outcomeOf(id).beaten.push(roomId);
-      for (const [guildId, { fighters }] of teams) {
+      for (const [guildId, { names }] of teams) {
         const fought = battle.matches.filter(m => m.a === guildId || m.b === guildId);
         if (fought.length === 0) continue;
         const won = fought.filter(m => m.winner === guildId).length;
-        outcomeOf(guildId).fighters.push(...fighters.map(({ username }) => ({ username, roomId, fought: fought.length, won })));
+        outcomeOf(guildId).fighters.push(...names.map(username => ({ username, roomId, fought: fought.length, won })));
       }
     }
 
@@ -536,13 +559,14 @@ export class GuildWar {
       ...items.filter(({ itemId }) => this.deps.content.getItem(itemId)).map(({ itemId, quantity }) => ({ itemId, amount: quantity })),
     ];
     const members = new Set(guild.members.map(m => m.username));
-    const fighters = room.teams.get(guild.info.id)!.fighters.map(f => f.username).filter(name => members.has(name) && this.deps.session(name)).sort();
+    const fighters = room.teams.get(guild.info.id)!.names.filter(name => members.has(name) && this.deps.session(name)).sort();
     if (to === 'defenders' && fighters.length > 0) {
       this.mailShares(day, room.roomId, goods, fighters);
       return;
     }
     const moves = goods.map(({ itemId, amount }): GuildBankMove => ({ itemId, amount, ...(itemId === null ? {} : { itemName: this.deps.content.getItem(itemId)!.name }) }));
     this.deps.banks.receive(guild, GUILD_WAR_SENDER, moves);
+    if (gold > 0) this.deps.bankPaid?.(guild, gold);
   }
 
   /** What doesn't divide evenly goes to different fighters from day to day. */

@@ -1,7 +1,7 @@
 import { placesNear, riverReach, spriteReach } from '@idle-party-rpg/shared';
 import type { MapPoint, MapSceneryView, PlacedView, SceneryGround, SceneryMark, SceneryRiver } from '@idle-party-rpg/shared';
-import { groundTexture } from '../mapSurfaces';
 import type { BakeRoom } from '../MapBaker';
+import type { LookBook } from '../tileLooks';
 import { markReach, paintMark, paintRiver, spotOf } from './placedPainters';
 import type { RiverRun, Spot } from './placedPainters';
 import { paintInRoom } from './roomPainters';
@@ -10,7 +10,7 @@ import type { Ctx } from './roomPainters';
 type Style = MapSceneryView['styles'][number];
 type Sheet = NonNullable<MapSceneryView['sheet']>;
 type Sprite = Sheet['sprites'][number];
-interface FeatureSpot extends Spot { sprite: Sprite; size: number }
+interface FeatureSpot extends Spot { sprite: Sprite; size: number; height?: number }
 type PlacedPart = { mark: SceneryMark; points: MapPoint[] } | { river: SceneryRiver; runs: RiverRun[] };
 
 /** Everything drawn in one room. */
@@ -38,8 +38,8 @@ export function isPlainGround({ wash, crop }: SceneryGround): boolean {
   return wash === undefined && crop === undefined;
 }
 
-export function groundPicture(ground: SceneryGround): string {
-  return isPlainGround(ground) ? groundTexture(ground.type) : ground.type;
+export function groundPicture(ground: SceneryGround, looks: LookBook): string {
+  return isPlainGround(ground) ? looks.pictureOf(ground.type) : ground.type;
 }
 
 const cellKey = (col: number, row: number) => col * 65536 + row;
@@ -51,13 +51,23 @@ export class SceneryLayer {
   private readonly byCell: Map<number, BakeRoom>;
   private readonly sprites: Map<string, Sprite>;
 
-  constructor(private readonly view: MapSceneryView, rooms: readonly BakeRoom[], private readonly sheet: HTMLImageElement | null) {
+  constructor(
+    private readonly view: MapSceneryView, rooms: readonly BakeRoom[], private readonly sheet: HTMLImageElement | null, private readonly looks: LookBook,
+  ) {
     this.sheetUrl = view.sheet?.url;
     this.sprites = new Map(view.sheet?.sprites.map(sprite => [sprite.name, sprite]));
     this.byCell = new Map(rooms.map(room => [cellKey(room.col, room.row), room]));
     this.planRooms();
     for (const painter of view.placed) this.planPlaced(painter);
     this.planFeatures();
+  }
+
+  get usualGround(): string | undefined {
+    return this.view.usualGround;
+  }
+
+  tintOf(type: string): string | undefined {
+    return this.view.tints?.find(tint => tint.types.includes(type))?.color;
   }
 
   get hidesShores(): boolean {
@@ -70,7 +80,7 @@ export class SceneryLayer {
 
   /** Tile types whose picture some room needs. */
   get art(): Set<string> {
-    const types = new Set<string>();
+    const types = new Set<string>(this.usualGround === undefined ? [] : [this.looks.pictureOf(this.usualGround)]);
     for (const plan of this.plans.values()) plan.art.forEach(type => types.add(type));
     return types;
   }
@@ -106,7 +116,7 @@ export class SceneryLayer {
     inRoom(style?.paint);
     if (keeps === 'under') drawOwn();
     this.paintPlaced(ctx, room, plan.under, picture);
-    for (const { sprite, x, y, size } of features) this.stamp(ctx, sprite, x - room.x, y - room.y, size);
+    for (const { sprite, x, y, size, height } of features) this.stamp(ctx, sprite, x - room.x, y - room.y, size, height);
     inRoom(style?.over);
     this.paintPlaced(ctx, room, plan.over, picture);
     if (keeps === 'over') drawOwn();
@@ -117,7 +127,7 @@ export class SceneryLayer {
       ctx.save();
       ctx.translate(-room.x, -room.y);
       if ('mark' in part) paintMark(ctx, part.mark, part.points);
-      else paintRiver(ctx, part.river, part.runs, part.river.texture ? picture(groundTexture(part.river.texture.type)) : null);
+      else paintRiver(ctx, part.river, part.runs, part.river.texture ? picture(this.looks.pictureOf(part.river.texture.type)) : null);
       ctx.restore();
     }
   }
@@ -130,7 +140,7 @@ export class SceneryLayer {
       if (!room) continue;
       const style = styles[index] as Style | undefined;
       const art = new Set<string>();
-      if (style?.ground) art.add(groundPicture(style.ground));
+      if (style?.ground) art.add(groundPicture(style.ground, this.looks));
       const kept = style && keepArt?.types.includes(room.type) ? keepArt.layer : '';
       if (kept) art.add(room.type);
       this.plans.set(room, { style, under: [], over: [], features: [], art, look: [style ? looks[index] : '', kept] });
@@ -149,14 +159,14 @@ export class SceneryLayer {
 
   private planFeatures(): void {
     const looks = new Map([...this.sprites.keys()].map(name => [name, this.spriteLook(name)]));
-    for (const { sprite: name, at, size } of this.view.features) {
+    for (const { sprite: name, at, size, height } of this.view.features) {
       const sprite = this.sprites.get(name);
       if (!sprite) continue;
       const spot = spotOf(at);
-      const reach = spriteReach(sprite, this.view.shadow, size);
-      const look = `${looks.get(name)}@${at}x${size}`;
+      const reach = spriteReach(sprite, this.view.shadow, size, height);
+      const look = `${looks.get(name)}@${at}x${size}x${height ?? size}`;
       for (const plan of this.plansNear(spot, spot, { x: reach, y: reach })) {
-        plan.features.push({ ...spot, sprite, size });
+        plan.features.push({ ...spot, sprite, size, height });
         plan.look.push(look);
       }
     }
@@ -175,7 +185,7 @@ export class SceneryLayer {
     if (painter.kind === 'river') {
       const { lines, on: _on, ...river } = painter;
       const base = JSON.stringify(river);
-      const texture = river.texture && groundTexture(river.texture.type);
+      const texture = river.texture && this.looks.pictureOf(river.texture.type);
       for (const [plan, runs] of this.riverRuns(lines, riverReach(river))) {
         if (allowed && !allowed.has(plan)) continue;
         if (texture) plan.art.add(texture);
@@ -235,28 +245,38 @@ export class SceneryLayer {
     if (sprite) this.stamp(ctx, sprite, x, y, size);
   };
 
-  private stamp(ctx: Ctx, { glow, pad, shadowDy, cell }: Sprite, x: number, y: number, size: number): void {
+  private stamp(ctx: Ctx, { glow, ripples, pad, shadowDy, cell }: Sprite, x: number, y: number, width: number, height = width): void {
     const { sheet, shadow } = this.view;
     if (!sheet || !this.sheet) return;
     const oval = (color: string, dx: number, dy: number, rx: number, ry: number, tilt: number) => {
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.ellipse(x + dx, y + size * dy, size * rx, size * ry, tilt, 0, Math.PI * 2);
+      ctx.ellipse(x + dx, y + height * dy, width * rx, height * ry, tilt, 0, Math.PI * 2);
       ctx.fill();
     };
     if (glow) {
-      const radius = size * glow.radius;
-      const halo = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      const radius = width * glow.radius;
+      const middle = y + height * (glow.dy ?? 0);
+      const halo = ctx.createRadialGradient(x, middle, 0, x, middle, radius);
       halo.addColorStop(0, glow.color);
       halo.addColorStop(1, glow.fadeTo ?? 'transparent');
       ctx.fillStyle = halo;
-      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      ctx.fillRect(x - radius, middle - radius, radius * 2, radius * 2);
+    }
+    if (ripples) {
+      ctx.strokeStyle = ripples.color;
+      ctx.lineWidth = ripples.width;
+      for (const radius of ripples.radii) {
+        ctx.beginPath();
+        ctx.ellipse(x, y + height * ripples.dy, width * radius, height * radius * ripples.squash, ripples.tilt, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     if (pad) oval(pad.color, 0, pad.dy, pad.rx, pad.ry, pad.tilt);
     if (shadow) oval(shadow.color, shadow.dx, shadowDy ?? shadow.dy, shadow.rx, shadow.ry, shadow.tilt);
     const w = this.sheet.naturalWidth / sheet.columns;
     const h = this.sheet.naturalHeight / sheet.rows;
-    ctx.drawImage(this.sheet, (cell % sheet.columns) * w, Math.floor(cell / sheet.columns) * h, w, h, x - size / 2, y - size / 2, size, size);
+    ctx.drawImage(this.sheet, (cell % sheet.columns) * w, Math.floor(cell / sheet.columns) * h, w, h, x - width / 2, y - height / 2, width, height);
   }
 }
 

@@ -351,6 +351,35 @@ describe('Codex items from every way into the bags', () => {
     expect(codexOf(alice).items).toEqual(['gem', 'rope', 'sword', 'lamp', 'ear', 'herb', 'tonic']);
   });
 
+  it('counts only rewards as found in the weekly totals, not what was bought, made, given or left behind', async () => {
+    const { pm, content, login, moveTo } = await setup();
+    const { session: alice } = await login('alice');
+    const { session: bob } = await login('bob');
+    const found = () => alice.toSaveData().weekStats?.current?.items ?? 0;
+
+    moveTo('alice', 'gate');
+    alice.grantGold(10, 'gold_gifts');
+    expect(alice.handleShopBuy('lamp')).toBeNull();
+    alice.addToInventory('herb', 1);
+    const start = Date.now();
+    expect(alice.handleCraftQueue('brew', start)).toEqual({ ok: true });
+    expect(alice.processCraftCompletions(start + 11_000)).toBe(true);
+    expect(alice.getInventoryCount('tonic')).toBe(1);
+    expect(pm.acceptGift('alice', pm.mailboxes.addEntry('alice', 'bob', 'lamp', 1).id)).toBeNull();
+    bob.addToInventory('ear', 1);
+    expect(swapTradeItems(bob, [{ itemId: 'ear', quantity: 1 }], alice, [])).toBeNull();
+    inventoryOf(alice).rope = MAX_STACK;
+    expect(alice.grantRewardItem('rope')).toBe(false);
+    expect(found()).toBe(0);
+
+    moveTo('alice', 'field');
+    expect(alice.handleAcceptQuest('delivery', 1)).toEqual({ success: true });
+    alice.quests.applyKill({ monsterId: 'goblin', tier: 'trash', players: 1, hires: 0 }, content.getQuestCatalog());
+    expect(alice.handleTurnInQuest('delivery')).toEqual({ success: true });
+    expect(alice.getInventoryCount('sword')).toBe(1);
+    expect(found()).toBe(1);
+  });
+
   it('keeps an item known after it is sold or destroyed', async () => {
     const { login } = await setup(['alice']);
     const { session: alice } = await login('alice');

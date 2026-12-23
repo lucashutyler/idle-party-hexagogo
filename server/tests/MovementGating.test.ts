@@ -16,7 +16,7 @@ import type {
   WorldData,
   ZoneDefinition,
 } from '@idle-party-rpg/shared';
-import { xpForNextLevel } from '@idle-party-rpg/shared';
+import { itemTableOf, resolveItemVariant, xpForNextLevel } from '@idle-party-rpg/shared';
 import WebSocket from 'ws';
 import { fakeSkillContent } from './testGrids.js';
 
@@ -75,6 +75,8 @@ const ITEMS: Record<string, ItemDefinition> = {
   ruby_boots: { id: 'ruby_boots', name: 'Ruby Boots', rarity: 'common', equipSlot: 'foot' },
 };
 
+const findItem = (id: string) => resolveItemVariant(id, key => ITEMS[key]);
+
 /** The lava_field type gates every room of its type; plains gates nothing. */
 const TILE_TYPES: Record<string, TileTypeDefinition> = {
   plains: { id: 'plains', name: 'Plains', icon: '', color: '#7ec850', traversable: true },
@@ -122,9 +124,9 @@ function createFakeContentStore(world: WorldData): ContentStore {
     getTileType: (id: string) => TILE_TYPES[id],
     getAllTileTypes: () => TILE_TYPES,
     getMonster: () => ({ id: 'goblin', name: 'Goblin', hp: 10, damage: 2, drops: [], damageType: 'physical' }),
-    getItem: (id: string) => ITEMS[id] ?? null,
+    getItem: findItem,
     getAllItems: () => ITEMS,
-    itemTable: () => ITEMS,
+    itemTable: () => itemTableOf(findItem),
     getAllMonsters: () => ({}),
     getZone: () => ZONE,
     getAllZones: () => ({ [ZONE_ID]: ZONE }),
@@ -271,6 +273,31 @@ describe('Movement gating (PartyBattleManager via PlayerManager)', () => {
 
     expect(moveTo(pm, partyId, VAULT_ID)).toEqual({ success: true });
     expect(pathIds(pm, partyId)).toEqual([ROAD_1_ID, VAULT_ID]);
+  });
+
+  it.each(['silver_key~u1', 'silver_key~s_', 'silver_key~eglow'])('opens for the enhanced copy %s, and keeps it on', async key => {
+    const { pm, session, partyId, world, content, grids } = await setup();
+    equip(session, key);
+
+    expect(moveTo(pm, partyId, VAULT_ID)).toEqual({ success: true });
+    expect(session.handleUnequipItem('relic')?.message).toMatch(/required for this route/);
+
+    vi.advanceTimersByTime(20000);
+    expect(pm.partyBattles.getTile(partyId)!.id).toBe(VAULT_ID);
+    world.tiles.find(t => t.id === VAULT_ID)!.entryRequirements = { requiredItemId: 'silver_key' };
+    grids.rebuild();
+    pm.partyBattles.refreshAllPartyTiles(grids);
+    expect(pm.relocateDisplacedParties(grids, content)).toBe(0);
+  });
+
+  it('opens a gated door for an enhanced copy', async () => {
+    const { pm, session, partyId, world, grids } = await setup();
+    world.tiles.find(t => t.id === START_ID)!.transitions = [{ mapId: MAP_ID, tileId: ISLAND_ID, entryRequirements: { requiredItemId: 'ember_charm' } }];
+    grids.rebuild();
+    pm.partyBattles.refreshAllPartyTiles(grids);
+    expect(pm.partyBattles.enterTransition(partyId, ISLAND_ID).success).toBe(false);
+    equip(session, 'ember_charm~u2');
+    expect(pm.partyBattles.enterTransition(partyId, ISLAND_ID).success).toBe(true);
   });
 
   // ── Quest gate ──────────────────────────────────────────────
@@ -454,7 +481,7 @@ describe('Movement gating (PartyBattleManager via PlayerManager)', () => {
     expect(locked).toContain('ember_charm'); // authored via entryRequirements.requiredItemId
     expect(locked).toContain('silver_key');  // authored via the legacy scalar field
     // A locked item cannot be taken off while the party still needs it.
-    expect(session.handleUnequipItem('necklace')).toEqual({ success: false, lockedByTile: true });
+    expect(session.handleUnequipItem('necklace')?.message).toMatch(/required for this route/);
   });
 
   // ── Refusals say why ────────────────────────────────────────

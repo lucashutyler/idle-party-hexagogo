@@ -1,5 +1,6 @@
 import type { ItemDrop } from './ItemTypes.js';
 import type { DamageType } from './CharacterStats.js';
+import type { ReputationChange } from './FactionTypes.js';
 import { effectiveMonsterLevel } from './MonsterLevels.js';
 
 // --- Types ---
@@ -34,6 +35,8 @@ export interface MonsterSkillEntry {
   cooldown: number;
   /** Seconds of telegraphed wind-up; overrides the catalog default. */
   castTime?: number;
+  /** What it deals; overrides the catalog's. Damage and damage over time only. */
+  damageType?: DamageType;
 }
 
 export interface MonsterDefinition {
@@ -60,6 +63,8 @@ export interface MonsterDefinition {
   tier?: MonsterTier;
   /** Absent → the tier default (boss 480 s, raid 3600 s, none for trash/elite). */
   enrage?: MonsterEnrage;
+  /** What each player in a won fight gains or loses with factions for this kill. */
+  reputation?: ReputationChange[];
 }
 
 export interface MonsterInstance {

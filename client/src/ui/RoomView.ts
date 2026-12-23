@@ -1,5 +1,5 @@
 import type { TileClickInfo } from './ThreeWorldMap';
-import type { ForecastResult, PartyAutoRetreatInfo, AutoRetreatPct } from '@idle-party-rpg/shared';
+import type { EmoteDefinition, ForecastResult, PartyAutoRetreatInfo, AutoRetreatPct, PlayerLook } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
 import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, questPipClass } from './RoomActions';
 import type { RoomAction } from './RoomActions';
@@ -7,15 +7,22 @@ import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { renderForecastPopover, renderForecastRing } from './ForecastChip';
 import { forecastHeadline } from '../combat/ForecastFormat';
 import { renderAssetImg, roomBackdropUrls } from './assets';
+import { watchOverflow } from './scrollHint';
+import type { EmotePanel } from './EmotePanel';
+import { playEmoteMotion, showEmoteBubble } from './emoteMotion';
 import { deferWhilePressed, setHtml } from './render';
-import { WANTS_PARTY_TEXT, taggedNameHtml } from './guildTag';
+import { WANTS_PARTY_TEXT, playerBadgesHtml, taggedNameHtml } from './guildTag';
+import { lookBadgeHtml, lookTitleHtml } from './look';
 import { ROOM_EFFECT_ICON } from './worldEffects';
 import type { RoomEffectLine } from './worldEffects';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
+import { bossCardHtml, usualForecastText } from './bossText';
+import type { BossCard } from './bossText';
 import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
 
 const ROOM_VIEW_MONSTERS = 8;
+export const ROOM_NOTICE_MS = 6000;
 
 export type RoomForecastState =
   | {
@@ -30,6 +37,8 @@ export type RoomForecastState =
 /** Returns what to show for a room's forecast right now (requesting it when needed). */
 export type RoomForecastProvider = (tileId: string) => RoomForecastState;
 
+interface PartyBoxMember { username: string; className?: string; guildTag?: string; wantsParty?: boolean; mentor?: boolean; look?: PlayerLook }
+
 /** The full room card: your own room with its actions, or another room's contents behind the sheet's Details. */
 export class RoomView {
   private overlay: HTMLElement;
@@ -43,9 +52,16 @@ export class RoomView {
   metMonsters: string[] | null = null;
   /** What the room does to fights in it. */
   effects: RoomEffectLine[] = [];
+  /** That recipes start in this kind of room. Set externally before showing. */
+  station: string | null = null;
   /** Who holds the room, when guilds fight over it. Set externally before showing. */
   guildRoom: GuildRoomSummary | null = null;
   onGuildRoom: (roomId: string) => void = () => {};
+  /** The timed boss that is up here or about to be. Set externally before showing. */
+  boss: BossCard | null = null;
+  onChallengeBoss: () => void = () => {};
+  /** Offered on the current room's card. */
+  emotePanel: EmotePanel | null = null;
   /** Whether the party is walking a route. Set externally before showing. */
   isTraveling = false;
   /** Stop here: end the route in whatever room the party has reached, which may be past this one. */
@@ -61,6 +77,8 @@ export class RoomView {
   private forecastProvider?: RoomForecastProvider;
   private shownForecastTileId: string | null = null;
   private forecastExpanded = false;
+  private stopWatchingOverflow = (): void => {};
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     parent: HTMLElement,
@@ -85,6 +103,7 @@ export class RoomView {
     }
     this.overlay.addEventListener('click', (e) => {
       if (e.target === this.overlay) this.hide();
+      else if ((e.target as Element).closest('.boss-card-retry')) this.onChallengeBoss();
       else if (this.roomId && (e.target as Element).closest('.guild-room-link')) this.onGuildRoom(this.roomId);
     });
     wireFocusOnInteract(this.overlay);
@@ -137,6 +156,49 @@ export class RoomView {
     if (slot) deferWhilePressed(slot, () => setHtml(slot, guildRoomButtonHtml(summary)));
   }
 
+  /** Follows the boss of the room on screen, whose time runs and whose state changes while the card is open. */
+  updateBoss(roomId: string, boss: BossCard | null): void {
+    if (this.overlay.style.display === 'none' || this.roomId !== roomId) return;
+    const relabel = !boss !== !this.boss;
+    this.boss = boss;
+    if (relabel && this.shownForecastTileId && this.forecastProvider) this.updateForecast(this.shownForecastTileId, this.forecastProvider(this.shownForecastTileId));
+    // On the modal, not the slot: a card that comes or goes moves every button below it.
+    deferWhilePressed(this.modal, () => this.fillBoss());
+  }
+
+  /** By the player's name, on the card of the room the party is in. The card doesn't list the viewer, whose own shows on the button. */
+  showEmote(username: string, emote: EmoteDefinition, own = false): void {
+    if (!this.isOpen || !this.modal.classList.contains('room-view-current')) return;
+    const member = own ? this.emotePanel?.button : [...this.modal.querySelectorAll<HTMLElement>('.room-party-member')].find(el => el.dataset.username === username);
+    if (!member) return;
+    showEmoteBubble(member, username, emote);
+    playEmoteMotion(member, emote.motion);
+  }
+
+  /** The answer to something done on the card, on the card itself, which covers the map's toasts. False when the party's room isn't showing. */
+  showNotice(text: string): boolean {
+    const line = this.isOpen ? this.modal.querySelector<HTMLElement>('.room-view-notice') : null;
+    if (!line) return false;
+    clearTimeout(this.noticeTimer);
+    this.fillNotice(line, text);
+    this.noticeTimer = setTimeout(() => this.fillNotice(line, ''), ROOM_NOTICE_MS);
+    return true;
+  }
+
+  private fillNotice(line: HTMLElement, text: string): void {
+    // On the overlay: the line moves every button below it, and the modal may hold back a paint of its own.
+    deferWhilePressed(this.overlay, () => { line.textContent = text; });
+  }
+
+  private fillBoss(): void {
+    const slot = this.modal.querySelector<HTMLElement>('.room-view-boss');
+    if (!slot) return;
+    const hadFocus = slot.contains(document.activeElement);
+    slot.hidden = !this.boss;
+    setHtml(slot, this.boss ? bossCardHtml(this.boss) : '');
+    if (hadFocus && !slot.contains(document.activeElement)) this.modal.querySelector<HTMLElement>('.room-view-close')?.focus({ preventScroll: true });
+  }
+
   private guildRoomSlotHtml(): string {
     return this.guildRoom ? '<div class="room-view-guild"></div>' : '';
   }
@@ -148,6 +210,28 @@ export class RoomView {
     line.textContent = this.metMonstersLine();
   }
 
+  /** Repaints the current room's harvest button, whose wait counts down while the card is open. */
+  updateHarvest(roomId: string, action: RoomAction): void {
+    if (this.overlay.style.display === 'none' || this.roomId !== roomId) return;
+    const index = this.actions.findIndex(({ kind }) => kind === 'harvest');
+    const button = this.modal.querySelector<HTMLElement>(`[data-action-index="${index}"]`);
+    if (!button) return;
+    this.actions[index] = action;
+    deferWhilePressed(button, () => this.fillHarvestButton(button, action));
+  }
+
+  private fillHarvestButton(button: HTMLElement, action: RoomAction): void {
+    if (action.blocked) button.setAttribute('aria-disabled', 'true');
+    else button.removeAttribute('aria-disabled');
+    setHtml(button, this.harvestButtonHtml(action));
+  }
+
+  private harvestButtonHtml(action: RoomAction): string {
+    const wait = action.blocked ? `<span class="room-view-action-wait">${this.escapeHtml(action.blocked)}</span>` : '';
+    return `<span class="room-view-action-icon room-view-action-icon-emoji" aria-hidden="true">${this.escapeHtml(action.icon)}</span>`
+      + `<span class="room-view-action-lines"><span>${this.escapeHtml(actionLabel(action))}</span>${wait}</span>`;
+  }
+
   private metMonstersLine(): string {
     return this.metMonsters ? `${MONSTERS_ICON} ${metMonstersText(this.metMonsters, ROOM_VIEW_MONSTERS)}` : '';
   }
@@ -157,12 +241,17 @@ export class RoomView {
       `<div class="room-view-meta${effect.open ? '' : ' room-view-meta-dim'}">${ROOM_EFFECT_ICON} ${this.escapeHtml(effect.open ? effect.text : `Not now: ${effect.text}`)}</div>`).join('');
   }
 
+  private stationHtml(): string {
+    return this.station ? `<div class="room-view-meta room-view-station">${this.escapeHtml(this.station)}</div>` : '';
+  }
+
   private metMonstersHtml(): string {
     return `<div class="room-view-meta room-view-monsters"${this.metMonsters ? '' : ' hidden'}>${this.escapeHtml(this.metMonstersLine())}</div>`;
   }
 
   show(info: TileClickInfo): void {
     const isCurrent = info.isCurrentTile;
+    this.emotePanel?.close();
     this.modal.setAttribute('aria-label', info.roomName || (info.isUnlocked ? 'Unnamed Room' : 'Unexplored Room'));
     this.shownForecastTileId = this.forecastProvider ? this.forecastTileId : null;
     this.forecastExpanded = false;
@@ -175,9 +264,12 @@ export class RoomView {
 
     this.overlay.style.display = 'flex';
     this.overlay.classList.toggle('room-view-overlay-current', isCurrent);
-    bringToFront(this.overlay, () => this.hide(), { view: 'room' });
+    bringToFront(this.overlay, () => this.hide(), { view: 'room', back: () => this.closeEmotes() });
     this.initForecastSlot();
+    this.fillBoss();
     if (this.guildRoom) this.updateGuildRoom(this.guildRoom);
+    this.watchScrolling();
+    this.modal.querySelector('.boss-card-retry')?.scrollIntoView({ block: 'nearest' });
 
     // If we just transitioned from a remote popup at this same tile, animate
     // the modal expanding from compact → full ("you have arrived").
@@ -214,6 +306,7 @@ export class RoomView {
       ? `<button class="room-view-action room-view-action-stop">Stop here</button>`
       : '';
     const actionButtons = actions.map((action, i) => {
+      if (action.kind === 'harvest') return `<button class="room-view-action room-view-action-harvest" data-action-index="${i}"></button>`;
       const danger = action.danger && !action.locked;
       const detail = danger ? `${action.detail} · ${LEVEL_DANGER_TEXT}` : action.detail;
       const title = detail ? ` title="${this.escapeHtml(detail)}"` : '';
@@ -240,21 +333,24 @@ export class RoomView {
           <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
           <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unnamed Room')}</div>
         </div>
-        ${this.forecastSlotHtml()}
-        ${this.metMonstersHtml()}
-        ${this.effectsHtml()}
-        ${this.guildRoomSlotHtml()}
-        <div class="room-view-here-label">You are here</div>
-        <div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
-          ${partySection}
-          ${otherSection}
-        </div>
-        <div class="room-view-actions">
-          ${stopButton}
-          ${actionButtons}
-        </div>
+        ${this.infoHtml(`
+          <div class="room-view-boss" hidden></div>
+          ${this.forecastSlotHtml()}
+          ${this.metMonstersHtml()}
+          ${this.effectsHtml()}
+          ${this.stationHtml()}
+          ${this.guildRoomSlotHtml()}
+          <div class="room-view-here-label">You are here</div>
+          <div class="room-view-parties" role="group" aria-label="Players here">
+            ${partySection}
+            ${otherSection}
+          </div>
+        `)}
+        ${this.actionsHtml(stopButton + actionButtons)}
       </div>
     `;
+
+    this.addEmotePanel();
 
     this.modal.querySelector('.room-view-close')!.addEventListener('click', () => this.hide());
 
@@ -263,9 +359,12 @@ export class RoomView {
       this.hide();
     });
 
-    for (const el of this.modal.querySelectorAll('[data-action-index]')) {
+    for (const el of this.modal.querySelectorAll<HTMLElement>('[data-action-index]')) {
+      const index = Number(el.dataset.actionIndex);
+      if (actions[index]?.kind === 'harvest') this.fillHarvestButton(el, actions[index]);
       el.addEventListener('click', () => {
-        const action = actions[Number(el.getAttribute('data-action-index'))];
+        const action = actions[index];
+        if (action?.blocked) return;
         this.hide();
         if (action) this.onAction?.(action);
       });
@@ -281,6 +380,17 @@ export class RoomView {
     }
   }
 
+  private addEmotePanel(): void {
+    if (!this.emotePanel) return;
+    const { el, button } = this.emotePanel;
+    this.emotePanel.refresh();
+    this.modal.querySelector('.room-view-close')!.after(button);
+    const notice = document.createElement('p');
+    notice.className = 'room-view-notice';
+    notice.setAttribute('role', 'status');
+    this.modal.querySelector('.room-view-header')!.after(el, notice);
+  }
+
   private renderRemoteRoom(info: TileClickInfo): void {
     this.modal.className = 'room-view room-view-remote';
 
@@ -290,7 +400,7 @@ export class RoomView {
       : '';
     const otherBoxes = grouped.others.map(g => this.renderPartyBox(g.members, null, 'room-party-other', g.dungeonName)).join('');
     const partiesBlock = (mineBox || otherBoxes)
-      ? `<div class="room-view-parties" role="group" aria-label="Players here" tabindex="0">
+      ? `<div class="room-view-parties" role="group" aria-label="Players here">
            ${mineBox}
            ${otherBoxes ? `<div class="room-party-other-label">Other parties here</div>${otherBoxes}` : ''}
          </div>`
@@ -307,17 +417,22 @@ export class RoomView {
 
     this.modal.innerHTML = `
       <button class="room-view-close" aria-label="Close">×</button>
-      <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
-      <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
-      ${lockBlock}
-      ${this.forecastSlotHtml()}
-      ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
-      ${partiesBlock}
-      ${undiscoveredNote}
-      <div class="room-view-actions">
+      <div class="room-view-header">
+        <div class="room-view-zone">${this.escapeHtml(info.zoneName)}</div>
+        <div class="room-view-name">${this.escapeHtml(info.roomName || 'Unexplored Room')}</div>
+      </div>
+      ${this.infoHtml(`
+        ${lockBlock}
+        ${info.isUnlocked ? '<div class="room-view-boss" hidden></div>' : ''}
+        ${this.forecastSlotHtml()}
+        ${info.isUnlocked ? this.metMonstersHtml() + this.effectsHtml() + this.stationHtml() + this.guildRoomSlotHtml() + this.renderContentsList(this.actions) : ''}
+        ${partiesBlock}
+        ${undiscoveredNote}
+      `)}
+      ${this.actionsHtml(`
         ${info.isTraversable && !blocked ? `<button class="room-view-action room-view-action-go">Go to room</button>` : ''}
         <button class="room-view-action room-view-action-cancel">Close</button>
-      </div>
+      `)}
     `;
 
     this.modal.querySelector('.room-view-close')!.addEventListener('click', () => this.hide());
@@ -335,6 +450,20 @@ export class RoomView {
         }
       });
     }
+  }
+
+  private infoHtml(content: string): string {
+    return `<div class="room-view-part room-view-part-info"><div class="room-view-info" role="group" aria-label="About this room">${content}</div></div>`;
+  }
+
+  private actionsHtml(buttons: string): string {
+    return `<div class="room-view-part"><div class="room-view-actions">${buttons}</div></div>`;
+  }
+
+  private watchScrolling(): void {
+    this.stopWatchingOverflow();
+    const stops = ['.room-view-info', '.room-view-actions'].map(part => watchOverflow(this.modal.querySelector<HTMLElement>(part)!));
+    this.stopWatchingOverflow = () => stops.forEach(stop => stop());
   }
 
   private forecastSlotHtml(): string {
@@ -375,7 +504,7 @@ export class RoomView {
     const detailsId = `room-forecast-details-${this.shownForecastTileId ?? ''}`;
     setHtml(slot, `<button type="button" class="room-view-forecast-btn" aria-expanded="${this.forecastExpanded}" aria-controls="${this.escapeHtml(detailsId)}">`
       + renderForecastRing(state.result, { kind: 'room', stale: state.stale })
-      + `<span class="room-view-forecast-text">${this.escapeHtml(headline)}</span>`
+      + `<span class="room-view-forecast-text">${this.escapeHtml(this.boss ? usualForecastText(headline) : headline)}</span>`
       + '<span class="room-view-forecast-more" aria-hidden="true">ⓘ</span></button>'
       + `<div class="room-view-forecast-details" id="${this.escapeHtml(detailsId)}"${this.forecastExpanded ? '' : ' hidden'}>`
       + renderForecastPopover(state.result, {
@@ -396,23 +525,23 @@ export class RoomView {
    * still appear rather than silently dropping.
    */
   private groupPlayersByParty(
-    players: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean }[],
+    players: (PartyBoxMember & { partyId?: string; dungeonName?: string })[],
     partyMemberUsernames: string[],
   ): {
-    mine: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[];
+    mine: PartyBoxMember[];
     mineDungeonName?: string;
-    others: { partyId: string; members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[]; dungeonName?: string }[];
+    others: { partyId: string; members: PartyBoxMember[]; dungeonName?: string }[];
   } {
     const myUsernames = new Set(partyMemberUsernames);
-    const mine: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[] = [];
+    const mine: PartyBoxMember[] = [];
     let mineDungeonName: string | undefined;
-    const otherMap = new Map<string, { partyId: string; members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[]; dungeonName?: string }>();
-    const unknown: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[] = [];
+    const otherMap = new Map<string, { partyId: string; members: PartyBoxMember[]; dungeonName?: string }>();
+    const unknown: PartyBoxMember[] = [];
     let unknownDungeonName: string | undefined;
 
     for (const p of players) {
       if (myUsernames.has(p.username)) {
-        mine.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        mine.push(p);
         if (p.dungeonName) mineDungeonName = p.dungeonName;
       } else if (p.partyId) {
         let group = otherMap.get(p.partyId);
@@ -420,10 +549,10 @@ export class RoomView {
           group = { partyId: p.partyId, members: [] };
           otherMap.set(p.partyId, group);
         }
-        group.members.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        group.members.push(p);
         if (p.dungeonName) group.dungeonName = p.dungeonName;
       } else {
-        unknown.push({ username: p.username, className: p.className, guildTag: p.guildTag, wantsParty: p.wantsParty });
+        unknown.push(p);
         if (p.dungeonName) unknownDungeonName = p.dungeonName;
       }
     }
@@ -455,7 +584,7 @@ export class RoomView {
 
   /** Render a single party box with optional header label and dungeon tag. */
   private renderPartyBox(
-    members: { username: string; className?: string; guildTag?: string; wantsParty?: boolean }[],
+    members: PartyBoxMember[],
     label: string | null,
     partyClass: string,
     dungeonName?: string,
@@ -464,7 +593,8 @@ export class RoomView {
     const tiles = members.map(p => `
       <div class="room-party-member" data-username="${this.escapeHtml(p.username)}">
         <span class="room-party-member-icon">${RoomView.classIcon(p.className)}</span>
-        <span class="room-party-member-name">${taggedNameHtml(p.username, p.guildTag)}</span>
+        <span class="room-party-member-name">${taggedNameHtml(p.username, p.guildTag)}${lookBadgeHtml(p.look)}${lookTitleHtml(p.look)}</span>
+        ${playerBadgesHtml(p)}
         ${p.wantsParty ? `<span class="wants-party-tag">${WANTS_PARTY_TEXT}</span>` : ''}
       </div>
     `).join('');
@@ -481,7 +611,15 @@ export class RoomView {
     `;
   }
 
+  /** A touch on the card ranks it above its own menu, so Back asks here first. */
+  private closeEmotes(): boolean {
+    if (!this.emotePanel?.isOpen) return false;
+    this.emotePanel.close();
+    return true;
+  }
+
   hide(): void {
+    this.emotePanel?.close();
     this.overlay.style.display = 'none';
     this.shownForecastTileId = null;
     release(this.overlay);

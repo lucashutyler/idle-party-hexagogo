@@ -1,15 +1,19 @@
 import {
-  ALL_CLASS_NAMES, MAX_CUTSCENES, cutsceneProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
-  MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
-  mapSceneryProblems,
+  ALL_CLASS_NAMES, COMBAT_SCROLL_KINDS, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, MAX_EMOTES, MAX_DICE_STAKES, MAX_BOSS_SCHEDULES, MAX_SEASONS, MAX_ARENAS, arenaProblems, MAX_FACTIONS, MAX_REPUTATION_CHANGES, bossScheduleProblems, factionProblems, seasonProblems, MAX_SET_LOOK_NAME, SET_EFFECTS, isHexColor, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  MAX_ROOM_REWARD_ITEMS, MAX_INN_NAME, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
+  mapSceneryProblems, GAME_RULES_SECTIONS,
+  tileLookProblems,
+  MAX_BOON_DESCRIPTION, ROGUELIKE_LIMITS,
 } from '@idle-party-rpg/shared';
+import type { BoonBonuses, RoguelikeBand, RoguelikeBoon, RoguelikeRules, RoguelikeTwist } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
-  GuildWarSettings, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
-  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomRewardItem, SetBonuses, SetDefinition, ShopDefinition, SkillDefinition,
-  TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition,
+  GuildWarSettings, HarvestNode, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
+  QuestDefinition, QuestPartyRule, RecipeDefinition, RoomEntryRequirements, RoomInn, RoomRewardItem, SetBonuses, SetBreakpoint, SetDefinition, SetLook, DiceTable, ShopCosmetic, ShopDefinition, ShopItem, SkillDefinition,
+  TileTypeDefinition, WorldData, WorldEventDefinition, WorldMapMeta, WorldTileDefinition, ZoneDefinition, MapSceneryDefinition, GameRulesSection,
 } from '@idle-party-rpg/shared';
 import { z } from 'zod';
+import { emoteEntryProblems } from './EmoteContent.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 /**
@@ -68,12 +72,17 @@ const flag = z.boolean();
 const ids = (max: number) => z.array(safeId).max(max);
 const list = (entry: z.ZodType, max = 1000) => z.array(entry).max(max);
 const className = z.enum(ALL_CLASS_NAMES);
-const damageType = z.enum(['physical', 'magical', 'holy']);
+const damageType = z.enum(DAMAGE_TYPES);
 const position = z.strictObject({ col: coordinate, row: coordinate });
 const gridShape = z.strictObject({ cols: loopCount, rows: loopCount });
+const reputationChange = { factionId: safeId, amount: number };
+const requiredReputation = z.strictObject({ factionId: safeId, tier: loopCount }).optional();
 const encounterTable = list(z.strictObject({ encounterId: safeId, weight: number }));
 
-const resists = { stunResistPercent: number.optional(), dotResistPercent: number.optional() };
+const resists = {
+  stunResistPercent: number.optional(), dotResistPercent: number.optional(),
+  fireResistPercent: number.optional(), coldResistPercent: number.optional(), natureResistPercent: number.optional(), darkResistPercent: number.optional(),
+};
 const statBonuses = {
   ...resists,
   cooldownReduction: number.optional(), damagePercent: number.optional(), damageResistancePercent: number.optional(),
@@ -100,17 +109,19 @@ const item = object<Omit<ItemDefinition, 'variant'>>({
   material: z.enum(ITEM_MATERIALS).optional(), socketable: flag.optional(), enchantment: flag.optional(),
   iconEmoji: emoji.optional(), iconColor: color.optional(), grantedSkillIds: ids(100).optional(),
   salvage: list(z.strictObject({ itemId: safeId, quantity: number, chance: number.optional() })).optional(),
-  teachesRecipeId: safeId.optional(), portal: flag.optional(),
+  teachesRecipeId: safeId.optional(), portal: flag.optional(), rune: flag.optional(),
+  combatScroll: z.strictObject({ kind: z.enum(COMBAT_SCROLL_KINDS) }).optional(),
 });
 
 const monster = object<MonsterDefinition>({
   id: safeId, name, hp: number, damage: number, damageType, xp: number, goldMin: number, goldMax: number,
   drops: list(z.strictObject({ itemId: safeId, chance: number })).optional(),
   resistances: list(z.strictObject({ damageType, flatReduction: number, percentReduction: number })).optional(),
-  skills: list(object<MonsterSkillEntry>({ skillId: safeId, value: number, cooldown: number, castTime: number.optional() })).optional(),
+  skills: list(object<MonsterSkillEntry>({ skillId: safeId, value: number, cooldown: number, castTime: number.optional(), damageType: damageType.optional() })).optional(),
   attackInterval: number.optional(), passive: flag.optional(), description: longText.optional(), level: number.optional(),
   tier: z.enum(MONSTER_TIERS).optional(),
   enrage: object<MonsterEnrage>({ afterSeconds: number, stepSeconds: number.optional(), stepPercent: number.optional(), maxStacks: number.optional() }).optional(),
+  reputation: list(z.strictObject(reputationChange), MAX_REPUTATION_CHANGES).optional(),
 });
 
 const encounter = object<EncounterDefinition>({
@@ -126,14 +137,20 @@ const zone = object<ZoneDefinition>({
 });
 
 const setBonuses = object<SetBonuses>({ ...statBonuses, grantedSkillIds: ids(100).optional() });
+const hexColor = color.refine(isHexColor, 'must be a color like #aabbcc');
+const setLook = object<SetLook>({ effect: z.enum(SET_EFFECTS), color: hexColor, color2: hexColor.optional(), name: text(MAX_SET_LOOK_NAME).optional() });
 const set = object<SetDefinition>({
   id: safeId, name, itemIds: ids(500), classRestriction: list(className, 50).optional(),
-  breakpoints: list(z.strictObject({ piecesRequired: number, bonuses: setBonuses }), 100),
+  breakpoints: list(object<SetBreakpoint>({ piecesRequired: number, bonuses: setBonuses, look: setLook.optional() }), 100),
 });
 
 const shop = object<ShopDefinition>({
-  id: safeId, name, inventory: list(z.strictObject({ itemId: safeId, price: number }), 5000),
+  id: safeId, name, inventory: list(object<ShopItem>({ itemId: safeId, price: number.optional(), requiredReputation }), 5000),
   henchmanIds: ids(1000).optional(), services: list(z.strictObject({ recipeId: safeId, price: number })).optional(),
+  markupPercent: number.optional(), buybackPercent: number.optional(),
+  cosmetics: list(object<ShopCosmetic>({ cosmeticId: safeId, price: number, requiredReputation }), MAX_COSMETICS).optional(),
+  diceTable: object<DiceTable>({ stakes: list(number, MAX_DICE_STAKES), dailyStakeLimit: number, evenPays: number, sevenPays: number, requiredReputation }).optional(),
+  requiredReputation,
 });
 
 const henchman = object<HenchmanDefinition>({
@@ -146,7 +163,7 @@ const recipe = object<RecipeDefinition>({
   id: safeId, name, description: longText.optional(), classRestriction: list(className, 50).optional(), requiredLevel: number.optional(), requiredCraftLevel: number.optional(),
   durationSeconds: number, xpReward: number.optional(), ingredients: quantities, result: z.strictObject({ itemId: safeId, quantity: number }).optional(),
   enhance: object<EnhanceSpec>({ action: z.enum(ENHANCE_ACTIONS), materials: list(z.enum(ITEM_MATERIALS), 50).optional(), toLevel: number.optional() }).optional(),
-  mustLearn: flag.optional(),
+  mustLearn: flag.optional(), stationTypeIds: ids(MAX_STATION_TYPES).optional(),
 });
 
 const npc = object<NpcDefinition>({
@@ -170,9 +187,21 @@ const quest = object<QuestDefinition>({
     gold: z.strictObject({ kind: z.string(), amount: number }),
     item: z.strictObject({ kind: z.string(), itemId: safeId, quantity: stackSize }),
     recipe: z.strictObject({ kind: z.string(), recipeId: safeId }),
+    reputation: z.strictObject({ kind: z.string(), ...reputationChange }),
   }), 100),
-  prerequisiteQuestIds: ids(50).optional(), requiredLevel: number.optional(), repeat: z.enum(['once', 'weekly']).optional(),
+  prerequisiteQuestIds: ids(50).optional(), requiredLevel: number.optional(), requiredReputation, repeat: z.enum(['once', 'weekly']).optional(),
   completionText: longText.optional(), stageTexts: list(longText, 100).optional(), levelCap: number.optional(), endsTutorial: flag.optional(),
+});
+
+const roguelikeBand = object<RoguelikeBand>({
+  fromFloor: loopCount, toFloor: loopCount, gridShape, encounterTable, isBoss: flag.optional(), rewards: list(z.lazy(() => dungeonReward)).optional(),
+  xpFactor: number.optional(), coinFactor: number.optional(), twistChance: number.optional(),
+  twists: list(object<RoguelikeTwist>({ name, weight: number, effects: z.lazy(() => roomEffects) }), ROGUELIKE_LIMITS.twists.max).optional(),
+});
+const roguelikeBoon = object<RoguelikeBoon>({
+  id: safeId, name, description: text(MAX_BOON_DESCRIPTION).optional(), icon: emoji, weight: number, maxPicks: loopCount.optional(),
+  target: byKind({ party: z.strictObject({ kind: z.string() }), class: z.strictObject({ kind: z.string(), className }) }),
+  bonuses: object<BoonBonuses>(statBonuses),
 });
 
 const dungeonReward = object<DungeonReward>({
@@ -189,6 +218,9 @@ const dungeon = object<DungeonDefinition>({
   }).optional(),
   firstClearRewards: list(dungeonReward).optional(), firstClearXp: number.optional(), firstClearGold: number.optional(),
   records: list(z.enum(DUNGEON_RECORD_METRICS), 20).optional(),
+  roguelike: object<RoguelikeRules>({
+    floorCount: loopCount, bands: list(roguelikeBand, ROGUELIKE_LIMITS.bands.max), boons: list(roguelikeBoon, ROGUELIKE_LIMITS.boons.max), choices: loopCount.optional(),
+  }).optional(),
 });
 
 const passiveEffect = object<PassiveEffect>({
@@ -205,7 +237,7 @@ const skill = object<SkillDefinition>({
   id: safeId, name, description: longText, className, type: z.enum(['passive', 'active', 'attack']), unlockLevel: number.nullable(), sortOrder: number,
   passiveEffects: list(passiveEffect, 50).optional(), activeEffects: list(activeEffect, 50).optional(),
   cooldown: number.optional(), charge: number.optional(), recovery: number.optional(), castTime: number.optional(), warmup: number.optional(),
-  trigger: z.enum(SKILL_TRIGGER_VALUES).optional(),
+  trigger: z.enum(SKILL_TRIGGER_VALUES).optional(), damageType: damageType.optional(),
 });
 const skillSlotSchedule = z.strictObject({
   className, slots: list(z.strictObject({ type: z.enum(['passive', 'active']), unlocksAtLevel: number }), 100),
@@ -238,8 +270,19 @@ const roomEffects = list(z.strictObject({
   damagePercent: number.optional(), damageTakenPercent: number.optional(), hpPercent: number.optional(), speedPercent: number.optional(),
 }), 50);
 
+const harvest = object<HarvestNode>({
+  name, icon: emoji.optional(), verb: name.optional(), waitMinutes: number, minLevel: number.optional(), loot: list(dungeonReward, 100),
+});
+
 const tileType = object<TileTypeDefinition>({
-  id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(),
+  id: safeId, name, icon: emoji, color, traversable: flag, requiredItemId: safeId.optional(), entryRequirements, effects: roomEffects.optional(), harvest: harvest.optional(),
+  look: z.unknown().optional(),
+}).superRefine((entry, ctx) => {
+  const { id, look } = entry as TileTypeDefinition;
+  if (look === undefined) return;
+  const problems = tileLookProblems(id, look);
+  if (problems.length === 0) checkTexts(look, ['look'], /^(ground|types)$/, ctx);
+  for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
 
 const defendable = object<DefendableRoom>({
@@ -267,13 +310,17 @@ const guildWar = object<GuildWarSettings>({
   timeLimitSeconds: warNumber('timeLimitSeconds'), headStartSeconds: warNumber('headStartSeconds'),
 });
 
+const inn = object<RoomInn>({ open: z.literal(true), name: text(MAX_INN_NAME).optional() });
+
 const room = object<WorldTileDefinition>({
   id: safeId, mapId: safeId, col: coordinate, row: coordinate, type: safeId, zone: safeId, name,
   zoneName: name.optional(), noXp: flag.optional(), levels: z.tuple([number, number]).optional(),
   encounterTable: encounterTable.optional(), shopId: safeId.optional(), npcId: safeId.optional(), dungeonId: safeId.optional(), requiredItemId: safeId.optional(), entryRequirements,
   transitions: list(object<MapTransitionLink>({ mapId: safeId, tileId: safeId, entryRequirements }), 100).optional(),
   waypoint: z.strictObject({ cost: number }).optional(),
+  inn: inn.optional(),
   effects: checkWith(value => (value === 'none' ? z.literal('none') : roomEffects), '').optional(),
+  harvest: checkWith(value => (value === 'none' ? z.literal('none') : harvest), '').optional(),
   defendable: defendable.optional(),
 });
 
@@ -290,8 +337,17 @@ const selfChecked = (problemsOf: (entry: unknown) => string[], idField: RegExp) 
   for (const message of problems.slice(0, 5)) ctx.addIssue({ code: 'custom', message });
 });
 const cutscene = selfChecked(cutsceneProblems, /id$/i);
+const lore = selfChecked(loreProblems, /id$/i);
+const bossSchedule = selfChecked(bossScheduleProblems, /id$/i);
+const theme = selfChecked(themeProblems, /^id$/);
+const cosmetic = selfChecked(cosmeticProblems, /^id$/);
+const season = selfChecked(seasonProblems, /ids?$/i);
+const arena = selfChecked(arenaProblems, /ids?$/i);
+const faction = selfChecked(factionProblems, /id$/i);
+const emote = selfChecked(emoteEntryProblems, /^id$/);
+export const gameRulesShape = (section: GameRulesSection): z.ZodType => selfChecked(GAME_RULES_SECTIONS[section].problemsOf, /id$/i);
 /** Every map has at most one entry, under its own id. */
-const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes)$/);
+const mapScenery = selfChecked(entry => mapSceneryProblems(entry as MapSceneryDefinition), /^(id|type|types|notTypes|usualGround)$/);
 
 function checkTexts(value: unknown, path: (string | number)[], idField: RegExp, ctx: z.RefinementCtx): void {
   if (typeof value === 'string') {
@@ -314,8 +370,8 @@ export interface SectionShape {
   keptWhenAbsent?: true;
 }
 
-/** Typed so a new snapshot key fails to compile until it is listed. */
-export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'world'>, SectionShape>> = {
+/** Every list in a snapshot. Typed so a new snapshot key fails to compile until it is listed. */
+export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'world' | 'gameRules'>, SectionShape>> = {
   monsters: { entry: monster, max: 10_000 },
   items: { entry: item, max: 10_000 },
   zones: { entry: zone, max: 10_000 },
@@ -332,6 +388,14 @@ export const SECTION_SHAPES: Readonly<Record<Exclude<keyof ContentSnapshot, 'wor
   skillSlotSchedules: { entry: skillSlotSchedule, max: 100, keptWhenAbsent: true },
   designNotes: { entry: designNote, max: 10_000, keptWhenAbsent: true },
   worldEvents: { entry: worldEvent, max: 1_000, keptWhenAbsent: true },
-  cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
+  bossSchedules: { entry: bossSchedule, max: MAX_BOSS_SCHEDULES, keptWhenAbsent: true },
   mapScenery: { entry: mapScenery, max: MAX_MAPS, keptWhenAbsent: true },
+  cutscenes: { entry: cutscene, max: MAX_CUTSCENES, keptWhenAbsent: true },
+  lore: { entry: lore, max: MAX_LORE_PAGES, keptWhenAbsent: true },
+  themes: { entry: theme, max: MAX_THEMES, keptWhenAbsent: true },
+  cosmetics: { entry: cosmetic, max: MAX_COSMETICS, keptWhenAbsent: true },
+  seasons: { entry: season, max: MAX_SEASONS, keptWhenAbsent: true },
+  arenas: { entry: arena, max: MAX_ARENAS, keptWhenAbsent: true },
+  factions: { entry: faction, max: MAX_FACTIONS, keptWhenAbsent: true },
+  emotes: { entry: emote, max: MAX_EMOTES, keptWhenAbsent: true },
 };

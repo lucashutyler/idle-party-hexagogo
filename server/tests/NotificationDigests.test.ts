@@ -4,7 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DigestCadences, NotificationEntry, NotificationPreferences } from '@idle-party-rpg/shared';
 import { InAppNotificationDriver } from '../src/game/social/InAppNotificationDriver.js';
-import { EMAILS_PER_PLAYER, MAX_WAITING_ENTRIES, NotificationOutbox } from '../src/game/social/NotificationOutbox.js';
+import { SENDS_PER_PLAYER, MAX_WAITING_ENTRIES, NotificationOutbox } from '../src/game/social/NotificationOutbox.js';
 import { DIGESTS_PER_PASS, NotificationService } from '../src/game/social/NotificationService.js';
 import type { NotificationChannelDriver } from '../src/game/social/NotificationService.js';
 import { NotificationSystem } from '../src/game/social/NotificationSystem.js';
@@ -44,7 +44,7 @@ describe('notification summaries', () => {
       deliver: ({ username, entry }) => { sent.push({ username, text: `${entry.title}: ${entry.body}` }); },
       deliverDigest: async (username, { title, lines }) => { sent.push({ username, text: [title, ...lines].join('\n') }); },
     });
-    outbox = new NotificationOutbox(() => now, () => perDay);
+    outbox = new NotificationOutbox(() => now, { email: () => perDay, discord: () => perDay });
     await outbox.open(store);
     inbox.onSettled = (username, ids) => outbox.forget(username, ids);
     service = new NotificationService(
@@ -89,6 +89,19 @@ describe('notification summaries', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('leaves out what means nothing by the time a summary goes', async () => {
+    const fleeting = ['dungeon_group_found', 'dungeon_group_ready'] as const;
+    prefs.set('alice', { events: Object.fromEntries(fleeting.map(key => [key, ['in_app', 'email']])), channelDisabled: {}, cadence: { email: 'hourly' } });
+    for (const key of fleeting) service.notify('alice', key, { title: 'Ready?', body: 'Press Ready.' });
+    expect(inbox.getInbox('alice')).toHaveLength(2);
+    await later(HOUR);
+    expect(sent).toEqual([]);
+    prefs.get('alice')!.cadence = {};
+    service.notify('alice', 'dungeon_group_ready', { title: 'Ready?', body: 'Press Ready.' });
+    await later(0);
+    expect(sent).toHaveLength(1);
+  });
+
   it('keeps the name a member gave a guild event out of what is stored and sent', async () => {
     service.notify('alice', 'guild_event_reminder', { title: 'Guild event soon', body: 'secret starts in 15 minutes.' });
     await later(1000);
@@ -127,6 +140,48 @@ describe('notification summaries', () => {
     await boot();
     await later(DAY);
     expect(sent).toHaveLength(1);
+  });
+
+  it('waits at a stop for one sent at once, but not for ever', async () => {
+    vi.useFakeTimers();
+    try {
+      let arrive = () => {};
+      const service = new NotificationService(
+        () => ({ events: { party_invite_received: ['email'] }, channelDisabled: {} }),
+        [{ channel: 'email', deliver: () => new Promise<void>(resolve => { arrive = resolve; }) }],
+      );
+      const stop = () => {
+        const stopping = { done: false };
+        void service.stopDigests().then(() => { stopping.done = true; });
+        return stopping;
+      };
+      service.notify('alice', 'party_invite_received', INVITE);
+      const first = stop();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(first.done).toBe(false);
+      arrive();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(first.done).toBe(true);
+
+      service.notify('bob', 'party_invite_received', INVITE);
+      const second = stop();
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(second.done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(second.done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('logs one sent at once that fails', async () => {
+    const failing = new NotificationService(
+      () => ({ events: { party_invite_received: ['email'] }, channelDisabled: {} }),
+      [{ channel: 'email', deliver: async () => { throw new Error('refused'); } }],
+    );
+    failing.notify('alice', 'party_invite_received', INVITE);
+    await failing.stopDigests();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('failed for alice'), expect.any(Error));
   });
 
   it('is off the disk before it is sent, so a crash while sending can\'t repeat it', async () => {
@@ -222,16 +277,16 @@ describe('notification summaries', () => {
     choose('alice', {});
     const keys = ['party_invite_received', 'dm_received', 'server_announcement'];
     for (let i = 0; i < 12; i++) service.notify('alice', keys[i % 3], INVITE);
-    expect(sent).toHaveLength(EMAILS_PER_PLAYER.hour);
+    expect(sent).toHaveLength(SENDS_PER_PLAYER.hour);
 
     choose('alice', { email: 'hourly' });
     now += 60_000;
     service.notify('alice', 'party_invite_received', INVITE);
     choose('alice', {});
     await later(1000);
-    expect(sent).toHaveLength(EMAILS_PER_PLAYER.hour);
+    expect(sent).toHaveLength(SENDS_PER_PLAYER.hour);
     await later(HOUR);
-    expect(sent).toHaveLength(EMAILS_PER_PLAYER.hour + 1);
+    expect(sent).toHaveLength(SENDS_PER_PLAYER.hour + 1);
   });
 
   it('caps all players together in a day, also across a restart', async () => {

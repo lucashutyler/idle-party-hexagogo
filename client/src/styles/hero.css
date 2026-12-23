@@ -24,7 +24,8 @@
 }
 .charitems-content[data-hero-tab='gear'] > [data-pane='gear'],
 .charitems-content[data-hero-tab='skills'] > [data-pane='skills'],
-.charitems-content[data-hero-tab='stats'] > [data-pane='stats'] {
+.charitems-content[data-hero-tab='stats'] > [data-pane='stats'],
+.charitems-content[data-hero-tab='factions'] > [data-pane='factions'] {
   display: flex;
 }
 
@@ -304,7 +305,7 @@
 }
 
 /* ── Loadouts ────────────────────────────────────────────── */
-.hero-loadouts-btn {
+:is(.hero-loadouts-btn, .hero-look-btn) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -321,12 +322,12 @@
   text-align: left;
   cursor: pointer;
 }
-.hero-loadouts-btn::after {
+:is(.hero-loadouts-btn, .hero-look-btn)::after {
   content: '›';
   flex: none;
   color: var(--text-2);
 }
-.hero-loadouts-btn:focus-visible {
+:is(.hero-loadouts-btn, .hero-look-btn):focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 1px;
 }
@@ -482,7 +483,7 @@
   gap: 8px;
   min-width: 0;
   padding: 6px 8px;
-  background: rgba(6, 9, 24, 0.4);
+  background: rgba(var(--shade-rgb), 0.4);
   border: 1px solid var(--stroke);
   border-radius: var(--radius-md);
 }
@@ -823,8 +824,8 @@
   gap: 8px;
   margin-top: 6px;
   padding: 10px;
-  background: rgba(6, 9, 24, 0.42);
-  border: 2px solid rgba(6, 9, 24, 0.55);
+  background: rgba(var(--shade-rgb), 0.42);
+  border: 2px solid rgba(var(--shade-rgb), 0.55);
   border-radius: var(--radius-md);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 1px 0 var(--stroke);
 }
@@ -882,7 +883,7 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  background: rgba(6, 9, 24, 0.6);
+  background: rgba(var(--shade-rgb), 0.6);
   border: none;
   border-radius: 50%;
   color: var(--text-1);
@@ -932,12 +933,13 @@
   --mt-btn-bg: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
   --mt-btn-edge: var(--bg-0);
   --mt-btn-fg: var(--text-1);
+  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
 .item-popup .item-popup-actions .items-modal-confirm:not(.danger) {
   --mt-btn-bg: var(--grad-primary);
   --mt-btn-edge: var(--edge-primary);
-  --mt-btn-fg: #5a3300;
-  --mt-btn-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  --mt-btn-fg: var(--on-primary);
+  --mt-btn-text-shadow: 0 1px 0 rgba(var(--on-primary-shadow-rgb), 0.45);
 }
 .popup-action-kept {
   align-self: center;
@@ -1159,6 +1161,29 @@
   line-height: 1.25;
   color: var(--gold);
 }
+.craft-station {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.craft-station.here {
+  color: var(--green);
+}
+.craft-station-find {
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  color: inherit;
+  cursor: pointer;
+}
 .craft-recipe-reason[data-reason='missing_ingredients'] {
   color: var(--red);
 }
@@ -1204,7 +1229,7 @@
 }
 .craft-enhance-glyph.item-square {
   --rarity: var(--stroke-hi);
-  background: rgba(6, 9, 24, 0.55);
+  background: rgba(var(--shade-rgb), 0.55);
 }
 .craft-enhance-glyph .item-square-emoji {
   font-size: 1.4em;
@@ -1233,7 +1258,7 @@
   gap: 6px 10px;
   align-items: center;
   padding: 8px 10px;
-  background: rgba(6, 9, 24, 0.4);
+  background: rgba(var(--shade-rgb), 0.4);
   border: 1px solid var(--stroke);
   border-radius: var(--radius-md);
 }
@@ -1322,7 +1347,7 @@
   padding: 0 8px;
   font: inherit;
   color: var(--text-1);
-  background: rgba(6, 9, 24, 0.6);
+  background: rgba(var(--shade-rgb), 0.6);
   border: 2px solid var(--outline);
   border-radius: var(--radius-md);
 }

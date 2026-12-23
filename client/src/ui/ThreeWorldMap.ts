@@ -21,6 +21,7 @@ import type {
   PixelCoord,
 } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
+import type { ClientBoss, EmoteDefinition, PlayerLook } from '@idle-party-rpg/shared';
 import { SceneryCache } from '../network/SceneryCache';
 import type { WorldCache } from '../network/WorldCache';
 import { artworkUrl, placeholderInitials, renderTrackedImg } from './assets';
@@ -29,14 +30,16 @@ import { bakeRoomsOf } from './bakeRooms';
 import { lodForZoom, outsideFollowFrame, pickZoneLabels, zoneLabelAnchors } from './mapTerrain';
 import type { LabelObstacle, ZoneLabelAnchor } from './mapTerrain';
 import { textScale } from './textSize';
+import { playEmoteMotion, showEmoteBubble } from './emoteMotion';
 import { reducedMotion } from './motion';
 import { escapeHtml } from './ItemIcon';
 import { setHtml } from './render';
-import { LOCKED_DETAIL, ROOM_ICONS, getRoomActions, lockTravel, questMarks, questPipClass } from './RoomActions';
+import { LOCKED_DETAIL, ROOM_ICONS, compactActions, getRoomActions, lockTravel, questMarks, questPipClass } from './RoomActions';
 import type { QuestMarks, RoomAction } from './RoomActions';
 import { mainBeaconRooms, pendingVisitTargets, questMarkerKey } from './QuestTargets';
 import type { VisitTarget } from './QuestTargets';
 import { lockPreviewKey } from './RoomEntryCheck';
+import { bossIcon, bossLine, bossStateText, currentBosses, isBossUp } from './bossText';
 import { CONTESTED_ICON, GUILD_ROOM_ICON, contestedText, ownerText } from './guildWarText';
 import { PARTY_FOG_DETAIL, PARTY_FOG_ICON, partyFogPath, sameRoomIds } from './partyFog';
 import { MONSTERS_ICON, metMonstersText } from './metMonsters';
@@ -44,7 +47,9 @@ import { edgeArrowPlacement } from './mapEdgeArrow';
 import type { ScreenRect } from './mapEdgeArrow';
 import { spokenRoom } from './mapCursor';
 import { isPageZoomed } from './pageZoom';
-import { guildTagOf, wantsPartyOf } from './guildTag';
+import { guildTagOf, mentorOf, wantsPartyOf } from './guildTag';
+import { rosterLookOf } from './look';
+import { lookBookOf } from './tileLooks';
 
 export interface TileClickInfo {
   /** The map the room is on: the drawn map, which may be one the player is only viewing. */
@@ -60,7 +65,7 @@ export interface TileClickInfo {
   isUnlocked: boolean;
   isSameZone: boolean;
   isCurrentTile: boolean;
-  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean }[];
+  playersHere: { username: string; className?: string; guildTag?: string; partyId?: string; dungeonName?: string; wantsParty?: boolean; mentor?: boolean; look?: PlayerLook }[];
   partyMemberUsernames: string[];
   dungeonId?: string;
   /** Titles of the main-story quests the room is marked in gold for. */
@@ -79,7 +84,6 @@ const MIN_ZOOM = 0.4;
 /** Kept clear around the party and a searched room when both are shown. */
 const FIT_MARGIN_PX = 40;
 const TOOLTIP_MONSTERS = 3;
-const UNKNOWN_DOOR_TEXT = "A door to a room you haven't found";
 const MAX_ZOOM = 2.5;
 /** A pinch from about this far out, squeezed to this share of where it began, asks for more than the map has. */
 const PAST_END_FROM = MIN_ZOOM * 1.1;
@@ -117,7 +121,6 @@ const ART_VIEW_MARGIN = HEX_SIZE * 2;
 
 const LABEL_CLEAR_X_PX = 72;
 const LABEL_CLEAR_Y_PX = 30;
-const MAX_MARKER_ICONS = 3;
 const MARKER_ICON_HALF_W = 9;
 const MARKER_PAD_HALF_W = 6;
 const MARKER_HALF_H = 11;
@@ -130,6 +133,7 @@ const GUILD_TAG_HALF_H = 8;
 /** From the middle of the hex up to the middle of the tag; `.three-map-guild-tag` in map.css sets it. */
 const GUILD_TAG_RISE = 26;
 const TOOLTIP_MARGIN = 4;
+const MAX_EMOTE_BUBBLES = 4;
 const QUEST_TARGET_ICON = '📜';
 const MAIN_STORY_ICON = '★';
 /** Keeps the 44px arrow whole inside the map. */
@@ -196,8 +200,10 @@ export class ThreeWorldMap {
   private overlay: HTMLDivElement;
   private partyEl: HTMLDivElement;
   private partyInnerEl: HTMLDivElement;
+  private emotesEl: HTMLDivElement;
   private partyFogEl: HTMLDivElement;
   private guildRoomsEl: HTMLDivElement;
+  private bossesEl: HTMLDivElement;
   private hoverEl: HTMLDivElement;
   private selectedEl: HTMLDivElement;
   private cursorEl: HTMLDivElement;
@@ -314,6 +320,10 @@ export class ThreeWorldMap {
   private partyFogGrid: HexGrid | null = null;
   private guildRoomsKey = '';
   private guildRoomsGrid: HexGrid | null = null;
+  private bosses: readonly ClientBoss[] = [];
+  private bossesKey = '';
+  private bossesGrid: HexGrid | null = null;
+  private bossesByRoom = new Map<string, ClientBoss>();
   private guildTagSpots: { x: number; y: number; chars: number }[] = [];
   private guildRoomLines = new Map<string, { tooltip: string; spoken: string }>();
   /** Rooms shaded as explored by the viewer but not by the whole party, keyed by "col,row". */
@@ -402,6 +412,8 @@ export class ThreeWorldMap {
     this.guildRoomsEl = this.addOverlayLayer('three-map-guild-rooms');
     this.guildRoomsEl.setAttribute('aria-hidden', 'true');
     this.locksEl.setAttribute('aria-hidden', 'true');
+    this.bossesEl = this.addOverlayLayer('three-map-bosses');
+    this.bossesEl.setAttribute('aria-hidden', 'true');
     this.labelsEl = this.addOverlayLayer('three-map-zone-labels');
     this.markersEl = this.addOverlayLayer('three-map-markers');
     this.flagsEl = this.addOverlayLayer('three-map-flags');
@@ -410,6 +422,9 @@ export class ThreeWorldMap {
     this.partyInnerEl = document.createElement('div');
     this.partyInnerEl.className = 'three-map-party-inner';
     this.partyEl.appendChild(this.partyInnerEl);
+    this.emotesEl = document.createElement('div');
+    this.emotesEl.className = 'three-map-emotes';
+    this.partyEl.appendChild(this.emotesEl);
     this.partyEl.style.display = 'none';
 
     this.edgeEl = document.createElement('div');
@@ -620,10 +635,7 @@ export class ThreeWorldMap {
     const info = this.getTileInfo(room.col, room.row);
     if (!info) return '';
     const key = `${room.col},${room.row}`;
-    const offers = (this.roomActions.get(key) ?? []).map(action => {
-      const unknownDoor = action.kind === 'travel' && !this.worldCache.isRoomFound(action.targetId);
-      return `${unknownDoor ? UNKNOWN_DOOR_TEXT : action.name}${action.locked ? ', locked' : ''}`;
-    });
+    const offers = (this.roomActions.get(key) ?? []).map(action => `${action.name}${action.locked ? ', locked' : ''}`);
     return spokenRoom({
       room,
       found: info.isUnlocked ? {
@@ -633,6 +645,7 @@ export class ThreeWorldMap {
         others: this.countOthersAt(room.col, room.row),
         partyFog: !!info.partyFog,
         guildRoom: this.guildRoomLines.get(key)?.spoken,
+        boss: this.spokenBoss(key),
       } : null,
       isCurrent: info.isCurrentTile,
       locked: this.lockedRooms.has(key),
@@ -783,7 +796,9 @@ export class ThreeWorldMap {
     const markersRebuilt = this.markersDirty;
     if (markersRebuilt) this.updateMarkersOverlay(state);
     const guildRoomsMoved = this.updateGuildRoomsOverlay(state.guildWarRooms ?? [], state.social?.guild?.id);
-    if (markersRebuilt || zoneChanged || partyMoved || guildRoomsMoved) this.refreshZoneLabels();
+    this.bosses = state.bosses ?? [];
+    const bossesMoved = this.updateBossesOverlay();
+    if (markersRebuilt || zoneChanged || partyMoved || guildRoomsMoved || bossesMoved) this.refreshZoneLabels();
     this.updateFlagsOverlay();
     this.updateBattleVisualClass();
     if (this.tooltipEl.style.display !== 'none') this.updateHover();
@@ -815,7 +830,7 @@ export class ThreeWorldMap {
     const playersHere = isSameZone
       ? this.lastOtherPlayers
         .filter(p => p.col === col && p.row === row)
-        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName, wantsParty: wantsPartyOf(this.lastSocial, p.username) }))
+        .map(p => ({ username: p.username, className: p.className, guildTag: guildTagOf(this.lastSocial, p.username), partyId: p.partyId, dungeonName: p.dungeonName, wantsParty: wantsPartyOf(this.lastSocial, p.username), mentor: mentorOf(this.lastSocial, p.username), look: rosterLookOf(this.lastSocial, p.username) }))
       : [];
     const mainStory = this.beaconsByRoom.get(`${col},${row}`);
     const partyFog = this.partyFogRooms.has(`${col},${row}`);
@@ -839,6 +854,13 @@ export class ThreeWorldMap {
       ...(mainStory ? { mainStory } : {}),
       ...(partyFog ? { partyFog } : {}),
     };
+  }
+
+  /** Over the party's marker: emotes only come from the room the party is in. */
+  showEmote(username: string, emote: EmoteDefinition, own: boolean): void {
+    if (this.paused) return;
+    showEmoteBubble(this.emotesEl, username, emote, { named: true, most: MAX_EMOTE_BUBBLES });
+    if (own) playEmoteMotion(this.partyInnerEl, emote.motion);
   }
 
   /** Players outside the viewer's party in this room, by the same rules as the map flags. */
@@ -963,7 +985,8 @@ export class ThreeWorldMap {
       icon: type => this.worldCache.getTileTypeDef(type)?.icon,
       roomId: (col, row) => this.worldTileDefs.get(`${col},${row}`)?.id,
     });
-    this.baker.setRooms(rooms, landmarks, room => this.worldCache.isUnlocked(room.col, room.row), mapChanged);
+    this.baker.setRooms(rooms, landmarks, room => this.worldCache.isUnlocked(room.col, room.row), mapChanged,
+      lookBookOf(type => this.worldCache.getTileTypeDef(type)));
     if (mapChanged) this.terrainReady = false;
     this.terrainDirty = true;
     this.coastDirty = true;
@@ -1469,12 +1492,13 @@ export class ThreeWorldMap {
 
     const questLines = [...mainLines, ...(this.questTargetsByRoom.get(key) ?? []).map(name => `${QUEST_TARGET_ICON} ${name}`)];
     const lines = [`${zoneName}: ${def?.name || 'Unexplored Room'}`, ...lockLine, ...partyFogLine];
+    const boss = this.bossesByRoom.get(key);
+    if (boss) lines.push(bossLine(boss));
     const guildLine = this.guildRoomLines.get(key)?.tooltip;
     if (guildLine) lines.push(guildLine);
     for (const action of this.roomActions.get(key) ?? []) {
       const detail = action.locked ? LOCKED_DETAIL : action.detail;
-      const unknownDoor = action.kind === 'travel' && !this.worldCache.isRoomFound(action.targetId);
-      lines.push(`${action.icon} ${unknownDoor ? UNKNOWN_DOOR_TEXT : action.name}${detail ? ` · ${detail}` : ''}`);
+      lines.push(`${action.icon} ${action.name}${detail ? ` · ${detail}` : ''}`);
     }
     const met = def ? this.monsterLookup?.(def) : null;
     if (met) lines.push(`${MONSTERS_ICON} ${metMonstersText(met, TOOLTIP_MONSTERS)}`);
@@ -1810,7 +1834,7 @@ export class ThreeWorldMap {
     const ch = this.canvasCssHeight();
     this.overlay.style.transform =
       `translate(${cw / 2}px, ${ch / 2}px) scale(${this.zoom}) translate(${-this.camWorldX}px, ${-this.camWorldY}px)`;
-    this.partyInnerEl.style.setProperty('--party-scale', String(1 / this.zoom));
+    this.partyEl.style.setProperty('--party-scale', String(1 / this.zoom));
     const lod = lodForZoom(this.zoom);
     if (lod !== this.lod) {
       this.lod = lod;
@@ -1873,7 +1897,7 @@ export class ThreeWorldMap {
       if (!room.traversable || !this.worldCache.isUnlocked(room.col, room.row)) continue;
       const key = `${room.col},${room.row}`;
       const def = this.worldTileDefs.get(key);
-      const busy = this.roomActions.has(key) || this.lockedRooms.has(key) || this.guildRoomLines.has(key) || this.nearPartyToken(room.x, room.y);
+      const busy = this.roomActions.has(key) || this.lockedRooms.has(key) || this.guildRoomLines.has(key) || this.bossesByRoom.has(key) || this.nearPartyToken(room.x, room.y);
       explored.push({ zone: room.zone, zoneName: def?.zoneName ?? def?.zone ?? room.zone, x: room.x, y: room.y, busy });
     }
     this.zoneAnchors = zoneLabelAnchors(explored);
@@ -2026,7 +2050,8 @@ export class ThreeWorldMap {
       const actions = this.markerActions(key, def, state);
       if (actions.length === 0) continue;
       this.roomActions.set(key, actions);
-      markers.appendChild(this.buildMarker(def.col, def.row, actions));
+      const marked = actions.filter(action => !action.fromType);
+      if (marked.length > 0) markers.appendChild(this.buildMarker(def.col, def.row, marked));
     }
     this.markersEl.replaceChildren(markers);
     this.updateQuestTargetsOverlay();
@@ -2097,6 +2122,44 @@ export class ThreeWorldMap {
     }
     this.guildRoomsEl.replaceChildren(layer);
     return true;
+  }
+
+  /** Follows the clock between pushes: nothing is sent when an announced boss rises. */
+  refreshBosses(): void {
+    if (this.updateBossesOverlay()) this.refreshZoneLabels();
+  }
+
+  /** A badge and outline on each found room with a timed boss. True when they were rebuilt. */
+  private updateBossesOverlay(): boolean {
+    const now = Date.now();
+    const marks = currentBosses({ bosses: [...this.bosses] }, now).map(boss => ({ boss, look: boss.paid ? 'paid' : isBossUp(boss, now) ? 'up' : 'coming' }));
+    const key = JSON.stringify(marks);
+    if (key === this.bossesKey && this.bossesGrid === this.grid) return false;
+    this.bossesKey = key;
+    this.bossesGrid = this.grid;
+    this.bossesByRoom.clear();
+    const layer = document.createDocumentFragment();
+    for (const { boss, look } of marks) {
+      const def = this.worldCache.getTileByGuid(boss.tileId);
+      const spot = def && `${def.col},${def.row}`;
+      if (!def || !spot || def.mapId !== this.gridMapId || !this.worldCache.isUnlocked(def.col, def.row) || this.bossesByRoom.has(spot)) continue;
+      this.bossesByRoom.set(spot, boss);
+      const p = cubeToPixel(offsetToCube(def));
+      const el = document.createElement('div');
+      el.className = 'three-map-boss';
+      el.dataset.look = look;
+      el.style.left = `${p.x}px`;
+      el.style.top = `${p.y}px`;
+      el.innerHTML = `${hexOutlineSvg(look === 'coming' ? ' stroke-dasharray="8 6"' : '')}<span class="three-map-boss-icon">${escapeHtml(bossIcon(boss))}</span>`;
+      layer.appendChild(el);
+    }
+    this.bossesEl.replaceChildren(layer);
+    return true;
+  }
+
+  private spokenBoss(key: string): string | undefined {
+    const boss = this.bossesByRoom.get(key);
+    return boss && `${boss.name}, ${bossStateText(boss)}`;
   }
 
   private buildGuildRoom({ owner, contested }: GuildWarRoomMark, p: PixelCoord, ownGuildId: string | undefined): HTMLElement {
@@ -2173,20 +2236,18 @@ export class ThreeWorldMap {
     marker.style.left = `${p.x}px`;
     marker.style.top = `${p.y + HEX_SIZE * 0.55}px`;
 
-    const exits = actions.filter(a => a.kind === 'travel');
-    const firstExit = exits.find(a => !a.locked) ?? exits[0];
-    const icons = [...actions.filter(a => a.kind !== 'travel'), ...(firstExit ? [firstExit] : [])];
-    this.markerSpots.push({ x: p.x, y: p.y + HEX_SIZE * 0.55, icons: Math.min(icons.length, MAX_MARKER_ICONS + 1) });
-    for (const action of icons.slice(0, MAX_MARKER_ICONS)) {
+    const { shown, more: left } = compactActions(actions);
+    this.markerSpots.push({ x: p.x, y: p.y + HEX_SIZE * 0.55, icons: shown.length + (left > 0 ? 1 : 0) });
+    for (const action of shown) {
       const icon = document.createElement('span');
       icon.className = ['three-map-marker-icon', questPipClass(action), action.locked ? 'travel-lock-pip' : ''].filter(Boolean).join(' ');
       icon.textContent = action.icon;
       marker.appendChild(icon);
     }
-    if (icons.length > MAX_MARKER_ICONS) {
+    if (left > 0) {
       const more = document.createElement('span');
       more.className = 'three-map-marker-more';
-      more.textContent = `+${icons.length - MAX_MARKER_ICONS}`;
+      more.textContent = `+${left}`;
       marker.appendChild(more);
     }
     return marker;

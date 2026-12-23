@@ -381,29 +381,18 @@ describe('computeAssetCoverage fixed and derived id sources', () => {
   });
 });
 
-describe('computeAssetCoverage and the deferred kinds', () => {
-  it('omits set and shop from a full report', async () => {
+describe('computeAssetCoverage and shop and set pictures', () => {
+  it('counts a picture under the shop id, and calls one under a zone id an orphan', async () => {
     const { content, assets } = await setup();
-    const report = await computeAssetCoverage(content, assets);
-    const reported = report.kinds.map(k => k.kind);
+    await content.addOrUpdateShop({ id: 'test_store', name: 'Test Store', inventory: [] });
+    const zoneId = Object.keys(content.getAllZones())[0];
+    await assets.write('shop', 'test_store', SQUARE);
+    await assets.write('shop', zoneId, SQUARE);
 
-    expect(reported).not.toContain('set');
-    expect(reported).not.toContain('shop');
-    expect(reported).toHaveLength(MANAGED_ASSET_KINDS.length);
-    expect(report.summary.kinds).toBe(MANAGED_ASSET_KINDS.length);
-  });
-
-  it('ignores art sitting in a deferred kind\'s folder entirely', async () => {
-    // The folders stay mounted so existing art keeps serving; the report just
-    // does not speak about them either way.
-    const { content, assets } = await setup();
-    await content.addOrUpdateShop({ id: 'emberfall_general', name: 'General Store', inventory: [] });
-    await assets.write('shop', 'emberfall_general', SQUARE);
-
-    const report = await computeAssetCoverage(content, assets);
-    expect(report.kinds.find(k => k.kind === 'shop')).toBeUndefined();
-    // ...and the file is untouched, ready for whenever shop is un-deferred.
-    expect(await assets.has('shop', 'emberfall_general')).toBe(true);
+    const report = await computeAssetCoverage(content, assets, { includeEntries: true });
+    const shops = kindOf(report, 'shop');
+    expect(shops).toMatchObject({ required: Object.keys(content.getAllShops()).length, present: 1, orphans: [zoneId] });
+    expect(shops.entries).toContainEqual({ id: 'test_store', label: 'Test Store', hasOwnAsset: true, resolvedVia: 'own' });
   });
 });
 

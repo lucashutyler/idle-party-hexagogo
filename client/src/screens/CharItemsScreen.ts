@@ -12,8 +12,10 @@ import type {
   SetDefinition,
   SkillDefinition,
   ActiveElixir,
+  PlayerLook,
+  SetLook,
 } from '@idle-party-rpg/shared';
-import { MAX_STATUS_RESIST_PERCENT, STATUS_RESIST_FIELDS, computeActiveSetBonuses, knowsRecipe, statusResistPercent } from '@idle-party-rpg/shared';
+import { ELEMENT_RESIST_FIELDS, MAX_STATUS_RESIST_PERCENT, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, STATUS_RESIST_FIELDS, activeSetLook, computeActiveSetBonuses, elementResistPercent, knowsRecipe, statusResistPercent, townNameOf } from '@idle-party-rpg/shared';
 import { COMBAT_PACE, MAX_GOLD, MAX_STACK, itemSellValue, paceHitDamage, describePotion, describeElixirBonuses, isElixirActive } from '@idle-party-rpg/shared';
 import {
   computeEquipmentBonuses,
@@ -47,13 +49,19 @@ import { renderEquipCompareBlock } from '../ui/EquipCompare';
 import { artworkUrl, missingAssetRetryCount, renderTrackedImg } from '../ui/assets';
 import { bringToFront, registerDismiss, release } from '../ui/ModalStack';
 import { LoadoutsModal, loadoutsButtonHtml } from '../ui/LoadoutsModal';
+import { LookWindow, lookButtonHtml } from '../ui/LookWindow';
+import { companionHtml, ownLook, paintDye } from '../ui/look';
+import { setLookHtml } from '../ui/setLook';
 import { ItemDrag } from '../ui/ItemDrag';
 import { itemWarning } from '../ui/bulkSale';
+import { openMarket } from '../ui/MarketWindow';
 import { canSalvage, salvageConfirm, salvageLimit } from '../ui/salvage';
 import { doorHiresText } from '../ui/travelWarnings';
+import { ELEMENT_RESIST_TOOLTIPS } from '../ui/damageTypes';
 import { classAttackSkill, renderSkillCardChip, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { BestiaryCard, BestiaryModal } from '../ui/BestiaryModal';
 import { explorationCardHtml } from '../ui/ExplorationCard';
+import { FactionsPane } from '../ui/factions';
 import { deferWhilePressed, setHtml } from '../ui/render';
 import { renderSegments, wireSegments } from '../ui/Segments';
 import { pausedLimit } from '../ui/QuestLogModel';
@@ -80,9 +88,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type SortMode = 'rarity' | 'type' | 'newest';
 
-type HeroTab = 'gear' | 'skills' | 'stats';
+type HeroTab = 'gear' | 'skills' | 'stats' | 'factions';
 
-const HERO_TABS: readonly HeroTab[] = ['gear', 'skills', 'stats'];
+const HERO_TABS: readonly HeroTab[] = ['gear', 'skills', 'stats', 'factions'];
 const HERO_TAB_KEY = 'heroTab';
 const PRIORITY_PENDING_MS = 3000;
 
@@ -116,10 +124,15 @@ const RARITY_BUCKET_ORDER = ['heirloom', 'legendary', 'epic', 'rare', 'uncommon'
 const STAT_TOOLTIPS: Record<string, { full: string; desc: string }> = {
   ATK: { full: 'Attack', desc: 'Damage you deal per attack (base + equipment).' },
   DR: { full: 'Damage Reduction', desc: 'Reduces incoming physical damage (per hit).' },
-  MR: { full: 'Magic Resistance', desc: 'Reduces incoming magical damage. Holy damage is unaffected.' },
+  MR: { full: 'Magic Resistance', desc: 'Reduces incoming magical damage, fire, cold, nature and dark included. Holy damage is unaffected.' },
   HP: { full: 'Hit Points', desc: 'Maximum health pool.' },
   stunResistPercent: { full: 'Stun Resistance', desc: `Stuns and silences on you end sooner. Never above ${MAX_STATUS_RESIST_PERCENT}%.` },
   dotResistPercent: { full: 'Poison and Bleed Resistance', desc: `Poisons, bleeds and curses hurt you less. Never above ${MAX_STATUS_RESIST_PERCENT}%.` },
+  ...ELEMENT_RESIST_TOOLTIPS,
+  SOLO: {
+    full: 'On your own',
+    desc: `In rooms, monsters above your level lose this much of their level advantage while you fight alone. It fades from ${SOLO_HELP_FULL_LEVELS + 1} levels above and ends at ${SOLO_HELP_LAST_LEVEL}. Hires count as company, and bosses lose nothing.`,
+  },
 };
 
 export class CharItemsScreen implements Screen {
@@ -131,7 +144,9 @@ export class CharItemsScreen implements Screen {
   private contentEl!: HTMLElement;
   private segmentsEl!: HTMLElement;
   private tab: HeroTab = 'gear';
-  private tabScrollTop: Record<HeroTab, number> = { gear: 0, skills: 0, stats: 0 };
+  private tabScrollTop: Record<HeroTab, number> = { gear: 0, skills: 0, stats: 0, factions: 0 };
+  private factionsPane!: FactionsPane;
+  private hasFactions = false;
   private skillsNeedAttention = false;
 
   private portraitEl!: HTMLElement;
@@ -158,6 +173,8 @@ export class CharItemsScreen implements Screen {
   private bestiaryCard!: BestiaryCard;
   private bestiaryModal: BestiaryModal;
   private loadoutsModal: LoadoutsModal;
+  private readonly lookWindow: LookWindow;
+  private lastLookKey = '';
   private explorationEl!: HTMLElement;
   private lastExplorationKey = '';
 
@@ -223,6 +240,7 @@ export class CharItemsScreen implements Screen {
     this.worldCache = worldCache;
     this.bestiaryModal = new BestiaryModal(gameClient);
     this.loadoutsModal = new LoadoutsModal(gameClient);
+    this.lookWindow = new LookWindow(gameClient, worldCache);
 
     this.buildDOM();
   }
@@ -273,6 +291,7 @@ export class CharItemsScreen implements Screen {
     clearTimeout(this.longFightTimer);
     this.bestiaryModal.close();
     this.loadoutsModal.close();
+    this.lookWindow.close();
     this.hideModal();
     this.closeSkillPopup();
     this.removeStatTooltip();
@@ -334,7 +353,10 @@ export class CharItemsScreen implements Screen {
           <div class="hero-inventory">
             <div class="hero-consumables"></div>
             <div class="items-search-sort">
-              <div class="items-section-label">Inventory <span class="items-section-count"></span></div>
+              <div class="hero-inv-head">
+                <div class="items-section-label">Inventory <span class="items-section-count"></span></div>
+                <button type="button" class="social-action-btn hero-market-btn">Market</button>
+              </div>
               <input type="text" class="items-search-input" placeholder="Search..." aria-label="Search items" enterkeyhint="search" />
               <select class="items-sort-select" aria-label="Sort items">
                 <option value="type">Type</option>
@@ -371,6 +393,7 @@ export class CharItemsScreen implements Screen {
                 <button type="button" class="charitems-xp-rate-reset" aria-label="Reset the XP counter">&#x21bb;</button>
               </div>
             </div>
+            <button type="button" class="hero-look-btn" hidden></button>
             <div class="hero-stat-list"></div>
             <div class="charitems-passive-info"></div>
           </div>
@@ -379,6 +402,8 @@ export class CharItemsScreen implements Screen {
             <div class="hero-exploration"></div>
           </div>
         </div>
+
+        <div class="hero-pane hero-pane-factions" data-pane="factions"></div>
       </div>
       <div class="items-sell-zone" hidden></div>
       <div class="items-modal-overlay" style="display:none"></div>
@@ -391,9 +416,12 @@ export class CharItemsScreen implements Screen {
     });
     this.renderSegmentBar();
     wireRoleButtons(this.contentEl);
+    this.container.querySelector('.hero-market-btn')!.addEventListener('click', () => openMarket(this.gameClient, this.worldCache));
     for (const btn of this.container.querySelectorAll('.hero-loadouts-btn')) {
       btn.addEventListener('click', () => this.loadoutsModal.open());
     }
+
+    this.container.querySelector('.hero-look-btn')!.addEventListener('click', () => this.lookWindow.open());
 
     this.portraitEl = this.container.querySelector('.charitems-portrait')!;
     this.bannerTitleEl = this.container.querySelector('.hero-banner-title')!;
@@ -420,6 +448,7 @@ export class CharItemsScreen implements Screen {
       if ((e.target as HTMLElement).closest('.bestiary-view-all')) this.bestiaryModal.open();
     });
     this.explorationEl = this.container.querySelector('.hero-exploration')!;
+    this.factionsPane = new FactionsPane(this.container.querySelector('.hero-pane-factions')!, this.worldCache);
 
     this.inventoryGrid = this.container.querySelector('.items-inv-grid')!;
     this.consumablesEl = this.container.querySelector('.hero-consumables')!;
@@ -540,7 +569,7 @@ export class CharItemsScreen implements Screen {
       el.classList.add(this.canUse(def) ? 'item-drop-ok' : 'item-drop-blocked');
     }
     const kept = this.questKeptItemIds.has(itemId);
-    this.sellZone.textContent = kept ? 'Needed for a quest' : `Drop here to sell (${itemSellValue(def)}g each)`;
+    this.sellZone.textContent = kept ? 'Needed for a quest' : `Drop here to sell (${this.sellPrice(def)}g each)`;
     this.sellZone.classList.toggle('item-drop-ok', !kept);
     this.sellZone.hidden = false;
   }
@@ -590,6 +619,7 @@ export class CharItemsScreen implements Screen {
       { id: 'gear', label: 'Gear', badge: this.lastMailbox.length + waitingTrades },
       { id: 'skills', label: 'Skills', badge: this.skillsNeedAttention },
       { id: 'stats', label: 'Stats' },
+      ...(this.hasFactions ? [{ id: 'factions', label: 'Factions' }] : []),
     ], this.tab));
   }
 
@@ -635,6 +665,7 @@ export class CharItemsScreen implements Screen {
     if (!char) return;
 
     this.noteItemDefinitions(state.itemDefinitions ?? {});
+    this.patchSellLabel();
     this.setDefs = state.setDefinitions ?? {};
     this.lastEquipment = { ...char.equipment };
     this.lastInventory = { ...char.inventory };
@@ -655,11 +686,17 @@ export class CharItemsScreen implements Screen {
       }
     }
 
-    const heroKey = `${char.className}|${missingAssetRetryCount()}`;
+    const setLook = activeSetLook(char.equipment, this.setDefs, char.className);
+    const lookKey = JSON.stringify([char.className, state.cosmetics?.worn, state.cosmetics?.owned, state.victoryPose, this.worldCache.contentGeneration, setLook, missingAssetRetryCount()]);
+    if (lookKey !== this.lastLookKey) {
+      this.lastLookKey = lookKey;
+      this.renderLook(state, char.className, setLook);
+    }
+
+    const heroKey = `${char.className}|${this.attackType(char)}|${missingAssetRetryCount()}`;
     if (heroKey !== this.lastHeroKey) {
       this.lastHeroKey = heroKey;
-      this.renderPortrait(char.className);
-      this.renderClassPassive(char.className);
+      this.renderClassPassive(char);
     }
 
     const equipKey = JSON.stringify(char.equipment) + '|' + this.itemDefsVersion;
@@ -692,12 +729,14 @@ export class CharItemsScreen implements Screen {
     const statKey = JSON.stringify({
       d: char.baseDamage,
       hp: char.maxHp,
+      type: this.attackType(char),
       eq: char.equipment,
       lvl: char.level,
       gold: char.gold,
       xp: char.xp,
       xpNext: char.xpForNextLevel,
       paused: paused?.questId,
+      solo: state.soloHelp,
       defs: this.itemDefsVersion,
     });
     if (statKey !== this.lastStatKey) {
@@ -728,27 +767,44 @@ export class CharItemsScreen implements Screen {
       this.renderProposedTrades();
     }
 
+    this.hasFactions = this.factionsPane.update(state);
+    if (this.tab === 'factions' && !this.hasFactions && this.worldCache.isLoaded) this.selectTab('gear');
     this.renderSegmentBar();
   }
 
-  private renderPortrait(className: string): void {
+  private renderLook({ cosmetics, victoryPose }: ServerStateMessage, className: string, setLook: SetLook | null): void {
+    const look = ownLook(cosmetics);
+    this.renderPortrait(className, look, setLook);
+    paintDye(this.portraitEl, look);
+    const button = this.container.querySelector<HTMLElement>('.hero-look-btn')!;
+    const poses = this.worldCache.getEmotes('victory');
+    button.hidden = !cosmetics && poses.length === 0;
+    if (!button.hidden) setHtml(button, lookButtonHtml(cosmetics, poses, victoryPose));
+  }
+
+  private renderPortrait(className: string, look: PlayerLook | undefined, setLook: SetLook | null): void {
     const img = renderTrackedImg(artworkUrl('class', className), {
       className: 'hero-portrait-img',
       alt: `${className} portrait`,
       lazy: true,
     });
     const glyph = CLASS_GLYPHS[className] ?? escapeHtml(className.charAt(0));
-    this.portraitEl.innerHTML = `${img}<span class="hero-portrait-glyph" aria-hidden="true">${glyph}</span>`;
+    this.portraitEl.innerHTML = `${setLookHtml(setLook)}${img}<span class="hero-portrait-glyph" aria-hidden="true">${glyph}</span>${companionHtml(look)}`;
   }
 
-  private renderClassPassive(className: string): void {
-    const def = CLASS_DEFINITIONS[className as ClassName];
+  private attackType({ className, damageType }: { className: string; damageType?: string }): string {
+    return classAttackSkill(className, this.worldCache.getSkillContent().skills)?.damageType
+      ?? damageType ?? CLASS_DEFINITIONS[className as ClassName]?.damageType ?? '';
+  }
+
+  private renderClassPassive(char: { className: string; damageType?: string }): void {
+    const def = CLASS_DEFINITIONS[char.className as ClassName];
     if (!def) {
       this.classPassiveEl.textContent = '';
       return;
     }
     this.classPassiveEl.innerHTML = `
-      <strong>${escapeHtml(def.displayName)}</strong> &middot; <em>${escapeHtml(def.damageType)}</em><br>
+      <strong>${escapeHtml(def.displayName)}</strong> &middot; <em>${escapeHtml(this.attackType(char))}</em><br>
       ${escapeHtml(def.description)}
     `;
   }
@@ -1035,7 +1091,7 @@ export class CharItemsScreen implements Screen {
     const atkLow = paceHitDamage(COMBAT_PACE, char.className, baseAtk + bonuses.bonusAttackMin);
     const atkHigh = paceHitDamage(COMBAT_PACE, char.className, baseAtk + bonuses.bonusAttackMax);
     const atkVal = atkLow === atkHigh ? `${atkLow}` : `${atkLow}-${atkHigh}`;
-    const atkType = char.damageType ?? '';
+    const atkType = this.attackType(char);
 
     const drVal = bonuses.damageReductionMax > 0
       ? (bonuses.damageReductionMin === bonuses.damageReductionMax
@@ -1064,12 +1120,16 @@ export class CharItemsScreen implements Screen {
 
     const setBonuses = computeActiveSetBonuses(char.equipment, this.setDefs, char.className).bonuses;
     const elixirBonuses = this.lastElixir ? this.itemDefs[this.lastElixir.itemId]?.elixir?.bonuses : undefined;
-    const resists = STATUS_RESIST_FIELDS
-      .map(key => ({ key, percent: statusResistPercent(key, bonuses, setBonuses, elixirBonuses) }))
+    const resists = [
+      ...ELEMENT_RESIST_FIELDS.map(key => ({ key, percent: elementResistPercent(key, bonuses, setBonuses, elixirBonuses) })),
+      ...STATUS_RESIST_FIELDS.map(key => ({ key, percent: statusResistPercent(key, bonuses, setBonuses, elixirBonuses) })),
+    ]
       .filter(({ percent }) => percent > 0)
       .map(({ key, percent }) => ({ key, value: `${percent}%`, sub: '' }));
 
-    setHtml(this.statListEl, [...stats, ...resists].map(({ key, value, sub }) => `
+    const solo = state.soloHelp ? [{ key: 'SOLO', value: `${state.soloHelp}%`, sub: '' }] : [];
+
+    setHtml(this.statListEl, [...stats, ...resists, ...solo].map(({ key, value, sub }) => `
       <div class="hero-stat-row">
         <div class="hero-stat-row-head">
           <span class="hero-stat-row-name">${STAT_TOOLTIPS[key].full}${sub ? ` <span class="charitems-stat-sub">${escapeHtml(sub)}</span>` : ''}</span>
@@ -1368,6 +1428,7 @@ export class CharItemsScreen implements Screen {
       const willOverflow = !!itemId && held + quantity > MAX_STACK;
       const note = entry.commission
         ? '<span class="mailbox-note">(back from a commission)</span>'
+        : entry.market ? `<span class="mailbox-note">(${entry.market === 'sold' ? 'for something you sold' : 'didn\'t sell'})</span>`
         : entry.returned ? '<span class="mailbox-note">(returned)</span>' : '';
       const purseFull = this.purseTooFull(entry);
       const overflow = willOverflow
@@ -1392,7 +1453,7 @@ export class CharItemsScreen implements Screen {
         </div>
         <div class="mailbox-actions">
           <button class="social-action-btn add-friend" data-mb-action="accept" data-entry-id="${escapeHtml(entry.id)}"${willOverflow || purseFull ? ' disabled' : ''}>Accept</button>
-          ${entry.commission ? '' : refuse}
+          ${entry.commission || entry.market ? '' : refuse}
         </div>
         ${message ? `<div class="mailbox-message">${escapeHtml(message)}</div>` : ''}
       </div>`;
@@ -1564,10 +1625,12 @@ export class CharItemsScreen implements Screen {
       const kept = this.questKeptItemIds.has(itemId);
       if (def.teachesRecipeId && count > 0 && !kept) actionsHtml += this.learnButtonHtml(def.teachesRecipeId);
       if (def.portal && count > 0 && !kept) actionsHtml += '<button class="popup-action-portal">Open portal</button>';
+      if (def.variant?.destinationTileId && count > 0 && !kept) actionsHtml += '<button class="popup-action-portal">Use rune</button>';
       if (this.questKeptItemIds.has(itemId)) {
         actionsHtml += '<span class="popup-action-kept">Needed for a quest</span>';
       } else {
-        actionsHtml += `<button class="popup-action-sell">Sell (${itemSellValue(def)}g each)</button>`;
+        actionsHtml += `<button class="popup-action-sell" data-item="${escapeHtml(itemId)}">${this.sellLabel(def)}</button>`;
+        if (count > 0) actionsHtml += '<button class="popup-action-market">Sell on Market</button>';
         if (count > 0 && canSalvage(def, this.itemDefs)) actionsHtml += '<button class="popup-action-salvage">Salvage</button>';
         actionsHtml += `<button class="popup-action-destroy danger" data-item="${escapeHtml(itemId)}" data-max="${count}">Destroy</button>`;
       }
@@ -1637,6 +1700,11 @@ export class CharItemsScreen implements Screen {
 
     this.modalOverlay.querySelector('.popup-action-sell')?.addEventListener('click', () => this.startSell(itemId, def, backToItem));
 
+    this.modalOverlay.querySelector('.popup-action-market')?.addEventListener('click', () => {
+      this.hideModal();
+      openMarket(this.gameClient, this.worldCache, { sellItemId: itemId });
+    });
+
     const destroyBtn = this.modalOverlay.querySelector('.popup-action-destroy') as HTMLElement | null;
     if (destroyBtn) {
       destroyBtn.addEventListener('click', () => {
@@ -1691,9 +1759,16 @@ export class CharItemsScreen implements Screen {
 
   private async openPortal(itemId: string, def: ItemDefinition): Promise<void> {
     const state = this.gameClient.lastState;
-    const room = this.worldCache.getTileByGuid(state?.character?.boundRoomId ?? '');
+    const runeRoomId = def.variant?.destinationTileId;
+    const room = this.worldCache.getTileByGuid(runeRoomId ?? state?.character?.boundRoomId ?? '');
     if (!state || !room) {
-      this.showNotice(def.name, 'You have no town to go to yet. Stand in a town and choose "Make this your town" first.');
+      this.showNotice(def.name, runeRoomId
+        ? 'The room it leads to is gone. You can still sell it.'
+        : 'You have no town to go to yet. Stand in a town and choose "Make this your town" first.');
+      return;
+    }
+    if (runeRoomId && !state.unlocked?.includes(runeRoomId)) {
+      this.showNotice(def.name, 'Everyone in your party has to find the room it leads to first, and you haven\'t yet.');
       return;
     }
     if (state.dungeon) {
@@ -1702,13 +1777,13 @@ export class CharItemsScreen implements Screen {
     }
     const me = state.social?.party?.members.find(m => m.username === state.username);
     if (me?.role === 'member') {
-      this.showNotice(def.name, 'Only the party owner or a leader can open a portal.');
+      this.showNotice(def.name, `Only the party owner or a leader can ${runeRoomId ? 'use a teleport rune' : 'open a portal'}.`);
       return;
     }
     this.hideModal();
     const hires = doorHiresText(state, this.worldCache.getMaps(), room.mapId);
     const go = await confirmDialog({
-      title: `Open a portal to ${room.name}?`,
+      title: runeRoomId ? `Use the rune to ${room.name || 'Unnamed Room'}?` : `Open a portal to ${townNameOf(room)}?`,
       body: `Your whole party goes there right away. This uses up one ${def.name}.`,
       note: hires ? { text: hires, danger: true } : undefined,
       confirmLabel: 'Go',
@@ -1716,7 +1791,23 @@ export class CharItemsScreen implements Screen {
     if (go) this.gameClient.sendUsePortal(itemId);
   }
 
+  private sellLabel(def: ItemDefinition): string {
+    return `Sell (${this.sellPrice(def)}g each)`;
+  }
+
+  /** The rate moves with the party while an item's window is open. */
+  private patchSellLabel(): void {
+    const button = this.modalOverlay.querySelector<HTMLElement>('.popup-action-sell');
+    const def = this.itemDefs[button?.dataset.item ?? ''];
+    if (button && def && button.textContent !== this.sellLabel(def)) button.textContent = this.sellLabel(def);
+  }
+
+  private sellPrice(def: ItemDefinition): number {
+    return itemSellValue(def, this.gameClient.lastState?.sellPercent);
+  }
+
   private startSell(itemId: string, def: ItemDefinition, onCancel: () => void): void {
+    const seenPercent = this.gameClient.lastState?.sellPercent ?? 100;
     const loadoutItems = new Set((this.gameClient.lastState?.character?.loadouts ?? []).flatMap(l => Object.values(l.equipment)));
     const warning = itemWarning(itemId, def, loadoutItems, getEquippedItemIds(this.lastEquipment));
     this.showCountModal({
@@ -1724,9 +1815,9 @@ export class CharItemsScreen implements Screen {
       max: this.lastInventory[itemId] ?? 0,
       verb: 'Sell',
       danger: warning !== null,
-      unitGold: itemSellValue(def),
+      unitGold: itemSellValue(def, seenPercent),
       warning: warning ? `${warning}. You can't get sold items back.` : undefined,
-      onConfirm: (n) => this.whenNotQuestKept(itemId, () => this.gameClient.sendShopSell(itemId, n)),
+      onConfirm: (n) => this.whenNotQuestKept(itemId, () => this.gameClient.sendShopSell(itemId, n, seenPercent)),
       onCancel,
     });
   }

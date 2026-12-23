@@ -58,6 +58,7 @@ vi.mock('../src/ui/ThreeWorldMap', () => {
     setOnZoomPastEnd = vi.fn((fn: () => void) => { this.zoomPastEnd = fn; });
     setLockCheck = vi.fn();
     setMonsterLookup = vi.fn();
+    refreshBosses = vi.fn();
     focusWithParty = vi.fn(() => { this.isFollowing = false; });
     rebuildFromCache = vi.fn();
     trackedClick?: (tileId: string) => void;
@@ -140,12 +141,13 @@ const tick = async () => { for (let i = 0; i < 5; i++) await flush(); };
 
 interface Mounted {
   screen: MapScreen;
-  gameClient: GameClient & { sendMoveTo: ReturnType<typeof vi.fn>; requestForecast: ReturnType<typeof vi.fn> };
+  gameClient: GameClient & { sendMoveTo: ReturnType<typeof vi.fn>; requestForecast: ReturnType<typeof vi.fn>; sendHarvest: ReturnType<typeof vi.fn> };
   cache: WorldCache;
   map: StubMap;
   push: (state: ServerStateMessage) => void;
   confirmRoute: (msg: ServerRouteConfirmMessage) => void;
   moveBlocked: (msg: ServerMoveBlockedMessage) => void;
+  serverError: (message: string, code?: string) => void;
 }
 
 async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) => void): Promise<Mounted> {
@@ -166,6 +168,7 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
   const stateListeners: ((s: ServerStateMessage) => void)[] = [];
   let routeConfirm: (msg: ServerRouteConfirmMessage) => void = () => {};
   let moveBlocked: (msg: ServerMoveBlockedMessage) => void = () => {};
+  let serverError: (message: string, code?: string) => void = () => {};
   const gameClient = {
     lastState: state,
     lastStateAt: 0,
@@ -174,7 +177,8 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     onRouteConfirm: (l: (msg: ServerRouteConfirmMessage) => void) => { routeConfirm = l; return () => {}; },
     onLockInfo: () => () => {},
     onConnection: () => () => {},
-    onServerError: () => () => {},
+    onChat: () => () => {},
+    onServerError: (l: (message: string, code?: string) => void) => { const before = serverError; serverError = (...args) => { before(...args); l(...args); }; return () => {}; },
     onForecast: () => () => {},
     subscribe: vi.fn((l: (s: ServerStateMessage) => void) => { stateListeners.push(l); return () => {}; }),
     sendMoveTo: vi.fn(() => true),
@@ -186,6 +190,9 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     requestCodex: vi.fn(() => null),
     requestForecast: vi.fn(() => null),
     sendUseWaypoint: vi.fn(() => true),
+    sendBindTown: vi.fn(() => true),
+    sendHarvest: vi.fn(() => true),
+    sendChallengeBoss: vi.fn(() => true),
     peekForecast: () => null,
   } as unknown as Mounted['gameClient'];
   const screen = new MapScreen('map-screen', gameClient, cache);
@@ -197,7 +204,7 @@ async function mount(state = partyState(), beforeMapBuilt?: (screen: MapScreen) 
     (gameClient as unknown as { lastState: ServerStateMessage }).lastState = next;
     for (const l of stateListeners) l(next);
   };
-  return { screen, gameClient, cache, map, push, confirmRoute: msg => routeConfirm(msg), moveBlocked: msg => moveBlocked(msg) };
+  return { screen, gameClient, cache, map, push, confirmRoute: msg => routeConfirm(msg), moveBlocked: msg => moveBlocked(msg), serverError: (message, code) => serverError(message, code) };
 }
 
 const banner = () => document.querySelector<HTMLElement>('.map-view-banner');
@@ -736,6 +743,21 @@ describe('traveling by waypoint', () => {
   });
 });
 
+describe('staying at an inn', () => {
+  it('offers to stay beside the inn itself, and says where returning leads now', async () => {
+    const at = (boundRoomId: string) => partyState({ character: { level: 3, equipment: {}, gold: 0, boundRoomId } as never });
+    const m = await mount(at('elsewhere'));
+    const here = m.cache.getTileOn(m.gameClient.lastState!.currentMapId, m.gameClient.lastState!.party.col, m.gameClient.lastState!.party.row)!;
+    here.inn = { open: true, name: 'The Lantern' };
+    const screen = m.screen as unknown as { runAction(a: unknown): void; currentRoomActions(s: ServerStateMessage): { kind: string }[] };
+    expect(screen.currentRoomActions(m.gameClient.lastState!).map(({ kind }) => kind)).toContain('inn');
+    screen.runAction({ kind: 'bind', icon: '', name: 'The Lantern', targetId: here.id });
+    expect((m.gameClient as unknown as { sendBindTown: ReturnType<typeof vi.fn> }).sendBindTown).toHaveBeenCalled();
+    m.push(at(here.id));
+    expect(toast()).toBe('Return to town and town portals now bring you to The Lantern.');
+  });
+});
+
 describe('map search', () => {
   beforeAll(async () => { await import('../src/ui/MapSearch'); }, 30_000);
 
@@ -876,5 +898,119 @@ describe('The world view', () => {
     await openMaps();
     expect(document.querySelector('.map-list-world')).toBeNull();
     expect((await loadCache(oneMap)).roomsFoundByMap([]).size).toBe(1);
+  });
+});
+
+describe('a timed boss', () => {
+  const boss = (tileId: string, changes = {}) => ({ id: 'warden', name: 'Warden', description: 'x', tileId, roomName: 'x', startsAt: Date.now() - 1, endsAt: Date.now() + 24 * 60_000, ...changes });
+  const card = () => document.querySelector<HTMLElement>('.room-view-boss')!;
+  const notice = () => document.querySelector('.room-view-notice')?.textContent;
+  const send = (m: Mounted) => (m.gameClient as unknown as { sendChallengeBoss: ReturnType<typeof vi.fn> }).sendChallengeBoss;
+
+  it('is fought again from the card of the party\'s room, which the bar opens', async () => {
+    const lost = boss('v0', { stoodDown: true });
+    const m = await mount(partyState({ bosses: [lost] }), screen => screen.openRoom('v0'));
+    expect(card().hidden).toBe(false);
+    card().querySelector<HTMLElement>('.boss-card-retry')!.click();
+    expect(send(m)).toHaveBeenCalledTimes(1);
+    m.push(partyState({ bosses: [lost] }));
+    expect(toast()).toBeUndefined();
+    m.push(partyState({ bosses: [{ ...lost, stoodDown: undefined }] }));
+    expect(notice()).toBe('Your party fights 👹 Warden next.');
+    expect(toast()).toBeUndefined();
+    expect(card().querySelector('.boss-card-retry')).toBeNull();
+    m.push(partyState());
+    expect(card().hidden).toBe(true);
+    m.screen.onDeactivate();
+  });
+
+  it('says why it can\'t be fought again', async () => {
+    const m = await mount(partyState({ bosses: [boss('v0', { stoodDown: true })] }));
+    m.screen.openRoom('v0');
+    card().querySelector<HTMLElement>('.boss-card-retry')!.click();
+    m.serverError('No boss is up in this room.', 'boss_refused');
+    expect(notice()).toBe('No boss is up in this room.');
+    expect(toast()).toBeUndefined();
+    dismissTop();
+    m.serverError('No boss is up in this room.', 'boss_refused');
+    expect(toast()).toBe('No boss is up in this room.');
+    m.screen.onDeactivate();
+  });
+
+  it('is named in the sheet of a found room, never of an unfound one', async () => {
+    const line = () => document.querySelector('.room-sheet-boss')?.textContent;
+    const m = await mount(partyState({ bosses: [boss('v1')] }));
+    m.screen.openRoom('v1');
+    expect(line()).toBe('👹 Warden · 24 min left');
+    expect(document.querySelector<HTMLElement>('.room-sheet-forecast')!.hidden).toBe(true);
+    m.push(partyState({ bosses: [boss('v1', { paid: true })] }));
+    expect(document.querySelector<HTMLElement>('.room-sheet-forecast')!.hidden).toBe(false);
+    m.push(partyState({ bosses: [boss('v1')], unlocked: ['v0'] }));
+    expect(line()).toBeUndefined();
+    m.screen.onDeactivate();
+  });
+});
+
+describe('harvesting in the party\'s room', () => {
+  const at = (overrides: Partial<ServerStateMessage> = {}) => partyState({ harvest: { name: 'Iron vein', verb: 'Mine' }, combatLog: [{ id: 7, type: 'loot', text: 'Iron vein: 9 Old ore' }], ...overrides });
+  const chip = () => document.querySelector<HTMLElement>('.room-status-chip')!;
+  const later = (minutes: number) => ({ name: 'Iron vein', verb: 'Mine', readyAt: Date.now() + minutes * 60_000 });
+
+  it('sends one order, then says what the journal says was found', async () => {
+    const m = await mount(at());
+    chip().click();
+    chip().click();
+    expect(m.gameClient.sendHarvest).toHaveBeenCalledTimes(1);
+    m.push(at());
+    expect(toast()).toBeUndefined();
+    m.push(at({ harvest: later(42), combatLog: [{ id: 7, type: 'loot', text: 'Iron vein: 9 Old ore' }, { id: 8, type: 'loot', text: 'Iron vein: 2 Ore' }] }));
+    expect(toast()).toBe('Iron vein: 2 Ore');
+    expect(chip().title).toBe('Mine Iron vein · Ready in 42 min');
+    chip().click();
+    expect(toast()).toBe('Iron vein: ready in 42 min.');
+    expect(m.gameClient.sendHarvest).toHaveBeenCalledTimes(1);
+    m.screen.onDeactivate();
+  });
+
+  it('says when only part of it fitted, and not for a fight\'s full bags', async () => {
+    const found = { id: 9, type: 'loot' as const, text: 'Iron vein: 1 Ore' };
+    const full = (id: number) => ({ id, type: 'battle' as const, text: "Bags full: 3 items couldn't be carried. Sell some from the Hero screen." });
+    const m = await mount(at());
+    chip().click();
+    m.push(at({ harvest: later(42), combatLog: [full(8), found, full(10)] }));
+    expect(toast()).toBe("Iron vein: 1 Ore. The rest didn't fit in your bags.");
+    m.push(at());
+    chip().click();
+    m.push(at({ harvest: later(42), combatLog: [full(10), { ...found, id: 11 }, { id: 12, type: 'battle', text: 'A fight' }, full(13)] }));
+    expect(toast()).toBe('Iron vein: 1 Ore');
+    m.screen.onDeactivate();
+  });
+
+  it('says so when nothing fitted, and shows a refusal', async () => {
+    const m = await mount(at());
+    chip().click();
+    m.serverError('Your bags have no room for anything found here.', 'harvest_refused');
+    expect(toast()).toBe('Your bags have no room for anything found here.');
+    chip().click();
+    expect(m.gameClient.sendHarvest).toHaveBeenCalledTimes(2);
+    m.push(at({ harvest: later(42) }));
+    expect(toast()).toBe('Iron vein: your bags had no room for what you found.');
+    m.screen.onDeactivate();
+  });
+
+  it('counts down in the open room card without a push', async () => {
+    const m = await mount(at({ harvest: later(2) }));
+    tapRoom(m, 0);
+    const button = () => document.querySelector<HTMLElement>('.room-view-action-harvest')!;
+    expect(button().textContent).toContain('Ready in 2 min');
+    vi.useFakeTimers({ now: Date.now() });
+    m.push(at({ harvest: later(2) }));
+    vi.advanceTimersByTime(60_000);
+    expect(button().textContent).toContain('Ready in 1 min');
+    expect(chip().title).toContain('Ready in 1 min');
+    vi.advanceTimersByTime(60_000);
+    expect(button().hasAttribute('aria-disabled')).toBe(false);
+    m.screen.onDeactivate();
+    vi.useRealTimers();
   });
 });

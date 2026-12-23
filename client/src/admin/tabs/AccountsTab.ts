@@ -15,7 +15,7 @@ const CLASSES = ['Knight', 'Archer', 'Priest', 'Mage', 'Bard'];
 
 const ROLE_LABELS: Record<AdminRole, string> = { admin: 'Admin', superadmin: 'Super Admin' };
 
-const MASTER_RESET_PROMPT = 'This sends every player back to level 1 and empties all purses, bags, craft queues, trades, commissions, running elixirs, guild banks and gifts from players, but keeps unopened staff gifts.\n\nType "IT ALL MUST END" to confirm:';
+const MASTER_RESET_PROMPT = 'This sends every player back to level 1 and empties all purses, bags, craft queues, trades, commissions, the Market, running elixirs, guild banks and gifts from players, but keeps unopened staff gifts.\n\nType "IT ALL MUST END" to confirm:';
 
 function invitesHtml(account: AccountData, accounts: readonly AccountData[]): string {
   const invited = account.username ? accounts.filter(a => a.invitedBy === account.username).map(a => a.username ?? a.email) : [];
@@ -370,6 +370,7 @@ export class AccountsTab implements Tab {
         <div><dt>Chat refused</dt><dd>${chatRefusalsText(account.chatRefusals)}</dd></div>
         ${invitesHtml(account, ctx.accounts)}
         <div><dt>Admin Role</dt><dd>${roleControl}</dd></div>
+        <div><dt>Themes</dt><dd><label class="admin-checkbox"><input type="checkbox" id="account-theme-author"${account.themeAuthor ? ' checked' : ''}> May send in themes for the game</label></dd></div>
       </dl>
       <div class="admin-modal-actions">${inspectBtn}${viewBtn}${actionBtn}</div>
       ${reactivationSection}
@@ -392,6 +393,7 @@ export class AccountsTab implements Tab {
     });
 
     this.wireRoleControl(modal.body, account, ctx);
+    this.wireThemeAuthor(modal.body, account, ctx);
     if (group) {
       wireDeviceGroup(modal.body, group, groups => {
         modal.close();
@@ -451,6 +453,23 @@ export class AccountsTab implements Tab {
         ${option('admin', ROLE_LABELS.admin)}
         ${option('superadmin', ROLE_LABELS.superadmin)}
       </select>`;
+  }
+
+  private wireThemeAuthor(root: HTMLElement, account: AccountData, ctx: AdminContext): void {
+    const box = root.querySelector<HTMLInputElement>('#account-theme-author')!;
+    box.addEventListener('change', async () => {
+      const allowed = box.checked;
+      box.disabled = true;
+      try {
+        await putAdmin(`/api/admin/accounts/${encodeURIComponent(account.email)}/theme-author`, { allowed });
+        account.themeAuthor = allowed;
+        await ctx.refresh();
+      } catch (err) {
+        box.checked = !allowed;
+        alert(err instanceof Error ? err.message : 'Failed to change who may send themes in');
+      }
+      box.disabled = false;
+    });
   }
 
   private wireRoleControl(root: HTMLElement, account: AccountData, ctx: AdminContext): void {

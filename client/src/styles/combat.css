@@ -18,7 +18,7 @@
   align-items: center;
   gap: 8px;
   padding: 0 calc(8px + var(--safe-right)) 0 calc(10px + var(--safe-left));
-  background: linear-gradient(180deg, rgba(6, 9, 24, 0.94) 0%, rgba(10, 15, 36, 0.86) 100%);
+  background: linear-gradient(180deg, rgba(var(--shade-rgb), 0.94) 0%, rgba(var(--bg-0-rgb), 0.86) 100%);
   border-bottom: 1px solid var(--stroke);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   font-size: var(--fs-xs);
@@ -76,8 +76,8 @@
   padding: 0 10px;
   border: 1.5px solid var(--outline);
   border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, #3a4680 0%, #273262 100%);
-  box-shadow: 0 2px 0 #151c3f, inset 0 1px 0 var(--stroke-hi);
+  background: var(--grad-quiet);
+  box-shadow: 0 2px 0 var(--edge-quiet), inset 0 1px 0 var(--stroke-hi);
   color: var(--text-2);
   font-family: var(--font-display);
   font-weight: 400;
@@ -97,8 +97,8 @@
 }
 .combat-auto-run.on.fog-ahead {
   color: var(--text-1);
-  background: linear-gradient(180deg, #3a4680 0%, #273262 100%);
-  box-shadow: 0 2px 0 #151c3f, inset 0 1px 0 var(--stroke-hi);
+  background: var(--grad-quiet);
+  box-shadow: 0 2px 0 var(--edge-quiet), inset 0 1px 0 var(--stroke-hi);
 }
 .combat-auto-run.on.fog-ahead::after {
   content: ' ▨';
@@ -116,7 +116,7 @@
   border-radius: var(--radius-pill);
   background: var(--grad-danger);
   box-shadow: 0 2px 0 var(--edge-danger), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  color: var(--text-1);
+  color: #fff;
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
@@ -142,8 +142,8 @@
 }
 .combat-run-btn.combat-run-locked,
 .combat-dungeon-leave.combat-dungeon-leave-locked {
-  background: linear-gradient(180deg, #3a4680 0%, #273262 100%);
-  box-shadow: 0 2px 0 #151c3f, inset 0 1px 0 var(--stroke-hi);
+  background: var(--grad-quiet);
+  box-shadow: 0 2px 0 var(--edge-quiet), inset 0 1px 0 var(--stroke-hi);
   color: var(--text-1);
   text-shadow: none;
 }
@@ -204,7 +204,7 @@
   align-items: center;
   border: 1.5px solid var(--outline);
   border-radius: var(--radius-pill);
-  background: rgba(6, 9, 24, 0.72);
+  background: rgba(var(--shade-rgb), 0.72);
   box-shadow: inset 0 1px 0 var(--stroke-hi), 0 2px 0 rgba(0, 0, 0, 0.35);
   color: var(--text-1);
   cursor: pointer;
@@ -212,7 +212,7 @@
 }
 .combat-forecast[aria-expanded="true"] {
   border-color: var(--gold-deep);
-  box-shadow: inset 0 1px 0 var(--stroke-hi), 0 0 8px rgba(255, 203, 61, 0.45);
+  box-shadow: inset 0 1px 0 var(--stroke-hi), 0 0 8px rgba(var(--gold-rgb), 0.45);
 }
 .combat-forecast .forecast-chip {
   gap: 3px;
@@ -311,7 +311,7 @@
   flex: 0 0 24px;
   height: 24px;
   min-width: 0;
-  background: rgba(6, 9, 24, 0.9);
+  background: rgba(var(--shade-rgb), 0.9);
   border-bottom: 1px solid var(--stroke);
 }
 .combat-quest-tracker[hidden] {
@@ -363,7 +363,7 @@
   padding: 3px 6px 2px;
   border-radius: var(--radius-pill);
   background: var(--grad-primary);
-  color: #5a3300;
+  color: var(--on-primary);
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
@@ -413,10 +413,11 @@
 .combat-world-bar {
   position: relative;
   z-index: 4;
+  display: flex;
   flex: 0 0 40px;
   height: 40px;
   min-width: 0;
-  background: linear-gradient(90deg, rgba(92, 54, 10, 0.96) 0%, rgba(30, 20, 40, 0.94) 70%, rgba(6, 9, 24, 0.92) 100%);
+  background: linear-gradient(90deg, rgba(92, 54, 10, 0.96) 0%, rgba(30, 20, 40, 0.94) 70%, rgba(var(--shade-rgb), 0.92) 100%);
   border-bottom: 1px solid var(--gold-deep);
 }
 .combat-world-bar[hidden] {
@@ -429,7 +430,8 @@
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   height: 100%;
   padding: 0 calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left));
   background: transparent;
@@ -455,6 +457,9 @@
 .world-bar:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: -2px;
+}
+.world-bar + .boss-bar {
+  border-left: 1px solid var(--gold-deep);
 }
 .world-bar-title,
 .world-bar-detail {
@@ -495,7 +500,7 @@
   background:
     radial-gradient(75% 38% at 50% 50%, rgba(140, 160, 255, 0.12) 0%, rgba(140, 160, 255, 0) 100%),
     radial-gradient(90% 55% at 50% 0%, rgba(168, 107, 255, 0.16) 0%, rgba(168, 107, 255, 0) 100%),
-    linear-gradient(180deg, #1c2660 0%, #151d4a 40%, #10173c 60%, #0b112e 100%);
+    var(--grad-stage);
 }
 .combat-stage-bg {
   position: absolute;
@@ -512,8 +517,8 @@
   inset: 0;
   z-index: 1;
   background:
-    radial-gradient(120% 90% at 50% 50%, rgba(10, 15, 36, 0) 40%, rgba(6, 9, 24, 0.6) 100%),
-    linear-gradient(180deg, rgba(10, 15, 36, 0.45) 0%, rgba(10, 15, 36, 0) 22%, rgba(10, 15, 36, 0) 75%, rgba(10, 15, 36, 0.7) 100%);
+    radial-gradient(120% 90% at 50% 50%, rgba(var(--bg-0-rgb), 0) 40%, rgba(var(--shade-rgb), 0.6) 100%),
+    linear-gradient(180deg, rgba(var(--bg-0-rgb), 0.45) 0%, rgba(var(--bg-0-rgb), 0) 22%, rgba(var(--bg-0-rgb), 0) 75%, rgba(var(--bg-0-rgb), 0.7) 100%);
   transition: opacity 200ms ease-out;
 }
 .combat-stage::before {
@@ -588,7 +593,7 @@
   transform: translateX(-50%);
   border-radius: var(--radius-pill);
   border: 1.5px solid var(--outline);
-  background: rgba(6, 9, 24, 0.8);
+  background: rgba(var(--shade-rgb), 0.8);
   box-shadow: inset 0 1px 0 var(--stroke-hi), 0 2px 6px rgba(0, 0, 0, 0.45);
   font-size: calc(11px * var(--text-scale, 1));
   line-height: 1;
@@ -835,7 +840,7 @@
   padding: 0 12px;
   border-radius: var(--radius-pill);
   border: 2px solid var(--outline);
-  background: rgba(8, 12, 30, 0.94);
+  background: var(--status-bg);
   box-shadow: inset 0 0 0 1px rgba(var(--outcome-rgb), 0.45), 0 3px 8px rgba(0, 0, 0, 0.45);
   line-height: 1.15;
   text-align: center;
@@ -928,6 +933,7 @@
     --name-display: none;
     --pips-display: none;
     --lvl-display: none;
+    --companion-display: none;
     --tier-display: none;
     --card-radius: var(--radius-md);
     --body-pad: 3px;
@@ -959,7 +965,7 @@
   .combat-stage-grid { --pips-display: none; }
 }
 @container combat-stage (aspect-ratio >= 1.1) and (height < 144px) {
-  .combat-stage-grid { --name-display: none; --lvl-display: none; --tier-display: none; }
+  .combat-stage-grid { --name-display: none; --lvl-display: none; --tier-display: none; --companion-display: none; }
 }
 
 /* Vertical (portrait, and narrow stages up to 1.6:1): enemies on top, party below; displayRow = 2 − col, displayCol = row. */
@@ -1083,7 +1089,7 @@
   .combat-stage-grid { --self-hp-h: 8px; --self-hp-text: none; }
 }
 @container combat-stage (((aspect-ratio < 1.1) or ((width < 588px) and (aspect-ratio < 1.6))) and (height < 216px)) {
-  .combat-stage-grid { --name-display: none; --lvl-display: none; --tier-display: none; }
+  .combat-stage-grid { --name-display: none; --lvl-display: none; --tier-display: none; --companion-display: none; }
 }
 
 @container combat-stage ((aspect-ratio < 1.1) or ((width < 588px) and (aspect-ratio < 1.6))) {
@@ -1321,7 +1327,7 @@
   border-radius: var(--card-radius);
   background:
     linear-gradient(180deg, rgba(var(--side-rgb), 0.16) 0%, rgba(var(--side-rgb), 0) 55%),
-    linear-gradient(180deg, rgba(30, 40, 92, 0.94) 0%, rgba(13, 18, 44, 0.95) 100%);
+    var(--grad-card);
   border: 2px solid var(--outline);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
@@ -1341,9 +1347,9 @@
   border-color: #6b4a00;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 0 0 1.5px rgba(255, 203, 61, 0.75),
+    inset 0 0 0 1.5px rgba(var(--gold-rgb), 0.75),
     0 3px 0 rgba(0, 0, 0, 0.4),
-    0 0 14px rgba(255, 203, 61, 0.4);
+    0 0 14px rgba(var(--gold-rgb), 0.4);
 }
 .combat-card.passive .combat-card-body {
   background: linear-gradient(180deg, rgba(92, 96, 120, 0.9) 0%, rgba(40, 42, 58, 0.95) 100%);
@@ -1376,7 +1382,7 @@
   inset: var(--art-inset);
   overflow: hidden;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(var(--side-rgb), 0.55) 0%, rgba(20, 26, 60, 1) 80%);
+  background: radial-gradient(circle at 35% 30%, rgba(var(--side-rgb), 0.55) 0%, var(--portrait-back) 80%);
   box-shadow: inset 0 0 0 1.5px var(--outline), inset 0 -3px 6px rgba(0, 0, 0, 0.4);
 }
 .combat-card-img {
@@ -1490,7 +1496,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgba(6, 9, 24, 0.7);
+  background: rgba(var(--shade-rgb), 0.7);
   font-size: calc(var(--portrait) * 0.42);
 }
 
@@ -1548,7 +1554,7 @@
   background: var(--grad-primary);
   border: 1.5px solid var(--outline);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-  color: #7a3d00;
+  color: var(--on-primary-soft);
   font-size: 10px;
   line-height: 1;
 }
@@ -1568,7 +1574,7 @@
   --ring-a: #fff0a8;
   --ring-b: #ffb31f;
   --tier-rgb: 255, 203, 61;
-  --tier-bg: var(--grad-primary);
+  --tier-bg: var(--grad-boss);
   --tier-fg: #6b3a00;
 }
 .combat-card[data-tier="raid"] {
@@ -1798,7 +1804,7 @@
   height: var(--pip-h);
   padding: 0 3px;
   border-radius: var(--radius-pill);
-  background: rgba(6, 9, 24, 0.8);
+  background: rgba(var(--shade-rgb), 0.8);
   box-shadow: inset 0 0 0 1px var(--pip-bad);
   font-size: 11px;
   line-height: 1;
@@ -1961,6 +1967,14 @@
 }
 .combat-floater-magical { color: var(--dmg-magical); }
 .combat-floater-holy { color: var(--dmg-holy); }
+.combat-floater-fire { color: var(--dmg-fire); }
+.combat-floater-cold { color: var(--dmg-cold); }
+.combat-floater-nature { color: var(--dmg-nature); }
+.combat-floater-dark { color: var(--dmg-dark); }
+.combat-floater-icon {
+  margin-right: 2px;
+  font-size: 0.8em;
+}
 .combat-floater-heal { color: var(--heal); }
 .combat-floater-shield { color: var(--dmg-shield); }
 .combat-floater.crit {
@@ -1998,7 +2012,7 @@
   gap: 6px;
   padding: 3px 10px 3px 3px;
   border-radius: 12px;
-  background: linear-gradient(180deg, #24357a 0%, #131b47 100%);
+  background: var(--grad-reaction);
   border: 2px solid var(--rc);
   box-shadow: 0 0 0 2px var(--outline), 0 0 18px rgba(var(--rc-rgb), 0.55), 0 6px 14px rgba(0, 0, 0, 0.55);
   white-space: nowrap;
@@ -2099,7 +2113,7 @@
   top: 16%;
   bottom: 12%;
   z-index: -1;
-  background: linear-gradient(90deg, rgba(6, 9, 24, 0) 0%, rgba(6, 9, 24, 0.82) 22%, rgba(6, 9, 24, 0.82) 78%, rgba(6, 9, 24, 0) 100%);
+  background: linear-gradient(90deg, rgba(var(--shade-rgb), 0) 0%, rgba(var(--shade-rgb), 0.82) 22%, rgba(var(--shade-rgb), 0.82) 78%, rgba(var(--shade-rgb), 0) 100%);
 }
 .combat-banner-text {
   display: block;
@@ -2126,7 +2140,7 @@
     -3px 0 0 var(--outline),
     0 -3px 0 var(--outline),
     0 7px 0 var(--outline),
-    0 0 34px rgba(255, 203, 61, 0.95);
+    0 0 34px rgba(var(--gold-rgb), 0.95);
 }
 .combat-banner-defeat .combat-banner-text {
   color: #d9dcef;
@@ -2186,7 +2200,7 @@
   flex: 0 0 60px;
   height: 60px;
   padding: 5px calc(8px + var(--safe-right)) 5px calc(8px + var(--safe-left));
-  background: linear-gradient(180deg, #121a3e 0%, #0b1130 100%);
+  background: var(--grad-skillbar);
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.35);
 }
@@ -2287,7 +2301,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--tc);
+  color: color-mix(in srgb, var(--tc) 60%, white);
   font-size: 11px;
   font-weight: 900;
   line-height: 1;
@@ -2375,7 +2389,6 @@
   }
 }
 .combat-skill[data-state="casting"] .combat-skill-status { color: var(--blue); }
-.combat-skill[data-state="cooldown"] .combat-skill-name,
 .combat-skill[data-state="cooldown"] .combat-skill-icon {
   opacity: 0.75;
 }
@@ -2427,8 +2440,8 @@
   height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-pill);
-  border: 1.5px solid rgba(255, 203, 61, 0.5);
-  background: rgba(255, 203, 61, 0.1);
+  border: 1.5px solid rgba(var(--gold-rgb), 0.5);
+  background: rgba(var(--gold-rgb), 0.1);
   color: var(--gold);
   font-style: normal;
   font-weight: 800;
@@ -2455,14 +2468,177 @@
     max-width: 150px;
   }
 }
+
+/* ── Combat scrolls ──────────────────────────────────────── */
+.combat-skillbar.has-scroll {
+  display: flex;
+  gap: 6px;
+  flex-basis: 60px;
+  height: 60px;
+}
+.has-scroll > .combat-skillbar-track {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.combat-scroll-btn {
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 64px;
+  min-height: 44px;
+  max-height: 72px;
+  padding: 2px 8px;
+  border: 2px solid rgba(var(--gold-rgb), 0.7);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgba(var(--gold-rgb), 0.22), transparent 70%), var(--grad-panel);
+  box-shadow: inset 0 1px 0 var(--stroke-hi), 0 3px 0 rgba(0, 0, 0, 0.45);
+  color: var(--text-1);
+  font: inherit;
+  line-height: 1.05;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.combat-scroll-btn[hidden] {
+  display: none;
+}
+.combat-scroll-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+.combat-scroll-text {
+  font-size: 11px;
+  font-weight: 900;
+}
+.combat-scroll-count {
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.combat-scroll-btn[aria-disabled="true"] {
+  border-color: var(--stroke);
+  background: var(--grad-panel);
+}
+.combat-scroll-btn[aria-disabled="true"] .combat-scroll-count {
+  color: var(--text-2);
+}
+.combat-scroll-btn[aria-disabled="true"] .combat-scroll-icon {
+  opacity: 0.55;
+}
+@container skillbar (width < 420px) {
+  .combat-scroll-btn {
+    min-width: 48px;
+    padding: 2px 4px;
+  }
+  .combat-scroll-text {
+    display: none;
+  }
+}
+.scroll-picker {
+  max-width: 420px;
+  text-align: left;
+}
+.scroll-picker .item-popup-name {
+  margin: 0 32px 4px;
+}
+.scroll-picker .item-popup-name:focus {
+  outline: none;
+}
+.scroll-picker-about,
+.scroll-picker-blocked {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.scroll-picker-blocked {
+  color: var(--gold);
+  font-weight: 800;
+}
+.scroll-picker-blocked:empty {
+  margin: 0;
+}
+.scroll-picker-row {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--stroke);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.scroll-picker-row :is(.ui-row-title, .ui-row-sub) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.scroll-picker-row[aria-disabled="true"] {
+  cursor: default;
+}
+.scroll-picker-row[aria-disabled="true"] .ui-row-title {
+  color: var(--text-2);
+}
+.scroll-picker-row[aria-disabled="true"] > :first-child {
+  opacity: 0.5;
+}
+.scroll-picker-icon {
+  flex: none;
+  width: 32px;
+  font-size: var(--fs-lg);
+  text-align: center;
+}
+.scroll-picker-time {
+  flex: none;
+  color: var(--gold);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.scroll-picker .scroll-picker-back {
+  min-height: 44px;
+  width: 100%;
+  margin-top: 10px;
+}
+@media (max-width: 767px) {
+  .scroll-picker-overlay {
+    align-items: flex-end;
+    padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+  }
+  .scroll-picker {
+    width: 100%;
+    max-width: 560px;
+    max-height: 85dvh;
+    padding-bottom: calc(16px + var(--safe-bottom));
+    border-bottom: none;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .scroll-picker {
+    max-height: 92dvh;
+  }
+  .scroll-picker-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  }
+  .scroll-picker {
+    max-width: 640px;
+  }
+}
 @container skillbar (width < 520px) {
   .combat-skill + .combat-skill ~ .combat-skill-passive {
     width: 30px;
     height: 30px;
     padding: 0;
     justify-content: center;
-    background: #18214d;
-    box-shadow: 0 0 0 2px #0b1130;
+    background: var(--skillbar-passive);
+    box-shadow: 0 0 0 2px var(--skillbar-bg);
   }
   .combat-skill + .combat-skill ~ .combat-skill-passive + .combat-skill-passive {
     margin-left: -14px;
@@ -2504,7 +2680,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 8px;
-  background: linear-gradient(rgba(var(--tc-rgb), 0.3), rgba(var(--tc-rgb), 0.3)), #0b1130;
+  background: linear-gradient(rgba(var(--tc-rgb), 0.3), rgba(var(--tc-rgb), 0.3)), var(--skillbar-bg);
   box-shadow: inset 0 0 0 1.5px var(--tc);
   font-size: calc(14px * var(--text-scale, 1));
 }
@@ -2547,7 +2723,7 @@
 .combat-skill-popover-stats span {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: rgba(6, 9, 24, 0.6);
+  background: rgba(var(--shade-rgb), 0.6);
   border: 1px solid var(--stroke-hi);
   color: var(--text-1);
   font-weight: 800;
@@ -2571,7 +2747,7 @@
   z-index: 6;
   flex: 0 0 calc(48px * var(--text-scale, 1));
   height: calc(48px * var(--text-scale, 1));
-  background: rgba(5, 8, 22, 0.94);
+  background: var(--log-bg);
   border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 .combat-log-controls {
@@ -2608,8 +2784,8 @@
   justify-content: center;
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--outline);
-  background: linear-gradient(180deg, #3a4a92 0%, #25326b 100%);
-  box-shadow: 0 2px 0 #121a44, inset 0 1px 0 var(--stroke-hi);
+  background: var(--grad-raised);
+  box-shadow: 0 2px 0 var(--edge-raised), inset 0 1px 0 var(--stroke-hi);
   color: var(--text-1);
   font-size: calc(12px * var(--text-scale, 1));
   line-height: 1;
@@ -2618,7 +2794,7 @@
 }
 .log-fullscreen-btn:active {
   transform: translateY(1px);
-  box-shadow: 0 1px 0 #121a44, inset 0 1px 0 var(--stroke-hi);
+  box-shadow: 0 1px 0 var(--edge-raised), inset 0 1px 0 var(--stroke-hi);
 }
 .combat-log-ticker {
   height: 100%;
@@ -2657,7 +2833,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   height: auto;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, rgba(14, 20, 50, 0.98) 0%, rgba(6, 9, 24, 0.98) 100%);
+  background: var(--grad-log-full);
   border-top: 2px solid var(--outline);
   box-shadow: var(--shadow-3);
   animation: combat-sheet-in 200ms ease-out;
@@ -2697,7 +2873,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   padding: 0 14px;
   border: 2px solid var(--outline);
   border-radius: var(--radius-pill);
-  background: rgba(6, 9, 24, 0.5);
+  background: rgba(var(--shade-rgb), 0.5);
   color: var(--text-2);
   font-family: var(--font-display);
   font-weight: 400;
@@ -2710,7 +2886,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
 .combat-log-filter.active {
   background: var(--grad-secondary);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
-  color: var(--text-1);
+  color: var(--on-secondary);
 }
 .combat-log-filter:focus-visible {
   outline: 3px solid var(--cyan);
@@ -2758,7 +2934,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   border: 2px solid var(--outline);
   background: var(--grad-secondary);
   box-shadow: 0 3px 0 var(--edge-secondary), inset 0 1px 0 rgba(255, 255, 255, 0.35), var(--shadow-2);
-  color: var(--text-1);
+  color: var(--on-secondary);
   font-family: var(--font-display);
   font-weight: 400;
   font-synthesis: none;
@@ -2828,6 +3004,13 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
     padding-top: 10px;
     padding-bottom: 10px;
   }
+  .combat-skillbar.has-scroll {
+    height: auto;
+    align-items: center;
+  }
+  .has-scroll > .combat-scroll-btn {
+    height: 72px;
+  }
   .combat-skillbar-track {
     align-items: center;
   }
@@ -2885,7 +3068,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   padding: 0;
   border-radius: 50%;
   border: 2px solid var(--outline);
-  background: rgba(6, 9, 24, 0.6);
+  background: rgba(var(--shade-rgb), 0.6);
   color: var(--text-2);
   font-family: var(--font-body);
   font-size: var(--fs-lg);
@@ -2897,7 +3080,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   margin: 0 auto 12px;
   border-radius: 50%;
   border: 3px solid var(--outline);
-  background: radial-gradient(circle at 35% 30%, rgba(255, 77, 109, 0.5) 0%, #141a3c 80%);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 77, 109, 0.5) 0%, var(--portrait-back) 80%);
   box-shadow: 0 0 0 3px var(--red), 0 0 26px rgba(255, 77, 109, 0.45);
 }
 .monster-popup.defeated .monster-popup-art {
@@ -2965,7 +3148,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
 }
 .monster-popup-tier[data-tier="boss"] {
   border-color: var(--gold-deep);
-  background: rgba(255, 203, 61, 0.16);
+  background: rgba(var(--gold-rgb), 0.16);
   color: var(--gold);
 }
 .monster-popup-tier[data-tier="raid"] {
@@ -2980,6 +3163,11 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   font-size: var(--fs-xs);
   font-weight: 700;
 }
+.monster-popup .monster-traits {
+  align-items: center;
+  margin-bottom: 8px;
+}
+.monster-popup .monster-trait { justify-content: center; }
 .monster-popup-mastery b {
   color: #d2b6ff;
   font-weight: 900;
@@ -2988,7 +3176,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   box-shadow: 0 0 0 3px #c9d2ee, 0 0 26px rgba(214, 222, 245, 0.45);
 }
 .monster-popup[data-tier="boss"] .monster-popup-art {
-  box-shadow: 0 0 0 3px var(--gold), 0 0 26px rgba(255, 203, 61, 0.55);
+  box-shadow: 0 0 0 3px var(--gold), 0 0 26px rgba(var(--gold-rgb), 0.55);
 }
 .monster-popup[data-tier="raid"] .monster-popup-art {
   box-shadow: 0 0 0 3px #ff2f55, 0 0 30px rgba(255, 47, 85, 0.7);
@@ -3059,6 +3247,13 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
     height: 44px;
     padding-top: 4px;
     padding-bottom: 4px;
+  }
+  .combat-skillbar.has-scroll {
+    flex-basis: 53px;
+    height: 53px;
+  }
+  .combat-scroll-btn {
+    flex-direction: row;
   }
   .combat-skill {
     flex-direction: row;
@@ -3138,7 +3333,7 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
   flex: 0 0 30px;
   height: 30px;
   min-width: 0;
-  background: linear-gradient(90deg, rgba(74, 38, 150, 0.96) 0%, rgba(26, 16, 58, 0.94) 60%, rgba(6, 9, 24, 0.92) 100%);
+  background: linear-gradient(90deg, rgba(74, 38, 150, 0.96) 0%, rgba(26, 16, 58, 0.94) 60%, rgba(var(--shade-rgb), 0.92) 100%);
   border-bottom: 1px solid rgba(166, 124, 255, 0.55);
 }
 .combat-dungeon-track[hidden],
@@ -3316,4 +3511,312 @@ body[data-active-screen="combat"][data-chat-open="1"][data-chat-layout="sheet"] 
 }
 :where(:root[data-motion="reduced"]) .combat-dungeon-card {
   animation-name: combat-dungeon-card-fade;
+}
+
+/* ── Roguelike run ───────────────────────────────────────── */
+#screen-combat[data-roguelike] .combat-dungeon-track {
+  flex-basis: 45px;
+  height: 45px;
+}
+.run-track {
+  width: 100%;
+  margin: 0;
+  gap: 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.run-track:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: -3px;
+}
+.run-track[data-offer="open"] {
+  background: rgba(var(--gold-rgb), 0.22);
+}
+.run-track[data-offer="open"] .dungeon-track-label {
+  color: var(--gold);
+}
+.run-track-bar {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 246, 224, 0.25);
+}
+.run-track-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+}
+.run-track-part,
+.run-offer-time {
+  flex: none;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.run-track .run-offer-time {
+  margin-left: auto;
+  font-size: var(--fs-md);
+}
+.combat-run-open {
+  display: none;
+}
+@media (max-height: 500px) {
+  .combat-run-open:not([hidden]) {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1.5px solid var(--outline);
+    border-radius: var(--radius-pill);
+    background: linear-gradient(180deg, #7a48e6 0%, #5a30c8 100%);
+    color: #fff;
+    font-size: var(--fs-xs);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .combat-run-open::after {
+    content: '';
+    position: absolute;
+    inset: -8px -2px;
+  }
+  .combat-run-open[data-offer] {
+    border-color: var(--gold);
+  }
+  #screen-combat[data-roguelike] .combat-dungeon-floor {
+    display: none !important;
+  }
+}
+
+.boon-picker,
+.run-window {
+  max-width: 420px;
+  text-align: left;
+}
+.item-popup.boon-picker .item-popup-name,
+.item-popup.run-window .item-popup-name {
+  margin: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.boon-about,
+.boon-status,
+.run-window-body {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.boon-about {
+  text-align: center;
+}
+.boon-about p,
+.run-window-body p {
+  margin: 4px 0 0;
+}
+.boon-twist b {
+  color: var(--gold);
+}
+.boon-clock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+}
+.boon-clock-track {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--shade-rgb), 0.6);
+}
+.boon-clock-fill {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transform-origin: left;
+  transition: transform 1s linear;
+}
+.boon-clock[data-last-call] .boon-clock-fill {
+  background: var(--red);
+}
+:where(:root[data-motion="reduced"]) .boon-clock-fill {
+  transition: none;
+}
+.boon-clock-time {
+  min-width: 34px;
+  color: var(--text-1);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.boon-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.boon-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 2px solid var(--outline);
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
+  box-shadow: inset 0 1px 0 var(--stroke-hi);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.boon-option:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 1px;
+}
+.boon-option[aria-pressed="true"] {
+  border-color: var(--gold);
+}
+.boon-option[aria-pressed="true"] .boon-name::after {
+  content: ' ✓';
+  color: var(--gold);
+}
+.boon-icon {
+  flex: none;
+  width: 32px;
+  font-size: var(--fs-xl);
+  line-height: 1.2;
+  text-align: center;
+}
+.boon-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.boon-name {
+  color: var(--text-1);
+  font-size: var(--fs-md);
+  font-weight: 800;
+  line-height: 1.2;
+}
+.boon-effect,
+.boon-flavor,
+.boon-taken {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+}
+.boon-flavor {
+  font-style: italic;
+}
+.boon-votes {
+  flex: none;
+  color: var(--gold);
+  font-size: var(--fs-sm);
+  font-weight: 800;
+}
+.boon-status {
+  margin: 8px 0 0;
+  text-align: center;
+}
+.boon-status:empty {
+  display: none;
+}
+.boon-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 10px;
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+}
+.boon-foot .boon-leave {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 14px;
+}
+.run-floor {
+  text-align: center;
+}
+.run-window-body h3 {
+  margin: 14px 0 0;
+  color: var(--gold);
+  font-size: var(--fs-md);
+  line-height: 1.3;
+}
+.run-boons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-boon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+.run-boon + .run-boon {
+  border-top: 1px solid var(--stroke);
+}
+@media (min-width: 768px) and (min-height: 501px) {
+  .item-popup.boon-picker {
+    max-width: 720px;
+  }
+  .boon-options {
+    flex-direction: row;
+  }
+  .boon-option {
+    position: relative;
+    flex: 1 1 0;
+    flex-direction: column;
+    padding: 14px 12px;
+    text-align: center;
+  }
+  .boon-option .boon-main {
+    flex: 0 1 auto;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .item-popup-overlay > .item-popup.boon-picker {
+    max-width: 760px;
+    max-height: 96dvh;
+    padding-top: 10px;
+  }
+  .boon-picker .boon-options {
+    flex-direction: row;
+    margin-top: 6px;
+  }
+  .boon-picker .boon-option {
+    flex: 1 1 0;
+    padding: 6px 8px;
+  }
+  .boon-picker .boon-icon {
+    width: 24px;
+  }
+  .boon-picker .boon-flavor {
+    display: none;
+  }
+  .boon-picker .boon-foot,
+  .boon-picker .boon-status {
+    margin-top: 4px;
+  }
 }

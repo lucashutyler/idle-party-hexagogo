@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
-import { HELP_TOPICS, helpHtml } from '../src/ui/HelpTopics';
+import { HELP_TOPICS, helpHtml, helpTopics } from '../src/ui/HelpTopics';
 import { dismissTop } from '../src/ui/ModalStack';
 import { onScreenOpened } from '../src/ui/screenOpened';
 import type { GameClient } from '../src/network/GameClient';
@@ -37,6 +37,15 @@ describe('helpHtml', () => {
     }
   });
 
+  it('mentions set looks only where a set has one, since a world may have none', () => {
+    expect(HELP_TOPICS.find(t => t.id === 'set-looks')!.body[0]).toMatch(/^Where an item set has a look/);
+    expect(HELP_TOPICS.find(t => t.id === 'looks')!.body.join(' ')).not.toMatch(/item set/);
+  });
+
+  it('mentions seasons as something a world may lack', () => {
+    expect(HELP_TOPICS.find(t => t.id === 'seasons')!.body[0]).toMatch(/^Where a world has seasons/);
+  });
+
   it('says rooms, never tiles', () => {
     expect(HELP_TOPICS.flatMap(t => [t.title, ...t.body]).join(' ')).not.toMatch(/\btiles?\b/i);
   });
@@ -44,15 +53,19 @@ describe('helpHtml', () => {
 
 describe('Help in Settings', () => {
   const opened = vi.fn();
+  let hasDice = false;
+  let hasInn = false;
 
   function mount(): SettingsScreen {
     document.body.innerHTML = '<div id="screen-settings"></div>';
     const client = { lastState: { username: 'me', character: { level: 1 } }, subscribe: () => () => {} };
-    return new SettingsScreen('screen-settings', client as unknown as GameClient);
+    return new SettingsScreen('screen-settings', client as unknown as GameClient, () => hasDice, () => hasInn);
   }
 
   beforeEach(() => {
     opened.mockClear();
+    hasDice = false;
+    hasInn = false;
     onScreenOpened(opened);
   });
 
@@ -66,8 +79,28 @@ describe('Help in Settings', () => {
     row.click();
     const sheet = document.querySelector('.help-modal')!;
     expect(sheet.getAttribute('aria-label')).toBe('Help');
-    expect(sheet.querySelectorAll('details.help-topic')).toHaveLength(HELP_TOPICS.length);
+    expect(sheet.querySelectorAll('details.help-topic')).toHaveLength(HELP_TOPICS.length - 2);
     expect(opened).toHaveBeenCalledWith('help');
+  });
+
+  it('has the dice topic only in a world with a dice table', () => {
+    mount().openHelp();
+    expect(document.querySelector('[data-topic="dice"]')).toBeNull();
+    expect(document.querySelector('.help-modal')!.textContent).not.toMatch(/dice/i);
+    document.body.innerHTML = '';
+    hasDice = true;
+    mount().openHelp();
+    expect(document.querySelector('[data-topic="dice"]')).not.toBeNull();
+    expect(helpTopics(true, true)).toEqual(HELP_TOPICS);
+  });
+
+  it('has the inn topic only once the player has found one', () => {
+    mount().openHelp();
+    expect(document.querySelector('.help-modal')!.textContent).not.toMatch(/\binns?\b/i);
+    document.body.innerHTML = '';
+    hasInn = true;
+    mount().openHelp();
+    expect(document.querySelector('[data-topic="inns"]')).not.toBeNull();
   });
 
   it('keeps one sheet however often it is opened, and counts each time', () => {

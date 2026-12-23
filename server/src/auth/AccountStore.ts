@@ -27,9 +27,29 @@ export interface Account {
    * Emails in ADMIN_EMAILS are super admins regardless of this field — see AdminRoles.ts.
    */
   role?: AdminRole;
+  /** May send in themes. Set by staff; absent = no. */
+  themeAuthor?: true;
   /** Names the account in unsubscribe links, so they hold no email address or name. */
   mailId?: string;
   emailProblem?: EmailProblem;
+  discord?: DiscordLink;
+}
+
+/** The Discord account notifications go to. No access token is ever kept. */
+export interface DiscordLink {
+  /** Discord's id for the person. Never shown to anyone. */
+  id: string;
+  name: string;
+  linkedAt: string;
+  /** The direct message with them, once a message has got through. */
+  channelId?: string;
+  problem?: DiscordProblem;
+}
+
+/** Why Discord doesn't deliver to someone. */
+export interface DiscordProblem {
+  kind: 'refused' | 'no_shared_server';
+  at: string;
 }
 
 /** Why notification emails to an account stopped. Sign-in emails still go out. */
@@ -49,7 +69,8 @@ export const RESERVED_NAME_REFUSAL = 'That name is reserved';
 export class AccountStore {
   // Only setUsername may change a username: accounts are handed out live, and this index would go stale.
   private accountsByLowerUsername = new Map<string, Account>();
-  private accounts: AccountsData = {};
+  // Without a prototype, so an address like "__proto__" or "constructor" finds no account.
+  private accounts: AccountsData = Object.create(null);
   private writeQueue: Promise<void> = Promise.resolve();
 
   /** Starts empty only when there is no file; a damaged one throws, so new sign-ins can't claim existing names. */
@@ -63,7 +84,7 @@ export class AccountStore {
       }
       throw err;
     }
-    this.accounts = saved ?? {};
+    this.accounts = Object.assign(Object.create(null), saved);
     if (saved !== undefined) console.log(`[AccountStore] Loaded ${Object.keys(this.accounts).length} accounts`);
     this.rebuildUsernameIndex();
     for (const account of Object.values(this.accounts)) {
@@ -143,6 +164,7 @@ export class AccountStore {
       return { success: false, error: 'Username is already taken' };
     }
 
+    if (!account.username) account.lastActiveAt ??= new Date().toISOString();
     account.username = username;
     this.rebuildUsernameIndex();
     await this.save();
@@ -192,6 +214,16 @@ export class AccountStore {
     console.log(`[AccountStore] Set role "${role ?? 'none'}" for "${account.email}"`);
   }
 
+  /** Returns whether the account exists. */
+  async setThemeAuthor(email: string, allowed: boolean): Promise<boolean> {
+    const account = this.accounts[email.toLowerCase()];
+    if (!account) return false;
+    if (allowed) account.themeAuthor = true;
+    else delete account.themeAuthor;
+    await this.save();
+    return true;
+  }
+
   async setReactivationRequest(email: string, text: string): Promise<void> {
     const account = this.accounts[email.toLowerCase()];
     if (!account) return;
@@ -225,6 +257,33 @@ export class AccountStore {
     const account = this.findByEmail(email);
     if (!account?.emailProblem) return;
     delete account.emailProblem;
+    await this.save();
+  }
+
+  /** One Discord account belongs to one account here. The checks and the change are one step, so two links at once can't both pass. */
+  async linkDiscord(email: string, { id, name }: Pick<DiscordLink, 'id' | 'name'>): Promise<'linked' | 'taken' | 'suspended'> {
+    const account = this.findByEmail(email);
+    if (!account || account.deactivated) return 'suspended';
+    if (Object.values(this.accounts).some(other => other !== account && other?.discord?.id === id)) return 'taken';
+    const before = account.discord;
+    const working = before?.id === id && !before.problem ? before.channelId : undefined;
+    account.discord = { id, name, linkedAt: new Date().toISOString(), ...(working ? { channelId: working } : {}) };
+    await this.save();
+    return 'linked';
+  }
+
+  async clearDiscord(email: string): Promise<void> {
+    const account = this.findByEmail(email);
+    if (!account) return;
+    delete account.discord;
+    await this.save();
+  }
+
+  /** Does nothing when the account is no longer linked to `discordId`. */
+  async updateDiscord(email: string, discordId: string, change: (link: DiscordLink) => DiscordLink): Promise<void> {
+    const account = this.findByEmail(email);
+    if (account?.discord?.id !== discordId) return;
+    account.discord = change(account.discord);
     await this.save();
   }
 

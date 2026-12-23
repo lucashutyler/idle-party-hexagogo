@@ -9,16 +9,17 @@ import { emailsByDevice } from '../auth/sharedDevices.js';
 import { DelayMonitor, summarizeParties } from './liveOverview.js';
 import type { FriendInvites } from '../game/social/FriendInvites.js';
 import type { InviteListStore } from '../auth/InviteListStore.js';
+import type { WorldPlaces } from '../auth/WorldPlaces.js';
 import type { ContentStore } from '../game/ContentStore.js';
 import type { VersionStore } from '../game/VersionStore.js';
 import {
-  ALL_CLASS_NAMES, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
-  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
-  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, isDeferredAssetKind,
+  ALL_CLASS_NAMES, bossCountProblem, combatScrollProblems, runeProblems, stationProblems, cutsceneCountProblem, cutsceneProblems, withCutsceneStepIds, worldEventProblems, mapSceneryProblems, withFeatureIds, ANALYTICS_RANGES,
+  MAX_DEVICE_NOTE, MAX_REPORT_NOTE, STAFF_CLEARABLE_GUILD_FIELDS, SEED_TILE_TYPES, tileLookProblems, setLooksProblems, SEED_SKILLS, attackSkillsReplacedBySeed, SEED_SKILL_SLOT_SCHEDULES, migrateLegacySet,
+  migrateLegacySkill, validateSkillDefinition, DEFAULT_MAP_ID, isManagedAssetKind, loreCountProblem, loreProblems, themeCountProblem, themeProblems, cosmeticCountProblem, cosmeticProblems, seasonCountProblem, arenaCountProblem, shopCosmeticProblems, shopGateProblems, shopPriceProblems,
 } from '@idle-party-rpg/shared';
 import type {
-  CutsceneDefinition, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
-  SkillSlotType, GuildWarAdminStatus,
+  TileTypeDefinition, TileTypeLook, CutsceneDefinition, BossSchedule, WorldEventDefinition, MapSceneryDefinition, ChatRefusalCount, ClassName, CurrentGuildText, LiveOverview, SkillDefinition, SkillSlot,
+  SkillSlotType, GuildWarAdminStatus, WorldPlacesReport, LoreDefinition, ThemeDefinition, CosmeticDefinition, SeasonDefinition, ArenaDefinition, FactionDefinition, EmoteDefinition,
 } from '@idle-party-rpg/shared';
 import type { AdminAuth } from './adminMiddleware.js';
 import type { ApiTokenScope, ApiTokenStore, ApiTokenRecord } from '../auth/ApiTokenStore.js';
@@ -26,9 +27,12 @@ import { API_TOKEN_SCOPES, isApiTokenExpired } from '../auth/ApiTokenStore.js';
 import type { McpOAuthStore, McpOAuthGrant } from '../auth/McpOAuthStore.js';
 import { grantedAdminRole, isAdminRole, isEnvSuperAdmin } from '../auth/AdminRoles.js';
 import { DraftEditor, toRecord } from '../game/DraftEditor.js';
-import { findContentProblems, formatPublishRefusal } from '../game/ContentValidation.js';
-import { cutscenesOf, liveScenes } from '../game/CutsceneContent.js';
-import { loadForChecks } from '../game/VersionChecks.js';
+import { publishChecked } from '../game/PublishVersion.js';
+import { bossProblemsIn, bossWorldOf } from '../game/BossContent.js';
+import { seasonProblemsIn } from '../game/SeasonContent.js';
+import { arenaProblemsIn } from '../game/ArenaContent.js';
+import { factionProblemsIn, lockedByStandingProblem, monsterFactionProblems, questFactionProblems } from '../game/FactionContent.js';
+import { cutscenesOf, liveContentOf, loreOf } from '../game/LiveContent.js';
 import { AssetValidationError, MAX_ASSET_BYTES } from '../game/AssetStore.js';
 import type { AssetStore } from '../game/AssetStore.js';
 import type { AnalyticsService } from '../analytics/AnalyticsService.js';
@@ -38,15 +42,16 @@ import { registerStaffRoutes } from './staffRoutes.js';
 import { catchRejections, createBodyChecks, unexpectedErrors } from '../validation/checkBody.js';
 import { ADMIN_BODIES } from '../validation/bodySchemas.js';
 import type { StaffTools } from './staffRoutes.js';
+import { registerThemeSubmissionRoutes } from './themeSubmissionRoutes.js';
+import type { ThemeSubmissionService } from '../themes/ThemeSubmissionService.js';
 import { registerVersionToolRoutes } from './versionToolRoutes.js';
 import { assertSheetNotLive } from '../game/MapSheets.js';
 import { canSeeVersion, registerTransferRoutes } from './transferRoutes.js';
-import { needsProblem } from '../game/ContentNeeds.js';
 import { serverInfo } from '../serverInfo.js';
-import type { DeployScheduler } from '../game/DeployScheduler.js';
+import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
-import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, monsterScalingProblems, zoneProblems } from './contentChecks.js';
-import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
+import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, dungeonRoguelikeProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
+import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseInn, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
 
@@ -55,6 +60,7 @@ interface AdminRouteOptions {
   accountStore: AccountStore;
   inviteListStore: InviteListStore;
   friendInvites?: FriendInvites;
+  worldPlaces?: WorldPlaces;
   apiTokenStore: ApiTokenStore;
   mcpOAuthStore: McpOAuthStore;
   adminAuth: AdminAuth;
@@ -65,9 +71,10 @@ interface AdminRouteOptions {
   outcomes?: GameOutcomeRecorder;
   reports?: ReportService;
   deviceReviews?: DeviceReviewService;
+  themeSubmissions?: ThemeSubmissionService;
   staff?: StaffTools;
   rebuildGrid: () => number;
-  deployVersion: (versionId: string) => Promise<{ success: boolean; error?: string; relocated?: number; warnings?: string[] }>;
+  deployVersion: (versionId: string) => Promise<DeployResult>;
   deploySchedule?: DeployScheduler;
 }
 
@@ -111,7 +118,7 @@ function parseExpiry(raw: unknown): { ok: true; value: string | null } | { ok: f
   return { ok: true, value: new Date(parsed).toISOString() };
 }
 
-export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
+export function createAdminRoutes({ playerManager: getPlayerManager, accountStore, inviteListStore, friendInvites, worldPlaces, apiTokenStore, mcpOAuthStore, adminAuth, contentStore: getContentStore, versionStore: getVersionStore, assetStore, analytics, outcomes, reports, deviceReviews, themeSubmissions, staff, rebuildGrid, deployVersion, deploySchedule }: AdminRouteOptions): Router {
   const router = catchRejections(Router());
   router.use(adminAuth.requireAdmin);
   router.use(createBodyChecks(ADMIN_BODIES));
@@ -120,10 +127,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   /** Shared body of the deprecated artwork upload aliases — validation lives in the store. */
   async function writeAssetFromRequest(req: Request, res: Response, kind: string, id: string): Promise<void> {
     if (!isManagedAssetKind(kind)) {
-      const reason = isDeferredAssetKind(kind)
-        ? `The "${kind}" artwork kind is not managed through this API yet.`
-        : `Unknown artwork kind: ${kind}`;
-      res.status(400).json({ error: reason });
+      res.status(400).json({ error: `Unknown artwork kind: ${kind}` });
       return;
     }
     if (!req.file) { res.status(400).json({ error: 'No file uploaded.' }); return; }
@@ -249,6 +253,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       uptime: Math.floor(process.uptime()),
       openReports: reports?.openCount ?? 0,
       sharedDevicesToReview: deviceReviews?.unreviewedCount ?? 0,
+      themesWaiting: themeSubmissions?.waitingCount ?? 0,
+      ...(worldPlaces ? { places: worldPlaces.count() } : {}),
     });
   });
 
@@ -331,6 +337,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         // here, since reactivating them restores it. Authorization uses resolveAdminRole().
         role: grantedAdminRole(a.email, accountStore),
         roleLocked: isEnvSuperAdmin(a.email),
+        themeAuthor: a.themeAuthor ?? false,
         chatRefusals: (a.username && pm.chatRefusalsOf(a.username)) || null,
         invitedBy: accountStore.findByEmail(inviters.get(a.email) ?? '')?.username ?? null,
       };
@@ -369,6 +376,25 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     res.json({ groups: deviceReviews.groups() });
+  });
+
+  const placesReport = (places: WorldPlaces): WorldPlacesReport => ({ ...places.count(), settings: { ...places.settings }, inviteOnly: process.env.INVITE_ONLY === 'true' });
+
+  /** How full the world is, and its limit. */
+  router.get('/world-places', (_req, res) => {
+    if (!worldPlaces) { res.status(503).json({ error: 'Places are not being counted.' }); return; }
+    res.json(placesReport(worldPlaces));
+  });
+
+  /** A field left out keeps its value; a null playerCap is no limit. */
+  router.put('/world-places', adminAuth.requireSuperAdmin, async (req, res) => {
+    if (!worldPlaces) { res.status(503).json({ error: 'Places are not being counted.' }); return; }
+    const { playerCap, activeDays } = req.body as Partial<WorldPlacesReport['settings']>;
+    const problem = await worldPlaces.change({ ...(playerCap !== undefined ? { playerCap } : {}), ...(activeDays !== undefined ? { activeDays } : {}) });
+    if (problem) { res.status(400).json({ error: problem }); return; }
+    const { settings } = worldPlaces;
+    console.log(`[Admin] ${req.adminPrincipal!.label} set the player cap to ${settings.playerCap ?? 'no limit'}, counting players of the last ${settings.activeDays} days`);
+    res.json(placesReport(worldPlaces));
   });
 
   /** Invite-only beta gate: INVITE_ONLY env var + admin-managed allow list (admins are always allowed). */
@@ -543,8 +569,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       skillSlotSchedules: content.getAllSkillSlotSchedules(),
       designNotes: content.getAllDesignNotes(),
       worldEvents: content.getAllWorldEvents(),
+      bossSchedules: content.getAllBossSchedules(),
       mapScenery: content.getAllMapScenery(),
       cutscenes: content.getAllCutscenes(),
+      lore: content.getAllLore(),
+      themes: content.getAllThemes(),
+      cosmetics: content.getAllCosmetics(),
+      seasons: content.getAllSeasons(),
+      arenas: content.getAllArenas(),
+      factions: content.getAllFactions(),
+      emotes: content.getAllEmotes(),
+      gameRules: content.getGameRules(),
       world: content.getWorld(),
     });
   });
@@ -573,9 +608,19 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: WAYPOINT_SHAPE_ERROR });
       return;
     }
+    const roomInn = parseInn(req.body.inn);
+    if ('error' in roomInn) {
+      res.status(400).json({ error: roomInn.error });
+      return;
+    }
     const roomEffects = parseRoomEffects(req.body.effects);
     if ('error' in roomEffects) {
       res.status(400).json({ error: roomEffects.error });
+      return;
+    }
+    const roomHarvest = parseHarvest(req.body.harvest);
+    if ('error' in roomHarvest) {
+      res.status(400).json({ error: roomHarvest.error });
       return;
     }
 
@@ -589,7 +634,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const tileEncounterTable = Array.isArray(encounterTable) && encounterTable.length > 0 ? encounterTable : undefined;
     // Which map this tile belongs to. Clients that predate multi-map omit it → default map.
     const tileMapId = (req.body.mapId as string) || DEFAULT_MAP_ID;
-    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, effects: roomEffects.effects, defendable: guildBattle.defendable };
+    const tileInput = { mapId: tileMapId, col, row, type, zone, name, encounterTable: tileEncounterTable, shopId: shopId || undefined, npcId: npcId || undefined, dungeonId: dungeonId || undefined, requiredItemId: requiredItemId || undefined, entryRequirements: normalizeRoomRequirements(entryRequirements), transitions: normalizeTransitions(transitions), waypoint, inn: roomInn.inn, effects: roomEffects.effects, harvest: roomHarvest.harvest, defendable: guildBattle.defendable };
 
     if (versionId) {
       const result = await draftEditor.upsertTile(versionId, tileInput);
@@ -597,6 +642,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, world: result.world });
     } else {
       const content = getContentStore();
+      const locked = lockedByStandingProblem({ rooms: [tileInput] }, Object.values(content.getAllQuests()));
+      if (locked) { res.status(400).json({ error: locked }); return; }
       const result = await content.addOrUpdateTile({ id: '', ...tileInput });
       if (!result.success) { res.status(400).json({ error: result.error }); return; }
       const relocated = rebuildGrid();
@@ -765,9 +812,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: 'Missing required fields: id, name, hp, damage, damageType, xp, goldMin, goldMax' });
       return;
     }
-    const scalingProblems = monsterScalingProblems(monster);
-    if (scalingProblems.length > 0) {
-      res.status(400).json({ error: scalingProblems.join(' ') });
+    const problems = [...monsterScalingProblems(monster), ...monsterDamageTypeProblems(monster)];
+    if (problems.length > 0) {
+      res.status(400).json({ error: problems.join(' ') });
       return;
     }
 
@@ -777,6 +824,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, monsters: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const unknown = monsterFactionProblems(monster, id => content.getFaction(id));
+      if (unknown.length > 0) { res.status(400).json({ error: unknown.join(' ') }); return; }
       await content.addOrUpdateMonster(monster);
       res.json({ success: true, monsters: content.getAllMonsters() });
     }
@@ -819,7 +868,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         errors.push(`Monster at index ${i}: missing required fields (id, name, hp, damage, damageType, xp, goldMin, goldMax)`);
         continue;
       }
-      for (const problem of monsterScalingProblems(m)) errors.push(`Monster at index ${i}: ${problem}`);
+      for (const problem of [...monsterScalingProblems(m), ...monsterDamageTypeProblems(m)]) errors.push(`Monster at index ${i}: ${problem}`);
     }
     if (errors.length > 0) {
       res.status(400).json({ error: 'Validation failed', errors });
@@ -860,7 +909,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const item = items[i];
       if (!item.id || !item.name || !item.rarity) {
         errors.push(`Item at index ${i}: missing required fields (id, name, rarity)`);
+        continue;
       }
+      errors.push(...[...runeProblems(item), ...combatScrollProblems(item)].map(problem => `Item at index ${i}: ${problem}`));
+      for (const problem of itemElementResistProblems(item)) errors.push(`Item at index ${i}: ${problem}`);
     }
     if (errors.length > 0) {
       res.status(400).json({ error: 'Validation failed', errors });
@@ -886,6 +938,16 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const item = req.body;
     if (!item.id || !item.name || !item.rarity) {
       res.status(400).json({ error: 'Missing required fields: id, name, rarity' });
+      return;
+    }
+    const wrongUse = [...runeProblems(item), ...combatScrollProblems(item)];
+    if (wrongUse.length > 0) {
+      res.status(400).json({ error: `Item '${item.id}' ${wrongUse.join(' ')}` });
+      return;
+    }
+    const resistProblems = itemElementResistProblems(item);
+    if (resistProblems.length > 0) {
+      res.status(400).json({ error: resistProblems.join(' ') });
       return;
     }
     const grantedSkillIds: string[] = Array.isArray(item.grantedSkillIds) ? item.grantedSkillIds : [];
@@ -957,10 +1019,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   router.delete('/artwork/:kind/:id', async (req, res) => {
     if (!isManagedAssetKind(req.params.kind)) {
-      const reason = isDeferredAssetKind(req.params.kind)
-        ? `The "${req.params.kind}" artwork kind is not managed through this API yet.`
-        : `Unknown artwork kind: ${req.params.kind}`;
-      res.status(400).json({ error: reason });
+      res.status(400).json({ error: `Unknown artwork kind: ${req.params.kind}` });
       return;
     }
     try {
@@ -995,6 +1054,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       return;
     }
     const set = migrateLegacySet(raw);
+    const setProblems = [...setElementResistProblems(set), ...setLooksProblems(raw)];
+    if (setProblems.length > 0) {
+      res.status(400).json({ error: setProblems.join(' ') });
+      return;
+    }
     // Collect every skill this set's breakpoints grant (validated against the target store below)
     const setGrantIds: string[] = [];
     for (const bp of set.breakpoints ?? []) {
@@ -1066,6 +1130,10 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, shops: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const priceProblems = shopPriceProblems(shop);
+      const problems = priceProblems.length > 0 ? priceProblems
+        : [...shopCosmeticProblems(shop, id => content.getCosmetic(id)), ...shopGateProblems(shop, id => content.getFaction(id))];
+      if (problems.length > 0) { res.status(400).json({ error: `Shop '${shop.id}' ${problems.join(' ')}` }); return; }
       await content.addOrUpdateShop(shop);
       res.json({ success: true, shops: content.getAllShops() });
     }
@@ -1111,6 +1179,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
     if (!ALL_CLASS_NAMES.includes(henchman.className as ClassName)) {
       res.status(400).json({ error: `Invalid class. Valid classes: ${ALL_CLASS_NAMES.join(', ')}` });
+      return;
+    }
+    const typeProblems = henchmanDamageTypeProblems(henchman);
+    if (typeProblems.length > 0) {
+      res.status(400).json({ error: typeProblems.join(' ') });
       return;
     }
     if (!Array.isArray(henchman.skillIds)) henchman.skillIds = [];
@@ -1183,6 +1256,11 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
     if (recipe.result && (!recipe.result.itemId || typeof recipe.result.quantity !== 'number' || recipe.result.quantity <= 0)) {
       res.status(400).json({ error: 'result requires: itemId, quantity > 0' });
+      return;
+    }
+    const wrongStations = stationProblems(recipe.stationTypeIds);
+    if (wrongStations.length > 0) {
+      res.status(400).json({ error: wrongStations.join(' ') });
       return;
     }
 
@@ -1304,6 +1382,47 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── Timed boss endpoints ─────────────────────────────────
+
+  router.get('/boss-schedules', (_req, res) => {
+    res.json({ bossSchedules: getContentStore().getAllBossSchedules() });
+  });
+
+  /** Add or update a timed boss. Supports ?versionId= for draft editing. */
+  router.put('/boss-schedules/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const boss: BossSchedule = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertBossSchedule(versionId, boss);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, bossSchedules: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const others = Object.values(content.getAllBossSchedules()).filter(other => other.id !== boss.id);
+    const problems = bossProblemsIn(boss, bossWorldOf(content), others);
+    const tooMany = bossCountProblem(others.length + 1);
+    if (tooMany) problems.push(tooMany);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateBossSchedule(boss);
+    res.json({ success: true, bossSchedules: content.getAllBossSchedules() });
+  });
+
+  /** Delete a timed boss. Supports ?versionId= for draft editing. */
+  router.delete('/boss-schedules/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteBossSchedule(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, bossSchedules: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteBossSchedule(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, bossSchedules: content.getAllBossSchedules() });
+  });
+
   // ── Map scenery endpoints ────────────────────────────────
 
   router.get('/map-scenery', (_req, res) => {
@@ -1384,6 +1503,318 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     }
   });
 
+  // ── Lore endpoints ───────────────────────────────────────
+
+  router.get('/lore', (_req, res) => {
+    res.json({ lore: getContentStore().getAllLore() });
+  });
+
+  /** Add or update a lore page. Supports ?versionId= for draft editing. */
+  router.put('/lore/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const page: LoreDefinition = { ...req.body, id: req.params.id };
+    const problems = loreProblems(page);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+
+    if (versionId) {
+      const result = await draftEditor.upsertLore(versionId, page);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, lore: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const tooMany = content.getLore(page.id) ? null : loreCountProblem(Object.keys(content.getAllLore()).length + 1);
+      if (tooMany) { res.status(400).json({ error: tooMany }); return; }
+      await content.addOrUpdateLore(page);
+      res.json({ success: true, lore: content.getAllLore() });
+    }
+  });
+
+  /** Delete a lore page. Supports ?versionId= for draft editing. */
+  router.delete('/lore/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteLore(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, lore: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteLore(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, lore: content.getAllLore() });
+    }
+  });
+
+  // ── Game rules ──────────────────────────────────────────
+
+  router.get('/game-rules', (_req, res) => {
+    res.json({ gameRules: getContentStore().getGameRules() });
+  });
+
+  /** Change the sections given: null turns one off. Supports ?versionId= for draft editing. */
+  router.put('/game-rules', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.setGameRules(versionId, req.body);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, gameRules: result.gameRules });
+    } else {
+      const content = getContentStore();
+      const result = await content.setGameRules(req.body);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, gameRules: content.getGameRules() });
+    }
+  });
+
+  // ── Theme endpoints ──────────────────────────────────────
+
+  router.get('/themes', (_req, res) => {
+    res.json({ themes: getContentStore().getAllThemes() });
+  });
+
+  /** Add or update a theme. Supports ?versionId= for draft editing. */
+  router.put('/themes/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const theme: ThemeDefinition = { ...req.body, id: req.params.id };
+    const problems = themeProblems(theme);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+
+    if (versionId) {
+      const result = await draftEditor.upsertTheme(versionId, theme);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, themes: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const live = content.getAllThemes();
+      const tooMany = theme.id in live ? null : themeCountProblem(Object.keys(live).length + 1);
+      if (tooMany) { res.status(400).json({ error: tooMany }); return; }
+      await content.addOrUpdateTheme(theme);
+      res.json({ success: true, themes: content.getAllThemes() });
+    }
+  });
+
+  /** Delete a theme. Supports ?versionId= for draft editing. */
+  router.delete('/themes/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteTheme(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, themes: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteTheme(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, themes: content.getAllThemes() });
+    }
+  });
+
+  // ── Cosmetic endpoints ───────────────────────────────────
+
+  router.get('/cosmetics', (_req, res) => {
+    res.json({ cosmetics: getContentStore().getAllCosmetics() });
+  });
+
+  /** Add or update a cosmetic. Supports ?versionId= for draft editing. */
+  router.put('/cosmetics/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const cosmetic: CosmeticDefinition = { ...req.body, id: req.params.id };
+    const problems = cosmeticProblems(cosmetic);
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+
+    if (versionId) {
+      const result = await draftEditor.upsertCosmetic(versionId, cosmetic);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, cosmetics: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const tooMany = content.getCosmetic(cosmetic.id) ? null : cosmeticCountProblem(Object.keys(content.getAllCosmetics()).length + 1);
+      if (tooMany) { res.status(400).json({ error: tooMany }); return; }
+      const result = await content.addOrUpdateCosmetic(cosmetic);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, cosmetics: content.getAllCosmetics() });
+    }
+  });
+
+  /** Delete a cosmetic. Supports ?versionId= for draft editing. */
+  router.delete('/cosmetics/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteCosmetic(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, cosmetics: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteCosmetic(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, cosmetics: content.getAllCosmetics() });
+    }
+  });
+
+  // ── Season endpoints ─────────────────────────────────────
+
+  router.get('/seasons', (_req, res) => {
+    res.json({ seasons: getContentStore().getAllSeasons() });
+  });
+
+  /** Add or update a season. Supports ?versionId= for draft editing. */
+  router.put('/seasons/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const season: SeasonDefinition = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertSeason(versionId, season);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, seasons: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const others = Object.values(content.getAllSeasons()).filter(other => other.id !== season.id);
+    const tooMany = seasonCountProblem(others.length + 1);
+    const problems = [...seasonProblemsIn(season, id => content.getCosmetic(id), new Set(Object.keys(content.getAllArenas())), others), ...(tooMany ? [tooMany] : [])];
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateSeason(season);
+    res.json({ success: true, seasons: content.getAllSeasons() });
+  });
+
+  /** Delete a season. Supports ?versionId= for draft editing. */
+  router.delete('/seasons/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteSeason(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, seasons: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteSeason(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, seasons: content.getAllSeasons() });
+  });
+
+  /** The season under way on this server, the next one and the last few, with their standings. */
+  router.get('/season-status', (_req, res) => {
+    res.json(getPlayerManager().seasons.status());
+  });
+
+  // ── Arena endpoints ─────────────────────────────────────
+
+  router.get('/arenas', (_req, res) => {
+    res.json({ arenas: getContentStore().getAllArenas() });
+  });
+
+  /** Add or update an arena. Supports ?versionId= for draft editing. */
+  router.put('/arenas/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const arena: ArenaDefinition = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertArena(versionId, arena);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, arenas: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const others = Object.values(content.getAllArenas()).filter(other => other.id !== arena.id);
+    const tooMany = arenaCountProblem(others.length + 1);
+    const problems = [...arenaProblemsIn(arena, id => content.getCosmetic(id)), ...(tooMany ? [tooMany] : [])];
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateArena(arena);
+    res.json({ success: true, arenas: content.getAllArenas() });
+  });
+
+  /** Delete an arena. Supports ?versionId= for draft editing. */
+  router.delete('/arenas/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteArena(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, arenas: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteArena(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, arenas: content.getAllArenas() });
+  });
+
+  /** The teams, rounds and tournaments of every arena on this server, in numbers. */
+  router.get('/arena-status', (_req, res) => {
+    res.json(getPlayerManager().arenas.status());
+  });
+
+  // ── Faction endpoints ────────────────────────────────────
+
+  router.get('/factions', (_req, res) => {
+    res.json({ factions: getContentStore().getAllFactions() });
+  });
+
+  /** Add or update a faction. Supports ?versionId= for draft editing. */
+  router.put('/factions/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const faction: FactionDefinition = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertFaction(versionId, faction);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, factions: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const { factions = [], quests, shops } = content.toSnapshot();
+    const problems = factionProblemsIn(faction, id => content.getCosmetic(id), { factions, quests, shops });
+    if (problems.length > 0) { res.status(400).json({ error: problems.join(' '), problems }); return; }
+    await content.addOrUpdateFaction(faction);
+    res.json({ success: true, factions: content.getAllFactions() });
+  });
+
+  /** Delete a faction. Supports ?versionId= for draft editing. */
+  router.delete('/factions/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteFaction(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, factions: toRecord(result.entries) });
+      return;
+    }
+    const content = getContentStore();
+    const result = await content.deleteFaction(req.params.id);
+    if (!result.success) { res.status(400).json({ error: result.error }); return; }
+    res.json({ success: true, factions: content.getAllFactions() });
+  });
+
+  // ── Emote endpoints ──────────────────────────────────────
+
+  router.get('/emotes', (_req, res) => {
+    res.json({ emotes: getContentStore().getAllEmotes() });
+  });
+
+  /** Add or update an emote or victory pose. Supports ?versionId= for draft editing. */
+  router.put('/emotes/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    const emote: EmoteDefinition = { ...req.body, id: req.params.id };
+    if (versionId) {
+      const result = await draftEditor.upsertEmote(versionId, emote);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, emotes: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.addOrUpdateEmote(emote);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, emotes: content.getAllEmotes() });
+    }
+  });
+
+  /** Delete an emote. Supports ?versionId= for draft editing. */
+  router.delete('/emotes/:id', async (req, res) => {
+    const versionId = req.query.versionId as string | undefined;
+    if (versionId) {
+      const result = await draftEditor.deleteEmote(versionId, req.params.id);
+      if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
+      res.json({ success: true, emotes: toRecord(result.entries) });
+    } else {
+      const content = getContentStore();
+      const result = await content.deleteEmote(req.params.id);
+      if (!result.success) { res.status(400).json({ error: result.error }); return; }
+      res.json({ success: true, emotes: content.getAllEmotes() });
+    }
+  });
+
   // ── Quest endpoints ─────────────────────────────────────
 
   /** List all quests. */
@@ -1407,6 +1838,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.json({ success: true, quests: toRecord(result.entries) });
     } else {
       const content = getContentStore();
+      const places = { rooms: content.getWorld().tiles, tileTypes: Object.values(content.getAllTileTypes()) };
+      const problems = questFactionProblems(quest, Object.values(content.getAllQuests()), id => content.getFaction(id), places);
+      if (problems.length > 0) { res.status(400).json({ error: problems.join(' ') }); return; }
       await content.addOrUpdateQuest(quest);
       res.json({ success: true, quests: content.getAllQuests() });
     }
@@ -1444,6 +1878,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.put('/dungeons/:id', async (req, res) => {
     const versionId = req.query.versionId as string | undefined;
     const dungeon = req.body;
+    if (dungeon.roguelike && dungeon.floors === undefined) dungeon.floors = [];
     if (!dungeon.id || !dungeon.name || !Array.isArray(dungeon.floors)) {
       res.status(400).json({ error: 'Missing required fields: id, name, floors' });
       return;
@@ -1460,7 +1895,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         return;
       }
     }
-    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonGridProblems(dungeon), ...dungeonRecordProblems(dungeon)];
+    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonGridProblems(dungeon), ...dungeonRecordProblems(dungeon), ...dungeonRoguelikeProblems(dungeon)];
     if (factorProblems.length > 0) {
       res.status(400).json({ error: factorProblems.join(' ') });
       return;
@@ -1615,8 +2050,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.put('/tile-types/:id', async (req, res) => {
     const versionId = req.query.versionId as string | undefined;
     const tileTypeId = req.params.id;
-    const { name, icon, color, traversable, requiredItemId, entryRequirements } = req.body as {
-      name?: string; icon?: string; color?: string; traversable?: boolean; requiredItemId?: string; entryRequirements?: unknown;
+    const { name, icon, color, traversable, requiredItemId, entryRequirements, look } = req.body as {
+      name?: string; icon?: string; color?: string; traversable?: boolean; requiredItemId?: string; entryRequirements?: unknown; look?: TileTypeLook | null;
     };
 
     if (!name || typeof name !== 'string') {
@@ -1637,8 +2072,21 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: 'error' in typeEffects ? typeEffects.error : 'A tile type without effects leaves them out.' });
       return;
     }
+    const typeHarvest = parseHarvest(req.body.harvest);
+    if ('error' in typeHarvest || typeHarvest.harvest === 'none') {
+      res.status(400).json({ error: 'error' in typeHarvest ? typeHarvest.error : 'A tile type without a harvest node leaves it out.' });
+      return;
+    }
 
-    const def = {
+    const lookProblems = look ? tileLookProblems(tileTypeId, look) : [];
+    if (lookProblems.length > 0) {
+      res.status(400).json({ error: lookProblems.join(' ') });
+      return;
+    }
+
+    // keep-when-absent: no `look` keeps the stored one, null clears it
+    const keepsLook = look === undefined;
+    const def: TileTypeDefinition = {
       id: tileTypeId,
       name,
       icon: icon ?? '',
@@ -1647,15 +2095,19 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       requiredItemId: requiredItemId || undefined,
       entryRequirements: normalizeRoomRequirements(entryRequirements),
       effects: typeEffects.effects,
+      look: look ?? undefined,
+      harvest: typeHarvest.harvest,
     };
 
     if (versionId) {
-      const result = await draftEditor.upsertTileType(versionId, def);
+      const result = await draftEditor.upsertTileType(versionId, def, keepsLook);
       if (!result.success) { res.status(result.status).json({ error: result.error }); return; }
       res.json({ success: true, tileTypes: toRecord(result.entries) });
     } else {
       const content = getContentStore();
-      await content.addOrUpdateTileType(def);
+      const locked = lockedByStandingProblem({ tileTypes: [def] }, Object.values(content.getAllQuests()));
+      if (locked) { res.status(400).json({ error: locked }); return; }
+      await content.addOrUpdateTileType(keepsLook ? { ...def, look: content.getTileType(tileTypeId)?.look } : def);
       res.json({ success: true, tileTypes: content.getAllTileTypes() });
     }
   });
@@ -1828,6 +2280,8 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   // ── Version endpoints ──────────────────────────────────────
 
+  registerThemeSubmissionRoutes(router, { accountStore, playerManager: getPlayerManager, draftEditor, submissions: themeSubmissions });
+
   registerVersionToolRoutes(router, { adminAuth, versionStore: getVersionStore, contentStore: getContentStore, draftEditor, assetStore, deploySchedule });
   registerTransferRoutes(router, { versionStore: getVersionStore, contentStore: getContentStore, assetStore });
 
@@ -1905,8 +2359,17 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
     const worldEventsRecord = snapshot.worldEvents !== undefined
       ? toRecord(snapshot.worldEvents)
       : getContentStore().getAllWorldEvents();
+    const live = liveContentOf(getContentStore());
     const mapSceneryRecord = toRecord(draftEditor.getContentArray('mapScenery', snapshot) as MapSceneryDefinition[]);
-    const cutscenesRecord = toRecord(cutscenesOf(snapshot, liveScenes(getContentStore())) ?? []);
+    const cutscenesRecord = toRecord(cutscenesOf(snapshot, live) ?? []);
+    const loreRecord = toRecord(loreOf(snapshot, live) ?? []);
+    const bossSchedulesRecord = toRecord(draftEditor.getContentArray('bossSchedules', snapshot) as BossSchedule[]);
+    const themesRecord = toRecord(draftEditor.getContentArray('themes', snapshot) as ThemeDefinition[]);
+    const cosmeticsRecord = toRecord(draftEditor.getContentArray('cosmetics', snapshot) as CosmeticDefinition[]);
+    const seasonsRecord = toRecord(draftEditor.getContentArray('seasons', snapshot) as SeasonDefinition[]);
+    const arenasRecord = toRecord(draftEditor.getContentArray('arenas', snapshot) as ArenaDefinition[]);
+    const factionsRecord = toRecord(draftEditor.getContentArray('factions', snapshot) as FactionDefinition[]);
+    const emotesRecord = toRecord(draftEditor.getContentArray('emotes', snapshot) as EmoteDefinition[]);
     const henchmenRecord = snapshot.henchmen !== undefined
       ? toRecord(snapshot.henchmen)
       : getContentStore().getAllHenchmen();
@@ -1918,7 +2381,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       const liveSchedules = getContentStore().getAllSkillSlotSchedules();
       for (const [cn, sl] of Object.entries(liveSchedules)) skillSlotSchedulesRecord[cn] = sl;
     }
-    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, world: snapshot.world });
+    res.json({ monsters: monstersRecord, items: itemsRecord, zones: zonesRecord, encounters: encountersRecord, sets: setsRecord, shops: shopsRecord, henchmen: henchmenRecord, tileTypes: tileTypesRecord, recipes: recipesRecord, npcs: npcsRecord, quests: questsRecord, dungeons: dungeonsRecord, skills: skillsRecord, skillSlotSchedules: skillSlotSchedulesRecord, designNotes: designNotesRecord, worldEvents: worldEventsRecord, bossSchedules: bossSchedulesRecord, mapScenery: mapSceneryRecord, cutscenes: cutscenesRecord, lore: loreRecord, themes: themesRecord, cosmetics: cosmeticsRecord, seasons: seasonsRecord, arenas: arenasRecord, factions: factionsRecord, emotes: emotesRecord, gameRules: draftEditor.gameRulesOf(snapshot), world: snapshot.world });
   });
 
   /** Rename a draft version. */
@@ -1957,22 +2420,9 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
 
   /** Publish a draft version (freeze it). */
   router.post('/versions/:id/publish', async (req, res) => {
-    const versions = getVersionStore();
-    const tooNew = needsProblem(versions.get(req.params.id)?.needs);
-    if (tooNew) {
-      res.status(409).json({ error: tooNew });
-      return;
-    }
-    if (versions.get(req.params.id)?.status === 'draft') {
-      const problems = findContentProblems(await loadForChecks(versions, req.params.id, getContentStore()));
-      if (problems.length > 0) {
-        res.status(400).json({ error: formatPublishRefusal(problems), problems });
-        return;
-      }
-    }
-    const result = await versions.publish(req.params.id);
+    const result = await publishChecked(getVersionStore(), req.params.id, getContentStore());
     if (!result.success) {
-      res.status(400).json({ error: result.error });
+      res.status(result.status).json({ error: result.error, problems: result.problems });
       return;
     }
     res.json({ success: true, version: result.version });
@@ -2025,7 +2475,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
       res.status(400).json({ error: result.error });
       return;
     }
-    res.json({ success: true, relocated: result.relocated, warnings: result.warnings });
+    res.json({ success: true, relocated: result.relocated, warnings: result.warnings, backup: result.backup });
   });
 
   // Last, so it sees errors thrown by every upload route above — including the

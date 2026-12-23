@@ -76,6 +76,7 @@ function setup(className: string, inventory: Record<string, number>, equipment: 
   };
   const worldCache = {
     getSkillContent: () => ({ skills: SKILLS }),
+    getEmotes: () => [],
     getSlotSchedule: () => [{ type: 'active', unlocksAtLevel: 1 }],
     getSkill: (id: string) => SKILLS[id as keyof typeof SKILLS] ?? null,
     contentGeneration: 0,
@@ -102,6 +103,17 @@ const EMPTY = { mainhand: null, offhand: null };
 
 let roomsFound = new Map<string, MapRoomsFound>();
 
+it('names one damage type for the hero, that of the attack skill if it has one', () => {
+  const swing: Record<string, unknown> = { id: 'swing', name: 'Swing', className: 'Knight', type: 'attack', sortOrder: 0, unlockLevel: 1, description: '', recovery: 2 };
+  const t = setup('Knight', {}, EMPTY);
+  const header = () => document.querySelector('.charitems-passive-info em')!.textContent;
+  expect(header()).toBe('physical');
+  t.worldCache.getSkillContent = () => ({ skills: { ...SKILLS, swing: { ...swing, damageType: 'cold' } } }) as never;
+  t.push(makeState('Knight', {}, EMPTY));
+  expect(header()).toBe('cold');
+  expect(document.querySelector('#charitems')!.textContent).toContain('Attack cold');
+});
+
 it('asks before throwing away a returned gift, shows when a gift goes back, and blocks gold that does not fit', async () => {
   const t = setup('Knight', {}, EMPTY, { mailbox: [
     { id: 'g1', fromUsername: 'bo', gold: 5, sentAt: 1, returned: true },
@@ -111,6 +123,24 @@ it('asks before throwing away a returned gift, shows when a gift goes back, and 
   expect(document.querySelector('[data-mb-action="deny"][data-entry-id="g2"]')).toBeTruthy();
   expect([...document.querySelectorAll('.mailbox-expiry')].map(el => el.textContent)).toEqual(['Goes back to them in 3 days']);
   expect(document.querySelector<HTMLButtonElement>('[data-mb-action="accept"][data-entry-id="g2"]')!.disabled).toBe(true);
+  t.screen.onDeactivate();
+});
+
+it('has a Factions tab only while a faction knows the hero', () => {
+  const t = setup('Knight', {}, EMPTY);
+  const tab = () => [...document.querySelectorAll<HTMLElement>('.hero-segments button')].find(b => b.textContent === 'Factions');
+  const known = makeState('Knight', {}, EMPTY);
+  Object.assign(known.character!, { reputation: { owls: 5 } });
+  Object.assign(t.worldCache, { isLoaded: true, getFaction: () => ({ id: 'owls', name: 'Owls', description: '', min: 0, max: 9, killFloor: 0, killCap: 9, tiers: [{ name: 'New', at: 0 }] }) });
+  expect(tab()).toBeUndefined();
+  t.push(known);
+  tab()!.click();
+  const shown = () => document.querySelector<HTMLElement>('[data-hero-tab]')!.dataset.heroTab;
+  expect(shown()).toBe('factions');
+  expect(document.querySelector('.hero-pane-factions')!.textContent).toContain('Standing 5');
+  t.push(makeState('Knight', {}, EMPTY));
+  expect(tab()).toBeUndefined();
+  expect(shown()).toBe('gear');
   t.screen.onDeactivate();
 });
 
@@ -200,6 +230,15 @@ describe('CharItemsScreen', () => {
     t.screen.onDeactivate();
   });
 
+  it('offers only to take what the Market sent', () => {
+    setup('Knight', {}, EMPTY, { mailbox: [
+      { id: 'a', fromUsername: 'Market', gold: 95, sentAt: 0, returned: true, market: 'sold' },
+      { id: 'b', fromUsername: 'Market', itemId: 'rusty_sword', quantity: 1, sentAt: 0, returned: true, market: 'unsold' },
+    ] });
+    expect([...document.querySelectorAll('.mailbox-note')].map(el => el.textContent)).toEqual(['(for something you sold)', '(didn\'t sell)']);
+    expect([...document.querySelectorAll<HTMLElement>('.mailbox-actions [data-mb-action]')].map(el => el.dataset.mbAction)).toEqual(['accept', 'accept']);
+  });
+
   it('shows a renamed item in the mailbox', () => {
     const gift = { id: 'g1', itemId: 'old_boot', quantity: 1, fromUsername: 'friend' };
     const t = setup('Knight', {}, { mainhand: 'rusty_sword' }, { mailbox: [gift] });
@@ -236,6 +275,22 @@ describe('CharItemsScreen', () => {
 
     expect(accept().disabled).toBe(true);
     t.screen.onDeactivate();
+  });
+
+  it('shows the look of the worn set on the portrait, and drops it with the piece', () => {
+    const look = { effect: 'frost', color: '#8fd8ff' };
+    const wearing = (equipment: Record<string, string | null>) => ({
+      ...makeState('Knight', {}, equipment),
+      setDefinitions: { rime: { id: 'rime', name: 'Rime', itemIds: ['rusty_sword'], breakpoints: [{ piecesRequired: 1, bonuses: {}, look }] } },
+    } as unknown as ServerStateMessage);
+    const t = setup('Knight', {}, EMPTY);
+    const layer = () => document.querySelector('.hero-portrait > .set-look');
+    expect(layer()).toBeNull();
+    t.push(wearing({ ...EMPTY, mainhand: 'rusty_sword~u1' }));
+    expect(layer()!.getAttribute('data-effect')).toBe('frost');
+    expect(layer()!.children).toHaveLength(0);
+    t.push(wearing(EMPTY));
+    expect(layer()).toBeNull();
   });
 
   it('tries failed class art again once failures are forgotten', () => {
@@ -483,6 +538,20 @@ describe('CharItemsScreen', () => {
     });
   });
 
+  describe('solo help', () => {
+    const row = () => [...document.querySelectorAll('.hero-stat-row')].find(el => el.textContent!.includes('On your own'));
+
+    it('has a row on Stats only while the class has some', () => {
+      const t = setup('Archer', {}, EMPTY);
+      expect(row()).toBeUndefined();
+      t.push({ ...makeState('Archer', {}, EMPTY), soloHelp: 10 } as ServerStateMessage);
+      expect(row()!.querySelector('.hero-stat-row-value')!.textContent).toBe('10%');
+      expect(row()!.textContent).toContain('It fades from 6 levels above and ends at 10.');
+      t.push(makeState('Archer', {}, EMPTY));
+      expect(row()).toBeUndefined();
+    });
+  });
+
   describe('XP gauge', () => {
     const rate = () => document.querySelector('.charitems-xp-gauge-rate')!.textContent;
     const level = () => document.querySelector('.charitems-xp-gauge-level')!.textContent;
@@ -666,7 +735,7 @@ describe('CharItemsScreen', () => {
       expect(q('.items-modal-total')!.textContent).toBe('Total: 3 gold');
 
       q('.items-modal-confirm')!.click();
-      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('old_boot', 3);
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('old_boot', 3, 100);
       expect(q('.item-popup')).toBeNull();
     });
 
@@ -677,7 +746,27 @@ describe('CharItemsScreen', () => {
       expect(q('.items-modal-count-row')).toBeNull();
       expect(q('.items-modal-total')!.textContent).toBe('Total: 1 gold');
       q('.items-modal-confirm')!.click();
-      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('rusty_sword', 1);
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('rusty_sword', 1, 100);
+    });
+
+    it('shows what selling pays here, and sends the rate the prompt was made with', () => {
+      const t = setup('Knight', { crown: 2 }, EMPTY);
+      const at = (sellPercent: number) => {
+        const state = makeState('Knight', { crown: 2 }, EMPTY);
+        t.push({ ...state, sellPercent, itemDefinitions: { ...state.itemDefinitions, crown: { id: 'crown', name: 'Crown', rarity: 'common', value: 90 } } });
+      };
+      at(50);
+      t.openInventoryItem('crown');
+      expect(q('.popup-action-sell')!.textContent).toBe('Sell (45g each)');
+      at(25);
+      expect(q('.popup-action-sell')!.textContent).toBe('Sell (22g each)');
+      at(50);
+      q('.popup-action-sell')!.click();
+      q('.items-modal-max')!.click();
+      expect(q('.items-modal-total')!.textContent).toBe('Total: 90 gold');
+      at(25);
+      q('.items-modal-confirm')!.click();
+      expect(t.gameClient.sendShopSell).toHaveBeenCalledWith('crown', 2, 50);
     });
 
     it('goes back to the item when a sale is cancelled', () => {
@@ -942,7 +1031,7 @@ describe('dragging items', () => {
     expect(document.querySelector('.items-modal-warning')!.textContent).toContain('In a loadout');
     document.querySelector<HTMLElement>('.items-modal-plus')!.click();
     document.querySelector<HTMLElement>('.items-modal-confirm')!.click();
-    expect(t.gameClient.sendShopSell).toHaveBeenCalledExactlyOnceWith('old_boot', 2);
+    expect(t.gameClient.sendShopSell).toHaveBeenCalledExactlyOnceWith('old_boot', 2, 100);
   });
 
   it('takes no quest item for sale', () => {

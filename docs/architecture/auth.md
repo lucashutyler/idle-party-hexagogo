@@ -14,11 +14,13 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
    - **The code.** `POST /auth/login-code { loginId, code }` strips spaces, needs exactly 6 digits, and calls `TokenStore.submitCode`, which compares with `crypto.timingSafeEqual`. A match consumes the login, marks the account verified, checks deactivation and starts the session on that response (`{ status: 'approved', email, username }`). A miss answers `{ status: 'pending', error }`. The fifth miss deletes the login and its link token, and that answer, like any later one, is `{ status: 'expired' }`.
    - **The link, in the same browser.** `ApproveScreen` posts `POST /auth/approve { token }` on load. `TokenStore.approveFromLink(token, deviceToken)` approves the login only when the device token matches `requesterDevice`; the route then marks the account verified and answers `{ success: true }`, and the asking tab's next poll gets the session. From any other browser it approves nothing, answers `{ needsCode: true }` (the page asks for the code on the screen that asked), and the link stays usable until it expires. An unknown or expired token is a 401.
 
-`startSession(req, res, login, account, flow)` in `authRoutes.ts` (use up the invite link, regenerate, save, `addSessionRecord`, respond) is shared by `/auth/login-status`, `/auth/login-code` and `/auth/verify`.
+`startSession(req, res, login, account, flow)` in `authRoutes.ts` (use up the invite link, check for a place, regenerate, save, `addSessionRecord`, respond) is shared by `/auth/login-status`, `/auth/login-code` and `/auth/verify`.
 
 **Sign-in limits.** `SlidingWindowLimiter` (`server/src/RateLimiter.ts`, `tryTake(key)`, `allows(key)`, `prune()`) counts takes per key in a rolling window; refused takes don't count. In production `POST /auth/login` needs room under three limits before `AccountStore.createAccount` runs: 3 per 10 minutes per email + `req.ip`, 8 per hour per email, and 100 per 10 minutes per `req.ip`. A sign-in email counts against all three or, when any one is full, none. A refusal is logged and answers `200 { error: 'Too many sign-in emails. ...' }`, which `LoginScreen` shows. `POST /auth/login-code` has its own limit of 100 tries per 10 minutes per `req.ip`. The limiters are pruned on `TokenStore`'s 5-minute cleanup tick (`TokenStore.pruneWithCleanup`). `req.ip` is the address the nearest proxy saw (`trust proxy` is 1 and the nginx template appends `$remote_addr` to `X-Forwarded-For`), so behind a further proxy or CDN it is that edge's address, which many players can share; the per-IP limits are set high for that reason.
 
 **Sign-in emails and notification emails** share a sender but nothing else. Sign-in emails have their own SES client, no queue, no daily limit and no configuration set, and `Account.emailProblem` never stops them (see `notifications.md` → Email).
+
+**Linking Discord** is not a way to sign in: it needs a signed-in session, and only says where notifications go (see `notifications.md` → Discord).
 
 **Login screen.** `LoginScreen` is a real form with a labelled email field and an "Email me a sign-in code" button; errors are `role=alert`. After sending it shows "Check your email" with the address, a labelled code field (`inputmode=numeric`, `autocomplete=one-time-code`), a Sign in button, a resend button and "Use a different email". The form's submit goes to the code while the code field is up. `EmailSignIn` (`client/src/network/EmailSignIn.ts`) holds the current `loginId`, runs the poll and posts the code with it, and treats a code result like a poll result: approved enters the game (`App.enterAfterSignIn`), expired returns to the form, suspended opens the suspension screen, and a refused code shows in the alert line (`showCodeError`). Answers for a `loginId` it has left are dropped. While a code is being checked, a poll answering `expired` is ignored: a right code ends the login on the server before the code's own answer (which waits on the account and session writes) arrives. Resend posts `/auth/login` again for the same address and restarts the poll; "Use a different email" stops polling and returns to the form. An expired sign-in returns to the form with a message.
 
@@ -26,7 +28,7 @@ Auth is handled over REST (`/auth/*`), not WebSocket. Sessions use `express-sess
 
 With `SERVER_ROLE=staging` (`server/src/serverRole.ts`; anything else is a live server) sign-in works as on localhost: `POST /auth/login` answers with a token, the client redeems it at `/auth/verify`, and no email is sent. A new address makes a new account, which then picks a username. Up to 100 sign-ins per IP in 10 minutes. `INVITE_ONLY` still applies when set. Nobody proves they own an address, so whoever types an `ADMIN_EMAILS` address is a super admin: use one nobody can guess, never a real one, and keep no real player data there. Notification emails are always off.
 
-`GET /api/server-info` (public) gives the role, `SERVER_NAME` and game version. The game shows the "Test server" bar from it, and the World Manager a TEST label.
+`GET /api/server-info` (public) gives the role, `SERVER_NAME`, game version and whether the world is full. The game shows the "Test server" bar from it, and the World Manager a TEST label.
 
 ## WebSocket auth via session cookie
 
@@ -65,7 +67,27 @@ A persistent `_dt` cookie (UUID, 10-year expiry, httpOnly) is set on every reque
 
 Setting `INVITE_ONLY=true` restricts `POST /auth/login` to an allow list: anyone with an admin role (see below) is always allowed, plus any email added to the admin-managed invite list. The check runs before `AccountStore.createAccount()`, so a rejected email never gets an account record created. Rejection returns `200 { error: '...' }` (no `inviteOnly` flag — mirrors the existing generic-error path in `LoginScreen`/`App.handleEmailLogin`, no dedicated screen needed since the rejection only ever happens pre-session). When `INVITE_ONLY` is unset or `false` (the default), login is unrestricted as before.
 
-The invite list itself is persisted via `InviteListStore` (`server/src/auth/InviteListStore.ts`, `data/invite-list.json`) and managed from the admin dashboard's **Invite List** tab (only shown in the sidebar when `INVITE_ONLY=true` — see `docs/architecture/admin-dashboard.md`) via `GET/POST /api/admin/invite-list` and `DELETE /api/admin/invite-list/:email`. The gate calls `grantedAdminRole()`, so promoting someone in the dashboard also lets them sign in. It deliberately uses the *granted* role rather than the effective one, so a suspended admin falls through to the deactivated branch below and gets the appeal flow instead of a generic "invite-only" rejection.
+The invite list itself is persisted via `InviteListStore` (`server/src/auth/InviteListStore.ts`, `data/invite-list.json`) and managed from the admin dashboard's **New players** tab (see `docs/architecture/admin-dashboard.md`) via `GET/POST /api/admin/invite-list` and `DELETE /api/admin/invite-list/:email`. The gate calls `grantedAdminRole()`, so promoting someone in the dashboard also lets them sign in. It deliberately uses the *granted* role rather than the effective one, so a suspended admin falls through to the deactivated branch below and gets the appeal flow instead of a generic "invite-only" rejection.
+
+### When the world is full
+
+A world takes in new players until `playerCap` places are taken (1000 by default). `WorldPlaces` (`server/src/auth/WorldPlaces.ts`) counts them and decides who may come in.
+
+**What holds a place**: an account with a username, not suspended, that is online or was in the game within `activeDays` (30 by default). `lastActiveAt` is only written on connecting and leaving, so the count also asks who is online, and choosing the first name sets it. An account that never connected goes by `createdAt`. Accounts without a name don't count, since anybody can type any address. The count is made from `accounts.json` each time, so a restart or a suspension needs nothing.
+
+**Who gets in when it is full** (`admits(email)`): everyone who has a character, however long they were away; anyone with an admin role; anyone on the invite list; anyone who came by a friend's invite link, also when they left before choosing a name. Invited players go past the cap, with no second limit.
+
+**Where it is checked:**
+
+- `startSession`, after the invite link is used up. So code, link and the sign-in without email on localhost and test servers follow one rule. The answer is `{ status: 'expired', error, worldFull: true }`, or 403 from `/auth/verify`, and no session starts.
+- `POST /auth/username`, for somebody who was signed in without a name: 403 `{ error, worldFull: true }`. The check and `setUsername` run without an `await` between them, so two people can't both take the last place. An invite link they need is used up first, so two people can't share one.
+- **Not** `POST /auth/login`: refusing there would tell anyone which addresses play here. The sign-in screen says that the world is full before an address is typed, from `worldFull` in `GET /api/server-info` (at most 10 seconds old).
+
+An invite-only server needs an invite anyway, so `worldFull` is left out there. Lowering the cap removes nobody.
+
+**On screen.** `LoginScreen` has one card for the invite and the full world, so a small phone gets one block. The name screen has "Use a different email", which signs out. The invite window says that links still work.
+
+The settings are in the World Manager → New players, not in `.env`, so raising the cap needs no restart. They aren't content: no draft, deploy or bundle carries them. `WorldSettingsStore` keeps them (see `persistence.md`).
 
 ### Invite links
 

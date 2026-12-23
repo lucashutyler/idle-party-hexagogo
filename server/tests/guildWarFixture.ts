@@ -92,6 +92,7 @@ export class WarWorld {
   readonly settings: Partial<GuildWarSettings> = { minFighterLevel: 1, minGuildMembers: 1, minMemberHours: 0 };
   readonly items = { ...ITEMS };
   readonly quests: Record<string, QuestDefinition> = {};
+  accountNames = [...NAMES];
   private readonly content = Object.assign(itemRulesContent({ items: this.items, quests: this.quests }), {
     getWorld: () => ({ tiles: this.tiles, startTile: { col: 0, row: 0 }, defaultMapId: 'overworld', maps: [{ id: 'overworld', name: 'Overworld', startTile: { col: 0, row: 0 } }], guildWar: this.settings }),
     getTileById: (id: string) => this.tiles.find(t => t.id === id),
@@ -128,8 +129,8 @@ export class WarWorld {
     const grid = new HexGrid();
     for (const tile of this.tiles) grid.addTile(new HexTile(offsetToCube(tile), 'town', 'z', tile.id));
     const accounts = {
-      findByUsername: (name: string) => (NAMES.includes(name) ? { username: name } : null),
-      getAllUsernames: () => NAMES,
+      findByUsername: (name: string) => (this.accountNames.includes(name) ? { username: name } : null),
+      getAllUsernames: () => this.accountNames,
       updateLastActive: vi.fn().mockResolvedValue(undefined),
     } as unknown as AccountStore;
     this.pm = new PlayerManager(wrapGrids(grid), this.content, guildStore, accounts, disk.playerStore, disk.mailboxStore, disk.journalStore, undefined, undefined, disk.warStore);

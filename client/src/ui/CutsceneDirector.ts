@@ -5,20 +5,17 @@ import { t } from '../i18n';
 import { cutsceneKey } from '../network/CutsceneAcks';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
+import { finderPromptKey } from './dungeonFinderText';
 import { showMapToast } from './MapToast';
 import { hasOpenWindow } from './ModalStack';
 import { partyCards } from './PartyInviteCard';
-import { cutsceneShowing, setCutsceneShowing } from './stageGate';
+import { DOCKED_PANELS, cutsceneShowing, isChatting, setCutsceneShowing } from './stageGate';
 import { holdToasts } from './Toast';
 
 export const CUTSCENE_QUIET_MS = 1800;
 export const CUTSCENE_RETRY_MS = 60_000;
 export const REPLAY_REPLY_MS = 10_000;
 const CHECK_MS = 250;
-/** Panels beside the game that players leave open. */
-const DOCKED = '.map-view-banner, #screen-map[data-sheet="side"] .room-sheet';
-const TEXT_FIELD = 'textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="button"], [type="range"])';
-const COARSE_POINTER = '(pointer: coarse)';
 
 interface Stage {
   open(script: CutsceneScript, viewer: CutsceneViewer, onClose: (end: CutsceneEnd) => void): CutsceneOverlay;
@@ -199,7 +196,6 @@ export class CutsceneDirector {
 
   /** Anything here restarts the quiet time a scene needs before it covers the game. */
   private isBusy(): boolean {
-    const { chatOpen, chatLayout, chatTyping } = document.body.dataset;
     return document.hidden
       || document.getElementById('splash') !== null
       || cutsceneShowing()
@@ -208,10 +204,8 @@ export class CutsceneDirector {
       || (this.touched instanceof Node && this.touched.isConnected)
       || this.gameClient.lastRecap !== null
       || this.opts.resultPending()
-      || (chatOpen === '1' && chatLayout !== 'column')
-      || chatTyping !== undefined
-      || isWriting()
-      || hasOpenWindow(DOCKED);
+      || isChatting()
+      || hasOpenWindow(DOCKED_PANELS);
   }
 
   private async startReplay(replay: Replay, scene: CutsceneScript | null): Promise<void> {
@@ -279,16 +273,19 @@ export class CutsceneDirector {
     if (this.shown && cutsceneKey(this.shown) === cutsceneKey(showing)) this.overlay?.close('replaced');
   }
 
-  /** Invite cards sit under the scene, so one that comes in meanwhile is named on it. */
+  /** Invite cards sit under the scene and the dungeon finder waits for it, so what comes in meanwhile is named on it. */
   private noteParty(state: ServerStateMessage): void {
     const fresh = [...this.partyCardKeys(state)].filter(key => !this.cardsAtStart.has(key));
     const text = fresh.length === 0 ? null
-      : fresh.some(key => key.startsWith('invite:')) ? t('cutscene.partyInvite') : t('cutscene.joinRequest');
+      : fresh.some(key => key.startsWith('finder:')) ? t('cutscene.dungeonGroup')
+        : fresh.some(key => key.startsWith('invite:')) ? t('cutscene.partyInvite') : t('cutscene.joinRequest');
     this.overlay?.setNotice(text);
   }
 
   private partyCardKeys(state: ServerStateMessage | null): Set<string> {
-    return new Set((state ? partyCards(state) : []).filter(card => card.kind !== 'trip').map(card => card.key));
+    const keys = new Set((state ? partyCards(state) : []).filter(card => card.kind !== 'trip').map(card => card.key));
+    const finder = finderPromptKey(state);
+    return finder ? keys.add(finder) : keys;
   }
 
   private viewer(): CutsceneViewer {
@@ -299,12 +296,4 @@ export class CutsceneDirector {
       npcArtworkUrl: id => this.worldCache.getNpc(id)?.artworkUrl,
     };
   }
-}
-
-/** Chat beside the game holds the keyboard from the start on a computer, so an empty field alone doesn't count there. */
-function isWriting(): boolean {
-  const field = document.activeElement;
-  if (!field?.matches(TEXT_FIELD)) return false;
-  if (window.matchMedia?.(COARSE_POINTER).matches) return true;
-  return ((field as HTMLInputElement).value ?? field.textContent ?? '') !== '';
 }

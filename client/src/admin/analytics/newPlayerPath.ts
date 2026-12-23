@@ -15,7 +15,7 @@ export function newPlayerPathHtml({ firstSessions, trackingSince, rangeDays, tut
   const few = COLUMN_IDS.some(id => base[id].of > 0 && base[id].of < FEW_PLAYERS);
   return `
     ${few ? `<p class="analytics-note">Small numbers: a column with fewer than ${FEW_PLAYERS} players says little.</p>` : ''}
-    <div class="analytics-path">${table(['Step', ...headings], rows)}</div>
+    <div class="analytics-path">${table('New players, step by step', ['Step', ...headings], rows)}</div>
     ${rangeDays === 7 ? '<p class="analytics-note">Day 7 is always too soon here: nobody who joined in the last 7 days has got past it. Pick 30 days to see it.</p>' : ''}
     ${tutorialQuestId === null ? '<p class="analytics-note">Finishing the tutorial is left out until a quest ends it: mark one in Quests, or pick one in Analytics.</p>' : ''}
     <p class="analytics-note">Each share is of the new players who signed in, with the typical time from first being seen. The first day is day 1, in UTC, and coming back counts only players whose day has passed. Someone with no username yet is only under Everyone. Recording began ${trackingSince.slice(0, 10)}; nobody from before then is here.</p>

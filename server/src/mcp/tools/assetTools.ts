@@ -119,7 +119,7 @@ export function registerAssetTools(server: McpServer, deps: McpToolDeps): void {
   server.registerTool(
     'list_asset_kinds',
     {
-      description: 'List every kind of imagery these tools manage (monsters, items, rooms, room backdrops, map parchment, class portraits, the splash logo, icon sets, …) with its URL template, id format, file format (PNG, or WebP for map-sheet), shape requirement, and fallback chain. Also returns a `deferred` list of kinds that exist in the game but are not exposed here yet, with the reason for each.',
+      description: 'List every kind of imagery these tools manage (monsters, items, rooms, room backdrops, map parchment, class portraits, the splash logo, icon sets, …) with its URL template, id format, file format (PNG, or WebP for map-sheet), shape requirement, and fallback chain.',
       inputSchema: {},
     },
     async () => {

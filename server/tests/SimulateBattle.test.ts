@@ -171,6 +171,19 @@ describe('simulate_battle over HTTP', () => {
     expect(floor.notes).toEqual(['Left out of the fight: Guard. Hires can\'t enter a dungeon.']);
   });
 
+  it('spares a lone fighter part of the level gap under the version\'s own rule, but not in a dungeon', async () => {
+    const snapshot = store.toSnapshot();
+    const goblin = snapshot.monsters.find(m => m.id === 'goblin')!;
+    const { id } = await versions.createDraft('helped', null, { ...snapshot, gameRules: { soloHelp: { knightPercent: 75 } } });
+    const { id: plain } = await versions.createDraft('plain', null, snapshot);
+    const taken = async (versionId: string, extra: Partial<SimulateArgs> = {}) =>
+      (await simulate({ versionId, changes: [{ target: 'monster', id: goblin.id, field: 'level', value: 9 }], ...extra })).changed.partyTaken;
+    expect(await taken(id)).toBeLessThan(await taken(plain));
+    const same = async (extra: Partial<SimulateArgs>) => expect(await taken(id, extra)).toBe(await taken(plain, extra));
+    await same({ fight: { dungeonId: 'hall', floor: 1 } });
+    await same({ hires: [{ henchmanId: 'guard' }] });
+  });
+
   it('says when the fallback monsters stood in and when a hire is too strong to come', async () => {
     const { notes } = await simulate({ fight: { zoneId: 'quiet' }, hires: [{ henchmanId: 'titan' }] });
     expect(notes).toEqual([expect.stringContaining('fallback monsters'), expect.stringContaining('Titan')]);
@@ -326,8 +339,11 @@ describe('simulate_battle over HTTP', () => {
   it('runs one, lets two wait, turns the next away, and forgets those who hang up', async () => {
     const versionId = await toughDraft();
     const clients = await Promise.all([connect(), connect(), connect()]);
+    const queued = vi.spyOn(runnerModule.SimulationRunner.prototype, 'run');
     const long = clients.map(client => ask(client, { party: knight(), fight: { encounterId: 'duel' }, runs: 500, versionId }).catch(() => 'gone'));
-    await vi.waitFor(async () => expect((await simulate({ runs: 1 })).error).toMatch(/running or waiting/), 5000);
+    await vi.waitFor(() => expect(queued).toHaveBeenCalledTimes(3), 10_000);
+    queued.mockRestore();
+    expect((await simulate({ runs: 1 })).error).toMatch(/running or waiting/);
     await Promise.all(clients.map(client => client.close()));
     expect(await Promise.all(long)).toEqual(['gone', 'gone', 'gone']);
     await vi.waitFor(async () => expect(await simulate({ runs: 1 })).toHaveProperty('report'), 5000);

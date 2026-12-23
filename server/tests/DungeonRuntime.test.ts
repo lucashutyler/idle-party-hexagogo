@@ -40,7 +40,7 @@ function createFakeContentStore(dungeon: DungeonDefinition): ContentStore {
   return {
     getStartTile: () => ({ col: 0, row: 0 }),
     getMonster: () => ({ id: 'goblin', name: 'Goblin', hp: 10, damage: 2, drops: [], damageType: 'physical' }),
-    getItem: (id: string) => (id ? { id, name: id } : null),
+    getItem: (id: string) => (id ? { id, name: id, ...(id.startsWith('boots') ? { equipSlot: 'foot' } : {}) } : null),
     getAllMonsters: () => ({}),
     getAllItems: () => ({}),
     itemTable: () => ({}),
@@ -146,6 +146,27 @@ describe('Dungeon runtime (PartyBattleManager via PlayerManager)', () => {
     const result = pm.partyBattles.enterDungeon(partyId, DUNGEON_ID);
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error).toMatch(/class/i);
+  });
+
+  it('takes any copy of the entry item, worn or in the bags', async () => {
+    for (const worn of [true, false]) {
+      const { pm, partyId } = await setup(makeDungeon({ entryRequirements: { requiredItemId: 'boots' } }));
+      expect(pm.partyBattles.enterDungeon(partyId, DUNGEON_ID).success).toBe(false);
+      const session = pm.getSessionByUsername('alice')!;
+      if (worn) session['character']!.equipment.foot = 'boots~u1';
+      else session.addToInventory('boots~u1', 1);
+      expect(pm.partyBattles.enterDungeon(partyId, DUNGEON_ID).success).toBe(true);
+    }
+  });
+
+  it('never uses up an enhanced copy, and says why it is refused', async () => {
+    const { pm, partyId } = await setup(makeDungeon({ entryRequirements: { requiredItemId: 'boots', consumeRequiredItem: true } }));
+    const session = pm.getSessionByUsername('alice')!;
+    session.addToInventory('boots~u1', 1);
+    expect(pm.partyBattles.enterDungeon(partyId, DUNGEON_ID).error).toBe("alice needs a plain boots in their bags to enter. A worn or enhanced one doesn't count.");
+    session.addToInventory('boots', 1);
+    expect(pm.partyBattles.enterDungeon(partyId, DUNGEON_ID).success).toBe(true);
+    expect(session.getInventory()).toEqual({ 'boots~u1': 1 });
   });
 
   it('consumes the entry item when required', async () => {

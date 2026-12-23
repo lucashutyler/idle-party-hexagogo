@@ -168,6 +168,17 @@ describe('guild forms', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('says a mute covers alliance chat while the guild has an alliance', () => {
+    const t = fakeClient(guild());
+    openGuildMuteForm(t.game, 'bob');
+    expect(dialog()!.textContent).not.toContain('alliance');
+    dismissTop();
+    t.client.lastState = { ...t.client.lastState, social: { ...t.client.lastState.social, guildAlliance: { id: 'a1' } } } as unknown as ServerStateMessage;
+    openGuildMuteForm(t.game, 'bob');
+    expect(dialog()!.textContent).toContain('Mute bob in guild and alliance chat?');
+    expect(dialog()!.textContent).toContain('They can still read guild and alliance chat');
+  });
+
   it('offers an officer only the ranks below theirs, and no handover', () => {
     const t = fakeClient(guild(), 'oz');
     openGuildMemberRank(t.game, 'bob', vi.fn());
@@ -236,6 +247,8 @@ describe('guild log', () => {
     ]);
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'tag' })).toBe('Game staff cleared the guild tag.');
     expect(guildLogText({ at: 1, kind: 'cleared', actor: 'Game staff', field: 'event' })).toBe('Game staff cleared a planned event.');
+    expect(guildLogText({ at: 1, kind: 'ally_joined', actor: 'oz', detail: 'Owls' })).toBe('oz made an alliance with Owls.');
+    expect(guildLogText({ at: 1, kind: 'ally_ended', actor: 'oz', detail: 'Owls' })).toBe('oz ended the alliance with Owls.');
     expect(guildLogRowsHtml([], 'all')).toContain('Nothing has been recorded yet.');
   });
 });
@@ -263,6 +276,20 @@ describe('guild panel', () => {
     expect(html).not.toContain('data-guild-tool="info"');
     expect(html).not.toContain('data-guild-tool="ranks"');
     expect(html).toContain('data-guild-tool="log"');
+  });
+
+  it('gives the leader one button for all settings, and an officer only the page', () => {
+    const tools = (own: 'leader' | 'officer' | 'member') => [...guildHeaderHtml(guild(), own, 4, 2, false).matchAll(/data-guild-tool="(\w+)"/g)].map(m => m[1]);
+    expect(tools('leader')).toEqual(['bank', 'achievements', 'log', 'manage']);
+    expect(tools('officer')).toEqual(['bank', 'achievements', 'log', 'info']);
+    expect(tools('member')).toEqual(['bank', 'achievements', 'log']);
+  });
+
+  it('shows the guild\'s level only in a world that has them', () => {
+    const html = guildHeaderHtml(guild(), 'member', 4, 2, false, false, 3);
+    expect(html).toContain('Guild level 3');
+    expect(html).toContain('data-guild-tool="progress"');
+    expect(guildHeaderHtml(guild(), 'member', 4, 2, false)).not.toMatch(/Guild level|data-guild-tool="progress"/);
   });
 });
 

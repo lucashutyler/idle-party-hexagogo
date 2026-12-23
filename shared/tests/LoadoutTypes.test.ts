@@ -98,6 +98,16 @@ describe('planLoadoutEquipment', () => {
     expect(result.skipped.map(s => s.reason)).toEqual(['locked', 'locked']);
   });
 
+  it('keeps on an enhanced copy of what the room needs, but swaps it for another copy', () => {
+    const kept = plan({ foot: 'sandals' }, { foot: 'boots~u1' }, { sandals: 1 }, ['boots']);
+    expect(kept.equipment.foot).toBe('boots~u1');
+    expect(kept.skipped).toEqual([{ name: 'BOOTS +1', reason: 'locked' }]);
+    for (const [from, to] of [['boots~u1', 'boots'], ['boots', 'boots~u1']]) {
+      const swapped = plan({ foot: to }, { foot: from }, { [to]: 1 }, ['boots']);
+      expect(swapped).toEqual({ equipment: expect.objectContaining({ foot: to }), inventory: { [from]: 1 }, skipped: [] });
+    }
+  });
+
   it('wears the improved copy once the saved one was upgraded', () => {
     const result = plan({ mainhand: 'sword' }, { mainhand: 'mace', offhand: null }, { 'sword~u1': 1, 'sword~u2': 1 });
     expect(result.equipment.mainhand).toBe('sword~u2');

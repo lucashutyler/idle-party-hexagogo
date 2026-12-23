@@ -17,6 +17,17 @@ export function mailboxesWithEntriesFrom(
   return union;
 }
 
+/** The boxes with a renamed player's under their new name, and named so as the sender of what they gave. */
+export function mailboxesAfterRename(boxes: ReadonlyMap<string, MailboxEntry[]>, oldUsername: string, newUsername: string): Map<string, MailboxEntry[]> {
+  const moved = new Map<string, MailboxEntry[]>();
+  for (const [username, entries] of boxes) {
+    const owner = username === oldUsername ? newUsername : username;
+    const named = entries.map(entry => (isFromPlayer(entry, oldUsername) ? { ...entry, fromUsername: newUsername } : entry));
+    moved.set(owner, [...(moved.get(owner) ?? []), ...named]);
+  }
+  return moved;
+}
+
 /**
  * MailboxSystem manages per-player gift mailboxes.
  *
@@ -52,21 +63,10 @@ export class MailboxSystem {
     return true;
   }
 
-  /** Moves a mailbox to a player's new name. True if there was anything to move. */
-  rename(oldUsername: string, newUsername: string): boolean {
-    const entries = this.boxes.get(oldUsername);
-    if (!entries) return false;
-    this.boxes.delete(oldUsername);
-    this.boxes.set(newUsername, [...this.getMailbox(newUsername), ...entries]);
-    return true;
-  }
-
-  /** Gifts a renamed player sent go back to their new name. */
-  renameSender(oldUsername: string, newUsername: string): void {
-    for (const [username, entries] of this.boxes) {
-      if (!entries.some(entry => isFromPlayer(entry, oldUsername))) continue;
-      this.boxes.set(username, entries.map(entry => (isFromPlayer(entry, oldUsername) ? { ...entry, fromUsername: newUsername } : entry)));
-    }
+  /** Moves a player's mailbox to their new name, and has the gifts they sent go back there. */
+  rename(oldUsername: string, newUsername: string): void {
+    this.boxes = mailboxesAfterRename(this.boxes, oldUsername, newUsername);
+    this.removed = mailboxesAfterRename(this.removed, oldUsername, newUsername);
   }
 
   getMailbox(username: string): MailboxEntry[] {
@@ -83,7 +83,7 @@ export class MailboxSystem {
     fromUsername: string,
     itemId: string,
     quantity: number,
-    options?: { returned?: boolean; commission?: boolean },
+    options?: { returned?: boolean; commission?: boolean; market?: MailboxEntry['market'] },
   ): MailboxEntry {
     return this.addContents(toUsername, fromUsername, { itemId, quantity }, options);
   }
@@ -93,7 +93,7 @@ export class MailboxSystem {
     toUsername: string,
     fromUsername: string,
     contents: MailboxContents,
-    options?: { returned?: boolean; commission?: boolean; expiresAt?: number; war?: boolean },
+    options?: { returned?: boolean; commission?: boolean; expiresAt?: number; war?: boolean; market?: MailboxEntry['market']; goldReason?: MailboxEntry['goldReason'] },
     id = `gift_${randomUUID()}`,
   ): MailboxEntry {
     const known = this.findEntry(toUsername, id);
@@ -107,6 +107,8 @@ export class MailboxSystem {
       ...(options?.returned ? { returned: true } : {}),
       ...(options?.commission ? { commission: true } : {}),
       ...(options?.war ? { war: true as const } : {}),
+      ...(options?.market ? { market: options.market } : {}),
+      ...(options?.goldReason ? { goldReason: options.goldReason } : {}),
     };
     let list = this.boxes.get(toUsername);
     if (!list) {
@@ -224,5 +226,5 @@ export class MailboxSystem {
 }
 
 function isFromPlayer(entry: MailboxEntry, username: string): boolean {
-  return entry.fromUsername === username && entry.staffGiftId === undefined && !entry.war;
+  return entry.fromUsername === username && entry.staffGiftId === undefined && !entry.war && !entry.market;
 }

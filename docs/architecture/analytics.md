@@ -24,6 +24,7 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 - Time counts only while the page is visible, in stretches of at most 90 seconds. A desktop left open on Battle does count.
 - Events go to `POST /api/activity` three seconds after the first, every minute while visible, and by `sendBeacon` when the page is hidden. The path avoids the word "analytics" because ad blockers drop it.
 - 30 minutes hidden, or without events, ends a visit.
+- `login:full` and `username:full` count people a full world turned away, not those who only saw the notice.
 
 **Adding a screen or window**: add its id to `ANALYTICS_VIEWS`, then report it as above. The server drops ids it doesn't know.
 
@@ -34,6 +35,10 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 - `AnalyticsStore` is the swappable interface; `JsonAnalyticsStore` writes `state.json` (people, browser-to-account links, open visits) and one `visits-YYYY-MM-DD.jsonl` per day. Saved every minute and on shutdown. A damaged `state.json` is moved aside and recording starts fresh; any other load failure turns recording off until restart. Neither stops the boot.
 - Finished visits, and browsers that never signed in, are deleted after 180 days. An account's steps and visit days (up to 400 days) stay.
 - `AnalyticsReport.ts` is a pure function from that data to `AnalyticsReport`.
+
+## Renames
+
+Accounts are recorded as `u:<username>`. `AnalyticsService.rename` moves the person, their browsers and visits still in memory. Visits already on disk keep the old id, so the rename is noted in `state.renames` and applied when they are read: to visits that ended before it, because whoever takes the name later starts afresh. A note is dropped once the last visit it could apply to has been deleted. Renames are turned off for now; see `social.md` → Renames.
 
 ## Reading the report
 
@@ -55,13 +60,14 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 
 ## Game totals
 
-`GameOutcomeRecorder` adds up what the game does, connected or not: fights, XP, items, gold and other events. It keeps counters per UTC day and no usernames, so a report can't be traced to a player.
+`GameOutcomeRecorder` adds up what the game does, connected or not: fights, XP, items, gold, Market sales and other events. It keeps counters per UTC day and no usernames, so a report can't be traced to a player.
 
 - **Hooks.** The game talks to `GameOutcomeSink` (`server/src/game/GameOutcomes.ts`), set by `PlayerManager.setOutcomeSink`. `PartyBattleManager` reports each finished fight and the XP each member kept; `PlayerSession` reports items and gold after the game accepted the action. Hooks only read: nothing they do can change a reward.
 - **Cost.** A fight is a handful of map lookups in memory. Any error is caught and logged at most once a minute. Files are written once a minute, only when something changed.
 - **Bounds.** Each table holds at most `MAX_TABLE_KEYS` keys a day; later ones are added to "Everything else". Days are deleted after `OUTCOME_RETENTION_DAYS` (180), twice the longest range, so each range has a period before it to compare with.
 - **Storage.** `OutcomeStore` is the swappable interface; `JsonOutcomeStore` writes one `outcomes-YYYY-MM-DD.json` per day. A damaged file is moved aside and the day starts again. If today's file can't be read for another reason, nothing is counted until restart.
 - **Left out**: staff, dev bots and names with no account. A fight with one of them in the party counts for no place or party, since they change its result, but still counts as time and XP for the others.
+- **Timed bosses** count as an encounter, but not toward the room and the zone they stood in, whose share of lost fights is about the usual monsters.
 
 **Adding a counter**: add an id to `GAME_EVENTS` or `ITEM_OUTCOMES` in `shared/src/systems/OutcomeTypes.ts` and call the sink where the game accepts the action. Old files need no change.
 
@@ -71,8 +77,10 @@ The signal is read in the browser (`trackingSignal.ts`): the tracker doesn't sta
 - **XP per hour** is fight XP divided by time in fights, so pauses and walking are left out. Quest and dungeon XP are listed apart. A rate needs `OUTCOME_MIN_PLAYERS` players; "players" is the most on any one day, because nobody is named across days.
 - **Loss rates** need `OUTCOME_MIN_FIGHTS` fights, for places, parties and the Map tab's **Lost fights** layer alike.
 - **Items** are counted by base item. Materials count as used when the job ends, so a cancelled job counts nothing. An enhanced item is the same item, neither used nor made. Gifts, trades and mail move an item and aren't counted, nor are the materials salvaging gives. **Ignored** gear was gained often and almost never put on (`IGNORED_ITEM`).
+- **Market** (table `market`): units `listed` and `unsold` (taken down or run out), `sales`, and the `units` and `gold` of those, before the fee. It is keyed by the full item key, since an enhanced item has its own price, and its name in the report lists its gems and enchant; a teleport rune's leaves out its room. A sale with someone left out on either side isn't counted. **Average price** is gold divided by units, and needs `OUTCOME_MIN_SALES` sales in the period; each day's average is then shown however few sales it had, and is null on a day without any. Lowest, highest and middle prices aren't kept, because they can't be added up over a restart. Items past `MAX_TABLE_KEYS` are counted together and get no price. **Share that sold** is units sold out of units sold or come back, so lots still for sale don't count.
 - **In bags** and **worn** are read live.
-- **Gold** (`gold_*` in `GAME_EVENTS`, sorted by `GOLD_FLOWS`) is counted in one place: `PlayerSession.grantGold` and `deductGold` take a reason, and count what really moved, so gold lost to a full purse isn't counted. The reason is only a label. Tips and guild bank moves pass between players and are left out of made, spent and net. An artisan is counted when paid, and a cancelled order as given back. Before the reasons were split, "Gold spent in shops" also held artisans' fees. Gold handed back at boot, before the recorder is attached, and master resets aren't counted.
+- **Gold** (`gold_*` in `GAME_EVENTS`, sorted by `GOLD_FLOWS`) is counted in one place: `PlayerSession.grantGold` and `deductGold` take a reason, and count what really moved, so gold lost to a full purse isn't counted. The reason is only a label. Tips, guild bank moves and Market sales pass between players and are left out of made, spent and net, but the Market's fee (`gold_market_fees`) is spent. Gold a guild room pays into a guild bank never passes a purse, so `GuildWar` counts it itself (`gold_guild_room_banks`), unless the whole guild is left out. The share costs took is spent less given back, out of made (`goldTakenOut`). An artisan is counted when paid, and a cancelled order as given back. Dice count the whole stake as spent and a win as given back. Before the reasons were split, "Gold spent in shops" also held artisans' fees. Gold in the mail counts when it is taken, as what it was (`MailboxEntry.goldReason`), and returned gold that is thrown away counts as spent (`gold_discarded`), except an artisan's refund, which was never counted as given back. Gold handed back at boot, before the recorder is attached, and master resets aren't counted.
+- **Where all the gold is** (`goldHeld` in `analyticsSources.ts`) adds up purses, guild banks with what waits outside a full one, mailboxes, trades and commission tips, for every player however long ago they played. A guild bank counts unless the whole guild is left out. The purse of a suspended player isn't loaded, so it is missing. Only the total now is known; the net of each day shows which way it goes.
 - **Purses, skills and parties now** (`LiveReport.ts`) are read live from characters who are online or connected in the range. Shares and percentiles need `OUTCOME_MIN_CHARACTERS`. A party with staff in it is left out.
 - **Skills** count as put in or taken out only when the player does it, not when gear that gave the skill comes off. A skill is **ignored** when enough characters could equip it and none do. Attacks are left out.
 - **Parties day by day** come from the `presence` table: once a minute, everyone connected adds a minute under their party's size. "Players online" counts each person once a day; as with fights, a restart starts that count again and the higher one is kept.

@@ -1,4 +1,6 @@
 import type { ServerErrorMessage } from '@idle-party-rpg/shared';
+import { nameOf } from '../game/UsernameKeyed.js';
+import type { LiveName } from '../game/UsernameKeyed.js';
 import { RefusalLog } from '../RefusalLog.js';
 import { WsRateLimiter } from './WsRateLimiter.js';
 import { clientMessageProblem } from './clientMessageSchemas.js';
@@ -17,7 +19,7 @@ const ABUSE_REFUSALS = 1_000;
 const BACKGROUND_TYPES: ReadonlySet<string> = new Set([
   'request_state', 'request_forecast', 'request_bestiary', 'request_codex', 'sync_chat', 'request_player_locations', 'combat_view', 'presence',
   'set_chat_focus', 'set_chat_seen', 'set_chat_preferences', 'inspect_lock', 'quest_screen_opened', 'ack_recap', 'ack_dungeon_result',
-  'request_cutscene', 'ack_cutscene', 'npc_talked',
+  'request_cutscene', 'request_lore', 'ack_cutscene', 'npc_talked', 'request_theme_submissions',
 ]);
 
 /** Sent without anyone asking, so refusing it deserves no notice. */
@@ -47,7 +49,7 @@ export class MessageIntake {
   }
 
   /** One per socket: a runaway tab is closed without touching the player's other tabs. */
-  connect(username: string): IntakeConnection {
+  connect(name: LiveName): IntakeConnection {
     let repliedAt = -Infinity;
     let refusals = 0;
     let windowStart = this.now();
@@ -60,7 +62,7 @@ export class MessageIntake {
     };
 
     const refuse = (log: RefusalLog, what: string, reply: ServerErrorMessage | null): Received => {
-      log.note(username, what);
+      log.note(nameOf(name), what);
       const now = this.now();
       if (now - windowStart > ABUSE_WINDOW_MS) {
         windowStart = now;
@@ -68,7 +70,7 @@ export class MessageIntake {
       }
       refusals++;
       if (refusals >= ABUSE_REFUSALS) {
-        log.note(username, 'closed a connection that kept sending');
+        log.note(nameOf(name), 'closed a connection that kept sending');
         return { ok: false, close: true };
       }
       const sent = reply && replyOnce(reply);
@@ -80,7 +82,7 @@ export class MessageIntake {
 
     return {
       receive: (raw) => {
-        if (!this.limits.takeAny(username)) return tooFast('all types', false);
+        if (!this.limits.takeAny(nameOf(name))) return tooFast('all types', false);
 
         const invalid: ServerErrorMessage = { type: 'error', message: INVALID_MESSAGE_REFUSAL, code: 'invalid_message' };
         let msg: unknown;
@@ -93,10 +95,14 @@ export class MessageIntake {
         if (problem) return refuse(this.malformed, problem, invalid);
 
         const { type } = msg as { type: string };
-        if (!this.limits.takeOfType(username, type)) return tooFast(type, BACKGROUND_TYPES.has(type));
+        if (!this.limits.takeOfType(nameOf(name), type)) return tooFast(type, BACKGROUND_TYPES.has(type));
         return { ok: true, msg };
       },
     };
+  }
+
+  rename(oldName: string, newName: string): void {
+    for (const counts of [this.limits, this.malformed, this.tooFast]) counts.rename(oldName, newName);
   }
 
   malformedCount(username: string): number {

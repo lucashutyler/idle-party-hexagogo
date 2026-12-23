@@ -17,10 +17,11 @@ export type DigestCadences = Partial<Record<Exclude<NotificationChannel, 'in_app
 /** Cadences from a message or a save, or undefined when none is usable. */
 export function parseDigestCadences(raw: unknown): DigestCadences | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
-  const { browser_push, email } = raw as Record<string, unknown>;
+  const { browser_push, email, discord } = raw as Record<string, unknown>;
   const cadences: DigestCadences = {};
   if (isDigestCadence(browser_push)) cadences.browser_push = browser_push;
   if (isDigestCadence(email)) cadences.email = email;
+  if (isDigestCadence(discord)) cadences.discord = discord;
   return Object.keys(cadences).length > 0 ? cadences : undefined;
 }
 

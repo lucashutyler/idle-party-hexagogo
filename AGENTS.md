@@ -21,7 +21,7 @@ Idle Party RPG — a multiplayer idle RPG on a hexagonal world map. Characters f
 - **Always in combat** — the party is never truly idle; combat triggers continuously on every tile (towns, forests, etc.). Combat is shared per-party — all members fight the same monsters together. Combat is real-time and timer-based: every combatant acts on its own action timer (each class at its own speed, monsters per their `attackInterval`, all stretched by the `COMBAT_PACE` constant), skills are cards with charge, recovery and cast times in seconds (older content: cooldowns), a class's Attack among them, and the server streams events + snapshots to clients (see `docs/architecture/combat.md`). Targeting is grid-based (same row first, front-line preference, scan up before down). Battles end when all monsters are dead (victory), all players reach 0 HP or the fight stalls (defeat), or — overworld only — auto-retreat pulls the party out of a fight its win forecast says it will lose. A wipe in an overworld room, or a Run that stays in it, costs 60 seconds before that party's next fight.
 - **Server authoritative** — combat resolved server-side, updates pushed to clients.
 - **Database-driven content** — tiles, monsters, quests stored in DB, managed via game manager.
-- **Instanced worlds** — soft-capped at 1000 players; invites allowed beyond cap, no random joins.
+- **Instanced worlds** — soft-capped at 1000 players (characters online or played in the last 30 days; both numbers are set in the World Manager). Once full, new players join only by invite; nobody who has a character is ever locked out. See `docs/architecture/auth.md` → When the world is full.
 - **Web-first** — mobile-friendly is the primary use case, desktop fully supported.
 
 ## Commands
@@ -47,17 +47,18 @@ npm run typecheck    # tsc --build (all packages)
 
 - **Missing deps in a fresh worktree**: if `npm run typecheck` reports `Cannot find module 'X'` (TS2307) for a real dependency (e.g. `three`, `happy-dom`), the worktree's `node_modules` is incomplete — run `npm install` in the worktree once to populate it, then re-run. Don't treat such an error as a code problem until you've confirmed the package actually resolves.
 
-**Dev seed**: when `NODE_ENV !== 'production'`, `GameLoop.init` calls into `server/src/game/DevSeed.ts`, which procedurally injects 20 extra zones / ~1000 rooms with zone-scaled monsters and the dev raid "The Sunken Throne" and one test cutscene (`shared/src/seed/SeedDevWorld.ts`), plus 100 bot players grouped into ~30 parties. Both passes are idempotent — the content pass skips once the raid dungeon (`DEV_RAID_DUNGEON_ID`) exists; a world with the marker zone (`dev_sunscar_plains`) but no raid is an older dev world and is upgraded once without clobbering edits (see `docs/architecture/content.md` → Monster system). The player pass probes `bot_001`'s save file. To re-seed from scratch, delete all 19 content files (`rm data/{monsters,items,zones,world,encounters,sets,shops,henchmen,tile-types,recipes,npcs,quests,dungeons,skills,skill-slots,design-notes,world-events,map-scenery,cutscenes}.json`; deleting only some of them stops the boot) or `data/bot_*.json` (for bots). Bots live in dev zones (col 30+, far from the production starting island) so they don't crowd the real player.
+**Dev seed**: when `NODE_ENV !== 'production'`, `GameLoop.init` calls into `server/src/game/DevSeed.ts`, which procedurally injects 20 extra zones / ~1000 rooms with zone-scaled monsters and the dev raid "The Sunken Throne" and one test cutscene (`shared/src/seed/SeedDevWorld.ts`), plus 100 bot players grouped into ~30 parties. Both passes are idempotent — the content pass skips once the raid dungeon (`DEV_RAID_DUNGEON_ID`) exists; a world with the marker zone (`dev_sunscar_plains`) but no raid is an older dev world and is upgraded once without clobbering edits (see `docs/architecture/content.md` → Monster system). The player pass probes `bot_001`'s save file. To re-seed from scratch, delete all 27 content files (`rm data/{monsters,items,zones,world,encounters,sets,shops,henchmen,tile-types,recipes,npcs,quests,dungeons,skills,skill-slots,design-notes,world-events,map-scenery,cutscenes,themes,game-rules}.json data/lore/pages.json data/cosmetics/cosmetics.json data/emotes/emotes.json data/boss-schedules/schedules.json data/seasons/seasons.json data/arenas/arenas.json data/factions/factions.json`; deleting only some of them stops the boot) or `data/bot_*.json` (for bots). Bots live in dev zones (col 30+, far from the production starting island) so they don't crowd the real player.
 
 ## Architecture
 
 Use `Glob`/`Grep`/`ls` to navigate the source tree — no point duplicating it here. For deeper context on specific subsystems, read the topic docs on demand:
 
 - [`docs/architecture/combat.md`](docs/architecture/combat.md) — real-time timeline engine, classes, skill cards (triggers, casts, interrupts, cooldowns), monsters, hit pipeline and invariants, duels between players and the rule that they never change fights against monsters, events/snapshots, server battle loop, combat message protocol, journal vs live log.
-- [`docs/architecture/content.md`](docs/architecture/content.md) — `ContentStore`, parameterized shared functions, zones, monsters, walls, items, `InventoryView`, sets, dungeons, shops, world map, fog of war, item-gated tiles, tile types, `WorldCache`, artwork & imagery (`ASSET_KIND_INFO`), content versioning.
+- [`docs/architecture/content.md`](docs/architecture/content.md) — `ContentStore`, parameterized shared functions, zones, monsters, walls, items, `InventoryView`, sets, dungeons, shops, seasons, factions, world map, fog of war, item-gated tiles, tile types, `WorldCache`, artwork & imagery (`ASSET_KIND_INFO`), content versioning.
+- [`docs/architecture/arena.md`](docs/architecture/arena.md) — arenas: teams and sign-ups, rounds, pairing and ratings, tournaments and their prizes, season ladders, the queue shared with the guild war, messages.
 - [`docs/architecture/codex.md`](docs/architecture/codex.md) — the Codex: what counts as discovered, saved knowledge, recording hooks, `request_codex` snapshot and `codexVersion` marker, content index, secrecy invariant, limits; the client window, `data-codex` links and travel from an entry.
-- [`docs/architecture/social.md`](docs/architecture/social.md) — Social tab segments (Party/Guild/Friends/Ranks), chat protocol and blocking, user popup, View Player, async trades, gift mailbox, social badges, `ClientSocialState`.
-- [`docs/architecture/notifications.md`](docs/architecture/notifications.md) — pluggable notification framework: event registry, `NotificationService` dispatcher, channel drivers (in-app/browser push/email), preferences, inbox persistence, PWA/service worker/Web Push.
+- [`docs/architecture/social.md`](docs/architecture/social.md) — Social tab segments (Party/Guild/Friends/Ranks), chat protocol and blocking, user popup, View Player, async trades, gift mailbox, commissions, the player Market, social badges, `ClientSocialState`.
+- [`docs/architecture/notifications.md`](docs/architecture/notifications.md) — pluggable notification framework: event registry, `NotificationService` dispatcher, channel drivers (in-app/browser push/email/Discord), preferences, inbox persistence, PWA/service worker/Web Push.
 - [`docs/architecture/auth.md`](docs/architecture/auth.md) — email sign-in flow (code or same-browser link, sign-in limits), WS session-cookie auth, `_dt` device fingerprinting, account deactivation/appeals.
 - [`docs/architecture/input-limits.md`](docs/architecture/input-limits.md) — checks and limits on what clients send: WebSocket message schemas and rate limits, REST body checks, what a new message type or admin route has to add.
 - [`docs/architecture/client.md`](docs/architecture/client.md) — multi-screen DOM shell (phone column, desktop grid and rail, top HUD, utility strip), navigation (`navigate`, Back, Escape), `GameClient` subscriber pattern (state replay), combat screen (playback, log buffer, layouts, status chip, FX, skill bar, reduced motion), three.js world map (baked layers, fog, DOM overlay), room sheet, RoomView, docked chat, Hero and Craft screens, cutscenes (player, when they start, screen readers), ModalStack, performance budgets, image-everywhere convention, browser tab resume, hex coordinates, A* pathfinding, visual style (fonts, tokens, stylesheet cascade), UI state persistence.
@@ -74,7 +75,7 @@ These rules are load-bearing — follow them every time, not just when convenien
 
 ### Updating docs
 
-When you change architecture, file structure, or game design, update the affected `docs/architecture/*.md` file and `README.md`. If a change makes a top-level rule in this file wrong (e.g. new persistence step), update this file too. README's roadmap uses `[x]`/`[ ]` checklists — check items off as completed.
+When you change architecture, file structure, or game design, update the affected `docs/architecture/*.md` file and `README.md`. If a change makes a top-level rule in this file wrong (e.g. new persistence step), update this file too. Keep the README a short pitch for the game and the engine: setup for operators goes in `docs/hosting.md`, and open work goes in GitHub issues.
 
 ### State persistence
 
@@ -83,6 +84,10 @@ When adding or changing any per-player game state (new systems, new fields on `P
 2. Update `PlayerSession.toSaveData()` to serialize the new state.
 3. Update `PlayerSession.fromSaveData()` to restore the new state.
 4. If the state lives in a sub-system (like `UnlockSystem`), ensure that system supports restoration from saved data.
+
+### Usernames as keys
+
+A new system that stores usernames implements `UsernameKeyed`, joins the list that `PlayerManager.renamePlayer` walks, and is filled in `server/tests/PlayerRenameLeaks.test.ts`. See `docs/architecture/social.md` → Renames.
 
 ### Patch notes
 

@@ -12,10 +12,12 @@ import type { MonsterDefinition, MonsterLevelSource, MonsterSkillEntry, MonsterT
 import { effectiveMonsterLevel, effectiveMonsterTier } from './MonsterLevels.js';
 import { MONSTER_SKILL_CATALOG, getMonsterSkillCastTimeMs } from './MonsterSkills.js';
 import type { DungeonDefinition, DungeonGridShape } from './DungeonTypes.js';
+import { dungeonFloors } from './RoguelikeTypes.js';
 import type { SkillDefinition } from './SkillTypes.js';
 import { getSkillTrigger } from './SkillTypes.js';
 import { packRawXp } from './XpRules.js';
 import type { FightConditions, FightModifiers } from './FightModifiers.js';
+import type { SoloHelpRules } from './SoloHelp.js';
 import type {
   ForecastFloor,
   ForecastReason,
@@ -67,6 +69,7 @@ export interface RoomForecastInput {
   encounters: Record<string, EncounterDefinition>;
   pace?: CombatPace;
   modifiers?: FightModifiers;
+  soloHelp?: SoloHelpRules | null;
 }
 
 export interface DungeonForecastInput {
@@ -81,6 +84,8 @@ export interface DungeonForecastInput {
   startFloorIndex?: number;
   pace?: CombatPace;
   modifiers?: FightModifiers;
+  /** By place in the floor list, for floors that fight under something else than `modifiers`. */
+  floorModifiers?: readonly (FightModifiers | undefined)[];
 }
 
 export interface BattleForecastInput {
@@ -394,6 +399,7 @@ export function partyKey(players: readonly PartyCombatantInit[]): string {
     ...(p.actionOrder?.length ? [p.actionOrder] : []),
     ...(p.potions?.length ? [p.potions] : []),
     ...(p.rewards ? [{ rewards: p.rewards }] : []),
+    ...(p.mentor ? [{ mentor: true }] : []),
   ])).sort();
   return `pk${hashString(parts.join('|'))}`;
 }
@@ -730,7 +736,7 @@ class RoomSampler implements Sampler {
     const index = this.nextStratum();
     const stratum = this.strata[index];
     const { monsters, monsterGrid } = createPack(undefined, this.input.monsters, {}, this.input.encounters, stratum.table, this.rng);
-    const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, monsterGrid, modifiers: this.input.modifiers });
+    const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, monsterGrid, modifiers: this.input.modifiers, soloHelp: this.input.soloHelp });
     const outcome = yield* fightSteps(state, this.rng, this.horizonMs ?? defaultHorizonMs(state), budget);
     const tally = this.tallies[index];
     const packXp = packRawXp(monsters);
@@ -873,6 +879,7 @@ interface FloorPlan {
   table: EncounterTableEntry[];
   gridShape: DungeonGridShape | undefined;
   boss: boolean;
+  modifiers?: FightModifiers;
 }
 
 interface FloorTally {
@@ -894,7 +901,7 @@ class DungeonSampler implements Sampler {
 
   constructor(private readonly input: DungeonForecastInput, private readonly rng: () => number, private readonly horizonMs: number | undefined) {
     this.pace = input.pace ?? AUTHORED_PACE;
-    const floors = input.dungeon.floors ?? [];
+    const floors = dungeonFloors(input.dungeon);
     const startIndex = Math.min(Math.max(0, Math.floor(input.startFloorIndex ?? 0) || 0), Math.max(0, floors.length - 1));
     this.plans = floors.slice(startIndex).map((floor, i) => {
       const table = floor.encounterTable?.length ? floor.encounterTable : input.fallbackTable ?? [];
@@ -905,6 +912,7 @@ class DungeonSampler implements Sampler {
         table,
         gridShape: floor.gridShape,
         boss: !!floor.isBoss || strata.some(s => s.enemies.some(e => !e.passive && isBossTier(e.tier))),
+        modifiers: input.floorModifiers?.[startIndex + i] ?? input.modifiers,
       };
     });
     this.tallies = this.plans.map(() => ({ n: 0, wins: 0, winMs: [] }));
@@ -923,7 +931,7 @@ class DungeonSampler implements Sampler {
       const plan = this.plans[f];
       const tally = this.tallies[f];
       const { monsters, monsterGrid } = createPack(undefined, this.input.monsters, {}, this.input.encounters, plan.table, this.rng, plan.gridShape);
-      const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, monsterGrid, modifiers: this.input.modifiers });
+      const state = createPartyCombatState(this.input.players, monsters, { pace: this.pace, monsterGrid, modifiers: plan.modifiers });
       const enrageAt = earliestEnrage(state);
       const last = yield* fightSteps(state, this.rng, this.horizonMs ?? defaultHorizonMs(state), budget);
       totalMs += last.elapsedMs;
@@ -1077,7 +1085,7 @@ export function createForecastJob(input: ForecastInput, opts: ForecastJobOptions
     case 'dungeon':
       sampler = new DungeonSampler(input, rng, opts.horizonMs);
       key = opts.partyKey ?? partyKey(input.players);
-      if (!input.dungeon.floors?.length) return new Job(sampler, opts.key, key, { ...opts, maxSims: 0 });
+      if (dungeonFloors(input.dungeon).length === 0) return new Job(sampler, opts.key, key, { ...opts, maxSims: 0 });
       break;
     case 'battle':
       sampler = new BattleSampler(input.state, rng, opts.horizonMs, input.henchmenAllowed);

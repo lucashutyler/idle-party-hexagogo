@@ -1,8 +1,9 @@
 import { OFFLINE_NOTICE, isUnreadRefusal, type GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
-import type { ServerStateMessage } from '@idle-party-rpg/shared';
-import type { SellLine, ShopDefinition, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
+import type { ServerDiceResultMessage, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { SellLine, ShopItem, PricedShop, PricedShopCosmetic, ItemDefinition, HenchmanOffer, HiredHenchman, RecipeDefinition } from '@idle-party-rpg/shared';
 import {
+  baseItemId,
   getUnequippedCount,
   listUnequippedEntries,
   getOwnedItemIds,
@@ -13,6 +14,8 @@ import {
   MAX_HENCHMEN_PER_PARTY,
   MAX_STACK,
   MAX_SELL_LINES,
+  dicePays,
+  isDiceBet,
   ARTISAN_MAX_UPGRADE,
   ARTISAN_SUCCESS_CHANCE,
   ENHANCE_ACTION_LABELS,
@@ -21,28 +24,40 @@ import { RARITY_COLORS, renderItemIcon, escapeHtml } from './ItemIcon';
 import { renderItemPopupContent } from './ItemPopup';
 import { renderEquipCompareBlock } from './EquipCompare';
 import { renderTrackedImg } from './assets';
+import { cosmeticKindLabel, cosmeticSwatchHtml } from './look';
+import { diceBlockedText, diceResultText, diceTableHtml } from './diceTable';
+import type { DicePurse, DiceView } from './diceTable';
+import { lockProgressText, reputationOf, shopLock, standingLock } from './factions';
 import { deferWhilePressed } from './render';
+import { itemCellName } from './runes';
 import { saleConfirm, saleCount, saleLines, saleTotal } from './bulkSale';
+import type { SaleLine } from './bulkSale';
 import { bringToFront, focusModal, release, wireFocusOnInteract } from './ModalStack';
 import { confirmDialog } from './ConfirmDialog';
 import { hireLeftBehindText, routeLeavesMap } from './travelWarnings';
 import { ENHANCE_ACTION_GLYPHS, formatDuration, openEnhancePicker, percentText } from './EnhancePicker';
 
-type ShopMode = 'buy' | 'sell' | 'hire' | 'services';
+type ShopMode = 'buy' | 'sell' | 'hire' | 'services' | 'cosmetics' | 'dice';
+
+/** A roll with no answer by then was lost with the connection. */
+const DICE_ANSWER_MS = 5_000;
+/** The server allows one roll a second over time, so a quicker one would be refused. See `play_dice` in WsRateLimiter. */
+const DICE_ROLL_MS = 1_000;
+const DICE_NO_ANSWER = 'The dice table didn\'t answer. Check your gold before you roll again.';
+const NO_DICE: DiceView = { stake: 0, bet: null, result: null, rolling: false };
 
 const UNKNOWN_ITEM = 'Unknown item';
 
 type ShopView =
   | { kind: 'grid' }
-  | { kind: 'buy'; itemId: string; price: number; qty: number }
+  | { kind: 'buy'; itemId: string; qty: number }
   | { kind: 'sell'; itemId: string; qty: number }
   | { kind: 'replace'; henchmanId: string };
 
 /** A sale awaiting its answer. A success shows up as the item's stack shrinking; a refusal as an error. */
 interface PendingSell {
   itemId: string;
-  name: string;
-  value: number;
+  def: ItemDefinition;
   qty: number;
   startCount: number;
 }
@@ -58,10 +73,15 @@ interface PendingBuy {
   refusal: string | null;
 }
 
+interface PendingCosmetic {
+  id: string;
+  name: string;
+  price: number;
+}
+
 interface PendingBulkSale {
   startCounts: Record<string, number>;
-  count: number;
-  gold: number;
+  lines: SaleLine[];
 }
 
 export class ShopPopup {
@@ -79,6 +99,12 @@ export class ShopPopup {
   private pendingBuy: PendingBuy | null = null;
   private pendingSell: PendingSell | null = null;
   private pendingBulkSale: PendingBulkSale | null = null;
+  private pendingCosmetic: PendingCosmetic | null = null;
+  private dice: DiceView = NO_DICE;
+  private roll: { sentAt: number; answered: boolean; timer: number } | null = null;
+  /** Stays on the page between repaints: a status region that arrives with its text in it may not be read out. */
+  private readonly spoken = document.createElement('div');
+  private unsubscribeDice: (() => void) | null = null;
   /** Stacks picked for a bulk sale; null while not picking. */
   private selected: Set<string> | null = null;
   /** Craft queue length when an artisan order went out; a longer queue means the artisan took it. */
@@ -98,6 +124,8 @@ export class ShopPopup {
     this.overlay = document.createElement('div');
     this.overlay.className = 'shop-overlay';
     this.overlay.style.display = 'none';
+    this.spoken.className = 'visually-hidden';
+    this.spoken.setAttribute('role', 'status');
     this.overlay.addEventListener('click', (e) => {
       if (e.target === this.overlay || (e.target instanceof Element && e.target.closest('.shop-close'))) this.hide();
     });
@@ -112,9 +140,10 @@ export class ShopPopup {
     const hasOffers = (state.henchmanOffers?.length ?? 0) > 0;
     const hasServices = (shop.services?.length ?? 0) > 0;
     this.selected = null;
-    this.mode = shop.inventory.length > 0 ? 'buy' : hasOffers ? 'hire' : hasServices ? 'services' : 'buy';
+    this.mode = shop.inventory.length > 0 ? 'buy' : hasOffers ? 'hire' : hasServices ? 'services' : shop.cosmetics ? 'cosmetics' : shop.diceTable ? 'dice' : 'buy';
     this.view = { kind: 'grid' };
     this.notice = null;
+    this.forgetDice();
     this.lastRenderKey = '';
     this.renderCurrentView(state);
     this.overlay.style.display = 'flex';
@@ -128,14 +157,20 @@ export class ShopPopup {
       this.settleSell();
       this.settleBulkSale();
       this.settleOrder();
+      this.settleCosmetic();
       deferWhilePressed(this.overlay, () => this.refresh());
+    });
+
+    this.unsubscribeDice?.();
+    this.unsubscribeDice = this.gameClient.onDiceResult((result) => {
+      this.answerRoll(result);
     });
 
     this.unsubscribeError?.();
     this.unsubscribeError = this.gameClient.onServerError((message, code) => {
       if (!this.isOpen()) return;
       // The refusal's own toast says why; the sale just stops waiting.
-      if (code === 'item_protected' && (this.pendingSell || this.pendingBulkSale)) {
+      if ((code === 'item_protected' || code === 'sale_repriced') && (this.pendingSell || this.pendingBulkSale)) {
         this.pendingSell = null;
         this.pendingBulkSale = null;
         return;
@@ -157,6 +192,12 @@ export class ShopPopup {
       } else if (this.pendingOrderQueue !== null) {
         this.pendingOrderQueue = null;
         this.setNotice(message);
+      } else if (this.pendingCosmetic) {
+        this.pendingCosmetic = null;
+        this.setNotice(message);
+      } else if (this.roll && !this.roll.answered) {
+        this.answerRoll(null);
+        this.setNotice(message);
       } else {
         return;
       }
@@ -173,6 +214,9 @@ export class ShopPopup {
     this.unsubscribeState = null;
     this.unsubscribeError?.();
     this.unsubscribeError = null;
+    this.unsubscribeDice?.();
+    this.unsubscribeDice = null;
+    this.forgetDice();
     this.lastRenderKey = '';
     this.renderedPlace = '';
     this.focusKey = null;
@@ -180,6 +224,7 @@ export class ShopPopup {
     this.pendingBuy = null;
     this.pendingSell = null;
     this.pendingBulkSale = null;
+    this.pendingCosmetic = null;
     this.selected = null;
     this.pendingOrderQueue = null;
     this.closePicker?.();
@@ -223,6 +268,10 @@ export class ShopPopup {
     return `${(def.classRestriction ?? []).join(' / ')} only`;
   }
 
+  private static buyPrice(shop: PricedShop, itemId: string): number | undefined {
+    return shop.inventory.find(line => line.itemId === itemId)?.price;
+  }
+
   private static affordableCount(gold: number, price: number): number {
     return price > 0 ? Math.min(MAX_STACK, Math.floor(gold / price)) : MAX_STACK;
   }
@@ -254,7 +303,10 @@ export class ShopPopup {
     const offers = state.henchmanOffers ?? [];
     if (this.mode === 'hire' && offers.length === 0) this.mode = 'buy';
     if (this.mode === 'services' && !(shop.services?.length)) this.mode = 'buy';
-    this.dropStaleView(state, offers);
+    if (this.mode === 'cosmetics' && !shop.cosmetics) this.mode = 'buy';
+    if (this.mode === 'dice' && !shop.diceTable) this.mode = 'buy';
+    if (shop.diceTable && !shop.diceTable.stakes.includes(this.dice.stake)) this.dice = { ...this.dice, stake: shop.diceTable.stakes[0] };
+    this.dropStaleView(state, shop, offers);
     this.dropStaleSelection(state);
 
     const key = this.renderKey(state, shop, offers);
@@ -280,8 +332,25 @@ export class ShopPopup {
     }
 
     this.renderedPlace = place;
-    if (scroll) this.writeScroll(scroll);
+    this.writeScroll(scroll ?? { list: 0, popup: 0 });
     if (hadFocus) this.restoreFocus();
+  }
+
+  /** Swaps the window's contents but keeps the window, and the status region in it. */
+  private paint(html: string): void {
+    const template = document.createElement('template');
+    template.innerHTML = html.trim();
+    const next = template.content.firstElementChild!;
+    const popup = this.overlay.querySelector('.shop-popup');
+    if (!popup) {
+      next.append(this.spoken);
+      this.overlay.replaceChildren(next);
+      return;
+    }
+    popup.className = next.className;
+    popup.setAttribute('aria-label', next.getAttribute('aria-label') ?? '');
+    for (const child of [...popup.childNodes]) if (child !== this.spoken) child.remove();
+    popup.prepend(...next.childNodes);
   }
 
   private rememberFocus(): boolean {
@@ -292,7 +361,8 @@ export class ShopPopup {
   }
 
   private restoreFocus(): void {
-    if (this.overlay.contains(document.activeElement) && document.activeElement !== this.overlay) return;
+    const active = document.activeElement;
+    if (this.overlay.contains(active) && active !== this.overlay && !active?.matches('.shop-popup')) return;
     const controls = this.overlay.querySelectorAll<HTMLElement>('[data-focus-key]');
     const control = [...controls].find(el => el.dataset.focusKey === this.focusKey);
     if (control) control.focus({ preventScroll: true });
@@ -300,11 +370,11 @@ export class ShopPopup {
   }
 
   /** Falls back to the grid when the open detail no longer applies to the latest state. */
-  private dropStaleView(state: ServerStateMessage, offers: HenchmanOffer[]): void {
+  private dropStaleView(state: ServerStateMessage, shop: PricedShop, offers: HenchmanOffer[]): void {
     const view = this.view;
     const itemDefs = state.itemDefinitions ?? {};
     const stale =
-      (view.kind === 'buy' && !itemDefs[view.itemId])
+      (view.kind === 'buy' && (!itemDefs[view.itemId] || ShopPopup.buyPrice(shop, view.itemId) === undefined))
       || (view.kind === 'sell' && (!itemDefs[view.itemId] || this.computeSellable(state, view.itemId) <= 0))
       || (view.kind === 'replace'
         && (ShopPopup.hiredHenchmen(state).length === 0 || !offers.some(o => o.henchmanId === view.henchmanId)));
@@ -322,30 +392,54 @@ export class ShopPopup {
     this.selected = new Set(saleLines(state, this.selected).map(line => line.itemId));
   }
 
-  private renderKey(state: ServerStateMessage, shop: ShopDefinition, offers: HenchmanOffer[]): string {
+  private renderKey(state: ServerStateMessage, shop: PricedShop, offers: HenchmanOffer[]): string {
     const char = state.character;
     const view = this.view;
     return JSON.stringify({
-      view: view.kind === 'buy' ? { kind: view.kind, itemId: view.itemId, price: view.price }
-        : view.kind === 'sell' ? { kind: view.kind, itemId: view.itemId }
-          : view,
+      view: view.kind === 'buy' || view.kind === 'sell' ? { kind: view.kind, itemId: view.itemId } : view,
       mode: this.mode,
       selected: this.selected ? [...this.selected] : null,
       loadouts: this.selected ? state.character?.loadouts ?? [] : null,
       notice: this.notice,
+      sellPercents: this.mode === 'sell' ? [state.sellPercent, state.bagSellPercent] : null,
       shopId: shop.id,
       shopInv: shop.inventory,
       offers,
       hired: ShopPopup.hiredHenchmen(state).map(h => `${h.instanceId}:${h.name ?? ''}`),
       room: ShopPopup.hasRoomForHire(state),
       cls: char?.className ?? '',
-      afford: view.kind === 'buy' ? ShopPopup.affordableCount(char?.gold ?? 0, view.price) : null,
+      afford: view.kind === 'buy' ? ShopPopup.affordableCount(char?.gold ?? 0, ShopPopup.buyPrice(shop, view.itemId) ?? 0) : null,
       eq: view.kind === 'buy' ? char?.equipment ?? {} : null,
       inv: this.mode === 'sell' || view.kind === 'sell' ? char?.inventory ?? {} : null,
       kept: this.mode === 'sell' || view.kind === 'sell' ? char?.questKeptItemIds ?? [] : null,
       sets: view.kind === 'buy' || view.kind === 'sell' ? ShopPopup.setProgress(view.itemId, state) : null,
       services: this.mode === 'services' ? { list: shop.services ?? [], gold: char?.gold ?? 0, recipes: Object.keys(state.shopServiceRecipes ?? {}) } : null,
+      cosmetics: shop.cosmetics ?? [],
+      diceTable: shop.diceTable ?? null,
+      dice: this.mode === 'dice' && shop.diceTable ? [this.dice, state.diceStakedToday ?? 0, diceBlockedText(shop.diceTable, this.dice, this.dicePurse(state))] : null,
+      locks: this.locksKey(state, shop),
+      ownCosmetics: this.mode === 'cosmetics' ? { gold: char?.gold ?? 0, owned: state.cosmetics?.owned.map(c => c.id) ?? [] } : null,
     });
+  }
+
+  /** What the gates here say now; the open item also shows how far the player is. */
+  private locksKey(state: ServerStateMessage, shop: PricedShop): unknown {
+    const reputation = reputationOf(state, this.worldCache);
+    const { view } = this;
+    const line = view.kind === 'buy' ? shop.inventory.find(({ itemId }) => itemId === view.itemId) : undefined;
+    return [
+      this.shopLockHtml(shop, state), ...shop.inventory.map(si => shopLock(shop, si, reputation)), ...(shop.cosmetics ?? []).map(c => shopLock(shop, c, reputation)),
+      line && shopLock(shop, line, reputation) ? this.lockNote(shop, line, state) : null,
+    ];
+  }
+
+  /** The whole reason, with the player's standing, or null when the line can be bought. */
+  private lockNote(shop: PricedShop, line: Pick<ShopItem, 'requiredReputation'>, state: ServerStateMessage): string | null {
+    const reputation = reputationOf(state, this.worldCache);
+    const locked = shopLock(shop, line, reputation);
+    if (!locked) return null;
+    const gate = standingLock(shop.requiredReputation, reputation) ? shop.requiredReputation : line.requiredReputation;
+    return `${locked} ${lockProgressText(gate, reputation)}`.trim();
   }
 
   /** Owned and equipped pieces of the sets `itemId` belongs to: all a detail view shows of the rest of the inventory. */
@@ -353,9 +447,9 @@ export class ShopPopup {
     const char = state.character;
     if (!char) return { owned: [], equipped: [] };
     const pieces = new Set(Object.values(state.setDefinitions ?? {})
-      .filter(set => set.itemIds.includes(itemId))
+      .filter(set => set.itemIds.includes(baseItemId(itemId)))
       .flatMap(set => set.itemIds));
-    const inSet = (ids: Set<string>) => [...ids].filter(id => pieces.has(id)).sort();
+    const inSet = (ids: Set<string>) => [...ids].filter(id => pieces.has(baseItemId(id))).sort();
     return {
       owned: inSet(getOwnedItemIds(char.inventory, char.equipment)),
       equipped: inSet(getEquippedItemIds(char.equipment)),
@@ -438,20 +532,29 @@ export class ShopPopup {
     this.setNotice('The artisan is at work. Follow it in your craft queue.');
   }
 
+  private settleCosmetic(): void {
+    const pending = this.pendingCosmetic;
+    if (!pending || !this.gameClient.lastState?.cosmetics?.owned.some(c => c.id === pending.id)) return;
+    this.pendingCosmetic = null;
+    this.setNotice(`You bought ${pending.name} for ${pending.price.toLocaleString()} gold. Wear it from Hero, Stats, Look.`);
+  }
+
   private settleSell(): void {
     const pending = this.pendingSell;
-    const char = this.gameClient.lastState?.character;
+    const state = this.gameClient.lastState;
+    const char = state?.character;
     if (!pending || !char) return;
     const sold = pending.startCount - getUnequippedCount(pending.itemId, char.inventory);
     if (sold < pending.qty) return;
     this.pendingSell = null;
-    const noun = pending.qty === 1 ? pending.name : `${pending.qty} ${pending.name}`;
-    this.setNotice(`You sold ${noun} for ${pending.qty * pending.value} gold.`);
+    const { def, qty } = pending;
+    this.setNotice(`You sold ${qty === 1 ? def.name : `${qty} ${def.name}`} for ${qty * itemSellValue(def, state.sellPercent)} gold.`);
   }
 
   private settleBulkSale(): void {
     const pending = this.pendingBulkSale;
-    const char = this.gameClient.lastState?.character;
+    const state = this.gameClient.lastState;
+    const char = state?.character;
     if (!pending || !char) return;
     let waiting = false;
     for (const [itemId, start] of Object.entries(pending.startCounts)) {
@@ -462,7 +565,9 @@ export class ShopPopup {
     }
     if (waiting) return;
     this.pendingBulkSale = null;
-    this.setNotice(`You sold ${pending.count === 1 ? '1 item' : `${pending.count.toLocaleString()} items`} for ${pending.gold.toLocaleString()} gold.`);
+    const count = saleCount(pending.lines);
+    const gold = pending.lines.reduce((sum, { def, quantity }) => sum + quantity * itemSellValue(def, state.sellPercent), 0);
+    this.setNotice(`You sold ${count === 1 ? '1 item' : `${count.toLocaleString()} items`} for ${gold.toLocaleString()} gold.`);
   }
 
   private toggleSelected(itemId: string): void {
@@ -477,6 +582,7 @@ export class ShopPopup {
   private async sellSelected(): Promise<void> {
     const state = this.gameClient.lastState;
     if (!state || !this.selected) return;
+    const seenPercent = state.sellPercent ?? 100;
     const lines = saleLines(state, this.selected);
     if (lines.length === 0) return;
     if (lines.length > MAX_SELL_LINES) {
@@ -493,11 +599,10 @@ export class ShopPopup {
     const sale: SellLine[] = lines.map(({ itemId, quantity }) => ({ itemId, quantity }));
     if (!stillThere) {
       this.setNotice('Your bags changed, so nothing was sold. Check your selection.');
-    } else if (this.gameClient.sendShopSellMany(sale)) {
+    } else if (this.gameClient.sendShopSellMany(sale, seenPercent)) {
       this.pendingBulkSale = {
         startCounts: Object.fromEntries(lines.map(({ itemId }) => [itemId, getUnequippedCount(itemId, inventory)])),
-        count: saleCount(lines),
-        gold: saleTotal(lines),
+        lines,
       };
       this.selected = null;
     } else {
@@ -526,6 +631,61 @@ export class ShopPopup {
     </div>`;
   }
 
+  private dicePurse(state: ServerStateMessage): DicePurse {
+    const shop = state.shopDefinition;
+    const locked = shop?.diceTable ? shopLock(shop, shop.diceTable, reputationOf(state, this.worldCache)) : null;
+    return { gold: state.character?.gold ?? 0, stakedToday: state.diceStakedToday ?? 0, locked };
+  }
+
+  private rollDice(): void {
+    const state = this.gameClient.lastState;
+    const table = state?.shopDefinition?.diceTable;
+    const { stake, bet } = this.dice;
+    if (this.roll || !state || !table || !bet || diceBlockedText(table, this.dice, this.dicePurse(state))) return;
+    if (this.gameClient.sendPlayDice(stake, bet, dicePays(table, bet))) {
+      this.spoken.textContent = '';
+      this.dice = { ...this.dice, result: null, rolling: true };
+      const timer = window.setTimeout(() => {
+        this.setNotice(DICE_NO_ANSWER);
+        this.endRoll(null);
+      }, DICE_ANSWER_MS);
+      this.roll = { sentAt: Date.now(), answered: false, timer };
+    } else {
+      this.setNotice(OFFLINE_NOTICE);
+    }
+    this.rerender();
+  }
+
+  /** Every roll takes `DICE_ROLL_MS`, so the same dice twice still look like two rolls. */
+  private answerRoll(result: ServerDiceResultMessage | null): void {
+    if (!this.roll) {
+      this.endRoll(result);
+      return;
+    }
+    window.clearTimeout(this.roll.timer);
+    this.roll.answered = true;
+    this.roll.timer = window.setTimeout(() => this.endRoll(result), Math.max(0, this.roll.sentAt + DICE_ROLL_MS - Date.now()));
+  }
+
+  private endRoll(result: ServerDiceResultMessage | null): void {
+    this.roll = null;
+    this.dice = { ...this.dice, result, rolling: false };
+    this.spoken.textContent = result ? diceResultText(result) : '';
+    deferWhilePressed(this.overlay, () => this.refresh());
+  }
+
+  private forgetDice(): void {
+    if (this.roll) window.clearTimeout(this.roll.timer);
+    this.roll = null;
+    this.dice = NO_DICE;
+    this.spoken.textContent = '';
+  }
+
+  private static sellRateHtml(state: ServerStateMessage): string {
+    if (state.bagSellPercent === undefined) return '';
+    return `<div class="shop-sell-rate">This shop pays ${state.sellPercent ?? 100}% of an item's value. Elsewhere you get ${state.bagSellPercent}%.</div>`;
+  }
+
   private headerHtml(title: string, gold: number | null): string {
     return `
       <div class="shop-header">
@@ -541,7 +701,7 @@ export class ShopPopup {
   }
 
   /** Render the main grid view (buy / sell item list, or the hire list). */
-  private renderGrid(state: ServerStateMessage, shop: ShopDefinition): void {
+  private renderGrid(state: ServerStateMessage, shop: PricedShop): void {
     const char = state.character;
     if (!char) return;
     const itemDefs = state.itemDefinitions ?? {};
@@ -555,34 +715,49 @@ export class ShopPopup {
       ? `<div class="shop-hire-list">${this.renderHireList(offers, state)}</div>`
       : this.mode === 'services'
         ? `<div class="shop-hire-list">${this.renderServices(shop, state)}</div>`
+        : this.mode === 'cosmetics'
+        ? `<div class="shop-hire-list">${this.cosmeticRows(shop, state)}</div>`
+        : this.mode === 'dice' && shop.diceTable
+        ? `<div class="shop-hire-list">${diceTableHtml(shop.diceTable, this.dice, this.dicePurse(state))}</div>`
         : `<div class="shop-items-grid">${this.mode === 'buy'
-          ? this.renderBuyItems(shop, itemDefs, char.className, char.gold)
-          : this.renderSellItems(char.inventory, itemDefs, new Set(char.questKeptItemIds ?? []))}</div>`;
+          ? this.renderBuyItems(shop, itemDefs, char.className, char.gold, state)
+          : this.renderSellItems(char.inventory, itemDefs, new Set(char.questKeptItemIds ?? []), state.sellPercent)}</div>`;
 
     const hireToggle = offers.length > 0
-      ? `<button class="shop-toggle-btn${hireActive}" data-mode="hire" data-focus-key="mode:hire">Hire</button>`
+      ? `<button class="shop-toggle-btn${hireActive}" data-mode="hire" aria-pressed="${this.mode === 'hire'}" data-focus-key="mode:hire">Hire</button>`
       : '';
     const servicesToggle = (shop.services?.length ?? 0) > 0
-      ? `<button class="shop-toggle-btn${this.mode === 'services' ? ' active' : ''}" data-mode="services" data-focus-key="mode:services">Services</button>`
+      ? `<button class="shop-toggle-btn${this.mode === 'services' ? ' active' : ''}" data-mode="services" aria-pressed="${this.mode === 'services'}" data-focus-key="mode:services">Services</button>`
+      : '';
+
+    const cosmeticsToggle = shop.cosmetics
+      ? `<button class="shop-toggle-btn${this.mode === 'cosmetics' ? ' active' : ''}" data-mode="cosmetics" aria-pressed="${this.mode === 'cosmetics'}" data-focus-key="mode:cosmetics">Looks</button>`
+      : '';
+    const diceToggle = shop.diceTable
+      ? `<button class="shop-toggle-btn${this.mode === 'dice' ? ' active' : ''}" data-mode="dice" aria-pressed="${this.mode === 'dice'}" data-focus-key="mode:dice">Dice</button>`
       : '';
 
     const canSell = this.mode === 'sell'
       && saleLines(state, listUnequippedEntries(char.inventory).map(([itemId]) => itemId)).length > 0;
 
-    this.overlay.innerHTML = `
+    this.paint(`
       <div class="shop-popup${canSell ? ' shop-has-bar' : ''}" role="dialog" aria-label="${escapeHtml(shop.name)}">
         ${this.headerHtml(shop.name, char.gold)}
         ${this.noticeHtml()}
         <div class="shop-toggle">
-          <button class="shop-toggle-btn${buyActive}" data-mode="buy" data-focus-key="mode:buy">Buy</button>
-          <button class="shop-toggle-btn${sellActive}" data-mode="sell" data-focus-key="mode:sell">Sell</button>
+          <button class="shop-toggle-btn${buyActive}" data-mode="buy" aria-pressed="${this.mode === 'buy'}" data-focus-key="mode:buy">Buy</button>
+          <button class="shop-toggle-btn${sellActive}" data-mode="sell" aria-pressed="${this.mode === 'sell'}" data-focus-key="mode:sell">Sell</button>
           ${hireToggle}
           ${servicesToggle}
+          ${cosmeticsToggle}
+          ${diceToggle}
         </div>
+        ${this.mode === 'sell' ? ShopPopup.sellRateHtml(state) : ''}
+        ${this.shopLockHtml(shop, state)}
         ${listHtml}
         ${canSell ? this.sellBarHtml(state) : ''}
       </div>
-    `;
+    `);
 
     this.overlay.querySelector('.shop-bulk-start')?.addEventListener('click', () => {
       this.selected = new Set();
@@ -613,6 +788,23 @@ export class ShopPopup {
       });
     }
 
+    for (const btn of this.overlay.querySelectorAll<HTMLElement>('.dice-choice')) {
+      btn.addEventListener('click', () => {
+        const { diceStake, diceBet } = btn.dataset;
+        if (diceStake) this.dice = { ...this.dice, stake: Number(diceStake) };
+        if (isDiceBet(diceBet)) this.dice = { ...this.dice, bet: diceBet };
+        this.rerender();
+      });
+    }
+    this.overlay.querySelector('.dice-roll')?.addEventListener('click', () => this.rollDice());
+
+    for (const btn of this.overlay.querySelectorAll<HTMLElement>('.shop-cosmetic-btn')) {
+      btn.addEventListener('click', () => {
+        const line = shop.cosmetics?.find(({ cosmeticId }) => cosmeticId === btn.dataset.cosmeticId);
+        if (line) void this.buyCosmetic(line);
+      });
+    }
+
     for (const btn of this.overlay.querySelectorAll<HTMLElement>('.shop-hire-btn')) {
       btn.addEventListener('click', () => {
         const henchmanId = btn.dataset.henchmanId;
@@ -640,7 +832,7 @@ export class ShopPopup {
           return;
         }
         this.view = this.mode === 'buy'
-          ? { kind: 'buy', itemId, price: parseInt(el.dataset.price ?? '0', 10), qty: 1 }
+          ? { kind: 'buy', itemId, qty: 1 }
           : { kind: 'sell', itemId, qty: 1 };
         this.rerender();
       };
@@ -653,13 +845,31 @@ export class ShopPopup {
     }
   }
 
-  private static itemCell(itemId: string, square: string, name: string, rarity: string | undefined): string {
+  private shopLockHtml(shop: PricedShop, state: ServerStateMessage): string {
+    if (this.mode === 'sell' || this.mode === 'hire') return '';
+    const note = this.lockNote(shop, this.mode === 'dice' ? { requiredReputation: shop.diceTable?.requiredReputation } : {}, state);
+    if (!note) return '';
+    const open = !shopLock(shop, undefined, reputationOf(state, this.worldCache)) ? '' : state.henchmanOffers?.length ? ' You can still sell and hire here.' : ' You can still sell here.';
+    return `<div class="shop-lock-note">🔒 ${escapeHtml(note)}${open}</div>`;
+  }
+
+  /** Under a locked item: the rank in short, since the cell is narrow, and the rest for screen readers. */
+  private lineLockHtml(shop: PricedShop, line: ShopItem, state: ServerStateMessage): string {
+    const reputation = reputationOf(state, this.worldCache);
+    const locked = shopLock(shop, line, reputation);
+    if (!locked) return '';
+    const gate = line.requiredReputation;
+    const rank = gate && !standingLock(shop.requiredReputation, reputation) ? reputation.factionOf(gate.factionId)?.tiers[gate.tier]?.name : undefined;
+    return `${rank === undefined ? '' : `<div class="shop-item-needs" aria-hidden="true">🔒 ${escapeHtml(rank)}</div>`}<span class="visually-hidden">${escapeHtml(locked)}</span>`;
+  }
+
+  private static itemCell(itemId: string, square: string, name: string, rarity: string | undefined, lock = ''): string {
     const color = RARITY_COLORS[rarity ?? 'common'] ?? RARITY_COLORS.common;
-    return `<div class="shop-item-cell" role="button" tabindex="0" data-focus-key="item:${escapeHtml(itemId)}">${square}<div class="shop-item-name" style="color:${color}">${escapeHtml(name)}</div></div>`;
+    return `<div class="shop-item-cell${lock ? ' shop-item-locked' : ''}" role="button" tabindex="0" data-focus-key="item:${escapeHtml(itemId)}">${square}<div class="shop-item-name" style="color:${color}">${escapeHtml(name)}</div>${lock}</div>`;
   }
 
   /** What the class can use first; the authored order holds within each group. */
-  private static buyOrder(shop: ShopDefinition, itemDefs: Record<string, ItemDefinition>, className: string): ShopDefinition['inventory'] {
+  private static buyOrder(shop: PricedShop, itemDefs: Record<string, ItemDefinition>, className: string): PricedShop['inventory'] {
     const usable = (itemId: string) => {
       const def = itemDefs[itemId];
       return !def?.equipSlot || canClassEquipItem(def, className);
@@ -667,8 +877,9 @@ export class ShopPopup {
     return [...shop.inventory.filter(si => usable(si.itemId)), ...shop.inventory.filter(si => !usable(si.itemId))];
   }
 
-  private renderBuyItems(shop: ShopDefinition, itemDefs: Record<string, ItemDefinition>, className: string, gold: number): string {
+  private renderBuyItems(shop: PricedShop, itemDefs: Record<string, ItemDefinition>, className: string, gold: number, state: ServerStateMessage): string {
     return ShopPopup.buyOrder(shop, itemDefs, className).map(si => {
+      const lock = this.lineLockHtml(shop, si, state);
       const tooDear = si.price > gold;
       const price = `<span class="shop-item-price${tooDear ? ' unaffordable' : ''}">${si.price}g</span><span class="visually-hidden shop-item-short"${tooDear ? '' : ' hidden'}>not enough gold</span>`;
       const def = itemDefs[si.itemId];
@@ -677,7 +888,7 @@ export class ShopPopup {
         return ShopPopup.itemCell(si.itemId, `<div class="item-square shop-item-square" data-item-id="${escapeHtml(si.itemId)}" data-price="${si.price}" data-rarity="common" style="--rarity:var(--rarity-common)" data-tooltip="${escapeHtml(name)}">
           <span class="item-square-initials" aria-hidden="true">${escapeHtml(name.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
           ${price}
-        </div>`, UNKNOWN_ITEM, undefined);
+        </div>`, UNKNOWN_ITEM, undefined, lock);
       }
       const restriction = ShopPopup.restrictionLabel(def, className);
       const html = renderItemIcon(si.itemId, def, {
@@ -686,11 +897,11 @@ export class ShopPopup {
         tooltip: restriction ? `${def.name} (${restriction})` : undefined,
       });
       const badge = restriction ? '<span class="shop-item-unusable" aria-hidden="true"></span>' : '';
-      return ShopPopup.itemCell(si.itemId, html.replace(/<\/div>$/, `${badge}${price}</div>`), def.name, def.rarity);
+      return ShopPopup.itemCell(si.itemId, html.replace(/<\/div>$/, `${badge}${price}</div>`), def.name, def.rarity, lock);
     }).join('');
   }
 
-  private renderSellItems(inventory: Record<string, number>, itemDefs: Record<string, ItemDefinition>, questKept: ReadonlySet<string>): string {
+  private renderSellItems(inventory: Record<string, number>, itemDefs: Record<string, ItemDefinition>, questKept: ReadonlySet<string>, sellPercent: number | undefined): string {
     // Sellable = every unequipped copy. `inventory` already excludes equipped copies
     // (`equipItem` removes from inventory on equip), so do NOT subtract equipped counts.
     const entries = listUnequippedEntries(inventory).filter(([itemId]) => !questKept.has(itemId));
@@ -707,18 +918,19 @@ export class ShopPopup {
           <span class="shop-item-price">1g</span>
         </div>`, UNKNOWN_ITEM, undefined);
       }
-      const value = itemSellValue(def);
+      const value = itemSellValue(def, sellPercent);
       const html = renderItemIcon(itemId, def, {
         qty,
         extraClass: 'shop-item-square',
         dataAttrs: { 'item-id': itemId, qty: String(qty) },
       });
-      return ShopPopup.itemCell(itemId, html.replace(/<\/div>$/, `<span class="shop-item-price">${value}g</span></div>`), def.name, def.rarity);
+      return ShopPopup.itemCell(itemId, html.replace(/<\/div>$/, `<span class="shop-item-price">${value}g</span></div>`), itemCellName(def), def.rarity);
     }).join('');
   }
 
-  private renderServices(shop: ShopDefinition, state: ServerStateMessage): string {
+  private renderServices(shop: PricedShop, state: ServerStateMessage): string {
     const gold = state.character?.gold ?? 0;
+    const locked = shopLock(shop, undefined, reputationOf(state, this.worldCache)) !== null;
     const rows = (shop.services ?? []).map(service => {
       const recipe = state.shopServiceRecipes?.[service.recipeId];
       if (!recipe) return '';
@@ -740,14 +952,50 @@ export class ShopPopup {
             ${recipe.description ? `<div class="shop-hire-desc">${escapeHtml(recipe.description)}</div>` : ''}
             <div class="shop-hire-stats">${escapeHtml(facts)}</div>
           </div>
-          <button class="item-popup-btn item-popup-btn-primary shop-service-btn" data-recipe-id="${escapeHtml(recipe.id)}" data-focus-key="service:${escapeHtml(recipe.id)}" aria-label="${escapeHtml(recipe.name)}, ${service.price} gold"${tooPoor ? ' disabled' : ''}>${service.price}g</button>
+          <button class="item-popup-btn item-popup-btn-primary shop-service-btn" data-recipe-id="${escapeHtml(recipe.id)}" data-focus-key="service:${escapeHtml(recipe.id)}" aria-label="${escapeHtml(recipe.name)}, ${service.price}g"${tooPoor || locked ? ' disabled' : ''}>${service.price}g</button>
         </div>
       `;
     }).join('');
     return rows || '<div class="shop-empty">The artisan has nothing to offer right now</div>';
   }
 
-  private openServicePicker(shop: ShopDefinition, recipe: RecipeDefinition, price: number): void {
+  private cosmeticRows(shop: PricedShop, state: ServerStateMessage): string {
+    const gold = state.character?.gold ?? 0;
+    const owned = new Set(state.cosmetics?.owned.map(c => c.id));
+    const reputation = reputationOf(state, this.worldCache);
+    const shut = shopLock(shop, undefined, reputation) !== null;
+    return (shop.cosmetics ?? []).map(({ cosmeticId, price, cosmetic, requiredReputation }) => {
+      const locked = owned.has(cosmeticId) ? null : shopLock(shop, { requiredReputation }, reputation);
+      const button = owned.has(cosmeticId)
+        ? '<button class="item-popup-btn item-popup-btn-secondary" disabled>Owned</button>'
+        : `<button class="item-popup-btn item-popup-btn-primary shop-cosmetic-btn" data-cosmetic-id="${escapeHtml(cosmeticId)}" data-focus-key="cosmetic:${escapeHtml(cosmeticId)}" aria-label="${escapeHtml(cosmetic.name)}, ${price.toLocaleString()}g"${price > gold || locked ? ' disabled' : ''}>${price.toLocaleString()}g</button>`;
+      return `
+        <div class="shop-hire-row shop-cosmetic-row">
+          ${cosmeticSwatchHtml(cosmetic)}
+          <div class="shop-hire-info">
+            <div class="shop-hire-name">${escapeHtml(cosmetic.name)}</div>
+            ${cosmetic.description ? `<div class="shop-hire-desc">${escapeHtml(cosmetic.description)}</div>` : ''}
+            <div class="shop-hire-stats">${cosmeticKindLabel(cosmetic)}</div>
+            ${locked && !shut ? `<div class="shop-hire-limit">🔒 ${escapeHtml(locked)}</div>` : ''}
+          </div>
+          ${button}
+        </div>`;
+    }).join('');
+  }
+
+  private async buyCosmetic({ cosmeticId, price, cosmetic }: PricedShopCosmetic): Promise<void> {
+    const go = await confirmDialog({
+      title: `Buy ${cosmetic.name}?`,
+      body: `It costs ${price.toLocaleString()} gold. It changes how you look and nothing else, and you can't sell or trade it.`,
+      confirmLabel: 'Buy',
+    });
+    if (!go || !this.isOpen()) return;
+    if (this.gameClient.sendBuyCosmetic(cosmeticId, price)) this.pendingCosmetic = { id: cosmeticId, name: cosmetic.name, price };
+    else this.setNotice(OFFLINE_NOTICE);
+    this.rerender();
+  }
+
+  private openServicePicker(shop: PricedShop, recipe: RecipeDefinition, price: number): void {
     const state = this.gameClient.lastState;
     const char = state?.character;
     if (!state || !char) return;
@@ -795,7 +1043,7 @@ export class ShopPopup {
         </button>`)
       .join('');
 
-    this.overlay.innerHTML = `
+    this.paint(`
       <div class="shop-popup shop-replace-view" role="dialog" aria-label="Make room for ${escapeHtml(offer.name)}">
         ${this.headerHtml(`Make room for ${offer.name}?`, null)}
         <div class="shop-hire-row">
@@ -816,7 +1064,7 @@ export class ShopPopup {
           <button class="item-popup-btn item-popup-btn-secondary shop-replace-cancel">Cancel</button>
         </div>
       </div>
-    `;
+    `);
 
     for (const btn of this.overlay.querySelectorAll<HTMLElement>('.shop-replace-confirm')) {
       btn.addEventListener('click', () => {
@@ -884,16 +1132,18 @@ export class ShopPopup {
 
   /** Render a buy detail view inside the shop popup container. */
   private renderBuyDetail(
-    view: { itemId: string; price: number; qty: number },
+    view: { itemId: string; qty: number },
     state: ServerStateMessage,
-    shop: ShopDefinition,
+    shop: PricedShop,
   ): void {
     const char = state.character;
     const itemDefs = state.itemDefinitions ?? {};
     const def = itemDefs[view.itemId];
-    if (!char || !def) return;
-    const { itemId, price } = view;
+    const { itemId } = view;
+    const price = ShopPopup.buyPrice(shop, itemId);
+    if (!char || !def || price === undefined) return;
 
+    const lockNote = this.lockNote(shop, shop.inventory.find(line => line.itemId === itemId)!, state);
     const affordable = ShopPopup.affordableCount(char.gold, price);
     const canAfford = affordable >= 1;
     const maxQty = Math.max(1, affordable);
@@ -913,28 +1163,29 @@ export class ShopPopup {
       extraHtml: unusableNote + renderEquipCompareBlock(def, char.equipment, itemDefs),
       codexLink: true,
     });
-    const disabled = canAfford ? '' : ' disabled';
+    const disabled = canAfford && !lockNote ? '' : ' disabled';
 
-    this.overlay.innerHTML = `
+    this.paint(`
       <div class="shop-popup shop-detail-view" role="dialog" aria-label="${escapeHtml(shop.name)}">
         ${this.headerHtml(shop.name, char.gold)}
         ${this.noticeHtml()}
         <div class="shop-detail-content">${popupContent}</div>
         <div class="shop-detail-controls">
-          <div class="shop-qty-row">
+          ${lockNote ? `<div class="shop-lock-note">🔒 ${escapeHtml(lockNote)}</div>` : ''}
+          <div class="shop-qty-row"${lockNote ? ' hidden' : ''}>
             <button class="shop-qty-btn shop-qty-minus" aria-label="One fewer"${disabled}>-</button>
             <span class="shop-qty-value">${qty}</span>
             <button class="shop-qty-btn shop-qty-plus" aria-label="One more"${disabled}>+</button>
             <button class="shop-qty-btn shop-qty-all"${disabled}>Max</button>
           </div>
-          <div class="shop-detail-total">Total: ${qty * price} gold</div>
+          <div class="shop-detail-total">${lockNote ? `Price: ${price} gold` : `Total: ${qty * price} gold`}</div>
           <div class="shop-detail-actions">
-            <button class="item-popup-btn item-popup-btn-primary shop-action-confirm"${disabled}>${canAfford ? 'Buy' : 'Not enough gold'}</button>
+            <button class="item-popup-btn item-popup-btn-primary shop-action-confirm"${disabled}>${lockNote ? 'Locked' : canAfford ? 'Buy' : 'Not enough gold'}</button>
             <button class="item-popup-btn item-popup-btn-secondary shop-detail-back">Back</button>
           </div>
         </div>
       </div>
-    `;
+    `);
 
     const updateQty = () => {
       view.qty = qty;
@@ -957,17 +1208,17 @@ export class ShopPopup {
       updateQty();
     });
     this.overlay.querySelector('.shop-action-confirm')?.addEventListener('click', () => {
-      if (!canAfford) return;
+      if (!canAfford || lockNote) return;
       const inventory = this.gameClient.lastState?.character?.inventory ?? char.inventory;
       const startCount = inventory[itemId] ?? 0;
-      if (!this.gameClient.sendShopBuy(itemId)) {
+      if (!this.gameClient.sendShopBuy(itemId, price)) {
         this.setNotice(OFFLINE_NOTICE);
         this.rerender();
         return;
       }
       this.pendingBuy = { itemId, name: def.name, price, qty, startCount, refused: 0, refusal: null };
       for (let i = 1; i < qty; i++) {
-        this.gameClient.sendShopBuy(itemId);
+        this.gameClient.sendShopBuy(itemId, price);
       }
       this.view = { kind: 'grid' };
       this.rerender();
@@ -983,14 +1234,15 @@ export class ShopPopup {
     view: { itemId: string; qty: number },
     max: number,
     state: ServerStateMessage,
-    shop: ShopDefinition,
+    shop: PricedShop,
   ): void {
     const char = state.character;
     const itemDefs = state.itemDefinitions ?? {};
     const def = itemDefs[view.itemId];
     if (!char || !def) return;
     const { itemId } = view;
-    const value = itemSellValue(def);
+    const seenPercent = state.sellPercent ?? 100;
+    const value = itemSellValue(def, seenPercent);
 
     let qty = Math.min(view.qty, max);
     view.qty = qty;
@@ -1005,7 +1257,7 @@ export class ShopPopup {
       codexLink: true,
     });
 
-    this.overlay.innerHTML = `
+    this.paint(`
       <div class="shop-popup shop-detail-view" role="dialog" aria-label="${escapeHtml(shop.name)}">
         ${this.headerHtml(shop.name, char.gold)}
         ${this.noticeHtml()}
@@ -1024,7 +1276,7 @@ export class ShopPopup {
           </div>
         </div>
       </div>
-    `;
+    `);
 
     const updateQty = () => {
       view.qty = qty;
@@ -1048,8 +1300,8 @@ export class ShopPopup {
     });
     this.overlay.querySelector('.shop-action-confirm')?.addEventListener('click', () => {
       const startCount = this.computeSellable(this.gameClient.lastState ?? state, itemId);
-      if (this.gameClient.sendShopSell(itemId, qty)) {
-        this.pendingSell = { itemId, name: def.name, value, qty, startCount };
+      if (this.gameClient.sendShopSell(itemId, qty, seenPercent)) {
+        this.pendingSell = { itemId, def, qty, startCount };
       } else {
         this.setNotice(OFFLINE_NOTICE);
       }

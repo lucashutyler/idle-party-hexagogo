@@ -29,15 +29,16 @@ export interface PlayerViewRecord extends Omit<PlayerView, 'open'> {
 /** A new state field stays out of views until someone adds it here. */
 const VISIBLE_STATE = [
   'party', 'battle', 'unlocked', 'mapSize', 'currentMapId', 'otherPlayers', 'combatLog', 'battleCount', 'character', 'zone', 'zoneName',
-  'itemDefinitions', 'setDefinitions', 'shopDefinition', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
+  'itemDefinitions', 'setDefinitions', 'shopDefinition', 'cosmetics', 'victoryPose', 'factionUnlocks', 'diceStakedToday', 'soloHelp', 'sellPercent', 'bagSellPercent', 'shopServiceRecipes', 'henchmanOffers', 'crafting', 'craftingCatalog',
   'activeQuests', 'completedQuests', 'weeklyCompletions', 'questDefinitions', 'offeredQuestIds', 'questGiverNpcId', 'availableQuestIds',
-  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'xpGauge', 'guildWarRooms',
+  'questGuide', 'questResolutions', 'dungeon', 'partyFog', 'waypoints', 'harvest', 'bosses', 'worldEvents', 'xpGauge', 'guildWarRooms',
+  'dungeonFinder', 'dungeonFinderNote', 'innNotice',
 ] as const satisfies readonly (keyof ServerStateMessage)[];
 
 const VISIBLE_SOCIAL = [
   'friends', 'incomingFriendRequests', 'outgoingFriendRequests', 'guild', 'guildMembers', 'guildInvites', 'guildWarRev', 'outgoingGuildInvites',
-  'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildEvents', 'party', 'pendingInvites', 'outgoingPartyInvites',
-  'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'recentPartyMembers',
+  'guildApplications', 'ownGuildApplications', 'guildBankRev', 'guildLevel', 'guildEvents', 'guildAlliance', 'guildAllianceOffers', 'ownGuildAllianceOffers', 'party', 'pendingInvites', 'outgoingPartyInvites',
+  'partyOutgoingInvites', 'joinRequests', 'outgoingJoinRequest', 'partyHeadingTo', 'partyAutoAccept', 'mentoring', 'recentPartyMembers',
   'onlinePlayers', 'allPlayers', 'proposedTrades', 'mailbox', 'commissions', 'commissionCrafters',
 ] as const satisfies readonly (keyof ClientSocialState)[];
 
@@ -150,6 +151,20 @@ export class PlayerWatch {
     return this.open.has(viewId) && !this.endReason(viewId, email) ? this.log.find(viewId)?.username : undefined;
   }
 
+  /** Whose game a page load is about: the view it names and no other, else the admin's own, else a view they have open. */
+  sessionForPage(requestUrl: string, username: string, email: string | undefined): PlayerSession | undefined {
+    const viewId = viewIdOf(requestUrl);
+    if (!viewId) return this.deps.playerManager().getSessionByUsername(username) ?? this.sessionViewedBy(email);
+    const viewed = this.usernameViewedIn(viewId, email);
+    return viewed === undefined ? undefined : this.sessionOf(viewed);
+  }
+
+  /** A view that may still be open follows the player; a finished one keeps the name it was logged under. */
+  rename(oldUsername: string, newUsername: string): void {
+    const now = this.now();
+    this.log.rewrite(view => (view.username === oldUsername && view.endedAt === undefined && now - view.startedAt < VIEW_LASTS_MS ? { ...view, username: newUsername } : view));
+  }
+
   private receive(viewId: string, email: string | undefined, view: OpenView, received: ReturnType<IntakeConnection['receive']>): void {
     const { ws } = view;
     if (!received.ok) {
@@ -164,6 +179,16 @@ export class PlayerWatch {
     if (username && !this.endReason(viewId, email)) {
       if (type === 'request_bestiary') return this.reply(ws, this.deps.playerManager().buildBestiary(username));
       if (type === 'request_codex') return this.reply(ws, this.sessionOf(username)?.buildCodex());
+      if (type === 'request_lore') return this.reply(ws, this.deps.playerManager().buildLorePage(username, msg.loreId));
+      if (type === 'request_market') return this.reply(ws, this.deps.playerManager().market.page(username, msg.view === 'mine' ? 'mine' : 'browse', msg.query));
+      if (type === 'request_season') return this.replyOrSay(ws, this.deps.playerManager().buildSeason(username, { watching: true }), 'season_refused');
+      if (type === 'request_arenas') return this.replyOrSay(ws, this.deps.playerManager().buildArenas(username, { watching: true }), 'arena_refused');
+      if (type === 'request_arena_match') {
+        this.deps.playerManager().readArenaMatch(username, msg.matchId, { watching: true })
+          .then(reply => this.replyOrSay(ws, reply, 'arena_refused'))
+          .catch(err => console.error('[Staff] Could not read an arena match for a view:', err));
+        return;
+      }
       if (type === 'request_guild_war') return this.replyOrSay(ws, this.deps.playerManager().buildGuildWar(username, { watching: true }));
       if (type === 'request_guild_war_history') return this.replyOrSay(ws, this.deps.playerManager().buildGuildWarHistory(username, msg.roomId, msg.before, { watching: true }));
     }
@@ -176,8 +201,8 @@ export class PlayerWatch {
     this.reply(view.ws, { type: 'error', message: VIEW_ONLY_REFUSAL, code: 'view_only' } satisfies ServerErrorMessage);
   }
 
-  private replyOrSay(ws: ViewSocket, answer: object | string): void {
-    this.reply(ws, typeof answer === 'string' ? { type: 'error', message: answer, code: 'guild_refused' } satisfies ServerErrorMessage : answer);
+  private replyOrSay(ws: ViewSocket, answer: object | string, code: 'guild_refused' | 'season_refused' | 'arena_refused' = 'guild_refused'): void {
+    this.reply(ws, typeof answer === 'string' ? { type: 'error', message: answer, code } satisfies ServerErrorMessage : answer);
   }
 
   private reply(ws: ViewSocket, message: object | null | undefined): void {

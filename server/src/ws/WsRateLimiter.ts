@@ -1,3 +1,5 @@
+import { renameMapKey } from '../game/UsernameKeyed.js';
+
 const PRUNE_EVERY_MS = 60_000;
 
 export interface Budget {
@@ -28,18 +30,32 @@ export const TYPE_BUDGETS: Readonly<Record<string, Budget>> = {
   request_bestiary: SNAPSHOT_REQUEST,
   request_codex: SNAPSHOT_REQUEST,
   request_cutscene: SNAPSHOT_REQUEST,
+  request_lore: SNAPSHOT_REQUEST,
+  submit_theme: SNAPSHOT_REQUEST,
+  withdraw_theme: SNAPSHOT_REQUEST,
+  request_theme_submissions: SNAPSHOT_REQUEST,
   sync_chat: SNAPSHOT_REQUEST,
   view_player: SNAPSHOT_REQUEST,
+  request_market: SNAPSHOT_REQUEST,
   request_guild_war: SNAPSHOT_REQUEST,
   request_guild_war_history: SNAPSHOT_REQUEST,
+  request_inn_board: SNAPSHOT_REQUEST,
+
+  play_dice: { burst: 10, perSecond: 1 },
 
   // The client sends one per kind of item picked.
   send_gift: { burst: 300, perSecond: 5 },
   propose_trade: REACHES_ANOTHER_PLAYER,
   counter_trade: REACHES_ANOTHER_PLAYER,
   commission_request: REACHES_ANOTHER_PLAYER,
+  market_list: REACHES_ANOTHER_PLAYER,
+  market_buy: REACHES_ANOTHER_PLAYER,
+  market_cancel: REACHES_ANOTHER_PLAYER,
   invite_party: REACHES_ANOTHER_PLAYER,
   request_party_join: REACHES_ANOTHER_PLAYER,
+  offer_guild_alliance: REACHES_ANOTHER_PLAYER,
+  join_dungeon_finder: REACHES_ANOTHER_PLAYER,
+  post_inn_notice: REACHES_ANOTHER_PLAYER,
 };
 
 interface Bucket {
@@ -64,6 +80,10 @@ class BucketSet {
     for (const key of [...this.buckets.keys()]) {
       if (this.refilled(key).left >= this.budget.burst) this.buckets.delete(key);
     }
+  }
+
+  rename(oldKey: string, newKey: string): void {
+    renameMapKey(this.buckets, oldKey, newKey);
   }
 
   get keyCount(): number {
@@ -103,6 +123,10 @@ export class WsRateLimiter {
       this.byType.set(type, buckets);
     }
     return buckets.take(username);
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const buckets of [this.overall, ...this.byType.values()]) buckets.rename(oldUsername, newUsername);
   }
 
   get keyCount(): number {

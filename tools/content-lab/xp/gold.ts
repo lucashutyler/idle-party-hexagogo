@@ -1,3 +1,5 @@
+import { activeEconomy, itemSellValue, salePercent } from '../../../shared/src/index.js';
+import type { ItemDefinition } from '../../../shared/src/index.js';
 import { meanQuantity } from './materials.js';
 import type { CellGold, XpSnapshot } from './types.js';
 
@@ -48,10 +50,15 @@ export function expectedSplitCoin(rolls: readonly GoldRoll[], rewardMultiplier: 
   return coin;
 }
 
-/** What a shop pays for one: `value`, or 1 where it has none. An item the content doesn't hold is never granted. */
-export function itemSaleValue(items: XpSnapshot['items'] | undefined, itemId: string): number {
-  const item = items?.[itemId];
-  return item ? item.value ?? 1 : 0;
+/** The percent of its value an item sells for in any room. */
+export function bagSalePercent(content: Pick<XpSnapshot, 'gameRules'>): number {
+  return salePercent(activeEconomy(content.gameRules));
+}
+
+/** What selling one pays at this percent of its value. An item the content doesn't hold is never granted. */
+export function itemSaleValue(items: XpSnapshot['items'] | undefined, itemId: string, percent = 100): number {
+  const item = items?.[itemId] as ItemDefinition | undefined;
+  return item ? itemSellValue(item, percent) : 0;
 }
 
 interface FloorReward {
@@ -67,11 +74,11 @@ export function floorRewardApplies(reward: Pick<FloorReward, 'classRestriction'>
 }
 
 /** Mean sale value one member of this class rolls on one clear of this floor: grantDungeonRewards rolls once per member, not split. */
-export function floorRewardValue(floor: { rewards?: readonly FloorReward[] } | undefined, className: string, items: XpSnapshot['items'] | undefined): number {
+export function floorRewardValue(floor: { rewards?: readonly FloorReward[] } | undefined, className: string, items: XpSnapshot['items'] | undefined, percent = 100): number {
   let value = 0;
   for (const reward of floor?.rewards ?? []) {
     if (!floorRewardApplies(reward, className)) continue;
-    value += Math.min(1, Math.max(0, reward.chance)) * meanQuantity(reward) * itemSaleValue(items, reward.itemId);
+    value += Math.min(1, Math.max(0, reward.chance)) * meanQuantity(reward) * itemSaleValue(items, reward.itemId, percent);
   }
   return value;
 }
@@ -84,10 +91,10 @@ export function dropShare(restriction: readonly string[] | undefined, memberClas
 }
 
 /** Mean sale value reaching this member from one monster present on a won fight. */
-export function monsterDropValue(drops: readonly { itemId: string; chance: number }[] | undefined, pacedChance: (chance: number) => number, items: XpSnapshot['items'] | undefined, memberClass: string, shareClasses: readonly string[]): number {
+export function monsterDropValue(drops: readonly { itemId: string; chance: number }[] | undefined, pacedChance: (chance: number) => number, items: XpSnapshot['items'] | undefined, memberClass: string, shareClasses: readonly string[], percent = 100): number {
   let value = 0;
   for (const drop of drops ?? []) {
-    const sale = itemSaleValue(items, drop.itemId);
+    const sale = itemSaleValue(items, drop.itemId, percent);
     if (sale > 0) value += pacedChance(drop.chance) * sale * dropShare(items?.[drop.itemId]?.classRestriction, memberClass, shareClasses);
   }
   return value;
@@ -200,7 +207,8 @@ export class FightGold {
     if (held) return held;
     const pace = { rewardMultiplier: this.rewardMultiplier };
     const paced = (chance: number): number => this.mod.paceDropChance(pace, chance);
-    const values = memberClasses.map(className => Float64Array.from(this.monsterIds, id => monsterDropValue(this.content.monsters[id]?.drops, paced, this.content.items, className, shareClasses)));
+    const percent = bagSalePercent(this.content);
+    const values = memberClasses.map(className => Float64Array.from(this.monsterIds, id => monsterDropValue(this.content.monsters[id]?.drops, paced, this.content.items, className, shareClasses, percent)));
     this.dropMemo.set(key, values);
     return values;
   }

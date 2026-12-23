@@ -1,7 +1,7 @@
 import type { CodexCutscene } from '@idle-party-rpg/shared';
 import { GameClient } from './network/GameClient';
 import { WorldCache } from './network/WorldCache';
-import { getSession, loginWithEmail, lookUpInvite, verifyToken, setUsername } from './network/AuthClient';
+import { getSession, loginWithEmail, logout, lookUpInvite, verifyToken, setUsername } from './network/AuthClient';
 import type { LoginStatusResult } from './network/AuthClient';
 import { startActivityTracking } from './network/ActivityTracker';
 import { EmailSignIn } from './network/EmailSignIn';
@@ -38,6 +38,8 @@ import { NotificationCenter } from './ui/NotificationCenter';
 import { pushTargets } from './network/PushTargets';
 import { RecapModal } from './ui/RecapModal';
 import { OpenedBanner } from './ui/OpenedBanner';
+import { DungeonFinderCard } from './ui/DungeonFinderCard';
+import { openDungeonFinder } from './ui/DungeonFinderWindow';
 import { DungeonResultModal } from './ui/DungeonResultModal';
 import { DungeonRunBanner } from './ui/DungeonRunBanner';
 import { ArrivalToasts } from './ui/ArrivalToasts';
@@ -45,11 +47,16 @@ import { WorldEventToasts } from './ui/WorldEventToasts';
 import { BestiaryModal, MasteryToasts } from './ui/BestiaryModal';
 import { OPEN_OPTIONS_ATTR } from './ui/ForecastChip';
 import { chatFocusTracker } from './network/ChatFocusTracker';
+import { t } from './i18n';
 import { forgetMissingAssets } from './ui/assets';
 import { dismissModals } from './ui/ModalStack';
 import { showMapToast } from './ui/MapToast';
+import { createItemNamer } from './ui/runes';
+import { openMarket } from './ui/MarketWindow';
+import { refreshTheme } from './ui/theme';
 import { createCodexOpener, installCodexDelegate } from './ui/codexLinks';
 import type { CodexModal } from './ui/codex/CodexModal';
+import { bossRoomId } from './ui/bossText';
 import { CutsceneDirector } from './ui/CutsceneDirector';
 import { runStepsWhenIdle, saveDataRequested } from './ui/idleSteps';
 import {
@@ -95,9 +102,10 @@ export class App {
   private chatPopout?: ChatPopout;
   private emailSignIn = new EmailSignIn({
     approved: (result) => this.enterAfterSignIn(result),
-    expired: (reason) => {
-      this.loginScreen.showExpired(reason);
-      if (reason) void this.showOpenedInvite();
+    expired: ({ error, worldFull }) => {
+      if (error && worldFull) this.loginScreen.showTurnedAway(error);
+      else this.loginScreen.showExpired(error);
+      if (error) void this.showOpenedInvite();
     },
     suspended: (email) => this.showSuspensionScreen(email),
   });
@@ -106,6 +114,7 @@ export class App {
   private openDungeonRecords?: (dungeonId: string) => void;
   private dungeonResultModal?: DungeonResultModal;
   private dungeonRunBanner?: DungeonRunBanner;
+  private dungeonFinderCard?: DungeonFinderCard;
   private masteryToasts?: MasteryToasts;
   private arrivalToasts?: ArrivalToasts;
   private worldEventToasts?: WorldEventToasts;
@@ -177,11 +186,14 @@ export class App {
     // Username choice screen
     this.usernameScreen = new UsernameScreen('screen-username', (username) => {
       this.handleUsernameChoice(username);
+    }, () => {
+      this.signInAsSomeoneElse();
     });
     this.screenManager.register('username', document.getElementById('screen-username')!, this.usernameScreen);
 
     void loadServerInfo().then(info => {
       if (!info) return;
+      if (info.worldFull) this.loginScreen.showWorldFull();
       if (info.role !== 'staging') return;
       showTestServer();
       this.loginScreen.useInstantSignIn();
@@ -282,7 +294,8 @@ export class App {
             this.screenManager.switchTo('username');
           }
         } else {
-          this.loginScreen.showError(verify.error ?? 'Verification failed');
+          if (verify.error && verify.worldFull) this.loginScreen.showTurnedAway(verify.error);
+          else this.loginScreen.showError(verify.error ?? 'Verification failed');
           this.loginScreen.setLoading(false);
           await this.showOpenedInvite();
         }
@@ -368,7 +381,12 @@ export class App {
       const result = await setUsername(username, pendingInviteCode());
 
       if (result.error) {
-        this.usernameScreen.showError(result.error);
+        if (result.worldFull) {
+          this.usernameScreen.showTurnedAway(result.error);
+          this.loginScreen.showWorldFull();
+        } else {
+          this.usernameScreen.showError(result.error);
+        }
         this.usernameScreen.setLoading(false);
         return;
       }
@@ -379,6 +397,19 @@ export class App {
       this.usernameScreen.showError('Could not connect to server');
       this.usernameScreen.setLoading(false);
     }
+  }
+
+  private async signInAsSomeoneElse(): Promise<void> {
+    this.usernameScreen.setLoading(true);
+    try {
+      await logout();
+    } catch {
+      this.usernameScreen.showError('Could not connect to server');
+      this.usernameScreen.setLoading(false);
+      return;
+    }
+    this.screenManager.switchTo('login');
+    await this.showOpenedInvite();
   }
 
   private async connectAndEnterGame(): Promise<void> {
@@ -418,6 +449,7 @@ export class App {
         console.warn('[App] Failed to load world data after retry:', err);
       });
     });
+    this.gameClient.setItemNamer(createItemNamer(this.worldCache));
 
     // Check if player needs to select a class (no character yet)
     if (!this.gameClient.lastState?.character) {
@@ -460,11 +492,18 @@ export class App {
     this.chatPopout?.close();
     this.cutsceneDirector?.destroy();
     this.cutsceneDirector = undefined;
+    this.dungeonFinderCard?.destroy();
+    this.dungeonFinderCard = undefined;
     this.removeShellListeners?.();
     this.removeShellListeners = undefined;
     this.cancelPrebuild?.();
     initNavigation(null);
     this.screenManager.switchTo('suspended');
+  }
+
+  private async updateTheme(): Promise<void> {
+    const gone = await refreshTheme();
+    if (gone) showMapToast(document.body, t('theme.gone', { name: gone }));
   }
 
   private enterGame(): void {
@@ -476,9 +515,10 @@ export class App {
     const charItemsScreen = new CharItemsScreen('screen-items', this.gameClient, this.worldCache);
     const socialScreen = new SocialScreen('screen-social', this.gameClient, this.worldCache);
     const craftingScreen = new CraftingScreen('screen-craft', this.gameClient, this.worldCache);
-    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient);
+    const settingsScreen = new SettingsScreen('screen-settings', this.gameClient, () => this.worldCache.hasDice(), () => this.worldCache.hasFoundInn());
 
     settingsScreen.setOnOpenLeaderboard(() => socialScreen.openLeaderboard());
+    settingsScreen.setArena({ exists: () => this.worldCache.hasArenas(), open: () => socialScreen.openArena() });
 
     mapScreen.setOnOpenRecords(dungeonId => socialScreen.openDungeonRecords(dungeonId));
     this.openDungeonRecords = dungeonId => socialScreen.openDungeonRecords(dungeonId);
@@ -499,13 +539,16 @@ export class App {
     });
 
     this.gameClient.onResume(() => forgetMissingAssets());
+    void this.updateTheme();
 
     // Listen for world content updates (admin deployed a new version)
     this.gameClient.onWorldUpdate(async () => {
       console.log('[App] World updated — reloading world data');
       forgetMissingAssets();
+      void this.updateTheme();
       await this.worldCache.loadWorld();
       mapScreen.refreshWorld();
+      this.chatPopout?.refreshEmotes();
     });
 
     this.screenManager.register('combat', document.getElementById('screen-combat')!, combatScreen);
@@ -532,10 +575,16 @@ export class App {
     };
     const questLog = new QuestLog(this.gameClient, this.worldCache, showRoom);
     socialScreen.setShowRoom(showRoom);
+    craftingScreen.setShowRoom(showRoom);
     combatScreen.setQuestTrackerActions({ openQuestLog: () => questLog.open(), showRoom });
+    const openRoom = (roomId: string): void => {
+      navigate('map');
+      mapScreen.openRoom(roomId);
+    };
+    combatScreen.setOnShowBoss(openRoom);
     mapScreen.setOpenQuestLog(() => questLog.open());
 
-    const chatPopout = new ChatPopout(this.gameClient);
+    const chatPopout = new ChatPopout(this.gameClient, this.worldCache);
     this.chatPopout = chatPopout;
     chatPopout.setOnUserClick((username, anchor) => {
       socialScreen.showUserPopup(username, anchor);
@@ -616,6 +665,22 @@ export class App {
           break;
         case 'crafting':
           navigate('craft', 'commissions');
+          break;
+        case 'market':
+          navigate('items', 'gear');
+          openMarket(this.gameClient, this.worldCache, { tab: 'mine' });
+          break;
+        case 'season':
+          socialScreen.openSeason(target.part, target.occurrence);
+          break;
+        case 'boss': {
+          const roomId = bossRoomId(target, this.gameClient.lastState);
+          if (roomId) openRoom(roomId);
+          else navigate('map');
+          break;
+        }
+        case 'arena':
+          socialScreen.openArena(target.arenaId);
           break;
         case 'none':
           break;
@@ -722,6 +787,14 @@ export class App {
     });
     const resultModal = this.dungeonResultModal;
     if (!viewing) this.cutsceneDirector = new CutsceneDirector(this.gameClient, this.worldCache, { resultPending: () => resultModal.pending() });
+    this.dungeonFinderCard?.destroy();
+    this.dungeonFinderCard = new DungeonFinderCard(this.gameClient, {
+      opensItself: !viewing,
+      getDungeon: id => this.worldCache.getDungeon(id),
+      openChoice: () => openDungeonFinder(this.gameClient, this.worldCache),
+      goToRoom,
+      showBattle: () => navigate('combat'),
+    });
     this.dungeonRunBanner?.destroy();
     this.dungeonRunBanner = new DungeonRunBanner(
       this.gameClient,

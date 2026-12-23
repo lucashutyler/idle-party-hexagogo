@@ -16,6 +16,7 @@ describe('chatBucket', () => {
     ['dm', 'dm'],
     ['party', 'group'],
     ['guild', 'group'],
+    ['alliance', 'group'],
     ['global', 'public'],
     ['zone', 'public'],
     ['tile', 'public'],

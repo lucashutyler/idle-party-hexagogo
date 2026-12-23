@@ -6,6 +6,7 @@ import { registerNotesTools } from '../src/mcp/tools/notesTools.js';
 import { registerWriteTools } from '../src/mcp/tools/writeTools.js';
 import { registerSceneryTools } from '../src/mcp/tools/sceneryTools.js';
 import { registerValidateTools } from '../src/mcp/tools/validateTools.js';
+import { registerVersionTools } from '../src/mcp/tools/versionTools.js';
 import { registerAssetTools } from '../src/mcp/tools/assetTools.js';
 import { registerBalanceTools } from '../src/mcp/tools/balanceTools.js';
 import { registerSimulateTools } from '../src/mcp/tools/simulateTools.js';
@@ -19,6 +20,7 @@ export async function connectMcp(deps: McpToolDeps): Promise<Client> {
   registerWriteTools(server, deps);
   registerSceneryTools(server, deps);
   registerValidateTools(server, deps);
+  registerVersionTools(server, deps);
   registerAssetTools(server, deps);
   registerBalanceTools(server, deps);
   registerSimulateTools(server, deps);

@@ -1,9 +1,10 @@
 import { randomUUID } from 'crypto';
-import { DIGEST_PERIOD_MS, enabledChannels, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
+import { DIGEST_PERIOD_MS, OUTBOUND_CHANNELS, enabledChannels, getNotificationEventDefinition, isQuietAt } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../../RateLimiter.js';
-import type { DigestCadence, NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences } from '@idle-party-rpg/shared';
-import { NotificationOutbox } from './NotificationOutbox.js';
-import type { WaitingDigest } from './OutboxStore.js';
+import { renameInListKey, renameMapKey, renamed } from '../UsernameKeyed.js';
+import type { DigestCadence, NotificationChannel, NotificationEntry, NotificationEventDefinition, NotificationPreferences, OutboundChannel } from '@idle-party-rpg/shared';
+import { NotificationOutbox, isMetered } from './NotificationOutbox.js';
+import type { MeteredChannel, WaitingDigest } from './OutboxStore.js';
 import { digestText, outsideBody } from './OutsideText.js';
 import type { DigestText } from './OutsideText.js';
 
@@ -12,12 +13,16 @@ export interface NotificationDeliveryContext {
   entry: NotificationEntry;
   /** Keep the entry but show no live toast: the player has this event off in-app. */
   inboxOnly?: true;
+  /** When the news is out of date (epoch ms), and a push that hasn't arrived should not. */
+  expiresAt?: number;
 }
 
-/** Add a new delivery avenue (SMS, Discord, ...) by implementing this — no dispatcher changes needed. */
+/** Add a new delivery avenue (SMS, ...) by implementing this — no dispatcher changes needed. */
 export interface NotificationChannelDriver {
   readonly channel: NotificationChannel;
   deliver(ctx: NotificationDeliveryContext): void | Promise<void>;
+  /** False when this server has no way to use the channel. Absent means always true. */
+  isSetUp?(): boolean;
   /** False when nothing sent now could arrive, such as to an address that bounced. Absent means always true. */
   canReach?(username: string): boolean;
   /** Sends several notifications as one. */
@@ -34,7 +39,26 @@ export interface NotifyVars {
   onlyChannels?: readonly NotificationChannel[];
   /** The player already got this in-app, so quiet hours must not add it to the inbox again. */
   inInbox?: boolean;
+  /** See `NotificationDeliveryContext.expiresAt`. */
+  expiresAt?: number;
+  /** The body where it is read later, after `body` stopped being true: in a summary, or in the inbox when quiet hours sent it only there. */
+  summaryBody?: string;
 }
+
+/** Whether news that can wait should go out now. */
+export interface NotificationReadiness {
+  /** `off`: no channel the player has on can reach them. */
+  state: 'off' | 'wait' | 'go';
+  /** Why to wait. */
+  heldBy?: 'quiet_hours' | 'send_limit';
+  /** It would go out now as a message of its own on these. */
+  sendsOn?: MeteredChannel[];
+  /** On these it would, but there is no room under their limits. */
+  noRoomOn?: MeteredChannel[];
+}
+
+/** Keys here are `[username, eventKey, dedupeKey?]`, and a dedupe key can be a username. */
+const NAME_PARTS = [0, 2];
 
 /** Skips delivery when this recipient got the same event with the same `dedupeKey` within the last `withinMs`. */
 export interface NotifyDedupe {
@@ -47,6 +71,7 @@ export const FRIEND_REQUEST_NOTICE_WINDOW_MS = 10 * 60_000;
 export const PARTY_INVITE_NOTICE_WINDOW_MS = 2 * 60_000;
 export const GUILD_INVITE_NOTICE_WINDOW_MS = 10 * 60_000;
 export const GUILD_APPLICATION_NOTICE_WINDOW_MS = 10 * 60_000;
+export const GUILD_ALLIANCE_NOTICE_WINDOW_MS = 10 * 60_000;
 
 /** How long more mentions by the same player stay quiet. */
 export const MENTION_NOTICE_WINDOW_MS = 2 * 60_000;
@@ -56,7 +81,11 @@ export const TRADE_NOTICE_WINDOW_MS = 2 * 60_000;
 export const OUTBOUND_LIMITS = {
   browser_push: { limit: 5, windowMs: 10 * 60_000 },
   email: { limit: 3, windowMs: 60 * 60_000 },
+  discord: { limit: 3, windowMs: 60 * 60_000 },
 } as const;
+
+/** World event news in any 24 hours, across all admins. General announcements, such as maintenance, don't count. */
+export const WORLD_EVENTS_PER_DAY = 3;
 
 const DEDUPE_PRUNE_EVERY_MS = 60_000;
 
@@ -88,11 +117,17 @@ export class NotificationService {
   private dedupeUntil = new Map<string, number>();
   private lastDedupePruneAt: number;
   private readonly outbound: Record<keyof typeof OUTBOUND_LIMITS, SlidingWindowLimiter>;
-  /** Pushes and emails held back since the last one that went out. */
+  /** Outbound messages held back since the last one that went out. */
   private heldBack = new Map<string, { count: number; until: number }>();
   private readonly outbox: NotificationOutbox;
   private readonly isRead: (username: string, entry: NotificationEntry) => boolean;
   private digestPass?: Promise<void>;
+  /** Summaries out of the outbox and on their way. */
+  private claimed: WaitingDigest[] = [];
+  /** Channels whose last summaries are still on their way, so a slow one doesn't hold up the others. */
+  private readonly busyChannels = new Set<OutboundChannel>();
+  /** Notifications sent at once that are still on their way. */
+  private readonly deliveries = new Set<Promise<void>>();
 
   constructor(
     private getPreferences: (username: string) => NotificationPreferences | undefined,
@@ -103,11 +138,8 @@ export class NotificationService {
     this.outbox = outbox;
     this.isRead = isRead;
     this.lastDedupePruneAt = now();
-    const { browser_push, email } = OUTBOUND_LIMITS;
-    this.outbound = {
-      browser_push: new SlidingWindowLimiter(browser_push.limit, browser_push.windowMs, now),
-      email: new SlidingWindowLimiter(email.limit, email.windowMs, now),
-    };
+    const limiter = (channel: OutboundChannel) => new SlidingWindowLimiter(OUTBOUND_LIMITS[channel].limit, OUTBOUND_LIMITS[channel].windowMs, now);
+    this.outbound = { browser_push: limiter('browser_push'), email: limiter('email'), discord: limiter('discord') };
   }
 
   notify(username: string, eventKey: string, vars: NotifyVars, dedupe?: NotifyDedupe): void {
@@ -134,7 +166,7 @@ export class NotificationService {
       category: def.category,
       eventKey,
       title: vars.title,
-      body: vars.body,
+      body: (inboxOnly ? vars.summaryBody : undefined) ?? vars.body,
       payload: vars.payload,
       createdAt: Date.now(),
       readAt: null,
@@ -146,12 +178,13 @@ export class NotificationService {
       const outgoing = this.withinLimit(username, channel, entry);
       if (!outgoing) continue;
       try {
-        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}) });
+        this.track(driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}), ...(vars.expiresAt !== undefined ? { expiresAt: vars.expiresAt } : {}) }), username, channel);
       } catch (err) {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }
     }
-    for (const channel of summarised) this.addToDigest(username, channel, entry);
+    if (def.fleeting) return;
+    for (const channel of summarised) this.addToDigest(username, channel, vars.summaryBody === undefined ? entry : { ...entry, body: vars.summaryBody });
   }
 
   /** Sends the summaries that are due. Overlapping calls share one pass. */
@@ -160,11 +193,15 @@ export class NotificationService {
     return this.digestPass;
   }
 
-  /** Lets a pass in flight finish, within reason, and writes down what still waits. */
+  /** Lets what is on its way finish, within reason, and writes down what still waits. */
   async stopDigests(): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const enough = new Promise<void>(resolve => { timer = setTimeout(resolve, STOP_WAIT_MS); });
-    await Promise.race([this.digestPass?.catch(() => {}), enough]);
+    const underway = async (): Promise<void> => {
+      await this.digestPass?.catch(() => {});
+      await Promise.all(this.deliveries);
+    };
+    await Promise.race([underway(), enough]);
     clearTimeout(timer);
     await this.outbox.save();
   }
@@ -173,6 +210,42 @@ export class NotificationService {
   reaches(username: string, eventKey: string, channel: NotificationChannel): boolean {
     const def = getNotificationEventDefinition(eventKey);
     return def !== undefined && this.channelsFor(username, def).includes(channel);
+  }
+
+  /** The ways out of the game that this server has set up. */
+  channelsSetUp(): OutboundChannel[] {
+    return OUTBOUND_CHANNELS.filter(channel => {
+      const driver = this.driverFor(channel);
+      return driver !== undefined && (driver.isSetUp?.() ?? true);
+    });
+  }
+
+  /** Whether quiet hours now hold back a message that `username` gets at once for this event. */
+  isHeldForQuiet(username: string, eventKey: string): boolean {
+    return isQuietAt(this.getPreferences(username)?.quietHours, this.now())
+      && OUTBOUND_CHANNELS.some(channel => this.cadenceOf(username, channel) === 'instant' && this.reaches(username, eventKey, channel));
+  }
+
+  /** Looks only: nothing is sent or counted. An email or Discord message of its own may use `share` of the day's limit, after `planned` others. */
+  readiness(username: string, eventKey: string, { share, planned }: { share: number; planned: Readonly<Record<MeteredChannel, number>> }): NotificationReadiness {
+    const def = getNotificationEventDefinition(eventKey);
+    const channels = def ? this.channelsFor(username, def).filter(channel => canReach(this.driverFor(channel), username)) : [];
+    if (channels.length === 0) return { state: 'off' };
+    const atOnce = channels.filter(channel => channel !== 'in_app' && this.cadenceOf(username, channel) === 'instant');
+    if (atOnce.length === 0) return { state: 'go' };
+    if (isQuietAt(this.getPreferences(username)?.quietHours, this.now())) return { state: 'wait', heldBy: 'quiet_hours' };
+    const metered = atOnce.filter(isMetered);
+    const sendsOn = metered.filter(channel => this.outbox.hasRoom(channel, username, share, planned[channel]));
+    const noRoomOn = metered.filter(channel => !sendsOn.includes(channel));
+    return { state: noRoomOn.length > 0 ? 'wait' : 'go', ...(noRoomOn.length > 0 ? { heldBy: 'send_limit' } : {}), sendsOn, noRoomOn };
+  }
+
+  private track(delivery: void | Promise<void>, username: string, channel: NotificationChannel): void {
+    if (!delivery) return;
+    const settled: Promise<void> = delivery
+      .catch(err => console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err))
+      .finally(() => this.deliveries.delete(settled));
+    this.deliveries.add(settled);
   }
 
   private driverFor(channel: NotificationChannel): NotificationChannelDriver | undefined {
@@ -192,8 +265,10 @@ export class NotificationService {
 
   private async runDigestPass(): Promise<void> {
     const claimed: WaitingDigest[] = [];
+    this.claimed = claimed;
     for (const digest of this.outbox.ready()) {
       if (claimed.length >= DIGESTS_PER_PASS) break;
+      if (this.busyChannels.has(digest.channel)) continue;
       if (this.claimIfDue(digest)) claimed.push(digest);
     }
     if (claimed.length === 0) {
@@ -207,11 +282,19 @@ export class NotificationService {
       for (const digest of claimed) {
         this.outbox.putBack(digest);
         this.outbox.hold(digest, SAVE_FAILED_RECHECK_MS);
-        if (digest.channel === 'email') this.outbox.returnEmail(digest.username);
+        if (isMetered(digest.channel)) this.outbox.returnSend(digest.channel, digest.username);
       }
       throw err;
     }
-    await Promise.all(claimed.map(digest => this.sendDigest(digest)));
+    for (const channel of new Set(claimed.map(digest => digest.channel))) {
+      this.busyChannels.add(channel);
+      const sending = claimed.filter(digest => digest.channel === channel).map(digest => this.sendDigest(digest));
+      const settled: Promise<void> = Promise.all(sending).then(() => {
+        this.busyChannels.delete(channel);
+        this.deliveries.delete(settled);
+      });
+      this.deliveries.add(settled);
+    }
   }
 
   /** Takes a due summary out of the outbox, without what the player has read or turned off since. */
@@ -229,7 +312,7 @@ export class NotificationService {
       this.outbox.hold(digest, QUIET_RECHECK_MS);
       return false;
     }
-    if (channel === 'email' && !this.outbox.takeEmail(username)) {
+    if (isMetered(channel) && !this.outbox.takeSend(channel, username)) {
       this.outbox.hold(digest, OVER_LIMIT_RECHECK_MS);
       return false;
     }
@@ -259,7 +342,7 @@ export class NotificationService {
     const key = JSON.stringify([username, entry.eventKey]);
     const heldKey = `${channel}:${key}`;
     const held = this.heldBack.get(heldKey)?.count ?? 0;
-    const allowed = this.outbound[channel].allows(key) && (channel !== 'email' || this.outbox.takeEmail(username));
+    const allowed = this.outbound[channel].allows(key) && (!isMetered(channel) || this.outbox.takeSend(channel, username));
     if (!allowed) {
       this.heldBack.set(heldKey, { count: held + 1, until: this.now() + 2 * OUTBOUND_LIMITS[channel].windowMs });
       return null;
@@ -267,6 +350,17 @@ export class NotificationService {
     this.outbound[channel].tryTake(key);
     this.heldBack.delete(heldKey);
     return held === 0 ? entry : { ...entry, title: `${entry.title} (and ${held} more)` };
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const digest of this.claimed) digest.username = renamed(digest.username, oldUsername, newUsername);
+    const newKey = (key: string): string => renameInListKey(key, NAME_PARTS, oldUsername, newUsername);
+    for (const limiter of Object.values(this.outbound)) limiter.rekey(newKey);
+    for (const key of [...this.dedupeUntil.keys()]) renameMapKey(this.dedupeUntil, key, newKey(key));
+    for (const key of [...this.heldBack.keys()]) {
+      const listAt = key.indexOf(':') + 1;
+      renameMapKey(this.heldBack, key, key.slice(0, listAt) + newKey(key.slice(listAt)));
+    }
   }
 
   get dedupeKeyCount(): number {
@@ -286,8 +380,7 @@ export class NotificationService {
   private pruneIfDue(now: number): void {
     if (now - this.lastDedupePruneAt < DEDUPE_PRUNE_EVERY_MS) return;
     this.lastDedupePruneAt = now;
-    this.outbound.browser_push.prune();
-    this.outbound.email.prune();
+    for (const limiter of Object.values(this.outbound)) limiter.prune();
     for (const [key, held] of this.heldBack) {
       if (held.until <= now) this.heldBack.delete(key);
     }

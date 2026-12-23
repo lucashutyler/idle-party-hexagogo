@@ -1,20 +1,26 @@
 import type { GameClient } from '../network/GameClient';
 import type { ServerStateMessage, ClientSocialState, PlayerListEntry, PlayerProfileMessage, TradeOfferItem, TradeState, ItemDefinition, SetDefinition, HiredHenchman, OtherPlayerState, GuildInviteInfo, GuildMemberEntry, AutoAcceptKind, AutoAcceptRule, PartyAutoAccept } from '@idle-party-rpg/shared';
 import type { GuildEventAnswer, GuildInfo, GuildRank } from '@idle-party-rpg/shared';
-import { GIFT_EXPIRY_MS, MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser } from '@idle-party-rpg/shared';
-import { cappedInvites } from '@idle-party-rpg/shared';
+import { GIFT_EXPIRY_MS, MAX_GUILD_TAG, MAX_PARTY_SIZE, guildRankAllows, guildRankOf, parseGuildTag, MIN_GUILD_LEVEL, PARTY_INVITES_PER_MEMBER, CLASS_GLYPHS, classIconHtml, getItemEffectText, listUnequippedEntries, getEquippedItemIds, isBlockedUser, MENTOR_FIGHT_REACH } from '@idle-party-rpg/shared';
+import { activeSetLook, cappedInvites } from '@idle-party-rpg/shared';
 import type { FriendInviteWait, PlayerPlace } from '@idle-party-rpg/shared';
 import type { Screen } from './ScreenManager';
 import { noteSubView } from '../network/ActivityTracker';
 import { guildHeaderHtml, guildMemberActions, guildRankBadgeHtml, ownGuildRank, sortGuildMembers } from '../ui/guildPanel';
+import { allianceOffersCardHtml, allyHtml } from '../ui/guildAlliance';
+import { openGuildAlliance } from '../ui/GuildAllianceWindow';
 import { openGuildAchievements } from '../ui/GuildAchievementsWindow';
-import { openGuildBank, openGuildBankLimits } from '../ui/GuildBankWindow';
+import { openGuildBank } from '../ui/GuildBankWindow';
+import { openGuildManage } from '../ui/GuildManageWindow';
+import { openGuildProgress } from '../ui/GuildProgressWindow';
 import { canCancelGuildEvent, guildEventHtml, openGuildEventForm, unansweredGuildEvents } from '../ui/guildEvents';
-import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
+import { WANTS_PARTY_TEXT, guildTagHtml, guildTagOf, mentorOf, playerBadgesHtml, taggedNameHtml, wantsPartyOf } from '../ui/guildTag';
+import { setLookHtml, setLookWordsHtml } from '../ui/setLook';
+import { companionHtml, dyeAttrs, lookBadgeHtml, lookTitleHtml, rosterLookOf, wornNamesHtml } from '../ui/look';
 import { placeText } from '../ui/playerPlace';
 import { openGuildFinder } from '../ui/GuildFinder';
 import { openGuildWar } from '../ui/GuildWarWindow';
-import { muteEndText, openGuildInfoForm, openGuildListingForm, openGuildLog, openGuildMemberRank, openGuildMuteForm, openGuildRankSettings, openGuildTagForm } from '../ui/GuildWindows';
+import { muteEndText, openGuildInfoForm, openGuildLog, openGuildMemberRank, openGuildMuteForm } from '../ui/GuildWindows';
 import type { WorldCache } from '../network/WorldCache';
 import { RARITY_COLORS, RARITY_ORDER, escapeHtml, renderItemIcon, renderEmptySlotIcon } from '../ui/ItemIcon';
 import { renderItemPopupContent } from '../ui/ItemPopup';
@@ -27,15 +33,21 @@ import { showMapToast } from '../ui/MapToast';
 import { classAttackSkill, renderSkillCardMeta } from '../ui/SkillCardChip';
 import { partyGridCell } from '../ui/partyGridLayout';
 import { deferWhilePressed, setHtml } from '../ui/render';
+import { showDungeonGroup } from '../ui/DungeonFinderCard';
+import { finderDungeons, openDungeonFinder } from '../ui/DungeonFinderWindow';
+import { finderLine, finderPromptKey, groupInvite } from '../ui/dungeonFinderText';
+import { ownNoticeText } from '../ui/innNoticeText';
+import { ROOM_ICONS } from '../ui/RoomActions';
 import { renderSegments, wireSegments } from '../ui/Segments';
-import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
+import { acceptInviteWithConfirm, inviteWhereText, kickConfirmOptions, partyInviteProblem, partySeatsUsed, requestJoinWithConfirm, runEndsWarning } from '../ui/partyInviteActions';
 import { openFriendInvites } from '../ui/FriendInvitesWindow';
+import { openArena } from '../ui/ArenaWindow';
 import { LeaderboardModal } from '../ui/LeaderboardModal';
 import { patchRows, playerRowHtml, statusDotHtml } from '../ui/playerRow';
 import type { PlayerRowOptions } from '../ui/playerRow';
 
 type SubTab = 'party' | 'people' | 'guild';
-type PeopleFilter = 'here' | 'online' | 'friends' | 'guild' | 'recent' | 'wants' | 'all';
+type PeopleFilter = 'here' | 'online' | 'friends' | 'guild' | 'recent' | 'wants' | 'mentors' | 'all';
 type AutoAcceptScope = keyof Pick<AutoAcceptRule, 'everyone' | 'friends' | 'guild'>;
 
 const SUB_TABS: { id: SubTab; label: string }[] = [
@@ -53,7 +65,7 @@ const LEGACY_SUB_TABS: Record<string, { tab: SubTab; filter?: PeopleFilter }> = 
   ranks: { tab: 'people', filter: 'all' },
 };
 
-const PEOPLE_FILTERS: readonly PeopleFilter[] = ['here', 'online', 'friends', 'guild', 'recent', 'wants', 'all'];
+const PEOPLE_FILTERS: readonly PeopleFilter[] = ['here', 'online', 'friends', 'guild', 'recent', 'wants', 'mentors', 'all'];
 const PEOPLE_FILTER_TITLES: Record<PeopleFilter, string> = {
   here: 'In this room',
   online: 'Online now',
@@ -61,6 +73,7 @@ const PEOPLE_FILTER_TITLES: Record<PeopleFilter, string> = {
   guild: 'Guild',
   recent: 'Partied with lately',
   wants: 'Join any party that invites them',
+  mentors: 'Mentors',
   all: 'Everyone',
 };
 const PEOPLE_ROWS_STEP = 100;
@@ -245,7 +258,7 @@ export class SocialScreen implements Screen {
     // A confirm rejected on a stale nonce means the partner's offer moved. The
     // re-synced state repaints the new offer; this explains why nothing happened.
     this.gameClient.onServerError((message, code) => {
-      if (code === 'gift_refused' || code === 'trade_refused' || code === 'party_refused' || code === 'item_protected' || code === 'guild_refused' || code === 'friend_refused' || code === 'rate_limited') {
+      if (code === 'gift_refused' || code === 'trade_refused' || code === 'party_refused' || code === 'item_protected' || code === 'sale_repriced' || code === 'guild_refused' || code === 'friend_refused' || code === 'rate_limited') {
         showMapToast(document.body, message);
       }
       if (code !== 'trade_nonce_mismatch' || !this.tradeModalEl) return;
@@ -318,6 +331,14 @@ export class SocialScreen implements Screen {
     this.leaderboard.openDungeon(dungeonId);
   }
 
+  openSeason(part: 'now' | 'past', occurrence?: string): void {
+    this.leaderboard.openSeason(part, occurrence);
+  }
+
+  openArena(arenaId?: string): void {
+    openArena(this.gameClient, (username, anchor) => this.showUserPopup(username, anchor), arenaId);
+  }
+
   openLeaderboard(): void {
     this.leaderboard.open();
   }
@@ -341,7 +362,7 @@ export class SocialScreen implements Screen {
     const badges: Partial<Record<SubTab, number>> = {
       party: (social?.pendingInvites ?? []).filter(i => !i.accepted).length + (social?.joinRequests?.length ?? 0),
       people: social?.incomingFriendRequests?.length ?? 0,
-      guild: (social?.guildInvites?.length ?? 0) + (social?.guildApplications?.length ?? 0) + unansweredGuildEvents(social ?? null, this.lastState?.username ?? ''),
+      guild: (social?.guildInvites?.length ?? 0) + (social?.guildApplications?.length ?? 0) + (social?.guildAllianceOffers?.length ?? 0) + unansweredGuildEvents(social ?? null, this.lastState?.username ?? ''),
     };
     const items = SUB_TABS.map(t => ({ ...t, badge: badges[t.id] }));
     setHtml(this.segmentsContainer, renderSegments(items, this.activeTab));
@@ -443,6 +464,9 @@ export class SocialScreen implements Screen {
         return;
       }
       if (btn.matches('.social-decline-invite') && partyId) { this.gameClient.sendDeclinePartyInvite(partyId); return; }
+      if (btn.matches('.party-finder-look')) { openDungeonFinder(this.gameClient, this.worldCache); return; }
+      if (btn.matches('.party-finder-open')) { showDungeonGroup(); return; }
+      if (btn.matches('.inn-notice-remove')) { this.gameClient.sendRemoveInnNotice(); return; }
       if (btn.matches('.social-trip-stop')) { this.gameClient.sendStopPartyTrip(); return; }
       if (btn.matches('.social-revoke-invite') && username) { this.gameClient.sendRevokePartyInvite(username); return; }
       if (btn.matches('.social-request-accept') && username) { this.gameClient.sendAnswerPartyJoinRequest(username, true); return; }
@@ -461,6 +485,7 @@ export class SocialScreen implements Screen {
       }
       if (btn.matches('.friend-invites-open')) { openFriendInvites(this.gameClient); return; }
       if (btn.matches('.party-hero-friends')) { this.setSubTab('friends'); return; }
+      if (btn.matches('.party-mentor-chip')) { this.gameClient.sendSetMentor(!this.lastSocial?.mentoring?.on); return; }
       if (btn.matches('.party-rule-chip')) {
         this.toggleAutoAccept(btn.dataset.kind as AutoAcceptKind, btn.dataset.scope as AutoAcceptScope);
         return;
@@ -509,12 +534,11 @@ export class SocialScreen implements Screen {
       if (btn.matches('.social-guild-tool')) {
         switch (btn.dataset.guildTool) {
           case 'info': openGuildInfoForm(this.gameClient); break;
-          case 'tag': openGuildTagForm(this.gameClient); break;
-          case 'finder': openGuildListingForm(this.gameClient); break;
-          case 'ranks': openGuildRankSettings(this.gameClient); break;
+          case 'alliance': openGuildAlliance(this.gameClient); break;
+          case 'manage': openGuildManage(this.gameClient); break;
+          case 'progress': openGuildProgress(this.gameClient); break;
           case 'log': openGuildLog(this.gameClient); break;
           case 'bank': openGuildBank(this.gameClient); break;
-          case 'bank_limits': openGuildBankLimits(this.gameClient); break;
           case 'achievements': openGuildAchievements(this.gameClient); break;
           case 'rooms': openGuildWar(this.gameClient, { showRoom: this.showRoom }); break;
         }
@@ -689,9 +713,12 @@ export class SocialScreen implements Screen {
     return JSON.stringify({
       guild: social.guild ?? null,
       rooms: social.guildWarRev !== undefined,
+      level: social.guildLevel,
       self: this.lastState?.username ?? null,
-      members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}`),
+      members: (social.guildMembers ?? []).map(m => `${m.username}:${m.role}:${onlineSet.has(m.username) ? 1 : 0}:${this.playerEntry(m.username)?.level ?? ''}:${JSON.stringify(rosterLookOf(social, m.username)) ?? ''}`),
       applications: social.guildApplications ?? [],
+      ally: social.guildAlliance,
+      allianceOffers: social.guildAllianceOffers,
       mutes: social.guildMutes ?? [],
       events: (social.guildEvents ?? []).map(event => ({ ...event, started: event.startsAt <= Date.now(), found: event.dungeonId ? found.has(event.dungeonId) : undefined })),
       places: (social.guildMembers ?? []).map(m => this.placeNote(m.username) ?? ''),
@@ -723,7 +750,7 @@ export class SocialScreen implements Screen {
       .map(p => p.username).sort();
     const key = JSON.stringify({
       partyId: party?.id ?? null,
-      members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}:${guildTagOf(social, m.username) ?? ''}`),
+      members: (party?.members ?? []).map(m => `${m.username}:${m.role}:${m.gridPosition}:${guildTagOf(social, m.username) ?? ''}:${JSON.stringify(rosterLookOf(social, m.username)) ?? ''}`),
       henchmen: (party?.henchmen ?? []).map(h => `${h.instanceId}:${h.name ?? ''}:${h.gridPosition}`),
       pending: (social.pendingInvites ?? []).map(i => `${i.partyId}:${i.inviterUsername}:${inviteWhereText(i) ?? ''}:${i.accepted ? 1 : 0}:${i.requested ? 1 : 0}:${i.tripBlocked ?? ''}:${i.comingForYou ? 1 : 0}`),
       outgoing: (social.partyOutgoingInvites ?? []).map(i => `${i.targetUsername}:${i.inviterUsername}:${i.accepted ? 1 : 0}:${i.canPickUp ? 1 : 0}:${i.pickUpBlocked ?? ''}`),
@@ -731,7 +758,12 @@ export class SocialScreen implements Screen {
       heading: social.partyHeadingTo ? `${social.partyHeadingTo.username}:${social.partyHeadingTo.pickUp ? 1 : 0}` : null,
       asked: social.outgoingJoinRequest ? `${social.outgoingJoinRequest.targetUsername}:${inviteWhereText(social.outgoingJoinRequest) ?? ''}` : null,
       inviteWait: social.friendInviteWait ?? null,
+      finder: this.finderKey(),
+      inn: this.innNoticeHtml(),
       rules: social.partyAutoAccept ?? null,
+      mentoring: this.mentoringHtml(social),
+      mentors: (party?.members ?? []).map(m => (mentorOf(social, m.username) ? 1 : 0)).join(''),
+      bonus: this.mentorBonusText(social),
       guild: !!social.guild,
       friends: (social.friends ?? []).length > 0,
       where: `${this.lastState?.currentMapId}:${this.lastState?.party?.col}:${this.lastState?.party?.row}`,
@@ -742,6 +774,17 @@ export class SocialScreen implements Screen {
       this.lastRenderedPartyKey = key;
       this.renderPartyPanel();
     }
+  }
+
+  /** Without the time left, which would repaint the panel on every push. */
+  private finderKey(): unknown {
+    const finder = this.lastState?.dungeonFinder;
+    if (finder && this.lastState) return finderLine(this.lastState, finder, id => this.dungeonName(id));
+    return finderDungeons(this.worldCache, this.lastState).length > 0;
+  }
+
+  private dungeonName(dungeonId: string): string {
+    return this.worldCache.getDungeon(dungeonId)?.name ?? 'a dungeon';
   }
 
   // ── Same-room helper ─────────────────────────────────────────
@@ -789,8 +832,16 @@ export class SocialScreen implements Screen {
     return parts.join(' · ');
   }
 
+  private playerSubWithBadges(username: string): string {
+    return [this.playerSub(username), this.badgesHtml(username)].filter(Boolean).join(' ');
+  }
+
+  private badgesHtml(username: string): string {
+    return playerBadgesHtml({ mentor: mentorOf(this.lastSocial, username) });
+  }
+
   private playerRowHtml(o: PlayerRowOptions): string {
-    return playerRowHtml({ guildTag: guildTagOf(this.lastSocial, o.username), ...o });
+    return playerRowHtml({ guildTag: guildTagOf(this.lastSocial, o.username), look: rosterLookOf(this.lastSocial, o.username), ...o });
   }
 
   private sectionLabel(text: string, count?: number): string {
@@ -1069,11 +1120,13 @@ export class SocialScreen implements Screen {
       level ? `<span class="user-popup-level">Lv ${level}</span>` : '',
       className ? `<span class="user-popup-class">${this.escapeHtml(className)}</span>` : '',
       labels ? `<span class="user-popup-labels">${this.escapeHtml(labels)}</span>` : '',
+      this.badgesHtml(username),
     ].filter(Boolean).join('');
     return `<div class="user-popup-header">
       <span class="user-popup-avatar">${this.classIcon(className)}${statusDotHtml(online)}</span>
       <span class="user-popup-id">
-        <span class="user-popup-name">${taggedNameHtml(username, guildTagOf(this.lastSocial, username))}</span>
+        <span class="user-popup-name">${taggedNameHtml(username, guildTagOf(this.lastSocial, username))}${lookBadgeHtml(rosterLookOf(this.lastSocial, username))}</span>
+        ${lookTitleHtml(rosterLookOf(this.lastSocial, username))}
         ${meta ? `<span class="user-popup-meta">${meta}</span>` : ''}
       </span>
       <button type="button" class="user-popup-close" aria-label="Close">✕</button>
@@ -1205,13 +1258,17 @@ export class SocialScreen implements Screen {
 
   private peopleChipsHtml(social: ClientSocialState): string {
     const here = this.playersHere().length;
+    const mentors = { id: 'mentors' as const, label: 'Mentors' };
+    const isNew = this.selfLevel() <= (social.mentoring?.newcomerMaxLevel ?? 0);
     const chips: { id: PeopleFilter; label: string }[] = [
       { id: 'here', label: here > 0 ? `Here ${here}` : 'Here' },
+      ...(isNew ? [mentors] : []),
       { id: 'online', label: 'Online' },
       { id: 'friends', label: (social.incomingFriendRequests?.length ?? 0) > 0 ? `Friends •` : 'Friends' },
       ...(social.guild ? [{ id: 'guild' as const, label: 'Guild' }] : []),
       { id: 'recent', label: 'Recent' },
       { id: 'wants', label: WANTS_PARTY_TEXT },
+      ...(social.mentoring && !isNew ? [mentors] : []),
       { id: 'all', label: 'All' },
     ];
     const active = this.activePeopleFilter(social);
@@ -1219,7 +1276,8 @@ export class SocialScreen implements Screen {
   }
 
   private activePeopleFilter(social: ClientSocialState): PeopleFilter {
-    return this.peopleFilter === 'guild' && !social.guild ? 'online' : this.peopleFilter;
+    const gone = (this.peopleFilter === 'guild' && !social.guild) || (this.peopleFilter === 'mentors' && !social.mentoring);
+    return gone ? 'online' : this.peopleFilter;
   }
 
   private playersHere(): string[] {
@@ -1278,6 +1336,9 @@ export class SocialScreen implements Screen {
     } else if (filter === 'wants') {
       names = (social.allPlayers ?? []).filter(p => p.wantsParty && online.has(p.username)).map(p => p.username);
       empty = 'No one online wants a party right now. To show here yourself, turn on Everyone for "Join parties that invite me" on the Party tab.';
+    } else if (filter === 'mentors') {
+      names = (social.allPlayers ?? []).filter(p => p.mentor).map(p => p.username);
+      empty = 'No one else is a mentor right now.';
     } else {
       names = (social.allPlayers ?? []).map(p => p.username);
       empty = 'No players yet.';
@@ -1336,7 +1397,7 @@ export class SocialScreen implements Screen {
       username,
       online: online.has(username),
       className: this.getPlayerClassName(username),
-      sub: tags.map(t => this.escapeHtml(t)).join(' · '),
+      sub: [tags.map(t => this.escapeHtml(t)).join(' · '), this.badgesHtml(username)].filter(Boolean).join(' '),
       note: this.placeNote(username),
       actions: actions ?? (inMyParty ? '' : this.peoplePartyAction(username)),
       rowClass: 'social-inline-actions',
@@ -1369,18 +1430,8 @@ export class SocialScreen implements Screen {
 
   /** Why the player's party can't invite `username` now: 'invited', a reason, or null. */
   private inviteBlock(social: ClientSocialState, username: string): string | null {
-    const party = social.party;
-    if (!party) return 'You have no party';
-    if ((social.partyOutgoingInvites ?? []).some(i => i.targetUsername === username)) return 'invited';
-    const seats = this.partySeatsUsed(party);
-    if (seats >= MAX_PARTY_SIZE) return `Your party is full (${seats}/${MAX_PARTY_SIZE}). Henchmen take a seat too`;
-    const cap = party.members.length * PARTY_INVITES_PER_MEMBER;
-    if (cappedInvites(social.partyOutgoingInvites ?? []).length >= cap) {
-      return cap === 1
-        ? 'Your party can have one invite out at a time. Take it back or wait for an answer'
-        : `Your party can have ${cap} invites out at a time, one per member`;
-    }
-    return null;
+    if (social.party && (social.partyOutgoingInvites ?? []).some(i => i.targetUsername === username)) return 'invited';
+    return partyInviteProblem(social);
   }
 
   /** The player's open request is to the party `username` is in. */
@@ -1423,9 +1474,11 @@ export class SocialScreen implements Screen {
 
     const muted = new Set((social.guildMutes ?? []).map(m => m.username));
     setHtml(this.panelContainer, `
-      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined)}
+      ${guildHeaderHtml(guild, own, members.length, onlineCount, this.guildDescriptionOpen, social.guildWarRev !== undefined, social.guildLevel)}
+      ${allianceOffersCardHtml(social)}
       ${this.guildApplicationsHtml(social)}
       ${this.guildEventsHtml(guild, own, social)}
+      ${allyHtml(social)}
       ${this.sectionLabel('Members', members.length)}
       <div class="social-user-list social-guild-members">
         ${members.map(m => this.playerRowHtml({
@@ -1563,12 +1616,6 @@ export class SocialScreen implements Screen {
 
   // ── Party panel ──────────────────────────────────────────────
 
-  /** Members plus henchmen — a henchman takes a seat against MAX_PARTY_SIZE. */
-  private partySeatsUsed(party: ClientSocialState['party']): number {
-    if (!party) return 0;
-    return party.members.length + (party.henchmen?.length ?? 0);
-  }
-
   /** Authored photo when there is one, emoji when there isn't or the photo fails to load. */
   private henchmanPortrait(h: HiredHenchman): string {
     const emoji = `<span class="social-henchman-emoji"${h.artworkUrl ? ' style="display:none;"' : ''}>${this.escapeHtml(h.emoji ?? '🗡️')}</span>`;
@@ -1649,7 +1696,7 @@ export class SocialScreen implements Screen {
       username: m.username,
       online: onlineSet.has(m.username),
       className: this.getPlayerClassName(m.username),
-      sub: this.playerSub(m.username),
+      sub: this.playerSubWithBadges(m.username),
       note: m.role === 'member' ? 'Can\'t move the party' : undefined,
       trail: m.role === 'owner'
         ? '<span class="social-badge owner">Owner</span>'
@@ -1684,6 +1731,7 @@ export class SocialScreen implements Screen {
       <div class="party-hub">
         ${this.partyHeroHtml(social, party, selfRole)}
         ${this.partyNeedsHtml(social, isLeaderOrOwner)}
+        ${this.innNoticeHtml()}
         <div class="social-party-layout">
           <div class="social-party-roster">
             ${this.sectionLabel('Members', party.members.length)}
@@ -1710,6 +1758,7 @@ export class SocialScreen implements Screen {
             <div class="social-list-note social-party-hint">${hint}</div>
           </div>
         </div>
+        ${this.mentoringHtml(social)}
         ${this.joinRulesHtml(social, isLeaderOrOwner)}
       </div>
     `);
@@ -1736,11 +1785,12 @@ export class SocialScreen implements Screen {
     for (const m of party.members) seats.push(`<span class="party-seat filled${m.username === self ? ' self' : ''}" title="${this.escapeHtml(m.username)}"></span>`);
     for (const h of party.henchmen ?? []) seats.push(`<span class="party-seat hire" title="${this.henchmanName(h)}"></span>`);
     while (seats.length < MAX_PARTY_SIZE) seats.push('<span class="party-seat"></span>');
-    const used = this.partySeatsUsed(party);
+    const used = partySeatsUsed(party);
     const canInvite = selfRole === 'owner' || selfRole === 'leader';
     const pitch = isSolo
       ? 'Every class is weak alone and strong together. Invite anyone, from anywhere: they travel to your room to join.'
       : used < MAX_PARTY_SIZE && canInvite ? `${MAX_PARTY_SIZE - used} seat${MAX_PARTY_SIZE - used === 1 ? '' : 's'} free.` : '';
+    const bonus = this.mentorBonusText(social);
     const findLabel = canInvite ? 'Find players' : isSolo ? 'Find a party' : 'Who\'s online';
     return `
       <section class="party-hero${isSolo ? ' solo' : ''}" aria-label="Your party">
@@ -1755,19 +1805,39 @@ export class SocialScreen implements Screen {
           </div>
         </div>
         ${pitch ? `<p class="party-hero-pitch">${this.escapeHtml(pitch)}</p>` : ''}
+        ${bonus ? `<p class="party-hero-bonus">${this.escapeHtml(bonus)}</p>` : ''}
         <div class="party-hero-actions">
           <button type="button" class="social-action-btn add-friend party-hero-find">${findLabel}</button>
           ${social.friends?.length ? '<button type="button" class="social-action-btn party-hero-friends">Friends</button>' : ''}
+          ${canInvite && !state?.dungeonFinder && used - (party.henchmen?.length ?? 0) < MAX_PARTY_SIZE && finderDungeons(this.worldCache, state).length > 0
+            ? '<button type="button" class="social-action-btn party-finder-look" aria-haspopup="dialog">Find a dungeon group</button>' : ''}
           <button type="button" class="social-action-btn friend-invites-open">Invite a friend</button>
         </div>
       </section>
     `;
   }
 
+  /** Shown to those who earn it: the mentors and the new players of a party that has both. */
+  private mentorBonusText(social: ClientSocialState): string {
+    const rules = social.mentoring;
+    if (!rules) return '';
+    const self = this.lastState?.username ?? '';
+    const members = (social.party?.members ?? []).map(m => ({
+      name: m.username,
+      level: m.username === self ? this.selfLevel() : this.playerEntry(m.username)?.level ?? 0,
+      mentor: mentorOf(social, m.username),
+    }));
+    const newLevels = members.filter(m => m.level > 0 && m.level <= rules.newcomerMaxLevel).map(m => m.level);
+    const earns = members.some(m => m.name === self && (m.mentor || newLevels.includes(m.level)));
+    if (!earns || newLevels.length === 0 || !members.some(m => m.mentor)) return '';
+    return `Mentor bonus: +${rules.xpPercent}% XP against monsters up to level ${Math.max(...newLevels) + MENTOR_FIGHT_REACH}.`;
+  }
+
   /** Everything that waits on the player: the trip under way, invites, requests to join, their own request. */
   private partyNeedsHtml(social: ClientSocialState, isLeaderOrOwner: boolean): string {
     const cards: string[] = [];
-    const invites = social.pendingInvites ?? [];
+    const toGroup = this.lastState ? groupInvite(this.lastState) : undefined;
+    const invites = (social.pendingInvites ?? []).filter(i => i !== toGroup);
     const trip = invites.find(i => i.accepted);
     const button = (cls: string, label: string, attrs: string, tone = ''): string =>
       `<button type="button" class="social-action-btn${tone ? ` ${tone}` : ''} ${cls}" ${attrs}>${label}</button>`;
@@ -1781,6 +1851,11 @@ export class SocialScreen implements Screen {
         <span class="party-need-actions">${actions}</span>
       </div>`;
 
+    if (this.lastState?.dungeonFinder) {
+      const { title, sub, isUrgent } = finderLine(this.lastState, this.lastState.dungeonFinder, id => this.dungeonName(id));
+      cards.push(card(isUrgent ? 'party-need-invite' : 'party-need-asked', '🗝️', this.escapeHtml(title), this.escapeHtml(sub),
+        button('party-finder-open', finderPromptKey(this.lastState) ? 'Answer' : 'Show', 'aria-haspopup="dialog" data-toggle="finder"', isUrgent ? 'add-friend' : '')));
+    }
     if (trip) {
       const who = this.escapeHtml(trip.inviterUsername);
       cards.push(card('party-need-trip', '🧭', `On your way to <strong>${who}</strong>'s party`,
@@ -1811,7 +1886,7 @@ export class SocialScreen implements Screen {
       for (const req of social.joinRequests ?? []) {
         const who = this.escapeHtml(req.requesterUsername);
         const user = `data-username="${who}"`;
-        const sub = [this.playerSub(req.requesterUsername), this.escapeHtml(inviteWhereText(req) ?? '')].filter(Boolean).join(' · ');
+        const sub = [this.playerSubWithBadges(req.requesterUsername), this.escapeHtml(inviteWhereText(req) ?? '')].filter(Boolean).join(' · ');
         const pickUp = req.canPickUp
           ? button('social-request-pickup', 'Pick up', req.pickUpBlocked ? `${user} disabled` : `${user} title="Say yes and take your party to them"`)
           : '';
@@ -1836,6 +1911,18 @@ export class SocialScreen implements Screen {
     }
     if (cards.length === 0) return waiting;
     return `<section class="party-needs" aria-label="Waiting on you">${this.sectionLabel('Waiting on you', cards.length)}${cards.join('')}</section>${waiting}`;
+  }
+
+  private innNoticeHtml(): string {
+    const text = ownNoticeText(this.lastState, Date.now());
+    if (!text) return '';
+    return `<section class="party-needs" aria-label="Your inn notice">
+      <div class="party-need party-need-asked">
+        <span class="party-need-icon" aria-hidden="true">${ROOM_ICONS.inn}</span>
+        <span class="party-need-text"><span class="party-need-title">${text.title}</span><span class="party-need-sub">${text.sub}</span></span>
+        <span class="party-need-actions"><button type="button" class="social-action-btn inn-notice-remove">Take down</button></span>
+      </div>
+    </section>`;
   }
 
   private blockedLineHtml(reason: string | undefined): string {
@@ -1875,6 +1962,32 @@ export class SocialScreen implements Screen {
       ? `<div class="social-list-note">Your party can have ${cap === 1 ? 'one invite' : `${cap} invites`} out at a time, one per member.</div>`
       : '';
     return `${this.sectionLabel(`Invites out ${cappedInvites(out).length}/${cap}`)}${rows ? `<div class="social-user-list">${rows}</div>` : ''}${empty}`;
+  }
+
+  private mentoringHtml(social: ClientSocialState): string {
+    const rules = social.mentoring;
+    if (!rules) return '';
+    const level = this.selfLevel();
+    const reached = level >= rules.minLevel;
+    const bonus = `earn ${rules.xpPercent}% more XP against monsters up to ${MENTOR_FIGHT_REACH} levels above`;
+    const notes = [
+      !reached && (rules.on ? `You are a mentor again from level ${rules.minLevel}.` : `You can mentor from level ${rules.minLevel}.`),
+      level <= rules.newcomerMaxLevel
+        ? `Until you pass level ${rules.newcomerMaxLevel}, you and a mentor in your party both ${bonus} you. Find one under Mentors on the People tab.`
+        : `Shows a Mentor badge by your name. While you fight beside a player of level ${rules.newcomerMaxLevel} or lower, you both ${bonus} them.`,
+    ];
+    return `
+      <section class="party-rules" aria-label="Help new players">
+        ${this.sectionLabel('Help new players')}
+        <div class="party-rule">
+          <div class="party-rule-title">Offer to help new players</div>
+          <div class="party-rule-chips">
+            <button type="button" data-toggle="mentor" class="party-rule-chip party-mentor-chip${rules.on ? ' on' : ''}" aria-pressed="${rules.on}" aria-describedby="party-mentor-note"${reached || rules.on ? '' : ' disabled'}>${rules.on ? '<span aria-hidden="true">✓ </span>' : ''}Mentor</button>
+          </div>
+          <div class="party-rule-note" id="party-mentor-note">${notes.filter(Boolean).join(' ')}</div>
+        </div>
+      </section>
+    `;
   }
 
   /** Auto-accept: whose invites the player takes, and whose requests to join they say yes to. */
@@ -2928,12 +3041,14 @@ export class SocialScreen implements Screen {
       glyph: CLASS_GLYPHS[profile.className],
     });
 
+    const setLook = activeSetLook(profile.equipment, profile.setDefinitions ?? {}, profile.className);
     const equipHtml = `
       <div class="profile-equip-panel">
         <div class="profile-equip-col profile-equip-left">${leftSlotsHtml}</div>
-        <div class="profile-equip-figure profile-portrait">${portraitHtml}</div>
+        <div class="profile-equip-figure profile-portrait"${dyeAttrs(profile.look)}>${setLookHtml(setLook)}${portraitHtml}${companionHtml(profile.look)}</div>
         <div class="profile-equip-col profile-equip-right">${rightSlotsHtml}</div>
-      </div>`;
+      </div>
+      ${wornNamesHtml(profile.wornNames)}${setLookWordsHtml(setLook)}`;
 
 
     // Skills section — slots come from the PROFILE player's class schedule;
@@ -2981,13 +3096,14 @@ export class SocialScreen implements Screen {
     modal.innerHTML = `
       <div class="profile-header">
         <span class="profile-class-icon">${icon}</span>
-        <span class="profile-name">${this.escapeHtml(profile.username)}</span>
+        <span class="profile-name">${this.escapeHtml(profile.username)}${lookBadgeHtml(profile.look)}</span>
         <span class="profile-level">Lv ${profile.level}</span>
         <button type="button" class="social-modal-close profile-close-btn" aria-label="Close">✕</button>
       </div>
-      <div class="player-profile-body">
-        <div class="profile-class">${this.escapeHtml(profile.className)}</div>
-        <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}` : 'No Guild'}</div>
+      <div class="player-profile-body" tabindex="0" role="group" aria-label="Profile">
+        ${lookTitleHtml(profile.look)}
+        <div class="profile-class">${this.escapeHtml(profile.className)} ${playerBadgesHtml(profile)}</div>
+        <div class="profile-guild">${profile.guildName ? `${this.escapeHtml(profile.guildName)}${guildTagHtml(profile.guildTag)}${profile.guildLevel === undefined ? '' : ` · Guild level ${profile.guildLevel}`}` : 'No Guild'}</div>
         ${this.profileApplyHtml(profile)}
         ${this.profilePlaceHtml(profile)}
         ${this.profileGoToHtml(profile)}
@@ -3018,7 +3134,7 @@ export class SocialScreen implements Screen {
         if (!itemId) return;
         const def = profile.itemDefinitions[itemId];
         if (!def) return;
-        this.showProfileItemPopup(def, setDefs, equippedItemIds, profileClassName, el as HTMLElement);
+        this.showProfileItemPopup(def, profile.itemDefinitions, setDefs, equippedItemIds, profileClassName, el as HTMLElement);
       });
     }
 
@@ -3029,6 +3145,7 @@ export class SocialScreen implements Screen {
 
   private showProfileItemPopup(
     def: ItemDefinition,
+    itemDefs: Record<string, ItemDefinition>,
     setDefs: Record<string, SetDefinition>,
     equippedItemIds: Set<string>,
     profileClassName: string,
@@ -3041,11 +3158,6 @@ export class SocialScreen implements Screen {
       previous.remove();
     }
 
-    // Use the profile's item defs (sent with the profile message). Fall back to the
-    // viewer's itemDefinitions only as a last resort — don't merge their item names
-    // into another player's profile.
-    const profileMsg = this.gameClient.lastState;
-    const itemDefs = profileMsg?.itemDefinitions ?? {};
     const popupContent = renderItemPopupContent(def, {
       itemDefs,
       setDefs,

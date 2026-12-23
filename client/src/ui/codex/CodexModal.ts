@@ -11,6 +11,7 @@ import { navigate } from '../navigate';
 import { deferWhilePressed, setHtml } from '../render';
 import type { CodexIndex, CodexListSort, CodexSort } from './codexModel';
 import { CODEX_SORT_LABELS, CODEX_SORTS, buildCodexIndex, hasCodexEntry, newRecentKeys, ownedItemIds } from './codexModel';
+import { LorePages } from './LorePages';
 import type { CodexListOptions, CodexViewContext } from './codexViews';
 import {
   CODEX_PAGE,
@@ -91,6 +92,7 @@ export class CodexModal {
     room: listState('name'),
     shop: listState('newest'),
     cutscene: listState('newest'),
+    lore: listState('newest'),
   };
   private seenAtOpen: readonly string[] | null = null;
   private memo: { key: readonly unknown[]; index: CodexIndex } | null = null;
@@ -99,8 +101,13 @@ export class CodexModal {
   private refreshDue = 0;
   private searchTimer?: ReturnType<typeof setTimeout>;
   private unsubscribers: (() => void)[] = [];
+  private readonly lorePages: LorePages;
 
-  constructor(private host: CodexHost) {}
+  constructor(private host: CodexHost) {
+    this.lorePages = new LorePages(host.gameClient, () => {
+      if (this.overlay) deferWhilePressed(this.overlay, () => this.paint());
+    });
+  }
 
   isOpen(): boolean {
     return this.overlay !== null;
@@ -137,6 +144,7 @@ export class CodexModal {
     this.paintedView = null;
     this.seenAtOpen = null;
     this.memo = null;
+    this.lorePages.clear();
     this.homeQuery = '';
     for (const list of Object.values(this.lists)) {
       list.query = '';
@@ -176,7 +184,7 @@ export class CodexModal {
           <input type="search" class="items-search-input codex-search" placeholder="Search the Codex" aria-label="Search the Codex" />
           <select class="items-sort-select codex-sort" aria-label="Sort by"></select>
         </div>
-        <div class="codex-body"></div>
+        <div class="codex-body" tabindex="0" role="group" aria-label="Codex page"></div>
       </div>
     `;
     document.body.appendChild(overlay);
@@ -197,6 +205,7 @@ export class CodexModal {
     this.unsubscribers.push(
       gameClient.subscribe(() => this.onState()),
       gameClient.onCodex(() => this.onCodex()),
+      gameClient.onLorePage(message => this.lorePages.receive(message)),
     );
     this.refetch();
     bringToFront(overlay, () => this.close(), { back: () => this.back(), view: 'codex' });
@@ -219,13 +228,15 @@ export class CodexModal {
       this.open({ kind: 'home' });
       return;
     }
-    const control = target.closest<HTMLElement>('[data-codex-more], [data-codex-see], [data-codex-zone], [data-codex-expand], [data-codex-go], [data-codex-show], [data-codex-craft], [data-codex-watch]');
+    const control = target.closest<HTMLElement>('[data-codex-more], [data-codex-see], [data-codex-zone], [data-codex-expand], [data-codex-go], [data-codex-show], [data-codex-craft], [data-codex-watch], [data-codex-turn], [data-codex-lore-retry]');
     if (!control || (control as HTMLButtonElement).disabled) return;
     const data = control.dataset;
     if (data.codexGo) this.leaveFor(() => this.host.goToRoom(data.codexGo!));
     else if (data.codexShow) this.leaveFor(() => this.host.showRoom(data.codexShow!));
     else if (data.codexCraft) this.leaveFor(() => navigate('craft'));
     else if (data.codexWatch) this.watch(data.codexWatch);
+    else if (data.codexTurn) this.turnTo(data.codexTurn);
+    else if (data.codexLoreRetry) this.retryLore(data.codexLoreRetry);
     else if (data.codexMore) this.showMore(data.codexMore);
     else if (data.codexSee) this.seeAll(data.codexSee as CodexKind);
     else if (data.codexZone) this.toggleZone(data.codexZone, control.getAttribute('aria-expanded') === 'true');
@@ -235,6 +246,23 @@ export class CodexModal {
   private watch(id: string): void {
     const scene = this.index(this.host.gameClient.lastState).cutscenes.get(id);
     if (scene) this.host.watchCutscene?.(scene);
+  }
+
+  /** In place of the page on show, so Back leaves the series rather than going through it again. */
+  private turnTo(id: string): void {
+    this.stack[this.stack.length - 1] = { target: { kind: 'lore', id }, scrollTop: 0, expanded: false, checked: false };
+    this.paint();
+    this.focusTitle();
+  }
+
+  private retryLore(id: string): void {
+    this.lorePages.retry(id);
+    this.focusTitle();
+  }
+
+  /** The button that was pressed is gone. */
+  private focusTitle(): void {
+    this.bodyEl?.querySelector<HTMLElement>('.codex-hero-name')?.focus({ preventScroll: true });
   }
 
   /** Every modal closes first: `navigate` leaves them up. */
@@ -399,7 +427,7 @@ export class CodexModal {
 
   private bodyHtml(view: CodexView, state: ServerStateMessage | null): string {
     const index = this.index(state);
-    const ctx: CodexViewContext = { index, state, world: this.host.worldCache, canWatch: !!this.host.watchCutscene };
+    const ctx: CodexViewContext = { index, state, world: this.host.worldCache, canWatch: !!this.host.watchCutscene, loreText: id => this.lorePages.textOf(id) };
     const { target } = view;
     if (target.kind === 'home') {
       if (!this.seenAtOpen && state?.username) this.seenAtOpen = readSeen(state.username);
@@ -415,6 +443,8 @@ export class CodexModal {
       if (!this.isStale()) view.checked = true;
       else if (!view.checked) return codexLoadingHtml();
     }
+    const version = this.host.gameClient.lastCodex?.version;
+    if (target.kind === 'lore' && version !== undefined && index.lore.has(target.id)) this.lorePages.want(target.id, version);
     return codexEntryHtml(target, ctx, view.expanded);
   }
 

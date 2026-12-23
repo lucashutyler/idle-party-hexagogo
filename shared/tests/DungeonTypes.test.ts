@@ -138,9 +138,17 @@ describe('DungeonTypes', () => {
 
     it('enforces a required item and uses its display name', () => {
       const d = dungeon({ entryRequirements: { requiredItemId: 'sigil' } });
-      const msg = validateDungeonEntry(d, [member({ username: 'Carol', hasRequiredItem: false })], 'Cave Sigil');
+      const msg = validateDungeonEntry(d, [member({ username: 'Carol', hasRequiredItem: false })], { name: 'Cave Sigil' });
       expect(msg).toMatch(/Carol needs Cave Sigil/i);
-      expect(validateDungeonEntry(d, [member({ hasRequiredItem: true })], 'Cave Sigil')).toBeNull();
+      expect(validateDungeonEntry(d, [member({ hasRequiredItem: true })], { name: 'Cave Sigil' })).toBeNull();
+    });
+
+    it('says a consumed item must be a plain copy only when it could be worn', () => {
+      const d = dungeon({ entryRequirements: { requiredItemId: 'boots', consumeRequiredItem: true } });
+      const members = [member({ username: 'Carol', hasRequiredItem: false })];
+      expect(validateDungeonEntry(d, members, { name: 'Lava Boots', equipSlot: 'foot' }))
+        .toBe("Carol needs a plain Lava Boots in their bags to enter. A worn or enhanced one doesn't count.");
+      expect(validateDungeonEntry(d, members, { name: 'Cave Sigil' })).toBe('Carol needs Cave Sigil to enter.');
     });
 
     const party = (...classes: ClassName[]) => classes.map((className, i) => member({ username: `P${i}`, className }));

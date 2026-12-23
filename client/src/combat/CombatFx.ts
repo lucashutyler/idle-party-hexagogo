@@ -1,5 +1,8 @@
-import { SKILL_CARD_TYPE_INFO } from '@idle-party-rpg/shared';
+import { SKILL_CARD_TYPE_INFO, isElement } from '@idle-party-rpg/shared';
+import type { DamageType, EmoteDefinition } from '@idle-party-rpg/shared';
+import { ELEMENT_ICONS } from '../ui/damageTypes';
 import { damageNumbersOn } from '../ui/damageNumbers';
+import { showEmoteBubble } from '../ui/emoteMotion';
 import { fx, reducedMotion } from '../ui/motion';
 import { escapeHtml, formatAmount } from './CombatFormat';
 
@@ -11,7 +14,7 @@ export interface FxPoint {
   h: number;
 }
 
-export type FloaterVariant = 'physical' | 'magical' | 'holy' | 'heal' | 'shield' | 'text-bad' | 'text-good' | 'text-info';
+export type FloaterVariant = DamageType | 'heal' | 'shield' | 'text-bad' | 'text-good' | 'text-info';
 
 interface Floater {
   el: HTMLElement;
@@ -34,6 +37,7 @@ const MAX_REACTION_CARDS = 4;
 const STACK_OFFSET_PX = 20;
 const BANNER_MAX_MS = 1400;
 const LONG_BANNER_CHARS = 8;
+const EMOTE_EDGE_PX = 20;
 
 export type BannerTone = 'fight' | 'boss' | 'enrage' | 'victory' | 'defeat' | 'retreat';
 
@@ -265,6 +269,16 @@ export class CombatFx {
     ], { duration: 260, easing: 'linear' });
   }
 
+  /** A player's emote over their portrait, kept inside the stage. It outlasts the fight it was made in. */
+  emote(portrait: HTMLElement, username: string, emote: Pick<EmoteDefinition, 'icon'>): void {
+    const stage = this.layer.getBoundingClientRect();
+    const at = portrait.getBoundingClientRect();
+    const within = (value: number, size: number): number => Math.min(Math.max(value, EMOTE_EDGE_PX), Math.max(EMOTE_EDGE_PX, size - EMOTE_EDGE_PX));
+    const bubble = showEmoteBubble(this.layer, username, emote);
+    bubble.style.left = `${within(at.right - stage.left - at.width * 0.15, stage.width)}px`;
+    bubble.style.top = `${within(at.top - stage.top + at.height * 0.1, stage.height)}px`;
+  }
+
   /** Shows the banner now, or queues it behind a more important one; false when queued. */
   banner(text: string, tone: BannerTone, holdMs = 1100, sub?: string): boolean {
     const request: BannerRequest = { text, tone, holdMs, sub, expiresAt: this.clock() + BANNER_QUEUE_MS };
@@ -406,7 +420,9 @@ export class CombatFx {
   }
 
   private writeNumber(f: Floater): void {
-    const text = f.variant === 'heal' ? `+${formatAmount(f.amount)}` : f.variant === 'shield' ? `+${formatAmount(f.amount)}` : formatAmount(f.amount);
+    const sign = f.variant === 'heal' || f.variant === 'shield' ? '+' : '';
+    const icon = isElement(f.variant) ? `<span class="combat-floater-icon">${ELEMENT_ICONS[f.variant]}</span>` : '';
+    const text = `${icon}${sign}${formatAmount(f.amount)}`;
     f.el.className = `combat-floater combat-floater-${f.variant}${f.crit ? ' crit' : ''}${f.overTime ? ' dot' : ''} live`;
     f.el.innerHTML = f.crit ? `<span class="combat-floater-crit">CRIT!</span>${text}` : text;
   }

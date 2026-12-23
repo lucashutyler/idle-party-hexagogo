@@ -265,6 +265,20 @@ describe('gold and items between players', () => {
       expect(box('Ada')[0].expiresAt).toBeUndefined();
     });
 
+    it.each(['taken', 'thrown away'])('counts mailed gold as what it was when %s', what => {
+      const events: [string, number | undefined][] = [];
+      pm.setOutcomeSink({ event: (_who: string[], id: string, n?: number) => events.push([id, n]) } as unknown as GameOutcomeSink);
+      const { id } = bothOffer();
+      session('Ada').grantGold(MAX_GOLD - 700 - 100);
+      pm.cancelTrade('Ada', id);
+      session('Ada').deductGold(500);
+      events.length = 0;
+      if (what === 'taken') expect(pm.acceptGift('Ada', box('Ada')[0].id)).toBeNull();
+      else expect(pm.denyGift('Ada', box('Ada')[0].id, true)).toBeNull();
+      expect(box('Ada')).toEqual([]);
+      expect(events).toEqual([[what === 'taken' ? 'gold_trades_returned' : 'gold_discarded', 200]]);
+    });
+
     it('keeps the trade while a bag is full', () => {
       bothOffer();
       session('Ada').addToInventory('gem', MAX_STACK - gems('Ada'));
@@ -304,15 +318,14 @@ describe('gold and items between players', () => {
     });
   });
 
-  it('does not write a player alone while their gold is on its way, as when a blocked player is renamed', async () => {
-    session('Ada').blockUser('Cy', 'all');
-    session('Bo').blockUser('Cy', 'all');
-    await pm.saveAll(disk.playerStore);
+  it('writes gold on its way through the journal first when somebody is renamed', async () => {
     pm.proposeTrade('Ada', 'Bo', [], 300);
     disk.writes = [];
     pm.renamePlayer('Cy', 'Cyd');
-    await new Promise(resolve => setImmediate(resolve));
-    expect(disk.writes).toEqual(['player Bo']);
+    await vi.waitFor(() => expect(disk.writes).toContain('clear'));
+    expect(disk.writes[0]).toBe('journal');
+    expect(disk.players.get('Ada')!.character!.gold).toBe(START_GOLD - 300);
+    expect([...disk.players.keys()].sort()).toEqual(NAMES.map(name => (name === 'Cy' ? 'Cyd' : name)).sort());
   });
 
   describe('gifts', () => {
@@ -417,7 +430,7 @@ describe('gold and items between players', () => {
       pm.sendGift('Ada', 'Bo', null, 0, 100);
       accounts.set('Ava', { username: 'Ava' });
       accounts.delete('Ada');
-      pm.mailboxes.renameSender('Ada', 'Ava');
+      pm.mailboxes.rename('Ada', 'Ava');
       wait(GIFT_EXPIRY_MS + MINUTE);
       expect(box('Bo')).toEqual([]);
       expect(box('Ava')).toMatchObject([{ gold: 100 }]);

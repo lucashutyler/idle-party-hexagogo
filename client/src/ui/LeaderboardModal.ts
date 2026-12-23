@@ -2,12 +2,15 @@ import type { ClientSocialState, PlayerListEntry, ServerStateMessage } from '@id
 import { isBlockedUser } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import type { WorldCache } from '../network/WorldCache';
+import { ArenaLadderPanel } from './ArenaLadderPanel';
 import { DungeonRecordsPanel } from './DungeonRecordsPanel';
 import { GuildLeaderboard } from './GuildLeaderboard';
 import { escapeHtml } from './ItemIcon';
 import { bringToFront, release, wireFocusOnInteract } from './ModalStack';
 import { patchRows, playerRowHtml } from './playerRow';
 import { deferWhilePressed, setHtml } from './render';
+import { SeasonPanel } from './SeasonPanel';
+import type { SeasonPart } from './SeasonPanel';
 import { renderSegments, wireSegments } from './Segments';
 
 const ROWS_STEP = 100;
@@ -15,6 +18,8 @@ const GROW_MARGIN_PX = 600;
 const SEARCH_DEBOUNCE_MS = 120;
 
 const TABS = [{ id: 'players', label: 'Players' }, { id: 'guilds', label: 'Guilds' }, { id: 'dungeons', label: 'Dungeons' }];
+const SEASON_TAB = { id: 'season', label: 'Season' };
+const ARENA_TAB = { id: 'arena', label: 'Arena' };
 
 type SortMode = 'level' | 'status' | 'name';
 type Filter = 'all' | 'room' | 'zone' | 'friends' | 'guild';
@@ -38,7 +43,7 @@ function plural(count: number, noun: string): string {
 }
 
 /**
- * Every player ranked by level, guilds by their week and the best clears of each dungeon, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
+ * Every player ranked by level, guilds by their week, the best clears of each dungeon, the season and the arenas, in a window opened from Settings or People. The player list is windowed: 100 rows plus your own,
  * growing on scroll. See docs/architecture/client.md → Leaderboard.
  */
 export class LeaderboardModal {
@@ -46,6 +51,10 @@ export class LeaderboardModal {
   private body: HTMLElement | null = null;
   private guilds: GuildLeaderboard | null = null;
   private dungeons: DungeonRecordsPanel | null = null;
+  private season: SeasonPanel | null = null;
+  private arena: ArenaLadderPanel | null = null;
+  private tab = 'players';
+  private hasSeason = false;
   private unsubscribe?: () => void;
   private search = '';
   private sortBy: SortMode = 'level';
@@ -63,7 +72,12 @@ export class LeaderboardModal {
 
   openDungeon(dungeonId: string): void {
     this.open();
-    this.showTab('dungeons', dungeonId);
+    this.showTab('dungeons', { dungeonId });
+  }
+
+  openSeason(part: SeasonPart, occurrence?: string): void {
+    this.open();
+    this.showTab('season', { part, occurrence });
   }
 
   open(): void {
@@ -82,6 +96,8 @@ export class LeaderboardModal {
         <div class="leaderboard-tabs"></div>
         <div class="leaderboard-guilds social-panel" hidden></div>
         <div class="leaderboard-dungeons social-panel" hidden></div>
+        <div class="leaderboard-season social-panel" hidden></div>
+        <div class="leaderboard-arena social-panel" hidden></div>
         <div class="leaderboard-body social-panel">
           <div class="social-users-toolbar">
             <div class="social-toolbar-search">
@@ -114,6 +130,12 @@ export class LeaderboardModal {
     overlay.querySelector('.player-options-close')!.addEventListener('click', close);
     this.guilds = new GuildLeaderboard(overlay.querySelector('.leaderboard-guilds')!, this.gameClient);
     this.dungeons = new DungeonRecordsPanel(overlay.querySelector('.leaderboard-dungeons')!, this.gameClient, this.onUserClick);
+    this.season = new SeasonPanel(overlay.querySelector('.leaderboard-season')!, this.gameClient, this.onUserClick, (hasOne) => {
+      this.hasSeason = hasOne;
+      this.paintTabs();
+    });
+    this.season.ask();
+    this.arena = new ArenaLadderPanel(overlay.querySelector('.leaderboard-arena')!, this.gameClient, this.onUserClick);
     this.body!.addEventListener('click', (e) => this.onClick(e));
     wireSegments(overlay.querySelector('.leaderboard-tabs')!, tab => this.showTab(tab));
     this.showTab('players');
@@ -146,6 +168,10 @@ export class LeaderboardModal {
     this.guilds = null;
     this.dungeons?.destroy();
     this.dungeons = null;
+    this.season?.destroy();
+    this.season = null;
+    this.arena?.destroy();
+    this.arena = null;
     if (!this.overlay) return;
     release(this.overlay);
     this.overlay.remove();
@@ -153,21 +179,37 @@ export class LeaderboardModal {
     this.body = null;
   }
 
-  private showTab(tab: string, dungeonId?: string): void {
+  private showTab(tab: string, { dungeonId, part, occurrence }: { dungeonId?: string; part?: SeasonPart; occurrence?: string } = {}): void {
     if (!this.overlay || !this.body) return;
-    setHtml(this.overlay.querySelector('.leaderboard-tabs')!, renderSegments(TABS, tab));
+    this.tab = tab;
+    this.paintTabs();
     this.body.hidden = tab !== 'players';
     this.overlay.querySelector<HTMLElement>('.leaderboard-guilds')!.hidden = tab !== 'guilds';
     this.overlay.querySelector<HTMLElement>('.leaderboard-dungeons')!.hidden = tab !== 'dungeons';
+    this.overlay.querySelector<HTMLElement>('.leaderboard-season')!.hidden = tab !== 'season';
+    this.overlay.querySelector<HTMLElement>('.leaderboard-arena')!.hidden = tab !== 'arena';
     if (tab === 'guilds') this.guilds?.show();
     if (tab === 'dungeons') this.dungeons?.show(dungeonId);
+    if (tab === 'season') this.season?.show(part, occurrence);
+    if (tab === 'arena') this.arena?.show();
+  }
+
+  /** The Season and Arena tabs are only there when the world has something to show in them. */
+  private paintTabs(): void {
+    const tabs = this.overlay?.querySelector('.leaderboard-tabs');
+    if (!tabs) return;
+    deferWhilePressed(tabs, () => {
+      const items = [...TABS, ...(this.hasSeason || this.tab === SEASON_TAB.id ? [SEASON_TAB] : []), ...(this.worldCache.hasArenas() ? [ARENA_TAB] : [])];
+      setHtml(tabs, renderSegments(items, this.tab));
+      tabs.querySelector('.ui-segment.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
   }
 
   private update(state: ServerStateMessage): void {
     const social = state.social;
     if (!social) return;
     const key = JSON.stringify({
-      players: (social.allPlayers ?? []).map(p => `${p.username}:${p.level ?? ''}:${p.guildTag ?? ''}`),
+      players: (social.allPlayers ?? []).map(p => `${p.username}:${p.level ?? ''}:${p.guildTag ?? ''}:${p.look ? JSON.stringify(p.look) : ''}`),
       online: social.onlinePlayers ?? [],
       friends: social.friends ?? [],
       blocked: Object.keys(social.blockedUsers ?? {}),
@@ -302,6 +344,7 @@ export class LeaderboardModal {
         online: online.has(p.username),
         className: p.className,
         guildTag: p.guildTag,
+        look: p.look,
         sub: notes.join(' · '),
         lead: `<span class="social-rank-num${rank <= 3 ? ` social-rank-top social-rank-${rank}` : ''}">${rank}</span>`,
         trail: p.level !== undefined && p.level !== null ? `<span class="social-user-level">Lv ${p.level}</span>` : '',

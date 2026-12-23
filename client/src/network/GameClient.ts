@@ -1,19 +1,20 @@
-import type { PartyAutoAccept, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
+import type { InnAim, PartyAutoAccept, ServerInnBoardMessage, QuestScreen, ServerStateMessage, ServerEquipBlockedMessage, ServerCombatMessage,
   ServerMoveBlockedMessage, PlayerProfileMessage, BlockLevel, ChatMessage, ChatChannelType, TradeOfferItem, NotificationEntry, NotificationPreferences, WebPushSubscription, ServerErrorCode,
   ServerForecastMessage, ServerBestiaryMessage, ForecastTarget, ForecastRequestTarget, AutoRetreatPct, AwayLedger, ItemDefinition,
   RouteWarningKind, ServerRouteConfirmMessage, LockTarget, ServerLockInfoMessage, ServerCodexMessage, EnhanceChoice, ReportReason,
-  SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
+  SellLine, ServerLoadoutAppliedMessage, ClientSetCosmeticsMessage, DiceBet, ServerDiceResultMessage } from '@idle-party-rpg/shared';
 import type {
-  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage,
-  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage,
+  AssignableGuildRank, GuildFocus, GuildJoinRank, GuildListQuery, GuildMuteMinutes, GuildPermissions, RemovedChatLine, ServerDungeonRecordsMessage, ServerFriendInvitesMessage, ServerGuildLeaderboardMessage, ServerGuildListMessage, ServerSeasonMessage, ServerArenaMatchMessage, ServerArenasMessage, ServerThemeSubmissionsMessage, ThemeDesign,
+  ServerGuildLogMessage, GuildBankLimits, GuildEventAnswer, ServerGuildAchievementsMessage, ServerGuildProgressMessage, ServerGuildWarHistoryMessage, ServerGuildWarMessage, WarFighterSlot, ServerGuildBankMessage, MarketQuery, MarketRules, MarketView, ServerMarketPageMessage, ServerMarketResultMessage,
 } from '@idle-party-rpg/shared';
 import type {
-  ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerPlayerLocationsMessage,
+  ChatLineReactions, ChatReactionChange, ChatReactionEmoji, CutsceneShowing, MessageRequest, PlayerPlace, PrivacySettings, ServerCutsceneMessage, ServerLorePageMessage, ServerPlayerLocationsMessage,
 } from '@idle-party-rpg/shared';
 import { NO_TRACKING_PARAM, PARTIAL_STATE_PARAM, WATCH_PARAM, WS_CLOSE_VIEW_ENDED, restoreElidedState } from '@idle-party-rpg/shared';
 import { CombatLogBuffer } from '../combat/CombatLogBuffer';
 import { CutsceneAcks } from './CutsceneAcks';
 import { asksNotToBeTracked } from './trackingSignal';
+import type { ItemNamer } from '../ui/runes';
 
 const RECONNECT_DELAY = 2000;
 const RECONNECT_DELAY_AFTER_TOO_MANY = 15_000;
@@ -38,6 +39,11 @@ type PlayerLocationsListener = (places: ReadonlyMap<string, PlayerPlace>) => voi
 type GuildListListener = (message: ServerGuildListMessage) => void;
 type GuildLeaderboardListener = (message: ServerGuildLeaderboardMessage) => void;
 type DungeonRecordsListener = (message: ServerDungeonRecordsMessage) => void;
+type InnBoardListener = (message: ServerInnBoardMessage) => void;
+type SeasonListener = (message: ServerSeasonMessage) => void;
+type ArenasListener = (message: ServerArenasMessage) => void;
+type ArenaMatchListener = (message: ServerArenaMatchMessage) => void;
+type ThemeSubmissionsListener = (message: ServerThemeSubmissionsMessage) => void;
 type FriendInvitesListener = (message: ServerFriendInvitesMessage) => void;
 type ChatSeenListener = (seenAt: number) => void;
 type ConnectionListener = (connected: boolean) => void;
@@ -67,12 +73,17 @@ type CombatListener = (message: ServerCombatMessage, receivedAt: number) => void
 type ForecastListener = (message: ServerForecastMessage) => void;
 type BestiaryListener = (message: ServerBestiaryMessage) => void;
 type CodexListener = (message: ServerCodexMessage) => void;
+type LorePageListener = (message: ServerLorePageMessage) => void;
 type CutsceneListener = (message: ServerCutsceneMessage) => void;
 type CutsceneWatchedListener = (showing: CutsceneShowing) => void;
 type GuildBankListener = (message: ServerGuildBankMessage) => void;
+type MarketPageListener = (message: ServerMarketPageMessage) => void;
+type MarketResultListener = (message: ServerMarketResultMessage) => void;
+type DiceResultListener = (message: ServerDiceResultMessage) => void;
 type GuildWarListener = (message: ServerGuildWarMessage) => void;
 type GuildWarHistoryListener = (message: ServerGuildWarHistoryMessage) => void;
 type GuildAchievementsListener = (message: ServerGuildAchievementsMessage) => void;
+type GuildProgressListener = (message: ServerGuildProgressMessage) => void;
 type GuildLogListener = (message: ServerGuildLogMessage) => void;
 type RecapListener = (recap: AwayLedger | null) => void;
 
@@ -107,6 +118,7 @@ export class GameClient {
   private connected = false;
 
   private stateListeners = new Set<StateListener>();
+  private itemNamer: ItemNamer | null = null;
   private connectionListeners = new Set<ConnectionListener>();
   private chatListeners = new Set<ChatListener>();
   private syncChatListeners = new Set<SyncChatListener>();
@@ -118,6 +130,11 @@ export class GameClient {
   private guildListListeners = new Set<GuildListListener>();
   private guildLeaderboardListeners = new Set<GuildLeaderboardListener>();
   private dungeonRecordsListeners = new Set<DungeonRecordsListener>();
+  private innBoardListeners = new Set<InnBoardListener>();
+  private seasonListeners = new Set<SeasonListener>();
+  private arenasListeners = new Set<ArenasListener>();
+  private arenaMatchListeners = new Set<ArenaMatchListener>();
+  private themeSubmissionsListeners = new Set<ThemeSubmissionsListener>();
   private friendInvitesListeners = new Set<FriendInvitesListener>();
   private chatSeenListeners = new Set<ChatSeenListener>();
   private worldUpdateListeners = new Set<WorldUpdateListener>();
@@ -137,13 +154,18 @@ export class GameClient {
   private forecastListeners = new Set<ForecastListener>();
   private bestiaryListeners = new Set<BestiaryListener>();
   private codexListeners = new Set<CodexListener>();
+  private lorePageListeners = new Set<LorePageListener>();
   private cutsceneListeners = new Set<CutsceneListener>();
   private cutsceneWatchedListeners = new Set<CutsceneWatchedListener>();
   private cutsceneAcks = new CutsceneAcks();
   private guildBankListeners = new Set<GuildBankListener>();
+  private marketPageListeners = new Set<MarketPageListener>();
+  private marketResultListeners = new Set<MarketResultListener>();
+  private diceResultListeners = new Set<DiceResultListener>();
   private guildWarListeners = new Set<GuildWarListener>();
   private guildWarHistoryListeners = new Set<GuildWarHistoryListener>();
   private guildAchievementsListeners = new Set<GuildAchievementsListener>();
+  private guildProgressListeners = new Set<GuildProgressListener>();
   private guildLogListeners = new Set<GuildLogListener>();
   private recapListeners = new Set<RecapListener>();
   private combatViewRequested = false;
@@ -324,6 +346,7 @@ export class GameClient {
           }
         }
         restoreElidedState(msg, this.lastState);
+        this.nameItems(msg as ServerStateMessage);
         this.lastState = msg;
         this.lastStateAt = Date.now();
         this.combatLog.ingestJournal(msg.combatLog ?? []);
@@ -352,6 +375,8 @@ export class GameClient {
         this.handleBestiary(msg as ServerBestiaryMessage);
       } else if (msg.type === 'codex') {
         this.handleCodex(msg as ServerCodexMessage);
+      } else if (msg.type === 'lore_page') {
+        this.announce('lore page', this.lorePageListeners, listener => listener(msg));
       } else if (msg.type === 'cutscene') {
         this.announce('cutscene', this.cutsceneListeners, listener => listener(msg));
       } else if (msg.type === 'cutscene_watched') {
@@ -459,11 +484,37 @@ export class GameClient {
           }
         }
       } else if (msg.type === 'guild_bank') {
+        if (this.itemNamer) msg.itemDefinitions = this.itemNamer(msg.itemDefinitions, this.lastState?.unlocked ?? []);
         for (const listener of this.guildBankListeners) {
           try {
             listener(msg as ServerGuildBankMessage);
           } catch (err) {
             console.error('[GameClient] error in guild bank listener:', err);
+          }
+        }
+      } else if (msg.type === 'market_page') {
+        if (this.itemNamer) msg.itemDefinitions = this.itemNamer(msg.itemDefinitions, this.lastState?.unlocked ?? []);
+        for (const listener of this.marketPageListeners) {
+          try {
+            listener(msg as ServerMarketPageMessage);
+          } catch (err) {
+            console.error('[GameClient] error in Market page listener:', err);
+          }
+        }
+      } else if (msg.type === 'market_result') {
+        for (const listener of this.marketResultListeners) {
+          try {
+            listener(msg as ServerMarketResultMessage);
+          } catch (err) {
+            console.error('[GameClient] error in Market result listener:', err);
+          }
+        }
+      } else if (msg.type === 'dice_result') {
+        for (const listener of this.diceResultListeners) {
+          try {
+            listener(msg as ServerDiceResultMessage);
+          } catch (err) {
+            console.error('[GameClient] error in dice result listener:', err);
           }
         }
       } else if (msg.type === 'guild_achievements') {
@@ -472,6 +523,14 @@ export class GameClient {
             listener(msg as ServerGuildAchievementsMessage);
           } catch (err) {
             console.error('[GameClient] error in guild achievements listener:', err);
+          }
+        }
+      } else if (msg.type === 'guild_progress') {
+        for (const listener of this.guildProgressListeners) {
+          try {
+            listener(msg as ServerGuildProgressMessage);
+          } catch (err) {
+            console.error('[GameClient] error in guild progress listener:', err);
           }
         }
       } else if (msg.type === 'guild_war') {
@@ -508,10 +567,20 @@ export class GameClient {
         }
       } else if (msg.type === 'dungeon_records') {
         for (const listener of this.dungeonRecordsListeners) listener(msg);
+      } else if (msg.type === 'inn_board') {
+        for (const listener of this.innBoardListeners) listener(msg);
+      } else if (msg.type === 'season') {
+        for (const listener of this.seasonListeners) listener(msg);
+      } else if (msg.type === 'arenas') {
+        for (const listener of this.arenasListeners) listener(msg);
+      } else if (msg.type === 'arena_match') {
+        for (const listener of this.arenaMatchListeners) listener(msg);
       } else if (msg.type === 'friend_invites') {
         for (const listener of this.friendInvitesListeners) listener(msg);
       } else if (msg.type === 'loadout_applied') {
         for (const listener of this.loadoutAppliedListeners) listener(msg);
+      } else if (msg.type === 'theme_submissions') {
+        for (const listener of this.themeSubmissionsListeners) listener(msg);
       } else if (msg.type === 'report_result') {
         this.reportResultListener?.(msg.message);
       } else if (msg.type === 'error') {
@@ -647,6 +716,20 @@ export class GameClient {
         console.error('[GameClient] error in codex listener:', err);
       }
     }
+  }
+
+  /** Words item names for this player, in what has come in already and in all that follows. */
+  setItemNamer(namer: ItemNamer): void {
+    this.itemNamer = namer;
+    if (this.lastState) this.nameItems(this.lastState);
+    this.lastRecapItemDefinitions = namer(this.lastRecapItemDefinitions, this.lastState?.unlocked ?? []);
+  }
+
+  private nameItems(state: ServerStateMessage): void {
+    if (!this.itemNamer) return;
+    const found = state.unlocked ?? [];
+    if (state.itemDefinitions) state.itemDefinitions = this.itemNamer(state.itemDefinitions, found);
+    if (state.awayRecapItemDefinitions) state.awayRecapItemDefinitions = this.itemNamer(state.awayRecapItemDefinitions, found);
   }
 
   private updateRecap(state: ServerStateMessage): void {
@@ -948,16 +1031,41 @@ export class GameClient {
 
   // --- Shop ---
 
-  sendShopBuy(itemId: string): boolean {
-    return this.sendRaw({ type: 'shop_buy', itemId });
+  /** `seenPrice` is the price the player was shown: a purchase that would now cost more is refused. */
+  sendShopBuy(itemId: string, seenPrice: number): boolean {
+    return this.sendRaw({ type: 'shop_buy', itemId, seenPrice });
   }
 
-  sendShopSell(itemId: string, quantity: number): boolean {
-    return this.sendRaw({ type: 'shop_sell', itemId, quantity });
+  /** Like `sendShopBuy`, for a dye or companion. */
+  sendBuyCosmetic(cosmeticId: string, seenPrice: number): boolean {
+    return this.sendRaw({ type: 'buy_cosmetic', cosmeticId, seenPrice });
   }
 
-  sendShopSellMany(lines: SellLine[]): boolean {
-    return this.sendRaw({ type: 'shop_sell_many', lines });
+  sendPlayDice(stake: number, bet: DiceBet, seenPays: number): boolean {
+    return this.sendRaw({ type: 'play_dice', stake, bet, seenPays });
+  }
+
+  onDiceResult(listener: DiceResultListener): () => void {
+    this.diceResultListeners.add(listener);
+    return () => { this.diceResultListeners.delete(listener); };
+  }
+
+  sendSetCosmetics(change: Omit<ClientSetCosmeticsMessage, 'type'>): boolean {
+    return this.sendRaw({ type: 'set_cosmetics', ...change });
+  }
+
+  /** Null goes back to the class's own. */
+  sendSetVictoryPose(emoteId: string | null): boolean {
+    return this.sendRaw({ type: 'set_victory_pose', emoteId });
+  }
+
+  /** `seenPercent` is the rate the player was shown: a sale that would now pay less is refused. */
+  sendShopSell(itemId: string, quantity: number, seenPercent: number): boolean {
+    return this.sendRaw({ type: 'shop_sell', itemId, quantity, seenPercent });
+  }
+
+  sendShopSellMany(lines: SellLine[], seenPercent: number): boolean {
+    return this.sendRaw({ type: 'shop_sell_many', lines, seenPercent });
   }
 
   sendSalvageItems(itemId: string, quantity: number): boolean {
@@ -982,6 +1090,15 @@ export class GameClient {
 
   sendRecall(): boolean {
     return this.sendRaw({ type: 'recall' });
+  }
+
+  sendHarvest(): boolean {
+    return this.sendRaw({ type: 'harvest' });
+  }
+
+  /** Fight the timed boss in this room again after losing to it. Owners and leaders only. */
+  sendChallengeBoss(): boolean {
+    return this.sendRaw({ type: 'challenge_boss' });
   }
 
   // --- Loadouts ---
@@ -1018,6 +1135,10 @@ export class GameClient {
     this.sendRaw(choice ? { type: 'craft_queue', recipeId, choice } : { type: 'craft_queue', recipeId });
   }
 
+  sendCraftRune(recipeId: string, destinationTileId: string): void {
+    this.sendRaw({ type: 'craft_queue', recipeId, destinationTileId });
+  }
+
   sendArtisanOrder(recipeId: string, choice: EnhanceChoice): void {
     this.sendRaw({ type: 'artisan_order', recipeId, choice });
   }
@@ -1044,8 +1165,29 @@ export class GameClient {
     this.sendRaw({ type: 'drink_elixir', itemId });
   }
 
+  /** Whether it went out. */
+  sendVoteBoon(offerId: string, boonId: string): boolean {
+    return this.sendRaw({ type: 'vote_boon', offerId, boonId });
+  }
+
+  /** Whether it went out. */
+  sendUseCombatScroll(battleId: number, itemId: string, targetPos: number, skillId?: string): boolean {
+    return this.sendRaw({ type: 'use_combat_scroll', battleId, itemId, targetPos, ...(skillId ? { skillId } : {}) });
+  }
+
   sendCraftCancel(index: number): void {
     this.sendRaw({ type: 'craft_cancel', index });
+  }
+
+  // --- Lore ---
+
+  sendRequestLore(loreId: string): boolean {
+    return this.sendRaw({ type: 'request_lore', loreId });
+  }
+
+  onLorePage(listener: LorePageListener): () => void {
+    this.lorePageListeners.add(listener);
+    return () => { this.lorePageListeners.delete(listener); };
   }
 
   // --- Cutscenes ---
@@ -1158,6 +1300,24 @@ export class GameClient {
 
   sendRevokeFriendInvite(id: string): boolean {
     return this.sendRaw({ type: 'revoke_friend_invite', id });
+  }
+
+  sendRequestThemeSubmissions(): boolean {
+    return this.sendRaw({ type: 'request_theme_submissions' });
+  }
+
+  sendSubmitTheme(theme: ThemeDesign, showName: boolean): boolean {
+    return this.sendRaw({ type: 'submit_theme', theme, showName });
+  }
+
+  sendWithdrawTheme(id: string): boolean {
+    return this.sendRaw({ type: 'withdraw_theme', id });
+  }
+
+  /** Answers all three messages above. */
+  onThemeSubmissions(listener: ThemeSubmissionsListener): () => void {
+    this.themeSubmissionsListeners.add(listener);
+    return () => { this.themeSubmissionsListeners.delete(listener); };
   }
 
   onFriendInvites(listener: FriendInvitesListener): () => void {
@@ -1280,6 +1440,33 @@ export class GameClient {
     return () => { this.guildBankListeners.delete(listener); };
   }
 
+  sendRequestMarket(view: MarketView, query?: Partial<MarketQuery>): boolean {
+    return this.sendRaw({ type: 'request_market', view, ...(query ? { query } : {}) });
+  }
+
+  /** `price` is for the whole lot. `seen` is what the player was shown: a lot that would now get worse is refused. */
+  sendMarketList(itemId: string, quantity: number, price: number, { feePercent, hours }: Pick<MarketRules, 'feePercent' | 'hours'>): boolean {
+    return this.sendRaw({ type: 'market_list', itemId, quantity, price, feePercent, hours });
+  }
+
+  sendMarketBuy(listingId: string, price: number): boolean {
+    return this.sendRaw({ type: 'market_buy', listingId, price });
+  }
+
+  sendMarketCancel(listingId: string): boolean {
+    return this.sendRaw({ type: 'market_cancel', listingId });
+  }
+
+  onMarketPage(listener: MarketPageListener): () => void {
+    this.marketPageListeners.add(listener);
+    return () => { this.marketPageListeners.delete(listener); };
+  }
+
+  onMarketResult(listener: MarketResultListener): () => void {
+    this.marketResultListeners.add(listener);
+    return () => { this.marketResultListeners.delete(listener); };
+  }
+
   sendRequestGuildAchievements(): boolean {
     return this.sendRaw({ type: 'request_guild_achievements' });
   }
@@ -1287,6 +1474,19 @@ export class GameClient {
   onGuildAchievements(listener: GuildAchievementsListener): () => void {
     this.guildAchievementsListeners.add(listener);
     return () => { this.guildAchievementsListeners.delete(listener); };
+  }
+
+  sendRequestGuildProgress(guildId: string): boolean {
+    return this.sendRaw({ type: 'request_guild_progress', guildId });
+  }
+
+  sendBuyGuildPerk(guildId: string, perkId: string, cost: number): boolean {
+    return this.sendRaw({ type: 'buy_guild_perk', guildId, perkId, cost });
+  }
+
+  onGuildProgress(listener: GuildProgressListener): () => void {
+    this.guildProgressListeners.add(listener);
+    return () => { this.guildProgressListeners.delete(listener); };
   }
 
   sendRequestGuildWar(): boolean {
@@ -1356,6 +1556,55 @@ export class GameClient {
     return () => { this.dungeonRecordsListeners.delete(listener); };
   }
 
+  sendRequestSeason(): boolean {
+    return this.sendRaw({ type: 'request_season' });
+  }
+
+  onSeason(listener: SeasonListener): () => void {
+    this.seasonListeners.add(listener);
+    return () => { this.seasonListeners.delete(listener); };
+  }
+
+  sendRequestArenas(): boolean {
+    return this.sendRaw({ type: 'request_arenas' });
+  }
+
+  /** Asks the player's party to sign up as a team. */
+  sendArenaPropose(arenaId: string): boolean {
+    return this.sendRaw({ type: 'arena_propose', arenaId });
+  }
+
+  sendArenaAnswer(teamId: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'arena_answer', teamId, accept });
+  }
+
+  sendArenaWithdraw(teamId: string): boolean {
+    return this.sendRaw({ type: 'arena_withdraw', teamId });
+  }
+
+  /** Gives the team the places its players have in the party now. */
+  sendArenaUsePositions(teamId: string): boolean {
+    return this.sendRaw({ type: 'arena_use_positions', teamId });
+  }
+
+  sendArenaEnterTournament(arenaId: string, tournamentId: string, teamId: string): boolean {
+    return this.sendRaw({ type: 'arena_enter_tournament', arenaId, tournamentId, teamId });
+  }
+
+  sendRequestArenaMatch(matchId: string): boolean {
+    return this.sendRaw({ type: 'request_arena_match', matchId });
+  }
+
+  onArenas(listener: ArenasListener): () => void {
+    this.arenasListeners.add(listener);
+    return () => { this.arenasListeners.delete(listener); };
+  }
+
+  onArenaMatch(listener: ArenaMatchListener): () => void {
+    this.arenaMatchListeners.add(listener);
+    return () => { this.arenaMatchListeners.delete(listener); };
+  }
+
   sendApplyGuild(guildId: string): boolean {
     return this.sendRaw({ type: 'apply_guild', guildId });
   }
@@ -1378,6 +1627,22 @@ export class GameClient {
 
   sendUnmuteGuildMember(username: string): boolean {
     return this.sendRaw({ type: 'unmute_guild_member', username });
+  }
+
+  sendOfferGuildAlliance(target: string): boolean {
+    return this.sendRaw({ type: 'offer_guild_alliance', target });
+  }
+
+  sendAnswerGuildAlliance(guildId: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'answer_guild_alliance', guildId, accept });
+  }
+
+  sendWithdrawGuildAlliance(guildId: string): boolean {
+    return this.sendRaw({ type: 'withdraw_guild_alliance', guildId });
+  }
+
+  sendEndGuildAlliance(allianceId: string): boolean {
+    return this.sendRaw({ type: 'end_guild_alliance', allianceId });
   }
 
   sendDeleteGuildMessage(messageId: string): boolean {
@@ -1410,8 +1675,8 @@ export class GameClient {
     this.sendRaw({ type: 'create_party' });
   }
 
-  sendInviteParty(username: string): void {
-    this.sendRaw({ type: 'invite_party', username });
+  sendInviteParty(username: string): boolean {
+    return this.sendRaw({ type: 'invite_party', username });
   }
 
   sendLeaveParty(): void {
@@ -1443,8 +1708,8 @@ export class GameClient {
     this.sendRaw({ type: 'transfer_party_ownership', username });
   }
 
-  sendAcceptPartyInvite(partyId: string): void {
-    this.sendRaw({ type: 'accept_party_invite', partyId });
+  sendAcceptPartyInvite(partyId: string): boolean {
+    return this.sendRaw({ type: 'accept_party_invite', partyId });
   }
 
   sendDeclinePartyInvite(partyId: string): void {
@@ -1457,6 +1722,39 @@ export class GameClient {
 
   sendStopPartyTrip(): void {
     this.sendRaw({ type: 'stop_party_trip' });
+  }
+
+  sendJoinDungeonFinder(dungeonIds: string[], minSize?: number): boolean {
+    return this.sendRaw({ type: 'join_dungeon_finder', dungeonIds, ...(minSize === undefined ? {} : { minSize }) });
+  }
+
+  sendLeaveDungeonFinder(): boolean {
+    return this.sendRaw({ type: 'leave_dungeon_finder' });
+  }
+
+  sendAnswerDungeonOffer(groupId: string, accept: boolean): boolean {
+    return this.sendRaw({ type: 'answer_dungeon_offer', groupId, accept });
+  }
+
+  sendReadyDungeonGroup(groupId: string, ready: boolean): boolean {
+    return this.sendRaw({ type: 'ready_dungeon_group', groupId, ready });
+  }
+
+  sendRequestInnBoard(): boolean {
+    return this.sendRaw({ type: 'request_inn_board' });
+  }
+
+  onInnBoard(listener: InnBoardListener): () => void {
+    this.innBoardListeners.add(listener);
+    return () => { this.innBoardListeners.delete(listener); };
+  }
+
+  sendPostInnNotice(aims: InnAim[]): boolean {
+    return this.sendRaw({ type: 'post_inn_notice', aims });
+  }
+
+  sendRemoveInnNotice(): boolean {
+    return this.sendRaw({ type: 'remove_inn_notice' });
   }
 
   sendRequestPartyJoin(username: string): void {
@@ -1481,8 +1779,12 @@ export class GameClient {
     });
   }
 
-  sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): void {
-    this.sendRaw({ type: 'set_party_auto_accept', autoAccept });
+  sendSetMentor(enabled: boolean): void {
+    this.sendRaw({ type: 'set_mentor', enabled });
+  }
+
+  sendSetPartyAutoAccept(autoAccept: PartyAutoAccept): boolean {
+    return this.sendRaw({ type: 'set_party_auto_accept', autoAccept });
   }
 
   // --- Henchmen ---
@@ -1510,6 +1812,11 @@ export class GameClient {
   /** False when the socket isn't open and nothing was sent. */
   sendReactChat(messageId: string, emoji: ChatReactionEmoji, on: boolean): boolean {
     return this.sendRaw({ type: 'react_chat', messageId, emoji, on });
+  }
+
+  /** False when the socket isn't open and nothing was sent. */
+  sendUseEmote(emoteId: string): boolean {
+    return this.sendRaw({ type: 'use_emote', emoteId });
   }
 
   /** False when the socket isn't open and nothing was sent. */
@@ -1674,17 +1981,24 @@ export class GameClient {
     this.forecastListeners.clear();
     this.bestiaryListeners.clear();
     this.codexListeners.clear();
+    this.lorePageListeners.clear();
     this.cutsceneListeners.clear();
     this.cutsceneWatchedListeners.clear();
     this.guildLogListeners.clear();
     this.guildBankListeners.clear();
+    this.marketPageListeners.clear();
+    this.marketResultListeners.clear();
+    this.diceResultListeners.clear();
     this.guildAchievementsListeners.clear();
+    this.guildProgressListeners.clear();
     this.guildWarListeners.clear();
     this.guildWarHistoryListeners.clear();
     this.guildListListeners.clear();
     this.guildLeaderboardListeners.clear();
     this.dungeonRecordsListeners.clear();
+    this.innBoardListeners.clear();
     this.friendInvitesListeners.clear();
+    this.themeSubmissionsListeners.clear();
     this.chatRemovedListeners.clear();
     this.chatReactionListeners.clear();
     this.syncReactionsListeners.clear();

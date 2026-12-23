@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   DungeonDefinition,
   DungeonEntryRequirements,
+  DungeonFinderState,
   ForecastResult,
   HiredHenchman,
   ServerErrorCode,
@@ -9,10 +10,12 @@ import type {
   ServerStateMessage,
 } from '@idle-party-rpg/shared';
 import { DungeonEntryPopup } from '../src/ui/DungeonEntryPopup';
+import { showDungeonGroup } from '../src/ui/DungeonFinderCard';
 import { navigate } from '../src/ui/navigate';
 import { OFFLINE_NOTICE, type GameClient } from '../src/network/GameClient';
 
 vi.mock('../src/ui/navigate', () => ({ navigate: vi.fn() }));
+vi.mock('../src/ui/DungeonFinderCard', () => ({ showDungeonGroup: vi.fn() }));
 
 type StateListener = (state: ServerStateMessage) => void;
 type ErrorListener = (message: string, code?: ServerErrorCode) => void;
@@ -35,6 +38,7 @@ interface StateParts {
   henchmen?: Partial<HiredHenchman>[];
   inventory?: Record<string, number>;
   inDungeon?: boolean;
+  finder?: DungeonFinderState;
 }
 
 function makeState(parts: StateParts = {}): ServerStateMessage {
@@ -46,6 +50,7 @@ function makeState(parts: StateParts = {}): ServerStateMessage {
       party: { id: 'p1', members: [{ username: 'alice', role: 'owner', gridPosition: 4 }], henchmen: parts.henchmen ?? [] },
       allPlayers: [],
     },
+    dungeonFinder: parts.finder,
     itemDefinitions: {},
     dungeon: parts.inDungeon ? { dungeonId: 'd-crypt', name: 'Crypt', floor: 1, totalFloors: 1, isBossFloor: false } : undefined,
   } as unknown as ServerStateMessage;
@@ -67,7 +72,8 @@ function setup(initial: ServerStateMessage) {
     onForecast: () => () => {},
   } as unknown as GameClient;
 
-  const popup = new DungeonEntryPopup(gameClient);
+  const onFindGroup = vi.fn();
+  const popup = new DungeonEntryPopup(gameClient, undefined, onFindGroup);
   const push = (state: ServerStateMessage) => {
     lastState = state;
     for (const l of [...stateListeners]) l(state);
@@ -80,7 +86,7 @@ function setup(initial: ServerStateMessage) {
   const blocked = () => document.querySelector('.dungeon-entry-blocked') as HTMLElement | null;
 
   return {
-    popup, push, fail, sendEnterDungeon, overlay, enter, blocked,
+    popup, onFindGroup, push, fail, sendEnterDungeon, overlay, enter, blocked,
     listenerCount: () => stateListeners.size + errorListeners.size,
   };
 }
@@ -106,6 +112,38 @@ describe('DungeonEntryPopup', () => {
     expect(t.enter().getAttribute('aria-describedby')).toBe(line.id);
     const actions = document.querySelector('.dungeon-entry-actions')!;
     expect(actions.previousElementSibling?.lastElementChild).toBe(line);
+  });
+
+  it('leads to the dungeon finder, but only while a group could still form', () => {
+    const t = setup(makeState());
+    t.popup.show(dungeon(), ENTRANCE.col, ENTRANCE.row);
+    const find = () => document.querySelector<HTMLButtonElement>('.dungeon-entry-find')!;
+    expect(find().hidden).toBe(false);
+    t.push(makeState({ finder: { step: 'gathering', groupId: 'g', dungeonId: 'd-other', roomId: 'r', expiresAt: 0, members: [] } }));
+    expect(find().hidden).toBe(true);
+    t.popup.show(dungeon({ maxPartySize: 1 }), ENTRANCE.col, ENTRANCE.row);
+    expect(find().hidden).toBe(true);
+    t.push(makeState());
+    t.popup.show(dungeon(), ENTRANCE.col, ENTRANCE.row);
+    find().click();
+    expect(t.popup.isOpen).toBe(false);
+    expect(t.onFindGroup).toHaveBeenCalledWith('d-crypt');
+  });
+
+  it('gives way to the group\'s Ready question', () => {
+    const asked = makeState({ finder: { step: 'ready', groupId: 'g', dungeonId: 'd-crypt', roomId: 'r', expiresAt: 0, members: [] } });
+    const t = setup(makeState());
+    t.popup.show(dungeon(), ENTRANCE.col, ENTRANCE.row);
+    t.enter().click();
+    expect(t.sendEnterDungeon).toHaveBeenCalledTimes(1);
+    t.push(asked);
+    expect(t.popup.isOpen).toBe(false);
+
+    t.popup.show(dungeon(), ENTRANCE.col, ENTRANCE.row);
+    t.enter().click();
+    expect(t.popup.isOpen).toBe(false);
+    expect(showDungeonGroup).toHaveBeenCalled();
+    expect(t.sendEnterDungeon).toHaveBeenCalledTimes(1);
   });
 
   it('enables Enter live when a state push clears the block', () => {
@@ -426,6 +464,15 @@ describe('DungeonEntryPopup forecast and leader rules', () => {
     expect(document.querySelector('.dungeon-entry-warning')!.textContent).toBe(warning);
     popup.show({ ...trial, floors: [trial.floors[0]] } as DungeonDefinition, 1, 2);
     expect(document.querySelector('.dungeon-entry-warning')!.textContent).toBe(warning);
+    popup.hide();
+  });
+
+  it('tells the rules of a dungeon that changes every run', () => {
+    const roguelike = { floorCount: 4, boons: [], bands: [{ fromFloor: 1, toFloor: 4, gridShape: { cols: 3, rows: 3 }, encounterTable: [] }] };
+    const popup = new DungeonEntryPopup(fakeClient() as unknown as GameClient);
+    popup.show({ ...trial, floors: [], roguelike } as DungeonDefinition, 1, 2);
+    expect(document.querySelector('.dungeon-entry-meta')!.textContent).toBe('4 floors · different every run · pick a boon after each floor');
+    expect(document.querySelector('.dungeon-entry-warning')!.textContent).toContain('it is yours once your party clears the last floor');
     popup.hide();
   });
 

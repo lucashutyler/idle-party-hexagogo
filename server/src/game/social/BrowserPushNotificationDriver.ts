@@ -60,13 +60,17 @@ export class BrowserPushNotificationDriver implements NotificationChannelDriver 
     private removeSubscription: (username: string, endpoint: string) => void,
   ) {}
 
+  isSetUp(): boolean {
+    return ensureConfigured();
+  }
+
   canReach(username: string): boolean {
     return this.getSubscriptions(username).length > 0 && ensureConfigured();
   }
 
-  deliver({ username, entry }: NotificationDeliveryContext): Promise<void> {
+  deliver({ username, entry, expiresAt }: NotificationDeliveryContext): Promise<void> {
     const { title, body, id, eventKey } = entry;
-    return this.send(username, { title, body, id, eventKey, tag: pushTag(entry) });
+    return this.send(username, { title, body, id, eventKey, tag: pushTag(entry) }, expiresAt);
   }
 
   deliverDigest(username: string, { title, lines }: DigestText): Promise<void> {
@@ -74,15 +78,16 @@ export class BrowserPushNotificationDriver implements NotificationChannelDriver 
     return this.send(username, { title, body, id: randomUUID(), eventKey: DIGEST_EVENT_KEY, tag: DIGEST_EVENT_KEY });
   }
 
-  private async send(username: string, message: PushMessage): Promise<void> {
+  private async send(username: string, message: PushMessage, expiresAt?: number): Promise<void> {
     if (!ensureConfigured()) return;
 
     const subscriptions = this.getSubscriptions(username);
     const payload = JSON.stringify(message);
+    const options = expiresAt === undefined ? undefined : { TTL: Math.max(0, Math.floor((expiresAt - Date.now()) / 1000)) };
 
     await Promise.all(subscriptions.map(async (sub) => {
       try {
-        await webpush.sendNotification(sub as unknown as webpush.PushSubscription, payload);
+        await webpush.sendNotification(sub as unknown as webpush.PushSubscription, payload, options);
       } catch (err) {
         const statusCode = (err as { statusCode?: number }).statusCode;
         if (statusCode === 404 || statusCode === 410) {

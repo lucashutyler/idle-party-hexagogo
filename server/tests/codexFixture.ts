@@ -10,6 +10,7 @@ import type {
   NpcDefinition,
   QuestDefinition,
   RecipeDefinition,
+  LoreDefinition,
   ServerCodexMessage,
   ShopDefinition,
   TileTypeDefinition,
@@ -228,6 +229,7 @@ export function expectOnlyDiscovered(
     ...reply.tables.flatMap(t => t.monsters),
     ...reply.fights.flat(),
     ...reply.dungeons.flatMap(d => d.monsters),
+    ...(reply.bossRooms ?? []).flatMap(r => r.monsters),
     ...reply.recent.filter(r => r.kind === 'monster').map(r => r.id),
   ];
   for (const id of monsterIds) expect(knowledge.hasMonster(id), `monster ${id}`).toBe(true);
@@ -252,6 +254,10 @@ export function expectOnlyDiscovered(
   const index = codexContentIndex(content);
   const fought = new Set(knowledge.encounterIds());
   const sameFight = (a: readonly string[], b: readonly string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  for (const { roomId } of reply.bossRooms ?? []) {
+    expect(found.some(t => t.id === roomId), `boss room ${roomId}`).toBe(true);
+    expect(index.bossEncounters.get(roomId)?.some(id => fought.has(id)), `boss fought in ${roomId}`).toBe(true);
+  }
   for (const table of reply.tables) {
     expect(foundKeys.has(table.key), `table ${table.key}`).toBe(true);
     const spawns = index.tables.get(table.key)?.spawns ?? [];
@@ -275,7 +281,16 @@ export function expectOnlyDiscovered(
     for (const d of m.drops) expect(knowledge.dropsOf(m.id).get(d.itemId), `drop ${m.id} -> ${d.itemId}`).toBe(d.seen);
   }
 
+  for (const id of [...(reply.lore ?? []), ...reply.recent.filter(r => r.kind === 'lore')].map(entry => entry.id)) {
+    expect(knowledge.hasLore(id), `lore ${id}`).toBe(true);
+  }
+
   const json = JSON.stringify(reply);
+  for (const page of Object.values(content.getAllLore()) as LoreDefinition[]) {
+    expect(json.includes(page.text), `text of lore ${page.id}`).toBe(false);
+    if (knowledge.hasLore(page.id)) continue;
+    for (const part of [page.id, page.title]) expect(json.includes(part), `unfound lore ${part}`).toBe(false);
+  }
   for (const encounter of Object.values(content.getAllEncounters()) as EncounterDefinition[]) {
     expect(json.includes(`"${encounter.id}"`), `encounter id ${encounter.id}`).toBe(false);
     expect(json.includes(encounter.name), `encounter name ${encounter.name}`).toBe(false);

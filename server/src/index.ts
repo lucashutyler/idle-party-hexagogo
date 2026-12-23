@@ -18,6 +18,7 @@ import { createServer } from 'http';
 import type { IncomingMessage } from 'http';
 import { WS_SERVER_OPTIONS } from './wsServerOptions.js';
 import { clientAcceptsPartialState } from './game/StatePush.js';
+import { profileDefinitions } from './game/ItemDefinitions.js';
 import { GameLoop } from './game/GameLoop.js';
 import { COMBAT_BACKPRESSURE_BYTES, GIFT_NOT_FOUND } from './game/PlayerManager.js';
 import type { GoToPlayerResult } from './game/PlayerManager.js';
@@ -26,6 +27,8 @@ import { AccountStore } from './auth/AccountStore.js';
 import { isStoreFileName } from './auth/reservedUsernames.js';
 import { TokenStore } from './auth/TokenStore.js';
 import { InviteListStore } from './auth/InviteListStore.js';
+import { WorldPlaces } from './auth/WorldPlaces.js';
+import { JsonWorldSettingsStore } from './auth/WorldSettingsStore.js';
 import { FriendInvites } from './game/social/FriendInvites.js';
 import { JsonFriendInviteStore } from './game/social/FriendInviteStore.js';
 import { ApiTokenStore } from './auth/ApiTokenStore.js';
@@ -38,6 +41,9 @@ import { AssetStore } from './game/AssetStore.js';
 import { createMapSceneryRoutes } from './game/mapSceneryRoutes.js';
 import { ReportService, REPORT_UNKNOWN_PLAYER } from './moderation/ReportService.js';
 import { JsonReportStore } from './moderation/ReportStore.js';
+import { ThemeSubmissionService } from './themes/ThemeSubmissionService.js';
+import { JsonThemeSubmissionStore } from './themes/ThemeSubmissionStore.js';
+import { createThemeRoutes } from './themes/themeRoutes.js';
 import { DeviceReviewService } from './moderation/DeviceReviewService.js';
 import { JsonDeviceReviewStore } from './moderation/DeviceReviewStore.js';
 import { StaffAudiences } from './staff/StaffAudience.js';
@@ -64,17 +70,21 @@ import { sessionSecrets } from './auth/sessionSecrets.js';
 import { rotateSessions } from './auth/sessionRotation.js';
 import { SessionWatch } from './auth/SessionWatch.js';
 import { MessageIntake, WS_CLOSE_TOO_MANY_MESSAGES } from './ws/MessageIntake.js';
+import { liveNameOf, viewerCounts, viewerKey } from './ws/liveNames.js';
 import { bodyParserErrors } from './validation/checkBody.js';
 import { isSpamRefusal } from './game/social/ChatSpamGuard.js';
-import type { ClassName, ItemDefinition, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
+import type { ClientDungeonFinderMessage } from '@idle-party-rpg/shared';
+import type { PlayerManager } from './game/PlayerManager.js';
+import type { ClassName, RoomEntryFailure, RoomLockInfo, ServerErrorMessage, ServerMoveBlockedMessage, ServerRouteConfirmMessage } from '@idle-party-rpg/shared';
 import { ENQUEUE_ERROR_TEXT, isReportReason, parseEnhanceChoice, parseNotificationPreferences } from '@idle-party-rpg/shared';
-import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, getEquippedItemIds, isQuestScreen, parseLockTarget, setAppliesToClass, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
+import { ALL_CLASS_NAMES, EQUIP_SLOTS, ROUTE_WARNING_KINDS, isQuestScreen, parseLockTarget, isAutoRetreatPct, toShopSummary } from '@idle-party-rpg/shared';
 import { LEADERS_ONLY, moveRefusalText } from './game/MoveRefusals.js';
 import { canMove } from './game/social/PartySystem.js';
 import { parseForecastRequestTarget } from './game/ForecastService.js';
 import { getVapidPublicKey } from './game/social/BrowserPushNotificationDriver.js';
 import { notificationEmailsOn } from './auth/EmailService.js';
 import { createEmailRoutes } from './email/emailRoutes.js';
+import { createDiscordRoutes } from './discord/discordRoutes.js';
 import { SlidingWindowLimiter } from './RateLimiter.js';
 import { CHAT_SEND_LIMIT_REFUSAL, FRIEND_REQUEST_LIMIT, FRIEND_REQUEST_LIMIT_REFUSAL, NEW_CONTACT_LIMIT_REFUSAL, RequestLimiter } from './game/social/ChatRateLimiter.js';
 import { isCommandRefusal } from './game/social/chatCommands.js';
@@ -109,6 +119,15 @@ function dungeonEntryRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'dungeon_entry_refused' };
 }
 
+function handleDungeonFinderMessage(playerManager: PlayerManager, username: string, msg: ClientDungeonFinderMessage): string | null {
+  switch (msg.type) {
+    case 'join_dungeon_finder': return playerManager.joinDungeonFinder(username, msg.dungeonIds, msg.minSize);
+    case 'leave_dungeon_finder': return playerManager.leaveDungeonFinder(username);
+    case 'answer_dungeon_offer': return playerManager.answerDungeonOffer(username, msg.groupId, msg.accept);
+    case 'ready_dungeon_group': return playerManager.readyDungeonGroup(username, msg.groupId, msg.ready);
+  }
+}
+
 function partyRefusal(message: string): ServerErrorMessage {
   return { type: 'error', message, code: 'party_refused' };
 }
@@ -128,6 +147,10 @@ function chatRefusal(message: string): ServerErrorMessage {
   return message === CHAT_SEND_LIMIT_REFUSAL || message === NEW_CONTACT_LIMIT_REFUSAL || isSpamRefusal(message) || isCommandRefusal(message)
     ? { type: 'error', message, code: 'chat_refused', sendLimited: true }
     : { type: 'error', message, code: 'chat_refused' };
+}
+
+function arenaRefusal(message: string): ServerErrorMessage {
+  return { type: 'error', message, code: 'arena_refused' };
 }
 
 function guildRefusal(message: string): ServerErrorMessage {
@@ -160,6 +183,13 @@ const friendInvites = new FriendInvites({
   accounts: accountStore,
   appUrl: process.env.APP_URL ?? 'http://localhost:3000',
 });
+const worldPlaces = new WorldPlaces({
+  store: new JsonWorldSettingsStore(),
+  accounts: accountStore,
+  inviteList: inviteListStore,
+  friendInvites,
+  isOnline: username => playerManager?.isOnline(username) ?? false,
+});
 const apiTokenStore = new ApiTokenStore();
 const mcpOAuthStore = new McpOAuthStore();
 const assetStore = new AssetStore();
@@ -167,6 +197,7 @@ const gameLoop = new GameLoop(store);
 const EMAIL_RESUMES_PER_DAY = 3;
 const REPORT_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 const reports = new ReportService(new JsonReportStore());
+const themeSubmissions = new ThemeSubmissionService(new JsonThemeSubmissionStore(), username => accountStore.findByUsername(username)?.themeAuthor === true);
 const deviceReviews = new DeviceReviewService(new JsonDeviceReviewStore(), accountStore);
 const analytics = new AnalyticsService(new JsonAnalyticsStore(), createAnalyticsSources(accountStore, () => playerManager, () => gameLoop.contentStore, friendInvites));
 const outcomes = new GameOutcomeRecorder(new JsonOutcomeStore(), createOutcomeSources(accountStore, () => playerManager, () => gameLoop.contentStore));
@@ -183,7 +214,9 @@ const playerWatch = new PlayerWatch({ playerManager: staffDeps.playerManager, ac
 // Trust first proxy (nginx/Cloudflare) so secure cookies work behind reverse proxy
 app.set('trust proxy', 1);
 
-mountServerInfo(app);
+/** An invite-only server takes in nobody else anyway, so nothing is said there. */
+const isWorldFull = (): boolean => process.env.INVITE_ONLY !== 'true' && worldPlaces.isFullLately();
+mountServerInfo(app, { isFull: isWorldFull });
 
 // --- Session middleware ---
 const sessionMiddleware = session({
@@ -252,6 +285,7 @@ app.use('/auth', createAuthRoutes({
   tokenStore,
   inviteListStore,
   friendInvites,
+  worldPlaces,
 }));
 
 // Auth middleware for game API endpoints
@@ -277,12 +311,14 @@ app.get('/api/world', requireAuth, (req, res) => {
   const shops = Object.fromEntries(
     Object.values(gameLoop.contentStore.getAllShops()).map(shop => [shop.id, toShopSummary(shop)]),
   );
-  res.json({ ...worldData, tileTypes: gameLoop.contentStore.getAllTileTypes(), shops });
+  res.json({ ...worldData, shops, ...([...gameLoop.contentStore.arenaList()].length > 0 ? { hasArenas: true } : {}) });
 });
+
+app.use('/api/themes', createThemeRoutes(() => gameLoop.contentStore));
 
 app.use('/api/maps', createMapSceneryRoutes({
   requireAuth,
-  sessionOf: req => playerManager.getSessionByUsername(req.session!.username!) ?? playerWatch.sessionViewedBy(req.session!.email),
+  sessionOf: req => playerWatch.sessionForPage(req.url, req.session!.username!, req.session!.email),
   contentStore: () => gameLoop.contentStore,
   assetStore,
 }));
@@ -298,6 +334,16 @@ app.get('/api/skills', requireAuth, (_req, res) => {
     skills: gameLoop.contentStore.getAllSkills(),
     slotSchedules: gameLoop.contentStore.getAllSkillSlotSchedules(),
   });
+});
+
+// Emotes and victory poses (full catalog — sent once at login)
+app.get('/api/emotes', requireAuth, (_req, res) => {
+  res.json({ emotes: gameLoop.contentStore.getAllEmotes() });
+});
+
+// Faction definitions (full catalog: names aren't secret, but players only see the ones they have dealt with)
+app.get('/api/factions', requireAuth, (_req, res) => {
+  res.json({ factions: gameLoop.contentStore.getAllFactions() });
 });
 
 // Dungeon definitions (full catalog — used by the room popup + entry confirm UI)
@@ -342,6 +388,8 @@ app.post('/api/notifications/email-resume', requireAuth, (req, res, next) => {
   accountStore.clearEmailProblem(account.email).then(() => res.json({ success: true }), next);
 });
 
+app.use('/api/notifications/discord', createDiscordRoutes({ discord: () => playerManager.discord, accountStore, requireAuth }));
+
 app.use('/api/email', createEmailRoutes({
   accountStore,
   turnOffEmail: (username, scope) => playerManager.turnOffEmail(username, scope),
@@ -355,6 +403,7 @@ app.use('/api/admin', createAdminRoutes({
   accountStore,
   inviteListStore,
   friendInvites,
+  worldPlaces,
   apiTokenStore,
   mcpOAuthStore,
   adminAuth,
@@ -365,6 +414,7 @@ app.use('/api/admin', createAdminRoutes({
   outcomes,
   reports,
   deviceReviews,
+  themeSubmissions,
   staff: { audiences, gifts, giftCodes, broadcasts, watch: playerWatch },
   rebuildGrid: () => gameLoop.rebuildGridAndRelocate(),
   deployVersion: (versionId) => gameLoop.deployVersion(versionId),
@@ -383,6 +433,8 @@ app.use('/mcp', createMcpRouter({
   contentStore: () => gameLoop.contentStore,
   versionStore: () => gameLoop.versionStore,
   assetStore,
+  deploy: (versionId, options) => gameLoop.deployVersion(versionId, options),
+  scheduledDeploy: () => gameLoop.deploySchedule.pending(),
   adminAuth,
   outcomes,
   resourceMetadataUrl: mcpOAuth?.resourceMetadataUrl,
@@ -470,26 +522,27 @@ server.on('upgrade', async (req, socket, head) => {
 function connectView(ws: WebSocket, viewId: string, { username, email }: UpgradeSession): void {
   ws.on('close', () => sessionWatch.forget(ws));
   ws.on('error', err => console.warn(`WebSocket error in a view by "${username}": ${err.message}`));
-  playerWatch.connect(ws, viewId, email, messageIntake.connect(`view by ${username}`));
+  playerWatch.connect(ws, viewId, email, messageIntake.connect(() => viewerKey(sessionWatch.usernameOf(ws) ?? username)));
 }
 
 wss.on('connection', (ws, req) => {
-  const username: string = (ws as any)._username;
-  console.log(`WebSocket connected for "${username}"`);
+  const connectedAs: string = (ws as any)._username;
+  const currentName = liveNameOf(ws, connectedAs, playerManager);
+  console.log(`WebSocket connected for "${connectedAs}"`);
   if (!clientAcceptsPartialState(req.url)) playerManager.requireWholeState(ws);
 
   // Register the connection and send initial state
-  playerManager.login(ws, username).then(() => {
-    playerManager.sendStateToPlayer(username);
+  playerManager.login(ws, connectedAs).then(() => {
+    playerManager.sendStateToPlayer(currentName());
     playerManager.sendCombatResync(ws);
-    playerManager.showGuildMotd(username);
+    playerManager.showGuildMotd(currentName());
   }).catch((err) => {
-    console.error(`[WS] Login failed for "${username}":`, err);
+    console.error(`[WS] Login failed for "${connectedAs}":`, err);
     ws.close(1011, 'Login failed');
   });
 
-  const intake = messageIntake.connect(username);
-  const tracked = analytics.connect(username, req.url);
+  const intake = messageIntake.connect(currentName);
+  const tracked = analytics.connect(currentName, req.url);
 
   ws.on('message', (data) => {
     if (ws.readyState !== ws.OPEN) return;
@@ -500,6 +553,7 @@ wss.on('connection', (ws, req) => {
       return;
     }
     const { msg } = received;
+    const username = currentName();
     try {
       tracked.action(msg.type);
 
@@ -769,6 +823,11 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
+        const locked = session.equipLockRefusal(msg.itemId);
+        if (locked) {
+          ws.send(JSON.stringify(locked));
+          return;
+        }
         if (!session.handleEquipItem(msg.itemId)) {
           // Check if blocked by full inventory for the equipped item
           const blockInfo = session.getEquipBlockInfo(msg.itemId);
@@ -816,17 +875,9 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        const unequipResult = session.handleUnequipItem(msg.slot);
-        if (!unequipResult.success) {
-          if (unequipResult.lockedByTile) {
-            const lockedIds = session.getLockedItemIds();
-            const lockedName = lockedIds.length > 0
-              ? (gameLoop.contentStore.getItem(lockedIds[0])?.name ?? 'this item')
-              : 'this item';
-            ws.send(JSON.stringify({ type: 'error', message: `Cannot unequip ${lockedName} — required for this route` }));
-          } else {
-            ws.send(JSON.stringify({ type: 'error', message: 'Cannot unequip item' }));
-          }
+        const refusal = session.handleUnequipItem(msg.slot);
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
           return;
         }
         playerManager.sendStateToParty(username);
@@ -851,6 +902,32 @@ wss.on('connection', (ws, req) => {
 
       // --- Shop messages ---
 
+      if (msg.type === 'buy_cosmetic') {
+        const refusal = playerManager.getSessionByUsername(username)?.buyCosmetic(msg.cosmeticId, msg.seenPrice);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'set_victory_pose') {
+        const refusal = playerManager.setVictoryPose(username, msg.emoteId);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
+        return;
+      }
+
+      if (msg.type === 'play_dice') {
+        const answer = playerManager.getSessionByUsername(username)?.playDice(msg.stake, msg.bet, msg.seenPays) ?? 'No session';
+        ws.send(JSON.stringify(typeof answer === 'string' ? { type: 'error', message: answer } : answer));
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'set_cosmetics') {
+        const refusal = playerManager.setCosmetics(username, msg);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
+        return;
+      }
+
       if (msg.type === 'shop_buy' && typeof msg.itemId === 'string') {
         const session = playerManager.getSessionByUsername(username);
         if (!session) {
@@ -858,7 +935,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        const refusal = session.handleShopBuy(msg.itemId);
+        const refusal = session.handleShopBuy(msg.itemId, msg.seenPrice);
         if (refusal) {
           ws.send(JSON.stringify(refusal));
           return;
@@ -874,7 +951,7 @@ wss.on('connection', (ws, req) => {
           return;
         }
 
-        const refusal = session.handleSellItems(msg.itemId, msg.quantity);
+        const refusal = session.handleSellItems(msg.itemId, msg.quantity, msg.seenPercent);
         if (refusal) {
           ws.send(JSON.stringify(refusal));
           return;
@@ -885,7 +962,7 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'shop_sell_many') {
         const session = playerManager.getSessionByUsername(username);
-        const refusal = session ? session.handleSellMany(msg.lines) : { type: 'error', message: 'No session' };
+        const refusal = session ? session.handleSellMany(msg.lines, msg.seenPercent) : { type: 'error', message: 'No session' };
         if (refusal) {
           ws.send(JSON.stringify(refusal));
           return;
@@ -909,6 +986,22 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'bind_town') {
         const refusal = playerManager.getSessionByUsername(username)?.handleBindTown();
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
+      if (msg.type === 'challenge_boss') {
+        const refusal = playerManager.handleChallengeBoss(username);
+        if (refusal) ws.send(JSON.stringify(refusal));
+        return;
+      }
+
+      if (msg.type === 'harvest') {
+        const refusal = playerManager.getSessionByUsername(username)?.handleHarvest();
         if (refusal) {
           ws.send(JSON.stringify(refusal));
           return;
@@ -969,7 +1062,7 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'error', message: 'No session' }));
           return;
         }
-        const result = session.handleCraftQueue(msg.recipeId, Date.now(), parseEnhanceChoice(msg.choice));
+        const result = session.handleCraftQueue(msg.recipeId, Date.now(), parseEnhanceChoice(msg.choice), msg.destinationTileId);
         if (!result.ok) {
           ws.send(JSON.stringify(result.reason === 'item_protected' ? result.refusal : { type: 'error', message: ENQUEUE_ERROR_TEXT[result.reason] ?? 'Cannot queue recipe' }));
           return;
@@ -1012,6 +1105,21 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'vote_boon') {
+        playerManager.handleVoteBoon(username, msg);
+        return;
+      }
+
+      if (msg.type === 'use_combat_scroll') {
+        const refusal = playerManager.handleUseCombatScroll(username, msg);
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
       if (msg.type === 'commission_request' && typeof msg.crafter === 'string' && typeof msg.recipeId === 'string') {
         const choice = parseEnhanceChoice(msg.choice);
         const tip = msg.tipGold === undefined ? 0 : msg.tipGold;
@@ -1031,6 +1139,27 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'commission_withdraw' && typeof msg.id === 'string') {
         const refusal = playerManager.withdrawCommission(username, msg.id);
         if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal }));
+        return;
+      }
+
+      if (msg.type === 'request_market') {
+        const reply = playerManager.market.page(username, msg.view === 'mine' ? 'mine' : 'browse', msg.query);
+        if (reply) ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'market_list' && typeof msg.itemId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.list(username, msg.itemId, msg.quantity, msg.price, msg)));
+        return;
+      }
+
+      if (msg.type === 'market_buy' && typeof msg.listingId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.buy(username, msg.listingId, msg.price)));
+        return;
+      }
+
+      if (msg.type === 'market_cancel' && typeof msg.listingId === 'string') {
+        ws.send(JSON.stringify(playerManager.market.cancel(username, msg.listingId)));
         return;
       }
 
@@ -1116,42 +1245,11 @@ wss.on('connection', (ws, req) => {
         const partyId = targetSession.getPartyId();
         const party = partyId ? playerManager.parties.getParty(partyId) : null;
 
-        // Resolve item definitions for equipped items
-        const itemDefs: Record<string, ItemDefinition> = {};
-        const equippedItemIds = getEquippedItemIds(profile.equipment);
-        for (const itemId of equippedItemIds) {
-          const def = gameLoop.contentStore.getItem(itemId);
-          if (def) itemDefs[itemId] = def;
-        }
-
         // Build party member list
         const partyMembers = (party?.members ?? []).map(m => {
           const s = playerManager.getSessionByUsername(m.username);
           return { username: m.username, className: s?.getClassName() ?? undefined, level: s?.getLevel() };
         });
-
-        // Resolve set definitions for sets containing equipped items.
-        // Only include sets the TARGET's class can activate — viewing a Bard's
-        // Knight-restricted item shouldn't surface the Knight set on their profile.
-        const allSets = gameLoop.contentStore.getAllSets();
-        const profileSetDefs: Record<string, import('@idle-party-rpg/shared').SetDefinition> = {};
-        for (const [id, set] of Object.entries(allSets)) {
-          if (!setAppliesToClass(set, profile.className)) continue;
-          if (set.itemIds.some(itemId => equippedItemIds.has(itemId))) {
-            profileSetDefs[id] = set;
-          }
-        }
-
-        // Include defs for every piece of any included set so the popup can render piece names
-        // (otherwise unowned pieces fall back to displaying their item GUID).
-        for (const set of Object.values(profileSetDefs)) {
-          for (const itemId of set.itemIds) {
-            if (!itemDefs[itemId]) {
-              const def = gameLoop.contentStore.getItem(itemId);
-              if (def) itemDefs[itemId] = def;
-            }
-          }
-        }
 
         ws.send(JSON.stringify({
           type: 'player_profile',
@@ -1160,14 +1258,17 @@ wss.on('connection', (ws, req) => {
           level: profile.level,
           guildName: guild?.info.name ?? null,
           guildTag: guild?.info.tag,
+          guildLevel: guild ? playerManager.guildLevels.levelOf(guild) : undefined,
           guildApply: playerManager.guildApplyView(username, guild),
           equipment: profile.equipment,
           skillLoadout: profile.skillLoadout,
-          itemDefinitions: itemDefs,
-          setDefinitions: profileSetDefs,
+          ...profileDefinitions(gameLoop.contentStore, profile.equipment, profile.className),
           partyMembers,
           goTo: playerManager.goToView(username, msg.username),
           place: playerManager.playerPlace(username, msg.username),
+          look: targetSession.getLook(),
+          wornNames: targetSession.getWornNames(),
+          ...(targetSession.isMentor() ? { mentor: true } : {}),
         }));
         return;
       }
@@ -1277,8 +1378,8 @@ wss.on('connection', (ws, req) => {
         }).then(refusal => {
           if (ws.readyState !== ws.OPEN) return;
           if (refusal) ws.send(JSON.stringify(friendRefusal(refusal)));
-          const reply = playerManager.buildFriendInvites(username);
-          if (reply) ws.send(JSON.stringify(reply));
+          const reply = playerManager.buildFriendInvites(currentName());
+          if (reply) ws.send(JSON.stringify(isWorldFull() ? { ...reply, worldFull: true } : reply));
         }).catch(err => console.error(`[WS] Could not answer "${msg.type}" from "${username}":`, err));
         return;
       }
@@ -1308,6 +1409,11 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'request_player_locations') {
         const reply = playerManager.playerLocations(username);
         if (reply) ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'submit_theme' || msg.type === 'withdraw_theme' || msg.type === 'request_theme_submissions') {
+        themeSubmissions.handle(currentName, msg).then(reply => ws.send(JSON.stringify(reply)));
         return;
       }
 
@@ -1373,6 +1479,13 @@ wss.on('connection', (ws, req) => {
         if (ws.bufferedAmount > COMBAT_BACKPRESSURE_BYTES) return;
         const scene = playerManager.buildCutscene(username, msg.cutsceneId);
         if (scene) ws.send(JSON.stringify(scene));
+        return;
+      }
+
+      if (msg.type === 'request_lore') {
+        if (ws.bufferedAmount > COMBAT_BACKPRESSURE_BYTES) return;
+        const page = playerManager.buildLorePage(username, msg.loreId);
+        if (page) ws.send(JSON.stringify(page));
         return;
       }
 
@@ -1638,6 +1751,33 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_season') {
+        const reply = playerManager.buildSeason(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? { type: 'error', message: reply, code: 'season_refused' } : reply));
+        return;
+      }
+
+      if (msg.type === 'request_arenas') {
+        const reply = playerManager.buildArenas(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? arenaRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'arena_propose' || msg.type === 'arena_answer' || msg.type === 'arena_withdraw' || msg.type === 'arena_use_positions' || msg.type === 'arena_enter_tournament') {
+        const refusal = playerManager.changeArenaTeam(username, msg);
+        if (refusal) ws.send(JSON.stringify(arenaRefusal(refusal)));
+        const reply = playerManager.buildArenas(username, { answering: !refusal });
+        if (typeof reply !== 'string') ws.send(JSON.stringify(reply));
+        return;
+      }
+
+      if (msg.type === 'request_arena_match') {
+        playerManager.readArenaMatch(username, msg.matchId)
+          .then(reply => ws.send(JSON.stringify(typeof reply === 'string' ? arenaRefusal(reply) : reply)))
+          .catch(err => console.error('[Arenas] Could not read a match:', err));
+        return;
+      }
+
       if (msg.type === 'request_dungeon_records') {
         const reply = playerManager.buildDungeonRecords(username, msg.dungeonId);
         ws.send(JSON.stringify(typeof reply === 'string' ? { type: 'error', message: reply, code: 'dungeon_records_refused' } : reply));
@@ -1689,6 +1829,26 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'request_guild_progress') {
+        const reply = playerManager.buildGuildProgress(username, msg.guildId);
+        ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'buy_guild_perk') {
+        const { refusal, progress } = playerManager.buyGuildPerk(username, msg.guildId, msg.perkId, msg.cost);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        if (progress) ws.send(JSON.stringify(progress));
+        return;
+      }
+
+      if (msg.type === 'offer_guild_alliance' || msg.type === 'answer_guild_alliance' || msg.type === 'withdraw_guild_alliance' || msg.type === 'end_guild_alliance') {
+        if (!playerManager.getSessionByUsername(username)) return;
+        const refusal = playerManager.handleGuildAlliance(username, msg);
+        if (refusal) ws.send(JSON.stringify(guildRefusal(refusal)));
+        return;
+      }
+
       if (msg.type === 'request_guild_war') {
         const reply = playerManager.buildGuildWar(username);
         ws.send(JSON.stringify(typeof reply === 'string' ? guildRefusal(reply) : reply));
@@ -1716,6 +1876,12 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'send_chat' && typeof msg.text === 'string') {
         const refusal = playerManager.sendPlayerChat(username, msg.channelType, msg.channelId, msg.text);
         if (refusal) ws.send(JSON.stringify(chatRefusal(refusal)));
+        return;
+      }
+
+      if (msg.type === 'use_emote') {
+        const refusal = playerManager.useEmote(username, msg.emoteId);
+        if (refusal) ws.send(JSON.stringify({ type: 'error', message: refusal, code: 'emote_refused' }));
         return;
       }
 
@@ -1794,6 +1960,32 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'join_dungeon_finder' || msg.type === 'leave_dungeon_finder' || msg.type === 'answer_dungeon_offer' || msg.type === 'ready_dungeon_group') {
+        const error = handleDungeonFinderMessage(playerManager, username, msg);
+        if (error) {
+          ws.send(JSON.stringify(partyRefusal(error)));
+          playerManager.sendStateToPlayer(username);
+        }
+        return;
+      }
+
+      if (msg.type === 'request_inn_board') {
+        const reply = playerManager.buildInnBoard(username);
+        ws.send(JSON.stringify(typeof reply === 'string' ? partyRefusal(reply) : reply));
+        return;
+      }
+
+      if (msg.type === 'post_inn_notice') {
+        const error = playerManager.postInnNotice(username, msg.aims);
+        if (error) ws.send(JSON.stringify(partyRefusal(error)));
+        return;
+      }
+
+      if (msg.type === 'remove_inn_notice') {
+        playerManager.removeInnNotice(username);
+        return;
+      }
+
       if (msg.type === 'request_party_join' && typeof msg.username === 'string') {
         const error = playerManager.requestPartyJoin(username, msg.username);
         if (error) ws.send(JSON.stringify(partyRefusal(error)));
@@ -1830,6 +2022,12 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'set_party_auto_accept') {
         playerManager.setPartyAutoAccept(username, msg.autoAccept);
+        return;
+      }
+
+      if (msg.type === 'set_mentor') {
+        const error = playerManager.setMentor(username, msg.enabled);
+        if (error) ws.send(JSON.stringify(partyRefusal(error)));
         return;
       }
 
@@ -2086,6 +2284,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    currentName(); // remembered, because removeConnection forgets whose socket this was
     sessionWatch.forget(ws);
     playerManager.removeConnection(ws);
     tracked.closed();
@@ -2093,7 +2292,7 @@ wss.on('connection', (ws, req) => {
 
   // ws expects a listener on every socket. `close` follows.
   ws.on('error', (err) => {
-    console.warn(`WebSocket error for "${username}": ${err.message}`);
+    console.warn(`WebSocket error for "${currentName()}": ${err.message}`);
   });
 });
 
@@ -2110,14 +2309,17 @@ async function start() {
 
   await inviteListStore.load();
   await friendInvites.load();
+  await worldPlaces.load();
   await apiTokenStore.load();
   await mcpOAuthStore.load();
   await analytics.load();
   await outcomes.load();
   await reports.load();
   await deviceReviews.load();
+  await themeSubmissions.load();
   setInterval(() => {
     reports.prune().catch(err => console.error('[Reports] Could not delete old reports:', err));
+    themeSubmissions.prune().catch(err => console.error('[Themes] Could not delete old submissions:', err));
   }, REPORT_PRUNE_EVERY_MS).unref();
 
   tokenStore.start();
@@ -2133,10 +2335,13 @@ async function start() {
   playerManager = gameLoop.playerManager;
   playerManager.setOutcomeSink(outcomes);
   playerManager.setFriendInvites(friendInvites);
+  playerManager.followRenames(friendRequestLimits, sessionWatch, messageIntake, analytics, outcomes, reports, gifts, giftCodes, broadcasts, playerWatch, themeSubmissions);
+  playerManager.followRenames(viewerCounts(messageIntake));
   await gifts.load();
   await giftCodes.load();
   await broadcasts.load();
   playerManager.worldEvents.onRunning = events => broadcasts.announceWorldEvents(events);
+  playerManager.bossNotices.worldEventNews = () => broadcasts.worldEventsToEveryoneToday();
   await playerWatch.load();
   analytics.start();
   outcomes.start();

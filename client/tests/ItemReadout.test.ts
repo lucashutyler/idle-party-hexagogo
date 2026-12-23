@@ -86,6 +86,9 @@ describe('ItemsTab readouts', () => {
     kind.value = 'portal';
     kind.dispatchEvent(new Event('input', { bubbles: true }));
     expect(preview.textContent).toContain('to your town');
+    kind.value = 'scroll';
+    kind.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(preview.textContent).toContain('In a dungeon or against a boss');
   });
 
   it('shows in a version that cannot be edited', () => {

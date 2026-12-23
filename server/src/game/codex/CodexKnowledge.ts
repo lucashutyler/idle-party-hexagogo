@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CODEX_CAPS, CODEX_DROP_TALLY_MAX, CODEX_RECENT_MAX, isCodexId, isCodexRef } from '@idle-party-rpg/shared';
+import { CODEX_CAPS, CODEX_DROP_TALLY_MAX, CODEX_RECENT_MAX, baseItemId, isCodexId, isCodexRef } from '@idle-party-rpg/shared';
 import type { CodexKind, CodexRef, CodexSaveData } from '@idle-party-rpg/shared';
 
 export type CodexFightPlace =
@@ -12,7 +12,7 @@ export interface CodexBackfill {
   dungeons: Iterable<string>;
 }
 
-const RECENT_KINDS: readonly CodexKind[] = ['monster', 'item', 'shop'];
+const RECENT_KINDS: readonly CodexKind[] = ['monster', 'item', 'shop', 'lore'];
 const NO_DROPS: ReadonlyMap<string, number> = new Map();
 
 /** What one player has met, fought, held and visited. Pure: no content, no clock. See docs/architecture/codex.md. */
@@ -23,6 +23,7 @@ export class CodexKnowledge {
   private readonly items = new Set<string>();
   private readonly shops = new Set<string>();
   private readonly dungeons = new Set<string>();
+  private readonly lore = new Set<string>();
   private readonly drops = new Map<string, Map<string, number>>();
   private dropPairs = 0;
   private recent: CodexRef[] = [];
@@ -51,6 +52,7 @@ export class CodexKnowledge {
     if (this.items.size > 0) data.items = [...this.items];
     if (this.shops.size > 0) data.shops = [...this.shops];
     if (this.dungeons.size > 0) data.dungeons = [...this.dungeons];
+    if (this.lore.size > 0) data.lore = [...this.lore];
     if (this.drops.size > 0) {
       data.drops = Object.fromEntries([...this.drops].map(([monsterId, perItem]) => [monsterId, Object.fromEntries(perItem)]));
     }
@@ -86,6 +88,18 @@ export class CodexKnowledge {
     if (this.add(this.shops, shopId, CODEX_CAPS.shops)) this.pushRecent({ kind: 'shop', id: shopId });
   }
 
+  /** Whether the page is new to this player. */
+  noteLore(id: string): boolean {
+    if (!this.add(this.lore, id, CODEX_CAPS.lore)) return false;
+    this.pushRecent({ kind: 'lore', id });
+    return true;
+  }
+
+  /** For what the player did before the page was there: no revision bump or recent line. */
+  backfillLore(id: string): void {
+    this.insert(this.lore, id, CODEX_CAPS.lore);
+  }
+
   noteDrop(monsterId: string, itemId: string): void {
     this.noteItem(itemId);
     if (!isCodexId(monsterId) || !isCodexId(itemId)) return;
@@ -113,12 +127,14 @@ export class CodexKnowledge {
   hasItem(id: string): boolean { return this.items.has(id); }
   hasShop(id: string): boolean { return this.shops.has(id); }
   hasDungeon(id: string): boolean { return this.dungeons.has(id); }
+  hasLore(id: string): boolean { return this.lore.has(id); }
 
   monsterIds(): readonly string[] { return [...this.monsters]; }
   encounterIds(): readonly string[] { return [...this.encounters]; }
   itemIds(): readonly string[] { return [...this.items]; }
   shopIds(): readonly string[] { return [...this.shops]; }
   dungeonIds(): readonly string[] { return [...this.dungeons]; }
+  loreIds(): readonly string[] { return [...this.lore]; }
 
   dropsOf(monsterId: string): ReadonlyMap<string, number> {
     return this.drops.get(monsterId) ?? NO_DROPS;
@@ -132,9 +148,11 @@ export class CodexKnowledge {
     if (!isRecord(raw)) return;
     this.insertAll(this.monsters, raw.monsters, CODEX_CAPS.monsters);
     this.insertAll(this.encounters, raw.encounters, CODEX_CAPS.encounters);
-    this.insertAll(this.items, raw.items, CODEX_CAPS.items);
+    // Older saves hold variant keys here.
+    if (Array.isArray(raw.items)) this.insertAll(this.items, raw.items.map(baseItemId), CODEX_CAPS.items);
     this.insertAll(this.shops, raw.shops, CODEX_CAPS.shops);
     this.insertAll(this.dungeons, raw.dungeons, CODEX_CAPS.dungeons);
+    this.insertAll(this.lore, raw.lore, CODEX_CAPS.lore);
     if (isRecord(raw.drops)) {
       for (const [monsterId, perItem] of Object.entries(raw.drops)) {
         if (!isCodexId(monsterId) || !isRecord(perItem)) continue;

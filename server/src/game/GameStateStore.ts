@@ -1,4 +1,4 @@
-import type { PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout } from '@idle-party-rpg/shared';
+import type { DiceDay, PlayerCosmetics, PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout, InnNotice, SavedWeekStats } from '@idle-party-rpg/shared';
 import type { SavedContacts } from './social/ContactBook.js';
 
 /** A party invite this player received. Restored onto the inviter's party as it is after the restart. */
@@ -10,6 +10,8 @@ export interface SavedPartyInvite {
   requested?: boolean;
   /** Sent because this player came by the inviter's link. */
   byLink?: boolean;
+  /** Sent by the dungeon finder. */
+  finder?: boolean;
   /** This player accepted it and is travelling to the inviter's party. */
   accepted?: boolean;
 }
@@ -32,6 +34,13 @@ export interface SavedPartyJoinRequest {
 /**
  * Serializable snapshot of a player's persistent state.
  */
+export interface SavedBossNotice {
+  /** When it was due (epoch ms). */
+  at: number;
+  /** Quiet hours held its push, email or Discord message back. */
+  held?: true;
+}
+
 export interface PlayerSaveData {
   username: string;
   battleCount: number;
@@ -91,10 +100,26 @@ export interface PlayerSaveData {
   loadouts?: GearLoadout[];
   /** Recipes learned from scrolls and quests. Absent → none. */
   knownRecipeIds?: string[];
+  /** Cosmetics owned and worn, by id. Absent → none. See docs/architecture/content.md → Cosmetics. */
+  cosmetics?: PlayerCosmetics;
+  /** The emote picked for after a win. Absent → the class's own. Kept while content lacks it. */
+  victoryPose?: string;
+  /** Gold staked at dice on one UTC day. Absent → none today. */
+  dice?: DiceDay;
+  /** Faction id → standing. Absent → no faction knows the player. Kept while content lacks the faction. */
+  reputation?: Record<string, number>;
   /** Town room portal scrolls lead to. Absent → the world's start room. */
   boundRoomId?: string;
   /** When the player can next return to town for free (epoch ms). Absent → now. */
   recallReadyAt?: number;
+  /** When each harvest node can be used again (epoch ms), by `HarvestSpot.key`. Absent → all now. */
+  harvestReadyAt?: Record<string, number>;
+  /** Timed boss id → the start (epoch ms) of the last appearance that paid this player. Absent → none. */
+  bossClaims?: Record<string, number>;
+  /** Timed boss notifications of the last 24 hours, by notice id. Absent → none. */
+  bossNotices?: Record<string, SavedBossNotice>;
+  /** Monsters, XP and items this week, and last week's until they are sent. Absent → nothing to tell. */
+  weekStats?: SavedWeekStats;
   /** Waypoint rooms this player has stood in. Absent → none. */
   foundWaypointIds?: string[];
   /** Active quests the player has accepted (status: accepted/in_progress/ready). */
@@ -133,6 +158,10 @@ export interface PlayerSaveData {
   partyHeading?: SavedPartyHeading;
   /** Whose party invites and requests to join this player accepts without asking. Absent → nobody's. */
   partyAutoAccept?: PartyAutoAccept;
+  /** Offers to help new players. Absent → no. */
+  mentor?: true;
+  /** Their notice on the inn board. Absent → none. */
+  innNotice?: InnNotice;
   /** Capped notification inbox (most recent last). */
   notifications?: NotificationEntry[];
   /** Per-category/channel notification opt-ins. Absent → registry defaults apply. */
@@ -160,4 +189,7 @@ export interface GameStateStore {
 
   /** Delete a player's save data. */
   delete(username: string): Promise<void>;
+
+  /** Whether two names that differ only by case share one save here. Without this, they don't. */
+  isSameSave?(a: string, b: string): Promise<boolean>;
 }

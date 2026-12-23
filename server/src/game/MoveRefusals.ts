@@ -15,6 +15,7 @@ export const LEADERS_ONLY = {
   move: 'Only the party owner or a leader can move',
   autoRun: 'Only the party owner or a leader can change Autorun',
   portal: 'Only the party owner or a leader can open a portal',
+  rune: 'Only the party owner or a leader can use a teleport rune',
   travel: 'Only the party owner or a leader can travel',
   leaveDungeon: 'Only the party owner or a leader can leave a dungeon',
 } as const;

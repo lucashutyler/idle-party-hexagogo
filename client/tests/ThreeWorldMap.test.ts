@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cubeToPixel, offsetToCube } from '@idle-party-rpg/shared';
 import { FakeImage } from './bakeRecorder';
-import type { HexTile, MapTransitionLink, QuestDefinition, QuestProgressEntry, ServerStateMessage } from '@idle-party-rpg/shared';
+import type { EmoteDefinition, HexTile, MapTransitionLink, QuestDefinition, QuestProgressEntry, ServerStateMessage } from '@idle-party-rpg/shared';
 
 vi.mock('three', () => {
   class Stub {
@@ -420,6 +420,21 @@ describe('ThreeWorldMap overlays', () => {
     expect(hoverRoom(container, 1, 0)).toEqual(['Zone: Market', '🪙 General Store', '📜 Shop Run', '👥 2 players here']);
   });
 
+  it('names a harvest node of the room type in the tooltip, and marks only a room\'s own', async () => {
+    const cache = await makeCache();
+    const node = { name: 'Iron vein', icon: '⛏️', waitMinutes: 60, loot: [] };
+    vi.spyOn(cache, 'getTileTypeDef').mockReturnValue({ id: 'plains', name: 'Plains', icon: '', color: '#00ff00', traversable: true, harvest: node });
+    const map = new ThreeWorldMap(container, cache);
+    map.applyServerState(makeState());
+    const markers = () => [...container.querySelectorAll('.three-map-marker')].map(m => m.textContent);
+    expect(markers()).toEqual(['🧙🗝️', '🪙']);
+    expect(hoverRoom(container, 1, 0)).toContain('⛏️ Iron vein');
+
+    cache.getTileByGuid('t-shop')!.harvest = node;
+    map.applyServerState(makeState({ unlocked: ['t-home', 't-shop', 't-fog'] }));
+    expect(markers()).toContain('🪙⛏️');
+  });
+
   it('marks explored rooms only, with a quest pip once a quest is ready', async () => {
     const map = new ThreeWorldMap(container, await makeCache());
     map.applyServerState(makeState());
@@ -694,6 +709,33 @@ describe('ThreeWorldMap overlays', () => {
     expect(map.describeRoom({ col: 1, row: 0 })).not.toContain('Guild room');
   });
 
+  it('marks found rooms with a timed boss, and follows the clock without a push', async () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const map = new ThreeWorldMap(container, await makeCache());
+    const boss = (tileId: string, changes = {}) => ({ id: tileId, name: 'Warden', description: 'x', tileId, roomName: 'x', startsAt: now - 1, endsAt: now + 24 * 60_000, ...changes });
+    const marks = () => [...container.querySelectorAll<HTMLElement>('.three-map-boss')];
+    const bosses = [boss('t-shop', { startsAt: now + 60_000 }), boss('gone')];
+    map.applyServerState(makeState({ bosses }));
+    expect(marks().map(el => [el.dataset.look, el.textContent!.trim()])).toEqual([['coming', '👹']]);
+    expect(hoverRoom(container, 1, 0)).toContain('👹 Warden · rises in 1 min');
+    expect(map.describeRoom({ col: 1, row: 0 })).toContain('Timed boss: Warden, rises in 1 min');
+    const [first] = marks();
+    map.applyServerState(makeState({ bosses: structuredClone(bosses) }));
+    expect(marks()[0]).toBe(first);
+
+    vi.mocked(Date.now).mockReturnValue(now + 60_000);
+    map.refreshBosses();
+    expect(marks()[0].dataset.look).toBe('up');
+    map.applyServerState(makeState({ bosses: [boss('t-shop', { paid: true })] }));
+    expect(marks()[0].dataset.look).toBe('paid');
+    map.applyServerState(makeState({ bosses, unlocked: ['t-home'] }));
+    expect(marks()).toEqual([]);
+    map.applyServerState(makeState());
+    expect(marks()).toEqual([]);
+    vi.mocked(Date.now).mockRestore();
+  });
+
   it('tooltip lists actions and a player count, never names', async () => {
     const map = new ThreeWorldMap(container, await makeCache());
     map.applyServerState(makeState());
@@ -723,6 +765,7 @@ describe('ThreeWorldMap overlays', () => {
     const map = new ThreeWorldMap(container, await makeCache([{ ...door, id: 't-home', col: 0, name: 'Home', transitions: [] }, door, vault]));
     map.applyServerState(makeState({ unlocked: ['t-home', 't-door'], otherPlayers: [] }));
     expect(hoverRoom(container, 1, 0)).toEqual(['Zone: Door', "🌀 A door to a room you haven't found"]);
+    expect(map.describeRoom({ col: 1, row: 0 })).toContain("A door to a room you haven't found");
     map.applyServerState(makeState({ unlocked: ['t-home', 't-door', 't-vault'], otherPlayers: [] }));
     expect(hoverRoom(container, 1, 0)).toEqual(['Zone: Door', '🌀 Vault']);
   });
@@ -822,6 +865,16 @@ describe('ThreeWorldMap overlays', () => {
     expect(party.style.transform).toBe(`translate(${shop.x}px, ${shop.y}px)`);
     expect(party.style.left).toBe('');
     expect(party.dataset.snap).toBe('0');
+  });
+
+  it('shows emotes over the party token, newest and named, until they pass', async () => {
+    const map = new ThreeWorldMap(container, await makeCache());
+    map.applyServerState(makeState());
+    const wave: EmoteDefinition = { id: 'wave', name: 'Wave', icon: '👋', motion: 'wave', uses: ['emote'], line: 'waves.' };
+    for (const name of ['a', 'b', 'c', 'd', 'e']) map.showEmote(name, wave, false);
+    const layer = container.querySelector('.three-map-party > .three-map-emotes')!;
+    expect([...layer.querySelectorAll('.emote-bubble-name')].map(el => el.textContent)).toEqual(['b', 'c', 'd', 'e']);
+    expect([...layer.children].every(el => el.getAttribute('aria-hidden') === 'true')).toBe(true);
   });
 
   it('names explored zones only, away from the party and marked rooms', async () => {

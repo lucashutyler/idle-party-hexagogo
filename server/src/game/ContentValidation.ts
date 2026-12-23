@@ -2,7 +2,14 @@ import {
   MAX_BOOSTER_REWARD_PERCENT,
   rewardPercentProblems,
   roomEffectProblems,
+  tileLookProblems,
+  harvestProblems,
+  stationProblems,
+  runeProblems,
+  combatScrollProblems,
   worldEventProblems,
+  themeCountProblem,
+  themeProblems,
   ENHANCE_ACTIONS,
   ITEM_MATERIALS,
   MAX_UPGRADE_LEVEL,
@@ -21,34 +28,55 @@ import {
   buildRouteIndex,
   defendableProblems,
   findZonesSpanningMaps,
+  gameRulesIssues,
   guildWarProblems,
   isAuthoredMonsterLevel,
   isMainQuest,
   isQuestScreen,
   isTileTraversable,
+  innProblems,
   isWaypointCost,
   suggestTierFromHp,
   migrateLegacySet,
+  setLooksProblems,
   migrateLegacySkill,
   objectiveStage,
   questStageCount,
+  cosmeticCountProblem,
+  cosmeticProblems,
+  shopCosmeticProblems,
+  shopPriceProblems,
   validateSkillDefinition,
   mapPlacementProblem,
+  floorSources,
 } from '@idle-party-rpg/shared';
-import type { DefendableRoom, DungeonReward, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { DefendableRoom, DungeonReward, HarvestOverride, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
+  dungeonRoguelikeProblems,
   dungeonRecordProblems,
   encounterGridProblems,
+  henchmanDamageTypeProblems,
+  itemElementResistProblems,
+  monsterDamageTypeProblems,
   monsterScalingProblems,
+  setElementResistProblems,
   zoneProblems,
 } from '../admin/contentChecks.js';
+import { findEmoteIssues } from './EmoteContent.js';
 import type { ContentSection } from './ContentSections.js';
+import { findBossIssues } from './BossContent.js';
+import { findSeasonIssues } from './SeasonContent.js';
+import { findArenaIssues } from './ArenaContent.js';
+import { findFactionIssues } from './FactionContent.js';
 import { findCutsceneIssues } from './CutsceneContent.js';
+import { findLoreIssues } from './LoreContent.js';
 import { keepsRoomReward, unfixableTables } from './BrokenLinks.js';
 import { sceneryProblems } from './SceneryChecks.js';
+import { harvestInfo } from './HarvestContent.js';
 import { withoutUnknownTypes } from './SceneryLinks.js';
+import { withoutUnknownLookTypes } from './TileLookLinks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
 const PUBLISH_PROBLEMS_SHOWN = 5;
@@ -253,6 +281,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
 
   const monsterIds = new Set(snapshot.monsters.map(m => m.id));
   const itemIds = new Set(snapshot.items.map(i => i.id));
+  const runeIds = new Set(snapshot.items.filter(i => i.rune).map(i => i.id));
   const zoneIds = new Set(snapshot.zones.map(z => z.id));
   const encounterIds = new Set((snapshot.encounters ?? []).map(e => e.id));
   const shopIds = new Set((snapshot.shops ?? []).map(s => s.id));
@@ -266,12 +295,17 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   const mapIds = new Set(snapshot.world.maps.map(m => m.id));
   const tileById = new Map(snapshot.world.tiles.map(t => [t.id, t]));
 
+  /** Why nobody can hand in, wear or use up this item; null when they can. */
+  const wantedItemProblem = (id: string): string | null => {
+    if (!itemIds.has(id)) return `references unknown item '${id}'`;
+    return runeIds.has(id) ? `asks for teleport rune '${id}', which nobody can ever have: each crafted copy belongs to one room` : null;
+  };
+
   /** Referential + range checks for a room/transition entry gate. */
   const checkRoomRequirements = (reqs: RoomEntryRequirements | undefined, label: string): void => {
     if (!reqs) return;
-    if (reqs.requiredItemId && !itemIds.has(reqs.requiredItemId)) {
-      problems.push(`${label} entryRequirements.requiredItemId references unknown item '${reqs.requiredItemId}'.`);
-    }
+    const itemProblem = reqs.requiredItemId ? wantedItemProblem(reqs.requiredItemId) : null;
+    if (itemProblem) problems.push(`${label} entryRequirements.requiredItemId ${itemProblem}.`);
     (reqs.requiredQuestIds ?? []).forEach((questId, index) => {
       if (!questIds.has(questId)) {
         problems.push(`${label} entryRequirements.requiredQuestIds references unknown quest '${questId}' (index ${index}).`);
@@ -290,6 +324,17 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     for (const { target } of effects) {
       if (target.kind !== 'monster_ids') continue;
       for (const id of target.monsterIds) if (!monsterIds.has(id)) problems.push(`${label} effects reference unknown monster '${id}'.`);
+    }
+  };
+
+  const checkHarvest = (harvest: HarvestOverride | undefined, label: string): void => {
+    if (harvest === undefined || harvest === 'none') return;
+    const shape = harvestProblems(harvest);
+    problems.push(...shape.map(problem => `${label} ${problem}`));
+    if (shape.length > 0) return;
+    const fixable = harvest.loot.some(entry => itemIds.has(entry.itemId));
+    for (const { itemId } of harvest.loot) {
+      if (!itemIds.has(itemId)) problems.brokenLink(`${label} harvest gives unknown item '${itemId}'.`, fixable);
     }
   };
 
@@ -324,10 +369,70 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     problems.push(...worldEventProblems(event).map(problem => `World event '${event.id}' ${problem}`));
   }
 
+  // --- Themes ---
+  const themes = snapshot.themes ?? [];
+  themes.forEach((theme, index) => {
+    const id = String(theme?.id ?? `#${index}`);
+    problems.about('themes', id);
+    problems.push(...themeProblems(theme).map(problem => `Theme '${id}': ${problem}`));
+  });
+  const tooManyThemes = themeCountProblem(themes.length);
+  if (tooManyThemes) problems.push(tooManyThemes);
+
+  // --- Cosmetics ---
+  const cosmetics = snapshot.cosmetics ?? [];
+  cosmetics.forEach((cosmetic, index) => {
+    const id = String(cosmetic?.id ?? `#${index}`);
+    problems.about('cosmetics', id);
+    problems.push(...cosmeticProblems(cosmetic).map(problem => `Cosmetic '${id}': ${problem}`));
+  });
+  const tooManyCosmetics = cosmeticCountProblem(cosmetics.length);
+  if (tooManyCosmetics) problems.push(tooManyCosmetics);
+
+  // --- Seasons ---
+  for (const { id, message, fixable } of findSeasonIssues(snapshot)) {
+    problems.about('seasons', id);
+    if (fixable) problems.brokenLink(message);
+    else problems.push(message);
+  }
+
+  // --- Arenas ---
+  for (const { id, message, fixable } of findArenaIssues(snapshot)) {
+    problems.about('arenas', id);
+    if (fixable) problems.brokenLink(message);
+    else problems.push(message);
+  }
+
+  // --- Factions, and the monsters, quests and shops that name them ---
+  for (const { type, id, message, fixable } of findFactionIssues(snapshot)) {
+    problems.about(type, id);
+    if (fixable) problems.brokenLink(message);
+    else problems.push(message);
+  }
+
+  // --- Emotes ---
+  for (const { id, message } of findEmoteIssues(snapshot.emotes ?? [])) {
+    problems.about('emotes', id);
+    problems.push(message);
+  }
+
   // --- Cutscenes ---
   for (const { id, message } of findCutsceneIssues(snapshot)) {
     problems.about('cutscenes', id);
     problems.push(message);
+  }
+
+  // --- Lore ---
+  for (const { id, message } of findLoreIssues(snapshot)) {
+    problems.about('lore', id);
+    problems.push(message);
+  }
+
+  // --- Timed bosses ---
+  for (const { id, message, fixable } of findBossIssues(snapshot)) {
+    problems.about('bossSchedules', id);
+    if (fixable) problems.brokenLink(message);
+    else problems.push(message);
   }
 
   // --- Zones ---
@@ -364,20 +469,26 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     if (tile.dungeonId && !dungeonIds.has(tile.dungeonId)) {
       problems.brokenLink(`Room '${tile.name}' (${tile.id}) references unknown dungeon '${tile.dungeonId}'.`);
     }
-    if (tile.requiredItemId && !itemIds.has(tile.requiredItemId)) {
-      problems.push(`Room '${tile.name}' (${tile.id}) requiredItemId references unknown item '${tile.requiredItemId}'.`);
-    }
+    const gateProblem = tile.requiredItemId ? wantedItemProblem(tile.requiredItemId) : null;
+    if (gateProblem) problems.push(`Room '${tile.name}' (${tile.id}) requiredItemId ${gateProblem}.`);
     if (!mapIds.has(tile.mapId)) {
       problems.push(`Room '${tile.name}' (${tile.id}) references unknown map '${tile.mapId}'.`);
     }
     checkRoomRequirements(tile.entryRequirements, `Room '${tile.name}' (${tile.id})`);
     checkEffects(tile.effects, `Room '${tile.name}' (${tile.id})`);
+    checkHarvest(tile.harvest, `Room '${tile.name}' (${tile.id})`);
     if (tile.waypoint) {
       if (!isWaypointCost(tile.waypoint.cost)) {
         problems.push(`Room '${tile.name}' (${tile.id}) waypoint cost must be a whole number from 0 to ${MAX_WAYPOINT_COST}.`);
       }
       if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) {
         problems.push(`Room '${tile.name}' (${tile.id}) is a waypoint but can't be walked into.`);
+      }
+    }
+    if (tile.inn) {
+      problems.push(...innProblems(tile.inn).map(problem => `Room '${tile.name}' (${tile.id}) ${problem}`));
+      if (!isTileTraversable(tile.type, tileTypes.get(tile.type))) {
+        problems.push(`Room '${tile.name}' (${tile.id}) is an inn but can't be walked into.`);
       }
     }
     if (tile.defendable) checkDefendable(tile, tile.defendable);
@@ -433,7 +544,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`${label} castTime must be a number of seconds, 0 or more (got ${String(entry.castTime)}).`);
       }
     });
-    problems.push(...monsterScalingProblems(monster));
+    problems.push(...monsterScalingProblems(monster), ...monsterDamageTypeProblems(monster));
   }
 
   // --- Skills ---
@@ -455,23 +566,27 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Dungeons ---
   for (const dungeon of snapshot.dungeons ?? []) {
     problems.about('dungeons', dungeon.id);
-    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonRecordProblems(dungeon));
-    dungeon.floors.forEach((floor, floorIndex) => {
-      floor.encounterTable.forEach((entry, entryIndex) => {
+    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonRecordProblems(dungeon), ...dungeonRoguelikeProblems(dungeon));
+    floorSources(dungeon).forEach((floor, index) => {
+      const label = 'floorNumber' in floor
+        ? `Dungeon '${dungeon.id}' floor ${index} (floorNumber ${floor.floorNumber})`
+        : `Dungeon '${dungeon.id}' roguelike band for floors ${floor.fromFloor} to ${floor.toFloor}`;
+      (floor.encounterTable ?? []).forEach((entry, entryIndex) => {
         if (!encounterIds.has(entry.encounterId)) {
-          problems.brokenLink(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) encounter table references unknown encounter '${entry.encounterId}' (index ${entryIndex}).`, !stuckTables.has(floor.encounterTable));
+          problems.brokenLink(`${label} encounter table references unknown encounter '${entry.encounterId}' (index ${entryIndex}).`, !stuckTables.has(floor.encounterTable));
         }
       });
       (floor.rewards ?? []).forEach((reward, rewardIndex) => {
         if (!itemIds.has(reward.itemId)) {
-          problems.brokenLink(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} references unknown item '${reward.itemId}'.`);
+          problems.brokenLink(`${label} reward ${rewardIndex} references unknown item '${reward.itemId}'.`);
         }
-        for (const problem of rewardQuantityProblems(reward)) problems.push(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} ${problem}`);
+        for (const problem of rewardQuantityProblems(reward)) problems.push(`${label} reward ${rewardIndex} ${problem}`);
       });
+      if ('twists' in floor) for (const twist of floor.twists ?? []) checkEffects(twist.effects, `${label} twist '${twist.name}'`);
     });
-    if (dungeon.entryRequirements?.requiredItemId && !itemIds.has(dungeon.entryRequirements.requiredItemId)) {
-      problems.push(`Dungeon '${dungeon.id}' entryRequirements.requiredItemId references unknown item '${dungeon.entryRequirements.requiredItemId}'.`);
-    }
+    const gateItem = dungeon.entryRequirements?.requiredItemId;
+    const gateProblem = gateItem ? wantedItemProblem(gateItem) : null;
+    if (gateProblem) problems.push(`Dungeon '${dungeon.id}' entryRequirements.requiredItemId ${gateProblem}.`);
     (dungeon.firstClearRewards ?? []).forEach((reward, index) => {
       if (!itemIds.has(reward.itemId)) {
         problems.brokenLink(`Dungeon '${dungeon.id}' firstClearRewards ${index} references unknown item '${reward.itemId}'.`);
@@ -483,16 +598,31 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Tile types ---
   for (const tileType of snapshot.tileTypes ?? []) {
     problems.about('tileTypes', tileType.id);
-    if (tileType.requiredItemId && !itemIds.has(tileType.requiredItemId)) {
-      problems.push(`Tile type '${tileType.id}' requiredItemId references unknown item '${tileType.requiredItemId}'.`);
-    }
+    const gateProblem = tileType.requiredItemId ? wantedItemProblem(tileType.requiredItemId) : null;
+    if (gateProblem) problems.push(`Tile type '${tileType.id}' requiredItemId ${gateProblem}.`);
     checkRoomRequirements(tileType.entryRequirements, `Tile type '${tileType.id}'`);
     checkEffects(tileType.effects, `Tile type '${tileType.id}'`);
+    checkHarvest(tileType.harvest, `Tile type '${tileType.id}'`);
+    if (tileType.look === undefined) continue;
+    const wrong = tileLookProblems(tileType.id, tileType.look);
+    problems.push(...wrong.map(problem => `Tile type '${tileType.id}' ${problem}`));
+    if (wrong.length > 0) continue;
+    for (const { path, type } of withoutUnknownLookTypes(tileType.look, tileTypeIds).unknown) {
+      problems.brokenLink(`Tile type '${tileType.id}' ${path} references unknown tile type '${type}'.`);
+    }
   }
 
   // --- Shops ---
+  const cosmeticsById = new Map(cosmetics.map(cosmetic => [cosmetic?.id, cosmetic]));
   for (const shop of snapshot.shops ?? []) {
     problems.about('shops', shop.id);
+    problems.push(...shopPriceProblems(shop).map(problem => `Shop '${shop.id}' ${problem}`));
+    if (Array.isArray(shop.cosmetics)) {
+      for (const cosmeticId of shop.cosmetics.map(line => line?.cosmeticId)) {
+        const [problem] = shopCosmeticProblems({ ...shop, cosmetics: [{ cosmeticId, price: 1 }] }, id => cosmeticsById.get(id));
+        if (problem) problems[cosmeticsById.has(cosmeticId) ? 'push' : 'brokenLink'](`Shop '${shop.id}' ${problem}`);
+      }
+    }
     shop.inventory.forEach((entry, index) => {
       if (!itemIds.has(entry.itemId)) {
         problems.brokenLink(`Shop '${shop.id}' inventory references unknown item '${entry.itemId}' (index ${index}).`);
@@ -515,6 +645,10 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   }
 
   // --- Henchmen ---
+  for (const henchman of snapshot.henchmen ?? []) {
+    problems.about('henchmen', henchman.id);
+    problems.push(...henchmanDamageTypeProblems(henchman));
+  }
   if (snapshot.skills !== undefined) {
     for (const henchman of snapshot.henchmen ?? []) {
       problems.about('henchmen', henchman.id);
@@ -530,9 +664,8 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   for (const recipe of snapshot.recipes ?? []) {
     problems.about('recipes', recipe.id);
     recipe.ingredients.forEach((ing, index) => {
-      if (!itemIds.has(ing.itemId)) {
-        problems.push(`Recipe '${recipe.id}' ingredient references unknown item '${ing.itemId}' (index ${index}).`);
-      }
+      const problem = wantedItemProblem(ing.itemId);
+      if (problem) problems.push(`Recipe '${recipe.id}' ingredient ${problem} (index ${index}).`);
     });
     if (recipe.result && !itemIds.has(recipe.result.itemId)) {
       problems.push(`Recipe '${recipe.id}' result references unknown item '${recipe.result.itemId}'.`);
@@ -555,6 +688,16 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     for (const material of recipe.enhance?.materials ?? []) {
       if (!ITEM_MATERIALS.includes(material)) problems.push(`Recipe '${recipe.id}' names an unknown material '${material}'.`);
     }
+    const stations = recipe.stationTypeIds ?? [];
+    const wrongStations = stationProblems(recipe.stationTypeIds);
+    problems.push(...wrongStations.map(problem => `Recipe '${recipe.id}' ${problem}`));
+    // Deploying a version without tile types keeps the live ones.
+    if (wrongStations.length > 0 || tileTypes.size === 0) continue;
+    const fixable = stations.some(id => tileTypeIds.has(id));
+    for (const id of stations) {
+      if (!tileTypeIds.has(id)) problems.brokenLink(`Recipe '${recipe.id}' stationTypeIds references unknown tile type '${id}'.`, fixable);
+      else if (!isTileTraversable(id, tileTypes.get(id))) problems.push(`Recipe '${recipe.id}' has to be started in tile type '${id}', which can't be walked into.`);
+    }
   }
 
   // --- Shop services ---
@@ -573,8 +716,9 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   for (const quest of snapshot.quests ?? []) {
     problems.about('quests', quest.id);
     quest.objectives.forEach((obj, index) => {
-      if (obj.kind === 'collect' && !itemIds.has(obj.itemId)) {
-        problems.push(`Quest '${quest.id}' objective ${index} (collect) references unknown item '${obj.itemId}'.`);
+      const collectProblem = obj.kind === 'collect' ? wantedItemProblem(obj.itemId) : null;
+      if (collectProblem) {
+        problems.push(`Quest '${quest.id}' objective ${index} (collect) ${collectProblem}.`);
       } else if (obj.kind === 'kill' && !monsterIds.has(obj.monsterId)) {
         problems.push(`Quest '${quest.id}' objective ${index} (kill) references unknown monster '${obj.monsterId}'.`);
       } else if (obj.kind === 'visit' && !tileById.has(obj.tileId)) {
@@ -648,6 +792,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
         problems.push(`Set '${set.id}' itemIds references unknown item '${itemId}' (index ${index}).`);
       }
     });
+    problems.push(...setElementResistProblems(set), ...setLooksProblems(rawSet));
     set.breakpoints.forEach((bp, bpIndex) => {
       for (const problem of statusResistProblems(bp.bonuses)) problems.push(`Set '${set.id}' breakpoint ${bpIndex} ${problem}`);
       (bp.bonuses.grantedSkillIds ?? []).forEach((skillId, skillIndex) => {
@@ -672,6 +817,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
       problems.push(`Item '${item.id}' has an unknown material '${item.material}'.`);
     }
     if (item.potion && item.elixir) problems.push(`Item '${item.id}' can't be both a combat potion and an elixir.`);
+    problems.push(...itemElementResistProblems(item));
     for (const problem of statusResistProblems(item)) problems.push(`Item '${item.id}' ${problem}`);
     for (const problem of statusResistProblems(item.elixir?.bonuses)) problems.push(`Item '${item.id}' elixir ${problem}`);
     for (const problem of rewardPercentProblems(item.elixir?.bonuses, MAX_BOOSTER_REWARD_PERCENT)) problems.push(`Item '${item.id}' elixir ${problem}`);
@@ -682,6 +828,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     const uses = [item.potion, item.elixir, item.teachesRecipeId, item.portal].filter(Boolean).length;
     if (uses > 1 && !(item.potion && item.elixir && uses === 2)) problems.push(`Item '${item.id}' can have only one use: a potion, an elixir, a recipe scroll or a town portal.`);
+    for (const problem of [...runeProblems(item), ...combatScrollProblems(item)]) problems.push(`Item '${item.id}' ${problem}`);
     if (item.equipSlot && (item.teachesRecipeId || item.portal)) problems.push(`Item '${item.id}' can't be both gear and a scroll.`);
   }
 
@@ -690,6 +837,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   const guildRooms = snapshot.world.tiles.filter(tile => tile.defendable).length;
   if (guildRooms > MAX_GUILD_ROOMS) problems.push(`There are ${guildRooms} guild rooms, and the most is ${MAX_GUILD_ROOMS}.`);
   problems.push(...guildWarProblems(snapshot.world.guildWar).map(problem => `Guild war settings: ${problem}`));
+
+  // --- Game rules ---
+  for (const { section, message } of gameRulesIssues(snapshot.gameRules)) {
+    problems.about('gameRules', section);
+    problems.push(message);
+  }
 
   // --- World start tiles ---
   problems.about('world', 'world');
@@ -730,7 +883,7 @@ export function findContentInfo(snapshot: ContentSnapshot): string[] {
       info.push(`Monster '${monster.id}' has no tier, but its HP is in the '${suggested}' range for its damage — consider tier '${suggested}' (tiers are never set automatically).`);
     }
   }
-  info.push(...waypointInfo(snapshot));
+  info.push(...waypointInfo(snapshot), ...harvestInfo(snapshot));
   return info;
 }
 

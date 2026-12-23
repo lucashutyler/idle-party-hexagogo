@@ -15,6 +15,8 @@ export interface CharacterProgress {
   xp: number;
   xpForNextLevel: number;
   gold: number;
+  /** Coins in the pot of a roguelike run. */
+  potGold?: number;
 }
 
 export interface BattleStatusInput {
@@ -34,6 +36,8 @@ export interface BattleStatusInput {
   rewards: string[];
   /** Whole seconds left of a hold on the next fight, when one is running. */
   regroupSeconds?: number;
+  /** The hold is for a boon the party is choosing. */
+  choosingBoon?: boolean;
 }
 
 const OUTCOME_TITLES: Record<CombatResult, string> = {
@@ -52,6 +56,7 @@ function walkingText(roomName: string | null): string {
 }
 
 function regroupText(input: BattleStatusInput): string {
+  if (input.choosingBoon && input.regroupSeconds) return `Boon choice: ${input.regroupSeconds}s`;
   return input.regroupSeconds ? `Regrouping, ${input.regroupSeconds}s` : 'Regrouping';
 }
 
@@ -88,6 +93,8 @@ export function rewardLines(before: CharacterProgress | null, after: CharacterPr
   if (xp > 0) lines.push(`+${formatAmount(xp)} XP`);
   const gold = after.gold - before.gold;
   if (gold > 0) lines.push(`+${formatAmount(gold)} gold`);
+  const potGold = (after.potGold ?? 0) - (before.potGold ?? 0);
+  if (potGold > 0) lines.push(`+${formatAmount(potGold)} gold in the pot`);
   if (levelled) lines.push(`Level ${after.level}!`);
   return lines;
 }

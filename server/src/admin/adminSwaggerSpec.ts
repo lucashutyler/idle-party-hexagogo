@@ -1,11 +1,26 @@
 import {
+  COMBAT_SCROLL_KINDS,
+  DAMAGE_TYPES, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, MAX_ELEMENT_RESIST_PERCENT,
   describeMapScenery,
-  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
+  describeTileLook,
+  GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS, MAX_BOOSTER_REWARD_PERCENT, MAX_ELIXIR_MINUTES, MAX_EVENT_MONSTER_PERCENT, MAX_EVENT_REWARD_PERCENT, MAX_HARVEST_LOOT, MAX_HARVEST_NAME, MAX_HARVEST_VERB, MAX_HARVEST_WAIT_MINUTES, MIN_HARVEST_WAIT_MINUTES, MAX_ROOM_EFFECTS, MAX_ROOM_EFFECT_NAME,
   MAX_ROOM_EFFECT_PERCENT, MAX_STATUS_RESIST_PERCENT,
-  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+  MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_INN_NAME, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
+  DEFAULT_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ICON, MAX_BOSS_NAME, MAX_BOSS_REWARDS, MAX_BOSS_REWARD_XP, MAX_BOSS_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
+  ALL_CLASS_NAMES, EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTE_LINE, MAX_EMOTE_NAME, MAX_EMOTE_ORDER,
+  COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS, MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO,
+  ARENA_REWARD_PLACES, ARENA_RULE_INFO, ARENA_TOURNAMENT_SIZES, MAX_ARENA_LEVEL, MAX_ARENA_NAME, MAX_ARENA_REWARD_COSMETICS, MAX_ARENA_ROUND_MINUTES, MAX_ARENA_TEAM, MAX_ARENA_TEXT,
+  MAX_ARENA_TOURNAMENTS, MAX_TOURNAMENT_ROUND_MINUTES, MIN_ARENA_ROUND_MINUTES, MIN_ARENA_TEAM, MIN_TOURNAMENT_ROUND_MINUTES,
+  MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS, MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MAX_SEASON_DAYS, MIN_SEASON_DAYS, SEASON_BOARD_INFO,
+  LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
+  MAX_FACTIONS, MAX_FACTION_DESCRIPTION, MAX_FACTION_NAME, MAX_FACTION_TIERS, MAX_FACTION_TIER_NAME, MAX_REPUTATION_CHANGES, MAX_STANDING, MIN_FACTION_TIERS,
+  DEFAULT_THEME_COLORS, MAX_THEME_CREDIT, MAX_THEME_DECLINE_REASON, MAX_THEME_DESCRIPTION, MAX_THEME_ID, MAX_THEME_NAME, RESERVED_THEME_IDS,
+  GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MAX_GUILD_LEVEL_STEPS, MAX_GUILD_PERKS, MAX_GUILD_PERK_DESCRIPTION, MAX_GUILD_PERK_ICON, MAX_GUILD_PERK_NAME, MAX_GUILD_PERK_REQUIRES,
+  ECONOMY_RULE_INFO, MARKET_STAFF_ROWS, MARKET_STAFF_SORTS, MENTORING_RULE_INFO, MONSTER_TIERS, SOLO_HELP_RULE_INFO, THEME_BUTTONS, THEME_CHAT_SIDES, THEME_COLORS, THEME_CORNERS,
   MAX_CUTSCENE_REPEAT_MINUTES, MAX_CUTSCENE_STEPS, MAX_CUTSCENE_TRIGGERS, MIN_CUTSCENE_REPEAT_MINUTES,
 } from '@idle-party-rpg/shared';
+import type { WholeRuleInfo } from '@idle-party-rpg/shared';
 
 const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => {
   const info = GUILD_WAR_SETTING_INFO[key];
@@ -13,6 +28,47 @@ const guildWarProperties = Object.fromEntries(GUILD_WAR_SETTING_KEYS.map(key => 
     : { type: info.kind === 'flag' ? 'boolean' : 'string' };
   return [key, { ...shape, nullable: true, default: GUILD_WAR_DEFAULTS[key], description: info.description }];
 }));
+
+const ruleProperties = (info: Readonly<Record<string, WholeRuleInfo>>) => Object.fromEntries(
+  Object.entries(info).map(([key, { min, max, description, whenAbsent }]) => [key, { type: 'integer', minimum: min, maximum: max, description, ...(whenAbsent === undefined ? {} : { nullable: true, default: whenAbsent }) }]));
+
+const guildLevelNumber = (key: keyof typeof GUILD_LEVEL_NUMBERS) => {
+  const { min, max, description } = GUILD_LEVEL_NUMBERS[key];
+  return { type: 'integer', minimum: min, maximum: max, description };
+};
+const guildLevelsProperties = {
+  killXp: { type: 'object', description: 'By monster tier; a tier left out gives nothing. Replaced whole.', properties: Object.fromEntries(MONSTER_TIERS.map(tier => [tier, guildLevelNumber('killXp')])) },
+  clearXp: guildLevelNumber('clearXp'),
+  memberDailyCap: guildLevelNumber('memberDailyCap'),
+  levels: {
+    type: 'array', minItems: 1, maxItems: MAX_GUILD_LEVEL_STEPS, description: 'The first entry is level 2, and xp must rise. points default to 1. Replaced whole.',
+    items: { type: 'object', required: ['xp'], properties: { xp: guildLevelNumber('levelXp'), points: guildLevelNumber('levelPoints') } },
+  },
+  perks: {
+    type: 'array', maxItems: MAX_GUILD_PERKS, description: 'Replaced whole.',
+    items: {
+      type: 'object', required: ['id', 'name', 'description', 'level', 'cost', 'effect'],
+      properties: {
+        id: { type: 'string', description: 'Guilds save it when they buy the perk.' },
+        name: { type: 'string', maxLength: MAX_GUILD_PERK_NAME },
+        description: { type: 'string', maxLength: MAX_GUILD_PERK_DESCRIPTION },
+        icon: { type: 'string', maxLength: MAX_GUILD_PERK_ICON, description: 'One emoji.' },
+        level: { type: 'integer', minimum: 1, description: 'The guild level it can be bought from.' },
+        cost: guildLevelNumber('perkCost'),
+        requires: { type: 'array', maxItems: MAX_GUILD_PERK_REQUIRES, items: { type: 'string' }, description: 'Ids of perks the guild needs first.' },
+        effect: {
+          type: 'object', required: ['kind', 'amount'],
+          properties: { kind: { type: 'string', enum: Object.keys(GUILD_PERK_EFFECTS) }, amount: { type: 'integer', minimum: 1, description: Object.entries(GUILD_PERK_EFFECTS).map(([kind, { max }]) => `${kind}: at most ${max}`).join(', ') } },
+        },
+      },
+    },
+  },
+};
+
+const elementResistProperties = Object.fromEntries(ELEMENT_RESIST_FIELDS.map(field => [field, {
+  type: 'integer', minimum: 0, maximum: MAX_ELEMENT_RESIST_PERCENT,
+  description: `${ELEMENT_RESIST_LABELS[field]}: percent off that damage, after magic armor. Gear, sets and elixirs add up to at most ${MAX_ELEMENT_RESIST_PERCENT}. Same places as stunResistPercent.`,
+}]));
 
 const sharedComponents = {
   securitySchemes: {
@@ -47,6 +103,7 @@ const sharedComponents = {
         value: { type: 'number' },
         stunResistPercent: { type: 'integer', minimum: 0, maximum: MAX_STATUS_RESIST_PERCENT, description: `Percent off how long stuns and silences last. Gear, sets and elixirs add up to at most ${MAX_STATUS_RESIST_PERCENT}. Also valid on set bonuses, elixir bonuses, gems and enchants.` },
         dotResistPercent: { type: 'integer', minimum: 0, maximum: MAX_STATUS_RESIST_PERCENT, description: 'Percent off damage over time (poisons, bleeds, curses). Same cap and places as stunResistPercent.' },
+        ...elementResistProperties,
         salvage: {
           type: 'array',
           description: 'What breaking one copy down can give. Without it players can\'t salvage the item.',
@@ -79,6 +136,14 @@ const sharedComponents = {
           },
         },
         portal: { type: 'boolean', description: 'A town portal scroll: takes the whole party to the reader\'s bound town' },
+        rune: { type: 'boolean', enum: [true], description: 'A teleport rune, made by a recipe whose result it is: the crafter picks a found room when queueing, and using the rune takes the whole party there. Not with equipSlot, potion, elixir, teachesRecipeId, portal, socketable or enchantment' },
+        combatScroll: {
+          type: 'object',
+          description: 'A combat scroll, used by hand on the player or an ally during a dungeon fight, a timed boss fight or a fight with a living boss or raid monster, one per player per fight. reset_skill makes one charging skill ready; remove_dot ends the damage-over-time effect with the most damage left. Not with equipSlot, potion, elixir, teachesRecipeId, portal, rune, socketable or enchantment',
+          required: ['kind'],
+          additionalProperties: false,
+          properties: { kind: { type: 'string', enum: [...COMBAT_SCROLL_KINDS] } },
+        },
       },
     },
     MonsterDefinition: {
@@ -111,10 +176,14 @@ const sharedComponents = {
         },
         hp: { type: 'number' },
         damage: { type: 'number' },
-        damageType: { type: 'string', enum: ['physical', 'magical', 'holy'] },
+        damageType: { type: 'string', enum: [...DAMAGE_TYPES] },
         xp: { type: 'number' },
         goldMin: { type: 'number' },
         goldMax: { type: 'number' },
+        reputation: {
+          type: 'array', maxItems: MAX_REPUTATION_CHANGES, description: 'Standing every paid player gains or loses for each one killed. Each faction once',
+          items: { type: 'object', required: ['factionId', 'amount'], properties: { factionId: { type: 'string' }, amount: { type: 'integer', description: 'Not 0' } } },
+        },
         drops: {
           type: 'array',
           items: {
@@ -128,13 +197,13 @@ const sharedComponents = {
         attackInterval: { type: 'number', description: 'Seconds between the monster\'s actions (default 1; clamped to >= 0.3)' },
         resistances: {
           type: 'array',
-          description: 'Reduce incoming player damage of one type',
+          description: 'Change incoming player damage of one type. fire, cold, nature and dark are kinds of magical damage: an entry for one of them applies instead of the magical entry, and the magical entry covers those without their own',
           items: {
             type: 'object',
             properties: {
-              damageType: { type: 'string', enum: ['physical', 'magical', 'holy'] },
+              damageType: { type: 'string', enum: [...DAMAGE_TYPES] },
               flatReduction: { type: 'number', description: 'Armor rating vs the attacking player\'s level: mitigates R / (R + 4 x level), max 80 %' },
-              percentReduction: { type: 'number', description: '0-100 (capped at 75)' },
+              percentReduction: { type: 'number', description: 'Percent off, at most 75 counts. Negative = a weakness, down to -100 (double damage)' },
             },
           },
         },
@@ -149,6 +218,7 @@ const sharedComponents = {
               value: { type: 'number', description: 'Damage / heal / DoT amount' },
               cooldown: { type: 'number', description: 'Seconds after use (>= 0; 0 = every action)' },
               castTime: { type: 'number', description: 'Seconds of telegraphed wind-up; overrides the catalog default' },
+              damageType: { type: 'string', enum: [...DAMAGE_TYPES], description: 'What it deals; overrides the catalog. Only on a skill whose effect is damage or dot' },
             },
           },
         },
@@ -176,6 +246,52 @@ const sharedComponents = {
         coinFactor: { type: 'number', minimum: 0, maximum: 1, description: "What this floor's monsters pay in coin. Absent pays in full. First-clear rewards are untouched." },
       },
     },
+    RoguelikeRules: {
+      type: 'object',
+      description: 'Draws other floors on every run. Coins and items are paid only when the last floor is cleared.',
+      required: ['floorCount', 'bands', 'boons'],
+      properties: {
+        floorCount: { type: 'integer', minimum: 1, maximum: 30 },
+        choices: { type: 'integer', minimum: 2, maximum: 3, description: 'Boons offered after each floor. Absent is 3.' },
+        bands: {
+          type: 'array',
+          description: 'What the floors are drawn from. Together they cover every floor once. Other fields as on DungeonFloor.',
+          items: {
+            type: 'object',
+            required: ['fromFloor', 'toFloor', 'gridShape', 'encounterTable'],
+            properties: {
+              fromFloor: { type: 'integer', minimum: 1 },
+              toFloor: { type: 'integer', minimum: 1 },
+              gridShape: { type: 'object', properties: { cols: { type: 'integer', minimum: 1, maximum: 5 }, rows: { type: 'integer', minimum: 1, maximum: 5 } } },
+              encounterTable: { type: 'array', items: { type: 'object', properties: { encounterId: { type: 'string' }, weight: { type: 'number' } } } },
+              isBoss: { type: 'boolean' },
+              rewards: { type: 'array', items: { $ref: '#/components/schemas/DungeonReward' } },
+              xpFactor: { type: 'number', minimum: 0, maximum: 1 },
+              coinFactor: { type: 'number', minimum: 0, maximum: 1 },
+              twistChance: { type: 'number', minimum: 0, maximum: 1 },
+              twists: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, weight: { type: 'number' }, effects: { type: 'array', items: { type: 'object' } } } } },
+            },
+          },
+        },
+        boons: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'name', 'icon', 'weight', 'target', 'bonuses'],
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              description: { type: 'string' },
+              icon: { type: 'string', description: 'An emoji' },
+              weight: { type: 'number' },
+              maxPicks: { type: 'integer', minimum: 1, maximum: 5 },
+              target: { type: 'object', description: "{kind: 'party'} or {kind: 'class', className}" },
+              bonuses: { type: 'object', description: 'Set bonus fields, without grantedSkillIds' },
+            },
+          },
+        },
+      },
+    },
     DungeonReward: {
       type: 'object',
       required: ['itemId', 'chance'],
@@ -195,6 +311,7 @@ const sharedComponents = {
         name: { type: 'string' },
         description: { type: 'string' },
         floors: { type: 'array', items: { $ref: '#/components/schemas/DungeonFloor' } },
+        roguelike: { $ref: '#/components/schemas/RoguelikeRules' },
         records: { type: 'array', items: { type: 'string', enum: ['fastest', 'damage', 'least_taken'] }, description: 'Records kept and shown to players. Absent keeps all three; empty keeps none.' },
         entryRequirements: {
           type: 'object',
@@ -260,6 +377,7 @@ const sharedComponents = {
           enum: ['ally_targeted', 'self_hit', 'enemy_cast', 'ally_afflicted', 'ally_low_hp'],
           description: 'Actives only: fire as an off-action reaction. Omitted on a redirect_hit skill = ally_targeted, on a brace_reflect skill = self_hit',
         },
+        damageType: { type: 'string', enum: [...DAMAGE_TYPES], description: 'What it deals. Omitted = the type of whoever uses it. On an attack, an active that deals damage, or a passive with dot_on_auto (magical when omitted); refused elsewhere' },
       },
     },
     SkillSlot: {
@@ -297,6 +415,11 @@ const sharedComponents = {
         hpPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
         speedPercent: { type: 'integer', minimum: -MAX_ROOM_EFFECT_PERCENT, maximum: MAX_ROOM_EFFECT_PERCENT },
       },
+    },
+    TileTypeLook: {
+      type: 'object', nullable: true, additionalProperties: false,
+      description: 'How rooms of a tile type are drawn on the map. In a PUT, leaving `look` out keeps the stored one, null clears it, and {} is the plain picture. At most 4 KB. Unknown fields are refused.',
+      properties: Object.fromEntries(Object.entries(describeTileLook().fields).map(([field, description]) => [field, { description }])),
     },
     MapSceneryDefinition: {
       type: 'object',
@@ -350,6 +473,276 @@ const sharedComponents = {
             },
           },
         },
+      },
+    },
+    LoreDefinition: {
+      type: 'object',
+      description: 'A page players find by playing and read in their Codex. What each trigger kind means comes with the MCP tool get_content_schema (lore). Unknown fields are refused.',
+      required: ['id', 'title', 'text', 'triggers'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_LORE_ID, example: 'drowned_king_1' },
+        title: { type: 'string', maxLength: MAX_LORE_TITLE, example: 'The Drowned King' },
+        text: { type: 'string', maxLength: MAX_LORE_TEXT, description: 'Plain text; an empty line starts a new paragraph' },
+        series: { type: 'string', maxLength: MAX_LORE_SERIES, description: 'Pages with the same series are listed together' },
+        order: { type: 'integer', minimum: 1, maximum: MAX_LORE_ORDER, description: 'Place in the series' },
+        icon: { type: 'string', maxLength: MAX_LORE_ICON, description: 'One emoji, shown where the page has no picture' },
+        triggers: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_LORE_TRIGGERS,
+          description: 'Any of them finds the page',
+          items: {
+            type: 'object',
+            required: ['kind'],
+            properties: {
+              kind: { type: 'string', enum: Object.keys(LORE_TRIGGER_INFO) },
+              roomId: { type: 'string' }, monsterId: { type: 'string' }, itemId: { type: 'string' }, questId: { type: 'string' }, dungeonId: { type: 'string' },
+              kills: { type: 'integer', minimum: 1, maximum: MAX_LORE_KILLS, description: 'Monster only; absent = meeting it is enough' },
+            },
+          },
+        },
+      },
+    },
+    ThemeDefinition: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'name', 'colors'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_THEME_ID, description: `Letters, numbers, - and _. Not ${RESERVED_THEME_IDS.join(', ')}.`, example: 'moss' },
+        name: { type: 'string', maxLength: MAX_THEME_NAME, example: 'Moss' },
+        description: { type: 'string', maxLength: MAX_THEME_DESCRIPTION },
+        credit: { type: 'string', maxLength: MAX_THEME_CREDIT, description: 'The player to thank, shown as "by …"' },
+        colors: {
+          type: 'object',
+          additionalProperties: false,
+          required: [...THEME_COLORS],
+          description: 'Each #rrggbb. Refused, saying which, when a colour would be hard to read.',
+          properties: Object.fromEntries(THEME_COLORS.map(name => [name, { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', example: DEFAULT_THEME_COLORS[name] }])),
+        },
+        corners: { type: 'string', enum: [...THEME_CORNERS] },
+        buttons: { type: 'string', enum: [...THEME_BUTTONS] },
+        chatSide: { type: 'string', enum: [...THEME_CHAT_SIDES] },
+      },
+    },
+    EmoteDefinition: {
+      type: 'object',
+      description: `A short move of a fighter's portrait, used in a room, after a win, or both. ${EMOTE_MOTIONS.map(motion => `${motion}: ${EMOTE_MOTION_INFO[motion].description}`).join(' ')} Unknown fields are refused.`,
+      additionalProperties: false,
+      required: ['id', 'name', 'icon', 'motion', 'uses'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_COSMETIC_ID, example: 'example_wave' },
+        name: { type: 'string', maxLength: MAX_EMOTE_NAME, example: 'Wave' },
+        icon: { type: 'string', description: 'One emoji' },
+        motion: { type: 'string', enum: [...EMOTE_MOTIONS] },
+        uses: { type: 'array', minItems: 1, items: { type: 'string', enum: [...EMOTE_USES] } },
+        line: { type: 'string', maxLength: MAX_EMOTE_LINE, description: 'Shown in room chat after the player\'s name. Needed with emote in uses, refused without it', example: 'waves hello.' },
+        order: { type: 'integer', minimum: 0, maximum: MAX_EMOTE_ORDER },
+        defaultFor: { type: 'array', items: { type: 'string', enum: [...ALL_CLASS_NAMES] }, description: 'With victory in uses: classes that do it after a win unless the player picks another. A class can be on one emote only' },
+        classArt: { type: 'array', items: { type: 'string', enum: [...ALL_CLASS_NAMES] }, description: 'With victory in uses: classes that have a class-pose picture for it' },
+      },
+    },
+    CosmeticDefinition: {
+      type: 'object',
+      description: `Something a player wears that changes how they look and nothing else. ${COSMETIC_KINDS.map(kind => `${kind}: ${COSMETIC_KIND_INFO[kind].description}`).join(' ')} Unknown fields are refused.`,
+      additionalProperties: false,
+      required: ['id', 'kind', 'name'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_COSMETIC_ID, example: 'example_dye' },
+        kind: { type: 'string', enum: [...COSMETIC_KINDS] },
+        name: { type: 'string', maxLength: MAX_COSMETIC_NAME, description: 'For a title, the words shown after the player\'s name', example: 'Example Dye' },
+        description: { type: 'string', maxLength: MAX_COSMETIC_DESCRIPTION },
+        colors: { type: 'array', minItems: 1, maxItems: MAX_DYE_COLORS, items: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }, description: 'Dyes only, and needed there', example: ['#7a1020', '#e0b040'] },
+        emoji: { type: 'string', description: 'One emoji. Companions and badges only, and needed there' },
+      },
+    },
+    SeasonDefinition: {
+      type: 'object',
+      description: 'Ladders that start at zero, run for a while and give their top places titles and badges. Unknown fields are refused, and two seasons may never run at the same time.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'schedule', 'ladders'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_season' },
+        name: { type: 'string', maxLength: MAX_SEASON_NAME },
+        description: { type: 'string', maxLength: MAX_SEASON_TEXT },
+        icon: { type: 'string', description: 'One emoji' },
+        schedule: {
+          type: 'object',
+          description: `{ kind: 'quarterly' }, from each 1 January, April, July and October to the next (UTC), or { kind: 'once', startsAt, endsAt } with ISO times, ${MIN_SEASON_DAYS} to ${MAX_SEASON_DAYS} days. A quarterly one starts as soon as it is live. A season never runs twice over the same dates, even when they are edited`,
+          required: ['kind'],
+          properties: { kind: { type: 'string', enum: ['quarterly', 'once'] }, startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' } },
+        },
+        ladders: {
+          type: 'array', minItems: 1, maxItems: MAX_SEASON_LADDERS,
+          items: {
+            type: 'object',
+            required: ['id', 'name', 'board', 'rewards'],
+            properties: {
+              id: { type: 'string', maxLength: 60 },
+              name: { type: 'string', maxLength: MAX_SEASON_LADDER_NAME },
+              board: {
+                type: 'object',
+                description: Object.entries(SEASON_BOARD_INFO).map(([kind, info]) => `${kind}: ${info.description}`).join(' '),
+                required: ['kind'],
+                properties: {
+                  kind: { type: 'string', enum: Object.keys(SEASON_BOARD_INFO) },
+                  minLevel: { type: 'integer', minimum: 1, maximum: MAX_SEASON_LEVEL, description: 'player_xp only, and needed there' },
+                  maxLevel: { type: 'integer', minimum: 1, maximum: MAX_SEASON_LEVEL, description: 'player_xp only, and needed there' },
+                  arenaId: { type: 'string', description: 'arena only, and needed there' },
+                },
+              },
+              rewards: {
+                type: 'array', maxItems: MAX_SEASON_REWARDS,
+                description: 'toRank rises down the list. A place gets the first line that reaches it.',
+                items: {
+                  type: 'object',
+                  required: ['toRank', 'cosmeticIds'],
+                  properties: {
+                    toRank: { type: 'integer', minimum: 1, maximum: MAX_SEASON_RANK },
+                    cosmeticIds: { type: 'array', minItems: 1, maxItems: MAX_SEASON_REWARD_COSMETICS, items: { type: 'string' }, description: 'Titles or badges' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    ArenaDefinition: {
+      type: 'object',
+      description: 'Where teams of players sign up once and the server fights their matches. Unknown fields are refused.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'teamSize', 'roundMinutes'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_arena' },
+        name: { type: 'string', maxLength: MAX_ARENA_NAME },
+        description: { type: 'string', maxLength: MAX_ARENA_TEXT },
+        icon: { type: 'string', description: 'One emoji' },
+        teamSize: { type: 'integer', minimum: MIN_ARENA_TEAM, maximum: MAX_ARENA_TEAM, description: 'Exact' },
+        maxSameClass: { type: 'integer', minimum: 1, maximum: MAX_ARENA_TEAM, description: 'How many of one class a team may have' },
+        minLevel: { type: 'integer', minimum: 1, maximum: MAX_ARENA_LEVEL },
+        maxLevel: { type: 'integer', minimum: 1, maximum: MAX_ARENA_LEVEL },
+        roundMinutes: { type: 'integer', minimum: MIN_ARENA_ROUND_MINUTES, maximum: MAX_ARENA_ROUND_MINUTES, description: 'From one round of matches to the next' },
+        rules: {
+          type: 'object', additionalProperties: false,
+          description: 'How a match goes. Whatever is left out has the default of the guild war.',
+          properties: Object.fromEntries(Object.entries(ARENA_RULE_INFO).map(([key, info]) => [key, info.kind === 'number'
+            ? { type: 'number', minimum: info.min, maximum: info.max, description: info.description }
+            : { type: 'boolean', description: info.description }])),
+        },
+        tournaments: {
+          type: 'array', maxItems: MAX_ARENA_TOURNAMENTS,
+          items: {
+            type: 'object', additionalProperties: false,
+            required: ['id', 'name', 'schedule', 'maxTeams', 'roundMinutes'],
+            properties: {
+              id: { type: 'string', maxLength: 60 },
+              name: { type: 'string', maxLength: MAX_ARENA_NAME },
+              schedule: { type: 'object', description: 'How long teams can enter, as in a world event. The first round is fought when it ends.' },
+              maxTeams: { type: 'integer', enum: [...ARENA_TOURNAMENT_SIZES] },
+              roundMinutes: { type: 'integer', minimum: MIN_TOURNAMENT_ROUND_MINUTES, maximum: MAX_TOURNAMENT_ROUND_MINUTES },
+              rewards: {
+                type: 'array', maxItems: ARENA_REWARD_PLACES.length,
+                description: 'toPlace rises down the list. A place gets the first line that reaches it.',
+                items: {
+                  type: 'object', required: ['toPlace', 'cosmeticIds'],
+                  properties: {
+                    toPlace: { type: 'integer', enum: [...ARENA_REWARD_PLACES] },
+                    cosmeticIds: { type: 'array', minItems: 1, maxItems: MAX_ARENA_REWARD_COSMETICS, items: { type: 'string' }, description: 'Titles or badges' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        closed: { type: 'boolean', description: 'Keeps teams and ratings, and stops rounds, sign-ups and new tournaments' },
+      },
+    },
+    FactionDefinition: {
+      type: 'object',
+      description: 'A group whose opinion of a player goes up and down with quests and kills. Everyone starts at 0. Unknown fields are refused.',
+      additionalProperties: false,
+      required: ['id', 'name', 'description', 'tiers', 'min', 'max', 'killFloor', 'killCap'],
+      properties: {
+        id: { type: 'string', maxLength: 60, example: 'example_wardens', description: 'Keep it once live: saves hold it' },
+        name: { type: 'string', maxLength: MAX_FACTION_NAME },
+        description: { type: 'string', maxLength: MAX_FACTION_DESCRIPTION },
+        icon: { type: 'string', description: 'One emoji' },
+        min: { type: 'integer', minimum: -MAX_STANDING, maximum: 0 },
+        max: { type: 'integer', minimum: 0, maximum: MAX_STANDING },
+        killFloor: { type: 'integer', description: 'From min to 0. Kills never bring a standing below it; quests can' },
+        killCap: { type: 'integer', description: 'From 0 to max. Kills never lift a standing above it; quests can' },
+        tiers: {
+          type: 'array', minItems: MIN_FACTION_TIERS, maxItems: MAX_FACTION_TIERS,
+          description: 'Lowest first; the first starts at min. Quests and shops name a tier by its place here, counted from 0',
+          items: {
+            type: 'object', additionalProperties: false, required: ['name', 'at'],
+            properties: {
+              name: { type: 'string', maxLength: MAX_FACTION_TIER_NAME },
+              at: { type: 'integer', description: 'The standing it starts at' },
+              cosmeticId: { type: 'string', description: 'A title, given for keeps on reaching the tier. Only on a tier that starts above 0' },
+            },
+          },
+        },
+        opposes: {
+          type: 'array', maxItems: MAX_FACTIONS - 1, description: 'Factions that lose standing when this one gains',
+          items: {
+            type: 'object', additionalProperties: false, required: ['factionId', 'percent'],
+            properties: { factionId: { type: 'string' }, percent: { type: 'integer', minimum: 1, maximum: 100, description: 'Of the gain' } },
+          },
+        },
+      },
+    },
+    BossSchedule: {
+      type: 'object',
+      description: 'A boss that takes over one room\'s fights while its schedule runs. Each player is paid at most once per appearance.',
+      required: ['id', 'name', 'description', 'tileId', 'encounterId', 'schedule'],
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', example: 'example_boss' },
+        name: { type: 'string', maxLength: MAX_BOSS_NAME, example: 'Example Boss' },
+        description: { type: 'string', maxLength: MAX_BOSS_TEXT },
+        icon: { type: 'string', maxLength: MAX_BOSS_ICON, description: 'One emoji' },
+        tileId: { type: 'string', description: 'The id of the room it rises in: one that can be walked into, and not the start room' },
+        encounterId: { type: 'string', description: 'The encounter fought there. It needs a boss or raid tier monster in every fight' },
+        schedule: { $ref: '#/components/schemas/WorldEventDefinition/properties/schedule' },
+        announceMinutes: { type: 'integer', minimum: 0, maximum: MAX_BOSS_ANNOUNCE_MINUTES, default: DEFAULT_BOSS_ANNOUNCE_MINUTES, description: 'How long before it rises players hear of it, in server chat and on screen. 0 says nothing' },
+        rewardXp: { type: 'integer', minimum: 0, maximum: MAX_BOSS_REWARD_XP },
+        rewardGold: { type: 'integer', minimum: 0, description: 'On top of what the monsters drop' },
+        rewards: { type: 'array', maxItems: MAX_BOSS_REWARDS, items: { type: 'object' }, description: 'Lines of {itemId, chance, minQty?, maxQty?, classRestriction?}, each rolled by itself' },
+      },
+    },
+    SetDefinition: {
+      type: 'object',
+      required: ['id', 'name', 'itemIds', 'breakpoints'],
+      properties: {
+        id: { type: 'string', example: 'example_winter_set' },
+        name: { type: 'string', example: 'Example Winter Set' },
+        itemIds: { type: 'array', items: { type: 'string' } },
+        classRestriction: { type: 'array', items: { type: 'string' }, description: 'Absent or empty = every class' },
+        breakpoints: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['piecesRequired', 'bonuses'],
+            properties: {
+              piecesRequired: { type: 'integer', minimum: 1 },
+              bonuses: { type: 'object', description: 'Fields and limits come from the MCP tool get_content_schema (type sets)' },
+              look: { $ref: '#/components/schemas/SetLook' },
+            },
+          },
+        },
+      },
+    },
+    SetLook: {
+      type: 'object',
+      description: `An effect behind the wearer's portrait. It changes no fight. ${SET_EFFECTS.map(effect => `${effect}: ${SET_EFFECT_INFO[effect].description}`).join(' ')} Unknown fields are refused.`,
+      additionalProperties: false,
+      required: ['effect', 'color'],
+      properties: {
+        effect: { type: 'string', enum: [...SET_EFFECTS] },
+        color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', example: '#8fd8ff' },
+        color2: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$', description: 'A second colour; color when absent' },
+        name: { type: 'string', maxLength: MAX_SET_LOOK_NAME, description: 'What players read in the set\'s tiers; the effect\'s label when absent' },
       },
     },
     WorldEventDefinition: {
@@ -410,6 +803,10 @@ const sharedComponents = {
           description: "Replaces the tile type's effects. 'none' only takes those away.",
           oneOf: [{ type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' } }, { type: 'string', enum: ['none'] }],
         },
+        harvest: {
+          description: "Replaces the tile type's harvest node, with a wait of its own. 'none' only takes it away.",
+          oneOf: [{ $ref: '#/components/schemas/HarvestNode' }, { type: 'string', enum: ['none'] }],
+        },
         defendable: {
           type: 'object',
           description: 'Makes this a guild room: guilds fight over it once a day and the owner gets this reward. Needs gold, items or both.',
@@ -438,6 +835,15 @@ const sharedComponents = {
           required: ['cost'],
           properties: {
             cost: { type: 'integer', minimum: 0, maximum: MAX_WAYPOINT_COST, description: 'Gold the traveler who sends the party here pays. 0 = free' },
+          },
+        },
+        inn: {
+          type: 'object',
+          description: 'Makes the room an inn. Players there read and post on the notice board for finding a party, which all inns share. They can also choose it as their town, as they can a room of type town. Absent = no inn.',
+          required: ['open'],
+          properties: {
+            open: { type: 'boolean', enum: [true] },
+            name: { type: 'string', maxLength: MAX_INN_NAME, description: "The inn's name. Absent = the room's own name.", example: 'The Lantern' },
           },
         },
         transitions: {
@@ -510,6 +916,26 @@ const sharedComponents = {
         },
       },
     },
+    HarvestNode: {
+      type: 'object',
+      description: 'Something each player can gather by hand in a room. Players never see the loot.',
+      required: ['name', 'waitMinutes', 'loot'],
+      additionalProperties: false,
+      properties: {
+        name: { type: 'string', maxLength: MAX_HARVEST_NAME, example: 'Iron vein' },
+        icon: { type: 'string', description: 'One emoji' },
+        verb: { type: 'string', maxLength: MAX_HARVEST_VERB, example: 'Mine', description: "The button's word. Absent: Harvest" },
+        waitMinutes: {
+          type: 'integer', minimum: MIN_HARVEST_WAIT_MINUTES, maximum: MAX_HARVEST_WAIT_MINUTES,
+          description: "How long a player waits before using it again. Rooms that share a tile type's node share the wait.",
+        },
+        minLevel: { type: 'integer', minimum: 1 },
+        loot: {
+          type: 'array', minItems: 1, maxItems: MAX_HARVEST_LOOT, items: { $ref: '#/components/schemas/DungeonReward' },
+          description: 'Each entry is rolled on its own. Chance is above 0; quantities are 1 to 99.',
+        },
+      },
+    },
     TileTypeDefinition: {
       type: 'object',
       required: ['id', 'name', 'icon', 'color', 'traversable'],
@@ -528,6 +954,8 @@ const sharedComponents = {
           type: 'array', maxItems: MAX_ROOM_EFFECTS, items: { $ref: '#/components/schemas/RoomEffect' },
           description: 'Changes to fights in every room of this type that has none of its own.',
         },
+        look: { $ref: '#/components/schemas/TileTypeLook' },
+        harvest: { $ref: '#/components/schemas/HarvestNode', description: 'What players can gather in every room of this type that has no node of its own.' },
       },
     },
     AssetKindInfo: {
@@ -690,13 +1118,23 @@ export const adminSwaggerSpec = {
     { name: 'Items', description: 'Item definition CRUD' },
     { name: 'Monsters', description: 'Monster definition CRUD' },
     { name: 'World events', description: 'World event definition CRUD' },
+    { name: 'Timed bosses', description: 'Bosses that rise in a room at set times' },
     { name: 'Map scenery', description: 'How each map is drawn: one entry per map, keyed by map ID' },
     { name: 'Cutscenes', description: 'Cutscene definition CRUD' },
+    { name: 'Lore', description: 'Lore page CRUD' },
+    { name: 'Game rules', description: 'World-wide numbers in one object, one section per feature' },
+    { name: 'Sets', description: 'Item sets, their bonuses and looks' },
+    { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
+    { name: 'Factions', description: 'Groups players gain and lose standing with' },
+    { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
+    { name: 'Arenas', description: 'Where teams of players fight each other' },
+    { name: 'Emotes', description: 'Emotes and victory poses' },
+    { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
     { name: 'Skills', description: 'Skill definition CRUD and per-class slot schedules' },
     { name: 'World', description: 'World map tile CRUD' },
-    { name: 'Assets', description: 'Game imagery — kind registry, coverage audit, and upload/delete. PNG, or WebP for the kind `map-sheet`. The `set` and `shop` kinds exist in the game but are not managed here yet; GET /api/admin/assets lists them under `deferred` with the reason. Assets are live and unversioned: they are not part of ContentSnapshot, so uploads bypass the draft/publish/deploy flow and take effect immediately.' },
+    { name: 'Assets', description: 'Game imagery — kind registry, coverage audit, and upload/delete. PNG, or WebP for the kind `map-sheet`. Assets are live and unversioned: they are not part of ContentSnapshot, so uploads bypass the draft/publish/deploy flow and take effect immediately.' },
     { name: 'Versions', description: 'Content versioning' },
     { name: 'Players', description: 'Player management' },
     { name: 'Staff tools', description: 'Gifts, broadcasts and the player inspector. Browser session only: API tokens get 403. Gifts also need a super admin.' },
@@ -720,6 +1158,8 @@ export const adminSwaggerSpec = {
                 uptime: { type: 'number' },
                 openReports: { type: 'number' },
                 sharedDevicesToReview: { type: 'number' },
+                themesWaiting: { type: 'number' },
+                places: { type: 'object', description: 'WorldPlacesCount in shared/src/systems/WorldPlacesTypes.ts' },
               },
             } } },
           },
@@ -733,6 +1173,30 @@ export const adminSwaggerSpec = {
         description: 'Fights, what each party is doing, characters by zone, the fullest rooms, memory and the longest delay. Names no player.',
         responses: {
           200: { description: 'LiveOverview in shared/src/systems/LiveOverviewTypes.ts', content: { 'application/json': { schema: { type: 'object' } } } },
+        },
+      },
+    },
+    '/api/admin/world-places': {
+      get: {
+        tags: ['Players'],
+        summary: 'How full the world is, and its limit',
+        description: 'A place is held by a character that isn\'t suspended and is online now or was in the game in the last `settings.activeDays` days. Once `full`, new players need an invite.',
+        responses: {
+          200: { description: 'WorldPlacesReport in shared/src/systems/WorldPlacesTypes.ts', content: { 'application/json': { schema: { type: 'object' } } } },
+        },
+      },
+      put: {
+        tags: ['Players'],
+        summary: 'Change the limit (super admins)',
+        description: 'Applies at once. Nobody who has a character is ever kept out. A field left out keeps its value.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: {
+          playerCap: { type: 'integer', minimum: 1, maximum: 100_000, nullable: true, description: 'Null is no limit' },
+          activeDays: { type: 'integer', minimum: 1, maximum: 365 },
+        } } } } },
+        responses: {
+          200: { description: 'Saved; the report again' },
+          400: { description: 'Out of range' },
+          403: { description: 'Not a super admin' },
         },
       },
     },
@@ -786,7 +1250,7 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Overview'],
         summary: 'Game totals report',
-        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, what became of each item, gold by reason, skills equipped and how players group up. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
+        description: 'XP per hour by class, fights won and lost by zone, encounter, dungeon floor, room and party, what became of each item, gold by reason and where it all is, what items sell for on the Market, skills equipped and how players group up. Names no player; staff and dev bots are left out. Days are UTC. See docs/architecture/analytics.md.',
         parameters: [{ name: 'days', in: 'query', schema: { type: 'integer', enum: [7, 30, 90], default: 30 } }],
         responses: {
           200: { description: 'The report (OutcomeReport in shared/src/systems/OutcomeTypes.ts)', content: { 'application/json': { schema: { type: 'object' } } } },
@@ -818,6 +1282,16 @@ export const adminSwaggerSpec = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/AdminMe' } } },
           },
         },
+      },
+    },
+    '/api/admin/accounts/{email}/theme-author': {
+      put: {
+        tags: ['Themes'],
+        summary: 'Let a player send themes in, or stop it',
+        description: 'Stopping it keeps the themes that are already waiting.',
+        parameters: [{ name: 'email', in: 'path', required: true, schema: { type: 'string' }, description: 'URL-encoded account email' }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['allowed'], properties: { allowed: { type: 'boolean' } } } } } },
+        responses: { 200: { description: 'Saved' }, 400: { description: 'allowed is not true or false' }, 404: { description: 'No such account' } },
       },
     },
     '/api/admin/accounts/{email}/role': {
@@ -1114,6 +1588,32 @@ export const adminSwaggerSpec = {
       },
     },
 
+    '/api/admin/boss-schedules': {
+      get: { tags: ['Timed bosses'], summary: 'List all timed bosses', responses: { 200: { description: 'All timed bosses keyed by ID' } } },
+    },
+    '/api/admin/boss-schedules/{id}': {
+      put: {
+        tags: ['Timed bosses'],
+        summary: 'Add or update a timed boss',
+        description: 'A later start time for a boss that is up counts as a new appearance, so everyone can be paid again.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the room, encounter and items are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/BossSchedule' } } } },
+        responses: { 200: { description: 'Timed boss saved, returns all timed bosses' }, 400: { description: 'The problems found' } },
+      },
+      delete: {
+        tags: ['Timed bosses'],
+        summary: 'Delete a timed boss',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        responses: { 200: { description: 'Timed boss deleted, returns all timed bosses' }, 400: { description: 'Timed boss not found' } },
+      },
+    },
+
     '/api/admin/map-scenery': {
       get: {
         tags: ['Map scenery'],
@@ -1152,6 +1652,242 @@ export const adminSwaggerSpec = {
       },
     },
 
+    // ── Game rules ──
+    '/api/admin/game-rules': {
+      get: {
+        tags: ['Game rules'],
+        summary: 'The live world-wide numbers, one section per feature',
+        responses: { 200: { description: '{ gameRules }, with null for a section that is off' } },
+      },
+      put: {
+        tags: ['Game rules'],
+        summary: 'Change sections of the game rules',
+        description: 'Only the sections sent change, and in them only the fields sent. null turns a section off; turning one on needs all its fields. A section saved by a newer version of the game, which this one does not know, can only be cleared with null.',
+        parameters: [
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object',
+            properties: {
+              mentoring: { type: 'object', nullable: true, description: 'Extra XP while a mentor and a new player fight together.', properties: ruleProperties(MENTORING_RULE_INFO) },
+              economy: { type: 'object', nullable: true, description: 'What selling pays, and the numbers of the player Market. Each shop has its own percents, on the shop.', properties: ruleProperties(ECONOMY_RULE_INFO) },
+              guildLevels: { type: 'object', nullable: true, description: 'Guild XP from kills and dungeon clears, the levels it makes and the perks they buy.', properties: guildLevelsProperties },
+              soloHelp: { type: 'object', nullable: true, description: 'How much of the level gap a lone fighter of each class is spared against monsters above their level, in rooms. At least one class must be above 0.', properties: ruleProperties(SOLO_HELP_RULE_INFO) },
+            },
+            example: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
+          } } },
+        },
+        responses: {
+          200: { description: 'Saved, returns { gameRules }' },
+          400: { description: 'Unknown section or field, or a value out of bounds' },
+        },
+      },
+    },
+
+    // ── Sets ──
+    '/api/admin/sets': {
+      get: { tags: ['Sets'], summary: 'List all sets', responses: { 200: { description: 'All set definitions keyed by ID' } } },
+    },
+    '/api/admin/sets/{id}': {
+      put: {
+        tags: ['Sets'],
+        summary: 'Add or update a set',
+        description: 'Replaces the whole set, so a tier sent without its look loses it.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/SetDefinition' } } } },
+        responses: { 200: { description: 'Set saved, returns all sets' }, 400: { description: 'The problems found, such as an item that is already in another set for the same class' } },
+      },
+      delete: {
+        tags: ['Sets'],
+        summary: 'Delete a set',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Set deleted, returns all sets' }, 400: { description: 'Set not found' } },
+      },
+    },
+
+    // ── Emotes ──
+    '/api/admin/emotes': {
+      get: { tags: ['Emotes'], summary: 'List all emotes and victory poses', responses: { 200: { description: 'All emotes keyed by ID' } } },
+    },
+    '/api/admin/emotes/{id}': {
+      put: {
+        tags: ['Emotes'],
+        summary: 'Add or update an emote or victory pose',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/EmoteDefinition' } } } },
+        responses: { 200: { description: 'Emote saved, returns all emotes' }, 400: { description: 'The problems found, too many emotes, or a class that already has a pose of its own' } },
+      },
+      delete: {
+        tags: ['Emotes'],
+        summary: 'Delete an emote or victory pose',
+        description: 'Players who picked it as their pose keep it in their save and do their class\'s own meanwhile.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Emote deleted, returns all emotes' }, 400: { description: 'Emote not found' } },
+      },
+    },
+    // ── Cosmetics ──
+    '/api/admin/cosmetics': {
+      get: { tags: ['Cosmetics'], summary: 'List all cosmetics', responses: { 200: { description: 'All cosmetics keyed by ID' } } },
+    },
+    '/api/admin/cosmetics/{id}': {
+      put: {
+        tags: ['Cosmetics'],
+        summary: 'Add or update a cosmetic',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/CosmeticDefinition' } } } },
+        responses: { 200: { description: 'Cosmetic saved, returns all cosmetics' }, 400: { description: 'The problems found, or the shop that sells it when its new kind can\'t be sold' } },
+      },
+      delete: {
+        tags: ['Cosmetics'],
+        summary: 'Delete a cosmetic',
+        description: 'Players who own it keep it in their save, unseen, and have it again if the id comes back.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it, or a season or an arena tournament gives it or is still running with it as a prize' } },
+      },
+    },
+    // ── Factions ──
+    '/api/admin/factions': {
+      get: { tags: ['Factions'], summary: 'List all factions', responses: { 200: { description: 'All factions keyed by ID' } } },
+    },
+    '/api/admin/factions/{id}': {
+      put: {
+        tags: ['Factions'],
+        summary: 'Add or update a faction',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the rivals, titles and gates are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/FactionDefinition' } } } },
+        responses: { 200: { description: 'Faction saved, returns all factions' }, 400: { description: 'The problems found, or a quest or shop that asks for a tier it no longer has' } },
+      },
+      delete: {
+        tags: ['Factions'],
+        summary: 'Delete a faction',
+        description: 'Players keep their standing with it in their save, unseen, and have it again if the id comes back.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Faction deleted, returns all factions' }, 400: { description: 'Faction not found, or a monster, quest, shop or other faction names it' } },
+      },
+    },
+    // ── Seasons ──
+    '/api/admin/seasons': {
+      get: { tags: ['Seasons'], summary: 'List all seasons', responses: { 200: { description: 'All seasons keyed by ID' } } },
+    },
+    '/api/admin/seasons/{id}': {
+      put: {
+        tags: ['Seasons'],
+        summary: 'Add or update a season',
+        description: 'A season under way takes new texts and prizes at once, and keeps its dates, ladders and what they count.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the prizes and other seasons are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/SeasonDefinition' } } } },
+        responses: { 200: { description: 'Season saved, returns all seasons' }, 400: { description: 'The problems found' } },
+      },
+      delete: {
+        tags: ['Seasons'],
+        summary: 'Delete a season',
+        description: 'One under way still runs to its end and gives its prizes.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Season deleted, returns all seasons' }, 400: { description: 'Season not found' } },
+      },
+    },
+    '/api/admin/season-status': {
+      get: { tags: ['Seasons'], summary: 'The season under way on this server with its standings, the next one and the last few', responses: { 200: { description: 'The status' } } },
+    },
+    '/api/admin/season-status/end': {
+      post: {
+        tags: ['Seasons'], security: [{ sessionCookie: [] }],
+        summary: 'End the season under way now, for super admins. That run never starts again',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: {
+            type: 'object', required: ['occurrence', 'award'],
+            properties: { occurrence: { type: 'string', description: 'From the status' }, award: { type: 'boolean', description: 'Whether to give the prizes' } },
+          } } },
+        },
+        responses: { 200: { description: 'The status now' }, 400: { description: 'A field is missing' }, 409: { description: 'That season is already over, or an arena round of it is being fought' } },
+      },
+    },
+    // ── Arenas ──
+    '/api/admin/arenas': {
+      get: { tags: ['Arenas'], summary: 'List all arenas', responses: { 200: { description: 'All arenas keyed by ID' } } },
+    },
+    '/api/admin/arenas/{id}': {
+      put: {
+        tags: ['Arenas'],
+        summary: 'Add or update an arena',
+        description: 'Teams and ratings stay. A tournament that teams have entered goes on as it was.',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' }, description: 'Edit this draft. In a draft the prizes are checked when it is validated or published.' },
+        ],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ArenaDefinition' } } } },
+        responses: { 200: { description: 'Arena saved, returns all arenas' }, 400: { description: 'The problems found' } },
+      },
+      delete: {
+        tags: ['Arenas'],
+        summary: 'Delete an arena',
+        description: 'Players no longer see it. Its teams and ratings come back with an arena of the same id.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Arena deleted, returns all arenas' }, 400: { description: 'Arena not found, or a season has a ladder of it' } },
+      },
+    },
+    '/api/admin/arena-status': {
+      get: { tags: ['Arenas'], summary: 'For each arena on this server, its teams in numbers, the next round and its tournaments', responses: { 200: { description: 'The status' } } },
+    },
+    // ── Themes ──
+    '/api/admin/themes': {
+      get: { tags: ['Themes'], summary: 'List all themes', responses: { 200: { description: 'All theme definitions keyed by ID' } } },
+    },
+    '/api/admin/themes/{id}': {
+      put: {
+        tags: ['Themes'],
+        summary: 'Add or update a theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ThemeDefinition' } } } },
+        responses: { 200: { description: 'Theme saved, returns all themes' }, 400: { description: 'The problems found, as one error and as a list' } },
+      },
+      delete: {
+        tags: ['Themes'],
+        summary: 'Delete a theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Theme deleted, returns all themes' }, 400: { description: 'Theme not found' } },
+      },
+    },
+    '/api/admin/theme-submissions': {
+      get: { tags: ['Themes'], summary: 'List themes sent in by players', description: 'Answered ones are deleted after 90 days.', responses: { 200: { description: 'submissions: every submission, newest first' } } },
+    },
+    '/api/admin/theme-submissions/{id}/accept': {
+      post: {
+        tags: ['Themes'],
+        summary: 'Add a waiting theme to a draft, or an accepted one to another draft',
+        description: 'Never live: the theme reaches players when that draft is published and deployed. Its id is made by the server, and its credit is the author\'s name only if they asked for that. The author is told the first time only.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['versionId'], properties: { versionId: { type: 'string', description: 'A draft' } } } } } },
+        responses: { 200: { description: 'themeId: the theme it became' }, 400: { description: 'No draft given, the version is published, or the theme no longer passes the checks' }, 404: { description: 'No such version' }, 409: { description: 'Declined, withdrawn or gone, or accepted before and already in that draft' } },
+      },
+    },
+    '/api/admin/theme-submissions/{id}/decline': {
+      post: {
+        tags: ['Themes'],
+        summary: 'Decline a waiting theme',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['reason'], properties: { reason: { type: 'string', maxLength: MAX_THEME_DECLINE_REASON, description: 'Sent to the author' } } } } } },
+        responses: { 200: { description: 'Declined' }, 400: { description: 'No reason given, or it is too long' }, 409: { description: 'Already answered, or gone' } },
+      },
+    },
+    '/api/admin/theme-submissions/{id}': {
+      delete: {
+        tags: ['Themes'],
+        summary: 'Delete a submission now, for example when its author asks for their data to be deleted',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Deleted. The author is not told.' }, 404: { description: 'No such submission' } },
+      },
+    },
+
     // ── Cutscenes ──
     '/api/admin/cutscenes': {
       get: {
@@ -1187,6 +1923,45 @@ export const adminSwaggerSpec = {
         responses: {
           200: { description: 'Cutscene deleted, returns all cutscenes' },
           400: { description: 'Cutscene not found' },
+        },
+      },
+    },
+
+    // ── Lore ──
+    '/api/admin/lore': {
+      get: {
+        tags: ['Lore'],
+        summary: 'List all lore pages',
+        responses: { 200: { description: 'All lore pages keyed by ID' } },
+      },
+    },
+    '/api/admin/lore/{id}': {
+      put: {
+        tags: ['Lore'],
+        summary: 'Add or update a lore page',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/LoreDefinition' } } },
+        },
+        responses: {
+          200: { description: 'Page saved, returns all lore pages' },
+          400: { description: 'The problems found, as one error and as a list' },
+        },
+      },
+      delete: {
+        tags: ['Lore'],
+        summary: 'Delete a lore page',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } },
+        ],
+        responses: {
+          200: { description: 'Page deleted, returns all lore pages' },
+          400: { description: 'Lore page not found' },
         },
       },
     },
@@ -1502,31 +2277,18 @@ export const adminSwaggerSpec = {
       get: {
         tags: ['Assets'],
         summary: 'Describe every asset kind',
-        description: 'The shared ASSET_KIND_INFO registry — what kinds exist, where they are served from, how they are keyed, and the upload size ceiling. Clients should read kinds from here rather than hard-coding them. Kinds the game has but this API does not manage yet come back under `deferred` instead of `kinds`.',
+        description: 'The shared ASSET_KIND_INFO registry — what kinds exist, where they are served from, how they are keyed, and the upload size ceiling. Clients should read kinds from here rather than hard-coding them.',
         responses: {
           200: {
             description: 'Kind registry',
             content: { 'application/json': { schema: {
               type: 'object',
-              required: ['kinds', 'deferred', 'maxBytes'],
+              required: ['kinds', 'maxBytes'],
               properties: {
                 kinds: {
                   type: 'object',
-                  description: 'Managed kinds, keyed by asset kind. Only these are valid on the routes below.',
+                  description: 'Every kind, keyed by asset kind. Only these are valid on the routes below.',
                   additionalProperties: { $ref: '#/components/schemas/AssetKindInfo' },
-                },
-                deferred: {
-                  type: 'array',
-                  description: 'Kinds that exist in the game and are still served statically, but are not managed through this API yet. Sending one to any /assets route returns 400.',
-                  items: {
-                    type: 'object',
-                    required: ['kind', 'label', 'reason'],
-                    properties: {
-                      kind: { type: 'string', example: 'shop' },
-                      label: { type: 'string', example: 'Shop' },
-                      reason: { type: 'string', description: 'Why the kind is held back' },
-                    },
-                  },
                 },
                 maxBytes: { type: 'number', description: 'Maximum upload size in bytes', example: 524288 },
               },
@@ -1541,7 +2303,7 @@ export const adminSwaggerSpec = {
         summary: 'Audit which content is missing artwork',
         description: 'Joins every asset folder against the content expected to have art in it. Accounts for the fallback chains the client actually walks, so an id with no art of its own can still report that it renders real art via another kind.',
         parameters: [
-          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
+          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
           { name: 'includeEntries', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "Set to 'true' to include the per-id entries array on each kind" },
           { name: 'missingOnly', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "With includeEntries, set to 'true' to list only ids that have no art of their own" },
           { name: 'limit', in: 'query', required: false, schema: { type: 'number' }, description: 'Cap on entries per kind. Defaults to 500.' },
@@ -1564,7 +2326,7 @@ export const adminSwaggerSpec = {
         summary: 'List every stored asset of one kind',
         description: 'Reads the kind\'s folder and returns full metadata per file, sorted by id. A kind with no folder yet simply returns an empty list.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
         ],
         responses: {
           200: {
@@ -1589,7 +2351,7 @@ export const adminSwaggerSpec = {
         tags: ['Assets'],
         summary: 'Metadata for one asset',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Format varies by kind — see idFormat on GET /api/admin/assets' },
         ],
         responses: {
@@ -1611,7 +2373,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload or replace an image',
         description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG, or a real WebP for the kind `map-sheet` — the header is verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Letters, numbers, spaces, dots, dashes, and underscores only; no `..` runs' },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -1641,7 +2403,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete an asset',
         description: 'Idempotent — deleting art that is not there still succeeds, with `removed: false`.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -1669,7 +2431,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload artwork (deprecated)',
         description: 'Deprecated alias kept so an older client build does not break mid-deploy. Use POST /api/admin/assets/{kind}/{id}, which returns the stored asset metadata and reports oversized uploads as a JSON 400.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         requestBody: {
@@ -1692,7 +2454,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete artwork (deprecated)',
         description: 'Deprecated alias. Use DELETE /api/admin/assets/{kind}/{id}, which also reports whether a file was actually removed.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'set', 'shop', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {
@@ -1805,7 +2567,7 @@ export const adminSwaggerSpec = {
         tags: ['Versions'],
         summary: 'Deploy a published version to the live game',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Version deployed, returns relocated player count, and warnings when a live cutscene now names something that is gone' } },
+        responses: { 200: { description: 'Version deployed, returns relocated player count, warnings when a live cutscene or lore page now names something that is gone, and backup ({ id, name }): the version made to keep live edits that the replaced version did not hold' } },
       },
     },
 
@@ -1996,8 +2758,8 @@ export const adminSwaggerSpec = {
     '/api/admin/staff-options': {
       get: {
         tags: ['Staff tools'], security: [{ sessionCookie: [] }],
-        summary: 'Live guilds, zones and items for the gift and broadcast forms',
-        responses: { 200: { description: 'guilds, zones and items' } },
+        summary: 'Live guilds, zones and items for the gift and broadcast forms, and the channels this server has set up',
+        responses: { 200: { description: 'guilds, zones, items and channels' } },
       },
     },
     '/api/admin/gifts': {
@@ -2095,7 +2857,7 @@ export const adminSwaggerSpec = {
             text: { type: 'string', maxLength: 500 },
             critical: { type: 'boolean' },
             topic: { type: 'string', enum: ['general', 'world_event'], description: 'World event news goes only to players who have it on, at most 3 times in 24 hours' },
-            channels: { type: 'array', items: { type: 'string', enum: ['browser_push', 'email'] } },
+            channels: { type: 'array', items: { type: 'string', enum: ['browser_push', 'email', 'discord'] }, description: 'Refused for discord when the server has not set it up' },
           },
         } } } },
         responses: { 200: { description: 'The preview, valid for 10 minutes' }, 400: { description: 'Refused, with the reason' } },
@@ -2112,6 +2874,25 @@ export const adminSwaggerSpec = {
         summary: 'Log and open a read-only view of a player\'s game (super admin). It lasts an hour',
         requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['username'], properties: { username: { type: 'string' } } } } } },
         responses: { 200: { description: 'The view. Its page is /?view={id}, for the same signed-in admin only' }, 404: { description: 'No such player' }, 409: { description: 'The player is suspended or has no character' } },
+      },
+    },
+    '/api/admin/market': {
+      get: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Lots on the players\' Market and its sales of the last 30 days, with names',
+        parameters: [
+          { name: 'search', in: 'query', schema: { type: 'string' }, description: 'Part of an item\'s, seller\'s or buyer\'s name' },
+          { name: 'sort', in: 'query', schema: { type: 'string', enum: Object.keys(MARKET_STAFF_SORTS), default: 'newest' } },
+        ],
+        responses: { 200: { description: `At most ${MARKET_STAFF_ROWS} lots and ${MARKET_STAFF_ROWS} sales, how many fit in all, and each item's name and full value` } },
+      },
+    },
+    '/api/admin/market/{id}/return': {
+      post: {
+        tags: ['Staff tools'], security: [{ sessionCookie: [] }],
+        summary: 'Take a lot off the Market and give it back to its seller, who is told',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 200: { description: 'The lot' }, 404: { description: 'It was sold or taken down already' } },
       },
     },
     '/api/admin/players/{username}/state': {
@@ -2288,7 +3069,7 @@ export const gameSwaggerSpec = {
       get: {
         tags: ['Game'],
         summary: 'Get world data (all tiles)',
-        description: 'Returns all tiles. Client handles fog of war via state.unlocked.',
+        description: 'Returns all tiles. Client handles fog of war via state.unlocked. Harvest nodes come without their loot.',
         responses: { 200: { description: 'World data with tiles and start position' } },
       },
     },
@@ -2339,6 +3120,7 @@ export const gameSwaggerSpec = {
                 role: { type: 'string', enum: ['live', 'staging'] },
                 name: { type: 'string', description: 'Set by the operator; empty when unset' },
                 gameVersion: { type: 'string' },
+                worldFull: { type: 'boolean', enum: [true], description: 'New players need an invite. Left out while there is room, and on an invite-only server' },
               },
             } } },
           },

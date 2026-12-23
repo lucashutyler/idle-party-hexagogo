@@ -3,12 +3,15 @@ import { isTimedSkill } from './SkillTypes.js';
 import type { SkillDefinition } from './SkillTypes.js';
 import { COMBAT_PACE } from './CombatPace.js';
 import { baseItemId } from './ItemVariants.js';
+import { ELEMENT_RESIST_FIELDS, elementResistTexts } from './Elements.js';
+import type { ElementResistBonuses } from './Elements.js';
 import { STATUS_RESIST_FIELDS, statusResistTexts } from './StatusResist.js';
 import type { StatusResistBonuses } from './StatusResist.js';
+import type { SetLook } from './SetLooks.js';
 
 // --- Types ---
 
-export interface SetBonuses extends StatusResistBonuses {
+export interface SetBonuses extends StatusResistBonuses, ElementResistBonuses {
   /** Lower active skill cooldowns by X seconds. */
   cooldownReduction?: number;
   /** X% increased damage (applied after flat damage calc, stacks additively). */
@@ -43,6 +46,8 @@ export interface SetBonuses extends StatusResistBonuses {
 export interface SetBreakpoint {
   piecesRequired: number;
   bonuses: SetBonuses;
+  /** Shown on the wearer's portrait. No part of a fight reads it. */
+  look?: SetLook;
 }
 
 export interface SetDefinition {
@@ -93,7 +98,7 @@ export function normalizeBreakpoints(breakpoints: SetBreakpoint[], itemCount: nu
     const pieces = Math.max(1, Math.min(itemCount || 1, Math.floor(bp.piecesRequired)));
     if (seen.has(pieces)) continue;
     seen.add(pieces);
-    result.push({ piecesRequired: pieces, bonuses: { ...bp.bonuses } });
+    result.push({ piecesRequired: pieces, bonuses: { ...bp.bonuses }, ...(bp.look != null && { look: { ...bp.look } }) });
   }
   result.sort((a, b) => a.piecesRequired - b.piecesRequired);
   return result;
@@ -150,6 +155,19 @@ export function findSetConflicts(
   return errors;
 }
 
+/** The sets this class can activate that it wears pieces of, with how many. Enhanced copies count as their base item. */
+export function wornSets(
+  equipment: Record<string, string | null>,
+  sets: Record<string, SetDefinition>,
+  className?: string | null,
+): { set: SetDefinition; count: number }[] {
+  const worn = new Set(Object.values(equipment).flatMap(itemId => (itemId ? [baseItemId(itemId)] : [])));
+  return Object.values(sets)
+    .filter(set => setAppliesToClass(set, className))
+    .map(set => ({ set, count: set.itemIds.filter(id => worn.has(id)).length }))
+    .filter(({ count }) => count > 0);
+}
+
 // --- Set bonus computation ---
 
 /**
@@ -166,13 +184,8 @@ export function computeActiveSetBonuses(
   sets: Record<string, SetDefinition>,
   className?: string | null,
 ): { activeSetIds: string[]; bonuses: SetBonuses } {
-  const equippedItemIds = new Set<string>();
-  for (const itemId of Object.values(equipment)) {
-    if (itemId) equippedItemIds.add(baseItemId(itemId));
-  }
-
   const activeSetIds: string[] = [];
-  const combined: Required<SetBonuses> = {
+  const combined: Required<Omit<SetBonuses, keyof ElementResistBonuses>> & ElementResistBonuses = {
     cooldownReduction: 0,
     damagePercent: 0,
     damageResistancePercent: 0,
@@ -189,16 +202,7 @@ export function computeActiveSetBonuses(
     grantedSkillIds: [],
   };
 
-  for (const set of Object.values(sets)) {
-    if (set.itemIds.length === 0) continue;
-    if (!setAppliesToClass(set, className)) continue;
-
-    let count = 0;
-    for (const id of set.itemIds) {
-      if (equippedItemIds.has(id)) count++;
-    }
-    if (count === 0) continue;
-
+  for (const { set, count } of wornSets(equipment, sets, className)) {
     const bp = getActiveBreakpoint(set, count);
     if (!bp) continue;
 
@@ -216,6 +220,10 @@ export function computeActiveSetBonuses(
     combined.flatHp += b.flatHp ?? 0;
     combined.percentHp += b.percentHp ?? 0;
     for (const field of STATUS_RESIST_FIELDS) combined[field] += b[field] ?? 0;
+    for (const field of ELEMENT_RESIST_FIELDS) {
+      const resist = b[field] ?? 0;
+      if (resist > 0) combined[field] = (combined[field] ?? 0) + resist;
+    }
     if (b.grantedSkillIds) {
       for (const skillId of b.grantedSkillIds) {
         if (!combined.grantedSkillIds.includes(skillId)) combined.grantedSkillIds.push(skillId);
@@ -257,7 +265,7 @@ export function computeGrantedSkillIds(
 
 /**
  * Merge set flat bonuses into equipment bonuses.
- * Returns a new EquipmentBonuses with set bonuses added. Status resistance stays the gear's own:
+ * Returns a new EquipmentBonuses with set bonuses added. Resistances stay the gear's own:
  * combat adds the set's share itself.
  */
 export function mergeSetBonusesIntoEquip(
@@ -321,6 +329,17 @@ export function getSetsForItem(
   return result;
 }
 
+/** The sets `className` can activate that have a piece among `itemKeys`, keyed by set id. Enhanced copies count. */
+export function getSetsWithPieces(
+  itemKeys: Set<string>,
+  sets: Record<string, SetDefinition>,
+  className: string | null,
+): Record<string, SetDefinition> {
+  const held = baseIds(itemKeys);
+  return Object.fromEntries(Object.entries(sets)
+    .filter(([, set]) => setAppliesToClass(set, className) && set.itemIds.some(id => held.has(id))));
+}
+
 function baseIds(keys: Set<string> | undefined): Set<string> {
   return new Set([...(keys ?? [])].map(baseItemId));
 }
@@ -336,6 +355,8 @@ function cooldownReductionText(reduction: number, skills: Record<string, SkillDe
   if (skills && !Object.values(skills).some(isTimedSkill)) return `-${reduction} action${reduction === 1 ? '' : 's'} Active CD`;
   return `-${Math.round(reduction * COMBAT_PACE.clock * 10) / 10}s skill charge`;
 }
+
+export const NO_SET_BONUS = 'No bonus';
 
 /**
  * Get a human-readable description of set bonuses.
@@ -358,13 +379,13 @@ export function getSetBonusText(bonuses: SetBonuses, skills?: Record<string, Ski
   }
   if (bonuses.flatHp) parts.push(`+${bonuses.flatHp} HP`);
   if (bonuses.percentHp) parts.push(`+${bonuses.percentHp}% HP`);
-  parts.push(...statusResistTexts(bonuses));
+  parts.push(...elementResistTexts(bonuses), ...statusResistTexts(bonuses));
   if (bonuses.grantedSkillIds) {
     for (const skillId of bonuses.grantedSkillIds) {
       parts.push(`Grants skill: ${skills?.[skillId]?.name ?? skillId}`);
     }
   }
-  return parts.join(', ') || 'No bonus';
+  return parts.join(', ') || NO_SET_BONUS;
 }
 
 /**

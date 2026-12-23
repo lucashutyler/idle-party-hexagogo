@@ -42,8 +42,17 @@ const SECTION_TABS: Record<ContentSection, TabId> = {
   skills: 'skills',
   skillSlotSchedules: 'skills',
   worldEvents: 'world-events',
+  bossSchedules: 'boss-schedules',
   mapScenery: 'maps',
   cutscenes: 'cutscenes',
+  lore: 'lore',
+  themes: 'themes',
+  cosmetics: 'cosmetics',
+  seasons: 'seasons',
+  arenas: 'arenas',
+  factions: 'factions',
+  emotes: 'emotes',
+  gameRules: 'game-rules',
   designNotes: 'versions',
 };
 
@@ -51,7 +60,8 @@ import type { Tab } from './tabs/Tab';
 import { OverviewTab } from './tabs/OverviewTab';
 import { AnalyticsTab } from './tabs/AnalyticsTab';
 import { AccountsTab } from './tabs/AccountsTab';
-import { InviteListTab } from './tabs/InviteListTab';
+import { NewPlayersTab } from './tabs/NewPlayersTab';
+import { MarketTab } from './tabs/MarketTab';
 import { MonstersTab } from './tabs/MonstersTab';
 import { ItemsTab } from './tabs/ItemsTab';
 import { SetsTab } from './tabs/SetsTab';
@@ -64,9 +74,18 @@ import { ZonesTab } from './tabs/ZonesTab';
 import { EncountersTab } from './tabs/EncountersTab';
 import { TileTypesTab } from './tabs/TileTypesTab';
 import { DungeonsTab } from './tabs/DungeonsTab';
+import { BossSchedulesTab } from './tabs/BossSchedulesTab';
 import { WorldEventsTab } from './tabs/WorldEventsTab';
 import { GuildWarTab } from './tabs/GuildWarTab';
+import { GameRulesTab } from './tabs/GameRulesTab';
 import { CutscenesTab } from './tabs/CutscenesTab';
+import { LoreTab } from './tabs/LoreTab';
+import { ThemesTab } from './tabs/ThemesTab';
+import { CosmeticsTab } from './tabs/CosmeticsTab';
+import { SeasonsTab } from './tabs/SeasonsTab';
+import { ArenasTab } from './tabs/ArenasTab';
+import { FactionsTab } from './tabs/FactionsTab';
+import { EmotesTab } from './tabs/EmotesTab';
 import { SimulatorTab } from './tabs/SimulatorTab';
 import { MapTab } from './tabs/MapTab';
 import { MapsTab } from './tabs/MapsTab';
@@ -86,7 +105,6 @@ export class AdminApp implements AdminContext {
   me: AdminMe | null = null;
   overview: OverviewData | null = null;
   accounts: AccountData[] = [];
-  private inviteOnly = false;
   private serverInfo: ServerInfo | null = null;
   private stopSharingHeight = () => {};
   versions: ContentVersion[] = [];
@@ -101,7 +119,8 @@ export class AdminApp implements AdminContext {
     'reports':    new ReportsTab(),
     'gifts':      new GiftsTab(),
     'broadcast':  new BroadcastTab(),
-    'invite-list': new InviteListTab(),
+    'market':     new MarketTab(),
+    'invite-list': new NewPlayersTab(),
     'monsters':   new MonstersTab(),
     'items':      new ItemsTab(),
     'sets':       new SetsTab(),
@@ -115,8 +134,17 @@ export class AdminApp implements AdminContext {
     'tile-types': new TileTypesTab(),
     'dungeons':   new DungeonsTab(),
     'world-events': new WorldEventsTab(),
+    'boss-schedules': new BossSchedulesTab(),
     'guild-war':  new GuildWarTab(),
+    'game-rules': new GameRulesTab(),
     'cutscenes':  new CutscenesTab(),
+    'lore':       new LoreTab(),
+    'themes':     new ThemesTab(),
+    'cosmetics':  new CosmeticsTab(),
+    'seasons':    new SeasonsTab(),
+    'arenas':     new ArenasTab(),
+    'factions':   new FactionsTab(),
+    'emotes':     new EmotesTab(),
     'simulator':  new SimulatorTab(),
     'maps':       new MapsTab(),
     'map':        new MapTab(),
@@ -154,19 +182,17 @@ export class AdminApp implements AdminContext {
     }
 
     try {
-      const [me, overview, accountsData, versionsData, inviteListData] = await Promise.all([
+      const [me, overview, accountsData, versionsData] = await Promise.all([
         fetchAdmin<AdminMe>('/api/admin/me'),
         fetchAdmin<OverviewData>('/api/admin/overview'),
         fetchAdmin<{ accounts: AccountData[] }>('/api/admin/accounts'),
         fetchAdmin<{ versions: ContentVersion[]; activeVersionId: string | null }>('/api/admin/versions'),
-        fetchAdmin<{ inviteOnly: boolean }>('/api/admin/invite-list'),
       ]);
       this.me = me;
       this.overview = overview;
       this.accounts = accountsData.accounts;
       this.versions = versionsData.versions;
       this.activeVersionId = versionsData.activeVersionId ?? null;
-      this.inviteOnly = inviteListData.inviteOnly;
 
       const savedVersionId = sessionStorage.getItem('adminVersionId');
       const savedIsLive = savedVersionId === LIVE_VERSION_ID;
@@ -287,9 +313,9 @@ export class AdminApp implements AdminContext {
 
   // ---- Rendering ----
 
-  /** TABS filtered to what should actually be shown/reachable — hides 'invite-list' unless INVITE_ONLY is on, and 'gifts' from plain admins. */
+  /** TABS filtered to what should actually be shown/reachable — hides 'gifts' from plain admins. */
   private visibleTabs(): TabDef[] {
-    return TABS.filter(t => (t.id !== 'invite-list' || this.inviteOnly) && (t.id !== 'gifts' || !!this.me?.isSuperAdmin));
+    return TABS.filter(t => t.id !== 'gifts' || !!this.me?.isSuperAdmin);
   }
 
   private renderShell(): void {

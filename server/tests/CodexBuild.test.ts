@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { deflateRawSync } from 'zlib';
-import type { CodexSaveData, EncounterDefinition, MonsterDefinition, ServerCodexMessage, ShopDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
+import type { CodexSaveData, CosmeticDefinition, EncounterDefinition, LoreDefinition, MonsterDefinition, ServerCodexMessage, ShopDefinition, WorldTileDefinition } from '@idle-party-rpg/shared';
 import { CodexKnowledge } from '../src/game/codex/CodexKnowledge.js';
 import { buildCodexMessage, codexContentIndex } from '../src/game/codex/CodexBuild.js';
 import type { CodexContent } from '../src/game/codex/CodexBuild.js';
@@ -17,8 +17,42 @@ function build(content: CodexContent, save: CodexSaveData, unlocked: readonly st
   return { reply: buildCodexMessage({ knowledge, unlocked, kills, version: 'v1', cutscenes: [] }, content), knowledge };
 }
 
+describe('the looks a visited shop sells', () => {
+  it('come with their price, without lines that can\'t be sold, and only once it is visited', () => {
+    const content = codexContent();
+    const cosmetics: Record<string, CosmeticDefinition> = { moss: { id: 'moss', kind: 'dye', name: 'Moss', colors: ['#446633'] }, early: { id: 'early', kind: 'title', name: 'the Early' } };
+    const stall: ShopDefinition = { id: 'mill_post', name: 'Stall', inventory: [], cosmetics: ['moss', 'early', 'gone'].map(cosmeticId => ({ cosmeticId, price: 40 })) };
+    Object.assign(content, { getShop: () => stall, getCosmetic: (id: string) => cosmetics[id] });
+    expect(build(content, { shops: ['mill_post'] }, ['field', 'mill']).reply.shops).toEqual([
+      { id: 'mill_post', name: 'Stall', stock: [], hires: [], cosmetics: [{ cosmeticId: 'moss', price: 40, cosmetic: cosmetics.moss }] },
+    ]);
+    expect(JSON.stringify(build(content, {}, ['field', 'mill']).reply)).not.toContain('Moss');
+  });
+});
+
+describe('standing in the Codex', () => {
+  it('comes with a met monster and a visited shop, without factions that are gone', () => {
+    const content = codexContent();
+    const gate = { factionId: 'owls', tier: 1 };
+    const stall: ShopDefinition = { id: 'mill_post', name: 'Stall', requiredReputation: gate, inventory: [{ itemId: Object.keys(content.getAllItems())[0], price: 4, requiredReputation: gate }] };
+    const getMonster = content.getMonster.bind(content);
+    const reputation = [{ factionId: 'owls', amount: 2 }, { factionId: 'gone', amount: 1 }];
+    Object.assign(content, {
+      getShop: () => stall, getFaction: (id: string) => (id === 'owls' ? { id } : undefined), getMonster: (id: string) => { const def = getMonster(id); return def && { ...def, reputation }; },
+    });
+    const { reply } = build(content, { shops: ['mill_post'], monsters: ['toad'] }, ['field', 'mill']);
+    expect(reply.shops[0]).toMatchObject({ requiredReputation: gate, stock: [{ requiredReputation: gate }] });
+    expect(reply.monsters.find(({ id }) => id === 'toad')!.reputation).toEqual([reputation[0]]);
+  });
+});
+
 describe('Codex reply secrecy', () => {
+  const tale = (id: string): LoreDefinition => (
+    { id, title: `Tale of ${id}`, text: `Once, in ${id}, nobody spoke.`, series: 'Quiet Tales', order: 1, triggers: [{ kind: 'monster', monsterId: 'toad' }] }
+  );
+  const lore = { sedge: tale('sedge'), fen: tale('fen') };
   const states: [string, CodexSaveData, string[]][] = [
+    ['one lore page', { lore: ['fen', 'gone_page'], recent: [{ kind: 'lore', id: 'gone_page' }, { kind: 'lore', id: 'sedge' }, { kind: 'lore', id: 'fen' }] }, ['field']],
     ['empty', {}, ['field']],
     ['a first fight', { monsters: ['goblin'], encounters: ['goblins'] }, ['field', 'mill', 'gate']],
     ['a shop visit', { monsters: ['goblin', 'wolf'], encounters: ['goblins', 'wolves'], shops: ['mill_post'], items: ['ear'] }, ['field', 'mill']],
@@ -45,12 +79,20 @@ describe('Codex reply secrecy', () => {
 
   for (const [name, save, unlocked] of states) {
     it(`holds only discovered facts: ${name}`, () => {
-      const content = codexContent();
+      const content = Object.assign(codexContent(), { getAllLore: () => lore });
       const kills = { goblin: 3, wolf: 1, ghost_monster: 2 };
       const { reply, knowledge } = build(content, save, unlocked, kills);
       expectOnlyDiscovered(reply, knowledge, content, unlocked, kills);
     });
   }
+
+  it('lists found lore without its text or triggers, and leaves the key out when there is none', () => {
+    const content = Object.assign(codexContent(), { getAllLore: () => lore });
+    const { reply } = build(content, { lore: ['fen'], recent: [{ kind: 'lore', id: 'sedge' }, { kind: 'lore', id: 'fen' }] });
+    expect(reply.lore).toEqual([{ id: 'fen', title: 'Tale of fen', series: 'Quiet Tales', order: 1 }]);
+    expect(reply.recent).toEqual([{ kind: 'lore', id: 'fen' }]);
+    expect(build(content, {}).reply).not.toHaveProperty('lore');
+  });
 
   it('never names a monster the player has not met, even in fights and tables', () => {
     const { reply } = build(codexContent(), { monsters: ['goblin'], encounters: ['camp', 'goblins'] }, ['ridge', 'field']);
@@ -65,6 +107,31 @@ describe('Codex reply secrecy', () => {
   it('leaves unmet monsters out of dungeons', () => {
     const { reply } = build(codexContent(), { monsters: ['bat'], dungeons: ['damp_cave'] });
     expect(reply.dungeons).toEqual([{ id: 'damp_cave', monsters: ['bat'] }]);
+  });
+});
+
+describe('timed bosses in the Codex', () => {
+  const schedule = { kind: 'weekly', days: [5], time: '18:00', durationMinutes: 60 } as const;
+  const bossAt = (tileId: string, encounterId = 'boss_room') => ({ id: `at_${tileId}`, name: 'Hidden Name', description: 'x', tileId, encounterId, schedule });
+  const withBosses = (...bosses: ReturnType<typeof bossAt>[]) =>
+    Object.assign(codexContent(), { getAllBossSchedules: () => Object.fromEntries(bosses.map(b => [b.id, b])) });
+  const met = { monsters: ['cave_boss'], encounters: ['boss_room'] };
+
+  it('places a fought one in its found room, apart from the zone\'s table', () => {
+    const { reply, knowledge } = build(withBosses(bossAt('field'), bossAt('ridge')), met, ['field', 'mill']);
+    expect(reply.bossRooms).toEqual([{ roomId: 'field', monsters: ['cave_boss'] }]);
+    expect(reply.tables).toEqual([]);
+    expect(JSON.stringify(reply)).not.toContain('Hidden Name');
+    expectOnlyDiscovered(reply, knowledge, withBosses(bossAt('field')), ['field', 'mill']);
+  });
+
+  it.each<[string, CodexSaveData, string[], string]>([
+    ['one not fought, though its monster is known', { monsters: ['cave_boss'] }, ALL_ROOMS, 'field'],
+    ['one in a room that is not found', met, ['mill'], 'field'],
+    ['one in a blocked room', met, ALL_ROOMS, 'pond'],
+    ['one that is gone', met, ALL_ROOMS, 'nowhere'],
+  ])('leaves out %s', (_what, save, unlocked, tileId) => {
+    expect(build(withBosses(bossAt(tileId)), save, unlocked).reply).not.toHaveProperty('bossRooms');
   });
 });
 
@@ -128,6 +195,23 @@ describe('Codex monsters, items and shops', () => {
       { id: 'cave_boss', name: 'Cave King', tier: 'boss', level: 200, description: 'Rules the damp dark.', kills: 0, drops: [], dropKinds: 0 },
       { id: 'wall', name: 'Old Wall', tier: 'trash', passive: true, kills: 0, drops: [], dropKinds: 0 },
     ]);
+  });
+
+  it('tells what a met monster is weak to, and nothing of an unmet one', () => {
+    const content = codexContent();
+    const getMonster = content.getMonster.bind(content);
+    content.getMonster = id => ({ ...getMonster(id)!, damageType: 'dark', resistances: [{ damageType: 'fire', flatReduction: 0, percentReduction: -40 }] });
+    const { reply } = build(content, { monsters: ['wolf'] }, ALL_ROOMS);
+    expect(reply.monsters.map(m => [m.id, m.traits])).toEqual([['wolf', { deals: ['dark'], weakTo: ['fire'] }]]);
+    expect(JSON.stringify(reply).match(/"traits"/g)).toHaveLength(1);
+    expect(JSON.stringify(reply)).not.toContain('percentReduction');
+  });
+
+  it('copes with a monster stored with null lists', () => {
+    const content = codexContent();
+    const getMonster = content.getMonster.bind(content);
+    content.getMonster = id => ({ ...getMonster(id)!, damageType: 'dark', resistances: null, skills: null }) as never;
+    expect(build(content, { monsters: ['wolf'] }, ALL_ROOMS).reply.monsters[0].traits).toEqual({ deals: ['dark'] });
   });
 
   it('reads kills as own keys only', () => {

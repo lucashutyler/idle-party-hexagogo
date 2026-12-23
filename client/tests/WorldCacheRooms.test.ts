@@ -52,6 +52,14 @@ describe('WorldCache.roomsFoundByMap', () => {
     ]);
   });
 
+  it('has arenas only when the server says so', async () => {
+    const cache = await loadCache();
+    expect(cache.hasArenas()).toBe(false);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/world' ? { startTile: { col: 0, row: 0 }, tiles: [], hasArenas: true } : {})));
+    await cache.loadWorld();
+    expect(cache.hasArenas()).toBe(true);
+  });
+
   it('ignores ids it does not know and counts a repeated id once', async () => {
     const cache = await loadCache();
     const found = cache.roomsFoundByMap(['c1', 'c1', 'gone', 's1']);
@@ -110,5 +118,33 @@ describe('WorldCache.foundDungeons', () => {
     await cache.loadWorld();
     expect(cache.foundDungeons(['i1', 'i2', 'i4', 'gone']).map(d => d.name)).toEqual(['Crypt', 'Old Keep']);
     expect(cache.foundDungeons([])).toEqual([]);
+  });
+});
+
+describe('WorldCache.hasDice', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([[true, { hasDice: true }], [false, {}]])('is %s when the only shop is %o', async (expected, extra) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/world'
+      ? { startTile: { col: 0, row: 0 }, maps: [], tiles: [], shops: { den: { id: 'den', name: 'Den', sellsItems: false, hiresHenchmen: false, ...extra } } }
+      : {})));
+    const cache = new WorldCache();
+    await cache.loadWorld();
+    expect(cache.hasDice()).toBe(expected);
+  });
+});
+
+describe('WorldCache.hasFoundInn', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is true only once a found room is an inn', async () => {
+    const tiles = [room('i1', 'isle', 'plains', 0), { ...room('i2', 'isle', 'plains', 1), inn: { open: true } }];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/world' ? { startTile: { col: 0, row: 0 }, maps: [], tiles } : {})));
+    const cache = new WorldCache();
+    await cache.loadWorld();
+    cache.updateUnlocked(['i1']);
+    expect(cache.hasFoundInn()).toBe(false);
+    cache.updateUnlocked(['i1', 'i2']);
+    expect(cache.hasFoundInn()).toBe(true);
   });
 });

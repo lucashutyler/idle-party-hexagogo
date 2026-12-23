@@ -26,6 +26,8 @@ export interface QuestStepInfo {
   requiredLevel?: number;
   /** Unfinished quests between the member and the gate quest, both ends included. */
   remaining: number;
+  /** What it needs of the player's standing with a faction, while that keeps it from being taken. */
+  refusal?: string;
   giver?: QuestGiverInfo;
 }
 

@@ -1,6 +1,7 @@
-import { OUTCOME_ALL, baseItemId } from '@idle-party-rpg/shared';
-import type { AnalyticsRange, GameEvent, ItemOutcome, OutcomeReport, PartyKind } from '@idle-party-rpg/shared';
+import { OUTCOME_ALL, baseItemId, parseItemKey } from '@idle-party-rpg/shared';
+import type { AnalyticsRange, GameEvent, GoldPlace, ItemOutcome, OutcomeReport, PartyKind } from '@idle-party-rpg/shared';
 import type { FightOutcome, GameOutcomeSink, OutcomeFighter } from '../game/GameOutcomes.js';
+import { renameInSet, renameMapKey } from '../game/UsernameKeyed.js';
 import { DAY_MS, dayKey, dayNumber } from './days.js';
 import { levelBand } from './levelBands.js';
 import type { LiveGame } from './LiveReport.js';
@@ -22,6 +23,8 @@ export interface OutcomeSources {
   labels(): OutcomeLabels;
   /** Copies in bags and worn, by base item id, among players who aren't left out. */
   holdings(isLeftOut: (username: string) => boolean): Map<string, { held: number; worn: number }>;
+  /** All the gold there is now, however long its owner has been away. */
+  goldHeld(isLeftOut: (username: string) => boolean): Record<GoldPlace, number>;
   /** Characters whose player is here now or was at or after `since`, and their parties. */
   live(isLeftOut: (username: string) => boolean, since: number): LiveGame;
   /** Everyone connected, with how many players are in their party. */
@@ -107,8 +110,10 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
         addFight(tables.floors, `${place.dungeonId}|${place.floor}`);
         return;
       }
-      addFight(tables.rooms, place.tileId);
-      addFight(tables.zones, place.zoneId);
+      if (!place.boss) {
+        addFight(tables.rooms, place.tileId);
+        addFight(tables.zones, place.zoneId);
+      }
       if (place.encounterId) addFight(tables.encounters, place.encounterId);
     });
   }
@@ -120,7 +125,7 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     });
   }
 
-  rewardXp(username: string, className: string, source: 'quest' | 'dungeon', xp: number): void {
+  rewardXp(username: string, className: string, source: 'quest' | 'dungeon' | 'boss', xp: number): void {
     this.record(tables => {
       if (!this.isLeftOut(username)) add(tables.rewardXp, `${className}|${source}`, 'xp', xp);
     });
@@ -132,10 +137,31 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     });
   }
 
+  marketSale(buyer: string, seller: string, itemId: string, units: number, gold: number): void {
+    this.record(tables => {
+      if (this.isLeftOut(buyer) || this.isLeftOut(seller)) return;
+      const key = marketKey(itemId);
+      add(tables.market, key, 'sales', 1);
+      add(tables.market, key, 'units', units);
+      add(tables.market, key, 'gold', gold);
+    });
+  }
+
+  marketListing(seller: string, itemId: string, change: 'listed' | 'unsold', units: number): void {
+    this.record(tables => {
+      if (!this.isLeftOut(seller)) add(tables.market, marketKey(itemId), change, units);
+    });
+  }
+
   skill(username: string, skillId: string, change: 'equips' | 'unequips'): void {
     this.record(tables => {
       if (!this.isLeftOut(username)) add(tables.skills, skillId, change, 1);
     });
+  }
+
+  rename(oldUsername: string, newUsername: string): void {
+    for (const seen of this.playersToday.values()) renameInSet(seen, oldUsername, newUsername);
+    renameMapKey(this.leftOut, oldUsername, newUsername);
   }
 
   /** Counts one minute online for everyone connected, by the size of their party. */
@@ -154,6 +180,12 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     this.record(tables => {
       for (const username of usernames) if (this.isLeftOut(username)) return;
       add(tables.totals, event, 'n', count);
+    });
+  }
+
+  guildEvent(members: readonly string[], event: GameEvent, count = 1): void {
+    this.record(tables => {
+      if (!members.every(username => this.isLeftOut(username))) add(tables.totals, event, 'n', count);
     });
   }
 
@@ -181,6 +213,7 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
       rangeDays, days, current, previous, recordedDays, previousDays,
       labels: this.sources.labels(),
       holdings: this.sources.holdings(username => this.isLeftOut(username)),
+      goldHeld: this.sources.goldHeld(username => this.isLeftOut(username)),
       live: this.sources.live(username => this.isLeftOut(username), firstDay * DAY_MS),
     });
   }
@@ -259,6 +292,10 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
   private emptyDay(): RecordedDay {
     return { number: dayNumber(this.now()), tables: emptyTables() };
   }
+}
+
+function marketKey(itemId: string): string {
+  return parseItemKey(itemId)?.destinationTileId ? baseItemId(itemId) : itemId;
 }
 
 function partyKind(fighters: number, hires: number): PartyKind {
