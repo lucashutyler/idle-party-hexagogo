@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { ADMIN_EMAIL, ARENA, CLOSED_ARENA, COSMETICS, CUPS, heroName, type HeroRole } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, signInByApi, splashGone, test } from './fixtures';
+import { boxOf, enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, secondPlayer, signInByApi, splashGone, test } from './fixtures';
 
 const ownName = (role: HeroRole): string => heroName(role, test.info().project.name, test.info().retry);
 
@@ -21,7 +21,7 @@ async function checkSideways(page: Page, name: string): Promise<void> {
 
 async function expectBigButtons(window: Locator): Promise<void> {
   for (const button of await window.locator('.arena-body button').all()) {
-    const box = (await button.boundingBox())!;
+    const box = await boxOf(button);
     expect.soft(Math.min(box.height, box.width), `${await button.textContent()} is easy to tap`).toBeGreaterThanOrEqual(44);
   }
 }
@@ -84,7 +84,7 @@ test('a party signs up once everyone agrees, enters a tournament and withdraws',
   await cup.getByRole('button', { name: 'Enter my team' }).click();
   await expect(cup).toContainText('Yours is in.');
   await expect(cup).toContainText(`${COSMETICS.title.name} Title`);
-  await cup.scrollIntoViewIfNeeded();
+  await scrollTo(cup);
   await check(page, 'arena entered');
 
   await arena.getByRole('tab', { name: 'Team' }).click();
@@ -107,7 +107,7 @@ test('a player reads their matches, a fight that was really fought, the bracket 
   await checkSideways(page, 'arena team');
   const old = arena.locator('.arena-match').filter({ hasText: 'A former player' });
   await expect(old).toContainText('Won · Rating +14');
-  await old.scrollIntoViewIfNeeded();
+  await scrollTo(old);
   await check(page, 'arena matches');
   const read = old.getByRole('button', { name: /^Read log: Won against A former player/ });
   await read.click();
@@ -131,7 +131,7 @@ test('a player reads their matches, a fight that was really fought, the bracket 
   await expect(cup.locator('[data-own="1"]').first()).toContainText(mate);
   await expect(cup.locator('.arena-round').last()).toContainText('Not known yet');
   await check(page, 'arena bracket');
-  await cup.locator('.arena-bracket').scrollIntoViewIfNeeded();
+  await scrollTo(cup.locator('.arena-bracket'));
   await check(page, 'arena bracket rounds');
   await checkSideways(page, 'arena bracket rounds');
 
@@ -225,7 +225,7 @@ test('the World Manager shows an arena on this server and changes it in a draft'
   await page.locator('#sef-add-ladder').click();
   await page.locator('.se-board').selectOption('arena');
   await expect(page.locator('.se-ladder').getByRole('combobox', { name: /arena/i }).last()).toBeVisible();
-  await page.locator('.se-board').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('.se-board'));
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('season-arena.png') });
 });

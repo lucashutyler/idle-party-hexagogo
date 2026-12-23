@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { BUSY_NAME, CROWDED_NAME, NO_XP_NAME, UNFOUND_CELLAR_NAME, type HeroRole } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, scrollTo, test } from './fixtures';
 
 const SIZES = [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 844, height: 390 }];
 const UNKNOWN_DOOR = "A door to a room you haven't found";
@@ -43,10 +43,10 @@ async function expectAllReachable(card: Locator, names: RegExp[]): Promise<void>
   for (const name of names) {
     const button = card.locator('.room-view-actions').getByRole('button', { name });
     expect.soft(await cutOffBy(button), `${name} is cut off by`).toEqual([]);
-    await button.scrollIntoViewIfNeeded();
+    await scrollTo(button);
     await expect.soft(button).toBeInViewport({ ratio: 0.97 });
     await button.click({ trial: true, timeout: 5000 });
-    expect.soft((await button.boundingBox())!.height, `${name} is tall enough to tap`).toBeGreaterThanOrEqual(44);
+    expect.soft((await boxOf(button)).height, `${name} is tall enough to tap`).toBeGreaterThanOrEqual(44);
   }
   await card.getByRole('button', { name: 'Close' }).first().click({ trial: true });
   expect(await header.boundingBox()).toEqual(headerAt);
@@ -75,9 +75,9 @@ async function expectInfoScrolls(page: Page, card: Locator): Promise<void> {
   // What the player reads stays where it is, even if a line above it appears meanwhile.
   const station = info.locator('.room-view-station');
   await station.evaluate(el => el.scrollIntoView({ block: 'start' }));
-  const stationAt = (await station.boundingBox())!.y;
+  const stationAt = (await boxOf(station)).y;
   await page.waitForTimeout(3000);
-  expect(Math.abs((await station.boundingBox())!.y - stationAt)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await boxOf(station)).y - stationAt)).toBeLessThanOrEqual(1);
   await page.keyboard.press('End');
   await expect(part).toHaveAttribute('data-more', '0');
   await expect(info.locator(':scope > :last-child')).toBeInViewport();
@@ -113,9 +113,9 @@ test('another room: the sheet shows its name, the card its buttons, and neither 
     const sheet = page.getByRole('region', { name: `Selected room: ${CROWDED_NAME}` });
     await expect(sheet.locator('.room-sheet-forecast .forecast-chip')).toBeVisible();
     if (await page.locator('#screen-map').getAttribute('data-sheet') === 'bottom') {
-      const name = (await sheet.locator('.room-sheet-name').boundingBox())!;
-      const icons = (await sheet.locator('.room-sheet-actions').boundingBox())!;
-      const close = (await sheet.locator('.room-sheet-close').boundingBox())!;
+      const name = await boxOf(sheet.locator('.room-sheet-name'));
+      const icons = await boxOf(sheet.locator('.room-sheet-actions'));
+      const close = await boxOf(sheet.locator('.room-sheet-close'));
       expect(name.width).toBeGreaterThan(80);
       expect(icons.x).toBeGreaterThanOrEqual(name.x + name.width);
       expect(icons.x + icons.width).toBeLessThanOrEqual(close.x);
@@ -157,7 +157,7 @@ test('own room: an ordinary busy room shows all its buttons at once on an uprigh
     await expect(buttons.getByRole('button')).toHaveCount(5);
     expect.soft(await buttons.evaluate(el => el.scrollHeight - el.clientHeight), `hidden button height at ${sizeName(size)}`).toBe(0);
     for (const button of await buttons.getByRole('button').all()) await expect.soft(button).toBeInViewport({ ratio: 0.97 });
-    expect.soft((await card.locator('.room-view-part-info').boundingBox())!.height).toBeGreaterThanOrEqual(96);
+    expect.soft((await boxOf(card.locator('.room-view-part-info'))).height).toBeGreaterThanOrEqual(96);
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
   }
@@ -172,8 +172,8 @@ test('the sheet of a no-XP room keeps that warning in view beside an unknown doo
     const sheet = page.getByRole('region', { name: `Selected room: ${NO_XP_NAME}` });
     await expect(sheet.locator('.room-sheet-forecast .forecast-chip')).toBeVisible();
     await shot(page, `no-xp-${sizeName(size)}`);
-    const line = (await sheet.locator('.room-sheet-sub').boundingBox())!;
-    const warning = (await sheet.locator('.room-sheet-sub-noxp').boundingBox())!;
+    const line = await boxOf(sheet.locator('.room-sheet-sub'));
+    const warning = await boxOf(sheet.locator('.room-sheet-sub-noxp'));
     expect.soft(warning.x + warning.width, `warning end at ${sizeName(size)}`).toBeLessThanOrEqual(line.x + line.width);
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();

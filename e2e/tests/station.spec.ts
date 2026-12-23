@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, type HeroRole } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, test } from './fixtures';
 
 const RECIPE = 'Vest from the Forge';
 
@@ -10,7 +10,7 @@ async function openCard(page: Page, role: HeroRole) {
   await openTab(page, 'craft');
   await page.addStyleTag({ content: '.craft-recipe-card:not(:has(.craft-station)) { display: none !important; }' });
   const card = page.locator('.craft-recipe-card', { hasText: RECIPE });
-  await card.scrollIntoViewIfNeeded();
+  await scrollTo(card);
   return card;
 }
 
@@ -28,7 +28,7 @@ test('a recipe says where it starts and can\'t be started elsewhere', async ({ p
 test('the name of the kind of room finds one on the map', async ({ page }) => {
   const card = await openCard(page, 'craft');
   const find = card.getByRole('button', { name: 'Old Dwarven Smelting Hall' });
-  expect((await find.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  expect((await boxOf(find)).height).toBeGreaterThanOrEqual(24);
   await find.click();
   const search = page.getByRole('dialog', { name: 'Search the map' });
   await expect(search.locator('.map-search-item')).toHaveText(/Ember Row.*Old Dwarven Smelting Hall/s);
@@ -68,7 +68,7 @@ test('the World Manager edits where a recipe starts', async ({ page }) => {
   await expect(row).toContainText('Old Dwarven Smelting Hall, Town');
   await row.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('checkbox', { name: 'Old Dwarven Smelting Hall' }).uncheck();
-  await page.getByRole('checkbox', { name: 'Old Dwarven Smelting Hall' }).scrollIntoViewIfNeeded();
+  await scrollTo(page.getByRole('checkbox', { name: 'Old Dwarven Smelting Hall' }));
   await page.screenshot({ path: test.info().outputPath('form.png') });
   await page.locator('#rcf-save').click();
   await expect(row).not.toContainText('Smelting Hall');

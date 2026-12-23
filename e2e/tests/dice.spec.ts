@@ -1,5 +1,5 @@
 import { ADMIN_EMAIL, DICE_TABLE, LOOKS_SHOP, heroName } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, splashGone, test } from './fixtures';
+import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, splashGone, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 const GAMBLER_GOLD = 500;
@@ -46,7 +46,7 @@ test('a dice table says its odds, rolls for gold, and staff can only look', asyn
   const won = (await result.textContent())!.includes('wins');
   // Fights pay gold meanwhile, so the purse can only be told from below.
   expect(await purse()).toBeGreaterThanOrEqual(GAMBLER_GOLD + (won ? 50 : -50));
-  await shop.locator('.dice-left').scrollIntoViewIfNeeded();
+  await scrollTo(shop.locator('.dice-left'));
   await check(page, 'dice after a roll');
 
   await page.reload();
@@ -93,7 +93,7 @@ test('the World Manager gives a shop a dice table in a draft', async ({ page }) 
   await page.locator('#shf-dice-stakes').fill('5, 20');
   await page.locator('#shf-dice-dailyStakeLimit').fill('200');
   await expect(page.locator('#shf-dice-note')).toContainText('players lose about 17 on Under 7 or Over 7 and 17 on Exactly 7');
-  await page.locator('#shf-dice-note').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('#shf-dice-note'));
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('dice-form.png') });
   await page.locator('#shf-save').click();
