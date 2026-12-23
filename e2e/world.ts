@@ -251,7 +251,7 @@ function writeSeasons(dataDir: string): void {
   const place = (name: string) => (name.startsWith('laureate') ? 3 : name.startsWith('climber') ? 1 : 2);
   const names = PROJECTS.flatMap(project => HERO_ROLES.map(role => heroName(role, project))).sort((a, b) => place(b) - place(a));
   const past = (name: string, end: number, rows: object[], rest = {}) => ({
-    occurrence: `e2e_${end}@${end}`, name, startsAt: end - 80 * day, endsAt: end, ladders: [{ id: heroes.id, name: heroes.name, board: heroes.board, rows }], ...rest,
+    occurrence: `e2e_${end}@${end}`, name, startsAt: end - 80 * day, endsAt: end, plannedEnd: end, ladders: [{ id: heroes.id, name: heroes.name, board: heroes.board, rows }], ...rest,
   });
   const laureates = PROJECTS.flatMap(project => [0, 1].map(retry => heroName('laureate', project, retry)));
   mkdirSync(path.join(dataDir, 'season-standings'), { recursive: true });

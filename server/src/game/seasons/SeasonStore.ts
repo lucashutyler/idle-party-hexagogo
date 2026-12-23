@@ -5,7 +5,7 @@ import { UnreadableDataFileError, isDamagedDataFileError, isJsonObject, moveAsid
 
 export interface PlayerSeasonScore {
   xp: number;
-  /** Their level when they first earned XP in the season, which decides their ladder. */
+  /** Decides their ladder: their level at the first XP that a ladder of players counted. */
   level: number;
 }
 
@@ -41,6 +41,9 @@ export interface PastSeason {
   icon?: string;
   startsAt: number;
   endsAt: number;
+  /** When it would have ended if nobody had ended it early. */
+  plannedEnd: number;
+  /** The top places, and every one that won a prize. */
   ladders: { id: string; name: string; board: SeasonBoard; rows: PastSeasonRow[] }[];
   /** Winners who may not have their prizes yet. Absent once all do. */
   owed?: SeasonWinner[];
@@ -97,7 +100,7 @@ function isSeason(value: unknown): boolean {
 }
 
 function isPast(value: unknown): boolean {
-  return isJsonObject(value) && isText(value.occurrence) && isText(value.name) && areNumbers(value.startsAt, value.endsAt)
+  return isJsonObject(value) && isText(value.occurrence) && isText(value.name) && areNumbers(value.startsAt, value.endsAt, value.plannedEnd)
     && Array.isArray(value.ladders) && value.ladders.every(isPastLadder)
     && (value.owed === undefined || (Array.isArray(value.owed) && value.owed.every(isWinner)));
 }

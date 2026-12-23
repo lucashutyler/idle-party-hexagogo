@@ -72,9 +72,9 @@ export class LeaderboardModal {
     this.showTab('dungeons', { dungeonId });
   }
 
-  openSeason(part: SeasonPart): void {
+  openSeason(part: SeasonPart, occurrence?: string): void {
     this.open();
-    this.showTab('season', { part });
+    this.showTab('season', { part, occurrence });
   }
 
   open(): void {
@@ -172,7 +172,7 @@ export class LeaderboardModal {
     this.body = null;
   }
 
-  private showTab(tab: string, { dungeonId, part }: { dungeonId?: string; part?: SeasonPart } = {}): void {
+  private showTab(tab: string, { dungeonId, part, occurrence }: { dungeonId?: string; part?: SeasonPart; occurrence?: string } = {}): void {
     if (!this.overlay || !this.body) return;
     this.tab = tab;
     this.paintTabs();
@@ -182,7 +182,7 @@ export class LeaderboardModal {
     this.overlay.querySelector<HTMLElement>('.leaderboard-season')!.hidden = tab !== 'season';
     if (tab === 'guilds') this.guilds?.show();
     if (tab === 'dungeons') this.dungeons?.show(dungeonId);
-    if (tab === 'season') this.season?.show(part);
+    if (tab === 'season') this.season?.show(part, occurrence);
   }
 
   /** The Season tab is only there when the world has a season to show. */

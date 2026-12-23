@@ -20,7 +20,7 @@ const STATUS: SeasonAdminStatus = {
     ...RUN, occurrence: 'q@1', name: 'Frost', description: '',
     ladders: [{ id: 'low', name: 'Low', board: QUARTERLY.ladders[0].board, rewards: [], entrants: 1, rows: [{ rank: 1, name: '<b>Ada</b>', score: 1200 }] }],
   },
-  past: [{ ...RUN, name: 'Thaw', owed: 2, ladders: [{ id: 'low', name: 'Low', board: { kind: 'guild_xp' }, rows: [{ rank: 1, name: null, score: 5 }] }] }],
+  past: [{ ...RUN, occurrence: 'p@1', name: 'Thaw', owed: 2, ladders: [{ id: 'low', name: 'Low', board: { kind: 'guild_xp' }, rows: [{ rank: 1, name: null, score: 5 }] }] }],
 };
 
 function context(seasons: SeasonDefinition[], { readOnly = false, isSuperAdmin = true } = {}): AdminContext {
@@ -97,7 +97,8 @@ describe('SeasonsTab', () => {
   });
 
   it('gives back from the form what it opened with, a missing prize included', () => {
-    for (const season of [QUARTERLY, ONCE]) {
+    const toTheSecond = { ...ONCE, schedule: { ...ONCE.schedule, startsAt: '2031-01-01T00:00:30.000Z' } } as SeasonDefinition;
+    for (const season of [QUARTERLY, ONCE, toTheSecond]) {
       open(season);
       expect(readSeasonForm(document, season.id)).toEqual(season);
       document.body.innerHTML = '';

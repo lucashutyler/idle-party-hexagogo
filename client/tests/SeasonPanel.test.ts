@@ -29,8 +29,8 @@ function message(over: Partial<ServerSeasonMessage> = {}): ServerSeasonMessage {
     type: 'season',
     current: { name: 'Frost', description: 'Climb.', icon: '❄️', startsAt: NOW - HOUR, endsAt: NOW + 27 * HOUR, ladders: [elders, heroes, guilds] },
     past: [
-      { name: 'Thaw', startsAt: 1, endsAt: NOW - HOUR, ladders: [{ id: 'heroes', name: 'Heroes', board: heroes.board, rows: [row(1, 'Cy', 7, true), row(2, null)] }] },
-      { name: 'Reeds', startsAt: 0, endsAt: 1, ladders: [{ id: 'guilds', name: 'Guilds', board: guilds.board, rows: [] }] },
+      { occurrence: 'thaw@1', name: 'Thaw', startsAt: 1, endsAt: NOW - HOUR, ladders: [{ id: 'heroes', name: 'Heroes', board: heroes.board, rows: [row(1, 'Cy', 7, true), row(2, null)] }] },
+      { occurrence: 'reeds@0', name: 'Reeds', startsAt: 0, endsAt: 1, ladders: [{ id: 'guilds', name: 'Guilds', board: guilds.board, rows: [] }] },
     ],
     ...over,
   };
@@ -118,8 +118,9 @@ describe('SeasonPanel', () => {
     reply(message());
     expect(root.querySelector('.season-title')!.textContent).toBe('Thaw');
     expect(root.textContent).toContain('A former player');
+    expect(root.textContent).toContain('If you won a title or badge, it is under Hero');
     expect(root.querySelectorAll('button.season-who')).toHaveLength(1);
-    pick(root, '.season-past-pick', '1');
+    pick(root, '.season-past-pick', 'reeds@0');
     expect(root.querySelector('.season-title')!.textContent).toBe('Reeds');
     expect(root.textContent).toContain('Nobody got a place');
     root.querySelector<HTMLElement>('[data-part="now"]')!.click();
@@ -199,6 +200,18 @@ describe('the Season tab of the leaderboard', () => {
     document.querySelector<HTMLElement>('[data-seg="season"]')!.click();
     expect(document.querySelector<HTMLElement>('.leaderboard-season')!.hidden).toBe(false);
     expect(document.querySelector<HTMLElement>('.leaderboard-body')!.hidden).toBe(true);
+    modal.close();
+  });
+
+  it('opens on the season an older notification is about, even after a newer one was read', () => {
+    const { reply, modal } = open(m => m.openSeason('past', 'reeds@0'));
+    reply(message());
+    expect(document.querySelector('.season-title')!.textContent).toBe('Reeds');
+    modal.openSeason('past', 'thaw@1');
+    expect(document.querySelector('.season-title')!.textContent).toBe('Thaw');
+    modal.openSeason('past', 'reeds@0');
+    modal.openSeason('past');
+    expect(document.querySelector('.season-title')!.textContent).toBe('Thaw');
     modal.close();
   });
 

@@ -15,6 +15,7 @@ import type { GameRules } from '@idle-party-rpg/shared';
 import { bossInRoom, bossRewarding, bossWithEncounter } from './BossContent.js';
 import { deletedCosmeticProblem, soldCosmeticProblem } from './CosmeticShops.js';
 import { deletedPrizeProblem, givenCosmeticProblem } from './SeasonContent.js';
+import type { PrizesInPlay } from './SeasonContent.js';
 import type { SeasonDefinition, BossSchedule, CosmeticDefinition, CutsceneDefinition, DesignNote, LoreDefinition, MapSceneryDefinition, ThemeDefinition, WorldEventDefinition } from '@idle-party-rpg/shared';
 import { SEED_MONSTERS, SEED_ITEMS, SEED_ZONES, SEED_ENCOUNTERS, SEED_TILE_TYPES, SEED_RECIPES, SEED_NPCS, SEED_HENCHMEN, SEED_DUNGEONS, SEED_SKILLS, SEED_SKILL_SLOT_SCHEDULES, TILE_CONFIGS, migrateLegacySet, migrateLegacySkill, findSetConflicts, DEFAULT_MAP_ID, migrateWorldData } from '@idle-party-rpg/shared';
 import { TileType } from '@idle-party-rpg/shared';
@@ -107,6 +108,8 @@ export class ContentStore {
   private themes = new Map<string, ThemeDefinition>();
   private cosmetics = new Map<string, CosmeticDefinition>();
   private seasons = new Map<string, SeasonDefinition>();
+  /** Set by the game loop. The season under way outlives its entry here, so its prizes have to stay too. */
+  prizesInPlay: PrizesInPlay = () => new Map();
   private gameRules: GameRules = everyGameRule();
   private timedEffects: { epoch: number; found: boolean } | null = null;
   private world: WorldData = {
@@ -929,7 +932,7 @@ export class ContentStore {
   // --- Cosmetic CRUD ---
 
   async addOrUpdateCosmetic(cosmetic: CosmeticDefinition): Promise<{ success: boolean; error?: string }> {
-    const error = soldCosmeticProblem(cosmetic, this.shops.values()) ?? givenCosmeticProblem(cosmetic, this.seasons.values());
+    const error = soldCosmeticProblem(cosmetic, this.shops.values()) ?? givenCosmeticProblem(cosmetic, [...this.seasons.values()], this.prizesInPlay);
     if (error) return { success: false, error };
     this.cosmetics.set(cosmetic.id, cosmetic);
     await this.save();
@@ -938,7 +941,7 @@ export class ContentStore {
 
   async deleteCosmetic(id: string): Promise<{ success: boolean; error?: string }> {
     if (!this.cosmetics.has(id)) return { success: false, error: 'Cosmetic not found.' };
-    const error = deletedCosmeticProblem(id, this.shops.values()) ?? deletedPrizeProblem(id, this.seasons.values());
+    const error = deletedCosmeticProblem(id, this.shops.values()) ?? deletedPrizeProblem(id, [...this.seasons.values()], this.prizesInPlay);
     if (error) return { success: false, error };
     this.cosmetics.delete(id);
     await this.save();

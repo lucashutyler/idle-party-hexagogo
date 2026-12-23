@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { bossRisesText, occurrenceId } from '@idle-party-rpg/shared';
 import type { ClientBoss } from '@idle-party-rpg/shared';
 import { WebSocket } from 'ws';
@@ -1524,11 +1524,11 @@ export class PlayerManager {
 
   private tellSeasonWinners(season: PastSeason, winners: readonly SeasonWinner[]): void {
     for (const { username, cosmeticIds, places } of winners) {
-      const entryId = `season-${season.occurrence}`;
+      const entryId = seasonNoticeId('season', season.occurrence);
       if (this.notifications.getInbox(username).some(entry => entry.id === entryId)) continue;
       const placed = places.map(({ ladder, rank, guildName }) => `${guildName ?? 'You'} came #${rank} on ${ladder}.`).join(' ');
       const prizes = cosmeticIds.flatMap(id => this.content.getCosmetic(id)?.name ?? []).join(', ');
-      this.notify.notify(username, 'season_ended', { title: `${season.name} is over`, body: prizes ? `${placed} You won: ${prizes}.` : placed, entryId });
+      this.notify.notify(username, 'season_ended', { title: `${season.name} is over`, body: prizes ? `${placed} You won: ${prizes}.` : placed, entryId, payload: { occurrence: season.occurrence } });
     }
   }
 
@@ -1536,7 +1536,7 @@ export class PlayerManager {
     const season = this.seasons.status().current;
     if (!season) return;
     for (const username of this.sessions.keys()) {
-      this.notify.notify(username, 'season_started', { title: `${season.name} has started`, body: season.description, entryId: `season-start-${season.occurrence}` });
+      this.notify.notify(username, 'season_started', { title: `${season.name} has started`, body: season.description, entryId: seasonNoticeId('season-start', season.occurrence) });
     }
   }
 
@@ -5625,6 +5625,11 @@ function restoreQueue(grid: HexGrid, saved: readonly { col: number; row: number 
     queue.push(tile);
   }
   return queue;
+}
+
+/** A tapped push is ignored unless its id is at most 64 letters, digits, _ and -, and a season's id can hold more. */
+function seasonNoticeId(prefix: string, occurrence: string): string {
+  return `${prefix}-${createHash('sha256').update(occurrence).digest('hex').slice(0, 32)}`;
 }
 
 function chatExcerpt(text: string): string {

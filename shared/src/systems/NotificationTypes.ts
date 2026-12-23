@@ -259,7 +259,7 @@ export type NotificationNavigationTarget =
   | { kind: 'options' }
   | { kind: 'crafting' }
   | { kind: 'market' }
-  | { kind: 'season'; part: 'now' | 'past' }
+  | { kind: 'season'; part: 'now' | 'past'; occurrence?: string }
   | { kind: 'none' };
 
 /**
@@ -307,8 +307,10 @@ export function resolveNotificationNavigation(
       return { kind: 'market' };
     case 'season_started':
       return { kind: 'season', part: 'now' };
-    case 'season_ended':
-      return { kind: 'season', part: 'past' };
+    case 'season_ended': {
+      const occurrence = entry.payload?.occurrence;
+      return { kind: 'season', part: 'past', ...(typeof occurrence === 'string' ? { occurrence } : {}) };
+    }
     default:
       return { kind: 'none' };
   }

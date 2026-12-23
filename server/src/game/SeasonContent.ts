@@ -1,6 +1,9 @@
-import { isSoldCosmetic, seasonCountProblem, seasonProblems, seasonsOverlap } from '@idle-party-rpg/shared';
+import { MAX_SEASON_LEVEL, isSoldCosmetic, seasonBracketOf, seasonCountProblem, seasonProblems, seasonsOverlap } from '@idle-party-rpg/shared';
 import type { CosmeticDefinition, SeasonDefinition } from '@idle-party-rpg/shared';
 import type { ContentSnapshot } from './VersionStore.js';
+
+/** Cosmetic ids that the season under way would give with these seasons as content, each with its name. */
+export type PrizesInPlay = (seasons: Iterable<SeasonDefinition>) => ReadonlyMap<string, string>;
 
 type CosmeticLookup = (id: string) => CosmeticDefinition | undefined;
 
@@ -64,14 +67,37 @@ function seasonGiving(cosmeticId: string, seasons: Iterable<SeasonDefinition>): 
     && season.ladders.some(({ rewards }) => rewards.some(({ cosmeticIds }) => cosmeticIds.includes(cosmeticId))));
 }
 
-/** Why a cosmetic can't be saved while a season gives it, or null. */
-export function givenCosmeticProblem(cosmetic: CosmeticDefinition, seasons: Iterable<SeasonDefinition>): string | null {
-  const season = isSoldCosmetic(cosmetic) ? seasonGiving(cosmetic.id, seasons) : undefined;
-  return season ? `Cannot make this a ${cosmetic.kind}: season "${season.name}" gives it, and seasons can give only titles and badges.` : null;
+/** Why a cosmetic can't be saved while a season gives it, or null. Pass `inPlay` for live content. */
+export function givenCosmeticProblem(cosmetic: CosmeticDefinition, seasons: readonly SeasonDefinition[], inPlay?: PrizesInPlay): string | null {
+  if (!isSoldCosmetic(cosmetic)) return null;
+  const season = seasonGiving(cosmetic.id, seasons)?.name ?? inPlay?.(seasons).get(cosmetic.id);
+  return season === undefined ? null : `Cannot make this a ${cosmetic.kind}: season "${season}" gives it, and seasons can give only titles and badges.`;
 }
 
-/** Why a cosmetic can't be deleted, or null. */
-export function deletedPrizeProblem(cosmeticId: string, seasons: Iterable<SeasonDefinition>): string | null {
-  const season = seasonGiving(cosmeticId, seasons);
-  return season ? `Cannot delete: cosmetic is a prize of season "${season.name}".` : null;
+/** Why a cosmetic can't be deleted, or null. Pass `inPlay` for live content. */
+export function deletedPrizeProblem(cosmeticId: string, seasons: readonly SeasonDefinition[], inPlay?: PrizesInPlay): string | null {
+  const given = seasonGiving(cosmeticId, seasons)?.name;
+  if (given !== undefined) return `Cannot delete: cosmetic is a prize of season "${given}".`;
+  const running = inPlay?.(seasons).get(cosmeticId);
+  return running === undefined ? null : `Cannot delete: season "${running}" is still running or paying out, and cosmetic is one of its prizes.`;
+}
+
+/** Prizes of the season under way that this version doesn't have, or has as something a season can't give. */
+export function prizesLost({ seasons = [], cosmetics = [] }: ContentSnapshot, inPlay: PrizesInPlay): { id: string }[] {
+  const wearable = new Set(cosmetics.filter(cosmetic => !isSoldCosmetic(cosmetic)).map(({ id }) => id));
+  return [...inPlay(seasons).keys()].filter(id => !wearable.has(id)).map(id => ({ id }));
+}
+
+export function isPastSeason({ schedule }: SeasonDefinition, now: number): boolean {
+  return schedule.kind === 'once' && Date.parse(schedule.endsAt) <= now;
+}
+
+export function givesNothing({ ladders }: SeasonDefinition): boolean {
+  return ladders.every(({ rewards }) => rewards.length === 0);
+}
+
+/** Players at some level score on none of its ladders of players, though it has some. */
+export function leavesLevelsOut({ ladders }: SeasonDefinition): boolean {
+  return ladders.some(({ board }) => board.kind === 'player_xp')
+    && Array.from({ length: MAX_SEASON_LEVEL }, (_, i) => i + 1).some(level => !seasonBracketOf(ladders, level));
 }

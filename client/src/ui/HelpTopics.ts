@@ -144,7 +144,7 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     id: 'seasons',
     title: 'Seasons',
     body: [
-      'Where a world has seasons, the Leaderboard has a Season tab: ladders that start at zero for everyone and run until a set day. You stay on the ladder for the level you had when you first earned XP in the season.',
+      'Where a world has seasons, the Leaderboard has a Season tab: ladders that start at zero for everyone and run until a set day. You stay on the first ladder you earn XP on, even when you gain levels.',
       `When it ends, the top places win titles and badges. They arrive by themselves, even while you are away. If a guild wins, each member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end gets the prize.`,
       'Only the ladders start again. Your levels, gear, gold and quests stay as they are.',
     ],

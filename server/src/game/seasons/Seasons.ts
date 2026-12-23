@@ -84,8 +84,9 @@ export class Seasons implements UsernameKeyed {
   addXp({ username, level, guildId }: SeasonReader, xp: number): void {
     const season = this.seasonNow();
     if (!season || xp <= 0) return;
+    const { ladders } = season.definition;
     const score = season.players.get(username);
-    if (score) score.xp += xp;
+    if (score && (seasonBracketOf(ladders, score.level) || !seasonBracketOf(ladders, level))) score.xp += xp;
     else season.players.set(username, { xp, level });
     if (guildId) guildScoreOf(season, guildId).xp += xp;
     this.isDirty = true;
@@ -164,6 +165,18 @@ export class Seasons implements UsernameKeyed {
       }
     }
     this.isDirty = true;
+    this.flush().catch(err => console.error('[Seasons] Failed to save a new name; trying again with the next save:', err));
+  }
+
+  /** The titles and badges that the season under way, or one still paying out, would give with these seasons as content, each with that season's name. */
+  prizesInPlay(seasons: Iterable<SeasonDefinition>): Map<string, string> {
+    const prizes = new Map<string, string>();
+    for (const { name, owed = [] } of this.past) for (const { cosmeticIds } of owed) for (const id of cosmeticIds) prizes.set(id, name);
+    if (this.current) {
+      const { name, ladders } = withEdits(this.current.definition, seasons);
+      for (const { rewards } of ladders) for (const { cosmeticIds } of rewards) for (const id of cosmeticIds) prizes.set(id, name);
+    }
+    return prizes;
   }
 
   view(reader: SeasonReader): Omit<ServerSeasonMessage, 'type'> {
@@ -200,8 +213,7 @@ export class Seasons implements UsernameKeyed {
     const now = this.now();
     const due = [...this.world.definitions()].filter(season => seasonProblems(season).length === 0).flatMap((definition) => {
       const run = currentSeasonRun(definition.schedule, now);
-      const occurrence = `${definition.id}@${run?.startsAt}`;
-      return run && !this.past.some(ended => ended.occurrence === occurrence) ? [{ occurrence, ...run, definition }] : [];
+      return run && !this.hasRunOver(definition.id, run.startsAt) ? [{ occurrence: `${definition.id}@${run.startsAt}`, ...run, definition }] : [];
     }).sort((a, b) => a.startsAt - b.startsAt)[0];
     if (!due) return;
     this.current = { ...due, definition: structuredClone(due.definition), players: new Map(), guilds: new Map() };
@@ -210,20 +222,16 @@ export class Seasons implements UsernameKeyed {
     this.isDirty = true;
   }
 
-  /** Texts and prizes follow a deploy. The dates, and which ladders there are and what they count, stay as the season began. */
+  /** Dates it already had don't give a season a second run, however they are edited afterwards. */
+  private hasRunOver(seasonId: string, startsAt: number): boolean {
+    return this.past.some(({ occurrence, plannedEnd }) => occurrence.startsWith(`${seasonId}@`) && startsAt < plannedEnd);
+  }
+
   private takeEdits(season: RunningSeason): void {
     const live = [...this.world.definitions()].find(({ id }) => id === season.definition.id);
     if (!live || live === this.seenDefinition) return;
     this.seenDefinition = live;
-    if (seasonProblems(live).length > 0) return;
-    const { id, schedule, ladders } = season.definition;
-    const definition: SeasonDefinition = {
-      ...live, id, schedule,
-      ladders: ladders.map((ladder) => {
-        const edited = live.ladders.find(other => other.id === ladder.id && isDeepStrictEqual(other.board, ladder.board));
-        return edited ? structuredClone(edited) : ladder;
-      }),
-    };
+    const definition = withEdits(season.definition, [live]);
     if (isDeepStrictEqual(definition, season.definition)) return;
     season.definition = definition;
     this.isDirty = true;
@@ -234,9 +242,10 @@ export class Seasons implements UsernameKeyed {
     const standings = ladders.map(ladder => ({ ladder, places: this.placesOn(season, ladder) }));
     const owed = award ? this.winnersOf(standings, endsAt) : [];
     const ended: PastSeason = {
-      occurrence, name, ...(icon ? { icon } : {}), startsAt, endsAt,
-      ladders: standings.map(({ ladder: { id, name: ladderName, board }, places }) => ({
-        id, name: ladderName, board, rows: places.slice(0, SEASON_ROWS).map(place => this.pastRow(board.kind, place)),
+      occurrence, name, ...(icon ? { icon } : {}), startsAt, endsAt, plannedEnd: season.endsAt,
+      ladders: standings.map(({ ladder: { id, name: ladderName, board, rewards }, places }) => ({
+        id, name: ladderName, board,
+        rows: places.filter(({ rank }, index) => index < SEASON_ROWS || (award && seasonRewardAt(rewards, rank))).map(place => this.pastRow(board.kind, place)),
       })),
       ...(owed.length > 0 ? { owed } : {}),
     };
@@ -302,7 +311,7 @@ export class Seasons implements UsernameKeyed {
 
   private viewOf(season: RunningSeason, reader: SeasonReader): SeasonView {
     const { startsAt, endsAt, definition: { name, description, icon, ladders }, players } = season;
-    const bracket = seasonBracketOf(ladders, players.get(reader.username)?.level ?? reader.level);
+    const bracket = seasonBracketOf(ladders, players.get(reader.username)?.level ?? reader.level) ?? seasonBracketOf(ladders, reader.level);
     const isStaff = reader.username !== '' && this.world.isStaff(reader.username);
     return {
       name, description, ...(icon ? { icon } : {}), startsAt, endsAt,
@@ -327,7 +336,7 @@ export class Seasons implements UsernameKeyed {
     };
   }
 
-  private viewOfPast({ name, icon, startsAt, endsAt, ladders }: PastSeason, reader?: SeasonReader): PastSeasonView {
+  private viewOfPast({ occurrence, name, icon, startsAt, endsAt, ladders }: PastSeason, reader?: SeasonReader): PastSeasonView {
     const toRow = (row: PastSeasonRow): SeasonRow => {
       const { rank, score } = row;
       if ('username' in row) {
@@ -336,14 +345,16 @@ export class Seasons implements UsernameKeyed {
       const tag = this.world.guild(row.guildId)?.tag;
       return { rank, name: row.guildName, ...(tag ? { tag } : {}), score, ...(row.guildId === reader?.guildId ? { own: true as const } : {}) };
     };
-    return { name, ...(icon ? { icon } : {}), startsAt, endsAt, ladders: ladders.map(({ id, name: ladderName, board, rows }) => ({ id, name: ladderName, board, rows: rows.map(toRow) })) };
+    const shown = (rows: readonly PastSeasonRow[]): SeasonRow[] => rows.map(toRow).filter(({ own }, index) => index < SEASON_ROWS || own);
+    return { occurrence, name, ...(icon ? { icon } : {}), startsAt, endsAt, ladders: ladders.map(({ id, name: ladderName, board, rows }) => ({ id, name: ladderName, board, rows: shown(rows) })) };
   }
 
   private next(): ServerSeasonMessage['next'] {
     if (this.current) return undefined;
     const now = this.now();
-    const coming = [...this.world.definitions()].filter(season => seasonProblems(season).length === 0).flatMap(({ name, icon, schedule }) => {
-      const startsAt = nextSeasonStart(schedule, now);
+    const coming = [...this.world.definitions()].filter(season => seasonProblems(season).length === 0).flatMap(({ id, name, icon, schedule }) => {
+      let startsAt = nextSeasonStart(schedule, now);
+      while (startsAt !== null && this.hasRunOver(id, startsAt)) startsAt = nextSeasonStart(schedule, startsAt);
       return startsAt === null ? [] : [{ name, ...(icon ? { icon } : {}), startsAt }];
     });
     return coming.sort((a, b) => a.startsAt - b.startsAt)[0];
@@ -356,6 +367,20 @@ export class Seasons implements UsernameKeyed {
       past,
     };
   }
+}
+
+/** Texts and prizes follow the live entry. The dates, and which ladders there are and what they count, stay as the season began. */
+function withEdits(running: SeasonDefinition, seasons: Iterable<SeasonDefinition>): SeasonDefinition {
+  const { id, schedule, ladders } = running;
+  const live = [...seasons].find(season => season.id === id);
+  if (!live || seasonProblems(live).length > 0) return running;
+  return {
+    ...live, id, schedule,
+    ladders: ladders.map((ladder) => {
+      const edited = live.ladders.find(other => other.id === ladder.id && isDeepStrictEqual(other.board, ladder.board));
+      return edited ? structuredClone(edited) : ladder;
+    }),
+  };
 }
 
 function guildScoreOf({ guilds }: RunningSeason, guildId: string): GuildSeasonScore {

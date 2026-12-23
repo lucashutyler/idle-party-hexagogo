@@ -487,7 +487,7 @@ const sharedComponents = {
         icon: { type: 'string', description: 'One emoji' },
         schedule: {
           type: 'object',
-          description: `{ kind: 'quarterly' }, from each 1 January, April, July and October to the next (UTC), or { kind: 'once', startsAt, endsAt } with ISO times, ${MIN_SEASON_DAYS} to ${MAX_SEASON_DAYS} days`,
+          description: `{ kind: 'quarterly' }, from each 1 January, April, July and October to the next (UTC), or { kind: 'once', startsAt, endsAt } with ISO times, ${MIN_SEASON_DAYS} to ${MAX_SEASON_DAYS} days. A quarterly one starts as soon as it is live. A season never runs twice over the same dates, even when they are edited`,
           required: ['kind'],
           properties: { kind: { type: 'string', enum: ['quarterly', 'once'] }, startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' } },
         },
@@ -1520,7 +1520,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete a cosmetic',
         description: 'Players who own it keep it in their save, unseen, and have it again if the id comes back.',
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
-        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it or a season gives it' } },
+        responses: { 200: { description: 'Cosmetic deleted, returns all cosmetics' }, 400: { description: 'Cosmetic not found, or a shop sells it, or a season gives it or is still running with it as a prize' } },
       },
     },
     // ── Seasons ──

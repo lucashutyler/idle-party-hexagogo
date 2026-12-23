@@ -78,6 +78,23 @@ describe('seasons over MCP', () => {
     expect((await inDraft('delete_content', { type: 'seasons', id: 'frost' })).error).toContain('not found');
   });
 
+  it('advises on seasons that can\'t do their job, and is silent about a sound one', async () => {
+    const advice = async () => (await inDraft('validate_draft')).advice.filter((line: string) => /season/i.test(line)).join('\n');
+    await upsert('seasons', season());
+    expect(await advice()).toBe('');
+    const [{ name, board }] = season().ladders;
+    await upsert('seasons', season({ schedule: { kind: 'once', startsAt: '2020-01-01T00:00:00Z', endsAt: '2020-02-01T00:00:00Z' }, ladders: [{ id: 'a', name, board: { ...board, minLevel: 10 }, rewards: [] }] }));
+    expect(await problems()).toBe('');
+    const found = await advice();
+    for (const words of ['dates have passed', 'give no titles', 'in none of their player ladders']) expect(found).toMatch(new RegExp(`${words}.*frost`));
+    await upsert('seasons', season({ ladders: [{ id: 'g', name, board: { kind: 'guild_xp' }, rewards: season().ladders[0].rewards }] }));
+    expect(await advice()).toBe('');
+  });
+
+  it('tells where to see how the running season stands', async () => {
+    expect((await call('get_overview')).restApi.seasonStatus).toContain('GET /api/admin/season-status');
+  });
+
   it('has an example that can be saved and passes every check', async () => {
     const sheet = await call('get_content_schema', { type: 'seasons' });
     expect(Object.keys(sheet.boards)).toEqual(Object.keys(SEASON_BOARD_INFO));
@@ -159,6 +176,13 @@ describe('seasons over REST', () => {
     await loop.playerManager.tickSeasons();
     expect(loop.contentStore.getAllSeasons()).toEqual({});
     expect((await server.call('GET', '/season-status')).body.current).toMatchObject({ name: 'Probe Frost' });
+    expect((await server.call('DELETE', '/cosmetics/champion')).body.error).toContain('still running');
+    expect((await server.call('PUT', '/cosmetics/champion', { ...DYE, id: 'champion' })).body.error).toContain('Probe Frost');
+    expect(loop.contentStore.getCosmetic('champion')).toMatchObject({ kind: 'title' });
+    const lossy = await server.version('Lossy', (snapshot) => { snapshot.seasons = []; snapshot.cosmetics = []; }, false);
+    const adviceOn = async (id: string) => (await call('validate_draft', { versionId: id })).advice.join('\n');
+    expect(await adviceOn(lossy)).toMatch(/Prizes of the season under way.*champion/);
+    expect(await adviceOn(versionId)).not.toContain('Prizes of the season under way');
     const file = JSON.parse(await fs.readFile(path.join(tmpDir, 'data', 'season-standings', 'standings.json'), 'utf8')) as Json;
     expect(file.current.definition.id).toBe('frost');
   });

@@ -201,6 +201,7 @@ export class GameLoop {
     await this.playerManager.cosmeticGrants.open(this.cosmeticGrantStore);
     this.playerManager.guildScores.restore(savedGuildScores);
     await this.playerManager.seasons.open(this.seasonStore);
+    this.contentStore.prizesInPlay = seasons => this.playerManager.seasons.prizesInPlay(seasons);
     this.playerManager.dungeonRecords.restore(savedDungeonRecords, id => this.contentStore.getDungeon(id) !== undefined);
 
     this.playerManager.tickGuilds();

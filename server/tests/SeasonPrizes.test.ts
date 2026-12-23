@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parsePushTarget } from '@idle-party-rpg/shared';
 import type { CosmeticDefinition, SeasonDefinition } from '@idle-party-rpg/shared';
 import type { WaitingCosmetics } from '../src/game/cosmetics/CosmeticGrantStore.js';
 import type { PlayerSession } from '../src/game/PlayerSession.js';
@@ -104,6 +105,9 @@ describe('season prizes in the game', () => {
     expect(owned('Ada')).toEqual(['champion']);
     expect(owned('Bo')).toEqual([]);
     expect(notices('Ada')).toMatchObject([{ title: 'Frost is over', body: 'You came #1 on Everyone. You won: the Champion.' }]);
+    const [{ id, eventKey, payload }] = notices('Ada');
+    expect(parsePushTarget({ id, eventKey })).not.toBeNull();
+    expect(payload).toEqual({ occurrence: seasonFile!.past[0].occurrence });
     const after = saves();
     expect(after).toEqual(before);
   });

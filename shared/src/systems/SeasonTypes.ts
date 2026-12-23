@@ -13,7 +13,7 @@ export type SeasonSchedule =
 
 /** What a ladder counts. */
 export type SeasonBoard =
-  /** For players who were at `minLevel` to `maxLevel` when they first earned XP in the season. */
+  /** For players whose first counted XP of the season came at `minLevel` to `maxLevel`. */
   | { kind: 'player_xp'; minLevel: number; maxLevel: number }
   | { kind: 'guild_xp' }
   | { kind: 'guild_clears' };
@@ -53,7 +53,7 @@ export interface SeasonBoardInfo {
 }
 
 export const SEASON_BOARD_INFO: Readonly<Record<SeasonBoard['kind'], SeasonBoardInfo>> = {
-  player_xp: { label: 'Player XP', of: 'player', description: 'XP each player earns. A player stays in the level range they were in when they first earned XP in the season.' },
+  player_xp: { label: 'Player XP', of: 'player', description: 'XP each player earns. A player stays in the first level range they earn XP in.' },
   guild_xp: { label: 'Guild XP', of: 'guild', description: 'XP a guild\'s members earn while in it.' },
   guild_clears: { label: 'Guild dungeon clears', of: 'guild', description: 'Dungeons a guild\'s members clear. One run counts once, however many members were in it.' },
 };
@@ -234,10 +234,13 @@ export interface SeasonView {
 }
 
 export interface PastSeasonView {
+  /** Names this one run. */
+  occurrence: string;
   name: string;
   icon?: string;
   startsAt: number;
   endsAt: number;
+  /** `rows` ends with the reader's own place when it is further down and won a prize. */
   ladders: { id: string; name: string; board: SeasonBoard; rows: SeasonRow[] }[];
 }
 

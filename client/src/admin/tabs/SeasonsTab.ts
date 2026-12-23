@@ -136,14 +136,14 @@ export class SeasonsTab implements Tab {
           <legend>When (all times UTC)</legend>
           <label>Runs<select id="sef-kind">${option(['quarterly', 'Every quarter'], once ? 'once' : 'quarterly')}${option(['once', 'Once'], once ? 'once' : 'quarterly')}</select></label>
           <div class="admin-form-grid" id="sef-once">
-            <label>Starts<input type="datetime-local" id="sef-starts" value="${inputTime(once?.startsAt)}"></label>
-            <label>Ends<input type="datetime-local" id="sef-ends" value="${inputTime(once?.endsAt)}"></label>
+            <label>Starts<input type="datetime-local" id="sef-starts" step="1" value="${inputTime(once?.startsAt)}"></label>
+            <label>Ends<input type="datetime-local" id="sef-ends" step="1" value="${inputTime(once?.endsAt)}"></label>
           </div>
           <div class="admin-form-hint" id="sef-times" role="status"></div>
         </fieldset>
         <div id="sef-ladders">${(season?.ladders ?? []).map(ladder => ladderHtml(ladder, prizes)).join('')}</div>
         <button type="button" class="admin-btn admin-btn-sm" id="sef-add-ladder">+ Add ladder</button>
-        <div class="admin-form-hint">A season under way keeps its dates, its ladders and what they count. New texts and prizes reach it once this is live. A guild's place pays every member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end.</div>
+        <div class="admin-form-hint">A season under way keeps its dates, its ladders and what they count. New texts and prizes reach it once this is live. A season never runs twice over the same dates, even if you change them: for another run, set a start after its last end or add a new season. A guild's place pays every member who joined at least ${SEASON_GUILD_MEMBER_DAYS} days before the end.</div>
         <div class="admin-modal-actions">
           <button class="admin-btn" id="sef-save" type="button">${season ? 'Save' : 'Add'}</button>
           <button class="admin-btn admin-btn-secondary" id="sef-cancel" type="button">Cancel</button>
@@ -170,7 +170,7 @@ export class SeasonsTab implements Tab {
 
   private async deleteSeason(id: string, ctx: AdminContext): Promise<void> {
     const season = ctx.getDisplayContent()?.seasons?.[id];
-    if (!season || !confirm(`Delete season "${season.name}"? If it is under way, it still runs to its end.`)) return;
+    if (!season || !confirm(`Delete season "${season.name}"? If it is under way, it still runs to its end and gives its prizes.`)) return;
     try {
       const data = await deleteAdmin<SeasonsReply>(`/api/admin/seasons/${encodeURIComponent(id)}${ctx.versionQueryParam()}`);
       ctx.patchVersionContent({ seasons: data.seasons });
@@ -181,7 +181,7 @@ export class SeasonsTab implements Tab {
   }
 }
 
-const inputTime = (iso: string | undefined): string => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 16) : '');
+const inputTime = (iso: string | undefined): string => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 19) : '');
 
 function ladderHtml({ id, name, board, rewards }: SeasonLadder, prizes: readonly LinkTarget[]): string {
   const levels = board.kind === 'player_xp' ? board : { minLevel: 1, maxLevel: MAX_SEASON_LEVEL };
@@ -243,7 +243,7 @@ function wireForm(root: HTMLElement, prizes: readonly LinkTarget[]): void {
 }
 
 function formTimesText(schedule: SeasonSchedule, now: number): string {
-  if (schedule.kind === 'quarterly') return `From each 1 January, April, July and October to the next. The one now ends on ${bothTimes(nextSeasonStart(schedule, now)!)}.`;
+  if (schedule.kind === 'quarterly') return `From each 1 January, April, July and October to the next. It starts as soon as it is live, even late in a quarter, and gives its prizes when that quarter ends. This quarter ends on ${bothTimes(nextSeasonStart(schedule, now)!)}.`;
   const [startsAt, endsAt] = [Date.parse(schedule.startsAt), Date.parse(schedule.endsAt)];
   if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) return `${MIN_SEASON_DAYS} to ${MAX_SEASON_DAYS} days.`;
   return `On your clock: ${new Date(startsAt).toLocaleString()} to ${new Date(endsAt).toLocaleString()}.`;

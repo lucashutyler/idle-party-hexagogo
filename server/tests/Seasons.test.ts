@@ -95,6 +95,20 @@ describe('scoring', () => {
     expect(seasons.view(reader('Bo', 30)).current!.ladders.map(l => !!l.counts)).toEqual([false, true, false, false]);
   });
 
+  it('starts a player afresh on reaching the first level a ladder covers', () => {
+    live = [quarterly({ ladders: [HIGH] })];
+    now = Q2;
+    seasons.tick();
+    earn('Ada', 5, 5);
+    earn('Ada', 6, 5);
+    expect(rows()).toEqual([]);
+    expect(seasons.view(reader('Ada', 5)).current!.ladders[0].counts).toBeUndefined();
+    expect(seasons.view(reader('Ada', 11)).current!.ladders[0].counts).toBe(true);
+    earn('Ada', 70, 11);
+    earn('Ada', 7, 200);
+    expect(rows()).toEqual([[1, 'Ada', 77]]);
+  });
+
   it('gives XP to the guild of the moment, and moves no score with the player', () => {
     earn('Ada', 5, 5, 'owls');
     earn('Ada', 7, 5, 'foxes');
@@ -189,6 +203,23 @@ describe('the end of a season', () => {
     expect(seasons.view(reader()).past).toHaveLength(1);
   });
 
+  it('keeps every place that won a prize, and shows a winner below the first 50 their own', async () => {
+    live = [quarterly({ ladders: [{ ...LOW, rewards: [{ toRank: 60, cosmeticIds: ['medal'] }] }] })];
+    now = Q2;
+    seasons.tick();
+    for (let i = 1; i <= 70; i++) earn(`P${i}`, i === 61 ? 940 : 1000 - i);
+    now = Date.parse('2027-07-01T00:00:00Z');
+    seasons.tick();
+    expect(Object.keys(await settle())).toHaveLength(61);
+    const lastRows = (name: string) => seasons.view(reader(name)).past[0].ladders[0].rows;
+    expect(lastRows('P1')).toHaveLength(50);
+    expect(lastRows('P61')).toHaveLength(51);
+    expect(lastRows('P61').at(-1)).toMatchObject({ rank: 60, name: 'P61', own: true });
+    expect(lastRows('P62')).toHaveLength(50);
+    expect(file!.past[0].ladders[0].rows).toHaveLength(61);
+    expect(seasons.status().past[0].ladders[0].rows).toHaveLength(50);
+  });
+
   it('keeps the last four', () => {
     for (let quarter = 0; quarter < 7; quarter++) {
       now = Date.UTC(2027, 3 * quarter, 2);
@@ -277,6 +308,40 @@ describe('content that changes while a season runs', () => {
     expect(seasons.view(reader()).current).toBeUndefined();
   });
 
+  it('never runs one twice over the same dates, however its start is edited', async () => {
+    const once = (startsAt: string, endsAt: string) => quarterly({ schedule: { kind: 'once', startsAt, endsAt } });
+    live = [once('2027-01-01T00:00:30Z', '2027-03-01T00:00:00Z')];
+    await boot();
+    seasons.tick();
+    earn('Ada', 9);
+    live = [once('2027-01-01T00:00:00Z', '2027-03-31T00:00:00Z')];
+    now = Date.parse('2027-03-01T00:00:00Z');
+    expect(seasons.tick()).toBe(false);
+    expect(await settle()).toEqual({ Ada: ['champion'] });
+    live = [once('2027-02-28T00:00:00Z', '2027-03-31T00:00:00Z')];
+    await boot();
+    expect(seasons.tick()).toBe(false);
+    expect(seasons.view(reader())).not.toHaveProperty('next');
+    live = [once('2027-03-02T00:00:00Z', '2027-03-31T00:00:00Z')];
+    expect(seasons.view(reader())).toMatchObject({ next: { startsAt: Date.parse('2027-03-02') } });
+    now += DAY;
+    expect(seasons.tick()).toBe(true);
+  });
+
+  it('names the prizes it would still give, with edits that are about to reach it', async () => {
+    const inPlay = (content: SeasonDefinition[]) => [...seasons.prizesInPlay(content)];
+    expect(inPlay([])).toEqual([['champion', 'Frost'], ['medal', 'Frost']]);
+    const edited = [LOW, HIGH, GUILDS].map(l => ({ ...l, rewards: [{ toRank: 1, cosmeticIds: ['medal'] }] }));
+    expect(inPlay([quarterly({ name: 'Thaw', ladders: edited })])).toEqual([['medal', 'Thaw']]);
+    earn('Ada', 9);
+    live = [];
+    now = Q2;
+    seasons.tick();
+    expect(inPlay([])).toEqual([['champion', 'Frost']]);
+    await settle();
+    expect(inPlay([])).toEqual([]);
+  });
+
   it('skips a season it can\'t read', async () => {
     live = [{ id: 'bad' } as SeasonDefinition];
     await boot();
@@ -296,6 +361,8 @@ describe('ending a season by hand', () => {
     seasons.tick();
     expect(seasons.status()).toMatchObject({ next: { startsAt: Q2 }, past: [{ endsAt: now }] });
     expect(seasons.status().current).toBeUndefined();
+    live = [quarterly({ schedule: { kind: 'once', startsAt: '2027-01-01T06:00:00Z', endsAt: '2027-03-01T00:00:00Z' } })];
+    expect(seasons.tick()).toBe(false);
   });
 });
 
@@ -307,6 +374,8 @@ describe('names', () => {
     earn('Ada', 3);
     seasons.rename('Ada', 'Zelda');
     expect(rows()).toEqual([[1, 'Zelda', 3]]);
+    await vi.waitFor(() => expect(JSON.stringify(file)).toContain('Zelda'));
+    expect(JSON.stringify(file)).not.toContain('Ada');
     expect(seasons.view(reader()).past[0].ladders[0].rows[0].name).toBe('Zelda');
     expect(await settle()).toEqual({ Zelda: ['champion'] });
     expect(JSON.stringify(file)).not.toContain('Ada');

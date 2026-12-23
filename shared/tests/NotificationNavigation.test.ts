@@ -23,6 +23,7 @@ describe('resolveNotificationNavigation', () => {
   it('opens the season that started, or the one that ended', () => {
     expect(resolveNotificationNavigation(entryFor('season_started'))).toEqual({ kind: 'season', part: 'now' });
     expect(resolveNotificationNavigation(entryFor('season_ended'))).toEqual({ kind: 'season', part: 'past' });
+    expect(resolveNotificationNavigation({ ...entryFor('season_ended'), payload: { occurrence: 'q@1' } })).toEqual({ kind: 'season', part: 'past', occurrence: 'q@1' });
   });
 
   it('opens the quest log for quest events', () => {

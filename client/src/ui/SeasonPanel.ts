@@ -46,7 +46,7 @@ function levelsText({ minLevel, maxLevel }: PlayerBoard): string {
 
 export function boardAbout(board: SeasonBoard): string {
   switch (board.kind) {
-    case 'player_xp': return isForEveryLevel(board) ? 'XP that each player earns this season.' : `XP earned this season, for players who were ${levelsText(board)} when they first earned some. Gaining levels doesn't move you to another ladder.`;
+    case 'player_xp': return isForEveryLevel(board) ? 'XP that each player earns this season.' : `XP earned this season, for players ${levelsText(board)}. You stay on the first ladder you earn XP on, even when you gain levels.`;
     case 'guild_xp': return 'XP that members earn this season while they are in the guild.';
     case 'guild_clears': return 'Dungeons that members clear this season. A run counts once for the guild, however many members are in it.';
   }
@@ -144,9 +144,9 @@ export function pastSeasonHtml(season: PastSeasonView, ladder: PastSeasonView['l
     ${titleHtml(season)}
     <p>${dateText(season.startsAt)} to ${dateText(season.endsAt)}. This season is over.</p>
     <div class="season-ladder">${escapeHtml(ladder.name)}</div>
-    ${rows.some(row => row.own) ? `<p>Titles and badges you have won are ${WHERE_TO_WEAR}.</p>` : ''}
+    ${rows.some(row => row.own) ? `<p>If you won a title or badge, it is ${WHERE_TO_WEAR}.</p>` : ''}
     ${rows.length > 0 ? rowsHtml(rows, board) : '<div class="ui-empty">Nobody got a place on this ladder.</div>'}
-    ${rows.length >= SEASON_ROWS ? `<p>Only the first ${SEASON_ROWS} are kept.</p>` : ''}`;
+    ${rows.length >= SEASON_ROWS ? `<p>Only the first ${SEASON_ROWS} are shown, and your own place if it won a prize.</p>` : ''}`;
 }
 
 function hasSeason({ current, next, past }: ServerSeasonMessage): boolean {
@@ -165,7 +165,8 @@ export class SeasonPanel {
   private message: ServerSeasonMessage | null = null;
   private problem = '';
   private part: SeasonPart = 'now';
-  private pastEnd: string | undefined;
+  /** The run of the past season shown. */
+  private occurrence: string | undefined;
   private ladderId: string | undefined;
   private clock: ReturnType<typeof setInterval> | undefined;
   private readonly unsubscribe: (() => void)[];
@@ -185,7 +186,7 @@ export class SeasonPanel {
     root.addEventListener('click', e => this.onClick(e.target as Element));
     root.addEventListener('change', (e) => {
       const select = e.target as HTMLSelectElement;
-      if (select.matches('.season-past-pick')) this.pastEnd = select.value;
+      if (select.matches('.season-past-pick')) this.occurrence = select.value;
       else if (select.matches('.season-ladder-pick')) this.ladderId = select.value;
       this.paint();
     });
@@ -208,9 +209,12 @@ export class SeasonPanel {
     this.problem = this.gameClient.sendRequestSeason() ? '' : OFFLINE_NOTICE;
   }
 
-  /** Asks for the standings again. Without a part it stays on the one already shown. */
-  show(part?: SeasonPart): void {
-    if (part) this.part = part;
+  /** Asks for the standings again. Without a part it stays on the one already shown; a past one without a run is the newest. */
+  show(part?: SeasonPart, occurrence?: string): void {
+    if (part) {
+      this.part = part;
+      this.occurrence = occurrence;
+    }
     this.ask();
     this.clock ??= setInterval(() => this.tick(), CLOCK_MS);
     this.paint();
@@ -248,8 +252,8 @@ export class SeasonPanel {
       setHtml(this.root.querySelector('.season-parts')!, this.partsHtml(past !== undefined));
       paintPicker(
         this.root.querySelector('.season-past-pick')!,
-        past ? this.message!.past.map(({ name, endsAt }) => ({ id: String(endsAt), name: `${name}, ended ${dateText(endsAt)}` })) : [],
-        past && String(past.endsAt),
+        past ? this.message!.past.map(({ occurrence, name, endsAt }) => ({ id: occurrence, name: `${name}, ended ${dateText(endsAt)}` })) : [],
+        past?.occurrence,
       );
       paintPicker(this.root.querySelector('.season-ladder-pick')!, ladders, ladder?.id);
       setHtml(this.root.querySelector('.season-body')!, this.bodyHtml(past, ladder?.id));
@@ -268,7 +272,7 @@ export class SeasonPanel {
     if (!this.message) return undefined;
     const { current, next, past } = this.message;
     if (this.part === 'now' && (current || next)) return undefined;
-    return past.find(({ endsAt }) => String(endsAt) === this.pastEnd) ?? past[0];
+    return past.find(({ occurrence }) => occurrence === this.occurrence) ?? past[0];
   }
 
   private partsHtml(isPast: boolean): string {

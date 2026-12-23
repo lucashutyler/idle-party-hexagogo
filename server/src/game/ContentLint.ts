@@ -24,6 +24,7 @@ import {
   isSetLook,
   isSoldCosmetic,
   themeProblems,
+  seasonProblems,
   activeEconomy,
   itemSellValue,
   salePercent,
@@ -34,6 +35,8 @@ import type { AssetStore } from './AssetStore.js';
 import { Breather } from './Breather.js';
 import { bossesWithBigXp, shortBosses } from './BossContent.js';
 import type { ContentSection } from './ContentSections.js';
+import { givesNothing, isPastSeason, leavesLevelsOut, prizesLost } from './SeasonContent.js';
+import type { PrizesInPlay } from './SeasonContent.js';
 import { sceneryProblems } from './SceneryChecks.js';
 import type { ContentSnapshot } from './VersionStore.js';
 
@@ -50,8 +53,9 @@ const MAX_SCENES_PER_MOMENT = 2;
 /** Of 255, on every channel of every colour. */
 const LOOKALIKE_STEP = 10;
 
-/** The live entries that show which looks a deploy would lose. */
+/** What is live and a deploy could lose. */
 export interface LiveLooks {
+  prizesInPlay: PrizesInPlay;
   getAllTileTypes(): Readonly<Record<string, TileTypeDefinition>>;
   getAllSets(): Readonly<Record<string, SetDefinition>>;
 }
@@ -146,6 +150,12 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
 
   const sold = new Set(shops.filter(s => placedShops.has(s.id)).flatMap(s => (s.cosmetics ?? []).map(line => line.cosmeticId)));
   add('cosmetic-unsold', 'cosmetics', 'Dyes and companions no shop in a room sells', (snapshot.cosmetics ?? []).filter(c => isSoldCosmetic(c) && !sold.has(c.id)));
+
+  const seasons = (snapshot.seasons ?? []).filter(season => seasonProblems(season).length === 0);
+  add('season-over', 'seasons', 'Seasons whose dates have passed, so they never run again', seasons.filter(season => isPastSeason(season, Date.now())));
+  add('season-no-prizes', 'seasons', 'Seasons that give no titles or badges', seasons.filter(givesNothing));
+  add('season-level-gap', 'seasons', 'Seasons with levels in none of their player ladders, so XP earned at those levels counts on none', seasons.filter(leavesLevelsOut));
+  if (live) add('season-prize-lost', 'cosmetics', 'Prizes of the season under way that this version lacks or sells, so once it is live the winners get nothing they can wear', prizesLost(snapshot, live.prizesInPlay));
 
   const liveSets = live?.getAllSets();
   add('set-look-faint', 'sets', 'Sets with a look whose colour is too dark to show on a card', sets.filter(s => looksOf(s).some(isFaintSetLook)));
