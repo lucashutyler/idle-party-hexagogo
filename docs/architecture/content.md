@@ -681,6 +681,8 @@ Re-IDing a room would orphan everything in the snapshot that names it by its old
 
 **Resolve a room by GUID, not by coordinates.** The same reasoning applies everywhere, not just at deploy: `content.getTileById(tile.id)` is correct, `world.tiles.find(t => t.col === … && t.row === …)` is not.
 
+**A deploy keeps unsaved live edits.** Some admin routes change live content directly, so it can differ from the active version. `GameLoop.keepUnsavedLive` compares the two before every deploy, by hand, over MCP or scheduled. If the active version doesn't hold everything that is live, the live content is first saved as a published version named `Live before "…"`, returned as `backup`. Artwork is not part of it.
+
 **Comparing versions.** `diffSnapshots` (`server/src/game/ContentDiff.ts`) lists what was added, removed and changed, field by field, for every key of `ContentSnapshot`; `ContentSections.ts` names them, and a new content type must be added there or its test fails. `GET /api/admin/versions/:id/diff?against=live` compares with the live content, or with any version by id. Both sides are first read the way a deploy would read them (`asDeployed`): a type an old snapshot lacks counts as what the live server holds, and rooms are matched by map and position, so a room whose id a deploy would keep is not listed as new.
 
 **Problems and advice.** `GET /api/admin/versions/:id/problems` returns the publish problems with the entry each belongs to, and advice from `ContentLint.ts`: things nothing uses or gives, monsters with no level and the like. Advice never stops a publish or a deploy. `POST /api/admin/versions/:id/remove-broken-links` drops links to entries that no longer exist from a draft, for one entry or all (`BrokenLinks.ts`). It leaves alone what would change the rules of play: locks, quest steps and prerequisites, recipe ingredients, the last kind of room a recipe starts in, and an encounter table with no working entry left.
@@ -690,7 +692,7 @@ Re-IDing a room would orphan everything in the snapshot that names it by its old
 A published version can be set to deploy at a time (`DeployScheduler`, stored through `DeployScheduleStore`). One can wait at a time, up to 90 days ahead. The record holds who set it, who cancelled it, and which version was live when it was set.
 
 - **It runs once.** The record is saved as `running` before anything is deployed. After a crash, the next boot reads `running` as `done` if that version is live and `failed` if not, and never runs it again. If the record can't be saved, nothing is deployed and it tries again a minute later.
-- **It refuses if the live version changed.** The active version id is compared again inside the queue all deploys share, so a manual deploy can't slip in between. The note names both versions. Live edits made without deploying a version are not noticed, as with a manual deploy.
+- **It refuses if the live version changed.** The active version id is compared again inside the queue all deploys share, so a manual deploy can't slip in between. The note names both versions. Live edits made without deploying a version don't stop it, as with a manual deploy, but they are kept as a version.
 - **A missed time.** If the server was down at the set time it runs at the next start, up to an hour late. After that it is marked `missed` and does not run.
 - **Who may use it.** Setting and cancelling need a signed-in session; an API token gets 403. A version that is waiting to deploy can't be deleted.
 
