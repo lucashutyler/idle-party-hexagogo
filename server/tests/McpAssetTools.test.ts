@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { MANAGED_ASSET_KINDS, DEFERRED_ASSET_KINDS } from '@idle-party-rpg/shared';
+import { MANAGED_ASSET_KINDS } from '@idle-party-rpg/shared';
 
 // ContentStore/VersionStore/AssetStore all resolve their data dirs from
 // process.cwd() at module load or call time, so the tmp-dir chdir must happen
@@ -89,7 +89,7 @@ function errorOf(result: unknown): string | undefined {
 }
 
 describe('listAssetKinds', () => {
-  it('returns every managed kind with its mount, id format, shape, and url template, plus the deferred list', async () => {
+  it('returns every managed kind with its mount, id format, shape, and url template', async () => {
     const result = await listAssetKinds();
     expect(errorOf(result)).toBeUndefined();
     if ('error' in result) throw new Error('unreachable');
@@ -97,14 +97,6 @@ describe('listAssetKinds', () => {
     expect(Object.keys(result.kinds).length).toBe(MANAGED_ASSET_KINDS.length);
     expect(Object.keys(result.kinds).sort()).toEqual([...MANAGED_ASSET_KINDS].sort());
     expect(result.maxBytes).toBe(512 * 1024);
-
-    // Deferred kinds are reported separately rather than silently dropped, so a
-    // caller can tell "not supported yet" apart from "does not exist".
-    expect(result.deferred.map(d => d.kind).sort()).toEqual([...DEFERRED_ASSET_KINDS].sort());
-    for (const entry of result.deferred) {
-      expect(Object.keys(result.kinds)).not.toContain(entry.kind);
-      expect(entry.reason.length).toBeGreaterThan(0);
-    }
 
     for (const kind of MANAGED_ASSET_KINDS) {
       const info = result.kinds[kind];
@@ -283,7 +275,6 @@ describe('getAssetCoverage', () => {
 
     expect(result.kinds.length).toBe(MANAGED_ASSET_KINDS.length);
     expect(result.summary.kinds).toBe(MANAGED_ASSET_KINDS.length);
-    expect(result.kinds.map(k => k.kind)).not.toContain('shop');
     expect(result.summary.required).toBeGreaterThan(0);
     expect(Number.isNaN(Date.parse(result.generatedAt))).toBe(false);
   });

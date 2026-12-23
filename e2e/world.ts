@@ -10,7 +10,7 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch', 'curator'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch'];
@@ -99,6 +99,14 @@ export const LOOK_SET = {
   breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 5 }, look: { effect: 'frost', color: '#8fd8ff', color2: '#ffffff', name: 'Breath of the Long Winter' } }, { piecesRequired: 2, bonuses: { flatHp: 15 } }],
 };
 
+/** The curator's: a shop and a set that get a picture, and a set that never does. */
+export const GALLERY = {
+  room: { col: 5, row: 3 }, ring: { id: 'e2e_gallery_ring', name: 'Test Gallery Ring' }, hat: { id: 'e2e_gallery_hat', name: 'Test Gallery Hat' },
+  shop: { id: 'e2e_gallery', name: 'Curiosities of the Forgotten Harbor' },
+  drawn: { id: 'e2e_gallery_drawn', name: 'Vestments of the Forgotten Harbormaster of Hatchetmill' },
+  plain: { id: 'e2e_gallery_plain', name: 'Test Undrawn' },
+};
+
 /** A boss nobody beats, which bites whoever stands in front of it. The scribe carries the scrolls and fights it with the patient. */
 const SCROLL_ROOM = { col: 11, row: 1 };
 /** Enough health to outlast its bites for as long as a test takes. */
@@ -172,8 +180,8 @@ export const POSES = {
 const SMITHY = { col: 1, row: 2 };
 const EXPLORED = [START, { col: 1, row: 2 }, { col: 3, row: 2 }, { col: 2, row: 1 }, { col: 1, row: 1 }, { col: 3, row: 1 }];
 
-const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM, lamplighter: FACTION_ROOM, delver: ROGUELIKES.long.room, caver: ROGUELIKES.short.room, torch: ROGUELIKES.short.room };
-const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM], lamplighter: [FACTION_ROOM], delver: [ROGUELIKES.long.room], caver: [ROGUELIKES.short.room], torch: [ROGUELIKES.short.room] };
+const HERO_ROOMS: Partial<Record<HeroRole, { col: number; row: number }>> = { curator: GALLERY.room, scene: STORY_ROOM, gather: HARVEST_ROOM, smith: SMITHY, elements: ELEMENT_ROOM, crowded: CROWDED_ROOM, visitor: OLD_ROAD, busy: BUSY_ROOM, dandy: LOOKS_ROOM, beau: LOOKS_ROOM, admirer: LOOKS_ROOM, slayer: BOSSES.weak.room, beaten: BOSSES.deadly.room, duelist: BOSSES.endless.room, glower: LOOKS_ROOM, onlooker: LOOKS_ROOM, scribe: SCROLL_ROOM, patient: SCROLL_ROOM, waver: EMOTE_ROOM, watcher: EMOTE_ROOM, poser: EMOTE_ROOM, hasty: EMOTE_ROOM, gambler: LOOKS_ROOM, lamplighter: FACTION_ROOM, delver: ROGUELIKES.long.room, caver: ROGUELIKES.short.room, torch: ROGUELIKES.short.room };
+const EXTRA_ROOMS: Partial<Record<HeroRole, { col: number; row: number }[]>> = { curator: [GALLERY.room], elements: [ELEMENT_ROOM], vendor: [ELEMENT_ROOM], crowded: [CROWDED_ROOM], visitor: [OLD_ROAD, CROWDED_ROOM, NO_XP_ROOM], busy: [BUSY_ROOM], dandy: [LOOKS_ROOM], beau: [LOOKS_ROOM], admirer: [LOOKS_ROOM], slayer: [BOSSES.weak.room], beaten: [BOSSES.deadly.room], duelist: [BOSSES.endless.room, BOSSES.coming.room], glower: [LOOKS_ROOM], onlooker: [LOOKS_ROOM], scribe: [SCROLL_ROOM], patient: [SCROLL_ROOM], waver: [EMOTE_ROOM], watcher: [EMOTE_ROOM], poser: [EMOTE_ROOM], hasty: [EMOTE_ROOM], gambler: [LOOKS_ROOM], lamplighter: [FACTION_ROOM], delver: [ROGUELIKES.long.room], caver: [ROGUELIKES.short.room], torch: [ROGUELIKES.short.room] };
 
 /** Three dungeons for three players, one for each project, so that nobody is matched with another project's heroes. Only the finder's heroes have found them. */
 export const FINDER_DUNGEONS = [
@@ -242,7 +250,7 @@ export function writePlayers(dataDir: string): void {
           className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : role === 'scribe' || role === 'patient' ? 'Bard' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: role === 'glower' ? { head: 'e2e_rime_helm', chest: 'e2e_rime_mail' } : role === 'scribe' || role === 'patient' ? { chest: SCROLL_ROBE } : { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
-            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'vendor' ? { [MARKET_VEST]: 1 } : {}), ...(role === 'scribe' ? { [SCROLLS.haste.id]: 3, [SCROLLS.clean.id]: 2 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
+            : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'vendor' ? { [MARKET_VEST]: 1 } : {}), ...(role === 'curator' ? { [GALLERY.ring.id]: 1, [GALLERY.hat.id]: 1 } : {}), ...(role === 'scribe' ? { [SCROLLS.haste.id]: 3, [SCROLLS.clean.id]: 2 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
         },
         ...(role === 'veteran' ? { guildId: 'e2e_veterans' } : role === 'patron' || role === 'pupil' ? { guildId: patronGuild(project, retry).id } : role === 'envoy' || role === 'clerk' || role === 'herald' ? { guildId: allianceGuild(role === 'herald' ? 'Heralds' : 'Envoys', project, retry).id } : {}),
         ...(pair ? { partyId: `${pair}_${project}`, partyRole: owner ? 'owner' : role === 'patient' ? 'leader' : 'member', partyGridPosition: owner ? 4 : 1 } : {}),
@@ -487,6 +495,11 @@ export async function writeContent(): Promise<void> {
   await put('items/e2e_rime_helm', { id: 'e2e_rime_helm', name: 'Test Rime Helm', rarity: 'rare', equipSlot: 'head', value: 5 });
   await put('items/e2e_rime_mail', { id: 'e2e_rime_mail', name: 'Test Rime Mail', rarity: 'rare', equipSlot: 'chest', value: 5 });
   await put(`sets/${LOOK_SET.id}`, LOOK_SET);
+  await put(`items/${GALLERY.ring.id}`, { ...GALLERY.ring, rarity: 'rare', equipSlot: 'ring', value: 5 });
+  await put(`items/${GALLERY.hat.id}`, { ...GALLERY.hat, rarity: 'rare', equipSlot: 'head', value: 5 });
+  for (const [set, item] of [[GALLERY.drawn, GALLERY.ring], [GALLERY.plain, GALLERY.hat]]) await put(`sets/${set.id}`, { ...set, itemIds: [item.id], breakpoints: [{ piecesRequired: 1, bonuses: { flatHp: 5 } }] });
+  await put(`shops/${GALLERY.shop.id}`, { ...GALLERY.shop, inventory: [{ itemId: 'waterskin', price: 5 }] });
+  await put('world/tile', { ...GALLERY.room, type: 'plains', zone: 'hatchetmill', name: 'Gallery Row', shopId: GALLERY.shop.id });
   await put('items/e2e_ruby', { id: 'e2e_ruby', name: 'Test Ruby', rarity: 'rare', socketable: true, bonusAttackMin: 1, bonusAttackMax: 1 });
   await put('skills/e2e_embers', {
     id: 'e2e_embers', name: 'Test Embers', description: 'Hits leave a small fire.', className: 'Knight', type: 'passive', unlockLevel: null, sortOrder: 99,

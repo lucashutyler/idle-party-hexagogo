@@ -4,6 +4,7 @@ import type { CosmeticDefinition, DiceTable, HenchmanDefinition, ItemDefinition,
 import { ARTISAN_MAX_UPGRADE, COSMETIC_KIND_INFO, isSoldCosmetic, BUYBACK_PERCENT_RANGE, ENHANCE_ACTION_LABELS, MARKUP_PERCENT_RANGE, markupPrice, shopPriceProblems, MAX_DICE_STAKES, diceLossPer100, diceTableProblems } from '@idle-party-rpg/shared';
 import { escapeHtml, escapeValue, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
+import { renderArtworkSection, wireArtworkSection } from '../components/ArtworkSection';
 import { byName, gateOptions, readGate } from '../components/FactionFields';
 import { targetOptions } from '../components/TargetOptions';
 
@@ -321,6 +322,10 @@ export class ShopsTab implements Tab {
         </div>
         <div class="admin-checklist" id="shf-hench-list">${henchmanRows}</div>
       </fieldset>
+      <fieldset class="admin-form-fieldset">
+        <legend>Artwork</legend>
+        ${renderArtworkSection({ kind: 'shop', id: s.id })}
+      </fieldset>
     `;
     const actionsHtml = readOnly
       ? `<div class="admin-modal-actions admin-modal-actions-readonly">
@@ -347,6 +352,7 @@ export class ShopsTab implements Tab {
     this.wireComputedPrices(root, content.items);
     wireDice(root);
     wireGates(root, content);
+    wireArtworkSection(root, { kind: 'shop', id: s.id });
 
     root.querySelector('#shf-cancel')?.addEventListener('click', modal.close);
     root.querySelector('#shf-save')?.addEventListener('click', () => this.saveForm(root, content, ctx, modal.close));

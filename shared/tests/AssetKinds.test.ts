@@ -3,33 +3,22 @@ import {
   ASSET_KINDS,
   ASSET_KIND_INFO,
   MANAGED_ASSET_KINDS,
-  DEFERRED_ASSET_KINDS,
   isAssetKind,
   isManagedAssetKind,
-  isDeferredAssetKind,
   isValidAssetId,
   assetPublicPath,
   canonicalAssetId,
 } from '../src/index.js';
 
 describe('asset kind registry', () => {
-  it('splits every kind into exactly one of managed or deferred', () => {
-    // The guard behind the registry: a kind added to ASSET_KINDS without being
-    // classified would silently be invisible to both the API and the docs.
-    const managed = new Set<string>(MANAGED_ASSET_KINDS);
-    const deferred = new Set<string>(DEFERRED_ASSET_KINDS);
-
-    for (const kind of ASSET_KINDS) {
-      expect(managed.has(kind) || deferred.has(kind), `"${kind}" is neither managed nor deferred`).toBe(true);
-      expect(managed.has(kind) && deferred.has(kind), `"${kind}" is both managed and deferred`).toBe(false);
-    }
-    expect(managed.size + deferred.size).toBe(ASSET_KINDS.length);
+  it('manages every kind', () => {
+    expect(MANAGED_ASSET_KINDS).toEqual(ASSET_KINDS);
+    for (const kind of ASSET_KINDS) expect(isManagedAssetKind(kind)).toBe(true);
   });
 
-  it('only lists real kinds as managed or deferred', () => {
-    for (const kind of [...MANAGED_ASSET_KINDS, ...DEFERRED_ASSET_KINDS]) {
-      expect(isAssetKind(kind)).toBe(true);
-    }
+  it('serves shop and set pictures by their own id', () => {
+    expect(assetPublicPath('shop', 'test_store')).toBe('/shop-artwork/test_store.png');
+    expect(assetPublicPath('set', 'test set')).toBe('/set-artwork/test%20set.png');
   });
 
   it('gives every kind a distinct folder and mount', () => {
@@ -54,16 +43,6 @@ describe('asset kind registry', () => {
     expect(isAssetKind('__proto__')).toBe(false);
     expect(isAssetKind('toString')).toBe(false);
     expect(isManagedAssetKind('constructor')).toBe(false);
-    expect(isDeferredAssetKind('constructor')).toBe(false);
-  });
-
-  it('reports deferred kinds as unmanaged and vice versa', () => {
-    expect(isDeferredAssetKind('shop')).toBe(true);
-    expect(isManagedAssetKind('shop')).toBe(false);
-    expect(isDeferredAssetKind('set')).toBe(true);
-    expect(isManagedAssetKind('set')).toBe(false);
-    expect(isManagedAssetKind('monster')).toBe(true);
-    expect(isDeferredAssetKind('monster')).toBe(false);
   });
 
   it('rejects ids that could climb out of a kind folder', () => {

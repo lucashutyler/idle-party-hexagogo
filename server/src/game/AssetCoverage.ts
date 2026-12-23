@@ -141,11 +141,7 @@ export function artContentOf(snapshot: ContentSnapshot): ArtContent {
 interface RequiredId {
   id: string;
   label: string;
-  /**
-   * Zones this id is associated with, for `idFrom: 'zoneId'` fallbacks. A list
-   * because a shop can be placed in rooms across several zones, and the client
-   * fetches its art by whichever zone the player is standing in.
-   */
+  /** Zones this id is associated with, for `idFrom: 'zoneId'` fallbacks. */
   zoneIds?: string[];
   /** Room type, for `idFrom: 'tileType'` fallbacks. */
   tileType?: string;
@@ -188,8 +184,6 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ArtConten
       return [...new Map(Object.values(content.getAllMapScenery()).flatMap(({ id, sheet }) =>
         (sheet ? [[sheet.art, `Scenery of ${content.getMaps().find(map => map.id === id)?.name ?? id}`] as const] : [])))]
         .map(([id, label]) => ({ id, label }));
-    // Unreachable while `shop` sits in DEFERRED_ASSET_KINDS; kept so the switch
-    // stays exhaustive over AssetIdSource.
     case 'shops': return fromContent(content.getAllShops());
     case 'npcs':
       // An NPC pointing at its own artwork URL already has a portrait, whether
@@ -258,10 +252,9 @@ function overrideIdsFor(info: AssetKindInfo, content: ArtContent): Set<string> {
 
 /**
  * Alternate keys a kind's own fallback chain still resolves — monster art filed
- * under a slug of the monster's name, shop art filed under the zone id the room
- * view actually fetches. The client renders both, so calling either an orphan
- * would invite an admin (or an MCP client acting on the report) to delete art
- * the game is using.
+ * under a slug of the monster's name. The client renders it, so calling it an
+ * orphan would invite an admin (or an MCP client acting on the report) to
+ * delete art the game is using.
  */
 function aliasIdsFor(kind: AssetKind, info: AssetKindInfo, required: RequiredId[]): Set<string> {
   const aliases = new Set<string>();
@@ -301,7 +294,6 @@ export async function computeAssetCoverage(
   assets: AssetStore,
   options: AssetCoverageOptions = {}
 ): Promise<AssetCoverageReport> {
-  // Deferred kinds are reported on by nobody — see DEFERRED_ASSET_KINDS.
   const kinds: readonly AssetKind[] = options.kind ? [options.kind] : MANAGED_ASSET_KINDS;
   const entryLimit = options.entryLimit ?? 500;
 

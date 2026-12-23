@@ -146,12 +146,9 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
     // CombatScreen still honors art dropped in under a slug of the name.
     fallbacks: [{ kind: 'monster', idFrom: 'nameSlug' }],
   },
-  // ── Deferred (see DEFERRED_ASSET_KINDS) ──
-  // Still mounted and still rendered by whatever already reads them, but held
-  // back from the assets API until the blockers below are resolved.
   set: {
     label: 'Equipment set',
-    description: 'Set artwork. Deferred from the assets API — nothing in the client renders set art yet.',
+    description: "Optional picture beside a set's name in an item's window; without one only the name shows.",
     dir: 'data/set-artwork',
     mount: '/set-artwork',
     idSource: 'sets',
@@ -160,13 +157,11 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
   },
   shop: {
     label: 'Shop',
-    description:
-      'Shop icon on the room-view action button. Deferred from the assets API — the room view fetches this art by '
-      + "the room's ZONE id while the uploader files it under the shop's id, so art uploaded the normal way never renders.",
+    description: "Shop picture on the room's shop button and in the Codex; without one a plain tile with initials shows.",
     dir: 'data/shop-artwork',
     mount: '/shop-artwork',
     idSource: 'shops',
-    idFormat: 'ShopDefinition.id (the room view currently fetches by zone id instead — see description)',
+    idFormat: 'ShopDefinition.id',
     shape: 'square',
   },
   zone: {
@@ -361,65 +356,10 @@ export const ASSET_KIND_INFO: Record<AssetKind, AssetKindInfo> = {
   },
 };
 
-/**
- * Kinds the assets API actually manages — what `/api/admin/assets/*`, the MCP
- * asset tools, and the coverage report operate on.
- *
- * This is `ASSET_KINDS` minus `DEFERRED_ASSET_KINDS`. It is spelled out as its
- * own tuple rather than filtered at runtime so it can drive a `z.enum(...)`;
- * `AssetKinds.test.ts` asserts the two lists partition `ASSET_KINDS` exactly,
- * so adding a kind without classifying it fails the build.
- */
-export const MANAGED_ASSET_KINDS = [
-  'item',
-  'monster',
-  'zone',
-  'tile',
-  'tile-type',
-  'parchment',
-  'class',
-  'npc',
-  'henchman',
-  'logo',
-  'combat-bg',
-  'room-bg',
-  'cutscene',
-  'lore',
-  'cosmetic',
-  'class-pose',
-  'class-icon',
-  'slot-icon',
-  'nav-icon',
-  'map-sheet',
-] as const;
+/** Kinds the assets API, the MCP asset tools and the coverage report handle: all of them. */
+export const MANAGED_ASSET_KINDS = ASSET_KINDS;
 
-export type ManagedAssetKind = (typeof MANAGED_ASSET_KINDS)[number];
-
-/**
- * Kinds that exist in the registry — served statically, rendered by the client,
- * type-checked — but are deliberately **not** exposed through the assets API,
- * the MCP tools, or the coverage report yet. They stay here as placeholders so
- * the folders keep serving existing art and the work is one list move away.
- *
- * - `shop`: the room view fetches shop art by the room's *zone* id while the
- *   uploader writes it under the *shop* id, so the API would accept and report
- *   art the game never renders. Blocked on that client fix.
- * - `set`: uploadable and served, but nothing in the client renders set art at
- *   all, so coverage would pressure authors to draw art nothing displays.
- */
-export const DEFERRED_ASSET_KINDS = ['set', 'shop'] as const;
-
-export type DeferredAssetKind = (typeof DEFERRED_ASSET_KINDS)[number];
-
-/** Narrow caller input to a kind the assets API is willing to act on. */
-export function isManagedAssetKind(value: unknown): value is ManagedAssetKind {
-  return typeof value === 'string' && (MANAGED_ASSET_KINDS as readonly string[]).includes(value);
-}
-
-/** True for a registry kind that exists but isn't wired into the API yet. */
-export function isDeferredAssetKind(value: unknown): value is DeferredAssetKind {
-  return typeof value === 'string' && (DEFERRED_ASSET_KINDS as readonly string[]).includes(value);
-}
+export type ManagedAssetKind = AssetKind;
 
 /**
  * Narrow arbitrary caller input to a known kind. Uses an explicit list scan
@@ -430,6 +370,8 @@ export function isDeferredAssetKind(value: unknown): value is DeferredAssetKind 
 export function isAssetKind(value: unknown): value is AssetKind {
   return typeof value === 'string' && (ASSET_KINDS as readonly string[]).includes(value);
 }
+
+export const isManagedAssetKind = isAssetKind;
 
 /**
  * The one true spelling of an id for a kind. Applied on upload, in the public
