@@ -325,7 +325,7 @@ export class GameLoop {
     const live = this.versionStore.getActive();
     if (onlyIfLive !== undefined && (live?.id ?? null) !== onlyIfLive) {
       const expected = (onlyIfLive && this.versionStore.get(onlyIfLive)?.name) || 'a deleted version';
-      return { success: false, error: `The live version changed after this was scheduled: it was "${expected}" and is now "${live?.name ?? 'none'}".` };
+      return { success: false, error: `The live version is not the one expected: it was "${expected}" and is now "${live?.name ?? 'none'}".` };
     }
 
     // 1. Load snapshot and preserve live GUIDs where tiles match by (map, col, row).

@@ -1,6 +1,6 @@
 # MCP content-authoring server
 
-An in-process [Model Context Protocol](https://modelcontextprotocol.io) endpoint that lets an AI assistant read the game's content catalog and author content inside a **draft** content version — never live. A human admin still has to publish and deploy the draft via the existing World Manager (`docs/architecture/admin-dashboard.md`); nothing here can do that. The one exception is imagery: artwork lives outside the version system entirely, so the asset tools write live PNGs directly — see Guardrails. This is admin/content-authoring tooling — it never reaches players.
+An in-process [Model Context Protocol](https://modelcontextprotocol.io) endpoint that lets an AI assistant read the game's content catalog and author content inside a **draft** content version. `publish_version` and `deploy_version` then put it into the live game, as the World Manager does (`docs/architecture/admin-dashboard.md`). Imagery needs neither: artwork lives outside the version system entirely, so the asset tools write live PNGs directly — see Guardrails. This is admin/content-authoring tooling — it never reaches players.
 
 ## Transport (`server/src/mcp/McpEndpoint.ts`)
 
@@ -112,6 +112,11 @@ Referential-integrity guards mirror `ContentStore`'s live-delete guards (item re
   - The level/tier/enrage range checks live in `server/src/admin/contentChecks.ts` and are shared with the admin REST routes (`PUT /api/admin/monsters/:id` and the bulk monster import reject the same values with a 400).
   - All of these checks live in `server/src/game/ContentValidation.ts` (`findContentProblems`, `findContentInfo`). The admin publish route runs `findContentProblems` too and refuses a draft that has any problems; `info` never blocks.
 
+**Versions** (`tools/versionTools.ts`):
+- `compare_versions` — what deploying a version would change in the live game, or how it differs from another version (`against`). Counts per section, and up to 50 entries each with the names of the fields that differ; `notShown` counts the rest. Returns `liveVersionId`.
+- `publish_version` — freezes a draft. It goes through `publishChecked` (`server/src/game/PublishVersion.ts`), as the admin route does, so a draft with problems is refused.
+- `deploy_version` — puts a published version live through `GameLoop.deployVersion`, in the queue all deploys share. `liveVersionId` is required and is the version the caller believes is live: if it isn't, nothing is deployed. Returns `previousVersionId`, which undoes the deploy when deployed in turn.
+
 **Balance stats** (`tools/balanceTools.ts`, `BalanceStats.ts`) — read-only, and the one tool about how the game is played rather than its content:
 
 - `balance_stats` — the [game totals](analytics.md#game-totals) report in short: XP per hour, share of fights lost, items, skills, gold and parties, for 7, 30 or 90 days. `sections`, `className`, `levels`, `zone` and `limit` narrow it. It holds totals only and names no player. Rows below the report's own minimum samples are dropped and counted in `tooFew`. Each admin gets 20 calls a minute, whichever token they use, and a report is reused for a minute. Both live in one `BalanceStats` made with the router, because a tool server is built for every request.
@@ -154,7 +159,8 @@ See `docs/architecture/content.md` → "Design notes" for the content-system-lev
 
 ## Guardrails
 
-- Every **content** write tool requires a draft `versionId` — `DraftEditor.loadDraft` rejects with `status: 404` if the version doesn't exist, or `status: 400` if it exists but isn't `status: 'draft'`. There is no way to write live *content* through MCP — artwork is the one live-write surface, and it isn't content (next bullet but one).
-- No `publish`, `deploy`, `delete_version`, or player/account-admin tools are exposed. Publishing and deploying stay a human action in the World Manager.
+- Every **content** write tool requires a draft `versionId` — `DraftEditor.loadDraft` rejects with `status: 404` if the version doesn't exist, or `status: 400` if it exists but isn't `status: 'draft'`. The one way live *content* changes through MCP is `deploy_version` — artwork is written live too, but it isn't content (next bullet but one).
+- Publishing and deploying need the same token as everything else: an admin's API token could already do both over REST. The tool texts tell the assistant to do them only when the user asked. The server log names who did. Scheduled deploys still need a signed-in admin.
+- No `delete_version` or player/account-admin tools are exposed.
 - **`upsert_asset`/`upload_asset_file`/`delete_asset` write to LIVE artwork and deliberately bypass the draft rule.** Artwork isn't part of `ContentSnapshot` — binary blobs would balloon every version snapshot, and publish/rollback has never moved a PNG — so there is no draft to stage an upload into and no `versionId` to pass. The practical consequences: an uploaded PNG is visible to players as soon as the next page load fetches it, deleting art the game still expects immediately drops that entity to its fallback or placeholder, and rolling a content version back does **not** roll artwork back. `get_asset_coverage` is the companion that makes this safe to drive — check what's actually missing before uploading anything.
 - Asset writes are still gated by the same API token as everything else — and therefore by the owner's current admin role — and by `AssetStore`'s own validation: ids must match `ASSET_ID_PATTERN` and resolve inside their kind's folder (path traversal is rejected twice over), bytes must carry a real PNG signature + `IHDR` chunk (the client-declared mime type is never trusted), and square-shaped kinds reject non-square images. Max 512 KB decoded.

@@ -403,6 +403,7 @@ app.use('/mcp', createMcpRouter({
   contentStore: () => gameLoop.contentStore,
   versionStore: () => gameLoop.versionStore,
   assetStore,
+  deploy: (versionId, options) => gameLoop.deployVersion(versionId, options),
   adminAuth,
   outcomes,
   resourceMetadataUrl: mcpOAuth?.resourceMetadataUrl,
