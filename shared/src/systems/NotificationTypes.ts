@@ -19,6 +19,7 @@ export type NotificationCategory =
   | 'trade'
   | 'world_event'
   | 'quest'
+  | 'weekly'
   | 'system';
 
 export type NotificationChannel = 'in_app' | 'browser_push' | 'email';
@@ -39,6 +40,7 @@ export const NOTIFICATION_CATEGORY_META: NotificationCategoryMeta[] = [
   { category: 'trade', label: 'Trades' },
   { category: 'world_event', label: 'World Events' },
   { category: 'quest', label: 'Quests' },
+  { category: 'weekly', label: 'Weekly summary' },
   { category: 'system', label: 'System' },
 ];
 
@@ -111,6 +113,7 @@ export const NOTIFICATION_EVENT_REGISTRY: NotificationEventDefinition[] = [
   { eventKey: 'commission_finished', category: 'trade', label: 'An item came back from a commission', defaultChannels: ['in_app'] },
   { eventKey: 'market_sold', category: 'trade', label: 'Something you listed on the Market sold', defaultChannels: ['in_app'] },
   { eventKey: 'market_unsold', category: 'trade', label: 'Something you listed on the Market didn\'t sell', defaultChannels: ['in_app'] },
+  { eventKey: 'weekly_stats', category: 'weekly', label: 'Your week: monsters defeated, XP and items', defaultChannels: [] },
   { eventKey: 'auto_retreat', category: 'system', label: 'Auto-retreat pulled your party out of a fight for the first time', defaultChannels: ['in_app'] },
   { eventKey: 'staff_warning', category: 'system', label: 'Warning from the game staff', defaultChannels: ['in_app'], required: true },
   { eventKey: 'theme_decided', category: 'system', label: 'Staff looked at a theme you sent in', defaultChannels: ['in_app'] },

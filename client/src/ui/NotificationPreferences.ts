@@ -1,10 +1,11 @@
 import {
   OPTIONAL_NOTIFICATION_EVENTS,
   NOTIFICATION_CATEGORY_META,
+  WEEKLY_AWAY_DAYS,
   ALL_NOTIFICATION_CHANNELS,
   parseNotificationPreferences,
 } from '@idle-party-rpg/shared';
-import type { NotificationChannel, NotificationPreferences } from '@idle-party-rpg/shared';
+import type { NotificationCategory, NotificationCategoryMeta, NotificationChannel, NotificationPreferences } from '@idle-party-rpg/shared';
 import type { GameClient } from '../network/GameClient';
 import { confirmDialog } from './ConfirmDialog';
 import { renderQuietHours } from './QuietHoursSettings';
@@ -18,8 +19,12 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
   email: 'Email',
 };
 
+const CATEGORY_NOTES: Readonly<Partial<Record<NotificationCategory, string>>> = {
+  weekly: `Sent after the week ends, on Monday at 00:00 UTC. It stops if you haven't opened the game for ${WEEKLY_AWAY_DAYS} days.`,
+};
+
 /** Every category that has at least one registered event — categories with none stay hidden (no dead rows). */
-function activeCategories(hasGuildRooms: boolean): { category: string; label: string }[] {
+function activeCategories(hasGuildRooms: boolean): NotificationCategoryMeta[] {
   const withEvents = new Set(OPTIONAL_NOTIFICATION_EVENTS.map(e => e.category).filter(category => category !== 'guild_combat' || hasGuildRooms));
   return NOTIFICATION_CATEGORY_META.filter(c => withEvents.has(c.category));
 }
@@ -247,6 +252,7 @@ function renderGrid(container: HTMLElement, gameClient: GameClient, prefs: Notif
               `).join('')}
             </tr>
           `).join('')}
+          ${CATEGORY_NOTES[cat.category] ? `<tr><td class="notif-prefs-note" colspan="${ALL_NOTIFICATION_CHANNELS.length + 1}">${CATEGORY_NOTES[cat.category]}</td></tr>` : ''}
         </tbody>
       `).join('')}
     </table>

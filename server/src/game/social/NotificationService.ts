@@ -43,6 +43,16 @@ export interface NotifyVars {
   summaryBody?: string;
 }
 
+/** Whether news that can wait should go out now. */
+export interface NotificationReadiness {
+  /** `off`: no channel the player has on can reach them. */
+  state: 'off' | 'wait' | 'go';
+  /** Why to wait. */
+  heldBy?: 'quiet_hours' | 'email_limit';
+  /** It would go out now as an email of its own. */
+  sendsEmail?: true;
+}
+
 /** Keys here are `[username, eventKey, dedupeKey?]`, and a dedupe key can be a username. */
 const NAME_PARTS = [0, 2];
 
@@ -109,6 +119,8 @@ export class NotificationService {
   private digestPass?: Promise<void>;
   /** Summaries out of the outbox and on their way. */
   private claimed: WaitingDigest[] = [];
+  /** Notifications sent at once that are still on their way. */
+  private readonly deliveries = new Set<Promise<void>>();
 
   constructor(
     private getPreferences: (username: string) => NotificationPreferences | undefined,
@@ -162,7 +174,7 @@ export class NotificationService {
       const outgoing = this.withinLimit(username, channel, entry);
       if (!outgoing) continue;
       try {
-        void driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}), ...(vars.expiresAt !== undefined ? { expiresAt: vars.expiresAt } : {}) });
+        this.track(driver.deliver({ username, entry: outgoing, ...(inboxOnly ? { inboxOnly } : {}), ...(vars.expiresAt !== undefined ? { expiresAt: vars.expiresAt } : {}) }), username, channel);
       } catch (err) {
         console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err);
       }
@@ -177,11 +189,11 @@ export class NotificationService {
     return this.digestPass;
   }
 
-  /** Lets a pass in flight finish, within reason, and writes down what still waits. */
+  /** Lets what is on its way finish, within reason, and writes down what still waits. */
   async stopDigests(): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const enough = new Promise<void>(resolve => { timer = setTimeout(resolve, STOP_WAIT_MS); });
-    await Promise.race([this.digestPass?.catch(() => {}), enough]);
+    await Promise.race([Promise.all([this.digestPass?.catch(() => {}), ...this.deliveries]), enough]);
     clearTimeout(timer);
     await this.outbox.save();
   }
@@ -196,6 +208,26 @@ export class NotificationService {
   isHeldForQuiet(username: string, eventKey: string): boolean {
     return isQuietAt(this.getPreferences(username)?.quietHours, this.now())
       && OUTBOUND_CHANNELS.some(channel => this.cadenceOf(username, channel) === 'instant' && this.reaches(username, eventKey, channel));
+  }
+
+  /** Looks only: nothing is sent or counted. An email of its own may use `emailShare` of the day's limit, after `emailsPlanned` others. */
+  readiness(username: string, eventKey: string, { emailShare, emailsPlanned }: { emailShare: number; emailsPlanned: number }): NotificationReadiness {
+    const def = getNotificationEventDefinition(eventKey);
+    const channels = def ? this.channelsFor(username, def).filter(channel => canReach(this.driverFor(channel), username)) : [];
+    if (channels.length === 0) return { state: 'off' };
+    const atOnce = channels.filter(channel => channel !== 'in_app' && this.cadenceOf(username, channel) === 'instant');
+    if (atOnce.length === 0) return { state: 'go' };
+    if (isQuietAt(this.getPreferences(username)?.quietHours, this.now())) return { state: 'wait', heldBy: 'quiet_hours' };
+    if (!atOnce.includes('email')) return { state: 'go' };
+    return this.outbox.hasRoomForEmail(username, emailShare, emailsPlanned) ? { state: 'go', sendsEmail: true } : { state: 'wait', heldBy: 'email_limit' };
+  }
+
+  private track(delivery: void | Promise<void>, username: string, channel: NotificationChannel): void {
+    if (!delivery) return;
+    const settled: Promise<void> = delivery
+      .catch(err => console.error(`[NotificationService] driver "${channel}" failed for ${username}:`, err))
+      .finally(() => this.deliveries.delete(settled));
+    this.deliveries.add(settled);
   }
 
   private driverFor(channel: NotificationChannel): NotificationChannelDriver | undefined {

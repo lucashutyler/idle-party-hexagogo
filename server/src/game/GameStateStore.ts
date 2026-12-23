@@ -1,4 +1,4 @@
-import type { DiceDay, PlayerCosmetics, PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout } from '@idle-party-rpg/shared';
+import type { DiceDay, PlayerCosmetics, PartyAutoAccept, RouteWarningKind, HiredHenchman, CombatLogEntry, BlockLevel, ChatMessage, FriendRequest, SkillLoadout, MailboxEntry, CraftQueueState, QuestProgressEntry, CompletedQuestEntry, NotificationEntry, NotificationPreferences, WebPushSubscription, DungeonRunState, CombatPrefs, AwayLedger, CodexSaveData, CutsceneSaveData, ActiveElixir, GearLoadout, SavedWeekStats } from '@idle-party-rpg/shared';
 import type { SavedContacts } from './social/ContactBook.js';
 
 /** A party invite this player received. Restored onto the inviter's party as it is after the restart. */
@@ -118,6 +118,8 @@ export interface PlayerSaveData {
   bossClaims?: Record<string, number>;
   /** Timed boss notifications of the last 24 hours, by notice id. Absent → none. */
   bossNotices?: Record<string, SavedBossNotice>;
+  /** Monsters, XP and items this week, and last week's until they are sent. Absent → nothing to tell. */
+  weekStats?: SavedWeekStats;
   /** Waypoint rooms this player has stood in. Absent → none. */
   foundWaypointIds?: string[];
   /** Active quests the player has accepted (status: accepted/in_progress/ready). */

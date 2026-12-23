@@ -135,6 +135,7 @@ describe('refusals start no wait', () => {
     t.sessions.ann.addToInventory('gem', MAX_STACK);
     expect(t.sessions.ann.handleHarvest(NOW, () => 0)).toBeNull();
     expect(held(t, 'ann')).toBe(MAX_STACK);
+    expect(t.sessions.ann.toSaveData().weekStats!.current).toMatchObject({ monsters: 0, items: 1 });
     expect(t.logOf('ann')).toEqual(expect.arrayContaining(['Iron vein: 1 Test ore', expect.stringMatching(/^Bags full: 3 items/)]));
 
     expect(t.sessions.ann.handleHarvest(NOW + 60 * MINUTE)).toEqual(refused(/no room/));

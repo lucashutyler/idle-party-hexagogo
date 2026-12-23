@@ -1120,6 +1120,8 @@ export {
 } from './systems/GuildFinderTypes.js';
 export type { GuildActivityFilter, GuildFocus, GuildListQuery, GuildListing, GuildSizeFilter, ServerGuildListMessage } from './systems/GuildFinderTypes.js';
 export { GUILD_LEADERBOARD_ROWS, guildWeekEnd, guildWeekStart } from './systems/GuildScoreTypes.js';
+export { WEEKLY_AWAY_DAYS, isEmptyWeek, weekSummaryText } from './systems/WeekStats.js';
+export type { SavedWeekStats, WeekTotals } from './systems/WeekStats.js';
 export type { GuildScoreOrder, GuildScoreRow, GuildScoreTable, ServerGuildLeaderboardMessage } from './systems/GuildScoreTypes.js';
 export { CHAT_REMOVED_TEXT, removedChatMessage } from './systems/SocialTypes.js';
 export { GIFT_EXPIRY_MS, MAX_GOLD_GIFTS_WAITING } from './systems/SocialTypes.js';
