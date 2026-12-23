@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { RARITY_SAMPLES } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, scrollTo, test } from './fixtures';
 
 const MODES = ['off', 'redgreen', 'blueyellow'] as const;
 const RARITIES = ['janky', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'heirloom'] as const;
@@ -27,7 +27,7 @@ for (const mode of MODES) {
       await expect(page.locator('.item-cell').filter({ has: square })).toHaveAccessibleName(new RegExp(rarity, 'i'));
       expect(await square.evaluate(el => getComputedStyle(el, '::before').content), `${rarity} bar`).toBe(mode === 'off' ? 'none' : '""');
     }
-    await page.locator('.item-cell').first().scrollIntoViewIfNeeded();
+    await scrollTo(page.locator('.item-cell').first());
     await check(page, `${mode} Hero`);
 
     await page.locator('.item-cell').filter({ hasText: 'Test epic ring' }).click();
@@ -84,7 +84,7 @@ test('the rarity samples pass under the Player Options header', async ({ page })
     while (scroller.scrollHeight <= scroller.clientHeight || !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement!;
     scroller.scrollTop += el.getBoundingClientRect().bottom - head.getBoundingClientRect().bottom + 8;
   });
-  const [chipBox, headerBox] = [(await chip.boundingBox())!, (await header.boundingBox())!];
+  const [chipBox, headerBox] = [(await boxOf(chip)), (await boxOf(header))];
   expect(chipBox.y).toBeGreaterThanOrEqual(headerBox.y);
   expect(chipBox.y + chipBox.height).toBeLessThan(headerBox.y + headerBox.height);
   const shot = () => page.screenshot({ clip: chipBox });
@@ -106,7 +106,7 @@ test('Player Options changes the colours at once and keeps them', async ({ page 
   const seen = [await colours()];
   for (const name of ['Red-green', 'Blue-yellow']) {
     await row.getByRole('radio', { name }).click();
-    await row.scrollIntoViewIfNeeded();
+    await scrollTo(row);
     seen.push(await colours());
     await check(page, `options ${name}`);
     expect(await row.evaluate(el => el.scrollWidth - el.clientWidth), 'the row fits').toBeLessThanOrEqual(0);

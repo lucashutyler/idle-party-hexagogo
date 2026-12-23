@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { ADMIN_EMAIL, MARKET_VEST, heroName } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, signInByApi, splashGone, test } from './fixtures';
+import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, secondPlayer, signInByApi, splashGone, test } from './fixtures';
 
 const PLACES = ['phone', 'phone-320', 'desktop'];
 const gold = (amount: number): string => amount.toLocaleString('en-US');
@@ -44,7 +44,7 @@ test('one player sells on the Market, another buys, and staff can see it', async
   await enterGame(page, 'vendor');
   await openTab(page, 'items');
   await expect(page.getByRole('button', { name: 'Market', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Market', exact: true }).scrollIntoViewIfNeeded();
+  await scrollTo(page.getByRole('button', { name: 'Market', exact: true }));
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('hero.png') });
   await expectModalKeyboard(page, page.getByRole('button', { name: 'Market', exact: true }), market(page));

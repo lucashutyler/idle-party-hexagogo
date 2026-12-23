@@ -1,6 +1,6 @@
 import { DEFAULT_MAP_ID } from '../../shared/src/hex/MapSchema';
 import { ADMIN_EMAIL } from '../world';
-import { expect, expectNoSidewaysScroll, isPhone, signInByApi, test } from './fixtures';
+import { boxOf, expect, expectNoSidewaysScroll, isPhone, scrollTo, signInByApi, test } from './fixtures';
 
 /** A 2x2 red PNG. */
 const RED = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DwnwGMgRQAH+4D/dJQfRoAAAAASUVORK5CYII=';
@@ -86,7 +86,7 @@ test('a tile type gets a map look, with a preview of it', async ({ page }) => {
     const edge = window.getBoundingClientRect().right;
     return [...window.querySelectorAll('*')].filter(el => el.checkVisibility() && el.getBoundingClientRect().right > edge).map(el => `${el.tagName} ${el.className} ${el.id}`);
   }), 'nothing sticks out of the window').toEqual([]);
-  await page.locator('[data-shore-add]').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('[data-shore-add]'));
   await page.screenshot({ path: test.info().outputPath('look.png') });
   if (!isPhone()) await expect(page.locator('.tile-look-preview'), 'the preview stays beside its fields').toBeInViewport();
   await page.getByLabel(/^More, as JSON/).fill('');
@@ -119,14 +119,14 @@ test('a picture in the scenery editor can be higher than it is wide', async ({ p
   await page.locator('[data-tab="maps"]').click();
   await page.getByRole('button', { name: 'Scenery' }).first().click();
   await page.getByLabel('Height of tower_1').fill('120');
-  const marker = (await page.locator('.scenery-marker').boundingBox())!;
+  const marker = await boxOf(page.locator('.scenery-marker'));
   expect(marker.height / marker.width).toBeGreaterThan(1.4);
   await page.locator('#sce-preset').selectOption('Bricks');
   await page.locator('#sce-style').selectOption('new');
   await page.locator('#sce-insert').click();
   await expect(page.locator('#sce-problems')).toBeEmpty();
   await expectNoSidewaysScroll(page);
-  await page.locator('.scenery-features').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('.scenery-features'));
   await page.screenshot({ path: test.info().outputPath('scenery editor.png') });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.scenery-editor')).toHaveCount(0);

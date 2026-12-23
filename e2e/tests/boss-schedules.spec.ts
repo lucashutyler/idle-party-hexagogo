@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { lowContrastOf } from '../contrast';
 import { ADMIN_EMAIL, BOSSES } from '../world';
 import { bossNoticeId } from '../../shared/src/systems/BossScheduleTypes';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, splashGone, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, splashGone, test } from './fixtures';
 
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
@@ -56,7 +56,7 @@ test('a player who lost goes from Battle to the room and tries again', async ({ 
   await expect(again).toBeVisible({ timeout: 30_000 });
   await expect(again).toBeInViewport({ ratio: 1 });
   await expect(card.locator('.room-view-forecast-text')).toContainText('Usual monsters:', { timeout: 30_000 });
-  expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await boxOf(again)).height).toBeGreaterThanOrEqual(44);
   const parts = ['.boss-card-title', '.boss-card-time', '.boss-card-text', '.boss-card-status'];
   expect(await lowContrastOf(page, parts.map(selector => ({ selector, needs: 4.5 })), true)).toEqual([]);
   await expectNoAxeProblems(page, 'room card with a lost boss');
@@ -100,8 +100,8 @@ test('a player sees a fight with a boss, and one that is about to rise', async (
   await expect(sheet.locator('.room-sheet-boss')).toContainText(`${coming.name} · rises in`);
   await expect(sheet.locator('.room-sheet-sub-zone')).toBeInViewport({ ratio: 1 });
   await expect(sheet.locator('.room-sheet-forecast')).toContainText('Usual', { timeout: 30_000 });
-  const boxOf = async (selector: string) => (await sheet.locator(selector).boundingBox())!;
-  const [time, whole, sub, go] = [await boxOf('.room-sheet-boss-time'), (await sheet.boundingBox())!, await boxOf('.room-sheet-sub'), await boxOf('.room-sheet-go')];
+  const partBox = (selector: string) => boxOf(sheet.locator(selector));
+  const [time, whole, sub, go] = [await partBox('.room-sheet-boss-time'), (await boxOf(sheet)), await partBox('.room-sheet-sub'), await partBox('.room-sheet-go')];
   expect(time.x + time.width).toBeLessThanOrEqual(whole.x + whole.width);
   expect(sub.y + sub.height).toBeLessThanOrEqual(go.y);
   await expect(page.locator('.three-map-boss[data-look="coming"]')).toBeVisible();
@@ -153,7 +153,7 @@ test('a player turns boss notifications on, and a tapped one opens the room', as
   await expect(settings.locator('input[data-event="boss_rising"]:checked')).toHaveCount(0);
   await expectNoAxeProblems(page, 'notification settings');
   await inGame.check();
-  await settings.getByText(label).scrollIntoViewIfNeeded();
+  await scrollTo(settings.getByText(label));
   await expectNoSidewaysScroll(page);
   await shot(page, 'notification settings');
   await expect.poll(() => states.some(text => text.includes('"boss_rising":["in_app"]'))).toBe(true);

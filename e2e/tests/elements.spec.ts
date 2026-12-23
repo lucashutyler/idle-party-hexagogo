@@ -1,7 +1,7 @@
 import { THEME_TOKENS, themeTokens } from '../../shared/src/systems/ThemeTokens';
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, ELEMENT_RING, ELEMENT_WOLF, TEST_THEME } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, test } from './fixtures';
+import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, test } from './fixtures';
 
 const THEME = themeTokens({ colors: TEST_THEME.colors });
 
@@ -27,7 +27,7 @@ test('elements are told in words and icons, not only colour', async ({ page }) =
   await hero.locator('.charitems-skill-slot[data-slot-index="2"]').click();
   const embers = page.locator('.charitems-skill-row').filter({ hasText: 'Test Embers' });
   await expect(embers).toContainText('🔥');
-  await embers.scrollIntoViewIfNeeded();
+  await scrollTo(embers);
   await page.screenshot({ path: test.info().outputPath('skill-choice.png') });
   await embers.click();
   if (await embers.isVisible()) await page.keyboard.press('Escape');
@@ -44,7 +44,7 @@ test('elements are told in words and icons, not only colour', async ({ page }) =
   await page.keyboard.press('Escape');
   await hero.locator('.item-cell:has(.item-square[data-item="tarnished_ring"])').first().click();
   await expect(item.locator('.compare-row').filter({ hasText: 'Nature resist' })).toContainText('4%');
-  await item.locator('.compare-row').filter({ hasText: 'Nature resist' }).scrollIntoViewIfNeeded();
+  await scrollTo(item.locator('.compare-row').filter({ hasText: 'Nature resist' }));
   await page.screenshot({ path: test.info().outputPath('compared-item.png') });
   await expectNoSidewaysScroll(page);
   await page.keyboard.press('Escape');
@@ -99,7 +99,7 @@ test('the World Manager edits elements and keeps them', async ({ page }) => {
   await expect(row('dark').locator('.mf-res-text')).toHaveText('takes 20% less');
   await expect(row('dark').locator('.mf-res-percent')).toBeDisabled();
   await expect(form.locator('.mf-skill-type')).toHaveValue('dark');
-  await row('dark').scrollIntoViewIfNeeded();
+  await scrollTo(row('dark'));
   expect(await form.evaluate(el => [...el.querySelectorAll('.monster-resistance-row *, .mf-skill-type')]
     .filter(part => part.getBoundingClientRect().right > el.getBoundingClientRect().right).length), 'the element rows fit').toBe(0);
   await page.screenshot({ path: test.info().outputPath('monster-form.png') });
