@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, EMOTE_ROOM_NAME, POSES, ROOM_EMOTES, heroName } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, signInByApi, splashGone, test } from './fixtures';
+import { boxOf, enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, secondPlayer, signInByApi, splashGone, test } from './fixtures';
 
 const DOT_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const SIDEWAYS = { width: 844, height: 390 };
@@ -54,9 +54,9 @@ test('an emote goes to the room as a line and a bubble, from chat and from the r
 
   const chat = await openRoomChat(page);
   const button = chat.getByRole('button', { name: 'Emotes' });
-  const box = (await button.boundingBox())!;
+  const box = await boxOf(button);
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-  expect((await chat.locator('.chat-popout-input').boundingBox())!.width, 'there is room to type').toBeGreaterThanOrEqual(100);
+  expect((await boxOf(chat.locator('.chat-popout-input'))).width, 'there is room to type').toBeGreaterThanOrEqual(100);
   const menu = chat.getByRole('menu', { name: 'Emotes' });
   await button.focus();
   await page.keyboard.press('Enter');
@@ -71,7 +71,7 @@ test('an emote goes to the room as a line and a bubble, from chat and from the r
     const upright = page.viewportSize()!;
     await page.setViewportSize(SIDEWAYS);
     await expect(menu.getByRole('menuitem', { name: WAVE.name, exact: true })).toBeInViewport({ ratio: 1 });
-    expect((await chat.locator('.chat-popout-input').boundingBox())!.width, 'there is room to type').toBeGreaterThanOrEqual(100);
+    expect((await boxOf(chat.locator('.chat-popout-input'))).width, 'there is room to type').toBeGreaterThanOrEqual(100);
     await check(page, 'emotes in chat sideways', ['.emote-panel', '.chat-popout-composer']);
     await page.setViewportSize(upright);
   } else {
@@ -183,7 +183,7 @@ test('the World Manager makes an emote and a pose in a draft', async ({ page }) 
   await page.locator('#emf-victory').check();
   await page.locator('[data-class-field="classArt"][value="Mage"]').check();
   await expect(page.locator('#emf-art-Mage-upload')).toBeVisible();
-  await page.locator('#emf-art').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('#emf-art'));
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('emote-form-pose.png') });
   await page.locator('#emf-save').click();
@@ -211,12 +211,12 @@ test('a victory pose is picked in the Look window and struck after a win', async
   await expect(bow).toBeFocused();
   await expect(own).toHaveAttribute('aria-pressed', 'false');
   expect(await look.evaluate(el => el.getAnimations({ subtree: true }).length), 'nothing moves when motion is reduced').toBe(0);
-  await look.locator('[data-kind="pose"]').scrollIntoViewIfNeeded();
+  await scrollTo(look.locator('[data-kind="pose"]'));
   await check(page, 'victory poses', ['.look-dialog']);
   if (isPhone()) {
     const upright = page.viewportSize()!;
     await page.setViewportSize(SIDEWAYS);
-    await bow.scrollIntoViewIfNeeded();
+    await scrollTo(bow);
     await expect(bow).toBeInViewport({ ratio: 1 });
     await check(page, 'victory poses sideways', ['.look-dialog']);
     await page.setViewportSize(upright);

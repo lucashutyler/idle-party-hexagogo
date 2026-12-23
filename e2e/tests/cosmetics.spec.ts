@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, COSMETICS, LOOKS_SHOP, heroName } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, splashGone, test } from './fixtures';
+import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, splashGone, test } from './fixtures';
 
 const DOT_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const SIDEWAYS = { width: 844, height: 390 };
@@ -39,7 +39,7 @@ test('a companion is bought once, worn, and seen by others', async ({ page }) =>
   await shop.getByRole('button', { name: 'Looks', exact: true }).click();
   await expect(shop.getByRole('button', { name: `${COSMETICS.dusk.name}, 9,999g` })).toBeDisabled();
   await check(page, 'shop looks');
-  await checkSideways(page, 'shop looks', () => shop.getByRole('button', { name: `${COSMETICS.hedgehog.name}, 40g` }).scrollIntoViewIfNeeded());
+  await checkSideways(page, 'shop looks', () => scrollTo(shop.getByRole('button', { name: `${COSMETICS.hedgehog.name}, 40g` })));
   await shop.getByRole('button', { name: `${COSMETICS.hedgehog.name}, 40g` }).click();
   await page.locator('.confirm-ok').click();
   await expect(shop.locator('.shop-notice')).toContainText(`You bought ${COSMETICS.hedgehog.name} for 40 gold.`);
@@ -67,16 +67,16 @@ test('a companion is bought once, worn, and seen by others', async ({ page }) =>
   expect(tiles).toEqual(tiles.map(() => [56, 56]));
   const room = await look.locator('[data-kind="dye"] .look-tiles').evaluate(el => el.clientWidth);
   expect(room).toBeGreaterThanOrEqual(4 * 56 + 3 * 6);
-  await look.locator('.look-preview').scrollIntoViewIfNeeded();
+  await scrollTo(look.locator('.look-preview'));
   await check(page, 'look window', ['.look-dialog']);
   expect(await look.evaluate(el => el.getAnimations({ subtree: true }).length), 'nothing in it moves').toBe(0);
   await expect(look.locator('[data-kind="dye"] .look-wearing')).toHaveText(`Wearing ${COSMETICS.moss.name}`);
   await checkSideways(page, 'look window', async () => {
-    await look.locator('.look-kind').last().scrollIntoViewIfNeeded();
+    await scrollTo(look.locator('.look-kind').last());
     await expect(look.getByRole('button', { name: COSMETICS.badge.name, exact: true })).toBeInViewport({ ratio: 1 });
-    await look.locator('.look-preview').scrollIntoViewIfNeeded();
+    await scrollTo(look.locator('.look-preview'));
   });
-  await look.locator('.look-kind').last().scrollIntoViewIfNeeded();
+  await scrollTo(look.locator('.look-kind').last());
   await page.screenshot({ path: test.info().outputPath('look-window-end.png') });
   await page.keyboard.press('Escape');
   await expect(opener).toContainText(COSMETICS.moss.name);
@@ -106,7 +106,7 @@ test('a companion is bought once, worn, and seen by others', async ({ page }) =>
   await codex.getByRole('button', { name: new RegExp(`${LOOKS_SHOP}.*Sells looks`) }).click();
   const looks = codex.locator('.codex-line').filter({ hasText: COSMETICS.hedgehog.name });
   await expect(looks).toContainText('Companion · 40 gold');
-  await looks.scrollIntoViewIfNeeded();
+  await scrollTo(looks);
   await check(page, 'codex shop with looks');
 });
 
@@ -118,7 +118,7 @@ test('others in the room see a look in words, and staff can look at it and chang
   await enterGame(page, 'admirer');
   const room = await openOwnRoom(page);
   const member = room.locator(`[data-username="${beau}"]`);
-  await member.scrollIntoViewIfNeeded();
+  await scrollTo(member);
   await expect(member.locator('.look-title')).toHaveText(COSMETICS.title.name);
   await expect(member.getByRole('img', { name: COSMETICS.badge.name })).toBeVisible();
   await check(page, 'room with a look');
@@ -134,9 +134,9 @@ test('others in the room see a look in words, and staff can look at it and chang
   await expect(profile.locator('.look-companion .cosmetic-img')).toHaveCSS('opacity', '1');
   await expect(profile.locator('.look-companion .cosmetic-emoji'), 'artwork takes the place of the emoji').toBeHidden();
   await expect(profile.locator('.profile-name .cosmetic-emoji'), 'no artwork, so the emoji stays').toBeVisible();
-  await worn.scrollIntoViewIfNeeded();
+  await scrollTo(worn);
   await check(page, 'profile with a look');
-  await checkSideways(page, 'profile with a look', () => worn.scrollIntoViewIfNeeded());
+  await checkSideways(page, 'profile with a look', () => scrollTo(worn));
 
   const { viewport, hasTouch, isMobile, baseURL } = project.use;
   const staffContext = await browser.newContext({ baseURL, viewport, hasTouch, isMobile, serviceWorkers: 'block', reducedMotion: 'reduce' });
@@ -178,7 +178,7 @@ test('the World Manager makes a dye and a badge in a draft', async ({ page }) =>
   await page.locator('#cof-two').check();
   await page.locator('#cof-color-b').fill('#ffcc88');
   await expect(page.locator('#cof-preview .cosmetic-swatch')).toHaveCSS('background-image', /rgb\(34, 136, 170\).*rgb\(255, 204, 136\)/);
-  await page.locator('#cof-preview').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('#cof-preview'));
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('cosmetic-form.png') });
   await page.locator('#cof-save').click();

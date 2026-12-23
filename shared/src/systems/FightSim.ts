@@ -13,6 +13,8 @@ import type { SimResult } from './Forecast.js';
 import { defaultHorizonMs, outcomeOf, quantile, seedFromKey, wilsonInterval } from './Forecast.js';
 import { NO_CONDITIONS, fightModifiers } from './FightModifiers.js';
 import type { RoomEffect } from './FightModifiers.js';
+import { activeSoloHelp } from './GameRules.js';
+import type { GameRules } from './GameRules.js';
 import type { GridShape } from './GridShape.js';
 import type { HenchmanDefinition, HiredHenchman } from './HenchmanTypes.js';
 import type { ItemDefinition } from './ItemTypes.js';
@@ -40,6 +42,7 @@ export interface SimContent {
   encounters: Record<string, EncounterDefinition>;
   henchmen: Record<string, HenchmanDefinition>;
   skills: SkillContent;
+  gameRules?: GameRules;
 }
 
 /** Where the fight happens: what a room or a dungeon floor hands `createPack`. */
@@ -244,7 +247,8 @@ export function openSimFight({ players, place, content }: SimFight, seed: number
   const { monsters, monsterGrid } = createPack(place.zoneId, content.monsters, content.zones, content.encounters, place.table, rng, place.floorGrid);
   const effects = [...place.effects ?? [], ...(place.twists && rollTwist(place.twists, rng)?.effects) ?? []];
   const modifiers = fightModifiers(NO_CONDITIONS, effects.map(({ window: _window, ...effect }) => effect));
-  return { state: createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers }), rng };
+  const soloHelp = place.dungeon ? null : activeSoloHelp(content.gameRules);
+  return { state: createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers, soloHelp }), rng };
 }
 
 export function stepSimFight({ state, rng }: { state: PartyCombatState; rng: () => number }): TickResult {

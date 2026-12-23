@@ -101,6 +101,13 @@ describe('version checks', () => {
     const content = { world: { tiles: [{ id: 'r1', name: 'Gate', col: 2, row: 3 }], maps: [] } } as unknown as ContentData;
     expect(checksHtml(CHECKS, content, true)).toContain('Gate (2, 3)');
   });
+
+  it('names a section of the game rules, and a guild perk', () => {
+    const content = { gameRules: { guildLevels: { perks: [{ id: 'p1', name: 'Shelves' }] } } } as unknown as ContentData;
+    const checks = { labels: {}, problems: [], advice: [{ rule: 'r', type: 'gameRules', title: 'T', ids: ['soloHelp', 'p1', 'gone'] }] } as unknown as ContentChecks;
+    const names = [...checksHtml(checks, content, true).matchAll(/data-id="[^"]*">([^<]*)</g)].map(match => match[1]);
+    expect(names).toEqual(['Solo help', 'Shelves', 'Game rules']);
+  });
 });
 
 describe('publish and deploy windows', () => {

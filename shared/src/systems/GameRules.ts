@@ -5,12 +5,15 @@ import { guildLevelsProblems } from './GuildLevels.js';
 import type { GuildLevelRules } from './GuildLevels.js';
 import { mentoringProblems } from './Mentoring.js';
 import type { MentoringRules } from './Mentoring.js';
+import { soloHelpProblems } from './SoloHelp.js';
+import type { SoloHelpRules } from './SoloHelp.js';
 
 /** World-wide numbers, one section per feature; null or absent is off. See docs/architecture/content.md → Game rules. */
 export interface GameRules {
   mentoring?: MentoringRules | null;
   economy?: EconomyRules | null;
   guildLevels?: GuildLevelRules | null;
+  soloHelp?: SoloHelpRules | null;
 }
 
 export type GameRulesSection = keyof GameRules;
@@ -20,6 +23,7 @@ export const GAME_RULES_SECTIONS: Readonly<Record<GameRulesSection, { label: str
   mentoring: { label: 'Mentoring', problemsOf: mentoringProblems },
   economy: { label: 'Economy', problemsOf: economyProblems },
   guildLevels: { label: 'Guild levels', problemsOf: guildLevelsProblems },
+  soloHelp: { label: 'Solo help', problemsOf: soloHelpProblems },
 };
 
 export const GAME_RULES_KEYS = Object.keys(GAME_RULES_SECTIONS) as GameRulesSection[];
@@ -78,6 +82,12 @@ export function activeGuildLevels(rules: GameRules | undefined): GuildLevelRules
 export function activeMentoring(rules: GameRules | undefined): MentoringRules | null {
   const mentoring = rules?.mentoring;
   return mentoring && mentoringProblems(mentoring).length === 0 ? mentoring : null;
+}
+
+/** The solo help rules in force, or null while they are off or unusable. */
+export function activeSoloHelp(rules: GameRules | undefined): SoloHelpRules | null {
+  const soloHelp = rules?.soloHelp;
+  return soloHelp && soloHelpProblems(soloHelp).length === 0 ? soloHelp : null;
 }
 
 /** The economy rules in force, or null while they are off or unusable. */

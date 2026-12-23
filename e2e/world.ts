@@ -11,7 +11,7 @@ import { GAME_PORT } from './ports';
 /** Made-up rooms, people and items for the test server only. */
 export const ADMIN_EMAIL = 'admin@e2e.test';
 export const PROJECTS = ['phone', 'phone-320', 'desktop'] as const;
-const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch', 'diarist', 'penpal'] as const;
+const HERO_ROLES = ['screens', 'windows', 'sheet', 'cursor', 'view', 'shop', 'quests', 'craft', 'items', 'people', 'mate', 'trade', 'trader', 'guild', 'chat', 'settings', 'live', 'zoom', 'walker', 'alone', 'scene', 'gather', 'smith', 'runes', 'warden', 'veteran', 'reader', 'colours', 'elements', 'themes', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'crowded', 'visitor', 'busy', 'patron', 'pupil', 'seller', 'dandy', 'beau', 'admirer', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'duelist', 'glower', 'onlooker', 'climber', 'laureate', 'scribe', 'patient', 'waver', 'watcher', 'poser', 'hasty', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch', 'diarist', 'penpal', 'hermit'] as const;
 export type HeroRole = typeof HERO_ROLES[number];
 /** Their tests leave a mark that can't be made twice, so a retry gets a hero of its own. */
 const ONE_USE_ROLES: readonly HeroRole[] = ['guild', 'quests', 'walker', 'scene', 'gather', 'runes', 'warden', 'reader', 'author', 'mentor', 'novice', 'seeker', 'ally', 'stranger', 'patron', 'pupil', 'seller', 'dandy', 'envoy', 'clerk', 'herald', 'vendor', 'shopper', 'slayer', 'beaten', 'laureate', 'scribe', 'patient', 'gambler', 'champion', 'squire', 'gladiator', 'myrmidon', 'lamplighter', 'delver', 'caver', 'torch', 'diarist', 'penpal'];
@@ -136,6 +136,8 @@ const UNFOUND_CELLAR = { col: 1, row: 3 };
 /** The heroes' level is enough to mentor. */
 const HERO_LEVEL = 12;
 export const NOVICE_LEVEL = 4;
+/** Only the hermit plays an Archer alone. */
+export const SOLO_HELP = { archerPercent: 10 };
 export const MENTORING = { mentorMinLevel: HERO_LEVEL, newcomerMaxLevel: 5, xpPercent: 10 };
 
 /** Kills pay nothing, so what a guild has earned stays put while its heroes fight. */
@@ -244,7 +246,7 @@ export function writePlayers(dataDir: string): void {
         ...(role === 'lamplighter' ? { reputation: FACTION_STANDINGS } : {}),
         character: {
           ...(role === 'scribe' || role === 'patient' ? { skillLoadout: { equippedSkills: [null, LONG_SKILL.id] } } : {}),
-          className: role === 'ally' ? 'Priest' : role === 'stranger' ? 'Archer' : role === 'scribe' || role === 'patient' ? 'Bard' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: role === 'glower' ? { head: 'e2e_rime_helm', chest: 'e2e_rime_mail' } : role === 'scribe' || role === 'patient' ? { chest: SCROLL_ROBE } : { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
+          className: role === 'ally' ? 'Priest' : role === 'stranger' || role === 'hermit' ? 'Archer' : role === 'scribe' || role === 'patient' ? 'Bard' : 'Knight', level: role === 'novice' ? NOVICE_LEVEL : HERO_LEVEL, xp: 0, gold: 500, equipment: role === 'glower' ? { head: 'e2e_rime_helm', chest: 'e2e_rime_mail' } : role === 'scribe' || role === 'patient' ? { chest: SCROLL_ROBE } : { head: 'janky_helmet', ...(role === 'elements' ? { ring: ELEMENT_RING } : role === 'mate' ? { chest: ENHANCED_VEST } : {}) },
           inventory: role === 'colours'
             ? Object.fromEntries(Object.values(RARITY_SAMPLES).map(id => [id, 2]))
             : role === 'elements' ? { [ELEMENT_RING]: 1, tarnished_ring: 1 } : { mangy_pelt: 30, leather_vest: 2, rusty_dagger: 1, tarnished_ring: 1, ...(role === 'reader' ? { cracked_idol: 1 } : {}), ...(role === 'seller' ? { [CROWN.id]: 4 } : {}), ...(role === 'vendor' ? { [MARKET_VEST]: 1 } : {}), ...(role === 'scribe' ? { [SCROLLS.haste.id]: 3, [SCROLLS.clean.id]: 2 } : {}), ...(role === 'runes' ? { 'e2e_rune~te2e-no-such-room': 1 } : {}) },
@@ -528,7 +530,7 @@ export async function writeContent(): Promise<void> {
   await put('npcs/e2e_npc', { id: 'e2e_npc', name: 'Test Tanner', emoji: '🧔', greeting: 'Hello there.', questIds: ['e2e_pelts'] });
   await put('npcs/e2e_teller', { id: 'e2e_teller', name: 'Test Teller', emoji: '🧙', greeting: 'Sit down.' });
   await put(`themes/${TEST_THEME.id}`, TEST_THEME);
-  await put('game-rules', { mentoring: MENTORING, economy: { bagSalePercent: BAG_SALE_PERCENT }, guildLevels: GUILD_LEVELS });
+  await put('game-rules', { mentoring: MENTORING, economy: { bagSalePercent: BAG_SALE_PERCENT }, guildLevels: GUILD_LEVELS, soloHelp: SOLO_HELP });
   await put('tile-types/e2e_forge', { id: 'e2e_forge', name: 'Old Dwarven Smelting Hall', icon: '🔥', color: '#883300', traversable: true });
   await put('recipes/e2e_vest', {
     id: 'e2e_vest', name: 'Vest from the Forge', durationSeconds: 600, ingredients: [{ itemId: 'mangy_pelt', quantity: 1 }], result: { itemId: 'leather_vest', quantity: 1 },

@@ -14,8 +14,8 @@ export function seatName(pos: number): string {
 }
 
 export function simContentOf(content: ContentData): SimContent {
-  const { monsters, items, sets, zones, encounters, henchmen } = content;
-  return { monsters, items, sets, zones, encounters, henchmen, skills: { skills: content.skills, slotSchedules: content.skillSlotSchedules } };
+  const { monsters, items, sets, zones, encounters, henchmen, gameRules } = content;
+  return { monsters, items, sets, zones, encounters, henchmen, gameRules, skills: { skills: content.skills, slotSchedules: content.skillSlotSchedules } };
 }
 
 /** The skills still allowed after a change of level or gear. */

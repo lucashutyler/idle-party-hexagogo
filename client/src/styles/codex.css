@@ -522,6 +522,9 @@ button.codex-more {
   font-size: var(--fs-sm);
   font-weight: 800;
 }
+.codex-record .codex-meta {
+  color: var(--text-2);
+}
 
 .codex-lines {
   display: flex;

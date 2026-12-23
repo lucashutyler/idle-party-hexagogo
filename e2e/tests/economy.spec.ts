@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, BAG_SALE_PERCENT, BUYBACK_PERCENT, CROWN } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, signInByApi, test } from './fixtures';
+import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, secondPlayer, signInByApi, test } from './fixtures';
 
 const paid = (percent: number, count = 1): number => Math.floor(CROWN.value * percent / 100) * count;
 
@@ -103,7 +103,7 @@ test('the World Manager sets the sale price and a shop\'s percents in a draft', 
   await page.locator('#status-new-draft-btn').click();
   await expect(version.locator('option:checked')).toContainText('economy');
   await percent.fill('30');
-  await economy.scrollIntoViewIfNeeded();
+  await scrollTo(economy);
   await economy.getByRole('button', { name: 'Save economy' }).click();
   await expect(economy.getByRole('status')).toHaveText('Saved.');
   await check(page, 'economy rules', ['.admin-page']);
@@ -124,13 +124,13 @@ test('the World Manager sets the sale price and a shop\'s percents in a draft', 
   await expect(page.locator('#shf-save')).toBeVisible();
   await page.getByLabel('Markup (percent)').fill('3000');
   await expect(page.locator('#shf-own-prices')).toContainText('2 of 3.');
-  await page.locator('#shf-own-prices').scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('#shf-own-prices'));
   await page.screenshot({ path: test.info().outputPath('shop-form-own-prices.png') });
   await expect(waterskin).toHaveAttribute('placeholder', '30');
   await page.getByLabel('Show only stocked').check();
   await expectNoSidewaysScroll(page);
   await page.screenshot({ path: test.info().outputPath('shop-form.png') });
-  await waterskin.scrollIntoViewIfNeeded();
+  await scrollTo(waterskin);
   await page.screenshot({ path: test.info().outputPath('shop-form-prices.png') });
   await page.locator('#shf-save').click();
   await expect(page.locator('#shf-save')).toHaveCount(0);

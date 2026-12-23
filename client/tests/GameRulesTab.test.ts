@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { changeGameRules, everyGameRule } from '@idle-party-rpg/shared';
-import type { EconomyRules, GameRules, GuildLevelRules } from '@idle-party-rpg/shared';
+import { GAME_RULES_KEYS, changeGameRules, everyGameRule } from '@idle-party-rpg/shared';
+import type { EconomyRules, GameRules, GuildLevelRules, SoloHelpRules } from '@idle-party-rpg/shared';
 import type { AdminContext } from '../src/admin/AdminContext';
 import { GameRulesTab } from '../src/admin/tabs/GameRulesTab';
 import type { ContentData } from '../src/admin/types';
@@ -21,9 +21,9 @@ describe('the Game Rules tab', () => {
     patchVersionContent: (patch: Partial<ContentData>) => { gameRules = patch.gameRules!; },
     rerenderTab: () => tab.render(host, ctx),
   } as unknown as AdminContext;
-  let section: 'mentoring' | 'economy';
+  let section: 'mentoring' | 'economy' | 'soloHelp';
   const field = (selector: string): HTMLInputElement => host.querySelector<HTMLInputElement>(`#gr-${section} ${selector}`)!;
-  const rule = (key: keyof typeof MENTORING | keyof EconomyRules): HTMLInputElement => field(`[data-rule="${key}"]`);
+  const rule = (key: keyof typeof MENTORING | keyof EconomyRules | keyof SoloHelpRules): HTMLInputElement => field(`[data-rule="${key}"]`);
   const turn = (on: boolean): void => {
     field('.gr-on').checked = on;
     field('.gr-on').dispatchEvent(new Event('change', { bubbles: true }));
@@ -100,6 +100,24 @@ describe('the Game Rules tab', () => {
     await submit();
     expect(put).toHaveBeenLastCalledWith('/api/admin/game-rules?versionId=draft', { economy: null });
     expect(gameRules.economy).toBeNull();
+  });
+
+  it('helps lone fighters of the classes given a number', async () => {
+    section = 'soloHelp';
+    expect(field('.gr-on').checked).toBe(false);
+    turn(true);
+    await submit();
+    expect(field('.gr-error').textContent).toBe('Solo help: set at least one class above 0.');
+    rule('archerPercent').value = '76';
+    await submit();
+    expect(field('.gr-error').textContent).toBe('Solo help: "Archer (percent)" must be a whole number from 0 to 75.');
+    expect(put).not.toHaveBeenCalled();
+    rule('archerPercent').value = '10';
+    await submit();
+    expect(gameRules.soloHelp).toEqual({ archerPercent: 10 });
+    turn(false);
+    await submit();
+    expect(gameRules.soloHelp).toBeNull();
   });
 
   it('names the fields of a shop as the shop form does', () => {
@@ -187,6 +205,13 @@ describe('the Game Rules tab', () => {
       tab.openEntry('p2');
       expect(perk.open).toBe(true);
     });
+  });
+
+  it.each(GAME_RULES_KEYS)('goes to the %s section from the Check list', key => {
+    const section = host.querySelector(`#gr-${key}`)!;
+    section.scrollIntoView = vi.fn();
+    tab.openEntry(key);
+    expect(section.scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it('cannot change a version that is read only', async () => {

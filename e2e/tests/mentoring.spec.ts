@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, MENTORING, NOVICE_LEVEL, heroName } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, signInByApi, test } from './fixtures';
+import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, secondPlayer, signInByApi, test } from './fixtures';
 
 const BONUS = `Mentor bonus: +${MENTORING.xpPercent}% XP against monsters up to level ${NOVICE_LEVEL + 5}.`;
 
@@ -25,9 +25,9 @@ test('a mentor offers help, and a new player finds them', async ({ page, browser
   await expect(offer).toBeFocused();
   await expect(social.locator('.party-hero-bonus')).toHaveText(BONUS);
   await expect(social.locator('.social-party-roster .mentor-tag')).toHaveCount(1);
-  await social.locator('.party-hero-bonus').scrollIntoViewIfNeeded();
+  await scrollTo(social.locator('.party-hero-bonus'));
   await check(page, 'mentor party');
-  await offer.scrollIntoViewIfNeeded();
+  await scrollTo(offer);
   await page.screenshot({ path: test.info().outputPath('mentor-offer.png') });
 
   const novice = await secondPlayer(browser, 'novice');
@@ -37,7 +37,7 @@ test('a mentor offers help, and a new player finds them', async ({ page, browser
   const theirOffer = theirs.getByRole('button', { name: 'Mentor', exact: true });
   await expect(theirOffer).toBeDisabled();
   await expect(theirs.locator('#party-mentor-note')).toContainText(`You can mentor from level ${MENTORING.mentorMinLevel}.`);
-  await theirOffer.scrollIntoViewIfNeeded();
+  await scrollTo(theirOffer);
   await check(novice, 'new player party');
 
   await theirs.getByRole('tab', { name: /People/ }).click();
@@ -67,7 +67,7 @@ test('a mentor offers help, and a new player finds them', async ({ page, browser
   await novice.keyboard.press('Enter');
   const inRoom = novice.locator(`#screen-map [data-username="${mentorName}"]`).first();
   await expect(inRoom.locator('.mentor-tag')).toBeVisible();
-  await inRoom.scrollIntoViewIfNeeded();
+  await scrollTo(inRoom);
   await check(novice, 'mentor in the room');
   await novice.context().close();
 

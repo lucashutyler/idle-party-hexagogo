@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, TEST_THEME, heroName } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, splashGone, test } from './fixtures';
+import { boxOf, enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, splashGone, test } from './fixtures';
 
 async function check(page: Page, where: string): Promise<void> {
   await page.screenshot({ path: test.info().outputPath(where.replace(/ /g,'-') + '.png') });
@@ -94,7 +94,7 @@ test('a theme can put the docked chat on the left', async ({ page }) => {
   if (isPhone()) {
     await page.locator('#chat-strip-slot button').first().click();
     await expect(chat).toBeVisible();
-    const box = (await chat.boundingBox())!;
+    const box = await boxOf(chat);
     expect([box.x, box.width]).toEqual([0, page.viewportSize()!.width]);
     await check(page, 'phone chat with a theme');
     return;
@@ -142,7 +142,7 @@ test('an author makes a theme and sends it in, and staff accept it into a draft'
   const edit = page.getByRole('dialog', { name: 'Edit your theme' });
   await edit.getByLabel('Description (optional)').fill('Late evening,\nlast light.');
   await expect(edit.getByRole('button', { name: 'Save and try it' })).toBeEnabled();
-  await edit.getByRole('button', { name: 'Discard changes' }).scrollIntoViewIfNeeded();
+  await scrollTo(edit.getByRole('button', { name: 'Discard changes' }));
   await check(page, 'editing a saved theme');
   await edit.getByRole('button', { name: 'Discard changes' }).click();
   await expect(edit.getByLabel('Description (optional)')).toHaveValue('');
@@ -170,7 +170,7 @@ test('an author makes a theme and sends it in, and staff accept it into a draft'
   await expect(staff.locator('.admin-modal-overlay .theme-preview')).toBeVisible();
   await staff.screenshot({ path: test.info().outputPath('add-again.png') });
   await expectNoSidewaysScroll(staff);
-  await staff.locator('#ta-ok').scrollIntoViewIfNeeded();
+  await scrollTo(staff.locator('#ta-ok'));
   const refusal = staff.waitForEvent('dialog').then(async (dialog) => {
     const text = dialog.message();
     await dialog.accept();
