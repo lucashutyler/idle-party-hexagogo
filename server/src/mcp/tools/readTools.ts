@@ -17,7 +17,7 @@ import { THEME_EXAMPLE } from '../themeExample.js';
 import {
   ALL_CLASS_NAMES, COMBAT_PACE, MAIN_QUEST_PREFIX, describeMapScenery, describeTileLook, paceActionSeconds, GUILD_WAR_DEFAULTS, GUILD_WAR_SETTING_INFO, GUILD_WAR_SETTING_KEYS,
   MAX_GUILD_ROOMS, MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, resolveGuildWarSettings,
-  BUYBACK_PERCENT_RANGE, ECONOMY_RULE_INFO, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MARKUP_PERCENT_RANGE, MENTORING_RULE_INFO, MENTOR_FIGHT_REACH,
+  BUYBACK_PERCENT_RANGE, ECONOMY_RULE_INFO, GUILD_LEVEL_NUMBERS, GUILD_PERK_EFFECTS, MARKUP_PERCENT_RANGE, MENTORING_RULE_INFO, MENTOR_FIGHT_REACH, SOLO_HELP_FULL_LEVELS, SOLO_HELP_LAST_LEVEL, SOLO_HELP_RULE_INFO, partyXpShare,
 } from '@idle-party-rpg/shared';
 import type { MapSceneryDefinition, ShopDefinition, SkillSlot, TileTypeLook, WorldData, WorldMapMeta, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
@@ -216,7 +216,7 @@ const LEVEL_SCALING_REFERENCE = {
     min: MONSTER_LEVEL_MIN,
     max: MONSTER_LEVEL_MAX,
     unset: 'No level set = no level scaling: raw stats against every player, no gap factor, flat XP, no level shown to players.',
-    levelGap: `Damage between an authored-level monster and a player is multiplied by a level-gap factor clamped to ${LEVEL_GAP_MIN}-${LEVEL_GAP_MAX}; the slope per level of difference grows with the lower level.`,
+    levelGap: `Damage between an authored-level monster and a player is multiplied by a level-gap factor clamped to ${LEVEL_GAP_MIN}-${LEVEL_GAP_MAX}; the slope per level of difference grows with the lower level. The soloHelp game rule can spare a lone fighter part of it, in rooms (type gameRules).`,
     mitigation: `Armor/resistance rating R mitigates R / (R + ${ARMOR_K} x attacker level), capped at ${MAX_MITIGATION * 100} %. A monster's resistance flatReduction is such a rating; percentReduction is a straight percent (capped at 75 %).`,
   },
   tiers: {
@@ -582,6 +582,10 @@ const GAME_RULES_SCHEMA = {
       },
       editing: 'killXp, levels and perks are each replaced whole when given. To change one perk, read the list with get_game_rules and send it back with that perk changed, or use replace_text with type guildPerks for its name and description.',
     },
+    soloHelp: {
+      description: `Spares a lone fighter part of the level gap: the extra damage a monster above their level deals and the share of their damage it shrugs off. Each number is the percent taken off that gap for one class, whole up to ${SOLO_HELP_FULL_LEVELS} levels above and fading to nothing at ${SOLO_HELP_LAST_LEVEL}. Only for a party of one with no hires, in a room, and never in dungeons, timed boss fights, guild battles or arenas or against boss and raid tier monsters. A monster with no authored level has no gap, so nothing changes against it. XP, gold and drops never change, and a higher monster is never easier than a lower one with the same stats. Keep it low enough that a lone player's best room pays less than a party's. simulate_battle shows no XP, so compare winPct and medianMs in the same room at 2 to 5 levels above, alone and beside a Knight: XP an hour goes roughly with winPct / medianMs, and each of two keeps ${Math.round(partyXpShare(2) * 100)}% of a fight's XP. At least one class must be above 0; null turns it off.`,
+      fields: SOLO_HELP_RULE_INFO,
+    },
   },
   examples: {
     set_game_rules: { versionId: 'draft-id', patch: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } } },
@@ -590,6 +594,7 @@ const GAME_RULES_SCHEMA = {
     salePrices: { versionId: 'draft-id', patch: { economy: { bagSalePercent: 25 } } },
     market: { versionId: 'draft-id', patch: { economy: { bagSalePercent: 100, marketFeePercent: 10, marketHours: 72, marketMaxListings: 10 } } },
     marketFeeBackToUsual: { versionId: 'draft-id', patch: { economy: { marketFeePercent: null } } },
+    soloHelp: { versionId: 'draft-id', patch: { soloHelp: { archerPercent: 10, magePercent: 25, bardPercent: 50 } } },
     guildLevels: {
       versionId: 'draft-id',
       patch: {

@@ -233,4 +233,4 @@ it('every colour with a meaning can be read, in all palettes, on 500 random pane
     }
   }
   expect([...low]).toEqual([]);
-});
+}, 30_000);

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, GUILD_LEVELS, GUILD_XP_TODAY, heroName, patronGuild } from '../world';
-import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, secondPlayer, signInByApi, test } from './fixtures';
+import { enterGame, expect, expectModalKeyboard, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, secondPlayer, signInByApi, test } from './fixtures';
 
 async function check(page: Page, name: string, within: string[] = []): Promise<void> {
   await expectNoAxeProblems(page, name, within);
@@ -59,7 +59,7 @@ test('a leader spends points on perks, and a member only looks', async ({ page, 
   await expect(perk('Sturdier Shelves')).toContainText('Owned');
   await expect(progress.locator('.guild-perk-points')).toHaveText('1 point to spend on perks');
   expect(await progress.evaluate(el => el.contains(document.activeElement)), 'focus stays in the window').toBe(true);
-  await progress.locator('.guild-perk').last().scrollIntoViewIfNeeded();
+  await scrollTo(progress.locator('.guild-perk').last());
   await check(page, 'a perk bought');
   await page.keyboard.press('Escape');
   await social.getByRole('button', { name: 'Guild bank' }).click();

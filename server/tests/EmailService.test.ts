@@ -73,6 +73,17 @@ describe('buildNotificationEmail', () => {
   });
 });
 
+describe('the weekly summary email', () => {
+  it('says what it is and links to stopping only it', async () => {
+    const { buildNotificationEmail } = await import('../src/auth/EmailService.js');
+    const email = buildNotificationEmail({ title: 'Your week', lines: ['14 to 20 December: you gained 5 XP.'], mailId: 'mail-1', category: 'weekly' }, 'https://game.example.test');
+    expect(email.subject).toBe('Idle Party RPG — Your week');
+    expect(email.text).toContain('emails about your week');
+    expect(email.html).toContain('>Stop Weekly summary emails</a>');
+    expect(email.html).toContain('>Stop all notification emails</a>');
+  });
+});
+
 describe('buildMagicLinkEmail', () => {
   it('shows the code in the subject and body and links to the approve page', async () => {
     const { buildMagicLinkEmail } = await import('../src/auth/EmailService.js');

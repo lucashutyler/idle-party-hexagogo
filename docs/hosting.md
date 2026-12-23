@@ -70,7 +70,7 @@ branded "Idle Party RPG" regardless of instance — only the link URL differs.
 | `AWS_SECRET_ACCESS_KEY` | AWS credentials for SES | Yes |
 | `AWS_REGION` | AWS region (default: us-east-1) | No |
 | `SES_FROM_EMAIL` | Email sender address | Yes |
-| `NOTIFICATION_EMAILS_PER_DAY` | The most notification emails sent in 24 hours, to all players together (default: 1000). `0` turns them off. Sign-in codes are never counted or held back | No |
+| `NOTIFICATION_EMAILS_PER_DAY` | The most notification emails sent in 24 hours, to all players together (default: 1000). `0` turns them off. Sign-in codes are never counted or held back. The weekly summary uses at most half of it | No |
 | `SES_NOTIFICATION_CONFIG_SET` | SES configuration set used for notification emails only | No |
 | `SES_SNS_TOPIC_ARN` | SNS topic that SES reports bounces and spam complaints to | No |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Keys for push notifications (`npx web-push generate-vapid-keys`) and a `mailto:` address for push services to reach you. Without them push shows as not set up | No |

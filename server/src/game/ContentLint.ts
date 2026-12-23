@@ -27,6 +27,8 @@ import {
   seasonProblems,
   arenaProblems,
   activeEconomy,
+  activeSoloHelp,
+  isBossTier,
   itemSellValue,
   salePercent,
   floorSources,
@@ -77,6 +79,9 @@ export async function findContentAdvice(snapshot: ContentSnapshot, live?: LiveLo
   };
 
   advice.push(...guildPerkAdvice(snapshot.gameRules));
+  if (activeSoloHelp(snapshot.gameRules) && !monsters.some(m => isAuthoredMonsterLevel(m.level) && !isBossTier(m.tier))) {
+    advice.push({ rule: 'solo-help-no-levels', type: 'gameRules', title: 'Solo help is on, but no monster below boss tier has a level set, so it does nothing', ids: ['soloHelp'] });
+  }
   add('gear-no-value', 'items', 'Gear with no gold value set, so it sells for 1', items.filter(i => i.equipSlot && i.value === undefined));
   add('monster-no-drops', 'monsters', 'Monsters that drop nothing', monsters.filter(m => !m.passive && !m.drops?.length));
 

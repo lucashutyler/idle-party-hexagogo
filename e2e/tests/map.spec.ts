@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { DEFAULT_MAP_ID } from '../../shared/src/hex/MapSchema';
 import { FOUND_COLOR, UNFOUND_COLOR, UNFOUND_ROOM } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, openTab, test } from './fixtures';
 
 const spoken = (page: Page): Locator => page.locator('.map-spoken');
 
@@ -100,7 +100,7 @@ test('the map does not trap Tab, and Shift with an arrow pans', async ({ page })
   const map = page.locator('#game-container');
   const before = await page.locator('.three-map-cursor').boundingBox();
   await page.keyboard.press('Shift+ArrowRight');
-  await expect.poll(async () => (await page.locator('.three-map-cursor').boundingBox())!.x).toBeLessThan(before!.x - 40);
+  await expect.poll(async () => (await boxOf(page.locator('.three-map-cursor'))).x).toBeLessThan(before!.x - 40);
   await expect(spoken(page)).toContainText('Town Square');
   await page.keyboard.press('Tab');
   await expect(map).not.toBeFocused();
@@ -115,7 +115,7 @@ test('tapping a room shows no keyboard cursor', async ({ page }) => {
   await enterGame(page, 'sheet');
   await openTab(page, 'map');
   await expect(page.locator('.three-world-map')).toBeVisible();
-  const box = (await page.locator('.three-world-map').boundingBox())!;
+  const box = await boxOf(page.locator('.three-world-map'));
   if (test.info().project.use.hasTouch) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator('.three-map-cursor')).toBeHidden();

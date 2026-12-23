@@ -1313,7 +1313,7 @@ body.admin-modal-open { overflow: hidden; }
   flex-wrap: wrap;
   gap: var(--admin-gap-tight);
 }
-[data-skills-class] {
+[data-skills-class], .gr-section {
   scroll-margin-top: calc(var(--admin-topbar-shown, var(--admin-topbar-height)) + var(--admin-gap));
 }
 .skills-class-desc {

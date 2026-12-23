@@ -200,6 +200,8 @@ describe('a roguelike run', () => {
     const { pot } = w.info()!;
     expect(pot.gold).toBeGreaterThan(0);
     expect(pot.itemCount).toBe(1);
+    const week = () => w.session.toSaveData().weekStats!.current;
+    expect(week()).toMatchObject({ monsters: 1, items: 0 });
 
     for (let floor = 2; floor <= 3; floor++) {
       w.vote('alice', 'hide');
@@ -213,6 +215,7 @@ describe('a roguelike run', () => {
     expect(w.run()).toBeUndefined();
     expect(w.session.getInventoryCount('gem')).toBe(3);
     expect(w.session.getInventoryCount('relic')).toBe(1);
+    expect(week()).toMatchObject({ monsters: 3, items: 4 });
     const paid = w.session.getGold() - gold - 7;
     expect(paid).toBeGreaterThan(potted);
     expect(logOf(w.session)).toContain(`The pot from The Vault is yours: +${paid} Gold, Gem x3, Relic`);

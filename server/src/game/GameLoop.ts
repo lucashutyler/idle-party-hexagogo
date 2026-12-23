@@ -284,6 +284,7 @@ export class GameLoop {
       this.playerManager.tickSeasons().catch(err => console.error('[GameLoop] Season tick failed:', err));
       this.playerManager.tickArenas().catch(err => console.error('[GameLoop] Arena tick failed:', err));
       this.tickGuildWar().catch(err => console.error('[GameLoop] Guild room battles failed:', err));
+      this.playerManager.tickWeeklyStats().catch(err => console.error('[GameLoop] Weekly summaries failed:', err));
       this.playerManager.notify.flushDigests().catch(err => console.error('[GameLoop] Notification summaries failed:', err));
       this.deploySchedule.tick().catch(err => console.error('[GameLoop] Scheduled deploy failed:', err));
     }, CRAFT_TICK_MS);
@@ -324,6 +325,7 @@ export class GameLoop {
     // Both at once: a fight of one may be waiting for a fight of the other.
     await Promise.all([this.playerManager.arenas.stop(), this.playerManager.guildWar.stop()]);
     clearInterval(this.friendInviteInterval);
+    await this.playerManager.stopWeeklyStats();
     await this.deploySchedule.stop();
     this.stopping = true;
     await this.deployChain;

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ADMIN_EMAIL, FACTIONS, FACTION_ROOM_NAME, FAVOUR, LAMP_SHOP, heroName } from '../world';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, signInByApi, splashGone, test } from './fixtures';
+import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, scrollTo, signInByApi, splashGone, test } from './fixtures';
 
 const { lamps, wreckers } = FACTIONS;
 
@@ -69,7 +69,7 @@ test('standing is shown, holds goods and quests back, and a favour opens them', 
   const before = await card.locator('.faction-standing').textContent();
   await expect(card.locator('.faction-standing')).not.toHaveText(before!, { timeout: 60_000 });
   await expect(card.locator('details')).toHaveAttribute('open', '');
-  await card.locator('details').scrollIntoViewIfNeeded();
+  await scrollTo(card.locator('details'));
   await check(page, 'faction ranks');
 
   const shop = await openShop(page);
@@ -107,7 +107,7 @@ test('standing is shown, holds goods and quests back, and a favour opens them', 
   await expect(card).toContainText('At Honored');
   await expect(card).toContainText(`At ${LAMP_SHOP}: Magma Boots`);
   await expect(pane.getByRole('region', { name: wreckers.name })).toContainText('Standing -1,620');
-  await card.scrollIntoViewIfNeeded();
+  await scrollTo(card);
   await check(page, 'factions after the favour');
   await openShop(page);
   await expect(vest).not.toContainText('Needs');
@@ -158,7 +158,7 @@ test('the World Manager makes a faction in a draft and names it on a monster, a 
   await page.locator('#faf-name').fill('Probe Owls');
   await page.locator('#faf-description').fill('Hoot.');
   for (const [i, name] of ['Hunted', 'Stranger', 'Honored'].entries()) await page.locator('.fa-tier-name').nth(i).fill(name);
-  await page.locator('.fa-tier').first().scrollIntoViewIfNeeded();
+  await scrollTo(page.locator('.fa-tier').first());
   await look('faction-form');
   await page.locator('#faf-save').click();
   await expect(page.locator('#faf-save')).toHaveCount(0);

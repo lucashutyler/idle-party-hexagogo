@@ -74,6 +74,8 @@ function held(w: ForecastWorld, name: string) {
   return { gold, progress: level * 1e9 + xp, trophies: inventory.trophy ?? 0, scales: inventory.scale ?? 0, kills: save.monsterKills?.warden ?? 0 };
 }
 
+const weekOf = (w: ForecastWorld, name: string) => w.pm.getSessionByUsername(name)!.toSaveData().weekStats!.current;
+
 const bossSeenBy = (w: ForecastWorld, name: string) => w.pm.getSessionByUsername(name)!.getState([]).bosses;
 
 beforeEach(() => {
@@ -146,7 +148,22 @@ describe('a timed boss', () => {
     expect(w.kills).toEqual([['bob']]);
     expect(w.journal('alice').join()).toContain('helping pays nothing');
     expect(held(w, 'bob')).toMatchObject({ trophies: 1, kills: 1 });
+    expect(weekOf(w, 'alice')).toMatchObject({ monsters: 1, items: 2 });
+    expect(weekOf(w, 'bob')).toMatchObject({ monsters: 1, items: 2 });
     expect(newFight(w)).toEqual(['gnat']);
+  });
+
+  it('counts the whole pack and their own XP in the week of each member of a party', async () => {
+    const w = await bossWorld({ bosses: [] });
+    await joinAlice(w, 'bob', 'Mage');
+    newFight(w);
+    finish(w, 'victory');
+    for (const name of ['alice', 'bob']) {
+      const { xp, level } = w.pm.getSessionByUsername(name)!.toSaveData().character!;
+      expect(level).toBe(1);
+      expect(xp).toBeGreaterThan(0);
+      expect(weekOf(w, name)).toMatchObject({ monsters: 1, xp, items: 0 });
+    }
   });
 
   it('pays two parties in one room for a fight of their own each', async () => {

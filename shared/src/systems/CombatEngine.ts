@@ -47,6 +47,8 @@ import {
   scaleDamage,
 } from './CombatScaling.js';
 import type { CombatLevel } from './CombatScaling.js';
+import { helpedGap, soloHelpPercent } from './SoloHelp.js';
+import type { SoloHelpRules } from './SoloHelp.js';
 import { combatFactors, factoredMaxHp } from './FightModifiers.js';
 import type { CombatFactors, FightModifiers, RewardPercents } from './FightModifiers.js';
 import {
@@ -331,6 +333,8 @@ export interface CombatSetup {
   modifiers?: FightModifiers;
   /** The monsters' grid. Absent, or a shape that can't be used, is 3x3. The party's is always 3x3. */
   monsterGrid?: GridShape;
+  /** Rooms only: never pass it for a dungeon, a timed boss or a duel. */
+  soloHelp?: SoloHelpRules | null;
 }
 
 export interface PartyCombatState {
@@ -340,6 +344,8 @@ export interface PartyCombatState {
   monsterGrid?: GridShape;
   /** Set only when both sides are players: `monsters` then holds the other side's fighters themselves. */
   duel?: DuelSide;
+  /** Set only when one fighter started the fight and their class is helped. */
+  soloHelpPercent?: number;
   players: PartyCombatant[];
   monsters: CombatMonster[];
   /** Steps processed. */
@@ -534,9 +540,11 @@ export function createPartyCombatState(
     m.actionTotalMs = offset;
   });
 
+  const soloPercent = players.length === 1 ? soloHelpPercent(setup.soloHelp, players[0].className) : 0;
   const state: PartyCombatState = {
     pace,
     ...(monsterGrid ? { monsterGrid } : {}),
+    ...(soloPercent > 0 ? { soloHelpPercent: soloPercent } : {}),
     players: sortedPlayers,
     monsters: sortedMonsters,
     tickCount: 0,
@@ -799,6 +807,12 @@ function playerLevel(player: PartyCombatant): CombatLevel {
   return { level: sanitizeLevel(player.level), derived: !!player.isHenchman };
 }
 
+/** The gap between a monster and a player, either way round, less what solo help takes off it. */
+function soloGap(state: PartyCombatState, gap: number, monster: CombatMonster | undefined, player: PartyCombatant | undefined): number {
+  if (!state.soloHelpPercent || !monster || !player || isBossTier(monster.tier)) return gap;
+  return helpedGap(gap, state.soloHelpPercent, sanitizeLevel(monster.level) - sanitizeLevel(player.level));
+}
+
 function monsterLevel(monster: CombatMonster): CombatLevel {
   const derived = monster.levelSource ? monster.levelSource !== 'authored' : monster.level === undefined;
   return { level: sanitizeLevel(monster.level), derived, estimated: derived };
@@ -817,7 +831,7 @@ export function mitigateHitOnPlayer(
   const { gap, mitigationLevel } = pairScaling(attacker ? monsterLevel(attacker) : { ...defender, derived: true }, defender);
   const mastery = attacker ? masteryFactor(target.mastery?.[attacker.id], 'taken') : 1;
   const mitigation = ratingMitigation(incomingRating(target, damageType, state.players), mitigationLevel);
-  const scale = state.duel ? duelDamageFactor(state.duel.match, gap) : gap;
+  const scale = state.duel ? duelDamageFactor(state.duel.match, gap) : soloGap(state, gap, attacker, target);
   return scaleDamage(raw, scale * mastery * (1 - mitigation) * percentResistFactor(target.setBonuses?.damageResistancePercent) * factor
     * elementResistFactor(damageType, target.equipBonuses, target.setBonuses) * strikeFactor(attacker, target));
 }
@@ -835,6 +849,7 @@ function modifiedHit(damage: number, attacker: { factors?: CombatFactors }, targ
 
 /** A player's damage to a monster: gap × mastery × the monster's resistance, floor 1. */
 function mitigateHitOnMonster(
+  state: PartyCombatState,
   target: CombatMonster,
   raw: number,
   damageType: DamageType,
@@ -843,7 +858,7 @@ function mitigateHitOnMonster(
   const defender = monsterLevel(target);
   const { gap, mitigationLevel } = pairScaling(attacker ? playerLevel(attacker) : { ...defender, derived: true }, defender);
   const mastery = attacker ? masteryFactor(attacker.mastery?.[target.id], 'dealt') : 1;
-  return scaleDamage(raw, gap * mastery * monsterResistFactor(target.resistances, damageType, mitigationLevel) * strikeFactor(attacker, target));
+  return scaleDamage(raw, soloGap(state, gap, target, attacker) * mastery * monsterResistFactor(target.resistances, damageType, mitigationLevel) * strikeFactor(attacker, target));
 }
 
 function playerFromRef(state: PartyCombatState, ref: CombatRef | undefined): PartyCombatant | undefined {
@@ -1015,7 +1030,7 @@ function pulsePlayer(step: Step, player: PartyCombatant): void {
 function pulseMonster(step: Step, monster: CombatMonster): void {
   if (monster.dots.length === 0) return;
   for (const group of pulseDotGroups(monster.dots)) {
-    const damage = mitigateHitOnMonster(monster, group.total, group.damageType, playerFromRef(step.state, group.source));
+    const damage = mitigateHitOnMonster(step.state, monster, group.total, group.damageType, playerFromRef(step.state, group.source));
     monster.currentHp = Math.max(0, monster.currentHp - damage);
     emit(step, 'damage', {
       src: group.source, dst: monsterRef(monster), amount: damage, dmgType: group.damageType, overTime: true, skill: group.label,
@@ -1421,8 +1436,8 @@ function applyDamageToMonster(
   // DoT riders use pre-scaling damage; gap, mastery and resistance apply again at pulse time.
   const preMrDamage = damage;
 
-  damage = mitigateHitOnMonster(target, damage, type, player);
-  const holyDamage = mitigateHitOnMonster(target, kitAmount(step, state.blessedArmsDamage), 'holy', player);
+  damage = mitigateHitOnMonster(state, target, damage, type, player);
+  const holyDamage = mitigateHitOnMonster(state, target, kitAmount(step, state.blessedArmsDamage), 'holy', player);
   const totalDamage = damage + holyDamage;
   const prevHp = target.currentHp;
   target.currentHp = Math.max(0, target.currentHp - totalDamage);

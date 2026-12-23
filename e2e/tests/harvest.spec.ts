@@ -1,5 +1,5 @@
 import { lowContrastOf } from '../contrast';
-import { enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, test } from './fixtures';
+import { boxOf, enterGame, expect, expectNoAxeProblems, expectNoSidewaysScroll, isPhone, openTab, test } from './fixtures';
 
 test('a player harvests where the party stands, then has to wait', async ({ page }) => {
   const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
@@ -33,7 +33,7 @@ test('a player harvests where the party stands, then has to wait', async ({ page
   await expect(button).toBeDisabled();
   await expect(button).toContainText('Ready in 1 h 30 min');
   await expect(button).toBeInViewport({ ratio: 1 });
-  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await boxOf(button)).height).toBeGreaterThanOrEqual(44);
   await expectNoAxeProblems(page, 'room card while the harvest waits');
   const lines = '.room-view-action-harvest .room-view-action-lines';
   expect(await lowContrastOf(page, [`${lines} > :first-child`, `${lines} > .room-view-action-wait`].map(selector => ({ selector, needs: 4.5 })), true)).toEqual([]);

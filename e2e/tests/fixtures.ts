@@ -62,14 +62,25 @@ export async function openTab(page: Page, id: string): Promise<void> {
   await expect(page.locator(`#screen-${id}`)).toBeVisible();
 }
 
+/** A push can repaint a list and replace the element under a step that waits for it to hold still, so these find it again. */
+export async function scrollTo(target: Locator): Promise<void> {
+  await expect(() => target.scrollIntoViewIfNeeded({ timeout: 2_000 })).toPass({ timeout: 20_000 });
+}
+
+export async function boxOf(target: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  let box: Awaited<ReturnType<Locator['boundingBox']>> = null;
+  await expect.poll(async () => { box = await target.boundingBox(); return box !== null; }, 'the element is on screen').toBe(true);
+  return box!;
+}
+
 export function isPhone(): boolean {
   return test.info().project.name !== 'desktop';
 }
 
 /** Every axe rule for WCAG 2.2 AA plus its best practices, and the contrast of the text axe leaves undecided. */
 export async function expectNoAxeProblems(page: Page, where: string, within: string[] = []): Promise<void> {
-  // A toast covers what is under it for a few seconds, by design.
-  await expect(page.locator('.toast-stack .toast')).toHaveCount(0, { timeout: 15_000 });
+  // A toast covers what is under it for a few seconds, by design, and one can arrive while axe is looking.
+  const noToasts = await page.addStyleTag({ content: '.toast-stack { display: none !important; }' });
   const axe = new AxeBuilder({ page }).withTags(RULE_TAGS);
   for (const part of within) axe.include(part);
   const { violations, incomplete } = await axe.analyze();
@@ -80,6 +91,7 @@ export async function expectNoAxeProblems(page: Page, where: string, within: str
   }));
   expect.soft(report, `axe on ${where}`).toEqual([]);
   expect.soft(await lowContrast(page, incomplete), `contrast on ${where}`).toEqual([]);
+  await noToasts.evaluate(style => (style as Element).remove());
 }
 
 export async function expectNoSidewaysScroll(page: Page): Promise<void> {
