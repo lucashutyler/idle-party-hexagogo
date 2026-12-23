@@ -212,8 +212,8 @@
 }
 
 .room-view-action-dungeon {
-  --mt-btn-bg: linear-gradient(180deg, #c08bff 0%, #7b3fe0 100%);
-  --mt-btn-edge: #43207f;
+  --mt-btn-bg: linear-gradient(180deg, #8a50e6 0%, #6a30cf 100%);
+  --mt-btn-edge: #391a70;
   --mt-btn-fg: #fff;
   --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
 }
@@ -221,8 +221,8 @@
 .room-view-action-travel {
   --mt-btn-bg: linear-gradient(180deg, #5fe8ff 0%, #1c9fc4 100%);
   --mt-btn-edge: #0d5a70;
-  --mt-btn-fg: var(--text-1);
-  --mt-btn-text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  --mt-btn-fg: #04222c;
+  --mt-btn-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 :is(

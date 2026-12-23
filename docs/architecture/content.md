@@ -422,7 +422,7 @@ Rejections reach the client as a `move_blocked` message (`ServerMoveBlockedMessa
 
 **Known gap.** A member who joins a party mid-path inherits an approved path they may not qualify for, and gets carried through. Given "weak solo, strong together", being ferried by a friend is arguably fine; if it ever needs closing, the place to do it is `handlePartyJoin`, not the movement tick.
 
-**Equipment lock.** Items required by the current room or any room in the remaining path stay locked — they cannot be unequipped (`PlayerSession.getLockedItemIds`). This reads through the resolved gate, so items authored either way are covered. Level and quest requirements need no equivalent (they can't be un-met). Trades and destroy cannot affect equipped items, so the unequip lock is sufficient.
+**Equipment lock.** Items required by the current room or any room in the remaining path stay locked — they cannot be unequipped, nor replaced by putting something else on (`PlayerSession.getLockedItemIds`, `equipLockRefusal`; another copy of the same item may replace one). This reads through the resolved gate, so items authored either way are covered. Level and quest requirements need no equivalent (they can't be un-met). Trades and destroy cannot affect equipped items, so the unequip lock is sufficient.
 
 **Authoring.** Admin: the Map tab's room sidebar and the Tile Types form both render the shared `EntryRequirements` editor (`client/src/admin/components/EntryRequirements.ts`). Per-transition gates are authored via MCP; the Map tab shows a 🔒 summary on a gated exit but does not yet edit it. MCP: `upsert_tiles` accepts `entryRequirements` on a room and on each transition, and `validate_draft` reports gates that reference unknown items or quests.
 

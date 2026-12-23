@@ -2963,7 +2963,7 @@ export class PlayerSession {
   handleEquipItem(itemId: string): boolean {
     if (!this.character) return false;
     const def = this.content.getItem(itemId);
-    if (!def || !def.equipSlot) return false;
+    if (!def || !def.equipSlot || this.equipLockRefusal(itemId)) return false;
 
     const result = equipItem(this.character.inventory, this.character.equipment, itemId, this.content.itemTable(), this.character.className);
     if (result.success) {
@@ -3013,20 +3013,37 @@ export class PlayerSession {
     return [...locked];
   }
 
-  handleUnequipItem(slot: EquipSlot): { success: boolean; lockedByTile?: boolean } {
-    if (!this.character) return { success: false };
-    if (!EQUIP_SLOTS.includes(slot)) return { success: false };
+  /** Why the party's room or route keeps the player from putting this on, because of what would come off. */
+  equipLockRefusal(itemId: string): ServerErrorMessage | null {
+    if (!this.character) return null;
+    const { inventory, equipment, className } = this.character;
+    const after = { ...equipment };
+    equipItemForceDestroy({ ...inventory }, after, itemId, this.content.itemTable(), className);
+    const kept = getEquippedBaseIds(after);
+    const worn = this.getEquippedBaseIds();
+    const lost = this.getLockedItemIds().find(id => worn.has(id) && !kept.has(id));
+    return lost ? this.routeLockRefusal(lost) : null;
+  }
+
+  private routeLockRefusal(baseId: string): ServerErrorMessage {
+    return plainError(`Cannot unequip ${this.content.getItem(baseId)?.name ?? 'this item'} — required for this route`);
+  }
+
+  /** Null once taken off. */
+  handleUnequipItem(slot: EquipSlot): ServerErrorMessage | null {
+    if (!this.character || !EQUIP_SLOTS.includes(slot)) return plainError('Cannot unequip item');
 
     // Check if the equipped item in this slot is locked by tile traversal
     const equippedInSlot = this.character.equipment[slot];
     if (equippedInSlot) {
-      const lockedIds = this.getLockedItemIds();
-      if (lockedIds.includes(baseItemId(equippedInSlot))) return { success: false, lockedByTile: true };
+      const baseId = baseItemId(equippedInSlot);
+      if (this.getLockedItemIds().includes(baseId)) return this.routeLockRefusal(baseId);
     }
 
     const result = unequipItem(this.character.inventory, this.character.equipment, slot, this.content.itemTable());
-    if (result.success) this.reconcileLoadoutAfterEquipmentChange();
-    return { success: result.success };
+    if (!result.success) return plainError('Cannot unequip item');
+    this.reconcileLoadoutAfterEquipmentChange();
+    return null;
   }
 
   /** Save what is worn and equipped now under `name`. Null once saved. */
@@ -3153,6 +3170,8 @@ export class PlayerSession {
     const def = this.content.getItem(itemId);
     if (!def || !def.equipSlot) return plainError('Cannot equip item');
 
+    const locked = this.equipLockRefusal(itemId);
+    if (locked) return locked;
     const displaced = getItemsDisplacedByEquip(def, this.character.equipment);
     for (const destroyedId of displaced) {
       const kept = this.protectedItemRefusal(destroyedId);
