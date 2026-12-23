@@ -1080,6 +1080,16 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'use_combat_scroll') {
+        const refusal = playerManager.handleUseCombatScroll(username, msg);
+        if (refusal) {
+          ws.send(JSON.stringify(refusal));
+          return;
+        }
+        playerManager.sendStateToPlayer(username);
+        return;
+      }
+
       if (msg.type === 'commission_request' && typeof msg.crafter === 'string' && typeof msg.recipeId === 'string') {
         const choice = parseEnhanceChoice(msg.choice);
         const tip = msg.tipGold === undefined ? 0 : msg.tipGold;

@@ -221,6 +221,8 @@ The seed recipes split the work by class: Knight upgrades leather and wood, open
 
 **Consumables.** A `potion` item is drunk in combat from the potion belt (`combat.md` → Potions): `heal` (`amount`, below `belowHpPercent`, default 40), `cure` (poisons and debuffs) or `revive` (`hpPercent`). An `elixir` item is drunk from the Hero screen for a timed buff, `{ durationMinutes, bonuses }`, whose bonuses are `SetBonuses` fields (no granted skills) and the booster fields `xpPercent`, `goldPercent` and `dropPercent` (whole numbers from 0 to 25; `combat.md` → Fight modifiers). The `SetBonuses` part is added to the drinker's set bonuses while it lasts (`PlayerSession.withElixir`). One elixir is active at a time and a new one replaces it; `classRestriction` makes it one class only.
 
+**Combat scrolls.** An item with `combatScroll: { kind }`, `reset_skill` or `remove_dot`, is used by hand in a dungeon or boss fight (`combat.md` → Combat scrolls). It can't have another use or be gear, a gem or an enchant (`combatScrollProblems`, checked by REST, MCP, bundles and the Content check). `classRestriction` limits who can use it. One per player per fight is fixed in the engine; tune a scroll by its price, recipe and drop chance.
+
 ## Zone / map constraint
 
 **A zone belongs to exactly one map.** Zones are referenced by id from `WorldTileDefinition.zone`, and `ZoneDefinition` carries no map of its own, so nothing structural stopped one zone id from appearing on two maps. That ambiguity is load-bearing wherever a zone is treated as a *place* rather than a label: zone chat delivers to everyone in the zone, the Social screen's "Zone" filter lists them, and encounter tables resolve per zone. With the constraint each of those is unambiguous.

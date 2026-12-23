@@ -35,6 +35,12 @@ export interface SkillBarState {
   locked?: boolean;
 }
 
+export interface ScrollButton {
+  /** Waiting: none can be used until the next fight. */
+  state: 'ready' | 'used' | 'waiting';
+  count: number;
+}
+
 const SWEEP_EPSILON = 0.02;
 
 const LOCKED_LABEL = 'LOCKED';
@@ -61,14 +67,26 @@ interface CardRefs {
 export class CombatSkillBar {
   private readonly root: HTMLElement;
   private readonly track: HTMLElement;
+  private readonly scrollBtn: HTMLButtonElement;
+  private scrollKey = '';
   private layoutKey = '';
   private cards = new Map<string, CardRefs>();
 
-  constructor(root: HTMLElement, onTap: (skillId: string, anchor: HTMLElement) => void) {
+  constructor(root: HTMLElement, onTap: (skillId: string, anchor: HTMLElement) => void, onScroll: (e: MouseEvent) => void = () => {}) {
     this.root = root;
     this.track = document.createElement('div');
     this.track.className = 'combat-skillbar-track';
     this.root.appendChild(this.track);
+    this.scrollBtn = document.createElement('button');
+    this.scrollBtn.type = 'button';
+    this.scrollBtn.className = 'combat-scroll-btn';
+    this.scrollBtn.hidden = true;
+    this.scrollBtn.innerHTML = '<span class="combat-scroll-icon" aria-hidden="true">📜</span><span class="combat-scroll-text">Scroll</span> <span class="combat-scroll-count"></span>';
+    this.scrollBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onScroll(e);
+    });
+    this.root.appendChild(this.scrollBtn);
     this.track.addEventListener('click', (e) => {
       const target = (e.target as HTMLElement).closest<HTMLElement>('[data-skill-id]');
       if (!target) return;
@@ -116,6 +134,22 @@ export class CombatSkillBar {
         lastText: '',
       });
     }
+  }
+
+  /** The Scroll button beside the cards, or null to hide it. */
+  setScroll(button: ScrollButton | null): void {
+    const key = button ? `${button.state}|${button.count}` : '';
+    if (key === this.scrollKey) return;
+    this.scrollKey = key;
+    this.scrollBtn.hidden = !button;
+    this.root.classList.toggle('has-scroll', !!button);
+    if (!button) return;
+    const { state, count } = button;
+    this.scrollBtn.dataset.state = state;
+    // Never `disabled`: a tap on it says why it can't be used.
+    this.scrollBtn.setAttribute('aria-disabled', String(state !== 'ready'));
+    this.scrollBtn.querySelector('.combat-scroll-count')!.textContent = state === 'used' ? 'Used' : `×${count}`;
+    this.scrollBtn.setAttribute('aria-label', state === 'used' ? 'Scroll Used in this fight' : `Scroll ×${count}${state === 'waiting' ? ', for the next fight' : ''}`);
   }
 
   /** Per-frame values; `writeText` gates the countdown text to ≤ 10 Hz. */

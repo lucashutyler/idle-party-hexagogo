@@ -26,7 +26,8 @@ export type CombatEventKind =
   | 'redirect'
   | 'status'
   | 'cleanse' | 'death' | 'revive' | 'buff' | 'fizzle'
-  | 'enrage';
+  | 'enrage'
+  | 'skill_ready';
 
 /** One timestamped combat happening. See docs/architecture/combat.md for per-kind fields. */
 export interface CombatEvent {
@@ -49,6 +50,7 @@ export interface CombatEvent {
   nextActionMs?: number;
   /** A use of a skill with charge and recovery on its owner's turn: the real recovery it starts now. On a cast, its cast_end carries this. A reaction never does. */
   recoveryMs?: number;
+  /** On a cleanse: the one damage-over-time effect it ended. Without it, a player's afflictions all ended. */
   name?: string;
   result?: CombatResult;
 }
@@ -116,6 +118,8 @@ export interface ClientCombatUnit {
   recoveryTotalMs?: number;
   /** Real players only (not henchmen): equipped actives in slot order, then the attack skill if any. */
   skills?: ClientCombatSkill[];
+  /** This player has used their one combat scroll. */
+  scrollUsed?: true;
   name?: string;
   /** Monsters only: definition id (artwork key). */
   id?: string;

@@ -113,6 +113,8 @@ export interface PlaybackUnit {
   statuses: ClientCombatStatus[];
   skills: PlaybackSkill[] | null;
   enrage: ClientCombatEnrage | null;
+  /** This player has used their one combat scroll. */
+  scrollUsed: boolean;
   /** Server time the timer values above are valid at. */
   t0: number;
   castEndedAt: number;
@@ -664,9 +666,16 @@ export class CombatPlayback {
           setEnragedStatus(src, amount);
         }
         break;
+      case 'skill_ready': {
+        const skill = dst?.skills?.find(s => s.id === ev.skillId);
+        if (skill) skill.remainingMs = 0;
+        break;
+      }
       case 'cleanse':
         if (dst) {
-          if (dst.side === 'player') {
+          if (ev.name) {
+            dst.statuses = dst.statuses.filter(s => s.kind !== 'dot' || s.name !== ev.name);
+          } else if (dst.side === 'player') {
             dst.statuses = dst.statuses.filter(s => s.kind !== 'dot' && s.kind !== 'debuff' && s.kind !== 'scorch');
             dst.stunMs = 0;
           } else {
@@ -733,6 +742,7 @@ function createUnit(u: ClientCombatUnit): PlaybackUnit {
     statuses: [],
     skills: null,
     enrage: null,
+    scrollUsed: false,
     t0: -Infinity,
     castEndedAt: -Infinity,
     attacks: 0,
@@ -765,6 +775,7 @@ function writeSnapshotUnit(unit: PlaybackUnit, u: ClientCombatUnit, t: number): 
     : null;
   unit.statuses = (u.statuses ?? []).map(s => ({ ...s }));
   unit.enrage = u.enrage ? { ...u.enrage } : null;
+  unit.scrollUsed = !!u.scrollUsed;
   const previous = new Map((unit.skills ?? []).map(s => [s.id, s]));
   unit.skills = u.skills
     ? u.skills.map(s => {

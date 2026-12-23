@@ -1,6 +1,8 @@
 import type { SkillDefinition } from './SkillTypes.js';
 import type { ElixirEffect, PotionEffect } from './ConsumableTypes.js';
 import { describeElixirBonuses, describePotion } from './ConsumableTypes.js';
+import type { CombatScrollEffect } from './CombatScrolls.js';
+import { describeCombatScroll } from './CombatScrolls.js';
 import type { ItemMaterial, ItemVariantParts } from './ItemVariants.js';
 import { ELEMENT_RESIST_FIELDS, elementResistTexts } from './Elements.js';
 import type { ElementResistBonuses } from './Elements.js';
@@ -57,6 +59,8 @@ export interface ItemDefinition extends StatusResistBonuses, ElementResistBonuse
   portal?: boolean;
   /** A teleport rune: takes the whole party to the room its crafter picked. Only a crafted copy has one. */
   rune?: boolean;
+  /** Used by hand during a hard fight, on yourself or an ally. */
+  combatScroll?: CombatScrollEffect;
 }
 
 export interface ItemDrop {
@@ -742,6 +746,7 @@ export function getItemEffectText(def: ItemDefinition, skills?: Record<string, S
   if (def.portal) return 'Takes your party to your town';
   if (def.rune) return 'Takes your party to the room it was made for';
   if (def.teachesRecipeId) return 'Teaches a recipe';
+  if (def.combatScroll) return `${describeCombatScroll(def.combatScroll)}${classTag(def)}`;
   if (def.elixir) return `Drink: ${describeElixirBonuses(def.elixir.bonuses)} for ${def.elixir.durationMinutes} min${classTag(def)}`;
   if (def.socketable || def.enchantment) {
     const prefix = def.socketable ? 'In a socket' : 'As an enchant';

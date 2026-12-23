@@ -11,7 +11,7 @@ import type {
   ServerStateMessage,
   SkillDefinition,
 } from '@idle-party-rpg/shared';
-import { COMBAT_PACE, paceActionSeconds } from '@idle-party-rpg/shared';
+import { CLASS_GLYPHS, COMBAT_PACE, paceActionSeconds } from '@idle-party-rpg/shared';
 import { CombatScreen, laneTracks, usedGridTracks } from '../src/screens/CombatScreen';
 import { formatDuration } from '../src/combat/CombatFormat';
 import { CombatLogBuffer } from '../src/combat/CombatLogBuffer';
@@ -62,6 +62,7 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
   let lastStateAt = Date.now();
 
   const codexListeners = new Set<() => void>();
+  const errorListeners = new Set<(message: string, code?: string) => void>();
   const chatListeners = new Set<(message: ChatMessage) => void>();
   const gameClient = {
     get lastState() { return lastState; },
@@ -75,6 +76,8 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
     subscribe: (l: StateListener) => { stateListeners.add(l); return () => { stateListeners.delete(l); }; },
     onCombat: (l: CombatListener) => { combatListeners.add(l); return () => { combatListeners.delete(l); }; },
     onForecast: () => () => {},
+    onServerError: (l: (message: string, code?: string) => void) => { errorListeners.add(l); return () => { errorListeners.delete(l); }; },
+    sendUseCombatScroll: vi.fn(() => true),
     onChat: (l: (message: ChatMessage) => void) => { chatListeners.add(l); return () => { chatListeners.delete(l); }; },
     peekForecast: () => null,
     sendCombatView: vi.fn(),
@@ -119,11 +122,15 @@ function setup(initial?: ServerStateMessage, skills: Record<string, SkillDefinit
     for (const l of [...codexListeners]) l();
   };
 
+  const refuse = (message: string, code = 'item_use_refused') => {
+    for (const l of errorListeners) l(message, code);
+  };
+
   const emote = (senderUsername: string, emoteId: string) => {
     for (const l of chatListeners) l({ id: 'm', channelType: 'tile', channelId: 'room-1', senderUsername, text: 'waves.', timestamp: 1, kind: 'action', emoteId } as ChatMessage);
   };
 
-  return { screen, gameClient, pushState, push, playEvents, playerCard, enemyCard, learnMonsters, emote };
+  return { screen, gameClient, pushState, push, playEvents, playerCard, enemyCard, learnMonsters, refuse, emote };
 }
 
 function press(target: Element): void {
@@ -1330,6 +1337,182 @@ describe('CombatScreen', () => {
     delete document.body.dataset.chatOpen;
     delete document.body.dataset.chatLayout;
     vi.unstubAllGlobals();
+  });
+
+  describe('combat scrolls', () => {
+    const HASTE = { id: 'haste', name: 'Haste Scroll', rarity: 'common', combatScroll: { kind: 'reset_skill' } };
+    const CLEAN = { id: 'clean', name: 'Clean Scroll', rarity: 'common', combatScroll: { kind: 'remove_dot' } };
+    const HYMN = { ...CLEAN, id: 'hymn', classRestriction: ['Bard'] };
+    const charging = (id: string, name: string, remainingMs: number, cardType = 'action') =>
+      ({ id, name, cardType, state: remainingMs > 0 ? 'cooldown' : 'ready', remainingMs, cooldownMs: 60_000 }) as ClientCombatSkill;
+    const BOSS: ClientCombatUnit = { ...GOBLIN, tier: 'boss' };
+    const SELF: ClientCombatUnit = { ...ALICE, skills: [charging('bash', 'Bash', 30_000), charging('roar', 'Roar', 0), charging('hit', 'Attack', 900, 'basic')] };
+    const BOB: ClientCombatUnit = { ...ALICE, pos: 1, name: 'bob', className: 'Mage', skills: [charging('bolt', 'Bolt', 20_000)], statuses: [{ kind: 'dot', name: 'Venom' }, { kind: 'debuff', name: 'Curse' }] };
+    const HIRED: ClientCombatUnit = { ...ALICE, pos: 7, name: 'Ulf', className: undefined, henchman: true };
+
+    const fight = (units: ClientCombatUnit[], inventory: Record<string, number>, battle: object = {}, extra: object = {}) => {
+      const base = makeState(1, GOBLIN, []);
+      return withBattle(base, { combat: { ...snapshot(1, GOBLIN), units }, ...battle }, {
+        character: { ...base.character, inventory }, itemDefinitions: { haste: HASTE, clean: CLEAN, hymn: HYMN }, ...extra,
+      });
+    };
+    const button = () => document.querySelector<HTMLButtonElement>('.combat-scroll-btn')!;
+    const picker = () => document.querySelector<HTMLElement>('.scroll-picker');
+    const rows = () => [...document.querySelectorAll<HTMLElement>('.scroll-picker-row')].map(row =>
+      [row.querySelector('.ui-row-title')!.textContent, row.querySelector('.ui-row-sub')!.textContent, row.getAttribute('aria-disabled') !== 'true']);
+    const tap = (text: string) => [...document.querySelectorAll<HTMLElement>('.scroll-picker-row, .scroll-picker-back')].find(row => row.textContent!.includes(text))!.click();
+
+    it('offers the button only with a usable scroll in a fight it works in', () => {
+      const t = start(fight([SELF, GOBLIN], { haste: 2 }));
+      expect(button().hidden).toBe(true);
+      t.push(fight([SELF, GOBLIN], { haste: 2 }, { timedBoss: true }));
+      expect(button().hidden).toBe(false);
+      t.push(fight([SELF, GOBLIN], { haste: 2 }, {}, { dungeon: { dungeonId: 'pit', name: 'Pit', floor: 1, totalFloors: 3 } }));
+      expect(accessibleName(button())).toBe('Scroll ×2');
+      t.push(fight([SELF, GOBLIN], { hymn: 2 }, { timedBoss: true }));
+      expect(button().hidden).toBe(true);
+      const kept = fight([SELF, GOBLIN], { haste: 2 }, { timedBoss: true });
+      t.push({ ...kept, character: { ...kept.character!, questKeptItemIds: ['haste'] } });
+      expect(button().hidden).toBe(true);
+    });
+
+    it('makes a charging skill of an ally ready in three taps, with rows that would do nothing off', () => {
+      const t = start(fight([SELF, BOB, HIRED, BOSS], { haste: 1, clean: 2 }));
+      expect(accessibleName(button())).toBe('Scroll ×3');
+      button().click();
+      expect(rows()).toEqual([['Haste Scroll ×1', 'Makes one charging skill ready', true], ['Clean Scroll ×2', 'Ends one poison or bleed', true]]);
+      tap('Haste Scroll');
+      expect([...document.querySelectorAll('.scroll-picker-icon')].map(el => el.textContent)).toEqual([CLASS_GLYPHS.Knight, CLASS_GLYPHS.Mage, '🛡️']);
+      expect(rows()).toEqual([['alice (you)', '1 skill charging', true], ['bob', '1 skill charging', true], ['Ulf', 'Their longest charge', true]]);
+      tap('alice');
+      expect(rows()).toEqual([['Bash', 'Charging', true], ['Roar', 'Already charged', false]]);
+      expect(document.activeElement!.textContent).toBe('Make which skill ready?');
+      expect(picker()!.querySelector('.scroll-picker-time')!.textContent).toMatch(/^\d+s$/);
+      tap('Roar');
+      expect(t.gameClient.sendUseCombatScroll).not.toHaveBeenCalled();
+      tap('Back');
+      tap('bob');
+      tap('Bolt');
+      expect(t.gameClient.sendUseCombatScroll).toHaveBeenCalledExactlyOnceWith(1, 'haste', 1, 'bolt');
+      expect(picker()).toBeNull();
+      expect(accessibleName(button())).toBe('Scroll Used in this fight');
+      expect(unnamedControls(document.body)).toEqual([]);
+    });
+
+    it('picks the hire\'s skill for the player, and a poison needs only its owner', () => {
+      const t = start(fight([SELF, BOB, HIRED, BOSS], { haste: 1 }));
+      button().click();
+      tap('Ulf');
+      expect(t.gameClient.sendUseCombatScroll).toHaveBeenLastCalledWith(1, 'haste', 7, undefined);
+      t.refuse('No charging skill there to make ready.');
+      expect(document.querySelector('.map-toast')!.textContent).toBe('No charging skill there to make ready.');
+      expect(button().dataset.state).toBe('ready');
+      t.push(fight([SELF, BOB, HIRED, BOSS], { clean: 1 }));
+      button().click();
+      expect(rows()).toEqual([['alice (you)', 'No poison or bleed', false], ['bob', 'Venom', true], ['Ulf', 'No poison or bleed', false]]);
+      tap('bob');
+      expect(t.gameClient.sendUseCombatScroll).toHaveBeenLastCalledWith(1, 'clean', 1, undefined);
+    });
+
+    it('takes a double tap as one, so it never chooses on the next step', () => {
+      const t = start(fight([SELF, BOB, BOSS], { haste: 1 }));
+      const tapAt = (el: Element, detail: number, y = 100) =>
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX: 100, clientY: y }));
+      const firstRow = () => document.querySelector('.scroll-picker-row')!;
+      const title = () => picker()!.querySelector('h2')!.textContent;
+      tapAt(button(), 1);
+      tapAt(picker()!.closest('.scroll-picker-overlay')!, 1);
+      tapAt(firstRow(), 1);
+      expect(title()).toBe('Use it on whom?');
+      vi.advanceTimersByTime(600);
+      tapAt(firstRow(), 1);
+      expect(title()).toBe('Make which skill ready?');
+      tapAt(firstRow(), 1);
+      tapAt(firstRow(), 2, 200);
+      tapAt(document.querySelector('.scroll-picker-back')!, 2, 200);
+      expect(title()).toBe('Make which skill ready?');
+      expect(t.gameClient.sendUseCombatScroll).not.toHaveBeenCalled();
+      tapAt(firstRow(), 1, 300);
+      expect(t.gameClient.sendUseCombatScroll).toHaveBeenCalledExactlyOnceWith(1, 'haste', 4, 'bash');
+    });
+
+    it('takes only an answer to its own scroll as one', () => {
+      const t = start(fight([SELF, HIRED, BOSS], { haste: 1 }));
+      const toast = () => document.querySelector('.map-toast')?.textContent;
+      button().click();
+      tap('Ulf');
+      t.refuse('Slow down in chat.', 'chat_refused');
+      expect(button().dataset.state).toBe('used');
+      t.refuse('That fight is over.');
+      expect(toast()).toBe('That fight is over.');
+      expect(button().dataset.state).toBe('ready');
+
+      button().click();
+      tap('Ulf');
+      t.push(fight([{ ...SELF, scrollUsed: true }, HIRED, BOSS], {}));
+      vi.advanceTimersByTime(PLAYBACK_DUE_MS);
+      t.refuse('Not the scroll, right after it worked.');
+      expect(toast()).toBe('That fight is over.');
+    });
+
+    it('stops waiting for an answer after a few seconds', () => {
+      const t = start(fight([SELF, HIRED, BOSS], { haste: 1 }));
+      button().click();
+      tap('Ulf');
+      vi.advanceTimersByTime(5100);
+      t.refuse('Not the scroll.');
+      expect(document.querySelector('.map-toast')).toBeNull();
+    });
+
+    it('goes straight to the skills for a player alone, steps back on Escape, and closes with the fight', () => {
+      const t = start(fight([SELF, BOSS], { haste: 1 }));
+      button().click();
+      expect(rows().map(row => row[0])).toEqual(['Bash', 'Roar']);
+      dismissTop();
+      expect(picker()).toBeNull();
+      t.push(fight([SELF, BOB, BOSS], { haste: 1, clean: 1 }));
+      vi.advanceTimersByTime(PLAYBACK_DUE_MS);
+      button().click();
+      tap('Haste');
+      tap('alice');
+      dismissTop();
+      expect(rows()[0][0]).toBe('alice (you)');
+      dismissTop();
+      expect(rows()[0][0]).toBe('Haste Scroll ×1');
+      t.playEvents([{ id: 1, t: 1200, kind: 'battle_end', result: 'victory' }]);
+      expect(picker()).toBeNull();
+      expect(button().hidden).toBe(true);
+    });
+
+    it('keeps the row in focus while times run and says why nothing can be used', () => {
+      const t = start(fight([SELF, BOSS], { haste: 1 }));
+      button().click();
+      const row = document.querySelector<HTMLElement>('.scroll-picker-row')!;
+      row.focus();
+      vi.advanceTimersByTime(3000);
+      expect(document.activeElement).toBe(row);
+      expect(row.querySelector('.scroll-picker-time')!.textContent).not.toBe('30s');
+      t.playEvents([{ id: 1, t: 4100, kind: 'stun', dst: { side: 'player', pos: 4 }, durationMs: 60_000 }]);
+      vi.advanceTimersByTime(200);
+      expect(picker()!.querySelector('[role="status"]')!.textContent).toBe("You can't use a scroll while stunned.");
+      expect(rows().every(([, , on]) => !on)).toBe(true);
+    });
+
+    it('shows and says who read a scroll, and keeps "Used" after a reload', () => {
+      const t = start(fight([{ ...SELF, scrollUsed: true }, BOB, BOSS], {}));
+      expect(button().dataset.state).toBe('used');
+      button().click();
+      expect(picker()).toBeNull();
+      expect(document.querySelector('.map-toast')!.textContent).toBe('You can use only one combat scroll per fight.');
+      t.playEvents([
+        { id: 1, t: 1100, kind: 'skill_ready', src: { side: 'player', pos: 1 }, dst: { side: 'player', pos: 4 }, skill: 'Bash', skillId: 'bash' },
+        { id: 2, t: 1100, kind: 'cleanse', src: { side: 'player', pos: 4 }, dst: { side: 'player', pos: 4 }, skill: 'Clean Scroll', name: 'Venom' },
+      ]);
+      const floaters = [...document.querySelectorAll('.combat-floater.live')].map(el => el.textContent);
+      expect(floaters).toEqual(expect.arrayContaining(['SKILL READY', 'SCROLL']));
+      vi.advanceTimersByTime(100);
+      expect(document.querySelector('.combat-announcer')!.textContent).toContain('bob read a scroll and made Bash ready for you. You read a scroll and ended Venom');
+    });
   });
 });
 

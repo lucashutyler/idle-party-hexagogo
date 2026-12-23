@@ -25,6 +25,18 @@ describe('item popup set tiers', () => {
   });
 });
 
+describe('a combat scroll in the item popup', () => {
+  it('says what it is, what it does and how to use it', () => {
+    const root = document.createElement('div');
+    root.innerHTML = renderItemPopupContent({ id: 'haste', name: 'Haste Scroll', rarity: 'common', consumable: true, combatScroll: { kind: 'reset_skill' } });
+    const text = root.textContent!;
+    expect(text).toContain('Combat scroll');
+    expect(text).toContain('One scroll per fight');
+    expect(text).toContain('tap Scroll beside your skills on the Battle screen');
+    expect(text).not.toContain('coming soon');
+  });
+});
+
 describe('item popup flavor text', () => {
   it('shows the description, escaped, and nothing without one', () => {
     const root = document.createElement('div');

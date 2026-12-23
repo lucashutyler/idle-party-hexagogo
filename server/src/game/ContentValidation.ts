@@ -6,6 +6,7 @@ import {
   harvestProblems,
   stationProblems,
   runeProblems,
+  combatScrollProblems,
   worldEventProblems,
   themeCountProblem,
   themeProblems,
@@ -790,7 +791,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     const uses = [item.potion, item.elixir, item.teachesRecipeId, item.portal].filter(Boolean).length;
     if (uses > 1 && !(item.potion && item.elixir && uses === 2)) problems.push(`Item '${item.id}' can have only one use: a potion, an elixir, a recipe scroll or a town portal.`);
-    for (const problem of runeProblems(item)) problems.push(`Item '${item.id}' ${problem}`);
+    for (const problem of [...runeProblems(item), ...combatScrollProblems(item)]) problems.push(`Item '${item.id}' ${problem}`);
     if (item.equipSlot && (item.teachesRecipeId || item.portal)) problems.push(`Item '${item.id}' can't be both gear and a scroll.`);
   }
 

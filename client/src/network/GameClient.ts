@@ -1149,6 +1149,11 @@ export class GameClient {
     this.sendRaw({ type: 'drink_elixir', itemId });
   }
 
+  /** Whether it went out. */
+  sendUseCombatScroll(battleId: number, itemId: string, targetPos: number, skillId?: string): boolean {
+    return this.sendRaw({ type: 'use_combat_scroll', battleId, itemId, targetPos, ...(skillId ? { skillId } : {}) });
+  }
+
   sendCraftCancel(index: number): void {
     this.sendRaw({ type: 'craft_cancel', index });
   }

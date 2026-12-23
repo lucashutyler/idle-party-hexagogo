@@ -20,6 +20,8 @@ import {
   rewardAppliesToClass,
   validateRoomEntry,
   buildClientCombatSnapshot,
+  combatScrollsWork,
+  useCombatScroll,
   fightXp,
   floorPayFactor,
   hireLevelLimitText,
@@ -109,6 +111,8 @@ import type {
   QuestKill,
   FightResult,
   GameEvent,
+  CombatScrollRefusal,
+  CombatScrollUse,
 } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
 import { ServerParty } from './ServerParty.js';
@@ -806,6 +810,28 @@ export class PartyBattleManager {
     return unpaid.some(username => this.getSession(username)?.hasClaimedBoss(schedule.id, startsAt) === false) ? appearanceId(boss) : undefined;
   }
 
+  /** Use a combat scroll in the party's fight. `spend` runs once, only when it worked. Returns why it didn't. */
+  useCombatScroll(partyId: string, battleId: number, use: CombatScrollUse, spend: () => void): CombatScrollRefusal | null {
+    const entry = this.entries.get(partyId);
+    if (!entry?.members.has(use.username)) return 'not_in_fight';
+    const special = !!entry.dungeonRun || !!entry.boss;
+    let refusal: CombatScrollRefusal | null = null;
+    const live = entry.battleTimer.act(battleId, combat => {
+      if (!combatScrollsWork(special, combat.monsters.map(m => ({ tier: m.tier, hp: m.currentHp, passive: m.passive })))) {
+        refusal = 'easy_fight';
+        return null;
+      }
+      const outcome = useCombatScroll(combat, use);
+      if (!outcome.ok) {
+        refusal = outcome.reason;
+        return null;
+      }
+      spend();
+      return outcome.tick;
+    });
+    return live ? refusal : 'over';
+  }
+
   /** Sends the party back at the boss in its room, from its next fight. Returns why it can't. */
   challengeBoss(partyId: string): string | null {
     const entry = this.entries.get(partyId);
@@ -1491,6 +1517,7 @@ export class PartyBattleManager {
       ...(timer.autoRunWalking ? { autoRunWalking: true } : {}),
       ...(autoRunLeaveMs !== undefined ? { autoRunLeaveMs } : {}),
       ...(timer.isRecovering ? { recovering: true } : {}),
+      ...(entry.boss ? { timedBoss: true as const } : {}),
       combat: combat ? withLooks(buildClientCombatSnapshot(combat, timer.battleId, true), entry.looks) : undefined,
     };
   }

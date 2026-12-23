@@ -663,6 +663,22 @@ describe('CombatPlayback event model', () => {
     expect(pb.unit('player', 4)!.stunMs).toBe(0);
   });
 
+  it('ends only the effect a cleanse names, and a stun runs on', () => {
+    const pb = ready();
+    play(pb, [ev(1100, 'status', { dst: P, name: 'Bleed' }), ev(1110, 'status', { dst: P, name: 'Rot' }), ev(1200, 'stun', { dst: P, durationMs: 1000 }), ev(1250, 'cleanse', { src: P, dst: P, name: 'Bleed' })]);
+    expect(pb.unit('player', 4)!.statuses.map(s => s.name)).toEqual(['Rot']);
+    expect(pb.unit('player', 4)!.stunMs).toBeGreaterThan(0);
+  });
+
+  it('shows a skill ready once a scroll ends its charge', () => {
+    const skill = (id: string) => ({ id, remainingMs: 30_000, cooldownMs: 40_000, state: 'cooldown' as const });
+    const pb = ready([player({ skills: [skill('big'), skill('small')] }), monster()]);
+    play(pb, [ev(1100, 'skill_ready', { src: P, dst: P, skillId: 'big' })]);
+    const [big, small] = pb.unit('player', 4)!.skills!;
+    expect(big.remainingMs).toBe(0);
+    expect(small.remainingMs).toBeGreaterThan(20_000);
+  });
+
   it('marks the fight finished and stops timers at battle_end', () => {
     const pb = ready();
     play(pb, [ev(1500, 'battle_end', { result: 'victory' })]);

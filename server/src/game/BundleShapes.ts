@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, MAX_EMOTES, MAX_DICE_STAKES, MAX_BOSS_SCHEDULES, bossScheduleProblems, MAX_SET_LOOK_NAME, SET_EFFECTS, isHexColor, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
+  ALL_CLASS_NAMES, COMBAT_SCROLL_KINDS, DAMAGE_TYPES, MAX_CUTSCENES, MAX_LORE_PAGES, MAX_STATION_TYPES, MAX_THEMES, MAX_COSMETICS, MAX_EMOTES, MAX_DICE_STAKES, MAX_BOSS_SCHEDULES, bossScheduleProblems, MAX_SET_LOOK_NAME, SET_EFFECTS, isHexColor, cosmeticProblems, cutsceneProblems, loreProblems, themeProblems, DUNGEON_RECORD_METRICS, ENHANCE_ACTIONS, EQUIP_SLOTS, GUILD_WAR_SETTING_INFO, ITEM_MATERIALS, MAX_ROOM_REWARD_GOLD,
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems, GAME_RULES_SECTIONS,
   tileLookProblems,
@@ -106,6 +106,7 @@ const item = object<Omit<ItemDefinition, 'variant'>>({
   iconEmoji: emoji.optional(), iconColor: color.optional(), grantedSkillIds: ids(100).optional(),
   salvage: list(z.strictObject({ itemId: safeId, quantity: number, chance: number.optional() })).optional(),
   teachesRecipeId: safeId.optional(), portal: flag.optional(), rune: flag.optional(),
+  combatScroll: z.strictObject({ kind: z.enum(COMBAT_SCROLL_KINDS) }).optional(),
 });
 
 const monster = object<MonsterDefinition>({

@@ -318,6 +318,12 @@ export {
 } from './systems/ConsumableTypes.js';
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
 
+// Combat scrolls
+export { COMBAT_SCROLL_KINDS, COMBAT_SCROLL_LABELS, COMBAT_SCROLL_REFUSAL_TEXT, combatScrollProblems, combatScrollsWork, describeCombatScroll } from './systems/CombatScrolls.js';
+export type { CombatScrollEffect, CombatScrollKind, CombatScrollRefusal } from './systems/CombatScrolls.js';
+export { useCombatScroll } from './systems/CombatEngine.js';
+export type { CombatScrollOutcome, CombatScrollUse } from './systems/CombatEngine.js';
+
 // Game rules (world-wide numbers)
 export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeEconomy, activeGuildLevels, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
 export type { GameRules, GameRulesIssue, GameRulesSection } from './systems/GameRules.js';
@@ -764,6 +770,7 @@ export type {
   ServerLoadoutAppliedMessage,
   ClientCraftQueueMessage,
   ClientCraftCancelMessage,
+  ClientUseCombatScrollMessage,
   ClientCraftingState,
   ClientCraftingCatalog,
   ClientCraftingProgress,

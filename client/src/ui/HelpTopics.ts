@@ -166,6 +166,15 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     ],
   },
   {
+    id: 'combat-scrolls',
+    title: 'Combat scrolls',
+    body: [
+      'Some worlds have scrolls you read yourself in the middle of a fight. One kind makes a charging skill ready at once; the other ends the worst poison or bleed.',
+      'They work in dungeons and against bosses. While you carry one, the Battle screen shows a Scroll button beside your skills. Tap it, then pick who it helps: you, a party member or a hired fighter.',
+      'The fight doesn\'t wait while you choose. You can use one scroll in each fight, and one that couldn\'t work stays in your bags.',
+    ],
+  },
+  {
     id: 'dungeon-groups',
     title: 'Finding a dungeon group',
     body: [

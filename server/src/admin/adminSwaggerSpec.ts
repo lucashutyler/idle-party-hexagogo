@@ -1,4 +1,5 @@
 import {
+  COMBAT_SCROLL_KINDS,
   DAMAGE_TYPES, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, MAX_ELEMENT_RESIST_PERCENT,
   describeMapScenery,
   describeTileLook,
@@ -132,6 +133,13 @@ const sharedComponents = {
         },
         portal: { type: 'boolean', description: 'A town portal scroll: takes the whole party to the reader\'s bound town' },
         rune: { type: 'boolean', enum: [true], description: 'A teleport rune, made by a recipe whose result it is: the crafter picks a found room when queueing, and using the rune takes the whole party there. Not with equipSlot, potion, elixir, teachesRecipeId, portal, socketable or enchantment' },
+        combatScroll: {
+          type: 'object',
+          description: 'A combat scroll, used by hand on the player or an ally during a dungeon fight, a timed boss fight or a fight with a living boss or raid monster, one per player per fight. reset_skill makes one charging skill ready; remove_dot ends the damage-over-time effect with the most damage left. Not with equipSlot, potion, elixir, teachesRecipeId, portal, rune, socketable or enchantment',
+          required: ['kind'],
+          additionalProperties: false,
+          properties: { kind: { type: 'string', enum: [...COMBAT_SCROLL_KINDS] } },
+        },
       },
     },
     MonsterDefinition: {
