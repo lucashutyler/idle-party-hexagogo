@@ -82,8 +82,8 @@ export const PATCH_NOTES: { version: string; notes: string[] }[] = [
   {
     version: '2026.12.14.1',
     notes: [
-      'Pomperly has a new look. Follow the grand avenue to the palace, explore neighborhoods with distinctive rooftops, and spot ships moored along the waterfront.',
-      'Lanterns now light the drains beneath Pomperly. Look for the blue glow of the crypt and the red carpet at the royal tomb to tell the two dungeon entrances apart.',
+      'City maps can have a look of their own, with avenues, distinctive rooftops and ships moored along the waterfront.',
+      'Lanterns can light the passages beneath a city, and dungeon entrances can look different so you can tell them apart.',
     ],
   },
   {

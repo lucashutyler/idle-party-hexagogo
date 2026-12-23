@@ -167,9 +167,7 @@ An equality guard alone isn't enough: components that show live numbers (gold, i
 
 ### Tile looks
 
-`lookBookOf` (`client/src/ui/tileLooks.ts`) answers how a type is drawn: its look from content (`content.md` → Tile looks), else an entry in `legacyLooks.ts`, else its look in the seed. `MapBaker.setRooms` takes the book; `mapHexArt.ts` picks each room's ground, shore and stamp from it and `mapSurfaces.ts` paints fields.
-
-`legacyLooks.ts`, with the two city modules it calls, holds how some maps were drawn before that was content. It is a fallback until live servers have published looks, and is then deleted: add nothing to it. Its city painters are off while the city's scenery is drawn, so when that comes or goes every room is painted again. Its water tint stays on rooms without a style until the map's entry has `tints`.
+`lookBookOf` (`client/src/ui/tileLooks.ts`) answers how a type is drawn: its look from content (`content.md` → Tile looks), else its look in the seed. `MapBaker.setRooms` takes the book; `mapHexArt.ts` picks each room's ground, shore and stamp from it and `mapSurfaces.ts` paints fields.
 
 Only the picture turns with `turn`; shores stay on their sides. A field room in a style isn't turned.
 

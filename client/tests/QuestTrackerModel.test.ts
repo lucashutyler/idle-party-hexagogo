@@ -58,7 +58,7 @@ function state(parts: Parts): ServerStateMessage {
       items: { 'i-pelt': 'Pelt' },
       tiles: { 'r-mill': { name: 'Mill', zoneName: 'Vale' }, 'r-deep': { name: 'Deep Hall', zoneName: 'Under' } },
       zones: { vale: 'Vale' },
-      dungeons: { 'd-sump': 'The Sump' },
+      dungeons: { 'd-vault': 'The Test Vault' },
     },
     ...parts,
   } as unknown as ServerStateMessage;
@@ -129,8 +129,8 @@ describe('trackerLine', () => {
       questGuide: guide([step('m1', { status: 'active' })], ['m1']),
       unlocked,
     });
-    const named = { ...LOOKUPS, getMaps: () => MAPS.map(map => ({ ...map, name: 'The Blusters' })) };
-    expect(trackerLine(visit('r-deep'), named)?.detail).toBe('Visit Deep Hall on The Blusters map');
+    const named = { ...LOOKUPS, getMaps: () => MAPS.map(map => ({ ...map, name: 'The Test Marsh' })) };
+    expect(trackerLine(visit('r-deep'), named)?.detail).toBe('Visit Deep Hall on The Test Marsh map');
     expect(trackerLine(visit('r-mill'), LOOKUPS)).toEqual({ kind: 'main', title: 'Title m1', detail: 'Visit Mill', action: { type: 'room', roomId: 'r-mill' } });
     expect(trackerLine(visit('r-deep'), LOOKUPS)).toEqual({ kind: 'main', title: 'Title m1', detail: 'Visit Deep Hall on the Cellar map', action: { type: 'log' } });
   });
@@ -168,7 +168,7 @@ describe('trackerLine', () => {
       objectives: [
         { kind: 'collect', itemId: 'i-pelt', count: 1, stage: 2 },
         { kind: 'kill', monsterId: 'm-rat', count: 15 },
-        { kind: 'clear', dungeonId: 'd-sump', count: 1, stage: 3 },
+        { kind: 'clear', dungeonId: 'd-vault', count: 1, stage: 3 },
       ],
     });
     const at = (progress: number[]) => trackerLine(state({
@@ -178,7 +178,7 @@ describe('trackerLine', () => {
     }), LOOKUPS);
     expect(at([0, 4, 0])).toMatchObject({ detail: 'Rat', count: '4/15' });
     expect(at([0, 15, 0])).toMatchObject({ detail: 'Pelt', count: '0/1' });
-    expect(at([1, 15, 0])).toMatchObject({ detail: 'Clear The Sump', count: '0/1' });
+    expect(at([1, 15, 0])).toMatchObject({ detail: 'Clear The Test Vault', count: '0/1' });
   });
 
   it('skips a main quest whose definition is missing', () => {
@@ -257,7 +257,7 @@ describe('objectiveShort', () => {
   it('keeps hunts and dungeon clears short too', () => {
     expect(objectiveShortText({ kind: 'hunt', count: 40, monsterIds: ['m-rat'] }, 3)).toBe('Rat 3/40');
     expect(objectiveShortText({ kind: 'hunt', count: 40, tier: 'elite', zoneId: 'vale' }, 3)).toBe('elite monsters in Vale 3/40');
-    expect(objectiveShortText({ kind: 'clear', dungeonId: 'd-sump', count: 2 }, 1)).toBe('Clear The Sump 1/2');
+    expect(objectiveShortText({ kind: 'clear', dungeonId: 'd-vault', count: 2 }, 1)).toBe('Clear The Test Vault 1/2');
     expect(objectiveShortText({ kind: 'clear', dungeonId: 'd-unknown', count: 1 }, 0)).toBe('Clear a dungeon 0/1');
   });
 
