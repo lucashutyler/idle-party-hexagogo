@@ -3,7 +3,9 @@ import {
   MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_STACK, MONSTER_TIERS, QUEST_SCREENS, RARITY_DROP_RATES, ROOM_REWARD_TARGETS, SKILL_TRIGGER_VALUES,
   mapSceneryProblems, GAME_RULES_SECTIONS,
   tileLookProblems,
+  MAX_BOON_DESCRIPTION, ROGUELIKE_LIMITS,
 } from '@idle-party-rpg/shared';
+import type { BoonBonuses, RoguelikeBand, RoguelikeBoon, RoguelikeRules, RoguelikeTwist } from '@idle-party-rpg/shared';
 import type {
   ActiveEffect, DefendableRoom, DesignNote, DungeonDefinition, DungeonEntryRequirements, DungeonFloor, DungeonReward, ElixirBonuses, EncounterDefinition, EnhanceSpec,
   GuildWarSettings, HarvestNode, HenchmanDefinition, ItemDefinition, MapTransitionLink, MonsterDefinition, MonsterEnrage, MonsterSkillEntry, NpcDefinition, PassiveEffect,
@@ -186,6 +188,17 @@ const quest = object<QuestDefinition>({
   completionText: longText.optional(), stageTexts: list(longText, 100).optional(), levelCap: number.optional(), endsTutorial: flag.optional(),
 });
 
+const roguelikeBand = object<RoguelikeBand>({
+  fromFloor: loopCount, toFloor: loopCount, gridShape, encounterTable, isBoss: flag.optional(), rewards: list(z.lazy(() => dungeonReward)).optional(),
+  xpFactor: number.optional(), coinFactor: number.optional(), twistChance: number.optional(),
+  twists: list(object<RoguelikeTwist>({ name, weight: number, effects: z.lazy(() => roomEffects) }), ROGUELIKE_LIMITS.twists.max).optional(),
+});
+const roguelikeBoon = object<RoguelikeBoon>({
+  id: safeId, name, description: text(MAX_BOON_DESCRIPTION).optional(), icon: emoji, weight: number, maxPicks: loopCount.optional(),
+  target: byKind({ party: z.strictObject({ kind: z.string() }), class: z.strictObject({ kind: z.string(), className }) }),
+  bonuses: object<BoonBonuses>(statBonuses),
+});
+
 const dungeonReward = object<DungeonReward>({
   itemId: safeId, chance: number, minQty: z.number().int().min(0).max(MAX_STACK).optional(), maxQty: stackSize.optional(), classRestriction: list(className, 50).optional(),
 });
@@ -200,6 +213,9 @@ const dungeon = object<DungeonDefinition>({
   }).optional(),
   firstClearRewards: list(dungeonReward).optional(), firstClearXp: number.optional(), firstClearGold: number.optional(),
   records: list(z.enum(DUNGEON_RECORD_METRICS), 20).optional(),
+  roguelike: object<RoguelikeRules>({
+    floorCount: loopCount, bands: list(roguelikeBand, ROGUELIKE_LIMITS.bands.max), boons: list(roguelikeBoon, ROGUELIKE_LIMITS.boons.max), choices: loopCount.optional(),
+  }).optional(),
 });
 
 const passiveEffect = object<PassiveEffect>({

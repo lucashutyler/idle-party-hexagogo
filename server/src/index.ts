@@ -1080,6 +1080,11 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      if (msg.type === 'vote_boon') {
+        playerManager.handleVoteBoon(username, msg);
+        return;
+      }
+
       if (msg.type === 'use_combat_scroll') {
         const refusal = playerManager.handleUseCombatScroll(username, msg);
         if (refusal) {

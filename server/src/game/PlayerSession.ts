@@ -199,6 +199,7 @@ import type {
 } from '@idle-party-rpg/shared';
 import { knowsRecipe, planSalvage, rollSalvage } from '@idle-party-rpg/shared';
 import { DEFAULT_HARVEST_VERB, harvestSpotOf, rewardAppliesToClass, rollDungeonRewards, waitText, withoutHarvestLoot } from '@idle-party-rpg/shared';
+import type { SetBonuses } from '@idle-party-rpg/shared';
 import type { ClientHarvest, HarvestSpot, PublicHarvestNode, TileTypeDefinition } from '@idle-party-rpg/shared';
 import type { ClientWaypoint, GearLoadout, SellLine, ServerLoadoutAppliedMessage } from '@idle-party-rpg/shared';
 import { randomUUID } from 'crypto';
@@ -480,7 +481,7 @@ export class PlayerSession {
   }
 
   /** Get combat info for the party combat system. Requires character to exist. Without `gridPosition` it is read from the party. */
-  getCombatInfo(gridPosition?: PartyGridPosition): PartyCombatantInit {
+  getCombatInfo(gridPosition?: PartyGridPosition, extraBonuses?: SetBonuses): PartyCombatantInit {
     if (!this.character) throw new Error('getCombatInfo called on characterless session');
     const { className, level, equipment, skillLoadout, inventory } = this.character;
     const info = buildPlayerCombatant({
@@ -495,6 +496,7 @@ export class PlayerSession {
       monsterKills: this.monsterKills,
       potionBelt: this.potionBelt,
       inventory,
+      ...(extraBonuses ? { extraBonuses } : {}),
     }, this.combatContent());
     if (this.isMentor()) info.mentor = true;
     return info;
@@ -861,6 +863,11 @@ export class PlayerSession {
       this.addLogEntry(text, 'levelup');
       this.addAwayMoment('xp_paused', text);
     }
+  }
+
+  /** Drops paid some time after the fight. */
+  noteDrops(monsterId: string, itemId: string, count: number): void {
+    for (let i = 0; i < count; i++) this.codex.noteDrop(monsterId, itemId);
   }
 
   /** Add a combat reward item; a full stack leaves it behind. Null for an unknown item. */
@@ -3654,7 +3661,7 @@ function sanitizeMasteryUp(v: Record<string, unknown>): AwayMasteryUp | null {
 function sanitizeDungeonEntry(v: Record<string, unknown>): AwayDungeonEntry | null {
   const outcome = AWAY_DUNGEON_OUTCOMES.find(o => o === v.outcome);
   if (typeof v.dungeonId !== 'string' || typeof v.name !== 'string' || !outcome) return null;
-  return { dungeonId: v.dungeonId, name: v.name, outcome };
+  return { dungeonId: v.dungeonId, name: v.name, outcome, ...(v.potLost === true ? { potLost: true as const } : {}) };
 }
 
 function sanitizeRetreatEntry(v: Record<string, unknown>): AwayRetreatEntry | null {

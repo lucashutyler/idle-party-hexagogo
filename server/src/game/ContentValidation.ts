@@ -47,11 +47,13 @@ import {
   shopPriceProblems,
   validateSkillDefinition,
   mapPlacementProblem,
+  floorSources,
 } from '@idle-party-rpg/shared';
 import type { DefendableRoom, DungeonReward, HarvestOverride, RoomEffectsOverride, ItemDefinition, QuestDefinition, QuestObjective, RecipeDefinition, RoomEntryRequirements, StatusResistBonuses, WorldTileDefinition } from '@idle-party-rpg/shared';
 import {
   dungeonEntryProblems,
   dungeonFactorProblems,
+  dungeonRoguelikeProblems,
   dungeonRecordProblems,
   encounterGridProblems,
   henchmanDamageTypeProblems,
@@ -541,19 +543,23 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
   // --- Dungeons ---
   for (const dungeon of snapshot.dungeons ?? []) {
     problems.about('dungeons', dungeon.id);
-    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonRecordProblems(dungeon));
-    dungeon.floors.forEach((floor, floorIndex) => {
-      floor.encounterTable.forEach((entry, entryIndex) => {
+    problems.push(...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonRecordProblems(dungeon), ...dungeonRoguelikeProblems(dungeon));
+    floorSources(dungeon).forEach((floor, index) => {
+      const label = 'floorNumber' in floor
+        ? `Dungeon '${dungeon.id}' floor ${index} (floorNumber ${floor.floorNumber})`
+        : `Dungeon '${dungeon.id}' roguelike band for floors ${floor.fromFloor} to ${floor.toFloor}`;
+      (floor.encounterTable ?? []).forEach((entry, entryIndex) => {
         if (!encounterIds.has(entry.encounterId)) {
-          problems.brokenLink(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) encounter table references unknown encounter '${entry.encounterId}' (index ${entryIndex}).`, !stuckTables.has(floor.encounterTable));
+          problems.brokenLink(`${label} encounter table references unknown encounter '${entry.encounterId}' (index ${entryIndex}).`, !stuckTables.has(floor.encounterTable));
         }
       });
       (floor.rewards ?? []).forEach((reward, rewardIndex) => {
         if (!itemIds.has(reward.itemId)) {
-          problems.brokenLink(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} references unknown item '${reward.itemId}'.`);
+          problems.brokenLink(`${label} reward ${rewardIndex} references unknown item '${reward.itemId}'.`);
         }
-        for (const problem of rewardQuantityProblems(reward)) problems.push(`Dungeon '${dungeon.id}' floor ${floorIndex} (floorNumber ${floor.floorNumber}) reward ${rewardIndex} ${problem}`);
+        for (const problem of rewardQuantityProblems(reward)) problems.push(`${label} reward ${rewardIndex} ${problem}`);
       });
+      if ('twists' in floor) for (const twist of floor.twists ?? []) checkEffects(twist.effects, `${label} twist '${twist.name}'`);
     });
     const gateItem = dungeon.entryRequirements?.requiredItemId;
     const gateProblem = gateItem ? wantedItemProblem(gateItem) : null;

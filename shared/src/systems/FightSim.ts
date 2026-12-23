@@ -20,6 +20,8 @@ import { itemTableOf, resolveItemVariant } from './ItemVariants.js';
 import { effectiveMonsterLevel, effectiveMonsterTier } from './MonsterLevels.js';
 import type { MonsterDefinition } from './MonsterTypes.js';
 import type { PlayerCombatSource } from './PlayerCombatant.js';
+import { rollTwist } from './RoguelikeTypes.js';
+import type { RoguelikeBand } from './RoguelikeTypes.js';
 import { buildPlayerCombatant, withHires } from './PlayerCombatant.js';
 import type { SetDefinition } from './SetTypes.js';
 import { computeGrantedSkillIds } from './SetTypes.js';
@@ -47,6 +49,8 @@ export interface SimPlace {
   floorGrid?: GridShape;
   /** A room's effects at work. Their hours are not read here. */
   effects?: readonly RoomEffect[];
+  /** A roguelike floor's band: each fight draws its own twist. */
+  twists?: Pick<RoguelikeBand, 'twists' | 'twistChance'>;
   /** Henchmen wait outside a dungeon. */
   dungeon?: boolean;
 }
@@ -238,7 +242,8 @@ export function prepareSim(setup: SimSetup, content: SimContent): SimFight | { p
 export function openSimFight({ players, place, content }: SimFight, seed: number, run = 0): { state: PartyCombatState; rng: () => number } {
   const rng = createRng(seedFromKey(`${seed}:${run}`));
   const { monsters, monsterGrid } = createPack(place.zoneId, content.monsters, content.zones, content.encounters, place.table, rng, place.floorGrid);
-  const modifiers = fightModifiers(NO_CONDITIONS, place.effects?.map(({ window: _window, ...effect }) => effect));
+  const effects = [...place.effects ?? [], ...(place.twists && rollTwist(place.twists, rng)?.effects) ?? []];
+  const modifiers = fightModifiers(NO_CONDITIONS, effects.map(({ window: _window, ...effect }) => effect));
   return { state: createPartyCombatState(players, monsters, { pace: COMBAT_PACE, monsterGrid, modifiers }), rng };
 }
 

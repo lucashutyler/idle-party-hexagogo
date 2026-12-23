@@ -47,7 +47,7 @@ import { canSeeVersion, registerTransferRoutes } from './transferRoutes.js';
 import { serverInfo } from '../serverInfo.js';
 import type { DeployResult, DeployScheduler } from '../game/DeployScheduler.js';
 import { registerAssetRoutes, assetUploadErrorHandler } from './assetRoutes.js';
-import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
+import { dungeonEntryProblems, dungeonFactorProblems, dungeonGridProblems, dungeonRecordProblems, dungeonRoguelikeProblems, encounterGridProblems, henchmanDamageTypeProblems, itemElementResistProblems, monsterDamageTypeProblems, monsterScalingProblems, setElementResistProblems, zoneProblems } from './contentChecks.js';
 import { WAYPOINT_SHAPE_ERROR, normalizeRoomRequirements, normalizeTransitions, normalizeWaypoint, parseDefendable, parseHarvest, parseRoomEffects, parseWorldEdit } from './worldEditInput.js';
 
 const artworkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ASSET_BYTES } });
@@ -1761,6 +1761,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
   router.put('/dungeons/:id', async (req, res) => {
     const versionId = req.query.versionId as string | undefined;
     const dungeon = req.body;
+    if (dungeon.roguelike && dungeon.floors === undefined) dungeon.floors = [];
     if (!dungeon.id || !dungeon.name || !Array.isArray(dungeon.floors)) {
       res.status(400).json({ error: 'Missing required fields: id, name, floors' });
       return;
@@ -1777,7 +1778,7 @@ export function createAdminRoutes({ playerManager: getPlayerManager, accountStor
         return;
       }
     }
-    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonGridProblems(dungeon), ...dungeonRecordProblems(dungeon)];
+    const factorProblems = [...dungeonFactorProblems(dungeon), ...dungeonEntryProblems(dungeon), ...dungeonGridProblems(dungeon), ...dungeonRecordProblems(dungeon), ...dungeonRoguelikeProblems(dungeon)];
     if (factorProblems.length > 0) {
       res.status(400).json({ error: factorProblems.join(' ') });
       return;

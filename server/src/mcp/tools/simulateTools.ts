@@ -4,6 +4,7 @@ import {
   ALL_CLASS_NAMES, DEFAULT_SIM_RUNS, MAX_ACTION_ORDER_LENGTH, MAX_PARTY_SIZE, MAX_SIM_LEVEL, POTION_BELT_SLOTS, SIM_FIELDS,
   canClassEquipItem, combatRealElapsedMs, createSimBatch, defaultHorizonMs, encountersAt, findAttackSkill, firstSkills, formatForecastClock,
   freeName, freeSeat, getSlotSchedule, itemOf, migrateLegacySet, newCharacter, openSimFight, outcomeOf, placeFor, prepareSim, skillChoices, stepSimFight, wearItem,
+  boonBonusesFor, dungeonFloors,
 } from '@idle-party-rpg/shared';
 import type {
   ClassName, EncounterDefinition, HiredHenchman, PartyGridPosition, PlayerCombatSource, SimBatch, SimChange, SimContent, SimFight, SimPlace, SimPlaceContent, SimReport, SimResult, SimTargetKind,
@@ -41,6 +42,7 @@ export interface SimulateFight {
   roomId?: string;
   dungeonId?: string;
   floor?: number;
+  boons?: string[];
 }
 
 export interface SimulateArgs {
@@ -79,8 +81,12 @@ export async function simulateBattle(deps: Pick<McpToolDeps, 'contentStore' | 'v
     const live = deps.contentStore().toSnapshot();
     const content = contentOf(versionId === undefined ? live : asDeployed(await deps.versionStore().loadSnapshot(versionId), live));
 
-    const { characters, hires, notes } = resolveParty(args, content);
+    const { characters: seated, hires, notes } = resolveParty(args, content);
     const { place, fight } = resolveFight(args, content, notes);
+    const characters = seated.map((character) => {
+      const extraBonuses = boonBonusesFor(character.className, fight.boons ?? [], content.dungeons[fight.dungeonId ?? '']?.roguelike);
+      return extraBonuses ? { ...character, extraBonuses } : character;
+    });
     const setup = { characters, hires, place };
     const before = readyFight(prepareSim(setup, content));
     const after = changes.length > 0 ? readyFight(prepareSim({ ...setup, changes: changes as SimChange[] }, content)) : undefined;
@@ -318,9 +324,10 @@ function namedMonsterIds(encounter?: EncounterDefinition): string[] {
 }
 
 function resolveFight({ fight, utcHour = new Date().getUTCHours() }: SimulateArgs, content: AllContent, notes: string[]): { place: SimPlace; fight: SimulateFight & { name: string; utcHour?: number } } {
-  const { encounterId, zoneId, roomId, dungeonId, floor } = fight;
+  const { encounterId, zoneId, roomId, dungeonId, floor, boons = [] } = fight;
   if ([encounterId, zoneId, roomId, dungeonId].filter(id => id !== undefined).length !== 1) throw new Error('fight needs exactly one of encounterId, zoneId, roomId or dungeonId.');
   if ((dungeonId === undefined) !== (floor === undefined)) throw new Error('dungeonId and floor go together.');
+  if (boons.length > 0 && dungeonId === undefined) throw new Error('boons need a dungeonId.');
 
   let place: SimPlace | undefined;
   let name: string | undefined;
@@ -335,9 +342,17 @@ function resolveFight({ fight, utcHour = new Date().getUTCHours() }: SimulateArg
     name = content.world.tiles.find(tile => tile.id === roomId)?.name;
   } else {
     const dungeon = content.dungeons[dungeonId!];
-    if (dungeon && !dungeon.floors[floor! - 1]) throw new Error(`${dungeon.name} has ${dungeon.floors.length} floors, so there is no floor ${floor}.`);
+    const floors = dungeon ? dungeonFloors(dungeon).length : 0;
+    if (dungeon && floor! > floors) throw new Error(`${dungeon.name} has ${floors} floors, so there is no floor ${floor}.`);
     place = placeFor('floor', `${floor! - 1}:${dungeonId}`, content);
     name = dungeon?.name;
+    const unknown = boons.find(id => !dungeon?.roguelike?.boons.some(boon => boon.id === id));
+    if (dungeon && unknown !== undefined) throw new Error(dungeon.roguelike ? `${dungeon.name} has no boon "${unknown}".` : `${dungeon.name} has fixed floors, so it has no boons.`);
+    if (dungeon?.roguelike) {
+      notes.push(place?.twists
+        ? `A roguelike floor: each fight draws its encounter from the band's table, and a twist ${Math.round((place.twists.twistChance ?? 0) * 100)}% of the time.`
+        : "A roguelike floor: each fight draws its encounter from the band's table.");
+    }
   }
   if (!place) {
     const [kind, id] = encounterId !== undefined ? ['encounter', encounterId] : zoneId !== undefined ? ['zone', zoneId] : roomId !== undefined ? ['room', roomId] : ['dungeon', dungeonId];
@@ -398,7 +413,8 @@ export function registerSimulateTools(server: McpServer, deps: McpToolDeps): voi
           zoneId: ID.optional().describe('Fights from the zone\'s encounter table.'),
           roomId: ID.optional().describe('A room\'s `id` from get_world: its own encounters, or its zone\'s, with its effects.'),
           dungeonId: ID.optional().describe('Needs `floor`.'),
-          floor: z.number().int().min(1).optional().describe('Dungeon floor, from 1.'),
+          floor: z.number().int().min(1).optional().describe('Dungeon floor, from 1. On a roguelike dungeon, each fight draws its encounter and twist from that floor\'s band.'),
+          boons: z.array(ID).max(50).optional().describe('Boon ids of a roguelike dungeon the party has taken by this floor; repeat an id for one taken twice. Default: none.'),
         }).describe('Exactly one of encounterId, zoneId, roomId, or dungeonId with floor.'),
         utcHour: z.number().int().min(0).max(23).optional().describe('Hour of day (UTC) for a room\'s timed effects. Default: now.'),
         runs: z.number().int().min(1).max(SIMULATE_MAX_RUNS).optional().describe(`Fights to run. Default ${DEFAULT_SIM_RUNS}.`),

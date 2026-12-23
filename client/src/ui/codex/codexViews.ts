@@ -582,7 +582,7 @@ export function codexItemHtml(itemId: string, ctx: CodexViewContext): string {
       escapeHtml(q.kind === 'needed' ? `Needed for ${q.title}` : `Reward from ${q.title}${q.active ? ' (in progress)' : ''}`)))));
   }
   const dungeons = (index.dungeonsRewarding.get(itemId) ?? [])
-    .map(id => dungeonLine(id, ctx, name => `Reward in ${name} (dungeon)`)).filter(Boolean);
+    .map(id => dungeonLine(id, ctx, name => `Reward in ${name} (dungeon${ctx.world.getDungeon(id)?.roguelike ? ', paid at the end of the run' : ''})`)).filter(Boolean);
   if (dungeons.length > 0) sources.push(section('Dungeon reward', lines(dungeons)));
 
   parts.push(sources.length > 0
@@ -605,7 +605,7 @@ function roomHereLines(tile: WorldTileDefinition, ctx: CodexViewContext): string
     else if (name) out.push(icon + escapeHtml(`${name}: visit it to see what it sells.`));
   }
   const dungeon = tile.dungeonId ? world.getDungeon(tile.dungeonId) : undefined;
-  if (dungeon) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.dungeon}</span>${escapeHtml(`${dungeon.name} (dungeon)`)}`);
+  if (dungeon) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.dungeon}</span>${escapeHtml(`${dungeon.name} (dungeon${dungeon.roguelike ? ', different every run' : ''})`)}`);
   if (waypointOf(tile)) out.push(`<span class="codex-icon" aria-hidden="true">${ROOM_ICONS.waypoint}</span>Waypoint`);
   const harvest = publicHarvestOf(tile, world.getTileTypeDef(tile.type));
   if (harvest) out.push(`<span class="codex-icon" aria-hidden="true">${escapeHtml(harvest.icon ?? ROOM_ICONS.harvest)}</span>${escapeHtml(harvest.name)}`);

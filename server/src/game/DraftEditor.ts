@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { changeGameRules, changeGuildWarSettings, changedMap, defendableProblems, guildLevelsProblems, mapsWithout, roomRewarding, shopPriceProblems } from '@idle-party-rpg/shared';
+import type { RoguelikeBoon } from '@idle-party-rpg/shared';
+import { dungeonRoguelikeProblems } from '../admin/contentChecks.js';
 import type { VersionStore, ContentSnapshot } from './VersionStore.js';
 import type { ContentStore } from './ContentStore.js';
 import type {
@@ -52,6 +54,7 @@ import { checkSceneryAhead } from './SceneryChecks.js';
 import { addFeature, changeFeature, removeFeature, setTypeStyle } from './SceneryEdits.js';
 import type { FeatureChange } from './SceneryEdits.js';
 import { bossInRoom, bossRewarding, bossWithEncounter } from './BossContent.js';
+import { dungeonNeedsEncounter } from './DungeonContent.js';
 import { findHarvestOf } from './HarvestContent.js';
 import { sceneryNeedsType, sceneryOfMaps } from './SceneryLinks.js';
 import { lookNeedsType } from './TileLookLinks.js';
@@ -153,6 +156,8 @@ export function toRecord<T extends { id: string }>(arr: T[]): Record<string, T> 
 function noSuchStep(scene: CutsceneDefinition, stepId: string): string {
   return `Cutscene '${scene.id}' has no step '${stepId}'. Its steps: ${scene.steps.map(s => s.id).join(', ')}.`;
 }
+
+export type DraftBoonResult = { success: true; boonIds: string[] } | { success: false; status: number; error: string };
 
 function withStepAt(scene: CutsceneDefinition, step: CutsceneStep, afterStepId: string | undefined): string | CutsceneDefinition {
   const steps = [...scene.steps];
@@ -587,6 +592,9 @@ export class DraftEditor {
   // --- Dungeon CRUD ---
 
   private upsertDungeonCore(snapshot: ContentSnapshot, dungeon: DungeonDefinition): string | null {
+    if (dungeon.roguelike && !dungeon.floors) dungeon.floors = [];
+    const problems = dungeonRoguelikeProblems(dungeon);
+    if (problems.length > 0) return problems.join(' ');
     if (!snapshot.dungeons) snapshot.dungeons = [];
     const idx = snapshot.dungeons.findIndex(d => d.id === dungeon.id);
     if (idx >= 0) snapshot.dungeons[idx] = dungeon; else snapshot.dungeons.push(dungeon);
@@ -595,9 +603,31 @@ export class DraftEditor {
 
   upsertDungeon(versionId: string, dungeon: DungeonDefinition): Promise<DraftResult<DungeonDefinition>> {
     return this.editDraft<DraftResult<DungeonDefinition>>(versionId, async snapshot => {
-      this.upsertDungeonCore(snapshot, dungeon);
+      const err = this.upsertDungeonCore(snapshot, dungeon);
+      if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, snapshot, entries: snapshot.dungeons ?? [] };
+    });
+  }
+
+  /** Adds a boon to a roguelike dungeon, replaces the one with its id where it stands, or takes one out. Returns the boon ids in order. */
+  editDungeonBoon(versionId: string, dungeonId: string, edit: { boon: RoguelikeBoon } | { removeBoonId: string }): Promise<DraftBoonResult> {
+    return this.editDraft<DraftBoonResult>(versionId, async snapshot => {
+      const refuse = (error: string): DraftBoonResult => ({ success: false, status: 400, error });
+      const dungeon = snapshot.dungeons?.find(d => d.id === dungeonId);
+      if (!dungeon) return refuse(`Dungeon '${dungeonId}' not found in this draft.`);
+      if (!dungeon.roguelike) return refuse(`Dungeon '${dungeonId}' has fixed floors, so it has no boons. Save it with a roguelike part first.`);
+      const { boons } = dungeon.roguelike;
+      const id = 'boon' in edit ? edit.boon.id : edit.removeBoonId;
+      const at = boons.findIndex(boon => boon.id === id);
+      if ('removeBoonId' in edit && at < 0) return refuse(`Dungeon '${dungeonId}' has no boon '${id}'. It has: ${boons.map(boon => boon.id).join(', ')}.`);
+      const changed = 'boon' in edit
+        ? at < 0 ? [...boons, edit.boon] : boons.map((boon, i) => (i === at ? edit.boon : boon))
+        : boons.filter((_, i) => i !== at);
+      const err = this.upsertDungeonCore(snapshot, { ...dungeon, roguelike: { ...dungeon.roguelike, boons: changed } });
+      if (err) return refuse(err);
+      await this.persist(versionId, snapshot);
+      return { success: true, boonIds: changed.map(boon => boon.id) };
     });
   }
 
@@ -684,6 +714,8 @@ export class DraftEditor {
     }
     const boss = bossWithEncounter(this.bossesFor(snapshot), id);
     if (boss) return `Cannot delete: encounter is fought by the timed boss "${boss.name}".`;
+    const needed = dungeonNeedsEncounter(snapshot.dungeons ?? [], id);
+    if (needed) return needed;
     snapshot.encounters = snapshot.encounters.filter(e => e.id !== id);
     return null;
   }
@@ -1533,7 +1565,7 @@ export class DraftEditor {
       const err = this.changedSkillProblems(snapshot, plan.changes) ?? this.changedCutsceneProblems(snapshot, plan.changes)
         ?? this.changedLoreProblems(snapshot, plan.changes) ?? this.changedThemeProblems(snapshot, plan.changes)
         ?? this.changedSeasonProblems(snapshot, plan.changes) ?? this.changedCosmeticProblems(snapshot, plan.changes) ?? this.changedEmoteProblems(snapshot, plan.changes) ?? this.changedBossProblems(snapshot, plan.changes) ?? this.changedSetProblems(snapshot, plan.changes)
-        ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes);
+        ?? this.changedHarvestProblems(snapshot, plan.changes) ?? this.changedGuildPerkProblems(snapshot, plan.changes) ?? this.changedDungeonProblems(snapshot, plan.changes);
       if (err) return { success: false, status: 400, error: err };
       await this.persist(versionId, snapshot);
       return { success: true, totalMatches: plan.totalMatches, changes: plan.changes, applied: true };
@@ -1638,6 +1670,12 @@ export class DraftEditor {
       if (problems.length > 0) return `Theme '${theme.id}' would fail validation: ${problems.join(' ')}`;
     }
     return null;
+  }
+
+  private changedDungeonProblems(snapshot: ContentSnapshot, changes: readonly TextChange[]): string | null {
+    const changedIds = new Set(changes.filter(c => c.type === 'dungeons').map(c => c.id));
+    const problems = (snapshot.dungeons ?? []).flatMap(dungeon => (changedIds.has(dungeon.id) ? dungeonRoguelikeProblems(dungeon) : []));
+    return problems.length > 0 ? `Would fail validation: ${problems.join(' ')}` : null;
   }
 
   // --- Generic dispatch (MCP write tools) ---

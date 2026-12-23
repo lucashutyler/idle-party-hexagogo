@@ -131,6 +131,14 @@ describe('item entry', () => {
     expect(sectionText(el, 'Sold at')).toBe('');
   });
 
+  it('marks a dungeon that changes every run, whose rewards wait for its end', () => {
+    Object.assign(world.getDungeon('damp_trial')!, { roguelike: { floorCount: 5, boons: [], bands: [{ fromFloor: 1, toFloor: 5, gridShape: { cols: 3, rows: 3 }, encounterTable: [], rewards: [{ itemId: 'fang', chance: 1 }] }] } });
+    const item = render(codexEntryHtml({ kind: 'item', id: 'fang' }, ctx(), false));
+    expect(sectionText(item, 'Dungeon reward')).toBe('Dungeon reward Reward in Damp Trial (dungeon, paid at the end of the run)');
+    const room = render(codexEntryHtml({ kind: 'room', id: 'g_wood' }, ctx(), false));
+    expect(sectionText(room, 'Here')).toBe('Here 🗝️ Damp Trial (dungeon, different every run)');
+  });
+
   it('shows what is owned, where it is sold and what it makes', () => {
     const el = render(codexEntryHtml({ kind: 'item', id: 'pelt' }, ctx(), false));
     expect(text(el.querySelector('.codex-owned'))).toBe('You have 3');

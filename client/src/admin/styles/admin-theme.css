@@ -1617,6 +1617,8 @@ body.admin-modal-open { overflow: hidden; }
 }
 .admin-map-sidebar-fields label[hidden],
 .admin-form-grid[hidden],
+.admin-form-fieldset[hidden],
+.admin-form-checkbox[hidden],
 .admin-form-grid > [hidden] { display: none; }
 .room-effect-row { padding: 8px; }
 .room-effect-problems, .dr-problems { color: var(--admin-danger); }
@@ -1634,7 +1636,11 @@ body.admin-modal-open { overflow: hidden; }
 }
 .admin-map-sidebar-spacer { flex: 1; }
 .gl-perk { margin: var(--admin-gap) 0; padding: var(--admin-gap); border: 1px solid var(--admin-border); border-radius: var(--admin-radius-sm); overflow-wrap: anywhere; }
-.gl-perk > summary { cursor: pointer; font-weight: 600; }
+.gl-perk > summary,
+.rl-boon > summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.rl-boon[open] > summary { margin-bottom: var(--admin-gap); }
+.sim-boons { margin-top: var(--admin-gap); }
+.sim-boons > summary { cursor: pointer; margin-bottom: var(--admin-gap); }
 .gl-perk > .admin-form-grid { margin-top: var(--admin-gap); }
 .gl-need { display: flex; min-height: 26px; }
 .gl-level strong { min-width: 5em; }
@@ -1808,7 +1814,9 @@ body.admin-modal-open { overflow: hidden; }
   #version-bring-go,
   #version-transfer .admin-btn { min-height: 44px; min-width: 44px; }
   #token-scope-input { min-height: 44px; max-width: 100%; }
-  .version-transfer-artwork > summary { padding: 11px 0; }
+  .version-transfer-artwork > summary,
+  .rl-boon > summary,
+  .sim-boons > summary { padding: 11px 0; }
   .version-diff-section > summary,
   .version-schedule-history > summary,
   #version-checks summary { padding: 11px 0; }

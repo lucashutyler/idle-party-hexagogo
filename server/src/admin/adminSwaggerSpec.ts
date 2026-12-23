@@ -239,6 +239,52 @@ const sharedComponents = {
         coinFactor: { type: 'number', minimum: 0, maximum: 1, description: "What this floor's monsters pay in coin. Absent pays in full. First-clear rewards are untouched." },
       },
     },
+    RoguelikeRules: {
+      type: 'object',
+      description: 'Draws other floors on every run. Coins and items are paid only when the last floor is cleared.',
+      required: ['floorCount', 'bands', 'boons'],
+      properties: {
+        floorCount: { type: 'integer', minimum: 1, maximum: 30 },
+        choices: { type: 'integer', minimum: 2, maximum: 3, description: 'Boons offered after each floor. Absent is 3.' },
+        bands: {
+          type: 'array',
+          description: 'What the floors are drawn from. Together they cover every floor once. Other fields as on DungeonFloor.',
+          items: {
+            type: 'object',
+            required: ['fromFloor', 'toFloor', 'gridShape', 'encounterTable'],
+            properties: {
+              fromFloor: { type: 'integer', minimum: 1 },
+              toFloor: { type: 'integer', minimum: 1 },
+              gridShape: { type: 'object', properties: { cols: { type: 'integer', minimum: 1, maximum: 5 }, rows: { type: 'integer', minimum: 1, maximum: 5 } } },
+              encounterTable: { type: 'array', items: { type: 'object', properties: { encounterId: { type: 'string' }, weight: { type: 'number' } } } },
+              isBoss: { type: 'boolean' },
+              rewards: { type: 'array', items: { $ref: '#/components/schemas/DungeonReward' } },
+              xpFactor: { type: 'number', minimum: 0, maximum: 1 },
+              coinFactor: { type: 'number', minimum: 0, maximum: 1 },
+              twistChance: { type: 'number', minimum: 0, maximum: 1 },
+              twists: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, weight: { type: 'number' }, effects: { type: 'array', items: { type: 'object' } } } } },
+            },
+          },
+        },
+        boons: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'name', 'icon', 'weight', 'target', 'bonuses'],
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string' },
+              description: { type: 'string' },
+              icon: { type: 'string', description: 'An emoji' },
+              weight: { type: 'number' },
+              maxPicks: { type: 'integer', minimum: 1, maximum: 5 },
+              target: { type: 'object', description: "{kind: 'party'} or {kind: 'class', className}" },
+              bonuses: { type: 'object', description: 'Set bonus fields, without grantedSkillIds' },
+            },
+          },
+        },
+      },
+    },
     DungeonReward: {
       type: 'object',
       required: ['itemId', 'chance'],
@@ -258,6 +304,7 @@ const sharedComponents = {
         name: { type: 'string' },
         description: { type: 'string' },
         floors: { type: 'array', items: { $ref: '#/components/schemas/DungeonFloor' } },
+        roguelike: { $ref: '#/components/schemas/RoguelikeRules' },
         records: { type: 'array', items: { type: 'string', enum: ['fastest', 'damage', 'least_taken'] }, description: 'Records kept and shown to players. Absent keeps all three; empty keeps none.' },
         entryRequirements: {
           type: 'object',

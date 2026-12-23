@@ -784,6 +784,13 @@ export interface ClientDrinkElixirMessage {
   itemId: string;
 }
 
+/** Choose one of the boons a roguelike run offers. A second vote replaces the first. */
+export interface ClientVoteBoonMessage {
+  type: 'vote_boon';
+  offerId: string;
+  boonId: string;
+}
+
 /** Read a combat scroll in the fight under way, on the player or hire standing at `targetPos`. */
 export interface ClientUseCombatScrollMessage {
   type: 'use_combat_scroll';
@@ -919,6 +926,7 @@ export type ClientMessage =
   | ClientSetPotionBeltMessage
   | ClientDrinkElixirMessage
   | ClientUseCombatScrollMessage
+  | ClientVoteBoonMessage
   | ClientCommissionRequestMessage
   | ClientCommissionRespondMessage
   | ClientCommissionWithdrawMessage
