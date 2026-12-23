@@ -181,6 +181,12 @@ export class GameOutcomeRecorder implements GameOutcomeSink {
     });
   }
 
+  guildEvent(members: readonly string[], event: GameEvent, count = 1): void {
+    this.record(tables => {
+      if (!members.every(username => this.isLeftOut(username))) add(tables.totals, event, 'n', count);
+    });
+  }
+
   async report(rangeDays: AnalyticsRange): Promise<OutcomeReport> {
     const today = dayNumber(this.now());
     const firstDay = today - rangeDays + 1;

@@ -1,5 +1,5 @@
 import {
-  ANALYTICS_RANGES, CLASS_DEFINITIONS, OUTCOME_ALL, OUTCOME_MIN_CHARACTERS, OUTCOME_MIN_FIGHTS, OUTCOME_MIN_PLAYERS, wipeRate,
+  ANALYTICS_RANGES, CLASS_DEFINITIONS, OUTCOME_ALL, OUTCOME_MIN_CHARACTERS, OUTCOME_MIN_FIGHTS, OUTCOME_MIN_PLAYERS, OUTCOME_MIN_SALES, goldShareTakenOut, wipeRate,
 } from '@idle-party-rpg/shared';
 import type { AnalyticsRange, ClassName, OutcomeFightRow, OutcomePartyRow, OutcomeReport } from '@idle-party-rpg/shared';
 import { SlidingWindowLimiter } from '../RateLimiter.js';
@@ -7,7 +7,7 @@ import { SlidingWindowLimiter } from '../RateLimiter.js';
 export const BALANCE_CALLS = { limit: 20, windowMs: 60_000 };
 export const BALANCE_CACHE_MS = 60_000;
 export const BALANCE_ROWS = { default: 25, max: 100 };
-export const BALANCE_SECTIONS = ['xp', 'places', 'parties', 'items', 'skills', 'gold', 'groups'] as const;
+export const BALANCE_SECTIONS = ['xp', 'places', 'parties', 'items', 'skills', 'gold', 'market', 'groups'] as const;
 export type BalanceSection = typeof BALANCE_SECTIONS[number];
 
 export interface BalanceQuery {
@@ -45,7 +45,7 @@ export class BalanceStats {
     const sections = query.sections?.length ? query.sections : BALANCE_SECTIONS;
     return {
       from: report.from, to: report.to, recordedDays: report.recordedDays, rangeDays: report.rangeDays, levelBands: report.levelBands,
-      minimums: { players: OUTCOME_MIN_PLAYERS, fights: OUTCOME_MIN_FIGHTS, characters: OUTCOME_MIN_CHARACTERS },
+      minimums: { players: OUTCOME_MIN_PLAYERS, fights: OUTCOME_MIN_FIGHTS, characters: OUTCOME_MIN_CHARACTERS, sales: OUTCOME_MIN_SALES },
       ...Object.fromEntries(sections.map(section => [section, build[section]()])),
     };
   }
@@ -101,10 +101,25 @@ export class BalanceStats {
       },
       gold: () => ({
         reasons: r.totals.filter(row => row.id.startsWith('gold_')).map(row => ({ id: row.id, name: row.label, gold: row.count, before: row.previous })),
+        takenOutShare: rounded(goldShareTakenOut(r.totals, 'count')), takenOutShareBefore: rounded(goldShareTakenOut(r.totals, 'previous')),
         daily: r.gold.daily,
+        heldByPlace: r.gold.held,
         held: r.gold.purses.filter(row => row.percentiles !== null && (levels === undefined || row.band === levels))
           .map(row => ({ levels: row.band, players: row.players, ...row.percentiles, richestTenthShare: rounded(row.topShare) })),
       }),
+      market: () => {
+        const { rows, ...rest } = top(r.market.items, item => item.sales >= OUTCOME_MIN_SALES);
+        return {
+          daily: r.market.daily,
+          items: {
+            ...rest,
+            rows: rows.map(({ id, label, rarity, sales, units, gold, average, previousAverage, value, listed, unsold }) => ({
+              id, name: label, rarity, sales, units, gold, averagePrice: average, averagePriceBefore: previousAverage, fullValue: value,
+              listed, unsold, soldShare: share(units, units + unsold),
+            })),
+          },
+        };
+      },
       groups: () => {
         const { characters, partied, parties, averageSize, sizes, withHires, hires, combos } = r.groups;
         if (characters < OUTCOME_MIN_CHARACTERS) return { tooFew: true };

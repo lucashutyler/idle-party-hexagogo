@@ -61,7 +61,7 @@ export function totalsHtml(r: OutcomeReport): string {
       ${card('Lost fights each day', columns(r.daily, d => d.lost, whole))}
       ${card('Levels gained each day', columns(r.daily, d => d.levels, whole))}
     </div>`)}
-    ${section('Everything counted', table(['What', '#This period', '#Period before', '#Change'], rows))}`;
+    ${section('Everything counted', table('Everything counted', ['What', '#This period', '#Period before', '#Change'], rows))}`;
 }
 
 export function classXpHtml(r: OutcomeReport, choices: OutcomeChoices): string {
@@ -96,13 +96,13 @@ export function classXpHtml(r: OutcomeReport, choices: OutcomeChoices): string {
     ${section(`XP per hour <span class="admin-count-badge">${escapeHtml(bandLabel)}</span>`, `
       <div class="analytics-grid">
         ${card('Fight XP per hour', bars(rated, sum(rated), { value: c => whole(c.count), tip: c => `${c.label}: ${whole(c.count)} XP per hour` }))}
-        ${table(['Class', '#XP per hour', '#Period before', '#Change', '#Players', '#Fights', '#Won', '#Time fighting'], rows)}
+        ${table('XP per hour', ['Class', '#XP per hour', '#Period before', '#Change', '#Players', '#Fights', '#Won', '#Time fighting'], rows)}
       </div>`)}
     ${section('Day by day', `<div class="analytics-grid">${shown.map(({ label, cell }) => card(label, cell?.daily.some(xp => xp !== null)
       ? columns(r.daily.map(({ day }, i) => ({ day, xp: cell.daily[i] ?? 0 })), d => d.xp, xp => (xp === 0 ? 'too few players' : `${whole(xp)} XP per hour`))
       : empty('Too few players on any one day.'))).join('')}</div>`)}
-    ${section('XP per hour by level <span class="admin-count-badge">players in brackets</span>', table(['Class', ...r.levelBands.map(band => `#${band}`)], byLevel))}
-    ${section('Where XP comes from <span class="admin-count-badge">every level and party</span>', table(['Class', '#Fights', '#Quests', '#Dungeon rewards'], sources))}`;
+    ${section('XP per hour by level <span class="admin-count-badge">players in brackets</span>', table('XP per hour by level', ['Class', ...r.levelBands.map(band => `#${band}`)], byLevel))}
+    ${section('Where XP comes from <span class="admin-count-badge">every level and party</span>', table('Where XP comes from', ['Class', '#Fights', '#Quests', '#Dungeon rewards'], sources))}`;
 }
 
 const FIGHT_COLUMNS: SortColumn<OutcomeFightRow>[] = [

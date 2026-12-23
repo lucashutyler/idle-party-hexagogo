@@ -310,15 +310,16 @@ describe('the reward', () => {
   });
 
   it('counts as gold made once, whether the bank has room or not', async () => {
-    const event = vi.fn();
-    w.pm.setOutcomeSink({ event } as unknown as GameOutcomeSink);
+    const [event, guildEvent] = [vi.fn(), vi.fn()];
+    w.pm.setOutcomeSink({ event, guildEvent } as unknown as GameOutcomeSink);
     w.pm.guildBanks.deposit(w.guild(w.lanterns), 'Ada', { itemId: null, amount: MAX_GOLD - 30 });
     w.assign('Ada', 'keep', 'Ada');
     await w.battle();
     w.pm.guildBanks.emptyAll();
     w.pm.tickGuilds(Date.now() + HOUR);
     expect(w.gold(w.lanterns)).toBe(70);
-    expect(event.mock.calls.filter(([, id]) => String(id).startsWith('gold_'))).toEqual([[[], 'gold_guild_room_banks', 100]]);
+    expect(event.mock.calls.filter(([, id]) => String(id).startsWith('gold_'))).toEqual([]);
+    expect(guildEvent.mock.calls).toEqual([[w.guild(w.lanterns).members.map(m => m.username), 'gold_guild_room_banks', 100]]);
   });
 
   it('waits outside a full bank, keeps the guild open, and goes in once there is room', async () => {

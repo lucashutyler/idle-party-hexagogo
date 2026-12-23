@@ -1586,6 +1586,7 @@ export {
   IGNORED_ITEM,
   GOLD_FLOWS,
   GOLD_PLACES,
+  goldShareTakenOut,
   goldTakenOut,
   wipeRate,
 } from './systems/OutcomeTypes.js';

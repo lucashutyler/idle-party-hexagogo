@@ -46,7 +46,7 @@ export function pricesHtml(r: OutcomeReport, choices: OutcomeChoices): string {
         ${card('Gold paid each day', columns(daily, d => d.gold, whole))}
         ${card('Fees each day', columns(daily, d => d.fees, whole))}
       </div>
-      ${days && `<details class="analytics-table-toggle"><summary>Show as a table</summary>${table(['Day', '#Sales', '#Gold paid', '#Fees'], days)}</details>`}`)}
+      ${days && `<details class="analytics-table-toggle"><summary>Show as a table</summary>${table('Market day by day', ['Day', '#Sales', '#Gold paid', '#Fees'], days)}</details>`}`)}
       ${section('Price of one item', priceHtml(r, choices.priceItem))}
       ${section(`Every item <span class="admin-count-badge">${items.length}</span>`, `
         <p class="analytics-note">Full value is what one sells for now at a shop that pays all of it, and the lowest price the Market takes. The share that sold leaves out what is still up for sale.</p>
@@ -64,5 +64,5 @@ function priceHtml(r: OutcomeReport, chosenId: string): string {
     <div class="analytics-filters">${choiceHtml('priceItem', 'Item', options, item.id)}</div>
     <div class="analytics-grid">${card(`${item.label}: average price each day`, `${line(days, d => d.price, price => `${each(price)} gold`, 'no sales')}
       <p class="analytics-note">The line breaks on days without a sale. One sale can make a day's price.${item.value === null ? '' : ` Full value now: ${escapeHtml(each(item.value))}.`}</p>`)}</div>
-    <details class="analytics-table-toggle"><summary>Show as a table</summary>${table(['Day', '#Average price'], rows)}</details>`;
+    <details class="analytics-table-toggle"><summary>Show as a table</summary>${table('Average price each day', ['Day', '#Average price'], rows)}</details>`;
 }

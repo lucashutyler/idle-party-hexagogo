@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KILL_BEAT_MS, OUTCOME_ALL, RUN_AVAILABLE_MS, combatRealStepMs, runeKey } from '@idle-party-rpg/shared';
+import { KILL_BEAT_MS, OUTCOME_ALL, RUN_AVAILABLE_MS, combatRealStepMs, resolveItemVariant, runeKey } from '@idle-party-rpg/shared';
 import type { DungeonDefinition, ItemDefinition, MonsterDefinition, OutcomeReport, QuestDefinition } from '@idle-party-rpg/shared';
 import type { AccountStore } from '../src/auth/AccountStore.js';
 import { createOutcomeSources } from '../src/analytics/analyticsSources.js';
@@ -105,6 +105,25 @@ describe('GameOutcomeRecorder', () => {
       { day: '2026-12-19', sales: 3, gold: 600, fees: 30 }, { day: '2026-12-20', sales: 0, gold: 0, fees: 0 }, { day: '2026-12-21', sales: 6, gold: 4202, fees: 0 },
     ]);
     expect((await outcomes.report(30)).market.items.find(row => row.id === 'helm~u2')).toMatchObject({ sales: 10, average: 85.1, previousAverage: null });
+  });
+
+  it('names what is in the sockets and the enchant, so no two Market rows read the same', async () => {
+    const table = Object.fromEntries([{ id: 'vest', name: 'Vest', equipSlot: 'chest' }, { id: 'gem', name: 'Ruby' }, { id: 'fire', name: 'Fire' }].map(def => [def.id, { rarity: 'rare', ...def } as ItemDefinition]));
+    const item = (id: string) => resolveItemVariant(id, base => table[base]);
+    const outcomes = await recorder(undefined, { labels: () => ({ ...sources().labels(), item }) });
+    const keys = ['vest', 'vest~u2', 'vest~s_', 'vest~sgem,_', 'vest~efire', 'vest~u2~sgem~efire', 'vest~sgone', 'old~sgem'];
+    for (const key of keys) outcomes.marketSale('bob', 'ann', key, 1, 10);
+    const names = new Map((await outcomes.report(7)).market.items.map(row => [row.id, row.label]));
+    expect(keys.map(key => names.get(key))).toEqual([
+      'Vest', 'Vest +2', 'Vest (Sockets: empty)', 'Vest (Sockets: Ruby, empty)', 'Vest (Enchant: Fire)', 'Vest +2 (Sockets: Ruby; Enchant: Fire)', 'Vest (Sockets: gone)', 'old~sgem (removed)',
+    ]);
+  });
+
+  it('counts what a guild was paid unless everyone in it is left out', async () => {
+    const outcomes = await recorder();
+    outcomes.guildEvent(['ann', 'staff_sam'], 'gold_guild_room_banks', 70);
+    outcomes.guildEvent(['staff_sam', 'staff_sue'], 'gold_guild_room_banks', 9000);
+    expect(total(await outcomes.report(7), 'gold_guild_room_banks')).toBe(70);
   });
 
   it('keeps Market sums over a restart, and gives no price for items counted together', async () => {

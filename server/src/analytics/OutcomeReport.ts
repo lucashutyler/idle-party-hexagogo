@@ -1,5 +1,5 @@
 import {
-  ALL_CLASS_NAMES, CLASS_DEFINITIONS, FIGHT_RESULTS, GAME_EVENTS, IGNORED_ITEM, ITEM_OUTCOMES, OUTCOME_ALL, OUTCOME_MIN_FIGHTS, OUTCOME_MIN_PLAYERS, OUTCOME_MIN_SALES, PARTY_KINDS, itemSellValue,
+  ALL_CLASS_NAMES, CLASS_DEFINITIONS, FIGHT_RESULTS, GAME_EVENTS, IGNORED_ITEM, ITEM_OUTCOMES, OUTCOME_ALL, OUTCOME_MIN_FIGHTS, OUTCOME_MIN_PLAYERS, OUTCOME_MIN_SALES, PARTY_KINDS, describeVariant, itemSellValue,
 } from '@idle-party-rpg/shared';
 import type {
   AnalyticsRange, FightResult, GameEvent, GoldPlace, ItemDefinition, ItemOutcome, OutcomeFightRow, OutcomeItemRow, OutcomeMarketDay, OutcomePartyRow, OutcomePriceRow, OutcomeReport, OutcomeXpCell, OutcomeXpSample, PartyKind,
@@ -181,13 +181,19 @@ function priceRows({ days, current, previous, labels }: OutcomeReportInput): Out
     const average = id === OVERFLOW_KEY ? null : typicalPrice(cell);
     return {
       id, listed, unsold, sales, units, gold, average,
-      label: id === OVERFLOW_KEY ? OVERFLOW_LABEL : def?.name ?? `${id} (removed)`,
+      label: id === OVERFLOW_KEY ? OVERFLOW_LABEL : def ? copyLabel(def, labels) : `${id} (removed)`,
       rarity: def?.rarity ?? null,
       previousAverage: id === OVERFLOW_KEY ? null : typicalPrice(previous.market.get(id)),
       value: def ? itemSellValue(def) : null,
       daily: average === null ? [] : days.map(({ tables }) => priceEach(tables?.market.get(id))),
     };
   }).sort((a, b) => b.gold - a.gold || b.listed - a.listed || a.label.localeCompare(b.label));
+}
+
+/** The name already says +1 to +3, but not what is in the sockets or which enchant it has. */
+function copyLabel(def: ItemDefinition, labels: OutcomeLabels): string {
+  const inserts = def.variant ? describeVariant({ ...def, variant: { ...def.variant, upgrade: 0 } }, id => labels.item(id)) : [];
+  return inserts.length > 0 ? `${def.name} (${inserts.join('; ')})` : def.name;
 }
 
 function typicalPrice(cell: OutcomeCell = {}): number | null {

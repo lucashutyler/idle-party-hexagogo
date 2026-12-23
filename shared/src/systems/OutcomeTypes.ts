@@ -327,6 +327,12 @@ export function goldTakenOut({ made, spent, refunded }: Omit<OutcomeGoldDay, 'da
   return made > 0 ? Math.max(0, spent - refunded) / made : null;
 }
 
+/** `goldTakenOut` over a report's totals, for its period or the one before. */
+export function goldShareTakenOut(totals: readonly OutcomeTotal[], period: 'count' | 'previous'): number | null {
+  const total = (flow: typeof GOLD_FLOWS[GoldReason]): number => totals.reduce((sum, row) => (GOLD_FLOWS[row.id as GoldReason] === flow ? sum + row[period] : sum), 0);
+  return goldTakenOut({ made: total('in'), spent: total('out'), refunded: total('back') });
+}
+
 /** Share of fights the party lost, stalls included. Null when there are too few fights to say. */
 export function wipeRate(row: Pick<OutcomeFightRow, 'fights' | 'results'>, minFights: number = OUTCOME_MIN_FIGHTS): number | null {
   return row.fights < Math.max(1, minFights) ? null : (row.results.wipe + row.results.stall) / row.fights;

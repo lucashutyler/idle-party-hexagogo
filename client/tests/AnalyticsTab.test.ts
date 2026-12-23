@@ -253,6 +253,18 @@ describe('gold, skills and parties', () => {
     expect(container.textContent).not.toContain('In the period before:');
     expect(container.textContent).toContain('1,000 gold in all');
     expect(container.textContent).toContain('300 (30%)');
+    expect(container.textContent).toContain('The purse of a suspended player is left out.');
+  });
+
+  it('names every table that takes the focus, each by its own name', async () => {
+    for (const view of ['people', 'totals', 'xp', 'gold', 'skills', 'groups', 'prices']) {
+      await show(view);
+      const wraps = [...container.querySelectorAll('.admin-table-wrap[tabindex]')];
+      const names = wraps.map(wrap => wrap.getAttribute('aria-label'));
+      expect(wraps.length, view).toBeGreaterThan(0);
+      expect(wraps.every(wrap => wrap.getAttribute('role') === 'region'), view).toBe(true);
+      expect(names.every(Boolean) && new Set(names).size === names.length, view).toBe(true);
+    }
   });
 
   it('gives no share for a skill few could equip, lists ignored ones and filters by class', async () => {

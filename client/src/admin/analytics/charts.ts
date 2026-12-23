@@ -17,10 +17,10 @@ export function empty(text: string): string {
   return `<div class="admin-page-empty">${text}</div>`;
 }
 
-/** A heading that starts with `#` is a number column. */
-export function table(headings: readonly string[], rowsHtml: string): string {
+/** `label` names it for screen readers. A heading that starts with `#` is a number column. */
+export function table(label: string, headings: readonly string[], rowsHtml: string): string {
   const head = headings.map(h => h.startsWith('#') ? `<th class="analytics-num">${h.slice(1)}</th>` : `<th>${h}</th>`).join('');
-  return `<div class="admin-table-wrap" tabindex="0"><table class="admin-table admin-table-compact"><thead><tr>${head}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+  return `<div class="admin-table-wrap" tabindex="0" role="region" aria-label="${escapeHtml(label)}"><table class="admin-table admin-table-compact"><thead><tr>${head}</tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
 }
 
 interface BarText {
