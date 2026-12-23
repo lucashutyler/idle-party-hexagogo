@@ -94,6 +94,7 @@ export function normalizeChatMessage(raw: ChatMessage): ChatMessage {
     ...(raw.kind === 'roll' || raw.kind === 'action' || raw.kind === 'motd' ? { kind: raw.kind } : {}),
     ...(typeof raw.senderTag === 'string' && raw.senderTag ? { senderTag: raw.senderTag } : {}),
     ...(typeof raw.senderGuildId === 'string' ? { senderGuildId: raw.senderGuildId } : {}),
+    ...(typeof raw.emoteId === 'string' && !raw.removed ? { emoteId: raw.emoteId } : {}),
     ...(raw.removed === 'officer' || raw.removed === 'staff' ? { removed: raw.removed } : {}),
     ...(reactions.length > 0 ? { reactions } : {}),
   };

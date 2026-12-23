@@ -23,7 +23,7 @@ const runeTo = (roomId: string): ItemDefinition => ({ ...RUNE, id: `rune~t${room
 const world = {
   getTileByGuid: (id: string) => ROOMS.find(r => r.id === id), contentGeneration: 1, isWalkableRoom: () => true, getTileOn: () => ROOMS[0],
   getMaps: () => [], getNpc: () => undefined, getShop: () => undefined, getDungeon: () => undefined, getTileTypeDef: () => undefined,
-  getSkillContent: () => ({ skills: {} }), getSlotSchedule: () => [], getSkill: () => null, roomsFoundByMap: () => new Map(),
+  getEmotes: () => [], getSkillContent: () => ({ skills: {} }), getSlotSchedule: () => [], getSkill: () => null, roomsFoundByMap: () => new Map(),
 } as unknown as WorldCache;
 const namer = createItemNamer(world);
 const q = (selector: string) => document.querySelector<HTMLElement>(selector);

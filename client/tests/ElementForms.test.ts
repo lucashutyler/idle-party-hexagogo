@@ -25,6 +25,7 @@ const WOLF = {
 const RAT = { id: 'rat', name: 'Rat', hp: 1, damage: 1, damageType: 'physical', xp: 1, goldMin: 1, goldMax: 1 };
 const RING = { id: 'ring', name: 'Ember Ring', rarity: 'common', equipSlot: 'ring', ...RESISTS };
 const DRAUGHT = { id: 'draught', name: 'Draught', rarity: 'common', consumable: true, elixir: { durationMinutes: 5, bonuses: RESISTS } };
+const SCROLL = { id: 'scroll', name: 'Scroll', rarity: 'common', consumable: true, combatScroll: { kind: 'remove_dot' } };
 const SET = { id: 'set', name: 'Ember Set', itemIds: ['ring'], breakpoints: [{ piecesRequired: 1, bonuses: RESISTS, look: { effect: 'embers', color: '#ff8a3d', color2: '#ffd27a', name: 'Ember Aura' } }] };
 const HIRE = { id: 'hire', name: 'Ash', className: 'Mage', level: 3, maxHp: 9, baseDamage: 2, damageType: 'fire', skillIds: [], emoji: '🔥' };
 const BOLT = {
@@ -33,7 +34,7 @@ const BOLT = {
 };
 
 const content = {
-  monsters: { frost_wolf: WOLF, rat: RAT }, items: { ring: RING, draught: DRAUGHT }, sets: { set: SET }, henchmen: { hire: HIRE }, skills: { bolt: BOLT },
+  monsters: { frost_wolf: WOLF, rat: RAT }, items: { ring: RING, draught: DRAUGHT, scroll: SCROLL }, sets: { set: SET }, henchmen: { hire: HIRE }, skills: { bolt: BOLT },
   skillSlotSchedules: {}, recipes: {},
   encounters: { wolves: { id: 'wolves', name: 'Wolves', type: 'random', roomMax: 9, monsterPool: [{ monsterId: 'frost_wolf', min: 1, max: 1 }] },
     rats: { id: 'rats', name: 'Rats', type: 'random', roomMax: 9, monsterPool: [{ monsterId: 'rat', min: 1, max: 1 }] } },
@@ -107,6 +108,7 @@ describe('opening an entry with elements and saving it changes nothing', () => {
     ['monster', () => new MonstersTab(), 'frost_wolf', '#mf-save', WOLF],
     ['item', () => new ItemsTab(), 'ring', '#if-save', RING],
     ['elixir', () => new ItemsTab(), 'draught', '#if-save', DRAUGHT],
+    ['combat scroll', () => new ItemsTab(), 'scroll', '#if-save', SCROLL],
     ['set', () => new SetsTab(), 'set', '#sf-save', SET],
     ['henchman', () => new HenchmenTab(), 'hire', '#hf-save', HIRE],
     ['skill', () => new SkillsTab(), 'bolt', '#skf-save', BOLT],

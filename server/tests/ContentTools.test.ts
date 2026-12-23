@@ -46,6 +46,7 @@ function makeSnapshot(): ContentSnapshot {
       id: 'frost', name: 'Frost', description: 'Climb.', schedule: { kind: 'quarterly' },
       ladders: [{ id: 'all', name: 'All', board: { kind: 'guild_xp' }, rewards: [{ toRank: 1, cosmeticIds: ['early'] }] }],
     }],
+    emotes: [{ id: 'wave', name: 'Wave', icon: '👋', motion: 'wave', uses: ['emote'], line: 'waves.' }],
     gameRules: { mentoring: { mentorMinLevel: 30, newcomerMaxLevel: 10, xpPercent: 10 } },
     cutscenes: [{
       id: 'arrival', name: 'Arrival', cast: [], steps: [{ id: 's1', kind: 'say', text: 'Hi.' }],
@@ -144,7 +145,7 @@ describe('diffSnapshots', () => {
   it('counts a key an old snapshot lacks as what is live, the way a deploy would', () => {
     const live = makeSnapshot();
     const old = makeSnapshot();
-    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'gameRules'] as const) delete old[key];
+    for (const key of ['henchmen', 'skills', 'skillSlotSchedules', 'designNotes', 'worldEvents', 'bossSchedules', 'cutscenes', 'lore', 'themes', 'cosmetics', 'seasons', 'emotes', 'gameRules'] as const) delete old[key];
     old.tileTypes = [];
     expect(diffSnapshots(live, asDeployed(old, live))).toEqual([]);
     old.henchmen = [];

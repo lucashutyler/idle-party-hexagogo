@@ -1,4 +1,4 @@
-import { ASSET_KINDS, MANAGED_ASSET_KINDS, ASSET_KIND_INFO, ALL_CLASS_NAMES, EQUIP_SLOTS, canonicalAssetId, cutsceneArts } from '@idle-party-rpg/shared';
+import { ASSET_KINDS, MANAGED_ASSET_KINDS, ASSET_KIND_INFO, ALL_CLASS_NAMES, EQUIP_SLOTS, canonicalAssetId, classPoseArtId, cutsceneArts } from '@idle-party-rpg/shared';
 import type { AssetKind, ManagedAssetKind, AssetKindInfo, AssetFallback } from '@idle-party-rpg/shared';
 import { asDeployed } from './ContentDiff.js';
 import type { ContentStore } from './ContentStore.js';
@@ -114,7 +114,7 @@ export async function computeVersionAssetCoverage(
 
 /** The content that decides which art is used: the live store, or a snapshot through `artContentOf`. */
 export type ArtContent = Pick<ContentStore,
-  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllLore' | 'getAllCosmetics' | 'getAllMapScenery' | 'getWorld'>;
+  'getAllItems' | 'getAllMonsters' | 'getAllSets' | 'getAllTileTypes' | 'getMaps' | 'getAllShops' | 'getAllNpcs' | 'getAllHenchmen' | 'getAllZones' | 'getAllCutscenes' | 'getAllLore' | 'getAllCosmetics' | 'getAllEmotes' | 'getAllMapScenery' | 'getWorld'>;
 
 export function artContentOf(snapshot: ContentSnapshot): ArtContent {
   const byId = <T extends { id: string }>(entries: readonly T[] | undefined): Record<string, T> => Object.fromEntries((entries ?? []).map(e => [e.id, e]));
@@ -131,6 +131,7 @@ export function artContentOf(snapshot: ContentSnapshot): ArtContent {
     getAllCutscenes: () => byId(snapshot.cutscenes),
     getAllLore: () => byId(snapshot.lore),
     getAllCosmetics: () => byId(snapshot.cosmetics),
+    getAllEmotes: () => byId(snapshot.emotes),
     getAllMapScenery: () => byId(snapshot.mapScenery),
     getWorld: () => snapshot.world,
   };
@@ -230,6 +231,9 @@ function requiredIdsFor(kind: AssetKind, info: AssetKindInfo, content: ArtConten
     }
     case 'lore': return fromContent(content.getAllLore());
     case 'cosmetics': return Object.values(content.getAllCosmetics()).filter(({ emoji }) => emoji).map(({ id, name }) => ({ id, label: name }));
+    case 'classPoses':
+      return Object.values(content.getAllEmotes()).flatMap(({ id, name, classArt }) =>
+        (classArt ?? []).map(className => ({ id: classPoseArtId(className, id), label: `${className}: ${name}` })));
     case 'equipSlots': return EQUIP_SLOTS.map(slot => ({ id: slot, label: slot }));
     case 'navIcons': return NAV_ICON_IDS.map(id => ({ id, label: id }));
     case 'fixed': return (info.fixedIds ?? []).map(id => ({ id, label: id }));

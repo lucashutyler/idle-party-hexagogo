@@ -1,7 +1,7 @@
-import type { ClientCombatSnapshot, ClientCombatUnit, SetLook } from '@idle-party-rpg/shared';
+import type { ClientCombatSnapshot, ClientCombatUnit } from '@idle-party-rpg/shared';
 
 /** What a player's card shows besides the fight. */
-export type CombatLook = Pick<ClientCombatUnit, 'setLook'>;
+export type CombatLook = Pick<ClientCombatUnit, 'setLook' | 'pose'>;
 
 /** By seat on the party's grid, for the length of one fight. */
 export type CombatLooks = ReadonlyMap<number, CombatLook>;
@@ -13,10 +13,10 @@ interface Fighter {
 }
 
 /** Hires are left out: one can carry a player's name. */
-export function gatherLooks(fighters: readonly Fighter[], setLookOf: (username: string) => SetLook | null | undefined): CombatLooks {
+export function gatherLooks(fighters: readonly Fighter[], lookOf: (username: string) => CombatLook | undefined): CombatLooks {
   return new Map(fighters.flatMap(({ username, gridPosition, isHenchman }) => {
-    const setLook = isHenchman ? null : setLookOf(username);
-    return setLook ? [[gridPosition, { setLook }] as const] : [];
+    const look = isHenchman ? undefined : lookOf(username);
+    return look && Object.keys(look).length > 0 ? [[gridPosition, look] as const] : [];
   }));
 }
 

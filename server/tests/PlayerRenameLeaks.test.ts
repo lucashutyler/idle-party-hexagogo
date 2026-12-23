@@ -160,6 +160,7 @@ async function busyWorld(): Promise<World> {
     current: { ...run, occurrence: 's@2', definition, players: new Map([[OLD, { xp: 5, level: 1 }]]), guilds: new Map() },
     past: [{ ...run, occurrence: 's@1', name: 'S', ladders: [{ id: 'l', name: 'L', board: { kind: 'guild_xp' }, rows: [row] }], owed: [{ username: OLD, cosmeticIds: [], places: [] }] }],
   });
+  pm['emoteLimits'].take(OLD);
 
   refusal(pm.friends.sendRequest('Bo', OLD) === 'created' ? null : 'request');
   refusal(pm.friends.acceptRequest(OLD, 'Bo'));

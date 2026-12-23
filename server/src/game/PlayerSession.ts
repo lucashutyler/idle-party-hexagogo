@@ -22,6 +22,12 @@ import {
   itemSellValue,
   activeEconomy,
   pricedShop,
+  DICE_BETS,
+  diceBetWins,
+  dicePays,
+  diceWinnings,
+  isDiceBet,
+  MAX_GOLD,
   salePercent,
   EQUIP_SLOTS,
   isTwoHandedEquipped,
@@ -147,6 +153,7 @@ import type {
   ServerPartyState,
   OtherPlayerState,
   ServerErrorMessage,
+  CombatScrollEffect,
   CombatLogEntry,
   CharacterState,
   ClassName,
@@ -161,9 +168,9 @@ import type {
   ChatChannelType,
   ItemDefinition,
   SetDefinition,
-  SetLook,
   PricedShop,
   ClientSetCosmeticsMessage,
+  ServerDiceResultMessage,
   CosmeticDefinition,
   OwnCosmetics,
   PlayerLook,
@@ -218,6 +225,9 @@ import type { ChatLineReactions, ChatReactionChange } from '@idle-party-rpg/shar
 import { ContactBook, withRenamedUser } from './social/ContactBook.js';
 import { renamed } from './UsernameKeyed.js';
 import { Wardrobe } from './cosmetics/Wardrobe.js';
+import type { CombatLook } from './CombatLooks.js';
+import { DiceLedger, rollDice } from './DiceLedger.js';
+import type { RollDice } from './DiceLedger.js';
 import { CodexKnowledge } from './codex/CodexKnowledge.js';
 import { buildCodexMessage } from './codex/CodexBuild.js';
 import { ANY_CLASS, cutsceneIndexOf, dungeonFloorTarget } from './cutscenes/CutsceneIndex.js';
@@ -238,6 +248,8 @@ import {
   pendingLevelLimit,
   questStageCount,
   questTitle,
+  canUseEmote,
+  classPose,
   removedChatMessage,
   applyChatReaction,
   canReactTo,
@@ -321,6 +333,8 @@ export class PlayerSession {
   private loadouts: GearLoadout[] = [];
   private knownRecipes = new Set<string>();
   private wardrobe = new Wardrobe();
+  private victoryPose: string | undefined;
+  private dice = new DiceLedger();
   private boundRoomId: string | null = null;
   private recallReadyAt = 0;
   private harvestReadyAt = new Map<string, number>();
@@ -442,9 +456,25 @@ export class PlayerSession {
     this.forceUnlockTileArea(arrivalTile);
   }
 
-  /** What the worn sets show on this player's portrait. */
-  getSetLook(): SetLook | null {
-    return this.character && activeSetLook(this.character.equipment, this.content.getAllSets(), this.character.className);
+  /** What this player's card shows in a fight besides the fight. */
+  getCombatLook(): CombatLook {
+    if (!this.character) return {};
+    const { equipment, className } = this.character;
+    const setLook = activeSetLook(equipment, this.content.getAllSets(), className);
+    const pose = this.getVictoryPose() ?? classPose(this.content.emoteList(), className)?.id;
+    return { ...(setLook && { setLook }), ...(pose !== undefined && { pose }) };
+  }
+
+  /** The pose the player picked, while content has it. */
+  getVictoryPose(): string | undefined {
+    return this.victoryPose !== undefined && canUseEmote(this.content.getEmote(this.victoryPose), 'victory') ? this.victoryPose : undefined;
+  }
+
+  /** Shows from the next fight on. Null goes back to the class's own. */
+  setVictoryPose(emoteId: string | null): string | null {
+    if (emoteId !== null && !canUseEmote(this.content.getEmote(emoteId), 'victory')) return 'That isn\'t a victory pose.';
+    this.victoryPose = emoteId ?? undefined;
+    return null;
   }
 
   /** Get combat info for the party combat system. Requires character to exist. Without `gridPosition` it is read from the party. */
@@ -537,6 +567,22 @@ export class PlayerSession {
     this.activeElixir = { itemId, expiresAtMs: now + minutes * 60_000 };
     this.addLogEntry(`You drink ${withArticle(def.name)}: ${describeElixirBonuses(def.elixir.bonuses)} for ${minutes} minutes.`, 'unlock');
     return null;
+  }
+
+  /** The combat scroll `itemId` is to this player, or why they can't use it in any fight. */
+  readyCombatScroll(itemId: string): { name: string; effect: CombatScrollEffect } | ServerErrorMessage {
+    if (!this.character) return itemRefusal('Pick a class first.');
+    const def = hasOwn(this.character.inventory, itemId) ? this.content.getItem(itemId) : undefined;
+    if (!def || this.getInventoryCount(itemId) < 1) return itemRefusal("You don't have that scroll.");
+    if (!def.combatScroll) return itemRefusal(`${def.name} is not a combat scroll.`);
+    if (!canClassEquipItem(def, this.character.className)) return itemRefusal(`Only ${(def.classRestriction ?? []).join(', ')} can use ${def.name}.`);
+    return this.protectedItemRefusal(itemId) ?? { name: def.name, effect: def.combatScroll };
+  }
+
+  spendCombatScroll(itemId: string): void {
+    if (!this.removeFromInventory(itemId, 1)) return;
+    this.noteItem(itemId, 'used');
+    this.refreshCollectQuests();
   }
 
   /** Break copies down for their materials. Refused, nothing changes. */
@@ -1164,6 +1210,27 @@ export class PlayerSession {
     return null;
   }
 
+  /** Why nothing was rolled, or the roll, already paid. */
+  playDice(stake: number, bet: unknown, seenPays: number, roll: RollDice = rollDice): string | ServerDiceResultMessage {
+    if (!this.character) return 'Pick a class first.';
+    const table = this.getPricedShop()?.diceTable;
+    if (!table) return 'No dice table here';
+    if (!isDiceBet(bet) || !table.stakes.includes(stake)) return 'This table doesn\'t take that bet';
+    if (dicePays(table, bet) < seenPays) return 'This table pays less than when you looked. Nothing was rolled.';
+    if (this.dice.stakedToday() + stake > table.dailyStakeLimit) return 'That is more than you can still stake today';
+    if (this.getGold() < stake) return 'Not enough gold';
+    const winnings = diceWinnings(table, bet, stake);
+    if (this.getGold() - stake + winnings > MAX_GOLD) return 'Your purse has no room for a win. Nothing was rolled.';
+
+    this.deductGold(stake, 'gold_dice_staked');
+    this.dice.add(stake);
+    const dice = roll();
+    const won = diceBetWins(bet, dice);
+    const paid = won ? this.grantGold(winnings, 'gold_dice_won') : 0;
+    this.addLogEntry(`Dice: ${dice[0]} and ${dice[1]}. You staked ${stake} gold on ${DICE_BETS[bet].label} and ${won ? `got ${paid} back` : 'lost it'}.`, won ? 'victory' : 'battle');
+    return { type: 'dice_result', dice, bet, stake, paid };
+  }
+
   getShopServiceRecipes(): Record<string, RecipeDefinition> | undefined {
     const services = this.getCurrentShop()?.services;
     if (!services?.length) return undefined;
@@ -1538,6 +1605,7 @@ export class PlayerSession {
     const recap = this.pendingRecap ? this.recapBlock(this.pendingRecap) : {};
     const social = this.getSocialState?.();
     const sell = this.sellPercents();
+    const shopDefinition = this.getPricedShop();
 
     return {
       ...recap,
@@ -1556,10 +1624,12 @@ export class PlayerSession {
       social,
       itemDefinitions: this.getOwnedItemDefinitions(setDefs, social),
       setDefinitions: setDefs,
-      shopDefinition: this.getPricedShop(),
+      shopDefinition,
+      diceStakedToday: (shopDefinition?.diceTable && this.dice.stakedToday()) || undefined,
       sellPercent: sell.here === 100 ? undefined : sell.here,
       bagSellPercent: sell.bag === sell.here ? undefined : sell.bag,
       cosmetics: this.ownCosmetics(),
+      victoryPose: this.getVictoryPose(),
       shopServiceRecipes: this.getShopServiceRecipes(),
       henchmanOffers: this.getHenchmanOffers(),
       crafting: this.getCraftingProgress(),
@@ -2883,6 +2953,8 @@ export class PlayerSession {
       loadouts: this.loadouts.length > 0 ? this.loadouts.map(l => ({ ...l })) : undefined,
       knownRecipeIds: this.knownRecipes.size > 0 ? [...this.knownRecipes] : undefined,
       cosmetics: this.wardrobe.toSave(),
+      victoryPose: this.victoryPose,
+      dice: this.dice.toSave(),
       boundRoomId: this.boundRoomId ?? undefined,
       recallReadyAt: this.recallReadyAt > Date.now() ? this.recallReadyAt : undefined,
       harvestReadyAt: harvestWaitsToSave(this.harvestReadyAt, Date.now()),
@@ -3057,6 +3129,8 @@ export class PlayerSession {
     session['loadouts'] = session['character'] ? sanitizeLoadouts(data.loadouts) : [];
     session['knownRecipes'] = new Set(Array.isArray(data.knownRecipeIds) ? data.knownRecipeIds.filter(id => typeof id === 'string') : []);
     session['wardrobe'] = Wardrobe.fromSave(data.cosmetics);
+    session['victoryPose'] = isSavedId(data.victoryPose) ? data.victoryPose : undefined;
+    session['dice'] = DiceLedger.fromSave(data.dice);
     session['boundRoomId'] = typeof data.boundRoomId === 'string' ? data.boundRoomId : null;
     session['recallReadyAt'] = typeof data.recallReadyAt === 'number' && Number.isFinite(data.recallReadyAt)
       ? Math.min(data.recallReadyAt, Date.now() + RECALL_COOLDOWN_MS)
@@ -3482,7 +3556,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function savedChatHistory(raw: unknown): ChatMessage[] {
-  return Array.isArray(raw) ? raw.filter((message): message is ChatMessage => isRecord(message)) : [];
+  const messages = Array.isArray(raw) ? raw.filter((message): message is ChatMessage => isRecord(message)) : [];
+  return messages.map(message => (message.emoteId === undefined || isSavedId(message.emoteId) ? message : { ...message, emoteId: undefined }));
+}
+
+const MAX_SAVED_ID = 128;
+
+function isSavedId(value: unknown): value is string {
+  return typeof value === 'string' && value !== '' && value.length <= MAX_SAVED_ID;
 }
 
 function isNonNegativeInteger(value: unknown): value is number {

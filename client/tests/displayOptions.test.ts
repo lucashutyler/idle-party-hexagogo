@@ -6,6 +6,7 @@ import type { GameClient } from '../src/network/GameClient';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
 import { savedDamageNumbers, setDamageNumbers } from '../src/ui/damageNumbers';
 import { applyGearEffects, savedGearEffects, setGearEffects } from '../src/ui/gearEffects';
+import { emotesOn, savedEmotes } from '../src/ui/emoteSetting';
 import { setReducedMotionOverride } from '../src/ui/motion';
 
 const AT = { x: 10, y: 10, w: 20, h: 20 };
@@ -67,6 +68,19 @@ describe('gear effects', () => {
     expect(root()).toBe('off');
     choose('gear-effects', 'on');
     expect([savedGearEffects(), root()]).toEqual(['on', undefined]);
+  });
+});
+
+describe('emotes and poses', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('are on unless turned off in Player Options, which is remembered', () => {
+    expect(savedEmotes()).toBe('on');
+    openOptions();
+    choose('emotes', 'off');
+    expect([savedEmotes(), emotesOn()]).toEqual(['off', false]);
+    choose('emotes', 'on');
+    expect([savedEmotes(), emotesOn()]).toEqual(['on', true]);
   });
 });
 

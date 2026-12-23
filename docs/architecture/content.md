@@ -181,7 +181,7 @@ Runtime: shared skill helpers take a `SkillContent` bundle; `reconcileSkillLoado
 
 ## Shop system
 
-`ShopTypes.ts` defines `ShopDefinition` with `id`, `name`, `inventory: ShopItem[]` (item ID and an optional price, see [Sale prices](#sale-prices); supply is unlimited), `henchmanIds?: string[]` — the henchmen this shop offers for hire (see Henchman system) — and `services?: ShopService[]`, the enhancement work its artisan does for gold (see Crafting and enhancements) — and `cosmetics`, dyes and companions (see [Cosmetics](#cosmetics)). A shop may vend items, henchmen, services, or any mix. Shops are linked to tiles via `shopId?: string` on `WorldTileDefinition`. Shop definitions stored in `data/shops.json`, managed by `ContentStore`. `GET /api/world` also ships a `shops` map of `ShopSummary` (`{ id, name, sellsItems, hiresHenchmen, sellsCosmetics? }`, built by `toShopSummary`) so the client can label explored rooms' shops without their inventory; the full inventory still arrives only for the current room via `state.shopDefinition`. The client shows a shop button in the room info popup when the current tile has a shop. `ShopPopup` (`client/src/ui/ShopPopup.ts`) provides buy/sell UI — buy mode shows shop inventory with prices, sell mode shows unequipped inventory items only with quantity controls (-/+/Max) and sell prices.
+`ShopTypes.ts` defines `ShopDefinition` with `id`, `name`, `inventory: ShopItem[]` (item ID and an optional price, see [Sale prices](#sale-prices); supply is unlimited), `henchmanIds?: string[]` — the henchmen this shop offers for hire (see Henchman system) — and `services?: ShopService[]`, the enhancement work its artisan does for gold (see Crafting and enhancements) — and `cosmetics`, dyes and companions (see [Cosmetics](#cosmetics)) — and `diceTable`, a game for gold (see [Dice tables](#dice-tables)). A shop may vend items, henchmen, services, or any mix. Shops are linked to tiles via `shopId?: string` on `WorldTileDefinition`. Shop definitions stored in `data/shops.json`, managed by `ContentStore`. `GET /api/world` also ships a `shops` map of `ShopSummary` (`{ id, name, sellsItems, hiresHenchmen, sellsCosmetics?, hasDice? }`, built by `toShopSummary`) so the client can label explored rooms' shops without their inventory; the full inventory still arrives only for the current room via `state.shopDefinition`. The client shows a shop button in the room info popup when the current tile has a shop. `ShopPopup` (`client/src/ui/ShopPopup.ts`) provides buy/sell UI — buy mode shows shop inventory with prices, sell mode shows unequipped inventory items only with quantity controls (-/+/Max) and sell prices.
 
 - **Order**: the buy grid lists what the player's class can use first (items with no `equipSlot` count as usable), keeping the authored order within each group (`ShopPopup.buyOrder`). The sell grid keeps inventory order and leaves out quest items (see [Quest items](#quest-items)). Selling needs no shop in the room — see Selling from Hero above.
 - **Can't use vs can't afford**: gear the player's class can't equip (`canClassEquipItem` false — only items with an `equipSlot`) gets a small red corner badge and a "{item} ({classes} only)" tooltip, but is never dimmed and stays buyable: `shop_buy` never checks class. Prices the player can't afford are red, recoloured in place as gold changes. The two signals sit in different places on the square so they can't be confused.
@@ -220,6 +220,8 @@ The seed recipes split the work by class: Knight upgrades leather and wood, open
 **Town artisans.** A shop's `services` (`{ recipeId, price }`) let its artisan do enhancement recipes for gold. The job runs in the player's own queue, paid up front and refunded on cancel, with no class or craft-level gate, a flat `ARTISAN_SUCCESS_CHANCE` (50%) on recipes with a craft level, no craft XP, and upgrades to +1 and a first socket only (`artisanBlock`). Player crafters stay the better option.
 
 **Consumables.** A `potion` item is drunk in combat from the potion belt (`combat.md` → Potions): `heal` (`amount`, below `belowHpPercent`, default 40), `cure` (poisons and debuffs) or `revive` (`hpPercent`). An `elixir` item is drunk from the Hero screen for a timed buff, `{ durationMinutes, bonuses }`, whose bonuses are `SetBonuses` fields (no granted skills) and the booster fields `xpPercent`, `goldPercent` and `dropPercent` (whole numbers from 0 to 25; `combat.md` → Fight modifiers). The `SetBonuses` part is added to the drinker's set bonuses while it lasts (`PlayerSession.withElixir`). One elixir is active at a time and a new one replaces it; `classRestriction` makes it one class only.
+
+**Combat scrolls.** An item with `combatScroll: { kind }`, `reset_skill` or `remove_dot`, is used by hand in a dungeon or boss fight (`combat.md` → Combat scrolls). It can't have another use or be gear, a gem or an enchant (`combatScrollProblems`, checked by REST, MCP, bundles and the Content check). `classRestriction` limits who can use it. One per player per fight is fixed in the engine; tune a scroll by its price, recipe and drop chance.
 
 ## Zone / map constraint
 
@@ -537,7 +539,7 @@ An arena ladder can be added as another `board` kind once there are arenas.
 
 **Links to other content.** An unknown map, or an unknown tile type anywhere in an entry, stops a publish. "Remove broken links" drops them (`SceneryLinks.ts`): a style or painter that only fitted unknown types goes as a whole, because an empty rule would fit every room. Deleting a map deletes its scenery, and a deploy drops scenery of maps its world lacks. A tile type that scenery names can't be deleted, live or in a draft. Advice covers pictures and patterns nobody can see even with every room found (off the map, or centred too deep in blocked rooms), styles no visible room gets, a usual ground that isn't a field, walkable rooms no style fits (not on a map whose walkable rooms all go without one), and sheets not uploaded. Moving a room moves no picture.
 
-A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore, themes and cosmetics it would keep, and one without tile types with the live tile types (`loadForChecks`).
+A version without the `mapScenery` key keeps the live scenery on deploy, without what names a tile type or map that the deploy takes away (`sceneryToKeep`); `[]` clears it. The checks read such a version with the live scenery, cutscenes, lore, themes, cosmetics and emotes it would keep, and one without tile types with the live tile types (`loadForChecks`).
 
 **Checking many entries.** An entry at every limit takes a few milliseconds to check and a version can hold 500, so `checkSceneryAhead` (`SceneryChecks.ts`) checks them with pauses and remembers each result, and `sceneryProblems` answers from that. It is remembered per object: replace an entry, never edit one in place. Call `checkSceneryAhead` before anything that goes through a whole version's scenery at once.
 
@@ -576,6 +578,25 @@ Staff choose who may send themes in (`PUT /api/admin/accounts/:email/theme-autho
 - `DELETE …/:id` removes a submission at once, for a player who asks for their data to be deleted. The credit on a theme already accepted is content and is edited as such.
 - A renamed player keeps their submissions, with their limits and the choice staff made. A credit already written into a draft or live stays as it was (`social.md` → Renames).
 
+## Emotes and victory poses
+
+One list, because both are a fighter's portrait making a short move. `EmoteDefinition` (`shared/src/systems/EmoteTypes.ts`, `data/emotes/emotes.json`, never seeded) says where each may be used. They change no fight and cost nothing. What is content is every emote: name, emoji, line, motion, order and which class does it after a win. What is code is the list of motions (`EMOTE_MOTIONS`) and how each one moves.
+
+| Field | Rule |
+| --- | --- |
+| `uses` | one or both of `emote` (in a room) and `victory` (after a win) |
+| `line` | up to 80 characters of plain text, needed for `emote` and refused without it: "waves hello." |
+| `defaultFor` | poses only: classes that do it when the player picked nothing. A class can be on one entry |
+| `classArt` | poses only: classes with a `class-pose` picture. Coverage asks for exactly these, and the client requests no others |
+
+- **Limits**: 60 entries, 24 of them for rooms.
+- **Checks.** `emoteProblems` checks one entry and `emoteFitProblem` one among others. `server/src/game/EmoteContent.ts` adds the word filter to the name and the line, because everyone in the room reads them. Admin routes, the draft editor, imports, publishing and `validate_draft` all go through that file.
+- **Players** load the list from `GET /api/emotes` at sign-in, like skills. With nothing in it there is no emote button and no pose to pick.
+- **Emotes** are lines in room chat: see `social.md` → Emotes.
+- **Poses.** `set_victory_pose { emoteId }` picks one, and `null` goes back to the class's own. `state.victoryPose` is the pick while content has it. `PlayerSession.getCombatLook` works out the pose to show (the pick, else the class's own, else none, which is drawn as a plain hop), and it travels as `pose` on full combat snapshots like a set look (`combat.md` → Looks), so a change shows from the next fight. Hires have none. The server doesn't know who will be standing at the end, so the client leaves out the fallen.
+- **Lost content.** A pick that content no longer has stays saved and comes back with it. A class change and a master reset keep the pick.
+- **Drafts from before emotes.** A snapshot without the `emotes` key keeps the live ones when it is deployed, and reads and checks show them; `[]` clears them.
+
 ## Cosmetics
 
 A cosmetic changes how a player looks and nothing else. `CosmeticDefinition` (`shared/src/systems/CosmeticTypes.ts`, `data/cosmetics/cosmetics.json`, never seeded, at most 500) has an `id`, a `kind`, a name and an optional description. A player wears one of each kind at a time, and `COSMETIC_KIND_INFO` describes them:
@@ -599,6 +620,20 @@ A cosmetic changes how a player looks and nothing else. `CosmeticDefinition` (`s
 - **Master reset** takes dyes and companions, which gold bought, and keeps titles and badges. An id content doesn't have is kept, because its kind is unknown.
 - **Drafts from before cosmetics.** A snapshot without the `cosmetics` key keeps the live ones when it is deployed, and reads and checks show them; `[]` clears them.
 - **Advice**: dyes and companions that no shop in a room sells.
+
+## Dice tables
+
+A shop can have a dice game that takes gold out of the world: `ShopDefinition.diceTable: { stakes, dailyStakeLimit, evenPays, sevenPays }` (`shared/src/systems/DiceTypes.ts`). No shop has one until it is authored, and nothing about dice shows in the game in a world without one: no tab, and no Help topic (`helpTopics`). The Privacy Notice always mentions the daily count.
+
+Players bet on what two dice add up to. The chances come from the dice and can't be tuned: **Under 7** and **Over 7** win 15 of the 36 rolls, **Exactly 7** wins 6. `evenPays` and `sevenPays` are what a win gives back in all for each gold staked. With 2 and 5, every bet gives back 83% on average.
+
+- **It always takes gold in.** `diceTableProblems` refuses a bet that gives back 95% or more on average (so `evenPays` is under 2.28 and `sevenPays` under 5.70), one that pays part of a gold, and one whose win isn't more than the stake. It also wants 1 to 4 stakes, smallest first, a daily limit no stake is above, and no unknown fields. It is part of `shopPriceProblems`, so every way to save, import, publish or validate a shop runs it, and `pricedShop` leaves out a table that fails, so a broken one can't be played.
+- **Gold only.** The table takes and pays gold: no items, no cosmetics, no jackpot, no "almost won", and nobody else is told of a win. **If gold is ever sold for real money, or can be turned into it, remove the dice first.**
+- **Before adding one**, whoever runs the server should check the rules on simulated gambling and players' ages where their game is offered. The World Manager form and the MCP cheat sheet say so.
+- **Rolling.** `play_dice { stake, bet, seenPays }` → `dice_result { dice, bet, stake, paid }`, or an `error`. The server rolls (`crypto.randomInt`, `server/src/game/DiceLedger.ts`). `PlayerSession.playDice` checks, takes the stake, rolls and pays in one synchronous step, so two rolls can't use the same gold and a lost answer can't be rolled again. The result is also in the player's combat log. It refuses, before any roll: no table in this room, a stake or bet the table lacks, a payout lower than `seenPays`, too little gold, over the daily limit, and a purse without room for a win.
+- **Daily limit.** `dailyStakeLimit` counts gold staked, not lost, per UTC day over every table together: with different limits, each table compares its own with the same count. It is saved as `PlayerSaveData.dice`, in the same file as the gold, so it outlasts a restart, a new name and a master reset. `state.diceStakedToday` tells the player, only in a room with a table.
+- **Pace.** The server takes one roll a second over time (`play_dice` in `TYPE_BUDGETS`). The client shows "Rolling…" and holds the button for that second, so it isn't refused and the same dice twice still look like two rolls. With no answer in 5 seconds it says so and lets go.
+- **Totals**: `gold_dice_staked` (out) and `gold_dice_won` (back), so the economy report nets them.
 
 ## Sale prices
 
@@ -726,6 +761,7 @@ Every kind of image the game serves is declared once in `ASSET_KIND_INFO` (`shar
 | `cutscene` | Pictures drawn for cutscenes: backdrops, layers and portraits | an id of its own, named by a scene's art | any |
 | `lore` | Optional picture above a lore page; anyone who guesses the id can open it | lore page id | any |
 | `cosmetic` | Companions and badges, over their emoji | `CosmeticDefinition.id` | square |
+| `class-pose` | A class in a victory pose, in place of its portrait for a moment | `<class in lowercase>-<EmoteDefinition.id>` (`classPoseArtId`) | square |
 | `class-icon` | Inline class glyphs (party lists, friends, ranks) | Class name as spelled, plus `Unknown`/`Server` (case-sensitive — `CLASS_ICONS` requests `Knight.png`) | square |
 | `slot-icon` | Equipment-slot dogear glyphs | `EquipSlot` id | square |
 | `nav-icon` | Tab bar, rail and strip button glyphs | Nav destination id (`combat`, `map`, `items`, `craft`, `social`, `settings`, `quests`, `chat`) | square |

@@ -1,5 +1,5 @@
 import type { TileClickInfo } from './ThreeWorldMap';
-import type { ForecastResult, PartyAutoRetreatInfo, AutoRetreatPct, PlayerLook } from '@idle-party-rpg/shared';
+import type { EmoteDefinition, ForecastResult, PartyAutoRetreatInfo, AutoRetreatPct, PlayerLook } from '@idle-party-rpg/shared';
 import { classIconHtml } from '@idle-party-rpg/shared';
 import { LEVEL_DANGER_TEXT, LOCKED_DETAIL, ROOM_ICONS, actionLabel, questPipClass } from './RoomActions';
 import type { RoomAction } from './RoomActions';
@@ -8,6 +8,8 @@ import { renderForecastPopover, renderForecastRing } from './ForecastChip';
 import { forecastHeadline } from '../combat/ForecastFormat';
 import { renderAssetImg, roomBackdropUrls } from './assets';
 import { watchOverflow } from './scrollHint';
+import type { EmotePanel } from './EmotePanel';
+import { playEmoteMotion, showEmoteBubble } from './emoteMotion';
 import { deferWhilePressed, setHtml } from './render';
 import { WANTS_PARTY_TEXT, playerBadgesHtml, taggedNameHtml } from './guildTag';
 import { lookBadgeHtml, lookTitleHtml } from './look';
@@ -20,6 +22,7 @@ import { guildRoomButtonHtml } from './guildWarText';
 import type { GuildRoomSummary } from './guildWarText';
 
 const ROOM_VIEW_MONSTERS = 8;
+export const EMOTE_NOTICE_MS = 6000;
 
 export type RoomForecastState =
   | {
@@ -57,6 +60,8 @@ export class RoomView {
   /** The timed boss that is up here or about to be. Set externally before showing. */
   boss: BossCard | null = null;
   onChallengeBoss: () => void = () => {};
+  /** Offered on the current room's card. */
+  emotePanel: EmotePanel | null = null;
   /** Whether the party is walking a route. Set externally before showing. */
   isTraveling = false;
   /** Stop here: end the route in whatever room the party has reached, which may be past this one. */
@@ -73,6 +78,7 @@ export class RoomView {
   private shownForecastTileId: string | null = null;
   private forecastExpanded = false;
   private stopWatchingOverflow = (): void => {};
+  private emoteNoticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     parent: HTMLElement,
@@ -160,6 +166,30 @@ export class RoomView {
     deferWhilePressed(this.modal, () => this.fillBoss());
   }
 
+  /** By the player's name, on the card of the room the party is in. The card doesn't list the viewer, whose own shows on the button. */
+  showEmote(username: string, emote: EmoteDefinition, own = false): void {
+    if (!this.isOpen || !this.modal.classList.contains('room-view-current')) return;
+    const member = own ? this.emotePanel?.button : [...this.modal.querySelectorAll<HTMLElement>('.room-party-member')].find(el => el.dataset.username === username);
+    if (!member) return;
+    showEmoteBubble(member, username, emote);
+    playEmoteMotion(member, emote.motion);
+  }
+
+  /** Why an emote didn't go out, on the card itself, which covers the map's toasts. False when the party's room isn't showing. */
+  showEmoteNotice(text: string): boolean {
+    const line = this.isOpen ? this.modal.querySelector<HTMLElement>('.room-view-emote-notice') : null;
+    if (!line) return false;
+    clearTimeout(this.emoteNoticeTimer);
+    this.fillEmoteNotice(line, text);
+    this.emoteNoticeTimer = setTimeout(() => this.fillEmoteNotice(line, ''), EMOTE_NOTICE_MS);
+    return true;
+  }
+
+  private fillEmoteNotice(line: HTMLElement, text: string): void {
+    // On the overlay: the line moves every button below it, and the modal may hold back a paint of its own.
+    deferWhilePressed(this.overlay, () => { line.textContent = text; });
+  }
+
   private fillBoss(): void {
     const slot = this.modal.querySelector<HTMLElement>('.room-view-boss');
     if (!slot) return;
@@ -221,6 +251,7 @@ export class RoomView {
 
   show(info: TileClickInfo): void {
     const isCurrent = info.isCurrentTile;
+    this.emotePanel?.close();
     this.modal.setAttribute('aria-label', info.roomName || (info.isUnlocked ? 'Unnamed Room' : 'Unexplored Room'));
     this.shownForecastTileId = this.forecastProvider ? this.forecastTileId : null;
     this.forecastExpanded = false;
@@ -318,6 +349,8 @@ export class RoomView {
       </div>
     `;
 
+    this.addEmotePanel();
+
     this.modal.querySelector('.room-view-close')!.addEventListener('click', () => this.hide());
 
     this.modal.querySelector('.room-view-action-stop')?.addEventListener('click', () => {
@@ -344,6 +377,17 @@ export class RoomView {
         }
       });
     }
+  }
+
+  private addEmotePanel(): void {
+    if (!this.emotePanel) return;
+    const { el, button } = this.emotePanel;
+    this.emotePanel.refresh();
+    this.modal.querySelector('.room-view-close')!.after(button);
+    const notice = document.createElement('p');
+    notice.className = 'room-view-emote-notice';
+    notice.setAttribute('role', 'status');
+    this.modal.querySelector('.room-view-header')!.after(el, notice);
   }
 
   private renderRemoteRoom(info: TileClickInfo): void {
@@ -567,6 +611,7 @@ export class RoomView {
   }
 
   hide(): void {
+    this.emotePanel?.close();
     this.overlay.style.display = 'none';
     this.shownForecastTileId = null;
     release(this.overlay);

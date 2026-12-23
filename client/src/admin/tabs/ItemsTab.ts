@@ -1,7 +1,7 @@
 import type { Tab } from './Tab';
 import type { AdminContext } from '../AdminContext';
-import { MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, ELIXIR_BONUS_FIELDS, MAX_ELEMENT_RESIST_PERCENT, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, describeElixirBonuses, describePotion, elementResistTexts, statusResistTexts } from '@idle-party-rpg/shared';
-import type { ElementResistField, ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
+import { COMBAT_SCROLL_KINDS, COMBAT_SCROLL_LABELS, MAX_BOOSTER_REWARD_PERCENT, REWARD_FIELDS, rewardPercentProblems, EQUIP_SLOTS, DISPLAY_EQUIP_SLOTS, ALL_CLASS_NAMES, ITEM_MATERIALS, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, ELIXIR_BONUS_FIELDS, MAX_ELEMENT_RESIST_PERCENT, MAX_ELIXIR_MINUTES, MAX_STACK, MAX_STATUS_RESIST_PERCENT, describeElixirBonuses, describePotion, elementResistTexts, statusResistTexts } from '@idle-party-rpg/shared';
+import type { CombatScrollKind, ElementResistField, ItemDefinition, ItemRarity, EquipSlot, SkillDefinition, ItemMaterial, PotionEffect, ElixirBonuses, SalvageEntry, StatusResistField } from '@idle-party-rpg/shared';
 import { escapeHtml, putAdmin, deleteAdmin } from '../api';
 import { openModal } from '../components/Modal';
 import { itemPreviewHtml, itemSourcesHtml, readItemPreview } from '../components/ItemReadout';
@@ -39,6 +39,7 @@ function itemUseSummary(i: ItemDefinition): string | null {
   if (i.elixir) return `Elixir ${i.elixir.durationMinutes}m: ${describeElixirBonuses(i.elixir.bonuses)}`;
   if (i.portal) return 'Town portal';
   if (i.rune) return 'Teleport rune';
+  if (i.combatScroll) return `Combat scroll: ${COMBAT_SCROLL_LABELS[i.combatScroll.kind]}`;
   if (i.teachesRecipeId) return 'Recipe scroll';
   if (i.socketable) return 'Gem';
   if (i.enchantment) return 'Enchant';
@@ -220,7 +221,7 @@ export class ItemsTab implements Tab {
 
     const materialOptions = ['', ...ITEM_MATERIALS].map(m =>
       `<option value="${m}" ${(i.material ?? '') === m ? 'selected' : ''}>${m || '(none)'}</option>`).join('');
-    const useKind = i.potion ? 'potion' : i.elixir ? 'elixir' : i.teachesRecipeId ? 'recipe' : i.portal ? 'portal' : i.rune ? 'rune' : '';
+    const useKind = i.potion ? 'potion' : i.elixir ? 'elixir' : i.teachesRecipeId ? 'recipe' : i.portal ? 'portal' : i.rune ? 'rune' : i.combatScroll ? 'scroll' : '';
     const taughtRecipes = Object.values(ctx.getDisplayContent()?.recipes ?? {})
       .filter(recipe => recipe.mustLearn || recipe.id === i.teachesRecipeId)
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -242,6 +243,8 @@ export class ItemsTab implements Tab {
     const potion: PotionEffect = i.potion ?? { kind: 'heal', amount: 15 };
     const potionKindOptions = (['heal', 'cure', 'revive'] as const).map(k =>
       `<option value="${k}" ${potion.kind === k ? 'selected' : ''}>${k}</option>`).join('');
+    const scrollKindOptions = COMBAT_SCROLL_KINDS.map(k =>
+      `<option value="${k}" ${i.combatScroll?.kind === k ? 'selected' : ''}>${COMBAT_SCROLL_LABELS[k]}</option>`).join('');
     const elixirBonuses: ElixirBonuses = i.elixir?.bonuses ?? {};
     const elixirInputs = ELIXIR_BONUS_FIELDS.map(field =>
       `<label>${ELIXIR_BONUS_LABELS[field]}<input type="number" class="if-elixir-bonus" data-field="${field}" value="${elixirBonuses[field] ?? ''}" step="1"></label>`).join('')
@@ -306,6 +309,7 @@ export class ItemsTab implements Tab {
             <option value="recipe" ${useKind === 'recipe' ? 'selected' : ''}>Recipe scroll (teaches a recipe)</option>
             <option value="portal" ${useKind === 'portal' ? 'selected' : ''}>Town portal scroll</option>
             <option value="rune" ${useKind === 'rune' ? 'selected' : ''}>Teleport rune (made for one room)</option>
+            <option value="scroll" ${useKind === 'scroll' ? 'selected' : ''}>Combat scroll (used by hand in a hard fight)</option>
           </select></label>
         </div>
         <div class="admin-form-grid if-use-potion">
@@ -326,6 +330,10 @@ export class ItemsTab implements Tab {
         </div>
         <div class="admin-form-hint if-use-portal">Takes the reader's whole party to the town the reader is bound to. Only owners and leaders can use it, and not in a dungeon. Everyone must have found that room and pass its gate.</div>
         <div class="admin-form-hint if-use-rune">Make it the result of a recipe. Whoever crafts it picks a room they have found, and using it takes their whole party there. Owners and leaders only, not in a dungeon, and everyone must have found the room and pass its gate. Copies from drops, shops or quests lead nowhere.</div>
+        <div class="if-use-scroll">
+          <div class="admin-form-grid"><label>Effect<select id="if-scroll-kind">${scrollKindOptions}</select></label></div>
+          <div class="admin-form-hint">A player picks who it helps, themselves or an ally, and it is used up. It works in dungeons, against timed bosses, and while a boss or raid monster lives: one scroll per player per fight. Win forecasts don't count it. Use Class Restriction below to make it one class only.</div>
+        </div>
       </fieldset>
       <fieldset class="admin-form-fieldset">
         <legend>Salvage <span class="admin-form-hint">(materials from breaking one down; empty = can't be salvaged)</span></legend>
@@ -384,6 +392,7 @@ export class ItemsTab implements Tab {
       root.querySelector<HTMLElement>('.if-use-recipe')!.hidden = useKindSelect.value !== 'recipe';
       root.querySelector<HTMLElement>('.if-use-portal')!.hidden = useKindSelect.value !== 'portal';
       root.querySelector<HTMLElement>('.if-use-rune')!.hidden = useKindSelect.value !== 'rune';
+      root.querySelector<HTMLElement>('.if-use-scroll')!.hidden = useKindSelect.value !== 'scroll';
       root.querySelectorAll<HTMLElement>('.if-potion-heal').forEach(el => { el.hidden = potionKindSelect.value !== 'heal'; });
       root.querySelectorAll<HTMLElement>('.if-potion-revive').forEach(el => { el.hidden = potionKindSelect.value !== 'revive'; });
     };
@@ -610,6 +619,9 @@ export class ItemsTab implements Tab {
       item.consumable = true;
     } else if (useKind === 'rune') {
       item.rune = true;
+      item.consumable = true;
+    } else if (useKind === 'scroll') {
+      item.combatScroll = { kind: (root.querySelector('#if-scroll-kind') as HTMLSelectElement).value as CombatScrollKind };
       item.consumable = true;
     }
     if (consumable) item.consumable = true;

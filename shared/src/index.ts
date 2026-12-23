@@ -318,6 +318,12 @@ export {
 } from './systems/ConsumableTypes.js';
 export type { PotionEffect, PotionKind, ElixirBonuses, ElixirEffect, ActiveElixir, CombatPotion } from './systems/ConsumableTypes.js';
 
+// Combat scrolls
+export { COMBAT_SCROLL_KINDS, COMBAT_SCROLL_LABELS, COMBAT_SCROLL_REFUSAL_TEXT, combatScrollProblems, combatScrollsWork, describeCombatScroll } from './systems/CombatScrolls.js';
+export type { CombatScrollEffect, CombatScrollKind, CombatScrollRefusal } from './systems/CombatScrolls.js';
+export { useCombatScroll } from './systems/CombatEngine.js';
+export type { CombatScrollOutcome, CombatScrollUse } from './systems/CombatEngine.js';
+
 // Game rules (world-wide numbers)
 export { GAME_RULES_KEYS, GAME_RULES_SECTIONS, activeEconomy, activeGuildLevels, activeMentoring, changeGameRules, everyGameRule, gameRulesIssues } from './systems/GameRules.js';
 export type { GameRules, GameRulesIssue, GameRulesSection } from './systems/GameRules.js';
@@ -419,6 +425,12 @@ export type {
   LoreTrigger, LoreTriggerKind, LoreTriggerInfo, LoreDefinition, CodexLore, LorePage, ClientRequestLoreMessage, ServerLorePageMessage,
 } from './systems/LoreTypes.js';
 
+// Dice tables
+export {
+  DICE_BETS, DICE_BET_IDS, DICE_ROLLS, MAX_DICE_STAKES, diceBetWins, diceLossPer100, dicePays, diceReturn, diceTableProblems, diceWinnings, isDiceBet,
+} from './systems/DiceTypes.js';
+export type { DiceBet, DiceDay, DiceTable, ClientPlayDiceMessage, ServerDiceResultMessage } from './systems/DiceTypes.js';
+
 // Cosmetics
 export {
   COSMETIC_KINDS, COSMETIC_KIND_INFO, isHexColor, MAX_COSMETICS, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_COSMETIC_DESCRIPTION, MAX_DYE_COLORS,
@@ -438,6 +450,13 @@ export type {
   ClientRequestSeasonMessage, PastSeasonView, SeasonAdminStatus, SeasonBoard, SeasonBoardInfo, SeasonDefinition, SeasonLadder, SeasonLadderView, SeasonPrize,
   SeasonReward, SeasonRow, SeasonSchedule, SeasonView, ServerSeasonMessage,
 } from './systems/SeasonTypes.js';
+
+// Emotes and victory poses
+export {
+  EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTES, MAX_ROOM_EMOTES, MAX_EMOTE_NAME, MAX_EMOTE_LINE, MAX_EMOTE_ORDER,
+  canUseEmote, classPose, classPoseArtId, emoteFitProblem, emoteProblems, emotesFor,
+} from './systems/EmoteTypes.js';
+export type { ClientSetVictoryPoseMessage, ClientUseEmoteMessage, EmoteDefinition, EmoteMotion, EmoteUse } from './systems/EmoteTypes.js';
 
 // Cutscenes
 export {
@@ -762,6 +781,7 @@ export type {
   ServerLoadoutAppliedMessage,
   ClientCraftQueueMessage,
   ClientCraftCancelMessage,
+  ClientUseCombatScrollMessage,
   ClientCraftingState,
   ClientCraftingCatalog,
   ClientCraftingProgress,

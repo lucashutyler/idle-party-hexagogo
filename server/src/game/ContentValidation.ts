@@ -6,6 +6,7 @@ import {
   harvestProblems,
   stationProblems,
   runeProblems,
+  combatScrollProblems,
   worldEventProblems,
   themeCountProblem,
   themeProblems,
@@ -60,6 +61,7 @@ import {
   setElementResistProblems,
   zoneProblems,
 } from '../admin/contentChecks.js';
+import { findEmoteIssues } from './EmoteContent.js';
 import type { ContentSection } from './ContentSections.js';
 import { findBossIssues } from './BossContent.js';
 import { findSeasonIssues } from './SeasonContent.js';
@@ -387,6 +389,12 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     problems.about('seasons', id);
     if (fixable) problems.brokenLink(message);
     else problems.push(message);
+  }
+
+  // --- Emotes ---
+  for (const { id, message } of findEmoteIssues(snapshot.emotes ?? [])) {
+    problems.about('emotes', id);
+    problems.push(message);
   }
 
   // --- Cutscenes ---
@@ -791,7 +799,7 @@ export function findContentIssues(snapshot: ContentSnapshot): ContentIssue[] {
     }
     const uses = [item.potion, item.elixir, item.teachesRecipeId, item.portal].filter(Boolean).length;
     if (uses > 1 && !(item.potion && item.elixir && uses === 2)) problems.push(`Item '${item.id}' can have only one use: a potion, an elixir, a recipe scroll or a town portal.`);
-    for (const problem of runeProblems(item)) problems.push(`Item '${item.id}' ${problem}`);
+    for (const problem of [...runeProblems(item), ...combatScrollProblems(item)]) problems.push(`Item '${item.id}' ${problem}`);
     if (item.equipSlot && (item.teachesRecipeId || item.portal)) problems.push(`Item '${item.id}' can't be both gear and a scroll.`);
   }
 

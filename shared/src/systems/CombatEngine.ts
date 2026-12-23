@@ -115,6 +115,8 @@ export { applyMonsterResistance, effectiveCooldownMs } from './combat/CombatPass
 export { wouldHaveEffect } from './combat/CombatNeeds.js';
 export { buildClientCombatSnapshot } from './combat/CombatSnapshot.js';
 export { createRng } from './combat/CombatRng.js';
+export { useCombatScroll } from './combat/CombatScrollUse.js';
+export type { CombatScrollOutcome, CombatScrollUse } from './combat/CombatScrollUse.js';
 
 // --- Types ---
 
@@ -236,6 +238,8 @@ export interface PartyCombatant {
   potionsUsed: Record<string, number>;
   /** Engine ms until this player can drink again. */
   potionCooldownMs: number;
+  /** A combat scroll used this fight. Written only then. */
+  scrollUsed?: true;
   /** Actions taken this combat. */
   attackCount: number;
   hasResolvedCast: boolean;
@@ -275,7 +279,7 @@ export interface PartyCombatant {
 
 type EngineTimerField =
   | 'kit' | 'actionIntervalMs' | 'actionRemainingMs' | 'actionTotalMs' | 'recoveryRemainingMs' | 'recoveryTotalMs' | 'pulseRemainingMs'
-  | 'stunRemainingMs' | 'stunTotalMs' | 'stunSource' | 'cast' | 'skillCooldowns' | 'skillCooldownTotals' | 'potionCooldownMs' | 'duel';
+  | 'stunRemainingMs' | 'stunTotalMs' | 'stunSource' | 'cast' | 'skillCooldowns' | 'skillCooldownTotals' | 'potionCooldownMs' | 'scrollUsed' | 'duel';
 
 type EngineResetField =
   | 'factors' | 'currentHp' | 'attackCount' | 'hasResolvedCast' | 'dots' | 'hots' | 'damageShield' | 'debuffs' | 'consecutiveHits'

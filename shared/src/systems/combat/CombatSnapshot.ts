@@ -81,6 +81,7 @@ function playerUnit(
   const statuses = player.currentHp > 0 ? playerStatuses(state, player, real) : [];
   if (statuses.length > 0) unit.statuses = statuses;
   if (!player.isHenchman) unit.skills = skillViews(state, player, full, real);
+  if (player.scrollUsed) unit.scrollUsed = true;
 
   if (full) {
     unit.name = player.username;

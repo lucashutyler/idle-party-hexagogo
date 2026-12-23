@@ -43,6 +43,8 @@ export function fakeSkillContent() {
     getGameRules: () => ({}),
     getCosmetic: () => undefined,
     hasCosmetics: () => false,
+    getEmote: () => undefined,
+    emoteList: () => [],
     hasTimedRoomEffects: () => false,
   };
 }

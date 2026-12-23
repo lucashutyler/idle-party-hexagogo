@@ -1,4 +1,5 @@
 import {
+  COMBAT_SCROLL_KINDS,
   DAMAGE_TYPES, ELEMENT_RESIST_FIELDS, ELEMENT_RESIST_LABELS, MAX_ELEMENT_RESIST_PERCENT,
   describeMapScenery,
   describeTileLook,
@@ -7,6 +8,7 @@ import {
   MAX_ROOM_REWARD_GOLD, MAX_ROOM_REWARD_ITEMS, MAX_ROOM_REWARD_QUANTITY, MAX_WAYPOINT_COST, ROOM_REWARD_TARGETS, MAX_WORLD_EVENT_NAME, MAX_WORLD_EVENT_TEXT,
   DEFAULT_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ANNOUNCE_MINUTES, MAX_BOSS_ICON, MAX_BOSS_NAME, MAX_BOSS_REWARDS, MAX_BOSS_REWARD_XP, MAX_BOSS_TEXT,
   CUTSCENE_ART_KINDS, CUTSCENE_STEP_INFO, CUTSCENE_TRIGGER_INFO, MAX_CUTSCENE_ACTOR_NAME, MAX_CUTSCENE_CAST, MAX_CUTSCENE_ID, MAX_CUTSCENE_NAME,
+  ALL_CLASS_NAMES, EMOTE_MOTIONS, EMOTE_MOTION_INFO, EMOTE_USES, MAX_EMOTE_LINE, MAX_EMOTE_NAME, MAX_EMOTE_ORDER,
   COSMETIC_KINDS, COSMETIC_KIND_INFO, MAX_COSMETIC_DESCRIPTION, MAX_COSMETIC_ID, MAX_COSMETIC_NAME, MAX_DYE_COLORS, MAX_SET_LOOK_NAME, SET_EFFECTS, SET_EFFECT_INFO,
   MAX_SEASON_LADDERS, MAX_SEASON_LADDER_NAME, MAX_SEASON_LEVEL, MAX_SEASON_NAME, MAX_SEASON_RANK, MAX_SEASON_REWARDS, MAX_SEASON_REWARD_COSMETICS, MAX_SEASON_TEXT, MAX_SEASON_DAYS, MIN_SEASON_DAYS, SEASON_BOARD_INFO,
   LORE_TRIGGER_INFO, MAX_LORE_ICON, MAX_LORE_ID, MAX_LORE_KILLS, MAX_LORE_ORDER, MAX_LORE_SERIES, MAX_LORE_TEXT, MAX_LORE_TITLE, MAX_LORE_TRIGGERS,
@@ -132,6 +134,13 @@ const sharedComponents = {
         },
         portal: { type: 'boolean', description: 'A town portal scroll: takes the whole party to the reader\'s bound town' },
         rune: { type: 'boolean', enum: [true], description: 'A teleport rune, made by a recipe whose result it is: the crafter picks a found room when queueing, and using the rune takes the whole party there. Not with equipSlot, potion, elixir, teachesRecipeId, portal, socketable or enchantment' },
+        combatScroll: {
+          type: 'object',
+          description: 'A combat scroll, used by hand on the player or an ally during a dungeon fight, a timed boss fight or a fight with a living boss or raid monster, one per player per fight. reset_skill makes one charging skill ready; remove_dot ends the damage-over-time effect with the most damage left. Not with equipSlot, potion, elixir, teachesRecipeId, portal, rune, socketable or enchantment',
+          required: ['kind'],
+          additionalProperties: false,
+          properties: { kind: { type: 'string', enum: [...COMBAT_SCROLL_KINDS] } },
+        },
       },
     },
     MonsterDefinition: {
@@ -459,6 +468,23 @@ const sharedComponents = {
         corners: { type: 'string', enum: [...THEME_CORNERS] },
         buttons: { type: 'string', enum: [...THEME_BUTTONS] },
         chatSide: { type: 'string', enum: [...THEME_CHAT_SIDES] },
+      },
+    },
+    EmoteDefinition: {
+      type: 'object',
+      description: `A short move of a fighter's portrait, used in a room, after a win, or both. ${EMOTE_MOTIONS.map(motion => `${motion}: ${EMOTE_MOTION_INFO[motion].description}`).join(' ')} Unknown fields are refused.`,
+      additionalProperties: false,
+      required: ['id', 'name', 'icon', 'motion', 'uses'],
+      properties: {
+        id: { type: 'string', maxLength: MAX_COSMETIC_ID, example: 'example_wave' },
+        name: { type: 'string', maxLength: MAX_EMOTE_NAME, example: 'Wave' },
+        icon: { type: 'string', description: 'One emoji' },
+        motion: { type: 'string', enum: [...EMOTE_MOTIONS] },
+        uses: { type: 'array', minItems: 1, items: { type: 'string', enum: [...EMOTE_USES] } },
+        line: { type: 'string', maxLength: MAX_EMOTE_LINE, description: 'Shown in room chat after the player\'s name. Needed with emote in uses, refused without it', example: 'waves hello.' },
+        order: { type: 'integer', minimum: 0, maximum: MAX_EMOTE_ORDER },
+        defaultFor: { type: 'array', items: { type: 'string', enum: [...ALL_CLASS_NAMES] }, description: 'With victory in uses: classes that do it after a win unless the player picks another. A class can be on one emote only' },
+        classArt: { type: 'array', items: { type: 'string', enum: [...ALL_CLASS_NAMES] }, description: 'With victory in uses: classes that have a class-pose picture for it' },
       },
     },
     CosmeticDefinition: {
@@ -951,6 +977,7 @@ export const adminSwaggerSpec = {
     { name: 'Sets', description: 'Item sets, their bonuses and looks' },
     { name: 'Cosmetics', description: 'Dyes, companions, titles and badges players wear' },
     { name: 'Seasons', description: 'Ladders that start again from zero and give titles and badges' },
+    { name: 'Emotes', description: 'Emotes and victory poses' },
     { name: 'Themes', description: 'Interface themes: six colours and three choices each, and the ones players send in' },
     { name: 'Dungeons', description: 'Dungeon definition CRUD' },
     { name: 'Zones', description: 'Zone definition CRUD' },
@@ -1503,6 +1530,26 @@ export const adminSwaggerSpec = {
       },
     },
 
+    // ── Emotes ──
+    '/api/admin/emotes': {
+      get: { tags: ['Emotes'], summary: 'List all emotes and victory poses', responses: { 200: { description: 'All emotes keyed by ID' } } },
+    },
+    '/api/admin/emotes/{id}': {
+      put: {
+        tags: ['Emotes'],
+        summary: 'Add or update an emote or victory pose',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/EmoteDefinition' } } } },
+        responses: { 200: { description: 'Emote saved, returns all emotes' }, 400: { description: 'The problems found, too many emotes, or a class that already has a pose of its own' } },
+      },
+      delete: {
+        tags: ['Emotes'],
+        summary: 'Delete an emote or victory pose',
+        description: 'Players who picked it as their pose keep it in their save and do their class\'s own meanwhile.',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'versionId', in: 'query', required: false, schema: { type: 'string' } }],
+        responses: { 200: { description: 'Emote deleted, returns all emotes' }, 400: { description: 'Emote not found' } },
+      },
+    },
     // ── Cosmetics ──
     '/api/admin/cosmetics': {
       get: { tags: ['Cosmetics'], summary: 'List all cosmetics', responses: { 200: { description: 'All cosmetics keyed by ID' } } },
@@ -2042,7 +2089,7 @@ export const adminSwaggerSpec = {
         summary: 'Audit which content is missing artwork',
         description: 'Joins every asset folder against the content expected to have art in it. Accounts for the fallback chains the client actually walks, so an id with no art of its own can still report that it renders real art via another kind.',
         parameters: [
-          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
+          { name: 'kind', in: 'query', required: false, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] }, description: 'Restrict the report to one kind. Omit for all kinds.' },
           { name: 'includeEntries', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "Set to 'true' to include the per-id entries array on each kind" },
           { name: 'missingOnly', in: 'query', required: false, schema: { type: 'string', enum: ['true'] }, description: "With includeEntries, set to 'true' to list only ids that have no art of their own" },
           { name: 'limit', in: 'query', required: false, schema: { type: 'number' }, description: 'Cap on entries per kind. Defaults to 500.' },
@@ -2065,7 +2112,7 @@ export const adminSwaggerSpec = {
         summary: 'List every stored asset of one kind',
         description: 'Reads the kind\'s folder and returns full metadata per file, sorted by id. A kind with no folder yet simply returns an empty list.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
         ],
         responses: {
           200: {
@@ -2090,7 +2137,7 @@ export const adminSwaggerSpec = {
         tags: ['Assets'],
         summary: 'Metadata for one asset',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Format varies by kind — see idFormat on GET /api/admin/assets' },
         ],
         responses: {
@@ -2112,7 +2159,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload or replace an image',
         description: 'Multipart upload under the field name `artwork`. The bytes must be a real PNG, or a real WebP for the kind `map-sheet` — the header is verified and the dimensions read from the file itself, never from the client-declared mime type. Kinds with shape `square` reject non-square images. Writes take effect on the live game immediately; artwork is not versioned content.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: 'Letters, numbers, spaces, dots, dashes, and underscores only; no `..` runs' },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -2142,7 +2189,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete an asset',
         description: 'Idempotent — deleting art that is not there still succeeds, with `removed: false`.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
           { name: 'force', in: 'query', required: false, schema: { type: 'boolean' }, description: 'Needed to replace or delete a map-sheet that a live map uses' },
         ],
@@ -2170,7 +2217,7 @@ export const adminSwaggerSpec = {
         summary: 'Upload artwork (deprecated)',
         description: 'Deprecated alias kept so an older client build does not break mid-deploy. Use POST /api/admin/assets/{kind}/{id}, which returns the stored asset metadata and reports oversized uploads as a JSON 400.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         requestBody: {
@@ -2193,7 +2240,7 @@ export const adminSwaggerSpec = {
         summary: 'Delete artwork (deprecated)',
         description: 'Deprecated alias. Use DELETE /api/admin/assets/{kind}/{id}, which also reports whether a file was actually removed.',
         parameters: [
-          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
+          { name: 'kind', in: 'path', required: true, schema: { type: 'string', enum: ['item', 'monster', 'zone', 'tile', 'tile-type', 'parchment', 'class', 'npc', 'henchman', 'logo', 'combat-bg', 'room-bg', 'cutscene', 'lore', 'cosmetic', 'class-pose', 'class-icon', 'slot-icon', 'nav-icon', 'map-sheet'] } },
           { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
         ],
         responses: {

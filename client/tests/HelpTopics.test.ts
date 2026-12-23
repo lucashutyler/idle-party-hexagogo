@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsScreen } from '../src/screens/SettingsScreen';
-import { HELP_TOPICS, helpHtml } from '../src/ui/HelpTopics';
+import { HELP_TOPICS, helpHtml, helpTopics } from '../src/ui/HelpTopics';
 import { dismissTop } from '../src/ui/ModalStack';
 import { onScreenOpened } from '../src/ui/screenOpened';
 import type { GameClient } from '../src/network/GameClient';
@@ -53,15 +53,17 @@ describe('helpHtml', () => {
 
 describe('Help in Settings', () => {
   const opened = vi.fn();
+  let hasDice = false;
 
   function mount(): SettingsScreen {
     document.body.innerHTML = '<div id="screen-settings"></div>';
     const client = { lastState: { username: 'me', character: { level: 1 } }, subscribe: () => () => {} };
-    return new SettingsScreen('screen-settings', client as unknown as GameClient);
+    return new SettingsScreen('screen-settings', client as unknown as GameClient, () => hasDice);
   }
 
   beforeEach(() => {
     opened.mockClear();
+    hasDice = false;
     onScreenOpened(opened);
   });
 
@@ -75,8 +77,19 @@ describe('Help in Settings', () => {
     row.click();
     const sheet = document.querySelector('.help-modal')!;
     expect(sheet.getAttribute('aria-label')).toBe('Help');
-    expect(sheet.querySelectorAll('details.help-topic')).toHaveLength(HELP_TOPICS.length);
+    expect(sheet.querySelectorAll('details.help-topic')).toHaveLength(HELP_TOPICS.length - 1);
     expect(opened).toHaveBeenCalledWith('help');
+  });
+
+  it('has the dice topic only in a world with a dice table', () => {
+    mount().openHelp();
+    expect(document.querySelector('[data-topic="dice"]')).toBeNull();
+    expect(document.querySelector('.help-modal')!.textContent).not.toMatch(/dice/i);
+    document.body.innerHTML = '';
+    hasDice = true;
+    mount().openHelp();
+    expect(document.querySelector('[data-topic="dice"]')).not.toBeNull();
+    expect(helpTopics(true)).toEqual(HELP_TOPICS);
   });
 
   it('keeps one sheet however often it is opened, and counts each time', () => {
